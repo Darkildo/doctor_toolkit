@@ -17,7 +17,9 @@ use crate::container::ustream::{ResourceHeader, Storage};
 use crate::create::{self, CloneOptions, IdForm, Remap};
 use crate::game::{GameAssets, GameInstance, ResourceIndex};
 use crate::identity;
-use crate::import::model;
+use crate::import::materials::MaterialChoice;
+use crate::import::placement::Placement;
+use crate::import::{model, objects};
 use crate::level::edit::{self, GroupAt, NewGroup};
 use crate::level::world_grid::{self, ZoneCell, ZoneCellAdded};
 use crate::level::{Location, TYPE_SIMGROUP};
@@ -654,7 +656,7 @@ pub fn add_resource(
 // ------------------------------------------------------------ models
 
 /// [`plan_model_import`]: a model file as a new model set or over a model.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct ImportModelParams {
     /// The model file: glTF, FBX, OBJ or USD.
     pub file: PathBuf,
@@ -668,8 +670,8 @@ pub struct ImportModelParams {
     /// the template's stream when `None`.
     #[serde(default)]
     pub stream: Option<String>,
-    /// New collision built from the imported geometry: `mesh`, `hull` or
-    /// `box`.
+    /// New collision built from the imported geometry: `mesh`, `simple`,
+    /// `parts`, `hull` or `box` ([`CollisionKind`]).
     #[serde(default)]
     pub collision: Option<String>,
     /// With `name`: resources of the template's stream to point at the set.
@@ -684,6 +686,16 @@ pub struct ImportModelParams {
     /// when `None`.
     #[serde(default)]
     pub states: Option<String>,
+    /// Which mesh an object of the file is for, `object=tag`
+    /// ([`crate::import::objects`]), before what its name says.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub objects: Vec<String>,
+    /// Axes, scale and origin of the file's model.
+    #[serde(default, skip_serializing_if = "Placement::is_default")]
+    pub placement: Placement,
+    /// Materials made from scratch.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub materials: Vec<MaterialChoice>,
 }
 
 /// The collision kind of a name; `None` for nothing or `none`.
@@ -696,7 +708,7 @@ pub fn parse_collision(text: Option<&str>) -> Result<Option<CollisionKind>> {
         Some(kind) => kind
             .parse()
             .map(Some)
-            .map_err(|e| bad(format!("collision: {e} (mesh, hull or box)"))),
+            .map_err(|e| bad(format!("collision: {e}"))),
     }
 }
 
@@ -737,9 +749,15 @@ pub fn plan_model_import(
             retarget: p.retarget.clone(),
             format: p.format,
             collision: parse_collision(p.collision.as_deref())?,
-            this_stream_only: false,
-            keep_copies: Vec::new(),
             states: crate::import::states::StateChoice::parse(p.states.as_deref())?,
+            assign: p
+                .objects
+                .iter()
+                .map(|o| objects::parse_assignment(o))
+                .collect::<Result<_>>()?,
+            placement: p.placement,
+            materials: p.materials.clone(),
+            ..Default::default()
         },
     )?;
     if let Some(into) = &into {

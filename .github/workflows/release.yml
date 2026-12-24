@@ -113,10 +113,15 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
+      # By name: the checks keep files of their own (module-tests).
       - uses: actions/download-artifact@v8
         with:
+          name: modules
           path: dist
-          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-x86_64
+          path: dist
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}

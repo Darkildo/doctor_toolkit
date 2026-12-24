@@ -1,5 +1,7 @@
 //! Game parameters ("tunables"): weapon damage, health, police heat and the
-//! like, stored as attributes of SimGroup objects.
+//! like, stored as attributes of SimGroup objects; incomes and guards, stored
+//! in the table of the strategy game ([`crate::resource::trb`]); prices, stored
+//! as variables of the score document ([`crate::resource::score`]).
 //!
 //! A curated list with descriptions is `data/gf2/tunables.toml` ([`gf2`]):
 //! each entry names a resource, a class, an attribute index and the objects
@@ -16,7 +18,9 @@ use serde::Deserialize;
 
 use crate::game::GameInstance;
 use crate::resource::names::sim_classes;
+use crate::resource::score::{ScoreDocument, TYPE_SCORE};
 use crate::resource::simgroup::{Kind, Object, Schema, SimGroup, Value};
+use crate::resource::trb::{Section, TYPE_TRB, TrbTable};
 use crate::workspace::{ResourceEdit, ResourceKey, StorageChoice, Workspace};
 use crate::{Error, Result};
 
@@ -39,7 +43,23 @@ pub enum ValueKind {
     Bool,
 }
 
-/// One parameter: an attribute of some objects of a SimGroup.
+/// Where a parameter is stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    /// An attribute of SimGroup objects.
+    SimGroup,
+    /// A field of the rows of a section of the `trb` table: the objects are
+    /// row numbers (family names in the family section), the attribute is
+    /// the byte offset of the field in the row.
+    Trb(Section),
+    /// Variables of the `score` document: the objects are their names. A
+    /// changed variable is made constant, so that saves do not bring the old
+    /// value back.
+    Score,
+}
+
+/// One parameter: an attribute of some objects of a SimGroup, a field of some
+/// rows of the `trb` table, or some variables of the `score` document.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tunable {
     /// Unique id, `<category>.<thing>.<what>`.
@@ -47,9 +67,13 @@ pub struct Tunable {
     pub category: String,
     pub label: String,
     pub description: String,
-    /// The SimGroup resource.
+    pub source: Source,
+    /// The resource.
     pub resource: ResourceKey,
-    /// Class hash of the packet that holds the attribute.
+    /// Further copies of the resource, changed the same way.
+    pub copies: Vec<ResourceKey>,
+    /// Class hash of the packet that holds the attribute; 0 for a source
+    /// other than a SimGroup.
     pub class: u32,
     pub attribute: u16,
     /// Object GUIDs (32 hexadecimal digits) or names; empty for every object
@@ -80,7 +104,10 @@ struct Row {
     description: String,
     source: String,
     resource: String,
+    #[serde(default)]
+    copies: Vec<String>,
     class: Option<String>,
+    section: Option<String>,
     attribute: Option<u16>,
     #[serde(default)]
     objects: Vec<String>,
@@ -115,22 +142,54 @@ pub fn parse(text: &str) -> Result<Vec<Tunable>> {
         if out.iter().any(|t| t.id == row.id) {
             return Err(at("the id is used twice"));
         }
-        if row.source != "simgroup" {
-            return Err(at(&format!("source `{}` is not supported", row.source)));
+        let key = |text: &str| -> Result<ResourceKey> {
+            text.parse().map_err(|e| at(&format!("resource: {e}")))
+        };
+        let resource = key(&row.resource)?;
+        let copies = row
+            .copies
+            .iter()
+            .map(|text| key(text))
+            .collect::<Result<Vec<_>>>()?;
+        let (source, type_id) = match row.source.as_str() {
+            "simgroup" => (Source::SimGroup, TYPE_SIMGROUP),
+            "trb" => {
+                let section = row
+                    .section
+                    .as_deref()
+                    .and_then(Section::by_name)
+                    .ok_or_else(|| at("no known section"))?;
+                (Source::Trb(section), TYPE_TRB)
+            }
+            "score" => (Source::Score, TYPE_SCORE),
+            other => return Err(at(&format!("source `{other}` is not supported"))),
+        };
+        if std::iter::once(&resource)
+            .chain(&copies)
+            .any(|k| k.type_id != type_id)
+        {
+            return Err(at(&format!("the resource is not a {}", row.source)));
         }
-        let resource: ResourceKey = row
-            .resource
-            .parse()
-            .map_err(|e| at(&format!("resource: {e}")))?;
-        if resource.type_id != TYPE_SIMGROUP {
-            return Err(at("the resource is not a SimGroup"));
+        let class = match source {
+            Source::SimGroup => row
+                .class
+                .as_deref()
+                .and_then(class_hash)
+                .ok_or_else(|| at("no known class"))?,
+            _ => 0,
+        };
+        let attribute = match source {
+            Source::Score => 0,
+            _ => row.attribute.ok_or_else(|| at("no attribute"))?,
+        };
+        if let Source::Trb(section) = source
+            && !(usize::from(attribute) < section.row_size() && attribute.is_multiple_of(4))
+        {
+            return Err(at("no such field in the row"));
         }
-        let class = row
-            .class
-            .as_deref()
-            .and_then(class_hash)
-            .ok_or_else(|| at("no known class"))?;
-        let attribute = row.attribute.ok_or_else(|| at("no attribute"))?;
+        if source != Source::SimGroup && row.objects.is_empty() {
+            return Err(at("no objects"));
+        }
         if !row.object_names.is_empty() && row.object_names.len() != row.objects.len() {
             return Err(at("object_names and objects differ in length"));
         }
@@ -144,7 +203,9 @@ pub fn parse(text: &str) -> Result<Vec<Tunable>> {
             category: row.category,
             label: row.label,
             description: row.description,
+            source,
             resource,
+            copies,
             class,
             attribute,
             objects: row.objects,
@@ -166,7 +227,8 @@ pub fn gf2() -> &'static [Tunable] {
 /// The value of one object.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ObjectValue {
-    /// Index of the object in the SimGroup.
+    /// Index of the object in the SimGroup, of the row in its section, or of
+    /// the variable in the document.
     pub object: usize,
     /// Its name, or its GUID.
     pub label: String,
@@ -207,6 +269,39 @@ pub fn locate(game: &GameInstance, key: &ResourceKey) -> Result<(usize, usize)> 
     Ok((stream, resource))
 }
 
+/// The current values of every tunable of `list`; each resource is read and
+/// parsed once.
+pub fn read_all(
+    game: &GameInstance,
+    ws: Option<&Workspace>,
+    list: &[&Tunable],
+) -> Vec<Result<Reading>> {
+    let mut documents: std::collections::HashMap<ResourceKey, Option<(Reading, Document)>> =
+        std::collections::HashMap::new();
+    list.iter()
+        .map(|t| {
+            let known = documents.entry(t.resource.clone()).or_insert_with(|| {
+                let (stream, resource) = locate(game, &t.resource).ok()?;
+                let data = current(game, ws, stream, resource).ok()?;
+                let empty = Reading {
+                    stream,
+                    resource,
+                    objects: Vec::new(),
+                };
+                Some((empty, Document::parse(t.resource.type_id, &data).ok()?))
+            });
+            match known {
+                Some((empty, document)) => Ok(Reading {
+                    objects: t.read_document(document)?,
+                    ..empty.clone()
+                }),
+                // Once more, for the reason.
+                None => t.read(game, ws),
+            }
+        })
+        .collect()
+}
+
 /// Data of a resource as the editor shows it: the workspace version, or the game's.
 fn current(
     game: &GameInstance,
@@ -241,14 +336,150 @@ fn number(value: Option<&Value>, kind: ValueKind) -> Option<f64> {
     }
 }
 
+/// A parsed resource that parameters are read from and written to.
+#[derive(Debug, Clone)]
+pub enum Document {
+    SimGroup(SimGroup),
+    Trb(TrbTable),
+    Score(ScoreDocument),
+}
+
+impl Document {
+    /// Parses the data of a resource of type `type_id`.
+    pub fn parse(type_id: u32, data: &[u8]) -> Result<Self> {
+        match type_id {
+            TYPE_SIMGROUP => Ok(Self::SimGroup(SimGroup::parse(data)?)),
+            TYPE_TRB => Ok(Self::Trb(TrbTable::parse(data)?)),
+            TYPE_SCORE => Ok(Self::Score(ScoreDocument::parse(data)?)),
+            other => Err(Error::InvalidArgument(format!(
+                "resources of type {other:08x} hold no parameters"
+            ))),
+        }
+    }
+
+    fn encode(&self) -> Result<Vec<u8>> {
+        match self {
+            Self::SimGroup(group) => Ok(group.encode()),
+            Self::Trb(table) => table.to_bytes(),
+            Self::Score(document) => Ok(document.to_bytes()),
+        }
+    }
+}
+
 fn has_class(group: &SimGroup, object: &Object, class: u32) -> bool {
     group.object_packets(object).any(|p| p.class.0 == class)
 }
 
 impl Tunable {
-    /// The class name, or its hash.
+    /// The class name, or its hash; for the other sources what holds the
+    /// value.
     pub fn class_name(&self) -> String {
-        sim_classes().display(self.class)
+        match self.source {
+            Source::SimGroup => sim_classes().display(self.class),
+            Source::Trb(section) => format!("trb {}", section.name()),
+            Source::Score => "score variable".into(),
+        }
+    }
+
+    /// What holds the value, for people: `Gun attribute 6`.
+    pub fn place(&self) -> String {
+        match self.source {
+            Source::SimGroup => format!("{} attribute {}", self.class_name(), self.attribute),
+            Source::Trb(_) => format!("{} field {:#04x}", self.class_name(), self.attribute),
+            Source::Score => self.class_name(),
+        }
+    }
+
+    /// The objects of `document` the tunable sets.
+    pub fn objects_of(&self, document: &Document) -> Result<Vec<usize>> {
+        let find = |what: &str, index: &dyn Fn(&str) -> Option<usize>| {
+            self.objects
+                .iter()
+                .map(|wanted| {
+                    index(wanted.trim()).ok_or_else(|| {
+                        Error::InvalidArgument(format!("{}: no {what} {wanted}", self.id))
+                    })
+                })
+                .collect()
+        };
+        match (self.source, document) {
+            (Source::SimGroup, Document::SimGroup(group)) => self.objects_in(group),
+            (Source::Trb(section), Document::Trb(table)) => find(section.name(), &|wanted| {
+                let id = match section {
+                    Section::Family => crate::level::venues::family_hash(wanted),
+                    _ => wanted.parse::<u32>().ok()?,
+                };
+                table.index_of(section, id)
+            }),
+            (Source::Score, Document::Score(document)) => {
+                find("variable", &|wanted| document.index_of(wanted))
+            }
+            _ => Err(Error::InvalidArgument(format!(
+                "{}: the resource is of another type",
+                self.id
+            ))),
+        }
+    }
+
+    /// Value of object `index`; `None` when it holds no number.
+    fn get(&self, document: &Document, index: usize) -> Option<f64> {
+        match (self.source, document) {
+            (Source::SimGroup, Document::SimGroup(group)) => {
+                let object = group.objects.get(index)?;
+                number(group.attr(object, self.class, self.attribute), self.kind)
+            }
+            (Source::Trb(section), Document::Trb(table)) => {
+                let row = table.rows(section).get(index)?;
+                Some(match self.kind {
+                    ValueKind::Float => f64::from(row.float(self.attribute.into())),
+                    ValueKind::Int | ValueKind::Bool => f64::from(row.int(self.attribute.into())),
+                })
+            }
+            (Source::Score, Document::Score(document)) => {
+                Some(f64::from(document.variable(index)?.value))
+            }
+            _ => None,
+        }
+    }
+
+    /// Writes the value of object `index`; `false` when it was there.
+    fn put(&self, document: &mut Document, index: usize, value: f64) -> Result<bool> {
+        match (self.source, document) {
+            (Source::SimGroup, Document::SimGroup(group)) => {
+                group.set_class_attr(index, self.class, self.attribute, Some(self.stored(value)))
+            }
+            (Source::Trb(section), Document::Trb(table)) => {
+                let Some(row) = table.rows_mut(section).get_mut(index) else {
+                    return Ok(false);
+                };
+                let word = match self.kind {
+                    ValueKind::Float => (value as f32).to_bits(),
+                    ValueKind::Int | ValueKind::Bool => value as i32 as u32,
+                };
+                let old = row.word(self.attribute.into());
+                row.set_word(self.attribute.into(), word);
+                Ok(old != word)
+            }
+            (Source::Score, Document::Score(document)) => document.set_value(index, value as f32),
+            _ => Ok(false),
+        }
+    }
+
+    /// Name of object `index`, the `k`-th of the tunable.
+    fn label_at(&self, document: &Document, k: Option<usize>, index: usize) -> String {
+        if let Some(name) = k.and_then(|k| self.object_names.get(k)) {
+            return name.clone();
+        }
+        match document {
+            Document::SimGroup(group) => group
+                .objects
+                .get(index)
+                .map_or_else(String::new, |o| label_of(group, o)),
+            _ => k
+                .and_then(|k| self.objects.get(k))
+                .cloned()
+                .unwrap_or_default(),
+        }
     }
 
     /// The objects of `group` the tunable sets.
@@ -289,28 +520,21 @@ impl Tunable {
             .collect()
     }
 
-    /// Current values in a parsed SimGroup.
-    pub fn read_group(&self, group: &SimGroup) -> Result<Vec<ObjectValue>> {
-        self.objects_in(group)?
+    /// Current values in a parsed resource.
+    pub fn read_document(&self, document: &Document) -> Result<Vec<ObjectValue>> {
+        self.objects_of(document)?
             .into_iter()
             .enumerate()
             .map(|(k, i)| {
-                let object = &group.objects[i];
-                let value = number(group.attr(object, self.class, self.attribute), self.kind)
-                    .ok_or_else(|| {
-                        Error::InvalidArgument(format!(
-                            "{}: object {i} holds no number in attribute {}",
-                            self.id, self.attribute
-                        ))
-                    })?;
-                let label = self
-                    .object_names
-                    .get(k)
-                    .cloned()
-                    .unwrap_or_else(|| label_of(group, object));
+                let value = self.get(document, i).ok_or_else(|| {
+                    Error::InvalidArgument(format!(
+                        "{}: object {i} holds no number in attribute {}",
+                        self.id, self.attribute
+                    ))
+                })?;
                 Ok(ObjectValue {
                     object: i,
-                    label,
+                    label: self.label_at(document, Some(k), i),
                     value,
                 })
             })
@@ -320,11 +544,11 @@ impl Tunable {
     /// Current values: the workspace version when there is one.
     pub fn read(&self, game: &GameInstance, ws: Option<&Workspace>) -> Result<Reading> {
         let (stream, resource) = locate(game, &self.resource)?;
-        let group = SimGroup::parse(&current(game, ws, stream, resource)?)?;
+        let data = current(game, ws, stream, resource)?;
         Ok(Reading {
             stream,
             resource,
-            objects: self.read_group(&group)?,
+            objects: self.read_document(&Document::parse(self.resource.type_id, &data)?)?,
         })
     }
 
@@ -401,7 +625,9 @@ impl Tunable {
             category: "custom".into(),
             label: format!("{class_name} attribute {attribute}"),
             description: String::new(),
+            source: Source::SimGroup,
             resource,
+            copies: Vec::new(),
             class,
             attribute,
             objects: vec![object],
@@ -433,14 +659,14 @@ pub struct DiffLine {
 /// New data of resources by stream index, as [`Workspace::change_resources`] takes it.
 pub type StreamEdits = Vec<(usize, Vec<ResourceEdit>)>;
 
-/// The new data of the SimGroups `changes` touch and what changes in them.
+/// The new data of the resources `changes` touch and what changes in them.
 /// Values equal to the current ones are left out.
 pub fn plan(
     game: &GameInstance,
     ws: Option<&Workspace>,
     changes: &[Change],
 ) -> Result<(StreamEdits, Vec<DiffLine>)> {
-    let mut groups: BTreeMap<(usize, usize), (SimGroup, bool)> = BTreeMap::new();
+    let mut documents: BTreeMap<(usize, usize), (Document, bool)> = BTreeMap::new();
     let mut diff = Vec::new();
     for change in changes {
         let t = &change.tunable;
@@ -448,47 +674,58 @@ pub fn plan(
             t.check(value)
                 .map_err(|e| Error::InvalidArgument(format!("{}: {e}", t.label)))?;
         }
-        let at = locate(game, &t.resource)?;
-        let (group, touched) = match groups.entry(at) {
-            std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
-            std::collections::btree_map::Entry::Vacant(e) => {
-                e.insert((SimGroup::parse(&current(game, ws, at.0, at.1)?)?, false))
+        // Which objects of the tunable change: a copy may hold them elsewhere.
+        let mut places: Vec<usize> = Vec::with_capacity(change.values.len());
+        for (n, key) in std::iter::once(&t.resource).chain(&t.copies).enumerate() {
+            let at = match locate(game, key) {
+                Ok(at) => at,
+                // A game without a copy has nothing to keep in step.
+                Err(_) if n > 0 => continue,
+                Err(e) => return Err(e),
+            };
+            let (document, touched) = match documents.entry(at) {
+                std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    let data = current(game, ws, at.0, at.1)?;
+                    e.insert((Document::parse(key.type_id, &data)?, false))
+                }
+            };
+            let allowed = t.objects_of(document)?;
+            if n == 0 {
+                for &(object, _) in &change.values {
+                    let k = allowed.iter().position(|&a| a == object).ok_or_else(|| {
+                        Error::InvalidArgument(format!(
+                            "{}: object {object} is not one of its objects",
+                            t.id
+                        ))
+                    })?;
+                    places.push(k);
+                }
             }
-        };
-        let allowed = t.objects_in(group)?;
-        for &(object, value) in &change.values {
-            if !allowed.contains(&object) {
-                return Err(Error::InvalidArgument(format!(
-                    "{}: object {object} is not one of its objects",
-                    t.id
-                )));
-            }
-            let o = &group.objects[object];
-            let old = number(group.attr(o, t.class, t.attribute), t.kind).unwrap_or(f64::NAN);
-            let label = allowed
-                .iter()
-                .position(|&a| a == object)
-                .and_then(|k| t.object_names.get(k))
-                .cloned()
-                .unwrap_or_else(|| label_of(group, o));
-            if group.set_class_attr(object, t.class, t.attribute, Some(t.stored(value)))? {
-                *touched = true;
-                diff.push(DiffLine {
-                    id: t.id.clone(),
-                    label: t.label.clone(),
-                    object: label,
-                    old: t.format(old),
-                    new: t.format(value),
-                });
+            for (&k, &(_, value)) in places.iter().zip(&change.values) {
+                let object = allowed[k];
+                let old = t.get(document, object).unwrap_or(f64::NAN);
+                if t.put(document, object, value)? {
+                    *touched = true;
+                    if n == 0 {
+                        diff.push(DiffLine {
+                            id: t.id.clone(),
+                            label: t.label.clone(),
+                            object: t.label_at(document, Some(k), object),
+                            old: t.format(old),
+                            new: t.format(value),
+                        });
+                    }
+                }
             }
         }
     }
     let mut edits: BTreeMap<usize, Vec<ResourceEdit>> = BTreeMap::new();
-    for ((stream, resource), (group, touched)) in groups {
+    for ((stream, resource), (document, touched)) in documents {
         if touched {
             edits.entry(stream).or_default().push(ResourceEdit {
                 index: resource,
-                data: group.encode(),
+                data: document.encode()?,
                 storage: StorageChoice::Keep,
             });
         }
@@ -747,6 +984,20 @@ mod tests {
         assert!(parse(&row("").replace("Gun", "NoSuchClass")).is_err());
         assert!(parse(&row("").replace("simgroup:", "mesh:")).is_err());
         assert!(parse(&row("").replace("version = 1", "version = 9")).is_err());
+        assert!(parse(&row("").replace("\"simgroup\"", "\"lua\"")).is_err());
+        let trb = |attribute: u16| {
+            row("section = \"racket\"\nobjects = [\"115\"]\n")
+                .replace("\"simgroup\"", "\"trb\"")
+                .replace(":simgroup:", ":trb:")
+                .replace("attribute = 1", &format!("attribute = {attribute}"))
+        };
+        let t = &parse(&trb(8)).unwrap()[0];
+        assert_eq!((t.source, t.class), (Source::Trb(Section::Racket), 0));
+        assert_eq!(t.place(), "trb racket field 0x08");
+        assert!(parse(&trb(9)).is_err(), "between two fields");
+        assert!(parse(&trb(0x34)).is_err(), "behind the row");
+        assert!(parse(&trb(8).replace("racket", "bracket")).is_err());
+        assert!(parse(&trb(8).replace("[\"115\"]", "[]")).is_err());
         let twice = row("") + &row("").replace("version = 1\n", "");
         assert!(parse(&twice).is_err());
     }
@@ -784,6 +1035,74 @@ mod tests {
         };
         assert_eq!(f.format(0.1), "0.1");
         assert!(f.parse_value("NaN").is_err());
+    }
+
+    /// Incomes and prices: the strategy table and the score document of the
+    /// miniature game, one operation for both.
+    #[test]
+    fn incomes_and_prices_are_read_and_recorded() {
+        use crate::testing;
+        let (dir, _) = fake_game();
+        testing::write_extra_streams(dir.path()).unwrap();
+        testing::write_tunable_globals(dir.path()).unwrap();
+        let game = GameInstance::open(dir.path()).unwrap();
+        let mut ws = Workspace::for_game(&game, Some(&dir.path().join("ws"))).unwrap();
+        let sets = [
+            ("economy.venue_115.income", Some(5000.0), None),
+            ("economy.venue_015.income", None, Some(2.0)),
+            ("economy.price.heart_1", Some(17.0), None),
+        ]
+        .map(|(id, value, multiply)| SetTunable {
+            id: id.into(),
+            value,
+            multiply,
+        });
+        let (diff, label) = set(&game, &mut ws, &sets).unwrap();
+        let lines: Vec<(&str, &str)> = diff
+            .iter()
+            .map(|d| (d.old.as_str(), d.new.as_str()))
+            .collect();
+        assert_eq!(lines, [("550", "5000"), ("340", "680"), ("1000", "17")]);
+        assert_eq!(diff[0].object, "Sweet Life Bakery (115)");
+        assert!(label.is_some());
+        assert_eq!(ws.operations().len(), 1);
+
+        let now = |id: &str| {
+            by_id(id)
+                .unwrap()
+                .read(&game, Some(&ws))
+                .unwrap()
+                .distinct()
+        };
+        assert_eq!(now("economy.venue_115.income"), [5000.0]);
+        assert_eq!(now("economy.price.heart_1"), [17.0]);
+        assert_eq!(now("economy.price.police_bribe"), [250.0]);
+        let price = by_id("economy.price.heart_1").unwrap();
+        let (stream, resource) = locate(&game, &price.resource).unwrap();
+        let data = ws.current_data(&game, stream, resource).unwrap();
+        let document = ScoreDocument::parse(&data).unwrap();
+        let constant = |name: &str| {
+            document
+                .variable(document.index_of(name).unwrap())
+                .unwrap()
+                .constant
+        };
+        assert!(constant("SCORE_UPGRADE_COST_HEART_LEVEL_1"));
+        assert!(!constant("POLICE_BRIBE_AMOUNT_COST"));
+
+        let list: Vec<&Tunable> = gf2().iter().collect();
+        let all = read_all(&game, Some(&ws), &list);
+        assert_eq!(all.len(), list.len());
+        for (t, reading) in list.iter().zip(all) {
+            assert_eq!(reading.ok(), t.read(&game, Some(&ws)).ok(), "{}", t.id);
+        }
+        // A racket the table does not have.
+        assert!(
+            by_id("economy.venue_114.income")
+                .unwrap()
+                .read(&game, None)
+                .is_err()
+        );
     }
 
     /// GUID of the object of the sample SimGroup.

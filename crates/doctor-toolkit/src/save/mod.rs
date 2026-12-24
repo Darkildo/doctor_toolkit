@@ -26,6 +26,7 @@
 //! A chunk belongs to one "persistable" object of the game; its id is a
 //! constant of the code. [`CHUNKS`] lists the 25 ids found in saves.
 
+pub mod snapshot;
 pub mod view;
 
 use std::path::Path;

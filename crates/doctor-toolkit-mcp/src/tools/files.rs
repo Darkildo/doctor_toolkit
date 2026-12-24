@@ -16,7 +16,9 @@ use doctor_toolkit::level::world_grid;
 use doctor_toolkit::navigation::unpack::{self, PackOptions, UnpackOptions};
 use doctor_toolkit::project::{self, NewProject, Project, PullOptions};
 use doctor_toolkit::resource::names::type_tags;
-use doctor_toolkit::workspace::{RebaseOutcome, RebaseRequest, Stale, Workspace};
+use doctor_toolkit::workspace::{
+    RebaseOutcome, RebaseRequest, ResourceKey, Stale, Workspace, remove,
+};
 
 use super::edit::finish;
 use super::{Output, clamp};
@@ -115,6 +117,13 @@ pub struct RevertParams {
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct RemoveResourcesParams {
+    /// Whole keys of the resources, `stream:type:id.id.id.id`, as `search`
+    /// and `resource_info` give them.
+    pub keys: Vec<String>,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct RebaseParams {
     /// Only list the changes made on other data than the game gives now;
     /// nothing is recorded.
@@ -136,7 +145,25 @@ pub struct RebaseParams {
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
-pub struct RestoreOriginalsParams {}
+pub struct RestoreOriginalsParams {
+    /// What to do with files another program changed since the toolkit
+    /// backed them up (a game updated or installed again). Without it they
+    /// are left and listed in `not_restored`. Ask the user before the others.
+    #[serde(default)]
+    pub changed: ChangedFiles,
+}
+
+#[derive(Debug, Clone, Copy, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ChangedFiles {
+    /// Left as they are.
+    #[default]
+    Leave,
+    /// Taken as the new originals; the earlier backups are kept aside.
+    Accept,
+    /// Replaced by the backups; the changed files are kept aside.
+    Replace,
+}
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ZoneCellsParams {
@@ -466,6 +493,46 @@ pub fn revert(kit: &Toolkit, p: RevertParams) -> ToolResult<Output> {
     )
 }
 
+pub fn remove_resources(kit: &Toolkit, p: RemoveResourcesParams) -> ToolResult<Output> {
+    if p.keys.is_empty() {
+        return fail("give `keys`: the resources to take out of the game");
+    }
+    let keys = p
+        .keys
+        .iter()
+        .map(|k| k.parse::<ResourceKey>())
+        .collect::<Result<Vec<_>, _>>()?;
+    let label = match keys.as_slice() {
+        [key] => format!("Remove {key}"),
+        _ => format!("Remove {} resources", keys.len()),
+    };
+    let mut access = kit.write_workspace("remove_resources: take resources out of the game")?;
+    let ws = &mut access.ws;
+    let since = ws.head();
+    ws.remove_resources(&kit.game, &label, &keys)?;
+    // With the other halves of meshes and textures.
+    let removed: Vec<String> = ws.operations()[since..ws.head()]
+        .iter()
+        .flat_map(|o| &o.edits)
+        .map(|e| e.key.to_string())
+        .collect();
+    let warnings: Vec<String> = remove::users(kit.index(), &keys)
+        .iter()
+        .map(remove::User::describe)
+        .collect();
+    finish(
+        ws,
+        since,
+        &label,
+        json!({
+            "removed": removed,
+            "warnings": warnings,
+            "note": "only references the toolkit reads are looked for; what the game does \
+                     without a resource something names is not known for every type: try it",
+        }),
+    )
+}
+
 /// The project whose changes the workspace of the server holds: the one
 /// the server was started with, or the one the folder of the workspace
 /// belongs to. Its own mod, written into the game, is not what its edits
@@ -599,19 +666,47 @@ pub fn rebase(kit: &Toolkit, p: RebaseParams) -> ToolResult<Output> {
     )
 }
 
-pub fn restore_originals(kit: &Toolkit, _: RestoreOriginalsParams) -> ToolResult<Output> {
+pub fn restore_originals(kit: &Toolkit, p: RestoreOriginalsParams) -> ToolResult<Output> {
+    use doctor_toolkit::restore::{self, Changed, LeftKind};
     super::play::refuse_while_running(kit)?;
     // Under the lock of the workspace: nothing applies while files go back.
     let access = kit.write_workspace("restore_originals: put every original game file back")?;
-    let report = doctor_toolkit::workspace::restore::restore_originals(&kit.game)?;
+    let changed = match p.changed {
+        ChangedFiles::Leave => Changed::Leave,
+        ChangedFiles::Accept => Changed::Accept,
+        ChangedFiles::Replace => Changed::Replace,
+    };
+    let done = restore::everything(&kit.game, changed)?;
+    let left = done.left.iter().map(|left| {
+        json!({
+            "what": left.what,
+            "why": match left.kind {
+                LeftKind::Changed => "changed by another program since it was backed up: ask \
+                                      the user, then call again with `changed`",
+                LeftKind::OldToolkit => "changed by the old toolkit, no backup of its own",
+                LeftKind::Failed => "failed",
+                LeftKind::Running => "the game is running",
+            },
+        })
+    });
+    let left: Vec<_> = left.collect();
     Ok(Output::Json(json!({
-        "files": report.restored.len(),
-        "restored": report.restored,
-        "removed": report.removed,
-        "warnings": report.warnings,
+        "files": done.files.restored.len(),
+        "restored": done.files.restored,
+        "removed": done.files.removed,
+        "other_files_removed": done.others,
+        "accepted_as_originals": done.accepted,
+        "earlier_originals_in": done.kept_in,
+        "not_restored": left,
+        "warnings": done.files.warnings,
         "changes_kept_in_workspace": access.ws.len(),
-        "note": "every file the toolkit changed is as in its backup; the edits stay in the \
-                 workspace, pending (`apply` writes them again)",
+        "note": match done.is_whole() {
+            true => "every file the toolkit changed is the original; the edits stay in the \
+                     workspace, pending (`apply` writes them again)",
+            false => "not everything is the original: see `not_restored` and `warnings`; the \
+                      edits stay in the workspace, pending",
+        },
+        "not_touched": restore::NOT_TOUCHED,
     })))
 }
 

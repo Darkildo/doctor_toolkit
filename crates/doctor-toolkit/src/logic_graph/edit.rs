@@ -487,3 +487,122 @@ pub fn fresh_message(graph: &LogicGraph, base: &str) -> String {
         .find(|name| graph.message(name).is_none())
         .expect("some name is free")
 }
+
+/// A pin of an object, by the name the graph gives it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinAt {
+    pub group: Location,
+    pub object: usize,
+    pub pin: String,
+}
+
+/// What [`wire`] did.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Wired {
+    /// The attributes set; none when there was nothing to do.
+    pub changes: Vec<Change>,
+    /// The other wires a cut took with it, in words.
+    pub also_lost: Option<String>,
+}
+
+/// Connects two pins (`cut` is `None`) or cuts the wire between them, as one
+/// undoable operation: what the command line, the MCP server and Python do
+/// with two names of pins. `cut` is `Some(force)`: without force a cut that
+/// would take other wires of the message with it is an error that names
+/// them.
+pub fn wire(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    from: &PinAt,
+    to: &PinAt,
+    cut: Option<bool>,
+) -> Result<Wired> {
+    let bad = Error::InvalidArgument;
+    let mut groups = vec![from.group];
+    if to.group != from.group {
+        groups.push(to.group);
+    }
+    let (loaded, errors) = super::scope::load(game, Some(ws), &groups);
+    if let Some((_, e)) = errors.into_iter().next() {
+        return Err(e);
+    }
+    let mut builder = super::GraphBuilder::new(LogicSchema::gf2());
+    for g in &loaded {
+        builder.add_group(g.location, &g.stream, &g.group);
+    }
+    let mut graph = builder.build(super::BuildOptions {
+        hub_threshold: 0,
+        keep_unwired: true,
+        ..super::BuildOptions::default()
+    });
+    if cut.is_some() {
+        // Who else sends and hears the message in the rest of the game.
+        graph.annotate(&super::MessageIndex::build(game, index, Some(ws)));
+    }
+    let find = |at: &PinAt| -> Result<PinRef> {
+        let node = graph
+            .node_of(at.group, at.object)
+            .ok_or_else(|| bad(format!("no object {} in that SimGroup", at.object)))?;
+        let pins = &graph.nodes[node].pins;
+        let pin = pins.iter().position(|p| p.name == at.pin).ok_or_else(|| {
+            let names: Vec<&str> = pins.iter().map(|p| p.name.as_str()).collect();
+            bad(format!(
+                "{} has no pin `{}`; pins: {}",
+                graph.nodes[node].class_name,
+                at.pin,
+                names.join(", ")
+            ))
+        })?;
+        Ok(PinRef { node, pin })
+    };
+    let (a, b) = (find(from)?, find(to)?);
+    let mut also = None;
+    let changes = match cut {
+        None => plan_connect(&graph, a, b, || {
+            let base = format!("dtk_{}_{}", graph.nodes[a.node].class_name, from.pin);
+            fresh_message(&graph, &base)
+        })?,
+        Some(force) => {
+            let wire = graph
+                .wires
+                .iter()
+                .position(|w| w.from == a && w.to == b)
+                .ok_or_else(|| bad("no wire between these pins".into()))?;
+            let changes = plan_disconnect(&graph, wire)?;
+            let lost = also_lost(&graph, wire, &changes);
+            if lost.count() > 0 {
+                let what = format!(
+                    "{} other wire(s) of the message ({})",
+                    lost.count(),
+                    describe_lost(&graph, &lost)
+                );
+                if !force {
+                    return Err(bad(format!(
+                        "disconnecting clears the {} and takes {what} with it, as a wire is only \
+                         a shared message name; use `force` to do that, or give one of the ends \
+                         a message of its own first",
+                        if lost.clears_sender {
+                            "sender"
+                        } else {
+                            "listener"
+                        }
+                    )));
+                }
+                also = Some(what);
+            }
+            changes
+        }
+    };
+    if !changes.is_empty() {
+        let label = match cut {
+            None => "Connect logic",
+            Some(_) => "Disconnect logic",
+        };
+        apply(game, index, ws, &changes, label)?;
+    }
+    Ok(Wired {
+        changes,
+        also_lost: also,
+    })
+}

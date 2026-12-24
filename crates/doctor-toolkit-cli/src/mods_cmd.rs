@@ -16,6 +16,8 @@ use doctor_toolkit::mods::{
 };
 use doctor_toolkit::workspace::{ApplyReport, ResourceKey, StreamAction, Workspace};
 
+use crate::reconcile_cmd::{self, CompareArgs, ReconcileArgs};
+
 /// Metadata of a mod being built.
 #[derive(Args)]
 pub struct MetaArgs {
@@ -300,6 +302,13 @@ pub enum ModsCommand {
         #[arg(long)]
         all: bool,
     },
+    /// Compare what two installed mods do to the resources both change,
+    /// field by field
+    Compare(CompareArgs),
+    /// Make a mod that settles what two installed mods disagree about: it
+    /// depends on both and gives each disputed place the side you choose.
+    /// Without `--output` and `--install`, lists the disputed places
+    Reconcile(ReconcileArgs),
     /// Check that the enabled mods fit the game files
     Check { game_dir: PathBuf },
     /// Compare the enabled mods with the game files
@@ -559,19 +568,42 @@ pub fn run(command: ModsCommand) -> Result<()> {
                     conflict.key,
                     conflict.mods.join(", "),
                     conflict.winner(),
-                    if conflict.same_data {
-                        " (same data)"
+                    if let Some(patch) = &conflict.settled_by {
+                        format!(" (settled by {patch})")
+                    } else if conflict.winner_removes() {
+                        " (it removes the resource)".to_owned()
+                    } else if !conflict.removed_by.is_empty() {
+                        format!(" ({} removes the resource)", conflict.removed_by.join(", "))
+                    } else if conflict.same_data {
+                        " (same data)".to_owned()
                     } else if conflict.patch {
-                        " (a patch on top of the others)"
+                        " (a patch on top of the others)".to_owned()
                     } else if !conflict.elements.is_empty() {
-                        " (the mods merge; set by both:)"
+                        " (the mods merge; set by both:)".to_owned()
                     } else {
-                        ""
+                        String::new()
                     }
                 );
                 for element in &conflict.elements {
                     out!("    {element}");
                 }
+            }
+            if conflicts.iter().any(|c| !c.patch && !c.same_data) {
+                out!(
+                    "`mods compare GAME A B` shows two mods field by field, `mods reconcile` \
+                     makes a patch for them"
+                );
+            }
+            Ok(())
+        }
+        ModsCommand::Compare(args) => {
+            let (game, mods) = open(&args.game_dir)?;
+            reconcile_cmd::compare(&game, &mods, &args)
+        }
+        ModsCommand::Reconcile(args) => {
+            let (game, mut mods) = open(&args.game_dir)?;
+            if reconcile_cmd::reconcile(&game, &mut mods, &args)?.is_some() {
+                hint_apply(&game, &mods)?;
             }
             Ok(())
         }
@@ -1080,6 +1112,10 @@ fn info(file: &Path, resources: bool) -> Result<()> {
                 );
                 continue;
             }
+            if r.removed {
+                out!("  {}  removes the resource  {}", r.key, r.label);
+                continue;
+            }
             match &r.added {
                 Some(added) => out!(
                     "  {}  added, {} byte(s){}  {}",
@@ -1177,7 +1213,7 @@ fn adds_note(added: usize, new_streams: usize) -> String {
     note
 }
 
-fn print_install(report: &InstallReport) {
+pub(crate) fn print_install(report: &InstallReport) {
     let adds = adds_note(report.added, report.new_streams);
     match &report.replaced_version {
         Some(old) => out!(

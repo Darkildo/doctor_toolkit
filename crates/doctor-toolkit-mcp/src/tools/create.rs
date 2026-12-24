@@ -189,9 +189,11 @@ pub struct ImportModelParams {
     /// model shares materials and textures with the template.
     #[serde(default)]
     pub stream: Option<String>,
-    /// Also build collision from the imported geometry: `mesh` (triangles,
-    /// static), `hull` (convex hull) or `box`. The template must be a
-    /// metamodel with a collision part.
+    /// Also build collision from the imported geometry: `mesh` (every
+    /// triangle, static), `simple` (at most 500 triangles), `parts` (up to 16
+    /// convex pieces), `hull` (one convex hull) or `box`. The template must be
+    /// a metamodel with a collision part. Objects of the file named
+    /// `...@collision` or `UCX_...` are collision without it.
     #[serde(default)]
     pub collision: Option<String>,
     /// Vertex format of every draw record (0–12) instead of the template's.
@@ -214,6 +216,23 @@ pub struct ImportModelParams {
     /// lists the states with their conditions and meshes (`states`).
     #[serde(default)]
     pub states: Option<String>,
+    /// What an object of the file is for, before what its name says, as
+    /// `object=tag`: a state name, `intact`, `destroyed`, `lod1` (the first
+    /// far model), `collision`, `skip`, `intact#2` (the second mesh of a
+    /// state). Names in the file do the same: `wreck@destroyed`. Objects
+    /// without one go to the states of `states`. The answer lists what went
+    /// where (`objects`); `export` of a metamodel writes these names.
+    #[serde(default)]
+    pub objects: Vec<String>,
+    /// Axes, scale, turn and origin of the file's model; the answer gives
+    /// its size next to the template's (`sizes`), with a scale when the
+    /// units look wrong.
+    #[serde(default)]
+    pub placement: Option<doctor_toolkit::import::placement::Placement>,
+    /// Materials made from scratch with a shader of the game instead of a
+    /// copy of the template's material (`material_shaders` lists the shaders).
+    #[serde(default)]
+    pub materials: Vec<doctor_toolkit::import::materials::MaterialChoice>,
     /// Float parameters of the new materials the import makes (it makes one
     /// for each material of the file with a texture of its own), by
     /// material name and parameter name: tint colours of new clothes,
@@ -232,9 +251,14 @@ pub struct ImportTextureParams {
     /// The texture: a resource key of its `tg4h` or `tg4d` (from `search`),
     /// or a one-result search query.
     pub texture: String,
-    /// The new image (an absolute path): .png or .dds. It is encoded in the
-    /// texture's format with mip levels.
+    /// The new image (an absolute path): .png, .dds, .tga, .webp, .bmp or
+    /// .jpg. It is encoded in the texture's format with mip levels, scaled to
+    /// sides that are powers of two; a DDS the game can use stays as it is.
     pub file: String,
+    /// Another format than the texture's, by what it is for: `color`,
+    /// `cutout` (holes), `alpha` (soft), `normal` or `mask`.
+    #[serde(default)]
+    pub purpose: Option<String>,
     /// Replace every copy of the texture: the `tg4h` with the same name
     /// hash in every stream of the game (a model's textures are copied into
     /// the streams that show it), as the Retexture wizard does. One
@@ -248,7 +272,8 @@ pub struct CollisionBuildParams {
     /// The metamodel whose collision is rebuilt: `<stream>#<resource>`, a
     /// resource key or a one-result query. It must have a collision part.
     pub metamodel: String,
-    /// `mesh` (default: triangles, static), `hull` or `box`.
+    /// `mesh` (default: every triangle, static), `simple` (at most 500
+    /// triangles), `parts` (up to 16 convex pieces), `hull` or `box`.
     #[serde(default)]
     pub kind: Option<String>,
     /// Geometry from a model file (an absolute path) [default: the first
@@ -319,7 +344,7 @@ pub(crate) fn game_resource(kit: &Toolkit, text: &str) -> ToolResult<Location> {
 fn collision_kind(text: Option<&str>) -> ToolResult<Option<CollisionKind>> {
     text.map(|k| {
         k.parse()
-            .map_err(|e| ToolError(format!("`collision`: {e} (mesh, hull or box)")))
+            .map_err(|e| ToolError(format!("`collision`: {e}")))
     })
     .transpose()
 }
@@ -756,6 +781,13 @@ pub fn import_model(kit: &Toolkit, p: ImportModelParams) -> ToolResult<Output> {
             this_stream_only: p.this_stream_only,
             keep_copies: Vec::new(),
             states: doctor_toolkit::import::states::StateChoice::parse(p.states.as_deref())?,
+            assign: p
+                .objects
+                .iter()
+                .map(|o| doctor_toolkit::import::objects::parse_assignment(o))
+                .collect::<doctor_toolkit::Result<_>>()?,
+            placement: p.placement.unwrap_or_default(),
+            materials: p.materials.clone(),
         },
     )?;
     if let Some(into) = &into {
@@ -810,17 +842,48 @@ pub fn import_model(kit: &Toolkit, p: ImportModelParams) -> ToolResult<Output> {
     finish(ws, since, &label, done)
 }
 
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+pub struct MaterialShadersParams {
+    /// Only this shader, with every parameter, its usual value and the
+    /// format of each map [default: all, with their maps only].
+    #[serde(default)]
+    pub shader: Option<String>,
+}
+
+pub fn material_shaders(p: &MaterialShadersParams) -> ToolResult<Output> {
+    use doctor_toolkit::resource::material_table::{find, kinds};
+    if let Some(shader) = &p.shader {
+        find(shader, None)?;
+        let found: Vec<_> = kinds()
+            .iter()
+            .filter(|k| k.shader.eq_ignore_ascii_case(shader.trim()))
+            .collect();
+        return Ok(Output::Json(json!({ "materials": found })));
+    }
+    let list: Vec<_> = kinds()
+        .iter()
+        .map(|k| {
+            let mut maps: Vec<&str> = k.maps().iter().map(|m| m.1.name()).collect();
+            maps.dedup();
+            json!({
+                "shader": k.shader,
+                "transparency": k.transparency,
+                "count": k.count,
+                "records": k.records,
+                "maps": maps,
+            })
+        })
+        .collect();
+    Ok(Output::Json(json!({ "materials": list })))
+}
+
 pub fn import_texture(kit: &Toolkit, p: ImportTextureParams) -> ToolResult<Output> {
     let path = input_file(&p.file)?;
-    let is_png = path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("png"));
-    let is_dds = path
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("dds"));
-    if !is_png && !is_dds {
-        return fail("the image must be a .png or .dds file");
-    }
+    let purpose = p
+        .purpose
+        .as_deref()
+        .map(str::parse::<doctor_toolkit::resource::picture::Purpose>)
+        .transpose()?;
     let at = game_resource(kit, &p.texture)?;
     let file = kit.game.open_stream(at.stream)?;
     let pair = texture::pairs(file.layout())
@@ -840,12 +903,12 @@ pub fn import_texture(kit: &Toolkit, p: ImportTextureParams) -> ToolResult<Outpu
             kit.resources(),
             before.name_hash,
             &image,
-            is_png,
+            purpose,
         )?;
         let label = last_label(ws);
         return finish(ws, since, &label, serde_json::to_value(&done)?);
     }
-    let after = ws.import_texture(&kit.game, at.stream, pair, &image, is_png)?;
+    let after = ws.import_texture_as(&kit.game, at.stream, pair, &image, purpose)?;
     let h = &after.header;
     let label = last_label(ws);
     finish(

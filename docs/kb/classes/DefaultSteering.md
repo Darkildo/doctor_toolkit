@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Класс `DefaultSteering`
 
@@ -15,7 +15,16 @@ updated: 2026-11-16
 - Хэш класса: `0x50ab9af2` — SDBM имени `DefaultSteering` в нижнем регистре.
 - Объектов этого класса в схеме графа логики нет: это пакет атрибутов базового класса или компонента.
 - Пакет этого класса есть у объектов классов (1): [AICarBehavior](AICarBehavior.md).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Руль машины.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x00546ECB`.
+- Обновление: не разобрано: описаны только чтение и смысл атрибутов
+- Когда срабатывает: Не срабатывает: это данные объекта.
 
 ## Атрибуты
 
@@ -23,8 +32,19 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | float | — | — | — | — | 7 |
-| 1 | int | — | — | — | — | 7 |
+| 0 | float | параметр | `max_steering_angle` | — | имя: exe | 7 |
+| 1 | int | параметр | `front_steers` | `Bool` | имя: exe, смысл: exe | 7 |
+| 2 | — | параметр | `rear_steers` | — | имя: exe | — |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `max_steering_angle` | float | — | Наибольший поворот колёс в градусах (код умножает на 0,0174533). Поле maxSteeringAngle класса hkpVehicleDefaultSteering (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00546ECB` | exe |
+| 1 | `front_steers` | bool | — | Поворачиваются передние колёса. Поле doesWheelSteer класса hkpVehicleDefaultSteering (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00546ECB` | exe |
+| 2 | `rear_steers` | bool | — | Поворачиваются задние колёса. Поле doesWheelSteer класса hkpVehicleDefaultSteering (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00546ECB` | exe |
 
 ## Подробнее
 

@@ -1,5 +1,6 @@
 //! `model-import`: a model file (glTF, FBX, OBJ, USD) into the game;
-//! `model-info`: what a model file holds.
+//! `model-info`: what a model file holds; `shaders`: what a material made
+//! from scratch can be.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -8,7 +9,10 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 
 use doctor_toolkit::game::{GameAssets, GameInstance};
+use doctor_toolkit::import::materials::MaterialChoice;
 use doctor_toolkit::import::model;
+use doctor_toolkit::import::objects::parse_assignment;
+use doctor_toolkit::import::placement::{Pivot, Placement, UpAxis, size_text};
 use doctor_toolkit::import::states::StateChoice;
 use doctor_toolkit::resource::hkx::collision::CollisionKind;
 use doctor_toolkit::resource::logic::TYPE_METAMODEL;
@@ -45,7 +49,9 @@ pub struct ModelImport {
     #[arg(long)]
     format: Option<u8>,
     /// Also build new collision from the imported geometry and point the
-    /// metamodel at it: `mesh` (triangles with MOPP), `hull` or `box`
+    /// metamodel at it: `mesh` (every triangle), `simple` (at most 500
+    /// triangles), `parts` (up to 16 convex pieces), `hull` or `box`. Objects
+    /// of the file named `...@collision` or `UCX_...` are collision without it
     #[arg(long, value_name = "KIND")]
     collision: Option<CollisionKind>,
     /// Replace the model only in this stream. By default every stream with
@@ -59,6 +65,34 @@ pub struct ModelImport {
     /// the output lists the states
     #[arg(long, value_name = "STATES", default_value = "auto")]
     states: StateChoice,
+    /// What an object of the file is for, before what its name says:
+    /// `wreck=destroyed`, `far=lod1`, `cage=collision`, `helper=skip`, a
+    /// state name, or `intact#2` for the second mesh of a state
+    /// (repeatable; names in the file do the same: `wreck@destroyed`)
+    #[arg(long = "object", value_name = "OBJECT=TAG")]
+    objects: Vec<String>,
+    /// The axis of the file that points up: `y` or `z`
+    #[arg(long, value_name = "AXIS", default_value = "y")]
+    up: UpAxis,
+    /// Turn the model about the vertical, degrees
+    #[arg(long, default_value_t = 0.0, allow_negative_numbers = true)]
+    turn: f32,
+    /// Size of the model against the file: 0.01 for a file in centimetres.
+    /// The output shows the size next to the game's model
+    #[arg(long, default_value_t = 1.0)]
+    scale: f32,
+    /// What becomes the origin: `file` (the origin of the file), `base` (the
+    /// middle of the bottom), `center`, or `model` (the bottom goes where the
+    /// replaced model has it)
+    #[arg(long, value_name = "POINT", default_value = "file")]
+    pivot: Pivot,
+    /// Make a material from scratch instead of copying the replaced model's:
+    /// `[MATERIAL=]SHADER[:opaque|cutout|blend][;PARAMETER=VALUE]...`, e.g.
+    /// `gf_building`, `auto` (by the maps of the file) or
+    /// `Wood=gf_basic:cutout;g_SpecularScale=0.1;base=@/tmp/wood.tga`
+    /// (repeatable; `shaders` lists them)
+    #[arg(long = "material", value_name = "SPEC", value_parser = MaterialChoice::parse)]
+    materials: Vec<MaterialChoice>,
     /// Print what would be done without recording anything
     #[arg(long)]
     dry_run: bool,
@@ -98,6 +132,18 @@ pub fn model_import(args: ModelImport) -> Result<()> {
             this_stream_only: args.this_stream_only,
             keep_copies: Vec::new(),
             states: args.states.clone(),
+            assign: args
+                .objects
+                .iter()
+                .map(|o| parse_assignment(o))
+                .collect::<doctor_toolkit::Result<_>>()?,
+            placement: Placement {
+                up: args.up,
+                turn: args.turn,
+                scale: args.scale,
+                pivot: args.pivot,
+            },
+            materials: args.materials.clone(),
         },
     )?;
     if let Some(to) = &args.to {
@@ -117,6 +163,27 @@ pub fn model_import(args: ModelImport) -> Result<()> {
                 p.triangles,
                 p.kind,
                 p.material
+            );
+        }
+        for o in &s.objects {
+            out!(
+                "  object {}{}: {}",
+                o.object,
+                o.tag.as_ref().map_or(String::new(), |t| format!(" ({t})")),
+                if o.collision {
+                    "collision".to_owned()
+                } else if o.meshes.is_empty() {
+                    "left out".to_owned()
+                } else {
+                    o.meshes.join(", ")
+                }
+            );
+        }
+        if let Some(sizes) = &s.sizes {
+            out!(
+                "  size {}, the game's model {}",
+                size_text(&sizes.new),
+                size_text(&sizes.old)
             );
         }
         out!("  draw records: {}", s.records);
@@ -166,10 +233,12 @@ pub fn model_import(args: ModelImport) -> Result<()> {
         for r in &s.retargeted {
             out!("  retarget {r}");
         }
-        if let Some(c) = &s.collision {
+        for c in s.collision.iter().chain(&s.more_collision) {
             out!(
-                "  collision: {:?}, {} triangles, {} MOPP bytes, {} bytes",
-                c.kind,
+                "  collision: {}{}, {} triangles, {} MOPP bytes, {} bytes",
+                c.kind.name(),
+                c.pieces
+                    .map_or(String::new(), |n| format!(" of {n} convex piece(s)")),
                 c.triangles,
                 c.mopp_bytes,
                 c.size
@@ -380,6 +449,114 @@ pub fn model_info(args: ModelInfo) -> Result<()> {
         );
     }
     for w in &scene.warnings {
+        out!("  warning: {w}");
+    }
+    Ok(())
+}
+
+/// `shaders`: the materials of the game an import can make from scratch.
+pub fn shaders(name: Option<&str>, json: bool) -> Result<()> {
+    use doctor_toolkit::resource::material_table::{self, KindValue, MaterialKind};
+
+    let wanted: Vec<&MaterialKind> = material_table::kinds()
+        .iter()
+        .filter(|k| name.is_none_or(|n| k.shader.eq_ignore_ascii_case(n)))
+        .collect();
+    if let Some(name) = name
+        && wanted.is_empty()
+    {
+        material_table::find(name, None)?;
+    }
+    if json {
+        out!("{}", serde_json::to_string_pretty(&wanted)?);
+        return Ok(());
+    }
+    for kind in wanted {
+        let maps = kind.maps();
+        out!(
+            "{} {}: {} material(s) of the game, {} record(s); maps: {}",
+            kind.shader,
+            kind.transparency.name(),
+            kind.count,
+            kind.records.join("/"),
+            maps.iter()
+                .map(|m| m.1.name())
+                .fold(Vec::new(), |mut all: Vec<&str>, m| {
+                    if !all.contains(&m) {
+                        all.push(m);
+                    }
+                    all
+                })
+                .join(", ")
+        );
+        if name.is_none() {
+            continue;
+        }
+        let mut seen: Vec<&str> = Vec::new();
+        for p in &kind.params {
+            if seen.contains(&p.name.as_str()) {
+                continue;
+            }
+            seen.push(&p.name);
+            match &p.value {
+                KindValue::Numbers(v) => out!(
+                    "  {} = {}",
+                    p.name,
+                    v.iter().map(f32::to_string).collect::<Vec<_>>().join(",")
+                ),
+                KindValue::Map {
+                    usage,
+                    format,
+                    srgb,
+                    default,
+                } => out!(
+                    "  {} : {} picture, {format}{}, without one the built-in `{default}`",
+                    p.name,
+                    usage.name(),
+                    if *srgb { " sRGB" } else { "" }
+                ),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `models --model`: one model as one file, a metamodel with every mesh
+/// under the name of its state, the way `model-import` takes it back.
+pub fn export_one(
+    game: &Arc<GameInstance>,
+    stream: usize,
+    model: &str,
+    output: &std::path::Path,
+    format: scene::ModelFormat,
+    assets: &mut dyn doctor_toolkit::export::gltf::AssetSource,
+) -> Result<()> {
+    let resource = find_model(game, stream, model)?;
+    let file = game.open_stream(stream)?;
+    let built = if file.layout().resources[resource].header.type_id == TYPE_METAMODEL {
+        doctor_toolkit::export::metamodel::metamodel_scene(game, None, stream, resource, assets)?
+    } else {
+        scene::game::model_scene(&mesh::load(&file, resource)?, assets)?
+    };
+    let has_name = output
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(format.extension()));
+    let path = if has_name {
+        output.to_owned()
+    } else {
+        let name = model.replace([':', '#', '/', '\\'], "_");
+        output.join(format!("{name}.{}", format.extension()))
+    };
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    scene::write_file(&built, &path, Some(format))
+        .with_context(|| format!("cannot write {}", path.display()))?;
+    out!("{} ({} part(s))", path.display(), built.parts.len());
+    for part in &built.parts {
+        out!("  {}", part.object);
+    }
+    for w in &built.warnings {
         out!("  warning: {w}");
     }
     Ok(())

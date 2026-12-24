@@ -17,6 +17,7 @@
 
 pub mod build;
 pub mod physics;
+mod zones;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -30,6 +31,8 @@ use crate::{Error, Result};
 use super::{Catalog, Level, LevelSource, Location, Lookup, Overrides, Scope};
 use build::{Area, Cache, Layer, Stats};
 use physics::{BodySize, Outcome, Owner, V3, World};
+
+pub use zones::{GroundMove, MAX_STREAMS, Under, middle, zone_streams};
 
 /// How far the ray of a pointer reaches, metres.
 pub const REACH: f32 = 2000.0;

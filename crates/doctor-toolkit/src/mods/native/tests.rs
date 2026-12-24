@@ -8,7 +8,7 @@ use crate::workspace::Workspace;
 use crate::workspace::tests::{LEVEL, MESH, edit, fake_game, snapshot, stream};
 
 /// The smallest thing [`check_module`] takes for a 32-bit DLL.
-fn dll(tag: &str) -> Vec<u8> {
+pub(in crate::mods) fn dll(tag: &str) -> Vec<u8> {
     let mut data = vec![0u8; 0x100];
     data[..2].copy_from_slice(b"MZ");
     data[0x3C] = 0x40;
@@ -19,7 +19,7 @@ fn dll(tag: &str) -> Vec<u8> {
     data
 }
 
-fn info(id: &str, version: &str, code: NativeBuild) -> ModInfo {
+pub(in crate::mods) fn info(id: &str, version: &str, code: NativeBuild) -> ModInfo {
     ModInfo {
         id: id.to_owned(),
         name: format!("Mod {id}"),
@@ -35,7 +35,7 @@ fn info(id: &str, version: &str, code: NativeBuild) -> ModInfo {
     }
 }
 
-fn code(modules: &[(&str, &str)], required: bool) -> NativeBuild {
+pub(in crate::mods) fn code(modules: &[(&str, &str)], required: bool) -> NativeBuild {
     NativeBuild {
         modules: modules
             .iter()
@@ -64,7 +64,7 @@ fn build(game: &GameInstance, dir: &Path, info: &ModInfo) -> PathBuf {
 }
 
 /// The files of the toolkit, in `dir`.
-fn host(dir: &Path) -> NativeHost {
+pub(in crate::mods) fn host(dir: &Path) -> NativeHost {
     let platform = dir.join(PLATFORM_FILE);
     let loader = dir.join(LOADER_BINARY);
     fs::write(&platform, dll("platform")).unwrap();
@@ -77,13 +77,13 @@ fn host(dir: &Path) -> NativeHost {
     }
 }
 
-fn open(game: &GameInstance, host: &NativeHost) -> ModManager {
+pub(in crate::mods) fn open(game: &GameInstance, host: &NativeHost) -> ModManager {
     let mut mods = ModManager::open(game).unwrap();
     mods.set_native_host(host.clone());
     mods
 }
 
-fn state(mods: &ModManager, id: &str) -> NativeState {
+pub(in crate::mods) fn state(mods: &ModManager, id: &str) -> NativeState {
     states(mods, mods.native_host())
         .unwrap()
         .into_iter()

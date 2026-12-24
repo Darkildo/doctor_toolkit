@@ -118,7 +118,8 @@ pub fn workspace_additions(ws: &Workspace) -> Additions {
 pub fn workspace_selection(game: &GameInstance, ws: &Workspace) -> Result<Selection> {
     let mut by_stream: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     let mut open: HashMap<usize, StreamFile> = HashMap::new();
-    for change in ws.changes().filter(|c| !c.is_added()) {
+    // A removed resource has no data to make a source of.
+    for change in ws.changes().filter(|c| !c.is_added() && !c.removed) {
         let Some(s) = game.find_stream(&change.key.stream) else {
             continue;
         };

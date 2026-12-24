@@ -14,6 +14,7 @@ use crate::export::gltf::AssetSource;
 use crate::game::{GameAssets, GameInstance, ResourceIndex};
 use crate::resource::material::TextureRole;
 use crate::resource::mesh::{self, TYPE_MESH};
+use crate::resource::picture::Purpose;
 use crate::resource::texture::{TYPE_TG4H, TexturePair, pair_of};
 use crate::workspace::Workspace;
 use crate::{Error, Result};
@@ -178,7 +179,9 @@ pub fn textures_of(
 }
 
 impl TextureUse {
-    /// Replaces the pixels of every copy with `image` (PNG or DDS), one
+    /// Replaces the pixels of every copy with `image` (a picture file of any
+    /// format [`crate::resource::picture`] reads; `purpose` gives the texture
+    /// another pixel format), one
     /// operation of the workspace per copy; the caller joins them
     /// ([`Workspace::squash`]). Returns the number of copies replaced.
     pub fn replace(
@@ -186,11 +189,11 @@ impl TextureUse {
         game: &GameInstance,
         ws: &mut Workspace,
         image: &[u8],
-        is_png: bool,
+        purpose: Option<Purpose>,
     ) -> Result<usize> {
         let pairs = self.pairs(game)?;
         for &(stream, pair) in &pairs {
-            ws.import_texture(game, stream, pair, image, is_png)?;
+            ws.import_texture_as(game, stream, pair, image, purpose)?;
         }
         Ok(pairs.len())
     }
@@ -212,14 +215,14 @@ pub struct Replaced {
 
 /// Replaces the pixels of every copy of the texture with name hash `hash`
 /// (every `tg4h` of the game with that id) with `image`, as one undoable
-/// operation. What the Retexture wizard does for each texture it changes.
+/// operation; `purpose` as in [`TextureUse::replace`]. What the Retexture wizard does for each texture it changes.
 pub fn replace_all_copies(
     game: &GameInstance,
     ws: &mut Workspace,
     index: &ResourceIndex,
     hash: u32,
     image: &[u8],
-    is_png: bool,
+    purpose: Option<Purpose>,
 ) -> Result<Replaced> {
     let copies = texture_copies(index).remove(&hash).unwrap_or_default();
     if copies.is_empty() {
@@ -244,7 +247,9 @@ pub fn replace_all_copies(
             let file = game.open_stream(stream)?;
             crate::resource::texture::Texture::load(file.data(), file.layout(), pair)?.header
         };
-        let after = ws.import_texture(game, stream, pair, image, is_png)?.header;
+        let after = ws
+            .import_texture_as(game, stream, pair, image, purpose)?
+            .header;
         let name = game.streams()[stream].stream_name();
         match &mut out {
             Some(done) => done.streams.push(name),

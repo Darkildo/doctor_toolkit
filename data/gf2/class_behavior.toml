@@ -4050,7 +4050,7 @@ update = "нет: в конструкторе 0x00710910 и читателе 0x0
 fires = "По сообщениям атрибутов 0 и 1; каждый раз, не отписывается."
 open = [
   "Смысл битов 0x1000000 и 0x2000000 слова персонаж+0x1F54 (атрибут 25) и битов 0x200, 0x400 слова персонаж+0x1F5C (атрибут 28).",
-  "Смысл слова персонаж+0x1F98 (атрибут 26, маска из одного бита).",
+  "Смысл остальных чисел атрибута 26 (персонаж+0x1F98, маска из одного бита): 2 — «Talk», 1, 6, 11 и 13 не проверены.",
   "Где персонаж шлёт сообщения из переменных +0x1FF8, +0x20D0…+0x20F8, +0x1CC0…+0x1CD0 и из StandardDamageComponent +0x54, +0x5C: места отправки не читались, имена атрибутов 7–19 взяты из значений в файлах игры. Атрибуты 3, 4, 5 шлёт запись «переменных» диалога 0x23, 0x27, 0x24 (этап 75, docs/analysis/handing-out.md §7.3).",
   "В начале применения (0x00710260) не разобраны вызовы 0x007E3D30 (при игроке и ненулевом 0x00625050(0xC4BC3CE7, 0)) и 0x00898360 (семь вызовов 0x008982E0 для персонажа).",
   "Ветка атрибута 24: 0x008E5B20 выбирает реплику из объекта DynamicJobChatterFiles — прочитана поверхностно.",
@@ -4336,7 +4336,7 @@ i = 26
 name = "mask_index"
 kind = "int"
 field = "+0x104"
-does = "Номер n превращается в маску 1 << (n−1) (0 → 0, 0x0072D500); ненулевая маска пишется в персонаж+0x1F98. В файлах игры: 2, 13, 1, 11, 6. Что это за слово — не установлено, имя — догадка."
+does = "Номер n превращается в маску 1 << (n−1) (0 → 0, 0x0072D500); ненулевая маска пишется в персонаж+0x1F98. В файлах игры: 2, 13, 1, 11, 6. Что игрок делает с персонажем: у торговца игры без атрибута подсказка «E Extort», с 2 — «E Talk» (стенд, docs/analysis/game-bench.md §75); остальные числа не проверены, имя — догадка."
 addr = "0x0070FBD0"
 conf = "guess"
 
@@ -6595,3 +6595,1624 @@ field = "+0x54"
 does = "Номер проверки: 0 — флаг дополнения игрока; при любом другом значении объект всегда шлёт атрибут 1. В файлах игры 1 у двух объектов spawn_dlc_crew_jack_of_all_trades."
 addr = "0x00906860"
 conf = "exe"
+
+[class.DefaultEngine]
+status = "partial"
+reader = "0x00548D86"
+summary = "Двигатель машины: пакет заполняет hkpVehicleDefaultEngine. Крутящий момент растёт от min_rpm до opt_rpm и падает к max_rpm."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Не срабатывает: это данные объекта."
+open = [
+  "Влияние каждого из множителей сопротивления по отдельности в игре не измерялось.",
+]
+
+[[class.DefaultEngine.attr]]
+packet = "DefaultEngine"
+i = 0
+name = "clutch_slip_rpm"
+kind = "float"
+does = "Обороты, при которых сцепление проскальзывает (об/мин). Поле clutchSlipRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548D86"
+conf = "exe"
+
+[[class.DefaultEngine.attr]]
+packet = "DefaultEngine"
+i = 1
+name = "min_rpm"
+kind = "float"
+does = "Обороты холостого хода (об/мин). Поле minRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548D86"
+conf = "exe"
+
+[[class.DefaultEngine.attr]]
+packet = "DefaultEngine"
+i = 2
+name = "opt_rpm"
+kind = "float"
+does = "Обороты наибольшего крутящего момента (об/мин). Поле optRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548D86"
+conf = "exe"
+
+[[class.DefaultEngine.attr]]
+packet = "DefaultEngine"
+i = 3
+name = "max_rpm"
+kind = "float"
+does = "Предел оборотов (об/мин). Поле maxRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548D86"
+conf = "exe"
+
+[[class.DefaultEngine.attr]]
+packet = "DefaultEngine"
+i = 4
+name = "max_torque"
+kind = "float"
+does = "Наибольший крутящий момент (Н·м). Поле maxTorque класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548D86"
+conf = "exe"
+
+[[class.DefaultEngine.attr]]
+packet = "DefaultEngine"
+i = 5
+name = "torque_factor_at_min_rpm"
+kind = "float"
+does = "Доля max_torque на min_rpm. Поле torqueFactorAtMinRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548D86"
+conf = "exe"
+
+[[class.DefaultEngine.attr]]
+packet = "DefaultEngine"
+i = 6
+name = "torque_factor_at_max_rpm"
+kind = "float"
+does = "Доля max_torque на max_rpm. Поле torqueFactorAtMaxRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548D86"
+conf = "exe"
+
+[[class.DefaultEngine.attr]]
+packet = "DefaultEngine"
+i = 7
+name = "resistance_factor_at_min_rpm"
+kind = "float"
+does = "Сопротивление двигателя на min_rpm, доля max_torque. Поле resistanceFactorAtMinRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548D86"
+conf = "exe"
+
+[[class.DefaultEngine.attr]]
+packet = "DefaultEngine"
+i = 8
+name = "resistance_factor_at_opt_rpm"
+kind = "float"
+does = "Сопротивление двигателя на opt_rpm, доля max_torque. Поле resistanceFactorAtOptRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548D86"
+conf = "exe"
+
+[[class.DefaultEngine.attr]]
+packet = "DefaultEngine"
+i = 9
+name = "resistance_factor_at_max_rpm"
+kind = "float"
+does = "Сопротивление двигателя на max_rpm, доля max_torque. Поле resistanceFactorAtMaxRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548D86"
+conf = "exe"
+
+[class.DefaultTransmission]
+status = "partial"
+reader = "0x0054723D"
+summary = "Коробка передач машины: пакет заполняет hkpVehicleDefaultTransmission. Передач вперёд всегда четыре."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Не срабатывает: это данные объекта."
+open = []
+
+[[class.DefaultTransmission.attr]]
+packet = "DefaultTransmission"
+i = 0
+name = "downshift_rpm"
+kind = "float"
+does = "Ниже этих оборотов включается передача ниже (об/мин). Поле downshiftRPM класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x0054723D"
+conf = "exe"
+
+[[class.DefaultTransmission.attr]]
+packet = "DefaultTransmission"
+i = 1
+name = "upshift_rpm"
+kind = "float"
+does = "Выше этих оборотов включается передача выше (об/мин). Поле upshiftRPM класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x0054723D"
+conf = "exe"
+
+[[class.DefaultTransmission.attr]]
+packet = "DefaultTransmission"
+i = 2
+name = "clutch_delay"
+kind = "float"
+unit = "seconds"
+does = "Время переключения (с); в файлах игры не записан. Поле clutchDelayTime класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x0054723D"
+conf = "exe"
+
+[[class.DefaultTransmission.attr]]
+packet = "DefaultTransmission"
+i = 3
+name = "primary_ratio"
+kind = "float"
+does = "Передаточное число главной передачи: больше — сильнее тяга и ниже скорость. Поле primaryTransmissionRatio класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x0054723D"
+conf = "exe"
+
+[[class.DefaultTransmission.attr]]
+packet = "DefaultTransmission"
+i = 4
+name = "gear_1"
+kind = "float"
+does = "Передаточное число первой передачи. Поле gearsRatio[0] класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x0054723D"
+conf = "exe"
+
+[[class.DefaultTransmission.attr]]
+packet = "DefaultTransmission"
+i = 5
+name = "gear_2"
+kind = "float"
+does = "Передаточное число второй передачи. Поле gearsRatio[1] класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x0054723D"
+conf = "exe"
+
+[[class.DefaultTransmission.attr]]
+packet = "DefaultTransmission"
+i = 6
+name = "gear_3"
+kind = "float"
+does = "Передаточное число третьей передачи. Поле gearsRatio[2] класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x0054723D"
+conf = "exe"
+
+[[class.DefaultTransmission.attr]]
+packet = "DefaultTransmission"
+i = 7
+name = "gear_4"
+kind = "float"
+does = "Передаточное число четвёртой передачи. Поле gearsRatio[3] класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x0054723D"
+conf = "exe"
+
+[[class.DefaultTransmission.attr]]
+packet = "DefaultTransmission"
+i = 8
+name = "reverse_gear"
+kind = "float"
+does = "Передаточное число заднего хода. Поле reverseGearRatio класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x0054723D"
+conf = "exe"
+
+[[class.DefaultTransmission.attr]]
+packet = "DefaultTransmission"
+i = 9
+name = "rear_torque_share"
+kind = "float"
+does = "Доля момента на задние колёса, 0…1; передние получают остаток, между колёсами одной оси — поровну (wheelsTorqueRatio)."
+addr = "0x0054723D"
+conf = "exe"
+
+[class.DefaultChassis]
+status = "partial"
+reader = "0x005489D7"
+summary = "Масса машины."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Не срабатывает: это данные объекта."
+open = []
+
+[[class.DefaultChassis.attr]]
+packet = "DefaultChassis"
+i = 0
+name = "mass"
+kind = "float"
+field = "+0x370"
+does = "Масса кузова (кг): 0x005464CC отдаёт её телу Havok (0x009F3D60, setMass). В файлах игры 750 (спорткары), 1500, 2500 и 4500 (грузовики)."
+addr = "0x005464CC"
+conf = "exe"
+
+[class.DefaultBrake]
+status = "partial"
+reader = "0x00548458"
+summary = "Тормоза машины: пакет заполняет hkpVehicleDefaultBrake."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Не срабатывает: это данные объекта."
+open = []
+
+[[class.DefaultBrake.attr]]
+packet = "DefaultBrake"
+i = 0
+name = "front_brake_torque"
+kind = "float"
+does = "Наибольший тормозной момент передних колёс (Н·м). Поле maxBreakingTorque класса hkpVehicleDefaultBrake (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548458"
+conf = "exe"
+
+[[class.DefaultBrake.attr]]
+packet = "DefaultBrake"
+i = 1
+name = "rear_brake_torque"
+kind = "float"
+does = "Наибольший тормозной момент задних колёс (Н·м). Поле maxBreakingTorque класса hkpVehicleDefaultBrake (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548458"
+conf = "exe"
+
+[[class.DefaultBrake.attr]]
+packet = "DefaultBrake"
+i = 2
+name = "front_block_pedal"
+kind = "float"
+does = "С какого нажатия педали (0…1) передние колёса могут заблокироваться. Поле minPedalInputToBlock класса hkpVehicleDefaultBrake (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548458"
+conf = "exe"
+
+[[class.DefaultBrake.attr]]
+packet = "DefaultBrake"
+i = 3
+name = "rear_block_pedal"
+kind = "float"
+does = "С какого нажатия педали (0…1) задние колёса могут заблокироваться. Поле minPedalInputToBlock класса hkpVehicleDefaultBrake (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548458"
+conf = "exe"
+
+[[class.DefaultBrake.attr]]
+packet = "DefaultBrake"
+i = 4
+name = "block_time"
+kind = "float"
+unit = "seconds"
+does = "Сколько держать педаль до блокировки (с). Поле wheelsMinTimeToBlock класса hkpVehicleDefaultBrake (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548458"
+conf = "exe"
+
+[[class.DefaultBrake.attr]]
+packet = "DefaultBrake"
+i = 5
+name = "front_handbrake"
+kind = "bool"
+does = "Ручной тормоз действует на передние колёса. Поле isConnectedToHandbrake класса hkpVehicleDefaultBrake (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548458"
+conf = "exe"
+
+[[class.DefaultBrake.attr]]
+packet = "DefaultBrake"
+i = 6
+name = "rear_handbrake"
+kind = "bool"
+does = "Ручной тормоз действует на задние колёса. Поле isConnectedToHandbrake класса hkpVehicleDefaultBrake (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548458"
+conf = "exe"
+
+[class.DefaultSteering]
+status = "partial"
+reader = "0x00546ECB"
+summary = "Руль машины."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Не срабатывает: это данные объекта."
+open = []
+
+[[class.DefaultSteering.attr]]
+packet = "DefaultSteering"
+i = 0
+name = "max_steering_angle"
+kind = "float"
+does = "Наибольший поворот колёс в градусах (код умножает на 0,0174533). Поле maxSteeringAngle класса hkpVehicleDefaultSteering (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00546ECB"
+conf = "exe"
+
+[[class.DefaultSteering.attr]]
+packet = "DefaultSteering"
+i = 1
+name = "front_steers"
+kind = "bool"
+does = "Поворачиваются передние колёса. Поле doesWheelSteer класса hkpVehicleDefaultSteering (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00546ECB"
+conf = "exe"
+
+[[class.DefaultSteering.attr]]
+packet = "DefaultSteering"
+i = 2
+name = "rear_steers"
+kind = "bool"
+does = "Поворачиваются задние колёса. Поле doesWheelSteer класса hkpVehicleDefaultSteering (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00546ECB"
+conf = "exe"
+
+[class.DefaultSuspension]
+status = "partial"
+reader = "0x00546980"
+summary = "Подвеска машины."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Не срабатывает: это данные объекта."
+open = []
+
+[[class.DefaultSuspension.attr]]
+packet = "DefaultSuspension"
+i = 0
+name = "front_strength"
+kind = "float"
+does = "Жёсткость пружин передних колёс. Поле strength класса hkpVehicleDefaultSuspension (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00546980"
+conf = "exe"
+
+[[class.DefaultSuspension.attr]]
+packet = "DefaultSuspension"
+i = 1
+name = "rear_strength"
+kind = "float"
+does = "Жёсткость пружин задних колёс. Поле strength класса hkpVehicleDefaultSuspension (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00546980"
+conf = "exe"
+
+[[class.DefaultSuspension.attr]]
+packet = "DefaultSuspension"
+i = 2
+name = "front_damping_compression"
+kind = "float"
+does = "Гашение при сжатии, передние колёса. Поле dampingCompression класса hkpVehicleDefaultSuspension (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00546980"
+conf = "exe"
+
+[[class.DefaultSuspension.attr]]
+packet = "DefaultSuspension"
+i = 3
+name = "rear_damping_compression"
+kind = "float"
+does = "Гашение при сжатии, задние колёса. Поле dampingCompression класса hkpVehicleDefaultSuspension (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00546980"
+conf = "exe"
+
+[[class.DefaultSuspension.attr]]
+packet = "DefaultSuspension"
+i = 4
+name = "front_damping_relaxation"
+kind = "float"
+does = "Гашение при отбое, передние колёса. Поле dampingRelaxation класса hkpVehicleDefaultSuspension (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00546980"
+conf = "exe"
+
+[[class.DefaultSuspension.attr]]
+packet = "DefaultSuspension"
+i = 5
+name = "rear_damping_relaxation"
+kind = "float"
+does = "Гашение при отбое, задние колёса. Поле dampingRelaxation класса hkpVehicleDefaultSuspension (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00546980"
+conf = "exe"
+
+[class.DefaultAerodynamics]
+status = "partial"
+reader = "0x00548B56"
+summary = "Сопротивление воздуха, подъёмная сила и добавка к тяжести."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Не срабатывает: это данные объекта."
+open = []
+
+[[class.DefaultAerodynamics.attr]]
+packet = "DefaultAerodynamics"
+i = 0
+name = "air_density"
+kind = "float"
+does = "Плотность воздуха (кг/м³). Поле airDensity класса hkpVehicleDefaultAerodynamics (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548B56"
+conf = "exe"
+
+[[class.DefaultAerodynamics.attr]]
+packet = "DefaultAerodynamics"
+i = 1
+name = "frontal_area"
+kind = "float"
+does = "Лобовая площадь (м²). Поле frontalArea класса hkpVehicleDefaultAerodynamics (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548B56"
+conf = "exe"
+
+[[class.DefaultAerodynamics.attr]]
+packet = "DefaultAerodynamics"
+i = 2
+name = "drag_coefficient"
+kind = "float"
+does = "Коэффициент сопротивления воздуха. Поле dragCoefficient класса hkpVehicleDefaultAerodynamics (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548B56"
+conf = "exe"
+
+[[class.DefaultAerodynamics.attr]]
+packet = "DefaultAerodynamics"
+i = 3
+name = "lift_coefficient"
+kind = "float"
+does = "Коэффициент подъёмной силы; отрицательный прижимает машину к дороге. Поле liftCoefficient класса hkpVehicleDefaultAerodynamics (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548B56"
+conf = "exe"
+
+[[class.DefaultAerodynamics.attr]]
+packet = "DefaultAerodynamics"
+i = 4
+name = "extra_gravity"
+kind = "vec3"
+does = "Добавка к ускорению свободного падения (м/с²). Поле extraGravityws класса hkpVehicleDefaultAerodynamics (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548B56"
+conf = "exe"
+
+[class.DefaultWheels]
+status = "partial"
+reader = "0x005477FD"
+summary = "Колёса машины: размер и сцепление с дорогой."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Не срабатывает: это данные объекта."
+open = []
+
+[[class.DefaultWheels.attr]]
+packet = "DefaultWheels"
+i = 0
+name = "radius"
+kind = "float"
+does = "Радиус колеса (м). Поле radius класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x005477FD"
+conf = "exe"
+
+[[class.DefaultWheels.attr]]
+packet = "DefaultWheels"
+i = 1
+name = "width"
+kind = "float"
+does = "Ширина колеса (м). Поле width класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x005477FD"
+conf = "exe"
+
+[[class.DefaultWheels.attr]]
+packet = "DefaultWheels"
+i = 2
+name = "mass"
+kind = "float"
+does = "Масса колеса (кг). Поле mass класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x005477FD"
+conf = "exe"
+
+[[class.DefaultWheels.attr]]
+packet = "DefaultWheels"
+i = 3
+name = "front_friction"
+kind = "float"
+does = "Трение передних колёс. Поле friction класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x005477FD"
+conf = "exe"
+
+[[class.DefaultWheels.attr]]
+packet = "DefaultWheels"
+i = 4
+name = "rear_friction"
+kind = "float"
+does = "Трение задних колёс. Поле friction класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x005477FD"
+conf = "exe"
+
+[[class.DefaultWheels.attr]]
+packet = "DefaultWheels"
+i = 5
+name = "front_viscosity_friction"
+kind = "float"
+does = "Вязкое трение передних колёс (больше — раньше срываются в скольжение). Поле viscosityFriction класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x005477FD"
+conf = "exe"
+
+[[class.DefaultWheels.attr]]
+packet = "DefaultWheels"
+i = 6
+name = "rear_viscosity_friction"
+kind = "float"
+does = "Вязкое трение задних колёс. Поле viscosityFriction класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x005477FD"
+conf = "exe"
+
+[[class.DefaultWheels.attr]]
+packet = "DefaultWheels"
+i = 7
+name = "front_max_friction"
+kind = "float"
+does = "Предел трения передних колёс. Поле maxFriction класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x005477FD"
+conf = "exe"
+
+[[class.DefaultWheels.attr]]
+packet = "DefaultWheels"
+i = 8
+name = "rear_max_friction"
+kind = "float"
+does = "Предел трения задних колёс. Поле maxFriction класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x005477FD"
+conf = "exe"
+
+[[class.DefaultWheels.attr]]
+packet = "DefaultWheels"
+i = 9
+name = "front_force_feedback"
+kind = "float"
+does = "Множитель отдачи на руль, передние колёса. Поле forceFeedbackMultiplier класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x005477FD"
+conf = "exe"
+
+[[class.DefaultWheels.attr]]
+packet = "DefaultWheels"
+i = 10
+name = "rear_force_feedback"
+kind = "float"
+does = "Множитель отдачи на руль, задние колёса. Поле forceFeedbackMultiplier класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x005477FD"
+conf = "exe"
+
+[class.AngularVelocityDamper]
+status = "partial"
+reader = "0x00548FDB"
+summary = "Гашение вращения кузова."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Не срабатывает: это данные объекта."
+open = []
+
+[[class.AngularVelocityDamper.attr]]
+packet = "AngularVelocityDamper"
+i = 0
+name = "normal_spin_damping"
+kind = "float"
+does = "Гашение вращения в обычной езде. Поле normalSpinDamping класса hkpVehicleDefaultVelocityDamper (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548FDB"
+conf = "exe"
+
+[[class.AngularVelocityDamper.attr]]
+packet = "AngularVelocityDamper"
+i = 1
+name = "collision_spin_damping"
+kind = "float"
+does = "Гашение вращения, когда машина вертится быстрее порога (после удара). Поле collisionSpinDamping класса hkpVehicleDefaultVelocityDamper (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548FDB"
+conf = "exe"
+
+[[class.AngularVelocityDamper.attr]]
+packet = "AngularVelocityDamper"
+i = 2
+name = "collision_threshold"
+kind = "float"
+does = "Порог угловой скорости (рад/с) между двумя видами гашения. Поле collisionThreshold класса hkpVehicleDefaultVelocityDamper (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x00548FDB"
+conf = "exe"
+
+[class.WheeledVehicle]
+status = "partial"
+reader = "0x0054601F"
+summary = "Общие свойства машины: центр тяжести, трение кузова, как колёса крутят кузов."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Не срабатывает: это данные объекта."
+open = [
+  "Атрибуты 11–25 читает второй читатель 0x005447B0; что они значат, не прочитано (в файлах 10, 20, 80, 60, 10, 600, 400).",
+]
+
+[[class.WheeledVehicle.attr]]
+packet = "WheeledVehicle"
+i = 0
+name = "override_center_of_mass"
+kind = "bool"
+does = "Центр тяжести берётся из атрибута 1, а не из формы коллизии."
+addr = "0x0054601F"
+conf = "exe"
+
+[[class.WheeledVehicle.attr]]
+packet = "WheeledVehicle"
+i = 1
+name = "center_of_mass"
+kind = "vec3"
+does = "Центр тяжести в осях машины (м)."
+addr = "0x0054601F"
+conf = "exe"
+
+[[class.WheeledVehicle.attr]]
+packet = "WheeledVehicle"
+i = 2
+name = "chassis_friction"
+kind = "float"
+does = "Трение кузова о другие тела."
+addr = "0x0054601F"
+conf = "exe"
+
+[[class.WheeledVehicle.attr]]
+packet = "WheeledVehicle"
+i = 3
+name = "chassis_restitution"
+kind = "float"
+does = "Упругость ударов кузова."
+addr = "0x0054601F"
+conf = "exe"
+
+[[class.WheeledVehicle.attr]]
+packet = "WheeledVehicle"
+i = 4
+name = "friction_equalizer"
+kind = "float"
+does = "Выравнивание трения между осями. Поле frictionEqualizer класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x0054601F"
+conf = "exe"
+
+[[class.WheeledVehicle.attr]]
+packet = "WheeledVehicle"
+i = 5
+name = "torque_roll_factor"
+kind = "float"
+does = "Сколько крена дают силы колёс. Поле torqueRollFactor класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x0054601F"
+conf = "exe"
+
+[[class.WheeledVehicle.attr]]
+packet = "WheeledVehicle"
+i = 6
+name = "torque_pitch_factor"
+kind = "float"
+does = "Сколько тангажа дают силы колёс. Поле torquePitchFactor класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x0054601F"
+conf = "exe"
+
+[[class.WheeledVehicle.attr]]
+packet = "WheeledVehicle"
+i = 7
+name = "torque_yaw_factor"
+kind = "float"
+does = "Сколько рыскания дают силы колёс. Поле torqueYawFactor класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x0054601F"
+conf = "exe"
+
+[[class.WheeledVehicle.attr]]
+packet = "WheeledVehicle"
+i = 8
+name = "extra_torque_factor"
+kind = "float"
+does = "Добавочный момент от руля. Поле extraTorqueFactor класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x0054601F"
+conf = "exe"
+
+[[class.WheeledVehicle.attr]]
+packet = "WheeledVehicle"
+i = 9
+name = "max_velocity_for_positional_friction"
+kind = "float"
+does = "До какой скорости (м/с) действует трение покоя. Поле maxVelocityForPositionalFriction класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x0054601F"
+conf = "exe"
+
+[[class.WheeledVehicle.attr]]
+packet = "WheeledVehicle"
+i = 10
+name = "normal_clipping_angle"
+kind = "float"
+does = "Косинус-порог наклона опоры под колесом. Поле normalClippingAngle класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe."
+addr = "0x0054601F"
+conf = "exe"
+
+[class.TrafficManager]
+status = "partial"
+reader = "0x0083C5D1"
+summary = "Общая часть менеджеров машин, припаркованных машин и пешеходов (CarTrafficManager, ParkedCarTrafficManager, PedTrafficManager): где, как часто и сколько их появляется вокруг игрока. Место берётся на загруженных графах своего типа (0x4, 0x10, 0x8; отбор 0x0083BE00)."
+update = "При каждом такте: число своих объектов сравнивается с пределом (0x0083C160), затем ищется место на ребре или в узле графа (0x0083D5A0, 0x0083DF00)."
+fires = "Не срабатывает."
+open = [
+  "Атрибуты 6 и 12 читаются, но их дальнейшее использование не найдено; атрибут 10 только ограничивается сверху атрибутом 11.",
+  "Биты 4 и 5 атрибута 14 не прочитаны; значение бит 1, 2, 9, 10 и 14–19 прочитано в коде, на стенде не проверено.",
+]
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 0
+name = "clear_half_size"
+kind = "float"
+field = "+0xD4"
+does = "Половина стороны свободного места, которое проверяется перед появлением (м)."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 1
+name = "spawn_min_hidden"
+kind = "float"
+field = "+0x58"
+does = "Ближе этого расстояния (м) не появляется никто, даже вне поля зрения."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 2
+name = "spawn_max_hidden"
+kind = "float"
+field = "+0x5C"
+does = "Дальше этого расстояния (м) никто не появляется вне поля зрения."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 3
+name = "spawn_min_visible"
+kind = "float"
+field = "+0x60"
+does = "Наименьшее расстояние (м) появления на виду у игрока."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 4
+name = "spawn_max_visible"
+kind = "float"
+field = "+0x64"
+does = "Наибольшее расстояние (м) появления на виду; видимые дальше √(x²+625) убираются."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 5
+name = "separation"
+kind = "float"
+field = "+0x68"
+does = "Наименьшее расстояние (м) между появляющимися (в поле — квадрат)."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 7
+name = "despawn_hidden"
+kind = "float"
+field = "+0x6C"
+does = "Дальше этого расстояния (м) невидимые убираются."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 8
+name = "spawn_delay_min"
+kind = "float"
+field = "+0x70"
+unit = "seconds"
+does = "Наименьшая пауза между появлениями (с)."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 9
+name = "spawn_delay_max"
+kind = "float"
+field = "+0x74"
+unit = "seconds"
+does = "Наибольшая пауза между появлениями (с)."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 10
+name = "count_min"
+kind = "int"
+field = "+0x78"
+does = "Нижнее число; код только не даёт ему быть больше атрибута 11. Район (DemographicRegion) пишет поверх."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 11
+name = "count_max"
+kind = "int"
+field = "+0x7C"
+does = "Предел числа своих объектов. Действует, только пока район (DemographicRegion) не задал своего: 0x0078D700 пишет поверх при смене района, дня и ночи."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 13
+name = "count_cut_by_speed"
+kind = "float"
+field = "+0x88"
+does = "На какую долю уменьшается предел, когда игрок едет быстро (растёт на первых 13,41 м/с сверх порога)."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 14
+name = "flags"
+kind = "flags"
+field = "+0xA8"
+does = "Бит 0 (1): после ухода объекта снова ждать паузу. Бит 1 (2): только узлы с битом 0 свойства 0x48043505. Бит 2 (4): не смотреть, виден ли игроку. Бит 3 (8): сам никого не создаёт. Бит 9 (512): предел делится на 4. Бит 10 (1024): появление вдоль рёбер, а не в узлах. Бит 14 (16384): не проверять, свободно ли место."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 15
+name = "list"
+kind = "guid"
+field = "+0xAC"
+does = "Список шаблонов VehicleList (у пешеходов — список людей). Район задаёт свой."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 16
+name = "disable_spawns"
+kind = "msg_in"
+does = "Перестать создавать."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 17
+name = "enable_spawns"
+kind = "msg_in"
+does = "Снова создавать."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[[class.TrafficManager.attr]]
+packet = "TrafficManager"
+i = 18
+name = "despawn_all"
+kind = "msg_in"
+does = "Убрать всех своих."
+addr = "0x0083C5D1"
+conf = "exe"
+
+[class.VehicleTrafficManager]
+status = "partial"
+reader = "0x0083F321"
+summary = "Добавка менеджеров машин: вид появившейся машины."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Не срабатывает: это данные объекта."
+open = [
+  "Что именно меняют атрибуты 1 и 2 (число параметра 0x555EEC2B у машины, 0x00875DC0), не установлено; похоже на грязь.",
+]
+
+[[class.VehicleTrafficManager.attr]]
+packet = "VehicleTrafficManager"
+i = 0
+name = "pre_damage_percent"
+kind = "float"
+does = "С какой вероятностью (%) машина появляется уже помятой: три случайных удара (0x00858CF0). Что это именно вмятины — предположение."
+addr = "0x0083F321"
+conf = "guess"
+
+[[class.VehicleTrafficManager.attr]]
+packet = "VehicleTrafficManager"
+i = 1
+name = "look_min"
+kind = "float"
+does = "Нижняя граница случайного числа, которое идёт в параметр внешности 0x555EEC2B."
+addr = "0x00875DC0"
+conf = "guess"
+
+[[class.VehicleTrafficManager.attr]]
+packet = "VehicleTrafficManager"
+i = 2
+name = "look_max"
+kind = "float"
+does = "Верхняя граница того же числа."
+addr = "0x00875DC0"
+conf = "guess"
+
+[class.VehicleList]
+status = "partial"
+reader = "0x0083FE31"
+summary = "До 13 шаблонов машин (AICarBehavior). Модель выбирается случайно, все заполненные ячейки равновероятны (0x0083FA70): повтор шаблона увеличивает его долю."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Не срабатывает: это данные объекта."
+open = []
+
+[[class.VehicleList.attr]]
+packet = "VehicleList"
+i = 0
+name = "car_1"
+kind = "guid"
+does = "Шаблон машины."
+addr = "0x0083FE31"
+conf = "exe"
+
+[[class.VehicleList.attr]]
+packet = "VehicleList"
+i = 1
+name = "car_2"
+kind = "guid"
+does = "Шаблон машины."
+addr = "0x0083FE31"
+conf = "exe"
+
+[[class.VehicleList.attr]]
+packet = "VehicleList"
+i = 2
+name = "car_3"
+kind = "guid"
+does = "Шаблон машины."
+addr = "0x0083FE31"
+conf = "exe"
+
+[[class.VehicleList.attr]]
+packet = "VehicleList"
+i = 3
+name = "car_4"
+kind = "guid"
+does = "Шаблон машины."
+addr = "0x0083FE31"
+conf = "exe"
+
+[[class.VehicleList.attr]]
+packet = "VehicleList"
+i = 4
+name = "car_5"
+kind = "guid"
+does = "Шаблон машины."
+addr = "0x0083FE31"
+conf = "exe"
+
+[[class.VehicleList.attr]]
+packet = "VehicleList"
+i = 5
+name = "car_6"
+kind = "guid"
+does = "Шаблон машины."
+addr = "0x0083FE31"
+conf = "exe"
+
+[[class.VehicleList.attr]]
+packet = "VehicleList"
+i = 6
+name = "car_7"
+kind = "guid"
+does = "Шаблон машины."
+addr = "0x0083FE31"
+conf = "exe"
+
+[[class.VehicleList.attr]]
+packet = "VehicleList"
+i = 7
+name = "car_8"
+kind = "guid"
+does = "Шаблон машины."
+addr = "0x0083FE31"
+conf = "exe"
+
+[[class.VehicleList.attr]]
+packet = "VehicleList"
+i = 8
+name = "car_9"
+kind = "guid"
+does = "Шаблон машины."
+addr = "0x0083FE31"
+conf = "exe"
+
+[[class.VehicleList.attr]]
+packet = "VehicleList"
+i = 9
+name = "car_10"
+kind = "guid"
+does = "Шаблон машины."
+addr = "0x0083FE31"
+conf = "exe"
+
+[[class.VehicleList.attr]]
+packet = "VehicleList"
+i = 10
+name = "car_11"
+kind = "guid"
+does = "Шаблон машины."
+addr = "0x0083FE31"
+conf = "exe"
+
+[[class.VehicleList.attr]]
+packet = "VehicleList"
+i = 11
+name = "car_12"
+kind = "guid"
+does = "Шаблон машины."
+addr = "0x0083FE31"
+conf = "exe"
+
+[[class.VehicleList.attr]]
+packet = "VehicleList"
+i = 12
+name = "car_13"
+kind = "guid"
+does = "Шаблон машины."
+addr = "0x0083FE31"
+conf = "exe"
+
+[class.WhiteboxCarList]
+status = "partial"
+reader = "0x0083FF60"
+summary = "До 20 шаблонов машин (AICarBehavior) для трафика района. Берётся случайная ячейка; если шаблон этой машины сейчас не готов, — следующая. Все заполненные ячейки равновероятны: повтор шаблона увеличивает его долю."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Не срабатывает: это данные объекта."
+open = [
+  "Что проверяет 0x008EFFA0 у шаблона, разобрано не до конца; похоже на готовность ресурсов машины.",
+]
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 0
+name = "car_1"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 1
+name = "car_2"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 2
+name = "car_3"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 3
+name = "car_4"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 4
+name = "car_5"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 5
+name = "car_6"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 6
+name = "car_7"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 7
+name = "car_8"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 8
+name = "car_9"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 9
+name = "car_10"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 10
+name = "car_11"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 11
+name = "car_12"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 12
+name = "car_13"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 13
+name = "car_14"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 14
+name = "car_15"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 15
+name = "car_16"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 16
+name = "car_17"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 17
+name = "car_18"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 18
+name = "car_19"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[[class.WhiteboxCarList.attr]]
+packet = "WhiteboxCarList"
+i = 19
+name = "car_20"
+kind = "guid"
+does = "Шаблон машины; пустая ячейка пропускается."
+addr = "0x00840160"
+conf = "exe"
+
+[class.DemographicRegion]
+status = "partial"
+reader = "0x0078D211"
+summary = "Кто ходит и ездит в районе: списки и числа людей и машин днём, ночью и в непогоду. 0x0078D700 пишет их в менеджеры трафика поверх их собственных атрибутов; −1 оставляет значение менеджера."
+update = "Набор: непогода, если она есть; иначе ночь до 8 и после 19 часов; иначе день (0x0078DC20)."
+fires = "При входе игрока в объём DemographicVolume и при смене набора."
+open = [
+  "Признак непогоды — поле +0xD8 объекта *0x0112AFF4; что это именно дождь, не проверено.",
+  "Смысл атрибута 2 как приоритета виден по сортировке списка районов (0x0078E590).",
+]
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 0
+name = "title"
+kind = "string"
+does = "Название района."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 1
+name = "city"
+kind = "hash"
+does = "Город (хэш имени)."
+addr = "0x0078D211"
+conf = "guess"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 2
+name = "priority"
+kind = "int"
+field = "+0x170"
+does = "Из районов, в которых стоит игрок, берётся первый по убыванию этого числа."
+addr = "0x0078E590"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 3
+name = "activated"
+kind = "msg_out"
+does = "Сообщение при включении района."
+addr = "0x0078D700"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 4
+name = "day_peds_list"
+kind = "guid"
+does = "Днём: список пешеходов (WeightedFilterList)."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 5
+name = "day_peds_min"
+kind = "int"
+does = "Днём: наименьшее число пешеходов."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 6
+name = "day_peds_max"
+kind = "int"
+does = "Днём: наибольшее число пешеходов."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 7
+name = "day_peds_spacing"
+kind = "float"
+does = "Днём: шаг мест появления пешеходов вдоль рёбер (м; 0 и меньше — 7,5)."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 8
+name = "day_cars_list"
+kind = "guid"
+does = "Днём: список машин (WhiteboxCarList)."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 9
+name = "day_cars_min"
+kind = "int"
+does = "Днём: нижнее число машин."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 10
+name = "day_cars_max"
+kind = "int"
+does = "Днём: предел числа машин трафика."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 11
+name = "day_parked_min"
+kind = "int"
+does = "Днём: нижнее число припаркованных машин."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 12
+name = "day_parked_max"
+kind = "int"
+does = "Днём: предел числа припаркованных машин."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 13
+name = "day_cars_flags"
+kind = "flags"
+does = "Днём: флаги машин; бит 0 (1): только по рёбрам, у которых в свойстве 0xEE654334 стоит бит со значением 4."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 14
+name = "day_cars_damage_percent"
+kind = "float"
+does = "Днём: вероятность помятой машины (%), как у VehicleTrafficManager 0."
+addr = "0x0078D211"
+conf = "guess"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 15
+name = "day_cars_look_min"
+kind = "float"
+does = "Днём: как VehicleTrafficManager 1."
+addr = "0x0078D211"
+conf = "guess"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 16
+name = "day_cars_look_max"
+kind = "float"
+does = "Днём: как VehicleTrafficManager 2."
+addr = "0x0078D211"
+conf = "guess"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 17
+name = "night_peds_list"
+kind = "guid"
+does = "Ночью: список пешеходов (WeightedFilterList)."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 18
+name = "night_peds_min"
+kind = "int"
+does = "Ночью: наименьшее число пешеходов."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 19
+name = "night_peds_max"
+kind = "int"
+does = "Ночью: наибольшее число пешеходов."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 20
+name = "night_peds_spacing"
+kind = "float"
+does = "Ночью: шаг мест появления пешеходов вдоль рёбер (м; 0 и меньше — 7,5)."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 21
+name = "night_cars_list"
+kind = "guid"
+does = "Ночью: список машин (WhiteboxCarList)."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 22
+name = "night_cars_min"
+kind = "int"
+does = "Ночью: нижнее число машин."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 23
+name = "night_cars_max"
+kind = "int"
+does = "Ночью: предел числа машин трафика."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 24
+name = "night_parked_min"
+kind = "int"
+does = "Ночью: нижнее число припаркованных машин."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 25
+name = "night_parked_max"
+kind = "int"
+does = "Ночью: предел числа припаркованных машин."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 26
+name = "night_cars_flags"
+kind = "flags"
+does = "Ночью: флаги машин; бит 0 (1): только по рёбрам, у которых в свойстве 0xEE654334 стоит бит со значением 4."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 27
+name = "night_cars_damage_percent"
+kind = "float"
+does = "Ночью: вероятность помятой машины (%), как у VehicleTrafficManager 0."
+addr = "0x0078D211"
+conf = "guess"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 28
+name = "night_cars_look_min"
+kind = "float"
+does = "Ночью: как VehicleTrafficManager 1."
+addr = "0x0078D211"
+conf = "guess"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 29
+name = "night_cars_look_max"
+kind = "float"
+does = "Ночью: как VehicleTrafficManager 2."
+addr = "0x0078D211"
+conf = "guess"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 30
+name = "weather_peds_list"
+kind = "guid"
+does = "В непогоду: список пешеходов (WeightedFilterList)."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 31
+name = "weather_peds_min"
+kind = "int"
+does = "В непогоду: наименьшее число пешеходов."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 32
+name = "weather_peds_max"
+kind = "int"
+does = "В непогоду: наибольшее число пешеходов."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 33
+name = "weather_peds_spacing"
+kind = "float"
+does = "В непогоду: шаг мест появления пешеходов вдоль рёбер (м; 0 и меньше — 7,5)."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 34
+name = "weather_cars_list"
+kind = "guid"
+does = "В непогоду: список машин (WhiteboxCarList)."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 35
+name = "weather_cars_min"
+kind = "int"
+does = "В непогоду: нижнее число машин."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 36
+name = "weather_cars_max"
+kind = "int"
+does = "В непогоду: предел числа машин трафика."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 37
+name = "weather_parked_min"
+kind = "int"
+does = "В непогоду: нижнее число припаркованных машин."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 38
+name = "weather_parked_max"
+kind = "int"
+does = "В непогоду: предел числа припаркованных машин."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 39
+name = "weather_cars_flags"
+kind = "flags"
+does = "В непогоду: флаги машин; бит 0 (1): только по рёбрам, у которых в свойстве 0xEE654334 стоит бит со значением 4."
+addr = "0x0078D211"
+conf = "exe"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 40
+name = "weather_cars_damage_percent"
+kind = "float"
+does = "В непогоду: вероятность помятой машины (%), как у VehicleTrafficManager 0."
+addr = "0x0078D211"
+conf = "guess"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 41
+name = "weather_cars_look_min"
+kind = "float"
+does = "В непогоду: как VehicleTrafficManager 1."
+addr = "0x0078D211"
+conf = "guess"
+
+[[class.DemographicRegion.attr]]
+packet = "DemographicRegion"
+i = 42
+name = "weather_cars_look_max"
+kind = "float"
+does = "В непогоду: как VehicleTrafficManager 2."
+addr = "0x0078D211"
+conf = "guess"

@@ -391,6 +391,29 @@ impl Package {
         if ui.button(tr("wizard.package.check_again")).clicked() {
             self.run_checks(app);
         }
+        // The whole check of the mod these changes make: in the Findings panel.
+        if ui
+            .add_enabled(
+                !app.findings.busy(),
+                egui::Button::new(tr("release.button")),
+            )
+            .on_hover_text(tr("release.button_hint"))
+            .clicked()
+        {
+            let preview = self
+                .preview
+                .as_ref()
+                .and_then(|path| std::fs::read(path).ok())
+                .and_then(|data| Preview::from_image(data).ok());
+            match self.full_info(app) {
+                Ok((info, _)) => app.release_check_of(crate::app::release::What::Workspace {
+                    info: Box::new(info),
+                    keys: self.keys(),
+                    preview,
+                }),
+                Err(error) => app.notify(Level::Error, error),
+            }
+        }
         let Some(c) = &self.checked else { return };
         for e in &c.errors {
             ui.colored_label(

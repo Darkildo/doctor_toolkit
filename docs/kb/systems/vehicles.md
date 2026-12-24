@@ -1,12 +1,12 @@
 ---
 type: system
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 23, 42, 58, 59, 60, 63]
-sources: ["docs/analysis/tunables.md §2 «Машины», §3", "docs/analysis/performance.md §6, §9, §10.7", "docs/analysis/queens.md §2, §7, §8", "docs/formats/navigation-graph.md §5", "docs/formats/mission-logic.md §2.3", "data/gf2/sim_classes.txt"]
+stages: [72, 23, 42, 58, 59, 60, 63, 89]
+sources: ["docs/analysis/tunables.md §2 «Машины», §3", "docs/analysis/performance.md §6, §9, §10.7", "docs/analysis/queens.md §2, §7, §8", "docs/formats/navigation-graph.md §4.1, §5", "docs/formats/mission-logic.md §2.3", "data/gf2/sim_classes.txt", "data/gf2/class_behavior.toml", "docs/analysis/game-bench.md §72"]
 tags: [vehicles, traffic, physics, tunables, navigation]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Транспорт и трафик
 
@@ -18,19 +18,22 @@ updated: 2026-11-16
 - Здоровье (`StandardDamageComponent` 0 = `CMD_SetInitialHealth`): спорткары 12500; седаны, такси, универсал 15000; muscle и полицейские машины 17500; фургоны и `thug60` 20000; `thug60_armored` 22500; пикапы 25000; автозаки (`police_wagon`, `truck_heavy_02_military`) 27500; тяжёлые грузовики 30000.
 - `VehicleDamageComponent` 14 — «насколько сильно машина получает урон» (probably): 0.6 спорткары, 0.55 седаны, 0.5 джип, 0.4 машины семей и фургоны, 0.3 пикапы, 0.2 автозаки, 0.1 бронированная машина семьи и тяжёлые грузовики. Бензовоз `truck_heavy_fuel` — 15000 и 0.1.
 - Машина семьи — `Family` 6 → `thug60`; улучшение `Armored Thug Car` (`UpgradeData` 11) → `thug60_armored`; полицейские машины — `CrimeDefinitions` 15 (см. [полиция](police.md)).
-- Пакеты физики с неназванными атрибутами: [DefaultTransmission](../classes/DefaultTransmission.md) (`e9613cc5`) — обороты 4000/6500 и передаточные числа 3.21/2.176/1.475/1.0; [DefaultEngine](../classes/DefaultEngine.md) (`50f03f03`) 4 (175–400); безымянный [`34f699a5`](../classes/class-34f699a5.md) 0 (750, 1500, 2500, 4500 — похоже на массу).
-- `CarTrafficManager` — по одному на город (`…\local`): `TrafficManager.11` = 10, 10 и 14 (похоже на число машин), `.3` = 60/95/105 и `.4` = 120/160 (радиусы появления и исчезновения), `.16`–`.18` — сообщения `cars_tm_disable_spawns`, `cars_tm_enable_spawns`, `cars_tm_despawn_all`.
+- Физика — готовая машина Havok: пакеты `DefaultEngine`, `DefaultTransmission`, `DefaultChassis` (масса), `DefaultBrake`, `DefaultSteering`, `DefaultSuspension`, `DefaultAerodynamics`, `DefaultWheels`, `AngularVelocityDamper` заполняют её части; смысл атрибутов — в заметках этих классов, [кто их читает](../exe/vehicle-physics.md). Массу, момент и передачи [проверили в езде](../experiments/vehicle-physics-drive.md); они есть в мастере «Изменить параметры игры».
+- Масса: спорткары 750, легковые 1500, фургоны и пикапы 2500, тяжёлые грузовики 4500 кг. Предел скорости задают обороты, передачи и радиус колеса, а не момент и масса.
+- Кого и сколько создавать вокруг игрока, решают менеджеры `CarTrafficManager`, `ParkedCarTrafficManager` и `PedTrafficManager` (по одному на город, `…\local`): расстояния появления и исчезновения, паузы, сообщения `cars_tm_disable_spawns`, `cars_tm_enable_spawns`, `cars_tm_despawn_all`. Адреса — [трафик](../exe/traffic.md).
+- Числа машин и списки моделей берутся из района — [DemographicRegion](../classes/DemographicRegion.md) (в `…\local` города и ещё около 104 в потоках районов): отдельно день, ночь (до 8 и после 19 часов) и непогода. Район пишет их поверх `TrafficManager.10`, `.11`, `.15`. Обычно 7 машин днём и 5 ночью. Чтобы машин стало больше, меняйте атрибуты 10 и 23 районов.
+- Модель — случайная ячейка [WhiteboxCarList](../classes/WhiteboxCarList.md) района (до 20 ссылок на шаблоны), все заполненные поровну; повтор увеличивает долю.
 - Опыт в Нью-Йорке: `cars_tm_disable_spawns` и `cars_tm_despawn_all` убрали 5 из 11 машин в 200 м (остальные 6 — припаркованные); на время кадра это почти не влияет.
-- Граф дорог — `graph` с типом `0x04` (машины, 91 граф) и `0x10` (парковка, 853); см. [навигационный граф](../engine/navigation-graph.md).
-- Материал коллизии решает, держит ли она машину: поверхность 11 (образец-дерево) — машина проваливается до днища, поверхность 18 (земля дока) — стоит (проверено в игре).
+- Граф дорог — `graph` с типом `0x04` (машины, 91 граф) и `0x10` (парковка, 853); машины появляются на его рёбрах и едут по ним, свойства рёбер — полосы, скорость, запреты; см. [навигационный граф](../engine/navigation-graph.md). Новый граф делает `graph-roads`; [машины по нему едут](../experiments/new-land-traffic.md).
+- Материал коллизии решает, держит ли она машину: поверхность 11 (образец-дерево) — машина проваливается до днища, поверхность 18 (земля дока) — стоит (проверено в игре). Одного материала мало: на площадке этапа 89 с поверхностью 18, но с метамоделью предмета машины проваливались; с метамоделью земли города — стоят ([опыт](../experiments/new-land-traffic.md)).
 - Наблюдение на стенде: машины задания (`AICarBehavior`) есть не в каждом запуске и уходят после смерти игрока.
 - Lua: `GetVehicleType`, `GetVehicleSpeed`, `GetVehicleHealth`, `GetVehicleSkidEnergy` и др. (звук машин).
 
 ## Что неизвестно
 
-- Скорость и масса машин: безымянные классы без имён атрибутов, в список параметров не включены.
-- Смысл `TrafficManager.*`: читатели не разобраны; правка `.11` (машины 28 и 4 вместо 14) число `AICarBehavior` у игрока не изменила.
-- Машинный граф для новой суши не сделан: машины трафика на остров мода не заезжают; инструментов для машинного графа нет.
+- Атрибуты `WheeledVehicle` 11–25, `VehicleTrafficManager` 1–2; безымянные пакеты `7f1d424f` и `55645e11`.
+- Полностью новая машина (своя модель) не собрана: [что для неё нужно](../questions/new-vehicle.md).
+- Как погоня и полиция выбирают дорогу: известно только, что они берут тот же тип графа и свой запрет на рёбрах.
 
 ## Подробнее
 

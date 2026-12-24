@@ -674,6 +674,18 @@ pub fn rebuild_with(
     replacements: &[Replacement],
     insertions: &[Insertion],
 ) -> Result<Vec<u8>> {
+    rebuild_without(data, layout, replacements, insertions, &[])
+}
+
+/// Like [`rebuild_with`], and leaves out the resources `removals` (by
+/// index). An insertion may be placed before a removed resource.
+pub fn rebuild_without(
+    data: &[u8],
+    layout: &StreamLayout,
+    replacements: &[Replacement],
+    insertions: &[Insertion],
+    removals: &[usize],
+) -> Result<Vec<u8>> {
     let count = layout.resources.len();
     let mut inserted: Vec<Vec<&Insertion>> = vec![Vec::new(); count + 1];
     for insertion in insertions {
@@ -700,12 +712,22 @@ pub fn rebuild_with(
         }
         *slot = Some(replacement);
     }
+    for &index in removals {
+        if index >= count || by_index[index].is_some() {
+            return Err(Error::InvalidArgument(format!(
+                "resource index {index} cannot be removed: out of range, or replaced"
+            )));
+        }
+    }
     let first_replaced = by_index.iter().position(Option::is_some);
     let first_inserted = inserted.iter().position(|list| !list.is_empty());
-    let first = match (first_replaced, first_inserted) {
-        (None, None) => return Ok(data.to_vec()),
-        (Some(a), Some(b)) => a.min(b),
-        (Some(a), None) | (None, Some(a)) => a,
+    let first_removed = removals.iter().min().copied();
+    let Some(first) = [first_replaced, first_inserted, first_removed]
+        .into_iter()
+        .flatten()
+        .min()
+    else {
+        return Ok(data.to_vec());
     };
 
     // Cut before the header of the first changed resource, and before a FILL
@@ -731,6 +753,9 @@ pub fn rebuild_with(
     for (index, resource) in layout.resources.iter().enumerate().skip(first) {
         for insertion in &inserted[index] {
             writer.push_resource(&insertion.header, insertion.data, insertion.storage)?;
+        }
+        if removals.contains(&index) {
+            continue;
         }
         match by_index[index] {
             Some(replacement) => {

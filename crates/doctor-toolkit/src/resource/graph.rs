@@ -33,6 +33,7 @@
 
 mod derive;
 mod edit;
+pub mod road;
 
 use serde::{Deserialize, Serialize};
 

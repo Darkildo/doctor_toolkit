@@ -168,7 +168,7 @@ impl<'a> Originals<'a> {
         path.is_file().then_some(path)
     }
 
-    fn stream(&mut self, name: &str) -> Result<Option<&StreamFile>> {
+    pub fn stream(&mut self, name: &str) -> Result<Option<&StreamFile>> {
         if self.open.as_ref().is_none_or(|(open, _)| open != name) {
             let stream = self.path(name).map(StreamFile::open).transpose()?;
             self.open = Some((name.to_owned(), stream));
@@ -539,3 +539,5 @@ impl FoldCache {
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod variables_tests;

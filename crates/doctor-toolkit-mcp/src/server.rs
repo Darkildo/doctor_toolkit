@@ -20,6 +20,8 @@ use crate::tools::{self, Output};
 
 mod cutscene;
 mod debug;
+mod dialogue;
+mod release;
 
 /// What the model is told when it connects (every server).
 pub const INSTRUCTIONS: &str = "\
@@ -41,7 +43,8 @@ mods shows the mod manager, integrity checks the game files against their origin
 cutscenes lists the in-engine cut-scenes and shows a shot: actors, commands, camera keys. \
 game_log reads the journal of the running game (prints, Lua errors, messages), crash_reports \
 the reports of its crashes, detect_games the copies of the game on this computer. \
-Without the game: logic_run runs the logic of a mission or a SimGroup, script_run tries a \
+Without the game: logic_run runs the logic of a mission or a SimGroup, mission_check looks a \
+mission over, script_run tries a \
 script, ground and walk_route answer from the collision of zones (what is under a point, where \
 a ray lands, whether a player walks from A to B); tunables lists game parameters, speech, mix \
 and animation_graph the sound and animation tables, zone_cells the world grid, save_info a \
@@ -60,19 +63,21 @@ project is changed.";
 
 /// Added with `--allow-edits`.
 const EDITS: &str = "\n\nEdits (--allow-edits): set_attribute, move_object, duplicate_object, \
-add_object, remove_object, edit_string, add_string, edit_script, graph_edit record edits in the \
-workspace only, never in the game files. New level areas: add_stream makes a stream, \
+add_object, remove_object, edit_string, add_string, edit_script, graph_edit, graph_roads \
+record edits in the workspace only, never in the game files. New level areas: add_stream makes a stream, \
 add_simgroup a SimGroup in it, import_model (with `name`, `stream`, `collision`) a model, \
 add_object places it; add_resource, clone_resource, import_texture and collision_build make \
 or change other resources; import_file puts an edited export back (strings, logic JSON, \
 graphs, dialogues, Lua), import_sound, import_video and edit_subtitle change sounds, movies and \
 subtitles, logic_connect wires objects. What the editor's wizards do: set_tunables (game \
 parameters in every copy), partsdb_add_part and partsdb_allow (clothes), set_material (tints), \
-voice_add (a voice line), import_texture with all_copies. Sound and animation: sbk_edit, \
+voice_add (a voice line), import_texture with all_copies, mission_create (a mission: goals, \
+texts, reward, failure), create_character (a new character made after one of the game: \
+character_bases, check_character). Sound and animation: sbk_edit, \
 sound_add, set_speech_events, set_mix, import_animation, clip_events, set_animation_graph, \
 apx_edit (interface files). move_object, duplicate_object and remove_object take a list of \
 `objects`; `on_ground` puts objects on the collision below them. pack records the edited files \
-of an unpacked folder, revert takes changes out, rebase moves changes made on older data of \
+of an unpacked folder, revert takes changes out, remove_resources takes resources out of the game, rebase moves changes made on older data of \
 the mods below onto what the game gives now, remove_zone_cell a cell of the world grid, \
 project_pull writes the workspace into the project. cutscene_camera, cutscene_actor and cutscene_command \
 edit the shots of in-engine cut-scenes (camera keys and lens, actors, commands on the time \
@@ -125,13 +130,21 @@ impl Server {
             + Self::mods_router()
             + Self::authoring_read_router()
             + Self::cutscene_read_router()
-            + Self::debug_read_router();
+            + Self::dialogue_read_router()
+            + Self::characters_read_router()
+            + Self::debug_read_router()
+            + Self::release_read_router();
         let edits = Self::edit_router()
             + Self::create_router()
             + Self::import_router()
             + Self::authoring_edit_router()
-            + Self::cutscene_edit_router();
-        let game = Self::game_router() + Self::authoring_game_router() + Self::debug_game_router();
+            + Self::cutscene_edit_router()
+            + Self::characters_edit_router()
+            + Self::dialogue_edit_router();
+        let game = Self::game_router()
+            + Self::authoring_game_router()
+            + Self::debug_game_router()
+            + Self::release_game_router();
         let mut out = Vec::new();
         for (router, gate) in [(read, Gate::Read), (edits, Gate::Edits), (game, Gate::Game)] {
             out.extend(
@@ -152,14 +165,19 @@ impl Server {
             + Self::mods_router()
             + Self::authoring_read_router()
             + Self::cutscene_read_router()
-            + Self::debug_read_router();
+            + Self::dialogue_read_router()
+            + Self::characters_read_router()
+            + Self::debug_read_router()
+            + Self::release_read_router();
         if kit.allow_edits {
             tool_router += Self::edit_router() + Self::create_router() + Self::import_router();
             tool_router += Self::authoring_edit_router() + Self::cutscene_edit_router();
+            tool_router += Self::characters_edit_router() + Self::dialogue_edit_router();
         }
         if kit.allow_game {
             tool_router +=
                 Self::game_router() + Self::authoring_game_router() + Self::debug_game_router();
+            tool_router += Self::release_game_router();
         }
         Self { kit, tool_router }
     }
@@ -833,7 +851,7 @@ impl Server {
     #[tool(
         description = "Set attributes (or the model) of one SimGroup object in the workspace: \
                        values as `\"Class.attribute\": \"text\"` (TriggerBase.4, \
-                       CSystemCommands.CMD_SetName, or hash.index). Refuses a model the object's \
+                       ZoneStreamEnable.CMD_SetName, or hash.index). Refuses a model the object's \
                        class cannot show unless `force`. One undoable operation; answers with \
                        the diff. The game files are not changed.",
         annotations(
@@ -1039,6 +1057,28 @@ impl Server {
     ) -> Result<CallToolResult, ErrorData> {
         self.run("graph_edit", move |k| tools::edit::graph_edit(k, params.0))
             .await
+    }
+
+    #[tool(
+        description = "Add roads for traffic to the workspace: a new vehicle graph in a stream \
+                       from the lines of the roads (points on the ground), with lanes, speed and \
+                       one-way roads, linked both ways with the vehicle graphs it meets. The \
+                       ground needs collision that holds cars. One undoable operation.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn graph_roads(
+        &self,
+        params: Parameters<tools::roads::GraphRoadsParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("graph_roads", move |k| {
+            tools::roads::graph_roads(k, params.0)
+        })
+        .await
     }
 
     #[tool(
@@ -1403,7 +1443,9 @@ impl Server {
                        model as template: replace the template's meshes, or with `name` make a \
                        new model set (metamodel, meshes, materials, imported textures), optionally \
                        in another stream (`stream`, e.g. a new one) and with collision built \
-                       from the geometry (`collision`: mesh, hull, box). Returns the new model id \
+                       from the geometry (`collision`: mesh, simple, parts, hull, box). Objects \
+                       of the file go to the intact, destroyed and far meshes by their names or \
+                       `objects`; `materials` makes materials from scratch. Returns the new model id \
                        for add_object. One undoable operation with its diff; `dry_run` only says.",
         annotations(
             read_only_hint = false,
@@ -1423,9 +1465,26 @@ impl Server {
     }
 
     #[tool(
-        description = "Replace the pixels of a game texture with a PNG or DDS file (encoded in \
-                       the texture's format, with mip levels). One undoable operation with its \
-                       diff.",
+        description = "The materials a model import can make from scratch: every shader of the \
+                       game with its transparency, the maps it takes and how many materials of \
+                       the game use it; with `shader` its parameters, usual values and the \
+                       formats of its maps. For `materials` of import_model.",
+        annotations(read_only_hint = true, open_world_hint = false)
+    )]
+    async fn material_shaders(
+        &self,
+        params: Parameters<tools::create::MaterialShadersParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("material_shaders", move |_| {
+            tools::create::material_shaders(&params.0)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Replace the pixels of a game texture with a picture (PNG, DDS, TGA, WebP, \
+                       BMP, JPEG; encoded in the texture's format, with mip levels). One undoable \
+                       operation with its diff.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -1445,7 +1504,8 @@ impl Server {
 
     #[tool(
         description = "Build new Havok collision for a metamodel (one with a collision part) from \
-                       its own mesh or a model file: `mesh` (static triangles), `hull` or `box`; \
+                       its own mesh or a model file: `mesh` (static triangles), `simple` (fewer), \
+                       `parts` (convex pieces), `hull` or `box`; \
                        the metamodel points at the new hkx. One undoable operation with its \
                        diff; `dry_run` only says.",
         annotations(
@@ -1591,7 +1651,9 @@ impl Server {
                        load order (later mods win), `sort` the order by the mods' dependencies \
                        and load rules, `apply` the enabled mods to the game files (originals \
                        backed up; refused while the game runs) or `unapply` them, `export` an \
-                       installed mod as a file, `import_old` (take over a game patched by the \
+                       installed mod as a file, `reconcile` two mods that change the same (a \
+                       patch mod with the side you name for each place `disputes` of the tool \
+                       mods lists), `import_old` (take over a game patched by the \
                        old toolkit), `save_set` / `use_set` / `delete_set` (named sets: order \
                        and enabled mods). Mods reach a game started by play with `mods: true` \
                        without apply. Executable code of a mod is installed only after the \

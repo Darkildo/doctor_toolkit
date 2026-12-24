@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use doctor_toolkit::game::GameInstance;
-use doctor_toolkit::mods::{self, ModInfo, Preview};
+use doctor_toolkit::mods::{self, Preview};
 use doctor_toolkit::resource::lh2;
 use doctor_toolkit::workspace::lock::WorkspaceLock;
 use doctor_toolkit::workspace::{
@@ -16,9 +16,12 @@ use pyo3::exceptions::{PyKeyError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict};
 
+use crate::batch::Open;
+use crate::edit::Reads;
 use crate::error::{ResultExt, invalid};
 use crate::formats::{self, StringTable, Texture};
 use crate::game::{Loc, key_of};
+use crate::mods::ModAbout;
 use crate::util;
 
 /// The changes of a game kept on disk, with undo, redo and a diff against
@@ -28,7 +31,10 @@ use crate::util;
 #[pyclass(module = "doctor_toolkit")]
 pub struct Workspace {
     game: Arc<GameInstance>,
+    reads: Arc<Reads>,
     ws: ws::Workspace,
+    /// The batches open now (`crate::batch`).
+    batch: Option<Open>,
 }
 
 /// Takes the lock of the workspace in `dir` for a script, as the editor, the
@@ -44,8 +50,35 @@ pub fn lock_open(workspace: &mut ws::Workspace) -> doctor_toolkit::Result<Worksp
 }
 
 impl Workspace {
-    pub fn new(game: Arc<GameInstance>, ws: ws::Workspace) -> Self {
-        Self { game, ws }
+    pub fn new(game: Arc<GameInstance>, reads: Arc<Reads>, ws: ws::Workspace) -> Self {
+        Self {
+            game,
+            reads,
+            ws,
+            batch: None,
+        }
+    }
+
+    pub fn shared(&self) -> (&Arc<GameInstance>, &Reads, &ws::Workspace) {
+        (&self.game, &self.reads, &self.ws)
+    }
+
+    pub fn parts(&mut self) -> (&Arc<GameInstance>, &Reads, &mut ws::Workspace) {
+        (&self.game, &self.reads, &mut self.ws)
+    }
+
+    pub fn batch(&mut self) -> (&mut Option<Open>, &mut ws::Workspace) {
+        (&mut self.batch, &mut self.ws)
+    }
+
+    /// Refuses what cannot be part of a batch.
+    pub fn outside_batch(&self, what: &str) -> PyResult<()> {
+        match self.batch {
+            Some(_) => Err(invalid(format!(
+                "{what} is not possible inside `batch`: leave the `with` block first"
+            ))),
+            None => Ok(()),
+        }
     }
 
     pub fn inner(&self) -> &ws::Workspace {
@@ -55,13 +88,12 @@ impl Workspace {
     /// The lock of the workspace for one operation: refused while the editor
     /// or another program has it open for writing. What another program wrote
     /// since this one read the workspace is told by the operation itself
-    /// (`reload`).
-    fn lock(&self) -> PyResult<WorkspaceLock> {
-        acquire(self.ws.dir()).py()
-    }
-
-    pub fn game(&self) -> &Arc<GameInstance> {
-        &self.game
+    /// (`reload`). A batch holds the lock until it ends.
+    pub fn lock(&self) -> PyResult<Option<WorkspaceLock>> {
+        match self.batch {
+            Some(_) => Ok(None),
+            None => acquire(self.ws.dir()).py().map(Some),
+        }
     }
 
     /// The current data of a resource: the edited data, or the game's.
@@ -81,26 +113,36 @@ impl Workspace {
         stream: &str,
         edits: Vec<(ResourceKey, Vec<u8>, StorageChoice)>,
     ) -> PyResult<bool> {
-        let loc = Loc::find(&self.game, stream)?;
-        let edits = edits
+        // A resource the workspace added is named by its key; one of the game
+        // by its place.
+        let (added, edits): (Vec<_>, Vec<_>) = edits
             .into_iter()
-            .map(|(key, data, storage)| {
-                let index = key
-                    .find_in(loc.file.layout())
-                    .ok_or_else(|| PyKeyError::new_err(format!("resource {key} not found")))?;
-                Ok(ResourceEdit {
-                    index,
-                    data,
-                    storage,
+            .partition(|(key, ..)| self.ws.change(key).is_some_and(|c| c.is_added()));
+        let added: Vec<_> = added
+            .into_iter()
+            .map(|(key, data, _)| (key, Some(data)))
+            .collect();
+        let mut of_game = Vec::new();
+        if !edits.is_empty() {
+            let loc = Loc::find(&self.game, stream)?;
+            let edits = edits
+                .into_iter()
+                .map(|(key, data, storage)| {
+                    let index = key
+                        .find_in(loc.file.layout())
+                        .ok_or_else(|| PyKeyError::new_err(format!("resource {key} not found")))?;
+                    Ok(ResourceEdit {
+                        index,
+                        data,
+                        storage,
+                    })
                 })
-            })
-            .collect::<PyResult<Vec<_>>>()?;
-        drop(loc);
-        let game = &self.game;
-        let workspace = &mut self.ws;
-        let index = game.find_stream(stream).expect("stream was found above");
+                .collect::<PyResult<Vec<_>>>()?;
+            of_game.push((loc.stream_index, edits));
+        }
+        let (game, workspace) = (&self.game, &mut self.ws);
         let seq = py
-            .detach(|| workspace.set_resources(game, label, index, &edits))
+            .detach(|| workspace.change_resources_and_added(game, label, &of_game, &[], &added))
             .py()?;
         Ok(seq.is_some())
     }
@@ -161,30 +203,6 @@ pub fn report_dict<'py>(py: Python<'py>, report: &ApplyReport) -> PyResult<Bound
     Ok(dict)
 }
 
-/// Mod metadata from keyword arguments, with the CLI's defaults. Without
-/// `deltas` every resource stays whole (`ModInfo::whole_resources`).
-pub fn mod_info(
-    name: &str,
-    id: Option<String>,
-    version: &str,
-    author: &str,
-    description: &str,
-    url: Option<String>,
-    deltas: bool,
-) -> ModInfo {
-    ModInfo {
-        id: id.unwrap_or_else(|| mods::id_from_name(name)),
-        name: name.to_owned(),
-        version: version.to_owned(),
-        author: author.to_owned(),
-        description: description.to_owned(),
-        url,
-        relations: Default::default(),
-        whole_resources: !deltas,
-    }
-}
-
-/// Keys of the changes matching `keys` (exact keys or parts of keys); all when `None`.
 /// The project whose own workspace `workspace` is: its changes are
 /// compared with the game without the project's own mod.
 fn rebase_project(workspace: &ws::Workspace) -> Option<doctor_toolkit::project::Project> {
@@ -192,6 +210,7 @@ fn rebase_project(workspace: &ws::Workspace) -> Option<doctor_toolkit::project::
     doctor_toolkit::project::Project::open(root).ok()
 }
 
+/// Keys of the changes matching `keys` (exact keys or parts of keys); all when `None`.
 pub fn match_keys(
     workspace: &ws::Workspace,
     keys: Option<Vec<String>>,
@@ -241,7 +260,8 @@ impl Workspace {
     }
 
     /// The changes as dicts: `key`, `label`, `original_size`, `new_size`,
-    /// `original_sha256`, `new_sha256`, `storage`.
+    /// `original_sha256`, `new_sha256` (`None` of a removed resource),
+    /// `storage`, `removed`.
     #[getter]
     fn changes<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
         self.ws
@@ -251,9 +271,11 @@ impl Workspace {
                 dict.set_item("key", c.key.to_string())?;
                 dict.set_item("label", &c.label)?;
                 dict.set_item("original_size", c.original.size)?;
-                dict.set_item("new_size", c.payload.size)?;
+                dict.set_item("new_size", c.new_size())?;
                 dict.set_item("original_sha256", &c.original.sha256)?;
-                dict.set_item("new_sha256", &c.payload.sha256)?;
+                let new = (!c.removed).then_some(&c.payload.sha256);
+                dict.set_item("new_sha256", new)?;
+                dict.set_item("removed", c.removed)?;
                 dict.set_item("storage", storage_name(c.storage))?;
                 Ok(dict)
             })
@@ -382,16 +404,22 @@ impl Workspace {
         Ok(recorded)
     }
 
-    /// Records a texture imported from a PNG or DDS file (recognised by its
-    /// signature): it is encoded to the original format with a full mip chain;
+    /// Records a texture imported from a picture file (PNG, DDS, TGA, WebP,
+    /// BMP or JPEG, recognised by its contents): it is encoded to the original format with a full mip chain;
     /// the `tg4h` and `tg4d` change in one operation. `key` is either resource
-    /// of the texture. Returns the new texture.
+    /// of the texture. `purpose` chooses the format: `color`, `cutout`,
+    /// `alpha`, `normal` or `mask` (that of the original by default). Other
+    /// streams may have copies of the texture: `retexture` changes them all.
+    /// Returns the new texture.
+    #[pyo3(signature = (key, image, purpose = None))]
     fn import_texture(
         &mut self,
         py: Python<'_>,
         key: &Bound<'_, PyAny>,
         image: Vec<u8>,
+        purpose: Option<&str>,
     ) -> PyResult<Texture> {
+        let purpose = purpose.map(str::parse).transpose().py()?;
         let _lock = self.lock()?;
         let key = key_of(key)?;
         let (loc, index) = Loc::locate(&self.game, &key)?;
@@ -402,77 +430,12 @@ impl Workspace {
         );
         let stream_index = loc.stream_index;
         drop(loc);
-        let is_png = formats::is_png(&image).py()?;
         let game = &self.game;
         let workspace = &mut self.ws;
         let texture = py
-            .detach(|| workspace.import_texture(game, stream_index, pair, &image, is_png))
+            .detach(|| workspace.import_texture_as(game, stream_index, pair, &image, purpose))
             .py()?;
         Ok(texture_with_keys(texture, keys))
-    }
-
-    /// Imports a model file (`.glb`, `.gltf`, `.fbx`, `.obj`, `.usd`, `.usda`,
-    /// `.usdc` or `.usdz`) over the mesh or
-    /// metamodel `key`, or with `new_name` as a new model set (clones under
-    /// new ids); `retarget` lists resource indices of the same stream
-    /// (SimGroup, metamodel) to point at the new set. Records one undoable
-    /// operation unless `dry_run`. Returns the summary: parts, records,
-    /// skeleton and bones mapped, materials, added resources, warnings.
-    /// `states` chooses the states of a metamodel that get the model:
-    /// `"intact"` (the default when a model is replaced), `"all"` or state
-    /// names separated by commas; the summary lists them (`states`).
-    #[pyo3(signature = (key, path, new_name = None, retarget = Vec::new(), dry_run = false, states = None))]
-    #[allow(clippy::too_many_arguments)]
-    fn import_model<'py>(
-        &mut self,
-        py: Python<'py>,
-        key: &Bound<'_, PyAny>,
-        path: PathBuf,
-        new_name: Option<String>,
-        retarget: Vec<usize>,
-        dry_run: bool,
-        states: Option<String>,
-    ) -> PyResult<Bound<'py, PyAny>> {
-        use doctor_toolkit::import::model;
-        let states = doctor_toolkit::import::states::StateChoice::parse(states.as_deref()).py()?;
-        let _lock = (!dry_run).then(|| self.lock()).transpose()?;
-        let key = key_of(key)?;
-        let (loc, index) = Loc::locate(&self.game, &key)?;
-        let stream_index = loc.stream_index;
-        drop(loc);
-        let game = &self.game;
-        let workspace = &mut self.ws;
-        let summary = py
-            .detach(|| -> doctor_toolkit::Result<model::ImportSummary> {
-                let gltf = doctor_toolkit::scene::read_file(&path)?;
-                let (resource_index, _) = game.build_index(|_| {});
-                let mut assets =
-                    doctor_toolkit::game::GameAssets::new(game.clone(), &resource_index);
-                let plan = model::plan(
-                    game,
-                    workspace,
-                    &resource_index,
-                    &mut assets,
-                    stream_index,
-                    index,
-                    &gltf,
-                    &model::ImportOptions {
-                        new_name,
-                        retarget,
-                        format: None,
-                        collision: None,
-                        this_stream_only: false,
-                        keep_copies: Vec::new(),
-                        states,
-                    },
-                )?;
-                if !dry_run {
-                    plan.commit(workspace, game)?;
-                }
-                Ok(plan.summary)
-            })
-            .py()?;
-        util::to_python(py, &summary)
     }
 
     /// The model of a `mesh` or `metamodel` resource (its first mesh) as the
@@ -491,6 +454,16 @@ impl Workspace {
         let key = key_of(key)?;
         let game = &self.game;
         let ws = &self.ws;
+        // What the workspace adds is not in the files an index is built from.
+        if ws.change(&key).is_some_and(|c| c.is_added()) {
+            let glb = self.view(py, |ctx, ws| {
+                let target = Target::find(&ctx.game, &key, Some(Format::Glb))?;
+                let mut assets =
+                    doctor_toolkit::game::GameAssets::new(ctx.game.clone(), &ctx.index);
+                external::export(&ctx.game, Some(ws), &target, Some(&mut assets))
+            })?;
+            return Ok(util::bytes(py, &glb));
+        }
         let glb = match &index {
             Some(index) => {
                 let (_, idx, maps) = index.parts();
@@ -782,6 +755,25 @@ impl Workspace {
         self.ws.revert(&keys, &label).py()
     }
 
+    /// Records that resources of the game (whole keys) are taken out of it,
+    /// as one undoable operation; the game is not touched until `apply`.
+    /// Returns whether anything changed.
+    fn remove_resources(&mut self, py: Python<'_>, keys: Vec<String>) -> PyResult<bool> {
+        let _lock = self.lock()?;
+        let keys = keys
+            .iter()
+            .map(|k| k.parse::<ws::ResourceKey>())
+            .collect::<Result<Vec<_>, _>>()
+            .py()?;
+        let label = match keys.as_slice() {
+            [key] => format!("Remove {key}"),
+            _ => format!("Remove {} resources", keys.len()),
+        };
+        let (workspace, game) = (&mut self.ws, &self.game);
+        let done = py.detach(|| workspace.remove_resources(game, &label, &keys));
+        Ok(done.py()?.is_some())
+    }
+
     /// Keys of the changed files outside the streams: `viv:<archive entry>`
     /// (streamed sounds, written to an overlay archive) and `file:<path>`
     /// (movies).
@@ -888,7 +880,7 @@ impl Workspace {
     /// The changes made on other data than the game gives now: a mod under
     /// them was updated, or the mods of the game are others since the edits
     /// (a mod built of such changes takes back what changed). Dicts `key`,
-    /// `kind` (`simgroup`, `lh2`, `partsdb`, `wgi`: rebased by its
+    /// `kind` (`simgroup`, `lh2`, `partsdb`, `wgi`, `variabledictionary`: rebased by its
     /// operations; `None`: kept or given up), `made_on_sha256`, `now_sha256`.
     fn stale<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
         let (game, workspace) = (&self.game, &self.ws);
@@ -987,18 +979,21 @@ impl Workspace {
 
     /// Undoes the last operation; returns its label, or `None` when there is nothing to undo.
     fn undo(&mut self) -> PyResult<Option<String>> {
+        self.outside_batch("`undo`")?;
         let _lock = self.lock()?;
         self.ws.undo().py()
     }
 
     /// Redoes the last undone operation; returns its label, or `None`.
     fn redo(&mut self) -> PyResult<Option<String>> {
+        self.outside_batch("`redo`")?;
         let _lock = self.lock()?;
         self.ws.redo().py()
     }
 
     /// Re-reads the workspace from disk (after another program changed it).
     fn reload(&mut self) -> PyResult<()> {
+        self.outside_batch("`reload`")?;
         self.ws.reload().py()
     }
 
@@ -1149,6 +1144,7 @@ impl Workspace {
         streams: Option<Vec<String>>,
         force: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
+        self.outside_batch("`apply`")?;
         let _lock = self.lock()?;
         let game = &self.game;
         let workspace = &mut self.ws;
@@ -1162,6 +1158,7 @@ impl Workspace {
     /// restored with `force`.
     #[pyo3(signature = (force = false))]
     fn unapply<'py>(&mut self, py: Python<'py>, force: bool) -> PyResult<Bound<'py, PyDict>> {
+        self.outside_batch("`unapply`")?;
         let _lock = self.lock()?;
         let game = &self.game;
         let workspace = &mut self.ws;
@@ -1178,8 +1175,14 @@ impl Workspace {
     /// (format version 6) — unless `deltas` is false, which keeps every
     /// resource whole for older mod managers. Returns `resources`, `added`,
     /// `new_streams`, `deltas` (resources stored as deltas),
-    /// `format_version`, `payload_bytes`, `file_size`, `notes`.
-    #[pyo3(signature = (out, name, *, id = None, version = "1.0", author = "", description = "", url = None, keys = None, preview = None, deltas = true))]
+    /// `format_version`, `payload_bytes`, `file_size`, `notes`, `suggested`.
+    ///
+    /// `relations` is a dict `ModRelations`: what the mod needs, what it does
+    /// not work with, the load order. Mods of the game the changes were made
+    /// on are added to what it needs (`suggested`). `native` is a dict
+    /// `NativeModules`: executable code (`.asi`) the mod brings; the player
+    /// is asked before it is installed.
+    #[pyo3(signature = (out, name, *, id = None, version = "1.0", author = "", description = "", url = None, keys = None, preview = None, deltas = true, relations = None, native = None))]
     #[allow(clippy::too_many_arguments)]
     fn build_mod<'py>(
         &self,
@@ -1194,22 +1197,32 @@ impl Workspace {
         keys: Option<Vec<String>>,
         preview: Option<Vec<u8>>,
         deltas: bool,
+        relations: Option<&Bound<'_, PyAny>>,
+        native: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let info = mod_info(name, id, version, author, description, url, deltas);
+        let about = ModAbout {
+            name,
+            id,
+            version,
+            author,
+            description,
+            url,
+            deltas,
+        };
+        let (mut info, mut notes) = about.info(relations, native)?;
         let keys = match_keys(&self.ws, keys)?;
         let preview = preview.map(Preview::from_image).transpose().py()?;
-        let workspace = &self.ws;
-        let report = py
+        let (game, workspace) = (&self.game, &self.ws);
+        let (report, suggested) = py
             .detach(|| {
-                mods::build_from_workspace(
-                    workspace,
-                    &info,
-                    keys.as_deref(),
-                    preview.as_ref(),
-                    &out,
-                )
+                let keys = keys.as_deref();
+                let suggested = mods::add_suggested_dependencies(&mut info, game, workspace, keys)?;
+                let report =
+                    mods::build_from_workspace(workspace, &info, keys, preview.as_ref(), &out)?;
+                doctor_toolkit::Result::Ok((report, suggested))
             })
             .py()?;
+        notes.extend(report.notes.iter().cloned());
         let dict = PyDict::new(py);
         dict.set_item("id", &info.id)?;
         dict.set_item("resources", report.resources)?;
@@ -1219,7 +1232,8 @@ impl Workspace {
         dict.set_item("format_version", report.format_version)?;
         dict.set_item("payload_bytes", report.payload_bytes)?;
         dict.set_item("file_size", report.file_size)?;
-        dict.set_item("notes", &report.notes)?;
+        dict.set_item("notes", &notes)?;
+        dict.set_item("suggested", &suggested)?;
         Ok(dict)
     }
 

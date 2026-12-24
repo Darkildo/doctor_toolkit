@@ -547,6 +547,7 @@ impl VpatPatch {
                             label: String::new(),
                             added: Some(added_like(layout, resource.type_id, order)),
                             delta: None,
+                            removed: false,
                             key: key.clone(),
                         }
                     }
@@ -571,6 +572,7 @@ impl VpatPatch {
                             label: String::new(),
                             added: None,
                             delta: None,
+                            removed: false,
                             key: key.clone(),
                         }
                     }

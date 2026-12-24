@@ -14,9 +14,11 @@ use std::any::Any;
 use doctor_toolkit::resource::material::{
     self, Material, ParamEdit, ParamEditValue, ParamValue, TYPE_MATERIAL,
 };
+use doctor_toolkit::resource::material_table;
 use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::RichText;
 
+use crate::app::model_options::use_text;
 use crate::views::{
     Carried, ResourceViewer, ViewAction, ViewContext, ViewEntry, ViewSource, merge,
 };
@@ -270,6 +272,17 @@ impl ResourceViewer for MaterialView {
                 .weak(),
             );
         });
+        let kind = material_table::kind_of(material);
+        if let Some(kind) = kind {
+            ui.label(trf(
+                "material.shader",
+                &[
+                    ("shader", &kind.shader),
+                    ("transparency", &kind.transparency.name()),
+                    ("n", &kind.count),
+                ],
+            ));
+        }
         ui.label(RichText::new(tr("material.shared_hint")).weak().small());
         let changed = self.edits().len();
         let unsaved = self.has_unsaved_edits();
@@ -341,11 +354,15 @@ impl ResourceViewer for MaterialView {
                             );
                         }
                     });
+                    let usage = kind.and_then(|k| k.maps().into_iter().find(|m| m.0 == p.name));
                     let mut note = if p.source == "(null)" {
                         String::new()
                     } else {
                         p.source.clone()
                     };
+                    if let Some((_, usage, ..)) = usage {
+                        note = format!("{} {note}", use_text(usage));
+                    }
                     if passes > 1 {
                         note = format!("{} {note}", trf("material.passes", &[("count", &passes)]));
                     }

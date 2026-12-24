@@ -88,6 +88,7 @@ pub enum Command {
     Mods,
     IntegrityCheck,
     CheckEdits,
+    ReleaseCheck,
     Hashes,
     SaveFile,
     Sounds,
@@ -114,7 +115,10 @@ pub enum Command {
     WizardTexts,
     WizardPlace,
     WizardVoice,
+    WizardDialogue,
     WizardZone,
+    WizardMission,
+    WizardCharacter,
     WizardPackage,
     // Help
     UserGuide,
@@ -570,6 +574,13 @@ pub const COMMANDS: &[Spec] = &[
     )),
     spec(C::IntegrityCheck, "cmd.integrity", Menu::Tools, &[], Global),
     spec(C::CheckEdits, "cmd.check_edits", Menu::Tools, &[], Global),
+    spec(
+        C::ReleaseCheck,
+        "cmd.release_check",
+        Menu::Tools,
+        &[],
+        Global,
+    ),
     spec(C::Hashes, "cmd.hashes", Menu::Tools, &[], Global),
     spec(C::SaveFile, "cmd.save_file", Menu::Tools, &[], Global),
     spec(C::Sounds, "cmd.sounds", Menu::Tools, &[], Global),
@@ -672,7 +683,28 @@ pub const COMMANDS: &[Spec] = &[
         &[],
         Global,
     ),
+    spec(
+        C::WizardDialogue,
+        "cmd.wizard_dialogue",
+        Menu::Wizards,
+        &[],
+        Global,
+    ),
     spec(C::WizardZone, "cmd.wizard_zone", Menu::Wizards, &[], Global),
+    spec(
+        C::WizardMission,
+        "cmd.wizard_mission",
+        Menu::Wizards,
+        &[],
+        Global,
+    ),
+    spec(
+        C::WizardCharacter,
+        "cmd.wizard_character",
+        Menu::Wizards,
+        &[],
+        Global,
+    ),
     group(spec(
         C::WizardPackage,
         "cmd.wizard_package",
@@ -815,7 +847,7 @@ impl BrowserApp {
                 .front_level()
                 .and_then(|id| self.levels.get(&id))
                 .is_some_and(|level| level.loaded()),
-            C::Movies | C::CheckEdits | C::Sounds | C::CrashReports => game,
+            C::Movies | C::CheckEdits | C::ReleaseCheck | C::Sounds | C::CrashReports => game,
             C::Project => true,
             C::RestoreOriginals => game && idle && self.play.running.is_empty(),
             C::Play => game && idle && self.play.running.is_empty() && !self.play.launched(),
@@ -827,7 +859,10 @@ impl BrowserApp {
             | C::WizardTexts
             | C::WizardPlace
             | C::WizardVoice
+            | C::WizardDialogue
             | C::WizardZone
+            | C::WizardMission
+            | C::WizardCharacter
             | C::NewStream
             | C::NewSimGroup
             | C::ZoneCell
@@ -1060,6 +1095,7 @@ impl BrowserApp {
             C::CheckEdits => {
                 self.check_edits();
             }
+            C::ReleaseCheck => self.release_check(),
             C::Hashes => self.dock_ops.push(DockOp::ShowPanel(Pane::Hashes)),
             C::KnowledgeBase => self.open_knowledge(),
             C::SaveFile => self.open_save_file(),
@@ -1105,7 +1141,10 @@ impl BrowserApp {
             | C::WizardTexts
             | C::WizardPlace
             | C::WizardVoice
+            | C::WizardDialogue
             | C::WizardZone
+            | C::WizardMission
+            | C::WizardCharacter
             | C::WizardPackage => {
                 if let Some(kind) = super::wizard::Kind::ALL
                     .into_iter()
@@ -1332,6 +1371,7 @@ mod tests {
             C::Mods,
             C::IntegrityCheck,
             C::CheckEdits,
+            C::ReleaseCheck,
             C::Hashes,
             C::SaveFile,
             C::Sounds,
@@ -1356,7 +1396,10 @@ mod tests {
             C::WizardTexts,
             C::WizardPlace,
             C::WizardVoice,
+            C::WizardDialogue,
             C::WizardZone,
+            C::WizardMission,
+            C::WizardCharacter,
             C::WizardPackage,
             C::UserGuide,
             C::KnowledgeBase,

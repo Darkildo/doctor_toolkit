@@ -40,12 +40,14 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::resource::mesh_build::PartGeometry;
+use crate::resource::picture::{self, PictureKind};
 use crate::resource::rcb::Mat4;
 use crate::{Error, Result};
 
 pub use math::IDENTITY;
 
-/// An image referenced by a material, still encoded (PNG or JPEG).
+/// An image referenced by a material, still encoded ([`crate::resource::picture`]
+/// lists the formats).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SceneImage {
     pub name: String,
@@ -64,47 +66,35 @@ impl SceneImage {
         }
     }
 
-    /// File extension from the contents: `png`, `jpg`, `dds` or `bin`.
+    /// File extension from the contents: `png`, `jpg`, `dds`, `webp`, `bmp`,
+    /// `tga` or `bin`.
     pub fn extension(&self) -> &'static str {
-        if self.bytes.starts_with(b"\x89PNG") {
-            "png"
-        } else if self.bytes.starts_with(&[0xFF, 0xD8]) {
-            "jpg"
-        } else if self.bytes.starts_with(b"DDS ") {
-            "dds"
-        } else {
-            "bin"
-        }
+        PictureKind::of(&self.bytes).map_or("bin", PictureKind::extension)
     }
 
-    /// Decodes the image (PNG, JPEG or a flat DDS texture) to RGBA8. The size
-    /// is checked before the pixels are allocated.
+    /// Decodes the image to RGBA8 ([`crate::resource::picture`]). The size is
+    /// checked before the pixels are allocated.
     pub fn rgba(&self) -> Result<(usize, usize, Vec<u8>)> {
         let bad = |m: String| Error::InvalidArgument(format!("image `{}`: {m}", self.name));
-        let named = |e: Error| match e {
-            Error::InvalidArgument(m) => bad(m),
-            e => bad(e.to_string()),
-        };
-        match self.extension() {
-            "png" => crate::resource::pixels::decode_png(&self.bytes).map_err(named),
-            "jpg" => self.jpeg_rgba().map_err(bad),
-            "dds" => crate::resource::dds::rgba(&self.bytes).map_err(named),
-            _ => Err(bad(format!(
+        if PictureKind::of(&self.bytes).is_none() {
+            return Err(bad(format!(
                 "{} is not a format the import reads; save the picture as PNG",
                 self.kind()
-            ))),
+            )));
         }
+        picture::decode(&self.bytes).map_err(|e| match e {
+            Error::InvalidArgument(m) => bad(m),
+            e => bad(e.to_string()),
+        })
     }
 
     /// The format of the picture by its contents, else by its MIME type.
     fn kind(&self) -> String {
         let b = &self.bytes[..];
-        let known = if b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP") {
-            "WebP"
-        } else if b.starts_with(b"\xABKTX") {
+        let known = if b.starts_with(b"\xABKTX") {
             "KTX2"
         } else if b.starts_with(b"BM") {
-            "BMP"
+            "a damaged BMP"
         } else if b.starts_with(b"II*\0") || b.starts_with(b"MM\0*") {
             "TIFF"
         } else if b.starts_with(b"GIF8") {
@@ -120,49 +110,9 @@ impl SceneImage {
         } else if !self.mime_type.is_empty() {
             return format!("`{}`", self.mime_type);
         } else {
-            "a picture that is neither PNG nor JPEG (TGA?)"
+            "a picture of an unknown kind"
         };
         known.to_owned()
-    }
-
-    fn jpeg_rgba(&self) -> std::result::Result<(usize, usize, Vec<u8>), String> {
-        use jpeg_decoder::PixelFormat;
-        let mut decoder = jpeg_decoder::Decoder::new(&self.bytes[..]);
-        decoder.read_info().map_err(|e| format!("JPEG: {e}"))?;
-        let info = decoder.info().ok_or("JPEG without a header")?;
-        let side = crate::resource::pixels::MAX_PNG_SIDE;
-        if u32::from(info.width.max(info.height)) > side {
-            return Err(format!(
-                "JPEG of {}x{} pixels; at most {side}x{side} is supported, make it smaller",
-                info.width, info.height
-            ));
-        }
-        let pixels = decoder.decode().map_err(|e| format!("JPEG: {e}"))?;
-        let (w, h) = (info.width as usize, info.height as usize);
-        let rgba: Vec<u8> = match info.pixel_format {
-            PixelFormat::RGB24 => pixels
-                .chunks_exact(3)
-                .flat_map(|p| [p[0], p[1], p[2], 255])
-                .collect(),
-            PixelFormat::L8 => pixels.iter().flat_map(|&l| [l, l, l, 255]).collect(),
-            PixelFormat::L16 => pixels
-                .chunks_exact(2)
-                .map(|p| (u16::from_ne_bytes([p[0], p[1]]) >> 8) as u8)
-                .flat_map(|l| [l, l, l, 255])
-                .collect(),
-            // Inks, 255 for none: print pictures.
-            PixelFormat::CMYK32 => pixels
-                .chunks_exact(4)
-                .flat_map(|p| {
-                    let mix = |c: u8| (u16::from(255 - c) * u16::from(255 - p[3]) / 255) as u8;
-                    [mix(p[0]), mix(p[1]), mix(p[2]), 255]
-                })
-                .collect(),
-        };
-        if rgba.len() != w * h * 4 {
-            return Err("JPEG: the picture is cut short".into());
-        }
-        Ok((w, h, rgba))
     }
 
     /// A key identifying the contents, to write each image once.
@@ -185,6 +135,22 @@ pub struct SceneMaterial {
     pub base_color_factor: [f32; 4],
     /// Alpha mask or blending.
     pub alpha: bool,
+    /// With `alpha`: what is behind shows through (glTF `BLEND`), instead of
+    /// holes with sharp edges.
+    pub blend: bool,
+    /// The picture of a metal and roughness surface as glTF packs it:
+    /// roughness in green, metal in blue.
+    pub roughness_metal: Option<SceneImage>,
+    /// Factors of the two, or their values without a picture; `None` when the
+    /// file does not describe the surface that way.
+    pub roughness: Option<f32>,
+    pub metal: Option<f32>,
+    /// Light of its own.
+    pub emissive: Option<SceneImage>,
+    /// RGB, linear; black for none.
+    pub emissive_factor: [f32; 3],
+    /// Maps of the file the import has no use for.
+    pub unused: Vec<String>,
 }
 
 impl Default for SceneMaterial {
@@ -196,6 +162,13 @@ impl Default for SceneMaterial {
             specular: None,
             base_color_factor: [1.0; 4],
             alpha: false,
+            blend: false,
+            roughness_metal: None,
+            roughness: None,
+            metal: None,
+            emissive: None,
+            emissive_factor: [0.0; 3],
+            unused: Vec::new(),
         }
     }
 }

@@ -13,6 +13,7 @@ use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::RichText;
 
 use super::LevelAction;
+use super::roads::RoadTarget;
 use crate::render::LineVertex;
 
 /// A node of a loaded graph.
@@ -61,6 +62,9 @@ pub struct NavLayer {
     failed: Vec<String>,
     /// Streams the graphs were read from.
     streams: Vec<usize>,
+    /// The same with their names, for new roads.
+    targets: Vec<(usize, String)>,
+    road_target: RoadTarget,
     pub selected: Option<NodeRef>,
     /// Position of a node being dragged.
     pub preview: Option<(NodeRef, [f32; 3])>,
@@ -81,6 +85,8 @@ impl Default for NavLayer {
             names: Vec::new(),
             failed: Vec::new(),
             streams: Vec::new(),
+            targets: Vec::new(),
+            road_target: RoadTarget::default(),
             selected: None,
             preview: None,
             two_way: true,
@@ -114,6 +120,10 @@ impl NavLayer {
             }
         }
         self.streams = streams.to_vec();
+        self.targets = streams
+            .iter()
+            .filter_map(|&s| Some((s, game.streams().get(s)?.stream_name())))
+            .collect();
         self.selected = keep.filter(|r| self.position(*r).is_some());
         self.preview = None;
         self.generation += 1;
@@ -299,7 +309,8 @@ impl NavLayer {
     }
 
     /// An edit of the graph of the selected node for a run without input:
-    /// `rtree` or `flags:<hexadecimal>` (`act=nav-rtree`, `act=nav-flags:11`).
+    /// `rtree`, `flags:<hexadecimal>` or `roads:<file>`, new roads in the
+    /// stream of that graph (`act=nav-rtree`, `act=nav-flags:11`).
     pub fn preset_edit(&self, text: &str) -> Result<LevelAction, String> {
         let g = self
             .selected
@@ -311,6 +322,9 @@ impl NavLayer {
                 let flags = u16::from_str_radix(value.trim_start_matches("0x"), 16)
                     .map_err(|_| format!("`{value}` is not a hexadecimal number of flags"))?;
                 self.set_graph_flags(g, flags)
+            }
+            ("roads", file) => {
+                super::roads::from_file(std::path::Path::new(file), self.graphs[g].stream)
             }
             _ => Err("unknown action".to_owned()),
         }
@@ -451,6 +465,9 @@ impl NavLayer {
                 action = Some(self.attach(camera_target));
             }
         });
+        if let Some(a) = self.road_target.ui(ui, &self.targets) {
+            action = Some(a);
+        }
         if let Some(r) = self.selected
             && let Some(a) = self.node_editor(ui, r)
         {

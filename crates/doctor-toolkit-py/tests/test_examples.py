@@ -58,3 +58,52 @@ def test_replace_strings(sample):
     stdout, _ = run("replace_strings.py", root, "Y", "J", "--stream", "gf2/text/abcd", "--apply")
     assert "rebuilt gf2/level" in stdout and "rebuilt gf2/text/abcd" in stdout
     assert dt.Game(root).resource(keys["text"]).string_table()[1] == "Jes"
+
+
+def test_row_of_objects(town, tmp_path):
+    game, _, root = town
+    before = snapshot(root)
+    ws = tmp_path / "ws"
+    stdout, _ = run("row_of_objects.py", root, "gf2/town/yard", "--workspace", ws)
+    assert "1 object(s)" in stdout
+    mod = tmp_path / "row.zip"
+    # The miniature town has no ground.
+    stdout, _ = run(
+        "row_of_objects.py", root, "gf2/town/yard", "--workspace", ws,
+        "--count", 3, "--step", 2, 0, 0, "--in-air", "--mod", mod,
+    )
+    made = game.workspace(ws)
+    assert [h["label"] for h in made.history] == ["A row of 3"]
+    assert len(made.objects("gf2/town/yard")) == 4 and dt.mod_info(mod)["resources"]
+    assert snapshot(root) == before
+
+
+def test_new_zone(town, tmp_path):
+    game, keys, root = town
+    model = tmp_path / "crate.glb"
+    model.write_bytes(game.workspace().export_model(keys["crate"]))
+    ws = tmp_path / "ws"
+    # The miniature level has no world grid.
+    stdout, stderr = run(
+        "new_zone.py", root, "gf2/town", "corner", model, "--sample", "gf2/town/yard",
+        "--at", 9, 0, 9, "--no-grid", "--workspace", ws,
+    )
+    made = game.workspace(ws)
+    assert len(made.history) == 1, stdout + stderr
+    (o,) = made.objects("gf2/doctor/corner")
+    assert o["position"] == [9, 0, 9]
+
+
+def test_new_mission(city, tmp_path):
+    import json
+
+    game, _, root = city
+    stdout, _ = run("new_mission.py", "--example")
+    mission = json.loads(stdout)
+    mission["stream"] = "gf2/queens/doctor"
+    file = tmp_path / "quest.json"
+    file.write_text(json.dumps(mission), encoding="utf-8")
+    ws, mod = tmp_path / "ws", tmp_path / "quest.zip"
+    stdout, _ = run("new_mission.py", root, file, "--workspace", ws, "--mod", mod)
+    assert "playable" in stdout and mod.exists()
+    assert game.workspace(ws).missions == [mission["id"]]

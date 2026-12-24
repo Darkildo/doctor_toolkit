@@ -4,7 +4,7 @@
 //! A mod that replaces a whole SimGroup carries a copy of everything in it,
 //! and the copy goes stale as soon as the game or a mod below changes the
 //! group. A delta carries only what the author did — "add these objects, set
-//! these attributes" — and is applied to whatever the player has. Four
+//! these attributes" — and is applied to whatever the player has. Five
 //! resource types have elements with stable addresses:
 //!
 //! | Type | Address | Operations |
@@ -13,6 +13,7 @@
 //! | `lh2` | string hash and language column | set a text, add a string |
 //! | `partsdb` | names of parts, variants and sets | add a part, add a variant, allow a variant |
 //! | `wgi` | stream GUID | add and remove a cell of the world grid |
+//! | `variabledictionary` | hash of the record | add and remove a variable, set its kind and value |
 //!
 //! # The exactness rule
 //!
@@ -37,9 +38,11 @@
 //! the structures and the lists in the order of the operations, so the same
 //! delta always has the same bytes.
 
+pub mod elements;
 pub mod lh2;
 pub mod partsdb;
 pub mod simgroup;
+pub mod variables;
 pub mod wgi;
 
 use std::fmt;
@@ -56,6 +59,7 @@ const TYPE_SIMGROUP: u32 = sdbm(b"simgroup");
 const TYPE_LH2: u32 = sdbm(b"lh2");
 const TYPE_PARTSDB: u32 = sdbm(b"partsdb");
 const TYPE_WGI: u32 = crate::resource::wgi::TYPE_WGI;
+const TYPE_VARIABLES: u32 = crate::resource::logic::TYPE_VARIABLE_DICTIONARY;
 
 /// The resource types that have deltas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -65,9 +69,20 @@ pub enum Kind {
     Lh2,
     PartsDb,
     Wgi,
+    #[serde(rename = "variabledictionary")]
+    Variables,
 }
 
 impl Kind {
+    /// Every kind.
+    pub const ALL: [Self; 5] = [
+        Self::SimGroup,
+        Self::Lh2,
+        Self::PartsDb,
+        Self::Wgi,
+        Self::Variables,
+    ];
+
     /// The tag of the kind in a document, also the tag of the resource type.
     pub fn name(self) -> &'static str {
         match self {
@@ -75,6 +90,7 @@ impl Kind {
             Self::Lh2 => "lh2",
             Self::PartsDb => "partsdb",
             Self::Wgi => "wgi",
+            Self::Variables => "variabledictionary",
         }
     }
 
@@ -85,6 +101,7 @@ impl Kind {
             Self::Lh2 => TYPE_LH2,
             Self::PartsDb => TYPE_PARTSDB,
             Self::Wgi => TYPE_WGI,
+            Self::Variables => TYPE_VARIABLES,
         }
     }
 }
@@ -97,9 +114,7 @@ impl fmt::Display for Kind {
 
 /// The kind of delta resources of type `type_id` have, if any.
 pub fn kind_of(type_id: u32) -> Option<Kind> {
-    [Kind::SimGroup, Kind::Lh2, Kind::PartsDb, Kind::Wgi]
-        .into_iter()
-        .find(|k| k.type_id() == type_id)
+    Kind::ALL.into_iter().find(|k| k.type_id() == type_id)
 }
 
 /// Something [`apply`](apply_resource) has to tell about one operation.
@@ -196,6 +211,7 @@ pub enum Delta {
     Lh2(lh2::StringsDelta),
     PartsDb(partsdb::PartsDelta),
     Wgi(wgi::GridDelta),
+    Variables(variables::VariablesDelta),
 }
 
 /// The fields every delta document starts with.
@@ -226,6 +242,7 @@ impl Delta {
             Kind::Lh2 => Self::Lh2(serde_json::from_slice(bytes).map_err(bad)?),
             Kind::PartsDb => Self::PartsDb(serde_json::from_slice(bytes).map_err(bad)?),
             Kind::Wgi => Self::Wgi(serde_json::from_slice(bytes).map_err(bad)?),
+            Kind::Variables => Self::Variables(serde_json::from_slice(bytes).map_err(bad)?),
         })
     }
 
@@ -237,6 +254,7 @@ impl Delta {
             Self::Lh2(d) => serde_json::to_vec(d),
             Self::PartsDb(d) => serde_json::to_vec(d),
             Self::Wgi(d) => serde_json::to_vec(d),
+            Self::Variables(d) => serde_json::to_vec(d),
         };
         written.expect("a delta has no maps with other keys than strings and no failing values")
     }
@@ -247,6 +265,7 @@ impl Delta {
             Self::Lh2(_) => Kind::Lh2,
             Self::PartsDb(_) => Kind::PartsDb,
             Self::Wgi(_) => Kind::Wgi,
+            Self::Variables(_) => Kind::Variables,
         }
     }
 
@@ -257,6 +276,7 @@ impl Delta {
             Self::Lh2(d) => d.ops.len(),
             Self::PartsDb(d) => d.ops.len(),
             Self::Wgi(d) => d.ops.len(),
+            Self::Variables(d) => d.ops.len(),
         }
     }
 
@@ -275,6 +295,7 @@ impl Delta {
             Self::Lh2(d) => d.ops.iter().map(lh2::Op::target).collect(),
             Self::PartsDb(d) => d.ops.iter().map(partsdb::Op::target).collect(),
             Self::Wgi(d) => d.ops.iter().map(wgi::Op::target).collect(),
+            Self::Variables(d) => d.ops.iter().map(variables::Op::target).collect(),
         }
     }
 
@@ -285,6 +306,7 @@ impl Delta {
             Self::Lh2(d) => lh2::apply(d, base),
             Self::PartsDb(d) => partsdb::apply(d, base),
             Self::Wgi(d) => wgi::apply(d, base),
+            Self::Variables(d) => variables::apply(d, base),
         }
     }
 }
@@ -300,6 +322,7 @@ pub fn diff_resource(type_id: u32, base: &[u8], mine: &[u8]) -> Result<Option<De
         Some(Kind::Lh2) => lh2::diff(base, mine)?.map(Delta::Lh2),
         Some(Kind::PartsDb) => partsdb::diff(base, mine)?.map(Delta::PartsDb),
         Some(Kind::Wgi) => wgi::diff(base, mine)?.map(Delta::Wgi),
+        Some(Kind::Variables) => variables::diff(base, mine)?.map(Delta::Variables),
     })
 }
 
@@ -494,7 +517,7 @@ mod tests {
 
     #[test]
     fn kinds_follow_the_type_ids() {
-        for kind in [Kind::SimGroup, Kind::Lh2, Kind::PartsDb, Kind::Wgi] {
+        for kind in Kind::ALL {
             assert_eq!(kind_of(kind.type_id()), Some(kind));
             assert_eq!(sdbm(kind.name().as_bytes()), kind.type_id());
             let json = serde_json::to_string(&kind).unwrap();

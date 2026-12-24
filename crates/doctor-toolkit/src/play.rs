@@ -169,6 +169,10 @@ pub struct PlayConfig {
     /// the Vulkan driver ([`render`], stage 59).
     #[serde(skip_serializing_if = "render::GraphicsOptions::is_default")]
     pub graphics: render::GraphicsOptions,
+    /// The copies of the player's saves before a launch with mods
+    /// ([`crate::save::snapshot`]).
+    #[serde(skip_serializing_if = "crate::save::snapshot::SnapshotOptions::is_default")]
+    pub saves: crate::save::snapshot::SnapshotOptions,
 }
 
 /// The method for a game folder when nothing better is known: the

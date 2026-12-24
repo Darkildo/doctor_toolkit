@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/experiments"]
 tags: [index]
-updated: 2026-11-22
+updated: 2026-12-24
 ---
 # Опыты на стенде
 
@@ -14,7 +14,7 @@ updated: 2026-11-22
 
 Опыты в запущенной игре на стенде: что проверяли и что получилось.
 
-Заметок: 76 (`known` — 48, `partial` — 28).
+Заметок: 79 (`known` — 52, `partial` — 27).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -40,6 +40,7 @@ updated: 2026-11-22
 | [Страница «Оружие» и «Запомнить настройки» меню `doctor_cheats` на стенде (этап 121)](dev-menu-weapons-page.md) | partial | bench | 121 |
 | [Объединение вызовов отрисовки: опыт на стенде (этап 101)](draw-call-merging.md) | partial | bench | 101 |
 | [DXVK и 32-битный Vulkan: частота кадров на стенде](dxvk-frame-rate.md) | known | bench | 72, 33 |
+| [Доход, цены и новое заведение на стенде (этап 85)](economy-income-and-price.md) | known | bench | 85 |
 | [Профиль кадра: где игра тратит время (этап 58)](frame-profile.md) | known | bench | 72, 58 |
 | [Такт кадра и события устройства у нативного мода (этап 115)](frame-tick-and-device-events.md) | known | bench | 115 |
 | [Падения игры, найденные на стенде](game-crashes.md) | partial | bench | 72, 6, 14, 28, 32, 34, 49, 58, 59, 63, 99 |
@@ -65,6 +66,7 @@ updated: 2026-11-22
 | [Новая одежда со скиннингом: три исправления импорта](new-clothes-skinning.md) | known | bench | 72, 10, 17, 24 |
 | [Новая коллизия mesh, hull и box останавливает игрока](new-collision-stops-player.md) | known | bench | 72, 18, 24 |
 | [Опыт: новый человек чести одними данными](new-crew-member.md) | known | bench | 82 |
+| [Трафик на новой суше: машины едут по новому графу](new-land-traffic.md) | known | bench | 89 |
 | [Мод «Новый Нью-Йорк»: десять прогонов на стенде (этап 60)](new-new-york-mod.md) | partial | bench | 72, 60 |
 | [Мод «Новый Нью-Йорк» для игроков: менеджер модов, босс, машины (этап 63)](new-new-york-players.md) | partial | bench | 72, 63 |
 | [Новая строка находится игрой по имени из интерфейса](new-string-by-name.md) | known | bench | 72, 18 |
@@ -88,7 +90,8 @@ updated: 2026-11-22
 | [Своё задание и падение длинного пути: проверка на стенде](story-bench.md) | known | bench | 77 |
 | [Растянутые треугольники у импортированной одежды](stretched-triangles.md) | partial | bench | 72, 10, 17, 24, 45 |
 | [Выдача из логики и торговец с меню на стенде (этап 75)](trader-handing-out.md) | partial | bench | 75 |
-| [Плотность машин и пешеходов: атрибуты TrafficManager не дали разницы](traffic-density-no-effect.md) | partial | bench | 72, 58, 59 |
+| [Плотность машин и пешеходов: атрибуты TrafficManager не дали разницы](traffic-density-no-effect.md) | known | bench | 72, 58, 59, 89 |
+| [Физика машин: масса, момент, передачи измерены в езде](vehicle-physics-drive.md) | known | bench | 89 |
 | [Оружие в руке: выдача, параметры Gun и новая модель](weapon-in-hand.md) | known | bench | 72, 10, 45, 63 |
 | [Мир и состояние игры вживую (этап 48)](world-and-game-state.md) | known | bench | 72, 48 |
 | [Новый поток в мировой сетке, дочерний поток и `ZoneStreamEnable`](world-grid-new-zone.md) | known | bench | 84 |

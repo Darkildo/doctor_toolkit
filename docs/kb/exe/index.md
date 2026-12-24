@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/exe"]
 tags: [index]
-updated: 2026-11-22
+updated: 2026-12-24
 ---
 # Исполняемый файл: функции и адреса
 
@@ -14,7 +14,7 @@ updated: 2026-11-22
 
 Функции и данные `godfather2.exe` по темам. Адреса — виртуальные, издание PC 1.0.789.0.
 
-Заметок: 64 (`known` — 48, `partial` — 16).
+Заметок: 67 (`known` — 48, `partial` — 19).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -32,6 +32,7 @@ updated: 2026-11-22
 | [Диалоги: загрузчики dlg и chv, узлы](dialogues.md) | partial | exe | 72, 75 |
 | [«Взгляд дона» и HUD](don-view.md) | partial | exe | 114, 120 |
 | [Вызовы отрисовки: кто зовёт `DrawIndexedPrimitive`](draw-calls.md) | partial | exe | 101 |
+| [Экономика: доход, охрана, кольца, цены](economy.md) | partial | exe | 85 |
 | [Проверка издания: что сверяется](edition-check.md) | known | exe | 72, 34, 46, 58, 59, 99 |
 | [Entity: матрица, видимость, экземпляр модели](entity-matrix.md) | known | exe | 72, 47, 34 |
 | [Семьи: люди, вендетта, заведения, услуги](family-members.md) | partial | exe | 114 |
@@ -59,7 +60,7 @@ updated: 2026-11-22
 | [Шина сообщений: имена, подписка, отправка](message-bus.md) | known | exe | 72, 34, 49, 16, 99, 78, 80 |
 | [Чекпоинты миссий и переменные сюжета](missions-variables.md) | known | exe | 72, 48, 28, 76, 77 |
 | [Платформа нативных модов: что она зовёт и патчит в exe](native-mods.md) | known | exe | 80, 115, 116, 117 |
-| [Навигационный граф: загрузка и обход](navigation-graph.md) | known | exe | 72, 45 |
+| [Навигационный граф: загрузка и обход](navigation-graph.md) | known | exe | 72, 45, 89 |
 | [Команда игрока](player-crew.md) | known | exe | 72, 48, 82, 114 |
 | [Урон и здоровье: компонент урона, неуязвимость](player-damage.md) | partial | exe | 114, 120 |
 | [Точка появления игрока: глобальный GUID](player-spawn-guid.md) | known | exe | 72, 32 |
@@ -77,6 +78,8 @@ updated: 2026-11-22
 | [Менеджер потоков: запрос, запись, выгрузка](stream-manager.md) | known | exe | 72, 34, 48, 45, 32, 84, 99 |
 | [Текстуры: таблица 4096 записей и загрузчик tg4](texture-table.md) | known | exe | 72, 35, 58 |
 | [Время суток: TimeOfDayManager](time-of-day.md) | known | exe | 72, 48, 58, 59 |
+| [Трафик: менеджеры, районы, рёбра дорог](traffic.md) | partial | exe | 89 |
+| [Физика машин: кто читает пакеты](vehicle-physics.md) | partial | exe | 89 |
 | [Видео: проигрыватель роликов vp6](video-player.md) | known | exe | 72, 31 |
 | [Вертикальная синхронизация и ограничитель частоты](vsync-limiter.md) | known | exe | 72, 58, 59 |
 | [Оружие: объект `Gun` в памяти](weapons-gun.md) | partial | exe | 114, 121 |

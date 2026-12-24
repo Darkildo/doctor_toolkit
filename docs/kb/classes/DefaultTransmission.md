@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt"]
+stages: [72, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Класс `DefaultTransmission`
 
@@ -15,7 +15,16 @@ updated: 2026-11-16
 - Хэш класса: `0xe9613cc5` — SDBM имени `DefaultTransmission` в нижнем регистре.
 - Объектов этого класса в схеме графа логики нет: это пакет атрибутов базового класса или компонента.
 - Пакет этого класса есть у объектов классов (1): [AICarBehavior](AICarBehavior.md).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Коробка передач машины: пакет заполняет hkpVehicleDefaultTransmission. Передач вперёд всегда четыре.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x0054723D`.
+- Обновление: не разобрано: описаны только чтение и смысл атрибутов
+- Когда срабатывает: Не срабатывает: это данные объекта.
 
 ## Атрибуты
 
@@ -23,15 +32,50 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | float | — | — | — | — | 14 |
-| 1 | float | — | — | — | — | 14 |
-| 3 | float | — | — | — | — | 14 |
-| 4 | float | — | — | — | — | 14 |
-| 5 | float | — | — | — | — | 14 |
-| 6 | float | — | — | — | — | 14 |
-| 7 | float | — | — | — | — | 14 |
-| 8 | float | — | — | — | — | 14 |
-| 9 | float | — | — | — | — | 14 |
+| 0 | float | параметр | `downshift_rpm` | — | имя: exe | 14 |
+| 1 | float | параметр | `upshift_rpm` | — | имя: exe | 14 |
+| 2 | — | параметр | `clutch_delay` | — | имя: exe | — |
+| 3 | float | параметр | `primary_ratio` | — | имя: exe | 14 |
+| 4 | float | параметр | `gear_1` | — | имя: exe | 14 |
+| 5 | float | параметр | `gear_2` | — | имя: exe | 14 |
+| 6 | float | параметр | `gear_3` | — | имя: exe | 14 |
+| 7 | float | параметр | `gear_4` | — | имя: exe | 14 |
+| 8 | float | параметр | `reverse_gear` | — | имя: exe | 14 |
+| 9 | float | параметр | `rear_torque_share` | — | имя: exe | 14 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `downshift_rpm` | float | — | Ниже этих оборотов включается передача ниже (об/мин). Поле downshiftRPM класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x0054723D` | exe |
+| 1 | `upshift_rpm` | float | — | Выше этих оборотов включается передача выше (об/мин). Поле upshiftRPM класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x0054723D` | exe |
+| 2 | `clutch_delay` | float, секунды | — | Время переключения (с); в файлах игры не записан. Поле clutchDelayTime класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x0054723D` | exe |
+| 3 | `primary_ratio` | float | — | Передаточное число главной передачи: больше — сильнее тяга и ниже скорость. Поле primaryTransmissionRatio класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x0054723D` | exe |
+| 4 | `gear_1` | float | — | Передаточное число первой передачи. Поле gearsRatio[0] класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x0054723D` | exe |
+| 5 | `gear_2` | float | — | Передаточное число второй передачи. Поле gearsRatio[1] класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x0054723D` | exe |
+| 6 | `gear_3` | float | — | Передаточное число третьей передачи. Поле gearsRatio[2] класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x0054723D` | exe |
+| 7 | `gear_4` | float | — | Передаточное число четвёртой передачи. Поле gearsRatio[3] класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x0054723D` | exe |
+| 8 | `reverse_gear` | float | — | Передаточное число заднего хода. Поле reverseGearRatio класса hkpVehicleDefaultTransmission (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x0054723D` | exe |
+| 9 | `rear_torque_share` | float | — | Доля момента на задние колёса, 0…1; передние получают остаток, между колёсами одной оси — поровну (wheelsTorqueRatio). | `0x0054723D` | exe |
+
+## Параметры игры
+
+Атрибуты этого класса в списке параметров мастера «Изменить параметры игры» (`data/gf2/tunables.toml`):
+
+| Параметр | Атрибут | Вид | Подпись |
+|---|---:|---|---|
+| `vehicles.sedans.gearing` | 3 | float | Sedans, taxi and wagon: main gear ratio |
+| `vehicles.sports_cars.gearing` | 3 | float | Sports cars: main gear ratio |
+| `vehicles.muscle_cars.gearing` | 3 | float | Muscle cars: main gear ratio |
+| `vehicles.vans.gearing` | 3 | float | Vans: main gear ratio |
+| `vehicles.pickups.gearing` | 3 | float | Pickups and flatbed: main gear ratio |
+| `vehicles.heavy_trucks.gearing` | 3 | float | Heavy trucks: main gear ratio |
+| `vehicles.family_cars.gearing` | 3 | float | Family (thug) cars: main gear ratio |
+| `vehicles.armored_family_cars.gearing` | 3 | float | Armored family cars: main gear ratio |
+| `vehicles.police_cars.gearing` | 3 | float | Police cars and jeeps: main gear ratio |
+| `vehicles.police_wagons.gearing` | 3 | float | Police wagons and army trucks: main gear ratio |
 
 ## Подробнее
 

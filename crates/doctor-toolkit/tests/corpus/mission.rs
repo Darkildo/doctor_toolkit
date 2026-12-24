@@ -1,0 +1,221 @@
+//! Missions made from a description in the real game: the same as the script
+//! of the first example made, and a larger one that plays through.
+
+use std::collections::BTreeMap;
+
+use doctor_toolkit::game::GameInstance;
+use doctor_toolkit::hash::string_id;
+use doctor_toolkit::mission::{
+    self, CheckpointSpec, Fail, Goal, GoalKind, MissionSpec, Place, Repeat, Reward, Signal, Start,
+    Text,
+};
+use doctor_toolkit::resource::lh2::StringTable;
+use doctor_toolkit::resource::simgroup::SimGroup;
+use doctor_toolkit::resource::variabledictionary::VariableDictionary;
+use doctor_toolkit::workspace::Workspace;
+use serde_json::{Value as Json, json};
+
+use super::game_dir;
+
+fn script_mission() -> MissionSpec {
+    let text = |t: &str, ru: &str| Text {
+        text: t.into(),
+        translations: BTreeMap::from([("ru".to_owned(), ru.to_owned())]),
+    };
+    MissionSpec {
+        id: "dq".into(),
+        title: "Doctor quest - go to the marked place".into(),
+        level: "gf2/queens".into(),
+        checkpoint: Some(CheckpointSpec {
+            number: 105,
+            chapter: 4,
+        }),
+        stream: None,
+        start: Start::Load { delay: 30.0 },
+        goals: vec![Goal {
+            text: text("Go to the marked place", "Дойдите до отмеченного места"),
+            kind: GoalKind::Reach(Place::at([-500.0, 6.6, -248.0])),
+        }],
+        complete: Some(text("Doctor quest complete", "Задание доктора выполнено")),
+        reward: Reward::default(),
+        fail: None,
+        repeat: Repeat::Always,
+        next: None,
+        variable: Some("77d00001".into()),
+    }
+}
+
+/// An object as the fixture has it.
+fn object(group: &SimGroup, index: usize) -> Json {
+    let o = &group.objects[index];
+    let packets: Vec<Json> = group
+        .object_packets(o)
+        .map(|p| {
+            let attrs: serde_json::Map<String, Json> = p
+                .attrs
+                .iter()
+                .map(|a| {
+                    let v = serde_json::to_value(&a.value).unwrap();
+                    (a.index.to_string(), v["value"].clone())
+                })
+                .collect();
+            json!({"class": p.class_name, "count": p.attr_count, "attrs": attrs})
+        })
+        .collect();
+    json!({"class": o.class_name(), "flags": [o.flags, o.flags2], "packets": packets})
+}
+
+/// Numbers of the two sides are compared as `f32`, the way the game has them.
+fn same(a: &Json, b: &Json) -> bool {
+    match (a, b) {
+        (Json::Number(x), Json::Number(y)) => {
+            x.as_f64().unwrap() as f32 == y.as_f64().unwrap() as f32
+        }
+        (Json::Array(x), Json::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same(x, y))
+        }
+        (Json::Object(x), Json::Object(y)) => {
+            x.len() == y.len()
+                && x.iter()
+                    .all(|(k, v)| y.get(k).is_some_and(|other| same(v, other)))
+        }
+        _ => a == b,
+    }
+}
+
+/// What differs from the script on purpose:
+///
+/// - the checkpoint has no matrix: the script left the one of its template
+///   (checkpoint 325), most checkpoints of the game have none;
+/// - the box can be entered again and is switched off by the end, and the
+///   end can come again: with `max_fires` 1 of the script the mission started
+///   again after a death could not be done a second time;
+/// - after a restart the goal waits until the player is back, as in the
+///   missions of the game: a relay and an `AndEventGate` more, at the end. The
+///   script's delayed message was lost during the respawn (game-bench.md §73).
+fn change_on_purpose(old: &mut Json) {
+    fn edit(object: &mut Json, class: &str, change: impl FnOnce(&mut Json)) {
+        let packets = object["packets"].as_array_mut().unwrap();
+        let packet = packets.iter_mut().find(|p| p["class"] == class).unwrap();
+        change(&mut packet["attrs"]);
+    }
+    let objects = old["objects"].as_array_mut().unwrap();
+    edit(&mut objects[0], "CSystemCommands", |a| {
+        a.as_object_mut().unwrap().remove("1");
+    });
+    edit(&mut objects[7], "TriggerBase", |a| {
+        a["2"] = json!("dq_reached");
+        a["6"] = json!(-1);
+    });
+    edit(&mut objects[10], "MultiManager", |a| a["1"] = json!(-1));
+    let restart = objects.iter_mut().find(|o| {
+        let packets = o["packets"].as_array().unwrap();
+        packets.iter().any(|p| p["attrs"]["0"] == "dq_restarted")
+    });
+    edit(restart.unwrap(), "MultiManager", |a| {
+        a["0"] = json!("dq_returned")
+    });
+}
+
+#[test]
+fn a_mission_is_what_the_script_made() {
+    let Some(dir) = game_dir() else { return };
+    let game = GameInstance::open(&dir).unwrap();
+    let index = game.build_index(|_| {}).0;
+    let ws_dir =
+        std::env::temp_dir().join(format!("doctor_toolkit_mission_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&ws_dir);
+    let mut ws = Workspace::create(&ws_dir, &game).unwrap();
+    let made = mission::create(&game, &index, &mut ws, &script_mission(), &|_| false).unwrap();
+    assert_eq!(ws.head(), 1);
+    assert_eq!(ws.len(), 6);
+
+    let mut script: Json =
+        serde_json::from_str(include_str!("../data/new-quest-1.4.2.json")).unwrap();
+    change_on_purpose(&mut script);
+    let stream = game.find_stream("gf2/queens").unwrap();
+    let at = |type_id: u32| {
+        index
+            .entries
+            .iter()
+            .find(|e| e.stream as usize == stream && e.header.type_id == type_id)
+            .unwrap()
+            .resource as usize
+    };
+    let simgroup: usize = made.group.rsplit_once('#').unwrap().1.parse().unwrap();
+    assert_eq!(simgroup, 6);
+    let group = SimGroup::parse(&ws.current_data(&game, stream, simgroup).unwrap()).unwrap();
+    let old = script["objects"].as_array().unwrap();
+    assert_eq!(made.objects.len(), old.len() + 2);
+    let added: Vec<&str> = made.objects[old.len()..].iter().map(|o| o.class).collect();
+    assert_eq!(added, ["MultiManager", "AndEventGate"]);
+    for (n, (expected, new)) in old.iter().zip(&made.objects).enumerate() {
+        assert_eq!(new.object, 268 + n);
+        let got = object(&group, new.object);
+        assert!(same(expected, &got), "object {n}:\n{expected:#}\n{got:#}");
+    }
+
+    let dict = at(string_id("variabledictionary"));
+    let dict = VariableDictionary::parse(&ws.current_data(&game, stream, dict).unwrap()).unwrap();
+    let new = dict.variables.iter().find(|v| v.name == "dq_done").unwrap();
+    assert_eq!(serde_json::to_value(new).unwrap(), script["variable"]);
+    assert!(!dict.variables.iter().any(|v| v.name == "dq_state"));
+
+    let tables = doctor_toolkit::text::language_tables(&game, &index).unwrap();
+    assert_eq!(tables.len(), 4);
+    for t in tables {
+        let table =
+            StringTable::parse(&ws.current_data(&game, t.stream, t.resource).unwrap()).unwrap();
+        for (name, texts) in script["strings"].as_object().unwrap() {
+            let at = table.find(string_id(name)).unwrap();
+            assert_eq!(table.strings[0][at], texts["en"].as_str().unwrap());
+        }
+    }
+
+    let report = mission::check(&game, &index, Some(&ws), "dq").unwrap();
+    assert!(report.ok(), "{:#?}", report.findings);
+
+    // A second one with everything, beside it and in a stream of its own.
+    let mut full = script_mission();
+    full.id = "dqb".into();
+    full.variable = None;
+    full.checkpoint = Some(CheckpointSpec {
+        number: 106,
+        chapter: 4,
+    });
+    full.repeat = Repeat::Once;
+    full.stream = Some("gf2/queens/doctor_quest".into());
+    full.start = Start::Signal(Signal {
+        message: "checkpoint_104_started".into(),
+        ..Signal::default()
+    });
+    full.goals.push(Goal {
+        text: Text::new("Take the venue"),
+        kind: GoalKind::Own {
+            venue: 26,
+            family: mission::PLAYER_FAMILY.into(),
+            marker: Some([-480.0, 6.6, -248.0]),
+        },
+    });
+    full.reward = Reward {
+        money: Some(5000),
+        weapons: mission::WEAPONS.iter().map(|w| w.0.to_owned()).collect(),
+    };
+    full.fail = Some(Fail {
+        text: Text::new("Too late"),
+        time_limit: Some(180.0),
+        signals: Vec::new(),
+    });
+    let before = mission::check::check_spec(&game, &index, Some(&ws), &full).unwrap();
+    assert!(before.is_empty(), "{before:#?}");
+    mission::create(&game, &index, &mut ws, &full, &|_| false).unwrap();
+    assert_eq!(ws.head(), 2);
+    let report = mission::check(&game, &index, Some(&ws), "dqb").unwrap();
+    let bad: Vec<_> = report
+        .findings
+        .iter()
+        .filter(|f| f.severity > mission::check::Severity::Note)
+        .collect();
+    assert!(bad.is_empty(), "{bad:#?}");
+    let _ = std::fs::remove_dir_all(&ws_dir);
+}

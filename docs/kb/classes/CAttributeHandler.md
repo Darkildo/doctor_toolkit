@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Класс `CAttributeHandler`
 
@@ -14,7 +14,7 @@ updated: 2026-11-16
 
 - Хэш класса: `0x8a157691` — SDBM имени `CAttributeHandler` в нижнем регистре.
 - Объектов этого класса в схеме графа логики нет: это пакет атрибутов базового класса или компонента.
-- Пакет этого класса есть у объектов классов (232): [0x06362e72](class-06362e72.md), [0x1afdd13b](class-1afdd13b.md), [0x2f92fd66](class-2f92fd66.md), [0x8431ed65](class-8431ed65.md), [0x948cf7b5](class-948cf7b5.md), [0xbb2da0f9](class-bb2da0f9.md), [0xc640736f](class-c640736f.md), [0xcffc631f](class-cffc631f.md), [0xf3aab20f](class-f3aab20f.md), [ActionableCameraInfo](ActionableCameraInfo.md), [AddPlayerFamilyMember](AddPlayerFamilyMember.md), [AICarBehavior](AICarBehavior.md), и ещё 220.
+- Пакет этого класса есть у объектов классов (232): [0x06362e72](class-06362e72.md), [0x2f92fd66](class-2f92fd66.md), [0x8431ed65](class-8431ed65.md), [0x948cf7b5](class-948cf7b5.md), [0xbb2da0f9](class-bb2da0f9.md), [0xc640736f](class-c640736f.md), [0xf3aab20f](class-f3aab20f.md), [ActionableCameraInfo](ActionableCameraInfo.md), [AddPlayerFamilyMember](AddPlayerFamilyMember.md), [AICarBehavior](AICarBehavior.md), [AmbientAudioConfiguration](AmbientAudioConfiguration.md), [AmbientAudioForcedSelection](AmbientAudioForcedSelection.md), и ещё 220.
 - Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
 
 ## Атрибуты

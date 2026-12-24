@@ -26,9 +26,21 @@
 //! - `texts`: string tables;
 //! - `place`: a new object in a level;
 //! - `voice`: a new voice line made from a recording;
+//! - `dialogue`: a new conversation, or a character for one;
+//! - `mission`: a new mission from its goals, texts, reward and failure;
 //! - `zone`: a new zone (a stream, a SimGroup and a cell of the world grid);
+//! - `character`: a new character made after one of the game;
 //! - `package`: a mod package from the workspace.
 
+mod character;
+#[cfg(test)]
+mod character_tests;
+mod dialogue;
+#[cfg(test)]
+mod dialogue_tests;
+mod mission;
+#[cfg(test)]
+mod mission_tests;
 mod model;
 mod outfit;
 mod package;
@@ -38,6 +50,7 @@ mod retexture;
 #[cfg(test)]
 mod tests;
 mod texts;
+mod venue_economy;
 mod voice;
 mod zone;
 #[cfg(test)]
@@ -65,12 +78,15 @@ pub enum Kind {
     Texts,
     PlaceObject,
     VoiceLine,
+    Dialogue,
     NewZone,
+    NewMission,
+    Character,
     PackageMod,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 9] = [
+    pub const ALL: [Kind; 12] = [
         Kind::Retexture,
         Kind::ReplaceModel,
         Kind::Outfit,
@@ -78,7 +94,10 @@ impl Kind {
         Kind::Texts,
         Kind::PlaceObject,
         Kind::VoiceLine,
+        Kind::Dialogue,
         Kind::NewZone,
+        Kind::NewMission,
+        Kind::Character,
         Kind::PackageMod,
     ];
 
@@ -91,7 +110,10 @@ impl Kind {
             Self::Texts => "texts",
             Self::PlaceObject => "place",
             Self::VoiceLine => "voice",
+            Self::Dialogue => "dialogue",
             Self::NewZone => "zone",
+            Self::NewMission => "mission",
+            Self::Character => "character",
             Self::PackageMod => "package",
         }
     }
@@ -109,7 +131,10 @@ impl Kind {
             Self::Texts => "wizard.texts.title",
             Self::PlaceObject => "wizard.place.title",
             Self::VoiceLine => "wizard.voice.title",
+            Self::Dialogue => "wizard.dialogue.title",
             Self::NewZone => "wizard.zone.title",
+            Self::NewMission => "wizard.mission.title",
+            Self::Character => "wizard.character.title",
             Self::PackageMod => "wizard.package.title",
         })
     }
@@ -123,7 +148,10 @@ impl Kind {
             Self::Texts => "wizard.texts.blurb",
             Self::PlaceObject => "wizard.place.blurb",
             Self::VoiceLine => "wizard.voice.blurb",
+            Self::Dialogue => "wizard.dialogue.blurb",
             Self::NewZone => "wizard.zone.blurb",
+            Self::NewMission => "wizard.mission.blurb",
+            Self::Character => "wizard.character.blurb",
             Self::PackageMod => "wizard.package.blurb",
         })
     }
@@ -138,7 +166,10 @@ impl Kind {
             Self::Texts => Command::WizardTexts,
             Self::PlaceObject => Command::WizardPlace,
             Self::VoiceLine => Command::WizardVoice,
+            Self::Dialogue => Command::WizardDialogue,
             Self::NewZone => Command::WizardZone,
+            Self::NewMission => Command::WizardMission,
+            Self::Character => Command::WizardCharacter,
             Self::PackageMod => Command::WizardPackage,
         }
     }
@@ -214,7 +245,10 @@ pub(super) enum State {
     Texts(Box<texts::Texts>),
     Place(Box<place::Place>),
     Voice(Box<voice::Voice>),
+    Dialogue(Box<dialogue::Dialogue>),
     Zone(Box<zone::NewZone>),
+    Mission(Box<mission::NewMission>),
+    Character(Box<character::Character>),
     Package(Box<package::Package>),
 }
 
@@ -228,7 +262,10 @@ impl State {
             Self::Texts(t) => t.as_mut(),
             Self::Place(t) => t.as_mut(),
             Self::Voice(t) => t.as_mut(),
+            Self::Dialogue(t) => t.as_mut(),
             Self::Zone(t) => t.as_mut(),
+            Self::Mission(t) => t.as_mut(),
+            Self::Character(t) => t.as_mut(),
             Self::Package(t) => t.as_mut(),
         }
     }
@@ -242,7 +279,10 @@ impl State {
             Self::Texts(t) => t.as_ref(),
             Self::Place(t) => t.as_ref(),
             Self::Voice(t) => t.as_ref(),
+            Self::Dialogue(t) => t.as_ref(),
             Self::Zone(t) => t.as_ref(),
+            Self::Mission(t) => t.as_ref(),
+            Self::Character(t) => t.as_ref(),
             Self::Package(t) => t.as_ref(),
         }
     }
@@ -344,6 +384,23 @@ impl BrowserApp {
         self.dock_ops.push(DockOp::Focus(id));
     }
 
+    /// The wizard of voice lines for a line of a dialogue: the speaker, the
+    /// event and the words are filled in, the recording is asked for.
+    pub(super) fn record_voice(&mut self, request: crate::views::VoiceRequest) {
+        self.start_wizard(Kind::VoiceLine, Start::default());
+        let newest = self
+            .wizards
+            .tabs
+            .iter_mut()
+            .max_by_key(|(id, _)| **id)
+            .map(|(_, w)| w);
+        if let Some(w) = newest
+            && let State::Voice(voice) = &mut w.state
+        {
+            w.step = usize::from(voice.asked(request));
+        }
+    }
+
     fn new_wizard(&mut self, kind: Kind, start: &Start) -> Wizard {
         let state = match kind {
             Kind::Retexture => State::Retexture(Box::new(retexture::Retexture::new(self, start))),
@@ -353,7 +410,10 @@ impl BrowserApp {
             Kind::Texts => State::Texts(Box::new(texts::Texts::new(self, start))),
             Kind::PlaceObject => State::Place(Box::new(place::Place::new(self, start))),
             Kind::VoiceLine => State::Voice(Box::new(voice::Voice::new(self, start))),
+            Kind::Dialogue => State::Dialogue(Box::new(dialogue::Dialogue::new(self, start))),
             Kind::NewZone => State::Zone(Box::new(zone::NewZone::new(self, start))),
+            Kind::NewMission => State::Mission(Box::new(mission::NewMission::new(self, start))),
+            Kind::Character => State::Character(Box::new(character::Character::new(self, start))),
             Kind::PackageMod => State::Package(Box::new(package::Package::new(self, start))),
         };
         Wizard {
@@ -760,8 +820,20 @@ impl BrowserApp {
             p.done_ui(ui, self);
             ui.add_space(8.0);
         }
+        if let State::Dialogue(d) = &mut w.state {
+            d.done_ui(ui, self);
+            ui.add_space(8.0);
+        }
         if let State::Zone(z) = &mut w.state {
             z.done_ui(ui, self);
+            ui.add_space(8.0);
+        }
+        if let State::Mission(m) = &mut w.state {
+            m.done_ui(ui, self);
+            ui.add_space(8.0);
+        }
+        if let State::Character(c) = &mut w.state {
+            c.done_ui(ui);
             ui.add_space(8.0);
         }
         ui.horizontal_wrapped(|ui| {
@@ -883,7 +955,10 @@ impl BrowserApp {
                 State::Texts(t) => t.preset(key, value, self),
                 State::Place(t) => t.preset(key, value, self),
                 State::Voice(t) => t.preset(key, value, self),
+                State::Dialogue(t) => t.preset(key, value, self),
                 State::Zone(t) => t.preset(key, value, self),
+                State::Mission(t) => t.preset(key, value, self),
+                State::Character(t) => t.preset(key, value, self),
                 State::Package(t) => t.preset(key, value, self),
             }
         }

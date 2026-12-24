@@ -1,31 +1,44 @@
-//! Dialogue editor (`dlg`): the tree of lines and choices with speakers,
-//! texts, speech and subtitles; edits go to the workspace (undo with Ctrl+Z).
+//! Dialogue editor (`dlg`): the conversation as a graph, as a text and as the
+//! list of its nodes, with speakers, texts, speech and subtitles, and played
+//! with answers; edits go to the workspace (undo with Ctrl+Z).
 //!
-//! The game-wide lookups (chatter sets, speech banks, archive listings,
+//! What is done to the tree is an edit of [`doctor_toolkit::dialogue::edit`],
+//! the same the command line and the MCP server make. The game-wide lookups (chatter sets, speech banks, archive listings,
 //! SimGroup users, string tables) are read once per game into a
-//! [`Catalog`] shared by every dialogue view.
+//! [`Catalog`] shared by every dialogue view; what the workspace changes is
+//! read again.
+
+pub(crate) mod form;
+mod graph;
+mod play;
+mod talk;
 
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use doctor_toolkit::dialogue::{self, Catalog, DialogueRef, Hit, SpeechLine};
+use doctor_toolkit::dialogue::check::{Issue, Level};
+use doctor_toolkit::dialogue::edit::{self, Editor, TreeEdit, Voices};
+use doctor_toolkit::dialogue::{
+    self, Catalog, DialogueRef, Hit, SpeechLine, check, read, variables,
+};
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::resource::chv::event_hash;
 use doctor_toolkit::resource::dlg::{
-    self, CHOICE_SLOTS, Dialogue, KIND_ASSIGN, KIND_CHOICE, KIND_END, KIND_LINE, KIND_SET_FLAG,
-    KIND_SET_FLAG_B, LINE_ANIM_LEAD, LINE_ANIM_LISTENER, LINE_ANIM_SPEAKER, LINE_EVENT,
-    LINE_SPEAKER, NONE, TYPE_DLG, Test,
+    self, Dialogue, KIND_ASSIGN, KIND_CHOICE, KIND_END, KIND_LINE, KIND_SET_FLAG, KIND_SET_FLAG_B,
+    LINE_ANIM_LISTENER, LINE_ANIM_SPEAKER, LINE_EVENT, LINE_SPEAKER, NONE, OPTION_TIMEOUT,
+    PLAYER_OPTIONS, TYPE_DLG, Test,
 };
 use doctor_toolkit::resource::lh2::StringTable;
 use doctor_toolkit::resource::speech;
-use doctor_toolkit::workspace::{FileKey, Workspace};
+use doctor_toolkit::workspace::{FileKey, ResourceKey, Workspace};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, RichText};
 
 use crate::views::{
-    Carried, ResourceViewer, ViewAction, ViewContext, ViewEntry, ViewSource, merge, merge_list,
+    Carried, ResourceViewer, ViewAction, ViewContext, ViewEntry, ViewSource, VoiceRequest, merge,
+    merge_list,
 };
 
 pub const VIEW: ViewEntry = ViewEntry {
@@ -41,18 +54,102 @@ const SHOW_CANDIDATES: usize = 8;
 /// The catalog of the open game, built on first use.
 static CATALOG: Mutex<Option<(PathBuf, Arc<Catalog>)>> = Mutex::new(None);
 
-fn catalog(game: &GameInstance) -> Result<Arc<Catalog>, String> {
+/// The lookups of the game with the workspace as it is.
+pub(crate) fn catalog(game: &GameInstance, ws: Option<&Workspace>) -> Result<Arc<Catalog>, String> {
     let mut slot = CATALOG
         .lock()
         .map_err(|_| "catalog lock poisoned".to_owned())?;
-    if let Some((root, c)) = slot.as_ref()
-        && root == game.root()
-    {
-        return Ok(c.clone());
-    }
-    let c = Arc::new(Catalog::build(game, &|_, _| {}).map_err(|e| e.to_string())?);
+    let c = match slot.as_ref() {
+        Some((root, c)) if root == game.root() => {
+            if c.is_current(game, ws) {
+                return Ok(c.clone());
+            }
+            c.updated(game, ws)
+        }
+        _ => Catalog::build_with(game, ws, &|_, _| {}),
+    };
+    let c = Arc::new(c.map_err(|e| e.to_string())?);
     *slot = Some((game.root().to_owned(), c.clone()));
     Ok(c)
+}
+
+/// How the conversation is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Graph,
+    Text,
+    List,
+    Play,
+}
+
+impl Mode {
+    const ALL: [Mode; 4] = [Mode::Graph, Mode::Text, Mode::List, Mode::Play];
+
+    fn slug(self) -> &'static str {
+        match self {
+            Self::Graph => "graph",
+            Self::Text => "text",
+            Self::List => "list",
+            Self::Play => "play",
+        }
+    }
+
+    fn title(self) -> &'static str {
+        tr(match self {
+            Self::Graph => "dialogue.mode.graph",
+            Self::Text => "dialogue.mode.text",
+            Self::List => "dialogue.mode.list",
+            Self::Play => "dialogue.mode.play",
+        })
+    }
+}
+
+/// Where option `slot` of a choice stands on the screen.
+fn place_name(slot: usize) -> &'static str {
+    match PLAYER_OPTIONS.iter().position(|&o| o == slot) {
+        Some(0) => tr("dialogue.place.left"),
+        Some(1) => tr("dialogue.place.right"),
+        Some(2) => tr("dialogue.place.bottom"),
+        Some(_) => tr("dialogue.place.top"),
+        None => tr("dialogue.place.timeout"),
+    }
+}
+
+/// The number of a variable of the conversation and what is known about it.
+fn variable_name(variable: u32) -> String {
+    let key = match variable {
+        0x0E => "dialogue.var.met",
+        0x0C..=0x12 => {
+            let flag = variable - variables::FIRST_FLAG;
+            return format!(
+                "{variable:#04x} {}",
+                trf("dialogue.var.flag", &[("flag", &flag)])
+            );
+        }
+        0x23 => "dialogue.var.result1",
+        0x27 => "dialogue.var.result2",
+        0x24 => "dialogue.var.result3",
+        0x49 => "dialogue.var.opening",
+        0x30 => "dialogue.var.timer",
+        0x31 => "dialogue.var.timer_stop",
+        variables::CITY => "dialogue.var.city",
+        _ => return format!("{variable:#04x}"),
+    };
+    format!("{variable:#04x} {}", tr(key))
+}
+
+/// Chooses one of `list`; what is known about each is said.
+fn variable_combo(ui: &mut egui::Ui, variable: &mut u32, list: &[u32]) -> bool {
+    let before = *variable;
+    egui::ComboBox::from_id_salt("variable")
+        .width(260.0)
+        .selected_text(variable_name(*variable))
+        .show_ui(ui, |ui| {
+            for &v in list {
+                ui.selectable_value(variable, v, variable_name(v));
+            }
+        });
+    *variable != before
 }
 
 /// One row of the tree outline.
@@ -71,6 +168,7 @@ enum Edit {
     Save(String),
     Apply(String, crate::views::WorkspaceEdit),
     Open(usize, usize),
+    Ask(ViewAction),
 }
 
 /// A field whose text can differ from what is recorded.
@@ -141,6 +239,23 @@ pub struct DialogueView {
     error: Option<String>,
     search: String,
     hits: Vec<Hit>,
+    /// How it is shown; the graph in a tab, the text elsewhere when the user
+    /// did not choose.
+    mode: Option<Mode>,
+    canvas: graph::Canvas,
+    play: play::Play,
+    /// The open form of a new node.
+    form: Option<form::Form>,
+    /// The chatter sets of the player and of the characters.
+    voices: [Vec<(String, ResourceKey)>; 2],
+    /// What [`Catalog::check`] says about the dialogue as edited.
+    issues: Vec<Issue>,
+    /// The nodes the conversation can get to.
+    reached: Vec<bool>,
+    /// The node to select when the recorded edit is shown.
+    select_next: Option<usize>,
+    /// The node the text scrolls to.
+    scroll_to: Option<usize>,
 }
 
 fn load(source: &mut ViewSource<'_>) -> Option<Box<dyn ResourceViewer>> {
@@ -149,7 +264,7 @@ fn load(source: &mut ViewSource<'_>) -> Option<Box<dyn ResourceViewer>> {
     }
     let data = source.data(source.index).ok()?;
     let dialogue = Dialogue::parse(&data).ok()?;
-    let catalog = match catalog(source.game) {
+    let catalog = match catalog(source.game, source.workspace) {
         Ok(c) => c,
         Err(error) => {
             eprintln!("dialogue catalog: {error}");
@@ -180,16 +295,18 @@ fn load(source: &mut ViewSource<'_>) -> Option<Box<dyn ResourceViewer>> {
         })
         .unwrap_or_default();
     let mut subtitles = HashMap::new();
-    for (i, node) in dialogue.nodes.iter().enumerate() {
+    let usages = catalog.usages_of(&dref);
+    for node in &dialogue.nodes {
         if node.kind != KIND_LINE {
             continue;
         }
         let event = node.word(LINE_EVENT).unwrap_or(0);
         let speaker = node.word(LINE_SPEAKER).unwrap_or(0);
-        let _ = i;
+        // What the speaker's own chatter set says comes first.
         for (k, line) in catalog
-            .candidates(event, speaker, &near)
+            .said(usages, speaker, event)
             .into_iter()
+            .chain(catalog.candidates(event, speaker, &near))
             .enumerate()
         {
             let Some(entry) = line.entries.first() else {
@@ -203,6 +320,7 @@ fn load(source: &mut ViewSource<'_>) -> Option<Box<dyn ResourceViewer>> {
             }
         }
     }
+    let voices = [1, 2].map(|speaker| voices_of(&catalog, source.game, &dref, speaker));
     let mut view = DialogueView {
         catalog,
         dref,
@@ -224,10 +342,49 @@ fn load(source: &mut ViewSource<'_>) -> Option<Box<dyn ResourceViewer>> {
         error: None,
         search: String::new(),
         hits: Vec::new(),
+        mode: None,
+        canvas: graph::Canvas::default(),
+        play: play::Play::default(),
+        form: None,
+        voices,
+        issues: Vec::new(),
+        reached: Vec::new(),
+        select_next: None,
+        scroll_to: None,
     };
-    view.rows = view.outline();
+    view.refresh();
     view.preset();
     Some(Box::new(view))
+}
+
+/// The chatter sets `speaker` of the dialogue talks with: who, and the key
+/// of the set the game asks first.
+fn voices_of(
+    catalog: &Catalog,
+    game: &GameInstance,
+    dref: &DialogueRef,
+    speaker: u32,
+) -> Vec<(String, ResourceKey)> {
+    if speaker == 1 {
+        let own = catalog.voice_key(game, dialogue::PLAYER_VOICE);
+        return own
+            .map(|k| (tr("dialogue.player").to_owned(), k))
+            .into_iter()
+            .collect();
+    }
+    let mut out: Vec<(String, ResourceKey)> = Vec::new();
+    for u in catalog.usages_of(dref) {
+        let key = catalog
+            .voices_of(u)
+            .into_iter()
+            .find_map(|id| catalog.voice_key(game, id));
+        if let Some(key) = key
+            && !out.iter().any(|(_, k)| *k == key)
+        {
+            out.push((u.object.clone(), key));
+        }
+    }
+    out
 }
 
 /// State kept across reloads.
@@ -236,10 +393,136 @@ struct Kept {
     lang: usize,
     search: String,
     hits: Vec<Hit>,
+    mode: Option<Mode>,
+    canvas: graph::Canvas,
+    start: std::collections::BTreeMap<u32, u32>,
 }
 
 impl DialogueView {
-    /// `DOCTOR_TOOLKIT_GUI_DIALOGUE=select=<node>,lang=<code>,search=<text>`
+    /// What is made from the tree is made again: it changed.
+    fn refresh(&mut self) {
+        self.rows = self.outline();
+        self.reached = check::reached(&self.dialogue);
+        self.issues = self
+            .catalog
+            .check(&self.dref, &self.dialogue, &self.languages);
+        self.canvas.stale = true;
+        // Its nodes may have other numbers now.
+        self.play.run = None;
+    }
+
+    /// Makes changes of the tree: at once when they are of the tree alone,
+    /// else (new texts, new words) as an edit of the workspace.
+    fn try_change(
+        &mut self,
+        edits: Vec<TreeEdit>,
+        label: String,
+        voices: Voices,
+    ) -> Result<Edit, String> {
+        let labels_typed = |view: &Self, choice: usize| {
+            view.typed
+                .keys()
+                .any(|s| matches!(s, Slot::Label(n, _) if *n == choice))
+        };
+        for edit in &edits {
+            if let TreeEdit::RemoveOption {
+                choice: edit::NodeName::Number(n),
+                ..
+            } = edit
+                && labels_typed(self, *n)
+            {
+                return Err(tr("dialogue.save_first").to_owned());
+            }
+        }
+        let count = self.dialogue.nodes.len();
+        let mut n = 0;
+        let mut fresh = |_: &str| {
+            n += 1;
+            format!("doctor_new_{n}")
+        };
+        let mut editor = Editor::new(self.dialogue.clone(), &mut fresh);
+        for edit in &edits {
+            editor.edit(edit).map_err(|e| e.to_string())?;
+        }
+        let now: Vec<Option<usize>> = (0..count).map(|i| editor.at(&i.into()).ok()).collect();
+        let selected = editor
+            .named()
+            .get("new")
+            .copied()
+            .or(now.get(self.selected).copied().flatten())
+            .unwrap_or(0);
+        if editor.strings.is_empty() && editor.lines.is_empty() {
+            self.dialogue = editor.tree;
+            self.move_fields(|n, o| Some(((*now.get(n)?)?, o)));
+            self.selected = selected;
+            return Ok(Edit::Save(label));
+        }
+        // The rest is recorded with the tree as the workspace has it.
+        let typed = self
+            .typed
+            .keys()
+            .any(|s| matches!(s, Slot::Event(_) | Slot::Label(..)));
+        if self.dialogue != self.saved || typed {
+            return Err(tr("dialogue.save_first").to_owned());
+        }
+        self.select_next = Some(selected);
+        let (catalog, dref) = (self.catalog.clone(), self.dref.clone());
+        Ok(Edit::Apply(
+            label,
+            Box::new(move |game, ws| {
+                edit::apply(game, ws, &catalog, &dref, &edits, &voices).map(|_| ())
+            }),
+        ))
+    }
+
+    /// [`Self::try_change`], with the error shown in the header.
+    fn change(&mut self, edits: Vec<TreeEdit>, label: String, edit: &mut Option<Edit>) {
+        match self.try_change(edits, label, Voices::new()) {
+            Ok(done) => *edit = Some(done),
+            Err(error) => self.error = Some(error),
+        }
+    }
+
+    /// Who speaks: the name of the character when it is one.
+    fn who(&self, speaker: u32) -> String {
+        if speaker == 1 {
+            return tr("dialogue.player").to_owned();
+        }
+        self.catalog
+            .character_name(self.catalog.usages_of(&self.dref))
+            .unwrap_or_else(|| tr("dialogue.npc").to_owned())
+    }
+
+    /// The words of an event said by a speaker, in the chosen language.
+    fn words_of(&self, speaker: u32, event: u32) -> Option<String> {
+        let line = self
+            .catalog
+            .said(self.catalog.usages_of(&self.dref), speaker, event)?;
+        self.subtitle(line.entries.first()?)
+    }
+
+    fn words(&self, node: usize) -> Option<String> {
+        let n = &self.dialogue.nodes[node];
+        self.words_of(n.word(LINE_SPEAKER)?, n.word(LINE_EVENT)?)
+    }
+
+    fn event_of(&self, node: usize) -> String {
+        let event = self.dialogue.nodes[node].word(LINE_EVENT).unwrap_or(0);
+        self.catalog.event_name(event)
+    }
+
+    /// [`Self::caption`], cut to fit a list.
+    fn short_caption(&self, node: usize) -> String {
+        let c = self.caption(node);
+        if c.chars().count() > 50 {
+            c.chars().take(50).collect::<String>() + "…"
+        } else {
+            c
+        }
+    }
+
+    /// `DOCTOR_TOOLKIT_GUI_DIALOGUE=mode=<graph|text|list|play>,select=<node>,
+    /// lang=<code>,search=<text>,answers=<left+right+…>,new=<line|choice>`
     /// presets the view for screenshots.
     fn preset(&mut self) {
         let Ok(spec) = std::env::var("DOCTOR_TOOLKIT_GUI_DIALOGUE") else {
@@ -255,7 +538,19 @@ impl DialogueView {
                 Some(("lang", code)) => {
                     if let Some(k) = self.languages.iter().position(|(c, _)| c == code) {
                         self.lang = k;
+                        self.refresh();
                     }
+                }
+                Some(("mode", m)) => {
+                    self.mode = Mode::ALL.into_iter().find(|x| x.slug() == m);
+                }
+                Some(("answers", list)) => self.play_answers(list),
+                Some(("new", what)) => {
+                    self.add_after_selected(if what == "choice" {
+                        form::What::Choice
+                    } else {
+                        form::What::Line
+                    });
                 }
                 Some(("search", q)) => {
                     self.search = q.to_owned();
@@ -308,18 +603,8 @@ impl DialogueView {
             KIND_LINE => {
                 let event = self.catalog.event_name(node.word(LINE_EVENT).unwrap_or(0));
                 let speaker = node.word(LINE_SPEAKER).unwrap_or(0);
-                let who = if speaker == 1 {
-                    tr("dialogue.player")
-                } else {
-                    tr("dialogue.npc")
-                };
-                let text = self
-                    .candidates(i)
-                    .into_iter()
-                    .filter_map(|l| self.subtitle(l.entries.first()?))
-                    .next()
-                    .map(|t| format!(" “{t}”"))
-                    .unwrap_or_default();
+                let who = self.who(speaker);
+                let text = self.words(i).map(|t| format!(" “{t}”")).unwrap_or_default();
                 format!("{who}: {event}{text}")
             }
             KIND_CHOICE => {
@@ -330,7 +615,8 @@ impl DialogueView {
                     tr("dialogue.choice").to_owned()
                 }
             }
-            _ => dlg::summary(d, i),
+            KIND_END => tr("dialogue.end").to_owned(),
+            _ => self.logic_text(i),
         }
     }
 
@@ -341,12 +627,15 @@ impl DialogueView {
                 let label = self.dialogue.option_label(parent, slot);
                 match label {
                     Some(l) => self.text_of(l).unwrap_or_else(|| l.to_owned()),
-                    None => trf("dialogue.option_n", &[("n", &(slot + 1))]),
+                    None => place_name(slot).to_owned(),
                 }
             }
-            _ if node.children.len() == 2 && Test::of(node).is_some() => {
-                if slot == 1 { "true" } else { "false" }.to_owned()
-            }
+            _ if node.children.len() == 2 && Test::of(node).is_some() => tr(if slot == 1 {
+                "dialogue.met"
+            } else {
+                "dialogue.otherwise"
+            })
+            .to_owned(),
             _ if node.children.len() > 1 => format!("{slot}"),
             _ => String::new(),
         }
@@ -600,7 +889,7 @@ impl DialogueView {
         }
         carried.conflicts.sort();
         carried.lost.sort();
-        self.rows = self.outline();
+        self.refresh();
         carried
     }
 
@@ -638,7 +927,7 @@ impl DialogueView {
                 self.selected = self
                     .selected
                     .min(self.dialogue.nodes.len().saturating_sub(1));
-                self.rows = self.outline();
+                self.refresh();
             }
         });
     }
@@ -690,17 +979,25 @@ impl DialogueView {
                     .response
                     .on_hover_text(tr("dialogue.language_hint"));
                 if self.lang != before {
-                    self.rows = self.outline();
+                    self.refresh();
                 }
             }
         });
         self.show_unrecorded(ui, edit);
+        self.show_issues(ui);
         let usages = self.catalog.usages_of(&self.dref);
         egui::CollapsingHeader::new(trn("dialogue.used_by_count", usages.len() as u64, &[]))
             .id_salt("used")
             .show(ui, |ui| {
                 if usages.is_empty() {
                     ui.weak(tr("dialogue.used_by_none"));
+                }
+                if ui
+                    .button(tr("dialogue.give"))
+                    .on_hover_text(tr("dialogue.give_hint"))
+                    .clicked()
+                {
+                    *edit = Some(Edit::Ask(ViewAction::StartWizard("dialogue")));
                 }
                 for u in usages.iter().take(200) {
                     ui.horizontal(|ui| {
@@ -761,11 +1058,69 @@ impl DialogueView {
         }
     }
 
+    /// What is wrong with the dialogue; a click shows the node.
+    fn show_issues(&mut self, ui: &mut egui::Ui) {
+        let count = |level| self.issues.iter().filter(|i| i.level == level).count() as u64;
+        let (errors, warnings) = (count(Level::Error), count(Level::Warning));
+        if self.issues.is_empty() {
+            ui.weak(tr("dialogue.no_issues"));
+            return;
+        }
+        let title = format!(
+            "{}, {}, {}",
+            trn("dialogue.errors", errors, &[]),
+            trn("dialogue.warnings", warnings, &[]),
+            trn("dialogue.notes", count(Level::Note), &[])
+        );
+        let color = match (errors, warnings) {
+            (0, 0) => ui.visuals().weak_text_color(),
+            (0, _) => Color32::from_rgb(225, 170, 60),
+            _ => Color32::from_rgb(220, 80, 70),
+        };
+        let mut go = None;
+        egui::CollapsingHeader::new(RichText::new(title).color(color))
+            .id_salt("issues")
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("issue list")
+                    .max_height(140.0)
+                    .show(ui, |ui| {
+                        for issue in &self.issues {
+                            let text = RichText::new(&issue.text);
+                            let text = match issue.level {
+                                Level::Note => text.weak(),
+                                _ => text,
+                            };
+                            if ui
+                                .add(egui::Label::new(text).sense(egui::Sense::click()))
+                                .clicked()
+                            {
+                                go = issue.node;
+                            }
+                        }
+                    });
+            });
+        if let Some(node) = go {
+            self.selected = node;
+            self.scroll_to = Some(node);
+        }
+    }
+
+    /// The game to read from, with the streams the workspace creates.
+    fn open_game(&self) -> Option<(GameInstance, Option<Workspace>)> {
+        let game = GameInstance::open(&self.game_root).ok()?;
+        let ws = workspace_at(self.ws_dir.as_deref());
+        let game = match &ws {
+            Some(ws) => ws.stage(&game).unwrap_or(game),
+            None => game,
+        };
+        Some((game, ws))
+    }
+
     fn run_search(&mut self) {
-        let Ok(game) = GameInstance::open(&self.game_root) else {
+        let Some((game, ws)) = self.open_game() else {
             return;
         };
-        let ws = workspace_at(self.ws_dir.as_deref());
         self.hits = dialogue::search(
             &self.catalog,
             &game,
@@ -855,40 +1210,27 @@ impl DialogueView {
         self.branch_editor(ui, edit);
         ui.separator();
         ui.horizontal_wrapped(|ui| {
-            let can_insert = !self.dialogue.nodes[i].children.is_empty();
-            let template = if kind == KIND_LINE {
-                Some(i)
-            } else {
-                self.dialogue.nodes.iter().position(|n| n.kind == KIND_LINE)
-            };
-            if ui
-                .add_enabled(
-                    can_insert && template.is_some(),
-                    egui::Button::new(tr("dialogue.insert_line")),
-                )
-                .on_hover_text(tr("dialogue.insert_line_hint"))
-                .clicked()
-                && let Some(t) = template
-            {
-                let event = self.dialogue.nodes[t].word(LINE_EVENT).unwrap_or(0);
-                if let Ok(new) = self.dialogue.insert_line(i, 0, t, event) {
-                    self.selected = new;
-                    *edit = Some(Edit::Save(trf(
-                        "dialogue.op_insert",
-                        &[("new", &new), ("node", &i)],
-                    )));
+            if kind != KIND_END {
+                ui.weak(tr("dialogue.add_after"));
+                for what in form::What::ALL {
+                    if ui
+                        .button(tr(what.key()))
+                        .on_hover_text(tr("dialogue.add_after_hint"))
+                        .clicked()
+                    {
+                        self.add_after_selected(what);
+                    }
                 }
             }
-            let removable = i != 0 && !matches!(kind, KIND_CHOICE | KIND_END);
             if ui
-                .add_enabled(removable, egui::Button::new(tr("dialogue.remove_node")))
+                .add_enabled(
+                    kind != KIND_END,
+                    egui::Button::new(tr("dialogue.remove_node")),
+                )
                 .on_hover_text(tr("dialogue.remove_node_hint"))
                 .clicked()
-                && self.dialogue.remove_node(i).is_ok()
             {
-                self.move_fields(|n, o| (n != i).then_some((n - usize::from(n > i), o)));
-                self.selected = 0;
-                *edit = Some(Edit::Save(trf("dialogue.op_remove", &[("node", &i)])));
+                self.remove_node(i, edit);
             }
         });
         if edit.is_none()
@@ -943,7 +1285,6 @@ impl DialogueView {
             }
         });
         for (label, w) in [
-            ("dialogue.anim_lead", LINE_ANIM_LEAD),
             ("dialogue.anim_speaker", LINE_ANIM_SPEAKER),
             ("dialogue.anim_listener", LINE_ANIM_LISTENER),
         ] {
@@ -1045,6 +1386,7 @@ impl DialogueView {
                 ui.weak(tr("dialogue.no_subtitle"));
             }
         }
+        self.record_button(ui, edit);
         let total = self.candidates(i).len();
         if total > SHOW_CANDIDATES {
             ui.weak(trn(
@@ -1053,6 +1395,45 @@ impl DialogueView {
                 &[],
             ));
         }
+    }
+
+    /// Asks for the recording of the line: the wizard of voice lines with the
+    /// speaker, the event and the words filled in.
+    fn record_button(&mut self, ui: &mut egui::Ui, edit: &mut Option<Edit>) {
+        let i = self.selected;
+        if !ui
+            .button(tr("dialogue.record_voice"))
+            .on_hover_text(tr("dialogue.record_voice_hint"))
+            .clicked()
+        {
+            return;
+        }
+        let node = &self.dialogue.nodes[i];
+        let speaker = node.word(LINE_SPEAKER).unwrap_or(2);
+        let event = node.word(LINE_EVENT).unwrap_or(0);
+        let line = self
+            .catalog
+            .said(self.catalog.usages_of(&self.dref), speaker, event);
+        let table = line
+            .and_then(|l| l.entries.first())
+            .and_then(|e| self.subtitles.get(e));
+        let subtitles = table
+            .map(|t| {
+                t.languages
+                    .iter()
+                    .zip(&t.strings)
+                    .filter_map(|(code, texts)| Some((code.clone(), texts.first()?.clone())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        *edit = Some(Edit::Ask(ViewAction::RecordVoice(VoiceRequest {
+            speaker: match self.voices[usize::from(speaker != 1)].as_slice() {
+                [(_, key)] => Some(key.clone()),
+                _ => None,
+            },
+            event: self.catalog.event_name(event),
+            subtitles,
+        })));
     }
 
     fn choice_details(&mut self, ui: &mut egui::Ui, edit: &mut Option<Edit>) {
@@ -1081,22 +1462,25 @@ impl DialogueView {
             ui.strong(trf("dialogue.text_in", &[("lang", &code)]));
             ui.strong(tr("dialogue.target"));
             ui.end_row();
-            for o in 0..CHOICE_SLOTS {
+            for (p, o) in PLAYER_OPTIONS.into_iter().enumerate() {
                 ui.horizontal(|ui| {
-                    ui.label(format!("{}", o + 1));
-                    if o > 0
-                        && ui.small_button(tr("dialogue.up")).clicked()
-                        && self.dialogue.swap_options(i, o, o - 1).is_ok()
-                    {
-                        self.swap_fields(i, o, o - 1);
-                        *edit = Some(Edit::Save(trf("dialogue.op_move_option", &[("node", &i)])));
-                    }
-                    if o + 1 < CHOICE_SLOTS
-                        && ui.small_button(tr("dialogue.down")).clicked()
-                        && self.dialogue.swap_options(i, o, o + 1).is_ok()
-                    {
-                        self.swap_fields(i, o, o + 1);
-                        *edit = Some(Edit::Save(trf("dialogue.op_move_option", &[("node", &i)])));
+                    ui.label(place_name(o));
+                    let other = [
+                        (p.checked_sub(1), "dialogue.up"),
+                        (Some(p + 1), "dialogue.down"),
+                    ];
+                    for (to, key) in other {
+                        if let Some(&to) = to.and_then(|t| PLAYER_OPTIONS.get(t))
+                            && ui
+                                .small_button(tr(key))
+                                .on_hover_text(tr("dialogue.move_option_hint"))
+                                .clicked()
+                            && self.dialogue.swap_options(i, o, to).is_ok()
+                        {
+                            self.swap_fields(i, o, to);
+                            *edit =
+                                Some(Edit::Save(trf("dialogue.op_move_option", &[("node", &i)])));
+                        }
                     }
                 });
                 ui.horizontal(|ui| {
@@ -1162,10 +1546,29 @@ impl DialogueView {
                     }
                 });
                 let target = self.dialogue.nodes[i].children.get(o).copied().flatten();
-                ui.label(target.map_or("–".into(), |t| format!("#{t}")));
+                ui.horizontal(|ui| {
+                    ui.label(target.map_or("–".into(), |t| format!("#{t}")));
+                    if (target.is_some() || self.dialogue.option_label(i, o).is_some())
+                        && ui.small_button(tr("dialogue.remove_option")).clicked()
+                    {
+                        self.remove_option(i, o, edit);
+                    }
+                });
                 ui.end_row();
             }
         });
+        let free = |o: &usize| {
+            self.dialogue.option_label(i, *o).is_none()
+                && self.dialogue.nodes[i]
+                    .children
+                    .get(*o)
+                    .copied()
+                    .flatten()
+                    .is_none()
+        };
+        if PLAYER_OPTIONS.iter().any(free) && ui.button(tr("dialogue.add_option")).clicked() {
+            self.form = Some(form::Form::option(i, None));
+        }
     }
 
     fn test_details(&mut self, ui: &mut egui::Ui, edit: &mut Option<Edit>) {
@@ -1187,8 +1590,16 @@ impl DialogueView {
         let label = || trf("dialogue.op_values", &[("node", &i)]);
         egui::Grid::new("test").show(ui, |ui| {
             ui.label(tr("dialogue.variable"));
-            let response = ui.add(egui::DragValue::new(&mut var).hexadecimal(2, false, false));
-            number |= self.number(&response, label);
+            ui.horizontal(|ui| {
+                let list = if kind == KIND_ASSIGN {
+                    variables::writable_list()
+                } else {
+                    variables::readable_list()
+                };
+                changed |= variable_combo(ui, &mut var, list);
+                let response = ui.add(egui::DragValue::new(&mut var).hexadecimal(2, false, false));
+                number |= self.number(&response, label);
+            });
             ui.end_row();
             ui.label(tr("dialogue.value_type"));
             egui::ComboBox::from_id_salt("ty")
@@ -1266,13 +1677,7 @@ impl DialogueView {
         ui.label(RichText::new(tr("dialogue.branches")).strong())
             .on_hover_text(tr("dialogue.branches_hint"));
         let names: Vec<String> = (0..n)
-            .map(|t| {
-                let mut c = self.caption(t);
-                if c.chars().count() > 50 {
-                    c = c.chars().take(50).collect::<String>() + "…";
-                }
-                format!("#{t} {c}")
-            })
+            .map(|t| format!("#{t} {}", self.short_caption(t)))
             .collect();
         for (k, child) in kids.iter().enumerate() {
             ui.horizontal(|ui| {
@@ -1401,16 +1806,54 @@ fn add_string(
 }
 
 impl DialogueView {
+    fn show_mode(&mut self, mode: Mode, ui: &mut egui::Ui, edit: &mut Option<Edit>) {
+        match mode {
+            Mode::Graph => self.show_graph(ui, edit),
+            Mode::Text => self.show_text(ui),
+            Mode::List => self.show_tree(ui),
+            Mode::Play => self.show_play(ui),
+        }
+    }
+
+    /// Answers of the preset: `left+right`.
+    fn play_answers(&mut self, list: &str) {
+        use doctor_toolkit::dialogue::run::State;
+        self.play_from_start();
+        let Some(mut run) = self.play.run.take() else {
+            return;
+        };
+        let mut answers = list.split('+');
+        while run.log.len() < 500 {
+            match run.state {
+                State::Line { .. } => run.next(&self.dialogue),
+                State::Choice { .. } => {
+                    let slot = answers.next().map(|a| {
+                        read::PLACES
+                            .iter()
+                            .position(|p| *p == a)
+                            .map_or(OPTION_TIMEOUT, |p| PLAYER_OPTIONS[p])
+                    });
+                    if slot.is_none_or(|s| run.choose(&self.dialogue, s).is_err()) {
+                        break;
+                    }
+                }
+                _ => break,
+            }
+        }
+        self.play.run = Some(run);
+    }
+
     /// What an edit of the tree or the inspector asks of the app.
     fn finish(&mut self, edit: Edit) -> Option<ViewAction> {
         match edit {
             Edit::Save(label) => {
                 self.pending = None;
-                self.rows = self.outline();
+                self.refresh();
                 self.save(label)
             }
             Edit::Apply(label, run) => Some(ViewAction::Apply { label, run }),
             Edit::Open(stream, resource) => Some(ViewAction::Open { stream, resource }),
+            Edit::Ask(action) => Some(action),
         }
     }
 }
@@ -1419,14 +1862,28 @@ impl ResourceViewer for DialogueView {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut ViewContext<'_>) -> Option<ViewAction> {
         let mut edit = None;
         self.show_header(ui, &mut edit);
+        let mut mode = self
+            .mode
+            .unwrap_or(if cx.in_tab() { Mode::Graph } else { Mode::Text });
+        ui.horizontal_wrapped(|ui| {
+            for m in Mode::ALL {
+                if ui.selectable_label(mode == m, m.title()).clicked() {
+                    mode = m;
+                    self.mode = Some(m);
+                }
+            }
+        });
         ui.separator();
+        self.show_form(ui.ctx(), &mut edit);
         if cx.in_tab() && cx.details {
             // The selected node is edited in the Details panel (stage 56).
-            ui.push_id("tree", |ui| self.show_tree(ui));
+            ui.push_id("tree", |ui| self.show_mode(mode, ui, &mut edit));
+        } else if mode == Mode::Play {
+            self.show_play(ui);
         } else {
             ui.columns(2, |cols| {
                 let [left, right] = cols else { return };
-                left.push_id("tree", |ui| self.show_tree(ui));
+                left.push_id("tree", |ui| self.show_mode(mode, ui, &mut edit));
                 right.push_id("details", |ui| {
                     egui::ScrollArea::vertical()
                         .id_salt("details")
@@ -1511,10 +1968,13 @@ impl ResourceViewer for DialogueView {
 
     fn state(&self) -> Option<Box<dyn Any>> {
         Some(Box::new(Kept {
-            selected: self.selected,
+            selected: self.select_next.unwrap_or(self.selected),
             lang: self.lang,
             search: self.search.clone(),
             hits: self.hits.clone(),
+            mode: self.mode,
+            canvas: self.canvas.kept(),
+            start: self.play.start.clone(),
         }))
     }
 
@@ -1526,7 +1986,10 @@ impl ResourceViewer for DialogueView {
             self.lang = kept.lang.min(self.languages.len().saturating_sub(1));
             self.search = kept.search;
             self.hits = kept.hits;
-            self.rows = self.outline();
+            self.mode = kept.mode;
+            self.canvas = kept.canvas;
+            self.play.start = kept.start;
+            self.refresh();
         }
     }
 }
@@ -1583,8 +2046,17 @@ mod tests {
             error: None,
             search: String::new(),
             hits: Vec::new(),
+            mode: None,
+            canvas: graph::Canvas::default(),
+            play: play::Play::default(),
+            form: None,
+            voices: Default::default(),
+            issues: Vec::new(),
+            reached: Vec::new(),
+            select_next: None,
+            scroll_to: None,
         };
-        view.rows = view.outline();
+        view.refresh();
         view
     }
 
@@ -1654,6 +2126,74 @@ mod tests {
         view.lang = 1;
         assert_eq!(view.shown(&slot("en")), "typed");
         assert_ne!(view.shown(&slot("de")), "typed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// New nodes: a change of the tree alone is recorded as the tree, one
+    /// with a new text as an edit of the workspace with its string.
+    #[test]
+    fn nodes_are_made_and_the_conversation_is_played() {
+        use doctor_toolkit::dialogue::run::State;
+        use mini::dialogue as talk;
+        let dir = std::env::temp_dir().join(format!("dt-dialogue-new-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        mini::write_game(&dir).unwrap();
+        talk::write_dialogues(&dir).unwrap();
+        let game = GameInstance::open(&dir).unwrap();
+        let catalog = Arc::new(Catalog::build(&game, &|_, _| {}).unwrap());
+        let dref = catalog.find("00c0ffee").unwrap().clone();
+        let tree = dialogue::load(&game, None, &dref).unwrap();
+        let mut view = view(&game, &catalog, &tree);
+        view.dref = dref.clone();
+        view.languages = dialogue::language_strings(&game, None, &catalog.languages);
+        view.refresh();
+        assert_eq!(view.issues, []);
+        assert!(!view.who(2).is_empty() && view.words_of(2, 0).is_none());
+
+        // Played with the first answer.
+        view.play_answers("left");
+        assert_eq!(view.play.run.as_ref().unwrap().state, State::Ended);
+
+        let choice = tree
+            .nodes
+            .iter()
+            .position(|n| n.kind == KIND_CHOICE)
+            .unwrap();
+        // A flag in front of the choice: the choice keeps the selection.
+        view.selected = choice;
+        let flag = form::Form::new(
+            form::What::Flag,
+            Some(edit::Place {
+                node: "start".into(),
+                branch: 0,
+            }),
+        );
+        let done = view.try_change(vec![flag.edit().unwrap()], "flag".into(), Voices::new());
+        assert!(matches!(done, Ok(Edit::Save(_))));
+        assert_eq!(view.dialogue.nodes[0].kind, KIND_SET_FLAG);
+        assert_eq!(view.selected, 0, "the new node is selected");
+        // Not recorded yet: a text waits for that.
+        let mut option = form::Form::option(choice + 1, None);
+        assert!(option.edit().is_err(), "no text");
+        option.text.main = "Maybe".into();
+        let change = vec![option.edit().unwrap()];
+        assert!(
+            view.try_change(change.clone(), "option".into(), Voices::new())
+                .is_err()
+        );
+        view.saved = view.dialogue.clone();
+        let mut ws = Workspace::for_game(&game, None).unwrap();
+        dialogue::save(&game, &mut ws, &dref, &view.dialogue, "tree").unwrap();
+        let Ok(Edit::Apply(_, run)) = view.try_change(change, "option".into(), Voices::new())
+        else {
+            panic!("an edit of the workspace");
+        };
+        run(&game, &mut ws).unwrap();
+        assert_eq!(ws.head(), 2);
+        let now = dialogue::load(&game, Some(&ws), &dref).unwrap();
+        let options = dialogue::run::options(&now, choice + 1);
+        assert_eq!(options, [0, 1, 2], "the third place");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

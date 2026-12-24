@@ -1025,9 +1025,8 @@ pub(crate) fn parse_action(item: &str) -> Result<ZoneAction, String> {
                 name: get("name"),
                 stream: get("stream"),
                 collision: get("collision"),
-                retarget: Vec::new(),
-                format: None,
                 states: get("states"),
+                ..Default::default()
             })
         }
         other => return Err(format!("unknown action `{other}`")),

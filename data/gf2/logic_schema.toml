@@ -15,7 +15,6 @@
 # job, cinematic, relay, action (no position), object (placed in the world)
 06362e72 = "action"
 0d0f12e8 = "object"
-1afdd13b = "action"
 25232beb = "object"
 2f92fd66 = "action"
 563d2b8d = "object"
@@ -153,8 +152,10 @@ NetMessageRelay = "relay"
 NightDayControlTODMessage = "object"
 NodeController = "object"
 OrEventGate = "logic"
+ParkedCarTrafficManager = "action"
 PartedAnimated = "object"
 PatrolRelay = "relay"
+PedTrafficManager = "action"
 PersonOfInfluence = "action"
 PhoneInterestingObject = "object"
 PhoneMessage = "ui"
@@ -263,7 +264,6 @@ ZoneStreamEnable = "object"
 ZoneWorld = "object"
 bb2da0f9 = "action"
 c640736f = "action"
-cffc631f = "action"
 db90da76 = "action"
 f3aab20f = "action"
 
@@ -272,7 +272,6 @@ f3aab20f = "action"
 # count" (the most common layout of the class in the game)
 06362e72 = ["8a157691:1", "ffd2e5b1:1", "06362e72:1"]
 0d0f12e8 = ["b390b11a:5", "20162d3e:5", "0d0f12e8:24"]
-1afdd13b = ["8a157691:1", "ffd2e5b1:1", "b7d515f0:19", "977d39dc:3"]
 25232beb = ["b390b11a:5", "25232beb:17"]
 2f92fd66 = ["8a157691:1", "919cc9c7:1", "2f92fd66:3"]
 563d2b8d = ["b390b11a:5", "563d2b8d:2"]
@@ -410,8 +409,10 @@ NetMessageRelay = ["8a157691:1", "ffd2e5b1:1", "a2165167:2"]
 NightDayControlTODMessage = ["b390b11a:5", "20162d3e:5", "ee204f17:1"]
 NodeController = ["8a157691:1", "ffd2e5b1:1", "b390b11a:5", "56caf04f:2", "de9b461e:2"]
 OrEventGate = ["8a157691:1", "ffd2e5b1:1", "7be194ee:7", "9dc66782:1"]
+ParkedCarTrafficManager = ["8a157691:1", "ffd2e5b1:1", "b7d515f0:19", "977d39dc:3"]
 PartedAnimated = ["8a157691:1", "ffd2e5b1:1", "b390b11a:5", "38523fc3:5", "ae986323:5", "07081ed5:3"]
 PatrolRelay = ["8a157691:1", "ffd2e5b1:1", "5f43e2b5:3", "619d7ee5:2"]
+PedTrafficManager = ["8a157691:1", "ffd2e5b1:1", "b7d515f0:19"]
 PersonOfInfluence = ["8a157691:1", "ffd2e5b1:1", "5c159889:7"]
 PhoneInterestingObject = ["8a157691:1", "ffd2e5b1:1", "b390b11a:5", "ba0142f7:31", "68396409:1"]
 PhoneMessage = ["8a157691:1", "ffd2e5b1:1", "e38005b9:11"]
@@ -520,7 +521,6 @@ ZoneStreamEnable = ["8a157691:1", "ffd2e5b1:1", "b390b11a:5", "38523fc3:5", "c8f
 ZoneWorld = ["8a157691:1", "ffd2e5b1:1", "b390b11a:5", "0cc92646:53"]
 bb2da0f9 = ["8a157691:1", "c880d37d:1", "bb2da0f9:2"]
 c640736f = ["8a157691:1", "c640736f:1"]
-cffc631f = ["8a157691:1", "ffd2e5b1:1", "b7d515f0:19"]
 db90da76 = ["db90da76:60"]
 f3aab20f = ["8a157691:1", "c880d37d:1", "f3aab20f:1"]
 
@@ -601,6 +601,14 @@ attrs = [
   { i = 4, pin = "out", conf = "exe", name = "send", name_conf = "exe", delay = 5, kind = "string" },
   { i = 5, pin = "param", conf = "exe", name = "delay", name_conf = "exe", kind = "float" },
   { i = 6, pin = "in", conf = "exe", name = "reset", name_conf = "exe", kind = "string" },
+]
+
+[packet.AngularVelocityDamper]
+hash = "d891b9ac"
+attrs = [
+  { i = 0, pin = "param", name = "normal_spin_damping", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "collision_spin_damping", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "collision_threshold", name_conf = "exe", kind = "float" },
 ]
 
 [packet.AnimateLight]
@@ -926,6 +934,99 @@ attrs = [
   { i = 26, pin = "asset", conf = "data", kind = "guid" },
 ]
 
+[packet.DefaultAerodynamics]
+hash = "6173a1d6"
+attrs = [
+  { i = 0, pin = "param", name = "air_density", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "frontal_area", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "drag_coefficient", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "lift_coefficient", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "extra_gravity", name_conf = "exe", kind = "vec3" },
+]
+
+[packet.DefaultBrake]
+hash = "1464034a"
+attrs = [
+  { i = 0, pin = "param", name = "front_brake_torque", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "rear_brake_torque", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "front_block_pedal", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "rear_block_pedal", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "block_time", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "front_handbrake", name_conf = "exe" },
+  { i = 6, pin = "param", name = "rear_handbrake", name_conf = "exe", kind = "int" },
+]
+
+[packet.DefaultChassis]
+hash = "34f699a5"
+attrs = [
+  { i = 0, pin = "param", name = "mass", name_conf = "exe", kind = "float" },
+]
+
+[packet.DefaultEngine]
+hash = "50f03f03"
+attrs = [
+  { i = 0, pin = "param", name = "clutch_slip_rpm", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "min_rpm", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "opt_rpm", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "max_rpm", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "max_torque", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "torque_factor_at_min_rpm", name_conf = "exe", kind = "float" },
+  { i = 6, pin = "param", name = "torque_factor_at_max_rpm", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "resistance_factor_at_min_rpm", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "param", name = "resistance_factor_at_opt_rpm", name_conf = "exe", kind = "float" },
+  { i = 9, pin = "param", name = "resistance_factor_at_max_rpm", name_conf = "exe", kind = "float" },
+]
+
+[packet.DefaultSteering]
+hash = "50ab9af2"
+attrs = [
+  { i = 0, pin = "param", name = "max_steering_angle", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "front_steers", name_conf = "exe", kind = "int" },
+  { i = 2, pin = "param", name = "rear_steers", name_conf = "exe" },
+]
+
+[packet.DefaultSuspension]
+hash = "06fd313e"
+attrs = [
+  { i = 0, pin = "param", name = "front_strength", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "rear_strength", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "front_damping_compression", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "rear_damping_compression", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "front_damping_relaxation", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "rear_damping_relaxation", name_conf = "exe", kind = "float" },
+]
+
+[packet.DefaultTransmission]
+hash = "e9613cc5"
+attrs = [
+  { i = 0, pin = "param", name = "downshift_rpm", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "upshift_rpm", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "clutch_delay", name_conf = "exe" },
+  { i = 3, pin = "param", name = "primary_ratio", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "gear_1", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "gear_2", name_conf = "exe", kind = "float" },
+  { i = 6, pin = "param", name = "gear_3", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "gear_4", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "param", name = "reverse_gear", name_conf = "exe", kind = "float" },
+  { i = 9, pin = "param", name = "rear_torque_share", name_conf = "exe", kind = "float" },
+]
+
+[packet.DefaultWheels]
+hash = "e97cfb79"
+attrs = [
+  { i = 0, pin = "param", name = "radius", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "width", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "mass", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "front_friction", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "rear_friction", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "front_viscosity_friction", name_conf = "exe", kind = "float" },
+  { i = 6, pin = "param", name = "rear_viscosity_friction", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "front_max_friction", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "param", name = "rear_max_friction", name_conf = "exe", kind = "float" },
+  { i = 9, pin = "param", name = "front_force_feedback", name_conf = "exe", kind = "float" },
+  { i = 10, pin = "param", name = "rear_force_feedback", name_conf = "exe", kind = "float" },
+]
+
 [packet.DemoPackage]
 hash = "a21309a3"
 attrs = [
@@ -935,13 +1036,49 @@ attrs = [
 [packet.DemographicRegion]
 hash = "84bf4579"
 attrs = [
-  { i = 3, pin = "out", conf = "exe", kind = "string" },
-  { i = 4, pin = "link", conf = "data", kind = "guid" },
-  { i = 8, pin = "link", conf = "data", kind = "guid" },
-  { i = 17, pin = "link", conf = "data", kind = "guid" },
-  { i = 21, pin = "link", conf = "data", kind = "guid" },
-  { i = 30, pin = "link", conf = "data", kind = "guid" },
-  { i = 34, pin = "link", conf = "data", kind = "guid" },
+  { i = 0, pin = "param", name = "title", name_conf = "exe", kind = "string" },
+  { i = 1, pin = "param", name = "city", name_conf = "guess", kind = "hash" },
+  { i = 2, pin = "param", name = "priority", name_conf = "exe", kind = "int" },
+  { i = 3, pin = "out", conf = "exe", name = "activated", name_conf = "exe", kind = "string" },
+  { i = 4, pin = "link", conf = "data", name = "day_peds_list", name_conf = "exe", kind = "guid" },
+  { i = 5, pin = "param", name = "day_peds_min", name_conf = "exe", kind = "int" },
+  { i = 6, pin = "param", name = "day_peds_max", name_conf = "exe", kind = "int" },
+  { i = 7, pin = "param", name = "day_peds_spacing", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "link", conf = "data", name = "day_cars_list", name_conf = "exe", kind = "guid" },
+  { i = 9, pin = "param", name = "day_cars_min", name_conf = "exe", kind = "int" },
+  { i = 10, pin = "param", name = "day_cars_max", name_conf = "exe", kind = "int" },
+  { i = 11, pin = "param", name = "day_parked_min", name_conf = "exe", kind = "int" },
+  { i = 12, pin = "param", name = "day_parked_max", name_conf = "exe", kind = "int" },
+  { i = 13, pin = "param", name = "day_cars_flags", name_conf = "exe", kind = "int" },
+  { i = 14, pin = "param", name = "day_cars_damage_percent", name_conf = "guess" },
+  { i = 15, pin = "param", name = "day_cars_look_min", name_conf = "guess", kind = "float" },
+  { i = 16, pin = "param", name = "day_cars_look_max", name_conf = "guess", kind = "float" },
+  { i = 17, pin = "link", conf = "data", name = "night_peds_list", name_conf = "exe", kind = "guid" },
+  { i = 18, pin = "param", name = "night_peds_min", name_conf = "exe", kind = "int" },
+  { i = 19, pin = "param", name = "night_peds_max", name_conf = "exe", kind = "int" },
+  { i = 20, pin = "param", name = "night_peds_spacing", name_conf = "exe", kind = "float" },
+  { i = 21, pin = "link", conf = "data", name = "night_cars_list", name_conf = "exe", kind = "guid" },
+  { i = 22, pin = "param", name = "night_cars_min", name_conf = "exe", kind = "int" },
+  { i = 23, pin = "param", name = "night_cars_max", name_conf = "exe", kind = "int" },
+  { i = 24, pin = "param", name = "night_parked_min", name_conf = "exe", kind = "int" },
+  { i = 25, pin = "param", name = "night_parked_max", name_conf = "exe", kind = "int" },
+  { i = 26, pin = "param", name = "night_cars_flags", name_conf = "exe", kind = "int" },
+  { i = 27, pin = "param", name = "night_cars_damage_percent", name_conf = "guess" },
+  { i = 28, pin = "param", name = "night_cars_look_min", name_conf = "guess", kind = "float" },
+  { i = 29, pin = "param", name = "night_cars_look_max", name_conf = "guess", kind = "float" },
+  { i = 30, pin = "link", conf = "data", name = "weather_peds_list", name_conf = "exe", kind = "guid" },
+  { i = 31, pin = "param", name = "weather_peds_min", name_conf = "exe", kind = "int" },
+  { i = 32, pin = "param", name = "weather_peds_max", name_conf = "exe", kind = "int" },
+  { i = 33, pin = "param", name = "weather_peds_spacing", name_conf = "exe" },
+  { i = 34, pin = "link", conf = "data", name = "weather_cars_list", name_conf = "exe", kind = "guid" },
+  { i = 35, pin = "param", name = "weather_cars_min", name_conf = "exe", kind = "int" },
+  { i = 36, pin = "param", name = "weather_cars_max", name_conf = "exe", kind = "int" },
+  { i = 37, pin = "param", name = "weather_parked_min", name_conf = "exe", kind = "int" },
+  { i = 38, pin = "param", name = "weather_parked_max", name_conf = "exe", kind = "int" },
+  { i = 39, pin = "param", name = "weather_cars_flags", name_conf = "exe", kind = "int" },
+  { i = 40, pin = "param", name = "weather_cars_damage_percent", name_conf = "guess" },
+  { i = 41, pin = "param", name = "weather_cars_look_min", name_conf = "guess" },
+  { i = 42, pin = "param", name = "weather_cars_look_max", name_conf = "guess", kind = "float" },
 ]
 
 [packet.DemographicVolume]
@@ -2121,10 +2258,23 @@ attrs = [
 [packet.TrafficManager]
 hash = "b7d515f0"
 attrs = [
-  { i = 15, pin = "link", conf = "data", kind = "guid" },
-  { i = 16, pin = "in", conf = "exe", kind = "string" },
-  { i = 17, pin = "in", conf = "exe", kind = "string" },
-  { i = 18, pin = "in", conf = "exe", kind = "string" },
+  { i = 0, pin = "param", name = "clear_half_size", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "spawn_min_hidden", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "spawn_max_hidden", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "spawn_min_visible", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "spawn_max_visible", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "separation", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "despawn_hidden", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "param", name = "spawn_delay_min", name_conf = "exe", kind = "float" },
+  { i = 9, pin = "param", name = "spawn_delay_max", name_conf = "exe", kind = "float" },
+  { i = 10, pin = "param", name = "count_min", name_conf = "exe", kind = "int" },
+  { i = 11, pin = "param", name = "count_max", name_conf = "exe", kind = "int" },
+  { i = 13, pin = "param", name = "count_cut_by_speed", name_conf = "exe" },
+  { i = 14, pin = "param", name = "flags", name_conf = "exe", kind = "int" },
+  { i = 15, pin = "link", conf = "data", name = "list", name_conf = "exe", kind = "guid" },
+  { i = 16, pin = "in", conf = "exe", name = "disable_spawns", name_conf = "exe", kind = "string" },
+  { i = 17, pin = "in", conf = "exe", name = "enable_spawns", name_conf = "exe", kind = "string" },
+  { i = 18, pin = "in", conf = "exe", name = "despawn_all", name_conf = "exe", kind = "string" },
 ]
 
 [packet.TransientAttitudeTrigger]
@@ -2417,17 +2567,27 @@ attrs = [
 [packet.VehicleList]
 hash = "b4fcbb2a"
 attrs = [
-  { i = 0, pin = "link", conf = "data", kind = "guid" },
-  { i = 1, pin = "link", conf = "data", kind = "guid" },
-  { i = 2, pin = "link", conf = "data", kind = "guid" },
-  { i = 3, pin = "link", conf = "data", kind = "guid" },
-  { i = 4, pin = "link", conf = "data", kind = "guid" },
-  { i = 5, pin = "link", conf = "data", kind = "guid" },
-  { i = 6, pin = "link", conf = "data", kind = "guid" },
-  { i = 7, pin = "link", conf = "data", kind = "guid" },
-  { i = 9, pin = "link", conf = "data", kind = "guid" },
-  { i = 11, pin = "link", conf = "data", kind = "guid" },
-  { i = 12, pin = "link", conf = "data", kind = "guid" },
+  { i = 0, pin = "link", conf = "data", name = "car_1", name_conf = "exe", kind = "guid" },
+  { i = 1, pin = "link", conf = "data", name = "car_2", name_conf = "exe", kind = "guid" },
+  { i = 2, pin = "link", conf = "data", name = "car_3", name_conf = "exe", kind = "guid" },
+  { i = 3, pin = "link", conf = "data", name = "car_4", name_conf = "exe", kind = "guid" },
+  { i = 4, pin = "link", conf = "data", name = "car_5", name_conf = "exe", kind = "guid" },
+  { i = 5, pin = "link", conf = "data", name = "car_6", name_conf = "exe", kind = "guid" },
+  { i = 6, pin = "link", conf = "data", name = "car_7", name_conf = "exe", kind = "guid" },
+  { i = 7, pin = "link", conf = "data", name = "car_8", name_conf = "exe", kind = "guid" },
+  { i = 8, pin = "param", name = "car_9", name_conf = "exe" },
+  { i = 9, pin = "link", conf = "data", name = "car_10", name_conf = "exe", kind = "guid" },
+  { i = 10, pin = "param", name = "car_11", name_conf = "exe" },
+  { i = 11, pin = "link", conf = "data", name = "car_12", name_conf = "exe", kind = "guid" },
+  { i = 12, pin = "link", conf = "data", name = "car_13", name_conf = "exe", kind = "guid" },
+]
+
+[packet.VehicleTrafficManager]
+hash = "977d39dc"
+attrs = [
+  { i = 0, pin = "param", name = "pre_damage_percent", name_conf = "guess" },
+  { i = 1, pin = "param", name = "look_min", name_conf = "guess" },
+  { i = 2, pin = "param", name = "look_max", name_conf = "guess", kind = "float" },
 ]
 
 [packet.VenueScriptActor]
@@ -2448,6 +2608,22 @@ attrs = [
   { i = 0, pin = "link", conf = "data", kind = "guid" },
   { i = 2, pin = "link", conf = "data", kind = "guid" },
   { i = 4, pin = "link", conf = "data", kind = "guid" },
+]
+
+[packet.WheeledVehicle]
+hash = "197c1972"
+attrs = [
+  { i = 0, pin = "param", name = "override_center_of_mass", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "param", name = "center_of_mass", name_conf = "exe", kind = "vec3" },
+  { i = 2, pin = "param", name = "chassis_friction", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "chassis_restitution", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "friction_equalizer", name_conf = "exe" },
+  { i = 5, pin = "param", name = "torque_roll_factor", name_conf = "exe", kind = "float" },
+  { i = 6, pin = "param", name = "torque_pitch_factor", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "torque_yaw_factor", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "param", name = "extra_torque_factor", name_conf = "exe" },
+  { i = 9, pin = "param", name = "max_velocity_for_positional_friction", name_conf = "exe", kind = "float" },
+  { i = 10, pin = "param", name = "normal_clipping_angle", name_conf = "exe", kind = "float" },
 ]
 
 [packet.WhiteboxCar]
@@ -2474,26 +2650,26 @@ attrs = [
 [packet.WhiteboxCarList]
 hash = "88daf5f0"
 attrs = [
-  { i = 0, pin = "link", conf = "data", kind = "guid" },
-  { i = 1, pin = "link", conf = "data", kind = "guid" },
-  { i = 2, pin = "link", conf = "data", kind = "guid" },
-  { i = 3, pin = "link", conf = "data", kind = "guid" },
-  { i = 4, pin = "link", conf = "data", kind = "guid" },
-  { i = 5, pin = "link", conf = "data", kind = "guid" },
-  { i = 6, pin = "link", conf = "data", kind = "guid" },
-  { i = 7, pin = "link", conf = "data", kind = "guid" },
-  { i = 8, pin = "link", conf = "data", kind = "guid" },
-  { i = 9, pin = "link", conf = "data", kind = "guid" },
-  { i = 10, pin = "link", conf = "data", kind = "guid" },
-  { i = 11, pin = "link", conf = "data", kind = "guid" },
-  { i = 12, pin = "link", conf = "data", kind = "guid" },
-  { i = 13, pin = "link", conf = "data", kind = "guid" },
-  { i = 14, pin = "link", conf = "data", kind = "guid" },
-  { i = 15, pin = "link", conf = "data", kind = "guid" },
-  { i = 16, pin = "link", conf = "data", kind = "guid" },
-  { i = 17, pin = "link", conf = "data", kind = "guid" },
-  { i = 18, pin = "link", conf = "data", kind = "guid" },
-  { i = 19, pin = "link", conf = "data", kind = "guid" },
+  { i = 0, pin = "link", conf = "data", name = "car_1", name_conf = "exe", kind = "guid" },
+  { i = 1, pin = "link", conf = "data", name = "car_2", name_conf = "exe", kind = "guid" },
+  { i = 2, pin = "link", conf = "data", name = "car_3", name_conf = "exe", kind = "guid" },
+  { i = 3, pin = "link", conf = "data", name = "car_4", name_conf = "exe", kind = "guid" },
+  { i = 4, pin = "link", conf = "data", name = "car_5", name_conf = "exe", kind = "guid" },
+  { i = 5, pin = "link", conf = "data", name = "car_6", name_conf = "exe", kind = "guid" },
+  { i = 6, pin = "link", conf = "data", name = "car_7", name_conf = "exe", kind = "guid" },
+  { i = 7, pin = "link", conf = "data", name = "car_8", name_conf = "exe", kind = "guid" },
+  { i = 8, pin = "link", conf = "data", name = "car_9", name_conf = "exe", kind = "guid" },
+  { i = 9, pin = "link", conf = "data", name = "car_10", name_conf = "exe", kind = "guid" },
+  { i = 10, pin = "link", conf = "data", name = "car_11", name_conf = "exe", kind = "guid" },
+  { i = 11, pin = "link", conf = "data", name = "car_12", name_conf = "exe", kind = "guid" },
+  { i = 12, pin = "link", conf = "data", name = "car_13", name_conf = "exe", kind = "guid" },
+  { i = 13, pin = "link", conf = "data", name = "car_14", name_conf = "exe", kind = "guid" },
+  { i = 14, pin = "link", conf = "data", name = "car_15", name_conf = "exe", kind = "guid" },
+  { i = 15, pin = "link", conf = "data", name = "car_16", name_conf = "exe", kind = "guid" },
+  { i = 16, pin = "link", conf = "data", name = "car_17", name_conf = "exe", kind = "guid" },
+  { i = 17, pin = "link", conf = "data", name = "car_18", name_conf = "exe", kind = "guid" },
+  { i = 18, pin = "link", conf = "data", name = "car_19", name_conf = "exe", kind = "guid" },
+  { i = 19, pin = "link", conf = "data", name = "car_20", name_conf = "exe", kind = "guid" },
 ]
 
 [packet.WitnessComponent]

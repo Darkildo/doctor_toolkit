@@ -64,6 +64,11 @@ fn read(path: &Path) -> Option<String> {
     valid.then(|| text.to_owned())
 }
 
+/// The identity kept in the workspace folder `dir`, if there is one.
+pub(crate) fn read_from(dir: &Path) -> Option<String> {
+    read(&dir.join(IDENTITY_FILE))
+}
+
 /// The identity of `ws` (see the module documentation).
 pub fn of(ws: &Workspace) -> String {
     if let Some(root) = crate::project::project_of_workspace(ws.dir())

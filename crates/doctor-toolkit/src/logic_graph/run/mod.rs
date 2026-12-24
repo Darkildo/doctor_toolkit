@@ -298,6 +298,9 @@ pub struct RunInput {
     pub chunks: HashMap<u32, Vec<u8>>,
     /// Variables of the variable dictionaries: name, start value.
     pub variables: Vec<(String, i32)>,
+    /// Entry hash of a dictionary → hash of the name of its variable. The
+    /// objects of a SimGroup name a variable by the first, Lua by the second.
+    pub entries: HashMap<u32, u32>,
 }
 
 /// Reads the SimGroups of a scope, the Lua chunks their `LuaAudioScript`
@@ -325,6 +328,7 @@ pub fn load(
     let dict_type = crate::resource::logic::TYPE_VARIABLE_DICTIONARY;
     let mut variables = Vec::new();
     let mut seen_vars = HashSet::new();
+    let mut entries = HashMap::new();
     let read = |stream: usize,
                 resource: usize,
                 header: &crate::container::ustream::ResourceHeader|
@@ -346,6 +350,7 @@ pub fn load(
             && let Ok(dict) = crate::resource::variabledictionary::VariableDictionary::parse(&d)
         {
             for v in dict.variables {
+                entries.insert(v.hash.0, string_id(&v.name));
                 if seen_vars.insert(v.name.to_ascii_lowercase()) {
                     variables.push((v.name, v.value as i32));
                 }
@@ -368,6 +373,7 @@ pub fn load(
             groups,
             chunks,
             variables,
+            entries,
         },
         errors,
     ))
@@ -485,7 +491,8 @@ impl Run {
                     group: &g.group,
                     object: o,
                 };
-                let model = model::build(&class, &a);
+                let mut model = model::build(&class, &a);
+                model.name_variables(&input.entries);
                 let mut listens = model::listened(schema, &g.group, o);
                 for m in model.implicit() {
                     if !listens.iter().any(|(x, _)| x.hash == m.hash) {
@@ -642,6 +649,13 @@ impl Run {
             out.sort_by(|a, b| a.0.total_cmp(&b.0));
         }
         out
+    }
+
+    /// Forgets the messages that wait for their time, as the game does while
+    /// the player respawns (`0x00440B80`); timers go on.
+    pub fn forget_delayed(&mut self) {
+        self.pending
+            .retain(|_, (_, p)| !matches!(p, Pending::Send { .. }));
     }
 
     /// Messages waiting to be delivered now (synchronous sends).

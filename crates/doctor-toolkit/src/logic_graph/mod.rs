@@ -281,6 +281,8 @@ pub struct GraphBuilder<'s> {
     guids: HashMap<Guid, NodeId>,
     /// Pending links: (from pin, target GUID).
     links: Vec<(PinRef, Guid)>,
+    /// Objects shown even without a wire.
+    kept: HashSet<Guid>,
 }
 
 impl<'s> GraphBuilder<'s> {
@@ -291,7 +293,14 @@ impl<'s> GraphBuilder<'s> {
             groups: Vec::new(),
             guids: HashMap::new(),
             links: Vec::new(),
+            kept: HashSet::new(),
         }
+    }
+
+    /// Keeps logic objects without any message or link: one just added has
+    /// none yet, and its pins are what it is wired by.
+    pub fn keep(&mut self, objects: impl IntoIterator<Item = Guid>) {
+        self.kept.extend(objects);
     }
 
     /// Adds the objects of a SimGroup.
@@ -429,6 +438,12 @@ impl<'s> GraphBuilder<'s> {
             .flat_map(|(from, g)| [Some(from.node), self.guids.get(g).copied()])
             .flatten()
             .collect();
+        let kept: HashSet<NodeId> = self
+            .kept
+            .iter()
+            .filter_map(|g| self.guids.get(g).copied())
+            .filter(|&n| !matches!(self.nodes[n].category, Category::Object | Category::Other))
+            .collect();
         let keep: Vec<bool> = self
             .nodes
             .iter()
@@ -437,6 +452,7 @@ impl<'s> GraphBuilder<'s> {
                 options.keep_unwired
                     || linked.contains(&n)
                     || node.pins.iter().any(|p| p.hash.is_some())
+                    || kept.contains(&n)
             })
             .collect();
         let mut remap = vec![usize::MAX; self.nodes.len()];

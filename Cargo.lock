@@ -221,6 +221,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
+name = "bcdec_rs"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8d521509f38a9ab0fce76656a0416161ee5d42c1eab6672b958391e2ac7a0e31"
+
+[[package]]
 name = "binrw"
 version = "0.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -847,13 +853,15 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit"
-version = "1.4.2"
+version = "1.5.0"
 dependencies = [
+ "bcdec_rs",
  "binrw",
  "doctor-toolkit-live",
  "doctor-toolkit-sdk",
  "flate2",
  "gltf",
+ "image-webp",
  "jpeg-decoder",
  "lz4_flex",
  "memmap2",
@@ -878,7 +886,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-cli"
-version = "1.4.2"
+version = "1.5.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -892,7 +900,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-gui"
-version = "1.4.2"
+version = "1.5.0"
 dependencies = [
  "bytemuck",
  "cpal",
@@ -917,11 +925,11 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-live"
-version = "1.4.2"
+version = "1.5.0"
 
 [[package]]
 name = "doctor-toolkit-mcp"
-version = "1.4.2"
+version = "1.5.0"
 dependencies = [
  "doctor-toolkit",
  "png",
@@ -939,7 +947,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-mods"
-version = "1.4.2"
+version = "1.5.0"
 dependencies = [
  "doctor-toolkit",
  "eframe",
@@ -952,7 +960,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-overlay"
-version = "1.4.2"
+version = "1.5.0"
 dependencies = [
  "doctor-toolkit-sdk",
  "fontdue",
@@ -960,19 +968,20 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-py"
-version = "1.4.2"
+version = "1.5.0"
 dependencies = [
  "doctor-toolkit",
  "pyo3",
  "pyo3-build-config",
  "pythonize",
+ "schemars",
  "serde",
  "serde_json",
 ]
 
 [[package]]
 name = "doctor-toolkit-sdk"
-version = "1.4.2"
+version = "1.5.0"
 
 [[package]]
 name = "doctor-toolkit-unify"
@@ -1866,6 +1875,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "image-webp"
+version = "0.2.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7c8d2831f3eb9706eeac62164959a288f12c047a3c53b353c6c00d5d60eb5c7f"
+dependencies = [
+ "byteorder-lite",
+ "quick-error 2.0.1",
+]
+
+[[package]]
 name = "indexmap"
 version = "2.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1901,6 +1920,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c033f80b2c113cdf91ab7a33faa9cbc014726dcad99880c8609af2a370edf37d"
 dependencies = [
  "libc",
+]
+
+[[package]]
+name = "inventory"
+version = "0.3.25"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6928282826c822ad91bf1c9a1cb90a30ba1c26770749929b4656cd6be829cd7c"
+dependencies = [
+ "rustversion",
 ]
 
 [[package]]
@@ -3190,6 +3218,7 @@ version = "0.29.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "700d18fa267b73b9b521fd7e13580e2f446916f176cacee1ab63fcc8191f1655"
 dependencies = [
+ "inventory",
  "libc",
  "once_cell",
  "portable-atomic",

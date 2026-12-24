@@ -5,13 +5,13 @@
 //! `c67-strategygame-parta-killmitchell`). A checkpoint is a stream whose
 //! name has `cp_<number>` in it.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rayon::prelude::*;
 
 use crate::game::{GameInstance, ResourceIndex, StreamFile};
 use crate::level::{Location, TYPE_SIMGROUP};
-use crate::resource::simgroup::SimGroup;
+use crate::resource::simgroup::{Guid, SimGroup};
 use crate::workspace::{ResourceKey, Workspace};
 use crate::{Error, Result};
 
@@ -302,6 +302,37 @@ pub fn build(
     let mut builder = super::GraphBuilder::new(super::LogicSchema::gf2());
     for g in &loaded {
         builder.add_group(g.location, &g.stream, &g.group);
+        if let Some(ws) = ws {
+            builder.keep(added_objects(game, ws, g)?);
+        }
     }
     Ok((builder.build(options), errors))
+}
+
+/// The objects of a SimGroup that only the workspace has.
+fn added_objects(game: &GameInstance, ws: &Workspace, g: &LoadedGroup) -> Result<Vec<Guid>> {
+    let file = game.open_stream(g.location.stream)?;
+    let Some(r) = file.layout().resources.get(g.location.resource) else {
+        return Ok(Vec::new());
+    };
+    let key = ResourceKey::new(&g.stream, &r.header);
+    let before = match ws.change(&key) {
+        None => return Ok(Vec::new()),
+        Some(c) if c.is_added() => None,
+        Some(_) => ws.original_data(&key)?,
+    };
+    let before: HashSet<Guid> = match before {
+        Some(data) => SimGroup::parse(&data)?
+            .objects
+            .iter()
+            .map(|o| o.guid)
+            .collect(),
+        None => HashSet::new(),
+    };
+    Ok(g.group
+        .objects
+        .iter()
+        .map(|o| o.guid)
+        .filter(|guid| !before.contains(guid))
+        .collect())
 }

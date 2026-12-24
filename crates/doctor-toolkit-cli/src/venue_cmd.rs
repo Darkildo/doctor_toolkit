@@ -7,6 +7,7 @@ use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
 
 use doctor_toolkit::game::GameInstance;
+use doctor_toolkit::level::economy::{self, VenueEconomy, VenueInfo};
 use doctor_toolkit::level::venues::{self, NewVenue, VenueChange};
 use doctor_toolkit::resource::bricknmortar::Venue;
 use doctor_toolkit::workspace::Workspace;
@@ -33,6 +34,16 @@ pub enum VenueCommand {
     /// Remove a venue (recorded in the workspace); a building with its
     /// number crashes the game afterwards
     Remove(VenueRemove),
+    /// Income, guards and crime ring of the venues: list them, change them,
+    /// or let a new venue take part in the strategy game (recorded in the
+    /// workspace)
+    ///
+    /// Without a number: every venue of the strategy game. With a number
+    /// and settings: change them. With --like, a venue without settings gets
+    /// those of another one; its record (`venue add`) has to be there.
+    /// A save keeps the income and the guards of every venue of the game;
+    /// new numbers show in a new game.
+    Economy(VenueEconomyArgs),
 }
 
 #[derive(Args)]
@@ -105,12 +116,46 @@ pub struct VenueRemove {
     mode: EditMode,
 }
 
+#[derive(Args)]
+pub struct VenueEconomyArgs {
+    game_dir: PathBuf,
+    /// Number of the venue
+    id: Option<i32>,
+    /// Take the settings of this venue for one that has none
+    #[arg(long, value_name = "ID")]
+    like: Option<i32>,
+    /// Money per day
+    #[arg(long)]
+    income: Option<i32>,
+    /// Crime ring by number, 0 for none
+    #[arg(long)]
+    ring: Option<i32>,
+    /// Owner at the start of the game: a family name or its hash
+    #[arg(long)]
+    owner: Option<String>,
+    /// Guards the venue gets at the start and when it changes hands
+    #[arg(long)]
+    guards: Option<i32>,
+    /// Most guards it can have
+    #[arg(long)]
+    max_guards: Option<i32>,
+    /// Take the venue out of the strategy game
+    #[arg(long, conflicts_with_all = ["like", "income", "ring", "owner", "guards", "max_guards"])]
+    remove: bool,
+    /// Print the venues as JSON
+    #[arg(long)]
+    json: bool,
+    #[command(flatten)]
+    mode: EditMode,
+}
+
 pub fn venue(command: VenueCommand) -> Result<()> {
     match command {
         VenueCommand::List(args) => list(args),
         VenueCommand::Add(args) => add(args),
         VenueCommand::Set(args) => set(args),
         VenueCommand::Remove(args) => remove(args),
+        VenueCommand::Economy(args) => economy(args),
     }
 }
 
@@ -223,4 +268,63 @@ fn remove(args: VenueRemove) -> Result<()> {
     out!("removed {}", line(&venue));
     let level = doctor_toolkit::workspace::key::normalize_stream(&args.level);
     workspace_cmd::finish_edit(&game, &mut ws, &args.mode, vec![level])
+}
+
+fn economy(args: VenueEconomyArgs) -> Result<()> {
+    let game = GameInstance::open(&args.game_dir)?;
+    let change = VenueEconomy {
+        income: args.income,
+        ring: args.ring,
+        owner: args.owner,
+        guards: args.guards,
+        max_guards: args.max_guards,
+        neighbours: None,
+    };
+    let edits = args.remove || args.like.is_some() || change != VenueEconomy::default();
+    if !edits {
+        let ws = Workspace::for_game(&game, args.mode.workspace_dir.as_deref())?;
+        let mut list = economy::venue_list(&game, Some(&ws))?;
+        if let Some(id) = args.id {
+            list.retain(|v| v.id == id);
+            anyhow::ensure!(!list.is_empty(), "venue {id} is not in the strategy game");
+        }
+        if args.json {
+            out!("{}", serde_json::to_string_pretty(&list)?);
+        } else {
+            for v in &list {
+                out!("{}", economy_line(v));
+            }
+        }
+        return Ok(());
+    }
+    let id = args.id.context("name the venue by its number")?;
+    let mut ws = workspace_cmd::open_for_edit(&game, &args.mode)?;
+    if args.remove {
+        economy::remove_venue_economy(&game, &mut ws, id)?;
+        out!("venue {id} is out of the strategy game");
+    } else {
+        let row = economy::set_venue_economy(&game, &mut ws, id, args.like, &change)?;
+        out!("{}", economy_line(&VenueInfo::of(&row)));
+    }
+    let mut streams = vec![economy::STREAM.to_owned()];
+    streams.extend(venues::venue_owner_level(&game, &ws, id)?);
+    workspace_cmd::finish_edit(&game, &mut ws, &args.mode, streams)
+}
+
+fn economy_line(v: &VenueInfo) -> String {
+    let ring = match (v.ring, v.ring_name) {
+        (Some(n), Some(name)) => format!("ring {n} {name}"),
+        (Some(n), None) => format!("ring {n}"),
+        _ => "no ring".into(),
+    };
+    format!(
+        "{:5}  {:<27} {:>6} a day  guards {:>2} of {:>2}  {:<8} {:<15} {ring}",
+        v.id,
+        v.name.unwrap_or("-"),
+        v.income,
+        v.guards,
+        v.max_guards,
+        v.city,
+        v.owner,
+    )
 }

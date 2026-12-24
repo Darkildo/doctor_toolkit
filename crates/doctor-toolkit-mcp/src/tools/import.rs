@@ -9,9 +9,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use doctor_toolkit::import::file::{self, FileOptions, FileTarget};
-use doctor_toolkit::logic_graph::{
-    BuildOptions, GraphBuilder, LogicSchema, MessageIndex, PinRef, edit, scope,
-};
+use doctor_toolkit::logic_graph::LogicSchema;
+use doctor_toolkit::logic_graph::edit::{self, PinAt};
 use doctor_toolkit::resource::audio::parse_sbk;
 use doctor_toolkit::resource::audio_encode::{
     LoopChoice, channel_note, encode_like_with, replace_sbk_sound,
@@ -355,18 +354,19 @@ pub fn edit_subtitle(kit: &Toolkit, p: EditSubtitleParams) -> ToolResult<Output>
 // ------------------------------------------------------------ logic
 
 /// `<stream>#<resource>:<object>:<pin>`.
-fn pin(kit: &Toolkit, text: &str) -> ToolResult<(doctor_toolkit::level::Location, usize, String)> {
-    let (object, pin) = text.trim().rsplit_once(':').ok_or_else(|| {
+fn pin(kit: &Toolkit, text: &str) -> ToolResult<PinAt> {
+    let bad = || {
         ToolError(format!(
             "`{text}`: expected <stream>#<resource>:<object>:<pin>"
         ))
-    })?;
-    let (group, object) = super::parse_object_id(kit, object)?.ok_or_else(|| {
-        ToolError(format!(
-            "`{text}`: expected <stream>#<resource>:<object>:<pin>"
-        ))
-    })?;
-    Ok((group, object, pin.to_owned()))
+    };
+    let (object, pin) = text.trim().rsplit_once(':').ok_or_else(bad)?;
+    let (group, object) = super::parse_object_id(kit, object)?.ok_or_else(bad)?;
+    Ok(PinAt {
+        group,
+        object,
+        pin: pin.to_owned(),
+    })
 }
 
 pub fn logic_connect(kit: &Toolkit, p: LogicConnectParams) -> ToolResult<Output> {
@@ -375,76 +375,10 @@ pub fn logic_connect(kit: &Toolkit, p: LogicConnectParams) -> ToolResult<Output>
     let ws = &mut access.ws;
     let staged = kit.with_new_streams(Some(ws))?;
     let kit = staged.as_deref().unwrap_or(kit);
-    let (from_group, from_object, from_pin) = pin(kit, &p.from)?;
-    let (to_group, to_object, to_pin) = pin(kit, &p.to)?;
-    let mut groups = vec![from_group];
-    if to_group != from_group {
-        groups.push(to_group);
-    }
-    let (loaded, errors) = scope::load(&kit.game, Some(ws), &groups);
-    if let Some((_, e)) = errors.into_iter().next() {
-        return Err(ToolError(e.to_string()));
-    }
-    let mut builder = GraphBuilder::new(LogicSchema::gf2());
-    for g in &loaded {
-        builder.add_group(g.location, &g.stream, &g.group);
-    }
-    let mut graph = builder.build(BuildOptions {
-        hub_threshold: 0,
-        keep_unwired: true,
-        ..BuildOptions::default()
-    });
-    if disconnect {
-        // Who else sends and hears the message in the rest of the game.
-        graph.annotate(&MessageIndex::build(&kit.game, kit.resources(), Some(ws)));
-    }
-    let graph = graph;
-    let find = |group, object, pin: &str| -> ToolResult<PinRef> {
-        let node = graph
-            .node_of(group, object)
-            .ok_or_else(|| ToolError(format!("no object {object} in that SimGroup")))?;
-        let pins = &graph.nodes[node].pins;
-        let p = pins.iter().position(|p| p.name == pin).ok_or_else(|| {
-            let names: Vec<&str> = pins.iter().map(|p| p.name.as_str()).collect();
-            ToolError(format!(
-                "{} has no pin `{pin}`; pins: {}",
-                graph.nodes[node].class_name,
-                names.join(", ")
-            ))
-        })?;
-        Ok(PinRef { node, pin: p })
-    };
-    let a = find(from_group, from_object, &from_pin)?;
-    let b = find(to_group, to_object, &to_pin)?;
-    let changes = if disconnect {
-        let w = graph
-            .wires
-            .iter()
-            .position(|w| w.from == a && w.to == b)
-            .ok_or_else(|| ToolError("no wire between these pins".into()))?;
-        let changes = edit::plan_disconnect(&graph, w)?;
-        let lost = edit::also_lost(&graph, w, &changes);
-        if lost.count() > 0 && !p.force.unwrap_or(false) {
-            return fail(format!(
-                "disconnecting clears the {} and takes {} other wire(s) of the message with it \
-                 ({}); call again with `force` to do that, or give one of the ends a message of \
-                 its own first (set_attribute)",
-                if lost.clears_sender {
-                    "sender"
-                } else {
-                    "listener"
-                },
-                lost.count(),
-                edit::describe_lost(&graph, &lost)
-            ));
-        }
-        changes
-    } else {
-        edit::plan_connect(&graph, a, b, || {
-            let base = format!("dtk_{}_{from_pin}", graph.nodes[a.node].class_name);
-            edit::fresh_message(&graph, &base)
-        })?
-    };
+    let (from, to) = (pin(kit, &p.from)?, pin(kit, &p.to)?);
+    let since = ws.head();
+    let cut = disconnect.then_some(p.force.unwrap_or(false));
+    let changes = edit::wire(&kit.game, kit.resources(), ws, &from, &to, cut)?.changes;
     if changes.is_empty() {
         return Ok(Output::Json(json!({
             "changed": false,
@@ -470,8 +404,6 @@ pub fn logic_connect(kit: &Toolkit, p: LogicConnectParams) -> ToolResult<Output>
     } else {
         "Connect logic"
     };
-    let since = ws.head();
-    edit::apply(&kit.game, kit.resources(), ws, &changes, label)?;
     finish(
         ws,
         since,

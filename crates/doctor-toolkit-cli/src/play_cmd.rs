@@ -153,6 +153,12 @@ pub struct PlayArgs {
     /// 100) instead of rebuilding every changed stream on disk
     #[arg(long, conflicts_with = "write_game")]
     resources_in_memory: bool,
+    /// Do not copy the player's saves before a launch with mods (`saves`)
+    #[arg(long)]
+    no_save_copy: bool,
+    /// The folder with the saves, or the `Documents` folder they are under
+    #[arg(long, value_name = "DIR")]
+    saves_dir: Option<PathBuf>,
     #[command(flatten)]
     graphics: GraphicsArgs,
 }
@@ -629,6 +635,16 @@ pub fn play(args: &PlayArgs) -> Result<()> {
     for note in doctor_toolkit::crash::prepare(&game, "doctor-toolkit", source, args.crash_reports)
     {
         out!("{note}");
+    }
+    let saves = doctor_toolkit::save::snapshot::SnapshotOptions {
+        enabled: !args.no_save_copy,
+        folder: args.saves_dir.clone(),
+        ..Default::default()
+    };
+    if let Some(taken) =
+        doctor_toolkit::save::snapshot::before_launch(&game, &method, &saves, staged, source)
+    {
+        out!("{}", doctor_toolkit::save::snapshot::launch_line(&taken));
     }
     // Graphics last: with LAA the mirror links everything put into the
     // game folder above.

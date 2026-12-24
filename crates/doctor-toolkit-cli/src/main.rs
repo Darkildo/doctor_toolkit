@@ -10,6 +10,7 @@ mod crash_cmd;
 mod create_cmd;
 mod cutscene_cmd;
 mod dialogue_cmd;
+mod dialogue_edit_cmd;
 mod edit_cmd;
 mod graph_cmd;
 mod kb_cmd;
@@ -23,14 +24,19 @@ mod logic_run_cmd;
 mod lua_cmd;
 mod material_cmd;
 mod mcp_cmd;
+mod mission_cmd;
 mod model_cmd;
 mod mods_cmd;
 mod nav_cmd;
+mod npc_cmd;
 mod partsdb_cmd;
 mod play_cmd;
 mod project_cmd;
+mod reconcile_cmd;
+mod release_cmd;
 mod render_cmd;
 mod save_cmd;
+mod saves_cmd;
 mod sbk_cmd;
 mod script_cmd;
 mod sound_cmd;
@@ -115,7 +121,7 @@ enum Command {
     /// Build new Havok collision for a metamodel (recorded in the workspace)
     ///
     /// The geometry is a glTF file or the metamodel's own mesh; the new `hkx`
-    /// (a static triangle mesh with MOPP code, a convex hull or a box) goes
+    /// (a static triangle mesh with MOPP code, convex pieces, a convex hull or a box) goes
     /// before the metamodel and its collision parts point at it.
     CollisionBuild(collision_cmd::CollisionBuild),
 
@@ -134,6 +140,11 @@ enum Command {
     /// made after one of the game, change its owner, type or position
     #[command(subcommand)]
     Venue(venue_cmd::VenueCommand),
+
+    /// New characters: a passer-by, a trader, an armed enemy, a made man of
+    /// the crew, made after a character of the game
+    #[command(subcommand)]
+    Npc(npc_cmd::NpcCommand),
 
     /// Check that metamodel, simgroup, mesh and material references of streams resolve
     ///
@@ -154,6 +165,19 @@ enum Command {
     /// conflicts with the game files, messages of changed SimGroups, the
     /// project. Fails when there are errors (warnings do not count).
     CheckEdits(create_cmd::CheckEdits),
+
+    /// Check whether a mod can be given to players: a project, a workspace
+    /// or a finished mod file
+    ///
+    /// Everything `check-edits` checks, and what only a release needs:
+    /// sources that are not built, the description, mods it needs and does
+    /// not name, names that lead nowhere (textures, objects, variables,
+    /// texts), dialogues without a way out, unusual sizes. The mod file is
+    /// installed into a temporary copy of the game made of links (the game
+    /// folder is not written), read back, removed, and the copy is compared
+    /// byte for byte. Fails when there are errors; what the game's own
+    /// files have too is only a warning.
+    ReleaseCheck(release_cmd::ReleaseCheck),
 
     /// List the resources of a stream
     List {
@@ -282,12 +306,28 @@ enum Command {
         /// Geometry only, without materials, textures and skeletons
         #[arg(long)]
         no_textures: bool,
+        /// One model as one file: a resource index, an id
+        /// (`metamodel:c06e926c`, `mesh:aa5c8185`) or a mesh name. A metamodel
+        /// goes with the mesh of every state (intact, destroyed, far away)
+        /// under the names `model-import` reads: `pump@State_destroyed`
+        #[arg(long, value_name = "MODEL", conflicts_with = "name")]
+        model: Option<String>,
     },
 
-    /// Replace a texture with a DDS or PNG file
+    /// List the materials an import can make from scratch: the shaders of the
+    /// game with their maps and parameters (`model-import --material`)
+    Shaders {
+        /// Only this shader, with every parameter and its usual value
+        name: Option<String>,
+        #[arg(long)]
+        json: bool,
+    },
+
+    /// Replace a texture with a picture: PNG, DDS, TGA, WebP, BMP or JPEG
     ///
-    /// PNG images are encoded in the texture's format with a full mip chain;
-    /// DDS files are used as they are. The change is recorded in the
+    /// Pictures are encoded in the texture's format with a full mip chain and
+    /// scaled to sides that are powers of two; a DDS file the game can use is
+    /// used as it is, one in BC7, BC2 or BC4 is encoded again. The change is recorded in the
     /// workspace; `--direct` also writes it into the game.
     TextureImport {
         game_dir: PathBuf,
@@ -297,8 +337,12 @@ enum Command {
         /// textures share the name (clones), `NAME_HASH` as in the file
         /// names of `textures`, e.g. `white_c_noalpha_d7027d83`
         texture: String,
-        /// The new image (.dds or .png)
+        /// The new image (.png, .dds, .tga, .webp, .bmp or .jpg)
         file: PathBuf,
+        /// Give the texture the format for this use instead of its own:
+        /// color, cutout, alpha, normal or mask
+        #[arg(long, value_name = "USE")]
+        purpose: Option<doctor_toolkit::resource::picture::Purpose>,
         /// Replace every copy of the texture: the one with the same name
         /// hash in every stream of the game (as the Retexture wizard does)
         #[arg(long)]
@@ -367,6 +411,8 @@ enum Command {
         /// Only streams whose path contains this text, e.g. `mp_mall`
         #[arg(long)]
         stream: Option<String>,
+        #[command(flatten)]
+        read: workspace_cmd::ReadMode,
     },
 
     /// Edit a resource in another program; every save is imported back
@@ -429,13 +475,27 @@ enum Command {
         output: PathBuf,
     },
 
-    /// Restore all files changed by this tool from their backups
+    /// Put the game back as it was before the toolkit
     ///
-    /// Also takes away what the tool created: new streams and the overlay
-    /// archive, giving the game's .viv archives their names back. Changes
-    /// recorded in the workspace stay there, pending, and the mods stay
-    /// installed.
-    Restore { game_dir: PathBuf },
+    /// Everything any part of the toolkit wrote: the files changed by
+    /// workspaces (wherever their folders are), by the mods and by single
+    /// commands, the code of mods, what a launch left behind. Also takes away
+    /// what the tool created: new streams and the overlay archive, giving the
+    /// game's .viv archives their names back. Changes recorded in the
+    /// workspace stay there, pending, and the mods stay installed. What could
+    /// not be put back is listed.
+    Restore {
+        game_dir: PathBuf,
+        /// The game was updated or installed again: take the files changed by
+        /// other programs as the new originals (the earlier backups are kept
+        /// aside)
+        #[arg(long, conflicts_with = "replace_changed")]
+        accept_changed: bool,
+        /// Put the backups also over files changed by other programs (those
+        /// files are kept aside)
+        #[arg(long)]
+        replace_changed: bool,
+    },
 
     /// Edits kept on disk with history: status, diff, apply, revert, undo, redo
     #[command(subcommand)]
@@ -669,6 +729,10 @@ enum Command {
     /// remove links, set flags (recorded in the workspace)
     GraphEdit(graph_cmd::EditArgs),
 
+    /// Add roads for traffic: a new vehicle graph from the lines of the roads,
+    /// linked with the vehicle graphs beside it (recorded in the workspace)
+    GraphRoads(graph_cmd::RoadsArgs),
+
     /// List the face-to-face dialogues (`dlg`) and who starts them, or search them
     Dialogues(dialogue_cmd::ListArgs),
 
@@ -677,6 +741,25 @@ enum Command {
 
     /// Export every dialogue as JSON (tree, texts, speech, users)
     DialogueExport(dialogue_cmd::ExportArgs),
+
+    /// Make a new conversation from a script: its stream, tree, texts,
+    /// voice lines and the object that starts it
+    DialogueNew(dialogue_edit_cmd::NewArgs),
+
+    /// Add, link, move and remove lines, choices, options, conditions and
+    /// assignments of a dialogue
+    DialogueEdit(dialogue_edit_cmd::EditArgs),
+
+    /// Let the logic of a level start a dialogue: give it to a character, or
+    /// on a message
+    DialogueStart(dialogue_edit_cmd::StartArgs),
+
+    /// Find what is wrong with dialogues: no way out, nodes never reached,
+    /// missing texts and recordings, unknown variables
+    DialogueCheck(dialogue_edit_cmd::CheckArgs),
+
+    /// Play a conversation without the game with the answers given
+    DialogueRun(dialogue_edit_cmd::RunArgs),
 
     /// Write dialogue trees edited as JSON back (recorded in the workspace)
     DialogueImport(dialogue_cmd::ImportArgs),
@@ -722,6 +805,10 @@ enum Command {
     /// Sets the message attributes as the logic editor does: the empty side
     /// takes the other's message, or the listener switches to the sender's.
     LogicConnect(logic_graph_cmd::ConnectArgs),
+
+    /// Make missions from a description, check them, list them
+    #[command(subcommand)]
+    Mission(mission_cmd::MissionCommand),
 
     /// List the missions (directories of streams under objectives/ and checkpoints/)
     LogicMissions(logic_graph_cmd::MissionsArgs),
@@ -805,6 +892,13 @@ enum Command {
     /// history log. With `--game` variables and objects get their names.
     /// A folder lists the saves in it. See docs/formats/save.md.
     Save(save_cmd::SaveArgs),
+
+    /// Copies of the player's saves: list, make, put back
+    ///
+    /// `play` makes one before every launch with mods (`--no-save-copy`
+    /// switches it off). They are in _doctor_toolkit/saves of the game.
+    #[command(subcommand)]
+    Saves(saves_cmd::SavesCommand),
 }
 
 fn main() -> std::process::ExitCode {
@@ -949,6 +1043,7 @@ fn run(command: Command) -> Result<()> {
             format,
             name,
             no_textures,
+            model,
         } => export_models(
             &game_dir,
             &stream,
@@ -956,15 +1051,20 @@ fn run(command: Command) -> Result<()> {
             format,
             name.as_deref(),
             no_textures,
+            model.as_deref(),
         ),
+        Command::Shaders { name, json } => model_cmd::shaders(name.as_deref(), json),
         Command::TextureImport {
             game_dir,
             stream,
             texture,
             file,
+            purpose,
             all_copies,
             mode,
-        } => texture_import(&game_dir, &stream, &texture, &file, all_copies, &mode),
+        } => texture_import(
+            &game_dir, &stream, &texture, &file, purpose, all_copies, &mode,
+        ),
         Command::ApxExport {
             game_dir,
             output,
@@ -986,11 +1086,13 @@ fn run(command: Command) -> Result<()> {
             output,
             type_filter,
             stream,
+            read,
         } => logic_export(
             &game_dir,
             &output,
             type_filter.as_deref(),
             stream.as_deref(),
+            &read,
         ),
         Command::LogicImport {
             game_dir,
@@ -1001,7 +1103,11 @@ fn run(command: Command) -> Result<()> {
         Command::SimgroupAdd(args) => class_cmd::simgroup_add(&args),
         Command::ClassSchema(args) => class_cmd::class_schema(&args),
         Command::ApxImport(args) => logic_cmd::apx_import(&args),
-        Command::Restore { game_dir } => restore(&game_dir),
+        Command::Restore {
+            game_dir,
+            accept_changed,
+            replace_changed,
+        } => restore(&game_dir, accept_changed, replace_changed),
         Command::Workspace(command) => workspace_cmd::run(command),
         Command::AddResource(args) => create_cmd::add_resource(args),
         Command::CloneResource(args) => create_cmd::clone_resource(args),
@@ -1018,8 +1124,10 @@ fn run(command: Command) -> Result<()> {
         Command::RemoveStream(args) => create_cmd::remove_stream(args),
         Command::WorldGrid(command) => create_cmd::world_grid(command),
         Command::Venue(command) => venue_cmd::venue(command),
+        Command::Npc(command) => npc_cmd::npc(command),
         Command::CheckRefs(args) => create_cmd::check_refs(args),
         Command::CheckEdits(args) => create_cmd::check_edits(args),
+        Command::ReleaseCheck(args) => release_cmd::run(args),
         Command::Skeletons { game_dir, output } => formats::skeletons(&game_dir, &output),
         Command::Audio {
             game_dir,
@@ -1066,10 +1174,16 @@ fn run(command: Command) -> Result<()> {
         Command::GraphExport(args) => graph_cmd::export(&args),
         Command::GraphImport(args) => graph_cmd::import(&args),
         Command::GraphEdit(args) => graph_cmd::edit(&args),
+        Command::GraphRoads(args) => graph_cmd::roads(&args),
         Command::Dialogues(args) => dialogue_cmd::list(args),
         Command::Dialogue(args) => dialogue_cmd::show(args),
         Command::DialogueExport(args) => dialogue_cmd::export(args),
         Command::DialogueImport(args) => dialogue_cmd::import(args),
+        Command::DialogueNew(args) => dialogue_edit_cmd::new(args),
+        Command::DialogueEdit(args) => dialogue_edit_cmd::edit(args),
+        Command::DialogueStart(args) => dialogue_edit_cmd::start(args),
+        Command::DialogueCheck(args) => dialogue_edit_cmd::check(args),
+        Command::DialogueRun(args) => dialogue_edit_cmd::run(args),
         Command::Subtitle(args) => dialogue_cmd::subtitle(args),
         Command::Nav(command) => nav_cmd::run(command),
         Command::Project(command) => project_cmd::run(command),
@@ -1079,6 +1193,7 @@ fn run(command: Command) -> Result<()> {
         Command::Cutscene(command) => cutscene_cmd::run(command),
         Command::LogicGraph(args) => logic_graph_cmd::graph(&args),
         Command::Messages(args) => logic_graph_cmd::messages(&args),
+        Command::Mission(command) => mission_cmd::run(command),
         Command::LogicMissions(args) => logic_graph_cmd::missions(&args),
         Command::LogicRun(args) => logic_run_cmd::run(&args),
         Command::LogicConnect(args) => logic_graph_cmd::connect(&args),
@@ -1087,6 +1202,7 @@ fn run(command: Command) -> Result<()> {
         Command::KbGen(args) => kb_cmd::generate(args),
         Command::KbLint(args) => kb_cmd::check(args),
         Command::Save(args) => save_cmd::run(args),
+        Command::Saves(command) => saves_cmd::run(command),
         Command::GameTypes(command) => types_cmd::run(command),
         Command::TypesGen(args) => types_cmd::generate(args),
         Command::ParityGen(args) => kb_cmd::parity(args),
@@ -1759,6 +1875,7 @@ fn export_models(
     format: doctor_toolkit::scene::ModelFormat,
     name_filter: Option<&str>,
     no_textures: bool,
+    model: Option<&str>,
 ) -> Result<()> {
     use doctor_toolkit::export::gltf::{AssetSource, NoAssets};
     use doctor_toolkit::game::GameAssets;
@@ -1780,6 +1897,10 @@ fn export_models(
         Some(index) => Box::new(GameAssets::new(game.clone(), index)),
         None => Box::new(NoAssets),
     };
+    if let Some(model) = model {
+        drop(stream);
+        return model_cmd::export_one(&game, stream_index, model, output, format, assets.as_mut());
+    }
     let filter = name_filter.map(str::to_ascii_lowercase);
     fs::create_dir_all(output)?;
     // Models whose name repeats in the stream (`model`, `lodmodel`) get
@@ -1875,6 +1996,7 @@ fn texture_import(
     stream_name: &str,
     name: &str,
     file: &Path,
+    purpose: Option<doctor_toolkit::resource::picture::Purpose>,
     all_copies: bool,
     mode: &EditMode,
 ) -> Result<()> {
@@ -1901,9 +2023,6 @@ fn texture_import(
     drop(stream);
     let (pair, before) = found.with_context(|| format!("no texture `{name}` in {stream_name}"))?;
     let input = fs::read(file).with_context(|| format!("cannot read {}", file.display()))?;
-    let is_png = file
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("png"));
     let mut ws = workspace_cmd::open_for_edit(&game, mode)?;
     if all_copies {
         let (index, _) = game.build_index(|_| {});
@@ -1913,7 +2032,7 @@ fn texture_import(
             &index,
             before.name_hash,
             &input,
-            is_png,
+            purpose,
         )?;
         out!("{}: {} -> {}", done.name, done.before, done.after);
         for stream in &done.streams {
@@ -1922,7 +2041,7 @@ fn texture_import(
         out!("{} cop(ies) replaced", done.streams.len());
         return workspace_cmd::finish_edit(&game, &mut ws, mode, done.streams);
     }
-    let after = ws.import_texture(&game, stream_index, pair, &input, is_png)?;
+    let after = ws.import_texture_as(&game, stream_index, pair, &input, purpose)?;
     let h = &after.header;
     out!(
         "{}: {}×{} {} -> {}×{} {}, {} mip level(s)",
@@ -2134,6 +2253,7 @@ fn logic_export(
     output: &Path,
     type_filter: Option<&str>,
     stream_filter: Option<&str>,
+    read: &workspace_cmd::ReadMode,
 ) -> Result<()> {
     use doctor_toolkit::resource::logic;
 
@@ -2147,11 +2267,7 @@ fn logic_export(
             logic::TAGS.join(", ")
         );
     }
-    let game = workspace_cmd::staged(GameInstance::open(game_dir)?, None);
-    let ws_dir = doctor_toolkit::workspace::Workspace::default_dir(game.root());
-    let ws = doctor_toolkit::workspace::Workspace::exists(&ws_dir)
-        .then(|| doctor_toolkit::workspace::Workspace::open(&ws_dir))
-        .transpose()?;
+    let (game, ws) = read.open(game_dir)?;
     let count = AtomicUsize::new(0);
     game.streams()
         .par_iter()
@@ -2207,19 +2323,20 @@ fn logic_export(
     Ok(())
 }
 
-fn restore(game_dir: &Path) -> Result<()> {
+fn restore(game_dir: &Path, accept_changed: bool, replace_changed: bool) -> Result<()> {
+    use doctor_toolkit::restore::{self, Changed};
     let game = GameInstance::open(game_dir)?;
-    let report = doctor_toolkit::workspace::restore::restore_originals(&game)?;
-    for path in &report.restored {
-        out!("restored {path}");
+    let changed = match (accept_changed, replace_changed) {
+        (true, _) => Changed::Accept,
+        (_, true) => Changed::Replace,
+        _ => Changed::Leave,
+    };
+    let restored = restore::everything(&game, changed)?;
+    for line in restore::lines(&restored) {
+        out!("{line}");
     }
-    for path in &report.removed {
-        out!("removed {path}");
-    }
-    for warning in &report.warnings {
-        out!("warning: {warning}");
-    }
-    out!("{} file(s) restored", report.restored.len());
+    out!("{} file(s) restored", restored.files.restored.len());
+    out!("{}", restore::NOT_TOUCHED);
     Ok(())
 }
 

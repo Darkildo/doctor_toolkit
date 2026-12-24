@@ -16,7 +16,7 @@ use crate::{Error, Result};
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 /// A temporary file of a workspace this old is no write under way.
-pub(super) const LEFTOVER_AGE: std::time::Duration = std::time::Duration::from_secs(3600);
+pub(crate) const LEFTOVER_AGE: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// A piece of data stored in the workspace, named by its SHA-256.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -291,6 +291,25 @@ impl FileStamp {
             mtime_ns: None,
             file_id: None,
         }
+    }
+
+    /// Stamp of contents hashed elsewhere (SHA-256).
+    pub(crate) fn of_hash(size: u64, sha256: &[u8]) -> Self {
+        Self {
+            size,
+            sha256: hex(sha256),
+            mtime_ns: None,
+            file_id: None,
+        }
+    }
+
+    /// Whether the hints of two stamps say that they are of one file under
+    /// two names.
+    pub(crate) fn is_same_file(&self, other: &Self) -> bool {
+        self.file_id.is_some()
+            && self.file_id == other.file_id
+            && self.mtime_ns.is_some()
+            && self.mtime_ns == other.mtime_ns
     }
 
     /// Stamp of `data` that was just written to `path`, with the file's hints.

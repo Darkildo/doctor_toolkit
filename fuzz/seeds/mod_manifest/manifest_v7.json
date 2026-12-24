@@ -1,0 +1,42 @@
+{
+  "format": "doctor-toolkit-mod",
+  "format_version": 7,
+  "id": "fuzz-seed-7",
+  "name": "Fuzz seed of format 7",
+  "version": "1.0.0",
+  "author": "fuzz",
+  "description": "A resource of the game removed, and a delta of the variable dictionary",
+  "game": {
+    "profile": "The Godfather II (PC)"
+  },
+  "requires_manager": ">=1.0.0",
+  "depends": {
+    "base": "^1.2"
+  },
+  "resources": [
+    {
+      "key": "gf2/globals:variabledictionary:00000002",
+      "payload": {
+        "sha256": "baa5a0964d3320fbc0c6a922140453c8513ea24ab8fd0577034804a967248096",
+        "size": 96
+      },
+      "original": {
+        "sha256": "1136e8cf83c904fc13a46e912fd92f662f54ade417080d502088065da68c5750",
+        "size": 4096
+      },
+      "delta": {
+        "kind": "variabledictionary",
+        "format": 1
+      }
+    },
+    {
+      "key": "gf2/cuba:mesh:00003333",
+      "original": {
+        "sha256": "b3a8e0e1f9ab1bfe3a36f231f676f78bb30a519d2b21e6c530c0eee8ebb4a5d0",
+        "size": 300
+      },
+      "label": "Remove a mesh",
+      "removed": true
+    }
+  ]
+}

@@ -534,6 +534,8 @@ enum Act {
     Clone(Asset),
     /// "Clone to another stream…": the clone form for this asset.
     CloneTo(Asset),
+    /// "Remove from the game".
+    Remove(Asset),
     /// A form of the zone window for this stream.
     ZoneForm(super::zone::Form, String),
     /// "Remove the new stream".
@@ -701,6 +703,7 @@ impl BrowserApp {
                         self.open_clone_form(&asset.key.stream, at.resource);
                     }
                 }
+                Act::Remove(asset) => self.remove_from_game(&asset.key),
                 Act::ZoneForm(form, stream) => self.open_zone_form_for(form, &stream),
                 Act::RemoveStream(stream) => {
                     let done = self.zone_action(super::zone::ZoneAction::RemoveStream(stream));
@@ -1900,6 +1903,13 @@ fn interact(response: &egui::Response, item: &Item, acts: &mut Vec<Act>) {
                     .clicked()
                 {
                     acts.push(Act::CloneTo((*a).clone()));
+                }
+                if ui
+                    .button(tr("content.remove"))
+                    .on_hover_text(tr("content.remove_hint"))
+                    .clicked()
+                {
+                    acts.push(Act::Remove((*a).clone()));
                 }
                 if let Some(at) = a.at
                     && ui.button(tr("content.export")).clicked()

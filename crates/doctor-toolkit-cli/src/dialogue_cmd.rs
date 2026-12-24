@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use clap::Args;
 
-use doctor_toolkit::dialogue::{self, Catalog, DialogueRef, Report};
+use doctor_toolkit::dialogue::{self, Catalog, Report, read};
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::resource::dlg::Dialogue;
 use doctor_toolkit::resource::lh2::StringTable;
@@ -15,8 +15,8 @@ use doctor_toolkit::workspace::Workspace;
 
 use crate::workspace_cmd::{self, EditMode};
 
-fn catalog(game: &GameInstance) -> Result<Catalog> {
-    let catalog = Catalog::build(game, &|done, total| {
+pub(crate) fn catalog(game: &GameInstance, ws: Option<&Workspace>) -> Result<Catalog> {
+    let catalog = Catalog::build_with(game, ws, &|done, total| {
         eprint!("\rreading streams: {done}/{total}");
     })?;
     eprintln!();
@@ -24,7 +24,7 @@ fn catalog(game: &GameInstance) -> Result<Catalog> {
 }
 
 /// The workspace when the game has one; reading commands never create it.
-fn workspace(game: &GameInstance, dir: Option<&std::path::Path>) -> Option<Workspace> {
+pub(crate) fn workspace(game: &GameInstance, dir: Option<&std::path::Path>) -> Option<Workspace> {
     let dir = dir.map_or_else(|| Workspace::default_dir(game.root()), PathBuf::from);
     if Workspace::exists(&dir) {
         Workspace::open(dir).ok()
@@ -33,7 +33,7 @@ fn workspace(game: &GameInstance, dir: Option<&std::path::Path>) -> Option<Works
     }
 }
 
-fn strings(
+pub(crate) fn strings(
     game: &GameInstance,
     ws: Option<&Workspace>,
     catalog: &Catalog,
@@ -45,12 +45,12 @@ fn strings(
         .map(|(_, t)| t)
 }
 
-fn load(game: &GameInstance, ws: Option<&Workspace>, d: &DialogueRef) -> Result<Dialogue> {
-    let data = match ws {
-        Some(ws) => ws.current_data(game, d.stream, d.resource)?,
-        None => game.open_stream(d.stream)?.resource_data(d.resource)?,
-    };
-    Ok(Dialogue::parse(&data)?)
+/// The game with the streams the workspace creates: new dialogues are there.
+fn open(dir: &std::path::Path, workspace_dir: Option<&std::path::Path>) -> Result<GameInstance> {
+    Ok(workspace_cmd::staged(
+        GameInstance::open(dir)?,
+        workspace_dir,
+    ))
 }
 
 #[derive(Args)]
@@ -68,9 +68,9 @@ pub struct ListArgs {
 }
 
 pub fn list(args: ListArgs) -> Result<()> {
-    let game = GameInstance::open(&args.game_dir)?;
+    let game = open(&args.game_dir, args.workspace_dir.as_deref())?;
     let ws = workspace(&game, args.workspace_dir.as_deref());
-    let catalog = catalog(&game)?;
+    let catalog = catalog(&game, ws.as_ref())?;
     let strings = strings(&game, ws.as_ref(), &catalog, &args.lang);
     if let Some(query) = &args.search {
         let hits = dialogue::search(&catalog, &game, ws.as_ref(), strings.as_ref(), query);
@@ -85,7 +85,7 @@ pub fn list(args: ListArgs) -> Result<()> {
         return Ok(());
     }
     for d in &catalog.dialogues {
-        let parsed = load(&game, ws.as_ref(), d);
+        let parsed = dialogue::load(&game, ws.as_ref(), d);
         let (nodes, lines, choices) = match &parsed {
             Ok(p) => (
                 p.nodes.len(),
@@ -119,7 +119,11 @@ pub struct ShowArgs {
     /// Print the report as JSON (the form `dialogue-import` reads)
     #[arg(long)]
     json: bool,
-    /// Language of option texts
+    /// Print the conversation as a text: who says what, the answers and
+    /// where they lead
+    #[arg(long, conflicts_with = "json")]
+    read: bool,
+    /// Language of option texts (and of the lines with `--read`)
     #[arg(long, default_value = "en")]
     lang: String,
     #[arg(long, value_name = "DIR")]
@@ -127,15 +131,29 @@ pub struct ShowArgs {
 }
 
 pub fn show(args: ShowArgs) -> Result<()> {
-    let game = GameInstance::open(&args.game_dir)?;
+    let game = open(&args.game_dir, args.workspace_dir.as_deref())?;
     let ws = workspace(&game, args.workspace_dir.as_deref());
-    let catalog = catalog(&game)?;
+    let catalog = catalog(&game, ws.as_ref())?;
     let d = catalog
         .find(&args.dialogue)
         .with_context(|| format!("no dialogue `{}`", args.dialogue))?
         .clone();
     let strings = strings(&game, ws.as_ref(), &catalog, &args.lang);
-    let parsed = load(&game, ws.as_ref(), &d)?;
+    let parsed = dialogue::load(&game, ws.as_ref(), &d)?;
+    if args.read {
+        let texts = read::Texts {
+            catalog: &catalog,
+            game: &game,
+            ws: ws.as_ref(),
+            strings: strings.as_ref(),
+            language: &args.lang,
+        };
+        out!(
+            "{}",
+            read::text(&read::read(&texts, &d, &parsed)).trim_end()
+        );
+        return Ok(());
+    }
     let report = Report::of(&catalog, &d, &parsed, strings.as_ref());
     if args.json {
         out!("{}", serde_json::to_string_pretty(&report)?);
@@ -200,9 +218,9 @@ pub struct ExportArgs {
 }
 
 pub fn export(args: ExportArgs) -> Result<()> {
-    let game = GameInstance::open(&args.game_dir)?;
+    let game = open(&args.game_dir, args.workspace_dir.as_deref())?;
     let ws = workspace(&game, args.workspace_dir.as_deref());
-    let catalog = catalog(&game)?;
+    let catalog = catalog(&game, ws.as_ref())?;
     let strings = strings(&game, ws.as_ref(), &catalog, &args.lang);
     let n = dialogue::export_all(&catalog, &game, ws.as_ref(), strings.as_ref(), &args.output)?;
     out!("exported {n} dialogue(s) to {}", args.output.display());
@@ -253,9 +271,9 @@ pub fn import(args: ImportArgs) -> Result<()> {
         );
         return Ok(());
     }
-    let game = GameInstance::open(&args.game_dir)?;
+    let game = open(&args.game_dir, args.mode.workspace_dir.as_deref())?;
     let mut ws = workspace_cmd::open_for_edit(&game, &args.mode)?;
-    let catalog = catalog(&game)?;
+    let catalog = catalog(&game, Some(&ws))?;
     let mut streams = Vec::new();
     for path in &args.files {
         let (json, data) = tree_of(path)?;

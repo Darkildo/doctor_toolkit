@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/questions"]
 tags: [index]
-updated: 2026-11-20
+updated: 2026-12-24
 ---
 # Открытые вопросы
 
@@ -14,7 +14,7 @@ updated: 2026-11-20
 
 Каждая заметка — один вопрос, на который пока нет ответа, со следующим шагом. Вопрос, на который ответ найден, получает статус `known`, `partial` или `hypothesis` и остаётся в списке.
 
-Заметок: 135 (`known` — 28, `partial` — 33, `hypothesis` — 11, `unknown` — 63).
+Заметок: 137 (`known` — 35, `partial` — 38, `hypothesis` — 9, `unknown` — 55).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -26,12 +26,12 @@ updated: 2026-11-20
 | [Ссылки на звук в атрибутах: id не найдены среди ресурсов](audio-reference-ids.md) | unknown | data | 73, 83 |
 | [Когда срабатывает автосохранение и кто шлёт сообщение объектам AutoSave](autosave-trigger.md) | unknown | data | 76, 77 |
 | [Предел палитры костей меша](bone-palette-limit.md) | unknown | data | 72, 96 |
-| [Имена типов зданий (`Building` 1) неизвестны](building-type-names.md) | unknown | data | 73, 79 |
+| [Имена типов зданий (`Building` 1)](building-type-names.md) | partial | exe | 73, 79, 85 |
 | [Почему не появился капо `crosato_0051`](capo-crosato-0051-missing.md) | hypothesis | data | 72, 60, 82 |
 | [Как игра играет клип, сделанный для других пропорций](clip-for-other-proportions.md) | unknown | guess | 72, 93 |
 | [Смысл видов, косинусов и блока связей точек `covernodetable`](covernodetable-meaning.md) | hypothesis | data | 72, 88 |
 | [Падение `0x6E756F7B` при входе в старт Миссии 3](crash-6e756f7b.md) | known | bench | 72, 63, 77, 99 |
-| [Почему у нового человека чести портрет по умолчанию](crew-portrait-of-new-member.md) | unknown | bench | 82 |
+| [Почему у нового человека чести был портрет по умолчанию](crew-portrait-of-new-member.md) | known | bench | 82 |
 | [Что задают атрибуты 2 и 3 `CSystemCommands`](csystemcommands-attrs-2-3.md) | known | exe | 72, 79 |
 | [Кто запускает дорожку `aud_*` ролика; поля `underscoreSpecialEvents`; миксы `igc_*.mix`](cutscene-audio-tracks.md) | unknown | data | 72, 83, 97 |
 | [Слова `0x5C`–`0x68` команды `0x205` и хэш блока `0x08` роликов](cutscene-command-205-words.md) | unknown | data | 72, 97 |
@@ -49,12 +49,12 @@ updated: 2026-11-20
 | [Почему DXVK не выделил буфер в первом кадре потока рендера](dxvk-buffer-allocation-failure.md) | hypothesis | bench | 101 |
 | [Динамические тела: масса, инерция, разрушаемые предметы](dynamic-bodies.md) | known | data | 72, 96 |
 | [Слова `EAMaterial` и поля тела 0x34–0x4C в `hkx`](eamaterial-words.md) | partial | data | 72, 96 |
-| [Где хранятся доходы предприятий и рэкета, цены улучшений, взятки](economy-income-and-prices.md) | unknown | data | 72, 85 |
+| [Где хранятся доходы предприятий и рэкета, цены улучшений, взятки](economy-income-and-prices.md) | known | bench | 72, 85 |
 | [Кто в коде движка шлёт сообщения группы `Engine`](engine-message-senders.md) | partial | exe | 73, 78 |
 | [Кто посылает `ExecuteVFX` 2–5 (`show`, `hide`, `shadow_on`, `shadow_off`)](executevfx-show-hide-senders.md) | known | exe | 72, 78 |
-| [Чем на стенде выбрать вариант в меню разговора](f2f-choice-input-on-bench.md) | unknown | bench | 75 |
+| [Чем на стенде выбрать вариант в меню разговора](f2f-choice-input-on-bench.md) | known | bench | 75 |
 | [`Family` 8 — сила семьи: не проверена в игре](family-strength.md) | hypothesis | data | 72, 86, 90 |
-| [Какой атрибут `Family` 18–21 какой таймер хода](family-turn-timers.md) | unknown | data | 72, 86 |
+| [Таймеры хода семьи: где они и какой атрибут `Family` 18–21 какой](family-turn-timers.md) | partial | exe | 72, 85, 86 |
 | [Шрифты `ffn`: раскладка кернинга и метрики](ffn-kerning-and-metrics.md) | unknown | data | 72, 94 |
 | [Вертикальный угол обзора: 36,0° в покое и 41,2° на бегу?](fov-run-camera-angle.md) | hypothesis | bench | 72, 58, 59 |
 | [Абсолютная частота кадров на свободной машине и на Windows](frame-rate-on-free-machine.md) | unknown | bench | 72, 58, 101 |
@@ -93,9 +93,11 @@ updated: 2026-11-20
 | [Код модов и загрузчик тулкита на Windows](native-mods-on-windows.md) | unknown | guess | 81 |
 | [Новая категория звука и правка микса в игре не проверены](new-audio-category-in-game.md) | hypothesis | exe | 83 |
 | [Новые события речи: своя запись `chv` и `smb`](new-speech-events.md) | known | bench | 72, 83 |
+| [Что нужно для полностью новой машины](new-vehicle.md) | partial | bench | 89 |
+| [Новое заведение: что можно данными, а что только кодом](new-venue-by-hand.md) | partial | bench | 85 |
 | [Сообщения, которые посылают не SimGroup: Lua, ролики, `score`](non-simgroup-message-senders.md) | partial | exe | 72, 73, 28, 29, 78 |
 | [Кто ставит теги скрытия частей у NPC](npc-hide-tags.md) | hypothesis | guess | 72, 96 |
-| [Деньги с убитых NPC: атрибуты 25 и 26 `NPC`](npc-money-drop.md) | hypothesis | data | 72, 85 |
+| [Деньги с убитых NPC: атрибуты `NPC` 19–22](npc-money-drop.md) | known | bench | 72, 85 |
 | [Что игра проверяет запросами видимости](occlusion-queries.md) | partial | bench | 101 |
 | [Порядок пакетов после удаления и возврата атрибута](packet-order-after-attribute-removal.md) | known | data | 72 |
 | [Поиск пути по навигационному графу](pathfinding-on-navigation-graph.md) | unknown | data | 72, 88 |
@@ -104,7 +106,7 @@ updated: 2026-11-20
 | [Проект мода: открытые вопросы](project-open-items.md) | known | data | 72 |
 | [Привязки Python: открытые вопросы](python-open-items.md) | known | data | 72 |
 | [Смысл ids контейнеров (`0x44/0x48`) и «поворота» локаторов в `rcb`](rcb-container-ids-and-locators.md) | unknown | data | 72, 93 |
-| [Какой бонус кольца даёт `Reduced Law Costs` и что он умножает](reduced-law-costs.md) | unknown | data | 72, 85, 90 |
+| [Какой бонус даёт `Reduced Law Costs` и что он умножает](reduced-law-costs.md) | known | exe | 72, 85, 90 |
 | [Порядок команд внутри проходов кадра](render-pass-command-order.md) | partial | bench | 72, 58, 101 |
 | [Формат ресурса `auc` не разобран](resource-format-auc.md) | known | exe | 72, 73, 98, 83 |
 | [Формат ресурса `bricknmortarres` не разобран](resource-format-bricknmortarres.md) | known | exe | 72, 85 |
@@ -116,9 +118,9 @@ updated: 2026-11-20
 | [Формат ресурса `mix`: смысл уровней канала](resource-format-mix.md) | partial | data | 72, 83 |
 | [Формат ресурса `mnl` не разобран](resource-format-mnl.md) | unknown | data | 72, 98 |
 | [Формат ресурса `pad` не разобран](resource-format-pad.md) | partial | data | 72, 73, 98 |
-| [Формат ресурса `score` не разобран](resource-format-score.md) | partial | exe | 72, 78, 98 |
+| [Формат ресурса `score`](resource-format-score.md) | partial | exe | 72, 78, 85, 98 |
 | [Формат ресурса `shk` не разобран](resource-format-shk.md) | unknown | data | 72, 95 |
-| [Формат ресурса `trb` не разобран](resource-format-trb.md) | unknown | data | 72, 98 |
+| [Формат ресурса `trb`](resource-format-trb.md) | known | bench | 72, 85, 98 |
 | [Формат ресурса `vfx` не разобран](resource-format-vfx.md) | unknown | data | 72, 95 |
 | [По какому правилу ресурс лежит в нескольких потоках](resource-placement-rule.md) | partial | data | 84 |
 | [Подмена ресурсов в памяти на Windows и с большими модами](resources-in-memory-on-windows.md) | unknown | bench | 100 |
@@ -146,13 +148,13 @@ updated: 2026-11-20
 | [Ссылки между ресурсами, которые индекс не извлекает](unextracted-references.md) | known | data | 72 |
 | [Чем выдать навык `UpgradeData` в одиночной игре](upgrade-grant-single-player.md) | unknown | exe | 75 |
 | [Что меняют остальные атрибуты `UpgradeData`](upgrade-remaining-skills.md) | unknown | data | 72, 90 |
-| [Машинный граф для новой суши](vehicle-graph-for-new-land.md) | known | data | 72, 89 |
-| [Физика машин: пакеты `34f699a5`, `DefaultEngine`, `DefaultTransmission`](vehicle-physics-packets.md) | hypothesis | data | 72, 89 |
+| [Машинный граф для новой суши](vehicle-graph-for-new-land.md) | known | bench | 72, 89 |
+| [Физика машин: пакеты `DefaultChassis`, `DefaultEngine`, `DefaultTransmission`](vehicle-physics-packets.md) | known | bench | 72, 89 |
 | [Видео `.vp6`: открытые вопросы](video-open-items.md) | known | data | 72 |
-| [Новая реплика персонажа в мире и в диалоге не проверена на стенде](voice-line-of-a-character.md) | hypothesis | exe | 83 |
+| [Новая реплика персонажа в мире не проверена на стенде](voice-line-of-a-character.md) | hypothesis | exe | 83 |
 | [Флаги ячеек `wgi`, связанная ячейка и коробка потока](wgi-cell-flags-and-stream-box.md) | partial | exe | 84 |
 | [Формат `wgi` и связь `ZoneStreamEnable` с ним](wgi-format-and-zone-stream-enable.md) | known | bench | 72, 84 |
-| [Смысл атрибутов `ZoneWorld`, `ZoneRenderLOD.1`, `TrafficManager.*`](zoneworld-and-traffic-attributes.md) | unknown | data | 72, 84, 89 |
+| [Смысл атрибутов `ZoneWorld`, `ZoneRenderLOD.1`, `TrafficManager.*`](zoneworld-and-traffic-attributes.md) | partial | exe | 72, 84, 89 |
 
 <!-- kb:manual:begin -->
 ## Заметки

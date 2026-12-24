@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Класс `UpgradeData`
 
@@ -109,8 +109,8 @@ updated: 2026-11-16
 | `player.heart_3.bonus` | 35 | float | Heart level 3: survival time |
 | `player.heavy_hitter_1.multiplier` | 32 | float | Heavy Hitter level 1: damage |
 | `player.heavy_hitter_2.multiplier` | 32 | float | Heavy Hitter level 2: damage |
-| `economy.reduced_law_costs.multiplier_a` | 19 | float | Reduced Law Costs: cost multiplier A |
-| `economy.reduced_law_costs.multiplier_b` | 20 | float | Reduced Law Costs: cost multiplier B |
+| `economy.reduced_law_costs.multiplier_a` | 19 | float | Reduced Law Costs: price of bribes |
+| `economy.reduced_law_costs.multiplier_b` | 20 | float | Reduced Law Costs: money lost on arrest and death |
 
 ## Подробнее
 
@@ -121,5 +121,7 @@ updated: 2026-11-16
 <!-- kb:manual:begin -->
 ## Заметки
 
-_Пока пусто._
+- 6 — хэш величины [`score`](../resources/score.md) с ценой навыка (`0x009B9AE0`, `0x0092A900`); в игре проверено на Heart Level 1.
+- 19, 20 — множители цены взятки и потерь при аресте и гибели ([вопрос](../questions/reduced-law-costs.md)).
+- Прочие атрибуты — [навыки и улучшения](../systems/upgrades.md).
 <!-- kb:manual:end -->

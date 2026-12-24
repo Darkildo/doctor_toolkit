@@ -251,6 +251,19 @@ impl Model {
         }
     }
 
+    /// Replaces the entry hash of a dictionary by the hash of the name of the
+    /// variable, the key of the variables of a run.
+    pub(super) fn name_variables(&mut self, entries: &std::collections::HashMap<u32, u32>) {
+        if let Self::VariableOperator { variable, .. }
+        | Self::VariableSwitch { variable, .. }
+        | Self::VariableWatcher { variable, .. } = self
+            && let Some(hash) = variable
+            && let Some(name) = entries.get(hash)
+        {
+            *hash = *name;
+        }
+    }
+
     pub fn is_black_box(&self) -> bool {
         matches!(self, Self::BlackBox)
     }

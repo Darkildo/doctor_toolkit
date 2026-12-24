@@ -100,7 +100,9 @@ pub struct CollisionBuild {
     /// metamodel shows, as the workspace has it
     #[arg(long, value_name = "FILE")]
     from: Option<PathBuf>,
-    /// `mesh` (triangles with MOPP, static), `hull` (convex hull) or `box`
+    /// `mesh` (every triangle, static), `simple` (the same with at most 500
+    /// triangles), `parts` (up to 16 convex pieces; with a file each object
+    /// of it is a piece when it has several), `hull` (one convex hull) or `box`
     #[arg(long, default_value = "mesh")]
     kind: CollisionKind,
     /// Also save the new packfile to this file
@@ -149,6 +151,9 @@ pub fn collision_build(args: CollisionBuild) -> Result<()> {
             c.mopp_bytes,
             c.size
         );
+        if let Some(n) = c.pieces {
+            out!("  {n} convex piece(s)");
+        }
         out!("  bounds {:?} .. {:?}", c.bounds_min, c.bounds_max);
         out!("  EA material {:08x?}", c.material);
         out!("  add {}", r.added);

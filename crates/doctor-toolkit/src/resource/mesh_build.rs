@@ -17,7 +17,8 @@
 use std::collections::HashMap;
 
 use crate::resource::mesh::{
-    self, ElementType, Primitive, RENDER_FLAG_LOW_LOD_ONLY, RENDER_FLAG_TRI_SORT, Usage,
+    self, ElementType, Primitive, RENDER_FLAG_ALPHA_SORT, RENDER_FLAG_CUSTOM_OPAQUE_0,
+    RENDER_FLAG_LOW_LOD_ONLY, RENDER_FLAG_TRI_SORT, Usage,
 };
 use crate::resource::mesh_grid::{self, Grid};
 use crate::resource::mesh_image::{
@@ -86,6 +87,10 @@ pub struct BuildOptions<'a> {
     pub template_materials: HashMap<u32, u32>,
     /// Force a vertex format for every record instead of the template's.
     pub format: Option<u8>,
+    /// Vertex format and render flags of the records drawn with a material
+    /// made from scratch, by its hash: its shader need not take what the
+    /// template records have. Formats of the low-detail records are kept.
+    pub material_formats: HashMap<u32, (Option<u8>, u32)>,
 }
 
 /// A record kind, format and template record chosen for a part.
@@ -111,6 +116,8 @@ fn default_format(kind: RecordKind) -> u8 {
 /// Half-float format of the characters' LOD2 (`PosTex1Norm_LowLOD`): skinned
 /// records only, a 16-byte inline source with two influences.
 const LOW_LOD: u8 = 11;
+/// The same of static records.
+const LOW_LOD_STATIC: u8 = 12;
 
 fn format_allowed(kind: RecordKind, format: u8) -> bool {
     match kind {
@@ -222,9 +229,17 @@ pub fn build(
         {
             bone = u16::from(t.u8_at(0x24));
         }
+        let template_format = template.map(|t| t.u8_at(7));
+        let far = template_format.is_some_and(|f| matches!(f, LOW_LOD | LOW_LOD_STATIC));
+        let of_material = options
+            .material_formats
+            .get(&part.material_hash)
+            .and_then(|m| m.0)
+            .filter(|f| !far || !matches!(f, 1 | 2 | 4));
         let format = options
             .format
-            .or_else(|| template.map(|t| t.u8_at(7)))
+            .or(of_material)
+            .or(template_format)
             .filter(|&f| format_allowed(kind, f))
             .unwrap_or_else(|| default_format(kind));
         plans.push(Plan {
@@ -402,6 +417,12 @@ pub fn build(
         // sort bias per vertex and a sorted index buffer, which the builder
         // does not write, so it does not pass on either.
         let mut flags = rec.u32_at(8) & !RENDER_FLAG_TRI_SORT;
+        if let Some((_, wanted)) = options.material_formats.get(&r.material_hash) {
+            // How the shader is drawn is up to the material, whether the
+            // record casts a shadow to the template.
+            let drawn = RENDER_FLAG_ALPHA_SORT | RENDER_FLAG_CUSTOM_OPAQUE_0;
+            flags = (flags & !drawn) | (wanted & drawn);
+        }
         if matches!(r.format, 11 | 12) {
             flags |= RENDER_FLAG_LOW_LOD_ONLY;
         } else {

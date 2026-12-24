@@ -18,6 +18,35 @@ def sample(tmp_path, monkeypatch):
     return dt.Game(root), keys, root
 
 
+def level_game(content, tmp_path, monkeypatch):
+    """A fresh miniature game with a level: `(game, keys, root)`."""
+    monkeypatch.setenv("DOCTOR_TOOLKIT_CACHE_DIR", str(tmp_path / "cache"))
+    root = tmp_path / "game"
+    root.mkdir()
+    keys = dt.testing.build_level_game(root, content)
+    return dt.Game(root), keys, root
+
+
+@pytest.fixture
+def town(tmp_path, monkeypatch):
+    return level_game("town", tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def city(tmp_path, monkeypatch):
+    return level_game("city", tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def characters(tmp_path, monkeypatch):
+    return level_game("characters", tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def dialogues(tmp_path, monkeypatch):
+    return level_game("dialogues", tmp_path, monkeypatch)
+
+
 def snapshot(root: Path) -> dict:
     """SHA-256 of every file under `root` except the tool directory."""
     out = {}

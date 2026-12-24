@@ -253,10 +253,42 @@ pub fn plan_add(
     tables: &[TableRef],
     new: &NewString,
 ) -> Result<StringPlan> {
-    if !valid_name(&new.name) {
+    let mut plan = plan_add_all(game, ws, index, tables, std::slice::from_ref(new))?;
+    let added = plan.added.remove(0);
+    Ok(StringPlan {
+        label: plan.label,
+        added,
+        edits: plan.edits,
+    })
+}
+
+/// Several additions ready to be recorded.
+#[derive(Debug, Clone)]
+pub struct StringsPlan {
+    pub added: Vec<AddedString>,
+    pub label: String,
+    edits: Vec<(usize, Vec<ResourceEdit>)>,
+}
+
+impl StringsPlan {
+    /// Records the additions as one undoable operation.
+    pub fn commit(&self, ws: &mut Workspace, game: &GameInstance) -> Result<Option<u64>> {
+        ws.change_resources(game, &self.label, &self.edits, &[])
+    }
+}
+
+/// [`plan_add`] of several strings: every table is read and written once.
+pub fn plan_add_all(
+    game: &GameInstance,
+    ws: &Workspace,
+    index: &ResourceIndex,
+    tables: &[TableRef],
+    new: &[NewString],
+) -> Result<StringsPlan> {
+    if let Some(n) = new.iter().find(|n| !valid_name(&n.name)) {
         return Err(Error::InvalidArgument(format!(
             "`{}` is not a string name: use letters, digits and _, starting with a letter",
-            new.name
+            n.name
         )));
     }
     if tables.is_empty() {
@@ -264,19 +296,33 @@ pub fn plan_add(
             "no table to add the string to".into(),
         ));
     }
-    let hash = string_id(&new.name);
-    for t in all_tables(index) {
-        let data = ws.current_data(game, t.stream, t.resource)?;
-        if StringTable::parse(&data)?.find(hash).is_some() {
+    let mut added: Vec<AddedString> = Vec::new();
+    for n in new {
+        let hash = string_id(&n.name);
+        if let Some(other) = added.iter().find(|a| a.hash == hash) {
             return Err(Error::InvalidArgument(format!(
-                "`{}` (hash {hash:08x}) is already an entry of {}",
-                new.name,
+                "`{}` and `{}` have one hash {hash:08x}",
+                other.name, n.name
+            )));
+        }
+        added.push(AddedString {
+            name: n.name.clone(),
+            hash,
+            tables: Vec::new(),
+        });
+    }
+    for t in all_tables(index) {
+        let table = StringTable::parse(&ws.current_data(game, t.stream, t.resource)?)?;
+        if let Some(a) = added.iter().find(|a| table.find(a.hash).is_some()) {
+            return Err(Error::InvalidArgument(format!(
+                "`{}` (hash {:08x}) is already an entry of {}",
+                a.name,
+                a.hash,
                 game.streams()[t.stream].stream_name()
             )));
         }
     }
     let mut by_stream: BTreeMap<usize, Vec<ResourceEdit>> = BTreeMap::new();
-    let mut report = Vec::new();
     for t in tables {
         let key = table_key(game, t)?;
         let mut table = StringTable::parse(&ws.current_data(game, t.stream, t.resource)?)?;
@@ -288,34 +334,39 @@ pub fn plan_add(
         } else {
             table.languages.clone()
         };
-        let texts: Vec<String> = languages
-            .iter()
-            .map(|code| {
-                new.translations
-                    .get(code)
-                    .cloned()
-                    .unwrap_or_else(|| new.text.clone())
-            })
-            .collect();
-        table.insert(hash, &texts)?;
-        report.push((key.to_string(), languages.into_iter().zip(texts).collect()));
+        for (n, report) in new.iter().zip(&mut added) {
+            let texts: Vec<String> = languages
+                .iter()
+                .map(|code| {
+                    n.translations
+                        .get(code)
+                        .cloned()
+                        .unwrap_or_else(|| n.text.clone())
+                })
+                .collect();
+            table.insert(report.hash, &texts)?;
+            report.tables.push((
+                key.to_string(),
+                languages.iter().cloned().zip(texts).collect(),
+            ));
+        }
         by_stream.entry(t.stream).or_default().push(ResourceEdit {
             index: t.resource,
             data: table.to_bytes()?,
             storage: StorageChoice::Keep,
         });
     }
-    Ok(StringPlan {
-        label: format!(
-            "Add string {} ({hash:08x}) to {} table(s)",
-            new.name,
-            tables.len()
-        ),
-        added: AddedString {
-            name: new.name.clone(),
-            hash,
-            tables: report,
+    Ok(StringsPlan {
+        label: match added.as_slice() {
+            [a] => format!(
+                "Add string {} ({:08x}) to {} table(s)",
+                a.name,
+                a.hash,
+                tables.len()
+            ),
+            _ => format!("Add {} strings to {} table(s)", added.len(), tables.len()),
         },
+        added,
         edits: by_stream.into_iter().collect(),
     })
 }

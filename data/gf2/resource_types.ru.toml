@@ -236,11 +236,11 @@ confidence = "data"
 docs = ["docs/formats/audio.md §3", "docs/formats/resource-types.md §8"]
 
 [type.score]
-summary = "документ счёта: таблица имён величин и событий (1 130 строк) и списки действий; действие вида 1 шлёт сообщение на шину (74 сообщения, 89 действий); остальные виды действий не разобраны (два одинаковых ресурса)"
-parse = "нет"
+summary = "документ счёта: величины (цены навыков, лицензий, взяток), события и действия (награды, достижения); действие вида 1 шлёт сообщение на шину (два одинаковых ресурса)"
+parse = "все таблицы; запись — значения величин (`resource::score`, `tunables`); часть видов действий не названа"
 status = "partial"
-confidence = "exe"
-docs = ["docs/formats/resource-types.md §8", "docs/formats/mission-logic.md", "docs/logic-graph.md §8"]
+confidence = "bench"
+docs = ["docs/formats/score.md", "docs/formats/resource-types.md §8", "docs/formats/mission-logic.md", "docs/logic-graph.md §8"]
 
 [type.shk]
 summary = "тряска камеры (несколько чисел)"
@@ -285,11 +285,11 @@ confidence = "data"
 docs = ["docs/formats/mission-logic.md §5.1", "docs/formats/cutscenes.md"]
 
 [type.trb]
-summary = "параметры заведений (`dv_gr`, `dv_cn`)"
-parse = "нет"
-status = "partial"
-confidence = "data"
-docs = ["docs/formats/resource-types.md §8"]
+summary = "таблица стратегической игры: доход и охрана заведений, криминальные кольца с бонусами, цена охраны, темп семей"
+parse = "полный, побайтная запись (`resource::trb`, `venue economy`, `tunables`)"
+status = "known"
+confidence = "bench"
+docs = ["docs/formats/trb.md", "docs/formats/resource-types.md §8"]
 
 [type.treemodel]
 summary = "модели деревьев: части, полосы ствола, листья к камере"

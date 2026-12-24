@@ -11,6 +11,7 @@ use doctor_toolkit::export::gltf::AssetSource;
 use doctor_toolkit::external::EditorRole;
 use doctor_toolkit::resource::mesh::TYPE_MESH;
 use doctor_toolkit::resource::partsdb::{PartsDb, Selection};
+use doctor_toolkit::resource::picture;
 use doctor_toolkit::resource::texture::{self, Texture};
 use doctor_toolkit::retexture::{self as lib, TextureUse};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
@@ -32,7 +33,6 @@ const PREVIEW: f32 = 256.0;
 pub(crate) struct NewImage {
     pub path: PathBuf,
     pub bytes: Vec<u8>,
-    pub is_png: bool,
     /// Width and height as the game will have them.
     pub size: (u16, u16),
     /// The first mip level as the game will have it, for the preview.
@@ -228,19 +228,13 @@ impl Retexture {
         bytes: Vec<u8>,
     ) -> Result<NewImage, String> {
         let original = Self::game_texture(app, &self.slots[i].texture)?;
-        let is_png = bytes.starts_with(b"\x89PNG");
-        let replacement = if is_png {
-            texture::from_png(&original.header, &bytes)
-        } else {
-            texture::from_dds(&original.header, &bytes)
-        }
-        .map_err(|e| e.to_string())?;
+        let replacement =
+            texture::from_file(&original.header, &bytes, None).map_err(|e| e.to_string())?;
         let size = (replacement.header.width, replacement.header.height);
         let rgba = replacement.rgba(0).map_err(|e| e.to_string())?;
         Ok(NewImage {
             path,
             bytes,
-            is_png,
             size,
             rgba,
             preview: None,
@@ -531,7 +525,7 @@ impl Retexture {
             });
         if let Some(i) = pick {
             let mut dialog = rfd::FileDialog::new()
-                .add_filter(tr("wizard.retexture.images_filter"), &["png", "dds"]);
+                .add_filter(tr("wizard.retexture.images_filter"), &picture::EXTENSIONS);
             if let Some(dir) = self
                 .exported
                 .as_ref()
@@ -669,7 +663,7 @@ impl Task for Retexture {
                 ));
             };
             s.texture
-                .replace(&game, app.workspace_mut()?, &new.bytes, new.is_png)
+                .replace(&game, app.workspace_mut()?, &new.bytes, None)
                 .map_err(|e| e.to_string())?;
             names.push(s.texture.name.clone());
         }

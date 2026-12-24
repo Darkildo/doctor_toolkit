@@ -103,9 +103,9 @@ why = "рендер делает программа редактора без о
 [[package]]
 key = "104-P"
 stage = 104
-title = "База проекта (этап 108) в MCP и Python: записать базу из модов игры и привести моды к базе"
+title = "База проекта (этап 108) в MCP: записать базу из модов игры и привести моды к базе"
 size = "S"
-why = "библиотека готова (project::base: record, differences, bring); нужны параметры инструмента и метод Python"
+why = "библиотека готова (project::base: record, differences, bring); нужны параметры инструмента"
 
 [[package]]
 key = "104-F"
@@ -126,21 +126,29 @@ why = "коллизия для ходьбы и отрисовка вида жи�
 [mcp_gates]
 edits = [
     "set_attribute", "move_object", "duplicate_object", "add_object", "remove_object",
-    "edit_string", "add_string", "edit_script", "scripts", "graph_edit", "undo", "redo",
+    "edit_string", "add_string", "edit_script", "scripts", "graph_edit", "graph_roads", "undo", "redo",
     "project_build", "mod_build", "validate", "live_objects_to_workspace", "add_stream",
     "remove_stream", "add_zone_cell", "add_simgroup", "add_resource", "clone_resource",
-    "import_model", "import_texture", "collision_build", "import_file", "import_sound",
+    "import_model", "import_texture", "collision_build", "material_shaders", "import_file", "import_sound",
     "import_video", "edit_subtitle", "logic_connect",
     # Stage 104 (packages B, D, E, G).
     "set_tunables", "voice_add", "partsdb_add_part", "partsdb_allow", "set_material", "pack",
-    "project_pull", "revert", "remove_zone_cell", "sbk_edit", "sound_add", "set_speech_events",
+    "project_pull", "revert", "remove_resources", "remove_zone_cell", "sbk_edit", "sound_add", "set_speech_events",
     "set_mix", "apx_edit", "import_animation", "clip_events", "set_animation_graph",
     "cutscene_camera", "cutscene_actor", "cutscene_command",
     # Stage 111.
     "rebase",
+    # Stage 85.
+    "set_venue_economy",
+    # Missions from a description.
+    "mission_create",
+    # New characters.
+    "create_character",
+    # Making conversations.
+    "dialogue_new", "dialogue_edit", "dialogue_start",
 ]
 game = [
-    "apply", "unapply", "play", "stop", "screenshot", "teleport", "send_message", "lua",
+    "apply", "unapply", "saves_manage", "play", "stop", "screenshot", "teleport", "send_message", "lua",
     "set_time", "set_money", "set_variable", "stream_load", "stream_unload",
     "move_live_object", "live_object_enable", "live_object_undo", "mods_manage",
     "restore_originals",
@@ -177,6 +185,8 @@ at = "экран Welcome → Search again"
 input = "menu"
 [cap.cli]
 use = ["detect"]
+[cap.python]
+use = ["find_games"]
 
 [[cap]]
 id = "game.streams"
@@ -370,6 +380,8 @@ input = "menu+form"
 preset = "ZONE=resource:stream=,type=,file=[,ids=][,policy=][,compress]"
 [cap.cli]
 use = ["add-resource"]
+[cap.python]
+use = ["Workspace.add_resource"]
 
 [[cap]]
 id = "res.clone"
@@ -384,6 +396,9 @@ input = "menu+form"
 preset = "ZONE=clone:stream=,index=1+2[,to=][,retarget=][,keep]"
 [cap.cli]
 use = ["clone-resource"]
+[cap.python]
+use = ["Workspace.clone_resources"]
+partial = "клонирует ресурсы файлов игры; добавленные рабочим пространством — нет"
 
 [[cap]]
 id = "res.stream-new"
@@ -398,6 +413,8 @@ input = "menu+form"
 preset = "ZONE=stream:name=,parent=[,load=on_demand|with_parent|auto_load]; WIZARD=zone,name=,parent=,min=,max=,step=3"
 [cap.cli]
 use = ["add-stream"]
+[cap.python]
+use = ["Workspace.add_stream", "Workspace.new_streams"]
 
 [[cap]]
 id = "res.stream-remove"
@@ -411,6 +428,8 @@ input = "form"
 preset = "ZONE=remove-stream:name="
 [cap.cli]
 use = ["remove-stream"]
+[cap.python]
+use = ["Workspace.remove_stream"]
 
 [[cap]]
 id = "res.direct-write"
@@ -448,7 +467,7 @@ use = ["import_model"]
 use = ["cmd.wizard_model", "wizard.model"]
 at = "Details ресурса mesh или metamodel → Import model…"
 input = "form"
-preset = "WIZARD=model,file=,collision=; IMPORT=<файл> только открывает окно с планом"
+preset = "WIZARD=model,file=,collision=,material=,scale=; IMPORT=<файл> только открывает окно с планом"
 [cap.cli]
 use = ["model-import"]
 [cap.python]
@@ -480,12 +499,66 @@ title = "Импортировать новую модель в другой по
 use = ["import_model"]
 at = "stream, collision"
 [cap.editor]
-at = "окно Import model → New model set → Into stream (поток игры или новый) и Collision (mesh, hull, box)"
+at = "окно Import model → New model set → Into stream (поток игры или новый) и Collision (mesh, simple, parts, hull, box)"
 input = "form"
 preset = "ZONE=import:file=,template=<поток>#<ресурс>,name=,stream=,collision="
 [cap.cli]
 use = ["model-import"]
 at = "--new ИМЯ --to ПОТОК"
+[cap.python]
+use = ["Workspace.import_model"]
+at = "new_name, stream, collision"
+
+[[cap]]
+id = "model.objects"
+area = "models"
+title = "Дать целому, разрушенному и дальнему мешу и коллизии свои объекты одного файла (имя@состояние)"
+[cap.mcp]
+use = ["import_model"]
+at = "objects; имена в файле"
+[cap.editor]
+at = "окно Import model и мастер Replace a model → Objects of the file"
+input = "form"
+[cap.cli]
+use = ["model-import"]
+at = "--object ИМЯ=МЕСТО"
+[cap.python]
+use = ["Workspace.import_model"]
+at = "objects"
+
+[[cap]]
+id = "model.placement"
+area = "models"
+title = "Оси, масштаб и точка опоры импорта с размерами рядом с моделью игры"
+[cap.mcp]
+use = ["import_model"]
+at = "placement"
+[cap.editor]
+at = "окно Import model и мастер Replace a model → Size, axes and origin"
+input = "form"
+[cap.cli]
+use = ["model-import"]
+at = "--up --turn --scale --pivot"
+[cap.python]
+use = ["Workspace.import_model"]
+at = "scale, placement"
+
+[[cap]]
+id = "material.create"
+area = "models"
+title = "Материал с нуля: шейдер игры, его карты и параметры, прозрачность"
+[cap.mcp]
+use = ["material_shaders", "import_model"]
+at = "materials"
+[cap.editor]
+at = "окно Import model и мастер Replace a model → Materials: шейдер, прозрачность, карты и параметры"
+input = "form"
+[cap.cli]
+use = ["shaders", "model-import"]
+at = "--material"
+[cap.python]
+use = ["Workspace.import_model"]
+at = "materials"
 
 [[cap]]
 id = "model.file-info"
@@ -506,15 +579,17 @@ use = ["read_model"]
 [[cap]]
 id = "model.collision"
 area = "models"
-title = "Построить коллизию Havok для metamodel: mesh, hull или box"
+title = "Построить коллизию Havok для metamodel: mesh, simple (упрощённая), parts (выпуклые части), hull или box"
 [cap.mcp]
 use = ["collision_build"]
 [cap.editor]
-at = "меню Asset у metamodel и у её коллизии hkx (вкладка, Details) → Build collision → mesh, hull или box из собственного меша metamodel; переключатель коллизии в мастерах Replace a model и Place an object; флажок Own collision у клона в Add object"
+at = "меню Asset у metamodel и у её коллизии hkx (вкладка, Details) → Build collision → mesh, simple, parts, hull или box из собственного меша metamodel; переключатель коллизии в мастерах Replace a model и Place an object; флажок Own collision у клона в Add object"
 input = "menu+form"
-preset = "RESOURCE=[source=<файл модели>,]collision=mesh|hull|box"
+preset = "RESOURCE=[source=<файл модели>,]collision=mesh|simple|parts|hull|box"
 [cap.cli]
 use = ["collision-build"]
+[cap.python]
+use = ["Workspace.build_collision"]
 
 [[cap]]
 id = "model.view"
@@ -531,7 +606,7 @@ preset = "MODEL=…"
 [[cap]]
 id = "texture.replace"
 area = "models"
-title = "Заменить пиксели текстуры файлом PNG или DDS"
+title = "Заменить пиксели текстуры картинкой (PNG, DDS, TGA, WebP, BMP, JPEG), с выбором формата по назначению"
 [cap.mcp]
 use = ["import_texture"]
 [cap.editor]
@@ -556,6 +631,8 @@ preset = "WIZARD=retexture,set=,image=,only=N (текстура — только
 [cap.cli]
 use = ["texture-import"]
 at = "флаг --all-copies"
+[cap.python]
+use = ["Workspace.retexture"]
 
 [[cap]]
 id = "material.params"
@@ -570,6 +647,9 @@ input = "form"
 preset = "RESOURCE=param=<имя>=<n>/<n>/…,param=<имя>=tex:<хеш>; WIZARD=outfit,…,tint=<0..2>:<r>/<g>/<b>"
 [cap.cli]
 use = ["material"]
+[cap.python]
+use = ["Workspace.set_material"]
+at = "параметры и текстуры во всех копиях; список — Resource.parse"
 
 [[cap]]
 id = "apx.edit"
@@ -598,6 +678,8 @@ input = "menu+form"
 preset = "LEVEL=<зона>[+<зона>]"
 [cap.cli]
 use = ["level list", "level info"]
+[cap.python]
+use = ["Workspace.zones"]
 
 [[cap]]
 id = "level.presets"
@@ -613,6 +695,9 @@ use = ["level presets"]
 partial = "список пресетов и слово preset:<id> в level info и level objects; сохранённые наборы — раздел [[zones]] в project.toml, отдельной команды нет"
 [cap.mcp]
 never = "пресет и набор выбирают, что показывает окно уровня; инструменты сервера принимают зоны и каталоги зон, а состав пресета даёт команда level presets"
+[cap.python]
+use = ["Workspace.zone_presets"]
+partial = "только список наборов; сохранить свой нельзя"
 
 [[cap]]
 id = "level.objects"
@@ -626,6 +711,8 @@ input = "menu+form"
 preset = "LEVEL=…;select=G:O"
 [cap.cli]
 use = ["level objects"]
+[cap.python]
+use = ["Workspace.objects", "Workspace.object"]
 
 [[cap]]
 id = "level.view"
@@ -658,6 +745,8 @@ input = "mouse+form"
 preset = "LEVEL=…;select=G:O;act=move:dx,dy,dz | act=turn:град (нет масштаба и абсолютной позиции)"
 [cap.cli]
 use = ["simgroup-set"]
+[cap.python]
+use = ["Workspace.move_objects", "Workspace.set_object"]
 
 [[cap]]
 id = "level.duplicate"
@@ -671,6 +760,8 @@ input = "form+key+mouse"
 preset = "LEVEL=…;act=duplicate"
 [cap.cli]
 use = ["level duplicate"]
+[cap.python]
+use = ["Workspace.duplicate_objects"]
 
 [[cap]]
 id = "level.remove"
@@ -684,6 +775,8 @@ input = "form+key"
 preset = "LEVEL=…;act=remove"
 [cap.cli]
 use = ["level remove"]
+[cap.python]
+use = ["Workspace.remove_objects", "Workspace.references"]
 
 [[cap]]
 id = "level.add"
@@ -698,6 +791,8 @@ input = "form+mouse"
 preset = "LEVEL=…;act=add:<id>[:clone][:collision][:into=<зона>][:at=X/Y/Z]; WIZARD=place,model=,zones="
 [cap.cli]
 use = ["level add"]
+[cap.python]
+use = ["Workspace.add_object"]
 
 [[cap]]
 id = "level.place-file"
@@ -720,6 +815,9 @@ preset = "LEVEL=…;act=file:<файл>[:at=X/Y/Z][:name=][:collision=mesh|hull|
 [cap.cli]
 use = ["model-import", "level add"]
 partial = "двумя командами: model-import --new --to --collision, затем level add --model; образец и поток называются руками"
+[cap.python]
+use = ["Workspace.place_model"]
+at = "placement — масштаб, оси, поворот, точка опоры"
 
 [[cap]]
 id = "level.add-empty"
@@ -734,6 +832,9 @@ use = ["simgroup-add"]
 [cap.mcp]
 use = ["add_object"]
 at = "параметр class вместо template"
+[cap.python]
+use = ["Workspace.add_object"]
+at = "class_name без образца"
 
 [[cap]]
 id = "level.attributes"
@@ -746,6 +847,8 @@ at = "Details → Advanced → Attributes; Details → Model → Choose another 
 input = "form"
 [cap.cli]
 use = ["simgroup-set"]
+[cap.python]
+use = ["Workspace.set_object"]
 
 [[cap]]
 id = "level.many"
@@ -757,6 +860,8 @@ at = "параметр objects: список объектов, одна опер
 [cap.editor]
 at = "множественное выделение в Outliner или рамкой в виде, затем те же действия"
 input = "mouse+key"
+[cap.python]
+use = ["Workspace.move_objects", "Workspace.duplicate_objects", "Workspace.remove_objects", "Workspace.batch"]
 
 [[cap]]
 id = "level.to-ground"
@@ -768,6 +873,9 @@ at = "параметр on_ground; ground — земля под точкой ил
 [cap.editor]
 at = "клавиша End в виде уровня; перетаскивание модели ставит её на землю под указателем"
 input = "key+mouse"
+[cap.python]
+use = ["Workspace.ground", "Workspace.move_objects"]
+at = "on_ground=True"
 
 [[cap]]
 id = "level.simgroup-new"
@@ -782,6 +890,8 @@ input = "menu+form"
 preset = "ZONE=simgroup:stream=[,copy=<поток>#<ресурс>][,objects=0+1]"
 [cap.cli]
 use = ["add-simgroup"]
+[cap.python]
+use = ["Workspace.add_simgroup"]
 
 [[cap]]
 id = "level.grid-add"
@@ -796,6 +906,8 @@ input = "menu+form"
 preset = "ZONE=cell:level=,stream=,min=X/Y/Z,max=X/Y/Z[,lod=][,name=][,on_enable]"
 [cap.cli]
 use = ["world-grid add"]
+[cap.python]
+use = ["Workspace.add_grid_cell"]
 
 [[cap]]
 id = "level.grid-info"
@@ -810,6 +922,8 @@ preset = "ZONE=remove-cell:level=,stream= (список — только в ок
 use = ["world-grid info", "world-grid remove"]
 [cap.mcp]
 use = ["zone_cells", "remove_zone_cell"]
+[cap.python]
+use = ["Workspace.grid_cells", "Workspace.remove_grid_cell"]
 
 [[cap]]
 id = "level.venues"
@@ -817,6 +931,8 @@ area = "level"
 title = "Заведения города (bricknmortarres): список, новое заведение по образцу, владелец, тип, место"
 [cap.cli]
 use = ["venue list", "venue add", "venue set", "venue remove"]
+[cap.python]
+use = ["Workspace.venues", "Workspace.add_venue", "Workspace.set_venue", "Workspace.remove_venue"]
 
 [[cap]]
 id = "level.copy-zone"
@@ -824,19 +940,21 @@ area = "level"
 title = "Копия места игры на новом месте: потоки заведения с интерьером и оболочкой, свои клоны ресурсов, сдвиг, новый номер заведения с записью, ячейки мировой сетки"
 [cap.cli]
 use = ["level copy-zone"]
+[cap.python]
+use = ["Workspace.copy_zone"]
 
 [[cap]]
 id = "level.navgraph"
 area = "level"
-title = "Править навигационный граф (пути ИИ): узлы, связи, флаги, R-дерево"
+title = "Править навигационный граф (пути ИИ): узлы, связи, флаги, R-дерево; добавить дороги для трафика"
 [cap.mcp]
-use = ["graph_edit"]
+use = ["graph_edit", "graph_roads"]
 [cap.editor]
-at = "панель Zones → Navigation graphs: Pick nodes, Add node in front, Connect selected object, панель узла (тип графа, Rebuild R-tree); перетаскивание узла"
+at = "панель Zones → Navigation graphs: Pick nodes, Add node in front, Connect selected object, панель узла (тип графа, Rebuild R-tree), Roads from a file…; перетаскивание узла"
 input = "mouse+form"
-preset = "LEVEL=…;nav=G:N;act=nav-rtree | act=nav-flags:<hex> (узлы и связи — только мышью и полями)"
+preset = "LEVEL=…;nav=G:N;act=nav-rtree | act=nav-flags:<hex> | act=nav-roads:<файл> (узлы и связи — только мышью и полями)"
 [cap.cli]
-use = ["graph-edit", "graph-info", "graph-export", "graph-import"]
+use = ["graph-edit", "graph-roads", "graph-info", "graph-export", "graph-import"]
 [cap.python]
 use = ["navigation_graph", "navigation_graph_bytes"]
 
@@ -851,6 +969,9 @@ at = "смысловой эквивалент: проверка прямого �
 at = "панель Zones → Walk: Walk from the camera, A here, B here, Walk from A to B, список Problems"
 input = "form+key"
 preset = "LEVEL=…;walk;route=ax,ay,az,bx,by,bz"
+[cap.python]
+use = ["Workspace.walk_route"]
+partial = "проверка маршрута; самой прогулки нет"
 
 [[cap]]
 id = "level.spawn-here"
@@ -862,6 +983,21 @@ at = "параметр position (нужен --allow-edits)"
 [cap.editor]
 at = "панель Zones → Play from here → Make a point here and play; контекстное меню вида"
 input = "form+mouse"
+
+[[cap]]
+id = "level.new-character"
+area = "level"
+title = "Новый персонаж по образцу игры: имя, внешность, роль (прохожий, стоящий, торговец, враг, член команды), место, здоровье, оружие; проверка"
+[cap.mcp]
+use = ["character_bases", "create_character", "check_character"]
+[cap.editor]
+use = ["cmd.wizard_character", "wizard.character"]
+input = "form"
+preset = "WIZARD=character,base=,id=,role=,item=,stream=,at="
+[cap.cli]
+use = ["npc list", "npc look", "npc create", "npc check"]
+[cap.python]
+use = ["Workspace.characters", "Workspace.appearance", "Workspace.create_character", "Workspace.check_character"]
 
 # --- Logic ------------------------------------------------------------------
 
@@ -882,6 +1018,38 @@ use = ["logic-graph", "messages", "logic-missions"]
 use = ["logic_graph", "logic_messages", "logic_missions"]
 
 [[cap]]
+id = "logic.mission-new"
+area = "logic"
+title = "Сделать миссию по описанию: цели, тексты на языках игры, начало, награда, провал, повтор"
+[cap.mcp]
+use = ["mission_create"]
+at = "описание — параметр mission; пример отдаёт mission_check, пока миссий нет"
+[cap.editor]
+use = ["cmd.wizard_mission", "wizard.mission"]
+at = "мастер New mission: миссия, цели, места щелчком по уровню, завершение; описание открывается и сохраняется файлом JSON"
+input = "menu+form+mouse"
+preset = "WIZARD=mission,file=<описание.json>|example[=full][,id=][,name=][,stream=][,zones=],step=5"
+[cap.cli]
+use = ["mission create", "mission example"]
+[cap.python]
+use = ["Workspace.create_mission", "Workspace.missions", "mission_example"]
+
+[[cap]]
+id = "logic.mission-check"
+area = "logic"
+title = "Проверить миссию без игры: цели выполнимы, есть завершение и провал, тексты и метки на месте, загрузка сохранения посреди миссии"
+[cap.mcp]
+use = ["mission_check"]
+[cap.editor]
+use = ["wizard.mission"]
+at = "последний шаг мастера New mission; прежние миссии — раздел «Check a mission made before» его первого шага"
+input = "form"
+[cap.cli]
+use = ["mission check", "mission list"]
+[cap.python]
+use = ["Workspace.check_mission"]
+
+[[cap]]
 id = "logic.connect"
 area = "logic"
 title = "Соединить пин отправителя с пином слушателя или разорвать связь"
@@ -892,6 +1060,8 @@ at = "граф логики: провод перетаскиванием меж�
 input = "mouse"
 [cap.cli]
 use = ["logic-connect"]
+[cap.python]
+use = ["Workspace.logic_connect", "Workspace.logic_disconnect"]
 
 [[cap]]
 id = "logic.schema"
@@ -968,7 +1138,7 @@ preset = "SCRIPT=<graph.json> открывает граф, но не стави�
 [cap.cli]
 use = ["script-deploy", "script-remove", "script-compile"]
 [cap.python]
-use = ["script_compile"]
+use = ["script_compile", "Workspace.deploy_script", "Workspace.remove_script"]
 
 [[cap]]
 id = "script.list"
@@ -983,6 +1153,8 @@ at = "File → Open, палитра узлов"
 input = "menu+form"
 [cap.cli]
 use = ["script-list", "script-nodes"]
+[cap.python]
+use = ["Workspace.scripts", "script_nodes"]
 
 [[cap]]
 id = "script.run"
@@ -995,6 +1167,8 @@ at = "редактор скриптов → пробный прогон"
 input = "form"
 [cap.cli]
 use = ["script-run"]
+[cap.python]
+use = ["script_trial"]
 
 # --- Texts, dialogues, subtitles ---------------------------------------------
 
@@ -1042,6 +1216,8 @@ input = "form"
 preset = "RESOURCE=add_string=<имя>:<текст>[,tr=<код языка>:<текст>…]"
 [cap.cli]
 use = ["text-add"]
+[cap.python]
+use = ["Workspace.add_string"]
 
 [[cap]]
 id = "text.apx-refs"
@@ -1060,28 +1236,81 @@ preset = "RESOURCE=apx=<старое имя>:<новое имя>"
 [[cap]]
 id = "dialogue.read"
 area = "text"
-title = "Диалоги: список, поиск, дерево реплик с речью и текстами"
+title = "Диалоги: список, поиск, дерево реплик с речью и текстами, разговор целиком текстом"
 [cap.mcp]
-use = ["resource_json", "search"]
+use = ["dialogue_read", "resource_json", "search"]
 [cap.editor]
-at = "вкладка диалога (dlg)"
+at = "вкладка диалога (dlg): виды Graph, Conversation, Nodes"
 input = "form"
-preset = "DIALOGUE=…"
+preset = "DIALOGUE=mode=graph|text|list,select=<узел>,lang=<код>,search=<текст>"
 [cap.cli]
 use = ["dialogues", "dialogue", "dialogue-export"]
+[cap.python]
+use = ["Workspace.dialogues", "Workspace.read_dialogue"]
 
 [[cap]]
 id = "dialogue.edit"
 area = "text"
-title = "Изменить дерево диалога: реплики, варианты, флаги, тексты"
+title = "Изменить дерево диалога: новые реплики, выборы, ответы, условия, действия и связи; удалить узел; тексты"
 [cap.mcp]
-use = ["import_file"]
-at = "JSON диалога целиком"
+use = ["dialogue_edit", "import_file"]
+at = "dialogue_edit — список изменений; import_file — JSON диалога целиком"
 [cap.editor]
-at = "вкладка диалога: говорящий, текст, речь, варианты, вставить и убрать узел, Save"
+at = "вкладка диалога: граф (правый щелчок, линии, Delete), Details — говорящий, речь, ответы и их порядок, Record this line…"
+input = "form+mouse"
+preset = "DIALOGUE=mode=graph,select=<узел>,new=line|choice"
+[cap.cli]
+use = ["dialogue-edit", "dialogue-import"]
+[cap.python]
+use = ["Workspace.edit_dialogue"]
+
+[[cap]]
+id = "dialogue.new"
+area = "text"
+title = "Новый диалог с нуля: поток, дерево, строки на всех языках, реплики, кто и когда его начинает"
+[cap.mcp]
+use = ["dialogue_new", "dialogue_start"]
+[cap.editor]
+use = ["cmd.wizard_dialogue", "wizard.dialogue"]
+at = "мастер New conversation; вкладка диалога → Give it to a character…"
+input = "menu+form"
+preset = "WIZARD=dialogue,name=,say=,answer1=,reply1=,answer2=,reply2=,npc=,message=|always[,result=][,step=3]"
+[cap.cli]
+use = ["dialogue-new", "dialogue-start"]
+[cap.python]
+use = ["Workspace.create_dialogue", "Workspace.start_dialogue"]
+
+[[cap]]
+id = "dialogue.check"
+area = "text"
+title = "Проверить диалог: нет выхода, недостижимые узлы, пустые строки, неизвестные переменные, реплики без звука"
+[cap.mcp]
+use = ["dialogue_read", "validate"]
+at = "поле issues ответа dialogue_read"
+[cap.editor]
+at = "вкладка диалога: список замечаний над видом, значки в графе; Check edits"
 input = "form"
 [cap.cli]
-use = ["dialogue-import"]
+use = ["dialogue-check", "check-edits"]
+[cap.python]
+use = ["Workspace.read_dialogue", "Workspace.create_dialogue", "Workspace.edit_dialogue"]
+at = "findings"
+
+[[cap]]
+id = "dialogue.run"
+area = "text"
+title = "Прогнать разговор без игры: ответы, значения переменных"
+[cap.mcp]
+use = ["dialogue_read"]
+at = "параметры answers и variables"
+[cap.editor]
+at = "вкладка диалога: вид Try it"
+input = "form"
+preset = "DIALOGUE=mode=play,answers=left+right"
+[cap.cli]
+use = ["dialogue-run"]
+[cap.python]
+use = ["Workspace.play_dialogue"]
 
 [[cap]]
 id = "subtitle.text"
@@ -1096,6 +1325,8 @@ input = "form"
 preset = "SOUND=select=<файл>,subtitle=<язык>:<текст>,apply"
 [cap.cli]
 use = ["subtitle"]
+[cap.python]
+use = ["Workspace.set_subtitles"]
 
 [[cap]]
 id = "subtitle.timing"
@@ -1110,6 +1341,8 @@ input = "form+mouse"
 preset = "CUTSCENE=select=sub:N только выбирает"
 [cap.cli]
 use = ["cutscene subtitle"]
+[cap.python]
+use = ["Workspace.retime_subtitle"]
 
 # --- Sound ------------------------------------------------------------------
 
@@ -1186,6 +1419,8 @@ input = "form"
 preset = "WIZARD=voice,chv=,file=,event=,name=,subtitle=,only"
 [cap.cli]
 use = ["voice-add"]
+[cap.python]
+use = ["Workspace.add_voice_line"]
 
 [[cap]]
 id = "sound.speech-tables"
@@ -1334,6 +1569,8 @@ input = "form"
 preset = "CHARACTER=set,lod,choose,select"
 [cap.cli]
 use = ["partsdb list", "partsdb show"]
+[cap.python]
+use = ["Workspace.parts_database"]
 
 [[cap]]
 id = "char.assemble"
@@ -1363,6 +1600,8 @@ input = "form+mouse"
 preset = "WIZARD=outfit,slot=,set=,template=<часть-образец>,file=,lod=<файл второго уровня детализации>,name=,tint=<0..2>:<r>/<g>/<b>,tags=,only"
 [cap.cli]
 use = ["partsdb add-part", "partsdb allow"]
+[cap.python]
+use = ["Workspace.add_outfit_part", "Workspace.allow_outfit"]
 
 [[cap]]
 id = "anim.read"
@@ -1406,6 +1645,23 @@ input = "form"
 preset = "WIZARD=params,add=,category=,value=,factor=,find="
 [cap.cli]
 use = ["tunables"]
+[cap.python]
+use = ["Workspace.game_params", "Workspace.set_game_params"]
+
+[[cap]]
+id = "params.venue-economy"
+area = "characters"
+title = "Доход, охрана и криминальное кольцо заведения; новое заведение в стратегической игре (таблица trb)"
+[cap.mcp]
+use = ["venue_economy", "set_venue_economy"]
+[cap.editor]
+at = "мастер «Изменить параметры игры» → «Экономика» → «Заведения стратегической игры»"
+input = "form"
+preset = "WIZARD=params,category=economy,venue="
+[cap.cli]
+use = ["venue economy"]
+[cap.python]
+use = ["Workspace.venue_economy", "Workspace.set_venue_economy", "Workspace.remove_venue_economy"]
 
 # --- Workspace and project ---------------------------------------------------
 
@@ -1460,6 +1716,8 @@ area = "workspace"
 title = "Забыть старые операции и освободить место"
 [cap.cli]
 use = ["workspace forget-history"]
+[cap.python]
+use = ["Workspace.forget_history"]
 
 [[cap]]
 id = "ws.revert"
@@ -1474,6 +1732,20 @@ input = "form"
 use = ["workspace revert"]
 [cap.python]
 use = ["Workspace.revert", "Workspace.revert_files", "Workspace.revert_all"]
+
+[[cap]]
+id = "ws.remove-resource"
+area = "workspace"
+title = "Удалить ресурс игры (правка рабочего пространства и мода) с предупреждением о ссылках на него"
+[cap.mcp]
+use = ["remove_resources"]
+[cap.editor]
+at = "Content Browser → меню ресурса → Remove from the game"
+input = "form"
+[cap.cli]
+use = ["workspace remove"]
+[cap.python]
+use = ["Workspace.remove_resources", "Index.users"]
 
 [[cap]]
 id = "ws.save"
@@ -1519,15 +1791,17 @@ at = "флаг --game"
 [[cap]]
 id = "ws.restore"
 area = "workspace"
-title = "Восстановить оригиналы всех файлов, которые менял тулкит"
+title = "Вернуть игру к оригиналу: всё, что записал тулкит, с перечнем невозвращённого; принять сменившиеся оригиналы"
 [cap.mcp]
 use = ["restore_originals"]
-at = "под --allow-game; отказ при запущенной игре"
+at = "под --allow-game; отказ при запущенной игре; сменившиеся оригиналы — параметр changed"
 [cap.editor]
 use = ["cmd.restore"]
+at = "то же — Restore originals в окне Mods и в менеджере модов"
 input = "menu"
 [cap.cli]
 use = ["restore"]
+at = "--accept-changed, --replace-changed — файлы, изменённые другой программой"
 
 [[cap]]
 id = "project.build"
@@ -1615,6 +1889,8 @@ add = "действия base_record и base_apply инструмента про�
 size = "S"
 why = "библиотека готова (этап 108), нужны параметры инструмента"
 package = "104-P"
+[cap.python]
+use = ["Project.base", "Project.record_base", "Project.check_base", "Project.bring_base"]
 
 [[cap]]
 id = "ws.rebase"
@@ -1664,6 +1940,9 @@ input = "form"
 [cap.cli]
 use = ["mods build", "class-schema"]
 at = "--native, --native-required"
+[cap.python]
+use = ["Workspace.build_mod"]
+at = "native"
 
 [[cap]]
 id = "mods.build-deltas"
@@ -1696,6 +1975,36 @@ preset = "MODS=1"
 use = ["mods list", "mods status", "mods conflicts", "mods check"]
 [cap.python]
 use = ["Game.mods", "ModManager.mods", "ModManager.status", "ModManager.conflicts", "ModManager.clashes", "ModManager.check"]
+
+[[cap]]
+id = "mods.compare"
+area = "mods"
+title = "Сравнить два мода по полям ресурсов, которые меняют оба: кто что меняет, где значения разные"
+[cap.mcp]
+use = ["mods"]
+at = "действие compare"
+[cap.editor]
+at = "окно Mods → Подробности → Conflicts → Compare with…"
+input = "form"
+[cap.cli]
+use = ["mods compare"]
+[cap.python]
+use = ["ModManager.compare"]
+
+[[cap]]
+id = "mods.reconcile"
+area = "mods"
+title = "Патч согласования двух модов: мод, зависящий от обоих, с выбранной стороной для каждого спорного места"
+[cap.mcp]
+use = ["mods", "mods_manage"]
+at = "действия disputes (что спорно) и reconcile (собрать и установить)"
+[cap.editor]
+at = "окно Mods → Подробности → Conflicts → Compare with… → Make and install the patch"
+input = "form"
+[cap.cli]
+use = ["mods reconcile"]
+[cap.python]
+use = ["ModManager.disputes", "ModManager.reconcile"]
 
 [[cap]]
 id = "mods.info"
@@ -1736,7 +2045,7 @@ title = "Записать включённые моды в игру и снят�
 use = ["mods_manage"]
 [cap.editor]
 use = ["cmd.mods"]
-at = "окно Mods → Apply, Unapply"
+at = "окно Mods → Apply; Restore originals возвращает всё (ws.restore)"
 input = "form"
 preset = "DOCTOR_TOOLKIT_MODS_ASK=write открывает вопрос"
 [cap.cli]
@@ -2136,8 +2445,23 @@ preset = "SHELL=check (ошибки в правках — ненулевой к�
 [cap.cli]
 use = ["check-edits", "logic-check"]
 [cap.python]
-use = ["logic_check"]
-partial = "только проверка сообщений"
+use = ["Workspace.validate", "logic_check"]
+
+[[cap]]
+id = "check.release"
+area = "diag"
+title = "Проверить, можно ли выпускать мод: проект, рабочее пространство или готовый файл; пробная установка на временной копии игры"
+[cap.mcp]
+use = ["release_check"]
+[cap.editor]
+use = ["cmd.release_check"]
+at = "панель Findings: ошибки, предупреждения, советы — чем грозит и что сделать; кнопка на шаге Check мастера Package a mod; Check a mod file… — готовый ZIP"
+input = "menu+form"
+preset = "SHELL=release"
+[cap.cli]
+use = ["release-check"]
+[cap.python]
+use = ["release_check", "Workspace.release_check", "Project.release_check"]
 
 [[cap]]
 id = "check.refs"
@@ -2151,6 +2475,8 @@ use = ["check-refs"]
 at = "Content Browser → меню потока или папки → Check references; находки — в панели Findings"
 input = "menu"
 preset = "SHELL=refs=<поток или папка>"
+[cap.python]
+use = ["Workspace.check_refs"]
 
 [[cap]]
 id = "check.integrity"
@@ -2190,6 +2516,22 @@ input = "menu+form"
 preset = "SAVE=<файл>"
 [cap.cli]
 use = ["save"]
+[cap.python]
+use = ["read_save"]
+
+[[cap]]
+id = "save.copies"
+area = "diag"
+title = "Копии сохранений игрока: перед запуском с модами и вручную, возврат, удаление"
+[cap.mcp]
+use = ["saves", "saves_manage"]
+at = "перед play копия делается сама"
+[cap.editor]
+at = "параметры запуска → Copies of saves; то же в Launch settings менеджера модов"
+input = "form"
+[cap.cli]
+use = ["saves list", "saves make", "saves restore", "saves delete"]
+at = "`play` делает копию сам; `--no-save-copy` — не делать"
 
 # --- Knowledge base and reference data ---------------------------------------
 

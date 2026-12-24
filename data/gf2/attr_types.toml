@@ -76,8 +76,8 @@ attrs = [
 [packet.Bank]
 hash = "ffcde47c"
 attrs = [
-  { i = 0, type = "money", conf = "guess", seen = "4/4", source = "docs/analysis/tunables.md §2: 10000 at four bank pick-ups, not checked in the game" },
-  { i = 1, type = "money", conf = "guess", seen = "4/4", source = "docs/analysis/tunables.md §2: 5000 at four bank pick-ups, not checked in the game" },
+  { i = 0, type = "money", conf = "exe", seen = "4/4", source = "0x006AC060: money in the vault at the start and the most it holds" },
+  { i = 1, type = "money", conf = "exe", seen = "4/4", source = "0x006AC420: refill of the vault" },
 ]
 
 [packet.BaseVehicle]
@@ -333,6 +333,19 @@ attrs = [
   { i = 51, type = "ref:Item", conf = "guess", seen = "1/1" },
   { i = 53, type = "ref:Item", conf = "guess", seen = "1/1" },
   { i = 55, type = "ref:Item", conf = "guess", seen = "1/1" },
+]
+
+[packet.DefaultBrake]
+hash = "1464034a"
+attrs = [
+  { i = 4, type = "seconds", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x00548458" },
+  { i = 6, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x00548458" },
+]
+
+[packet.DefaultSteering]
+hash = "50ab9af2"
+attrs = [
+  { i = 1, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x00546ECB" },
 ]
 
 [packet.DemographicRegion]
@@ -695,9 +708,9 @@ attrs = [
   { i = 16, type = "res:vfx", conf = "data", seen = "3432/3432" },
   { i = 17, type = "enum:venue", conf = "data", seen = "42/42" },
   { i = 19, type = "ref:Item", conf = "data", seen = "2082/2082" },
+  { i = 21, type = "money", conf = "exe", seen = "3432/3432", source = "0x00735980: least cash dropped by a killed NPC (25 and 26 are health of the health pack)" },
+  { i = 22, type = "money", conf = "exe", seen = "3432/3432", source = "0x00735980: most cash dropped by a killed NPC" },
   { i = 23, type = "ref:Item", conf = "data", seen = "2094/2094" },
-  { i = 25, type = "money", conf = "guess", seen = "3432/3432", source = "docs/analysis/tunables.md §3: looks like the least money dropped, not checked" },
-  { i = 26, type = "money", conf = "guess", seen = "3432/3432", source = "docs/analysis/tunables.md §3: looks like the most money dropped, not checked" },
   { i = 55, type = "ref:NPCPersonality", conf = "data", seen = "3430/3432" },
 ]
 
@@ -987,6 +1000,8 @@ attrs = [
 [packet.TrafficManager]
 hash = "b7d515f0"
 attrs = [
+  { i = 8, type = "seconds", conf = "exe", seen = "10/10", source = "data/gf2/class_behavior.toml: reader 0x0083C5D1" },
+  { i = 9, type = "seconds", conf = "exe", seen = "10/10", source = "data/gf2/class_behavior.toml: reader 0x0083C5D1" },
   { i = 15, type = "ref:VehicleList", conf = "data", seen = "6/6" },
 ]
 
@@ -1110,6 +1125,12 @@ attrs = [
   { i = 0, type = "ref:GenomeFilter", conf = "data", seen = "188/188" },
   { i = 2, type = "ref:GenomeFilter", conf = "data", seen = "92/92" },
   { i = 4, type = "ref:GenomeFilter", conf = "guess", seen = "1/1" },
+]
+
+[packet.WheeledVehicle]
+hash = "197c1972"
+attrs = [
+  { i = 0, type = "bool", conf = "exe", seen = "62/62", source = "data/gf2/class_behavior.toml: reader 0x0054601F" },
 ]
 
 [packet.WhiteboxCar]

@@ -36,7 +36,11 @@ fn the_document_names_no_closed_file() {
 fn python_names() -> Vec<String> {
     let dir = root().join("crates/doctor-toolkit-py/src");
     let mut out = Vec::new();
-    for entry in std::fs::read_dir(&dir).unwrap() {
+    // The methods by subject are in a folder of their own.
+    let files = [dir.clone(), dir.join("edit")]
+        .into_iter()
+        .flat_map(|dir| std::fs::read_dir(dir).unwrap());
+    for entry in files {
         let path = entry.unwrap().path();
         if path.extension().is_none_or(|e| e != "rs") {
             continue;

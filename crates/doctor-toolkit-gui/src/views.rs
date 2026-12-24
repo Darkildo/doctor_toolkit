@@ -260,6 +260,17 @@ pub enum Place {
     Tab,
 }
 
+/// What the wizard of voice lines is started with
+/// ([`ViewAction::RecordVoice`]).
+#[derive(Debug, Clone)]
+pub struct VoiceRequest {
+    /// The chatter set of the speaker, when it is known.
+    pub speaker: Option<ResourceKey>,
+    pub event: String,
+    /// `(language, text)`.
+    pub subtitles: Vec<(String, String)>,
+}
+
 /// What a view asks the app to do.
 pub enum ViewAction {
     /// Record new data for the shown resource.
@@ -297,6 +308,8 @@ pub enum ViewAction {
     /// Start a wizard (`retexture`, `model`, `outfit`, `texts`, `params`,
     /// `place`) for the shown resource.
     StartWizard(&'static str),
+    /// Start the wizard of voice lines for a line of a dialogue.
+    RecordVoice(VoiceRequest),
     /// Open the shown resource in its own tab, in a mode of its views
     /// ([`ResourceViewer::set_mode`]).
     OpenInTab(Option<&'static str>),
@@ -325,6 +338,7 @@ impl ViewAction {
             | Self::OpenExternal { .. }
             | Self::Unlink(_)
             | Self::StartWizard(_)
+            | Self::RecordVoice(_)
             | Self::OpenInTab(_)
             | Self::OpenInLevel
             | Self::OpenSound { .. } => false,

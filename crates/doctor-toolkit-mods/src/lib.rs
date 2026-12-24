@@ -18,6 +18,8 @@ pub mod i18n;
 pub mod icon;
 pub mod launch;
 pub mod play;
+pub mod restored;
+pub mod saves;
 pub mod skin;
 pub mod state;
 pub mod theme;
@@ -28,6 +30,7 @@ mod cards;
 mod details;
 mod dialogs;
 mod native;
+mod settle;
 mod standalone;
 
 pub use build::RelationsForm;
@@ -51,6 +54,7 @@ use doctor_toolkit::mods::manager::{
 };
 use doctor_toolkit::mods::order::{self, Rule, Strength};
 use doctor_toolkit::project::Base;
+use doctor_toolkit::restore::Changed;
 use doctor_toolkit::workspace::{ApplyReport, DeployStatus, StreamAction, StreamState, Workspace};
 
 pub const GOOD: Color32 = Color32::from_rgb(0x60, 0xc0, 0x60);
@@ -108,10 +112,13 @@ pub struct Overview {
     /// Clashes of mods that add resources or create streams.
     pub(crate) clashes: Vec<Clash>,
     pub(crate) all_clashes: Vec<Clash>,
-    /// Streams the editor's workspace holds in the game.
+    /// Streams and files the editor's workspaces hold in the game, whatever
+    /// folders they are in.
     pub(crate) workspace_held: Vec<String>,
     /// Streams whose last write by the mod manager did not finish.
     pub(crate) interrupted: Vec<String>,
+    /// The toolkit wrote something that "Restore originals" may put back.
+    pub(crate) restorable: bool,
     pub(crate) old_toolkit: bool,
     /// Names of the saved sets of mods.
     pub(crate) sets: Vec<String>,
@@ -198,6 +205,11 @@ struct Outcome {
     /// The last change was taken back: there is nothing to undo.
     undone: bool,
     report: Option<Report>,
+    /// Two mods compared: the window that settles what they disagree about.
+    settle: Option<Box<settle::Settle>>,
+    /// Files another program changed, left by a restore: the player is asked
+    /// which are the originals.
+    changed: Vec<String>,
     /// A mod to select, e.g. the one just installed.
     select: Option<String>,
     /// The message tells of a problem besides what was done.
@@ -268,6 +280,8 @@ pub struct ModsPanel {
     play_busy: Option<String>,
     undo: Option<Undo>,
     dialog: Option<dialogs::Dialog>,
+    /// The window of two mods that change the same.
+    settle: Option<Box<settle::Settle>>,
     /// The crash reports of the game (stage 99).
     crash: Option<crash::CrashWatch>,
     /// The questions about executable code already shown (mod and hashes):
@@ -321,6 +335,7 @@ impl ModsPanel {
             play_busy: None,
             undo: None,
             dialog: None,
+            settle: None,
             crash: None,
             code_asked: HashSet::new(),
             search: String::new(),
@@ -499,7 +514,7 @@ impl ModsPanel {
 
     /// Whether a window asks or tells something now.
     pub fn has_dialog(&self) -> bool {
-        self.dialog.is_some()
+        self.dialog.is_some() || self.settle.is_some()
     }
 
     /// Waits for the running job (tests and screenshots).
@@ -782,7 +797,12 @@ impl ModsPanel {
                 if !outcome.message.is_empty() {
                     self.message = Some((outcome.message, outcome.warning));
                 }
-                if let Some(report) = outcome.report
+                if outcome.settle.is_some() {
+                    self.settle = outcome.settle;
+                }
+                if !outcome.changed.is_empty() {
+                    self.dialog = Some(dialogs::Dialog::Changed(outcome.changed));
+                } else if let Some(report) = outcome.report
                     && done.kind != JobKind::Quiet
                 {
                     self.dialog = Some(dialogs::Dialog::Report(report));
@@ -1076,39 +1096,51 @@ impl ModsPanel {
         );
     }
 
-    /// Puts the originals back, with progress and a result.
+    /// Whether "Restore originals" may have something to do.
+    pub fn can_restore(&self) -> bool {
+        self.has_written() || self.overview.restorable
+    }
+
+    /// Puts back everything the toolkit wrote into the game, with a result.
     pub fn unapply(&mut self, ctx: &egui::Context) {
-        let force = self.force;
+        let changed = match self.force {
+            true => Changed::Replace,
+            false => Changed::Leave,
+        };
+        self.restore(ctx, changed);
+    }
+
+    /// [`Self::unapply`] with the answer about the files another program
+    /// changed.
+    pub(crate) fn restore(&mut self, ctx: &egui::Context, changed: Changed) {
         self.run_job(
             ctx,
             tr("mods.job_restoring"),
             true,
             JobKind::Writing,
-            move |game, manager, progress| {
-                let report = manager
-                    .unapply_with_progress(game, force, &mut |p| {
-                        *progress.lock().unwrap_or_else(|e| e.into_inner()) =
-                            Some((p.done, p.total, p.stream.to_owned()));
-                    })
-                    .map_err(|e| e.to_string())?;
-                let code = native::report_words(manager.native_report());
-                let mut text = restored_words(&report);
-                let mut message = describe(&report, tr("mods.restored"));
-                if let Some(code) = code {
-                    if report.streams.is_empty() {
-                        text = code.clone() + &warning_lines(&report);
-                        message = code.replace('\n', " ");
-                    } else {
-                        text = format!("{text}\n{code}");
-                    }
-                }
+            move |game, manager, _| {
+                let done = doctor_toolkit::restore::everything(game, changed);
+                // Also after a failure: some of it may be done.
+                let read = manager.reload_if_changed();
+                let done = done.map_err(|e| e.to_string())?;
+                read.map_err(|e| e.to_string())?;
+                let whole = done.is_whole();
                 Ok(Outcome {
-                    message,
+                    message: match whole {
+                        true => tr("mods.restored").to_owned(),
+                        false => tr("restore.not_all").to_owned(),
+                    },
+                    warning: !whole,
                     report: Some(Report {
-                        title: tr("mods.restored_title").to_owned(),
-                        text,
-                        error: false,
+                        title: match whole {
+                            true => tr("mods.restored_title"),
+                            false => tr("restore.not_all"),
+                        }
+                        .to_owned(),
+                        text: restored::text(&done),
+                        error: !whole,
                     }),
+                    changed: done.files.changed,
                     ..Outcome::default()
                 })
             },
@@ -1561,10 +1593,9 @@ impl ModsPanel {
             {
                 self.dialog = Some(dialogs::Dialog::Write);
             }
-            let has_written = self.manager.as_ref().is_some_and(ModManager::has_written);
             if action_button(
                 ui,
-                idle && has_written,
+                idle && self.can_restore(),
                 tr("mods.unapply"),
                 Prominence::Normal,
             )
@@ -1785,7 +1816,7 @@ impl ModsPanel {
     /// Alt+Up/Down move it, Space switches it, Delete removes it.
     fn keys(&mut self, ctx: &egui::Context) {
         use egui::{Key, Modifiers};
-        if self.dialog.is_some() || ctx.egui_wants_keyboard_input() {
+        if self.dialog.is_some() || self.settle.is_some() || ctx.egui_wants_keyboard_input() {
             return;
         }
         let idle = self.running.is_none() && self.manager.is_some();
@@ -1903,6 +1934,21 @@ fn open_manager(game: &GameInstance) -> (Result<ModManager, String>, Overview) {
     })
 }
 
+/// What the workspaces that wrote into the game still hold there.
+fn workspaces_held(
+    game: &GameInstance,
+    problems: &mut Vec<String>,
+) -> doctor_toolkit::Result<Vec<String>> {
+    use doctor_toolkit::workspace::ledger::{WriterKind, owners};
+    let mut held = std::collections::BTreeSet::new();
+    for owner in owners(game.root(), problems) {
+        if owner.id.kind == WriterKind::Workspace {
+            held.extend(owner.record.held_streams(game)?);
+        }
+    }
+    Ok(held.into_iter().collect())
+}
+
 /// Compares the mods with the game (worker thread).
 fn overview(game: &GameInstance, manager: &ModManager) -> Overview {
     /// The value, or an empty one with the reason kept for the player.
@@ -1915,11 +1961,8 @@ fn overview(game: &GameInstance, manager: &ModManager) -> Overview {
             T::default()
         })
     }
-    let held = doctor_toolkit::workspace::Deployment::load(
-        &Workspace::default_dir(game.root()).join("applied.json"),
-    )
-    .and_then(|d| d.held_streams(game));
     let mut errors = Vec::new();
+    let held = workspaces_held(game, &mut errors);
     let e = &mut errors;
     Overview {
         status: or_told(e, manager.status(game).map(Some)),
@@ -1930,6 +1973,7 @@ fn overview(game: &GameInstance, manager: &ModManager) -> Overview {
         all_clashes: manager.clashes(false),
         workspace_held: or_told(e, held),
         interrupted: or_told(e, manager.interrupted(game)),
+        restorable: doctor_toolkit::restore::is_needed(game.root()),
         old_toolkit: integrity::detect_old_toolkit(game.root()).is_some(),
         sets: or_told(e, manager.sets())
             .into_iter()
@@ -2023,16 +2067,6 @@ fn warning_lines(report: &ApplyReport) -> String {
         );
     }
     text
-}
-
-/// What restoring did, for players.
-fn restored_words(report: &ApplyReport) -> String {
-    let text = if report.streams.is_empty() {
-        tr("mods.nothing_to_do").to_owned()
-    } else {
-        trn("mods.restored_text", report.written.len() as u64, &[])
-    };
-    text + &warning_lines(report)
 }
 
 fn describe(report: &ApplyReport, verb: &str) -> String {

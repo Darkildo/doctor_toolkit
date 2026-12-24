@@ -41,11 +41,16 @@ original files are never lost.
 - **Game logic:** the message graph of missions and a run of it without the
   game, visual scripts in the style of Blueprints, Lua scripts, dialogue
   trees, cut-scenes with a timeline.
+- **New content without scripts of your own:** wizards make a mission with
+  objectives, a reward and a retry, a character (passer-by, trader, enemy or
+  crew member) and a conversation with answers; new models come in with their
+  destroyed state, levels of detail, collision and materials.
 - **Media:** VP6 movie player and encoder, sound banks and streamed sounds,
   textures to and from DDS and PNG, interface text in every language.
 - **Safe changes:** a workspace with undo, redo and compare; mods as packages
   that players install and remove, with dependencies, editions and a load
-  order that sorts itself; integrity checks; atomic writes.
+  order that sorts itself; a check of a mod before its release that installs
+  it into a copy of the game; integrity checks; atomic writes.
 - **Play and debug:** start the game from the editor straight into a city or
   at a point, see it in an editor tab (with DXVK under Wine), and talk to the
   running game through a live link: player, camera, objects, teleport,
@@ -94,7 +99,7 @@ documentation of this tool only.
 
 ## Quick start
 
-1. Download `doctor_toolkit-1.4.2-windows-x86_64.zip` from the
+1. Download `doctor_toolkit-1.5.0-windows-x86_64.zip` from the
    [latest release](https://github.com/Darkildo/doctor_toolkit/releases).
    Releases are built for Windows x86_64 only; on Linux and macOS
    [build from source](#building-from-source) (Linux:
@@ -245,6 +250,11 @@ Back up your game folder before writing into it.
   classes read from the exe, other objects as black boxes, breakpoints and a
   journal of who sent what to whom, compared with a journal of the game
   (`logic-run`, mode **Run** of the tab).
+- New missions from a description — goals (come to a place, own a business, a
+  message is sent), texts by language, start, reward, failure, repeat — as one
+  undoable edit, with a check that plays the mission without the game
+  (wizard **New mission**, `mission create`, `mission check`,
+  `docs/analysis/story.md` §8, Russian).
 - Mods: a single ZIP file with a manifest, built from the workspace; a mod
   manager with load order, conflicts, compatibility checks, apply and restore;
   patches of the old closed toolkit (`.vpat`) install as mods.
@@ -304,7 +314,7 @@ which puts `dist/doctor_toolkit-<version>-linux-x86_64.tar.gz`, then unpack
 it anywhere and run the programs from that folder:
 
 ```sh
-tar xzf doctor_toolkit-1.4.2-linux-x86_64.tar.gz && cd doctor_toolkit-1.4.2-linux-x86_64
+tar xzf doctor_toolkit-1.5.0-linux-x86_64.tar.gz && cd doctor_toolkit-1.5.0-linux-x86_64
 ./doctor-toolkit-gui "/path/to/The Godfather II"     # the editor
 ./open-mod-manager "/path/to/The Godfather II"       # Open Mod Manager, for players
 ./doctor-toolkit --help                              # the command line
@@ -598,8 +608,10 @@ logic as dicts, models (vertices, triangles, binary glTF), rigs, fonts, sounds
 (WAV, PCM); Lua scripts (`lua_decompile`, `lua_compile`, `lua_listing`); the
 logic graph (`logic_graph`, `logic_messages`, `logic_missions`, `logic_run`); the
 index with search and references; the workspace with undo,
-diff, apply and unapply; mods. Library errors are Python exceptions with the
-library's message; long operations release the GIL.
+diff, apply and unapply; objects of a level, new zones, models, wires, scripts,
+missions, characters and conversations as undoable operations, several of them
+as one with `ws.batch`; the checks before a release; mods. Library errors are
+Python exceptions with the library's message; long operations release the GIL.
 
 ```sh
 python3 -m venv .venv && . .venv/bin/activate && pip install maturin pytest
@@ -623,7 +635,8 @@ index.search("type:simgroup mall")
 ```
 
 Examples are in `examples/python/` (export a stream's textures, list SimGroup
-objects of a class with positions, replace text in every string table); type
+objects of a class with positions, replace text in every string table, a row of
+objects, a new zone, a mission); type
 stubs in `crates/doctor-toolkit-py/python/doctor_toolkit/_native.pyi`; a guide
 in `docs/python.md` (Russian). `cargo build --workspace` builds the module
 without a Python interpreter (`.cargo/config.toml`).

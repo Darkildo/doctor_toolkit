@@ -71,6 +71,11 @@ impl Staged {
         &self.path
     }
 
+    /// The temporary file with the new contents.
+    pub(crate) fn temp(&self) -> &Path {
+        &self.temp
+    }
+
     /// Puts the new contents in place.
     pub fn commit(mut self) -> Result<()> {
         rename(&self.temp, &self.path).map_err(|e| Error::io(&self.path, e))?;
@@ -98,8 +103,13 @@ pub fn stage_with(
     path: &Path,
     fill: impl FnOnce(&mut File) -> std::io::Result<()>,
 ) -> Result<Staged> {
+    crate::fault::point().map_err(|e| Error::io(path, e))?;
     let (temp, mut file) = create_temp(path)?;
     let result = (|| {
+        #[cfg(any(test, feature = "testing"))]
+        if FULL_DISK.get() {
+            return Err(std::io::ErrorKind::StorageFull.into());
+        }
         fill(&mut file)?;
         file.sync_all()?;
         // Keep the permissions of the file being replaced (of a link's target).
@@ -118,6 +128,59 @@ pub fn stage_with(
         temp,
         placed: false,
     })
+}
+
+/// Stages the file `from` itself for `path`, by a second name (a hard link):
+/// it takes no space. For putting a file back when the disk is full; `from`
+/// is to be deleted afterwards, for the two are one file.
+pub(crate) fn stage_link(from: &Path, path: &Path) -> Result<Staged> {
+    crate::fault::point().map_err(|e| Error::io(path, e))?;
+    let temp = temp_path(path)?;
+    let from = fs::canonicalize(from).map_err(|e| Error::io(from, e))?;
+    fs::hard_link(&from, &temp).map_err(|e| Error::io(path, e))?;
+    Ok(Staged {
+        path: path.to_owned(),
+        temp,
+        placed: false,
+    })
+}
+
+#[cfg(any(test, feature = "testing"))]
+thread_local! {
+    /// Tests: every write of this thread finds the disk full.
+    pub static FULL_DISK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Makes the folder `dir` with the ones above it, on the disk when it
+/// returns: a file written into it later is not lost with its folder.
+pub(crate) fn create_dirs(dir: &Path) -> Result<()> {
+    let missing: Vec<&Path> = dir
+        .ancestors()
+        .take_while(|d| !d.as_os_str().is_empty() && !d.exists())
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    crate::fault::point().map_err(|e| Error::io(dir, e))?;
+    fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
+    for made in missing {
+        sync_dir(made.parent().unwrap_or(Path::new(".")));
+    }
+    Ok(())
+}
+
+/// Removes the file at `path`, on the disk when it returns. That it is not
+/// there is fine.
+pub(crate) fn remove(path: &Path) -> Result<()> {
+    crate::fault::point().map_err(|e| Error::io(path, e))?;
+    match fs::remove_file(path) {
+        Ok(()) => {
+            sync_dir(path.parent().unwrap_or(Path::new(".")));
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(Error::io(path, e)),
+    }
 }
 
 /// Tests: while the returned value lives, every write of `path` fails, as
@@ -224,6 +287,7 @@ pub fn remove_leftovers(dir: &Path, age: Duration) -> usize {
 /// moment (an antivirus, the indexer) cannot be replaced: the rename is
 /// tried again for about half a second.
 pub(crate) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    crate::fault::point()?;
     let mut result = fs::rename(from, to);
     if cfg!(windows) {
         for wait in [10, 20, 40, 80, 160, 200] {
@@ -241,7 +305,7 @@ pub(crate) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
 
 /// Flushes a directory entry change (the rename) to disk. Best effort: not
 /// every platform or file system supports syncing a directory.
-fn sync_dir(dir: &Path) {
+pub(crate) fn sync_dir(dir: &Path) {
     #[cfg(unix)]
     if let Ok(dir) = File::open(dir) {
         let _ = dir.sync_all();

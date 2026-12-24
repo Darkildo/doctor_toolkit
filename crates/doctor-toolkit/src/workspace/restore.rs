@@ -3,25 +3,32 @@
 //!
 //! The backups alone do not undo everything. A created stream and an overlay
 //! archive have no backup, and the archives of the game stand one number up
-//! under an overlay. What they were is in the records of the owners
-//! (`applied.json` of the mod manager and of the game's default workspace);
-//! an overlay without a record is known by its marker. All of it is put
-//! right here, the records are emptied, and only then the backups go: a
-//! restore that was stopped is finished by the next one.
+//! under an overlay. What they were is in the records of the owners — the
+//! mod manager, the game's own workspace and the workspaces in other folders
+//! ([`super::ledger`]), whose folders may be gone; an overlay without a
+//! record is known by its marker.
 //!
-//! Workspaces kept elsewhere (`--dir`) are not known here. Their streams and
-//! loose files come back from the backups like all others; the streams they
-//! created stay in the game folder as files no table of contents lists, until
-//! their own revert deletes them.
+//! All of it is one [`crate::game::GameWrite`]: the files, the records of the
+//! owners and the backups, which go last. A restore that fails changes
+//! nothing, and one that was killed is undone by the next.
+//!
+//! A file somebody else changed since ([`super::originals`]) is left as it
+//! is and told: its backup may be the original of an earlier version of the
+//! game.
 
+use std::collections::BTreeSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::archives::{self, Slot};
 use super::files::original_archives;
-use super::{APPLIED_FILE, AppliedStream, Deployment, FileStamp, GameLock, Workspace};
+use super::ledger::{Ledger, OwnerRecord, owners};
+use super::originals::{Found, backed_up, changed_with, created_names};
+use super::{AppliedStream, Deployment, FileStamp, GameLock, json_text};
 use crate::container::big::find_archives;
-use crate::game::{BACKUP_DIR, GameInstance, collect_files, remove_empty_dirs};
+use crate::game::write::Records;
+use crate::game::{BACKUP_DIR, GameInstance, GameWrite, StreamFile};
+use crate::toc::Toc;
 use crate::{Error, Result};
 
 /// What [`restore_originals`] did.
@@ -31,81 +38,238 @@ pub struct RestoreReport {
     pub restored: Vec<String>,
     /// Created files that were deleted, by relative path.
     pub removed: Vec<String>,
+    /// Files somebody else changed since they were backed up. They are as
+    /// they were; [`super::originals::accept`] takes them as the originals,
+    /// [`RestoreOptions::replace_changed`] puts the backups in their place.
+    pub changed: Vec<String>,
     /// What could not be put back, or needs a look.
     pub warnings: Vec<String>,
 }
 
+/// How to restore the originals.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RestoreOptions {
+    /// Put the backups also over files somebody else changed since; those
+    /// go to [`crate::game::SET_ASIDE_DIR`].
+    pub replace_changed: bool,
+}
+
 /// Puts the game files back as they were before the toolkit wrote into them,
-/// for the mod manager, the default workspace and direct writes; see the
-/// module's description. The mods stay installed and the changes stay in the
-/// workspace.
+/// for the mod manager, every workspace and direct writes; see the module's
+/// description. The mods stay installed and the changes stay in the
+/// workspaces.
 pub fn restore_originals(game: &GameInstance) -> Result<RestoreReport> {
+    restore_with(game, RestoreOptions::default())
+}
+
+/// [`restore_originals`] with options.
+pub fn restore_with(game: &GameInstance, options: RestoreOptions) -> Result<RestoreReport> {
     let root = game.root();
     let mut report = RestoreReport::default();
-    let backup_root = root.join(BACKUP_DIR);
-    let tool_dir = backup_root.parent().unwrap_or(root);
+    let tool_dir = root.join(BACKUP_DIR);
+    let tool_dir = tool_dir.parent().unwrap_or(root);
     if !tool_dir.is_dir() && find_overlay(root)?.is_none() {
+        // A write killed before it began left at most temporary files.
+        let _lock = GameLock::acquire(root)?;
+        game.sweep_leftovers();
         return Ok(report);
     }
-    let _lock = GameLock::acquire(root)?;
+    let lock = GameLock::acquire(root)?;
+    report.warnings.extend(lock.notes().iter().cloned());
     game.sweep_leftovers();
 
-    let mut records = Vec::new();
-    for path in [
-        crate::mods::manager::applied_path(root),
-        Workspace::default_dir(root).join(APPLIED_FILE),
-    ] {
-        match Deployment::load(&path) {
-            Ok(record) => records.push((path, record)),
-            Err(error) => report.warnings.push(format!(
-                "{error}; files created by its owner, if any, are not removed"
-            )),
-        }
+    let mut problems = Vec::new();
+    let owners = owners(root, &mut problems);
+    report.warnings.extend(
+        problems.into_iter().map(|problem| {
+            format!("{problem}; files created by its owner, if any, are not removed")
+        }),
+    );
+    if Ledger::is_damaged(root) {
+        set_ledger_aside(root)?;
     }
+    let ledger = Ledger::load(root)?;
+    let Found { changed, unsure } = changed_with(root, &owners, &ledger)?;
+    let backups = backed_up(root)?;
 
-    // The files with a backup first: afterwards no table of contents lists a
-    // created stream any more.
-    let mut backups = Vec::new();
-    if backup_root.is_dir() {
-        collect_files(&backup_root, "", &mut backups)?;
-        backups.sort();
-    }
-    for rel_path in &backups {
-        let (backup, target) = (backup_root.join(rel_path), root.join(rel_path));
-        if let Some(parent) = target.parent() {
-            fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
+    let mut write = game.begin_write()?;
+    let mut back: BTreeSet<&String> = BTreeSet::new();
+    for rel in &backups {
+        let is_changed = changed.contains(rel);
+        if is_changed && !options.replace_changed {
+            report.changed.push(rel.clone());
+            continue;
         }
-        crate::atomic::copy(&backup, &target)?;
+        let path = root.join(rel);
+        if path.is_file() && FileStamp::same_files(&path, &root.join(BACKUP_DIR).join(rel))? {
+            write.drop_backup(rel);
+        } else {
+            write.restore(rel)?;
+            if is_changed || unsure.contains(rel) {
+                let place = write.keep_aside(rel);
+                report.warnings.push(format!(
+                    "the {rel} found in the game was changed {}; it is kept as {place}",
+                    match is_changed {
+                        true => "by another program",
+                        false => "by an older version of the toolkit or by another program",
+                    }
+                ));
+            }
+        }
+        back.insert(rel);
     }
-    report.restored.extend(backups.iter().cloned());
+    report
+        .restored
+        .extend(back.iter().map(|rel| (*rel).clone()));
 
-    for (_, record) in &mut records {
-        remove_created(game, record, &mut report)?;
-        put_archives_back(game, record, &mut report)?;
-        forget_restored(root, record, &backups, &mut report)?;
+    let mut removed = BTreeSet::new();
+    for owner in &owners {
+        remove_created(root, &owner.record, &mut write, &mut removed, &mut report)?;
+        put_archives_back(root, &owner.record, &mut write, &mut report)?;
     }
     // An overlay nobody has recorded: the record was lost.
     if let Some(rel) = find_overlay(root)?
-        && !records.iter().any(|(_, r)| r.files.contains_key(&rel))
+        && !write.touches(&rel)
     {
         let shifted = archives::shifted_without_record(root, &rel)?;
-        take_overlay(game, &rel, &shifted, true, &mut report)?;
+        take_overlay(root, &rel, &shifted, true, &mut write, &mut report)?;
     }
-    for (path, record) in &records {
-        if path.is_file() && Deployment::load(path)? != *record {
-            record.save(path)?;
+    let mut cleaned = Vec::new();
+    for rel in &report.changed {
+        if clean_toc(root, rel, &owners, &back, &mut write)? {
+            cleaned.push(rel.clone());
         }
     }
-    // Last: until everything is recorded, they are what a repeated restore
-    // starts from.
-    for rel_path in &backups {
-        let backup = backup_root.join(rel_path);
-        fs::remove_file(&backup).map_err(|e| Error::io(&backup, e))?;
+    let unknown = unknown_streams(root, &back, &removed);
+    report.warnings.extend(unknown.into_iter().map(|rel| {
+        format!(
+            "{rel} was created by a workspace this game has no record of; it stays as a file \
+             the game does not load. Revert that workspace, or delete the file"
+        )
+    }));
+
+    let mut after = Vec::new();
+    for owner in &owners {
+        let mut record = owner.record.clone();
+        let changed = &report.changed;
+        let left = forget_restored(root, &mut record, &back, changed)?;
+        report.warnings.extend(left.into_iter().map(|rel| {
+            format!(
+                "{rel} is not the original and has no backup: verify the game files with the \
+                 store (Steam: Verify integrity of game files)"
+            )
+        }));
+        if let Some(path) = owner.path.as_ref().filter(|_| record != owner.record) {
+            write.record(path, None);
+        }
+        after.push(record);
     }
-    if backup_root.is_dir() {
-        remove_empty_dirs(&backup_root)?;
+    write
+        .commit_with(|_| {
+            let mut records = Records {
+                // The file is still somebody else's, without what was ours.
+                accepted: cleaned,
+                ..Default::default()
+            };
+            for (owner, record) in owners.iter().zip(after) {
+                if let Some(path) = owner.path.as_ref().filter(|_| record != owner.record) {
+                    let text = json_text(path, &record)?;
+                    records.files.push((path.clone(), Some(text)));
+                }
+                records.writers.push((owner.id.clone(), record));
+            }
+            Ok(records)
+        })
+        .map_err(|failure| failure.error)?;
+    if original_archives(root)?.is_empty() && !find_archives(root)?.is_empty() {
+        report.warnings.push(NO_ARCHIVES.into());
     }
     Ok(report)
+}
+
+const NO_ARCHIVES: &str = "the game has no GODFATHn.viv archives: verify the game files with the \
+                           store (Steam: Verify integrity of game files)";
+
+/// Keeps a list of written files that cannot be read, for a person to look
+/// at, and lets a new one begin.
+fn set_ledger_aside(root: &Path) -> Result<()> {
+    let from = Ledger::path(root);
+    let dir = root.join(crate::game::SET_ASIDE_DIR);
+    fs::create_dir_all(&dir).map_err(|e| Error::io(&dir, e))?;
+    let to = (1..)
+        .map(|n| dir.join(format!("writers.json.{n}")))
+        .find(|to| fs::symlink_metadata(to).is_err())
+        .expect("some name is free");
+    crate::atomic::rename(&from, &to).map_err(|e| Error::io(&from, e))
+}
+
+/// Takes out of the table of contents `rel`, which somebody else changed,
+/// what the toolkit wrote into it: the created streams, which are deleted,
+/// and the sizes of the streams that are put back. Returns whether it is
+/// written.
+fn clean_toc(
+    root: &Path,
+    rel: &str,
+    owners: &[OwnerRecord],
+    back: &BTreeSet<&String>,
+    write: &mut GameWrite,
+) -> Result<bool> {
+    if !rel.to_ascii_lowercase().ends_with(".toc") {
+        return Ok(false);
+    }
+    let path = root.join(rel);
+    let data = fs::read(&path).map_err(|e| Error::io(&path, e))?;
+    let Ok(table) = Toc::parse(&data) else {
+        return Ok(false);
+    };
+    let created = created_names(owners);
+    let created: Vec<&str> = created.iter().map(String::as_str).collect();
+    let mut table = table.without_files(&created);
+    for file in back.iter().filter_map(|rel| rel.strip_suffix(".str")) {
+        let backup = root.join(BACKUP_DIR).join(format!("{file}.str"));
+        if let Some(index) = table.find_file(file)
+            && let Ok(stream) = StreamFile::open(&backup)
+            && let Ok(size) = u32::try_from(stream.layout().total_data_size())
+        {
+            table.files[index].data_size = size;
+        }
+    }
+    let bytes = table.to_bytes()?;
+    if bytes == data {
+        return Ok(false);
+    }
+    write.create(rel, &bytes)?;
+    Ok(true)
+}
+
+/// Streams in the game folder that a table of contents about to be put back
+/// lists now and will not list then, and that no owner known here created.
+fn unknown_streams(
+    root: &Path,
+    back: &BTreeSet<&String>,
+    removed: &BTreeSet<String>,
+) -> Vec<String> {
+    let read = |path: &Path| fs::read(path).ok().and_then(|data| Toc::parse(&data).ok());
+    let mut out = BTreeSet::new();
+    for rel in back.iter().filter(|rel| rel.ends_with(".toc")) {
+        let (Some(now), Some(original)) = (
+            read(&root.join(rel)),
+            read(&root.join(BACKUP_DIR).join(rel)),
+        ) else {
+            continue;
+        };
+        for index in 0..now.files.len() {
+            let name = now.file_name(index).name_lossy();
+            let file = format!("{}.str", name.replace('\\', "/").to_ascii_lowercase());
+            if original.find_file(&name).is_none()
+                && !removed.contains(&file)
+                && root.join(&file).is_file()
+            {
+                out.insert(file);
+            }
+        }
+    }
+    out.into_iter().collect()
 }
 
 /// The relative path of an archive with the toolkit's marker.
@@ -133,17 +297,20 @@ fn is_ours(record: &AppliedStream, path: &Path) -> Result<bool> {
             .unwrap_or(false))
 }
 
-/// Deletes the streams `record` created and forgets them.
+/// Deletes the streams `record` created.
 fn remove_created(
-    game: &GameInstance,
-    record: &mut Deployment,
+    root: &Path,
+    record: &Deployment,
+    write: &mut GameWrite,
+    removed: &mut BTreeSet<String>,
     report: &mut RestoreReport,
 ) -> Result<()> {
-    let mut write = game.begin_write()?;
-    let mut removed = Vec::new();
     for stream in record.streams.values() {
-        let path = game.root().join(&stream.path);
-        if stream.new_stream.is_none() || fs::symlink_metadata(&path).is_err() {
+        let path = root.join(&stream.path);
+        if stream.new_stream.is_none()
+            || fs::symlink_metadata(&path).is_err()
+            || write.touches(&stream.path)
+        {
             continue;
         }
         write.delete(&stream.path)?;
@@ -154,55 +321,45 @@ fn remove_created(
                 stream.path
             ));
         }
-        removed.push(stream.path.clone());
+        removed.insert(stream.path.to_ascii_lowercase());
+        report.removed.push(stream.path.clone());
     }
-    write.commit().map_err(|failure| failure.error)?;
-    report.removed.append(&mut removed);
-    record.streams.retain(|_, s| s.new_stream.is_none());
     Ok(())
 }
 
-/// Takes the overlay archive of `record` away, gives the game's archives
-/// their names back and forgets it.
+/// Takes the overlay archive of `record` away and gives the game's archives
+/// their names back.
 fn put_archives_back(
-    game: &GameInstance,
-    record: &mut Deployment,
+    root: &Path,
+    record: &Deployment,
+    write: &mut GameWrite,
     report: &mut RestoreReport,
 ) -> Result<()> {
-    let overlays: Vec<String> = record
-        .files
-        .iter()
-        .filter(|(_, r)| r.original.is_none())
-        .map(|(rel, _)| rel.clone())
-        .collect();
-    for rel in overlays {
-        let file = &record.files[&rel];
-        let path = game.root().join(&rel);
+    for (rel, file) in record.files.iter().filter(|(_, r)| r.original.is_none()) {
+        if write.touches(rel) {
+            continue;
+        }
         // With the marker it is an overlay of the toolkit, whoever wrote it.
-        let ours = file.written.matches_file(&path).unwrap_or(false)
-            || archives::slot(game.root(), &rel)? == Slot::Overlay;
-        take_overlay(game, &rel, &file.shifted, ours, report)?;
-        record.files.remove(&rel);
+        let ours = file.written.matches_file(&root.join(rel)).unwrap_or(false)
+            || archives::slot(root, rel)? == Slot::Overlay;
+        take_overlay(root, rel, &file.shifted, ours, write, report)?;
     }
     Ok(())
 }
 
 fn take_overlay(
-    game: &GameInstance,
+    root: &Path,
     rel: &str,
     shifted: &[archives::Pair],
     ours: bool,
+    write: &mut GameWrite,
     report: &mut RestoreReport,
 ) -> Result<()> {
-    let had_overlay = archives::slot(game.root(), rel)? == Slot::Overlay;
-    let Some(mut moves) = archives::take_away(game.root(), rel, shifted, ours, true)? else {
+    let had_overlay = archives::slot(root, rel)? == Slot::Overlay;
+    let Some(mut moves) = archives::take_away(root, rel, shifted, ours, true)? else {
         return Ok(());
     };
-    let mut write = game.begin_write()?;
-    moves.stage(&mut write, rel, None)?;
-    if !write.is_empty() {
-        write.commit().map_err(|failure| failure.error)?;
-    }
+    moves.stage(write, rel, None)?;
     let mut back: Vec<String> = moves.back().cloned().collect();
     if had_overlay && !back.iter().any(|name| name == rel) {
         report.removed.push(rel.to_owned());
@@ -210,59 +367,48 @@ fn take_overlay(
     back.sort();
     report.restored.append(&mut back);
     report.warnings.append(&mut moves.warnings);
-    if original_archives(game.root())?.is_empty() {
-        report.warnings.push(
-            "the game has no GODFATHn.viv archives: verify the game files with the store (Steam: \
-             Verify integrity of game files)"
-                .into(),
-        );
-    }
     Ok(())
 }
 
-/// Forgets the streams and files of `record` that are the originals now.
-/// One that is not (its backup is gone) stays recorded, and is told.
+/// Forgets the streams and files of `record` that are the originals once the
+/// backups `back` are in place, the created ones, and those somebody else
+/// changed. One that is not (its backup is gone) stays recorded: returned.
 fn forget_restored(
     root: &Path,
     record: &mut Deployment,
-    backups: &[String],
-    report: &mut RestoreReport,
-) -> Result<()> {
+    back: &BTreeSet<&String>,
+    changed: &[String],
+) -> Result<Vec<String>> {
     let mut left = Vec::new();
-    let mut is_back = |rel: &str, original: &FileStamp| -> Result<bool> {
-        let path: PathBuf = root.join(rel);
-        let back =
-            backups.iter().any(|b| b == rel) || (path.is_file() && original.matches_file(&path)?);
-        if !back {
-            left.push(rel.to_owned());
+    let mut stays = |rel: &String, original: &FileStamp| -> Result<bool> {
+        let path = root.join(rel);
+        let gone = back.contains(rel)
+            || changed.contains(rel)
+            || (path.is_file() && original.matches_file(&path)?);
+        if !gone {
+            left.push(rel.clone());
         }
-        Ok(back)
+        Ok(!gone)
     };
-    let mut streams = std::mem::take(&mut record.streams);
-    let mut files = std::mem::take(&mut record.files);
-    for (name, stream) in std::mem::take(&mut streams) {
-        if !is_back(&stream.path, &stream.original)? {
-            record.streams.insert(name, stream);
+    let mut streams = std::collections::BTreeMap::new();
+    for (name, stream) in std::mem::take(&mut record.streams) {
+        if stream.new_stream.is_none() && stays(&stream.path, &stream.original)? {
+            streams.insert(name, stream);
         }
     }
-    for (rel, file) in std::mem::take(&mut files) {
-        let back = match &file.original {
-            Some(original) => is_back(&rel, original)?,
-            None => false,
-        };
-        if !back {
-            record.files.insert(rel, file);
+    let mut files = std::collections::BTreeMap::new();
+    for (rel, file) in std::mem::take(&mut record.files) {
+        if let Some(original) = &file.original
+            && stays(&rel, original)?
+        {
+            files.insert(rel, file);
         }
     }
+    record.streams = streams;
+    record.files = files;
     let streams = &record.streams;
     record
         .recipes
         .retain(|key, _| streams.contains_key(&key.stream));
-    for rel in left {
-        report.warnings.push(format!(
-            "{rel} is not the original and has no backup: verify the game files with the store \
-             (Steam: Verify integrity of game files)"
-        ));
-    }
-    Ok(())
+    Ok(left)
 }

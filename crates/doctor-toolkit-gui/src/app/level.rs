@@ -496,6 +496,26 @@ fn record(
             (text, Vec::new())
         })
         .map_err(|e| e.to_string()),
+        LevelAction::Roads { stream, plan } => {
+            let stream = game
+                .streams()
+                .get(stream)
+                .ok_or_else(|| tr("navgraph.no_graph").to_owned())?
+                .stream_name();
+            doctor_toolkit::level::roads::add_roads(game, index, ws, &stream, &plan)
+                .map(|added| {
+                    let text = trf(
+                        "navgraph.roads_added",
+                        &[
+                            ("graph", &added.key),
+                            ("nodes", &added.nodes),
+                            ("connections", &added.connections.len()),
+                        ],
+                    );
+                    (text, Vec::new())
+                })
+                .map_err(|e| e.to_string())
+        }
         LevelAction::Save { group, data, label } => {
             doctor_toolkit::level::compat::check_resource_data(
                 game,

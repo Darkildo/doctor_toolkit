@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 use doctor_toolkit::mods::integrity::{self, Condition, IntegrityOptions};
 use doctor_toolkit::mods::manager::{InstallReport, ModApplyOptions, ModManager};
 use doctor_toolkit::mods::native::{self, Consent};
+use doctor_toolkit::mods::reconcile::Choices;
 use doctor_toolkit::mods::vpat::{self, VpatPatch};
 use doctor_toolkit::mods::{ModArchive, ModManifest};
 use doctor_toolkit::workspace::{ApplyReport, StreamAction, StreamState};
@@ -29,7 +30,10 @@ pub struct ModsParams {
     /// `list` (default: installed mods in load order, with what each needs,
     /// recommends and does not work with, the state of its executable code
     /// and the saved sets of mods), `status` (what the game has of them),
-    /// `conflicts` (resources changed by several mods), `check` (whether
+    /// `conflicts` (resources changed by several mods), `compare` (what the
+    /// two mods `ids` do to the resources both change, field by field),
+    /// `disputes` (the places the two mods `ids` disagree about, for
+    /// `reconcile` of mods_manage), `check` (whether
     /// the enabled mods fit this game), `info` (what the mod file `file`
     /// holds, checked, before it is installed), `native` (executable code
     /// of the installed mods: state, files in the game; with `id` what
@@ -47,6 +51,13 @@ pub struct ModsParams {
     /// With `native`: one installed mod.
     #[serde(default)]
     pub id: Option<String>,
+    /// With `compare` and `disputes`: the two installed mods.
+    #[serde(default)]
+    pub ids: Vec<String>,
+    /// With `compare`: only this resource (`gf2/level:mesh:…`) [default:
+    /// all both mods have, at most 50].
+    #[serde(default)]
+    pub resource: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -61,8 +72,19 @@ pub struct ModsManageParams {
     /// a mod file in the output folder), `import_old` (take over a game
     /// patched by the old toolkit: its backups become the originals, its
     /// patches mods), `save_set`, `use_set`, `delete_set` (the set `set`:
-    /// the load order and which mods are enabled).
+    /// the load order and which mods are enabled); `reconcile` (make and
+    /// install a patch for the two mods `ids`: a mod that depends on both
+    /// and gives each place they disagree about the side of `prefer` or
+    /// `take`; `mod` may name it: `name`, `id`, `version`).
     pub action: String,
+    /// With `reconcile`: the mod whose side is taken where `take` says
+    /// nothing.
+    #[serde(default)]
+    pub prefer: Option<String>,
+    /// With `reconcile`: place (as `disputes` of the tool mods names it) →
+    /// the id of the mod whose side it gets.
+    #[serde(default)]
+    pub take: std::collections::BTreeMap<String, String>,
     /// With `install_workspace`: the mod, as mod_build takes it (`name`,
     /// `id`, `version`, `author`, `description`, relations, `native`).
     #[serde(default, rename = "mod")]
@@ -258,6 +280,7 @@ fn file_info(path: &std::path::Path, resources: bool) -> ToolResult<Value> {
                 .map(|r| json!({
                     "key": r.key.to_string(),
                     "added": r.added.is_some(),
+                    "removed": r.removed,
                     "delta": r.delta.map(|d| json!({
                         "kind": d.kind.name(),
                         "operations": operations.get(&r.key),
@@ -345,6 +368,66 @@ fn sets(mods: &ModManager) -> ToolResult<Value> {
     }))
 }
 
+/// The two mods a comparison or a patch is for.
+fn two(ids: &[String]) -> ToolResult<[&str; 2]> {
+    match ids {
+        [first, second] => Ok([first, second]),
+        _ => fail("give the ids of two installed mods in `ids`"),
+    }
+}
+
+/// Two mods field by field: only reads.
+fn compare(kit: &Toolkit, mods: &ModManager, p: &ModsParams) -> ToolResult<Value> {
+    const MAX: usize = 50;
+    let [first, second] = two(&p.ids)?;
+    let keys = match &p.resource {
+        Some(key) => vec![key.parse()?],
+        None => mods.shared_keys(first, second)?,
+    };
+    let seen = keys
+        .iter()
+        .take(MAX)
+        .map(|key| mods.compare(&kit.game, key, first, second))
+        .collect::<doctor_toolkit::Result<Vec<_>>>()?;
+    Ok(json!({
+        "resources": seen,
+        "more_resources": keys.len().saturating_sub(MAX),
+    }))
+}
+
+/// Makes and installs the patch for two mods.
+fn reconcile(kit: &Toolkit, mods: &mut ModManager, p: &ModsManageParams) -> ToolResult<Value> {
+    let [first, second] = two(&p.ids)?;
+    let choices = Choices {
+        prefer: p.prefer.clone(),
+        places: p.take.clone(),
+    };
+    let mut info = mods.patch_info(first, second);
+    if let Some(given) = &p.info {
+        for (own, given) in [
+            (&mut info.name, &given.name),
+            (&mut info.id, &given.id),
+            (&mut info.version, &given.version),
+            (&mut info.author, &given.author),
+            (&mut info.description, &given.description),
+        ] {
+            if let Some(given) = given {
+                own.clone_from(given);
+            }
+        }
+    }
+    let (done, report) = mods.install_patch(&kit.game, first, second, &choices, &info)?;
+    Ok(json!({
+        "installed": install_json(&report),
+        "settled": done.settled.iter().map(|(place, id)| json!({
+            "place": place,
+            "side": id,
+        })).collect::<Vec<_>>(),
+        "notes": done.notes,
+        "format_version": done.manifest.format_version,
+    }))
+}
+
 pub fn mods(kit: &Toolkit, p: ModsParams) -> ToolResult<Output> {
     let action = p.action.as_deref().unwrap_or("list");
     if action == "info" {
@@ -399,12 +482,24 @@ pub fn mods(kit: &Toolkit, p: ModsParams) -> ToolResult<Output> {
                 // Empty: the winner replaces the resource. Else the mods
                 // merge and only these values are set by both.
                 "elements": c.elements,
+                // The mods that remove the resource the others change.
+                "removed_by": c.removed_by,
+                // A patch above that settles it.
+                "settled_by": c.settled_by,
             })).collect::<Vec<_>>(),
             "clashes": mods.clashes(true).iter().map(|c| json!({
                 "fatal": c.is_fatal(),
                 "what": c.describe(),
             })).collect::<Vec<_>>(),
         }),
+        "compare" => compare(kit, &mods, &p)?,
+        "disputes" => {
+            let [first, second] = two(&p.ids)?;
+            let found = mods.disputes(&kit.game, first, second)?;
+            json!({ "first": first, "second": second, "places": found.places,
+                "merged_by_a_patch": found.merged.iter().map(ToString::to_string).collect::<Vec<_>>(),
+            })
+        }
         "check" => {
             let issues = mods.check(&kit.game)?;
             let fatal: Vec<String> = mods
@@ -421,7 +516,8 @@ pub fn mods(kit: &Toolkit, p: ModsParams) -> ToolResult<Output> {
         }
         other => {
             return fail(format!(
-                "`action` is list, status, conflicts, check, info, native or sets, not `{other}`"
+                "`action` is list, status, conflicts, compare, disputes, check, info, native or \
+                 sets, not `{other}`"
             ));
         }
     }))
@@ -520,6 +616,7 @@ pub fn mods_manage(kit: &Toolkit, p: ModsManageParams) -> ToolResult<Output> {
                 "code": code_after_install(&mods, &r.id),
             })
         }
+        "reconcile" => reconcile(kit, &mut mods, &p)?,
         "export" => {
             let [id] = p.ids.as_slice() else {
                 return fail("give one id in `ids` to export");
@@ -694,7 +791,7 @@ pub fn mods_manage(kit: &Toolkit, p: ModsManageParams) -> ToolResult<Output> {
         other => {
             return fail(format!(
                 "`action` is install, install_workspace, uninstall, enable, disable, move, sort, \
-                 apply, unapply, export, import_old, save_set, use_set or delete_set, not `{other}`"
+                 apply, unapply, export, import_old, reconcile, save_set, use_set or delete_set, not `{other}`"
             ));
         }
     };

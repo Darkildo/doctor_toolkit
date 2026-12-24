@@ -281,9 +281,10 @@ impl<'a> GameNow<'a> {
 
     /// What the game gives the resource of `change`; `None` for a change
     /// that has nothing to be compared with — a resource the workspace
-    /// adds, or one that is not in the file.
+    /// adds or removes, or one that is not in the file.
     fn of(&mut self, change: &Change) -> Result<Option<Now>> {
-        if change.is_added() {
+        // A removed resource has nothing of its own to move onto new data.
+        if change.is_added() || change.removed {
             return Ok(None);
         }
         let name = &change.key.stream;

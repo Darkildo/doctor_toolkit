@@ -1,0 +1,482 @@
+{
+ "about": "What examples/quests/new-quest.sh made at version 1.4.2, when it still built the mission object by object: the objects 268-278 of gf2/queens#6, the strings and the variable.",
+ "objects": [
+  {
+   "class": "Checkpoint",
+   "flags": [
+    3,
+    1
+   ],
+   "packets": [
+    {
+     "class": "CAttributeHandler",
+     "count": 1,
+     "attrs": {}
+    },
+    {
+     "class": "Base",
+     "count": 1,
+     "attrs": {
+      "0": 1
+     }
+    },
+    {
+     "class": "CSystemCommands",
+     "count": 5,
+     "attrs": {
+      "1": [
+       [
+        -0.004052659962326288,
+        0.0,
+        -0.999991774559021,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.999991774559021,
+        0.0,
+        -0.004052659962326288,
+        0.0
+       ],
+       [
+        233.70396423339844,
+        12.495603561401367,
+        -344.6354064941406,
+        1.0
+       ]
+      ],
+      "2": 1,
+      "3": 1
+     }
+    },
+    {
+     "class": "Checkpoint",
+     "count": 15,
+     "attrs": {
+      "0": "Doctor quest - go to the marked place",
+      "1": 105,
+      "3": 4,
+      "7": "dq_start",
+      "8": "dq_loaded",
+      "9": "dq_started",
+      "10": "dq_restarted"
+     }
+    }
+   ]
+  },
+  {
+   "class": "TriggerAuto",
+   "flags": [
+    3,
+    1
+   ],
+   "packets": [
+    {
+     "class": "CAttributeHandler",
+     "count": 1,
+     "attrs": {}
+    },
+    {
+     "class": "Base",
+     "count": 1,
+     "attrs": {
+      "0": 1
+     }
+    },
+    {
+     "class": "TriggerAuto",
+     "count": 3,
+     "attrs": {
+      "0": "dq_start",
+      "1": 30.0
+     }
+    }
+   ]
+  },
+  {
+   "class": "MultiManager",
+   "flags": [
+    3,
+    1
+   ],
+   "packets": [
+    {
+     "class": "CAttributeHandler",
+     "count": 1,
+     "attrs": {}
+    },
+    {
+     "class": "Base",
+     "count": 1,
+     "attrs": {
+      "0": 1
+     }
+    },
+    {
+     "class": "MultiManager",
+     "count": 19,
+     "attrs": {
+      "0": "dq_started",
+      "1": -1,
+      "3": "dq_ready",
+      "4": 2.0
+     }
+    }
+   ]
+  },
+  {
+   "class": "MultiManager",
+   "flags": [
+    3,
+    1
+   ],
+   "packets": [
+    {
+     "class": "CAttributeHandler",
+     "count": 1,
+     "attrs": {}
+    },
+    {
+     "class": "Base",
+     "count": 1,
+     "attrs": {
+      "0": 1
+     }
+    },
+    {
+     "class": "MultiManager",
+     "count": 19,
+     "attrs": {
+      "0": "dq_restarted",
+      "1": -1,
+      "3": "dq_ready",
+      "4": 2.0
+     }
+    }
+   ]
+  },
+  {
+   "class": "MultiManager",
+   "flags": [
+    3,
+    1
+   ],
+   "packets": [
+    {
+     "class": "CAttributeHandler",
+     "count": 1,
+     "attrs": {}
+    },
+    {
+     "class": "Base",
+     "count": 1,
+     "attrs": {
+      "0": 1
+     }
+    },
+    {
+     "class": "MultiManager",
+     "count": 19,
+     "attrs": {
+      "0": "dq_started",
+      "1": -1,
+      "3": "cp_do_autosave_now",
+      "4": 4.0
+     }
+    }
+   ]
+  },
+  {
+   "class": "UIHudObjective",
+   "flags": [
+    3,
+    1
+   ],
+   "packets": [
+    {
+     "class": "CAttributeHandler",
+     "count": 1,
+     "attrs": {}
+    },
+    {
+     "class": "Base",
+     "count": 1,
+     "attrs": {
+      "0": 1
+     }
+    },
+    {
+     "class": "UIHudObjective",
+     "count": 4,
+     "attrs": {
+      "0": "dq_ready",
+      "1": "dq_reached",
+      "2": "03f4daba",
+      "3": "274c7807"
+     }
+    }
+   ]
+  },
+  {
+   "class": "UIHudMiniMapMarker",
+   "flags": [
+    3,
+    1
+   ],
+   "packets": [
+    {
+     "class": "CAttributeHandler",
+     "count": 1,
+     "attrs": {}
+    },
+    {
+     "class": "Base",
+     "count": 1,
+     "attrs": {
+      "0": 1
+     }
+    },
+    {
+     "class": "CSystemCommands",
+     "count": 5,
+     "attrs": {
+      "1": [
+       [
+        1.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        -500.0,
+        6.599999904632568,
+        -248.0,
+        1.0
+       ]
+      ],
+      "2": 1,
+      "3": 1
+     }
+    },
+    {
+     "class": "UIHudMiniMapMarker",
+     "count": 30,
+     "attrs": {
+      "0": 48,
+      "4": 1,
+      "8": 1,
+      "9": "dq_ready",
+      "11": "dq_reached",
+      "20": 2,
+      "21": "newyork",
+      "23": "882532fd882532fd882532fd882532fd",
+      "24": 1,
+      "27": -1.0,
+      "28": -1.0,
+      "29": 7
+     }
+    }
+   ]
+  },
+  {
+   "class": "TriggerBox",
+   "flags": [
+    3,
+    1
+   ],
+   "packets": [
+    {
+     "class": "CAttributeHandler",
+     "count": 1,
+     "attrs": {}
+    },
+    {
+     "class": "Base",
+     "count": 1,
+     "attrs": {
+      "0": 1
+     }
+    },
+    {
+     "class": "CSystemCommands",
+     "count": 5,
+     "attrs": {
+      "1": [
+       [
+        6.0,
+        0.0,
+        0.0,
+        0.0
+       ],
+       [
+        -0.0,
+        4.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        -0.0,
+        6.0,
+        0.0
+       ],
+       [
+        -500.0,
+        6.599999904632568,
+        -248.0,
+        1.0
+       ]
+      ],
+      "2": 1,
+      "3": 1
+     }
+    },
+    {
+     "class": "Entity",
+     "count": 5,
+     "attrs": {}
+    },
+    {
+     "class": "TriggerBase",
+     "count": 12,
+     "attrs": {
+      "1": "dq_ready",
+      "4": "dq_reached",
+      "6": 1,
+      "10": 0.20000000298023224
+     }
+    },
+    {
+     "class": "TriggerFilter",
+     "count": 3,
+     "attrs": {
+      "0": 6
+     }
+    }
+   ]
+  },
+  {
+   "class": "VariableOperator",
+   "flags": [
+    3,
+    1
+   ],
+   "packets": [
+    {
+     "class": "CAttributeHandler",
+     "count": 1,
+     "attrs": {}
+    },
+    {
+     "class": "Base",
+     "count": 1,
+     "attrs": {
+      "0": 1
+     }
+    },
+    {
+     "class": "VariableOperator",
+     "count": 5,
+     "attrs": {
+      "0": "dq_reached",
+      "2": "77d00001",
+      "3": 2,
+      "4": 1
+     }
+    }
+   ]
+  },
+  {
+   "class": "UIFanfare",
+   "flags": [
+    3,
+    1
+   ],
+   "packets": [
+    {
+     "class": "CAttributeHandler",
+     "count": 1,
+     "attrs": {}
+    },
+    {
+     "class": "Base",
+     "count": 1,
+     "attrs": {
+      "0": 1
+     }
+    },
+    {
+     "class": "UIFanfare",
+     "count": 2,
+     "attrs": {
+      "0": "dq_reached",
+      "1": "995df10b"
+     }
+    }
+   ]
+  },
+  {
+   "class": "MultiManager",
+   "flags": [
+    3,
+    1
+   ],
+   "packets": [
+    {
+     "class": "CAttributeHandler",
+     "count": 1,
+     "attrs": {}
+    },
+    {
+     "class": "Base",
+     "count": 1,
+     "attrs": {
+      "0": 1
+     }
+    },
+    {
+     "class": "MultiManager",
+     "count": 19,
+     "attrs": {
+      "0": "dq_reached",
+      "1": 1,
+      "3": "cp_do_autosave_now",
+      "4": 3.0,
+      "6": 5.0
+     }
+    }
+   ]
+  }
+ ],
+ "strings": {
+  "dq_objective": {
+   "en": "Go to the marked place"
+  },
+  "dq_complete": {
+   "en": "Doctor quest complete"
+  }
+ },
+ "variable": {
+  "name": "dq_done",
+  "hash": "77d00001",
+  "kind": 1,
+  "value": 0
+ }
+}

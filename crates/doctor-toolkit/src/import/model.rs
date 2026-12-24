@@ -22,11 +22,11 @@
 //! cloned and replaced by the glTF images. New materials and textures go into
 //! the target's stream before the mesh, so they load first.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde::Serialize;
 
-use crate::container::ustream::{Storage, StreamLayout};
+use crate::container::ustream::{ResourceHeader, Storage, StreamLayout};
 use crate::create::{
     self, CloneOptions, NewResource, ReferenceChecker, Remap, TYPE_MATERIAL, TYPE_METAMODEL,
     Target as RefTarget, UsedIds,
@@ -36,6 +36,9 @@ use crate::game::{GameAssets, GameInstance, ResourceIndex};
 use crate::hash::crc32;
 use crate::import::collision as new_collision;
 use crate::import::gltf::GltfModel;
+use crate::import::materials::{self, MaterialChoice};
+use crate::import::objects::{self, ObjectReport, Use};
+use crate::import::placement::{self, Placement, Sizes};
 use crate::import::states::{self, StateChoice, StateReport};
 use crate::resource::hkx::collision::{CollisionKind, CollisionSummary};
 use crate::resource::material::{Material, TextureRole};
@@ -80,6 +83,16 @@ pub struct ImportOptions {
     /// entries from those entries (`docs/project.md`), so the build of one
     /// entry does not write into the meshes of another.
     pub keep_copies: Vec<ResourceKey>,
+    /// Which mesh of the game an object of the file is for, before what its
+    /// name says: `(object, tag)`, the tag as in the names
+    /// ([`crate::import::objects`]); `auto` or nothing takes a tag away.
+    pub assign: Vec<(String, String)>,
+    /// Axes, scale and origin of the file's model.
+    pub placement: Placement,
+    /// Materials of the file that are made from scratch with a shader of the
+    /// game, instead of a copy of the replaced model's
+    /// ([`crate::import::materials`]).
+    pub materials: Vec<MaterialChoice>,
 }
 
 /// One part of the import, for the summary.
@@ -105,6 +118,14 @@ pub struct ImportSummary {
     /// import replaces them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub states: Vec<StateReport>,
+    /// The objects of the file and the meshes they are for, when the file
+    /// (or the import) gives some of them a place of their own
+    /// ([`crate::import::objects`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub objects: Vec<ObjectReport>,
+    /// How large the model is next to the game's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sizes: Option<Sizes>,
     /// Draw records of the first mesh.
     pub records: usize,
     pub skeleton: Option<String>,
@@ -123,6 +144,9 @@ pub struct ImportSummary {
     pub retargeted: Vec<String>,
     /// New collision, when asked for.
     pub collision: Option<CollisionSummary>,
+    /// New collision of further states with a model of their own in the file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more_collision: Vec<CollisionSummary>,
     /// Other streams whose copies of the replaced meshes (the same ids) get
     /// the new geometry too, with the new materials and textures they need.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -327,20 +351,35 @@ struct Target {
     resource: usize,
     /// Mesh resources to rebuild and their meshvolatile.
     meshes: Vec<(usize, Option<usize>)>,
+    /// The parts of the file each of `meshes` is built of.
+    parts: Vec<Vec<usize>>,
     /// The states of a metamodel target.
     states: Vec<StateReport>,
-    /// Resources only states that are not replaced use (`ids`).
-    elsewhere: Vec<[u32; 4]>,
+    objects: Vec<ObjectReport>,
+    /// Collision of a metamodel target and the geometry for it.
+    collisions: Vec<CollisionJob>,
     /// What stays as it was.
     warnings: Vec<String>,
+}
+
+/// Collision references of the target that get one new shape.
+struct CollisionJob {
+    refs: Vec<[u32; 4]>,
+    /// The parts of the file the shape is built of.
+    parts: Vec<usize>,
+    /// They are collision objects of the file: the shape is built also when
+    /// the import does not ask for collision.
+    own: bool,
 }
 
 fn find_target(
     game: &GameInstance,
     stream: usize,
     resource: usize,
-    choice: &StateChoice,
+    model: &GltfModel,
+    options: &ImportOptions,
 ) -> Result<Target> {
+    let choice = &options.states.settled(options.new_name.is_some());
     let file = game.open_stream(stream)?;
     let layout = file.layout();
     let header = layout
@@ -349,9 +388,33 @@ fn find_target(
         .ok_or_else(|| Error::InvalidArgument(format!("no resource {resource}")))?
         .header;
     let stream_name = game.streams()[stream].stream_name();
-    let (mut reports, mut elsewhere, mut warnings) = (Vec::new(), Vec::new(), Vec::new());
-    let meshes: Vec<usize> = match header.type_id {
-        TYPE_MESH => vec![resource],
+    let key = |m: usize| ResourceKey::new(&stream_name, &layout.resources[m].header).to_string();
+    let file_objects = objects::of_scene(model, &options.assign);
+    let mut warnings = Vec::new();
+    match header.type_id {
+        TYPE_MESH => {
+            let uses = mesh_uses(&file_objects)?;
+            let parts = parts_with(model, &uses, &Use::Default);
+            if parts.is_empty() {
+                return Err(Error::InvalidArgument(
+                    "the file has only collision objects and objects that are left out, no model"
+                        .into(),
+                ));
+            }
+            Ok(Target {
+                objects: report_objects(&file_objects, &uses, |_| vec![key(resource)]),
+                stream_name: stream_name.clone(),
+                resource,
+                meshes: vec![(
+                    resource,
+                    crate::resource::mesh::volatile_for(layout, resource),
+                )],
+                parts: vec![parts],
+                states: Vec::new(),
+                collisions: Vec::new(),
+                warnings,
+            })
+        }
         TYPE_METAMODEL => {
             let meta = MetaModel::parse(&file.resource_data(resource)?)?;
             let find = |r: usize| {
@@ -362,8 +425,30 @@ fn find_target(
                     .iter()
                     .position(|x| x.header.type_id == TYPE_MESH && x.header.ids == ids)
             };
-            let chosen = states::states(&meta, choice)?;
-            elsewhere = states::only_elsewhere(&meta, &chosen);
+            let mut chosen = states::states(&meta, choice)?;
+            let main = |s: &states::StateMeshes| main_mesh(layout, s, &find);
+            let uses: Vec<(String, Use)> = file_objects
+                .iter()
+                .map(|o| {
+                    let found = objects::resolve(
+                        o.tag.as_deref(),
+                        &o.name,
+                        &chosen,
+                        &|s| s.meshes.iter().map(|&r| find(r)).collect(),
+                        &main,
+                    )?;
+                    Ok((o.name.clone(), found))
+                })
+                .collect::<Result<_>>()?;
+            let mut claimed: Vec<usize> = Vec::new();
+            for (_, u) in &uses {
+                if let Use::Mesh(m) = u
+                    && !claimed.contains(m)
+                {
+                    claimed.push(*m);
+                }
+            }
+            let default_parts = parts_with(model, &uses, &Use::Default);
             let meshes = choose_meshes(
                 &meta,
                 layout,
@@ -371,62 +456,282 @@ fn find_target(
                 choice,
                 &chosen,
                 &find,
+                &claimed,
+                !default_parts.is_empty(),
                 &mut warnings,
             );
-            if meshes.is_empty() {
-                return Err(Error::InvalidArgument(format!(
-                    "metamodel {resource} of {stream_name} has no mesh{} in this stream",
-                    match choice {
-                        StateChoice::Named(_) => format!(" of the state {choice}"),
-                        _ => String::new(),
-                    }
-                )));
+            if meshes.is_empty() && !default_parts.is_empty() {
+                let of = |claimed: bool| match choice {
+                    StateChoice::Named(_) => format!(" of the state {choice}"),
+                    _ if claimed => " of the intact object".to_owned(),
+                    _ => String::new(),
+                };
+                return Err(Error::InvalidArgument(if claimed.is_empty() {
+                    format!(
+                        "metamodel {resource} of {stream_name} has no mesh{} in this stream",
+                        of(false)
+                    )
+                } else {
+                    format!(
+                        "every mesh{} has an object of its own in the file, and {} are for no \
+                         mesh: give them a place (a state after `@` in the name) or leave them \
+                         out (`skip`)",
+                        of(true),
+                        names_with(&uses, &Use::Default).join(", ")
+                    )
+                }));
             }
-            reports = chosen
+            if meshes.is_empty() && claimed.is_empty() {
+                return Err(Error::InvalidArgument(
+                    "the file has only collision objects and objects that are left out, no model"
+                        .into(),
+                ));
+            }
+            // The meshes of the states of the import, then those with
+            // objects of their own.
+            let mut jobs: Vec<(usize, Vec<usize>)> = meshes
+                .into_iter()
+                .map(|m| (m, default_parts.clone()))
+                .collect();
+            for &m in &claimed {
+                jobs.push((m, parts_with(model, &uses, &Use::Mesh(m))));
+            }
+            let replaced = |s: &states::StateMeshes| {
+                s.meshes
+                    .iter()
+                    .filter_map(|&r| find(r))
+                    .any(|m| jobs.iter().any(|j| j.0 == m))
+            };
+            if !claimed.is_empty() {
+                for s in &mut chosen {
+                    s.chosen = replaced(s);
+                }
+            }
+            let reports = chosen
                 .iter()
-                .map(|s| {
-                    let found: Vec<usize> = s.meshes.iter().filter_map(|&r| find(r)).collect();
-                    StateReport {
-                        name: s.name.clone(),
-                        conditions: s.conditions.clone(),
-                        replaced: found.iter().any(|m| meshes.contains(m)),
-                        meshes: found
-                            .iter()
-                            .map(|&m| {
-                                ResourceKey::new(&stream_name, &layout.resources[m].header)
-                                    .to_string()
-                            })
-                            .collect(),
-                    }
+                .map(|s| StateReport {
+                    name: s.name.clone(),
+                    conditions: s.conditions.clone(),
+                    replaced: replaced(s),
+                    meshes: s.meshes.iter().filter_map(|&r| find(r)).map(key).collect(),
                 })
                 .collect();
-            meshes
+            let collisions = collision_jobs(&meta, model, &chosen, &uses, &jobs, &find)?;
+            if collisions.is_empty() && uses.iter().any(|(_, u)| matches!(u, Use::Collision(_))) {
+                warnings.push(
+                    "the file has collision objects, the metamodel has no collision part: they \
+                     are not used"
+                        .into(),
+                );
+            }
+            Ok(Target {
+                objects: report_objects(&file_objects, &uses, |u| match u {
+                    Use::Mesh(m) => vec![key(*m)],
+                    _ => jobs
+                        .iter()
+                        .filter(|j| !claimed.contains(&j.0))
+                        .map(|j| key(j.0))
+                        .collect(),
+                }),
+                stream_name: stream_name.clone(),
+                resource,
+                meshes: jobs
+                    .iter()
+                    .map(|j| (j.0, crate::resource::mesh::volatile_for(layout, j.0)))
+                    .collect(),
+                parts: jobs.into_iter().map(|j| j.1).collect(),
+                states: reports,
+                collisions,
+                warnings,
+            })
         }
-        other => {
-            return Err(Error::InvalidArgument(format!(
-                "resource {resource} of {stream_name} is a {}, not a mesh or metamodel",
-                crate::resource::names::type_tags().display(other)
-            )));
-        }
-    };
-    let meshes = meshes
-        .into_iter()
-        .map(|m| (m, crate::resource::mesh::volatile_for(layout, m)))
-        .collect();
-    Ok(Target {
-        stream_name,
-        resource,
-        meshes,
-        states: reports,
-        elsewhere,
-        warnings,
-    })
+        other => Err(Error::InvalidArgument(format!(
+            "resource {resource} of {stream_name} is a {}, not a mesh or metamodel",
+            crate::resource::names::type_tags().display(other)
+        ))),
+    }
 }
 
-/// The meshes of the stream an import over a metamodel replaces: the main
-/// mesh (the one with the most data) of every chosen state; with
-/// [`StateChoice::All`], and for a metamodel whose states draw no mesh, every
-/// mesh it refers to. `warnings` says which stay and how to replace them.
+/// What the objects of a file are for over a single mesh: the mesh, unless
+/// they are collision or left out.
+fn mesh_uses(file_objects: &[objects::FileObject]) -> Result<Vec<(String, Use)>> {
+    let mut models: Vec<&str> = Vec::new();
+    let uses = file_objects
+        .iter()
+        .map(|o| {
+            let tag = o.tag.as_deref().unwrap_or("");
+            let used = if tag.eq_ignore_ascii_case(objects::SKIP) {
+                Use::Skip
+            } else if tag.to_ascii_lowercase().ends_with(objects::COLLISION) {
+                Use::Collision(None)
+            } else {
+                if !models.contains(&tag) {
+                    models.push(tag);
+                }
+                Use::Default
+            };
+            (o.name.clone(), used)
+        })
+        .collect();
+    if models.len() > 1 {
+        return Err(Error::InvalidArgument(format!(
+            "the file has objects for several models of an object ({}), and the target is one \
+             mesh: import over the metamodel, or leave out all but one of them (`skip`)",
+            models
+                .iter()
+                .map(|m| if m.is_empty() { "no state named" } else { m })
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
+    Ok(uses)
+}
+
+/// The parts of the objects with this use.
+fn parts_with(model: &GltfModel, uses: &[(String, Use)], wanted: &Use) -> Vec<usize> {
+    model
+        .parts
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| uses.iter().any(|(o, u)| *o == p.object && u == wanted))
+        .map(|(i, _)| i)
+        .collect()
+}
+
+fn names_with(uses: &[(String, Use)], wanted: &Use) -> Vec<String> {
+    uses.iter()
+        .filter(|(_, u)| u == wanted)
+        .map(|(o, _)| format!("`{o}`"))
+        .collect()
+}
+
+/// The objects with their meshes, when any has a place of its own.
+fn report_objects(
+    file_objects: &[objects::FileObject],
+    uses: &[(String, Use)],
+    meshes: impl Fn(&Use) -> Vec<String>,
+) -> Vec<ObjectReport> {
+    if file_objects.iter().all(|o| o.tag.is_none()) {
+        return Vec::new();
+    }
+    file_objects
+        .iter()
+        .zip(uses)
+        .map(|(o, (_, u))| {
+            let drawn = matches!(u, Use::Default | Use::Mesh(_));
+            ObjectReport {
+                object: o.name.clone(),
+                tag: o.tag.clone(),
+                meshes: if drawn { meshes(u) } else { Vec::new() },
+                collision: matches!(u, Use::Collision(_)),
+            }
+        })
+        .collect()
+}
+
+/// The collision of the states the import replaces, by the geometry it is
+/// built of: the collision objects of the file for the state, else the
+/// objects it draws. What only other states use stays.
+fn collision_jobs(
+    meta: &MetaModel,
+    model: &GltfModel,
+    states: &[states::StateMeshes],
+    uses: &[(String, Use)],
+    jobs: &[(usize, Vec<usize>)],
+    find: &impl Fn(usize) -> Option<usize>,
+) -> Result<Vec<CollisionJob>> {
+    let mut refs: Vec<[u32; 4]> = Vec::new();
+    for r in &meta.resources {
+        if matches!(
+            r.type_id.0,
+            crate::resource::hkx::TYPE_HKX | crate::resource::hkx::TYPE_HKX_REFERENCE
+        ) && !refs.contains(&r.ids.map(|h| h.0))
+        {
+            refs.push(r.ids.map(|h| h.0));
+        }
+    }
+    let elsewhere = states::only_elsewhere(meta, states);
+    if refs.iter().any(|r| !elsewhere.contains(r)) {
+        refs.retain(|r| !elsewhere.contains(r));
+    }
+    let drawn = |s: &states::StateMeshes| -> Vec<usize> {
+        let mut parts: Vec<usize> = s
+            .meshes
+            .iter()
+            .filter_map(|&r| find(r))
+            .filter_map(|m| jobs.iter().find(|j| j.0 == m))
+            .flat_map(|j| j.1.iter().copied())
+            .collect();
+        parts.sort_unstable();
+        parts.dedup();
+        parts
+    };
+    let default = parts_with(model, uses, &Use::Default);
+    let general = parts_with(model, uses, &Use::Collision(None));
+    let mut out: Vec<CollisionJob> = Vec::new();
+    for r in refs {
+        let mut owners: Vec<&states::StateMeshes> = states
+            .iter()
+            .filter(|s| s.chosen && s.collisions.contains(&r))
+            .collect();
+        owners.sort_by_key(|s| !s.intact);
+        let own = owners
+            .iter()
+            .map(|s| parts_with(model, uses, &Use::Collision(Some(s.name.clone()))))
+            .find(|p| !p.is_empty());
+        let owner = owners.first();
+        let shown = owner.map_or_else(
+            || {
+                if default.is_empty() {
+                    jobs.first().map(|j| j.1.clone()).unwrap_or_default()
+                } else {
+                    default.clone()
+                }
+            },
+            |s| drawn(s),
+        );
+        let is_main = owner.is_none_or(|s| s.intact || (!default.is_empty() && shown == default));
+        let (parts, own) = match own {
+            Some(parts) => (parts, true),
+            None if is_main && !general.is_empty() => (general.clone(), true),
+            None => (shown, false),
+        };
+        match out.iter_mut().find(|j| j.parts == parts) {
+            Some(job) => job.refs.push(r),
+            None => out.push(CollisionJob {
+                refs: vec![r],
+                parts,
+                own,
+            }),
+        }
+    }
+    Ok(out)
+}
+
+/// The mesh of a state with the most data, the first of equals.
+fn main_mesh(
+    layout: &StreamLayout,
+    state: &states::StateMeshes,
+    find: &impl Fn(usize) -> Option<usize>,
+) -> Option<usize> {
+    let size = |m: usize| u64::from(layout.resources[m].header.data_size);
+    state
+        .meshes
+        .iter()
+        .filter_map(|&r| find(r))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .max_by_key(|&m| size(m) + crate::resource::mesh::volatile_for(layout, m).map_or(0, size))
+}
+
+/// The meshes of the stream that objects without a place of their own
+/// replace: the main mesh (the one with the most data) of every chosen state;
+/// with [`StateChoice::All`], and for a metamodel whose states draw no mesh,
+/// every mesh it refers to. Meshes in `claimed` have objects of their own in
+/// the file; without objects for the rest (`rest`) nothing is chosen.
+/// `warnings` says which meshes stay and how to replace them.
+#[allow(clippy::too_many_arguments)]
 fn choose_meshes(
     meta: &MetaModel,
     layout: &StreamLayout,
@@ -434,22 +739,29 @@ fn choose_meshes(
     choice: &StateChoice,
     states: &[states::StateMeshes],
     find: &impl Fn(usize) -> Option<usize>,
+    claimed: &[usize],
+    rest: bool,
     warnings: &mut Vec<String>,
 ) -> Vec<usize> {
     let mut out: Vec<usize> = Vec::new();
-    if *choice == StateChoice::All || states.is_empty() {
+    let key = |m: usize| ResourceKey::new(stream, &layout.resources[m].header).to_string();
+    let found = |s: &states::StateMeshes| -> Vec<usize> {
+        s.meshes.iter().filter_map(|&r| find(r)).collect()
+    };
+    if rest && (*choice == StateChoice::All || states.is_empty()) {
         for (i, r) in meta.resources.iter().enumerate() {
             if r.type_id.0 == TYPE_MESH
                 && let Some(m) = find(i)
                 && !out.contains(&m)
+                && !claimed.contains(&m)
             {
                 out.push(m);
             }
         }
-        let others: Vec<String> = states::states(meta, &StateChoice::Intact)
-            .unwrap_or_default()
+        let others: Vec<String> = states
             .iter()
-            .filter(|s| !s.chosen)
+            .filter(|s| !s.intact)
+            .filter(|s| claimed.is_empty() || found(s).iter().any(|m| out.contains(m)))
             .map(state_label)
             .collect();
         if !others.is_empty() {
@@ -461,32 +773,26 @@ fn choose_meshes(
         }
         return out;
     }
-    let size = |m: usize| layout.resources[m].header.data_size;
-    let volatile = |m: usize| crate::resource::mesh::volatile_for(layout, m).map_or(0, size);
-    let key = |m: usize| ResourceKey::new(stream, &layout.resources[m].header).to_string();
-    let found = |s: &states::StateMeshes| -> Vec<usize> {
-        s.meshes.iter().filter_map(|&r| find(r)).collect()
-    };
-    for state in states.iter().filter(|s| s.chosen) {
-        // The first of equals.
-        let main = found(state)
-            .into_iter()
-            .rev()
-            .max_by_key(|&m| u64::from(size(m)) + u64::from(volatile(m)));
-        if let Some(m) = main
-            && !out.contains(&m)
-        {
-            out.push(m);
+    if rest {
+        for state in states.iter().filter(|s| s.chosen) {
+            if let Some(m) = main_mesh(layout, state, find)
+                && !out.contains(&m)
+                && !claimed.contains(&m)
+            {
+                out.push(m);
+            }
         }
     }
     let mut besides: Vec<usize> = Vec::new();
     let mut others: Vec<String> = Vec::new();
     for state in states {
-        let left: Vec<usize> = found(state)
-            .into_iter()
-            .filter(|m| !out.contains(m))
+        let all = found(state);
+        let left: Vec<usize> = all
+            .iter()
+            .copied()
+            .filter(|m| !out.contains(m) && !claimed.contains(m))
             .collect();
-        if state.chosen {
+        if left.len() < all.len() {
             for m in left {
                 if !besides.contains(&m) {
                     besides.push(m);
@@ -515,16 +821,23 @@ fn choose_meshes(
         if more > 0 {
             others.push(format!("{more} more"));
         }
-        warnings.push(format!(
-            "only the {} model is replaced; other states of the metamodel keep theirs: {}. \
-             Import over a mesh of the list to change it, or choose the states (their names, or \
-             `all` to give every state this model)",
-            match choice {
-                StateChoice::Named(names) => names.join(", "),
-                _ => "intact".to_owned(),
-            },
-            others.join("; ")
-        ));
+        let others = others.join("; ");
+        warnings.push(if claimed.is_empty() {
+            format!(
+                "only the {} model is replaced; other states of the metamodel keep theirs: \
+                 {others}. Import over a mesh of the list to change it, or choose the states \
+                 (their names, or `all` to give every state this model)",
+                match choice {
+                    StateChoice::Named(names) => names.join(", "),
+                    _ => "intact".to_owned(),
+                },
+            )
+        } else {
+            format!(
+                "the file has no object for these states, they keep the game's model: {others}. \
+                 An object named with `@` and the state replaces it"
+            )
+        });
     }
     out
 }
@@ -556,12 +869,10 @@ pub fn plan(
             "the model file has no triangle meshes".into(),
         ));
     }
-    let target = find_target(
-        game,
-        stream,
-        resource,
-        &options.states.settled(options.new_name.is_some()),
-    )?;
+    let target = find_target(game, stream, resource, model, options)?;
+    // The first mesh a part of the file is in; `None` for collision and what is
+    // left out.
+    let mesh_of = |part: usize| target.parts.iter().position(|p| p.contains(&part));
     let file = game.open_stream(stream)?;
     let layout = file.layout();
     let key_of = |i: usize| ResourceKey::new(&target.stream_name, &layout.resources[i].header);
@@ -588,6 +899,7 @@ pub fn plan(
         .into(),
         warnings: [&model.warnings[..], &target.warnings[..]].concat(),
         states: target.states.clone(),
+        objects: target.objects.clone(),
         ..Default::default()
     };
     if !options.retarget.is_empty() && options.new_name.is_none() {
@@ -599,18 +911,70 @@ pub fn plan(
 
     // Current data of the target meshes.
     let mut templates = Vec::new();
-    for &(mesh, volatile) in &target.meshes {
+    // The box of the mesh the first part goes to.
+    let main = (0..model.parts.len()).find_map(mesh_of).unwrap_or(0);
+    let mut old_box = ([0.0; 3], [0.0; 3]);
+    for (n, &(mesh, volatile)) in target.meshes.iter().enumerate() {
         let data = workspace.current_data(game, stream, mesh)?;
         let vol = match volatile {
             Some(v) => workspace.current_data(game, stream, v)?,
             None => Vec::new(),
         };
+        if n == main {
+            // Next to the model of the game, not to an earlier import: a
+            // second import would otherwise line up with the first one.
+            let of_game = |i: usize, now: &[u8]| -> Result<Vec<u8>> {
+                let original = workspace.original_data(&key_of(i))?;
+                Ok(original
+                    .filter(|d| !d.is_empty())
+                    .unwrap_or_else(|| now.to_vec()))
+            };
+            let vol = match volatile {
+                Some(v) => of_game(v, &vol)?,
+                None => Vec::new(),
+            };
+            let read = Model::parse(&of_game(mesh, &data)?, &vol)?;
+            old_box = (read.aabb_min, read.aabb_max);
+        }
         templates.push(MeshImage::parse(&data, &vol)?);
     }
     let first_template = &templates[0];
+    let placed;
+    let model = if options.placement.is_default() {
+        model
+    } else {
+        let mut moved = model.clone();
+        options
+            .placement
+            .apply(&mut moved, |i| mesh_of(i).is_some(), Some(old_box))?;
+        placed = moved;
+        &placed
+    };
+    if let Some(new_box) = placement::bounds(&model.parts, |i| mesh_of(i) == Some(main)) {
+        let sizes = Sizes::of(new_box, old_box);
+        // A new set may well be another thing than the one it is cloned from.
+        if options.new_name.is_none() || sizes.suggested_scale.is_some() {
+            summary.warnings.extend(sizes.warning());
+        }
+        summary.sizes = Some(sizes);
+    }
 
     // Skeleton.
-    let mut parts: Vec<PartGeometry> = model.parts.iter().map(|p| p.geometry.clone()).collect();
+    let mut parts: Vec<PartGeometry> = model
+        .parts
+        .iter()
+        .enumerate()
+        .map(|(i, p)| PartGeometry {
+            // Collision and objects that are left out need no bones.
+            skin: p.geometry.skin.clone().filter(|_| mesh_of(i).is_some()),
+            name: if objects::tag_of(&p.geometry.name).is_some() {
+                objects::untagged(&p.geometry.name)
+            } else {
+                p.geometry.name.clone()
+            },
+            ..p.geometry.clone()
+        })
+        .collect();
     let skinned = parts.iter().any(|p| p.skin.is_some());
     let mut skeleton_hashes = None;
     if skinned {
@@ -619,11 +983,32 @@ pub fn plan(
     }
 
     // Materials.
-    let template_materials = material_counts(first_template);
     let mut materials: Vec<Option<(u32, bool, String)>> = vec![None; model.materials.len() + 1];
     let mut additions: Vec<NewResource> = Vec::new();
     let mut updates: Vec<(ResourceKey, Option<Vec<u8>>)> = Vec::new();
     let mut base_of: HashMap<u32, u32> = HashMap::new();
+    let mut formats: HashMap<u32, (Option<u8>, u32)> = HashMap::new();
+    let mut package: Option<(String, u32)> = None;
+    for choice in &options.materials {
+        choice.check()?;
+        if !choice.material.is_empty()
+            && !model
+                .materials
+                .iter()
+                .any(|m| m.name.eq_ignore_ascii_case(&choice.material))
+        {
+            return Err(Error::InvalidArgument(format!(
+                "the file has no material `{}`; it has {}",
+                choice.material,
+                model
+                    .materials
+                    .iter()
+                    .map(|m| format!("`{}`", m.name))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )));
+        }
+    }
     let mut checker = ReferenceChecker::new(game)?;
     let seed = format!(
         "{}:{}:{}",
@@ -631,12 +1016,54 @@ pub fn plan(
         options.new_name.as_deref().unwrap_or(""),
         model.name
     );
-    for part in &model.parts {
+    // A new set takes nothing from the model it is made after.
+    let current: HashSet<u32> = templates
+        .iter()
+        .filter(|_| options.new_name.is_none())
+        .flat_map(material_counts)
+        .collect();
+    for (i, part) in model.parts.iter().enumerate() {
         let slot = part.material.map_or(model.materials.len(), |m| m);
+        // The materials of the mesh the part is for.
+        let Some(own) = mesh_of(i) else {
+            continue;
+        };
         if materials[slot].is_some() {
             continue;
         }
+        let template_materials = material_counts(&templates[own]);
         let gltf_material = part.material.and_then(|m| model.materials.get(m));
+        let name = gltf_material.map_or("", |m| m.name.as_str());
+        if let Some(choice) = materials::choice_for(&options.materials, name) {
+            let package = match &package {
+                Some(p) => p,
+                None => package.insert(materials::package_of(game, stream)?),
+            };
+            let made = materials::make(
+                gltf_material,
+                choice,
+                model
+                    .parts
+                    .iter()
+                    .any(|p| p.material == part.material && p.geometry.skin.is_some()),
+                &mut materials::Output {
+                    workspace,
+                    assets,
+                    used: &mut used,
+                    current: &current,
+                    package: package.clone(),
+                    seed: &format!("{seed}:{slot}"),
+                    additions: &mut additions,
+                    updates: &mut updates,
+                    summary: &mut summary,
+                },
+            )?;
+            // The record of the template the part takes its other fields from.
+            base_of.insert(made.hash, template_materials.first().copied().unwrap_or(0));
+            formats.insert(made.hash, made.format);
+            materials[slot] = Some((made.hash, true, made.label));
+            continue;
+        }
         let resolved = resolve_material(
             game,
             workspace,
@@ -656,14 +1083,17 @@ pub fn plan(
     }
     for (part, geometry) in model.parts.iter().zip(parts.iter_mut()) {
         let slot = part.material.map_or(model.materials.len(), |m| m);
-        geometry.material_hash = materials[slot].as_ref().expect("resolved above").0;
+        if let Some((hash, ..)) = &materials[slot] {
+            geometry.material_hash = *hash;
+        }
     }
 
     // Meshes.
     let mut built = Vec::new();
-    for template in &templates {
+    for (template, chosen) in templates.iter().zip(&target.parts) {
+        let chosen: Vec<PartGeometry> = chosen.iter().map(|&i| parts[i].clone()).collect();
         let (image, warnings) = mesh_build::build(
-            &parts,
+            &chosen,
             &BuildOptions {
                 name: options
                     .new_name
@@ -674,6 +1104,7 @@ pub fn plan(
                 // Template records are found by the material a new one was cloned from.
                 template_materials: base_of.clone(),
                 format: options.format,
+                material_formats: formats.clone(),
             },
         )?;
         for w in warnings {
@@ -685,10 +1116,12 @@ pub fn plan(
     }
     let first = built[0].clone();
     summary.records = first.records.len();
-    for (part, geometry) in model.parts.iter().zip(&parts) {
+    for (i, (part, geometry)) in model.parts.iter().zip(&parts).enumerate() {
         let slot = part.material.map_or(model.materials.len(), |m| m);
-        let (_, new, name) = materials[slot].clone().expect("resolved above");
-        let kind = first
+        let (Some(own), Some((_, new, name))) = (mesh_of(i), materials[slot].clone()) else {
+            continue;
+        };
+        let kind = built[own]
             .records
             .iter()
             .find(|r| r.name == geometry.name)
@@ -751,41 +1184,44 @@ pub fn plan(
                 }
                 summary.meshes.push(key_of(*mesh).to_string());
             }
-            if let Some(kind) = options.collision {
+            let mut collision = None;
+            if wants_collision(&target, options) {
                 if layout.resources[target.resource].header.type_id == TYPE_METAMODEL {
-                    let data = workspace.current_data(game, stream, target.resource)?;
-                    let material = new_collision::current_material(game, workspace, stream, &data);
-                    let new = new_collision::attach(
-                        &data,
-                        &new_collision::mesh_from_gltf(model),
-                        kind,
-                        material,
+                    let old = workspace.current_data(game, stream, target.resource)?;
+                    let (metamodel, shapes) = new_collisions(
+                        game,
+                        workspace,
+                        stream,
+                        &target,
+                        model,
+                        options,
+                        old.clone(),
                         &mut used,
-                        &format!("{seed}:collision"),
-                        &target.elsewhere,
+                        &seed,
+                        &mut summary,
                     )?;
                     edits.push(ResourceEdit {
                         index: target.resource,
-                        data: new.metamodel,
+                        data: metamodel.clone(),
                         storage: StorageChoice::Keep,
                     });
-                    new_edits.insert(
-                        0,
-                        new_edit(
-                            &target.stream_name,
-                            &new.resource,
-                            // Right before the metamodel; after it when the
-                            // metamodel is itself an addition.
-                            match workspace
-                                .change(&key_of(target.resource))
-                                .and_then(|c| c.added.as_ref())
-                            {
-                                Some(added) => added.before.clone(),
-                                None => Some(key_of(target.resource)),
-                            },
-                        ),
-                    );
-                    summary.collision = Some(new.summary);
+                    // Right before the metamodel; after it when the
+                    // metamodel is itself an addition.
+                    let before = match workspace
+                        .change(&key_of(target.resource))
+                        .and_then(|c| c.added.as_ref())
+                    {
+                        Some(added) => added.before.clone(),
+                        None => Some(key_of(target.resource)),
+                    };
+                    for shape in shapes.iter().rev() {
+                        new_edits.insert(0, new_edit(&target.stream_name, shape, before.clone()));
+                    }
+                    collision = Some(CopiedCollision {
+                        old,
+                        metamodel,
+                        shapes,
+                    });
                 } else {
                     summary
                         .warnings
@@ -798,6 +1234,7 @@ pub fn plan(
                     layout,
                     built: &built,
                     additions: &additions,
+                    collision,
                     kept: &options.keep_copies,
                 };
                 copies.plan(
@@ -856,29 +1293,27 @@ pub fn plan(
             }
             let last = clones.iter().filter_map(|c| c.source).max().unwrap_or(0);
             let before = place_from(last + 1);
-            if let Some(kind) = options.collision {
+            if wants_collision(&target, options) {
                 match clones.iter_mut().find(|c| {
                     c.source == Some(target.resource) && c.header.type_id == TYPE_METAMODEL
                 }) {
                     Some(clone) => {
-                        let material =
-                            new_collision::current_material(game, workspace, stream, &clone.data);
-                        let new = new_collision::attach(
-                            &clone.data,
-                            &new_collision::mesh_from_gltf(model),
-                            kind,
-                            material,
+                        let (metamodel, shapes) = new_collisions(
+                            game,
+                            workspace,
+                            stream,
+                            &target,
+                            model,
+                            options,
+                            std::mem::take(&mut clone.data),
                             &mut used,
-                            &format!("{seed}:collision"),
-                            &target.elsewhere,
+                            &seed,
+                            &mut summary,
                         )?;
-                        clone.data = new.metamodel;
-                        new_edits.push(new_edit(
-                            &target.stream_name,
-                            &new.resource,
-                            before.clone(),
-                        ));
-                        summary.collision = Some(new.summary);
+                        clone.data = metamodel;
+                        for shape in &shapes {
+                            new_edits.push(new_edit(&target.stream_name, shape, before.clone()));
+                        }
                     }
                     None => summary
                         .warnings
@@ -1004,6 +1439,66 @@ pub fn plan(
         context,
         stream: target.stream_name,
     })
+}
+
+/// Whether the import builds collision: it was asked to, or the file has
+/// collision objects for a target with collision.
+fn wants_collision(target: &Target, options: &ImportOptions) -> bool {
+    options.collision.is_some() || target.collisions.iter().any(|j| j.own)
+}
+
+/// Builds the new collision of the target ([`Target::collisions`]) and points
+/// `metamodel` at it. Returns the metamodel and the new `hkx` resources.
+#[allow(clippy::too_many_arguments)]
+fn new_collisions(
+    game: &GameInstance,
+    workspace: &Workspace,
+    stream: usize,
+    target: &Target,
+    model: &GltfModel,
+    options: &ImportOptions,
+    mut metamodel: Vec<u8>,
+    used: &mut UsedIds,
+    seed: &str,
+    summary: &mut ImportSummary,
+) -> Result<(Vec<u8>, Vec<NewResource>)> {
+    if target.collisions.is_empty() {
+        return Err(new_collision::no_collision_part());
+    }
+    let mut shapes = Vec::new();
+    for job in &target.collisions {
+        let kind = match options.collision {
+            Some(kind) => kind,
+            None if job.own => CollisionKind::Parts,
+            None => continue,
+        };
+        let seed = match shapes.len() {
+            0 => format!("{seed}:collision"),
+            n => format!("{seed}:collision{n}"),
+        };
+        let mut mesh = new_collision::mesh_from_parts(model, &job.parts);
+        if !job.own {
+            // The model itself, however many objects it is of: it is cut
+            // into pieces where it is not convex.
+            mesh.pieces.clear();
+        }
+        let new = new_collision::attach_to(
+            &metamodel,
+            &mesh,
+            kind,
+            new_collision::material_of(game, workspace, stream, &job.refs),
+            used,
+            &seed,
+            &job.refs,
+        )?;
+        metamodel = new.metamodel;
+        shapes.push(new.resource);
+        match &mut summary.collision {
+            None => summary.collision = Some(new.summary),
+            Some(_) => summary.more_collision.push(new.summary),
+        }
+    }
+    Ok((metamodel, shapes))
 }
 
 impl ImportPlan {
@@ -1216,6 +1711,7 @@ pub fn rebuild_added(
             template: Some(&template),
             template_materials: HashMap::new(),
             format: None,
+            material_formats: HashMap::new(),
         },
     )?;
     for w in warnings {
@@ -1242,6 +1738,14 @@ const WEIGHT_WARNING: &str = "the import makes ";
 
 /// A warning when an import adds `grown` bytes to a stream of `weight`
 /// bytes and that is both more than 1 MiB and more than half of the stream:
+/// New collision of a metamodel, for its copies in other streams.
+struct CopiedCollision {
+    /// The metamodel before.
+    old: Vec<u8>,
+    metamodel: Vec<u8>,
+    shapes: Vec<NewResource>,
+}
+
 /// The copies of a replaced model in other streams.
 ///
 /// A mesh of the game is often in several streams under the same ids: a
@@ -1252,12 +1756,14 @@ const WEIGHT_WARNING: &str = "the import makes ";
 /// loaded — the editor shows it, the game in most places not. Every copy
 /// gets the new mesh, and its stream the new materials and textures (unless
 /// it has them or a stream loaded with it provides them), before its first
-/// replaced mesh like in the target's stream.
+/// replaced mesh like in the target's stream. New collision goes to every
+/// copy of the metamodel in the same way.
 struct Copies<'a> {
     target: &'a Target,
     layout: &'a StreamLayout,
     built: &'a [MeshImage],
     additions: &'a [NewResource],
+    collision: Option<CopiedCollision>,
     /// Copies left as they are ([`ImportOptions::keep_copies`]).
     kept: &'a [ResourceKey],
 }
@@ -1282,10 +1788,16 @@ impl Copies<'_> {
             .iter()
             .map(|m| self.layout.resources[m.0].header.ids)
             .collect();
+        let metamodel = self.layout.resources[self.target.resource].header;
+        let is_metamodel =
+            |h: &ResourceHeader| h.type_id == metamodel.type_id && h.ids == metamodel.ids;
         let streams: std::collections::BTreeSet<usize> = index
             .entries
             .iter()
-            .filter(|e| e.header.type_id == TYPE_MESH && ids.contains(&e.header.ids))
+            .filter(|e| {
+                e.header.type_id == TYPE_MESH && ids.contains(&e.header.ids)
+                    || self.collision.is_some() && is_metamodel(&e.header)
+            })
             .map(|e| e.stream as usize)
             .filter(|&s| s != stream)
             .collect();
@@ -1352,7 +1864,35 @@ impl Copies<'_> {
                 }
                 first = Some(first.map_or(mesh, |f| f.min(mesh)));
             }
-            let Some(first) = first else { continue };
+            if let Some(new) = &self.collision
+                && let Some(at) = layout
+                    .resources
+                    .iter()
+                    .position(|r| is_metamodel(&r.header))
+                && !self.kept.contains(&key_of(at))
+            {
+                if workspace.current_data(game, s, at)? == new.old {
+                    stream_edits.push(ResourceEdit {
+                        index: at,
+                        data: new.metamodel.clone(),
+                        storage: StorageChoice::Keep,
+                    });
+                    for shape in &new.shapes {
+                        new_edits.push(new_edit(&name, shape, place_from(at)));
+                    }
+                } else {
+                    summary.warnings.push(format!(
+                        "{name}: its copy of the metamodel is another one and keeps its collision"
+                    ));
+                }
+            }
+            let Some(first) = first else {
+                if !stream_edits.is_empty() {
+                    edits.push((s, stream_edits));
+                    summary.copies.push(name);
+                }
+                continue;
+            };
             let before = place_from(first);
             for addition in self.additions {
                 let header = addition.header;
@@ -2017,12 +2557,12 @@ impl Picture {
 }
 
 /// Whether a picture has pixels that are not solid.
-fn see_through(rgba: &[u8]) -> bool {
+pub(super) fn see_through(rgba: &[u8]) -> bool {
     rgba.chunks_exact(4).any(|p| p[3] < 250)
 }
 
 /// A picture of one colour (RGB linear, as in a scene).
-fn plain_picture(color: [f32; 4]) -> (usize, usize, Vec<u8>) {
+pub(super) fn plain_picture(color: [f32; 4]) -> (usize, usize, Vec<u8>) {
     let srgb = |c: f32| {
         let c = c.clamp(0.0, 1.0);
         let c = if c <= 0.003_130_8 {
@@ -2039,7 +2579,7 @@ fn plain_picture(color: [f32; 4]) -> (usize, usize, Vec<u8>) {
 
 /// Brings a picture to a size the game can take: at most 2048 pixels a side,
 /// powers of two ([`texture::fitted_size`]).
-fn fit_picture(
+pub(super) fn fit_picture(
     picture: &mut (usize, usize, Vec<u8>),
     header: &tg4::Tg4Header,
     name: &str,
@@ -2063,7 +2603,10 @@ fn fit_picture(
 
 /// A material the workspace added (a clone made by an import) with name
 /// hash `hash`: its key, the material and its data.
-fn added_material(workspace: &Workspace, hash: u32) -> Option<(ResourceKey, Material, Vec<u8>)> {
+pub(super) fn added_material(
+    workspace: &Workspace,
+    hash: u32,
+) -> Option<(ResourceKey, Material, Vec<u8>)> {
     workspace
         .changes()
         .filter(|c| c.is_added() && c.key.type_id == TYPE_MATERIAL)
@@ -2078,14 +2621,14 @@ fn added_material(workspace: &Workspace, hash: u32) -> Option<(ResourceKey, Mate
 }
 
 /// [`added_texture`].
-struct AddedTexture {
-    header_key: ResourceKey,
-    data_key: ResourceKey,
-    texture: Texture,
+pub(super) struct AddedTexture {
+    pub header_key: ResourceKey,
+    pub data_key: ResourceKey,
+    pub texture: Texture,
 }
 
 /// A texture the workspace added with name hash `hash`.
-fn added_texture(workspace: &Workspace, hash: u32) -> Option<AddedTexture> {
+pub(super) fn added_texture(workspace: &Workspace, hash: u32) -> Option<AddedTexture> {
     let header = workspace
         .changes()
         .find(|c| c.is_added() && c.key.type_id == TYPE_TG4H && c.key.ids[3] == hash)?;

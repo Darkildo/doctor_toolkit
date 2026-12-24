@@ -42,6 +42,33 @@ pub const BREAKING_ATTRIBUTES: &[(&str, &str)] = &[
 /// states have (0 or 128); other bits (1, 64, 256) come only with them.
 const PLAIN_THROWABLE_FLAGS: i32 = 128;
 
+/// What the game itself has against the rule: class, metamodel and what sets
+/// the object up to break, of 21 objects (6, 14 and 1) of the 30 746 that
+/// show a model (`tests/corpus/release.rs`). Why the game bears them is not
+/// known, so only these very combinations are let through.
+const GAME_EXCEPTIONS: &[(&str, u32, &str)] = &[
+    (
+        "RewardDestructible",
+        0x162e_0554,
+        "Destructible.CMD_SetTargetingOffset",
+    ),
+    (
+        "RewardDestructible",
+        0x162e_0554,
+        "Destructible.CMD_SetThrowableFlags=256",
+    ),
+    (
+        "TrafficLight",
+        0x5b1f_8368,
+        "Destructible.CMD_SetThrowableFlags=32",
+    ),
+    (
+        "TrafficLight",
+        0x7554_54b1,
+        "Destructible.CMD_SetThrowableFlags=32",
+    ),
+];
+
 /// Why object `object` of `group` must not show `model`, or `None` when it may.
 pub fn model_problem(group: &SimGroup, object: usize, model: &MetaModel) -> Option<String> {
     let o = group.objects.get(object)?;
@@ -73,6 +100,8 @@ pub fn model_problem(group: &SimGroup, object: usize, model: &MetaModel) -> Opti
             }
         }
     }
+    let class = o.class_name().unwrap_or("");
+    reasons.retain(|r| !GAME_EXCEPTIONS.contains(&(class, model.ids[3], r.as_str())));
     if reasons.is_empty() {
         return None;
     }

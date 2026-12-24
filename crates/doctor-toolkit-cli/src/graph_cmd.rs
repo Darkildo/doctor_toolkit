@@ -1,5 +1,5 @@
 //! Navigation graph commands: `graph-info`, `graph-export`, `graph-import`,
-//! `graph-edit`.
+//! `graph-edit`, `graph-roads`.
 
 use std::path::PathBuf;
 
@@ -8,6 +8,8 @@ use clap::Args;
 
 use doctor_toolkit::game::{GameInstance, StreamFile};
 use doctor_toolkit::level::navgraph::{GraphRef, SavedGraph, import_graph, save_graph};
+use doctor_toolkit::level::roads;
+use doctor_toolkit::resource::graph::road::RoadPlan;
 use doctor_toolkit::resource::graph::{
     Graph, Neighbourhood, TYPE_GRAPH, flag_names, graph_flags, link_flags,
 };
@@ -106,6 +108,20 @@ pub struct EditArgs {
     /// Build the R-tree again
     #[arg(long)]
     pub rebuild_rtree: bool,
+    #[command(flatten)]
+    pub mode: EditMode,
+}
+
+#[derive(Args)]
+pub struct RoadsArgs {
+    pub game_dir: PathBuf,
+    /// The stream the graph goes into: one loaded together with the ground
+    /// under the roads; of the game or made with `add-stream`
+    pub stream: String,
+    /// JSON file with the roads (see docs/formats/navigation-graph.md, 5.2):
+    /// `{"roads": [{"points": [[x, y, z], …], "lanes": 1}], "connect":
+    /// [{"point": [x, y, z], "graph": "gf2/…:graph:…"}]}`
+    pub input: PathBuf,
     #[command(flatten)]
     pub mode: EditMode,
 }
@@ -424,4 +440,28 @@ pub fn edit(args: &EditArgs) -> Result<()> {
     out!("{label}");
     tell_others(&saved);
     workspace_cmd::finish_edit(&game, &mut ws, &args.mode, saved.streams)
+}
+
+/// `graph-roads`.
+pub fn roads(args: &RoadsArgs) -> Result<()> {
+    let text = std::fs::read_to_string(&args.input)
+        .with_context(|| format!("reading {}", args.input.display()))?;
+    let plan: RoadPlan = serde_json::from_str(&text)
+        .with_context(|| format!("{} is not a plan of roads", args.input.display()))?;
+    let game = GameInstance::open(&args.game_dir)?;
+    let mut ws = workspace_cmd::open_for_edit(&game, &args.mode)?;
+    // A new stream of the workspace is a stream like the others.
+    let game = ws.stage(&game)?;
+    let (index, _) = game.build_index(|_| {});
+    let added = roads::add_roads(&game, &index, &mut ws, &args.stream, &plan)?;
+    out!(
+        "added {}: {} node(s), {} link(s)",
+        added.key,
+        added.nodes,
+        added.links
+    );
+    for (own, key, node, length) in &added.connections {
+        out!("  node {own} ↔ node {node} of {key}, {length:.1} m");
+    }
+    workspace_cmd::finish_edit(&game, &mut ws, &args.mode, added.streams)
 }

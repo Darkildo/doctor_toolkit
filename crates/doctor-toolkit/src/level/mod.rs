@@ -18,13 +18,16 @@ pub mod catalog;
 pub mod collision;
 pub mod compat;
 pub mod copy_zone;
+pub mod economy;
 pub mod edit;
 pub mod many;
 pub mod model;
 pub mod navgraph;
+pub mod objects;
 pub mod place;
 pub mod presets;
 pub mod refs;
+pub mod roads;
 pub mod venues;
 #[cfg(feature = "walk")]
 pub mod walk;

@@ -306,7 +306,82 @@ fn build_sample_game<'py>(py: Python<'py>, root: PathBuf) -> PyResult<Bound<'py,
     Ok(keys)
 }
 
+/// Writes a miniature game with a level into `root` (which must exist and
+/// not hold a game yet); the library's own tests use the same ones.
+/// `content`: `town` — a level `gf2/town` with a world grid and the zone
+/// `gf2/town/yard`, where a crate with collision stands at (4, 0, 6);
+/// `characters` — the town with a parts database and three characters to
+/// make new ones after; `city` — the city `gf2/queens` with checkpoints, a
+/// strategy table, venues and weapons, for missions and game parameters;
+/// `dialogues` — a conversation with voices and texts in two languages.
+/// Returns a dict with the keys of the resources tests use.
+#[pyfunction]
+#[pyo3(signature = (root, content = "town"))]
+fn build_level_game<'py>(
+    py: Python<'py>,
+    root: PathBuf,
+    content: &str,
+) -> PyResult<Bound<'py, PyDict>> {
+    use doctor_toolkit::testing as mini;
+    if root.join("gf2/level.str").exists() {
+        return Err(crate::error::invalid(format!(
+            "{} already holds a game",
+            root.display()
+        )));
+    }
+    type Write = fn(&Path) -> doctor_toolkit::Result<()>;
+    let parts: &[Write] = match content {
+        "town" => &[
+            mini::write_languages,
+            mini::write_extra_streams,
+            mini::write_town,
+        ],
+        "characters" => &[
+            mini::write_languages,
+            mini::write_extra_streams,
+            mini::write_characters,
+            mini::write_town,
+        ],
+        "city" => &[
+            mini::write_languages,
+            mini::write_extra_streams,
+            mini::write_tunable_globals,
+            mini::write_city,
+        ],
+        "dialogues" => &[mini::dialogue::write_dialogues],
+        other => {
+            return Err(crate::error::invalid(format!(
+                "content is town, characters, city or dialogues, not {other}"
+            )));
+        }
+    };
+    py.detach(|| {
+        mini::write_game(&root)?;
+        parts.iter().try_for_each(|write| write(&root))
+    })
+    .py()?;
+    let keys = PyDict::new(py);
+    let key = |stream: &str, tag: &[u8], id: u32| {
+        ResourceKey::new(stream, &header(tag, [id; 4])).to_string()
+    };
+    keys.set_item("material", {
+        let hash = doctor_toolkit::hash::crc32(mini::MATERIAL_NAME.as_bytes());
+        key(mini::LEVEL, b"material", hash)
+    })?;
+    keys.set_item("strings", key(mini::TEXT, b"lh2", 2))?;
+    match content {
+        "town" | "characters" => {
+            keys.set_item("yard", key(mini::YARD, b"simgroup", 0x72))?;
+            keys.set_item("crate", key(mini::YARD, b"metamodel", mini::CRATE_MODEL_ID))?;
+        }
+        "city" => keys.set_item("checkpoints", key(mini::CITY, b"simgroup", 0))?,
+        _ => {}
+    }
+    Ok(keys)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(build_level_game, m)?)?;
     m.add_function(wrap_pyfunction!(build_sample_game, m)?)?;
     Ok(())
 }

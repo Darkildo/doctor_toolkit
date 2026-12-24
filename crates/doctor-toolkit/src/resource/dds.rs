@@ -6,7 +6,10 @@
 //!
 //! Reading also takes what other tools write: files with a DX10 header, BC5
 //! normal maps (`ATI2`; stored as `DXT5_NM`) and 24 and 32-bit colours in
-//! any channel order (stored as `RGBA8`).
+//! any channel order (stored as `RGBA8`). Compressions the game has no
+//! format for — BC2 (`DXT3`), BC4 and BC7 — are unpacked
+//! ([`DdsImage::recoded`]); whoever uses them packs them again in a format
+//! of the game.
 //!
 //! Byte order of `L8A8` and `RGBA8` texels is assumed to follow Direct3D 9
 //! (`A8L8`, `A8R8G8B8`); it has not been confirmed against the game.
@@ -178,6 +181,9 @@ pub struct DdsImage<'a> {
     pub mip_count: usize,
     /// Faces or slices.
     pub layer_count: usize,
+    /// The file has a compression the game does not know: `data` are its
+    /// pixels as `RGBA8`.
+    pub recoded: bool,
     /// In the layout of `format`: the file's bytes, or converted ones.
     pub data: Cow<'a, [u8]>,
 }
@@ -194,6 +200,41 @@ enum Stored {
     },
     /// Two-channel normal maps.
     Bc5,
+    /// Blocks of a compression the game does not have.
+    Unpack(Foreign),
+}
+
+/// Block compressions that are unpacked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Foreign {
+    Bc2,
+    /// One channel, shown as grey.
+    Bc4,
+    Bc7,
+}
+
+impl Foreign {
+    fn block_size(self) -> usize {
+        match self {
+            Self::Bc4 => 8,
+            Self::Bc2 | Self::Bc7 => 16,
+        }
+    }
+
+    /// The RGBA pixels of one block.
+    fn unpack(self, block: &[u8]) -> [u8; 64] {
+        let mut out = [0u8; 64];
+        match self {
+            Self::Bc2 => bcdec_rs::bc2(block, &mut out, 16),
+            Self::Bc4 => {
+                for (p, v) in out.chunks_exact_mut(4).zip(bc4(block)) {
+                    p.copy_from_slice(&[v, v, v, 255]);
+                }
+            }
+            Self::Bc7 => bcdec_rs::bc7(block, &mut out, 16),
+        }
+        out
+    }
 }
 
 /// The format of a `DXGI_FORMAT` number (DX10 header).
@@ -208,6 +249,9 @@ fn dxgi_format(number: u32) -> Option<(Format, Stored)> {
         70..=72 => (Format::Dxt1c, Stored::As),
         76..=78 => (Format::Dxt5, Stored::As),
         82 | 83 => (Format::Dxt5Nm, Stored::Bc5),
+        73..=75 => (Format::Rgba8, Stored::Unpack(Foreign::Bc2)),
+        79 | 80 => (Format::Rgba8, Stored::Unpack(Foreign::Bc4)),
+        97..=99 => (Format::Rgba8, Stored::Unpack(Foreign::Bc7)),
         _ => return None,
     })
 }
@@ -256,6 +300,20 @@ fn convert(stored: Stored, w: usize, h: usize, data: &[u8]) -> Result<Vec<u8>> {
                 }
             }
             pixels::encode(&Format::Dxt5Nm, w, h, &rgba)
+        }
+        Stored::Unpack(kind) => {
+            let mut rgba = vec![0u8; w * h * 4];
+            let across = w.div_ceil(4);
+            for (i, block) in data.chunks_exact(kind.block_size()).enumerate() {
+                let unpacked = kind.unpack(block);
+                for (t, p) in unpacked.chunks_exact(4).enumerate() {
+                    let (px, py) = (i % across * 4 + t % 4, i / across * 4 + t / 4);
+                    if px < w && py < h {
+                        rgba[(py * w + px) * 4..][..4].copy_from_slice(p);
+                    }
+                }
+            }
+            pixels::encode(&Format::Rgba8, w, h, &rgba)
         }
     }
 }
@@ -324,6 +382,8 @@ pub fn read(file: &[u8]) -> Result<DdsImage<'_>> {
             b"DXT1" => (Format::Dxt1c, Stored::As),
             b"DXT5" => (Format::Dxt5, Stored::As),
             b"ATI2" | b"BC5U" => (Format::Dxt5Nm, Stored::Bc5),
+            b"DXT3" => (Format::Rgba8, Stored::Unpack(Foreign::Bc2)),
+            b"ATI1" | b"BC4U" => (Format::Rgba8, Stored::Unpack(Foreign::Bc4)),
             other => {
                 return Err(Error::InvalidArgument(format!(
                     "unsupported DDS compression {}; save the texture as DXT1 or DXT5",
@@ -389,6 +449,7 @@ pub fn read(file: &[u8]) -> Result<DdsImage<'_>> {
             let h = (height as usize >> mip).max(1);
             let size = match stored {
                 Stored::Bytes { bytes, .. } => w * h * bytes,
+                Stored::Unpack(kind) => w.div_ceil(4) * h.div_ceil(4) * kind.block_size(),
                 _ => format.surface_size(w, h).expect("known format"),
             };
             (w, h, size)
@@ -417,6 +478,7 @@ pub fn read(file: &[u8]) -> Result<DdsImage<'_>> {
         height,
         mip_count: mips as usize,
         layer_count,
+        recoded: matches!(stored, Stored::Unpack(_)),
         data,
     })
 }
@@ -579,8 +641,32 @@ mod tests {
             rgba(&dx10(28, &[1, 2, 3, 4].repeat(16))).unwrap().2[..4],
             [1, 2, 3, 4]
         );
-        let error = read(&dx10(98, &block)).unwrap_err().to_string();
+        // BC6H has colours no format of the game holds.
+        let error = read(&dx10(95, &block)).unwrap_err().to_string();
         assert!(error.contains("BC1"), "{error}");
+        // BC7, mode 6: one colour, both ends of the block the same.
+        let mut bits = 1u128 << 6;
+        for (i, v) in [0x60u128, 0x60, 0x20, 0x20, 0x10, 0x10, 0x7F, 0x7F]
+            .into_iter()
+            .enumerate()
+        {
+            bits |= v << (7 + 7 * i);
+        }
+        let file = dx10(98, &bits.to_le_bytes());
+        let image = read(&file).unwrap();
+        assert_eq!((&image.format, image.recoded), (&Format::Rgba8, true));
+        assert_eq!(rgba(&file).unwrap().2[..4], [0xC0, 0x40, 0x20, 0xFE]);
+        // BC2: four bits of alpha a pixel, and the colours of BC1.
+        let mut bc2 = [0u8; 16];
+        bc2[0] = 0x8F;
+        bc2[8..12].copy_from_slice(&[0x00, 0xF8, 0x00, 0xF8]);
+        let pixels = rgba(&flat(b"DXT3", 0, [0; 4], &bc2)).unwrap().2;
+        assert_eq!(pixels[..12], [255, 0, 0, 255, 255, 0, 0, 136, 255, 0, 0, 0]);
+        // BC4: a height or roughness map, grey.
+        let pixels = rgba(&flat(b"ATI1", 0, [0; 4], &[77, 77, 0, 0, 0, 0, 0, 0]))
+            .unwrap()
+            .2;
+        assert_eq!(pixels[..4], [77, 77, 77, 255]);
         // BC5: x 255, y 128.
         let mut normal = [0u8; 16];
         (normal[0], normal[8]) = (255, 128);

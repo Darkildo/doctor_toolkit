@@ -38,9 +38,12 @@ pub mod deploy;
 pub mod diff;
 pub mod files;
 pub mod key;
+pub mod ledger;
 pub mod lock;
 mod matching;
+pub mod originals;
 pub mod rebase;
+pub mod remove;
 pub mod restore;
 pub mod stage;
 pub mod store;
@@ -54,6 +57,7 @@ use serde::{Deserialize, Serialize};
 use crate::container::ustream::{ResourceHeader, Storage, StreamLayout};
 use crate::game::{GameFile, GameInstance, StreamFile};
 use crate::resource::lh2::StringTable;
+use crate::resource::picture::Purpose;
 use crate::resource::texture::{self, Texture, TexturePair};
 use crate::{Error, Result};
 
@@ -76,6 +80,12 @@ pub const FORMAT: &str = "doctor-toolkit-workspace";
 /// ([`Change::added`]) and new streams ([`Manifest::streams`]); version 1
 /// workspaces are read as they are and saved as version 2.
 pub const VERSION: u32 = 2;
+/// Version of a workspace that removes a resource of the game
+/// ([`Change::removed`]), or can undo or redo that. A program that reads up
+/// to version 2 would skip the field and take the resource for a replaced
+/// one, so it must refuse the workspace. Without removals a workspace is
+/// written as [`VERSION`].
+pub const REMOVING_VERSION: u32 = 3;
 /// Default location of the workspace, relative to the game directory.
 pub const DEFAULT_DIR: &str = "_doctor_toolkit/workspace";
 
@@ -139,11 +149,25 @@ pub struct Change {
     /// change recorded before it existed reads as made on the original.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub made_on: Option<Blob>,
+    /// The resource is taken out of its stream ([`Workspace::remove_resources`],
+    /// workspace version 3). [`Self::payload`] is then the original data:
+    /// until the change is applied the game has the resource, and what reads
+    /// the workspace sees it as it is there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
 }
 
 impl Change {
     pub fn is_added(&self) -> bool {
         self.added.is_some()
+    }
+
+    /// The size of the new data; 0 for a removed resource.
+    pub fn new_size(&self) -> u64 {
+        match self.removed {
+            true => 0,
+            false => self.payload.size,
+        }
     }
 
     /// The data the change was made on: [`Self::made_on`], else the
@@ -571,6 +595,8 @@ pub struct DiffEntry {
     pub new_size: u64,
     /// The resource is new, not in the game.
     pub added: bool,
+    /// The resource is taken out of the game.
+    pub removed: bool,
 }
 
 /// Detailed comparison of one change, from [`Workspace::detail`].
@@ -739,7 +765,7 @@ impl Workspace {
                 dir.join(MANIFEST_FILE).display()
             )));
         }
-        if manifest.version > VERSION {
+        if manifest.version > REMOVING_VERSION {
             return Err(Error::UnsupportedVersion {
                 what: "workspace",
                 version: manifest.version,
@@ -1030,10 +1056,12 @@ impl Workspace {
             .map(|op| op.label.as_str())
     }
 
-    /// The edited data of a resource; `None` when the workspace does not change it.
+    /// The edited data of a resource; `None` when the workspace does not
+    /// change it, or removes it.
     pub fn data(&self, key: &ResourceKey) -> Result<Option<Vec<u8>>> {
         self.state
             .get(key)
+            .filter(|c| !c.removed)
             .map(|c| self.store.get(&c.payload))
             .transpose()
     }
@@ -1198,6 +1226,11 @@ impl Workspace {
                 return Err(Error::InvalidArgument(format!("{key} is edited twice")));
             }
             let before = self.state.get(&key).cloned();
+            if before.as_ref().is_some_and(|c| c.removed) {
+                return Err(Error::InvalidArgument(format!(
+                    "{key} is removed in this workspace; revert that change to edit the resource"
+                )));
+            }
             let (original_blob, made_on) = match &before {
                 Some(change) => (change.original.clone(), change.made_on.clone()),
                 None => {
@@ -1239,6 +1272,7 @@ impl Workspace {
                         label: label.to_owned(),
                         added,
                         made_on,
+                        removed: false,
                     })
                 };
             let unchanged = match (&before, &after) {
@@ -1310,6 +1344,7 @@ impl Workspace {
                         order: base_order + i as u64,
                     }),
                     made_on: None,
+                    removed: false,
                 }),
             });
         }
@@ -1418,6 +1453,7 @@ impl Workspace {
                     order: *order,
                 }),
                 made_on: None,
+                removed: false,
             };
             if before.as_ref().is_some_and(|b| {
                 b.payload == after.payload && b.storage == after.storage && b.added == after.added
@@ -1591,7 +1627,8 @@ impl Workspace {
         used
     }
 
-    /// Records a texture imported from a DDS or PNG file; both resources of
+    /// Records a texture imported from a picture file (its format is taken
+    /// from its contents, [`crate::resource::picture`]); both resources of
     /// the texture change in one operation. Returns the new texture.
     pub fn import_texture(
         &mut self,
@@ -1599,16 +1636,25 @@ impl Workspace {
         stream_index: usize,
         pair: TexturePair,
         image: &[u8],
-        is_png: bool,
+        _is_png: bool,
+    ) -> Result<Texture> {
+        self.import_texture_as(game, stream_index, pair, image, None)
+    }
+
+    /// [`Self::import_texture`] for a texture that is used for something else
+    /// than the old one: `purpose` gives it another pixel format.
+    pub fn import_texture_as(
+        &mut self,
+        game: &GameInstance,
+        stream_index: usize,
+        pair: TexturePair,
+        image: &[u8],
+        purpose: Option<Purpose>,
     ) -> Result<Texture> {
         let stream = game.open_stream(stream_index)?;
         let original = Texture::load(stream.data(), stream.layout(), pair)?;
         drop(stream);
-        let replacement = if is_png {
-            texture::from_png(&original.header, image)?
-        } else {
-            texture::from_dds(&original.header, image)?
-        };
+        let replacement = texture::from_file(&original.header, image, purpose)?;
         let label = format!("Import texture {}", replacement.header.name);
         self.set_resources(
             game,
@@ -1940,6 +1986,7 @@ impl Workspace {
                     && a.storage == b.storage
                     && a.added == b.added
                     && a.made_on == b.made_on
+                    && a.removed == b.removed
             }
             _ => false,
         };
@@ -2251,7 +2298,14 @@ impl Workspace {
             batch.changed = true;
             return Ok(());
         }
+        let logged = self.log.operations.iter().flat_map(|op| &op.edits);
+        let removes = self
+            .state
+            .values()
+            .chain(logged.flat_map(|e| e.before.iter().chain(&e.after)))
+            .any(|c| c.removed);
         let manifest = Manifest {
+            version: if removes { REMOVING_VERSION } else { VERSION },
             revision: self.manifest.revision + 1,
             log_seq: self
                 .log
@@ -2300,8 +2354,9 @@ impl Workspace {
                 key: c.key.clone(),
                 label: c.label.clone(),
                 original_size: c.original.size,
-                new_size: c.payload.size,
+                new_size: c.new_size(),
                 added: c.is_added(),
+                removed: c.removed,
             })
             .collect()
     }
@@ -2312,6 +2367,12 @@ impl Workspace {
             return Ok(None);
         };
         let old = self.store.get(&change.original)?;
+        if change.removed {
+            return Ok(Some(ChangeDetail {
+                bytes: diff::byte_diff(&old, &[]),
+                semantic: None,
+            }));
+        }
         let new = self.store.get(&change.payload)?;
         Ok(Some(ChangeDetail {
             bytes: diff::byte_diff(&old, &new),
@@ -2556,6 +2617,9 @@ impl Workspace {
         // them is read again: another program may have put originals back.
         let _lock = GameLock::acquire(game.root())?;
         self.check_not_changed_on_disk()?;
+        // The list of what is written into the game knows the workspace by
+        // its identity, wherever its folder goes.
+        crate::identity::of(self);
         self.applied = self.applied_now()?;
         let desired: BTreeMap<String, Vec<Change>> = self
             .desired()
@@ -2690,14 +2754,19 @@ fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
 }
 
 fn stage_json<T: Serialize>(path: &Path, value: &T) -> Result<crate::atomic::Staged> {
+    crate::atomic::stage(path, &json_text(path, value)?)
+}
+
+/// The text of a JSON file; `path` is for the error.
+fn json_text<T: Serialize>(path: &Path, value: &T) -> Result<Vec<u8>> {
     let mut text = serde_json::to_vec_pretty(value)
         .map_err(|e| Error::InvalidArgument(format!("{}: {e}", path.display())))?;
     text.push(b'\n');
-    crate::atomic::stage(path, &text)
+    Ok(text)
 }
 
 #[cfg(test)]
-mod game_tests;
+pub(crate) mod game_tests;
 #[cfg(test)]
 mod history_tests;
 #[cfg(test)]

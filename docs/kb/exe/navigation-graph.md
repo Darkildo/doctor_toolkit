@@ -3,10 +3,10 @@ type: exe
 status: known
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 45]
+stages: [72, 45, 89]
 sources: ["docs/formats/navigation-graph.md", "docs/formats/navigation-graph.md §3", "docs/formats/navigation-graph.md §4", "docs/formats/navigation-graph.md §5"]
 tags: [exe, navigation, graph]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Навигационный граф: загрузка и обход
 
@@ -20,11 +20,12 @@ updated: 2026-11-16
 | `0x005FC8C0` | бит видимости пары узлов в треугольной матрице | navigation-graph.md §3 |
 | `0x005FC210` | чтение списка видимости как RLE (нулевой байт и число нулей) | navigation-graph.md §3 |
 | `0x005FCAD0` | значение свойства: `данные + смещение экземпляра + смещение поля` | navigation-graph.md §4 |
+| `0x0083BE00`, `0x0083BE80`, `0x00863620` | какие графы и рёбра берёт трафик, см. [трафик](traffic.md) | navigation-graph.md §4.1, §5 |
 | `0x005FFEB0` | поиск пути пропускает рёбра в узел с флагом `0x4000` | navigation-graph.md §5 |
 
 ## Что неизвестно
 
-В игре пересобранный граф по этому документу не проверялся (отложено на этап 45).
+Имена свойств: в exe только хэши.
 
 ## Подробнее
 

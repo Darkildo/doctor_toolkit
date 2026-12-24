@@ -277,3 +277,75 @@ fn the_shell_preset_runs_the_checks_and_opens_the_reference() {
     assert!(f.app.preset_error().unwrap().contains("classes/Missing.md"));
     assert!(!f.app.dock_ops.contains(&DockOp::Open(Pane::Knowledge)));
 }
+
+/// The release check: another thread, the three levels, what a finding does
+/// and what to do, and the way to the place.
+#[test]
+fn the_release_check_fills_the_findings_panel() {
+    let mut f = fixture("checks-release");
+    f.app.pending.push(Command::ReleaseCheck);
+    frames(&mut f, 1);
+    let wait = |f: &mut Fixture| {
+        let started = Instant::now();
+        while f.app.findings.busy() || f.app.pending.contains(&Command::ReleaseCheck) {
+            frame(&f.ctx, &mut f.app);
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "the check ends"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait(&mut f);
+    assert!(
+        !f.app.findings.rows.is_empty(),
+        "{}",
+        f.app.findings.summary
+    );
+    let rows = f.app.findings.rows.clone();
+    assert!(rows.iter().any(|r| r.advice), "{rows:?}");
+    assert!(
+        rows.iter()
+            .all(|r| r.more.as_ref().is_some_and(|m| !m.contains("release."))),
+        "every line says what it does and what to do: {rows:?}"
+    );
+    // A resource that cannot be read is an error with its key.
+    let game = f.app.game.clone().unwrap();
+    f.app
+        .workspace_mut()
+        .unwrap()
+        .set_resource(
+            &game,
+            f.group.stream,
+            f.group.resource,
+            vec![1, 2, 3],
+            "broken",
+        )
+        .unwrap();
+    f.app.release_check();
+    wait(&mut f);
+    assert!(f.app.findings.errors() > 0, "{:?}", f.app.findings.rows);
+    assert!(
+        f.app
+            .findings
+            .rows
+            .iter()
+            .any(|r| r.error && r.key.is_some()),
+        "{:?}",
+        f.app.findings.rows
+    );
+    frames(&mut f, 2);
+}
+
+#[test]
+fn every_kind_of_problem_has_words_in_both_languages() {
+    use doctor_toolkit_mods::i18n::tr_in;
+    for code in doctor_toolkit::release::Code::ALL {
+        for (part, english) in [("harm", code.harm()), ("fix", code.fix())] {
+            let key = format!("release.{part}.{}", code.name());
+            assert_eq!(tr_in("en", &key), english, "{key}");
+            let russian = tr_in("ru", &key);
+            assert!(russian != english && russian != key, "{key}: {russian}");
+        }
+    }
+}

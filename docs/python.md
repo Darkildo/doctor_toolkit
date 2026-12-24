@@ -69,9 +69,9 @@ id (`"0xcdb9d42b"`) или число.
 | `Model` | `records`, `vertices(i)`, `triangles(i)` — упакованные буферы; `to_glb(index=None)`, `export(path, index=None, format=None)` — glb, fbx, obj, usd, usda, usdc, usdz |
 | `Font` | `glyphs`, `metrics`, `atlas` (`Texture`), `to_dict()` |
 | `Sound` | `sample_rate`, `channels`, `duration`; `to_wav()`, `pcm()`, `to_snu()` |
-| `Index` | `search(query, limit)`, `count(query)`, `record(key)`, `refs(key)`, `keys(type, stream)`, `lookup(hash)`, `refresh()` |
-| `Workspace` | `changes`, `history`, `read`/`data`/`original_data`, `set_data`, `set_many`, `import_texture`, `import_model`, `export_model`, `import_animation`, `set_clip_events`, `set_animation_graph`, `string_table`, `set_string_table`, `edit_strings`, `revert`, `undo`/`redo`, `status()`, `diff()`, `apply()`, `unapply()`, `build_mod()`, `stale()` и `rebase(only=…, keep=…, take_base=…)` — правки, сделанные на прежних данных модов под ними, и их перенос на нынешние (этап 111, `docs/project.md` §0.3) |
-| `ModManager` | `mods`, `install`, `install_workspace`, `uninstall`, `enable`, `move`, `sort` (порядок по зависимостям и правилам модов, этап 71), `dependents`, `conflicts`, `clashes`, `check`, `status`, `apply`, `unapply`, `export` |
+| `Index` | `search(query, limit)`, `count(query)`, `record(key)`, `refs(key)`, `users(keys)` (кто называет удаляемое), `keys(type, stream)`, `lookup(hash)`, `refresh()` |
+| `Workspace` | `changes`, `history`, `read`/`data`/`original_data`, `set_data`, `set_many`, `import_texture`, `import_model`, `export_model`, `import_animation`, `set_clip_events`, `set_animation_graph`, `string_table`, `set_string_table`, `edit_strings`, `revert`, `remove_resources(keys)`, `undo`/`redo`, `status()`, `diff()`, `apply()`, `unapply()`, `build_mod()`, `stale()` и `rebase(only=…, keep=…, take_base=…)` — правки, сделанные на прежних данных модов под ними, и их перенос на нынешние (этап 111, `docs/project.md` §0.3); уровни, логика, миссии, проверки — §4.2–4.9 |
+| `ModManager` | `mods`, `install`, `install_workspace`, `uninstall`, `enable`, `move`, `sort` (порядок по зависимостям и правилам модов, этап 71), `dependents`, `conflicts`, `compare`, `disputes`, `reconcile` (сравнение двух модов и патч согласования, `docs/mods.md` §3.5–3.6), `clashes`, `check`, `status`, `apply`, `unapply`, `export` |
 
 Функции модуля: `sdbm`, `crc32`, `fnv1a` (строка или байты), `hash_all(text)`,
 `type_id(tag)`, `type_name(id)`, `lookup(hash)` (встроенные списки имён),
@@ -79,10 +79,21 @@ id (`"0xcdb9d42b"`) или число.
 `sound_from_snu(bytes)`, `animation_bank(bytes)` (клипы `bnk` с событиями),
 `animation_graph(bytes)` (входы и деревья узлов банка, проверки, число слотов;
 `docs/formats/anim-graph.md`),
-`animation_glb(...)` (клипы в glTF, `docs/formats/characters.md` §6), `mod_info(path)`, `testing.build_sample_game(dir)`.
+`animation_glb(...)` (клипы в glTF, `docs/formats/characters.md` §6), `mod_info(path)`,
+`find_games()` (установленные копии игры), `read_save(path)` (сохранение, только
+чтение), `release_check(game, mod_zip)`, `mission_example()`, `param_schemas()`,
+`testing.build_sample_game(dir)`, `testing.build_level_game(dir, content)`.
 
 Полные сигнатуры и описания — в `python/doctor_toolkit/_native.pyi`
-(подхватываются IDE и `mypy`) и в docstring-ах (`help(dt.Workspace)`).
+(подхватываются IDE и `mypy`) и в docstring-ах (`help(dt.Workspace)`). Тест
+`test_types.py` сверяет заглушки с модулем.
+
+Структуры параметров (описание миссии, персонажа, диалога, связи мода) — обычные
+словари; их типы лежат в `doctor_toolkit.params` (`MissionSpec`,
+`CharacterSpec`, `DialogueScript`, `ModRelations`, …). Файл создаёт
+`crates/doctor-toolkit-py/tools/gen_params.py` из схем библиотеки
+(`dt.param_schemas()`), руками его не правят. Ключ, которого у структуры нет, —
+ошибка с путём: `mission.goals[0] has no `txet`; it has: …`.
 
 ### 2.1 Разобранные ресурсы
 
@@ -140,14 +151,19 @@ r = dt.logic_run(game, "checkpoint:737", events=["load", "send:cp_737_loaded"], 
 r["journal"]                                          # кто кому послал (logic-graph.md §9)
 ```
 
-`logic_graph(game, scope, hubs=True, all=False, original=False)`: `hubs` —
-сообщения с большим числом концов через узел-хаб, `all` — оставить объекты
-без сообщений, `original` — без правок рабочего пространства. Строится
-индекс игры (около секунды), граф миссии — доли секунды.
+`logic_graph(game, scope, hubs=True, all=False, original=False,
+workspace=None)`: `hubs` — сообщения с большим числом концов через узел-хаб,
+`all` — оставить объекты без сообщений, `original` — без правок рабочего
+пространства. `workspace` — чьи правки видны (и ещё не записанный `batch`);
+без него — рабочее пространство игры на диске. То же у `logic_messages`,
+`logic_run` и `logic_check`. Новые потоки рабочего пространства читаются как
+потоки игры. Индекс игры строится один раз на объект `Game`.
 
-Визуальные скрипты (`docs/scripts.md`): `script_compile(graph_json)` →
-`source` (Lua), `chunk` (байты для игры или `None` при ошибках) и
-`diagnostics` (словари `severity`, `node`, `pin`, `message`).
+Визуальные скрипты (`docs/scripts.md`): `script_compile(graph)` (JSON-текст
+или словарь) → `source` (Lua), `chunk` (байты для игры или `None` при ошибках)
+и `diagnostics` (словари `severity`, `node`, `pin`, `message`);
+`script_trial(graph_или_файл, ["send:go", "wait:2"])` прогоняет скрипт на
+макете игры; `script_nodes()` — виды узлов с пинами.
 
 ### 2.2 Данные и numpy
 
@@ -283,7 +299,8 @@ mods.install("my-mod.zip"); mods.apply(); mods.unapply()
 - перед первой записью файл копируется в `_doctor_toolkit/backups`, файлы
   заменяются атомарно, размеры в TOC обновляются.
 
-`set_many({key: bytes})` записывает правки каждого потока одной операцией.
+`set_many({key: bytes})` записывает правки каждого потока одной операцией
+(одна отмена на всё — `batch`, §4.2).
 `revert(["часть ключа"])` убирает правки по ключу или его части, как CLI.
 
 Открытый `Stream` держит отображение старого файла: после `apply` он
@@ -334,6 +351,138 @@ project.sources(index=game.index())   # {"added": [...], "pulled": [], "removed"
 `new_streams` (поток, создан ли он в рабочем пространстве) и
 `removed_streams`, состояние записи может быть `removed`.
 
+### 4.2 Одна операция — одна отмена; `batch`
+
+Каждый метод, который меняет рабочее пространство, записывает одну отменяемую
+операцию или, при ошибке, ничего. Несколько действий соединяет `batch`:
+
+```python
+with ws.batch("Сквер у причала"):
+    ws.add_stream("gf2/doctor/square", "gf2/miami")
+    group = ws.add_simgroup("gf2/doctor/square")
+    ws.add_object(group, sample, position=(120, 4, -35))
+ws.undo()                       # отменяет всё сразу
+```
+
+Исключение внутри блока отменяет всё записанное в нём. Блоки вкладываются:
+внутренний отменяется отдельно, а в истории остаётся один внешний. До конца
+внешнего блока рабочее пространство занято (другая программа в него не
+пишет), а `undo`, `redo`, `reload`, `apply`, `unapply`, `forget_history` в нём
+отказывают. На диск журнал операций пишется один раз, в конце.
+
+### 4.3 Объекты уровня
+
+Объект называется `<ключ SimGroup>:<номер>` — так его отдаёт `objects`;
+вместо номера годится GUID, вместо ключа — `<поток>#<номер ресурса>`. Номера
+сдвигаются после удаления, GUID — нет.
+
+```python
+zone = "gf2/miami/local/bonita/high/hit34stream"
+ws.zones("gf2/miami")                    # потоки с SimGroup; zone_presets() — наборы зон
+rows = ws.objects(zone, filter="Destructible", near=(120, 4, -35), radius=20)
+o = ws.object(rows[0]["object"])         # место, модель, атрибуты, связи
+ws.set_object(o["object"], {"ZoneStreamEnable.CMD_SetName": "my_crate"})
+ws.move_objects(o["object"], offset=(0, 0, 2), rotation=(0, 90, 0), on_ground=True)
+copies = ws.duplicate_objects([o["object"]], offset=(1.5, 0, 0))
+ws.references(copies)                    # кто называет объект во всей игре
+ws.remove_objects(copies)                # вернёт оставшиеся ссылки
+ws.add_object(o["object"].rsplit(":", 1)[0], o["object"], position=(1, 2, 3),
+              clone_model=metamodel_key, collision="box")
+ws.place_model("crate.glb", zone, (120, 4, -35), on_ground=True)
+ws.ground(zone, (120, 50, -35))          # земля под точкой и чья она
+ws.walk_route(zone, a, b)["outcome"]     # reached, stuck, fell, timed_out
+```
+
+Правка, от которой игра может упасть, отклоняется; `force=True` записывает её
+всё равно. `ground` и `walk_route` считают по коллизии названных зон, а не
+всей игры.
+
+### 4.4 Новые потоки, SimGroup и ресурсы
+
+`add_stream(name, parent, load=…)`, `remove_stream`, `new_streams`,
+`add_simgroup(stream, copy_of=…)`, `clone_resources(keys, to=…, retarget=…)`,
+`add_resource(stream, type, file)`, `import_model(key, file, new_name=…,
+stream=…, placement={"scale": 0.01, "up": "z"})`, `grid_cells`,
+`add_grid_cell`, `remove_grid_cell`, `copy_zone`, `remove_resources`.
+Добавленное читается и правится сразу, до `apply`. Что ещё называет ресурсы,
+которые вы хотите удалить, говорит `game.index().users(keys)`. Клонируются и копируются (`clone_resources`,
+`copy_zone`) ресурсы файлов игры: правки рабочего пространства, которые не
+применены, в клоны не попадают.
+
+### 4.5 Логика и скрипты
+
+```python
+g = dt.logic_graph(game, "stream:" + zone, all=True, workspace=ws)   # имена пинов
+ws.logic_connect(f"{trigger}:send", f"{spawner}:spawn")
+ws.logic_disconnect(f"{trigger}:send", f"{spawner}:spawn")           # force=True — см. ниже
+ws.deploy_script(zone, graph)            # визуальный скрипт в уровень; scripts, remove_script
+dt.logic_run(game, "stream:" + zone, events=["load", "wait:5"], workspace=ws)
+```
+
+Провод — общее имя сообщения, поэтому разрыв может снять и другие провода:
+тогда ошибка перечисляет их, `force=True` соглашается.
+
+### 4.6 Проверки
+
+`ws.validate()` — проверки редактора; `ws.check_refs(streams)` — ссылки
+потоков; `ws.release_check("My mod", relations=…)`,
+`project.release_check()` и `dt.release_check(game, "mod.zip")` — можно ли
+выпускать мод, с пробной установкой на временную копию игры (`trial=False` —
+без неё).
+
+### 4.7 Параметры игры и заведения
+
+```python
+ws.game_params("pistol")                           # список с текущими значениями
+ws.set_game_params({"weapons.pistol.damage": 40})
+ws.set_game_params({"weapons.pistol.damage": 1.5}, multiply=True)
+ws.venues("gf2/queens")                            # add_venue, set_venue, remove_venue
+ws.set_venue_economy(115, {"income": 700, "guards": 3})
+```
+
+### 4.8 Миссии, персонажи, диалоги
+
+```python
+mission = dt.mission_example()                     # словарь MissionSpec
+ws.create_mission(mission, dry_run=True)["findings"]
+ws.create_mission(mission); ws.check_mission(mission["id"])["playable"]
+
+ws.characters("NPC_LWD"); ws.appearance("NPC_LWD_0001")
+ws.create_character({"id": "sal", "base": "NPC_LWD_0001", "name": {"text": "Sal"},
+                     "role": {"kind": "standing"},
+                     "place": {"stream": zone, "position": [120, 4, -35]}})
+
+ws.create_dialogue(script)                         # DialogueScript
+ws.edit_dialogue("doctor_guard", [{"do": "option", "choice": 1, "text": "Кто здесь?", "to": 0}])
+ws.play_dialogue("doctor_guard", ["left"])         # без игры, по дереву
+ws.start_dialogue("doctor_guard", {"group": key, "object": 0})
+```
+
+Поля описаны в `doctor_toolkit.params` и в руководстве (`docs/guide/`, §13 —
+диалоги, §15 — миссии и персонажи). Проверка миссии и прогон диалога не
+заменяют пробы в игре.
+
+### 4.9 Ресурсы: материалы, текстуры, коллизии, одежда, строки, речь
+
+`set_material(key, {"g_TintColor0": [1, 0, 0, 1]})` (все копии материала),
+`retexture(key, image)` (все копии текстуры), `import_texture(…, purpose=…)`,
+`build_collision(key, "simple")`, `parts_database`, `add_outfit_part`,
+`allow_outfit`, `add_string(name, text, {"fr": …})`, `add_voice_line`,
+`set_subtitles`, `retime_subtitle`.
+
+### 4.10 Мод: связи и исполняемый код
+
+```python
+ws.build_mod("my.zip", "My mod",
+             relations={"depends": {"base_mod": "^1.2"}, "load_after": ["textures"]},
+             native={"modules": ["my_mod.asi"], "required": True})
+```
+
+К зависимостям добавляются моды, на данных которых сделаны правки
+(`suggested` в ответе). Мод с кодом менеджер ставит только после согласия
+игрока; согласия из Python дать нельзя. `Project`: `base`, `record_base()`,
+`check_base()`, `bring_base()` — моды, на которых сделан проект.
+
 ## 5. Тесты
 
 `crates/doctor-toolkit-py/tests/`:
@@ -343,7 +492,9 @@ project.sources(index=game.index())   # {"added": [...], "pulled": [], "removed"
 | `test_sample_game.py` | хэши, ключи, потоки, ресурсы, текстура (пиксели), таблица строк, SimGroup, ошибки, индекс и поиск, вызовы из нескольких потоков — на синтетической игре |
 | `test_workspace_mods.py` | запись в рабочее пространство без изменения игры, diff, undo/redo, apply/unapply, отказ при чужом изменении и `force`, импорт PNG, моды (сборка, установка, конфликты, взаимное исключение с рабочим пространством), `unpack`/`pack`, целостность, `refresh` |
 | `test_project.py` | проект на синтетической игре: создание, состояние, сборка только изменённого, мод, ошибка файла с путём, GUID новых объектов; пустой проект со своим рабочим пространством и `sources()` |
-| `test_examples.py` | три скрипта `examples/python/` |
+| `test_level.py`, `test_zones.py`, `test_logic_edit.py`, `test_checks.py`, `test_world.py`, `test_story.py`, `test_assets.py` | §4.2–4.10 на миниатюрных уровнях `testing.build_level_game`; с `EARS_GF2_DIR` — ещё чтение настоящей игры с рабочим пространством во временном каталоге |
+| `test_types.py` | заглушки `.pyi` против модуля (имена, параметры, умолчания), `params.py` против схем, `mypy`, если он есть |
+| `test_examples.py` | скрипты `examples/python/` |
 | `test_corpus.py` | только с `EARS_GF2_DIR`: все типы на файлах игры (текстуры, строки, логика, модель в glb с ассетами, риг, шрифт, звук, Lua, архивы `.viv`, индекс 212 544 ресурса) и запись на копиях четырёх файлов во временном каталоге; после теста проверяется, что файлы игры не изменились |
 
 Синтетическая игра — `doctor_toolkit.testing.build_sample_game(dir)`: её
@@ -360,15 +511,17 @@ project.sources(index=game.index())   # {"added": [...], "pulled": [], "removed"
 | `export_textures.py GAME STREAM OUT [--dds]` | все текстуры потока в PNG (по слою на файл у кубических карт) или DDS |
 | `simgroup_positions.py GAME CLASS [--stream S] [--csv]` | объекты SimGroup класса (`Entity` или хэш) с позициями и моделью |
 | `replace_strings.py GAME OLD NEW [--stream S] [--apply] [--dry-run]` | замена текста во всех таблицах строк через рабочее пространство |
+| `row_of_objects.py GAME ZONE [--filter F] [--count N] [--mod ZIP]` | список объектов зоны; ряд копий на земле одной операцией, проверка, мод |
+| `new_zone.py GAME LEVEL NAME MODEL --sample ZONE --at X Y Z` | новый поток со своей моделью, объектом и ячейкой мировой сетки |
+| `new_mission.py [--example] GAME JSON [--mod ZIP]` | миссия по описанию, прогон без игры, мод |
 
 ## 7. Открытые вопросы
 
-- Отдельных методов `Workspace` для правки SimGroup и APX нет, хотя библиотека
-  пишет оба формата. SimGroup правится через проект (JSON-исходник, патч
-  `[[object]]`, новые объекты `[[new]]`; `docs/project.md`) или командой
-  `simgroup-set`; любые данные целиком заменяет `set_data`.
-- Отдельных методов для добавления ресурсов и потоков тоже нет: их добавляет
-  проект (запись с новым ключом, `stream.toml` нового потока) и команды CLI.
+- Нет: связи с запущенной игрой (`doctor-toolkit live`), запуска игры, правки
+  роликов на движке (`cutscene`) и видео, интерфейса Flash (`apx-import`),
+  таблиц речи и микшера, наборов модов и согласия на код. Для них — CLI.
+- `apply` одного мода и рабочего пространства не вложить в `batch`: это запись в
+  игру, а не правка.
 - Прогресс долгих операций в Python не передаётся (нет обратного вызова).
 
 ## Персонажи и анимации (этап 17)

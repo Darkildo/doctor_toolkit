@@ -305,7 +305,7 @@ pub fn sequences_in(source: &Source<'_>, stream: usize) -> Result<Vec<SequenceOb
 }
 
 /// `PartedModelPart.Assembly` of a metamodel: the parts database name.
-fn assembly_of(model: &MetaModel) -> Option<String> {
+pub(crate) fn assembly_of(model: &MetaModel) -> Option<String> {
     model.properties.iter().find_map(|p| match &p.value {
         PropValue::String(s) if p.name == "Assembly" => Some(s.clone()),
         _ => None,

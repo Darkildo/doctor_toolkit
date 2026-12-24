@@ -57,8 +57,11 @@ use serde::{Deserialize, Serialize};
 
 use super::manager::{InstalledMod, ModManager, author_words};
 use super::{check_text, is_sha256};
+use crate::game::write::Records;
+use crate::game::{GameWrite, WriteDone};
 use crate::live::SCRIPTS_DIR;
-use crate::workspace::{Blob, store::sha256_hex};
+use crate::workspace::deploy::Companion;
+use crate::workspace::{ApplyReport, Blob, GameLock, store::sha256_hex};
 use crate::{Error, Result};
 
 /// The edition of the game native code is installed into: the only one the
@@ -385,20 +388,28 @@ impl Record {
         }
     }
 
+    /// The contents of the file; an empty record has none.
+    fn text(&self) -> Result<Option<Vec<u8>>> {
+        if self.consent.is_empty() && self.written.is_empty() {
+            return Ok(None);
+        }
+        let mut text = serde_json::to_vec_pretty(self)
+            .map_err(|e| Error::mod_error(format!("{RECORD_FILE}: {e}")))?;
+        text.push(b'\n');
+        Ok(Some(text))
+    }
+
     /// Writes the record; an empty one leaves no file.
     fn save(&self, manager: &ModManager) -> Result<()> {
         let path = Self::path(manager);
-        if self.consent.is_empty() && self.written.is_empty() {
+        let Some(text) = self.text()? else {
             return match fs::remove_file(&path) {
                 Ok(()) => Ok(()),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
                 Err(e) => Err(Error::io(&path, e)),
             };
-        }
+        };
         fs::create_dir_all(manager.dir()).map_err(|e| Error::io(manager.dir(), e))?;
-        let mut text = serde_json::to_vec_pretty(self)
-            .map_err(|e| Error::mod_error(format!("{RECORD_FILE}: {e}")))?;
-        text.push(b'\n');
         crate::atomic::write(&path, &text)
     }
 
@@ -540,6 +551,7 @@ pub fn module_spec(spec: &str) -> (String, PathBuf) {
 
 /// The executable code of a mod being built, read from the disk.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct NativeSpec {
     /// The modules ([`module_spec`]).
     #[serde(default)]
@@ -1431,92 +1443,149 @@ impl NativeReport {
 /// Whether a folder the loader reads has an `.asi` file: something a loader
 /// is there for.
 fn any_modules(root: &Path) -> bool {
-    crate::live::loader::MODULE_DIRS
-        .iter()
-        .filter_map(|dir| fs::read_dir(root.join(dir)).ok())
-        .flat_map(|list| list.filter_map(|e| e.ok()))
-        .any(|e| {
-            e.file_name()
-                .to_string_lossy()
-                .to_ascii_lowercase()
-                .ends_with(".asi")
-        })
+    any_modules_but(root, &[])
 }
 
-fn run(
-    manager: &ModManager,
-    eval: Evaluation,
-    mut record: Record,
-    write: bool,
-) -> Result<NativeReport> {
-    let root = manager.game_root();
-    let mut report = NativeReport {
-        blocked: eval
-            .mods
-            .iter()
-            .filter_map(|(id, block)| Some((id.clone(), block.clone()?)))
-            .collect(),
-        ..NativeReport::default()
-    };
+/// [`any_modules`] once the files `going` (relative paths) are gone.
+fn any_modules_but(root: &Path, going: &[&str]) -> bool {
+    crate::live::loader::MODULE_DIRS.iter().any(|dir| {
+        let list = fs::read_dir(root.join(dir)).into_iter().flatten();
+        list.filter_map(|e| e.ok()).any(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let rel = format!("{dir}/{name}");
+            name.to_ascii_lowercase().ends_with(".asi")
+                && !going.iter().any(|g| g.eq_ignore_ascii_case(&rel))
+        })
+    })
+}
 
-    // 1. What is recorded and not wanted any more goes — the loader last,
-    //    and only when nothing is left for it to load.
-    let mut unwanted: Vec<String> = record
-        .written
-        .keys()
-        .filter(|rel| !eval.desired.contains_key(*rel))
-        .cloned()
-        .collect();
-    unwanted.sort_by_key(|rel| rel == LOADER_FILE);
-    for rel in unwanted {
-        let path = game_file(root, &rel);
-        let ours = is_ours(root, &record, &rel);
-        match path {
-            None => {
-                record.written.remove(&rel);
-            }
-            Some(_) if !ours => {
+/// The code of the mods as a part of a write into the game: what is not
+/// wanted any more goes, what is wanted comes, and the record of it changes
+/// with the files.
+///
+/// A file that cannot be written or taken away (the game runs and holds its
+/// DLLs) is told and tried again the next time, as long as the mod works
+/// without its code. The code of a mod that needs it (`required`) comes with
+/// the data or the whole write is undone.
+pub(super) struct CodeWrite<'m> {
+    manager: &'m ModManager,
+    eval: Evaluation,
+    record: Record,
+    /// Whether files are installed, or only taken away.
+    install: bool,
+    /// The files of the operation, by their path in the game folder.
+    planned: Vec<Planned>,
+    report: NativeReport,
+}
+
+struct Planned {
+    /// The path the record knows.
+    rel: String,
+    /// The path of the file in the game: the letters may have another case.
+    file: String,
+    /// What is recorded once the file is written; `None`: it is taken away.
+    entry: Option<Written>,
+}
+
+impl<'m> CodeWrite<'m> {
+    fn new(manager: &'m ModManager, eval: Evaluation, record: Record, install: bool) -> Self {
+        let blocked = eval.mods.iter();
+        let blocked = blocked.filter_map(|(id, block)| Some((id.clone(), block.clone()?)));
+        Self {
+            report: NativeReport {
+                blocked: blocked.collect(),
+                ..NativeReport::default()
+            },
+            manager,
+            eval,
+            record,
+            install,
+            planned: Vec::new(),
+        }
+    }
+
+    /// What "Apply to game" does with the code: see [`sync`].
+    pub(super) fn apply(manager: &'m ModManager, host: &NativeHost) -> Result<Self> {
+        let unready = unready(manager, host)?;
+        let record = Record::load(manager)?;
+        let eval = evaluate_without(manager, host, &record, &unready);
+        Ok(Self::new(manager, eval, record, true))
+    }
+
+    /// Takes everything away: see [`remove_all`].
+    pub(super) fn remove(manager: &'m ModManager) -> Result<Self> {
+        let record = Record::load(manager)?;
+        Ok(Self::new(manager, Evaluation::default(), record, false))
+    }
+
+    /// Whether the mod manager wrote this into the game as part of a mod
+    /// that cannot do without it.
+    fn is_required(&self, owner: &str) -> bool {
+        let needs = |m: &InstalledMod| {
+            let code = m.manifest.native.as_ref();
+            code.is_some_and(|n| {
+                n.required && (owner != OWNER_PLATFORM || n.platform_abi.is_some())
+            }) && self.eval.mods.get(&m.id) == Some(&None)
+        };
+        match owner {
+            OWNER_PLATFORM | OWNER_LOADER => self.manager.mods().iter().any(needs),
+            id => self.manager.get(id).is_some_and(needs),
+        }
+    }
+
+    /// Relative path of the file at `path`.
+    fn relative(&self, path: &Path) -> String {
+        let rel = path.strip_prefix(self.manager.game_root()).unwrap_or(path);
+        rel.to_string_lossy().replace('\\', "/")
+    }
+
+    fn stage_removals(&mut self, write: &mut GameWrite) -> Result<()> {
+        let root = self.manager.game_root();
+        // The loader last, and only when nothing is left for it to load.
+        let mut unwanted: Vec<String> = self
+            .record
+            .written
+            .keys()
+            .filter(|rel| !self.eval.desired.contains_key(*rel))
+            .cloned()
+            .collect();
+        unwanted.sort_by_key(|rel| rel == LOADER_FILE);
+        for rel in unwanted {
+            let Some(path) = game_file(root, &rel) else {
+                self.record.written.remove(&rel);
+                continue;
+            };
+            if !is_ours(root, &self.record, &rel) {
                 // Changed since the mod manager wrote it: not ours any more.
-                report.warnings.push(format!(
+                self.report.warnings.push(format!(
                     "native code: {rel} was changed by another program since the mod manager \
                      installed it; it is left in the game"
                 ));
-                record.written.remove(&rel);
+                self.record.written.remove(&rel);
+                continue;
             }
-            Some(_) if rel == LOADER_FILE && any_modules(root) => {
+            let going: Vec<&str> = self.planned.iter().map(|p| p.file.as_str()).collect();
+            if rel == LOADER_FILE && any_modules_but(root, &going) {
                 // Other modules (the crash reports, another mod) still need
                 // a loader: it stays, and stays recorded.
+                continue;
             }
-            Some(path) => match fs::remove_file(&path) {
-                Ok(()) => {
-                    record.written.remove(&rel);
-                    if rel.ends_with(PLATFORM_FILE) {
-                        // The log of the platform module is the toolkit's too.
-                        let log = root
-                            .join(SCRIPTS_DIR)
-                            .join(doctor_toolkit_live::platform::LOG_FILE);
-                        let _ = fs::remove_file(log);
-                    }
-                    report.removed.push(rel);
-                }
-                Err(e) => report.warnings.push(format!(
-                    "native code: {rel} could not be removed ({e}); is the game running? It \
-                     is removed the next time"
-                )),
-            },
+            let file = self.relative(&path);
+            write.delete(&file)?;
+            write.optional(&file);
+            self.planned.push(Planned {
+                rel,
+                file,
+                entry: None,
+            });
         }
-        record.save(manager)?;
-    }
-    // `scripts/` goes only when nothing else is in it.
-    if !report.removed.is_empty() {
-        let _ = fs::remove_dir(root.join(SCRIPTS_DIR));
+        Ok(())
     }
 
-    // 2. What is wanted and not there as wanted is written: the record
-    //    first, so that a file is never in the game without its record.
-    if write {
-        for (rel, desired) in &eval.desired {
-            let Some(data) = read_source(manager, rel, &desired.source)? else {
+    fn stage_files(&mut self, write: &mut GameWrite) -> Result<()> {
+        let root = self.manager.game_root();
+        for (rel, desired) in &self.eval.desired {
+            let Some(data) = read_source(self.manager, rel, &desired.source)? else {
                 continue;
             };
             let sha256 = sha256_hex(&data);
@@ -1527,58 +1596,159 @@ fn run(
                 // unrecorded: it is never removed either.
                 continue;
             }
-            if existing.is_some() && !is_ours(root, &record, rel) {
-                report.warnings.push(format!(
+            if existing.is_some() && !is_ours(root, &self.record, rel) {
+                self.report.warnings.push(format!(
                     "native code: {rel} is in the game and was not installed by the mod \
                      manager; it is left alone"
                 ));
                 continue;
             }
-            let target = existing.unwrap_or_else(|| root.join(rel));
-            let entry = Written {
-                sha256,
-                replacing: present,
-                owner: desired.owner.clone(),
-            };
-            let before = record.written.insert(rel.clone(), entry);
-            record.save(manager)?;
-            let written = target
-                .parent()
-                .map_or(Ok(()), |dir| {
-                    fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))
-                })
-                .and_then(|()| crate::atomic::write(&target, &data));
-            match written {
-                Ok(()) => {
-                    if let Some(entry) = record.written.get_mut(rel) {
-                        entry.replacing = None;
-                    }
-                    report.written.push(rel.clone());
-                }
-                Err(e) => {
-                    // The file is as it was, and so is what is known of it.
-                    match before {
-                        Some(before) => record.written.insert(rel.clone(), before),
-                        None => record.written.remove(rel),
-                    };
-                    report.warnings.push(format!(
-                        "native code: {rel} could not be written ({e}); is the game running? \
-                         Close it and write the mods again"
-                    ));
+            let file = existing.map_or_else(|| rel.clone(), |path| self.relative(&path));
+            let required = self.is_required(&desired.owner);
+            match write.create(&file, &data) {
+                Ok(()) => {}
+                Err(error) if required => return Err(error),
+                Err(error) => {
+                    self.report
+                        .warnings
+                        .push(not_written(rel, &error.to_string()));
+                    continue;
                 }
             }
-            record.save(manager)?;
+            if !required {
+                write.optional(&file);
+            }
+            self.planned.push(Planned {
+                rel: rel.clone(),
+                file,
+                entry: Some(Written {
+                    sha256,
+                    replacing: present,
+                    owner: desired.owner.clone(),
+                }),
+            });
         }
+        Ok(())
     }
 
-    // 3. Answers about mods that are not installed any more are forgotten.
-    let before = record.consent.len();
-    record.consent.retain(|id, _| manager.get(id).is_some());
-    record.authors.retain(|id, _| manager.get(id).is_some());
-    if record.consent.len() != before {
-        record.save(manager)?;
+    /// The write has happened: takes away what the files leave behind.
+    pub(super) fn conclude(self) -> NativeReport {
+        let root = self.manager.game_root();
+        if self
+            .report
+            .removed
+            .iter()
+            .any(|r| r.ends_with(PLATFORM_FILE))
+        {
+            // The log of the platform module is the toolkit's too.
+            let log = doctor_toolkit_live::platform::LOG_FILE;
+            let _ = fs::remove_file(root.join(SCRIPTS_DIR).join(log));
+        }
+        // `scripts/` goes only when nothing else is in it.
+        if !self.report.removed.is_empty() {
+            let _ = fs::remove_dir(root.join(SCRIPTS_DIR));
+        }
+        self.report
     }
-    Ok(report)
+}
+
+fn not_written(rel: &str, why: &str) -> String {
+    format!(
+        "native code: {rel} could not be written ({why}); is the game running? Close it and \
+         write the mods again"
+    )
+}
+
+impl Companion for CodeWrite<'_> {
+    fn stage(&mut self, write: &mut GameWrite, _: &mut ApplyReport) -> Result<()> {
+        self.stage_removals(write)?;
+        if self.install {
+            self.stage_files(write)?;
+        }
+        Ok(())
+    }
+
+    fn records(&self) -> Result<Vec<(PathBuf, Option<Vec<u8>>)>> {
+        // A version that knows no journal sees both builds as ours.
+        let mut record = self.record.clone();
+        for p in &self.planned {
+            if let Some(entry) = &p.entry {
+                record.written.insert(p.rel.clone(), entry.clone());
+            }
+        }
+        let path = Record::path(self.manager);
+        let differs = Some(record.text()?) != fs::read(&path).ok().map(Some);
+        let in_flight = record
+            .text()?
+            .filter(|_| differs && !self.planned.is_empty());
+        Ok(vec![(path, in_flight)])
+    }
+
+    fn has(&self, rel_path: &str) -> bool {
+        self.planned.iter().any(|p| p.file == rel_path)
+    }
+
+    fn finish(
+        &mut self,
+        done: &WriteDone,
+        _: &mut ApplyReport,
+    ) -> Result<Vec<(PathBuf, Option<Vec<u8>>)>> {
+        for p in &self.planned {
+            let skipped = done.skipped.iter().find(|(file, _)| *file == p.file);
+            match (skipped, &p.entry) {
+                (None, Some(entry)) => {
+                    let entry = Written {
+                        replacing: None,
+                        ..entry.clone()
+                    };
+                    self.record.written.insert(p.rel.clone(), entry);
+                    self.report.written.push(p.rel.clone());
+                }
+                (None, None) => {
+                    self.record.written.remove(&p.rel);
+                    self.report.removed.push(p.rel.clone());
+                }
+                // The file is as it was, and so is what is known of it.
+                (Some((_, why)), Some(_)) => {
+                    self.report.warnings.push(not_written(&p.rel, why));
+                }
+                (Some((_, why)), None) => self.report.warnings.push(format!(
+                    "native code: {} could not be removed ({why}); is the game running? It is \
+                     removed the next time",
+                    p.rel
+                )),
+            }
+        }
+        // Answers about mods that are not installed any more are forgotten.
+        let manager = self.manager;
+        self.record
+            .consent
+            .retain(|id, _| manager.get(id).is_some());
+        self.record
+            .authors
+            .retain(|id, _| manager.get(id).is_some());
+        Ok(vec![(Record::path(manager), self.record.text()?)])
+    }
+}
+
+/// Does `code` as a write of its own, without data.
+fn run(mut code: CodeWrite<'_>) -> Result<NativeReport> {
+    let mut write = GameWrite::at(code.manager.game_root())?;
+    write.written_by("mods");
+    let mut unused = ApplyReport::default();
+    code.stage(&mut write, &mut unused)?;
+    for (path, in_flight) in code.records()? {
+        write.record(&path, in_flight);
+    }
+    write
+        .commit_with(|done| {
+            Ok(Records {
+                files: code.finish(done, &mut unused)?,
+                ..Records::default()
+            })
+        })
+        .map_err(|failure| failure.error)?;
+    Ok(code.conclude())
 }
 
 /// Brings the code in the game folder in line with the enabled mods and the
@@ -1591,10 +1761,8 @@ pub fn sync(manager: &ModManager, host: &NativeHost) -> Result<NativeReport> {
         return Ok(NativeReport::default());
     }
     let _lock = manager.hold_current()?;
-    let unready = unready(manager, host)?;
-    let record = Record::load(manager)?;
-    let eval = evaluate_without(manager, host, &record, &unready);
-    run(manager, eval, record, true)
+    let _game = GameLock::acquire(manager.game_root())?;
+    run(CodeWrite::apply(manager, host)?)
 }
 
 /// Whether there is no code to install or to take away.
@@ -1611,9 +1779,10 @@ pub fn prune(manager: &ModManager) -> Result<NativeReport> {
         return Ok(NativeReport::default());
     }
     let _lock = manager.hold_current()?;
+    let _game = GameLock::acquire(manager.game_root())?;
     let record = Record::load(manager)?;
     let eval = evaluate(manager, &NativeHost::permissive(), &record);
-    let mut report = run(manager, eval, record, false)?;
+    let mut report = run(CodeWrite::new(manager, eval, record, false))?;
     // What a mod waits for is said by the checks, not by a removal.
     report.blocked.clear();
     Ok(report)
@@ -1638,8 +1807,8 @@ pub fn remove_all(manager: &ModManager) -> Result<NativeReport> {
         return Ok(NativeReport::default());
     }
     let _lock = manager.hold_current()?;
-    let record = Record::load(manager)?;
-    run(manager, Evaluation::default(), record, false)
+    let _game = GameLock::acquire(manager.game_root())?;
+    run(CodeWrite::remove(manager)?)
 }
 
 impl fmt::Display for NativeState {
@@ -1653,4 +1822,4 @@ impl fmt::Display for NativeState {
 }
 
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;

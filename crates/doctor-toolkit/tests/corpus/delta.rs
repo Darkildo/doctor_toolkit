@@ -796,3 +796,54 @@ fn world_grid_deltas_give_the_authors_bytes_back() {
     assert_eq!(count, 28);
     assert_eq!((exact, not_exact, rebased), (count, 0, count));
 }
+
+#[test]
+fn variable_dictionary_deltas_of_two_mods_fold_in_either_order() {
+    use doctor_toolkit::resource::variabledictionary::{Variable, VariableDictionary};
+
+    let type_id = Kind::Variables.type_id();
+    let count = check_every("variabledictionary", |data| {
+        let e = |e: doctor_toolkit::Error| e.to_string();
+        let dict = VariableDictionary::parse(data).map_err(e)?;
+        let mod_of = |names: &[(&str, u32)]| -> Result<Vec<u8>, String> {
+            let mut mine = dict.clone();
+            for (n, (name, hash)) in names.iter().enumerate() {
+                mine.variables.push(Variable {
+                    name: (*name).into(),
+                    hash: Hash32(*hash),
+                    kind: 1,
+                    value: 0,
+                    name_offset: u32::MAX - 8 + n as u32,
+                });
+            }
+            mine.variables.sort_by_key(|v| v.hash.0);
+            let mine = mine.encode();
+            exact_checked(type_id, data, &mine)?.ok_or_else(|| "not a delta".to_owned())
+        };
+        let one = mod_of(&[("doctor_quest_b", 0x77D0_0001), ("doctor_quest_a", 3)])?;
+        let two = mod_of(&[("other_quest", 0xF7D0_0002)])?;
+        let fold = |deltas: [&[u8]; 2]| -> Result<Vec<Variable>, String> {
+            let mut now = data.to_vec();
+            for delta in deltas {
+                let applied = delta::apply_resource(type_id, delta, &now).map_err(e)?;
+                if !applied.skipped.is_empty() || !applied.conflicts.is_empty() {
+                    return Err(format!("{applied:?}"));
+                }
+                now = applied.data;
+            }
+            let mut variables = VariableDictionary::parse(&now).map_err(e)?.variables;
+            for v in &mut variables {
+                v.name_offset = 0;
+            }
+            Ok(variables)
+        };
+        let folded = fold([&one, &two])?;
+        if folded.len() != dict.variables.len() + 3 || folded != fold([&two, &one])? {
+            return Err("the two orders give other variables".into());
+        }
+        Ok(())
+    });
+    if count > 0 {
+        assert_eq!(count, 26);
+    }
+}

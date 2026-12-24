@@ -324,11 +324,7 @@ impl<'a> Cook<'a> {
                         // texture the game does not have: its header as it
                         // was when the picture was written.
                         let header = Tg4Header::parse(&self.template(entry, 0)?)?;
-                        let made = if is_png {
-                            texture::from_png(&header, &bytes)?
-                        } else {
-                            texture::from_dds(&header, &bytes)?
-                        };
+                        let made = texture::from_file(&header, &bytes, None)?;
                         self.put(ws, &label, t, vec![made.header.to_bytes()?, made.data])?;
                         continue;
                     }

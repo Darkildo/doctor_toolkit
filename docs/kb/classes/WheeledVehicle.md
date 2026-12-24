@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Класс `WheeledVehicle`
 
@@ -15,7 +15,20 @@ updated: 2026-11-16
 - Хэш класса: `0x197c1972` — SDBM имени `WheeledVehicle` в нижнем регистре.
 - Объектов этого класса в схеме графа логики нет: это пакет атрибутов базового класса или компонента.
 - Пакет этого класса есть у объектов классов (1): [AICarBehavior](AICarBehavior.md).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Общие свойства машины: центр тяжести, трение кузова, как колёса крутят кузов.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x0054601F`.
+- Обновление: не разобрано: описаны только чтение и смысл атрибутов
+- Когда срабатывает: Не срабатывает: это данные объекта.
+
+Что не выяснено:
+
+- Атрибуты 11–25 читает второй читатель 0x005447B0; что они значат, не прочитано (в файлах 10, 20, 80, 60, 10, 600, 400).
 
 ## Атрибуты
 
@@ -23,15 +36,17 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | int | — | — | — | — | 26 |
-| 1 | vec3 | — | — | — | — | 26 |
-| 2 | float | — | — | — | — | 26 |
-| 3 | float | — | — | — | — | 26 |
-| 5 | float | — | — | — | — | 26 |
-| 6 | float | — | — | — | — | 26 |
-| 7 | float | — | — | — | — | 26 |
-| 9 | float | — | — | — | — | 26 |
-| 10 | float | — | — | — | — | 26 |
+| 0 | int | параметр | `override_center_of_mass` | `Bool` | имя: exe, смысл: exe | 26 |
+| 1 | vec3 | параметр | `center_of_mass` | — | имя: exe | 26 |
+| 2 | float | параметр | `chassis_friction` | — | имя: exe | 26 |
+| 3 | float | параметр | `chassis_restitution` | — | имя: exe | 26 |
+| 4 | — | параметр | `friction_equalizer` | — | имя: exe | — |
+| 5 | float | параметр | `torque_roll_factor` | — | имя: exe | 26 |
+| 6 | float | параметр | `torque_pitch_factor` | — | имя: exe | 26 |
+| 7 | float | параметр | `torque_yaw_factor` | — | имя: exe | 26 |
+| 8 | — | параметр | `extra_torque_factor` | — | имя: exe | — |
+| 9 | float | параметр | `max_velocity_for_positional_friction` | — | имя: exe | 26 |
+| 10 | float | параметр | `normal_clipping_angle` | — | имя: exe | 26 |
 | 11 | float | — | — | — | — | 26 |
 | 12 | float | — | — | — | — | 26 |
 | 13 | float | — | — | — | — | 26 |
@@ -39,6 +54,24 @@ updated: 2026-11-16
 | 15 | float | — | — | — | — | 26 |
 | 16 | float | — | — | — | — | 26 |
 | 17 | float | — | — | — | — | 26 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `override_center_of_mass` | bool | — | Центр тяжести берётся из атрибута 1, а не из формы коллизии. | `0x0054601F` | exe |
+| 1 | `center_of_mass` | vec3 | — | Центр тяжести в осях машины (м). | `0x0054601F` | exe |
+| 2 | `chassis_friction` | float | — | Трение кузова о другие тела. | `0x0054601F` | exe |
+| 3 | `chassis_restitution` | float | — | Упругость ударов кузова. | `0x0054601F` | exe |
+| 4 | `friction_equalizer` | float | — | Выравнивание трения между осями. Поле frictionEqualizer класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x0054601F` | exe |
+| 5 | `torque_roll_factor` | float | — | Сколько крена дают силы колёс. Поле torqueRollFactor класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x0054601F` | exe |
+| 6 | `torque_pitch_factor` | float | — | Сколько тангажа дают силы колёс. Поле torquePitchFactor класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x0054601F` | exe |
+| 7 | `torque_yaw_factor` | float | — | Сколько рыскания дают силы колёс. Поле torqueYawFactor класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x0054601F` | exe |
+| 8 | `extra_torque_factor` | float | — | Добавочный момент от руля. Поле extraTorqueFactor класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x0054601F` | exe |
+| 9 | `max_velocity_for_positional_friction` | float | — | До какой скорости (м/с) действует трение покоя. Поле maxVelocityForPositionalFriction класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x0054601F` | exe |
+| 10 | `normal_clipping_angle` | float | — | Косинус-порог наклона опоры под колесом. Поле normalClippingAngle класса hkpVehicleData (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x0054601F` | exe |
 
 ## Подробнее
 

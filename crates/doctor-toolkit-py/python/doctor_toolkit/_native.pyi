@@ -10,12 +10,29 @@ import os
 from pathlib import Path
 from typing import Any, Iterator, Mapping, Optional, Sequence, Tuple, Union
 
+from .params import (
+    AllowVariant,
+    CharacterSpec,
+    DialogueEdit,
+    DialogueScript,
+    DialogueStart,
+    MissionSpec,
+    ModRelations,
+    NativeModules,
+    NewPart,
+    Placement,
+    VenueEconomy,
+)
+
 __version__: str
 
 StrPath = Union[str, "os.PathLike[str]"]
 Key = Union[str, "Resource"]
 TypeSpec = Union[str, int]
 Json = Any
+# One name or several.
+Names = Union[str, Sequence[str]]
+Point = Sequence[float]
 
 # ------------------------------------------------------------------ errors
 
@@ -95,14 +112,24 @@ def lua_listing(data: bytes) -> str:
     """The instructions of a chunk as text."""
 
 def logic_graph(
-    game: "Game", scope: str, hubs: bool = True, all: bool = False, original: bool = False
+    game: "Game",
+    scope: str,
+    hubs: bool = True,
+    all: bool = False,
+    original: bool = False,
+    workspace: Optional["Workspace"] = None,
 ) -> dict[str, Any]:
     """The logic graph of a scope (`mission:<name>`, `checkpoint:<n>`,
     `stream:<stream>`, `group:<stream>#<resource>`, `level:<stream>`, `game`):
-    `nodes`, `wires`, `messages` (by hash) and `overview`. See docs/logic-graph.md."""
+    `nodes`, `wires`, `messages` (by hash) and `overview`. The changes are those of
+    `workspace`, or of the game's own one on the disk. See docs/logic-graph.md."""
 
 def logic_messages(
-    game: "Game", name: str, search: bool = False, original: bool = False
+    game: "Game",
+    name: str,
+    search: bool = False,
+    original: bool = False,
+    workspace: Optional["Workspace"] = None,
 ) -> Any:
     """Who sends and who hears message `name` across the game (`None` when
     nobody does); with `search`, every message whose name contains `name`."""
@@ -138,7 +165,7 @@ def attr_types(class_name: str) -> list[dict[str, Any]]:
     `name`, `type` (`MsgIn`, `MsgOut`, `Ref<Class>`, `Res<type>`,
     `Enum<list>`, `Seconds`, `Money`, `Bool`), `conf`, `seen`."""
 
-def logic_check(game: "Game") -> dict[str, Any]:
+def logic_check(game: "Game", workspace: Optional["Workspace"] = None) -> dict[str, Any]:
     """Checks the messages of the SimGroups the workspace changes: `custom`
     (new names), `problems` (`error` — a new name with the hash of a game
     message; `warning` — heard but never sent, sent but never heard), `ok`."""
@@ -155,6 +182,7 @@ def logic_run(
     breaks: list[str] | None = None,
     compare: str | None = None,
     original: bool = False,
+    workspace: Optional["Workspace"] = None,
 ) -> dict[str, Any]:
     """Runs the logic of a scope without the game: `journal` (who sent what
     to whom and when), `stop`, `time`, `steps`, `actors`, `variables` and
@@ -162,8 +190,38 @@ def logic_run(
     `events` as in `logic-run --events` (default `["load"]`). See
     docs/logic-graph.md §9."""
 
-def script_compile(graph_json: str) -> dict[str, Any]:
-    """Compiles a visual script graph (JSON text): `source` (Lua), `chunk`
+def script_trial(
+    source: Union[StrPath, Mapping[str, Any]],
+    steps: Sequence[str] = ...,
+    digits: Optional[int] = None,
+) -> dict[str, Any]:
+    """Runs a script without the game: a graph (a dict) or a file (`.lua`, `.luac`, a graph
+    as JSON). `steps`: `send:MESSAGE`, `wait:SECONDS`, `var:NAME=NUMBER`, `player:X,Y,Z`,
+    `relay:FROM=TO`, `stop`."""
+
+def script_nodes() -> list[dict[str, Any]]:
+    """The kinds of nodes a visual script is made of, with their pins."""
+
+def mission_example(full: bool = False) -> MissionSpec:
+    """An example of the description `Workspace.create_mission` takes."""
+
+def find_games() -> list[dict[str, Any]]:
+    """Installed copies of the game: `path`, `profile`, `found_by`, `launch`."""
+
+def release_check(
+    game: "Game", path: StrPath, trial: bool = True, dir: Optional[StrPath] = None
+) -> dict[str, Any]:
+    """Checks a finished mod file before a release: `ok`, `issues`, `trial`, …"""
+
+def read_save(path: StrPath, chunks: Sequence[str] = ...) -> Any:
+    """A save of the game as a dict (read only); a folder gives a list of its saves."""
+
+def param_schemas() -> dict[str, Any]:
+    """The JSON Schemas of the dicts methods take, by their name in
+    `doctor_toolkit.params`."""
+
+def script_compile(graph_json: Union[str, Mapping[str, Any]]) -> dict[str, Any]:
+    """Compiles a visual script graph (JSON text or a dict): `source` (Lua), `chunk`
     (bytes, or `None` with errors) and `diagnostics` (dicts with `severity`,
     `node`, `pin`, `message`)."""
 
@@ -209,6 +267,9 @@ def animation_graph(data: bytes) -> dict[str, Any]:
 
 def mod_info(path: StrPath) -> dict[str, Any]:
     """Contents of a mod package (verified) or an old toolkit patch (`.vpat`)."""
+
+def build_level_game(root: StrPath, content: str = "town") -> dict[str, Any]:
+    """Writes a miniature game with a level; see `doctor_toolkit.testing`."""
 
 def build_sample_game(root: StrPath) -> dict[str, Any]:
     """Writes a miniature synthetic game; see `doctor_toolkit.testing`."""
@@ -397,7 +458,7 @@ class Texture:
     def rgba(self, layer: int = 0) -> Tuple[int, int, bytes]:
         """`(width, height, rgba)` of the largest mip level."""
     def replaced_by(self, image: bytes) -> "Texture":
-        """A replacement made from a PNG or DDS file (nothing is recorded)."""
+        """A replacement made from a picture: PNG, DDS, TGA, WebP, BMP or JPEG (nothing is recorded)."""
     def to_dict(self) -> dict[str, Any]: ...
 
 class StringTable:
@@ -525,6 +586,8 @@ class Index:
     def record(self, key: Key) -> dict[str, Any]: ...
     def refs(self, key: Key) -> dict[str, Any]:
         """`uses`, `used_by` and `copies` of a resource."""
+    def users(self, keys: Sequence[str]) -> list[dict[str, Any]]:
+        """What names the resources: ask before `Workspace.remove_resources`."""
     def keys(self, type: Optional[TypeSpec] = None, stream: Optional[str] = None) -> list[str]: ...
     def lookup(self, hash: int) -> list[Tuple[str, str]]:
         """Names of a hash known from the builtin lists and the game."""
@@ -559,18 +622,26 @@ class Workspace:
         self, edits: Mapping[str, bytes], label: Optional[str] = None, storage: str = "keep"
     ) -> int:
         """One operation per stream; returns the number of operations recorded."""
-    def import_texture(self, key: Key, image: bytes) -> Texture:
-        """Records a texture from a PNG or DDS file."""
+    def import_texture(self, key: Key, image: bytes, purpose: Optional[str] = None) -> Texture:
+        """Records a texture from a picture: PNG, DDS, TGA, WebP, BMP or JPEG. `purpose`:
+        `color`, `cutout`, `alpha`, `normal`, `mask` (that of the original by default)."""
     def import_model(
         self,
         key: Key,
         path: Union[str, os.PathLike[str]],
         new_name: Optional[str] = None,
-        retarget: Sequence[int] = (),
+        retarget: Sequence[Union[int, str]] = ...,
         dry_run: bool = False,
         states: Optional[str] = None,
+        objects: Sequence[str] = ...,
+        materials: Sequence[str] = ...,
+        collision: Optional[str] = None,
+        scale: Optional[float] = None,
+        *,
+        stream: Optional[str] = None,
+        placement: Optional[Placement] = None,
     ) -> dict[str, Any]:
-        """Imports a model file (glTF, FBX, OBJ, USD) over a mesh or metamodel, or as a new model set; returns the summary. `states`: the states of a metamodel that get the model, `intact` (usual), `all` or names."""
+        """Imports a model file (glTF, FBX, OBJ, USD) over a mesh or metamodel, or as a new model set (in `stream`); returns the summary. `states`: the states of a metamodel that get the model, `intact` (usual), `all` or names. `objects`: what objects of the file are for (`wreck=destroyed`). `materials`: materials made from scratch (`Wood=gf_basic:cutout`). `collision`: `mesh`, `simple`, `parts`, `hull` or `box`."""
     def export_model(self, key: Key, index: Optional[Index] = None) -> bytes:
         """The workspace version of a mesh or metamodel as GLB, the file `import_model` takes back."""
     def import_animation(
@@ -607,6 +678,7 @@ class Workspace:
     def revert_files(self, keys: Sequence[str]) -> bool: ...
     def revert(self, keys: Sequence[str]) -> bool: ...
     def revert_all(self) -> bool: ...
+    def remove_resources(self, keys: list[str]) -> bool: ...
     def stale(self) -> list[dict[str, Any]]:
         """Changes made on other data than the game gives now (a mod under them was updated)."""
     def rebase(
@@ -625,6 +697,345 @@ class Workspace:
         """Writes the changes into the game (backups, atomic writes, TOC sizes)."""
     def unapply(self, force: bool = False) -> dict[str, Any]:
         """Puts the original files back; the changes stay pending."""
+    # -- several actions as one
+
+    def batch(self, label: str) -> "Batch":
+        """`with workspace.batch("Label"):` — what the block records is one
+        undoable operation; an exception takes all of it back."""
+
+    # -- objects of a level: `<SimGroup key>:<number>` (or `:<GUID>`)
+
+    def zones(self, prefix: str = "") -> list[dict[str, Any]]:
+        """Streams with SimGroups: `name`, `level`, `simgroups`, `meshes`, `metamodels`, `bytes`."""
+    def zone_presets(self) -> list[dict[str, Any]]:
+        """Sets of zones from the world grids: `id`, `kind`, `level`, `title`, `streams`, …"""
+    def objects(
+        self,
+        stream: str,
+        filter: Optional[str] = None,
+        near: Optional[Point] = None,
+        radius: float = 30.0,
+    ) -> list[dict[str, Any]]:
+        """Objects of a stream or of the streams below a prefix: `object`, `class_name`,
+        `name`, `guid`, `position`, `model`, `distance`."""
+    def object(self, object: str) -> dict[str, Any]:
+        """One object: place, `model`, `attributes` by `Class.attribute`, `links`."""
+    def set_object(
+        self,
+        object: str,
+        values: Optional[Mapping[str, Any]] = None,
+        model: Optional[int] = None,
+        force: bool = False,
+    ) -> bool:
+        """Sets attributes (`{"Class.attribute": value}`, `None` for the default) and the model."""
+    def move_objects(
+        self,
+        objects: Names,
+        *,
+        position: Optional[Point] = None,
+        offset: Optional[Point] = None,
+        rotation: Optional[Point] = None,
+        scale: Optional[Point] = None,
+        on_ground: bool = False,
+        zones: Sequence[str] = ...,
+    ) -> list[dict[str, Any]]:
+        """Moves, turns (degrees about X, Y, Z) and scales objects."""
+    def duplicate_objects(self, objects: Names, offset: Point = ...) -> list[str]:
+        """Copies objects in their SimGroups; returns the names of the copies."""
+    def remove_objects(self, objects: Names) -> list[dict[str, Any]]:
+        """Removes objects; returns what still names them (as `references`)."""
+    def references(self, objects: Names) -> list[dict[str, Any]]:
+        """What names the objects: `guid`, `key`, `object`, `class`, `attribute`."""
+    def add_object(
+        self,
+        group: str,
+        template: Optional[str] = None,
+        *,
+        class_name: Optional[str] = None,
+        position: Optional[Point] = None,
+        on_ground: bool = False,
+        zones: Sequence[str] = ...,
+        model: Optional[int] = None,
+        clone_model: Optional[str] = None,
+        collision: Optional[str] = None,
+        force: bool = False,
+    ) -> dict[str, Any]:
+        """Adds a copy of `template`, or an empty object of `class_name`: `object`, `guid`,
+        `model`, `cloned`."""
+    def place_model(
+        self,
+        path: StrPath,
+        sample: str,
+        position: Point,
+        *,
+        name: Optional[str] = None,
+        collision: Optional[str] = "mesh",
+        on_ground: bool = False,
+        zones: Sequence[str] = ...,
+        max_texture: Optional[int] = None,
+        placement: Optional[Placement] = None,
+    ) -> dict[str, Any]:
+        """Puts a model file into a level as a new object made after `sample` (an object, or
+        a stream whose best object is taken)."""
+    def ground(
+        self, zones: Names, point: Point, direction: Optional[Point] = None
+    ) -> Optional[dict[str, Any]]:
+        """The collision below a point, or along a ray from it."""
+    def walk_route(
+        self,
+        zones: Names,
+        start: Point,
+        end: Point,
+        *,
+        height: float = 1.8,
+        radius: float = 0.35,
+        step: float = 0.45,
+    ) -> dict[str, Any]:
+        """Walks a player from `start` to `end` without the game: `outcome`, `path`, `blocked_by`."""
+
+    # -- new streams, SimGroups and resources
+
+    def add_stream(
+        self,
+        name: str,
+        parent: str,
+        *,
+        load: str = "on_demand",
+        tocs: Sequence[str] = ...,
+        guid: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Creates a stream; `load`: `on_demand`, `with_parent`, `auto_load`."""
+    def remove_stream(self, name: str) -> int:
+        """Removes a stream the workspace created with all in it."""
+    @property
+    def new_streams(self) -> list[dict[str, Any]]: ...
+    def add_simgroup(
+        self,
+        stream: str,
+        copy_of: Optional[str] = None,
+        objects: Optional[Sequence[int]] = None,
+    ) -> str:
+        """Adds a SimGroup, empty or with copies of objects of another; returns its key."""
+    def clone_resources(
+        self,
+        resources: Names,
+        to: Optional[str] = None,
+        *,
+        retarget: Sequence[str] = ...,
+        keep_references: bool = False,
+        seed: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Clones resources of one stream under new ids: `clones` (new key by old), `added`,
+        `retargeted`."""
+    def add_resource(
+        self,
+        stream: str,
+        type: str,
+        file: StrPath,
+        *,
+        ids: Optional[str] = None,
+        before: Optional[str] = None,
+        policy: Optional[str] = None,
+        alignment: Optional[int] = None,
+        compress: bool = False,
+    ) -> str:
+        """Adds a resource with the raw data of a file; returns its key."""
+    def grid_cells(self, level: str) -> list[dict[str, Any]]:
+        """The cells of the world grids of a level."""
+    def add_grid_cell(
+        self,
+        level: str,
+        stream: str,
+        min: Point,
+        max: Point,
+        *,
+        lod: str = "high",
+        name: Optional[str] = None,
+        on_enable: bool = False,
+        guid: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """The game loads `stream` when the player is near the box."""
+    def remove_grid_cell(self, level: str, stream: str) -> None: ...
+    def copy_zone(
+        self,
+        streams: Names,
+        to: str,
+        parent: str,
+        level: str,
+        offset: Point,
+        *,
+        also: Sequence[str] = ...,
+        venue: Optional[Tuple[int, int]] = None,
+        owner: Optional[str] = None,
+        prefix: Optional[str] = None,
+    ) -> dict[str, Any]:
+        """Copies a place of the game to another one, into a new stream."""
+    def forget_history(self, keep: int = 0) -> dict[str, Any]:
+        """Drops old operations and the data only they used; their changes stay."""
+
+    # -- logic and scripts
+
+    def logic_connect(self, sender: str, listener: str) -> list[dict[str, Any]]:
+        """Connects two pins, `"<object>:<pin>"`; returns the attributes set."""
+    def logic_disconnect(
+        self, sender: str, listener: str, force: bool = False
+    ) -> list[dict[str, Any]]: ...
+    def scripts(self, stream: str) -> list[dict[str, Any]]:
+        """Visual scripts of a level stream: `script`, `resource`, `objects`, `start`, `graph`."""
+    def deploy_script(self, stream: str, graph: Union[str, Mapping[str, Any]]) -> dict[str, Any]:
+        """Compiles a visual script and puts it into a level stream."""
+    def remove_script(self, stream: str, name: str) -> None: ...
+
+    # -- checks
+
+    def validate(
+        self, filter: Optional[str] = None, project: Optional[StrPath] = None
+    ) -> dict[str, Any]:
+        """Checks the edits: `ok`, `errors`, `warnings`, `new_messages`, …"""
+    def release_check(
+        self,
+        name: str = "My mod",
+        *,
+        id: Optional[str] = None,
+        version: str = "1.0",
+        author: str = "",
+        description: str = "",
+        url: Optional[str] = None,
+        keys: Optional[Sequence[str]] = None,
+        preview: Optional[bytes] = None,
+        deltas: bool = True,
+        relations: Optional[ModRelations] = None,
+        native: Optional[NativeModules] = None,
+        trial: bool = True,
+        dir: Optional[StrPath] = None,
+    ) -> dict[str, Any]:
+        """Whether the changes can be released as a mod: `ok`, `issues`, `trial`, …"""
+    def check_refs(self, streams: Optional[Names] = None) -> list[dict[str, Any]]:
+        """What the resources of streams refer to and the game would not find."""
+
+    # -- game parameters and venues
+
+    def game_params(self, filter: Optional[str] = None) -> list[dict[str, Any]]:
+        """Parameters of the curated list with their values."""
+    def set_game_params(
+        self, params: Mapping[str, float], multiply: bool = False
+    ) -> list[dict[str, Any]]:
+        """Sets parameters (or multiplies their values); returns what changed."""
+    def venues(self, level: str) -> list[dict[str, Any]]: ...
+    def add_venue(
+        self,
+        level: str,
+        id: int,
+        like: int,
+        *,
+        owner: Optional[str] = None,
+        position: Optional[Point] = None,
+        guid: Optional[str] = None,
+    ) -> dict[str, Any]: ...
+    def set_venue(
+        self,
+        level: str,
+        id: int,
+        *,
+        owner: Optional[str] = None,
+        kind: Optional[int] = None,
+        flags: Optional[int] = None,
+        position: Optional[Point] = None,
+    ) -> dict[str, Any]: ...
+    def remove_venue(self, level: str, id: int) -> None: ...
+    def venue_economy(self) -> list[dict[str, Any]]:
+        """The venues of the strategy game: income, guards, crime ring."""
+    def set_venue_economy(
+        self, id: int, settings: Optional[VenueEconomy] = None, *, like: Optional[int] = None
+    ) -> dict[str, Any]: ...
+    def remove_venue_economy(self, id: int) -> None: ...
+
+    # -- missions, characters, conversations
+
+    @property
+    def missions(self) -> list[str]:
+        """Missions made from a description."""
+    def create_mission(
+        self, mission: MissionSpec, *, dry_run: bool = False, force: bool = False
+    ) -> dict[str, Any]:
+        """Makes a mission from its description (`mission_example`)."""
+    def check_mission(self, id: str) -> dict[str, Any]:
+        """Checks a mission and plays its logic without the game."""
+    def characters(
+        self, filter: Optional[str] = None, language: str = "en"
+    ) -> list[dict[str, Any]]:
+        """The characters a new one can be made after."""
+    def appearance(self, character: str) -> dict[str, Any]:
+        """What a character wears and can wear."""
+    def create_character(self, character: CharacterSpec) -> dict[str, Any]: ...
+    def check_character(self, character: str, streams: Sequence[str] = ...) -> dict[str, Any]: ...
+    @property
+    def dialogues(self) -> list[str]: ...
+    def read_dialogue(self, dialogue: str, language: str = "en") -> dict[str, Any]:
+        """A conversation: `conversation` (text), `nodes`, `tree`, `issues`, `started_by`, …"""
+    def play_dialogue(
+        self,
+        dialogue: str,
+        answers: Sequence[str] = ...,
+        variables: Mapping[str, int] = ...,
+    ) -> dict[str, Any]:
+        """Plays a conversation by its tree alone."""
+    def create_dialogue(self, script: DialogueScript) -> dict[str, Any]: ...
+    def edit_dialogue(
+        self, dialogue: str, changes: Sequence[DialogueEdit], voices: Mapping[str, str] = ...
+    ) -> dict[str, Any]: ...
+    def start_dialogue(self, dialogue: str, start: Optional[DialogueStart] = None) -> str:
+        """Gives a conversation to a character or an object; returns the object that starts it."""
+
+    # -- models, textures, materials, clothes, texts, voices
+
+    def build_collision(
+        self, key: str, kind: str = "mesh", path: Optional[StrPath] = None, dry_run: bool = False
+    ) -> dict[str, Any]:
+        """Builds the collision of a metamodel; `kind`: `mesh`, `simple`, `parts`, `hull`, `box`."""
+    def retexture(
+        self, key: str, image: bytes, purpose: Optional[str] = None
+    ) -> dict[str, Any]:
+        """Replaces a texture in every stream that has a copy of it."""
+    def set_material(
+        self, key: str, params: Mapping[str, Sequence[float]], this_stream_only: bool = False
+    ) -> dict[str, Any]:
+        """Sets parameters of a material (`{"g_TintColor0": [1, 0, 0, 1]}`) in all its copies."""
+    def parts_database(self, key: str) -> dict[str, Any]: ...
+    def add_outfit_part(self, key: str, part: NewPart) -> dict[str, Any]: ...
+    def allow_outfit(self, key: str, allow: AllowVariant) -> dict[str, Any]: ...
+    def add_string(
+        self,
+        name: str,
+        text: str,
+        translations: Mapping[str, str] = ...,
+        tables: Sequence[str] = ...,
+    ) -> dict[str, Any]:
+        """Adds a string to the language tables: `name`, `hash`, `tables`, `warning`."""
+    def add_voice_line(
+        self,
+        path: StrPath,
+        speaker: str,
+        event: str,
+        name: str,
+        *,
+        subtitles: Mapping[str, str] = ...,
+        weight: float = 1.0,
+        only: bool = False,
+        category: Optional[str] = None,
+        all_copies: bool = False,
+    ) -> dict[str, Any]: ...
+    def set_subtitles(self, entry: str, texts: Mapping[str, str]) -> None: ...
+    def retime_subtitle(
+        self,
+        entry: str,
+        line: int,
+        start_ms: Optional[int] = None,
+        duration_ms: Optional[int] = None,
+    ) -> dict[str, Any]: ...
+
+    # -- mods
+
     def build_mod(
         self,
         out: StrPath,
@@ -638,10 +1049,19 @@ class Workspace:
         keys: Optional[Sequence[str]] = None,
         preview: Optional[bytes] = None,
         deltas: bool = True,
+        relations: Optional[ModRelations] = None,
+        native: Optional[NativeModules] = None,
     ) -> dict[str, Any]:
         """Builds a mod file. With `deltas` a changed SimGroup, string table,
         parts database or world grid is stored as operations that the mod
-        manager merges with other mods (format version 6)."""
+        manager merges with other mods (format version 6). `relations`: what the
+        mod needs and does not work with; `native`: executable code it brings."""
+
+class Batch:
+    """A context manager of `Workspace.batch`."""
+
+    def __enter__(self) -> Workspace: ...
+    def __exit__(self, exc_type: Any, _exc_value: Any, _traceback: Any) -> bool: ...
 
 # ----------------------------------------------------------------- project
 
@@ -713,6 +1133,24 @@ class Project:
         """A mod of the project's changes in the workspace: `resources`,
         `added`, `file_size`. Sources that are not built are an error, unless
         `stale_ok`."""
+    def release_check(
+        self,
+        preview: Optional[bytes] = None,
+        trial: bool = True,
+        dir: Optional[StrPath] = None,
+    ) -> dict[str, Any]:
+        """Whether the project can be released (as `Workspace.release_check`)."""
+    @property
+    def base(self) -> Optional[dict[str, Any]]:
+        """The mods the project is made on: `exclusive`, `mod`."""
+    def record_base(self) -> list[str]:
+        """Takes the base from the mods of the game; returns the mods left out."""
+    def check_base(self) -> list[str]:
+        """How the mods of the game differ from the base, in words."""
+    def bring_base(
+        self, force: bool = False, ignore_compatibility: bool = False
+    ) -> dict[str, Any]:
+        """Brings the mods of the game to the base and writes them."""
 
 def project_object_guid(scope: str, name: str) -> str:
     """GUID (32 hexadecimal digits) a project gives the new object `name`."""
@@ -740,6 +1178,8 @@ class ModManager:
         url: Optional[str] = None,
         keys: Optional[Sequence[str]] = None,
         deltas: bool = True,
+        relations: Optional[ModRelations] = None,
+        native: Optional[NativeModules] = None,
     ) -> dict[str, Any]: ...
     def uninstall(self, id: str) -> None: ...
     def enable(self, id: str, enabled: bool = True) -> None: ...
@@ -747,6 +1187,15 @@ class ModManager:
     def sort(self, dry_run: bool = False) -> list[str]: ...
     def dependents(self, id: str) -> list[str]: ...
     def conflicts(self, enabled_only: bool = True) -> list[dict[str, Any]]: ...
+    def compare(self, first: str, second: str) -> list[dict[str, Any]]: ...
+    def disputes(self, first: str, second: str) -> list[dict[str, Any]]: ...
+    def reconcile(
+        self,
+        first: str,
+        second: str,
+        prefer: str | None = None,
+        take: dict[str, str] | None = None,
+    ) -> tuple[str, list[str]]: ...
     def clashes(self, enabled_only: bool = True) -> list[dict[str, Any]]: ...
     def check(self) -> list[str]: ...
     def status(self) -> dict[str, Any]: ...

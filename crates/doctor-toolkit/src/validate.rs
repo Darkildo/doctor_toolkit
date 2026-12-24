@@ -20,6 +20,7 @@ use crate::create::{
     TYPE_MESHVOLATILE as TYPE_MESH_VOLATILE, TYPE_METAMODEL, TYPE_SIMGROUP, Target,
 };
 use crate::cutscene::edit::last_key_past_end;
+use crate::dialogue::check;
 use crate::error::Result;
 use crate::game::{GameInstance, ResourceIndex, StreamFile};
 use crate::level::refs;
@@ -27,7 +28,7 @@ use crate::logic_graph::check::{ProblemKind, Severity};
 use crate::navigation::placement;
 use crate::project::{EntryState, Project};
 use crate::resource::chv::{ChatterSet, TYPE_CHV};
-use crate::resource::dlg::{self, Dialogue, TYPE_DLG};
+use crate::resource::dlg::{Dialogue, TYPE_DLG};
 use crate::resource::graph::{Graph, TYPE_GRAPH};
 use crate::resource::lh2::StringTable;
 use crate::resource::metamodel::MetaModel;
@@ -42,7 +43,7 @@ pub const CHECKS: [&str; 11] = [
     "every changed resource is read by its parser (SimGroup, string table, navigation graph, metamodel, Lua, dialogue, cut-scene shot)",
     "SimGroup objects can show their models (the game crashes otherwise)",
     "navigation graphs: what the file cannot hold or the game cannot use",
-    "dialogues: animation groups that are not there, loops without a way out (errors); speech events of no chatter set, labels of no string table (warnings)",
+    "dialogues: animation groups that are not there, conversations without a way out, choices without options (errors); nodes never reached, speech events of no chatter set, labels of no string table, variables the game does not know (warnings)",
     "characters of new texts no font of the game draws, keys past the end of a cut-scene shot, attributes that name a removed object, in every stream (warnings)",
     "references an edit adds resolve in the stream or the streams loaded with it (its prerequisites and the streams their SimGroup data loads); for one that does not, where the game has it and the streams a copy is needed in",
     "the materials of a mesh in a stream the workspace changes come before the mesh when only that stream holds them (the game binds materials when the mesh loads)",
@@ -71,6 +72,29 @@ pub enum ProjectRef {
     Any(bool),
 }
 
+/// Which check made a [`Finding`]; not part of the reports in JSON, where
+/// `what` says it ([`crate::release`] sorts by it).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Check {
+    /// The state of the workspace or the project.
+    #[default]
+    State,
+    /// What the data of a resource says about itself.
+    Data,
+    /// What an edit of a text, a dialogue or a shot names that is not there.
+    Names,
+    /// A reference no stream loaded with the resource satisfies.
+    Reference(Target),
+    /// A material after its mesh.
+    Order,
+    /// Copies left with other data.
+    Copies,
+    /// Attributes that name a removed object.
+    Removed,
+    /// Messages of the logic.
+    Messages,
+}
+
 /// One finding: what is wrong (`what`) and where.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Finding {
@@ -91,9 +115,16 @@ pub struct Finding {
     pub what: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub groups: Option<Vec<String>>,
+    #[serde(skip)]
+    pub check: Check,
 }
 
 impl Finding {
+    fn from(mut self, check: Check) -> Self {
+        self.check = check;
+        self
+    }
+
     fn key(key: &ResourceKey, what: impl Into<String>) -> Self {
         Self {
             key: Some(key.to_string()),
@@ -215,9 +246,15 @@ fn check_data(
             Ok(d) => {
                 let had = original
                     .and_then(|o| Dialogue::parse(o).ok())
-                    .map(|o| o.problems())
+                    .map(|o| check::check(&o, check::Facts::default()))
                     .unwrap_or_default();
-                problems.extend(d.problems().into_iter().filter(|p| !had.contains(p)));
+                let found = check::check(&d, check::Facts::default());
+                problems.extend(
+                    check::new_issues(found, &had)
+                        .into_iter()
+                        .filter(|i| i.level == check::Level::Error)
+                        .map(|i| i.text),
+                );
             }
             Err(e) => problems.push(unreadable(&e)),
         },
@@ -302,16 +339,17 @@ pub fn validate(
             Ok(Some(d)) => d,
             Ok(None) => continue,
             Err(e) => {
-                errors.push(Finding::key(key, format!("payload unreadable: {e}")));
+                errors
+                    .push(Finding::key(key, format!("payload unreadable: {e}")).from(Check::Data));
                 continue;
             }
         };
         let original = ws.original_data(key).ok().flatten();
         for problem in check_data(game, index, ws, key, &data, original.as_deref()) {
-            errors.push(Finding::key(key, problem));
+            errors.push(Finding::key(key, problem).from(Check::Data));
         }
         for warning in names.warnings(key, &data, original.as_deref()) {
-            warnings.push(Finding::key(key, warning));
+            warnings.push(Finding::key(key, warning).from(Check::Names));
         }
         // References resolve in the stream or a stream loaded with it: its
         // prerequisites (a stream the workspace creates is loaded after its
@@ -351,16 +389,13 @@ pub fn validate(
         }
     }
     errors.extend(unresolved_findings(game, index, ws, &parents, &unresolved));
-    errors.extend(order_findings(
-        game,
-        ws,
-        &mut checker,
-        &parents,
-        &added,
-        filter.as_deref(),
-    )?);
-    warnings.extend(copy_findings(game, index, ws, filter.as_deref())?);
-    warnings.extend(removed_findings(game, ws, filter.as_deref())?);
+    let from = |check| move |f: Finding| f.from(check);
+    let order = order_findings(game, ws, &mut checker, &parents, &added, filter.as_deref())?;
+    errors.extend(order.into_iter().map(from(Check::Order)));
+    let copies = copy_findings(game, index, ws, filter.as_deref())?;
+    warnings.extend(copies.into_iter().map(from(Check::Copies)));
+    let removed = removed_findings(game, ws, filter.as_deref())?;
+    warnings.extend(removed.into_iter().map(from(Check::Removed)));
     let mut project_notes = Vec::new();
     if let Some(dir) = &params.project
         && let Ok(project) = Project::open(dir)
@@ -414,6 +449,7 @@ pub fn validate(
             kind: Some(p.kind),
             what: p.what.clone(),
             groups: Some(p.groups.clone()),
+            check: Check::Messages,
             ..Finding::default()
         };
         match p.severity {
@@ -493,6 +529,19 @@ impl<'a> Names<'a> {
                     strings.extend(table.hashes);
                 }
             });
+            // What the game's own dialogues name that is nowhere (44 lines,
+            // three option names of 1.0.789.0): a copy of such a dialogue
+            // is no worse than the game's.
+            for e in &self.index.entries {
+                if e.header.type_id == TYPE_DLG
+                    && let Ok(file) = self.game.open_stream(e.stream as usize)
+                    && let Ok(data) = file.resource_data(e.resource as usize)
+                    && let Ok(d) = Dialogue::parse(&data)
+                {
+                    events.extend(d.events().into_iter().map(|(_, event)| event));
+                    strings.extend(d.labels.iter().map(|l| crate::hash::string_id(l)));
+                }
+            }
             self.speech = Some((events, strings));
         }
         self.speech.as_ref().expect("just read")
@@ -549,40 +598,30 @@ impl<'a> Names<'a> {
             return Vec::new();
         };
         let (events, strings) = self.speech();
-        let problems = |d: &Dialogue| -> Vec<String> {
-            let mut out = Vec::new();
-            for (i, node) in d.nodes.iter().enumerate() {
-                if node.kind == dlg::KIND_LINE
-                    && let Some(event) = node.word(dlg::LINE_EVENT)
-                    && !events.contains(&event)
-                {
-                    out.push(format!(
-                        "line node {i}: no chatter set has the speech event {event:08x}: \
-                         nothing is said"
-                    ));
-                }
-                if node.kind == dlg::KIND_CHOICE {
-                    for o in 0..dlg::CHOICE_SLOTS {
-                        if let Some(label) = d.option_label(i, o)
-                            && !strings.contains(&crate::hash::string_id(label))
-                        {
-                            out.push(format!(
-                                "choice node {i}: option {o} shows `{label}`, which is in no \
-                                 string table"
-                            ));
-                        }
-                    }
-                }
+        let sound = |_: u32, event: u32| {
+            if events.contains(&event) {
+                check::Sound::Heard
+            } else {
+                check::Sound::Silent(format!(
+                    "no chatter set has the speech event {event:08x}: nothing is said"
+                ))
             }
-            out
+        };
+        let text = |name: &str| {
+            let there = strings.contains(&crate::hash::string_id(name));
+            vec![(String::new(), there.then(|| name.to_owned()))]
+        };
+        let facts = check::Facts {
+            sound: Some(&sound),
+            text: Some(&text),
         };
         let had = original
             .and_then(|o| Dialogue::parse(o).ok())
-            .map(|o| problems(&o))
+            .map(|o| check::check(&o, facts))
             .unwrap_or_default();
-        let mut out = problems(&d);
-        out.retain(|p| !had.contains(p));
-        out
+        let mut new = check::new_issues(check::check(&d, facts), &had);
+        new.retain(|i| i.level == check::Level::Warning);
+        check::lines(&new)
     }
 }
 
@@ -630,7 +669,7 @@ fn passes(filter: Option<&str>, key: &ResourceKey) -> bool {
 /// ([`Workspace::load_scope`], the stream first) and what the game streams
 /// among them (`game_streams`) reach ([`ReferenceChecker::reach`]: the
 /// streams their data loads).
-fn load_scope(
+pub(crate) fn load_scope(
     game: &GameInstance,
     checker: &mut ReferenceChecker<'_>,
     mut scope: Vec<String>,
@@ -742,7 +781,7 @@ fn unresolved_findings(
             )
         };
         for (key, _) in unresolved.iter().filter(|(_, u)| u == t) {
-            out.push(Finding::key(key, what.clone()));
+            out.push(Finding::key(key, what.clone()).from(Check::Reference(*t)));
         }
     }
     out
@@ -971,7 +1010,7 @@ fn copy_findings(
             };
             let key = ResourceKey::new(&game.streams()[s].stream_name(), &header);
             if let Some(c) = ws.change(&key) {
-                if !c.is_added() && group_of(c) == Some(*group) {
+                if !c.is_added() && !c.removed && group_of(c) == Some(*group) {
                     copies.push((key, c.payload.clone(), Some(c.made_on().clone())));
                 }
                 continue;

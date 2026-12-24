@@ -21,7 +21,7 @@ use doctor_toolkit::workspace::{Workspace, WorkspaceLock};
 use doctor_toolkit_mcp::Config;
 use doctor_toolkit_mcp::game::XServer;
 
-const EDIT_TOOLS: [&str; 52] = [
+const EDIT_TOOLS: [&str; 61] = [
     "set_attribute",
     "move_object",
     "duplicate_object",
@@ -32,6 +32,7 @@ const EDIT_TOOLS: [&str; 52] = [
     "edit_script",
     "scripts",
     "graph_edit",
+    "graph_roads",
     "undo",
     "redo",
     "project_build",
@@ -47,6 +48,7 @@ const EDIT_TOOLS: [&str; 52] = [
     "import_model",
     "import_texture",
     "collision_build",
+    "material_shaders",
     "import_file",
     "import_sound",
     "import_video",
@@ -54,13 +56,17 @@ const EDIT_TOOLS: [&str; 52] = [
     "logic_connect",
     // Stage 104 (packages B, D, E, G).
     "set_tunables",
+    "set_venue_economy",
     "voice_add",
+    "mission_create",
+    "create_character",
     "partsdb_add_part",
     "partsdb_allow",
     "set_material",
     "pack",
     "project_pull",
     "revert",
+    "remove_resources",
     "rebase",
     "remove_zone_cell",
     "sbk_edit",
@@ -73,15 +79,19 @@ const EDIT_TOOLS: [&str; 52] = [
     "set_animation_graph",
     "cutscene_camera",
     "cutscene_actor",
+    "dialogue_new",
+    "dialogue_edit",
+    "dialogue_start",
     "cutscene_command",
     // Not an edit tool: listed to check the count below.
     "workspace_diff",
 ];
 
 /// Tools of a server without flags (reading, the live link, the editor).
-const READ_TOOLS: usize = 47;
+const READ_TOOLS: usize = 54;
 
-const GAME_TOOLS: [&str; 23] = [
+const GAME_TOOLS: [&str; 24] = [
+    "saves_manage",
     "apply",
     "unapply",
     "play",
@@ -215,7 +225,7 @@ async fn the_flags_turn_the_writing_tools_on() {
     assert_eq!(names.len(), READ_TOOLS + EDIT_TOOLS.len() - 1);
     for t in &tools {
         let name = t["name"].as_str().unwrap();
-        let read_only = ["scripts", "validate"].contains(&name)
+        let read_only = ["scripts", "validate", "material_shaders"].contains(&name)
             || !EDIT_TOOLS.contains(&name)
                 && ![
                     "editor_open",
@@ -254,6 +264,7 @@ async fn the_flags_turn_the_writing_tools_on() {
         "send_message",
         "lua",
         "mods_manage",
+        "saves_manage",
     ] {
         assert!(destructive.iter().any(|d| d == t), "{t}: {destructive:?}");
     }
@@ -313,6 +324,11 @@ async fn every_edit_is_one_undoable_operation_and_the_game_is_untouched() {
             "byte(s) differ",
         ),
         (
+            "graph_roads",
+            json!({ "stream": LEVEL, "roads": [{ "points": [[0.0, 0.0, 50.0], [30.0, 0.0, 50.0]], "lanes": 2 }] }),
+            "graph",
+        ),
+        (
             "edit_script",
             json!({
                 "stream": LEVEL,
@@ -361,7 +377,7 @@ async fn every_edit_is_one_undoable_operation_and_the_game_is_untouched() {
     }
     // Edits build on each other; the workspace knows each.
     let status = c.json("workspace_status", json!({})).await;
-    assert_eq!(status["recent_operations"].as_array().unwrap().len(), 10);
+    assert_eq!(status["recent_operations"].as_array().unwrap().len(), 11);
     let scripts = c.json("scripts", json!({ "stream": LEVEL })).await;
     assert!(scripts["graphs"]["hello"].is_object(), "{scripts}");
     // Removing the script and a string edit that changes nothing.
@@ -404,6 +420,12 @@ async fn every_edit_is_one_undoable_operation_and_the_game_is_untouched() {
             "graph_edit",
             json!({ "graph": format!("{NAV}:graph:6e617601.67726170.68313233.34353637") }),
             "nothing to change",
+        ),
+        (
+            "graph_roads",
+            json!({ "stream": LEVEL, "roads": [{ "points": [[0.0, 0.0, 50.0], [30.0, 0.0, 50.0]] }],
+                    "connect": [{ "point": [0.0, 0.0, 50.0], "graph": format!("{NAV}:graph:6e617601.67726170.68313233.34353637") }] }),
+            "not a vehicle graph",
         ),
         (
             "edit_script",
@@ -1215,6 +1237,25 @@ async fn a_new_area_is_made_in_a_new_stream_without_touching_the_game() {
         .await;
     let added_keys = model["done"]["summary"]["added"].to_string();
     assert!(added_keys.contains("gf2/doctor/area:mesh:"), "{model}");
+    // Another set with a material from scratch, twice as large; the shaders
+    // to choose from; a word that names nothing is an error.
+    let shaders = c.json("material_shaders", json!({})).await;
+    assert!(shaders.to_string().contains("gf_normal_spec"), "{shaders}");
+    let import = |material: &str| {
+        json!({
+            "file": glb.to_str().unwrap(),
+            "template": "gf2/level#3",
+            "name": "doctor_painted",
+            "stream": "gf2/doctor/area",
+            "materials": [{ "shader": material }],
+            "placement": { "scale": 2.0 },
+            "dry_run": true,
+        })
+    };
+    let made = c.json("import_model", import("gf_basic")).await;
+    assert!(made.to_string().contains("\"sizes\""), "{made}");
+    let (text, error) = c.call("import_model", import("gf_nothing")).await;
+    assert!(error && text.contains("gf_nothing"), "{text}");
     let cloned = c
         .json(
             "clone_resource",

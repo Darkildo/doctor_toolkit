@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use doctor_toolkit::resource::lh2::StringTable;
 use doctor_toolkit::resource::texture::TexturePair;
-use doctor_toolkit::workspace::restore::restore_originals;
+use doctor_toolkit::restore::{self, Changed};
 use doctor_toolkit::workspace::{ApplyOptions, ChangeState, ResourceKey, Workspace, WorkspaceLock};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::RichText;
@@ -230,6 +230,7 @@ impl BrowserApp {
             ViewAction::Unlink(key) => self.unlink_external(&key),
             ViewAction::OpenInLevel => self.cine_open = Some(loc),
             ViewAction::OpenSound { page, mix } => self.open_sound_page(page, mix),
+            ViewAction::RecordVoice(request) => self.record_voice(request),
             ViewAction::StartWizard(task) => {
                 if let Some(kind) = super::wizard::Kind::from_slug(task) {
                     let start = super::wizard::Start {
@@ -559,8 +560,9 @@ impl BrowserApp {
         self.notify(level, message);
     }
 
-    /// Puts back every game file this tool changed, from its backups.
-    pub(super) fn restore_originals(&mut self) {
+    /// Puts back everything the toolkit wrote into the game. `changed`: what
+    /// to do with the files another program changed since.
+    pub(super) fn restore_originals(&mut self, changed: Changed) {
         let Some(game) = self.game.clone() else {
             return;
         };
@@ -568,21 +570,17 @@ impl BrowserApp {
             return;
         }
         self.release_files();
-        let result = restore_originals(&game);
+        let result = restore::everything(&game, changed);
         self.refresh_status();
         self.files_changed();
         match result {
-            Ok(report) => {
-                let mut message = trn("edits.restored", report.restored.len() as u64, &[]);
-                for warning in &report.warnings {
-                    message.push('\n');
-                    message.push_str(warning);
-                }
-                let level = match report.warnings.is_empty() {
+            Ok(done) => {
+                let level = match done.is_whole() {
                     true => Level::Info,
                     false => Level::Warning,
                 };
-                self.notify(level, message);
+                self.notify(level, doctor_toolkit_mods::restored::text(&done));
+                self.windows.changed_files = done.files.changed;
             }
             Err(error) => self.notify(
                 Level::Error,
@@ -640,6 +638,45 @@ impl BrowserApp {
             trn("edits.revert_changes", keys.len() as u64, &[])
         };
         self.reverted(&label, |ws| ws.revert(keys, &label));
+    }
+
+    /// Records that a resource is taken out of the game, and says what still
+    /// names it (when the index of the game is there).
+    pub(super) fn remove_from_game(&mut self, key: &ResourceKey) {
+        let Some(game) = self.game.clone() else {
+            return;
+        };
+        let label = trf("edits.remove_one", &[("key", key)]);
+        let keys = std::slice::from_ref(key);
+        let done = self.workspace_mut().and_then(|ws| {
+            ws.remove_resources(&game, &label, keys)
+                .map_err(|e| e.to_string())
+        });
+        match done {
+            Ok(Some(_)) => self.status = trf("edits.in_workspace", &[("label", &label)]),
+            Ok(None) => self.status = tr("edits.removed_already").to_owned(),
+            Err(error) => {
+                self.notify(
+                    Level::Error,
+                    trf("edits.cannot_remove", &[("error", &error)]),
+                );
+                return;
+            }
+        }
+        if let Some(index) = self.nav.index.clone() {
+            for user in doctor_toolkit::workspace::remove::users(&index, keys) {
+                let few: Vec<String> = user.users.iter().take(3).map(|k| k.to_string()).collect();
+                let count = trn("count.resources", user.count as u64, &[]);
+                self.notify(
+                    Level::Warning,
+                    trf(
+                        "edits.still_named",
+                        &[("key", key), ("count", &count), ("users", &few.join(", "))],
+                    ),
+                );
+            }
+        }
+        self.after_edit(None);
     }
 
     /// Takes every change out of the workspace — of resources, of files

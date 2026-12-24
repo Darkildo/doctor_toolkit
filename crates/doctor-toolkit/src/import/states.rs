@@ -13,6 +13,7 @@ use std::str::FromStr;
 
 use serde::Serialize;
 
+use crate::resource::hkx::{TYPE_HKX, TYPE_HKX_REFERENCE};
 use crate::resource::mesh::TYPE_MESH;
 use crate::resource::metamodel::{
     Condition, MetaModel, OP_AND_OR_EQ, OP_EQ, OP_GE, OP_GT, OP_LE, OP_LT, OP_NEQ, PropValue, State,
@@ -105,6 +106,15 @@ pub(crate) struct StateMeshes {
     /// Every mesh the state draws, without minimap pictures.
     pub meshes: Vec<usize>,
     pub chosen: bool,
+    /// The object before any damage ([`StateChoice::Intact`]).
+    pub intact: bool,
+    /// The nearest camera distance the state is shown at (0 without a
+    /// condition on `distance`).
+    pub near: f64,
+    /// The highest `health` the state is shown at (infinity without one).
+    pub health: f64,
+    /// Its collision (`ids` of the resource references).
+    pub collisions: Vec<[u32; 4]>,
 }
 
 /// The meshes of the states of `meta`, the chosen states marked.
@@ -144,6 +154,14 @@ pub(crate) fn states(meta: &MetaModel, choice: &StateChoice) -> Result<Vec<State
             name: state.name.clone(),
             conditions: describe(meta, state),
             meshes,
+            intact,
+            near: conditions(meta, state)
+                .filter(|c| is_variable(meta, c, "distance"))
+                .filter(|c| matches!(c.operator, OP_GT | OP_GE | OP_EQ))
+                .map(|c| value(meta, c))
+                .fold(0.0, f64::max),
+            health: highest_health(meta, state),
+            collisions: collisions_of(meta, state),
             chosen: match choice {
                 StateChoice::Auto | StateChoice::Intact => intact,
                 StateChoice::All => true,
@@ -195,6 +213,28 @@ fn resources_of<'a>(
         })
 }
 
+fn collisions_of(meta: &MetaModel, state: &State) -> Vec<[u32; 4]> {
+    let mut out: Vec<[u32; 4]> = Vec::new();
+    for r in resources_of(meta, state, |_| true) {
+        if let Some(r) = meta.resources.get(r)
+            && matches!(r.type_id.0, TYPE_HKX | TYPE_HKX_REFERENCE)
+            && !out.contains(&r.ids.map(|h| h.0))
+        {
+            out.push(r.ids.map(|h| h.0));
+        }
+    }
+    out
+}
+
+/// The highest `health` a state is shown at.
+fn highest_health(meta: &MetaModel, state: &State) -> f64 {
+    conditions(meta, state)
+        .filter(|c| is_variable(meta, c, "health"))
+        .filter(|c| matches!(c.operator, OP_LT | OP_LE | OP_EQ))
+        .map(|c| value(meta, c))
+        .fold(f64::INFINITY, f64::min)
+}
+
 fn meshes_of(meta: &MetaModel, state: &State) -> Vec<usize> {
     let mut out = Vec::new();
     for r in resources_of(meta, state, |part| part != "MinimapPart") {
@@ -235,16 +275,9 @@ fn is_variable(meta: &MetaModel, c: &Condition, name: &str) -> bool {
 /// `health` reaches highest (the first of several), and with it every state
 /// that holds under the same circumstances, whatever the distance.
 fn intact(meta: &MetaModel, states: &[(&State, Vec<usize>)]) -> Vec<bool> {
-    let highest_health = |state: &State| {
-        conditions(meta, state)
-            .filter(|c| is_variable(meta, c, "health"))
-            .filter(|c| matches!(c.operator, OP_LT | OP_LE | OP_EQ))
-            .map(|c| value(meta, c))
-            .fold(f64::INFINITY, f64::min)
-    };
     let mut base: Option<(&State, f64)> = None;
     for (state, _) in states {
-        let health = highest_health(state);
+        let health = highest_health(meta, state);
         if base.is_none_or(|(_, best)| health > best) {
             base = Some((state, health));
         }

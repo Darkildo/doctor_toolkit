@@ -19,6 +19,9 @@ pub(crate) enum Dialog {
     Write,
     /// Put the originals back?
     Restore,
+    /// Another program changed these files since they were backed up: which
+    /// are the originals?
+    Changed(Vec<String>),
     /// Remove this mod? `needed_by`: names of the enabled mods that need it.
     Remove {
         id: String,
@@ -130,6 +133,7 @@ enum Answer {
     Install(Vec<PathBuf>),
     Write,
     Restore,
+    RestoreWith(doctor_toolkit::restore::Changed),
     Remove(String),
     SaveSet(String),
     DeleteSet(String),
@@ -164,6 +168,7 @@ fn buttons(ui: &mut egui::Ui, confirm: &str, enabled: bool) -> (bool, bool) {
 impl ModsPanel {
     pub(crate) fn dialogs(&mut self, ctx: &egui::Context) {
         self.progress_window(ctx);
+        self.settle_window(ctx);
         let Some(mut dialog) = self.dialog.take() else {
             return;
         };
@@ -259,6 +264,20 @@ impl ModsPanel {
                         answer = Some(Answer::Restore);
                     }
                     keep &= !(yes || no);
+                }
+                Dialog::Changed(files) => {
+                    if let Some(reason) = &lock {
+                        ui.colored_label(BAD, reason);
+                    }
+                    let free = !busy && lock.is_none();
+                    match crate::restored::ask_changed(ui, files, free) {
+                        Some(doctor_toolkit::restore::Changed::Leave) => keep = false,
+                        Some(choice) => {
+                            answer = Some(Answer::RestoreWith(choice));
+                            keep = false;
+                        }
+                        None => {}
+                    }
                 }
                 Dialog::Remove {
                     id,
@@ -389,6 +408,7 @@ impl ModsPanel {
             Some(Answer::Install(paths)) => self.install_files(ctx, paths),
             Some(Answer::Write) => self.apply(ctx),
             Some(Answer::Restore) => self.unapply(ctx),
+            Some(Answer::RestoreWith(choice)) => self.restore(ctx, choice),
             Some(Answer::Remove(id)) => self.remove(ctx, &id),
             Some(Answer::SaveSet(name)) => self.save_set(ctx, &name),
             Some(Answer::DeleteSet(name)) => self.delete_set(ctx, &name),

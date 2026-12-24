@@ -441,6 +441,7 @@ fn objects_are_duplicated_removed_and_added_in_the_workspace() {
     let cage = crate::resource::hkx::collision::CollisionMesh {
         positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
         triangles: vec![[0, 1, 2], [0, 2, 3], [0, 3, 1], [1, 3, 2]],
+        pieces: Vec::new(),
     };
     let error = edit::add(
         &game,

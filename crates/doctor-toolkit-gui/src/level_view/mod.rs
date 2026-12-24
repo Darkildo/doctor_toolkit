@@ -67,9 +67,13 @@ pub mod loader;
 mod marks;
 pub mod nav;
 pub mod place_file;
+pub(crate) mod point;
 mod presets;
+mod spot;
 pub use presets::{SavedSets, ZoneRequest};
+pub use spot::Spot;
 mod preview;
+mod roads;
 pub mod scene;
 #[cfg(test)]
 mod tests;
@@ -239,6 +243,11 @@ pub enum LevelAction {
         graph: Box<doctor_toolkit::level::navgraph::GraphRef>,
         renumbered: Option<Vec<Option<u16>>>,
         label: String,
+    },
+    /// New roads for traffic: a vehicle graph in this stream (stage 89).
+    Roads {
+        stream: usize,
+        plan: Box<doctor_toolkit::resource::graph::road::RoadPlan>,
     },
     /// Open the SimGroup resource in a tab of its own.
     OpenResource {
@@ -441,6 +450,8 @@ pub struct LevelView {
     refill: bool,
     stats: RenderStats,
     last_pick: Option<Pos2>,
+    /// Picking a place with a click.
+    point: point::PointTool,
     group_generation: Vec<u64>,
     gizmo: gizmo::Mode,
     space: gizmo::Space,
@@ -596,6 +607,7 @@ impl LevelView {
             refill: true,
             stats: RenderStats::default(),
             last_pick: None,
+            point: point::PointTool::default(),
             group_generation: Vec::new(),
             gizmo: gizmo::Mode::Move,
             space: gizmo::Space::World,
@@ -2815,7 +2827,8 @@ impl LevelView {
             Some(_) => this.filter.hovered,
             None => None,
         };
-        let node_click = if response.clicked() && self.hover_handle.is_none() {
+        let clicked = response.clicked() && !self.point_click(&response, rect, &view);
+        let node_click = if clicked && self.hover_handle.is_none() {
             response
                 .interact_pointer_pos()
                 .and_then(|p| self.nav.pick(&to_screen, [p.x, p.y], nav::PICK_RADIUS))
@@ -2833,7 +2846,7 @@ impl LevelView {
                 self.select(None);
                 self.nav.select(Some(n));
             }
-        } else if response.clicked()
+        } else if clicked
             && self.hover_handle.is_none()
             && let Some(item) = response
                 .interact_pointer_pos()
@@ -2842,7 +2855,7 @@ impl LevelView {
             // A camera or an actor of the cut-scene.
             self.nav.select(None);
             self.cine_select(Some(item));
-        } else if response.clicked() && self.hover_handle.is_none() {
+        } else if clicked && self.hover_handle.is_none() {
             self.nav.select(None);
             if let Some(layer) = &mut self.cine
                 && layer.selected.take().is_some()
@@ -3007,6 +3020,7 @@ impl LevelView {
             }
         }
         self.hud(ui, rect);
+        self.point_ui(ui, rect, &view);
         if let Some(a) = self.drop_ui(ui, &response, rect, &view) {
             action = Some(a);
         }

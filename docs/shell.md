@@ -904,7 +904,7 @@ SimGroup, классом, номером атрибута, объектами (G
 (`int`, `float`, `bool`) и границами. Источник — `research/tunables.py`
 (сборка и проверка по выгрузке `logic-export`), протокол —
 `docs/analysis/tunables.md`. Корпусный тест
-`every_curated_tunable_resolves_and_round_trips`: все 75 параметров
+`every_curated_tunable_resolves_and_round_trips`: все 220 параметров
 находят объекты, значения в границах, запись и чтение нового значения не
 трогают остальные.
 
@@ -1765,6 +1765,15 @@ Changes), прямой режим и Play идут без проверки. Ша
 a mod добавляет находки проверки к своим: ошибки о выбранных изменениях не
 дают собрать мод.
 
+**Release check** (`app/release.rs`). Tools → Release check, кнопки панели
+Findings и шага Check мастера Package a mod: `doctor_toolkit::release::check`
+в отдельном потоке выполнения — открытый проект, иначе рабочее
+пространство; «Check a mod file…» — готовый ZIP. Панель показывает ошибки,
+предупреждения и советы (`Finding::advice`), под каждой строкой — чем
+грозит и что сделать (`release.harm.<код>`, `release.fix.<код>` в
+`i18n/*.toml`; тест сверяет их со списком кодов `release::Code::ALL`).
+Пресет — `SHELL=release`. Что проверяется — `docs/mods.md` §2.1.
+
 **Check references.** В Content Browser в меню потока и папки — «Check
 references»: `create::ReferenceChecker` в отдельном потоке выполнения,
 итог — в панели Findings (место находки открывает ресурс игры). Ссылка
@@ -1800,7 +1809,10 @@ types той же вкладки: списки значений (`game_types::en
 **Навигационный граф.** В панели узла (Zones → Navigation graphs) — тип
 графа флажками и кнопка Rebuild R-tree; без рук — `act=nav-rtree` и
 `act=nav-flags:<hex>` предустановки `DOCTOR_TOOLKIT_GUI_LEVEL` при выбранном
-узле (`nav=<граф>:<узел>`).
+узле (`nav=<граф>:<узел>`). Под кнопками узлов — выбор потока и **Roads
+from a file…**: новый машинный граф по файлу JSON с линиями дорог
+(`navigation-graph.md` §9.1); без рук — `act=nav-roads:<файл>` (поток
+графа выбранного узла).
 
 **Окно Mods.** Install… сначала показывает, что в каждом файле мода
 (`mods::file_info`: имя, версия, автор, ресурсы и потоки, связи,

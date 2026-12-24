@@ -135,7 +135,7 @@ def test_import_texture(sample):
     assert ws.history[-1]["label"] == "Import texture wall"
     texture_diff = [d for d in ws.diff() if "texture" in d]
     assert texture_diff and texture_diff[0]["texture"]["name"] == "wall"
-    with pytest.raises(dt.InvalidArgumentError, match="PNG or DDS"):
+    with pytest.raises(dt.InvalidArgumentError, match="save it as PNG, DDS"):
         ws.import_texture(keys["texture_header"], b"not an image")
     ws.apply()
     assert dt.Game(root).resource(keys["texture_header"]).texture().rgba()[2] == green

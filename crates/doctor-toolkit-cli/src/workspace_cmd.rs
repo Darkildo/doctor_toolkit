@@ -5,11 +5,13 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 use clap::{Args, Subcommand};
 
-use doctor_toolkit::game::GameInstance;
+use doctor_toolkit::game::{GameInstance, ResourceIndex};
+use doctor_toolkit::navigation::GameIndex;
+use doctor_toolkit::navigation::index::default_cache_file;
 use doctor_toolkit::project::Project;
 use doctor_toolkit::workspace::{
-    ApplyOptions, ApplyReport, ChangeState, RebaseRequest, SemanticDiff, StreamAction, StreamState,
-    Workspace, WorkspaceLock,
+    ApplyOptions, ApplyReport, ChangeState, RebaseRequest, ResourceKey, SemanticDiff, StreamAction,
+    StreamState, Workspace, WorkspaceLock, remove,
 };
 
 /// The game and its workspace.
@@ -33,6 +35,58 @@ pub struct EditMode {
     /// Workspace directory [default: <GAME_DIR>/_doctor_toolkit/workspace]
     #[arg(long, value_name = "DIR")]
     pub workspace_dir: Option<PathBuf>,
+}
+
+/// Which state of the game a command that only reads shows: with the
+/// workspace, its new streams included, before anything is applied.
+#[derive(Args, Clone, Default)]
+pub struct ReadMode {
+    /// Read the game files only, without the edits of the workspace
+    #[arg(long, conflicts_with = "workspace_dir")]
+    pub original: bool,
+    /// Workspace directory [default: <GAME_DIR>/_doctor_toolkit/workspace]
+    #[arg(long, value_name = "DIR")]
+    pub workspace_dir: Option<PathBuf>,
+}
+
+impl ReadMode {
+    /// The game with the new streams of the workspace, and the workspace
+    /// when there is one.
+    pub fn open(&self, game_dir: &Path) -> Result<(GameInstance, Option<Workspace>)> {
+        let game = GameInstance::open(game_dir)?;
+        if self.original {
+            return Ok((game, None));
+        }
+        let dir = match &self.workspace_dir {
+            Some(dir) if !Workspace::exists(dir) => {
+                bail!("there is no workspace in {}", dir.display())
+            }
+            Some(dir) => dir.clone(),
+            None => Workspace::default_dir(game.root()),
+        };
+        let ws = Workspace::exists(&dir)
+            .then(|| Workspace::open(&dir))
+            .transpose()?;
+        Ok((staged(game, Some(&dir)), ws))
+    }
+
+    /// [`Self::open`] with the index of the resources; a warning when a
+    /// stream cannot be read.
+    pub fn open_index(
+        &self,
+        game_dir: &Path,
+    ) -> Result<(GameInstance, ResourceIndex, Option<Workspace>)> {
+        let (game, ws) = self.open(game_dir)?;
+        let (index, errors) = game.build_index(|_| {});
+        if let Some((stream, error)) = errors.first() {
+            eprintln!(
+                "warning: {} unreadable stream(s), first {}: {error}",
+                errors.len(),
+                game.streams()[*stream].rel_path
+            );
+        }
+        Ok((game, index, ws))
+    }
 }
 
 /// What `workspace rebase` and `project rebase` are asked to do.
@@ -98,6 +152,21 @@ pub enum WorkspaceCommand {
         /// With `--game`: also restore files changed outside the workspace
         #[arg(long, requires = "game")]
         force: bool,
+    },
+    /// Take resources of the game out of it (undoable); `apply` then rewrites their streams
+    ///
+    /// A mod built of the workspace removes them for its players too. The
+    /// command lists what still names a removed resource; what the game does
+    /// without it depends on the resource, so try it before giving it out.
+    Remove {
+        #[command(flatten)]
+        target: Target,
+        /// Resource keys, `stream:type:id.id.id.id`, as `nav find` lists them
+        #[arg(required = true, value_name = "KEY")]
+        keys: Vec<ResourceKey>,
+        /// Do not look for what names the resources (no game index is built)
+        #[arg(long)]
+        no_references: bool,
     },
     /// Move changes made on other data than the game gives now onto that data
     ///
@@ -201,6 +270,43 @@ pub fn run(command: WorkspaceCommand) -> Result<()> {
             }
             if done.operation.is_none() {
                 out!("nothing to revert");
+            }
+            Ok(())
+        }
+        WorkspaceCommand::Remove {
+            target,
+            keys,
+            no_references,
+        } => {
+            // An editing command like the others: a removal may be the first
+            // edit of a workspace.
+            let game = GameInstance::open(&target.game_dir)?;
+            let dir = target
+                .dir
+                .clone()
+                .unwrap_or_else(|| Workspace::default_dir(game.root()));
+            lock(&dir)?;
+            let mut ws = Workspace::for_game(&game, Some(&dir))?;
+            let label = match keys.as_slice() {
+                [key] => format!("Remove {key}"),
+                _ => format!("Remove {} resources", keys.len()),
+            };
+            if ws.remove_resources(&game, &label, &keys)?.is_none() {
+                out!("nothing to remove: the workspace removes them already");
+                return Ok(());
+            }
+            // With the other halves of meshes and textures.
+            if let Some(done) = ws.operations()[..ws.head()].last() {
+                for edit in &done.edits {
+                    out!("remove {}", edit.key);
+                }
+            }
+            if !no_references {
+                let cache = default_cache_file(game.root());
+                let (index, _) = GameIndex::open(&game, cache.as_deref(), &|_, _| {});
+                for user in remove::users(&index, &ws.removed()) {
+                    out!("warning: {}", user.describe());
+                }
             }
             Ok(())
         }
@@ -487,9 +593,11 @@ fn status(game: &GameInstance, ws: &Workspace) -> Result<()> {
                 ChangeState::Conflict => "conflict",
             },
             change.original.size,
-            change.payload.size,
+            change.new_size(),
             if change.is_added() {
                 format!("(added) {}", change.label)
+            } else if change.removed {
+                format!("(removed) {}", change.label)
             } else {
                 change.label.clone()
             }
@@ -602,8 +710,14 @@ fn diff(ws: &Workspace, filter: Option<&str>, bytes: bool) -> Result<()> {
             entry.key,
             entry.original_size,
             entry.new_size,
-            entry.label
+            match entry.removed {
+                true => format!("(removed) {}", entry.label),
+                false => entry.label.clone(),
+            }
         );
+        if entry.removed {
+            continue;
+        }
         let Some(detail) = ws.detail(&entry.key)? else {
             continue;
         };

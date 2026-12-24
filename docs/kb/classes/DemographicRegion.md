@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, object]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Класс `DemographicRegion`
 
@@ -15,7 +15,21 @@ updated: 2026-11-16
 - Хэш класса: `0x84bf4579` — SDBM имени `DemographicRegion` в нижнем регистре.
 - Класс объектов; категория в графе логики: `object`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [CSystemCommands](CSystemCommands.md) (5), [DemographicRegion](DemographicRegion.md) (43).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Кто ходит и ездит в районе: списки и числа людей и машин днём, ночью и в непогоду. 0x0078D700 пишет их в менеджеры трафика поверх их собственных атрибутов; −1 оставляет значение менеджера.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x0078D211`.
+- Обновление: Набор: непогода, если она есть; иначе ночь до 8 и после 19 часов; иначе день (0x0078DC20).
+- Когда срабатывает: При входе игрока в объём DemographicVolume и при смене набора.
+
+Что не выяснено:
+
+- Признак непогоды — поле +0xD8 объекта *0x0112AFF4; что это именно дождь, не проверено.
+- Смысл атрибута 2 как приоритета виден по сортировке списка районов (0x0078E590).
 
 ## Атрибуты
 
@@ -23,44 +37,99 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | string | — | — | — | — | 105 |
-| 1 | hash | — | — | [`Enum<city>`](../enums/city.md) | смысл: data | 107 |
-| 2 | int | — | — | — | — | 104 |
-| 3 | string | выход (сообщение, которое объект шлёт) | — | `MsgOut` | роль: exe | 92 |
-| 4 | guid | ссылка на объект (GUID) | — | [`Ref<WeightedFilterList>`](WeightedFilterList.md) | роль: data, смысл: data | 107 |
-| 5 | int | — | — | — | — | 103 |
-| 6 | int | — | — | — | — | 105 |
-| 7 | float | — | — | — | — | 101 |
-| 8 | guid | ссылка на объект (GUID) | — | [`Ref<WhiteboxCarList>`](WhiteboxCarList.md) | роль: data, смысл: data | 106 |
-| 9 | int | — | — | — | — | 3 |
-| 10 | int | — | — | — | — | 107 |
-| 11 | int | — | — | — | — | 3 |
-| 12 | int | — | — | — | — | 90 |
-| 13 | int | — | — | — | — | 14 |
-| 15 | float | — | — | — | — | 87 |
-| 16 | float | — | — | — | — | 107 |
-| 17 | guid | ссылка на объект (GUID) | — | [`Ref<WeightedFilterList>`](WeightedFilterList.md) | роль: data, смысл: data | 107 |
-| 18 | int | — | — | — | — | 103 |
-| 19 | int | — | — | — | — | 105 |
-| 20 | float | — | — | — | — | 101 |
-| 21 | guid | ссылка на объект (GUID) | — | [`Ref<WhiteboxCarList>`](WhiteboxCarList.md) | роль: data, смысл: data | 107 |
-| 22 | int | — | — | — | — | 3 |
-| 23 | int | — | — | — | — | 107 |
-| 24 | int | — | — | — | — | 3 |
-| 25 | int | — | — | — | — | 91 |
-| 26 | int | — | — | — | — | 14 |
-| 28 | float | — | — | — | — | 82 |
-| 29 | float | — | — | — | — | 107 |
-| 30 | guid | ссылка на объект (GUID) | — | [`Ref<WeightedFilterList>`](WeightedFilterList.md) | роль: data, смысл: data | 26 |
-| 31 | int | — | — | — | — | 106 |
-| 32 | int | — | — | — | — | 106 |
-| 34 | guid | ссылка на объект (GUID) | — | [`Ref<WhiteboxCarList>`](WhiteboxCarList.md) | роль: data, смысл: data | 31 |
-| 35 | int | — | — | — | — | 107 |
-| 36 | int | — | — | — | — | 107 |
-| 37 | int | — | — | — | — | 107 |
-| 38 | int | — | — | — | — | 107 |
-| 39 | int | — | — | — | — | 8 |
-| 42 | float | — | — | — | — | 107 |
+| 0 | string | параметр | `title` | — | имя: exe | 105 |
+| 1 | hash | параметр | `city` | [`Enum<city>`](../enums/city.md) | имя: guess, смысл: data | 107 |
+| 2 | int | параметр | `priority` | — | имя: exe | 104 |
+| 3 | string | выход (сообщение, которое объект шлёт) | `activated` | `MsgOut` | роль: exe, имя: exe | 92 |
+| 4 | guid | ссылка на объект (GUID) | `day_peds_list` | [`Ref<WeightedFilterList>`](WeightedFilterList.md) | роль: data, имя: exe, смысл: data | 107 |
+| 5 | int | параметр | `day_peds_min` | — | имя: exe | 103 |
+| 6 | int | параметр | `day_peds_max` | — | имя: exe | 105 |
+| 7 | float | параметр | `day_peds_spacing` | — | имя: exe | 101 |
+| 8 | guid | ссылка на объект (GUID) | `day_cars_list` | [`Ref<WhiteboxCarList>`](WhiteboxCarList.md) | роль: data, имя: exe, смысл: data | 106 |
+| 9 | int | параметр | `day_cars_min` | — | имя: exe | 3 |
+| 10 | int | параметр | `day_cars_max` | — | имя: exe | 107 |
+| 11 | int | параметр | `day_parked_min` | — | имя: exe | 3 |
+| 12 | int | параметр | `day_parked_max` | — | имя: exe | 90 |
+| 13 | int | параметр | `day_cars_flags` | — | имя: exe | 14 |
+| 14 | — | параметр | `day_cars_damage_percent` | — | имя: guess | — |
+| 15 | float | параметр | `day_cars_look_min` | — | имя: guess | 87 |
+| 16 | float | параметр | `day_cars_look_max` | — | имя: guess | 107 |
+| 17 | guid | ссылка на объект (GUID) | `night_peds_list` | [`Ref<WeightedFilterList>`](WeightedFilterList.md) | роль: data, имя: exe, смысл: data | 107 |
+| 18 | int | параметр | `night_peds_min` | — | имя: exe | 103 |
+| 19 | int | параметр | `night_peds_max` | — | имя: exe | 105 |
+| 20 | float | параметр | `night_peds_spacing` | — | имя: exe | 101 |
+| 21 | guid | ссылка на объект (GUID) | `night_cars_list` | [`Ref<WhiteboxCarList>`](WhiteboxCarList.md) | роль: data, имя: exe, смысл: data | 107 |
+| 22 | int | параметр | `night_cars_min` | — | имя: exe | 3 |
+| 23 | int | параметр | `night_cars_max` | — | имя: exe | 107 |
+| 24 | int | параметр | `night_parked_min` | — | имя: exe | 3 |
+| 25 | int | параметр | `night_parked_max` | — | имя: exe | 91 |
+| 26 | int | параметр | `night_cars_flags` | — | имя: exe | 14 |
+| 27 | — | параметр | `night_cars_damage_percent` | — | имя: guess | — |
+| 28 | float | параметр | `night_cars_look_min` | — | имя: guess | 82 |
+| 29 | float | параметр | `night_cars_look_max` | — | имя: guess | 107 |
+| 30 | guid | ссылка на объект (GUID) | `weather_peds_list` | [`Ref<WeightedFilterList>`](WeightedFilterList.md) | роль: data, имя: exe, смысл: data | 26 |
+| 31 | int | параметр | `weather_peds_min` | — | имя: exe | 106 |
+| 32 | int | параметр | `weather_peds_max` | — | имя: exe | 106 |
+| 33 | — | параметр | `weather_peds_spacing` | — | имя: exe | — |
+| 34 | guid | ссылка на объект (GUID) | `weather_cars_list` | [`Ref<WhiteboxCarList>`](WhiteboxCarList.md) | роль: data, имя: exe, смысл: data | 31 |
+| 35 | int | параметр | `weather_cars_min` | — | имя: exe | 107 |
+| 36 | int | параметр | `weather_cars_max` | — | имя: exe | 107 |
+| 37 | int | параметр | `weather_parked_min` | — | имя: exe | 107 |
+| 38 | int | параметр | `weather_parked_max` | — | имя: exe | 107 |
+| 39 | int | параметр | `weather_cars_flags` | — | имя: exe | 8 |
+| 40 | — | параметр | `weather_cars_damage_percent` | — | имя: guess | — |
+| 41 | — | параметр | `weather_cars_look_min` | — | имя: guess | — |
+| 42 | float | параметр | `weather_cars_look_max` | — | имя: guess | 107 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `title` | string | — | Название района. | `0x0078D211` | exe |
+| 1 | `city` | hash | — | Город (хэш имени). | `0x0078D211` | guess |
+| 2 | `priority` | int | `+0x170` | Из районов, в которых стоит игрок, берётся первый по убыванию этого числа. | `0x0078E590` | exe |
+| 3 | `activated` | msg_out | — | Сообщение при включении района. | `0x0078D700` | exe |
+| 4 | `day_peds_list` | guid | — | Днём: список пешеходов (WeightedFilterList). | `0x0078D211` | exe |
+| 5 | `day_peds_min` | int | — | Днём: наименьшее число пешеходов. | `0x0078D211` | exe |
+| 6 | `day_peds_max` | int | — | Днём: наибольшее число пешеходов. | `0x0078D211` | exe |
+| 7 | `day_peds_spacing` | float | — | Днём: шаг мест появления пешеходов вдоль рёбер (м; 0 и меньше — 7,5). | `0x0078D211` | exe |
+| 8 | `day_cars_list` | guid | — | Днём: список машин (WhiteboxCarList). | `0x0078D211` | exe |
+| 9 | `day_cars_min` | int | — | Днём: нижнее число машин. | `0x0078D211` | exe |
+| 10 | `day_cars_max` | int | — | Днём: предел числа машин трафика. | `0x0078D211` | exe |
+| 11 | `day_parked_min` | int | — | Днём: нижнее число припаркованных машин. | `0x0078D211` | exe |
+| 12 | `day_parked_max` | int | — | Днём: предел числа припаркованных машин. | `0x0078D211` | exe |
+| 13 | `day_cars_flags` | flags | — | Днём: флаги машин; бит 0 (1): только по рёбрам, у которых в свойстве 0xEE654334 стоит бит со значением 4. | `0x0078D211` | exe |
+| 14 | `day_cars_damage_percent` | float | — | Днём: вероятность помятой машины (%), как у VehicleTrafficManager 0. | `0x0078D211` | guess |
+| 15 | `day_cars_look_min` | float | — | Днём: как VehicleTrafficManager 1. | `0x0078D211` | guess |
+| 16 | `day_cars_look_max` | float | — | Днём: как VehicleTrafficManager 2. | `0x0078D211` | guess |
+| 17 | `night_peds_list` | guid | — | Ночью: список пешеходов (WeightedFilterList). | `0x0078D211` | exe |
+| 18 | `night_peds_min` | int | — | Ночью: наименьшее число пешеходов. | `0x0078D211` | exe |
+| 19 | `night_peds_max` | int | — | Ночью: наибольшее число пешеходов. | `0x0078D211` | exe |
+| 20 | `night_peds_spacing` | float | — | Ночью: шаг мест появления пешеходов вдоль рёбер (м; 0 и меньше — 7,5). | `0x0078D211` | exe |
+| 21 | `night_cars_list` | guid | — | Ночью: список машин (WhiteboxCarList). | `0x0078D211` | exe |
+| 22 | `night_cars_min` | int | — | Ночью: нижнее число машин. | `0x0078D211` | exe |
+| 23 | `night_cars_max` | int | — | Ночью: предел числа машин трафика. | `0x0078D211` | exe |
+| 24 | `night_parked_min` | int | — | Ночью: нижнее число припаркованных машин. | `0x0078D211` | exe |
+| 25 | `night_parked_max` | int | — | Ночью: предел числа припаркованных машин. | `0x0078D211` | exe |
+| 26 | `night_cars_flags` | flags | — | Ночью: флаги машин; бит 0 (1): только по рёбрам, у которых в свойстве 0xEE654334 стоит бит со значением 4. | `0x0078D211` | exe |
+| 27 | `night_cars_damage_percent` | float | — | Ночью: вероятность помятой машины (%), как у VehicleTrafficManager 0. | `0x0078D211` | guess |
+| 28 | `night_cars_look_min` | float | — | Ночью: как VehicleTrafficManager 1. | `0x0078D211` | guess |
+| 29 | `night_cars_look_max` | float | — | Ночью: как VehicleTrafficManager 2. | `0x0078D211` | guess |
+| 30 | `weather_peds_list` | guid | — | В непогоду: список пешеходов (WeightedFilterList). | `0x0078D211` | exe |
+| 31 | `weather_peds_min` | int | — | В непогоду: наименьшее число пешеходов. | `0x0078D211` | exe |
+| 32 | `weather_peds_max` | int | — | В непогоду: наибольшее число пешеходов. | `0x0078D211` | exe |
+| 33 | `weather_peds_spacing` | float | — | В непогоду: шаг мест появления пешеходов вдоль рёбер (м; 0 и меньше — 7,5). | `0x0078D211` | exe |
+| 34 | `weather_cars_list` | guid | — | В непогоду: список машин (WhiteboxCarList). | `0x0078D211` | exe |
+| 35 | `weather_cars_min` | int | — | В непогоду: нижнее число машин. | `0x0078D211` | exe |
+| 36 | `weather_cars_max` | int | — | В непогоду: предел числа машин трафика. | `0x0078D211` | exe |
+| 37 | `weather_parked_min` | int | — | В непогоду: нижнее число припаркованных машин. | `0x0078D211` | exe |
+| 38 | `weather_parked_max` | int | — | В непогоду: предел числа припаркованных машин. | `0x0078D211` | exe |
+| 39 | `weather_cars_flags` | flags | — | В непогоду: флаги машин; бит 0 (1): только по рёбрам, у которых в свойстве 0xEE654334 стоит бит со значением 4. | `0x0078D211` | exe |
+| 40 | `weather_cars_damage_percent` | float | — | В непогоду: вероятность помятой машины (%), как у VehicleTrafficManager 0. | `0x0078D211` | guess |
+| 41 | `weather_cars_look_min` | float | — | В непогоду: как VehicleTrafficManager 1. | `0x0078D211` | guess |
+| 42 | `weather_cars_look_max` | float | — | В непогоду: как VehicleTrafficManager 2. | `0x0078D211` | guess |
 
 ## Подробнее
 

@@ -1,0 +1,536 @@
+use std::path::{Path, PathBuf};
+
+use super::check::{Kind, Severity};
+use super::*;
+use crate::game::{GameInstance, ResourceIndex};
+use crate::resource::lh2::StringTable;
+use crate::resource::simgroup::{SimGroup, Value};
+use crate::resource::variabledictionary::VariableDictionary;
+use crate::testing;
+use crate::workspace::{ApplyOptions, Workspace};
+
+struct Kit {
+    root: PathBuf,
+    game: GameInstance,
+    index: ResourceIndex,
+    ws: Workspace,
+}
+
+impl Kit {
+    fn new(name: &str) -> Self {
+        let root = std::env::temp_dir().join(format!(
+            "doctor_toolkit_mission_{name}_{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        testing::write_game(&root).unwrap();
+        testing::write_languages(&root).unwrap();
+        testing::write_extra_streams(&root).unwrap();
+        testing::write_city(&root).unwrap();
+        let (game, index) = open(&root);
+        let ws = Workspace::create(root.join("ws"), &game).unwrap();
+        Self {
+            root,
+            game,
+            index,
+            ws,
+        }
+    }
+
+    fn create(&mut self, spec: &MissionSpec) -> Result<Created> {
+        create(&self.game, &self.index, &mut self.ws, spec, &|_| false)
+    }
+
+    fn check(&self, id: &str) -> Report {
+        check(&self.game, &self.index, Some(&self.ws), id).unwrap()
+    }
+}
+
+impl Drop for Kit {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+fn open(root: &Path) -> (GameInstance, ResourceIndex) {
+    let game = GameInstance::open(root).unwrap();
+    let index = game.build_index(|_| {}).0;
+    (game, index)
+}
+
+fn reach(text: &str, x: f32) -> Goal {
+    Goal {
+        text: Text::new(text),
+        kind: GoalKind::Reach(Place::at([x, 1.0, 5.0])),
+    }
+}
+
+fn signal(message: &str) -> Signal {
+    Signal {
+        message: message.into(),
+        ..Signal::default()
+    }
+}
+
+/// One place to reach in the story, done once.
+fn simple() -> MissionSpec {
+    MissionSpec {
+        id: "dq".into(),
+        title: "Doctor quest".into(),
+        level: testing::CITY.into(),
+        checkpoint: Some(CheckpointSpec {
+            number: 105,
+            chapter: 4,
+        }),
+        stream: None,
+        start: Start::Load { delay: 30.0 },
+        goals: vec![reach("Go there", 10.0)],
+        complete: Some(Text::new("Done")),
+        reward: Reward::default(),
+        fail: None,
+        repeat: Repeat::Once,
+        next: None,
+        variable: None,
+    }
+}
+
+/// Every kind of goal, reward and failure.
+fn full() -> MissionSpec {
+    MissionSpec {
+        goals: vec![
+            reach("Go there", 10.0),
+            Goal {
+                text: Text::new("Take the bakery"),
+                kind: GoalKind::Own {
+                    venue: 26,
+                    family: PLAYER_FAMILY.into(),
+                    marker: Some([20.0, 1.0, 5.0]),
+                },
+            },
+            Goal {
+                text: Text::new("Talk to him"),
+                kind: GoalKind::Signal {
+                    signal: signal("checkpoint_104_started"),
+                    marker: Some([30.0, 1.0, 5.0]),
+                },
+            },
+        ],
+        reward: Reward {
+            money: Some(5000),
+            weapons: vec![testing::PISTOL_GUID.into()],
+        },
+        fail: Some(Fail {
+            text: Text::new("Too late"),
+            time_limit: Some(120.0),
+            signals: vec![signal("checkpoint_109_started")],
+        }),
+        ..simple()
+    }
+}
+
+fn codes(report: &Report, severity: Severity) -> Vec<&'static str> {
+    report
+        .findings
+        .iter()
+        .filter(|f| f.severity == severity)
+        .map(|f| f.kind.parts().0)
+        .collect()
+}
+
+#[test]
+fn a_mission_is_one_operation_that_can_be_undone() {
+    let mut kit = Kit::new("one");
+    let made = kit.create(&full()).unwrap();
+    assert_eq!(kit.ws.head(), 1);
+    assert_eq!(
+        kit.ws.undo_label(),
+        Some("Create the mission dq: Doctor quest")
+    );
+    // The text table, the dictionary and the SimGroup.
+    assert_eq!(kit.ws.len(), 3);
+    assert_eq!(made.group, "gf2/queens#1");
+    assert_eq!(made.objects[0].class, "Checkpoint");
+    // The checkpoints of the city stay in front.
+    assert_eq!(made.objects[0].object, 2);
+
+    let stream = kit.game.find_stream(testing::CITY).unwrap();
+    let dict =
+        VariableDictionary::parse(&kit.ws.current_data(&kit.game, stream, 0).unwrap()).unwrap();
+    let done = dict.variables.iter().find(|v| v.name == "dq_done").unwrap();
+    assert_eq!((done.kind, done.value), (1, 0));
+    assert_eq!(done.hash.to_string(), made.variable.1);
+    let state = dict
+        .variables
+        .iter()
+        .find(|v| v.name == "dq_state")
+        .unwrap();
+    assert_eq!(state.kind, 0, "the state is not for saves");
+    assert!(dict.variables.is_sorted_by_key(|v| v.hash.0));
+
+    // The money is a copy of the game's item with the amount.
+    let group = SimGroup::parse(&kit.ws.current_data(&kit.game, stream, 1).unwrap()).unwrap();
+    let item = string_id("Item");
+    let cash = &group.objects[made.object("Item").unwrap().object];
+    assert_eq!(group.attr(cash, item, 4), Some(&Value::Int(5000)));
+
+    kit.ws.undo().unwrap();
+    assert!(kit.ws.is_empty());
+    kit.ws.redo().unwrap();
+    assert_eq!(kit.ws.len(), 3);
+}
+
+#[test]
+fn a_refused_mission_leaves_nothing() {
+    let mut kit = Kit::new("refused");
+    let mut taken = simple();
+    taken.checkpoint = Some(CheckpointSpec {
+        number: 109,
+        chapter: 5,
+    });
+    let error = kit.create(&taken).unwrap_err().to_string();
+    assert!(error.contains("109 is taken by `Story 109`"), "{error}");
+    let mut nowhere = simple();
+    nowhere.level = "gf2/nowhere".into();
+    assert!(kit.create(&nowhere).is_err());
+    // A level without a dictionary cannot remember a mission.
+    let mut elsewhere = simple();
+    elsewhere.level = testing::LEVEL.into();
+    elsewhere.checkpoint = None;
+    let error = kit.create(&elsewhere).unwrap_err().to_string();
+    assert!(error.contains("no variable dictionary"), "{error}");
+    assert_eq!(kit.ws.head(), 0);
+
+    kit.create(&simple()).unwrap();
+    let mut second = simple();
+    second.checkpoint = Some(CheckpointSpec {
+        number: 106,
+        chapter: 4,
+    });
+    let error = kit.create(&second).unwrap_err().to_string();
+    assert!(error.contains("already a mission `dq`"), "{error}");
+    assert_eq!(kit.ws.head(), 1);
+    // Two missions side by side.
+    second.id = "dq2".into();
+    kit.create(&second).unwrap();
+    let ids: Vec<String> = missions(&kit.game, &kit.index, Some(&kit.ws))
+        .unwrap()
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(ids, ["dq", "dq2"]);
+}
+
+#[test]
+fn bad_descriptions_are_explained() {
+    type Spoil = Box<dyn Fn(&mut MissionSpec)>;
+    let cases: Vec<(&str, Spoil)> = vec![
+        ("not a name for a mission", Box::new(|m| m.id = "2x".into())),
+        ("1 to 6 goals", Box::new(|m| m.goals.clear())),
+        (
+            "goal 1 has no text",
+            Box::new(|m| m.goals[0].text = Text::new(" ")),
+        ),
+        (
+            "nothing fails the mission",
+            Box::new(|m| {
+                m.fail = Some(Fail {
+                    text: Text::new("x"),
+                    ..Fail::default()
+                });
+            }),
+        ),
+        (
+            "is not a GUID",
+            Box::new(|m| m.reward.weapons = vec!["pistol".into()]),
+        ),
+        ("more than zero", Box::new(|m| m.reward.money = Some(0))),
+        (
+            "a message is a word",
+            Box::new(|m| m.start = Start::Signal(signal("two words"))),
+        ),
+        // `checkpoint_104_started` and the like are the game's own.
+        (
+            "is a message of the game",
+            Box::new(|m| m.id = "checkpoint_104".into()),
+        ),
+    ];
+    for (expected, change) in cases {
+        let mut spec = simple();
+        change(&mut spec);
+        let error = plan(&spec).unwrap_err().to_string();
+        assert!(error.contains(expected), "{expected}: {error}");
+    }
+}
+
+#[test]
+fn the_description_reads_back() {
+    let spec = full();
+    let json = serde_json::to_string_pretty(&spec).unwrap();
+    assert_eq!(MissionSpec::from_json(&json).unwrap(), spec);
+    let small = r#"{
+        "id": "dq", "title": "Doctor quest", "level": "gf2/queens",
+        "start": {"on": "signal", "message": "checkpoint_104_started", "npc": null},
+        "goals": [
+            {"do": "reach", "position": [1, 2, 3], "text": {"text": "Go", "translations": {"es": "Ve"}}},
+            {"do": "own", "venue": 3, "text": {"text": "Take it"}}
+        ]
+    }"#;
+    let spec = MissionSpec::from_json(small).unwrap();
+    assert_eq!(spec.repeat, Repeat::Once);
+    assert_eq!(spec.goals[0].marker(), Some([1.0, 2.0, 3.0]));
+    assert_eq!(
+        spec.goals[1].kind,
+        GoalKind::Own {
+            venue: 3,
+            family: PLAYER_FAMILY.into(),
+            marker: None
+        }
+    );
+    let typo = small.replace("\"title\"", "\"titel\"");
+    let error = MissionSpec::from_json(&typo).unwrap_err().to_string();
+    assert!(error.contains("titel"), "{error}");
+}
+
+#[test]
+fn a_whole_mission_plays_from_start_to_end() {
+    let mut kit = Kit::new("whole");
+    kit.create(&full()).unwrap();
+    let report = kit.check("dq");
+    assert_eq!(
+        codes(&report, Severity::Error),
+        Vec::<&str>::new(),
+        "{:#?}",
+        report.findings
+    );
+    assert_eq!(codes(&report, Severity::Warning), ["load-replaces-story"]);
+    assert_eq!(report.title, "Doctor quest");
+    assert_eq!(report.checkpoint, Some(105));
+    let by: Vec<&str> = report
+        .goals
+        .iter()
+        .map(|g| g.done_by.as_deref().unwrap_or("-"))
+        .collect();
+    assert!(by[0].starts_with("enter:"), "{by:?}");
+    assert_eq!(by[1], "send:iNeoMsgBuildingChangedOwner");
+    assert_eq!(by[2], "send:checkpoint_104_started");
+    assert_eq!(report.goals[1].text, "Take the bakery");
+    let notes = codes(&report, Severity::Note);
+    for note in ["between", "save-restarts"] {
+        assert!(notes.contains(&note), "{note}: {notes:?}");
+    }
+}
+
+#[test]
+fn a_mission_beside_the_story_starts_at_a_place() {
+    let mut kit = Kit::new("side");
+    let mut spec = full();
+    spec.checkpoint = None;
+    spec.start = Start::Place(Place::at([50.0, 1.0, 5.0]));
+    let made = kit.create(&spec).unwrap();
+    assert!(made.object("Checkpoint").is_none());
+    let report = kit.check("dq");
+    assert!(report.ok(), "{:#?}", report.findings);
+    assert_eq!(codes(&report, Severity::Warning), Vec::<&str>::new());
+    assert!(codes(&report, Severity::Note).contains(&"save-forgets"));
+
+    // Again and again, when it is asked for.
+    let mut again = spec.clone();
+    again.id = "again".into();
+    again.repeat = Repeat::Always;
+    kit.create(&again).unwrap();
+    let report = kit.check("again");
+    assert!(report.ok(), "{:#?}", report.findings);
+    assert_eq!(codes(&report, Severity::Warning), ["starts-again"]);
+}
+
+#[test]
+fn a_mission_in_a_stream_of_its_own_needs_no_apply() {
+    let mut kit = Kit::new("stream");
+    let mut spec = full();
+    spec.stream = Some("gf2/queens/doctor".into());
+    let made = kit.create(&spec).unwrap();
+    assert_eq!(kit.ws.head(), 1);
+    assert!(kit.ws.new_stream("gf2/queens/doctor").unwrap().auto_load);
+    assert_eq!(
+        made.objects.iter().filter(|o| !o.own_stream).count(),
+        1,
+        "the checkpoint alone stays in the level"
+    );
+    let report = kit.check("dq");
+    assert!(report.ok(), "{:#?}", report.findings);
+    assert_eq!(report.groups.len(), 2);
+
+    // The same from the staged workspace and after Apply.
+    let staged = kit.ws.stage(&kit.game).unwrap();
+    let index = staged.staged_index(&kit.index);
+    let from_staged = check(&staged, &index, Some(&kit.ws), "dq").unwrap();
+    assert_eq!(from_staged.findings, report.findings);
+    kit.ws.apply(&kit.game, ApplyOptions::default()).unwrap();
+    let (game, index) = open(&kit.root);
+    let applied = check(&game, &index, Some(&kit.ws), "dq").unwrap();
+    assert_eq!(applied.findings, report.findings);
+    kit.ws.undo().unwrap();
+    assert!(kit.ws.new_stream("gf2/queens/doctor").is_none());
+}
+
+/// The checks see a mission as it is now, not as it was made.
+#[test]
+fn a_broken_mission_is_found() {
+    let mut kit = Kit::new("broken");
+    let made = kit.create(&full()).unwrap();
+    let stream = kit.game.find_stream(testing::CITY).unwrap();
+    let edit = |kit: &mut Kit, change: &dyn Fn(&mut SimGroup)| {
+        let data = kit.ws.current_data(&kit.game, stream, 1).unwrap();
+        let mut group = SimGroup::parse(&data).unwrap();
+        change(&mut group);
+        kit.ws
+            .set_resource(&kit.game, stream, 1, group.encode(), "break")
+            .unwrap();
+    };
+    let find = |class: &str| made.object(class).unwrap().object;
+
+    // A box nobody can enter.
+    let box_ = find("TriggerBox");
+    edit(&mut kit, &|g| {
+        g.set_class_attr(box_, string_id("TriggerBase"), 1, None)
+            .unwrap();
+    });
+    let report = kit.check("dq");
+    assert!(
+        report
+            .findings
+            .iter()
+            .any(|f| f.kind == Kind::GoalUnreachable { goal: 1 }),
+        "{:#?}",
+        report.findings
+    );
+    kit.ws.undo().unwrap();
+
+    // A text of nothing, a marker at the origin.
+    let (objective, marker) = (find("UIHudObjective"), find("UIHudMiniMapMarker"));
+    edit(&mut kit, &|g| {
+        let class = string_id("UIHudObjective");
+        g.set_class_attr(objective, class, 3, Some(Value::Int(77)))
+            .unwrap();
+        g.set_position(marker, [0.0; 3]).unwrap();
+    });
+    let report = kit.check("dq");
+    let errors = codes(&report, Severity::Error);
+    assert!(errors.contains(&"no-text"), "{errors:?}");
+    assert!(errors.contains(&"not-placed"), "{errors:?}");
+    kit.ws.undo().unwrap();
+
+    // A failure that does not start the mission again, and one that does not
+    // wait until the player is back: the game loses its delayed messages.
+    let relay = |message: &str| {
+        let data = kit.ws.current_data(&kit.game, stream, 1).unwrap();
+        let g = SimGroup::parse(&data).unwrap();
+        let hears = |o: usize| {
+            g.attr(&g.objects[o], string_id("MultiManager"), 0)
+                == Some(&Value::String(message.into()))
+        };
+        made.objects
+            .iter()
+            .find(|o| hears(o.object))
+            .unwrap()
+            .object
+    };
+    let (again, returned) = (relay("dq_again"), relay("dq_returned"));
+    let at_once = Value::String("dq_again".into());
+    for (object, trigger) in [(again, None), (returned, Some(at_once))] {
+        edit(&mut kit, &|g| {
+            g.set_class_attr(object, string_id("MultiManager"), 0, trigger.clone())
+                .unwrap();
+        });
+        let errors = kit.check("dq");
+        let errors = codes(&errors, Severity::Error);
+        assert!(errors.contains(&"failure-stuck"), "{errors:?}");
+        assert!(errors.contains(&"save-stuck"), "{errors:?}");
+        kit.ws.undo().unwrap();
+    }
+}
+
+#[test]
+fn references_are_looked_up_before_the_mission_is_made() {
+    let kit = Kit::new("refs");
+    let mut spec = simple();
+    spec.goals.push(Goal {
+        text: Text::new("Talk"),
+        kind: GoalKind::Signal {
+            signal: Signal {
+                message: "nobody_sends_this".into(),
+                npc: Some("00112233445566778899aabbccddeeff".into()),
+                dialogue: Some("0823c6d1".into()),
+            },
+            marker: None,
+        },
+    });
+    spec.reward.weapons = vec![testing::PISTOL_GUID.into(), "f".repeat(32)];
+    let found = check::check_spec(&kit.game, &kit.index, Some(&kit.ws), &spec).unwrap();
+    let codes: Vec<&str> = found.iter().map(|f| f.kind.parts().0).collect();
+    assert_eq!(
+        codes,
+        [
+            "no-dialogue",
+            "no-object",
+            "no-object",
+            "never-sent",
+            "load-replaces-story",
+            "no-marker"
+        ]
+    );
+}
+
+#[test]
+fn texts_go_into_the_languages() {
+    let mut kit = Kit::new("texts");
+    let mut spec = simple();
+    spec.goals[0]
+        .text
+        .translations
+        .insert("en".into(), "Go to the yard".into());
+    spec.goals[0]
+        .text
+        .translations
+        .insert("xx".into(), "Nowhere".into());
+    let made = kit.create(&spec).unwrap();
+    assert!(
+        made.warnings.iter().any(|w| w.contains("xx")),
+        "{:?}",
+        made.warnings
+    );
+    let table = &crate::text::language_tables(&kit.game, &kit.index).unwrap()[0];
+    let data = kit
+        .ws
+        .current_data(&kit.game, table.stream, table.resource)
+        .unwrap();
+    let table = StringTable::parse(&data).unwrap();
+    let at = table.find(string_id("dq_objective")).unwrap();
+    assert_eq!(table.strings[0][at], "Go to the yard");
+    let at = table.find(string_id("dq_complete")).unwrap();
+    assert_eq!(table.strings[0][at], "Done");
+}
+
+/// A message that is named after the mission and that nobody sends: waited
+/// for from outside, as any other.
+#[test]
+fn a_message_of_a_script_is_waited_for() {
+    let mut kit = Kit::new("script");
+    let mut spec = simple();
+    spec.goals.push(Goal {
+        text: Text::new("Wait"),
+        kind: GoalKind::Signal {
+            signal: signal("dq_call"),
+            marker: None,
+        },
+    });
+    kit.create(&spec).unwrap();
+    let report = kit.check("dq");
+    assert!(report.ok(), "{:#?}", report.findings);
+    assert!(report.findings.iter().any(|f| f.kind
+        == Kind::NeverSent {
+            message: "dq_call".into()
+        }));
+    assert_eq!(report.goals[1].done_by.as_deref(), Some("send:dq_call"));
+}

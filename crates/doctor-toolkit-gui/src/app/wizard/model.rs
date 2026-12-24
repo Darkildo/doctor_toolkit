@@ -8,14 +8,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use doctor_toolkit::external::{self, EditorRole, Format, Target};
 use doctor_toolkit::import::model::{self, ImportOptions, ImportPlan};
-use doctor_toolkit::resource::hkx::collision::CollisionKind;
+use doctor_toolkit::import::placement::size_text;
 use doctor_toolkit::resource::mesh::TYPE_MESH;
+use doctor_toolkit::scene::{self, ModelFormat, Scene};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, RichText};
 
 use super::retexture::{TYPE_METAMODEL, find_metamodel};
 use super::{Picker, Start, Task, Tx, Watched};
 use crate::app::BrowserApp;
+use crate::app::model_options::{ModelOptions, collision_combo, collision_label, object_lines};
 use crate::model_view::ModelPreview;
 use crate::nav::Location;
 
@@ -27,18 +29,17 @@ pub(super) fn preview_key() -> u64 {
     u64::MAX / 2 - PREVIEWS.fetch_add(1, Ordering::Relaxed)
 }
 
-/// File extensions of the model files `model-import` reads.
-pub(super) const MODEL_EXTENSIONS: &[&str] = &["glb", "gltf"];
-
 /// Reads a model file for the importer.
-pub(super) fn read_model(path: &Path) -> Result<doctor_toolkit::import::gltf::GltfModel, String> {
-    doctor_toolkit::import::gltf::read_file(path).map_err(|e| e.to_string())
+fn read_model(path: &Path) -> Result<Scene, String> {
+    scene::read_file(path).map_err(|e| e.to_string())
 }
 
 /// Asks for a model file.
 pub(super) fn pick_model_file(app: &BrowserApp) -> Option<PathBuf> {
-    let mut dialog =
-        rfd::FileDialog::new().add_filter(tr("wizard.model.files_filter"), MODEL_EXTENSIONS);
+    let mut dialog = rfd::FileDialog::new().add_filter(
+        tr("wizard.model.files_filter"),
+        &ModelFormat::READ_EXTENSIONS,
+    );
     if let Some(dir) = &app.settings.export_dirs.import {
         dialog = dialog.set_directory(dir);
     }
@@ -85,11 +86,25 @@ pub(super) fn plan_lines(plan: &ImportPlan) -> Vec<String> {
             ],
         ));
     }
-    if let Some(c) = &s.collision {
+    out.extend(object_lines(plan));
+    if let Some(sizes) = &s.sizes {
+        out.push(format!(
+            "{}; {}",
+            trf(
+                "model_options.size_new",
+                &[("size", &size_text(&sizes.new))]
+            ),
+            trf(
+                "model_options.size_old",
+                &[("size", &size_text(&sizes.old))]
+            )
+        ));
+    }
+    for c in s.collision.iter().chain(&s.more_collision) {
         out.push(trf(
             "wizard.model.plan_collision",
             &[
-                ("kind", &format!("{:?}", c.kind).to_lowercase()),
+                ("kind", &collision_label(Some(c.kind))),
                 (
                     "triangles",
                     &trn("count.triangles", c.triangles as u64, &[]),
@@ -128,20 +143,14 @@ pub(super) fn plan_ui(ui: &mut egui::Ui, plan: &ImportPlan) {
     }
 }
 
-/// The collision choices of the importer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Collision {
-    Keep,
-    Build(CollisionKind),
-}
-
 pub(crate) struct ReplaceModel {
     pub picker: Picker,
     pub target: Option<Location>,
     /// The reference model written for the 3D program.
     pub reference: Option<Watched>,
     pub file: Option<PathBuf>,
-    pub collision: Collision,
+    /// Objects, size, collision and materials of the file.
+    pub options: ModelOptions,
     pub plan: Option<Result<ImportPlan, String>>,
     preview: Option<ModelPreview>,
     pub message: Option<String>,
@@ -161,7 +170,7 @@ impl ReplaceModel {
             target,
             reference: None,
             file: None,
-            collision: Collision::Keep,
+            options: ModelOptions::default(),
             plan: None,
             preview: None,
             message: None,
@@ -171,11 +180,15 @@ impl ReplaceModel {
     pub fn preset(&mut self, key: &str, value: &str, app: &mut BrowserApp) {
         match key {
             "file" => self.set_file(app, PathBuf::from(value)),
-            "collision" => {
-                self.collision = value
-                    .parse()
-                    .map(Collision::Build)
-                    .unwrap_or(Collision::Keep);
+            "collision" => self.options.collision = value.to_owned(),
+            // One shader for every material of the file, after `file`.
+            "material" => {
+                self.options.make_all(value);
+                self.plan(app);
+            }
+            "scale" => {
+                self.options.placement.scale = value.parse().unwrap_or(1.0);
+                self.plan(app);
             }
             "search" => self.picker.text = value.to_owned(),
             _ => {}
@@ -197,18 +210,33 @@ impl ReplaceModel {
             self.plan = None;
             return;
         };
-        let options = ImportOptions {
-            collision: match self.collision {
-                Collision::Keep => None,
-                Collision::Build(kind) => Some(kind),
-            },
-            ..Default::default()
-        };
-        let result = make_plan(app, loc, &path, &options);
+        let result = self.make_plan(app, loc, &path);
         if let Ok(plan) = &result {
             self.preview = preview(app, plan);
         }
         self.plan = Some(result);
+    }
+
+    fn make_plan(
+        &mut self,
+        app: &mut BrowserApp,
+        loc: Location,
+        path: &Path,
+    ) -> Result<ImportPlan, String> {
+        let scene = read_model(path)?;
+        let slots = if app.type_of(loc) == Some(TYPE_METAMODEL) {
+            app.current_data(loc)
+                .and_then(|data| {
+                    doctor_toolkit::import::objects::slots_of(&data).map_err(|e| e.to_string())
+                })
+                .unwrap_or_default()
+        } else {
+            Vec::new()
+        };
+        self.options.read(&scene, slots);
+        let mut options = ImportOptions::default();
+        self.options.fill(&mut options)?;
+        plan_scene(app, loc, &scene, &options)
     }
 
     fn target_step(&mut self, ui: &mut egui::Ui, app: &mut BrowserApp) {
@@ -273,13 +301,34 @@ impl ReplaceModel {
         let (Some(game), Some(index)) = (app.game.clone(), app.index.clone()) else {
             return Err(tr("edits.no_game").into());
         };
-        let target = Target::at(&game, loc.stream, loc.resource, Some(Format::Glb))
-            .map_err(|e| e.to_string())?;
+        let whole = app.type_of(loc) == Some(TYPE_METAMODEL);
         let assets = app
             .assets
             .get_or_insert_with(|| doctor_toolkit::game::GameAssets::new(game.clone(), &index));
-        let glb = external::export(&game, app.workspace.as_ref(), &target, Some(assets))
-            .map_err(|e| e.to_string())?;
+        let ws = app.workspace.as_ref();
+        let glb = if whole {
+            // Every state under its name: what is edited comes back to it.
+            let mut edited;
+            let assets: &mut dyn doctor_toolkit::export::gltf::AssetSource = match ws {
+                Some(ws) => {
+                    edited = doctor_toolkit::workspace::EditedAssets::new(ws, assets);
+                    &mut edited
+                }
+                None => assets,
+            };
+            doctor_toolkit::export::metamodel::metamodel_scene(
+                &game,
+                ws,
+                loc.stream,
+                loc.resource,
+                assets,
+            )
+            .and_then(|s| scene::to_bytes(&s, ModelFormat::Glb))
+        } else {
+            Target::at(&game, loc.stream, loc.resource, Some(Format::Glb))
+                .and_then(|target| external::export(&game, ws, &target, Some(assets)))
+        }
+        .map_err(|e| e.to_string())?;
         let watched = Watched::write(path, &glb)?;
         let path = watched.path.clone();
         self.reference = Some(watched);
@@ -309,25 +358,12 @@ impl ReplaceModel {
             }
         });
         let is_metamodel = self.target.and_then(|l| app.type_of(l)) == Some(TYPE_METAMODEL);
+        let mut changed = false;
         ui.add_enabled_ui(is_metamodel, |ui| {
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr("wizard.model.collision"));
-                let before = self.collision;
-                ui.radio_value(
-                    &mut self.collision,
-                    Collision::Keep,
-                    tr("wizard.model.collision_keep"),
-                );
-                for (kind, key) in [
-                    (CollisionKind::Mesh, "wizard.model.collision_mesh"),
-                    (CollisionKind::Hull, "wizard.model.collision_hull"),
-                    (CollisionKind::Box, "wizard.model.collision_box"),
-                ] {
-                    ui.radio_value(&mut self.collision, Collision::Build(kind), tr(key));
-                }
-                if before != self.collision && self.file.is_some() {
-                    self.plan(app);
-                }
+                changed |=
+                    collision_combo(ui, "wizard model collision", &mut self.options.collision);
             });
         });
         if !is_metamodel {
@@ -339,6 +375,18 @@ impl ReplaceModel {
         }
         if let Some(Err(error)) = &self.plan {
             ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+        }
+        if self.plan.is_some() {
+            let sizes = match &self.plan {
+                Some(Ok(plan)) => plan.summary.sizes,
+                _ => None,
+            };
+            egui::ScrollArea::vertical()
+                .id_salt("wizard-model-options")
+                .show(ui, |ui| changed |= self.options.ui(ui, sizes.as_ref()));
+        }
+        if changed && self.file.is_some() {
+            self.plan(app);
         }
     }
 
@@ -371,10 +419,19 @@ pub(super) fn make_plan(
     path: &Path,
     options: &ImportOptions,
 ) -> Result<ImportPlan, String> {
+    plan_scene(app, loc, &read_model(path)?, options)
+}
+
+/// [`make_plan`] for a file that is read.
+fn plan_scene(
+    app: &mut BrowserApp,
+    loc: Location,
+    scene: &Scene,
+    options: &ImportOptions,
+) -> Result<ImportPlan, String> {
     let (Some(game), Some(index)) = (app.game.clone(), app.index.clone()) else {
         return Err(tr("edits.no_game").into());
     };
-    let gltf = read_model(path)?;
     // The plan reads the workspace version of the target.
     app.workspace_mut()?;
     let ws = app.workspace.as_ref().ok_or(tr("wizard.no_workspace"))?;
@@ -388,7 +445,7 @@ pub(super) fn make_plan(
         assets,
         loc.stream,
         loc.resource,
-        &gltf,
+        scene,
         options,
     )
     .map_err(|e| e.to_string())

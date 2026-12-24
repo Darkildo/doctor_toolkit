@@ -9,14 +9,18 @@
 //! The Python API is described by `python/doctor_toolkit/_native.pyi` and
 //! `docs/python.md`.
 
+mod batch;
 mod characters;
+mod edit;
 mod error;
+mod files;
 mod formats;
 mod game;
 mod logic;
 mod lua;
 mod mods;
 mod navigation;
+mod params;
 mod project;
 mod testing;
 mod util;
@@ -37,7 +41,11 @@ fn doctor_toolkit_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     characters::register(m)?;
     navigation::register(m)?;
     workspace::register(m)?;
+    batch::register(m)?;
     project::register(m)?;
+    files::register(m)?;
+    params::register(m)?;
+    edit::register(m)?;
     mods::register(m)?;
     testing::register(m)?;
     Ok(())

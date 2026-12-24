@@ -272,7 +272,7 @@ pub fn unapply(kit: &Toolkit, p: UnapplyParams) -> ToolResult<Output> {
 // ------------------------------------------------------------ play
 
 /// The editor's Play options of this game (`settings.toml`), when it has any.
-fn editor_play_config(kit: &Toolkit) -> Option<PlayConfig> {
+pub(super) fn editor_play_config(kit: &Toolkit) -> Option<PlayConfig> {
     let path = config_dir()?.join("settings.toml");
     let text = std::fs::read_to_string(path).ok()?;
     let table: toml::Table = text.parse().ok()?;
@@ -595,6 +595,17 @@ pub fn play(kit: &Toolkit, p: PlayParams) -> ToolResult<Output> {
     }
     if let Some(found) = &dxvk_found {
         cleanup.dxvk = Some(DxvkInstall::write(&root, found)?);
+    }
+    // A program the server was given (`kit.launch`) has no saves to look for
+    // except those the settings name.
+    if let Some(taken) = doctor_toolkit::save::snapshot::before_launch(
+        &kit.game,
+        method.as_ref().unwrap_or(&LaunchMethod::Direct),
+        &editor.saves,
+        cleanup.overlay.is_some(),
+        "MCP server",
+    ) {
+        notes.push(doctor_toolkit::save::snapshot::launch_line(&taken));
     }
     // Graphics last: with LAA the mirror links everything put above.
     let graphics = p.graphics(&editor.graphics);

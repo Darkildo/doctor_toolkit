@@ -1,16 +1,17 @@
 //! The logic graph of missions: `logic-graph`, `messages`, `logic-missions`,
 //! `logic-schema`.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 use clap::Args;
 
-use doctor_toolkit::game::{GameInstance, ResourceIndex};
+use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::logic_graph::{
     BuildOptions, LogicSchema, MessageIndex, MessageState, ScopeSpec, index::Site, scope,
 };
-use doctor_toolkit::workspace::Workspace;
+
+use crate::workspace_cmd::ReadMode;
 
 #[derive(Args)]
 pub struct GraphArgs {
@@ -31,9 +32,8 @@ pub struct GraphArgs {
     /// Draw every wire, never through a message hub node
     #[arg(long)]
     pub no_hubs: bool,
-    /// Read the game files only, without the edits of the workspace
-    #[arg(long)]
-    pub original: bool,
+    #[command(flatten)]
+    pub read: ReadMode,
 }
 
 #[derive(Args)]
@@ -47,9 +47,8 @@ pub struct MessagesArgs {
     /// Print JSON
     #[arg(long)]
     pub json: bool,
-    /// Read the game files only, without the edits of the workspace
-    #[arg(long)]
-    pub original: bool,
+    #[command(flatten)]
+    pub read: ReadMode,
 }
 
 #[derive(Args)]
@@ -58,34 +57,13 @@ pub struct MissionsArgs {
     /// Print JSON
     #[arg(long)]
     pub json: bool,
-}
-
-fn open(
-    game_dir: &Path,
-    original: bool,
-) -> Result<(GameInstance, ResourceIndex, Option<Workspace>)> {
-    let mut game = GameInstance::open(game_dir)?;
-    if !original {
-        game = crate::workspace_cmd::staged(game, None);
-    }
-    let (index, errors) = game.build_index(|_| {});
-    if let Some((stream, error)) = errors.first() {
-        eprintln!(
-            "warning: {} unreadable stream(s), first {}: {error}",
-            errors.len(),
-            game.streams()[*stream].rel_path
-        );
-    }
-    let dir = Workspace::default_dir(game.root());
-    let ws = (!original && Workspace::exists(&dir))
-        .then(|| Workspace::open(&dir))
-        .transpose()?;
-    Ok((game, index, ws))
+    #[command(flatten)]
+    pub read: ReadMode,
 }
 
 /// `logic-graph`: the graph of a scope.
 pub fn graph(args: &GraphArgs) -> Result<()> {
-    let (game, index, ws) = open(&args.game_dir, args.original)?;
+    let (game, index, ws) = args.read.open_index(&args.game_dir)?;
     let spec = ScopeSpec::parse(&game, &args.scope)?;
     let options = BuildOptions {
         hub_threshold: if args.no_hubs { 0 } else { 48 },
@@ -174,7 +152,7 @@ fn print_site(index: &MessageIndex, s: &Site) {
 
 /// `messages`: who sends and who hears a message, across the game.
 pub fn messages(args: &MessagesArgs) -> Result<()> {
-    let (game, index, ws) = open(&args.game_dir, args.original)?;
+    let (game, index, ws) = args.read.open_index(&args.game_dir)?;
     let messages = MessageIndex::build(&game, &index, ws.as_ref());
     let found: Vec<_> = if args.search {
         messages.search(&args.name)
@@ -237,7 +215,7 @@ pub fn messages(args: &MessagesArgs) -> Result<()> {
 
 /// `logic-missions`: missions and their streams.
 pub fn missions(args: &MissionsArgs) -> Result<()> {
-    let game = GameInstance::open(&args.game_dir)?;
+    let (game, _) = args.read.open(&args.game_dir)?;
     let missions = scope::missions(&game);
     if args.json {
         out!("{}", serde_json::to_string_pretty(&missions)?);
@@ -298,108 +276,40 @@ pub struct ConnectArgs {
 }
 
 /// `<stream>#<resource>:<object>:<pin>`.
-fn parse_pin(
-    game: &GameInstance,
-    text: &str,
-) -> Result<(doctor_toolkit::level::Location, usize, String)> {
+fn parse_pin(game: &GameInstance, text: &str) -> Result<doctor_toolkit::logic_graph::edit::PinAt> {
     let mut parts = text.rsplitn(3, ':');
     let (Some(pin), Some(object), Some(group)) = (parts.next(), parts.next(), parts.next()) else {
         bail!("`{text}`: expected <stream>#<resource>:<object>:<pin>");
     };
-    let ScopeSpec::Group(location) = ScopeSpec::parse(game, &format!("group:{group}"))? else {
+    let ScopeSpec::Group(group) = ScopeSpec::parse(game, &format!("group:{group}"))? else {
         bail!("`{group}` is not <stream>#<resource>");
     };
     let object = object
         .parse()
         .map_err(|_| anyhow::anyhow!("`{object}` is not an object number"))?;
-    Ok((location, object, pin.to_owned()))
+    Ok(doctor_toolkit::logic_graph::edit::PinAt {
+        group,
+        object,
+        pin: pin.to_owned(),
+    })
 }
 
 /// `logic-connect`: wire a sender to a listener (sets message attributes).
 pub fn connect(args: &ConnectArgs) -> Result<()> {
-    use doctor_toolkit::logic_graph::{GraphBuilder, PinRef, edit};
+    use doctor_toolkit::logic_graph::edit;
     let game = crate::workspace_cmd::staged(
         GameInstance::open(&args.game_dir)?,
         args.mode.workspace_dir.as_deref(),
     );
     let (index, _) = game.build_index(|_| {});
     let mut ws = crate::workspace_cmd::open_for_edit(&game, &args.mode)?;
-    let (from_group, from_object, from_pin) = parse_pin(&game, &args.from)?;
-    let (to_group, to_object, to_pin) = parse_pin(&game, &args.to)?;
-    let mut groups = vec![from_group];
-    if to_group != from_group {
-        groups.push(to_group);
+    let (from, to) = (parse_pin(&game, &args.from)?, parse_pin(&game, &args.to)?);
+    let cut = args.disconnect.then_some(args.force);
+    let edit::Wired { changes, also_lost } = edit::wire(&game, &index, &mut ws, &from, &to, cut)
+        .map_err(|e| anyhow::anyhow!("{}", e.to_string().replace("`force`", "--force")))?;
+    if let Some(what) = also_lost {
+        out!("also removed: {what}");
     }
-    let (loaded, errors) = scope::load(&game, Some(&ws), &groups);
-    if let Some((_, e)) = errors.into_iter().next() {
-        return Err(e.into());
-    }
-    let mut builder = GraphBuilder::new(LogicSchema::gf2());
-    for g in &loaded {
-        builder.add_group(g.location, &g.stream, &g.group);
-    }
-    let mut graph = builder.build(BuildOptions {
-        hub_threshold: 0,
-        keep_unwired: true,
-        ..BuildOptions::default()
-    });
-    if args.disconnect {
-        // Who else sends and hears the message in the rest of the game.
-        graph.annotate(&MessageIndex::build(&game, &index, Some(&ws)));
-    }
-    let graph = graph;
-    let find = |group, object, pin: &str| -> Result<PinRef> {
-        let node = graph
-            .node_of(group, object)
-            .ok_or_else(|| anyhow::anyhow!("no object {object} in that SimGroup"))?;
-        let pins = &graph.nodes[node].pins;
-        let p = pins.iter().position(|p| p.name == pin).ok_or_else(|| {
-            let names: Vec<&str> = pins.iter().map(|p| p.name.as_str()).collect();
-            anyhow::anyhow!(
-                "{} has no pin `{pin}`; pins: {}",
-                graph.nodes[node].class_name,
-                names.join(", ")
-            )
-        })?;
-        Ok(PinRef { node, pin: p })
-    };
-    let a = find(from_group, from_object, &from_pin)?;
-    let b = find(to_group, to_object, &to_pin)?;
-    let changes = if args.disconnect {
-        let w = graph
-            .wires
-            .iter()
-            .position(|w| w.from == a && w.to == b)
-            .ok_or_else(|| anyhow::anyhow!("no wire between these pins"))?;
-        let changes = edit::plan_disconnect(&graph, w)?;
-        let lost = edit::also_lost(&graph, w, &changes);
-        if lost.count() > 0 {
-            let what = format!(
-                "{} other wire(s) of the message ({})",
-                lost.count(),
-                edit::describe_lost(&graph, &lost)
-            );
-            if !args.force {
-                bail!(
-                    "disconnecting clears the {} and takes {what} with it, as a wire is only a \
-                     shared message name; give --force to do that, or give one of the ends a \
-                     message of its own first (simgroup-set)",
-                    if lost.clears_sender {
-                        "sender"
-                    } else {
-                        "listener"
-                    }
-                );
-            }
-            out!("also removed: {what}");
-        }
-        changes
-    } else {
-        edit::plan_connect(&graph, a, b, || {
-            let base = format!("dtk_{}_{from_pin}", graph.nodes[a.node].class_name);
-            edit::fresh_message(&graph, &base)
-        })?
-    };
     if changes.is_empty() {
         out!("already connected");
         return Ok(());
@@ -417,12 +327,6 @@ pub fn connect(args: &ConnectArgs) -> Result<()> {
                 .map_or_else(|| "(default)".to_owned(), |v| v.to_string())
         );
     }
-    let label = if args.disconnect {
-        "Disconnect logic"
-    } else {
-        "Connect logic"
-    };
-    edit::apply(&game, &index, &mut ws, &changes, label)?;
     let streams = changes
         .iter()
         .map(|c| game.streams()[c.at.group.stream].stream_name())

@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
 tags: [simgroup, class, object]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Класс `AICarBehavior`
 
@@ -14,7 +14,7 @@ updated: 2026-11-16
 
 - Хэш класса: `0x10e5319e` — SDBM имени `AICarBehavior` в нижнем регистре.
 - Класс объектов; категория в графе логики: `object`.
-- Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [CSystemCommands](CSystemCommands.md) (5), [Entity](Entity.md) (5), [Animated](Animated.md) (5), [BaseVehicle](BaseVehicle.md) (1), [DefaultEngine](DefaultEngine.md) (10), [DefaultTransmission](DefaultTransmission.md) (10), [0xe97cfb79](class-e97cfb79.md) (11), [DefaultSteering](DefaultSteering.md) (3), [0x34f699a5](class-34f699a5.md) (1), [DefaultBrake](DefaultBrake.md) (7), [DefaultAerodynamics](DefaultAerodynamics.md) (5), [0xd891b9ac](class-d891b9ac.md) (3), [WheeledVehicle](WheeledVehicle.md) (26), [DefaultSuspension](DefaultSuspension.md) (6), [0x7f1d424f](class-7f1d424f.md) (8), [0x55645e11](class-55645e11.md) (11), [StandardDamageComponent](StandardDamageComponent.md) (8), [VehicleDamageComponent](VehicleDamageComponent.md) (18), [SimpleCarAudio](SimpleCarAudio.md) (22), [CarAudio](CarAudio.md) (15), [0xdf0a26e8](class-df0a26e8.md) (11), [0xbeb24ad4](class-beb24ad4.md) (5), [WhiteboxCar](WhiteboxCar.md) (87), [0x7ea0ff17](class-7ea0ff17.md) (2), [AICarBehavior](AICarBehavior.md) (8).
+- Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [CSystemCommands](CSystemCommands.md) (5), [Entity](Entity.md) (5), [Animated](Animated.md) (5), [BaseVehicle](BaseVehicle.md) (1), [DefaultEngine](DefaultEngine.md) (10), [DefaultTransmission](DefaultTransmission.md) (10), [DefaultWheels](DefaultWheels.md) (11), [DefaultSteering](DefaultSteering.md) (3), [DefaultChassis](DefaultChassis.md) (1), [DefaultBrake](DefaultBrake.md) (7), [DefaultAerodynamics](DefaultAerodynamics.md) (5), [AngularVelocityDamper](AngularVelocityDamper.md) (3), [WheeledVehicle](WheeledVehicle.md) (26), [DefaultSuspension](DefaultSuspension.md) (6), [0x7f1d424f](class-7f1d424f.md) (8), [0x55645e11](class-55645e11.md) (11), [StandardDamageComponent](StandardDamageComponent.md) (8), [VehicleDamageComponent](VehicleDamageComponent.md) (18), [SimpleCarAudio](SimpleCarAudio.md) (22), [CarAudio](CarAudio.md) (15), [0xdf0a26e8](class-df0a26e8.md) (11), [0xbeb24ad4](class-beb24ad4.md) (5), [WhiteboxCar](WhiteboxCar.md) (87), [0x7ea0ff17](class-7ea0ff17.md) (2), [AICarBehavior](AICarBehavior.md) (8).
 - Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
 
 ## Атрибуты

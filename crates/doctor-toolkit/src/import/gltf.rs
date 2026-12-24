@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use super::gltf_data::{Accessors, GltfData, load_uri};
+use super::objects::{MARK, tag_of};
 use crate::resource::mesh_build::PartGeometry;
 use crate::resource::rcb::{Mat4, multiply};
 use crate::scene::anim::{Keys, sample_keys};
@@ -114,9 +115,26 @@ pub fn read(bytes: &[u8], base: Option<&Path>) -> Result<Scene> {
         let normal = material
             .normal_texture()
             .and_then(|t| image(t.texture(), &mut model));
+        let roughness_metal = pbr
+            .metallic_roughness_texture()
+            .and_then(|t| image(t.texture(), &mut model));
+        let emissive = material
+            .emissive_texture()
+            .and_then(|t| image(t.texture(), &mut model));
         let raw = material
             .index()
             .and_then(|i| data.raw.get("materials")?.get(i));
+        let described = raw
+            .and_then(|m| m.get("pbrMetallicRoughness"))
+            .is_some_and(|pbr| {
+                [
+                    "roughnessFactor",
+                    "metallicFactor",
+                    "metallicRoughnessTexture",
+                ]
+                .iter()
+                .any(|k| pbr.get(k).is_some())
+            });
         let uv =
             UvSource::of(raw.and_then(|m| m.get("pbrMetallicRoughness")?.get("baseColorTexture")));
         let normal_uv = UvSource::of(raw.and_then(|m| m.get("normalTexture")));
@@ -142,6 +160,18 @@ pub fn read(bytes: &[u8], base: Option<&Path>) -> Result<Scene> {
             specular: None,
             base_color_factor: pbr.base_color_factor(),
             alpha: material.alpha_mode() != gltf::material::AlphaMode::Opaque,
+            blend: material.alpha_mode() == gltf::material::AlphaMode::Blend,
+            roughness_metal,
+            // Both are 1 for a file that says nothing.
+            roughness: described.then(|| pbr.roughness_factor()),
+            metal: described.then(|| pbr.metallic_factor()),
+            emissive,
+            emissive_factor: material.emissive_factor(),
+            unused: material
+                .occlusion_texture()
+                .map(|_| "occlusion".to_owned())
+                .into_iter()
+                .collect(),
         });
     }
 
@@ -157,6 +187,31 @@ pub fn read(bytes: &[u8], base: Option<&Path>) -> Result<Scene> {
         world_of(i, &parent_of, &locals, &mut worlds, 0);
     }
     let world = |i: usize| worlds[i].unwrap_or(IDENTITY);
+    // What an object is for ([`super::objects`]) stands in the name of its
+    // node or of a node above it; the name of the mesh data says nothing: a
+    // copy of an object shares it.
+    let names: Vec<Option<String>> = document
+        .nodes()
+        .map(|n| n.name().map(str::to_owned))
+        .collect();
+    let object_name = |node: &gltf::Node<'_>, mesh: &gltf::Mesh<'_>| -> String {
+        if let Some(name) = node.name()
+            && tag_of(name).is_some()
+        {
+            return name.to_owned();
+        }
+        let mut above = parent_of[node.index()];
+        while let Some(i) = above {
+            if let Some(tag) = names[i].as_deref().and_then(tag_of) {
+                return format!("{}{MARK}{tag}", node.name().unwrap_or("part"));
+            }
+            above = parent_of[i];
+        }
+        match (mesh.name(), node.name()) {
+            (Some(mesh), Some(node)) if tag_of(mesh).is_some() => node.to_owned(),
+            (mesh, node) => mesh.or(node).unwrap_or("part").to_owned(),
+        }
+    };
 
     // Walk the default scene (or every root node), depth first, in file order.
     let roots: Vec<gltf::Node<'_>> = match document
@@ -316,7 +371,7 @@ pub fn read(bytes: &[u8], base: Option<&Path>) -> Result<Scene> {
                 })
                 .collect()
         });
-        let object = mesh.name().or(node.name()).unwrap_or("part").to_owned();
+        let object = object_name(node, &mesh);
         let several = mesh.primitives().len() > 1;
         for primitive in mesh.primitives() {
             let name = if several {

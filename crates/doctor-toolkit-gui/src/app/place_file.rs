@@ -64,7 +64,7 @@ struct State {
     name: String,
     samples: Vec<Sample>,
     sample: usize,
-    /// `mesh`, `hull`, `box` or empty (the collision of the sample's model).
+    /// A name of `CollisionKind` or empty (the collision of the sample's model).
     collision: String,
     /// Longest side of the textures; 0 — as in the file.
     limit: usize,
@@ -337,18 +337,16 @@ impl BrowserApp {
                     ui.end_row();
 
                     ui.label(tr("import.collision"));
-                    let label = |kind: &str| match kind {
-                        "mesh" => tr("import.collision_mesh"),
-                        "hull" => tr("import.collision_hull"),
-                        "box" => tr("import.collision_box"),
-                        _ => tr("place.collision_none"),
+                    let label = |kind: &str| match kind.parse().ok() {
+                        None => tr("place.collision_none"),
+                        kind => super::model_options::collision_label(kind),
                     };
                     let can = state.samples[state.sample].collision;
                     ui.add_enabled_ui(can, |ui| {
                         egui::ComboBox::from_id_salt("place file collision")
                             .selected_text(label(if can { &state.collision } else { "" }))
                             .show_ui(ui, |ui| {
-                                for kind in ["hull", "mesh", "box", ""] {
+                                for kind in ["hull", "parts", "simple", "mesh", "box", ""] {
                                     replan |= ui
                                         .selectable_value(
                                             &mut state.collision,

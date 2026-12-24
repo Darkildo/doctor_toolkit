@@ -3,10 +3,10 @@ type: system
 status: partial
 confidence: data
 editions: ["1.0.789.0"]
-stages: [72, 73, 23, 48, 60, 63]
-sources: ["docs/analysis/tunables.md §1, §2 «Мир», «Полиция», §3", "docs/analysis/live-link.md §13.4", "docs/analysis/queens.md §4, §8", "data/gf2/enums.toml", "data/gf2/attr_types.toml", "docs/analysis/game-bench.md §53", "docs/formats/bricknmortarres.md"]
+stages: [72, 73, 23, 48, 60, 63, 85]
+sources: ["docs/formats/trb.md §4", "docs/analysis/tunables.md §1, §2 «Мир», «Полиция», §3", "docs/analysis/live-link.md §13.4", "docs/analysis/queens.md §4, §8", "data/gf2/enums.toml", "data/gf2/attr_types.toml", "docs/analysis/game-bench.md §53", "docs/formats/bricknmortarres.md"]
 tags: [families, war, family, simgroup, tunables]
-updated: 2026-11-18
+updated: 2026-12-24
 ---
 # Семьи и война семей
 
@@ -16,7 +16,7 @@ updated: 2026-11-18
 
 - Атрибут 1 `Family` — имя; в памяти имя семьи `+0x54` — `sdbm(lower(атрибут 1))`, список семей — `*0x01129904` (`+0x24` список, `+0x28` число), поиск `0x008C74D0`. `corleone` — хэш `0x0637B907`.
 - Атрибут 8 — «сила семьи» (probably): `rosato_carmine` 1.0, `rosato_tony` 1.05, `granados` 1.1, `mangano` 1.2, `almeida` 1.4; у всех прочих 23 семей — 1.0. У пяти соперников он растёт по ходу сюжета, а атрибут 23 одновременно падает (60, 50, 40, 30, 20).
-- Атрибуты 18–21 — таймеры: `corleone` 720/720, соперники 240–360 и 630–1310 секунд. Таблица Cheat Engine из папки игры показывает у семьи поля «Minimum/Maximum time before next turn».
+- Паузы между ходами, время ответа, сила и цена охраны шести семей стратегической игры — строка семьи ресурса [`trb`](../resources/trb.md) ([вопрос](../questions/family-turn-timers.md)); ход соперников в игре не наблюдали. Атрибуты 18–21 `Family` (`corleone` 720/720, соперники 240–360 и 630–1310) — смысл не установлен.
 - Атрибут 6 указывает на машину семьи `thug60`; атрибут 7 у `miami_law`, `queens_law`, `cuban_law` — на `ChaseConfigList` (см. [полиция](police.md)).
 - Деньги семьи — `Family+0x100`, книги доходов — `Family+0x230` (см. [экономика](economy.md)).
 - Принадлежность NPC семье — фильтры `GenomeFilterEntity` (атрибут 3 — хэш семьи: `529e27ee` у Кармине, `5c8559bf` у Тони).
@@ -31,7 +31,7 @@ updated: 2026-11-18
 ## Что неизвестно
 
 - Что именно умножает атрибут 8; в игре он не проверен — после старта `-stream` сила семьи не видна ни на одном экране.
-- Какой из атрибутов 18–21 какой таймер хода: связи «смещение в памяти → индекс атрибута» нет.
+- Что задают атрибуты 18–21.
 - Смысл атрибута 23.
 - Логика ходов войны семей в документах не описана.
 

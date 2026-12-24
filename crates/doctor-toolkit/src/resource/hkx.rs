@@ -37,6 +37,7 @@
 //! - [`geometry`]: shapes as triangles for viewing and export.
 
 pub mod collision;
+pub mod decompose;
 pub mod geometry;
 pub mod graph;
 pub mod mopp;

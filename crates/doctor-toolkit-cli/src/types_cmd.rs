@@ -71,6 +71,9 @@ pub struct TypesGen {
 #[derive(Args)]
 pub struct LogicCheck {
     pub game_dir: PathBuf,
+    /// Workspace directory [default: <GAME_DIR>/_doctor_toolkit/workspace]
+    #[arg(long, value_name = "DIR")]
+    pub workspace_dir: Option<PathBuf>,
     /// Print JSON
     #[arg(long)]
     pub json: bool,
@@ -454,8 +457,14 @@ pub fn generate(args: TypesGen) -> Result<()> {
 /// `logic-check`: the messages of the SimGroups the workspace changes.
 pub fn logic_check(args: &LogicCheck) -> Result<()> {
     let game = GameInstance::open(&args.game_dir)?;
-    let dir = Workspace::default_dir(game.root());
+    let dir = args
+        .workspace_dir
+        .clone()
+        .unwrap_or_else(|| Workspace::default_dir(game.root()));
     if !Workspace::exists(&dir) {
+        if args.workspace_dir.is_some() {
+            bail!("there is no workspace in {}", dir.display());
+        }
         if args.json {
             out!(
                 "{}",

@@ -27,14 +27,22 @@ mod delta;
 mod lua_api;
 #[path = "corpus/material_copies.rs"]
 mod material_copies;
+#[path = "corpus/mission.rs"]
+mod mission;
 #[path = "corpus/mod_deltas.rs"]
 mod mod_deltas;
+#[path = "corpus/model_import.rs"]
+mod model_import;
+#[path = "corpus/npc.rs"]
+mod npc;
 #[path = "corpus/placement.rs"]
 mod placement;
 #[path = "corpus/project.rs"]
 mod project;
 #[path = "corpus/rebase.rs"]
 mod rebase;
+#[path = "corpus/release.rs"]
+mod release;
 #[path = "corpus/resources_in_memory.rs"]
 mod resources_in_memory;
 #[path = "corpus/shadow_meshes.rs"]
@@ -3256,17 +3264,161 @@ fn every_apx_takes_texture_and_movie_replacements() {
     assert!(replaced >= 400, "{replaced}");
 }
 
-/// The checks of a dialogue find nothing wrong in the dialogues of the game.
+/// The checks of a dialogue find no error in the dialogues of the game, and
+/// few warnings: a rule the game itself breaks often is not a rule.
 #[test]
-fn dialogues_of_the_game_have_no_problems() {
-    let count = check_every("dlg", |data| {
-        let d = doctor_toolkit::resource::dlg::Dialogue::parse(data).map_err(|e| e.to_string())?;
-        match d.problems().first() {
-            Some(p) => Err(p.clone()),
-            None => Ok(()),
+fn dialogues_of_the_game_have_no_errors() {
+    use doctor_toolkit::dialogue::{self, Catalog, check::Level};
+    use doctor_toolkit::game::GameInstance;
+    let Some(dir) = game_dir() else { return };
+    let game = GameInstance::open(&dir).unwrap();
+    let catalog = Catalog::build(&game, &|_, _| {}).unwrap();
+    let languages = dialogue::language_strings(&game, None, &catalog.languages);
+    let mut codes = std::collections::BTreeMap::<&str, usize>::new();
+    let mut errors = Vec::new();
+    for d in &catalog.dialogues {
+        let tree = dialogue::load(&game, None, d).unwrap();
+        for issue in catalog.check(d, &tree, &languages) {
+            *codes.entry(issue.code).or_default() += 1;
+            if issue.level == Level::Error {
+                errors.push(format!("{}: {}", d.name, issue.text));
+            } else {
+                eprintln!("{}: [{}] {}", d.name, issue.code, issue.text);
+            }
         }
-    });
-    eprintln!("{count} dialogue(s) checked");
+    }
+    eprintln!("{} dialogue(s): {codes:?}", catalog.dialogues.len());
+    assert!(errors.is_empty(), "{errors:?}");
+    // 38 lines of 10 dialogues name an event that is in no chatter set.
+    assert_eq!(codes.get("no_sound"), Some(&38));
+    for code in ["unknown_variable", "empty_text", "unseen_answer"] {
+        assert_eq!(codes.get(code), None, "{code}");
+    }
+}
+
+/// A new conversation in the real game: given to a character of it, read
+/// back as the editor sees it, and in the shape of the game's dialogues.
+#[test]
+fn a_new_dialogue_in_the_game_is_like_its_own() {
+    use doctor_toolkit::dialogue::{self, Catalog, create, edit::TreeEdit, run};
+    use doctor_toolkit::game::GameInstance;
+    use doctor_toolkit::workspace::Workspace;
+    let Some(dir) = game_dir() else { return };
+    let game = GameInstance::open(&dir).unwrap();
+    let index = game.build_index(|_| {}).0;
+    let catalog = Catalog::build(&game, &|_, _| {}).unwrap();
+    // A character that gets a dialogue on a message, with a voice.
+    let (at, npc) = catalog
+        .dialogues
+        .iter()
+        .flat_map(|d| catalog.usages_of(d))
+        .find_map(|u| {
+            let voice = *catalog.voices_of(u).first()?;
+            catalog.voice_key(&game, voice)?;
+            (u.class == "ChangeNPCSettings").then_some(((u.stream, u.resource), u.npc?))
+        })
+        .unwrap();
+    let group = format!("{}#{}", game.streams()[at.0].stream_name(), at.1);
+    let script: create::Script = serde_json::from_value(serde_json::json!({
+        "name": "doctor_corpus",
+        "nodes": [
+            { "who": "npc", "say": { "en": "Who sent you?", "ru": "Кто тебя прислал?" } },
+            { "options": [
+                { "text": { "en": "Nobody", "ru": "Никто" }, "to": "bye" },
+                { "text": "Who asks?", "to": "bye" },
+            ] },
+            { "id": "bye", "who": "player", "say": "I was just leaving.", "result": 1 },
+        ],
+        "start": { "group": group, "message": "doctor_corpus_go", "npc": npc.to_string(),
+                   "results": ["doctor_corpus_done"] },
+    }))
+    .unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::for_game(&game, Some(temp.path())).unwrap();
+    let made = create::create(&game, &index, &mut ws, &catalog, &script, &|_| false).unwrap();
+    assert_eq!(made.recorded.issues, []);
+    assert_eq!(ws.operations().len(), 1);
+
+    let staged = ws.stage(&game).unwrap();
+    let all = catalog.updated(&staged, Some(&ws)).unwrap();
+    let d = all.find("doctor_corpus").unwrap().clone();
+    let tree = dialogue::load(&staged, Some(&ws), &d).unwrap();
+    let languages = dialogue::language_strings(&staged, Some(&ws), &all.languages);
+    assert_eq!(all.check(&d, &tree, &languages), []);
+    assert!(tree.is_numbered());
+    assert_eq!(all.usages_of(&d).len(), 1);
+    // Every clip of it is in a bank of its stream, as in the dialogue the
+    // clips are from: the same banks, the same clips.
+    let from = all.find(create::DEFAULT_CLIPS).unwrap();
+    let model = dialogue::load(&staged, None, from).unwrap();
+    assert!(model.animations.iter().all(|a| tree.animations.contains(a)));
+    let types = |stream: usize| {
+        let file = staged.open_stream(stream).unwrap();
+        let mut t: Vec<u32> = file
+            .layout()
+            .resources
+            .iter()
+            .map(|r| r.header.type_id)
+            .collect();
+        t.sort_unstable();
+        t
+    };
+    assert_eq!(types(d.stream), types(from.stream));
+    // The payload of its nodes: a line and a choice of the game have the
+    // same constants (the event, the labels and the state apart).
+    let constants = |d: &doctor_toolkit::resource::dlg::Dialogue, kind: u32| {
+        d.nodes
+            .iter()
+            .filter(|n| n.kind == kind)
+            .filter_map(|n| n.payload.clone())
+            .map(|p| {
+                if kind == 1 {
+                    p[1..5].to_vec()
+                } else {
+                    p[5..11].to_vec()
+                }
+            })
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    for kind in [1, 0x22] {
+        let of_the_game: std::collections::BTreeSet<Vec<u32>> = catalog
+            .dialogues
+            .iter()
+            .flat_map(|d| constants(&dialogue::load(&game, None, d).unwrap(), kind))
+            .collect();
+        for p in constants(&tree, kind) {
+            assert!(of_the_game.contains(&p), "kind {kind:#x}: {p:x?}");
+        }
+    }
+
+    // One more answer in a dialogue of the game that has a choice.
+    let talk = catalog
+        .dialogues
+        .iter()
+        .find_map(|d| {
+            let t = dialogue::load(&game, None, d).ok()?;
+            let choice = (0..t.nodes.len())
+                .find(|&i| t.nodes[i].kind == 0x22 && run::options(&t, i).len() == 2)?;
+            Some((d.clone(), choice))
+        })
+        .unwrap();
+    let edit: TreeEdit = serde_json::from_value(serde_json::json!({
+        "do": "option", "choice": talk.1, "text": "Maybe later", "to": "end",
+    }))
+    .unwrap();
+    let done = dialogue::edit::apply(
+        &staged,
+        &mut ws,
+        &all,
+        &talk.0,
+        &[edit],
+        &Default::default(),
+    )
+    .unwrap();
+    assert_eq!(done.issues, []);
+    assert_eq!(done.strings.len(), 1);
+    let tree = dialogue::load(&staged, Some(&ws), &talk.0).unwrap();
+    assert_eq!(run::options(&tree, talk.1).len(), 3);
 }
 
 #[test]
@@ -5672,8 +5824,7 @@ fn characters_assemble_and_take_new_parts() {
 /// the rest of its SimGroup.
 #[test]
 fn every_curated_tunable_resolves_and_round_trips() {
-    use doctor_toolkit::resource::simgroup::SimGroup;
-    use doctor_toolkit::tunables::{self, Change};
+    use doctor_toolkit::tunables::{self, Change, Document};
     let Some(dir) = game_dir() else { return };
     let game = GameInstance::open(&dir).unwrap();
     let list = tunables::gf2();
@@ -5712,8 +5863,14 @@ fn every_curated_tunable_resolves_and_round_trips() {
         };
         let (edits, diff) = tunables::plan(&game, None, &[change]).unwrap();
         assert_eq!(diff.len(), 1, "{}", t.id);
-        let group = SimGroup::parse(&edits[0].1[0].data).unwrap();
-        let back = t.read_group(&group).unwrap();
+        assert_eq!(
+            edits.iter().map(|e| e.1.len()).sum::<usize>(),
+            1 + t.copies.len()
+        );
+        let (stream, _) = tunables::locate(&game, &t.resource).unwrap();
+        let edit = &edits.iter().find(|e| e.0 == stream).unwrap().1[0];
+        let document = Document::parse(t.resource.type_id, &edit.data).unwrap();
+        let back = t.read_document(&document).unwrap();
         assert_eq!(back[0].value, new, "{}", t.id);
         for (a, b) in back.iter().zip(&reading.objects).skip(1) {
             assert_eq!(a.value, b.value, "{}: {}", t.id, a.label);
@@ -5730,6 +5887,14 @@ fn every_dialogue_parses_and_writes_back() {
         let d = Dialogue::parse(data).map_err(|e| e.to_string())?;
         if d.count(KIND_END) != 1 {
             return Err(format!("{} end nodes", d.count(KIND_END)));
+        }
+        // What an edit relies on: the end is the last node, and the records
+        // of lines and choices follow from their place.
+        if d.nodes.last().map(|n| n.kind) != Some(KIND_END) {
+            return Err("the end is not the last node".into());
+        }
+        if !d.is_numbered() {
+            return Err("lines and choices are numbered in another way".into());
         }
         let back = d.to_bytes().map_err(|e| e.to_string())?;
         if back != data {
@@ -8064,6 +8229,73 @@ fn every_venue_table_round_trips() {
     });
     if game_dir().is_some() {
         assert!(count >= 8, "{count} venue table(s)");
+    }
+}
+
+/// `docs/formats/trb.md`: the table of the strategy game is written back byte
+/// for byte; its venues are the ones of types 0 and 1 of the city tables,
+/// and every ring counts the rackets that name it.
+#[test]
+fn the_strategy_table_round_trips() {
+    use doctor_toolkit::resource::bricknmortar::VenueTable;
+    use doctor_toolkit::resource::trb::TrbTable;
+    let kinds = std::sync::Mutex::new(std::collections::HashMap::new());
+    for_each_resource("bricknmortarres", |_, data| {
+        for v in VenueTable::parse(data).map_err(|e| e.to_string())?.venues {
+            kinds.lock().unwrap().insert(v.id, v.kind);
+        }
+        Ok(())
+    });
+    let kinds = kinds.into_inner().unwrap();
+    let count = for_each_resource("trb", |_, data| {
+        let table = TrbTable::parse(data).map_err(|e| e.to_string())?;
+        if table.to_bytes().map_err(|e| e.to_string())? != data {
+            return Err("does not round-trip".into());
+        }
+        let mut again = table.clone();
+        for v in table.venues() {
+            again.put_venue(&v);
+            // The game never reads the row of 19: its type is 6.
+            let kind = match v.id {
+                19 => 6,
+                _ => i32::from(v.ring.is_some()),
+            };
+            if kinds.get(&v.id) != Some(&kind) {
+                return Err(format!("venue {}: type {:?}", v.id, kinds.get(&v.id)));
+            }
+        }
+        again.recount_rings();
+        if again != table {
+            return Err("the venues or rings do not write back".into());
+        }
+        if table.venues().len() != 42 {
+            return Err(format!("{} venues", table.venues().len()));
+        }
+        Ok(())
+    });
+    if game_dir().is_some() {
+        assert_eq!(count, 1);
+    }
+}
+
+/// `docs/formats/score.md`: both copies of the score document parse, are the
+/// same, and every variable has a name.
+#[test]
+fn score_documents_parse() {
+    use doctor_toolkit::resource::score::ScoreDocument;
+    let copies = std::sync::Mutex::new(Vec::new());
+    for_each_resource("score", |_, data| {
+        let document = ScoreDocument::parse(data).map_err(|e| e.to_string())?;
+        if document.len() != 594 || document.variables().any(|v| v.name.is_none()) {
+            return Err(format!("{} variables", document.len()));
+        }
+        copies.lock().unwrap().push(document.to_bytes());
+        Ok(())
+    });
+    let copies = copies.into_inner().unwrap();
+    if game_dir().is_some() {
+        assert_eq!(copies.len(), 2);
+        assert_eq!(copies[0], copies[1]);
     }
 }
 

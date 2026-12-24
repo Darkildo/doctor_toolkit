@@ -152,13 +152,18 @@ impl Source {
 pub(crate) const TOOLKIT_DIRS: &[&str] = &["_doctor_toolkit", "_toolkit"];
 /// What is not mirrored: the state of the live module's installation, and
 /// the locks of the mod manager and of the game files — a write into the
-/// staged copy locks files of its own, not the game's through a link.
+/// staged copy locks files of its own, not the game's through a link. Nor
+/// what is told about the game folder itself: the list of who wrote into it
+/// and the journal of a write that was broken off, which would be undone in
+/// the copy.
 const NOT_MIRRORED: &[&str] = &[
     "_doctor_toolkit/live",
     "_doctor_toolkit/mods/lock",
     "_doctor_toolkit/mods/lock.holder",
     crate::workspace::lock::GAME_LOCK_FILE,
     crate::workspace::lock::GAME_HOLDER_FILE,
+    crate::workspace::ledger::LEDGER_FILE,
+    crate::game::UNDO_DIR,
 ];
 
 /// Why the module cannot redirect the files of this game, if it cannot: it

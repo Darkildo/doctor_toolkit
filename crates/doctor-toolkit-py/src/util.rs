@@ -137,6 +137,49 @@ pub fn to_python<'py, T: serde::Serialize>(
     pythonize::pythonize(py, value).map_err(|e| PyValueError::new_err(e.to_string()))
 }
 
+/// Reads a Python value (dicts, lists, numbers, strings, paths) as `T`; `what`
+/// names the argument in errors.
+pub fn from_python<T: serde::de::DeserializeOwned>(
+    value: &Bound<'_, PyAny>,
+    what: &str,
+) -> PyResult<T> {
+    let py = value.py();
+    let options = PyDict::new(py);
+    options.set_item("default", py.import("os")?.getattr("fspath")?)?;
+    let text: String = py
+        .import("json")?
+        .call_method("dumps", (value,), Some(&options))?
+        .extract()?;
+    serde_json::from_str(&text).map_err(|e| crate::error::invalid(format!("{what}: {e}")))
+}
+
+/// The graph of a visual script: its JSON text, or the same as a dict.
+pub fn script_graph(value: &Bound<'_, PyAny>) -> PyResult<doctor_toolkit::script::ScriptGraph> {
+    use crate::error::ResultExt;
+    let text = match value.extract::<String>() {
+        Ok(text) => text,
+        Err(_) => from_python::<serde_json::Value>(value, "graph")?.to_string(),
+    };
+    doctor_toolkit::script::ScriptGraph::from_json(&text).py()
+}
+
+/// An argument that is one name or a list of names.
+pub struct Texts(pub Vec<String>);
+
+impl<'a, 'py> FromPyObject<'a, 'py> for Texts {
+    type Error = PyErr;
+
+    fn extract(value: Borrowed<'a, 'py, PyAny>) -> PyResult<Self> {
+        match value.extract::<String>() {
+            Ok(one) => Ok(Self(vec![one])),
+            Err(_) => value
+                .extract::<Vec<String>>()
+                .map(Self)
+                .map_err(|_| PyTypeError::new_err("expected a str or a list of str")),
+        }
+    }
+}
+
 /// `bytes` with the contents of `data`.
 pub fn bytes<'py>(py: Python<'py>, data: &[u8]) -> Bound<'py, PyBytes> {
     PyBytes::new(py, data)

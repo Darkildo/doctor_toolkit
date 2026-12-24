@@ -421,6 +421,7 @@ fn methods_are_stored_as_tables() {
         overlay: Default::default(),
         streams: Default::default(),
         graphics: Default::default(),
+        saves: Default::default(),
     };
     let json = serde_json::to_string(&config).unwrap();
     assert_eq!(

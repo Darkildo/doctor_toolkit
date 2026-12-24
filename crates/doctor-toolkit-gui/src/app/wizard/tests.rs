@@ -209,6 +209,52 @@ fn params_wizard_finds_an_attribute_and_sets_it() {
     draw_steps(&mut f, w, 3);
 }
 
+#[test]
+fn params_wizard_changes_a_venue_and_adds_a_new_one() {
+    let mut f = fixture("venues");
+    mini::write_extra_streams(&f.dir).unwrap();
+    mini::write_tunable_globals(&f.dir).unwrap();
+    f.app.game = Some(Arc::new(GameInstance::open(&f.dir).unwrap()));
+    let app = &mut f.app;
+    let mut w = start(app, Kind::Parameters, None);
+    let State::Params(p) = &mut w.state else {
+        panic!()
+    };
+    p.category = Some("economy");
+    p.venues.id = "77".into();
+    p.venues.add();
+    assert!(p.venues.error.is_some(), "a new number needs a sample");
+    p.venues.pick(mini::RACKET);
+    p.venues.add();
+    assert!(p.venues.error.is_some(), "nothing changed");
+    p.venues.income = "5000".into();
+    p.venues.add();
+    assert_eq!(p.venues.error, None);
+    let new = format!("{}.700.{}", mini::PLAIN_VENUE, mini::RACKET);
+    p.preset("venue", &new, app);
+    assert_eq!(p.venues.edits.len(), 2, "{:?}", p.venues.error);
+    // Together with a parameter: one operation.
+    assert!(p.add_curated("economy.price.heart_1"));
+    p.chosen[0].value = "17".into();
+    let label = finish(app, &mut w);
+    assert_eq!(operations(app), [label]);
+    let list = doctor_toolkit::level::economy::venue_list(
+        app.game.as_ref().unwrap(),
+        app.workspace.as_ref(),
+    )
+    .unwrap();
+    let income = |id| list.iter().find(|v| v.id == id).map(|v| v.income);
+    assert_eq!(income(mini::RACKET), Some(5000));
+    assert_eq!(income(mini::PLAIN_VENUE), Some(700));
+    let mut w = start(app, Kind::Parameters, None);
+    let State::Params(p) = &mut w.state else {
+        panic!()
+    };
+    p.category = Some("economy");
+    p.preset("venue", "115.9", app);
+    draw_steps(&mut f, w, 3);
+}
+
 /// A PNG of `n`×`n` red pixels.
 fn png(n: usize) -> Vec<u8> {
     let rgba: Vec<u8> = (0..n * n).flat_map(|_| [255, 0, 0, 255]).collect();
@@ -294,6 +340,59 @@ fn model_wizard_replaces_a_mesh_with_a_new_file() {
     assert!(label.starts_with("Wizard: "), "{label}");
     assert_eq!(operations(app), [label]);
     let w = start(app, Kind::ReplaceModel, Some(level(app, mini::MESH)));
+    draw_steps(&mut f, w, 5);
+}
+
+/// The choices of the file step reach the import: size, collision, a
+/// material from scratch, an object that is left out.
+#[test]
+fn model_wizard_takes_size_collision_and_a_material_from_scratch() {
+    let mut f = fixture("model-options");
+    mini::write_town(&f.dir).unwrap();
+    let game = Arc::new(GameInstance::open(&f.dir).unwrap());
+    f.app.index = Some(Arc::new(game.build_index(|_| {}).0));
+    f.app.game = Some(game.clone());
+    let file = f.dir.join("new.glb");
+    std::fs::write(&file, mini::triangle_glb(3.0, "own paint", false)).unwrap();
+    let model = Location {
+        stream: game.find_stream(mini::YARD).unwrap(),
+        resource: mini::YARD_MODEL,
+    };
+    let app = &mut f.app;
+    let mut w = start(app, Kind::ReplaceModel, Some(model));
+    let State::Model(m) = &mut w.state else {
+        panic!()
+    };
+    m.export_reference(app, f.dir.join("reference.glb"))
+        .unwrap();
+    m.set_file(app, file);
+    let sizes = |m: &super::model::ReplaceModel| match &m.plan {
+        Some(Ok(plan)) => plan.summary.sizes.unwrap(),
+        other => panic!("{:?}", other.as_ref().map(|p| p.as_ref().err())),
+    };
+    let before = sizes(m);
+    m.options.placement.scale = 2.0;
+    m.options.collision = "box".into();
+    m.options.materials.insert(
+        "own paint".into(),
+        crate::app::model_options::Made {
+            shader: "gf_basic".into(),
+            ..Default::default()
+        },
+    );
+    m.plan(app);
+    let after = sizes(m);
+    for k in 0..3 {
+        let side = |s: &doctor_toolkit::import::placement::Sizes| s.new.1[k] - s.new.0[k];
+        assert!((side(&after) - 2.0 * side(&before)).abs() < 1e-3);
+    }
+    let Some(Ok(plan)) = &m.plan else { panic!() };
+    assert!(plan.summary.collision.is_some());
+    assert_eq!(plan.new_materials()[0].name, "own paint");
+    w.step = 0;
+    finish(app, &mut w);
+    assert_eq!(operations(app).len(), 1);
+    let w = start(app, Kind::ReplaceModel, Some(model));
     draw_steps(&mut f, w, 5);
 }
 

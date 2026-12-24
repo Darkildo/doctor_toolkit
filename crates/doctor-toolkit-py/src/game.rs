@@ -15,6 +15,7 @@ use doctor_toolkit::mods::integrity;
 use doctor_toolkit::navigation::unpack;
 use doctor_toolkit::workspace as ws;
 
+use crate::edit::Reads;
 use crate::error::{ResultExt, invalid};
 use crate::formats::{self, Sound};
 use crate::mods::ModManager;
@@ -122,6 +123,8 @@ pub fn key_of(value: &Bound<'_, PyAny>) -> PyResult<ResourceKey> {
 #[pyclass(module = "doctor_toolkit", frozen)]
 pub struct Game {
     pub game: Arc<GameInstance>,
+    /// What its workspaces have read of the files.
+    pub reads: Arc<Reads>,
 }
 
 #[pymethods]
@@ -131,6 +134,7 @@ impl Game {
         let game = py.detach(|| GameInstance::open(root)).py()?;
         Ok(Self {
             game: Arc::new(game),
+            reads: Arc::default(),
         })
     }
 
@@ -313,7 +317,11 @@ impl Game {
                 )))
             }
         });
-        Ok(Workspace::new(self.game.clone(), opened.py()?))
+        Ok(Workspace::new(
+            self.game.clone(),
+            self.reads.clone(),
+            opened.py()?,
+        ))
     }
 
     /// Creates an empty workspace in `dir` (default `<game>/_doctor_toolkit/workspace`);
@@ -328,7 +336,11 @@ impl Game {
                 ws::Workspace::create(&dir, game)
             })
             .py()?;
-        Ok(Workspace::new(self.game.clone(), created))
+        Ok(Workspace::new(
+            self.game.clone(),
+            self.reads.clone(),
+            created,
+        ))
     }
 
     /// The mod manager of the game.
