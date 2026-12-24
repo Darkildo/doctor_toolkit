@@ -69,7 +69,12 @@ mod tests {
     fn a_missing_file_is_empty_and_an_unreadable_one_an_error() {
         let dir = std::env::temp_dir();
         assert_eq!(read(&dir.join("doctor-no-such-file.cfg")).unwrap(), "");
-        // A folder in place of the file.
-        assert!(read(&dir).is_err());
+        // A folder in place of the file (the temporary folder itself ends in
+        // a separator on Windows, and that is "not found").
+        let folder = dir.join(format!("doctor-folder-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let answer = read(&folder);
+        std::fs::remove_dir(&folder).unwrap();
+        assert!(answer.is_err());
     }
 }

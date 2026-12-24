@@ -818,7 +818,7 @@ fn a_document_project_has_its_own_workspace_and_no_sources() {
     project.set_game_path(dir.path()).unwrap();
     assert_eq!(
         Project::open(&root).unwrap().game_path(),
-        Some(std::fs::canonicalize(dir.path()).unwrap())
+        Some(super::paths::real_path(dir.path()))
     );
 }
 
