@@ -887,7 +887,7 @@ fn native_command(
             match native::consent(&mods, id)? {
                 native::Consent::Code => "the code is agreed to",
                 native::Consent::DataOnly => "only the data of the mod is used",
-                native::Consent::Unasked => "none for these files yet: --allow or --data-only",
+                native::Consent::Unasked => "none yet: --allow or --data-only",
             }
         );
         return Ok(());

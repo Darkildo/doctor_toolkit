@@ -1331,8 +1331,9 @@ impl ModManager {
                 author_words(&manifest.author)
             ));
         }
+        native::keep_author(self, &id)?;
         if let Some(code) = &manifest.native {
-            warnings.push(native::install_note(self, &id, code)?);
+            warnings.push(native::install_note(self, &id, &manifest.author, code)?);
         }
         let target = self.dir.join(&id);
         let existing = self.mods.iter().position(|m| m.id == id);
@@ -3783,7 +3784,7 @@ impl GameGuids {
     }
 }
 
-fn author_words(author: &str) -> &str {
+pub(super) fn author_words(author: &str) -> &str {
     if author.trim().is_empty() {
         "unknown"
     } else {

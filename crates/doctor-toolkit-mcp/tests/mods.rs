@@ -213,24 +213,19 @@ async fn a_mod_with_code_is_built_and_installed_but_the_consent_is_the_players()
         .await;
     assert_eq!(state["answer"], "the player agreed to the code", "{state}");
 
-    // The same code in a new version keeps the answer. Other code installs
-    // too, and waits for a new answer, as it does in the mod manager.
+    // The same code in a new version installs; other code does not: the
+    // answer holds for later versions, so the server must not change it.
     let same = c
         .json(
             "mod_build",
             json!({ "name": "Coded", "version": "1.1.0", "native": [first] }),
         )
         .await;
-    let installed = c
-        .json(
-            "mods_manage",
-            json!({ "action": "install", "files": [same["file"]] }),
-        )
-        .await;
-    assert_eq!(
-        installed["done"]["installed"][0]["code"]["answer"], "the player agreed to the code",
-        "{installed}"
-    );
+    c.json(
+        "mods_manage",
+        json!({ "action": "install", "files": [same["file"]] }),
+    )
+    .await;
     let second = dll(&f.files, "doctor_demo.dll", "two");
     let other = c
         .json(
@@ -238,34 +233,22 @@ async fn a_mod_with_code_is_built_and_installed_but_the_consent_is_the_players()
             json!({ "name": "Coded", "version": "1.2.0", "native": [second] }),
         )
         .await;
-    let waits = "waits for the player's consent";
-    let installed = c
-        .json(
+    let (error_text, error) = c
+        .call(
             "mods_manage",
             json!({ "action": "install", "files": [other["file"]] }),
         )
         .await;
-    let done = &installed["done"]["installed"][0];
-    assert_eq!(done["code"]["answer"], waits, "{installed}");
-    assert!(
-        done["warnings"].to_string().contains("only after you"),
-        "{installed}"
-    );
-    let state = c
-        .json("mods", json!({ "action": "native", "id": "coded" }))
-        .await;
-    assert_eq!(state["changed_since_the_answer"], true, "{state}");
-    let manager = ModManager::open(&game).unwrap();
-    native::set_consent(&manager, "coded", Some(Answer::Code)).unwrap();
-    let third = dll(&f.files, "doctor_demo.dll", "three");
-    let installed = c
-        .json(
+    assert!(error && error_text.contains("other code"), "{error_text}");
+    let (error_text, error) = c
+        .call(
             "mods_manage",
-            json!({ "action": "install_workspace", "mod": { "name": "Coded", "native": [third] } }),
+            json!({ "action": "install_workspace", "mod": { "name": "Coded", "native": [second] } }),
         )
         .await;
-    assert_eq!(installed["done"]["code"]["answer"], waits, "{installed}");
-    assert!(!f.game.join("scripts/doctor_demo.asi").exists());
+    assert!(error && error_text.contains("other code"), "{error_text}");
+    let list = c.json("mods", json!({})).await;
+    assert_eq!(list["mods"][0]["version"], "1.1.0", "{list}");
 
     // A file that does not install does not hide the ones before it.
     let (error_text, error) = c

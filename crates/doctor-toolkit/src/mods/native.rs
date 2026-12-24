@@ -55,7 +55,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::manager::{InstalledMod, ModManager};
+use super::manager::{InstalledMod, ModManager, author_words};
 use super::{check_text, is_sha256};
 use crate::live::SCRIPTS_DIR;
 use crate::workspace::{Blob, store::sha256_hex};
@@ -224,7 +224,7 @@ impl ModNative {
         Ok(out)
     }
 
-    /// The hashes of the modules: what an answer of the player is for.
+    /// The hashes of the modules: what a question to the player shows.
     pub fn hashes(&self) -> BTreeSet<String> {
         self.modules
             .iter()
@@ -293,10 +293,10 @@ pub enum Answer {
 /// What the player said about the code of a mod as it is now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Consent {
-    /// The player was not asked about these files of the mod yet: nothing
-    /// executable is installed.
+    /// The player was not asked about this mod yet: nothing executable is
+    /// installed.
     Unasked,
-    /// The player agreed to exactly these files.
+    /// The player agreed to the code of the mod (this and later versions).
     Code,
     /// The player wants the mod without its code.
     DataOnly,
@@ -318,15 +318,14 @@ struct Written {
 struct Record {
     format: String,
     version: u32,
-    /// The answers are for the files named in them ([`Consent`]). Not in
-    /// the records of versions up to 1.4.1, where an answer held for the
-    /// later versions of the mod ([`Self::bind_answers`]); those versions
-    /// drop the field when they write the record.
-    #[serde(default)]
-    by_files: bool,
     /// Mod id → SHA-256 of a module → the answer.
     #[serde(default)]
     consent: BTreeMap<String, BTreeMap<String, Answer>>,
+    /// Mod id → the author whose mod the answer was about. Missing for the
+    /// answers of the versions up to 1.4.1 until the mod is replaced
+    /// ([`keep_author`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    authors: BTreeMap<String, String>,
     /// Path relative to the game folder → what the mod manager wrote there.
     #[serde(default)]
     written: BTreeMap<String, Written>,
@@ -337,8 +336,8 @@ impl Default for Record {
         Self {
             format: RECORD_FORMAT.to_owned(),
             version: RECORD_VERSION,
-            by_files: true,
             consent: BTreeMap::new(),
+            authors: BTreeMap::new(),
             written: BTreeMap::new(),
         }
     }
@@ -364,49 +363,24 @@ impl Record {
                 path.display()
             )));
         }
-        if !record.by_files {
-            record.bind_answers(manager);
-        }
+        record.adopt_earlier_builds(manager);
         Ok(record)
     }
 
-    /// An answer of the versions up to 1.4.1 was for the mod, whatever files
-    /// it came with later. Such a "yes" is taken for the files it was given
-    /// for and for the code of the mod that is in the game already; a build
-    /// that has not got there yet is asked about.
-    fn bind_answers(&mut self, manager: &ModManager) {
-        self.by_files = true;
-        // Those versions recorded the hash of a new build before they
-        // replaced the file; when that failed, they took the build before,
-        // one the player agreed to, for a file of somebody else.
+    /// The versions up to 1.4.1 recorded the hash of a new build before they
+    /// replaced the file; when that failed, they took the build before, one
+    /// the player agreed to, for a file of somebody else.
+    fn adopt_earlier_builds(&mut self, manager: &ModManager) {
         for (rel, w) in &mut self.written {
+            let Some(answers) = self.consent.get(&w.owner).filter(|_| w.replacing.is_none()) else {
+                continue;
+            };
             let there = game_file(manager.game_root(), rel).and_then(|p| hash_of(&p));
             if let Some(there) = there
                 && there != w.sha256
-                && self
-                    .consent
-                    .get(&w.owner)
-                    .is_some_and(|answers| answers.contains_key(&there))
+                && answers.contains_key(&there)
             {
                 w.replacing = Some(there);
-            }
-        }
-        for (id, answers) in &mut self.consent {
-            let Some(native) = manager.get(id).and_then(|m| m.manifest.native.as_ref()) else {
-                continue;
-            };
-            let installed = |sha: &String| {
-                self.written
-                    .values()
-                    .any(|w| w.owner == *id && w.sha256 == *sha)
-            };
-            let hashes = native.hashes();
-            if answers.values().all(|a| *a == Answer::Code)
-                && hashes
-                    .iter()
-                    .all(|sha| answers.contains_key(sha) || installed(sha))
-            {
-                *answers = hashes.into_iter().map(|sha| (sha, Answer::Code)).collect();
             }
         }
     }
@@ -428,20 +402,30 @@ impl Record {
         crate::atomic::write(&path, &text)
     }
 
-    fn consent(&self, m: &InstalledMod) -> Consent {
-        let Some(native) = &m.manifest.native else {
-            return Consent::Code;
-        };
-        self.answer_for(&m.id, native)
+    /// The author the answer about `id` was about, when it is not `author`.
+    fn other_author(&self, id: &str, author: &str) -> Option<String> {
+        let before = self.authors.get(id)?;
+        (self.consent.contains_key(id) && before.trim() != author.trim()).then(|| before.clone())
     }
 
-    /// The answer about the files of `native` of the mod `id`: only one
-    /// given for the same set of files counts.
-    fn answer_for(&self, id: &str, native: &ModNative) -> Consent {
+    fn consent(&self, m: &InstalledMod) -> Consent {
+        match &m.manifest.native {
+            None => Consent::Code,
+            Some(_) => self.answer_for(&m.id, &m.manifest.author),
+        }
+    }
+
+    /// The answer about the code of the mod `id` by `author`. It is for the
+    /// mod, whatever build of its modules it carries now: an update is not
+    /// asked about again (the owner's decision; the hashes in the record say
+    /// what was shown). A mod by another author under the same id is another
+    /// mod, and is asked about.
+    fn answer_for(&self, id: &str, author: &str) -> Consent {
+        if self.other_author(id, author).is_some() {
+            return Consent::Unasked;
+        }
         match self.consent.get(id) {
-            Some(answers)
-                if answers.keys().cloned().collect::<BTreeSet<_>>() == native.hashes() =>
-            {
+            Some(answers) if !answers.is_empty() => {
                 if answers.values().all(|a| *a == Answer::Code) {
                     Consent::Code
                 } else {
@@ -451,6 +435,22 @@ impl Record {
             _ => Consent::Unasked,
         }
     }
+}
+
+/// Before the mod `id` is replaced: an answer that does not say whose mod it
+/// was about (of the versions up to 1.4.1) was about the one installed now.
+pub(super) fn keep_author(manager: &ModManager, id: &str) -> Result<()> {
+    let Some(m) = manager.get(id).filter(|m| m.problem.is_none()) else {
+        return Ok(());
+    };
+    let mut record = Record::load(manager)?;
+    if !record.consent.contains_key(id) || record.authors.contains_key(id) {
+        return Ok(());
+    }
+    record
+        .authors
+        .insert(id.to_owned(), m.manifest.author.clone());
+    record.save(manager)
 }
 
 /// What the player said about the code of the installed mod `id`
@@ -463,7 +463,12 @@ pub fn consent(manager: &ModManager, id: &str) -> Result<Consent> {
 }
 
 /// What is said about the `code` of a mod `id` being installed.
-pub(super) fn install_note(manager: &ModManager, id: &str, code: &ModNative) -> Result<String> {
+pub(super) fn install_note(
+    manager: &ModManager,
+    id: &str,
+    author: &str,
+    code: &ModNative,
+) -> Result<String> {
     let record = Record::load(manager)?;
     let files = code
         .modules
@@ -471,23 +476,49 @@ pub(super) fn install_note(manager: &ModManager, id: &str, code: &ModNative) -> 
         .map(|m| m.file.as_str())
         .collect::<Vec<_>>()
         .join(", ");
-    Ok(match record.answer_for(id, code) {
-        Consent::Code => {
+    let shown = |sha: &String| {
+        let answers = record.consent.get(id);
+        answers.is_some_and(|answers| answers.contains_key(sha))
+    };
+    let same = code.hashes().iter().all(shown);
+    Ok(match record.answer_for(id, author) {
+        Consent::Code if same => {
             format!("the mod contains executable code ({files}), the same you agreed to before")
         }
-        Consent::DataOnly => {
-            format!("the mod contains executable code ({files}), the same you chose to go without")
-        }
-        Consent::Unasked if record.consent.contains_key(id) => format!(
-            "the executable code of the mod ({files}) is not the one you answered about: the \
-             code before is taken out of the game, the new one is installed only after you \
-             agree to it"
+        Consent::Code => format!(
+            "the mod contains executable code ({files}), other than you were shown: you agreed \
+             to the code of this mod before, so it goes into the game with the next write. To \
+             be asked again, forget the answer first"
         ),
+        Consent::DataOnly => {
+            format!("the mod contains executable code ({files}); you chose to go without it")
+        }
         Consent::Unasked => format!(
             "the mod contains executable code ({files}): it is installed into the game only \
              after you agree to it"
         ),
     })
+}
+
+/// Whether installing a mod `id` with the modules `sha256` would put code
+/// into the game that the player was never shown: the player agreed to the
+/// code of the mod (the answer holds for its later versions), and one of
+/// these modules is not among the files of that answer. A person updating
+/// a mod knows what they install; a program acting for them (the MCP
+/// server) must not change agreed code behind the answer.
+pub fn replaces_agreed_code<'a>(
+    manager: &ModManager,
+    id: &str,
+    sha256: impl IntoIterator<Item = &'a str>,
+) -> Result<bool> {
+    let record = Record::load(manager)?;
+    let Some(answers) = record.consent.get(id) else {
+        return Ok(false);
+    };
+    if answers.is_empty() || !answers.values().all(|a| *a == Answer::Code) {
+        return Ok(false);
+    }
+    Ok(sha256.into_iter().any(|hash| !answers.contains_key(hash)))
 }
 
 /// A module of a mod being built as the surfaces take it: `FILE`, or
@@ -587,9 +618,13 @@ pub fn set_consent(manager: &ModManager, id: &str, answer: Option<Answer>) -> Re
                     .map(|m| (m.payload.sha256.clone(), answer))
                     .collect(),
             );
+            record
+                .authors
+                .insert(id.to_owned(), m.manifest.author.clone());
         }
         None => {
             record.consent.remove(id);
+            record.authors.remove(id);
         }
     }
     record.save(manager)
@@ -607,11 +642,11 @@ pub fn answer(
     let id = question.id.as_str();
     manager.changing(|manager| {
         let shown: BTreeSet<String> = question.modules.iter().map(|f| f.sha256.clone()).collect();
-        let now = manager
-            .get(id)
-            .and_then(|m| m.manifest.native.as_ref())
-            .map(ModNative::hashes);
-        if now.is_some_and(|now| now != shown) {
+        let changed = manager.get(id).is_some_and(|m| {
+            let code = m.manifest.native.as_ref();
+            code.is_some_and(|code| code.hashes() != shown) || m.manifest.author != question.author
+        });
+        if changed {
             return Err(Error::mod_error(format!(
                 "the executable code of mod `{id}` was changed by another program since you \
                  were asked; look at its files and answer again"
@@ -1212,11 +1247,11 @@ pub struct Question {
     pub name: String,
     pub version: String,
     pub author: String,
+    /// The author of the mod the player answered about before, when this one
+    /// under the same id is by another: that answer does not hold for it.
+    pub author_before: Option<String>,
     /// The mod is not installed at all without its code.
     pub required: bool,
-    /// The player answered about other files of this mod before: the mod was
-    /// updated, or another one with its id took its place.
-    pub changed: bool,
     /// The modules of the mod: code of its author.
     pub modules: Vec<QuestionFile>,
     /// Files of the toolkit that come with them when they are not in the
@@ -1242,12 +1277,12 @@ impl Question {
                 format!(", by {}", self.author)
             }
         )];
-        if self.changed {
-            out.push(
-                "these are NOT the files you answered about before: the mod was replaced by \
-                 one with other code."
-                    .to_owned(),
-            );
+        if let Some(before) = &self.author_before {
+            out.push(format!(
+                "this is NOT the mod you answered about before: that one, with the same id, \
+                 was by {}.",
+                author_words(before)
+            ));
         }
         out.push("files of the mod that would go into the game folder:".to_owned());
         for f in &self.modules {
@@ -1310,8 +1345,10 @@ pub fn question(manager: &ModManager, host: &NativeHost, id: &str) -> Result<Opt
     // What would stand in the way after a "yes": the same evaluation with
     // the answer given.
     let mut record = Record::load(manager)?;
-    let changed =
-        record.consent.contains_key(id) && record.answer_for(id, native) == Consent::Unasked;
+    let author_before = record.other_author(id, &m.manifest.author);
+    record
+        .authors
+        .insert(id.to_owned(), m.manifest.author.clone());
     record.consent.insert(
         id.to_owned(),
         native
@@ -1332,8 +1369,8 @@ pub fn question(manager: &ModManager, host: &NativeHost, id: &str) -> Result<Opt
         name: m.manifest.name.clone(),
         version: m.manifest.version.clone(),
         author: m.manifest.author.clone(),
+        author_before,
         required: native.required,
-        changed,
         modules: native
             .modules
             .iter()
@@ -1537,6 +1574,7 @@ fn run(
     // 3. Answers about mods that are not installed any more are forgotten.
     let before = record.consent.len();
     record.consent.retain(|id, _| manager.get(id).is_some());
+    record.authors.retain(|id, _| manager.get(id).is_some());
     if record.consent.len() != before {
         record.save(manager)?;
     }

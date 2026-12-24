@@ -2,9 +2,9 @@
 //! card, the question before any code is installed, the state of the code
 //! and the buttons that change the answer. The rules are in
 //! `doctor_toolkit::mods::native`: nothing executable is written before the
-//! player's answer, the answer is for the files the player was shown (by
-//! SHA-256; other files are asked about anew), and a mod may be used without its code unless it says the code
-//! is required.
+//! player's answer, the answer holds for the mod and its later versions,
+//! and a mod may be used without its code unless it says the code is
+//! required.
 
 use egui::{Color32, RichText};
 
@@ -181,10 +181,15 @@ pub(crate) fn question_ui(ui: &mut egui::Ui, view: &CodeView, busy: bool) -> Opt
         ))
         .wrap(),
     );
-    if q.changed {
+    if let Some(before) = &q.author_before {
+        let before = if before.is_empty() {
+            tr("native.author_unknown")
+        } else {
+            before
+        };
+        let text = trf("native.ask_other_author", &[("before", &before)]);
         ui.add_space(6.0);
-        let text = RichText::new(tr("native.ask_changed")).color(WARN);
-        ui.add(egui::Label::new(text).wrap());
+        ui.add(egui::Label::new(RichText::new(text).color(WARN)).wrap());
     }
     ui.add_space(8.0);
     ui.label(RichText::new(tr("native.ask_files")).strong());

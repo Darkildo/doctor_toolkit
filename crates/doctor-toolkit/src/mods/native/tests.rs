@@ -406,10 +406,11 @@ fn code_waits_for_the_answer_and_leaves_with_the_mod() {
     assert!(!mods.dir().join(RECORD_FILE).exists());
 }
 
-/// Every new set of files is asked about, also when
-/// the author is the same (A02-04).
+/// The answer is for the mod: an update with other code is not asked about
+/// again (the owner's decision), and the installation says what happens
+/// (A02-04).
 #[test]
-fn an_update_with_other_code_is_asked_about_again() {
+fn an_answer_holds_for_later_versions_of_the_mod() {
     let (dir, game) = fake_game();
     let root = dir.path();
     let temp = tempfile::tempdir().unwrap();
@@ -426,106 +427,90 @@ fn an_update_with_other_code_is_asked_about_again() {
         let report = mods.install_file(&game, path, true).unwrap();
         report.warnings.join("; ")
     };
+    let hash = |tag: &str| Blob::of(&dll(tag)).sha256;
     let one = version("1.0", &[("a.asi", "one")]);
     assert!(note(&mut mods, &one).contains("only after you agree"));
-    let asked = question(&mods, &host, "code").unwrap().unwrap();
-    assert!(!asked.changed);
+    let other = |mods: &ModManager, tag: &str| {
+        replaces_agreed_code(mods, "code", [hash(tag).as_str()]).unwrap()
+    };
+    assert!(!other(&mods, "two"), "nothing is agreed to yet");
     set_consent(&mods, "code", Some(Answer::Code)).unwrap();
+    assert!(other(&mods, "two") && !other(&mods, "one"));
     apply(&mut mods, &game);
     let module = root.join("scripts/a.asi");
     assert_eq!(fs::read(&module).unwrap(), dll("one"));
+    assert!(note(&mut mods, &one).contains("the same you agreed to"));
 
-    // The update carries another DLL: the code before leaves the game at
-    // once, and the new one waits for the answer.
-    let two = version("1.1", &[("a.asi", "two")]);
-    assert!(note(&mut mods, &two).contains("not the one you answered about"));
-    assert_eq!(consent(&mods, "code").unwrap(), Consent::Unasked);
-    assert!(!module.exists());
-    let asked = question(&mods, &host, "code").unwrap().unwrap();
-    assert!(asked.changed && asked.lines()[1].contains("NOT the files"));
-    apply(&mut mods, &game);
-    mods.sync_native();
-    assert!(!module.exists());
-    answer(&mut mods, &asked, Some(Answer::Code)).unwrap();
+    // Another DLL takes the place of the one before with the next write, and
+    // the installation does not promise a question.
+    let said = note(&mut mods, &version("1.1", &[("a.asi", "two")]));
+    assert!(
+        said.contains("goes into the game with the next write"),
+        "{said}"
+    );
+    assert!(!said.contains("only after you agree"), "{said}");
+    assert_eq!(consent(&mods, "code").unwrap(), Consent::Code);
+    assert_eq!(fs::read(&module).unwrap(), dll("one"));
     apply(&mut mods, &game);
     assert_eq!(fs::read(&module).unwrap(), dll("two"));
-
-    // The same DLL in a new version of the mod is not asked about again.
-    let same = version("1.2", &[("a.asi", "two")]);
-    assert!(note(&mut mods, &same).contains("the same you agreed to"));
-    assert_eq!(consent(&mods, "code").unwrap(), Consent::Code);
     assert_eq!(state(&mods, "code"), NativeState::Installed);
 
-    // A module more, or one less, is another set.
+    // A module more, and one less: the one that is gone leaves the game.
     for (n, modules) in [
-        ("1.3", vec![("a.asi", "two"), ("b.asi", "b")]),
-        ("1.4", vec![("b.asi", "b")]),
+        ("1.2", vec![("a.asi", "two"), ("b.asi", "b")]),
+        ("1.3", vec![("b.asi", "b")]),
     ] {
         mods.install_file(&game, &version(n, &modules), true)
             .unwrap();
-        assert_eq!(consent(&mods, "code").unwrap(), Consent::Unasked, "{n}");
-        set_consent(&mods, "code", Some(Answer::Code)).unwrap();
+        apply(&mut mods, &game);
+        assert_eq!(module.exists(), modules.len() == 2);
+        assert!(root.join("scripts/b.asi").exists());
     }
-    // "Data only" was said about those files too.
-    set_consent(&mods, "code", Some(Answer::Data)).unwrap();
-    mods.install_file(&game, &one, true).unwrap();
-    assert_eq!(consent(&mods, "code").unwrap(), Consent::Unasked);
 
-    // Another author under the same id: named besides.
+    // A mod by another author under the same id is another mod: its code
+    // waits for an answer and the code before leaves the game. The author is
+    // known for an answer of 1.4.1 too, which did not record it.
+    let record = root.join("_doctor_toolkit/mods/native.json");
+    let mut json: serde_json::Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    assert!(json.as_object_mut().unwrap().remove("authors").is_some());
+    fs::write(&record, serde_json::to_vec(&json).unwrap()).unwrap();
+    let mut mods = open(&game, &host);
+    assert_eq!(consent(&mods, "code").unwrap(), Consent::Code);
     let mut theirs = info("code", "0.1", code(&[("a.asi", "theirs")], false));
     theirs.author = "somebody".into();
     let theirs = build(&game, temp.path(), &theirs);
-    assert!(note(&mut mods, &theirs).contains("by somebody"));
-}
-
-/// The records of 1.4.1 and before had one answer for every version of a
-/// mod: it holds for the code that got into the game by it, no further.
-#[test]
-fn an_answer_of_an_older_version_holds_for_the_code_in_the_game() {
-    let (dir, game) = fake_game();
-    let root = dir.path();
-    let temp = tempfile::tempdir().unwrap();
-    let host = host(temp.path());
-    let mut mods = open(&game, &host);
-    let version = |version: &str, tag: &str| {
-        build(
-            &game,
-            temp.path(),
-            &info("code", version, code(&[("a.asi", tag)], false)),
-        )
-    };
-    let two = version("1.1", "two");
-    mods.install_file(&game, &two, true).unwrap();
-    set_consent(&mods, "code", Some(Answer::Code)).unwrap();
-    apply(&mut mods, &game);
-    // As 1.4.1 has it: agreed when the mod was 1.0, updated since.
-    let path = mods.dir().join(RECORD_FILE);
-    let hash = |tag: &str| Blob::of(&dll(tag)).sha256;
-    let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-    old.as_object_mut().unwrap().remove("by_files").unwrap();
-    old["consent"]["code"] = serde_json::json!({ hash("one"): "code" });
-    let write = |old: &serde_json::Value| fs::write(&path, old.to_string()).unwrap();
-    write(&old);
-    let mut mods = open(&game, &host);
-    assert_eq!(consent(&mods, "code").unwrap(), Consent::Code);
-    assert_eq!(state(&mods, "code"), NativeState::Installed);
-    prune(&mods).unwrap();
-    assert!(root.join("scripts/a.asi").is_file());
-    // Without any hash the code in the game speaks for itself as well.
-    old["consent"]["code"] = serde_json::json!({});
-    write(&old);
-    assert_eq!(consent(&mods, "code").unwrap(), Consent::Code);
-
-    // A build that has not got there is asked about.
-    old["consent"]["code"] = serde_json::json!({ hash("one"): "code" });
-    write(&old);
-    mods.install_file(&game, &version("1.2", "three"), true)
-        .unwrap();
+    let said = note(&mut mods, &theirs);
+    assert!(
+        said.contains("by somebody") && said.contains("only after you agree"),
+        "{said}"
+    );
     assert_eq!(consent(&mods, "code").unwrap(), Consent::Unasked);
-    assert!(!root.join("scripts/a.asi").exists());
-    // So is one after "data only", whatever is recorded besides.
-    old["consent"]["code"] = serde_json::json!({ hash("one"): "data" });
-    write(&old);
+    apply(&mut mods, &game);
+    assert!(!module.exists() && !root.join("scripts/b.asi").exists());
+    let asked = question(&mods, &host, "code").unwrap().unwrap();
+    assert!(asked.author_before.is_some() && asked.lines()[1].contains("NOT the mod"));
+    // The mod of the author before comes back with its answer; the answer
+    // about the other one is about the other one.
+    note(&mut mods, &one);
+    assert_eq!(consent(&mods, "code").unwrap(), Consent::Code);
+    note(&mut mods, &theirs);
+    set_consent(&mods, "code", Some(Answer::Code)).unwrap();
+    assert_eq!(
+        question(&mods, &host, "code")
+            .unwrap()
+            .unwrap()
+            .author_before,
+        None
+    );
+    note(&mut mods, &one);
+    assert_eq!(consent(&mods, "code").unwrap(), Consent::Unasked);
+
+    // "Data only" holds as well, and a forgotten answer is asked for again.
+    set_consent(&mods, "code", Some(Answer::Data)).unwrap();
+    assert!(note(&mut mods, &one).contains("go without it"));
+    assert_eq!(consent(&mods, "code").unwrap(), Consent::DataOnly);
+    assert!(!other(&mods, "two"), "no code was agreed to");
+    set_consent(&mods, "code", None).unwrap();
     assert_eq!(consent(&mods, "code").unwrap(), Consent::Unasked);
 }
 
@@ -567,6 +552,7 @@ fn an_answer_is_one_change_of_the_mods() {
     }
     // Replaced by another program while the question was open: the answer
     // is not taken for files nobody saw.
+    set_consent(&mods, "one", None).unwrap();
     let q = asked(&mods, "one");
     other
         .install_file(&game, &with("one", "2.0", "new"), true)
@@ -577,6 +563,7 @@ fn an_answer_is_one_change_of_the_mods() {
     assert!(error.contains("answer again"), "{error}");
     assert_eq!(consent(&mods, "one").unwrap(), Consent::Unasked);
     // An old list of mods takes nothing away.
+    set_consent(&other, "one", Some(Answer::Code)).unwrap();
     let mut third = open(&game, &host);
     third.uninstall("two").unwrap();
     assert!(prune(&other).unwrap_err().to_string().contains("meanwhile"));
@@ -616,6 +603,8 @@ fn a_module_that_cannot_be_replaced_now_is_replaced_later() {
     // The update: the file before cannot be taken away now…
     mods.install_file(&game, &version("2.0", "two"), true)
         .unwrap();
+    set_consent(&mods, "code", None).unwrap();
+    prune(&mods).unwrap();
     assert_eq!(
         leftovers(&mods).unwrap(),
         ["scripts/a.asi", "scripts/doctor_platform.asi"]
@@ -645,9 +634,7 @@ fn a_module_that_cannot_be_replaced_now_is_replaced_later() {
         let mut json: serde_json::Value = serde_json::from_slice(&good).unwrap();
         let hash = |tag: &str| Blob::of(&dll(tag)).sha256;
         json["written"]["scripts/a.asi"]["sha256"] = hash("three").into();
-        if old_program {
-            json.as_object_mut().unwrap().remove("by_files");
-        } else {
+        if !old_program {
             json["written"]["scripts/a.asi"]["replacing"] = hash("two").into();
         }
         fs::write(&path, json.to_string()).unwrap();
