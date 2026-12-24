@@ -824,6 +824,24 @@ fn mods_with_code_wait_for_the_answer() {
         "{text}"
     );
     assert!(!root.join("scripts").exists());
+
+    // The same mod again, then with another DLL: the answer holds for both
+    // (once per mod), and what is said does not call the new code the old.
+    let (ok, text) = mods_run(&["mods", "install", r, z], &logs);
+    assert!(
+        ok && text.contains("the same you agreed to before"),
+        "{text}"
+    );
+    let mut other = dll.clone();
+    other[0xF0] = 1;
+    std::fs::write(&dll_path, &other).unwrap();
+    let (ok, text) = build(dll_path.to_str().unwrap(), &[]);
+    assert!(ok, "{text}");
+    let (ok, text) = mods_run(&["mods", "install", r, z], &logs);
+    assert!(ok && text.contains("other than you were shown"), "{text}");
+    assert!(!text.contains("is the one you agreed to"), "{text}");
+    assert!(!text.contains("--allow"), "{text}");
+
     let (ok, text) = mods_run(&["mods", "native", r, "code", "--forget"], &logs);
     assert!(ok && text.contains("forgotten"), "{text}");
     assert!(!root.join("_doctor_toolkit/mods/native.json").exists());
