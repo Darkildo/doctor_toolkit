@@ -109,7 +109,7 @@ fn decode(
         ),
         lua::TYPE_LUA => {
             let chunk = lua::Chunk::parse(data)?;
-            return Ok(View::Source(lua::decompile(&chunk).source));
+            return Ok(View::Source(lua::round_trip(&chunk).text()));
         }
         _ => {
             return fail(format!(

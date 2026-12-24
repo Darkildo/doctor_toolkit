@@ -1,6 +1,5 @@
 //! `project` subcommands: a mod as a folder of source files (`docs/project.md`).
 
-use std::io::Write as _;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -14,17 +13,9 @@ use doctor_toolkit::navigation::GameIndex;
 use doctor_toolkit::navigation::index::default_cache_file;
 use doctor_toolkit::project::{
     self, BaseDifference, BuildOptions, EntryState, NewProject, Project, ProjectConfig,
-    ProjectStatus,
+    ProjectStatus, PullOptions,
 };
 use doctor_toolkit::workspace::{ApplyOptions, Owner, Workspace, WorkspaceLock};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 /// Which project and game.
 #[derive(Args)]
@@ -118,6 +109,9 @@ pub enum ProjectCommand {
         /// List every entry, also unchanged ones
         #[arg(long)]
         all: bool,
+        /// Read every file again instead of trusting its size and times
+        #[arg(long)]
+        verify: bool,
     },
     /// Build the changed files into the workspace (one undoable operation)
     Build {
@@ -132,6 +126,16 @@ pub enum ProjectCommand {
         /// Only list what would be built
         #[arg(long)]
         dry_run: bool,
+        /// Build files whose resources were edited in the workspace meanwhile
+        ///
+        /// The files replace those edits; `workspace undo` brings them back.
+        /// Without it an entry changed on both sides is a conflict: it is
+        /// not built and the command fails.
+        #[arg(long)]
+        take_files: bool,
+        /// Read every file again instead of trusting its size and times
+        #[arg(long)]
+        verify: bool,
         /// Also write the workspace into the game
         #[arg(long)]
         apply: bool,
@@ -157,6 +161,9 @@ pub enum ProjectCommand {
         target: Target,
         /// Only entries whose path starts with this
         only: Vec<String>,
+        /// Take also entries whose files were changed too: those changes are lost
+        #[arg(long)]
+        take_workspace: bool,
     },
     /// Build a mod (format 2) of the project's changes in the workspace
     Mod {
@@ -171,6 +178,10 @@ pub enum ProjectCommand {
         /// Build first
         #[arg(long)]
         build: bool,
+        /// Go on although files of the project are not built: the mod is
+        /// what the workspace has, without them
+        #[arg(long, conflicts_with = "build")]
+        stale_ok: bool,
     },
     /// Install the project's changes into the mod manager as a mod, last in the load order
     Install {
@@ -179,6 +190,10 @@ pub enum ProjectCommand {
         /// Build first
         #[arg(long)]
         build: bool,
+        /// Go on although files of the project are not built: the mod is
+        /// what the workspace has, without them
+        #[arg(long, conflicts_with = "build")]
+        stale_ok: bool,
     },
     /// Rebase the edits of the project made on other data than its base gives now
     ///
@@ -333,9 +348,16 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             }
             Ok(())
         }
-        ProjectCommand::Status { target, all } => {
+        ProjectCommand::Status {
+            target,
+            all,
+            verify,
+        } => {
             let (project, game, ws) = target.open()?;
-            let status = project.status(&ws)?;
+            let status = match verify {
+                true => project.status_verified(&ws)?,
+                false => project.status(&ws)?,
+            };
             print_status(&project, &status, all);
             for warning in project.game_warnings(&game) {
                 out!("warning: {warning}");
@@ -375,6 +397,8 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             only,
             force,
             dry_run,
+            take_files,
+            verify,
             apply,
         } => {
             let (project, game, mut ws) = target.open()?;
@@ -388,12 +412,14 @@ pub fn run(command: ProjectCommand) -> Result<()> {
                     quote(game.root())
                 );
             }
-            if !dry_run {
-                crate::workspace_cmd::lock(ws.dir())?;
-                // Read again under the lock: another program may have written it meanwhile.
-                ws.reload()?;
-            }
-            build(&project, &game, &mut ws, only, force, dry_run)?;
+            let options = BuildOptions {
+                dry_run,
+                force,
+                only,
+                take_files,
+                verify,
+            };
+            build(&project, &game, &mut ws, &options)?;
             if apply && !dry_run {
                 let report = ws.apply(&game, ApplyOptions::default())?;
                 out!("applied: {} file(s) written", report.written.len());
@@ -411,14 +437,35 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             print_sources(&project, &report, started);
             Ok(())
         }
-        ProjectCommand::Pull { target, only } => {
+        ProjectCommand::Pull {
+            target,
+            only,
+            take_workspace,
+        } => {
             let (mut project, game, ws) = target.open()?;
-            let pulled = project.pull(&game, &ws, &only)?;
-            if pulled.is_empty() {
-                out!("no entry is out of sync with the workspace");
-            }
-            for id in pulled {
+            let options = PullOptions {
+                only,
+                take_workspace,
+            };
+            let report = project.pull_with(&game, &ws, &options)?;
+            for id in &report.pulled {
                 out!("{id}: taken from the workspace");
+            }
+            for id in &report.removed {
+                out!("{id}: removed (the workspace no longer has it)");
+            }
+            for note in &report.notes {
+                out!("  note: {note}");
+            }
+            let left = report.errors.len() + report.conflicts.len();
+            for error in report.errors.iter().chain(&report.conflicts) {
+                out!("error: {error}");
+            }
+            if left > 0 {
+                bail!("{left} entr(y/ies) are not taken from the workspace");
+            }
+            if report.pulled.is_empty() && report.removed.is_empty() {
+                out!("no entry is out of sync with the workspace");
             }
             Ok(())
         }
@@ -427,11 +474,9 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             output,
             preview,
             build: build_first,
+            stale_ok,
         } => {
-            let (project, game, mut ws) = target.open()?;
-            if build_first {
-                build(&project, &game, &mut ws, Vec::new(), false, false)?;
-            }
+            let (project, game, ws) = open_to_release(&target, build_first, stale_ok)?;
             let preview = match preview {
                 Some(path) => Some(doctor_toolkit::mods::Preview::from_image(
                     std::fs::read(&path).with_context(|| path.display().to_string())?,
@@ -462,13 +507,9 @@ pub fn run(command: ProjectCommand) -> Result<()> {
         ProjectCommand::Install {
             target,
             build: build_first,
+            stale_ok,
         } => {
-            let (project, game, mut ws) = target.open()?;
-            if build_first {
-                crate::workspace_cmd::lock(ws.dir())?;
-                ws.reload()?;
-                build(&project, &game, &mut ws, Vec::new(), false, false)?;
-            }
+            let (project, game, ws) = open_to_release(&target, build_first, stale_ok)?;
             let mut mods = ModManager::open(&game)?;
             let report = project.install_into(&game, &mut mods, &ws, Payloads::Copied)?;
             match &report.replaced_version {
@@ -662,9 +703,14 @@ fn new_from_moved_workspace(
             quote(game.root())
         );
     }
-    // The editor or a server writing it now is named; the lock is let go
-    // again, because the folder is moved.
-    drop(WorkspaceLock::acquire(&from, "the command line")?);
+    // Said before the project folder is made too; the move takes the lock
+    // for itself.
+    if let Some(who) = WorkspaceLock::holder(&from) {
+        bail!(
+            "the workspace in {} is open for writing in {who}; close it there and try again",
+            from.display()
+        );
+    }
     let textures = if new.dds { "dds" } else { "png" };
     let models = new.model_format.clone().unwrap_or_else(|| "glb".into());
     let (mut made, _) = project::create_from(
@@ -745,29 +791,58 @@ fn quote(path: &std::path::Path) -> String {
     }
 }
 
+/// The project, its game and its workspace for a mod to be made of: built
+/// first with `build_first`, and otherwise — unless `stale_ok` — refused
+/// while files of the project are not in the workspace.
+fn open_to_release(
+    target: &Target,
+    build_first: bool,
+    stale_ok: bool,
+) -> Result<(Project, GameInstance, Workspace)> {
+    let (mut project, game, mut ws) = target.open()?;
+    if build_first {
+        let options = BuildOptions {
+            verify: true,
+            ..BuildOptions::default()
+        };
+        build(&project, &game, &mut ws, &options)?;
+        // A build takes entries whose files are gone out of the manifests.
+        project = Project::open(project.root())?;
+    }
+    if !stale_ok {
+        let left = project.unbuilt(&ws)?;
+        if !left.is_empty() {
+            bail!(
+                "{} source(s) of the project are not in the workspace, and the mod would lack \
+                 them:\n{}\nBuild first (`--build`), or go on without them (`--stale-ok`)",
+                left.len(),
+                project::listed(&left)
+            );
+        }
+    }
+    Ok((project, game, ws))
+}
+
+/// Builds into the workspace, under its lock (one lock for every command
+/// that builds: `build`, `mod --build`, `install --build`).
 fn build(
     project: &Project,
     game: &GameInstance,
     ws: &mut Workspace,
-    only: Vec<String>,
-    force: bool,
-    dry_run: bool,
+    options: &BuildOptions,
 ) -> Result<()> {
+    if !options.dry_run {
+        crate::workspace_cmd::lock(ws.dir())?;
+        // Read again under the lock: another program may have written it meanwhile.
+        ws.reload()?;
+    }
     let started = Instant::now();
-    let report = project.build(
-        game,
-        ws,
-        &BuildOptions {
-            dry_run,
-            force,
-            only,
-        },
-    )?;
+    let report = project.build(game, ws, options)?;
     for warning in &report.warnings {
         out!("warning: {warning}");
     }
     for built in &report.built {
-        if dry_run {
+        if options.dry_run {
             out!("would build {} ({})", built.id, built.notes.join(", "));
             continue;
         }
@@ -780,14 +855,15 @@ fn build(
             out!("  {note}");
         }
     }
-    for error in &report.errors {
+    for error in report.errors.iter().chain(&report.conflicts) {
         out!("error: {error}");
     }
+    let failed = report.errors.len() + report.conflicts.len();
     out!(
         "{} built, {} up to date, {} failed in {:.2} s",
         report.built.len(),
         report.up_to_date,
-        report.errors.len(),
+        failed,
         started.elapsed().as_secs_f64()
     );
     if let Some(dir) = &report.workspace {
@@ -796,8 +872,11 @@ fn build(
             dir.display()
         );
     }
-    if !report.errors.is_empty() {
-        bail!("{} file(s) failed to build", report.errors.len());
+    if failed > 0 && options.dry_run {
+        bail!("{failed} file(s) would not build");
+    }
+    if failed > 0 {
+        bail!("{failed} file(s) failed to build");
     }
     Ok(())
 }
@@ -822,6 +901,14 @@ fn print_status(project: &Project, status: &ProjectStatus, all: bool) {
         }
         let detail = match &entry.state {
             EntryState::Missing(file) => format!(" ({file})"),
+            EntryState::OutOfSync if entry.workspace_edited => {
+                " (edited in the workspace; `project pull` takes it)".to_owned()
+            }
+            EntryState::Conflict => {
+                " (the file and the workspace both changed; `project pull --take-workspace` or \
+                 `project build --take-files`)"
+                    .to_owned()
+            }
             _ => String::new(),
         };
         let patch = entry
@@ -857,11 +944,15 @@ fn print_status(project: &Project, status: &ProjectStatus, all: bool) {
     }
     let count = |s: EntryState| status.count(&s);
     out!(
-        "{} unchanged, {} built, {} modified, {} out of sync{}",
+        "{} unchanged, {} built, {} modified, {} out of sync{}{}",
         count(EntryState::Unchanged),
         count(EntryState::Built),
         count(EntryState::Modified),
         count(EntryState::OutOfSync),
+        match count(EntryState::Conflict) {
+            0 => String::new(),
+            n => format!(", {n} in conflict"),
+        },
         if status.to_build() > 0 {
             format!("; `project build` builds {}", status.to_build())
         } else {

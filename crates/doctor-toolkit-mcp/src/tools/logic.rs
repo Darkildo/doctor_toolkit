@@ -24,6 +24,10 @@ pub fn logic_graph(kit: &Toolkit, p: LogicGraphParams) -> ToolResult<Output> {
     if given != 1 {
         return fail("give exactly one of `object`, `message` or `scope`");
     }
+    // The message index is the workspace's in every case, so is the game.
+    let ws = kit.workspace_unless(p.scope.is_some() && p.original.unwrap_or(false))?;
+    let staged = kit.with_new_streams(ws.as_ref())?;
+    let kit = staged.as_deref().unwrap_or(kit);
     if let Some(scope) = &p.scope {
         return scope_overview(kit, scope, &p);
     }

@@ -1,6 +1,8 @@
 //! Detail views of rigs, fonts, sound banks and other smaller
 //! resource types.
 
+use std::any::Any;
+
 use doctor_toolkit::game::StreamFile;
 use doctor_toolkit::resource::audio::{TYPE_SBK, parse_sbk};
 use doctor_toolkit::resource::ffn::{Font, TYPE_FFN};
@@ -11,6 +13,7 @@ use egui::RichText;
 
 use crate::collision_view::CollisionPreview;
 use crate::texture_view::TexturePreview;
+use crate::views::Carried;
 
 /// One sound of a bank, for display.
 pub struct SoundRow {
@@ -470,5 +473,105 @@ impl crate::views::ResourceViewer for ResourceView {
                 crate::views::ViewAction::SaveData { data, label }
             }
         })
+    }
+
+    fn has_unsaved_edits(&self) -> bool {
+        self.structure().is_some_and(|s| s.dirty())
+    }
+
+    fn draft(&self) -> Option<Box<dyn Any>> {
+        Some(Box::new(self.structure()?.draft()?))
+    }
+
+    fn restore_draft(&mut self, draft: Box<dyn Any>) -> Carried {
+        let mut carried = Carried::default();
+        let Ok(draft) = draft.downcast::<crate::sbk_view::Draft>() else {
+            return carried;
+        };
+        match self {
+            Self::SoundBank(view) if view.structure.is_some() => {
+                let SoundBankView {
+                    structure,
+                    data,
+                    name,
+                    ..
+                } = &mut **view;
+                if let Some(structure) = structure {
+                    return structure.restore_draft(*draft, data, name);
+                }
+            }
+            _ => carried.lost.push(tr("draft.whole").to_owned()),
+        }
+        carried
+    }
+
+    fn save_draft(&mut self) -> Result<Vec<crate::views::ViewAction>, String> {
+        let Some(structure) = self.structure() else {
+            return Ok(Vec::new());
+        };
+        Ok(match structure.save_draft()? {
+            crate::sbk_view::StructureAction::Save { data, label } => {
+                vec![crate::views::ViewAction::SaveData { data, label }]
+            }
+            crate::sbk_view::StructureAction::Play { .. } => Vec::new(),
+        })
+    }
+
+    fn depends_on_others(&self) -> bool {
+        false
+    }
+
+    fn state(&self) -> Option<Box<dyn Any>> {
+        match self {
+            Self::SoundBank(view) => Some(Box::new(Kept::SoundBank {
+                show_structure: view.show_structure,
+                structure: view.structure.as_ref().map(|s| s.kept()),
+            })),
+            Self::Rig { selected, .. } => Some(Box::new(Kept::Rig(*selected))),
+            _ => None,
+        }
+    }
+
+    fn restore(&mut self, state: Box<dyn Any>) {
+        let Ok(kept) = state.downcast::<Kept>() else {
+            return;
+        };
+        match (self, *kept) {
+            (
+                Self::SoundBank(view),
+                Kept::SoundBank {
+                    show_structure,
+                    structure,
+                },
+            ) => {
+                view.show_structure = show_structure && view.structure.is_some();
+                if let (Some(s), Some(kept)) = (&mut view.structure, structure) {
+                    s.restore(kept);
+                }
+            }
+            (Self::Rig { rig, selected }, Kept::Rig(at)) if at < rig.skeletons.len() => {
+                *selected = at;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The place in a view, kept across reloads.
+enum Kept {
+    SoundBank {
+        show_structure: bool,
+        structure: Option<crate::sbk_view::Kept>,
+    },
+    Rig(usize),
+}
+
+impl ResourceView {
+    /// The structure of a sound bank, where its emitters are edited.
+    fn structure(&self) -> Option<&crate::sbk_view::Structure> {
+        match self {
+            Self::SoundBank(view) => view.structure.as_ref(),
+            _ => None,
+        }
     }
 }

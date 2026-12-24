@@ -959,24 +959,42 @@ impl AnimGraph {
     /// Removes `node` and its subtree. Only children of nodes with a
     /// variable number of children can go, and a parent keeps at least one.
     pub fn remove_node(&mut self, node: usize) -> Result<()> {
+        self.remove_nodes(&[node])
+    }
+
+    /// [`Self::remove_node`] for several nodes at once: all of them or, when
+    /// one cannot go, none. A node inside the subtree of another goes with it.
+    pub fn remove_nodes(&mut self, nodes: &[usize]) -> Result<()> {
         let parents = self.parents();
-        let parent = parents
-            .get(node)
-            .copied()
-            .flatten()
-            .ok_or_else(|| invalid(format!("node {node} is a root or not in the graph")))?;
-        let p = &self.nodes[parent];
-        let info = kind_info(p.kind);
-        if !info.is_some_and(|k| k.arity.variable()) {
-            return Err(invalid(format!(
-                "node {parent} (type {:#04x}) needs all its children",
-                p.kind()
-            )));
+        let parent_of = |node: usize| parents.get(node).copied().flatten();
+        let mut gone: Vec<(usize, usize)> = Vec::new();
+        for &node in nodes {
+            let parent = parent_of(node)
+                .ok_or_else(|| invalid(format!("node {node} is a root or not in the graph")))?;
+            let mut above = Some(parent);
+            while let Some(n) = above.filter(|n| !nodes.contains(n)) {
+                above = parent_of(n);
+            }
+            if above.is_none() && !gone.contains(&(parent, node)) {
+                gone.push((parent, node));
+            }
         }
-        if p.children.len() <= 1 {
-            return Err(invalid(format!("node {parent} would have no children")));
+        for &(parent, _) in &gone {
+            let p = &self.nodes[parent];
+            let info = kind_info(p.kind);
+            if !info.is_some_and(|k| k.arity.variable()) {
+                return Err(invalid(format!(
+                    "node {parent} (type {:#04x}) needs all its children",
+                    p.kind()
+                )));
+            }
+            if gone.iter().filter(|(q, _)| *q == parent).count() >= p.children.len() {
+                return Err(invalid(format!("node {parent} would have no children")));
+            }
         }
-        self.nodes[parent].children.retain(|&c| c != node);
+        for (parent, node) in gone {
+            self.nodes[parent].children.retain(|&c| c != node);
+        }
         self.compact();
         self.renumber();
         Ok(())

@@ -58,11 +58,15 @@ mod live_state;
 #[cfg(test)]
 mod resource_tests;
 #[cfg(test)]
+mod shell_tests;
+#[cfg(test)]
 mod view_tests;
 #[cfg(test)]
 mod workspace_dir_tests;
 pub use live::LiveMarks;
 mod logic;
+#[cfg(test)]
+mod logic_tests;
 mod menu;
 mod model_import;
 mod mods;
@@ -81,6 +85,7 @@ mod sound;
 mod staging;
 pub mod theme;
 mod toolbar;
+mod unsaved;
 mod wizard;
 mod zone;
 mod zone_sets;
@@ -108,6 +113,7 @@ pub use commands::Command;
 use dock::{DockOp, Pane};
 use docs::{ResourceDoc, StreamCache};
 use shell::{Level, Notes};
+pub(crate) use staging::remap;
 
 const ROW_HEIGHT: f32 = 18.0;
 /// Resources larger than this are not loaded into the hex view automatically.
@@ -238,6 +244,15 @@ pub struct BrowserApp {
     details: Option<ResourceDoc>,
     /// Resources open in their own tabs.
     docs: HashMap<u64, ResourceDoc>,
+    /// Unsaved edits of resources that are not shown now.
+    parked: Vec<docs::Parked>,
+    /// How often the opened resources and the game files changed: what was
+    /// loaded before is brought up to date ([`docs::ResourceDoc`]).
+    docs_seen: u64,
+    files_seen: u64,
+    /// Where the history of the workspace was when the views were refreshed
+    /// last ([`Self::history_place`]): what is after it was just recorded.
+    ops_seen: (usize, u64),
     searches: HashMap<u64, Search>,
     focus_search: Option<u64>,
     levels: HashMap<u64, LevelView>,
@@ -337,8 +352,17 @@ pub struct BrowserApp {
     maximize_pinned: bool,
     /// The program icon, for the welcome screen and About.
     icon: Option<egui::TextureHandle>,
-    /// A resource tab with unsaved edits whose closing was warned about.
-    close_warned: Option<u64>,
+    /// The question about unsaved edits, while it waits for the answer.
+    question: Option<unsaved::Question>,
+    /// The editor closes: the question was answered.
+    quitting: bool,
+    /// Errors told to the user so far ([`Self::notify`]).
+    errors: u64,
+    /// Panes that panicked, and the first panic of the frame.
+    failed_panes: Vec<Pane>,
+    /// How the toolbar fits into the window.
+    toolbar_fit: toolbar::Fit,
+    pane_panic: Option<Box<dyn std::any::Any + Send>>,
     /// Play, detection, edition and first run.
     play: play::PlayState,
     /// Wizard tabs.
@@ -374,7 +398,7 @@ impl BrowserApp {
             gpu.as_ref().map_or("none (OpenGL)", |g| g.summary())
         ));
         let content = content::Content::new(ctx, gpu.as_ref().map(crate::render::Gpu::context));
-        let loaded = layouts::load(&store);
+        let (loaded, layout_error) = layouts::load(&store);
         let mut drawers = drawer::Drawers::default();
         drawers.set(loaded.drawers);
         // `DOCTOR_TOOLKIT_GUI_WORKSPACE=<folder>`: the workspace in this
@@ -423,6 +447,10 @@ impl BrowserApp {
             focus_stream: None,
             details: None,
             docs: HashMap::new(),
+            parked: Vec::new(),
+            docs_seen: 0,
+            files_seen: 0,
+            ops_seen: (0, 0),
             searches: HashMap::new(),
             focus_search: None,
             levels: HashMap::new(),
@@ -493,7 +521,12 @@ impl BrowserApp {
             pin_on_capture: false,
             maximize_pinned: false,
             icon: None,
-            close_warned: None,
+            question: None,
+            quitting: false,
+            errors: 0,
+            failed_panes: Vec::new(),
+            toolbar_fit: toolbar::Fit::default(),
+            pane_panic: None,
             play: play::PlayState::new(ctx),
             wizards: wizard::Wizards::default(),
             project: project::ProjectPanel::default(),
@@ -515,6 +548,9 @@ impl BrowserApp {
             }
         }
         app.logic_preset();
+        if let Some(error) = layout_error {
+            app.warn(error);
+        }
         // The movies and the script editor asked for at start open as tabs.
         if app.movies.open {
             app.dock_ops.push(DockOp::Open(Pane::Movies));
@@ -577,6 +613,10 @@ impl BrowserApp {
             self.notify(Level::Warning, tr("status.wait_for_job").to_owned());
             return;
         }
+        self.leave(unsaved::Leave::OpenGame(dir), ctx);
+    }
+
+    fn open_game_now(&mut self, dir: PathBuf, ctx: &egui::Context) {
         // The level tab of the game that is open now shows it no more.
         self.remember_level_camera();
         self.zones_level = None;
@@ -634,7 +674,9 @@ impl BrowserApp {
                         );
                     }
                     crate::profile::mark("game");
-                    self.game_opened(game, index, ctx);
+                    // Edits typed while the game was read are asked about.
+                    let read = unsaved::Leave::GameRead(Box::new((game, index)));
+                    self.leave(read, ctx);
                 }
                 JobResult::GameOpened(Err(error)) => {
                     self.pending_document = None;
@@ -659,13 +701,17 @@ impl BrowserApp {
                     failed,
                     dir,
                 } => {
-                    self.status = trn("app.extracted", written as u64, &[("dir", &dir.display())]);
-                    if let Some(first) = failed.first() {
-                        self.status += &trn(
-                            "app.extract_failed",
-                            failed.len() as u64,
-                            &[("first", first)],
-                        );
+                    let mut text = trn("app.extracted", written as u64, &[("dir", &dir.display())]);
+                    match failed.first() {
+                        Some(first) => {
+                            text += &trn(
+                                "app.extract_failed",
+                                failed.len() as u64,
+                                &[("first", first)],
+                            );
+                            self.notify(Level::Warning, text);
+                        }
+                        None => self.status = text,
                     }
                 }
                 JobResult::Packed(result) => self.packed(result),
@@ -675,6 +721,17 @@ impl BrowserApp {
 
     /// A game was opened: everything shown before belongs to the old one.
     fn game_opened(&mut self, game: GameInstance, index: ResourceIndex, ctx: &egui::Context) {
+        // Tabs keep what they show and open it again in this game: by the
+        // paths of the game they were opened in.
+        let paths: Vec<(u64, Option<String>)> = self
+            .streams
+            .iter()
+            .map(|(&id, tab)| {
+                let path = self.game.as_ref().and_then(|old| tab.path(old));
+                (id, path.or_else(|| tab.restore.clone()))
+            })
+            .collect();
+        self.leave_workspace(true);
         self.type_summary = index.type_summary();
         self.settings.add_recent(game.root());
         let game = Arc::new(game);
@@ -686,7 +743,6 @@ impl BrowserApp {
         self.document_for_opened_game();
         self.send_title(ctx);
         self.files.clear();
-        self.external.clear();
         // The streams the workspace creates are staged before the views get
         // the game: they see them as streams of it.
         self.load_workspace();
@@ -722,12 +778,6 @@ impl BrowserApp {
         }
         self.details = None;
         self.docs.clear();
-        // Tabs keep what they show and open it again in this game.
-        let paths: Vec<(u64, Option<String>)> = self
-            .streams
-            .iter()
-            .map(|(&id, tab)| (id, tab.path(&game).or_else(|| tab.restore.clone())))
-            .collect();
         for (id, path) in paths {
             self.streams.insert(
                 id,
@@ -757,6 +807,7 @@ impl BrowserApp {
         } else if std::mem::take(&mut self.restore_selection) {
             self.restore_last_selection();
         }
+        self.project_follow();
         self.dock_ops.push(DockOp::GameOpened);
         self.save_settings();
         ctx.request_repaint();
@@ -798,6 +849,7 @@ impl BrowserApp {
     /// warnings and errors pop up and go to the log file.
     fn notify(&mut self, level: Level, text: String) {
         if level == Level::Error {
+            self.errors += 1;
             self.preset_failed(&text);
         }
         self.notes.push(level, &text);
@@ -1063,17 +1115,19 @@ impl BrowserApp {
         json
     }
 
-    /// Writes the settings and the layout if they changed.
-    fn save_settings(&mut self) {
+    /// Writes the settings and the layout if they changed. Returns whether
+    /// they are written; what failed is tried again later.
+    fn save_settings(&mut self) -> bool {
         // Open Mod Manager writes DXVK and the graphics into the same file.
         self.pull_shared_launch_all();
         let state = self.persisted_state();
         self.saved.0 = Instant::now();
         if state == self.saved.1 {
-            return;
+            return true;
         }
-        self.saved.1 = state;
+        let mut written = true;
         if let Err(error) = self.store.save(&self.settings) {
+            written = false;
             self.notify(
                 Level::Warning,
                 trf("app.cannot_save_settings", &[("error", &error)]),
@@ -1082,6 +1136,7 @@ impl BrowserApp {
         if let Some(path) = self.store.layout_path() {
             let json = self.layout_json();
             if let Err(error) = crate::settings::write_atomic(&path, json.as_bytes()) {
+                written = false;
                 self.notify(
                     Level::Warning,
                     trf(
@@ -1091,6 +1146,10 @@ impl BrowserApp {
                 );
             }
         }
+        if written {
+            self.saved.1 = state;
+        }
+        written
     }
 
     /// Follows the window, the scale and the selection into the settings;
@@ -1266,7 +1325,7 @@ impl eframe::App for BrowserApp {
         self.show_sound_window(&ctx);
         self.crash_window(&ctx);
         if let Some(game) = self.game.clone()
-            && let Some(done) = self.movies.update(&ctx, game.root())
+            && let Some(done) = self.movies.update(&ctx, &game, self.workspace.as_ref())
         {
             let key = doctor_toolkit::workspace::FileKey::loose(&done.rel_path);
             self.record_file(key, done.data, &done.label);
@@ -1277,6 +1336,8 @@ impl eframe::App for BrowserApp {
         self.show_windows(&ctx);
         self.layouts_window(&ctx);
         self.palette_ui(&ctx);
+        self.unsaved_window(&ctx);
+        self.guard_close(&ctx);
         for command in std::mem::take(&mut self.pending) {
             self.run(command, &ctx);
         }

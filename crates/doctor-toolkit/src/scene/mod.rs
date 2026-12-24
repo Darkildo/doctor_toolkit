@@ -20,7 +20,7 @@
 //!
 //! | Format | Read | Write |
 //! |---|---|---|
-//! | glTF 2.0 | `.glb`, `.gltf` ([`crate::import::gltf`]) | `.glb` ([`crate::export::gltf`]) |
+//! | glTF 2.0 | `.glb`, `.gltf` ([`crate::import::gltf`]) | `.glb`, `.gltf` with embedded data ([`crate::export::gltf`]) |
 //! | FBX | binary 6.1–7.7 (zlib arrays), ASCII ([`fbx`]) | binary 7.4 |
 //! | OBJ + MTL | [`obj`] | [`obj`] (static meshes only) |
 //! | USD | `.usda`, `.usdc`, `.usdz` ([`usd`]) | all three |
@@ -36,7 +36,7 @@ mod retarget_tests;
 pub mod usd;
 mod zipfile;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use crate::resource::mesh_build::PartGeometry;
@@ -50,7 +50,8 @@ pub use math::IDENTITY;
 pub struct SceneImage {
     pub name: String,
     pub mime_type: String,
-    pub bytes: Vec<u8>,
+    /// Shared: materials that use one image hold its bytes once.
+    pub bytes: std::sync::Arc<[u8]>,
 }
 
 impl SceneImage {
@@ -59,56 +60,109 @@ impl SceneImage {
         Self {
             name: name.into(),
             mime_type: "image/png".into(),
-            bytes,
+            bytes: bytes.into(),
         }
     }
 
-    /// File extension from the contents: `png`, `jpg` or `bin`.
+    /// File extension from the contents: `png`, `jpg`, `dds` or `bin`.
     pub fn extension(&self) -> &'static str {
         if self.bytes.starts_with(b"\x89PNG") {
             "png"
         } else if self.bytes.starts_with(&[0xFF, 0xD8]) {
             "jpg"
+        } else if self.bytes.starts_with(b"DDS ") {
+            "dds"
         } else {
             "bin"
         }
     }
 
-    /// Decodes the image to RGBA8.
+    /// Decodes the image (PNG, JPEG or a flat DDS texture) to RGBA8. The size
+    /// is checked before the pixels are allocated.
     pub fn rgba(&self) -> Result<(usize, usize, Vec<u8>)> {
-        if self.bytes.starts_with(b"\x89PNG") {
-            return crate::resource::pixels::decode_png(&self.bytes);
+        let bad = |m: String| Error::InvalidArgument(format!("image `{}`: {m}", self.name));
+        let named = |e: Error| match e {
+            Error::InvalidArgument(m) => bad(m),
+            e => bad(e.to_string()),
+        };
+        match self.extension() {
+            "png" => crate::resource::pixels::decode_png(&self.bytes).map_err(named),
+            "jpg" => self.jpeg_rgba().map_err(bad),
+            "dds" => crate::resource::dds::rgba(&self.bytes).map_err(named),
+            _ => Err(bad(format!(
+                "{} is not a format the import reads; save the picture as PNG",
+                self.kind()
+            ))),
         }
-        if self.bytes.starts_with(&[0xFF, 0xD8]) {
-            let mut decoder = jpeg_decoder::Decoder::new(&self.bytes[..]);
-            let pixels = decoder
-                .decode()
-                .map_err(|e| Error::InvalidArgument(format!("image `{}`: {e}", self.name)))?;
-            let info = decoder
-                .info()
-                .ok_or_else(|| Error::InvalidArgument(format!("image `{}`", self.name)))?;
-            let (w, h) = (info.width as usize, info.height as usize);
-            let rgba = match info.pixel_format {
-                jpeg_decoder::PixelFormat::RGB24 => pixels
-                    .chunks_exact(3)
-                    .flat_map(|p| [p[0], p[1], p[2], 255])
-                    .collect(),
-                jpeg_decoder::PixelFormat::L8 => {
-                    pixels.iter().flat_map(|&l| [l, l, l, 255]).collect()
-                }
-                other => {
-                    return Err(Error::InvalidArgument(format!(
-                        "image `{}`: JPEG pixel format {other:?} is not supported",
-                        self.name
-                    )));
-                }
-            };
-            return Ok((w, h, rgba));
+    }
+
+    /// The format of the picture by its contents, else by its MIME type.
+    fn kind(&self) -> String {
+        let b = &self.bytes[..];
+        let known = if b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP") {
+            "WebP"
+        } else if b.starts_with(b"\xABKTX") {
+            "KTX2"
+        } else if b.starts_with(b"BM") {
+            "BMP"
+        } else if b.starts_with(b"II*\0") || b.starts_with(b"MM\0*") {
+            "TIFF"
+        } else if b.starts_with(b"GIF8") {
+            "GIF"
+        } else if b.starts_with(b"8BPS") {
+            "PSD"
+        } else if b.starts_with(b"\x76\x2F\x31\x01") {
+            "OpenEXR"
+        } else if b.starts_with(b"#?RADIANCE") {
+            "Radiance HDR"
+        } else if b.is_empty() {
+            "an empty file"
+        } else if !self.mime_type.is_empty() {
+            return format!("`{}`", self.mime_type);
+        } else {
+            "a picture that is neither PNG nor JPEG (TGA?)"
+        };
+        known.to_owned()
+    }
+
+    fn jpeg_rgba(&self) -> std::result::Result<(usize, usize, Vec<u8>), String> {
+        use jpeg_decoder::PixelFormat;
+        let mut decoder = jpeg_decoder::Decoder::new(&self.bytes[..]);
+        decoder.read_info().map_err(|e| format!("JPEG: {e}"))?;
+        let info = decoder.info().ok_or("JPEG without a header")?;
+        let side = crate::resource::pixels::MAX_PNG_SIDE;
+        if u32::from(info.width.max(info.height)) > side {
+            return Err(format!(
+                "JPEG of {}x{} pixels; at most {side}x{side} is supported, make it smaller",
+                info.width, info.height
+            ));
         }
-        Err(Error::InvalidArgument(format!(
-            "image `{}` ({}) is neither PNG nor JPEG",
-            self.name, self.mime_type
-        )))
+        let pixels = decoder.decode().map_err(|e| format!("JPEG: {e}"))?;
+        let (w, h) = (info.width as usize, info.height as usize);
+        let rgba: Vec<u8> = match info.pixel_format {
+            PixelFormat::RGB24 => pixels
+                .chunks_exact(3)
+                .flat_map(|p| [p[0], p[1], p[2], 255])
+                .collect(),
+            PixelFormat::L8 => pixels.iter().flat_map(|&l| [l, l, l, 255]).collect(),
+            PixelFormat::L16 => pixels
+                .chunks_exact(2)
+                .map(|p| (u16::from_ne_bytes([p[0], p[1]]) >> 8) as u8)
+                .flat_map(|l| [l, l, l, 255])
+                .collect(),
+            // Inks, 255 for none: print pictures.
+            PixelFormat::CMYK32 => pixels
+                .chunks_exact(4)
+                .flat_map(|p| {
+                    let mix = |c: u8| (u16::from(255 - c) * u16::from(255 - p[3]) / 255) as u8;
+                    [mix(p[0]), mix(p[1]), mix(p[2]), 255]
+                })
+                .collect(),
+        };
+        if rgba.len() != w * h * 4 {
+            return Err("JPEG: the picture is cut short".into());
+        }
+        Ok((w, h, rgba))
     }
 
     /// A key identifying the contents, to write each image once.
@@ -263,6 +317,77 @@ impl Scene {
         self.parts.iter().any(|p| p.geometry.skin.is_some())
     }
 
+    /// The scene without numbers that are none (NaN, infinity), which a
+    /// damaged file or a broken exporter leaves: an error where the shape or
+    /// the skeleton depends on them, a warning for what can be left out.
+    pub(crate) fn finite(mut self) -> Result<Self> {
+        fn all<const N: usize>(values: &[[f32; N]]) -> bool {
+            values.iter().flatten().all(|v| v.is_finite())
+        }
+        let hint = "the file is damaged or was exported from a broken scene; export it again";
+        for part in &mut self.parts {
+            let g = &mut part.geometry;
+            if !all(&g.positions) {
+                return Err(Error::InvalidArgument(format!(
+                    "part `{}`: positions that are not numbers: {hint}",
+                    part.name
+                )));
+            }
+            let mut dropped = Vec::new();
+            if g.normals.as_ref().is_some_and(|v| !all(v)) {
+                g.normals = None;
+                dropped.push("normals");
+            }
+            if g.tangents.as_ref().is_some_and(|v| !all(v)) {
+                g.tangents = None;
+                dropped.push("tangents");
+            }
+            if g.uv0.as_ref().is_some_and(|v| !all(v)) {
+                g.uv0 = None;
+                dropped.push("UVs");
+            }
+            if g.uv1.as_ref().is_some_and(|v| !all(v)) {
+                g.uv1 = None;
+                dropped.push("second UVs");
+            }
+            if !dropped.is_empty() {
+                self.warnings.push(format!(
+                    "part `{}`: {} that are not numbers are left out: {hint}",
+                    part.name,
+                    dropped.join(", ")
+                ));
+            }
+        }
+        for joint in &self.joints {
+            if !all(&[joint.local]) || !all(&[joint.inverse_bind]) {
+                return Err(Error::InvalidArgument(format!(
+                    "joint `{}`: a transform that is not made of numbers: {hint}",
+                    joint.name
+                )));
+            }
+        }
+        for material in &mut self.materials {
+            if !all(&[material.base_color_factor]) {
+                material.base_color_factor = [1.0; 4];
+            }
+        }
+        let warnings = &mut self.warnings;
+        self.clips.retain(|clip| {
+            let good = clip
+                .tracks
+                .iter()
+                .all(|t| all(&t.rotations) && all(&t.translations) && all(&t.scales));
+            if !good {
+                warnings.push(format!(
+                    "animation `{}`: keys that are not numbers; skipped: {hint}",
+                    clip.name
+                ));
+            }
+            good
+        });
+        Ok(self)
+    }
+
     /// Checks the internal consistency of the scene (indices in range), as
     /// readers of untrusted files must guarantee.
     pub fn validate(&self) -> Result<()> {
@@ -314,7 +439,7 @@ impl Scene {
 pub enum ModelFormat {
     /// Binary glTF 2.0.
     Glb,
-    /// glTF 2.0 with JSON (read only).
+    /// glTF 2.0 with JSON; written with its data inside the file.
     Gltf,
     /// Binary FBX 7.4 (reads binary and ASCII).
     Fbx,
@@ -452,7 +577,8 @@ pub fn write_with_textures(
         }]
     };
     Ok(match format {
-        ModelFormat::Glb | ModelFormat::Gltf => main(crate::export::gltf::write_glb(scene)?),
+        ModelFormat::Glb => main(crate::export::gltf::write_glb(scene)?),
+        ModelFormat::Gltf => main(crate::export::gltf::write_gltf(scene)?),
         ModelFormat::Fbx => main(fbx::write(scene)?),
         ModelFormat::Obj => obj::write(scene, stem, textures)?,
         ModelFormat::Usdz => main(usd::write_usdz(scene)?),
@@ -476,8 +602,21 @@ pub fn to_bytes(scene: &Scene, format: ModelFormat) -> Result<Vec<u8>> {
 }
 
 /// Writes a scene to `path` (format from the extension, or `format`), with
-/// the side files next to it. Returns the paths written.
+/// the side files next to it. Returns the paths written. A path with the
+/// extension of another model format is refused: other programs would read
+/// the file as that format.
 pub fn write_file(scene: &Scene, path: &Path, format: Option<ModelFormat>) -> Result<Vec<PathBuf>> {
+    if let (Some(format), Some(named)) = (format, ModelFormat::from_path(path))
+        && format != named
+        // `.usd` holds either kind of USD.
+        && !(named == ModelFormat::Usd && matches!(format, ModelFormat::Usda | ModelFormat::Usdc))
+    {
+        return Err(Error::InvalidArgument(format!(
+            "{}: the extension is .{named}, the format {format}; name the file .{format} or \
+             choose the other format",
+            path.display()
+        )));
+    }
     let format = format
         .or_else(|| ModelFormat::from_path(path))
         .ok_or_else(|| {
@@ -646,7 +785,7 @@ impl SideFiles {
         Ok(SceneImage {
             name,
             mime_type: mime_type.into(),
-            bytes,
+            bytes: bytes.into(),
         })
     }
 }
@@ -700,6 +839,40 @@ pub fn file_name(name: &str) -> String {
     }
 }
 
+/// Makes names unique: the first of equal names stays, the next become
+/// `numbered(name, 1)`, `numbered(name, 2)`…, passing over every name that is
+/// `reserved`, given to another or in the list itself. Names are equal when
+/// their `key` is.
+pub(crate) fn unique_among(
+    names: Vec<String>,
+    reserved: &[&str],
+    key: impl Fn(&str) -> String,
+    numbered: impl Fn(&str, usize) -> String,
+) -> Vec<String> {
+    let wanted: HashSet<String> = names.iter().map(|n| key(n)).collect();
+    let mut taken: HashSet<String> = reserved.iter().map(|n| key(n)).collect();
+    // Where the numbers of a name go on, so that many equal names take
+    // linear time.
+    let mut next: HashMap<String, usize> = HashMap::new();
+    names
+        .into_iter()
+        .map(|name| {
+            if taken.insert(key(&name)) {
+                return name;
+            }
+            let n = next.entry(key(&name)).or_insert(0);
+            loop {
+                *n += 1;
+                let candidate = numbered(&name, *n);
+                let candidate_key = key(&candidate);
+                if !wanted.contains(&candidate_key) && taken.insert(candidate_key) {
+                    return candidate;
+                }
+            }
+        })
+        .collect()
+}
+
 /// Images of the materials of a scene, each once, with unique file names
 /// `prefix/name.ext`: `(material, role) → file`, and the files.
 pub(crate) struct ImageFiles {
@@ -709,34 +882,44 @@ pub(crate) struct ImageFiles {
 
 impl ImageFiles {
     pub fn new(scene: &Scene, prefix: &str) -> Self {
-        let mut files: Vec<WrittenFile> = Vec::new();
         let mut names = HashMap::new();
-        let mut used: HashMap<String, usize> = HashMap::new();
-        for material in &scene.materials {
-            for image in [&material.base_color, &material.normal, &material.specular]
-                .into_iter()
-                .flatten()
-            {
-                let key = image.key();
-                if names.contains_key(&key) {
-                    continue;
-                }
-                let base = file_name(if image.name.is_empty() {
-                    "texture"
-                } else {
-                    &image.name
-                });
-                let n = used.entry(base.to_ascii_lowercase()).or_insert(0);
-                *n += 1;
-                let stem = if *n == 1 { base } else { format!("{base}_{n}") };
-                let name = format!("{prefix}{stem}.{}", image.extension());
-                names.insert(key, name.clone());
-                files.push(WrittenFile {
-                    name,
-                    bytes: image.bytes.clone(),
-                });
+        let mut images: Vec<&SceneImage> = Vec::new();
+        for image in scene
+            .materials
+            .iter()
+            .flat_map(|m| [&m.base_color, &m.normal, &m.specular])
+            .flatten()
+        {
+            if names.insert(image.key(), String::new()).is_none() {
+                images.push(image);
             }
         }
+        let wanted: Vec<String> = images
+            .iter()
+            .map(|image| match image.name.as_str() {
+                "" => "texture".to_owned(),
+                name => file_name(name),
+            })
+            .collect();
+        // Windows and macOS do not tell `Brick.png` from `brick.png`.
+        let stems = unique_among(
+            wanted,
+            &[],
+            |s| s.to_ascii_lowercase(),
+            |s, n| format!("{s}_{}", n + 1),
+        );
+        let files = images
+            .into_iter()
+            .zip(stems)
+            .map(|(image, stem)| {
+                let name = format!("{prefix}{stem}.{}", image.extension());
+                names.insert(image.key(), name.clone());
+                WrittenFile {
+                    name,
+                    bytes: image.bytes.to_vec(),
+                }
+            })
+            .collect();
         Self { files, names }
     }
 

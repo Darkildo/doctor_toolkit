@@ -10,15 +10,19 @@ use serde::Deserialize;
 pub use doctor_toolkit::bridge::EDITOR;
 use doctor_toolkit::bridge::{Reply, Request};
 
-use crate::state::{ToolError, ToolResult, Toolkit, fail};
+#[cfg(unix)]
+use crate::state::ToolError;
+use crate::state::{ToolResult, Toolkit, fail};
 use crate::tools::Output;
 
 /// How long the user may take to allow a write in the editor.
+#[cfg(unix)]
 const ASK_TIMEOUT: Duration = Duration::from_secs(180);
 /// How long the editor may take to answer anything else (one frame or a few).
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Who asks, as the editor shows it.
+#[cfg(unix)]
 const CLIENT: &str = "an AI client (doctor-toolkit mcp)";
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -94,20 +98,19 @@ pub fn editor_show_object(kit: &Toolkit, p: EditorShowObjectParams) -> ToolResul
     answer(ask(kit, &request, TIMEOUT)?)
 }
 
-/// The editor's workspace, lent for one write; given back when dropped
-/// through [`Lent::give_back`].
+/// The editor's workspace, lent for one write. Dropped — the write is done,
+/// or failed — it goes back: the editor takes its workspace and reads it
+/// again. Release the workspace's lock first.
 pub struct Lent {
     #[cfg(unix)]
     client: doctor_toolkit::bridge::Client,
 }
 
-impl Lent {
-    /// The write is done: the editor takes its workspace back and reads it again.
-    pub fn give_back(self) {
+impl Drop for Lent {
+    fn drop(&mut self) {
         #[cfg(unix)]
         {
-            let mut client = self.client;
-            let _ = client.request(&Request::Return, TIMEOUT);
+            let _ = self.client.request(&Request::Return, TIMEOUT);
         }
     }
 }

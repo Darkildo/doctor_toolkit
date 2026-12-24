@@ -65,9 +65,13 @@ static const DoctorClass echo_class = {
     sizeof(DoctorClass), "DoctorCEcho", sizeof(Echo), 0, echo_attribute, 0, echo_message, 0,
 };
 
+/* The platform checks the version of the interface before it calls the mod. */
+DOCTOR_EXPORT_ABI
+
 int doctor_mod_init(const DoctorApi *platform) {
     int result;
-    if (!platform || platform->abi != DOCTOR_ABI_VERSION || platform->size < sizeof(DoctorApi))
+    /* The mod calls only functions of the first platform. */
+    if (!platform || platform->abi != DOCTOR_ABI_VERSION || platform->size < DOCTOR_API_SIZE_V1)
         return DOCTOR_ERR_STATE;
     api = platform;
     if ((result = api->register_class(&echo_class)) != DOCTOR_OK)

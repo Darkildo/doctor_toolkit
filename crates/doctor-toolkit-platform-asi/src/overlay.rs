@@ -54,8 +54,17 @@ static LISTENERS: Mutex<Listeners> = Mutex::new(Listeners(Vec::new()));
 /// Some listener is shown: the frame does anything at all.
 static SHOWN: AtomicBool = AtomicBool::new(false);
 static HOOKED: AtomicBool = AtomicBool::new(false);
-/// The overlay gave up (no state block): it stays off.
+/// The device made no state block: the overlay is off until the next try.
 static FAILED: AtomicBool = AtomicBool::new(false);
+/// `GetTickCount` of the last failure.
+static FAILED_AT: AtomicU32 = AtomicU32::new(0);
+/// How long after a failure the overlay tries again (a `Reset` of the
+/// device ends the wait).
+const RETRY_MS: u32 = 5000;
+/// The thread that is calling the listeners now; 0: none.
+static CALLING: AtomicU32 = AtomicU32::new(0);
+/// How long [`unlisten`] waits for the call that is running.
+const UNLISTEN_MS: u32 = 1000;
 static FRAME: AtomicU32 = AtomicU32::new(0);
 
 /// The state block of the platform; made on the thread of the frames.
@@ -174,8 +183,31 @@ fn install() -> i32 {
     abi::OK
 }
 
+/// Whether the overlay waits after a failure.
+fn waiting(now: u32) -> bool {
+    FAILED.load(Ordering::Relaxed) && now.wrapping_sub(FAILED_AT.load(Ordering::Relaxed)) < RETRY_MS
+}
+
+/// The mark of the thread that calls the listeners; gone when dropped.
+struct Calling;
+
+impl Calling {
+    fn begin() -> Self {
+        // SAFETY: a plain Win32 call.
+        CALLING.store(unsafe { win::GetCurrentThreadId() }, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for Calling {
+    fn drop(&mut self) {
+        CALLING.store(0, Ordering::SeqCst);
+    }
+}
+
 extern "C" fn dispatch() {
-    if !SHOWN.load(Ordering::Relaxed) || FAILED.load(Ordering::Relaxed) {
+    // SAFETY: a plain Win32 call.
+    if !SHOWN.load(Ordering::Relaxed) || waiting(unsafe { win::GetTickCount() }) {
         return;
     }
     let _ = std::panic::catch_unwind(|| {
@@ -189,6 +221,12 @@ extern "C" fn dispatch() {
         if lost != 0 || device.is_null() {
             return;
         }
+        let Ok(mut block) = BLOCK.lock() else {
+            return;
+        };
+        // Before the list is read: a listener taken off after that is waited
+        // for by `unlisten`.
+        let _calling = Calling::begin();
         let listeners: Vec<(OverlayFn, *mut c_void)> = match LISTENERS.lock() {
             Ok(l) => {
                 l.0.iter()
@@ -201,9 +239,6 @@ extern "C" fn dispatch() {
         if listeners.is_empty() {
             return;
         }
-        let Ok(mut block) = BLOCK.lock() else {
-            return;
-        };
         // SAFETY: the game's device on the thread that draws with it.
         unsafe { draw(device, &mut block.0, &listeners) };
     });
@@ -228,11 +263,17 @@ unsafe fn draw(device: Object, block: &mut Object, listeners: &[(OverlayFn, *mut
             }
             if made < 0 || block.is_null() {
                 *block = std::ptr::null_mut();
-                FAILED.store(true, Ordering::Relaxed);
-                crate::log(&format!(
-                    "overlay: the device made no state block ({made:#010x}); the overlay is off"
-                ));
+                FAILED_AT.store(win::GetTickCount(), Ordering::Relaxed);
+                if !FAILED.swap(true, Ordering::Relaxed) {
+                    crate::log(&format!(
+                        "overlay: the device made no state block ({made:#010x}); trying again every {} s",
+                        RETRY_MS / 1000
+                    ));
+                }
                 return;
+            }
+            if FAILED.swap(false, Ordering::Relaxed) {
+                crate::log("overlay: the state block is made, the overlay is on again");
             }
         }
         let mut back: Object = std::ptr::null_mut();
@@ -312,6 +353,13 @@ pub fn device_lost() {
     }
 }
 
+/// After `Reset`: what failed before may work now.
+pub fn device_reset() {
+    // SAFETY: a plain Win32 call.
+    let now = unsafe { win::GetTickCount() };
+    FAILED_AT.store(now.wrapping_sub(RETRY_MS), Ordering::Relaxed);
+}
+
 // --- The functions of the table ---------------------------------------------------
 
 pub fn listen(f: OverlayFn, user: *mut c_void, order: i32) -> i32 {
@@ -347,6 +395,8 @@ pub fn listen(f: OverlayFn, user: *mut c_void, order: i32) -> i32 {
     id
 }
 
+/// Shows or hides. While the platform cannot draw at all, showing answers
+/// `ERR_ENGINE`: the listener is shown and gets its frames once it can.
 pub fn show(id: i32, on: u32) -> i32 {
     let Ok(mut list) = LISTENERS.lock() else {
         return abi::ERR_ENGINE;
@@ -356,9 +406,16 @@ pub fn show(id: i32, on: u32) -> i32 {
     };
     l.shown = on != 0;
     update_shown(&list);
+    if on != 0 && FAILED.load(Ordering::Relaxed) {
+        return abi::ERR_ENGINE;
+    }
     abi::OK
 }
 
+/// Ends a subscription and waits for the call that may be running on the
+/// other thread, so that the mod can free what `user` points to. A mod that
+/// keeps the frame from ending (it holds a lock its listener waits for) gets
+/// `ERR_STATE`: the subscription is over, its last call is not.
 pub fn unlisten(id: i32) -> i32 {
     let Ok(mut list) = LISTENERS.lock() else {
         return abi::ERR_ENGINE;
@@ -369,5 +426,92 @@ pub fn unlisten(id: i32) -> i32 {
         return abi::ERR_ARGUMENT;
     }
     update_shown(&list);
-    abi::OK
+    drop(list);
+    // SAFETY: plain Win32 calls.
+    unsafe {
+        let me = win::GetCurrentThreadId();
+        let since = win::GetTickCount();
+        loop {
+            let calling = CALLING.load(Ordering::SeqCst);
+            if calling == 0 || calling == me {
+                return abi::OK;
+            }
+            if win::GetTickCount().wrapping_sub(since) > UNLISTEN_MS {
+                crate::log(&format!(
+                    "overlay_unlisten({id}): the last call still runs after {UNLISTEN_MS} ms; does the mod hold a lock its listener takes?"
+                ));
+                return abi::ERR_STATE;
+            }
+            win::Sleep(1);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+    use std::time::Duration;
+
+    static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    unsafe extern "C" fn slow(_: *mut c_void, _: *const Overlay) {
+        std::thread::sleep(Duration::from_millis(150));
+        CALLS.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn add(id: i32) {
+        LISTENERS.lock().unwrap().0.push(Listener {
+            id,
+            f: slow,
+            user: std::ptr::null_mut(),
+            order: 0,
+            shown: true,
+        });
+    }
+
+    /// The frame as `dispatch` calls the listeners, without a device.
+    fn frame() {
+        let _calling = Calling::begin();
+        let listeners: Vec<OverlayFn> = LISTENERS.lock().unwrap().0.iter().map(|l| l.f).collect();
+        for f in listeners {
+            // SAFETY: the function above, which looks at nothing.
+            unsafe { f(std::ptr::null_mut(), std::ptr::null()) };
+        }
+    }
+
+    #[test]
+    fn unlisten_waits_for_the_call_on_the_other_thread() {
+        add(1);
+        let drawing = std::thread::spawn(frame);
+        while CALLING.load(Ordering::SeqCst) == 0 {
+            std::thread::yield_now();
+        }
+        std::thread::sleep(Duration::from_millis(30));
+        assert_eq!(CALLS.load(Ordering::SeqCst), 0, "the call is running");
+        assert_eq!(unlisten(1), abi::OK);
+        assert_eq!(CALLS.load(Ordering::SeqCst), 1, "the call is over");
+        drawing.join().unwrap();
+        assert_eq!(unlisten(1), abi::ERR_ARGUMENT);
+
+        // From inside the call itself it does not wait.
+        add(2);
+        let calling = Calling::begin();
+        assert_eq!(unlisten(2), abi::OK);
+        drop(calling);
+    }
+
+    #[test]
+    fn a_failure_is_tried_again_later_or_after_a_reset() {
+        FAILED_AT.store(10_000, Ordering::Relaxed);
+        assert!(!waiting(10_001));
+        FAILED.store(true, Ordering::Relaxed);
+        assert!(waiting(10_001));
+        assert!(waiting(10_000 + RETRY_MS - 1));
+        assert!(!waiting(10_000 + RETRY_MS));
+        device_reset();
+        // SAFETY: a plain Win32 call.
+        assert!(!waiting(unsafe { win::GetTickCount() }));
+        FAILED.store(false, Ordering::Relaxed);
+    }
 }

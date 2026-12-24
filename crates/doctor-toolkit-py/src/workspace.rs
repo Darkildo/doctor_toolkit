@@ -1,12 +1,13 @@
 //! `Workspace`: edits kept on disk with history, applied to the game on demand.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::mods::{self, ModInfo, Preview};
 use doctor_toolkit::resource::lh2;
+use doctor_toolkit::workspace::lock::WorkspaceLock;
 use doctor_toolkit::workspace::{
     self as ws, ApplyOptions, ApplyReport, ChangeState, ResourceEdit, ResourceKey, SemanticDiff,
     StorageChoice, StreamAction, StreamState,
@@ -30,6 +31,18 @@ pub struct Workspace {
     ws: ws::Workspace,
 }
 
+/// Takes the lock of the workspace in `dir` for a script, as the editor, the
+/// command line and the MCP server take it: one program writes a workspace
+/// at a time.
+pub fn acquire(dir: &Path) -> doctor_toolkit::Result<WorkspaceLock> {
+    WorkspaceLock::acquire(dir, "a Python script")
+}
+
+/// [`acquire`] for a workspace that is open already; it is read again.
+pub fn lock_open(workspace: &mut ws::Workspace) -> doctor_toolkit::Result<WorkspaceLock> {
+    WorkspaceLock::of(workspace, "a Python script")
+}
+
 impl Workspace {
     pub fn new(game: Arc<GameInstance>, ws: ws::Workspace) -> Self {
         Self { game, ws }
@@ -37,6 +50,14 @@ impl Workspace {
 
     pub fn inner(&self) -> &ws::Workspace {
         &self.ws
+    }
+
+    /// The lock of the workspace for one operation: refused while the editor
+    /// or another program has it open for writing. What another program wrote
+    /// since this one read the workspace is told by the operation itself
+    /// (`reload`).
+    fn lock(&self) -> PyResult<WorkspaceLock> {
+        acquire(self.ws.dir()).py()
     }
 
     pub fn game(&self) -> &Arc<GameInstance> {
@@ -320,6 +341,7 @@ impl Workspace {
         label: Option<&str>,
         storage: &str,
     ) -> PyResult<bool> {
+        let _lock = self.lock()?;
         let key = key_of(key)?;
         let storage = storage_choice(storage)?;
         let label = label.map_or_else(|| format!("Replace {key}"), str::to_owned);
@@ -338,6 +360,7 @@ impl Workspace {
         label: Option<&str>,
         storage: &str,
     ) -> PyResult<usize> {
+        let _lock = self.lock()?;
         let storage = storage_choice(storage)?;
         let mut by_stream: BTreeMap<String, Vec<(ResourceKey, Vec<u8>, StorageChoice)>> =
             BTreeMap::new();
@@ -369,6 +392,7 @@ impl Workspace {
         key: &Bound<'_, PyAny>,
         image: Vec<u8>,
     ) -> PyResult<Texture> {
+        let _lock = self.lock()?;
         let key = key_of(key)?;
         let (loc, index) = Loc::locate(&self.game, &key)?;
         let pair = formats::pair(&loc, index)?;
@@ -394,7 +418,11 @@ impl Workspace {
     /// (SimGroup, metamodel) to point at the new set. Records one undoable
     /// operation unless `dry_run`. Returns the summary: parts, records,
     /// skeleton and bones mapped, materials, added resources, warnings.
-    #[pyo3(signature = (key, path, new_name = None, retarget = Vec::new(), dry_run = false))]
+    /// `states` chooses the states of a metamodel that get the model:
+    /// `"intact"` (the default when a model is replaced), `"all"` or state
+    /// names separated by commas; the summary lists them (`states`).
+    #[pyo3(signature = (key, path, new_name = None, retarget = Vec::new(), dry_run = false, states = None))]
+    #[allow(clippy::too_many_arguments)]
     fn import_model<'py>(
         &mut self,
         py: Python<'py>,
@@ -403,8 +431,11 @@ impl Workspace {
         new_name: Option<String>,
         retarget: Vec<usize>,
         dry_run: bool,
+        states: Option<String>,
     ) -> PyResult<Bound<'py, PyAny>> {
         use doctor_toolkit::import::model;
+        let states = doctor_toolkit::import::states::StateChoice::parse(states.as_deref()).py()?;
+        let _lock = (!dry_run).then(|| self.lock()).transpose()?;
         let key = key_of(key)?;
         let (loc, index) = Loc::locate(&self.game, &key)?;
         let stream_index = loc.stream_index;
@@ -432,6 +463,7 @@ impl Workspace {
                         collision: None,
                         this_stream_only: false,
                         keep_copies: Vec::new(),
+                        states,
                     },
                 )?;
                 if !dry_run {
@@ -508,6 +540,7 @@ impl Workspace {
             ClipTarget, ImportOptions, import_clip, read_animations,
         };
         use doctor_toolkit::resource::anim_encode::EncodeOptions;
+        let _lock = (!dry_run).then(|| self.lock()).transpose()?;
         let key = key_of(key)?;
         let data = self.current(py, &key)?;
         let (loc, index) = Loc::locate(&self.game, &key)?;
@@ -586,6 +619,7 @@ impl Workspace {
     ) -> PyResult<bool> {
         use doctor_toolkit::resource::anim::{AnimBank, ClipEvent};
         use doctor_toolkit::resource::anim_image::BankImage;
+        let _lock = self.lock()?;
         let key = key_of(key)?;
         let json = py
             .import("json")?
@@ -627,6 +661,7 @@ impl Workspace {
     ) -> PyResult<bool> {
         use doctor_toolkit::resource::anim_graph::{AnimGraph, GraphJson, Severity};
         use doctor_toolkit::resource::anim_image::BankImage;
+        let _lock = self.lock()?;
         let key = key_of(key)?;
         let json = py
             .import("json")?
@@ -683,6 +718,7 @@ impl Workspace {
         table: PyRef<'_, StringTable>,
         key: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<bool> {
+        let _lock = self.lock()?;
         let key = match (key, &table.key) {
             (Some(key), _) => key_of(key)?,
             (None, Some(key)) => util::parse_key(key)?,
@@ -709,6 +745,7 @@ impl Workspace {
         strings: BTreeMap<u32, String>,
         language: Option<usize>,
     ) -> PyResult<bool> {
+        let _lock = self.lock()?;
         let key = key_of(key)?;
         let mut table = lh2::StringTable::parse(&self.current(py, &key)?).py()?;
         let columns = table.strings.len();
@@ -739,6 +776,7 @@ impl Workspace {
     /// undoable operation; the game is not touched until `apply`. Returns
     /// whether anything changed.
     fn revert(&mut self, keys: Vec<String>) -> PyResult<bool> {
+        let _lock = self.lock()?;
         let keys = match_keys(&self.ws, Some(keys))?.unwrap_or_default();
         let label = format!("Revert {} change(s)", keys.len());
         self.ws.revert(&keys, &label).py()
@@ -769,6 +807,7 @@ impl Workspace {
         data: Vec<u8>,
         label: Option<&str>,
     ) -> PyResult<()> {
+        let _lock = self.lock()?;
         let key: ws::FileKey = key.parse().py()?;
         let label = label.map_or_else(|| format!("Replace {key}"), str::to_owned);
         let (game, workspace) = (&self.game, &mut self.ws);
@@ -786,6 +825,7 @@ impl Workspace {
         use doctor_toolkit::resource::audio_encode::{
             encode_like, encode_snu_like, replace_sbk_sound,
         };
+        let _lock = self.lock()?;
         let pcm = py
             .detach(|| doctor_toolkit::resource::video::import::read_audio_file(&path))
             .py()?;
@@ -829,6 +869,7 @@ impl Workspace {
 
     /// Removes the changes of files outside the streams (`viv:…`, `file:…`).
     fn revert_files(&mut self, keys: Vec<String>) -> PyResult<bool> {
+        let _lock = self.lock()?;
         let keys = keys
             .iter()
             .map(|k| k.parse::<ws::FileKey>())
@@ -840,6 +881,7 @@ impl Workspace {
 
     /// Removes every change as one undoable operation.
     fn revert_all(&mut self) -> PyResult<bool> {
+        let _lock = self.lock()?;
         self.ws.revert_all().py()
     }
 
@@ -885,6 +927,7 @@ impl Workspace {
         keep: Option<Vec<String>>,
         take_base: Option<Vec<String>>,
     ) -> PyResult<Bound<'py, PyDict>> {
+        let _lock = self.lock()?;
         let only = match_keys(&self.ws, only)?;
         let keep = match_keys(&self.ws, keep)?.unwrap_or_default();
         let take_base = match_keys(&self.ws, take_base)?.unwrap_or_default();
@@ -944,11 +987,13 @@ impl Workspace {
 
     /// Undoes the last operation; returns its label, or `None` when there is nothing to undo.
     fn undo(&mut self) -> PyResult<Option<String>> {
+        let _lock = self.lock()?;
         self.ws.undo().py()
     }
 
     /// Redoes the last undone operation; returns its label, or `None`.
     fn redo(&mut self) -> PyResult<Option<String>> {
+        let _lock = self.lock()?;
         self.ws.redo().py()
     }
 
@@ -1104,6 +1149,7 @@ impl Workspace {
         streams: Option<Vec<String>>,
         force: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
+        let _lock = self.lock()?;
         let game = &self.game;
         let workspace = &mut self.ws;
         let options = ApplyOptions { force, streams };
@@ -1116,6 +1162,7 @@ impl Workspace {
     /// restored with `force`.
     #[pyo3(signature = (force = false))]
     fn unapply<'py>(&mut self, py: Python<'py>, force: bool) -> PyResult<Bound<'py, PyDict>> {
+        let _lock = self.lock()?;
         let game = &self.game;
         let workspace = &mut self.ws;
         let report = py.detach(|| workspace.unapply(game, force)).py()?;

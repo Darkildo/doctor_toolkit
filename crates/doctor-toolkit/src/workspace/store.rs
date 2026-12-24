@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,9 @@ use crate::{Error, Result};
 
 /// SHA-256 of no data.
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+/// A temporary file of a workspace this old is no write under way.
+pub(super) const LEFTOVER_AGE: std::time::Duration = std::time::Duration::from_secs(3600);
 
 /// A piece of data stored in the workspace, named by its SHA-256.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -80,12 +83,26 @@ impl PayloadStore {
     /// Writes the data kept in memory to the directory; afterwards the store
     /// writes directly.
     pub fn flush(&mut self) -> Result<()> {
-        let Some(staged) = self.staged.take() else {
-            return Ok(());
-        };
-        let staged = std::mem::take(&mut *staged.lock().unwrap_or_else(|e| e.into_inner()));
-        for data in staged.values() {
-            self.put(data)?;
+        if let Some(staged) = self.staged_map() {
+            for (sha256, data) in staged.iter() {
+                self.write(sha256, data)?;
+            }
+        }
+        // Only now: after a failure the data is still in memory.
+        self.staged = None;
+        Ok(())
+    }
+
+    /// Writes the file of `sha256` unless it is there with this data: a
+    /// damaged one is written again.
+    fn write(&self, sha256: &str, data: &[u8]) -> Result<()> {
+        let path = self.path(sha256);
+        let stored = fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() == data.len() as u64)
+            && fs::read(&path).is_ok_and(|on_disk| on_disk == data);
+        if !stored {
+            let parent = path.parent().expect("payload paths have a parent");
+            fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
+            crate::atomic::write(&path, data)?;
         }
         Ok(())
     }
@@ -111,12 +128,7 @@ impl PayloadStore {
                 .or_insert_with(|| data.to_vec());
             return Ok(blob);
         }
-        let path = self.path(&blob.sha256);
-        if !path.is_file() {
-            let parent = path.parent().expect("payload paths have a parent");
-            fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
-            crate::atomic::write(&path, data)?;
-        }
+        self.write(&blob.sha256, data)?;
         Ok(blob)
     }
 
@@ -157,7 +169,20 @@ impl PayloadStore {
         Ok(data)
     }
 
-    /// Removes every payload whose hash is not in `keep`. Returns how many were removed.
+    /// Bytes the stored payloads take.
+    pub fn size(&self) -> u64 {
+        if let Some(staged) = self.staged_map() {
+            return staged.values().map(|d| d.len() as u64).sum();
+        }
+        let files = |dir: &Path| fs::read_dir(dir).into_iter().flatten().flatten();
+        files(&self.dir)
+            .flat_map(|prefix| files(&prefix.path()).collect::<Vec<_>>())
+            .filter_map(|file| Some(file.metadata().ok()?.len()))
+            .sum()
+    }
+
+    /// Removes every payload whose hash is not in `keep`, and what writes
+    /// that were killed left. Returns how many payloads were removed.
     pub fn retain(&self, keep: &std::collections::HashSet<&str>) -> Result<usize> {
         if let Some(mut staged) = self.staged_map() {
             let before = staged.len();
@@ -181,6 +206,7 @@ impl PayloadStore {
                     removed += 1;
                 }
             }
+            crate::atomic::remove_leftovers(&prefix, LEFTOVER_AGE);
             let _ = fs::remove_dir(&prefix);
         }
         Ok(removed)
@@ -223,6 +249,38 @@ impl FileStamp {
             mtime_ns,
             file_id,
         })
+    }
+
+    /// [`Self::of_file`], remembered while the program runs: a file whose
+    /// size, time and id are as they were is not read again. For the files
+    /// a status compares each time (the backup and the file of a stream
+    /// that was put back). A file changed in the last two seconds is not
+    /// remembered: a second change could leave its time as it is.
+    pub fn of_file_cached(path: &Path) -> Result<Self> {
+        static SEEN: LazyLock<Mutex<HashMap<PathBuf, FileStamp>>> = LazyLock::new(Mutex::default);
+        let seen = || SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(stamp) = seen().get(path)
+            && stamp.quick_match(path)
+        {
+            return Ok(stamp.clone());
+        }
+        let begun = std::time::SystemTime::now();
+        let stamp = Self::of_file(path)?;
+        let settled = fs::metadata(path)
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| begun.duration_since(t).is_ok_and(|d| d.as_secs() >= 2));
+        if settled {
+            seen().insert(path.to_path_buf(), stamp.clone());
+        }
+        Ok(stamp)
+    }
+
+    /// Whether two files have the same contents ([`Self::of_file_cached`]).
+    pub fn same_files(a: &Path, b: &Path) -> Result<bool> {
+        let len = |path: &Path| fs::metadata(path).map(|m| m.len()).ok();
+        Ok(len(a).is_some()
+            && len(a) == len(b)
+            && Self::of_file_cached(a)?.same_contents(&Self::of_file_cached(b)?))
     }
 
     /// Stamp of contents without a file: no hints, always compared by hash.
@@ -315,6 +373,20 @@ mod tests {
         let empty = Blob::of(&[]);
         assert_eq!(empty.sha256, EMPTY_SHA256);
         assert_eq!(store.get(&empty).unwrap(), Vec::<u8>::new());
+    }
+
+    /// A payload damaged on the disk is mended by storing it again (A02-21).
+    #[test]
+    fn a_damaged_payload_is_written_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = PayloadStore::new(dir.path().join("payloads"));
+        let blob = store.put(b"data").unwrap();
+        for damaged in [&b"dat"[..], b"atad"] {
+            fs::write(store.path(&blob.sha256), damaged).unwrap();
+            assert!(store.get(&blob).is_err());
+            assert_eq!(store.put(b"data").unwrap(), blob);
+            assert_eq!(store.get(&blob).unwrap(), b"data");
+        }
     }
 
     #[test]

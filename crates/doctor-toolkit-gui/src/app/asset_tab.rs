@@ -176,7 +176,7 @@ impl BrowserApp {
             }
             AssetCmd::Export => {
                 if let Some(game) = self.game.clone() {
-                    self.nav.export(&game, vec![loc]);
+                    self.nav.export(&game, self.workspace_dir(), vec![loc]);
                 }
             }
             AssetCmd::ImportFile { raw } => {
@@ -244,14 +244,21 @@ impl BrowserApp {
             let doc = self.load_doc(loc, None);
             self.docs.insert(id, doc);
         }
-        let Some(mut doc) = self.docs.remove(&id) else {
+        let Some(doc) = self.docs.remove(&id) else {
             return;
         };
-        let action = ui
-            .push_id(("asset tab", id), |ui| self.asset_tab_ui(ui, id, &mut doc))
-            .inner;
-        let loc = doc.loc;
-        self.docs.entry(id).or_insert(doc);
+        let (loc, action) = self.holding(
+            doc,
+            |app, doc| {
+                let action = ui
+                    .push_id(("asset tab", id), |ui| app.asset_tab_ui(ui, id, doc))
+                    .inner;
+                (doc.loc, app.hold_conflict(doc, action))
+            },
+            |app, doc| {
+                app.docs.entry(id).or_insert(doc);
+            },
+        );
         if let Some(action) = action {
             self.doc_action(Some(loc), action);
         }
@@ -326,6 +333,9 @@ impl BrowserApp {
         for cmd in cmds {
             self.asset_cmds.push((loc, cmd));
         }
+        self.conflict_bar(ui, doc);
+        // Giving the edits up loads the views again.
+        let fill = fill.filter(|&i| i < doc.views.len());
         let mut cx = ViewContext {
             status: &mut self.status,
             links: &self.external.infos,
@@ -377,12 +387,19 @@ impl BrowserApp {
     /// Details of a resource tab: the selection of its editor, the views
     /// that do not fill the tab, the header and the references.
     pub(super) fn resource_tab_details(&mut self, ui: &mut egui::Ui, id: u64) {
-        let Some(mut doc) = self.docs.remove(&id) else {
+        let Some(doc) = self.docs.remove(&id) else {
             return;
         };
-        let action = self.resource_tab_details_ui(ui, &mut doc);
-        let loc = doc.loc;
-        self.docs.entry(id).or_insert(doc);
+        let (loc, action) = self.holding(
+            doc,
+            |app, doc| {
+                let action = app.resource_tab_details_ui(ui, doc);
+                (doc.loc, app.hold_conflict(doc, action))
+            },
+            |app, doc| {
+                app.docs.entry(id).or_insert(doc);
+            },
+        );
         if let Some(action) = action {
             self.doc_action(Some(loc), action);
         }

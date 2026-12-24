@@ -3,7 +3,6 @@
 //! import animations into banks, edit clip events and check the encoder.
 
 use std::collections::HashMap;
-use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -26,14 +25,6 @@ use doctor_toolkit::scene::{self, ModelFormat};
 use doctor_toolkit::workspace::ResourceKey;
 
 use crate::workspace_cmd::{self, EditMode};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 const TYPE_PARTSDB: u32 = doctor_toolkit::hash::sdbm(b"partsdb");
 

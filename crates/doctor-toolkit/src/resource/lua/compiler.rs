@@ -56,6 +56,21 @@ type R<T> = Result<T, CompileError>;
 /// is `sizeof(lua_Number)`: 4 for The Godfather II, 8 for stock Lua.
 pub fn compile(source: &[u8], chunk_name: &[u8], number_size: u8) -> R<Chunk> {
     let float = number_size == 4;
+    // Text files of Windows: without this the mark is an unexpected symbol, and
+    // long strings keep the `\r` of every line.
+    let source = source.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(source);
+    let mut unix = Vec::new();
+    let source = if source.windows(2).any(|w| w == b"\r\n") {
+        unix.reserve(source.len());
+        for (i, &c) in source.iter().enumerate() {
+            if c != b'\r' || source.get(i + 1) != Some(&b'\n') {
+                unix.push(c);
+            }
+        }
+        &unix
+    } else {
+        source
+    };
     let mut p = Parser {
         lex: Lexer::new(source, float),
         t: Tok::Eos,
@@ -934,5 +949,21 @@ impl Parser<'_> {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A file saved by a Windows editor is the same script.
+    #[test]
+    fn a_mark_and_windows_line_ends_change_nothing() {
+        let unix = "local a = [[one\ntwo]]\nlocal b = 'x\\\ny'\nprint(a, b) -- end\n";
+        let windows = format!("\u{feff}{}", unix.replace('\n', "\r\n"));
+        let plain = compile(unix.as_bytes(), b"=x", 4).unwrap();
+        assert_eq!(compile(windows.as_bytes(), b"=x", 4).unwrap(), plain);
+        let error = compile(b"\xEF\xBB\xBFa = 1\r\nb = = 2", b"=x", 4).unwrap_err();
+        assert_eq!(error.line, 2);
     }
 }

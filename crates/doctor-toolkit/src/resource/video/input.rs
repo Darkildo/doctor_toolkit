@@ -252,6 +252,8 @@ pub struct Vp6Frames {
     pub frames: Vec<(bool, Vec<u8>)>,
     /// The frames are stored top-down (FLV `VP6F`): the game shows them upside down.
     pub top_down: bool,
+    /// Empty frames (AVI: the picture before stays) that are not in `frames`.
+    pub repeated: usize,
 }
 
 fn frame_is_key(f: &[u8]) -> bool {
@@ -274,6 +276,7 @@ pub fn read_avi_vp6(data: &[u8]) -> Result<Vp6Frames> {
         rate: None,
         frames: Vec::new(),
         top_down: false,
+        repeated: 0,
     };
     let mut video_stream = None;
     let mut stream_no = 0u32;
@@ -290,7 +293,7 @@ pub fn read_avi_vp6(data: &[u8]) -> Result<Vp6Frames> {
                 stack.push((at + 12, body_end));
                 break;
             }
-            if id == b"strh" && size >= 36 {
+            if id == b"strh" && body_end >= at + 8 + 28 {
                 let kind = &data[at + 8..at + 12];
                 let handler = data[at + 12..at + 16].to_ascii_uppercase();
                 if kind == b"vids" {
@@ -315,9 +318,13 @@ pub fn read_avi_vp6(data: &[u8]) -> Result<Vp6Frames> {
                 let n = std::str::from_utf8(&id[..2])
                     .ok()
                     .and_then(|s| s.parse::<u32>().ok());
-                if n.is_some() && n == video_stream && size > 0 {
+                if n.is_some() && n == video_stream {
                     let f = data[at + 8..body_end].to_vec();
-                    out.frames.push((frame_is_key(&f), f));
+                    if f.is_empty() {
+                        out.repeated += 1;
+                    } else {
+                        out.frames.push((frame_is_key(&f), f));
+                    }
                 }
             }
             at = body_end + (size & 1);
@@ -343,8 +350,10 @@ pub fn read_flv_vp6(data: &[u8]) -> Result<Vp6Frames> {
         rate: None,
         frames: Vec::new(),
         top_down: true,
+        repeated: 0,
     };
     let mut crop = (0u16, 0u16);
+    let mut times = Vec::new();
     while at + 11 <= data.len() {
         let kind = data[at] & 0x1F;
         let size = u32::from_be_bytes([0, data[at + 1], data[at + 2], data[at + 3]]) as usize;
@@ -367,20 +376,112 @@ pub fn read_flv_vp6(data: &[u8]) -> Result<Vp6Frames> {
                 out.height = h.display_rows as u16 * 16;
             }
             out.frames.push((frame_is_key(&f), f));
+            // Milliseconds: 24 bits, then the highest byte.
+            times.push(u32::from_be_bytes([
+                data[at + 7],
+                data[at + 4],
+                data[at + 5],
+                data[at + 6],
+            ]));
         }
         at += 11 + size + 4;
     }
     if out.frames.is_empty() {
         return Err(bad(0, "no VP6 video frames"));
     }
+    out.rate = rate_of_times(&times);
     out.width = out.width.saturating_sub(crop.0);
     out.height = out.height.saturating_sub(crop.1);
     Ok(out)
 }
 
+/// Frames per second of frames shown at `times` (milliseconds, rounded).
+fn rate_of_times(times: &[u32]) -> Option<(u32, u32)> {
+    let (first, last) = (*times.first()?, *times.last()?);
+    let span = f64::from(last.checked_sub(first).filter(|&s| s > 0)?);
+    let steps = (times.len() - 1) as f64;
+    let usual = [
+        (24, 1),
+        (24000, 1001),
+        (25, 1),
+        (30, 1),
+        (30000, 1001),
+        (12, 1),
+        (15, 1),
+        (50, 1),
+        (60, 1),
+        (60000, 1001),
+    ];
+    // Both ends are rounded to a millisecond.
+    usual
+        .into_iter()
+        .map(|(n, d)| {
+            (
+                (steps * 1000.0 * f64::from(d) / f64::from(n) - span).abs(),
+                (n, d),
+            )
+        })
+        .filter(|(off, _)| *off <= 1.0)
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, rate)| rate)
+        .or_else(|| {
+            let fps = steps * 1000.0 / span;
+            (1.0..=240.0)
+                .contains(&fps)
+                .then(|| ((fps * 1000.0).round() as u32, 1000))
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn frame_times_give_the_rate() {
+        let times = |fps: f64, n: u32| -> Vec<u32> {
+            (0..n)
+                .map(|i| (f64::from(i) * 1000.0 / fps).round() as u32)
+                .collect()
+        };
+        assert_eq!(rate_of_times(&times(24.0, 100)), Some((24, 1)));
+        assert_eq!(rate_of_times(&times(25.0, 100)), Some((25, 1)));
+        assert_eq!(
+            rate_of_times(&times(30000.0 / 1001.0, 5000)),
+            Some((30000, 1001))
+        );
+        assert_eq!(rate_of_times(&times(10.0, 100)), Some((10000, 1000)));
+        assert_eq!(rate_of_times(&[5]), None);
+        assert_eq!(rate_of_times(&[5, 5]), None);
+        assert_eq!(rate_of_times(&[9, 5]), None);
+    }
+
+    fn chunk(id: &[u8], body: &[u8]) -> Vec<u8> {
+        let mut out = id.to_vec();
+        out.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        out.extend_from_slice(body);
+        out
+    }
+
+    /// A cut file is an error, and empty frames are counted.
+    #[test]
+    fn damaged_avi_and_repeated_frames() {
+        let mut strh = b"vidsVP62".to_vec();
+        strh.resize(48, 0);
+        strh[20..24].copy_from_slice(&1u32.to_le_bytes());
+        strh[24..28].copy_from_slice(&25u32.to_le_bytes());
+        let mut body = b"AVI ".to_vec();
+        body.extend(chunk(b"strh", &strh));
+        body.extend(chunk(b"00dc", &[1, 2]));
+        body.extend(chunk(b"00dc", &[]));
+        body.extend(chunk(b"00dc", &[0x81, 2]));
+        let avi = chunk(b"RIFF", &body);
+        let frames = read_avi_vp6(&avi).unwrap();
+        assert_eq!((frames.frames.len(), frames.repeated), (2, 1));
+        assert_eq!(frames.rate, Some((25, 1)));
+        for n in 0..avi.len() {
+            let _ = read_avi_vp6(&avi[..n]);
+        }
+    }
 
     #[test]
     fn y4m_round_trip() {

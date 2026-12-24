@@ -2,13 +2,15 @@
 //! few), Hello first.
 
 use std::net::{Ipv4Addr, SocketAddrV4, TcpListener, TcpStream};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::mpsc::sync_channel;
+use std::sync::mpsc::{RecvTimeoutError, sync_channel};
 use std::time::{Duration, Instant};
 
 use doctor_toolkit_live::config::Config;
 use doctor_toolkit_live::{
-    ErrorCode, Hello, PROTOCOL_VERSION, Request, Response, kind, read_frame, supported,
+    Claim, ErrorCode, Hello, PROTOCOL_VERSION, Request, Response, kind, read_first_frame,
+    read_frame, supported,
 };
 
 use crate::{Job, MODULE_VERSION, edition_state, frames, log, snapshot, submit};
@@ -19,6 +21,11 @@ const MAX_CLIENTS: u32 = 4;
 /// frames a second under software rendering, and a loading screen can hold
 /// the loop longer.
 const MAIN_THREAD_WAIT: Duration = Duration::from_secs(20);
+/// How long a request the main thread has begun may still take.
+const ANSWER_WAIT: Duration = Duration::from_secs(3);
+/// How long a new connection may take to say Hello: silent ones would hold
+/// every place there is.
+const HELLO_WAIT: Duration = Duration::from_secs(5);
 
 static CLIENTS: AtomicU32 = AtomicU32::new(0);
 
@@ -55,7 +62,13 @@ fn serve(mut stream: TcpStream, config: &Config) {
     let _ = stream.set_nodelay(true);
     let mut greeted = false;
     loop {
-        let Ok((header, payload)) = read_frame(&mut stream) else {
+        // Until the token is known, neither time nor memory is given away.
+        let frame = if greeted {
+            read_frame(&mut stream)
+        } else {
+            read_first_frame(&stream, HELLO_WAIT)
+        };
+        let Ok((header, payload)) = frame else {
             return;
         };
         if !supported(header.version) {
@@ -99,7 +112,10 @@ fn serve(mut stream: TcpStream, config: &Config) {
                 }
             }
             Ok(_) if !greeted => Response::error(ErrorCode::Denied, "send Hello first"),
-            Ok(request) => answer(request, config, header.version),
+            Ok(request) => match answer(request, config, header.version, &stream) {
+                Some(r) => r,
+                None => return,
+            },
         };
         let kind = if header.kind == 0 {
             kind::HELLO
@@ -117,71 +133,117 @@ fn serve(mut stream: TcpStream, config: &Config) {
     }
 }
 
-fn answer(request: Request, config: &Config, version: u16) -> Response {
+/// Whether the client closed its side (it gave up waiting).
+fn hung_up(stream: &TcpStream) -> bool {
+    if stream.set_nonblocking(true).is_err() {
+        return true;
+    }
+    let gone = match stream.peek(&mut [0u8; 1]) {
+        Ok(n) => n == 0,
+        Err(e) => e.kind() != std::io::ErrorKind::WouldBlock,
+    };
+    stream.set_nonblocking(false).is_err() || gone
+}
+
+/// The answer to `request`, or `None` when the client went away before the
+/// main thread came round: then the request is not carried out.
+fn answer(request: Request, config: &Config, version: u16, stream: &TcpStream) -> Option<Response> {
+    if let Some(r) = answer_here(&request, config, version) {
+        return Some(r);
+    }
+    let (tx, rx) = sync_channel(1);
+    let claim = Arc::new(Claim::default());
+    let job = Job {
+        request,
+        claim: Arc::clone(&claim),
+        reply: tx,
+    };
+    if !submit(job) {
+        return Some(Response::error(
+            ErrorCode::Failed,
+            "the job queue is closed",
+        ));
+    }
+    let deadline = Instant::now() + MAIN_THREAD_WAIT;
+    loop {
+        match rx.recv_timeout(Duration::from_millis(200)) {
+            Ok(r) => return Some(r),
+            Err(RecvTimeoutError::Disconnected) => {
+                return Some(Response::error(ErrorCode::Failed, "the module failed"));
+            }
+            Err(RecvTimeoutError::Timeout) => {}
+        }
+        let gone = hung_up(stream);
+        if !gone && Instant::now() < deadline {
+            continue;
+        }
+        if claim.give_up() {
+            if gone {
+                return None;
+            }
+            return Some(Response::error(
+                ErrorCode::Timeout,
+                "the game's main loop did not come round (paused, minimised or loading); nothing was done",
+            ));
+        }
+        // The main thread is at it.
+        return Some(rx.recv_timeout(ANSWER_WAIT).unwrap_or_else(|_| {
+            Response::error(
+                ErrorCode::Timeout,
+                "the game began the request and has not finished it: look what became of it before asking again",
+            )
+        }));
+    }
+}
+
+/// Answers that need no main thread, and refusals.
+fn answer_here(request: &Request, config: &Config, version: u16) -> Option<Response> {
     if let Err(e) = edition_state() {
-        return Response::error(ErrorCode::Edition, e);
+        return Some(Response::error(ErrorCode::Edition, e));
     }
     if request.writes() && !config.writes {
-        return Response::error(
+        return Some(Response::error(
             ErrorCode::Denied,
             "writes are switched off in doctor_live.cfg",
-        );
+        ));
     }
     // Replies from the snapshot of the last frame.
-    match request {
-        Request::Status => {
-            return match snapshot() {
-                Some(s) => Response::Status(s.status()),
-                None => Response::error(
-                    ErrorCode::NotReady,
-                    format!("no frame of the main loop yet ({} so far)", frames()),
-                ),
-            };
-        }
-        Request::Player => return Response::Player(snapshot().and_then(|s| s.player)),
-        Request::Camera => return Response::Camera(snapshot().and_then(|s| s.camera)),
+    Some(match request {
+        Request::Status => match snapshot() {
+            Some(s) => Response::Status(s.status()),
+            None => Response::error(
+                ErrorCode::NotReady,
+                format!("no frame of the main loop yet ({} so far)", frames()),
+            ),
+        },
+        Request::Player => Response::Player(snapshot().and_then(|s| s.player)),
+        Request::Camera => Response::Camera(snapshot().and_then(|s| s.camera)),
         // The journal is answered from its ring at once.
         Request::Events { after, kinds, max } => {
-            let kinds = doctor_toolkit_live::journal::mask::for_version(kinds, version);
-            return Response::Events(crate::journal::events(after, kinds, max));
+            let kinds = doctor_toolkit_live::journal::mask::for_version(*kinds, version);
+            Response::Events(crate::journal::events(*after, kinds, *max))
         }
         // Debugging: state the hooks read (stage 35).
-        Request::Break { rules, hold_s } => return crate::debug::set_rules(rules, hold_s),
-        Request::Control(c) => return crate::debug::control(c),
-        Request::Debug => return Response::Debug(crate::debug::debug_state()),
-        Request::SetCamera { camera } => return crate::debug::set_camera(camera),
+        Request::Break { rules, hold_s } => crate::debug::set_rules(rules.clone(), *hold_s),
+        Request::Control(c) => crate::debug::control(*c),
+        Request::Debug => Response::Debug(crate::debug::debug_state()),
+        Request::SetCamera { camera } => crate::debug::set_camera(*camera),
         // The files the game opens (stage 46): counters of the hooks.
-        Request::Files => return Response::Files(crate::files::state()),
+        Request::Files => Response::Files(crate::files::state()),
         // The streams composed from resource patches (stage 100), and a
         // record of the game's table of resources: checked reads.
-        Request::Resources => return Response::Resources(crate::resources::state()),
-        Request::Resource { ids } => return Response::Resource(crate::resources::loaded(ids)),
+        Request::Resources => Response::Resources(crate::resources::state()),
+        Request::Resource { ids } => Response::Resource(crate::resources::loaded(*ids)),
         // The journal of edits of the world (stage 47) is the module's own.
-        Request::ObjectEdits => return crate::edit::edits(),
-        Request::ObjectForget { guid } => return crate::edit::forget(guid),
+        Request::ObjectEdits => crate::edit::edits(),
+        Request::ObjectForget { guid } => crate::edit::forget(*guid),
         // The profile (stage 58): counters of the hooks, read here; the
         // sampler runs on this thread too.
         Request::Profile {
             reset,
             memory,
             sample_ms,
-        } => return crate::profile::answer(reset, memory, sample_ms),
-        _ => {}
-    }
-    let (tx, rx) = sync_channel(1);
-    let job = Job {
-        request,
-        deadline: Instant::now() + MAIN_THREAD_WAIT,
-        reply: tx,
-    };
-    if !submit(job) {
-        return Response::error(ErrorCode::Failed, "the job queue is closed");
-    }
-    match rx.recv_timeout(MAIN_THREAD_WAIT + Duration::from_secs(1)) {
-        Ok(r) => r,
-        Err(_) => Response::error(
-            ErrorCode::Timeout,
-            "the game's main loop did not come round (paused, minimised or loading)",
-        ),
-    }
+        } => crate::profile::answer(*reset, *memory, *sample_ms),
+        _ => return None,
+    })
 }

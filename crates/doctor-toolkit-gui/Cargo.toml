@@ -39,7 +39,7 @@ rustix = { version = "1", default-features = false, features = ["std", "process"
 # On Windows the game's own window is put inside the editor's.
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 doctor-toolkit = { workspace = true, features = ["testing", "walk"] }

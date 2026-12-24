@@ -1,18 +1,21 @@
 //! The module in the game: `doctor_mod_init`, the tick, the overlay.
 
-use std::collections::HashMap;
 use std::ffi::{CString, c_void};
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::time::Instant;
 
 use doctor_overlay::Painter;
 use doctor_sdk::Platform;
 use doctor_sdk::abi::{self, Api, Input};
+use doctor_toolkit_live::settings_file;
 
 use crate::config::{self, Config};
+use crate::guns::{self, Guns};
 use crate::menu::{Effect, Key, Menu, Repeat, What};
+use crate::one_hit::OneHit;
+use crate::teleport::{self, Outcome, Teleport};
 use crate::text::{self, Lang, T};
 use crate::{VERSION, game, hooks, view};
 
@@ -44,61 +47,75 @@ struct Keep {
     /// God mode: the damage component and the steps of its counter the mod
     /// added.
     god: Option<(u32, u32)>,
-    /// One hit: the component and the maximum of health it had.
-    one_hit: Option<(u32, f32)>,
+    /// One hit: the maximum of health the player had.
+    one_hit: OneHit,
     /// The HUD the mod has hidden.
     hud: Option<u32>,
     /// A teleport waiting for the game to go on, then for the ground.
     teleport: Option<Teleport>,
     /// The mod holds the game's pause while the menu is open.
     paused: bool,
-    /// Guns the mod gave infinite ammunition, with the bits they had.
-    ammo: HashMap<u32, u32>,
-    /// Guns the mod scales: their own damage, interval and spread, and
-    /// what the mod wrote.
-    scale: HashMap<u32, ([f32; 4], [f32; 4])>,
-    /// Guns whose camera at a shot the mod has calmed, with what it was.
-    camera: HashMap<u32, [f32; 2]>,
-}
-
-/// A teleport to the waypoint: its `x, z`, where the player was, when it
-/// began, and its step.
-#[derive(Clone, Copy)]
-struct Teleport {
-    x: f32,
-    z: f32,
-    from: Option<[f32; 3]>,
-    started: Option<Instant>,
-    step: Step,
-}
-
-#[derive(Clone, Copy)]
-enum Step {
-    /// Looking for the ground under the waypoint.
-    Find,
-    /// The player hangs above the waypoint (since then) while the game
-    /// loads the ground there.
-    Hang(Instant),
-    /// The player goes here (nowhere for NaN), then the menu says this; the
-    /// game refuses while its own teleport runs (bench §69), so it is tried
-    /// again on the next tick.
-    Move([f32; 3], T),
+    /// The guns the weapon items have changed.
+    guns: Guns,
 }
 
 /// The ray for the ground under the waypoint goes from this height down to
-/// the next; the player waits for the ground at least this high.
+/// the next.
 const RAY_TOP: f32 = 400.0;
 const RAY_BOTTOM: f32 = -100.0;
-const HANG: f32 = 40.0;
-/// How long the player waits above the waypoint, and how long the whole
-/// teleport may take, in seconds.
-const HANG_SECONDS: f32 = 15.0;
-const TELEPORT_SECONDS: f32 = 25.0;
-/// Above the ground the feet go, as the game's ground snap (`0x007080F0`).
-const ABOVE_GROUND: f32 = 0.1;
-/// The ray does not see water: ground below this is the sea floor, where
-/// the player drowns (bench §69).
-const SEA_FLOOR: f32 = -0.5;
+
+/// The game for [`Teleport`].
+struct World;
+
+impl teleport::World for World {
+    fn player(&self) -> Option<u32> {
+        game::player()
+    }
+    fn position(&self) -> Option<[f32; 3]> {
+        game::position()
+    }
+    fn ground(&self, x: f32, z: f32) -> Option<f32> {
+        game::ground(x, z, RAY_TOP, RAY_BOTTOM)
+    }
+    fn teleport(&mut self, to: [f32; 3]) -> bool {
+        game::teleport(to).is_ok()
+    }
+    fn note(&mut self, text: &str) {
+        note(text);
+    }
+}
+
+/// The gun in the hands, for [`Guns`].
+struct Held(u32);
+
+impl guns::Gun for Held {
+    fn id(&self) -> guns::Id {
+        game::gun_id(self.0)
+    }
+    fn flags(&self) -> u32 {
+        game::gun_flags(self.0)
+    }
+    fn set_flags(&mut self, flags: u32) {
+        game::set_gun_flags(self.0, flags);
+    }
+    fn values(&self) -> guns::Values {
+        game::GUN_BASE.map(|o| game::gun_f32(self.0, o))
+    }
+    fn set_values(&mut self, values: guns::Values) {
+        for (i, v) in values.into_iter().enumerate() {
+            game::set_gun_f32(self.0, game::GUN_BASE[i], v);
+            game::set_gun_f32(self.0, game::GUN_EFFECTIVE[i], v);
+        }
+    }
+    fn camera(&self) -> [f32; 2] {
+        game::GUN_CAMERA.map(|o| game::gun_f32(self.0, o))
+    }
+    fn set_camera(&mut self, camera: [f32; 2]) {
+        for (i, v) in camera.into_iter().enumerate() {
+            game::set_gun_f32(self.0, game::GUN_CAMERA[i], v);
+        }
+    }
+}
 
 /// The mode of the frame tick in which the world moves.
 const RUNNING: u32 = abi::TICK_RUNNING;
@@ -106,6 +123,11 @@ const RUNNING: u32 = abi::TICK_RUNNING;
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 static PAINTER: Mutex<Painter> = Mutex::new(Painter::new());
 static OVERLAY: AtomicI32 = AtomicI32::new(0);
+/// Ticks with the menu open since it was last drawn.
+static UNDRAWN: AtomicU32 = AtomicU32::new(0);
+/// So many of them and the menu closes: the player sees nothing, and the
+/// game neither goes on nor hears him.
+const UNDRAWN_MOST: u32 = 120;
 
 /// The licences of the two fonts the module carries (SIL Open Font
 /// License: the licence goes with the font, here inside the module next to
@@ -216,11 +238,22 @@ fn open_menu(p: &Platform, state: &mut State, open: bool) {
     if state.open == open {
         return;
     }
-    state.open = open;
     if open {
+        // A menu nobody sees must not take the input and stop the world.
+        let shown = p.overlay_show(OVERLAY.load(Ordering::Relaxed), true);
+        if shown < 0 {
+            p.overlay_show(OVERLAY.load(Ordering::Relaxed), false);
+            log(
+                p,
+                &format!("doctor_cheats: the menu cannot be drawn (error {shown}); not opened"),
+            );
+            return;
+        }
+        UNDRAWN.store(0, Ordering::Relaxed);
         state.menu.reset();
         state.status = None;
     }
+    state.open = open;
     // The world stands while the menu is open (a level only).
     if open && game::in_level() && !state.keep.paused {
         game::pause(true);
@@ -232,7 +265,9 @@ fn open_menu(p: &Platform, state: &mut State, open: bool) {
     if !open && state.menu.on(What::Remember) {
         remember(state);
     }
-    p.overlay_show(OVERLAY.load(Ordering::Relaxed), open);
+    if !open {
+        p.overlay_show(OVERLAY.load(Ordering::Relaxed), false);
+    }
     let captures = p.capture_input(open);
     log(
         p,
@@ -314,25 +349,23 @@ fn run(state: &mut State, what: What) {
         What::Teleport => match game::waypoint() {
             None if game::player().is_none() => T::NotHere.get(lang).to_owned(),
             None => T::NoWaypoint.get(lang).to_owned(),
-            Some(to) => {
-                // The height of the waypoint is always 0: the game's physics
-                // gives the ground under it (stage 120b).
-                state.keep.teleport = Some(Teleport {
-                    x: to[0],
-                    z: to[2],
-                    from: game::position(),
-                    started: None,
-                    step: Step::Find,
-                });
-                T::TeleportLater.get(lang).to_owned()
+            // The height of the waypoint is always 0: the game's physics
+            // gives the ground under it (stage 120b).
+            Some(to) => match Teleport::new(to[0], to[2], &World) {
+                Some(t) => {
+                    state.keep.teleport = Some(t);
+                    T::TeleportLater
+                }
+                None => T::NotHere,
             }
+            .get(lang)
+            .to_owned(),
         },
         _ => T::NotYet.get(lang).to_owned(),
     };
     set_status(state, text);
 }
 
-/// A value of the menu changed.
 /// Writes the settings and, with "Remember the settings" on, the values of
 /// the menu into `doctor_cheats.cfg`; the result goes to the status line.
 fn remember(state: &mut State) {
@@ -341,15 +374,21 @@ fn remember(state: &mut State) {
     };
     state.config.remember = state.menu.on(What::Remember);
     state.config.values = state.menu.values();
-    let old = std::fs::read_to_string(&path).unwrap_or_default();
-    let text = match std::fs::write(&path, state.config.write(&old)) {
+    let text = match state.config.save(&path) {
         Ok(()) => T::Remembered,
-        Err(_) => T::NotRemembered,
+        Err(e) => {
+            note(&format!(
+                "doctor_cheats: {} not written: {e}",
+                path.display()
+            ));
+            T::NotRemembered
+        }
     };
     let text = text.get(state.lang).to_owned();
     set_status(state, text);
 }
 
+/// A value of the menu changed.
 fn changed(state: &mut State, what: What) {
     let lang = state.lang;
     if what == What::Remember {
@@ -497,70 +536,23 @@ fn weapons(state: &mut State) {
     let Some(g) = gun else {
         return;
     };
-    // A gun no item holds any more is forgotten (the maps stay small; the
-    // mod never writes to a gun outside the hands anyway).
-    const KEEP_AT_MOST: usize = 32;
-    for map_len in [keep.ammo.len(), keep.scale.len(), keep.camera.len()] {
-        if map_len > KEEP_AT_MOST {
-            keep.ammo.retain(|&k, _| k == g);
-            keep.scale.retain(|&k, _| k == g);
-            keep.camera.retain(|&k, _| k == g);
-            break;
-        }
-    }
-    // Infinite ammunition: the game's own flag.
-    let flags = game::gun_flags(g);
-    if menu.on(What::InfiniteAmmo) {
-        if flags & game::GUN_INFINITE != game::GUN_INFINITE {
-            keep.ammo.entry(g).or_insert(flags & game::GUN_INFINITE);
-            game::set_gun_flags(g, flags | game::GUN_INFINITE);
-        }
-    } else if let Some(bits) = keep.ammo.remove(&g) {
-        game::set_gun_flags(g, flags & !game::GUN_INFINITE | bits);
-    }
-    // Damage, rate of fire (the interval is divided), spread.
-    let damage = menu.value(What::Damage).unwrap_or(1.0);
+    // The interval between shots is divided by the rate of fire.
     let rate = menu.value(What::FireRate).unwrap_or(1.0).max(0.1);
     let spread = menu.value(What::Spread).unwrap_or(1.0);
-    let factors = [damage, 1.0 / rate, spread, spread];
-    let base = game::GUN_BASE.map(|o| game::gun_f32(g, o));
-    let own = match keep.scale.get(&g) {
-        // The game has not touched what the mod wrote.
-        Some(&(own, written)) if base == written => own,
-        // New, or the game wrote its own (a level up): that is the gun's.
-        _ => base,
-    };
-    if factors == [1.0; 4] {
-        if keep.scale.remove(&g).is_some() && base != own {
-            for (i, &o) in own.iter().enumerate() {
-                game::set_gun_f32(g, game::GUN_BASE[i], o);
-                game::set_gun_f32(g, game::GUN_EFFECTIVE[i], o);
-            }
-        }
-    } else {
-        let want = [0, 1, 2, 3].map(|i| own[i] * factors[i]);
-        if base != want {
-            for (i, &v) in want.iter().enumerate() {
-                game::set_gun_f32(g, game::GUN_BASE[i], v);
-                game::set_gun_f32(g, game::GUN_EFFECTIVE[i], v);
-            }
-        }
-        keep.scale.insert(g, (own, want));
-    }
-    // No camera shake or kick at a shot.
-    let camera = game::GUN_CAMERA.map(|o| game::gun_f32(g, o));
-    if menu.on(What::NoRecoil) {
-        if camera != [0.0; 2] {
-            keep.camera.entry(g).or_insert(camera);
-            for o in game::GUN_CAMERA {
-                game::set_gun_f32(g, o, 0.0);
-            }
-        }
-    } else if let Some(was) = keep.camera.remove(&g) {
-        for (i, o) in game::GUN_CAMERA.into_iter().enumerate() {
-            game::set_gun_f32(g, o, was[i]);
-        }
-    }
+    keep.guns.tick(
+        g,
+        &mut Held(g),
+        guns::Wanted {
+            infinite_ammo: menu.on(What::InfiniteAmmo),
+            factors: [
+                menu.value(What::Damage).unwrap_or(1.0),
+                1.0 / rate,
+                spread,
+                spread,
+            ],
+            no_recoil: menu.on(What::NoRecoil),
+        },
+    );
 }
 
 /// Holds the toggles in the game every tick: the game may undo them (a
@@ -595,25 +587,13 @@ fn keep(state: &mut State, mode: u32) {
             game::set_health(d, max);
         }
     }
-    // One hit and down.
+    // One hit and down; health grows back by itself.
     let one_hit = state.menu.on(What::OneHit);
-    if let Some((d, max)) = state.keep.one_hit
-        && (!one_hit || damage != Some(d))
+    let now = damage.map(|d| (d, game::health(d).1));
+    if let Some(max) = state.keep.one_hit.tick(one_hit, now)
+        && let Some(d) = damage
     {
-        if damage == Some(d) {
-            // The maximum comes back; health grows back by itself.
-            game::set_max_health(d, max);
-        }
-        state.keep.one_hit = None;
-    }
-    if one_hit && let Some(d) = damage {
-        let (_, max) = game::health(d);
-        if state.keep.one_hit.is_none() {
-            state.keep.one_hit = Some((d, max));
-        }
-        if max != 1.0 {
-            game::set_max_health(d, 1.0);
-        }
+        game::set_max_health(d, max);
     }
     // The HUD.
     let hide = !state.menu.on(What::Hud);
@@ -635,94 +615,25 @@ fn keep(state: &mut State, mode: u32) {
         state.keep.hud = Some(h);
     }
     weapons(state);
-    // A teleport waits for the world to move.
-    if let Some(t) = state.keep.teleport
-        && mode == RUNNING
-    {
-        teleport(state, t);
-    }
-}
-
-/// The ground under the waypoint from the game's physics: the player goes
-/// there at once when the physics has it; otherwise the player hangs above
-/// the waypoint (the game does not drop a teleported player) while the game
-/// loads the zones around, and goes down when the ray finds the ground.
-fn teleport(state: &mut State, mut t: Teleport) {
-    let done = |state: &mut State, text: T| {
-        state.keep.teleport = None;
-        let text = text.get(state.lang).to_owned();
-        set_status(state, text);
-    };
-    let started = *t.started.get_or_insert_with(Instant::now);
-    if started.elapsed().as_secs_f32() > TELEPORT_SECONDS {
-        note("teleport: the game did not move the player in time");
-        return done(state, T::NoTeleport);
-    }
-    // Back where the player was when the mod has moved him, else nowhere.
-    let from = t.from;
-    let back = |hung: bool, text: T| match (hung, from) {
-        (true, Some(at)) => Step::Move(at, text),
-        _ => Step::Move([f32::NAN; 3], text),
-    };
-    t.step = match t.step {
-        Step::Find | Step::Hang(_) => {
-            let hung = matches!(t.step, Step::Hang(_));
-            match game::ground(t.x, t.z, RAY_TOP, RAY_BOTTOM) {
-                Some(y) if y < SEA_FLOOR => {
-                    note(&format!(
-                        "teleport: water under {:.1}, {:.1} (floor {y:.2})",
-                        t.x, t.z
-                    ));
-                    back(hung, T::Water)
-                }
-                Some(y) => {
-                    note(&format!(
-                        "teleport: ground at {y:.2} under {:.1}, {:.1}",
-                        t.x, t.z
-                    ));
-                    Step::Move([t.x, y + ABOVE_GROUND, t.z], T::Teleported)
-                }
-                None => match t.step {
-                    Step::Hang(since) if since.elapsed().as_secs_f32() > HANG_SECONDS => {
-                        note("teleport: no ground under the waypoint");
-                        back(true, T::NoGround)
-                    }
-                    Step::Hang(since) => Step::Hang(since),
-                    _ => {
-                        let y = game::position().map_or(HANG, |p| p[1].max(HANG));
-                        if game::teleport([t.x, y, t.z]).is_ok() {
-                            note(&format!(
-                                "teleport: no ground yet under {:.1}, {:.1}; waiting at {y:.1}",
-                                t.x, t.z
-                            ));
-                            let text = T::TeleportWait.get(state.lang).to_owned();
-                            set_status(state, text);
-                            Step::Hang(Instant::now())
-                        } else {
-                            Step::Find
-                        }
-                    }
-                },
+    if let Some(t) = &mut state.keep.teleport {
+        let now = state.started.elapsed().as_millis() as u32;
+        let say = match t.tick(now, mode == RUNNING, &mut World) {
+            Outcome::Going(say) => say,
+            Outcome::Done(say) => {
+                state.keep.teleport = None;
+                Some(say)
             }
+            Outcome::Void => {
+                note("teleport: another game was loaded; the order is void");
+                state.keep.teleport = None;
+                None
+            }
+        };
+        if let Some(say) = say {
+            let text = say.get(state.lang).to_owned();
+            set_status(state, text);
         }
-        Step::Move(to, text) => {
-            if to[0].is_nan() {
-                return done(state, text);
-            }
-            match game::teleport(to) {
-                Ok(()) => {
-                    note(&format!(
-                        "teleport: moved to {:.1}, {:.2}, {:.1}",
-                        to[0], to[1], to[2]
-                    ));
-                    return done(state, text);
-                }
-                // The game's own teleport still runs: next tick.
-                Err(_) => Step::Move(to, text),
-            }
-        }
-    };
-    state.keep.teleport = Some(t);
+    }
 }
 
 unsafe extern "C" fn on_tick(_: *mut c_void, mode: u32) {
@@ -756,6 +667,11 @@ unsafe extern "C" fn on_tick(_: *mut c_void, mode: u32) {
         return;
     }
     if !state.open {
+        return;
+    }
+    if UNDRAWN.fetch_add(1, Ordering::Relaxed) >= UNDRAWN_MOST {
+        log(&p, "doctor_cheats: the menu is not drawn; closed");
+        open_menu(&p, state, false);
         return;
     }
     state.coords = game::position();
@@ -798,6 +714,7 @@ unsafe extern "C" fn on_overlay(_: *mut c_void, overlay: *const abi::Overlay) {
     let Some(mut frame) = painter.frame(unsafe { &*overlay }) else {
         return;
     };
+    UNDRAWN.store(0, Ordering::Relaxed);
     let status = state.status.as_ref().map(|(s, _)| s.as_str());
     let coords = state.coords;
     let info = |what: What| match what {
@@ -808,6 +725,8 @@ unsafe extern "C" fn on_overlay(_: *mut c_void, overlay: *const abi::Overlay) {
     view::draw(&mut frame, &state.menu, state.lang, status, &info);
 }
 
+doctor_sdk::export_abi!();
+
 /// # Safety
 /// Called by `doctor_platform.asi` with its table.
 #[unsafe(no_mangle)]
@@ -817,11 +736,23 @@ pub unsafe extern "C" fn doctor_mod_init(api: *const Api) -> i32 {
         return abi::ERR_STATE;
     };
     let dir = module_dir();
-    let config = dir
+    let config = match dir
         .as_ref()
-        .and_then(|d| std::fs::read_to_string(d.join(config::FILE)).ok())
-        .map(|t| Config::parse(&t))
-        .unwrap_or_default();
+        .map(|d| settings_file::read(&d.join(config::FILE)))
+    {
+        Some(Ok(text)) => Config::parse(&text),
+        Some(Err(e)) => {
+            log(
+                &p,
+                &format!(
+                    "doctor_cheats: {} not read: {e}; the defaults",
+                    config::FILE
+                ),
+            );
+            Config::default()
+        }
+        None => Config::default(),
+    };
     let settings = std::env::var_os("LOCALAPPDATA")
         .map(|d| text::settings_files(std::path::Path::new(&d)))
         .unwrap_or_default();

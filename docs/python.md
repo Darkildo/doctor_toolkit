@@ -12,7 +12,9 @@
 
 ## 1. Сборка
 
-Нужны Rust (тулчейн проекта) и Python ≥ 3.9. Модуль собирается `maturin` в
+Для Windows x86-64 колесо есть среди файлов выпуска:
+`pip install doctor_toolkit-<версия>-cp39-abi3-win_amd64.whl`. Для сборки
+нужны Rust (тулчейн проекта) и Python ≥ 3.9. Модуль собирается `maturin` в
 стабильном ABI (`abi3`): одно колесо подходит ко всем CPython от 3.9.
 Заголовки Python не нужны.
 
@@ -106,9 +108,9 @@ id (`"0xcdb9d42b"`) или число.
 Скрипты Lua (`docs/formats/lua.md`):
 
 ```python
-out = dt.lua_decompile(res.data())      # source, round_trip, detail, errors
+out = dt.lua_decompile(res.read())      # source, round_trip, detail, errors
 chunk = dt.lua_compile(out["source"].replace("false", "true", 1),
-                       dt.decode("lua", res.data())["source"])
+                       dt.decode("lua", res.read())["source"])
 ws.set_data(res.key, chunk, "Edit script")
 print(dt.lua_listing(chunk))            # инструкции
 ```
@@ -194,6 +196,13 @@ pcm = numpy.frombuffer(sound.pcm(), "<i2").reshape(-1, sound.channels)
 `ModManager`, `StringTable` и `Index.refresh` изменяемые: одновременный вызов
 изменяющих методов одного объекта из двух потоков даёт `RuntimeError`
 («already borrowed»), а не гонку.
+
+Рабочее пространство пишет одна программа за раз (`docs/workspace.md`,
+«Один писатель»): пока его держит редактор или другая программа, пишущий
+метод `Workspace`, `Project.build` и `Game.pack` поднимают `ValueError` с
+именем держателя и ничего не пишут. Если другая программа записала его после
+того, как скрипт его открыл, операция говорит «changed by another program»:
+вызовите `reload()` и повторите.
 
 ### 2.5 Типы игры: сообщения, перечисления, смысл атрибутов (этап 73)
 
@@ -295,6 +304,7 @@ project.status()            # {"entries": [{"id", "state", ...}], "to_build": 0,
 # … правка файлов в my_mod/src/… …
 report = project.build()    # только изменённое, одной операцией рабочего пространства
 report["errors"]            # ["src/…/x.json: not valid JSON: …"] — остальное собрано
+report["conflicts"]         # изменённое и в файле, и в рабочем пространстве: не собрано без take_files=True
 project.build_mod("my-mod.zip")   # зависимости — моды базы проекта (docs/project.md §0.2)
 project = dt.Project("my_mod")                  # открыть; игра — из project.toml
 dt.project_object_guid("my-mod:simgroup:00000004", "lamp")   # GUID нового объекта
@@ -304,7 +314,10 @@ dt.project_object_guid("my-mod:simgroup:00000004", "lamp")   # GUID нового
 пространство: заменённые ресурсы, добавленные ресурсы и новые потоки (этап
 112); потоки `streams` приходят вместе с тем, что рабочее пространство в
 них добавило. `project.pull()` переносит в файлы правки, сделанные мимо
-проекта (состояние `out of sync`).
+проекта (состояние `out of sync`): все или, при ошибке, ни одной; файл,
+изменённый тоже (`conflict`), — ошибка, `take_workspace=True` берёт версию
+рабочего пространства. `build_mod()` отказывает, пока есть несобранные
+исходники; `stale_ok=True` — собрать мод без них.
 
 Проект как документ (`docs/project.md` §0, §7.1):
 
@@ -350,9 +363,12 @@ project.sources(index=game.index())   # {"added": [...], "pulled": [], "removed"
 
 ## 7. Открытые вопросы
 
-- Изменение SimGroup и APX из Python ждёт этапа 6 (запись этих форматов в
-  библиотеке); пока можно заменить данные целиком через `set_data`.
-- Добавление ресурсов и потоков — этап 5.
+- Отдельных методов `Workspace` для правки SimGroup и APX нет, хотя библиотека
+  пишет оба формата. SimGroup правится через проект (JSON-исходник, патч
+  `[[object]]`, новые объекты `[[new]]`; `docs/project.md`) или командой
+  `simgroup-set`; любые данные целиком заменяет `set_data`.
+- Отдельных методов для добавления ресурсов и потоков тоже нет: их добавляет
+  проект (запись с новым ключом, `stream.toml` нового потока) и команды CLI.
 - Прогресс долгих операций в Python не передаётся (нет обратного вызова).
 
 ## Персонажи и анимации (этап 17)

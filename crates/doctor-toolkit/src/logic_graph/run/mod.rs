@@ -536,6 +536,23 @@ impl Run {
                 .name
                 .get_or_insert(name);
         }
+        // The attribute reader of a VariableOperator makes its variable with
+        // the value 0 when no dictionary has it (`0x00442170`).
+        for a in &actors {
+            if let Model::VariableOperator {
+                variable: Some(h), ..
+            } = &a.model
+            {
+                variables
+                    .entry(*h)
+                    .or_insert(Variable {
+                        name: None,
+                        value: 0,
+                        known: false,
+                    })
+                    .known = true;
+            }
+        }
         let lua = options.lua.then(|| {
             let sim = Sim::new();
             sim.state.borrow_mut().external_bus = true;
@@ -1007,6 +1024,20 @@ impl Run {
             took,
             reaction: reaction.text.clone(),
         });
+        if let Some(hash) = reaction.no_variable {
+            let name = self
+                .variables
+                .get(&hash)
+                .and_then(|v| v.name.clone())
+                .unwrap_or_else(|| hex(hash));
+            self.log(What::Warning {
+                text: format!(
+                    "{}: the game has no variable `{name}` (no dictionary in the scope holds \
+                     it and no VariableOperator makes it): the object switches itself off",
+                    me.label
+                ),
+            });
+        }
         self.act(i, me, reaction.actions, depth);
     }
 
@@ -1242,9 +1273,12 @@ impl Run {
             // The send count of a touch sensor: at 0 the object asks to be
             // removed (`0x004C1260`).
             let mut used_up = false;
-            if out.is_some() && *switch != Switch::Off && *remaining > 0 {
-                *remaining -= 1;
-                if *remaining == 0 {
+            if out.is_some()
+                && *switch != Switch::Off
+                && let Some(left) = remaining
+            {
+                *left = left.saturating_sub(1);
+                if *left == 0 {
                     *switch = Switch::Off;
                     used_up = true;
                 }

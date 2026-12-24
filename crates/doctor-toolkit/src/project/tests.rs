@@ -6,17 +6,28 @@ use crate::resource::lh2::StringTable;
 use crate::resource::simgroup::SimGroup;
 use crate::testing;
 
-struct Fixture {
+pub(super) struct Fixture {
     _dir: tempfile::TempDir,
-    game: GameInstance,
-    project: Project,
+    pub game: GameInstance,
+    pub project: Project,
 }
 
-fn fixture(settings: config::BuildSettings) -> Fixture {
+pub(super) fn fixture(settings: config::BuildSettings) -> Fixture {
+    let (f, report) = fixture_of(settings, |_| {});
+    assert_eq!(report.resources, 10, "{report:?}");
+    f
+}
+
+/// [`fixture`] of the miniature game with what `more` adds to it.
+pub(super) fn fixture_of(
+    settings: config::BuildSettings,
+    more: impl FnOnce(&Path),
+) -> (Fixture, CreateReport) {
     let dir = tempfile::tempdir().unwrap();
     let game_dir = dir.path().join("game");
     std::fs::create_dir_all(&game_dir).unwrap();
     testing::write_game(&game_dir).unwrap();
+    more(&game_dir);
     let game = GameInstance::open(&game_dir).unwrap();
     let ws = Workspace::for_game(&game, None).unwrap();
     let selection = unpack::select(&game, &[], &[]).unwrap();
@@ -38,15 +49,19 @@ fn fixture(settings: config::BuildSettings) -> Fixture {
     )
     .unwrap();
     assert!(!report.cancelled);
-    assert_eq!(report.resources, 10, "{report:?}");
-    Fixture {
+    let fixture = Fixture {
         _dir: dir,
         game,
         project,
-    }
+    };
+    (fixture, report)
 }
 
-fn entry_of<'a>(project: &'a Project, type_tag: &str, stream: &str) -> (String, &'a Entry) {
+pub(super) fn entry_of<'a>(
+    project: &'a Project,
+    type_tag: &str,
+    stream: &str,
+) -> (String, &'a Entry) {
     project
         .entries()
         .find(|(_, e, d)| e.type_tag == type_tag && d.contains(stream))
@@ -54,7 +69,7 @@ fn entry_of<'a>(project: &'a Project, type_tag: &str, stream: &str) -> (String, 
         .unwrap_or_else(|| panic!("no {type_tag} entry"))
 }
 
-fn states(status: &ProjectStatus) -> Vec<(String, &'static str)> {
+pub(super) fn states(status: &ProjectStatus) -> Vec<(String, &'static str)> {
     status
         .entries
         .iter()
@@ -1145,4 +1160,63 @@ fn a_project_is_installed_into_the_mods() {
         ids(&ModManager::open(&game).unwrap()),
         ["other", "yard-mod"]
     );
+}
+
+/// W17: the move holds the lock of the workspace it takes, checks what it
+/// copied, and leaves the old one whole when it stops.
+#[test]
+fn a_move_of_a_workspace_that_stops_loses_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let (game, ws) = game_with_an_edit(dir.path(), None);
+    let from = ws.dir().to_owned();
+    drop(ws);
+    let make = |root: &Path| {
+        let new = NewDocument {
+            name: "Moved".into(),
+            ..Default::default()
+        };
+        create_document(&game, root, &new).unwrap()
+    };
+    let project = make(&dir.path().join("p"));
+    let to = project.workspace_dir().unwrap();
+    let refused = |project: &Project| {
+        let error = adopt_workspace(&game, &from, project).unwrap_err();
+        assert!(Workspace::exists(&from), "{error}");
+        error.to_string()
+    };
+
+    // Another program has it open.
+    let lock = crate::workspace::WorkspaceLock::acquire(&from, "the editor").unwrap();
+    assert!(refused(&project).contains("open for writing"));
+    drop(lock);
+
+    // The project is made inside the folder that would be removed.
+    let inside = make(&from.join("project"));
+    assert!(refused(&inside).contains("one inside the other"));
+    std::fs::remove_dir_all(from.join("project")).unwrap();
+
+    #[cfg(unix)]
+    {
+        // A folder behind a link is not left out in silence.
+        let link = from.join("notes");
+        std::os::unix::fs::symlink(dir.path(), &link).unwrap();
+        assert!(refused(&project).contains("notes"));
+        assert!(!Workspace::exists(&to));
+        std::fs::remove_file(&link).unwrap();
+    }
+
+    // The payload of the edit is damaged: the copy would be all that is left.
+    let ws = Workspace::open(&from).unwrap();
+    let blob = ws
+        .store()
+        .path(&ws.changes().next().unwrap().payload.sha256);
+    drop(ws);
+    let whole = std::fs::read(&blob).unwrap();
+    std::fs::write(&blob, b"damaged").unwrap();
+    assert!(refused(&project).contains("cannot be read"));
+    assert!(!Workspace::exists(&to));
+    std::fs::write(&blob, whole).unwrap();
+
+    assert_eq!(adopt_workspace(&game, &from, &project).unwrap().changes, 1);
+    assert!(!from.exists() && Workspace::exists(&to));
 }

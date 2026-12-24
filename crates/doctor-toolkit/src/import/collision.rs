@@ -97,7 +97,9 @@ pub struct NewCollision {
 /// Builds collision for `mesh` as a new `hkx` resource (ids from `used`,
 /// derived from `seed`) and points every collision reference of `metamodel`
 /// at it. `material` is the EA material of the body. Fails when the
-/// metamodel has no collision part: adding one is not supported.
+/// metamodel has no collision part: adding one is not supported. Collision
+/// with ids in `keep` stays (that of the states an import leaves alone).
+#[allow(clippy::too_many_arguments)]
 pub fn attach(
     metamodel: &[u8],
     mesh: &CollisionMesh,
@@ -105,8 +107,12 @@ pub fn attach(
     material: EaMaterial,
     used: &mut UsedIds,
     seed: &str,
+    keep: &[[u32; 4]],
 ) -> Result<NewCollision> {
-    let old = collision_references(metamodel)?;
+    let mut old = collision_references(metamodel)?;
+    if old.iter().any(|r| !keep.contains(r)) {
+        old.retain(|r| !keep.contains(r));
+    }
     if old.is_empty() {
         return Err(Error::InvalidArgument(
             "the metamodel has no collision part (CollisionHavok4Part); \
@@ -254,7 +260,7 @@ pub fn plan(
     let material = current_material(game, ws, stream, &data);
     let mut used = ws.used_ids(index);
     let seed = format!("{name}/{}/collision", header.ids[3]);
-    let new = attach(&data, mesh, kind, material, &mut used, &seed)?;
+    let new = attach(&data, mesh, kind, material, &mut used, &seed, &[])?;
     let metamodel_key = ResourceKey::new(&name, &header);
     let added = ResourceKey::new(&name, &new.resource.header);
     // The new hkx goes right before the metamodel. A metamodel the workspace

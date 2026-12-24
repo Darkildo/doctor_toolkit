@@ -88,6 +88,8 @@ pub struct SaveInfoParams {
 
 pub fn logic_run(kit: &Toolkit, p: LogicRunParams) -> ToolResult<Output> {
     let ws = kit.workspace_unless(p.original.unwrap_or(false))?;
+    let staged = kit.with_new_streams(ws.as_ref())?;
+    let kit = staged.as_deref().unwrap_or(kit);
     let (mut run, warnings) = p.run.prepare(&kit.game, kit.resources(), ws.as_ref())?;
     let offset = p.offset.unwrap_or(0);
     let limit = clamp(p.limit, 200, 2000);
@@ -165,8 +167,24 @@ pub fn logic_run(kit: &Toolkit, p: LogicRunParams) -> ToolResult<Output> {
 
 // ------------------------------------------------------------ scripts
 
+/// The file a client names to a tool that is there without flags: a script
+/// to try, a save to look into. A server that only reads takes files of this
+/// computer alone: Windows signs in to the server of `\\server\share`.
+fn refuse_network(kit: &Toolkit, path: &str) -> ToolResult<()> {
+    let path = path.trim();
+    let share = path.starts_with(r"\\") || (cfg!(windows) && path.starts_with("//"));
+    if share && !kit.allow_edits && !kit.allow_game {
+        return fail(format!(
+            "`{path}`: a read-only server opens no file over the network: copy it to this computer"
+        ));
+    }
+    Ok(())
+}
+
 pub fn script_run(kit: &Toolkit, p: ScriptRunParams) -> ToolResult<Output> {
-    let _ = kit;
+    if let Some(file) = &p.file {
+        refuse_network(kit, file)?;
+    }
     let source = match (p.graph, p.lua, p.file) {
         (Some(graph), None, None) => TrialSource::Graph(Box::new(
             ScriptGraph::from_json(&graph.to_string())
@@ -213,7 +231,7 @@ pub fn script_run(kit: &Toolkit, p: ScriptRunParams) -> ToolResult<Output> {
 // ------------------------------------------------------------ saves
 
 pub fn save_info(kit: &Toolkit, p: SaveInfoParams) -> ToolResult<Output> {
-    let _ = kit;
+    refuse_network(kit, &p.path)?;
     let path = std::path::PathBuf::from(p.path.trim());
     if path.is_dir() {
         let rows: Vec<Value> = view::save_files(&path)?

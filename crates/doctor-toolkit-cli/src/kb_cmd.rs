@@ -73,15 +73,15 @@ pub fn generate(args: KbGen) -> Result<()> {
         args.check,
     )?;
     for rel in &out.changed {
-        println!("{} {KB}/{rel}", if args.check { "stale" } else { "wrote" });
+        out!("{} {KB}/{rel}", if args.check { "stale" } else { "wrote" });
     }
     for rel in &out.removed {
-        println!(
+        out!(
             "{} {KB}/{rel}",
             if args.check { "extra" } else { "removed" }
         );
     }
-    println!(
+    out!(
         "{} generated note(s): {} changed, {} removed",
         out.total,
         out.changed.len(),
@@ -90,7 +90,7 @@ pub fn generate(args: KbGen) -> Result<()> {
     // The table of named addresses the crash reports use (stage 99).
     let symbols = kb::symbols::run(&root, &root.join(KB), args.check)?;
     if symbols {
-        println!(
+        out!(
             "{} {}",
             if args.check { "stale" } else { "wrote" },
             kb::symbols::SYMBOLS_FILE
@@ -114,7 +114,7 @@ pub fn check(args: KbLint) -> Result<()> {
         },
     )?;
     for problem in &problems {
-        println!("{KB}/{problem}");
+        out!("{KB}/{problem}");
     }
     if !problems.is_empty() {
         bail!(
@@ -123,7 +123,7 @@ pub fn check(args: KbLint) -> Result<()> {
             base.notes.len()
         );
     }
-    println!("{} note(s) of {KB}: no problems", base.notes.len());
+    out!("{} note(s) of {KB}: no problems", base.notes.len());
     Ok(())
 }
 
@@ -133,14 +133,14 @@ pub fn parity(args: ParityGen) -> Result<()> {
     let table = parity::table();
     let problems = table.problems();
     for problem in &problems {
-        println!("{}: {problem}", parity::TABLE_FILE);
+        out!("{}: {problem}", parity::TABLE_FILE);
     }
     if !problems.is_empty() {
         bail!("{} problem(s) in {}", problems.len(), parity::TABLE_FILE);
     }
     let changed = parity::document::write(&root, args.check)?.is_some();
     let counts = parity::document::counts(table);
-    println!(
+    out!(
         "{} capabilities: {}",
         counts.capabilities,
         match (changed, args.check) {

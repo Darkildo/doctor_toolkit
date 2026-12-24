@@ -28,6 +28,12 @@
 //! `dwPacketNumber`), so a state with nothing pressed takes effect at once.
 //! It turns the axes of a DirectInput joystick from 0..65535 into
 //! -1000..1000, so "nothing" for them is the middle, 32767.
+//!
+//! A device the game has lost (Alt+Tab: `Poll` and `Acquire` fail) is not
+//! asked for its state at all, so nothing here is called for it. The tick of
+//! the frame, which comes right after the poll, looks which devices were
+//! read ([`settle`]): the movement of a mouse that was not is over at once,
+//! keys and buttons are let go when a second frame passes without a read.
 
 use std::arch::global_asm;
 use std::ffi::c_void;
@@ -62,8 +68,20 @@ struct Held {
     pad_triggers: [[bool; 2]; 4],
 }
 
+/// Frames in a row without a read after which a device holds nothing: one
+/// frame may go without a poll.
+const MISSED: u8 = 2;
+
+/// The devices, for [`State::missed`]; the pads follow.
+const DEV_KEYBOARD: usize = 0;
+const DEV_MOUSE: usize = 1;
+const DEV_JOYSTICK: usize = 2;
+const DEV_PAD: usize = 3;
+
 struct State {
     input: Input,
+    /// Ticks since each device was last read.
+    missed: [u8; DEV_PAD + 4],
     held: Held,
     /// All the buttons of the mouse and of the joystick, for [`Held`]
     /// (the [`Input`] of the mods keeps the first 4 and 32).
@@ -75,25 +93,82 @@ struct State {
     cursor: Option<[i32; 2]>,
 }
 
+impl State {
+    fn new() -> Self {
+        Self {
+            input: Input::default(),
+            missed: [0; DEV_PAD + 4],
+            held: Held {
+                keys: [false; 256],
+                mouse: [false; 8],
+                joystick: [false; JOYSTICK_BUTTONS],
+                pad_buttons: [0; 4],
+                pad_triggers: [[false; 2]; 4],
+            },
+            mouse_buttons: [0; 8],
+            joystick_buttons: [0; JOYSTICK_BUTTONS],
+            reserved: [0; 256],
+            cursor: None,
+        }
+    }
+
+    /// `device` has been read in this frame.
+    fn read(&mut self, device: usize) {
+        self.missed[device] = 0;
+        self.input.serial = self.input.serial.wrapping_add(1);
+    }
+
+    /// The joystick does not answer: nothing is held on it.
+    fn joystick_gone(&mut self) {
+        self.input.joystick = 0;
+        self.input.joystick_x = JOYSTICK_MIDDLE;
+        self.input.joystick_y = JOYSTICK_MIDDLE;
+        self.input.joystick_pov = u32::MAX;
+        self.input.joystick_buttons = [0; 32];
+        self.joystick_buttons = [0; JOYSTICK_BUTTONS];
+    }
+
+    fn pad_gone(&mut self, port: usize) {
+        self.input.pads &= !(1 << port);
+        self.input.pad[port] = Pad::default();
+    }
+
+    /// Once a frame, after the poll: what was not read is let go.
+    fn settle(&mut self) {
+        for device in 0..self.missed.len() {
+            let missed = self.missed[device];
+            self.missed[device] = missed.saturating_add(1);
+            if missed == 0 {
+                continue;
+            }
+            if device == DEV_MOUSE {
+                self.input.mouse_dx = 0;
+                self.input.mouse_dy = 0;
+                self.input.mouse_wheel = 0;
+            }
+            if missed != MISSED {
+                continue;
+            }
+            match device {
+                DEV_KEYBOARD => self.input.keys = [0; 256],
+                DEV_MOUSE => {
+                    self.input.mouse_buttons = [0; 4];
+                    self.mouse_buttons = [0; 8];
+                }
+                DEV_JOYSTICK => self.joystick_gone(),
+                pad => self.pad_gone(pad - DEV_PAD),
+            }
+            self.input.serial = self.input.serial.wrapping_add(1);
+        }
+    }
+}
+
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 static CAPTURES: AtomicI32 = AtomicI32::new(0);
 
 fn with<R>(f: impl FnOnce(&mut State) -> R) -> Option<R> {
     let mut guard = STATE.lock().ok()?;
-    let state = guard.get_or_insert_with(|| State {
-        input: Input::default(),
-        held: Held {
-            keys: [false; 256],
-            mouse: [false; 8],
-            joystick: [false; JOYSTICK_BUTTONS],
-            pad_buttons: [0; 4],
-            pad_triggers: [[false; 2]; 4],
-        },
-        mouse_buttons: [0; 8],
-        joystick_buttons: [0; JOYSTICK_BUTTONS],
-        reserved: [0; 256],
-        cursor: None,
-    });
+    let state = guard.get_or_insert_with(State::new);
     Some(f(state))
 }
 
@@ -126,7 +201,7 @@ unsafe extern "system" fn get_device_state(device: *mut c_void, size: u32, data:
     };
     if result != 0 || data.is_null() {
         if size == JOYSTICK {
-            with(|s| s.input.joystick = 0);
+            with(State::joystick_gone);
         }
         return result;
     }
@@ -134,73 +209,70 @@ unsafe extern "system" fn get_device_state(device: *mut c_void, size: u32, data:
         // SAFETY: `size` bytes the device has just written.
         let data = unsafe { std::slice::from_raw_parts_mut(data, size as usize) };
         let closed = captured();
-        with(|s| {
-            s.input.serial = s.input.serial.wrapping_add(1);
-            match size {
-                KEYBOARD => {
-                    s.input.keys.copy_from_slice(data);
-                    if closed {
-                        data.fill(0);
-                    } else {
-                        for (byte, held) in data.iter_mut().zip(s.held.keys.iter_mut()) {
-                            hide_held(byte, held);
-                        }
-                    }
-                    for (byte, reserved) in data.iter_mut().zip(s.reserved) {
-                        if reserved > 0 {
-                            *byte = 0;
-                        }
+        with(|s| match size {
+            KEYBOARD => {
+                s.read(DEV_KEYBOARD);
+                s.input.keys.copy_from_slice(data);
+                if closed {
+                    data.fill(0);
+                } else {
+                    for (byte, held) in data.iter_mut().zip(s.held.keys.iter_mut()) {
+                        hide_held(byte, held);
                     }
                 }
-                MOUSE => {
-                    let word = |i: usize| {
-                        i32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]])
-                    };
-                    s.input.mouse_dx = word(0);
-                    s.input.mouse_dy = word(4);
-                    s.input.mouse_wheel = word(8);
-                    s.input.mouse_buttons.copy_from_slice(&data[12..16]);
-                    s.mouse_buttons.copy_from_slice(&data[12..20]);
-                    if closed {
-                        data.fill(0);
-                    } else {
-                        for (byte, held) in data[12..20].iter_mut().zip(s.held.mouse.iter_mut()) {
-                            hide_held(byte, held);
-                        }
+                for (byte, reserved) in data.iter_mut().zip(s.reserved) {
+                    if reserved > 0 {
+                        *byte = 0;
                     }
                 }
-                JOYSTICK => {
-                    let word = |i: usize| {
-                        i32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]])
-                    };
-                    s.input.joystick = 1;
-                    s.input.joystick_x = word(0);
-                    s.input.joystick_y = word(4);
-                    s.input.joystick_pov = word(32) as u32;
-                    s.input
-                        .joystick_buttons
-                        .copy_from_slice(&data[JOYSTICK_BUTTONS_AT..JOYSTICK_BUTTONS_AT + 32]);
-                    let buttons = JOYSTICK_BUTTONS_AT..JOYSTICK_BUTTONS_AT + JOYSTICK_BUTTONS;
-                    s.joystick_buttons.copy_from_slice(&data[buttons.clone()]);
-                    if closed {
-                        for axis in 0..JOYSTICK_AXES {
-                            data[axis * 4..axis * 4 + 4]
-                                .copy_from_slice(&JOYSTICK_MIDDLE.to_le_bytes());
-                        }
-                        for pov in 0..JOYSTICK_POVS {
-                            let at = 32 + pov * 4;
-                            data[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
-                        }
-                        data[buttons].fill(0);
-                    } else {
-                        for (byte, held) in data[buttons].iter_mut().zip(s.held.joystick.iter_mut())
-                        {
-                            hide_held(byte, held);
-                        }
-                    }
-                }
-                _ => {}
             }
+            MOUSE => {
+                s.read(DEV_MOUSE);
+                let word =
+                    |i: usize| i32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]);
+                s.input.mouse_dx = word(0);
+                s.input.mouse_dy = word(4);
+                s.input.mouse_wheel = word(8);
+                s.input.mouse_buttons.copy_from_slice(&data[12..16]);
+                s.mouse_buttons.copy_from_slice(&data[12..20]);
+                if closed {
+                    data.fill(0);
+                } else {
+                    for (byte, held) in data[12..20].iter_mut().zip(s.held.mouse.iter_mut()) {
+                        hide_held(byte, held);
+                    }
+                }
+            }
+            JOYSTICK => {
+                s.read(DEV_JOYSTICK);
+                let word =
+                    |i: usize| i32::from_le_bytes([data[i], data[i + 1], data[i + 2], data[i + 3]]);
+                s.input.joystick = 1;
+                s.input.joystick_x = word(0);
+                s.input.joystick_y = word(4);
+                s.input.joystick_pov = word(32) as u32;
+                s.input
+                    .joystick_buttons
+                    .copy_from_slice(&data[JOYSTICK_BUTTONS_AT..JOYSTICK_BUTTONS_AT + 32]);
+                let buttons = JOYSTICK_BUTTONS_AT..JOYSTICK_BUTTONS_AT + JOYSTICK_BUTTONS;
+                s.joystick_buttons.copy_from_slice(&data[buttons.clone()]);
+                if closed {
+                    for axis in 0..JOYSTICK_AXES {
+                        data[axis * 4..axis * 4 + 4]
+                            .copy_from_slice(&JOYSTICK_MIDDLE.to_le_bytes());
+                    }
+                    for pov in 0..JOYSTICK_POVS {
+                        let at = 32 + pov * 4;
+                        data[at..at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+                    }
+                    data[buttons].fill(0);
+                } else {
+                    for (byte, held) in data[buttons].iter_mut().zip(s.held.joystick.iter_mut()) {
+                        hide_held(byte, held);
+                    }
+                }
+            }
+            _ => {}
         });
     });
     result
@@ -276,10 +348,9 @@ unsafe extern "system" fn xinput_get_state(port: u32, state: *mut XState) -> u32
     let _ = std::panic::catch_unwind(|| {
         let closed = captured();
         with(|s| {
-            s.input.serial = s.input.serial.wrapping_add(1);
+            s.read(DEV_PAD + port);
             if result != 0 || state.is_null() {
-                s.input.pads &= !(1 << port);
-                s.input.pad[port] = Pad::default();
+                s.pad_gone(port);
                 return;
             }
             // SAFETY: the state XInput has just written.
@@ -438,19 +509,22 @@ pub fn read(out: *mut Input) -> i32 {
     if out.is_null() {
         return abi::ERR_ARGUMENT;
     }
-    // SAFETY: the mod's buffer; its size is the first word.
-    let size = unsafe { (*out).size } as usize;
-    if size < std::mem::size_of::<Input>() {
-        return abi::ERR_ARGUMENT;
-    }
-    let input = with(|s| s.input).unwrap_or_default();
-    // SAFETY: a buffer at least this large.
+    let mut input = with(|s| s.input).unwrap_or_default();
+    input.captured = CAPTURES.load(Ordering::Relaxed).max(0) as u32;
+    // SAFETY: the mod's buffer, as long as its first word says.
     unsafe {
-        *out = input;
-        (*out).size = std::mem::size_of::<Input>() as u32;
-        (*out).captured = CAPTURES.load(Ordering::Relaxed).max(0) as u32;
+        let size = (&raw const (*out).size).read();
+        let Some(filled) = crate::sized::write(out, size, abi::INPUT_SIZE_V1, &input) else {
+            return abi::ERR_ARGUMENT;
+        };
+        (&raw mut (*out).size).write(filled);
     }
     abi::OK
+}
+
+/// Once a frame, right after the game's poll of the devices.
+pub fn settle() {
+    with(State::settle);
 }
 
 pub fn capture(on: u32) -> i32 {
@@ -505,4 +579,73 @@ pub fn reserve(key: u32, on: u32) -> i32 {
         }
     })
     .unwrap_or(abi::ERR_ENGINE)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_device_that_is_not_read_lets_everything_go() {
+        let mut s = State::new();
+        s.read(DEV_KEYBOARD);
+        s.input.keys[0xC8] = 0x80;
+        s.read(DEV_MOUSE);
+        s.input.mouse_dx = 5;
+        s.input.mouse_wheel = 120;
+        s.input.mouse_buttons[0] = 0x80;
+        s.mouse_buttons[0] = 0x80;
+        s.read(DEV_JOYSTICK);
+        s.input.joystick = 1;
+        s.input.joystick_x = 0;
+        s.input.joystick_buttons[3] = 0x80;
+        s.read(DEV_PAD + 1);
+        s.input.pads = 0b10;
+        s.input.pad[1].buttons = 1;
+        // The tick of the frame they were read in.
+        s.settle();
+        assert_eq!(s.input.keys[0xC8], 0x80);
+        assert_eq!(s.input.mouse_dx, 5);
+        // The window lost the focus: no read any more. One frame may go
+        // without a poll, but a mouse that is not read does not move.
+        s.settle();
+        assert_eq!((s.input.mouse_dx, s.input.mouse_wheel), (0, 0));
+        assert_eq!(s.input.keys[0xC8], 0x80);
+        let serial = s.input.serial;
+        s.settle();
+        assert_eq!(s.input.keys, [0; 256]);
+        assert_eq!(s.input.mouse_buttons, [0; 4]);
+        assert_eq!(s.mouse_buttons, [0; 8]);
+        assert_eq!((s.input.joystick, s.input.joystick_x), (0, JOYSTICK_MIDDLE));
+        assert_eq!(s.input.joystick_buttons, [0; 32]);
+        assert_eq!((s.input.pads, s.input.pad[1]), (0, Pad::default()));
+        assert_ne!(s.input.serial, serial, "a mod sees that something changed");
+        let serial = s.input.serial;
+        for _ in 0..600 {
+            s.settle();
+        }
+        assert_eq!(s.input.serial, serial);
+        // Read again: held keys are seen again.
+        s.read(DEV_KEYBOARD);
+        s.input.keys[1] = 0x80;
+        s.settle();
+        assert_eq!(s.input.keys[1], 0x80);
+    }
+
+    #[test]
+    fn a_buffer_of_the_first_size_and_a_longer_one_are_filled() {
+        let first = abi::INPUT_SIZE_V1;
+        let mut longer = [0xEEu32; 384 / 4 + 1];
+        for (size, answer) in [
+            (first - 4, abi::ERR_ARGUMENT),
+            (first, abi::OK),
+            (first + 4, abi::OK),
+        ] {
+            longer[0] = size;
+            // SAFETY: a buffer of at least `size` bytes.
+            assert_eq!(read(longer.as_mut_ptr().cast()), answer, "{size}");
+            assert_eq!(longer[384 / 4], 0xEE, "nothing past the structure");
+        }
+        assert_eq!(longer[0], std::mem::size_of::<Input>() as u32);
+    }
 }

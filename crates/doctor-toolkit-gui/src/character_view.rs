@@ -26,7 +26,7 @@ use egui::{Color32, Pos2, Rect, RichText, Sense, Vec2};
 
 use crate::model_view::{LoadOptions, LoadedModel, load_with, material_panel};
 use crate::render::{
-    Gpu, Instance, MeshKey, OrbitCamera, Pick, Scene, SceneOptions, Viewport, math,
+    Gpu, Instance, MeshClaim, MeshKey, OrbitCamera, Pick, Scene, SceneOptions, Viewport, math,
 };
 
 const TYPE_PARTSDB: u32 = doctor_toolkit::hash::sdbm(b"partsdb");
@@ -113,6 +113,7 @@ pub struct CharacterView {
     camera: OrbitCamera,
     scene: Scene,
     viewport: Viewport,
+    claim: Option<MeshClaim>,
     hidden: Vec<bool>,
     selected: Option<usize>,
     hovered: Option<usize>,
@@ -160,6 +161,7 @@ impl CharacterView {
             camera: OrbitCamera::default(),
             scene: Scene::default(),
             viewport: Viewport::new(),
+            claim: None,
             hidden: Vec::new(),
             selected: None,
             hovered: None,
@@ -285,7 +287,9 @@ impl CharacterView {
             }
         }
         // Every part of the character stays on the GPU.
-        gpu.lock().set_mesh_budget(48.max(models.len() * 2));
+        self.claim
+            .get_or_insert_with(|| gpu.lock().claim())
+            .set(models.iter().map(|m| m.key));
         self.status = errors.join("; ");
         self.scene.instances = models
             .iter()

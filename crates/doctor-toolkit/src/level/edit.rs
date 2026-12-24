@@ -3,8 +3,14 @@
 //!
 //! Every function reads the SimGroup as the workspace has it (so edits
 //! build on each other), changes it with [`crate::resource::simgroup_edit`]
-//! and records the new data as one undoable operation. Cloning a model is a
-//! second operation (new resources) recorded before the SimGroup edit.
+//! and records the new data as one undoable operation; an object with a clone
+//! of its model is one operation too. A function that fails leaves the
+//! workspace as it was. A clone starts from the resources as the workspace
+//! has them, edits included.
+//!
+//! GUIDs of new objects are derived from the identity of the workspace
+//! ([`crate::identity`]), the SimGroup and the object, and are unused by the
+//! SimGroups the workspace changes.
 //!
 //! New objects get their collision from their model's `CollisionHavok4Part`:
 //! a clone keeps pointing at the original `hkx`, unless it is made with
@@ -14,6 +20,7 @@
 use crate::container::ustream::Storage;
 use crate::create::{self, CloneOptions, Remap, UsedIds};
 use crate::game::{GameInstance, ResourceIndex};
+use crate::identity;
 use crate::import::collision as new_collision;
 use crate::resource::hkx::collision::{CollisionKind, CollisionMesh};
 use crate::resource::simgroup::{Guid, SimGroup};
@@ -109,9 +116,9 @@ pub fn set_group(
     data: &SimGroup,
     label: &str,
 ) -> Result<bool> {
-    match group {
-        GroupAt::Game(at) => ws.set_resource(game, at.stream, at.resource, data.encode(), label),
-        GroupAt::Added(key) => Ok(ws
+    let changed = match group {
+        GroupAt::Game(at) => ws.set_resource(game, at.stream, at.resource, data.encode(), label)?,
+        GroupAt::Added(key) => ws
             .change_resources_and_added(
                 game,
                 label,
@@ -119,7 +126,44 @@ pub fn set_group(
                 &[],
                 &[(key.clone(), Some(data.encode()))],
             )?
-            .is_some()),
+            .is_some(),
+    };
+    identity::keep(ws);
+    Ok(changed)
+}
+
+/// Runs `task`, which may record several operations, as one undoable
+/// operation: an error takes back what was recorded before it, success joins
+/// the operations under the label `label` gives (a single one keeps its own).
+pub fn as_one<T>(
+    ws: &mut Workspace,
+    task: impl FnOnce(&mut Workspace) -> Result<T>,
+    label: impl FnOnce(&T) -> String,
+) -> Result<T> {
+    let since = ws.head();
+    match task(ws) {
+        Ok(done) => {
+            if ws.head() > since + 1 {
+                ws.squash(since, &label(&done))?;
+            }
+            identity::keep(ws);
+            Ok(done)
+        }
+        Err(e) => {
+            if ws.head() > since {
+                ws.rollback(since)?;
+            }
+            Err(e)
+        }
+    }
+}
+
+/// A SimGroup in the text a new GUID is derived from: its stream and its
+/// place there, so that equal objects of two groups get different GUIDs.
+fn group_seed(name: &str, at: &GroupAt) -> String {
+    match at {
+        GroupAt::Game(at) => format!("{name}#{}", at.resource),
+        GroupAt::Added(key) => format!("{key}"),
     }
 }
 
@@ -151,10 +195,20 @@ pub fn set_transform_at(
     set_group(game, ws, group, &g, &label)
 }
 
-/// A new object GUID that no object of `taken` and of the group has.
-pub fn new_guid(group: &SimGroup, seed: &str, taken: &dyn Fn(&Guid) -> bool) -> Guid {
-    new_object_guid(seed, |g| {
-        taken(g) || group.objects.iter().any(|o| o.guid == *g)
+/// A new object GUID that no object of `taken`, of the group and of the
+/// SimGroups the workspace changes has. `seed` says where the object is made;
+/// the identity of the workspace is added to it.
+pub fn new_guid(
+    ws: &Workspace,
+    group: &SimGroup,
+    seed: &str,
+    taken: &dyn Fn(&Guid) -> bool,
+) -> Guid {
+    let edited = identity::object_guids(ws);
+    new_object_guid(&identity::seed(ws, seed), |g| {
+        taken(g)
+            || group.objects.iter().any(|o| o.guid == *g)
+            || edited.iter().any(|guids| guids.contains(g))
     })
 }
 
@@ -182,8 +236,12 @@ pub fn duplicate_at(
 ) -> Result<(usize, Guid)> {
     let name = group_stream(game, ws, group)?;
     let mut g = current_group_at(game, ws, group)?;
-    let seed = format!("{name}/{object}/copy{}", g.objects.len());
-    let guid = new_guid(&g, &seed, taken);
+    let seed = format!(
+        "{}/{object}/copy{}",
+        group_seed(&name, group),
+        g.objects.len()
+    );
+    let guid = new_guid(ws, &g, &seed, taken);
     let copy = g.duplicate_object(object, guid)?;
     if let Some(mut m) = g.transform(&g.objects[copy]) {
         for (i, d) in offset.iter().enumerate() {
@@ -219,7 +277,13 @@ pub fn remove_at(
 ) -> Result<usize> {
     let name = group_stream(game, ws, group)?;
     let mut g = current_group_at(game, ws, group)?;
-    let class = label_of(&g, object.min(g.objects.len().saturating_sub(1)));
+    if object >= g.objects.len() {
+        return Err(Error::InvalidArgument(format!(
+            "no object {object}: the SimGroup of {name} has {} object(s)",
+            g.objects.len()
+        )));
+    }
+    let class = label_of(&g, object);
     let removed = g.remove_object(object)?;
     let dangling = g.references_to(&removed.guid).len();
     let label = format!("Remove object {object} ({class}) from {name}");
@@ -259,6 +323,8 @@ pub struct Added {
 ///
 /// With `check_model` a model the object cannot show
 /// ([`super::compat::model_problem`]) is refused before anything is recorded.
+/// The object and the resources cloned for it are one undoable operation, and
+/// an error leaves the workspace as it was.
 #[allow(clippy::too_many_arguments)]
 pub fn add(
     game: &GameInstance,
@@ -306,8 +372,8 @@ pub fn add_at(
         Some(current_group_at(game, ws, template.0)?)
     };
     let mut g = current_group_at(game, ws, group)?;
-    let seed = format!("{name}/new{}", g.objects.len());
-    let guid = new_guid(&g, &seed, taken);
+    let seed = format!("{}/new{}", group_seed(&name, group), g.objects.len());
+    let guid = new_guid(ws, &g, &seed, taken);
     let object = match &source {
         None => g.duplicate_object(template.1, guid)?,
         Some(from) => g.copy_object_from(from, template.1, guid)?,
@@ -317,29 +383,12 @@ pub fn add_at(
             ModelChoice::Template => None,
             ModelChoice::Existing(id) => compat::find_metamodel(game, index, Some(ws), *id)?,
             ModelChoice::Clone(at) | ModelChoice::CloneWithCollision(at, ..) => Some(
-                MetaModel::parse(&game.open_stream(at.stream)?.resource_data(at.resource)?)?,
+                MetaModel::parse(&ws.current_data(game, at.stream, at.resource)?)?,
             ),
         };
         if let Some(problem) = shown.and_then(|mm| compat::model_problem(&g, object, &mm)) {
             return Err(Error::InvalidArgument(problem));
         }
-    }
-    // The clone is recorded first: the SimGroup edit refers to it.
-    let (model_id, cloned) = match model {
-        ModelChoice::Template => (None, Vec::new()),
-        ModelChoice::Existing(id) => (Some(id), Vec::new()),
-        ModelChoice::Clone(at) => {
-            let (id, keys) = clone_model(game, index, ws, at, &name)?;
-            (Some(id), keys)
-        }
-        ModelChoice::CloneWithCollision(at, kind, mesh) => {
-            let collision = Some((kind, mesh.as_deref()));
-            let (id, keys) = clone_model_with_collision(game, index, ws, at, &name, collision)?;
-            (Some(id), keys)
-        }
-    };
-    if let Some(id) = model_id {
-        g.set_model(object, Some(id))?;
     }
     if let Some(p) = position {
         let mut m = g
@@ -348,24 +397,63 @@ pub fn add_at(
         m[3][..3].copy_from_slice(&p);
         g.set_transform(object, m)?;
     }
-    let label = format!(
-        "Add object {object} ({}) to {name}{}",
-        label_of(&g, object),
-        model_id.map_or_else(String::new, |m| format!(" with model {m:08x}"))
-    );
-    set_group(game, ws, group, &g, &label)?;
-    Ok(Added {
-        object,
-        guid,
-        model: model_id.or_else(|| g.model(&g.objects[object])),
-        cloned,
-    })
+    // Whether the object can show a model is asked before its clone is made.
+    if let ModelChoice::Clone(at) | ModelChoice::CloneWithCollision(at, ..) = &model {
+        let header = game
+            .open_stream(at.stream)?
+            .layout()
+            .resources
+            .get(at.resource)
+            .ok_or_else(|| Error::InvalidArgument(format!("no resource {}", at.resource)))?
+            .header;
+        g.clone().set_model(object, Some(header.ids[3]))?;
+    }
+    let label = |g: &SimGroup, model: Option<u32>| {
+        format!(
+            "Add object {object} ({}) to {name}{}",
+            label_of(g, object),
+            model.map_or_else(String::new, |m| format!(" with model {m:08x}"))
+        )
+    };
+    let class = g.clone();
+    as_one(
+        ws,
+        |ws| {
+            // The clone is recorded first: the SimGroup edit refers to it.
+            let (model_id, cloned) = match model {
+                ModelChoice::Template => (None, Vec::new()),
+                ModelChoice::Existing(id) => (Some(id), Vec::new()),
+                ModelChoice::Clone(at) => {
+                    let (id, keys) = clone_model(game, index, ws, at, &name)?;
+                    (Some(id), keys)
+                }
+                ModelChoice::CloneWithCollision(at, kind, mesh) => {
+                    let collision = Some((kind, mesh.as_deref()));
+                    let (id, keys) =
+                        clone_model_with_collision(game, index, ws, at, &name, collision)?;
+                    (Some(id), keys)
+                }
+            };
+            if let Some(id) = model_id {
+                g.set_model(object, Some(id))?;
+            }
+            set_group(game, ws, group, &g, &label(&g, model_id))?;
+            Ok(Added {
+                object,
+                guid,
+                model: model_id.or_else(|| g.model(&g.objects[object])),
+                cloned,
+            })
+        },
+        |done| label(&class, done.model),
+    )
 }
 
 /// Clones the metamodel at `at` into stream `target` with the resources it
 /// refers to in its own stream (meshes and their `meshvolatile`, nested
-/// metamodels); materials, textures and collision stay shared. Returns the
-/// id of the clone and the keys of all clones.
+/// metamodels and what they refer to); materials, textures and collision stay
+/// shared. The clones hold the data the workspace has. Returns the id of the
+/// clone and the keys of all clones.
 pub fn clone_model(
     game: &GameInstance,
     index: &ResourceIndex,
@@ -403,27 +491,37 @@ pub fn clone_model_with_collision(
             at.resource
         )));
     }
-    let data = stream.resource_data(at.resource)?;
     let mut indices = vec![at.resource];
-    for t in create::references(TYPE_METAMODEL, &data)? {
-        if let create::Target::Guid(g) = t
-            && let Some(i) = layout.resources.iter().position(|r| {
-                r.header.ids == g && [create::TYPE_MESH, TYPE_METAMODEL].contains(&r.header.type_id)
-            })
-            && !indices.contains(&i)
-        {
-            indices.push(i);
+    let mut next = 0;
+    while let Some(&k) = indices.get(next) {
+        next += 1;
+        if layout.resources[k].header.type_id != TYPE_METAMODEL {
+            continue;
+        }
+        let data = ws.current_data(game, at.stream, k)?;
+        for t in create::references(TYPE_METAMODEL, &data)? {
+            if let create::Target::Guid(g) = t
+                && let Some(i) = layout.resources.iter().position(|r| {
+                    r.header.ids == g
+                        && [create::TYPE_MESH, TYPE_METAMODEL].contains(&r.header.type_id)
+                })
+                && !indices.contains(&i)
+            {
+                indices.push(i);
+            }
         }
     }
     let mut used: UsedIds = ws.used_ids(index);
     let source_name = game.streams()[at.stream].stream_name();
     let options = CloneOptions {
-        seed: format!("{target}/{source_name}/{}", at.resource),
+        seed: identity::seed(ws, &format!("{target}/{source_name}/{}", at.resource)),
         rewrite_references: true,
         storage: Some(Storage::RefPack),
     };
     let (mut clones, remap): (Vec<_>, Remap) =
-        create::clone_resources(&stream, &indices, &mut used, &options)?;
+        create::clone_resources_with(&stream, &indices, &mut used, &options, &|i| {
+            ws.current_data(game, at.stream, i)
+        })?;
     let mut extra = Vec::new();
     if let Some((kind, given)) = collision {
         let mesh = match given {
@@ -437,7 +535,7 @@ pub fn clone_model_with_collision(
             .find(|c| c.source == Some(at.resource))
             .ok_or_else(|| Error::InvalidArgument("the metamodel was not cloned".into()))?;
         let seed = format!("{}:collision", options.seed);
-        let new = new_collision::attach(&clone.data, &mesh, kind, material, &mut used, &seed)?;
+        let new = new_collision::attach(&clone.data, &mesh, kind, material, &mut used, &seed, &[])?;
         clone.data = new.metamodel;
         extra.push(new.resource);
     }
@@ -477,6 +575,7 @@ pub fn clone_model_with_collision(
     );
     drop(stream);
     ws.add_resources(game, &label, &additions)?;
+    identity::keep(ws);
     Ok((new_id, keys))
 }
 
@@ -514,6 +613,13 @@ pub fn add_group(
             "stream {stream} is neither in the game nor new"
         )));
     }
+    let mut used = ws.used_ids(index);
+    let ids = used.new_ids(
+        create::IdForm::for_type(TYPE_SIMGROUP),
+        TYPE_SIMGROUP,
+        &[0; 4],
+        &identity::seed(ws, &format!("{stream}:simgroup:{}", ws.operations().len())),
+    );
     let mut g = SimGroup::empty();
     // The group hash is the table-of-contents hash of the stream, as in
     // every SimGroup of the game (`docs/formats/simgroup.md` §1).
@@ -544,8 +650,8 @@ pub fn add_group(
                     ))
                 })?
                 .guid;
-            let seed = format!("{stream}/group/{o}");
-            let new = new_guid(&g, &seed, taken);
+            let seed = format!("{stream}/group{:08x}/{o}", ids[3]);
+            let new = new_guid(ws, &g, &seed, taken);
             g.copy_object_from(&source, o, new)?;
             guids.push((old, new));
         }
@@ -579,14 +685,6 @@ pub fn add_group(
             }
         }
     }
-    let mut used = ws.used_ids(index);
-    let seed = format!("{stream}:simgroup:{}", ws.operations().len());
-    let ids = used.new_ids(
-        create::IdForm::for_type(TYPE_SIMGROUP),
-        TYPE_SIMGROUP,
-        &[0; 4],
-        &seed,
-    );
     let defaults = create::type_defaults(TYPE_SIMGROUP);
     let header = crate::container::ustream::ResourceHeader {
         mem_policy: defaults.mem_policy,
@@ -614,6 +712,7 @@ pub fn add_group(
             before: None,
         }],
     )?;
+    identity::keep(ws);
     Ok(NewGroup {
         key,
         objects: guids.len(),
@@ -641,7 +740,8 @@ pub fn add_empty_at(
     })?;
     let name = group_stream(game, ws, at)?;
     let mut g = current_group_at(game, ws, at)?;
-    let guid = new_guid(&g, &format!("{name}/logic{}", g.objects.len()), taken);
+    let seed = format!("{}/logic{}", group_seed(&name, at), g.objects.len());
+    let guid = new_guid(ws, &g, &seed, taken);
     let object = g.push_object(class, guid, layout)?;
     if let Some(p) = position {
         let mut m = [

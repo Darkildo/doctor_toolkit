@@ -15,8 +15,13 @@
 //! opens by itself) and `DOCTOR_TOOLKIT_MODS_SIZE=<w>x<h>` sets the size of
 //! the window.
 
+// On Windows a program for players has no console window; closing it would
+// stop the program in the middle of a write.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit_mods::games::{self, GamePicker, Settings};
@@ -94,8 +99,24 @@ struct Capture {
     requested: bool,
 }
 
+/// A game that was opened, with what is shown of its edition.
+struct Opened {
+    game: GameInstance,
+    /// The name of the edition.
+    edition: String,
+    /// The version and whether it is the target one.
+    tag: (String, bool),
+}
+
+/// A game folder being opened by a thread.
+struct Opening {
+    dir: PathBuf,
+    rx: Receiver<Result<Opened, String>>,
+}
+
 struct ModsApp {
     panel: ModsPanel,
+    opening: Option<Opening>,
     /// Locks writing into the game while it runs.
     watch: doctor_toolkit::play::GameWatch,
     error: Option<String>,
@@ -143,6 +164,7 @@ impl ModsApp {
                 )
             },
             panel: ModsPanel::standalone(),
+            opening: None,
             error: None,
             capture: std::env::var_os("DOCTOR_TOOLKIT_MODS_SHOT").map(|path| Capture {
                 path: PathBuf::from(path),
@@ -172,32 +194,57 @@ impl ModsApp {
             Some(dir) => app.open(dir, &cc.egui_ctx),
             None => app.picker = Some(GamePicker::new(&cc.egui_ctx, true)),
         }
-        if let Ok(id) = std::env::var("DOCTOR_TOOLKIT_MODS_SELECT") {
-            app.panel.select(&id);
-        }
         app
     }
 
+    /// Opens the game in `dir` on a thread; [`Self::poll_opening`] takes it.
     fn open(&mut self, dir: PathBuf, ctx: &egui::Context) {
-        let problem = match GameInstance::open(&dir) {
-            Ok(game) if game.streams().is_empty() => {
+        let (tx, rx) = channel();
+        let (folder, repaint) = (dir.clone(), ctx.clone());
+        std::thread::spawn(move || {
+            let opened = GameInstance::open(&folder)
+                .map(|game| {
+                    doctor_toolkit::report::log_game(&game);
+                    let edition = doctor_toolkit::edition::Edition::identify(game.root());
+                    Opened {
+                        edition: edition.name(),
+                        tag: doctor_toolkit_mods::edition_tag(&edition),
+                        game,
+                    }
+                })
+                .map_err(|e| e.to_string());
+            let _ = tx.send(opened);
+            repaint.request_repaint();
+        });
+        self.opening = Some(Opening { dir, rx });
+    }
+
+    fn poll_opening(&mut self, ctx: &egui::Context) {
+        let Some(opening) = &self.opening else { return };
+        let opened = match opening.rx.try_recv() {
+            Ok(opened) => opened,
+            Err(TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                return;
+            }
+            // The thread panicked; the panic hook has logged it.
+            Err(TryRecvError::Disconnected) => Err("?".to_owned()),
+        };
+        let dir = opening.dir.clone();
+        self.opening = None;
+        let problem = match opened {
+            Ok(opened) if opened.game.streams().is_empty() => {
                 Some(trf("mods_app.no_streams", &[("dir", &dir.display())]))
             }
-            Ok(game) => {
-                doctor_toolkit::report::log_game(&game);
+            Ok(opened) => {
                 self.error = None;
-                let edition = doctor_toolkit::edition::Edition::identify(game.root());
-                self.edition = edition.name();
-                let version = edition
-                    .known_edition()
-                    .map(|k| k.version().to_owned())
-                    .or_else(|| edition.executable.as_ref().and_then(|e| e.version.clone()))
-                    .unwrap_or_else(|| "?".to_owned());
-                let target = edition.known.as_deref()
-                    == doctor_toolkit::edition::KNOWN.first().map(|k| k.id);
-                self.edition_tag = Some((version, target));
+                self.edition = opened.edition;
+                self.edition_tag = Some(opened.tag);
                 self.obstacle = None;
-                self.panel.set_game(Some(Arc::new(game)), ctx);
+                self.panel.set_game(Some(Arc::new(opened.game)), ctx);
+                if let Ok(id) = std::env::var("DOCTOR_TOOLKIT_MODS_SELECT") {
+                    self.panel.select(&id);
+                }
                 self.picker = None;
                 if let Some(config) = &self.config
                     && let Err(error) = games::save_setting(config, "game", &dir.to_string_lossy())
@@ -233,7 +280,8 @@ impl ModsApp {
             return;
         };
         ctx.request_repaint();
-        let picking = self.picker.as_ref().is_some_and(GamePicker::is_searching);
+        let picking =
+            self.opening.is_some() || self.picker.as_ref().is_some_and(GamePicker::is_searching);
         if capture.requested || self.panel.is_busy() || picking {
             return;
         }
@@ -517,6 +565,7 @@ fn powered_by(ui: &mut egui::Ui) {
 
 impl eframe::App for ModsApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        self.poll_opening(ui.ctx());
         let running = self.watch.running();
         self.player.poll(&running);
         self.panel.set_write_lock((!running.is_empty()).then(|| {
@@ -563,7 +612,13 @@ impl eframe::App for ModsApp {
                     .inner_margin(egui::Margin::same(if header { 0 } else { 12 })),
             )
             .show(ui, |ui| {
-                if let Some(picker) = &mut self.picker {
+                if let Some(opening) = &self.opening {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.add_space(12.0);
+                        ui.spinner();
+                        ui.label(trf("mods_app.opening", &[("dir", &opening.dir.display())]));
+                    });
+                } else if let Some(picker) = &mut self.picker {
                     if let Some(dir) = picker.show(ui) {
                         self.open(dir, ui.ctx());
                     }

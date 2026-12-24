@@ -27,8 +27,12 @@
 //!
 //! Every file is replaced atomically. The manifest records the sequence
 //! number of the last operation in effect, so a crash between writing the log
-//! and the manifest is repaired when the workspace is opened again.
+//! and the manifest is repaired when the workspace is opened again. An
+//! operation that cannot be saved is not made: the workspace in memory goes
+//! back to what is on disk. Payloads are deleted only after the log and the
+//! manifest that no longer name them are written.
 
+mod archives;
 pub mod assets;
 pub mod deploy;
 pub mod diff;
@@ -37,6 +41,7 @@ pub mod key;
 pub mod lock;
 mod matching;
 pub mod rebase;
+pub mod restore;
 pub mod stage;
 pub mod store;
 
@@ -53,14 +58,14 @@ use crate::resource::texture::{self, Texture, TexturePair};
 use crate::{Error, Result};
 
 pub use assets::EditedAssets;
-pub use deploy::{AppliedStream, DeployStatus, Deployment, SyncProgress};
+pub use deploy::{AppliedStream, DeployStatus, Deployment, Recipe, SyncProgress};
 pub use diff::{
     ApxDiff, BlockChange, ByteDiff, LogicDiff, SemanticDiff, StringChange, StringTableDiff,
     TextureDiff, ValueChange,
 };
-pub use files::{FileChange, FileEdit, FileKey};
+pub use files::{FileChange, FileEdit, FileKey, FileSet};
 pub use key::ResourceKey;
-pub use lock::{LockHolder, WorkspaceLock};
+pub use lock::{GameLock, LockHolder, WorkspaceLock};
 pub use matching::Reverted;
 pub use rebase::{Given, RebaseOutcome, RebaseReport, RebaseRequest, Rebased, Stale};
 pub use store::{Blob, FileStamp, PayloadStore};
@@ -380,6 +385,16 @@ pub struct Edit {
     pub after: Option<Change>,
 }
 
+/// What [`Workspace::forget_history`] did.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Forgotten {
+    /// Operations that can no longer be undone.
+    pub operations: usize,
+    /// Pieces of data deleted, and the bytes they took.
+    pub payloads: usize,
+    pub bytes: u64,
+}
+
 /// `log.json`. `operations[..head]` are in effect; the rest can be redone.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 struct Log {
@@ -501,13 +516,17 @@ impl Status {
 /// Options for [`Workspace::apply`].
 #[derive(Debug, Clone, Default)]
 pub struct ApplyOptions {
-    /// Overwrite streams changed outside the workspace; their foreign changes are lost.
+    /// Overwrite streams and files changed outside the workspace; as they
+    /// were, they are kept in [`crate::game::SET_ASIDE_DIR`].
     pub force: bool,
     /// Only these streams (names as in [`ResourceKey::stream`]); all when `None`.
     /// Files outside the streams ([`FileChange`]) are applied when this is
     /// `None` or names [`FILES`].
     pub streams: Option<Vec<String>>,
 }
+
+/// The owner in the marker of an overlay archive a workspace writes.
+const WORKSPACE_OWNER: &str = "workspace";
 
 /// Name for [`ApplyOptions::streams`] that selects the files outside the streams.
 pub const FILES: &str = "files";
@@ -577,9 +596,42 @@ pub struct Workspace {
     /// nothing leaves no workspace behind.
     saved: bool,
     /// A batch is open ([`Self::begin_batch`]): operations stay in memory
-    /// and the log and manifest are written once when it ends; `Some(true)`
-    /// once something was recorded in it.
-    batch: Option<bool>,
+    /// and the log and manifest are written once when it ends.
+    batch: Option<Batch>,
+    /// The operations that could be redone when a new one took their place,
+    /// for [`Self::rollback`] of the new one. Their payloads are kept as
+    /// long as they are.
+    replaced: Option<Replaced>,
+    /// The log on disk is newer than the manifest: the manifest could not
+    /// be written, nor the log put back. Done before the next change.
+    unsettled: bool,
+}
+
+/// What an operation changes in memory.
+#[derive(Debug, Clone)]
+struct Memory {
+    state: BTreeMap<ResourceKey, Change>,
+    new_streams: BTreeMap<String, NewStream>,
+    files: BTreeMap<FileKey, FileChange>,
+    log: Log,
+    replaced: Option<Replaced>,
+}
+
+/// An open batch.
+#[derive(Debug)]
+struct Batch {
+    /// The workspace when it began, as it is on disk.
+    before: Memory,
+    /// Whether something was recorded in it.
+    changed: bool,
+}
+
+/// Undone operations a new operation replaced.
+#[derive(Debug, Clone)]
+struct Replaced {
+    /// How many operations were in effect.
+    head: usize,
+    operations: Vec<Operation>,
 }
 
 impl Workspace {
@@ -634,6 +686,8 @@ impl Workspace {
             applied: Deployment::default(),
             saved: false,
             batch: None,
+            replaced: None,
+            unsettled: false,
         })
     }
 
@@ -647,9 +701,10 @@ impl Workspace {
         }
         fs::create_dir_all(&self.dir).map_err(|e| Error::io(&self.dir, e))?;
         self.store.flush()?;
-        self.saved = true;
         self.save()?;
-        self.save_applied()
+        self.save_applied()?;
+        self.saved = true;
+        Ok(())
     }
 
     /// Whether the workspace is on disk; see [`Self::for_game`].
@@ -730,6 +785,8 @@ impl Workspace {
             applied,
             saved: true,
             batch: None,
+            replaced: None,
+            unsettled: false,
         };
         Ok(workspace)
     }
@@ -775,8 +832,12 @@ impl Workspace {
     /// that down when the workspace is on disk (also when it was known to
     /// be one by its folder only). The caller holds its lock.
     pub fn make_project_owned(&mut self) -> Result<()> {
-        self.manifest.owner = Owner::Project;
-        if self.saved { self.save() } else { Ok(()) }
+        let owner = std::mem::replace(&mut self.manifest.owner, Owner::Project);
+        if !self.saved {
+            return Ok(());
+        }
+        self.recording(Self::save)
+            .inspect_err(|_| self.manifest.owner = owner)
     }
 
     /// Why this workspace is not written into the game files, when it is
@@ -1727,17 +1788,23 @@ impl Workspace {
             return Ok(None);
         };
         self.check_not_changed_on_disk()?;
-        let op = self.log.operations[i].clone();
+        self.recording(|ws| {
+            ws.step_back();
+            ws.save()
+        })?;
+        Ok(Some(self.log.operations[i].label.clone()))
+    }
+
+    /// Takes the last operation in effect back, in memory.
+    fn step_back(&mut self) {
+        self.log.head -= 1;
         apply_edits(
             &mut self.state,
             &mut self.new_streams,
             &mut self.files,
-            &op,
+            &self.log.operations[self.log.head],
             false,
         );
-        self.log.head = i;
-        self.save()?;
-        Ok(Some(op.label))
     }
 
     /// Redoes the next undone operation. Returns its label, or `None` when there is nothing to redo.
@@ -1746,16 +1813,55 @@ impl Workspace {
             return Ok(None);
         };
         self.check_not_changed_on_disk()?;
-        apply_edits(
-            &mut self.state,
-            &mut self.new_streams,
-            &mut self.files,
-            &op,
-            true,
-        );
-        self.log.head += 1;
-        self.save()?;
+        self.recording(|ws| {
+            apply_edits(&mut ws.state, &mut ws.new_streams, &mut ws.files, &op, true);
+            ws.log.head += 1;
+            ws.save()
+        })?;
         Ok(Some(op.label))
+    }
+
+    /// Makes `change` with the workspace in memory and on disk, or, when it
+    /// fails, leaves both as they were. In a batch the whole batch is the
+    /// unit: [`Self::end_batch`] puts its operations back.
+    fn recording<T>(&mut self, change: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        if self.batch.is_some() {
+            return change(self);
+        }
+        self.settle()?;
+        let before = self.memory();
+        change(self).inspect_err(|_| self.take_back(before))
+    }
+
+    fn memory(&self) -> Memory {
+        Memory {
+            state: self.state.clone(),
+            new_streams: self.new_streams.clone(),
+            files: self.files.clone(),
+            log: self.log.clone(),
+            replaced: self.replaced.clone(),
+        }
+    }
+
+    /// Goes back to `before` after a change that was not saved.
+    fn take_back(&mut self, before: Memory) {
+        self.state = before.state;
+        self.new_streams = before.new_streams;
+        self.files = before.files;
+        self.log = before.log;
+        self.replaced = before.replaced;
+        // When this fails too, the next change does it.
+        let _ = self.settle();
+    }
+
+    /// Writes the log as it is in memory when the one on disk is of an
+    /// operation that was not made ([`Self::unsettled`]).
+    fn settle(&mut self) -> Result<()> {
+        if self.unsettled {
+            write_json(&self.dir.join(LOG_FILE), &self.log)?;
+            self.unsettled = false;
+        }
+        Ok(())
     }
 
     /// Joins the operations made since the history had `since` operations in
@@ -1775,6 +1881,13 @@ impl Workspace {
             return Ok(None);
         }
         self.check_not_changed_on_disk()?;
+        let seq = self.recording(|ws| ws.join_since(since, label))?;
+        self.tidy();
+        Ok(seq)
+    }
+
+    fn join_since(&mut self, since: usize, label: &str) -> Result<Option<u64>> {
+        let head = self.log.head;
         let ops = &self.log.operations[since..head];
         let seq = ops.last().map_or(0, |op| op.seq);
         let relabel = |change: &mut Option<Change>| {
@@ -1869,9 +1982,12 @@ impl Workspace {
                 self.files.insert(edit.key.clone(), after.clone());
             }
         }
-        let dropped_redo = self.log.operations.len() > head;
         self.log.operations.truncate(since);
         let result = if edits.is_empty() && stream_edits.is_empty() && file_edits.is_empty() {
+            // Nothing was done: what could be redone before can be again.
+            self.log.head = since;
+            let redo = self.replaced_at(since);
+            self.log.operations.extend(redo);
             None
         } else {
             self.log.operations.push(Operation {
@@ -1884,19 +2000,26 @@ impl Workspace {
                 stream_edits,
                 file_edits,
             });
+            self.log.head = self.log.operations.len();
             Some(seq)
         };
-        self.log.head = self.log.operations.len();
         self.save()?;
-        if dropped_redo || result.is_none() {
-            self.collect_garbage()?;
-        }
         Ok(result)
     }
 
+    /// The operations that could be redone before the one at `head` was made.
+    fn replaced_at(&mut self, head: usize) -> Vec<Operation> {
+        match self.replaced.take_if(|r| r.head >= head) {
+            Some(replaced) if replaced.head == head => replaced.operations,
+            _ => Vec::new(),
+        }
+    }
+
     /// Undoes and forgets every operation made since the history had `since`
-    /// operations in effect: a task that was given up leaves nothing to redo.
-    /// Returns whether anything was undone or dropped.
+    /// operations in effect: a task that was given up leaves nothing to
+    /// redo. What could be redone before the task can be again. When no
+    /// operation is in effect since, nothing changes. Returns whether
+    /// anything was undone.
     pub fn rollback(&mut self, since: usize) -> Result<bool> {
         if since > self.log.head {
             return Err(Error::InvalidArgument(format!(
@@ -1904,17 +2027,48 @@ impl Workspace {
                 self.log.head
             )));
         }
-        if since == self.log.operations.len() {
+        if since == self.log.head {
             return Ok(false);
         }
-        while self.log.head > since {
-            self.undo()?;
-        }
         self.check_not_changed_on_disk()?;
-        self.log.operations.truncate(since);
-        self.save()?;
-        self.collect_garbage()?;
+        self.recording(|ws| {
+            while ws.log.head > since {
+                ws.step_back();
+            }
+            ws.log.operations.truncate(since);
+            let redo = ws.replaced_at(since);
+            ws.log.operations.extend(redo);
+            ws.save()
+        })?;
+        self.tidy();
         Ok(true)
+    }
+
+    /// Forgets the operations in effect but the last `keep`: their changes
+    /// stay, they can no longer be undone, and the data only they referred
+    /// to is deleted. What can be redone stays. Refused in a batch.
+    pub fn forget_history(&mut self, keep: usize) -> Result<Forgotten> {
+        if self.batch.is_some() {
+            return Err(Error::InvalidArgument(
+                "the history cannot be shortened while a batch is recorded".into(),
+            ));
+        }
+        let size = self.store.size();
+        let operations = self.log.head.saturating_sub(keep);
+        if self.saved {
+            self.check_not_changed_on_disk()?;
+            self.recording(|ws| {
+                ws.log.operations.drain(..operations);
+                ws.log.head -= operations;
+                ws.replaced = None;
+                ws.save()
+            })?;
+        }
+        Ok(Forgotten {
+            operations,
+            payloads: self.collect_garbage()?,
+            bytes: size.saturating_sub(self.store.size()),
+        })
     }
 
     /// Opens a batch: the operations recorded until [`Self::end_batch`]
@@ -1922,21 +2076,28 @@ impl Workspace {
     /// manifest instead of one per operation (a build of a project of
     /// thousands of files). Payloads are written as usual; when the batch
     /// never ends (an error, a crash), the workspace on disk stays as it was
-    /// before the batch and the payloads it wrote are collected as garbage
-    /// later.
+    /// before the batch, with everything it could undo and redo, and the
+    /// payloads the batch wrote are collected as garbage later.
     pub fn begin_batch(&mut self) -> Result<()> {
         if self.saved {
             self.check_not_changed_on_disk()?;
         }
-        self.batch = Some(false);
+        self.settle()?;
+        self.batch = Some(Batch {
+            before: self.memory(),
+            changed: false,
+        });
         Ok(())
     }
 
     /// Ends the batch of [`Self::begin_batch`] and writes what it recorded.
+    /// When that fails, none of its operations is made.
     pub fn end_batch(&mut self) -> Result<()> {
-        if self.batch.take() == Some(true) {
-            self.save()?;
-        }
+        let Some(batch) = self.batch.take().filter(|b| b.changed) else {
+            return Ok(());
+        };
+        self.save().inspect_err(|_| self.take_back(batch.before))?;
+        self.tidy();
         Ok(())
     }
 
@@ -1961,8 +2122,32 @@ impl Workspace {
         } else {
             self.write_new()?;
         }
-        let dropped_redo = self.log.operations.len() > self.log.head;
-        self.log.operations.truncate(self.log.head);
+        let replaced = |ws: &Self| Some(ws.replaced.as_ref()?.operations.first()?.seq);
+        let before = replaced(self);
+        let seq = self.recording(|ws| ws.record(label, edits, stream_edits, file_edits))?;
+        if before.is_some() && before != replaced(self) {
+            self.tidy();
+        }
+        Ok(seq)
+    }
+
+    fn record(
+        &mut self,
+        label: &str,
+        edits: Vec<Edit>,
+        stream_edits: Vec<StreamEdit>,
+        file_edits: Vec<FileEdit>,
+    ) -> Result<u64> {
+        let head = self.log.head;
+        let undone = self.log.operations.split_off(head);
+        if !undone.is_empty() {
+            self.replaced = Some(Replaced {
+                head,
+                operations: undone,
+            });
+        } else if self.replaced.as_ref().is_some_and(|r| r.head > head) {
+            self.replaced = None;
+        }
         let seq = self.log.next_seq.max(1);
         self.log.next_seq = seq + 1;
         let op = Operation {
@@ -1985,30 +2170,60 @@ impl Workspace {
         self.log.operations.push(op);
         self.log.head = self.log.operations.len();
         self.save()?;
-        if dropped_redo {
-            self.collect_garbage()?;
-        }
         Ok(seq)
     }
 
-    /// Removes payloads that nothing refers to any more. Returns how many were removed.
+    /// [`Self::collect_garbage`] after a change that is saved: that is done
+    /// whether or not the data nobody needs could be deleted.
+    fn tidy(&self) {
+        let _ = self.collect_garbage();
+    }
+
+    /// Removes payloads that nothing refers to any more. Returns how many
+    /// were removed. While the log and the manifest on disk are not those in
+    /// memory (in a batch), nothing is removed: they may name them.
     pub fn collect_garbage(&self) -> Result<usize> {
-        let mut keep: HashSet<&str> = HashSet::new();
-        let edits = self.log.operations.iter().flat_map(|op| &op.edits);
-        let logged = edits.flat_map(|edit| edit.before.iter().chain(&edit.after));
-        for change in self.state.values().chain(logged) {
-            keep.insert(&change.payload.sha256);
-            keep.insert(&change.original.sha256);
-            if let Some(made_on) = &change.made_on {
-                keep.insert(&made_on.sha256);
+        if self.batch.is_some() || self.unsettled {
+            return Ok(0);
+        }
+        crate::atomic::remove_leftovers(&self.dir, store::LEFTOVER_AGE);
+        let mut keep: HashSet<&str> = self.blobs().iter().map(|b| b.sha256.as_str()).collect();
+        // What a rollback can bring back, with the data it was made from.
+        for op in self.replaced.iter().flat_map(|r| &r.operations) {
+            for change in op
+                .edits
+                .iter()
+                .flat_map(|e| e.before.iter().chain(&e.after))
+            {
+                keep.insert(&change.payload.sha256);
+                keep.insert(&change.original.sha256);
+                keep.extend(change.made_on.iter().map(|b| b.sha256.as_str()));
+            }
+            for edit in &op.file_edits {
+                let changes = edit.before.iter().chain(&edit.after);
+                keep.extend(changes.map(|c| c.payload.sha256.as_str()));
             }
         }
+        self.store.retain(&keep)
+    }
+
+    /// Every payload the changes and the history name, each once.
+    pub(crate) fn blobs(&self) -> Vec<&Blob> {
+        let edits = self.log.operations.iter().flat_map(|op| &op.edits);
+        let logged = edits.flat_map(|edit| edit.before.iter().chain(&edit.after));
+        let changes = self.state.values().chain(logged).flat_map(|change| {
+            [&change.payload, &change.original]
+                .into_iter()
+                .chain(&change.made_on)
+        });
         let file_edits = self.log.operations.iter().flat_map(|op| &op.file_edits);
         let logged_files = file_edits.flat_map(|edit| edit.before.iter().chain(&edit.after));
-        for change in self.files.values().chain(logged_files) {
-            keep.insert(&change.payload.sha256);
-        }
-        self.store.retain(&keep)
+        let files = self.files.values().chain(logged_files).map(|c| &c.payload);
+        let mut seen = HashSet::new();
+        changes
+            .chain(files)
+            .filter(|blob| seen.insert(blob.sha256.as_str()))
+            .collect()
     }
 
     fn check_not_changed_on_disk(&self) -> Result<()> {
@@ -2027,23 +2242,44 @@ impl Workspace {
         Ok(())
     }
 
-    /// Writes the log, then the manifest (once a batch ends, when one is open).
+    /// Writes the log, then the manifest (once a batch ends, when one is
+    /// open). Both are on disk under temporary names before the first one is
+    /// put in place. The caller puts the memory back when it fails
+    /// ([`Self::recording`]).
     fn save(&mut self) -> Result<()> {
-        if let Some(dirty) = &mut self.batch {
-            *dirty = true;
+        if let Some(batch) = &mut self.batch {
+            batch.changed = true;
             return Ok(());
         }
-        write_json(&self.dir.join(LOG_FILE), &self.log)?;
-        self.manifest.revision += 1;
-        self.manifest.log_seq = self
-            .log
-            .head
-            .checked_sub(1)
-            .map_or(0, |i| self.log.operations[i].seq);
-        self.manifest.resources = self.state.values().cloned().collect();
-        self.manifest.streams = self.new_streams.values().cloned().collect();
-        self.manifest.files = self.files.values().cloned().collect();
-        write_json(&self.dir.join(MANIFEST_FILE), &self.manifest)
+        let manifest = Manifest {
+            revision: self.manifest.revision + 1,
+            log_seq: self
+                .log
+                .head
+                .checked_sub(1)
+                .map_or(0, |i| self.log.operations[i].seq),
+            resources: self.state.values().cloned().collect(),
+            streams: self.new_streams.values().cloned().collect(),
+            files: self.files.values().cloned().collect(),
+            ..self.manifest.clone()
+        };
+        let log = stage_json(&self.dir.join(LOG_FILE), &self.log)?;
+        let staged = stage_json(&self.dir.join(MANIFEST_FILE), &manifest)?;
+        log.commit()?;
+        #[cfg(test)]
+        let staged = match tests::FAIL_MANIFEST.take() {
+            false => staged,
+            true => {
+                self.unsettled = true;
+                let error = std::io::Error::other("simulated failure");
+                return Err(Error::io(self.dir.join(MANIFEST_FILE), error));
+            }
+        };
+        self.unsettled = true;
+        staged.commit()?;
+        self.unsettled = false;
+        self.manifest = manifest;
+        Ok(())
     }
 
     fn save_applied(&self) -> Result<()> {
@@ -2110,10 +2346,9 @@ impl Workspace {
         } else {
             game
         };
-        let deploy = self
-            .applied
-            .status_with(game, &self.desired(), &self.new_streams)?;
-        let files = files::status(game, &self.applied, &self.files)?;
+        let applied = self.applied_now()?;
+        let deploy = applied.status_with(game, &self.desired(), &self.new_streams)?;
+        let files = files::status(game, &applied, &self.files)?;
         let wanted: BTreeSet<String> = self
             .files
             .keys()
@@ -2122,19 +2357,16 @@ impl Workspace {
                 FileKey::Archive(_) => String::new(),
             })
             .collect();
-        let pending_file_reverts = self
-            .applied
-            .files
-            .iter()
-            .filter(|(path, record)| {
-                if record.original.is_none() {
-                    !self.files.keys().any(|k| matches!(k, FileKey::Archive(_)))
-                } else {
-                    !wanted.contains(*path)
-                }
-            })
-            .map(|(path, _)| path.clone())
-            .collect();
+        let mut pending_file_reverts = Vec::new();
+        for (path, record) in &applied.files {
+            let unwanted = match record.original.is_none() {
+                true => !self.files.keys().any(|k| matches!(k, FileKey::Archive(_))),
+                false => !wanted.contains(path),
+            };
+            if unwanted && files::is_held(game.root(), path, record)? {
+                pending_file_reverts.push(path.clone());
+            }
+        }
         Ok(Status {
             fingerprint_matches: GameFingerprint::of(game)? == self.manifest.game,
             streams: deploy.streams,
@@ -2166,7 +2398,9 @@ impl Workspace {
     }
 
     /// Replaces a file outside the streams (one undoable operation). Data
-    /// equal to the original removes the change.
+    /// equal to the original removes the change; data the workspace has
+    /// already is no operation, and what can be redone stays. Returns the
+    /// sequence number of the operation, or of the last one in effect.
     pub fn set_file(
         &mut self,
         game: &GameInstance,
@@ -2193,6 +2427,10 @@ impl Workspace {
             before: self.files.get(key).cloned(),
             after,
         };
+        if edit.is_same_data() {
+            let last = self.log.head.checked_sub(1);
+            return Ok(last.map_or(0, |i| self.log.operations[i].seq));
+        }
         self.commit_all(label, Vec::new(), Vec::new(), vec![edit])
     }
 
@@ -2246,6 +2484,7 @@ impl Workspace {
             });
             file_edits.push(FileEdit { key, before, after });
         }
+        file_edits.retain(|edit| !edit.is_same_data());
         if planned.is_empty() && file_edits.is_empty() {
             return Ok(None);
         }
@@ -2273,28 +2512,20 @@ impl Workspace {
         Ok(true)
     }
 
-    fn sync_files(
-        &mut self,
-        game: &GameInstance,
-        force: bool,
-        wanted: bool,
-    ) -> Result<ApplyReport> {
-        let path = self.applied_path();
-        let empty = BTreeMap::new();
-        files::sync(
-            game,
-            &mut self.applied,
-            &path,
-            if wanted { &self.files } else { &empty },
-            &|change| self.store.get(&change.payload),
-            "workspace",
-            force,
-        )
+    /// Streams whose game files hold changes this workspace wrote, and the
+    /// files outside the streams that are not put back.
+    pub fn held_streams(&self, game: &GameInstance) -> Result<Vec<String>> {
+        self.applied_now()?.held_streams(game)
     }
 
-    /// Streams whose game files hold changes this workspace wrote.
-    pub fn held_streams(&self, game: &GameInstance) -> Result<Vec<String>> {
-        self.applied.held_streams(game)
+    /// What this workspace has in the game now: the record as it is on
+    /// disk. Another program may have applied it or restored the originals
+    /// since it was opened.
+    fn applied_now(&self) -> Result<Deployment> {
+        match self.saved {
+            true => Deployment::load(&self.applied_path()),
+            false => Ok(self.applied.clone()),
+        }
     }
 
     /// Writes the changes into the game: every stream that differs from the
@@ -2321,6 +2552,11 @@ impl Workspace {
         } else {
             game
         };
+        // From here nobody else writes these files, and what is recorded of
+        // them is read again: another program may have put originals back.
+        let _lock = GameLock::acquire(game.root())?;
+        self.check_not_changed_on_disk()?;
+        self.applied = self.applied_now()?;
         let desired: BTreeMap<String, Vec<Change>> = self
             .desired()
             .into_iter()
@@ -2347,7 +2583,8 @@ impl Workspace {
             .is_none_or(|only| only.iter().any(|s| s == FILES));
         let path = self.applied_path();
         let store = &self.store;
-        let mut report = self.applied.sync_with(
+        let read = |change: &FileChange| store.get(&change.payload);
+        self.applied.sync_all(
             &path,
             game,
             &names,
@@ -2355,11 +2592,13 @@ impl Workspace {
             &self.new_streams,
             |name| desired.get(name).cloned().unwrap_or_default(),
             |change| store.get(&change.payload),
-        )?;
-        if with_files {
-            report.merge(self.sync_files(game, options.force, true)?);
-        }
-        Ok(report)
+            with_files.then_some(FileSet {
+                changes: &self.files,
+                read: &read,
+                owner: WORKSPACE_OWNER,
+            }),
+            &mut |_| {},
+        )
     }
 
     /// Puts the original files back into the game. The changes stay in the
@@ -2375,10 +2614,12 @@ impl Workspace {
         } else {
             game
         };
+        let _lock = GameLock::acquire(game.root())?;
+        self.applied = self.applied_now()?;
         let names: BTreeSet<String> = self.applied.streams.keys().cloned().collect();
         let path = self.applied_path();
         let store = &self.store;
-        let mut report = self.applied.sync_with(
+        self.applied.sync_all(
             &path,
             game,
             &names,
@@ -2386,9 +2627,13 @@ impl Workspace {
             &BTreeMap::new(),
             |_| Vec::new(),
             |change| store.get(&change.payload),
-        )?;
-        report.merge(self.sync_files(game, force, false)?);
-        Ok(report)
+            Some(FileSet {
+                changes: &BTreeMap::new(),
+                read: &|change| store.get(&change.payload),
+                owner: WORKSPACE_OWNER,
+            }),
+            &mut |_| {},
+        )
     }
 }
 
@@ -2441,11 +2686,19 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
 }
 
 fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
+    stage_json(path, value)?.commit()
+}
+
+fn stage_json<T: Serialize>(path: &Path, value: &T) -> Result<crate::atomic::Staged> {
     let mut text = serde_json::to_vec_pretty(value)
         .map_err(|e| Error::InvalidArgument(format!("{}: {e}", path.display())))?;
     text.push(b'\n');
-    crate::atomic::write(path, &text)
+    crate::atomic::stage(path, &text)
 }
 
+#[cfg(test)]
+mod game_tests;
+#[cfg(test)]
+mod history_tests;
 #[cfg(test)]
 pub(crate) mod tests;

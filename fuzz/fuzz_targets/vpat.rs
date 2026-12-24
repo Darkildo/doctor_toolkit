@@ -30,7 +30,9 @@ fuzz_target!(|data: &[u8]| {
     let _ = patch.resource_count();
     for file in patch.files.iter().take(4) {
         for resource in file.resources.iter().take(4) {
-            let bytes = patch.read_data(resource).expect("a resource inside the file reads");
+            let bytes = patch
+                .read_data(resource)
+                .expect("a resource inside the file reads");
             assert_eq!(bytes.len(), resource.size as usize);
         }
     }

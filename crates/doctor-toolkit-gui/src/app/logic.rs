@@ -1,12 +1,16 @@
 //! Logic graph tabs: opening them and recording their edits.
 
+use doctor_toolkit::game::{GameInstance, ResourceIndex};
 use doctor_toolkit::level::Location;
-use doctor_toolkit::logic_graph::edit;
+use doctor_toolkit::logic_graph::edit::{self, NodeTemplate};
+use doctor_toolkit::resource::simgroup::Guid;
+use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 
 use super::BrowserApp;
 use super::dock::{DockOp, Pane};
-use crate::logic_editor::{LogicAction, LogicEditor};
+use super::level::one_operation;
+use crate::logic_editor::{self, LogicAction, LogicEditor, NewNode, ObjectRef};
 
 impl BrowserApp {
     /// `DOCTOR_TOOLKIT_GUI_LOGIC=<scope>[;find=<text>][;show][;run=<inputs>][;until=<s>]`
@@ -136,72 +140,22 @@ impl BrowserApp {
                 return;
             }
         };
-        let result: Result<String, String> = match action {
-            LogicAction::Apply { changes, label } => {
-                edit::apply(&game, &index, ws, &changes, &label)
-                    .map(|changed| {
-                        if changed {
-                            trf("logic.recorded", &[("what", &label)])
-                        } else {
-                            tr("logic.no_change").to_owned()
-                        }
-                    })
-                    .map_err(|e| e.to_string())
-            }
-            LogicAction::AddNodes(adds) => {
-                let mut done = 0;
-                let mut error = None;
-                for (group, template) in adds {
-                    match edit::add_node(&game, &index, ws, group, template, &|g| taken.contains(g))
-                    {
-                        Ok(_) => done += 1,
-                        Err(e) => {
-                            error = Some(e.to_string());
-                            break;
-                        }
-                    }
-                }
-                match error {
-                    Some(e) => Err(e),
-                    None => Ok(trn("logic.added_nodes", done as u64, &[])),
-                }
-            }
-            LogicAction::RemoveNodes(mut nodes) => {
-                // Later objects first: removing one shifts the indices after it.
-                nodes.sort_by_key(|n| std::cmp::Reverse(n.1));
-                let mut dangling = 0;
-                let mut error = None;
-                for (group, object) in &nodes {
-                    match edit::remove_node(&game, ws, *group, *object) {
-                        Ok(d) => dangling += d,
-                        Err(e) => {
-                            error = Some(e.to_string());
-                            break;
-                        }
-                    }
-                }
-                match error {
-                    Some(e) => Err(e),
-                    None => Ok(trf(
-                        "logic.removed",
-                        &[
-                            ("nodes", &trn("count.nodes", nodes.len() as u64, &[])),
-                            ("dangling", &trn("count.attributes", dangling as u64, &[])),
-                        ],
-                    )),
-                }
-            }
-            LogicAction::ShowInLevel { .. } | LogicAction::OpenGroup(_) => unreachable!(),
-        };
+        let result = record(&game, &index, ws, action, &|g| taken.contains(g));
         match result {
             Ok(text) => {
                 self.status = text;
                 self.after_edit(None);
             }
-            Err(error) => self.notify(
-                super::Level::Error,
-                trf("logic.cannot_edit", &[("error", &error)]),
-            ),
+            Err(error) => {
+                // The graph may show an older version: read it again.
+                for logic in self.logics.values_mut() {
+                    logic.edit_refused();
+                }
+                self.notify(
+                    super::Level::Error,
+                    trf("logic.cannot_edit", &[("error", &error)]),
+                );
+            }
         }
     }
 
@@ -229,4 +183,128 @@ impl BrowserApp {
             level.show_object(group, object);
         }
     }
+}
+
+/// Records one edit of a graph; several objects are one operation, and an
+/// edit that fails halfway leaves nothing behind.
+fn record(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    action: LogicAction,
+    taken: &dyn Fn(&Guid) -> bool,
+) -> Result<String, String> {
+    match action {
+        LogicAction::Apply {
+            objects,
+            changes,
+            label,
+        } => {
+            check_objects(game, ws, &objects)?;
+            let changed =
+                edit::apply(game, index, ws, &changes, &label).map_err(|e| e.to_string())?;
+            Ok(if changed {
+                trf("logic.recorded", &[("what", &label)])
+            } else {
+                tr("logic.no_change").to_owned()
+            })
+        }
+        LogicAction::AddNodes(adds) => {
+            let label = trn("logic.added_nodes", adds.len() as u64, &[]);
+            one_operation(ws, &label, |ws| {
+                for (group, new) in &adds {
+                    add_node(game, index, ws, *group, new, taken)?;
+                }
+                Ok(())
+            })?;
+            Ok(label)
+        }
+        LogicAction::RemoveNodes(mut nodes) => {
+            check_objects(game, ws, &nodes)?;
+            // Later objects first: removing one shifts the indices after it.
+            nodes.sort_by_key(|n| {
+                (
+                    n.group.stream,
+                    n.group.resource,
+                    std::cmp::Reverse(n.object),
+                )
+            });
+            nodes.dedup();
+            let count = trn("count.nodes", nodes.len() as u64, &[]);
+            let label = trf("logic.op_remove", &[("nodes", &count)]);
+            let dangling = one_operation(ws, &label, |ws| {
+                let mut dangling = 0;
+                for n in &nodes {
+                    dangling += edit::remove_node(game, ws, n.group, n.object)
+                        .map_err(|e| e.to_string())?;
+                }
+                Ok(dangling)
+            })?;
+            Ok(trf(
+                "logic.removed",
+                &[
+                    ("nodes", &count),
+                    ("dangling", &trn("count.attributes", dangling as u64, &[])),
+                ],
+            ))
+        }
+        LogicAction::ShowInLevel { .. } | LogicAction::OpenGroup(_) => Ok(String::new()),
+    }
+}
+
+/// Refuses an edit when an object it names is not the one the graph showed
+/// (something else changed the SimGroup since): the number would name its
+/// neighbour.
+fn check_objects(game: &GameInstance, ws: &Workspace, objects: &[ObjectRef]) -> Result<(), String> {
+    let mut groups = std::collections::HashMap::new();
+    for o in objects {
+        let group = match groups.entry(o.group) {
+            std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::hash_map::Entry::Vacant(e) => e.insert(
+                logic_editor::read_group(game, Some(ws), o.group).map_err(|e| e.to_string())?,
+            ),
+        };
+        if !logic_editor::is_object(group, o) {
+            return Err(logic_editor::changed_since(game, o));
+        }
+    }
+    Ok(())
+}
+
+fn add_node(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    group: Location,
+    new: &NewNode,
+    taken: &dyn Fn(&Guid) -> bool,
+) -> Result<(), String> {
+    let template = match new {
+        NewNode::Copied(source, object) => {
+            return edit::add_copy(game, index, ws, group, source, *object, taken)
+                .map(|_| ())
+                .map_err(|e| e.to_string());
+        }
+        NewNode::Like(o) => {
+            check_objects(game, ws, std::slice::from_ref(o))?;
+            NodeTemplate::Copy(o.group, o.object)
+        }
+        NewNode::LikeClass(at, object, class) => {
+            // The index of messages may be older than the workspace: any
+            // object of the class will do, another one will not.
+            let same = logic_editor::read_group(game, Some(ws), *at)
+                .ok()
+                .and_then(|g| g.objects.get(*object).map(|o| o.class))
+                == Some(*class);
+            if same {
+                NodeTemplate::Copy(*at, *object)
+            } else {
+                NodeTemplate::Empty(*class)
+            }
+        }
+        NewNode::Empty(class) => NodeTemplate::Empty(*class),
+    };
+    edit::add_node(game, index, ws, group, template, taken)
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }

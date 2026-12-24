@@ -759,6 +759,7 @@
 007A4520	items-and-money	подбор предмета игроком (`vtbl+0x300`): аптечка, деньги, оружие
 007A6390	items-and-money	выдать улучшение игроку по номеру (сетевой запрос и `DonControlGadget`)
 007A7485	input-ports	деструктор `Player`: снимает карту с порта
+007A908D	player-damage	создание игрока: `SetMaxHealth(Player+0x3164)` через слот `+0x40`; `+0x3164` — атрибут `Player` с полным здоровьем (его пишет только разбор атрибутов, `0x0079C623`)
 007AB1F0	weapons-gun	то же, только при бите 10 слова `+0x8E0` персонажа («в руках оружие»)
 007DCCD0	sim-manager-objects	`As` класса `PlayerTeleportRelay`
 007DD020	player-teleport	`PlayerTeleportRelay`: игрок = `список[0] − 0x1F30`, проверка состояния `+0x24A0`

@@ -1009,3 +1009,177 @@ fn tree_leaves_become_crossed_cards() {
     let glb = crate::export::gltf::write_glb(&scene).unwrap();
     assert!(glb.starts_with(b"glTF"));
 }
+
+fn picture(name: &str, tone: u8) -> crate::scene::SceneImage {
+    crate::scene::SceneImage::png(
+        name,
+        crate::resource::pixels::encode_png(1, 1, &[tone, tone, tone, 255]).unwrap(),
+    )
+}
+
+/// F06: numbered names met the names that were there already.
+#[test]
+fn equal_names_of_textures_and_materials_stay_apart() {
+    let mut scene = Scene::default();
+    let names = [
+        ("wall", "brick"),
+        ("wall", "Brick"),
+        ("wall.1", "brick_2"),
+        ("default", "brick"),
+    ];
+    for (i, (material, image)) in names.into_iter().enumerate() {
+        scene.materials.push(SceneMaterial {
+            name: material.into(),
+            base_color: Some(picture(image, i as u8 * 50)),
+            ..Default::default()
+        });
+    }
+    for i in 0..5 {
+        scene.parts.push(ScenePart {
+            name: format!("part{i}"),
+            object: format!("part{i}"),
+            // The last part has no material.
+            material: Some(i).filter(|&i| i < 4),
+            geometry: PartGeometry {
+                positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+                triangles: vec![[0, 1, 2]],
+                ..Default::default()
+            },
+        });
+    }
+    for format in ModelFormat::WRITABLE {
+        let files = crate::scene::write(&scene, format, "model").unwrap();
+        let mut paths: Vec<String> = files.iter().map(|f| f.name.to_ascii_lowercase()).collect();
+        paths.sort();
+        paths.dedup();
+        assert_eq!(paths.len(), files.len(), "{format}: {paths:?}");
+        let dir = tempfile::tempdir().unwrap();
+        for file in &files {
+            let path = dir.path().join(&file.name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, &file.bytes).unwrap();
+        }
+        let back = crate::scene::read_file(&dir.path().join(&files[0].name)).unwrap();
+        assert_eq!(back.parts.len(), 5, "{format}");
+        for i in 0..4 {
+            let part = back.parts.iter().find(|p| p.object == format!("part{i}"));
+            let Some(material) = part.and_then(|p| p.material) else {
+                panic!("{format}: part {i} is {part:?}");
+            };
+            let material = &back.materials[material];
+            let (_, _, rgba) = material.base_color.as_ref().unwrap().rgba().unwrap();
+            assert_eq!(rgba[0], i as u8 * 50, "{format}: picture of part {i}");
+        }
+        let bare = back.parts.iter().find(|p| p.object == "part4").unwrap();
+        assert!(
+            bare.material
+                .is_none_or(|m| back.materials[m].base_color.is_none()),
+            "{format}"
+        );
+    }
+}
+
+/// F13: `.gltf` got the bytes of a `.glb`.
+#[test]
+fn text_gltf_is_json_and_extensions_agree_with_formats() {
+    let mut scene = Scene::default();
+    scene.parts.push(ScenePart {
+        name: "a".into(),
+        object: "a".into(),
+        material: None,
+        geometry: PartGeometry {
+            positions: vec![[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            triangles: vec![[0, 1, 2]],
+            ..Default::default()
+        },
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("model.gltf");
+    crate::scene::write_file(&scene, &path, None).unwrap();
+    assert!(std::fs::read(&path).unwrap().starts_with(b"{"));
+    let back = crate::scene::read_file(&path).unwrap();
+    assert_eq!(
+        back.parts[0].geometry.positions,
+        scene.parts[0].geometry.positions
+    );
+    let error = crate::scene::write_file(&scene, &path, Some(ModelFormat::Glb)).unwrap_err();
+    assert!(error.to_string().contains(".gltf"), "{error}");
+    let usd = dir.path().join("model.usd");
+    crate::scene::write_file(&scene, &usd, Some(ModelFormat::Usda)).unwrap();
+    crate::scene::read_file(&usd).unwrap();
+}
+
+/// A03-06: a JPEG header of 65500×65500 made the decoder take gigabytes.
+#[test]
+fn pictures_are_measured_before_they_are_decoded() {
+    let image = |bytes: Vec<u8>| crate::scene::SceneImage {
+        name: "big".into(),
+        mime_type: String::new(),
+        bytes: bytes.into(),
+    };
+    let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8];
+    jpeg.extend_from_slice(&65500u16.to_be_bytes());
+    jpeg.extend_from_slice(&65500u16.to_be_bytes());
+    jpeg.extend_from_slice(&[3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0]);
+    // A scan header, where reading the information ends.
+    jpeg.extend_from_slice(&[0xFF, 0xDA, 0, 12, 3, 1, 0, 2, 0, 3, 0, 0, 63, 0, 0xFF, 0xD9]);
+    let error = image(jpeg).rgba().unwrap_err().to_string();
+    assert!(error.contains("65500x65500"), "{error}");
+    let webp = image(b"RIFF\x10\0\0\0WEBPVP8 ".to_vec());
+    let error = webp.rgba().unwrap_err().to_string();
+    assert!(
+        error.contains("WebP") && error.contains("save the picture as PNG"),
+        "{error}"
+    );
+}
+
+/// What the fuzzer starts from, damaged and hostile files among it: read or
+/// refused, the pictures too.
+#[test]
+fn seeds_of_the_fuzzer_are_read_or_refused() {
+    let folder =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/seeds/model_formats");
+    let none = SideFiles::new(None);
+    let mut read = 0;
+    for entry in std::fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        let data = std::fs::read(&path).unwrap();
+        let (selector, bytes) = data.split_first().unwrap();
+        let scene = match selector % 5 {
+            0 => crate::scene::fbx::read(bytes, &none),
+            1 => crate::scene::obj::read(bytes, &none, "seed"),
+            2 => crate::scene::usd::read(bytes, &none),
+            3 => crate::scene::usd::read_usdz(bytes),
+            _ => crate::import::gltf::read(bytes, None),
+        };
+        let Ok(scene) = scene else { continue };
+        read += 1;
+        scene.validate().unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        for material in &scene.materials {
+            if let Some(image) = &material.base_color {
+                let _ = image.rgba();
+            }
+        }
+    }
+    assert!(read >= 10, "{read}");
+}
+
+/// Found by the fuzzer: positions that are not numbers were read from USD,
+/// and written as `null` into a glTF that no program opens.
+#[test]
+fn numbers_that_are_none_do_not_get_into_a_scene() {
+    let none = SideFiles::new(None);
+    let obj = |position: &str, uv: &str| {
+        let text = format!("v {position} 0 0\nv 1 0 0\nv 0 1 0\nvt {uv} 0\nf 1/1 2/1 3/1\n");
+        crate::scene::obj::read(text.as_bytes(), &none, "m")
+    };
+    let error = obj("nan", "0").unwrap_err().to_string();
+    assert!(error.contains("not numbers"), "{error}");
+    let scene = obj("0", "inf").unwrap();
+    assert!(scene.parts[0].geometry.uv0.is_none());
+    assert!(
+        scene.warnings.iter().any(|w| w.contains("UVs")),
+        "{:?}",
+        scene.warnings
+    );
+}

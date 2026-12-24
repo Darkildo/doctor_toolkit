@@ -34,7 +34,7 @@ use crate::game::{GameInstance, StreamFile};
 use crate::resource::lh2::StringTable;
 use crate::resource::logic;
 use crate::resource::material::Material;
-use crate::resource::mesh::{self, TYPE_MESH};
+use crate::resource::mesh::{self, Model, TYPE_MESH};
 use crate::resource::names::type_tags;
 use crate::resource::rcb::{self, Skeleton};
 use crate::resource::texture::{self, TYPE_TG4D, TYPE_TG4H, Texture, TexturePair};
@@ -95,6 +95,19 @@ pub struct FileEntry {
     pub sha256: String,
     /// SHA-256 of the data of each resource of `keys` when it was unpacked.
     pub sources: Vec<String>,
+    /// What [`pack`] made of the file; `None` when it was not packed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub packed: Option<Packed>,
+}
+
+/// A file as [`pack`] recorded it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Packed {
+    /// SHA-256 of the file (of a model: over it and its side files).
+    pub file: String,
+    /// SHA-256 of the data packs of the file left in the workspace, the
+    /// newest last. Other data there is somebody else's edit.
+    pub data: Vec<String>,
 }
 
 /// `manifest.json` of an unpacked directory.
@@ -127,6 +140,10 @@ impl Manifest {
                 manifest.version
             )));
         }
+        for entry in &manifest.files {
+            crate::project::paths::check_relative(&entry.path)
+                .map_err(|e| crate::project::at(&path.display().to_string(), e))?;
+        }
         Ok(manifest)
     }
 
@@ -153,6 +170,10 @@ pub struct UnpackOptions {
     pub model_assets: bool,
     /// File format of models.
     pub model_format: ModelFormat,
+    /// Also replace files that were changed since they were written, and
+    /// files of the same name that no export wrote. Otherwise they are kept
+    /// ([`UnpackReport::kept`]).
+    pub overwrite: bool,
 }
 
 impl Default for UnpackOptions {
@@ -164,6 +185,7 @@ impl Default for UnpackOptions {
             views: true,
             model_assets: true,
             model_format: ModelFormat::Glb,
+            overwrite: false,
         }
     }
 }
@@ -177,6 +199,9 @@ pub struct UnpackReport {
     /// Resources that could not be converted, with the reason; their raw data
     /// is written instead when possible.
     pub failed: Vec<String>,
+    /// Files (paths in the directory) left as they are, because they were
+    /// changed since an earlier export wrote them, or no export wrote them.
+    pub kept: Vec<String>,
     pub cancelled: bool,
 }
 
@@ -234,7 +259,11 @@ pub fn select_records(index: &GameIndex, records: &[RecordId]) -> Selection {
 
 /// Writes the selected resources into `out` with a manifest. An existing
 /// manifest in `out` is kept and updated, so several exports can share a
-/// directory. `index` gives file names and the materials, textures and
+/// directory: a resource keeps the file name it has there, and a file that
+/// was changed since it was written stays as it is
+/// ([`UnpackReport::kept`]), unless [`UnpackOptions::overwrite`] is set. A
+/// manifest that cannot be read is an error: without it the changed files
+/// cannot be told from the others. `index` gives file names and the materials, textures and
 /// skeletons of models; without it files are named by id and models carry
 /// geometry only.
 ///
@@ -248,7 +277,41 @@ pub fn unpack(
     progress: &(dyn Fn(usize, usize) + Sync),
     cancel: &AtomicBool,
 ) -> Result<UnpackReport> {
+    unpack_edited(game, None, index, selection, out, options, progress, cancel)
+}
+
+/// [`unpack`] of the resources as they are with the edits recorded in
+/// `workspace`, applied to the game or not.
+#[allow(clippy::too_many_arguments)]
+pub fn unpack_edited(
+    game: &GameInstance,
+    workspace: Option<&Workspace>,
+    index: Option<&GameIndex>,
+    selection: &Selection,
+    out: &Path,
+    options: UnpackOptions,
+    progress: &(dyn Fn(usize, usize) + Sync),
+    cancel: &AtomicBool,
+) -> Result<UnpackReport> {
+    let mut manifest = if out.join(MANIFEST).exists() {
+        Manifest::read(out).map_err(|e| {
+            Error::InvalidArgument(format!(
+                "{}; nothing is written: without the manifest your changed files cannot be told \
+                 from the others. Unpack into another folder, or restore {MANIFEST} (deleting it \
+                 keeps the files; those that differ from the game are then listed and left alone)",
+                crate::project::plain(&e)
+            ))
+        })?
+    } else {
+        Manifest {
+            format: FORMAT.into(),
+            version: VERSION,
+            game: game.profile().name.to_owned(),
+            files: Vec::new(),
+        }
+    };
     std::fs::create_dir_all(out).map_err(|e| Error::io(out, e))?;
+    let known = Known::new(&manifest);
     let total: usize = selection.iter().map(|(_, list)| list.len()).sum();
     let done = AtomicUsize::new(0);
     let has_models = index.is_some_and(|index| {
@@ -272,7 +335,16 @@ pub fn unpack(
                     ..StreamOutput::default()
                 });
             }
-            let mut writer = StreamWriter::new(game, index, maps.as_ref(), *s, out, options)?;
+            let mut writer = StreamWriter::new(
+                game,
+                workspace,
+                index,
+                maps.as_ref(),
+                &known,
+                *s,
+                out,
+                options,
+            )?;
             for &r in resources {
                 writer.resource(r);
                 progress(done.fetch_add(1, Ordering::Relaxed) + 1, total);
@@ -281,35 +353,94 @@ pub fn unpack(
         })
         .collect();
 
-    let mut manifest = match Manifest::read(out) {
-        Ok(m) => m,
-        Err(_) => Manifest {
-            format: FORMAT.into(),
-            version: VERSION,
-            game: game.profile().name.to_owned(),
-            files: Vec::new(),
-        },
-    };
     let mut report = UnpackReport::default();
     let mut entries: BTreeMap<String, FileEntry> = manifest
         .files
         .drain(..)
         .map(|e| (e.path.clone(), e))
         .collect();
+    let mut failure = None;
     for result in results {
-        let output = result?;
+        // The other streams are written: the manifest must tell so.
+        let output = match result {
+            Ok(output) => output,
+            Err(error) => {
+                failure.get_or_insert(error);
+                continue;
+            }
+        };
+        report.kept.extend(output.kept);
         report.resources += output.resources;
         report.bytes += output.bytes;
         report.failed.extend(output.failed);
         report.cancelled |= output.cancelled;
-        for entry in output.entries {
+        for mut entry in output.entries {
             report.files += 1;
+            // What was packed from the file before is still the author's.
+            entry.packed = entries
+                .get(&entry.path)
+                .filter(|old| old.keys == entry.keys)
+                .and_then(|old| old.packed.clone());
             entries.insert(entry.path.clone(), entry);
         }
     }
     manifest.files = entries.into_values().collect();
     manifest.write(out)?;
-    Ok(report)
+    report.kept.sort();
+    match failure {
+        Some(error) => Err(error),
+        None => Ok(report),
+    }
+}
+
+/// The files earlier exports wrote into the directory.
+struct Known {
+    /// Path, lower case → the entry.
+    files: HashMap<String, FileEntry>,
+    /// `<stream>/<type>/<name>` without the extension, lower case → the
+    /// resources whose files have that name. A bank's folder of sounds is
+    /// its name.
+    names: HashMap<String, HashSet<ResourceKey>>,
+}
+
+impl Known {
+    fn new(manifest: &Manifest) -> Self {
+        let mut files = HashMap::new();
+        let mut names: HashMap<String, HashSet<ResourceKey>> = HashMap::new();
+        for entry in &manifest.files {
+            let path = entry.path.to_ascii_lowercase();
+            // The files next to a model are named by it.
+            let below = entry
+                .keys
+                .first()
+                .filter(|_| entry.kind != FileKind::ModelFile)
+                .and_then(|key| Some((path.strip_prefix(&key.stream.to_ascii_lowercase())?, key)));
+            if let Some((below, key)) = below {
+                let mut parts = below.trim_start_matches('/').splitn(3, '/');
+                if let (Some(tag), Some(name)) = (parts.next(), parts.next()) {
+                    let stem = match parts.next() {
+                        Some(_) => name,
+                        None => name.rsplit_once('.').map_or(name, |(stem, _)| stem),
+                    };
+                    names
+                        .entry(format!("{}/{tag}/{stem}", key.stream.to_ascii_lowercase()))
+                        .or_default()
+                        .insert(key.clone());
+                }
+            }
+            files.insert(path, entry.clone());
+        }
+        Self { files, names }
+    }
+
+    /// Whether the file `<stem>.<ext>` is free for `key`: no other resource
+    /// has it, or its name with another extension.
+    fn is_free(&self, stem: &str, ext: &str, key: &ResourceKey) -> bool {
+        let stem = stem.to_ascii_lowercase();
+        let own = |entry: &FileEntry| entry.keys.contains(key);
+        self.files.get(&format!("{stem}.{ext}")).is_none_or(own)
+            && self.names.get(&stem).is_none_or(|keys| keys.contains(key))
+    }
 }
 
 #[derive(Default)]
@@ -318,11 +449,14 @@ struct StreamOutput {
     resources: usize,
     bytes: u64,
     failed: Vec<String>,
+    kept: Vec<String>,
     cancelled: bool,
 }
 
 /// Writes the files of one stream.
 struct StreamWriter<'a> {
+    game: &'a GameInstance,
+    workspace: Option<&'a Workspace>,
     stream: StreamFile,
     stream_index: usize,
     name: String,
@@ -330,16 +464,20 @@ struct StreamWriter<'a> {
     assets: Option<IndexAssets<'a>>,
     out: &'a Path,
     options: UnpackOptions,
+    known: &'a Known,
     used: HashSet<String>,
     done: HashSet<usize>,
     output: StreamOutput,
 }
 
 impl<'a> StreamWriter<'a> {
+    #[allow(clippy::too_many_arguments)]
     fn new(
         game: &'a GameInstance,
+        workspace: Option<&'a Workspace>,
         index: Option<&'a GameIndex>,
         maps: Option<&'a AssetMaps>,
+        known: &'a Known,
         stream_index: usize,
         out: &'a Path,
         options: UnpackOptions,
@@ -347,8 +485,10 @@ impl<'a> StreamWriter<'a> {
         let stream = game.open_stream(stream_index)?;
         let assets = index
             .zip(maps)
-            .map(|(index, maps)| IndexAssets::new(game, index, maps));
+            .map(|(index, maps)| IndexAssets::new(game, index, maps).with_edits(workspace));
         Ok(Self {
+            game,
+            workspace,
             stream,
             stream_index,
             name: game.streams()[stream_index].stream_name(),
@@ -356,17 +496,30 @@ impl<'a> StreamWriter<'a> {
             assets,
             out,
             options,
+            known,
             used: HashSet::new(),
             done: HashSet::new(),
             output: StreamOutput::default(),
         })
     }
 
+    /// The data of a resource, with the edits of the workspace.
+    fn data(&self, resource: usize) -> Result<Vec<u8>> {
+        edited_data(
+            self.game,
+            self.workspace,
+            &self.stream,
+            self.stream_index,
+            resource,
+        )
+    }
+
     fn key(&self, resource: usize) -> ResourceKey {
         ResourceKey::new(&self.name, &self.stream.layout().resources[resource].header)
     }
 
-    /// A free path `<stream>/<tag>/<name>.<ext>` for resource `resource`.
+    /// A path `<stream>/<tag>/<name>.<ext>` for resource `resource` that no
+    /// other resource has, neither in this export nor from earlier ones.
     fn path_for(&mut self, resource: usize, ext: &str) -> String {
         let header = self.stream.layout().resources[resource].header;
         let tag = sanitize(&type_tags().display(header.type_id)).unwrap_or_else(|| "type".into());
@@ -381,13 +534,41 @@ impl<'a> StreamWriter<'a> {
             format!("{}_{id}", name.unwrap_or_default()),
             format!("{resource:05}_{id}"),
         ];
-        for base in candidates {
-            let path = format!("{}/{tag}/{base}.{ext}", self.name);
+        let key = self.key(resource);
+        // The last one is unique in the stream; after the game changed,
+        // earlier exports may have given it to another resource.
+        let numbered = (2..).map(|n| format!("{resource:05}_{id}_{n}"));
+        for base in candidates.into_iter().chain(numbered) {
+            let stem = format!("{}/{tag}/{base}", self.name);
+            if !self.known.is_free(&stem, ext, &key) {
+                continue;
+            }
+            let path = format!("{stem}.{ext}");
             if self.used.insert(path.to_ascii_lowercase()) {
                 return path;
             }
         }
-        unreachable!("the resource index makes the last candidate unique")
+        unreachable!("the numbers do not end")
+    }
+
+    /// Whether the file `path` must stay: it is neither what an earlier
+    /// export wrote nor what this one would write.
+    fn keeps(&self, path: &str, bytes: &[u8]) -> bool {
+        if self.options.overwrite {
+            return false;
+        }
+        let full = self.out.join(path);
+        let current = match std::fs::read(&full) {
+            Ok(current) => current,
+            // Nothing there; what cannot be read is told as changed.
+            Err(e) => return e.kind() != std::io::ErrorKind::NotFound,
+        };
+        current != bytes
+            && self
+                .known
+                .files
+                .get(&path.to_ascii_lowercase())
+                .is_none_or(|entry| entry.sha256 != sha256_hex(&current))
     }
 
     fn write(
@@ -398,6 +579,10 @@ impl<'a> StreamWriter<'a> {
         sources: &[&[u8]],
         bytes: &[u8],
     ) -> Result<()> {
+        if self.keeps(&path, bytes) {
+            self.output.kept.push(path);
+            return Ok(());
+        }
         let full = self.out.join(&path);
         if let Some(dir) = full.parent() {
             std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
@@ -410,6 +595,7 @@ impl<'a> StreamWriter<'a> {
             keys: resources.iter().map(|&r| self.key(r)).collect(),
             sha256: sha256_hex(bytes),
             sources: sources.iter().map(|d| sha256_hex(d)).collect(),
+            packed: None,
         });
         Ok(())
     }
@@ -427,7 +613,7 @@ impl<'a> StreamWriter<'a> {
 
     fn try_resource(&mut self, r: usize) -> Result<()> {
         let header = self.stream.layout().resources[r].header;
-        let data = self.stream.resource_data(r)?;
+        let data = self.data(r)?;
         let ext = match header.type_id {
             lua::TYPE_LUA => "luac",
             TYPE_APX => "apx",
@@ -470,9 +656,8 @@ impl<'a> StreamWriter<'a> {
     }
 
     fn texture(&mut self, pair: TexturePair) -> Result<()> {
-        let layout = self.stream.layout();
-        let tex = Texture::load(self.stream.data(), layout, pair)?;
-        let header_data = self.stream.resource_data(pair.header)?;
+        let header_data = self.data(pair.header)?;
+        let tex = Texture::from_data(&header_data, self.data(pair.data)?)?;
         let use_png = !self.options.dds && tex.header.layer_count() == 1;
         let (kind, ext, bytes) = match use_png.then(|| tex.to_png(0)) {
             Some(Ok(png)) => (FileKind::TexturePng, "png", png),
@@ -510,7 +695,11 @@ impl<'a> StreamWriter<'a> {
         }
         match type_id {
             TYPE_MESH => {
-                let model = mesh::load(&self.stream, r)?;
+                let volatile = match mesh::volatile_for(self.stream.layout(), r) {
+                    Some(v) => self.data(v)?,
+                    None => Vec::new(),
+                };
+                let model = Model::parse(data, &volatile)?;
                 let built = match &mut self.assets {
                     Some(assets) => scene::game::model_scene(&model, assets)?,
                     None => scene::game::model_scene(&model, &mut crate::export::gltf::NoAssets)?,
@@ -529,14 +718,32 @@ impl<'a> StreamWriter<'a> {
                     &stem,
                     &format!("{stem}_textures/"),
                 )?;
-                for (k, f) in files.into_iter().enumerate() {
-                    let (kind, rel) = if k == 0 {
-                        (FileKind::Model, path.clone())
+                let files: Vec<(String, Vec<u8>)> = files
+                    .into_iter()
+                    .enumerate()
+                    .map(|(k, f)| match k {
+                        0 => (path.clone(), f.bytes),
+                        _ => (format!("{dir}/{}", f.name), f.bytes),
+                    })
+                    .collect();
+                // A model and the files next to it stay together.
+                let kept: Vec<String> = files
+                    .iter()
+                    .filter(|(rel, bytes)| self.keeps(rel, bytes))
+                    .map(|(rel, _)| rel.clone())
+                    .collect();
+                if !kept.is_empty() {
+                    self.output.kept.extend(kept);
+                    return Ok(true);
+                }
+                for (k, (rel, bytes)) in files.into_iter().enumerate() {
+                    let kind = if k == 0 {
+                        FileKind::Model
                     } else {
-                        (FileKind::ModelFile, format!("{dir}/{}", f.name))
+                        FileKind::ModelFile
                     };
                     self.used.insert(rel.to_ascii_lowercase());
-                    self.write(rel, kind, &[r], &[data], &f.bytes)?;
+                    self.write(rel, kind, &[r], &[data], &bytes)?;
                 }
                 Ok(true)
             }
@@ -609,7 +816,7 @@ pub(crate) fn strings_json(
     data: &[u8],
 ) -> Result<Vec<u8>> {
     let table = StringTable::parse(data)?;
-    let columns = string_columns(&table);
+    let columns = crate::text::json_columns(&table);
     let entries: Vec<Value> = table
         .hashes
         .iter()
@@ -635,95 +842,17 @@ pub(crate) fn strings_json(
     Ok((text + "\n").into_bytes())
 }
 
-/// Column names of a string table: its language codes, or `text`, `text1`, ….
-fn string_columns(table: &StringTable) -> Vec<String> {
-    if !table.languages.is_empty() {
-        table.languages.clone()
-    } else if table.strings.len() == 1 {
-        vec!["text".to_owned()]
-    } else {
-        (0..table.strings.len())
-            .map(|i| format!("text{i}"))
-            .collect()
-    }
-}
-
 /// Applies the entries of a JSON document to `table`. Returns the number of
 /// changed strings. An entry whose hash the table does not have is an error.
 pub(crate) fn apply_strings(table: &mut StringTable, document: &Value) -> Result<usize> {
-    Ok(apply_strings_with(table, document, false)?.0)
+    crate::text::import_json(table, document)
 }
 
 /// As the import of a `text-export` document, and an entry whose hash the
 /// table does not have is added to it, with a text in every language column.
 /// Returns the numbers of changed strings and of added entries.
 pub fn apply_strings_adding(table: &mut StringTable, document: &Value) -> Result<(usize, usize)> {
-    apply_strings_with(table, document, true)
-}
-
-fn apply_strings_with(
-    table: &mut StringTable,
-    document: &Value,
-    add: bool,
-) -> Result<(usize, usize)> {
-    let bad = |why: String| Error::InvalidArgument(why);
-    let columns: Vec<&str> = document
-        .get("languages")
-        .and_then(Value::as_array)
-        .ok_or_else(|| bad("`languages` must be a list".into()))?
-        .iter()
-        .map(|v| {
-            v.as_str()
-                .ok_or_else(|| bad("language codes must be strings".into()))
-        })
-        .collect::<Result<_>>()?;
-    if columns.len() != table.strings.len() {
-        return Err(bad(format!(
-            "{} language column(s), the table has {}",
-            columns.len(),
-            table.strings.len()
-        )));
-    }
-    let entries = document
-        .get("entries")
-        .and_then(Value::as_array)
-        .ok_or_else(|| bad("`entries` must be a list".into()))?;
-    let (mut changed, mut added) = (0, 0);
-    for entry in entries {
-        let hash = entry
-            .get("hash")
-            .and_then(Value::as_str)
-            .and_then(|h| u32::from_str_radix(h, 16).ok())
-            .ok_or_else(|| bad("entry without a valid `hash`".into()))?;
-        let text = |column: &str| {
-            entry
-                .get(column)
-                .and_then(Value::as_str)
-                .ok_or_else(|| bad(format!("entry {hash:08x} has no `{column}`")))
-        };
-        let Some(row) = table.find(hash) else {
-            if !add {
-                return Err(bad(format!(
-                    "hash {hash:08x} is not in the table; adding entries is not supported"
-                )));
-            }
-            let texts = columns
-                .iter()
-                .map(|column| text(column).map(str::to_owned))
-                .collect::<Result<Vec<_>>>()?;
-            table.insert(hash, &texts)?;
-            added += 1;
-            continue;
-        };
-        for (lang, column) in columns.iter().enumerate() {
-            let value = text(column)?;
-            if table.strings[lang][row] != value {
-                table.strings[lang][row] = value.to_owned();
-                changed += 1;
-            }
-        }
-    }
-    Ok((changed, added))
+    crate::text::import_json_with(table, document, true)
 }
 
 // ------------------------------------------------------------------- pack
@@ -735,6 +864,10 @@ pub struct PackOptions {
     pub workspace_dir: Option<PathBuf>,
     /// Only report what would be recorded.
     pub dry_run: bool,
+    /// Record files whose resources were also edited in the workspace since:
+    /// those edits are replaced (an undo brings them back). Otherwise such a
+    /// file is an error, and nothing is recorded.
+    pub take_files: bool,
 }
 
 /// One changed file and the resources it changes.
@@ -752,7 +885,9 @@ pub struct PackedFile {
 pub struct PackReport {
     pub changed: Vec<PackedFile>,
     pub unchanged: usize,
-    /// Changed files whose resources changed in the game since the unpack.
+    /// Changed files whose resources changed in the game since the unpack,
+    /// files packed before whose resources were edited in the workspace
+    /// since (left alone), and in a dry run the conflicts.
     pub warnings: Vec<String>,
     /// The workspace the edits went to.
     pub workspace: Option<PathBuf>,
@@ -812,9 +947,11 @@ pub fn changed_files(dir: &Path) -> Result<(Manifest, Vec<FileEntry>, usize)> {
 
 /// Records the files of an unpacked directory that changed since [`unpack`]
 /// in the workspace of `game`. Unchanged files are skipped; see the module
-/// documentation for what is an error.
+/// documentation for what is an error. The manifest remembers what was
+/// recorded, so that a later pack tells its own data in the workspace from
+/// an edit made there. The caller holds the lock of the workspace.
 pub fn pack(game: &GameInstance, dir: &Path, options: &PackOptions) -> Result<PackReport> {
-    let (manifest, mut changed, unchanged) = changed_files(dir)?;
+    let (mut manifest, mut changed, unchanged) = changed_files(dir)?;
     let mut report = PackReport {
         unchanged,
         ..PackReport::default()
@@ -848,8 +985,16 @@ pub fn pack(game: &GameInstance, dir: &Path, options: &PackOptions) -> Result<Pa
             .map_err(|e| Error::InvalidArgument(format!("{}: {e}", entry.path)))?;
         scenes.insert(entry.path.clone(), read);
     }
+    // An export may hold the resources as edited in the workspace.
+    let edits = options
+        .workspace_dir
+        .clone()
+        .unwrap_or_else(|| Workspace::default_dir(game.root()));
+    let edits = Workspace::exists(&edits)
+        .then(|| Workspace::open_read_only(&edits).ok())
+        .flatten();
     // Resolve every file before recording anything.
-    let mut plans = Vec::new();
+    let mut plans: Vec<PackPlan> = Vec::new();
     for entry in changed {
         let at = |e: Error| Error::InvalidArgument(format!("{}: {e}", entry.path));
         let mut located = Vec::new();
@@ -865,7 +1010,9 @@ pub fn pack(game: &GameInstance, dir: &Path, options: &PackOptions) -> Result<Pa
                 .find_in(file.layout())
                 .ok_or_else(|| at(Error::InvalidArgument(format!("{key} not in the game"))))?;
             let current = file.resource_data(resource).map_err(at)?;
-            if entry.sources.get(k) != Some(&sha256_hex(&current)) {
+            let is_source = |data: &[u8]| entry.sources.get(k) == Some(&sha256_hex(data));
+            let edited = || edited_data(game, edits.as_ref(), &file, stream, resource).map_err(at);
+            if !is_source(&current) && !is_source(&edited()?) {
                 report.warnings.push(format!(
                     "{}: {key} changed in the game since it was unpacked",
                     entry.path
@@ -875,6 +1022,66 @@ pub fn pack(game: &GameInstance, dir: &Path, options: &PackOptions) -> Result<Pa
         }
         let bytes = std::fs::read(dir.join(&entry.path)).map_err(|e| Error::io(&entry.path, e))?;
         plans.push((entry, located, bytes));
+    }
+    // What somebody edited in the workspace after the file was unpacked (or
+    // packed last) is replaced only when that is asked for.
+    let ws_dir = options
+        .workspace_dir
+        .clone()
+        .unwrap_or_else(|| Workspace::default_dir(game.root()));
+    if Workspace::exists(&ws_dir) {
+        let ws = Workspace::open_read_only(&ws_dir)?;
+        let mut conflicts = Vec::new();
+        let mut kept = Vec::new();
+        for (entry, _, bytes) in &plans {
+            // The file was exported with that edit in it, or packed into it.
+            let made = |sha: &String| {
+                entry.sources.contains(sha)
+                    || entry.packed.as_ref().is_some_and(|p| p.data.contains(sha))
+                    || entry.kind == FileKind::Raw && *sha == sha256_hex(bytes)
+            };
+            let edited: Vec<String> = entry
+                .keys
+                .iter()
+                .filter_map(|key| Some((key, ws.change(key)?)))
+                .filter(|(_, change)| !made(&change.payload.sha256))
+                .map(|(key, change)| format!("{key} ({})", change.label))
+                .collect();
+            if edited.is_empty() || options.take_files {
+                continue;
+            }
+            let edited = edited.join(", ");
+            let same = match &entry.packed {
+                Some(packed) => packed.file == packed_digest(dir, &manifest, entry)?,
+                None => false,
+            };
+            if same {
+                report.warnings.push(format!(
+                    "{}: not changed since it was packed, but {edited} was edited in the \
+                     workspace; the edit stays",
+                    entry.path
+                ));
+                kept.push(entry.path.clone());
+            } else {
+                conflicts.push(format!(
+                    "{}: conflict: the file changed, and {edited} was edited in the workspace",
+                    entry.path
+                ));
+            }
+        }
+        plans.retain(|(entry, _, _)| !kept.contains(&entry.path));
+        report.unchanged += kept.len();
+        if options.dry_run {
+            report.warnings.extend(conflicts);
+        } else if !conflicts.is_empty() {
+            return Err(Error::InvalidArgument(format!(
+                "nothing is packed: {} file(s) and the workspace were both changed:\n  {}\nUnpack \
+                 into another folder to compare, undo the edits of the workspace, or let the \
+                 files replace them (`pack --take-files`; an undo brings the edits back)",
+                conflicts.len(),
+                conflicts.join("\n  ")
+            )));
+        }
     }
     if options.dry_run {
         report.changed = plans
@@ -916,67 +1123,134 @@ pub fn pack(game: &GameInstance, dir: &Path, options: &PackOptions) -> Result<Pa
             model_plans.insert(entry.path.clone(), plan);
         }
     }
-    for (entry, located, bytes) in plans {
-        let at = |e: Error| Error::InvalidArgument(format!("{}: {e}", entry.path));
-        let (stream, first) = located[0];
-        let before = ws.head();
-        match entry.kind {
-            FileKind::TexturePng | FileKind::TextureDds => {
-                let &[(_, header), (_, data)] = located.as_slice() else {
-                    return Err(at(Error::InvalidArgument(
-                        "a texture needs two resources".into(),
-                    )));
-                };
-                let pair = TexturePair { header, data };
-                let is_png = entry.kind == FileKind::TexturePng;
-                ws.import_texture(game, stream, pair, &bytes, is_png)
-                    .map_err(at)?;
+    let result = plans
+        .into_iter()
+        .try_for_each(|plan| record(game, &mut ws, &model_plans, plan, &mut report));
+    // Also after an error: the files before it are recorded.
+    for file in &report.changed {
+        let digest = manifest
+            .files
+            .iter()
+            .find(|e| e.path == file.path)
+            .map(|e| packed_digest(dir, &manifest, e));
+        let entry = manifest.files.iter_mut().find(|e| e.path == file.path);
+        if let (Some(entry), Some(digest)) = (entry, digest) {
+            let packed = entry.packed.get_or_insert_default();
+            packed.file = digest?;
+            for change in entry.keys.iter().filter_map(|key| ws.change(key)) {
+                let sha = &change.payload.sha256;
+                packed.data.retain(|old| old != sha);
+                packed.data.push(sha.clone());
             }
-            FileKind::Strings => {
-                let document: Value = serde_json::from_slice(&bytes)
-                    .map_err(|e| at(Error::InvalidArgument(format!("not valid JSON: {e}"))))?;
-                let key = &entry.keys[0];
-                let data = match ws.data(key)? {
-                    Some(data) => data,
-                    None => game.open_stream(stream)?.resource_data(first)?,
-                };
-                let mut table = StringTable::parse(&data)?;
-                apply_strings(&mut table, &document).map_err(at)?;
-                ws.set_string_table(game, stream, first, &table)
-                    .map_err(at)?;
-            }
-            FileKind::Raw => {
-                let label = format!("Pack {}", entry.path);
-                ws.set_resources(
-                    game,
-                    &label,
-                    stream,
-                    &[ResourceEdit {
-                        index: first,
-                        data: bytes,
-                        storage: StorageChoice::Keep,
-                    }],
-                )
-                .map_err(at)?;
-            }
-            FileKind::Model => {
-                let plan = &model_plans[&entry.path];
-                for warning in &plan.summary.warnings {
-                    report.warnings.push(format!("{}: {warning}", entry.path));
-                }
-                plan.commit(&mut ws, game).map_err(at)?;
-            }
-            FileKind::View | FileKind::ModelFile => {
-                unreachable!("views are rejected by changed_files, side files resolved above")
-            }
+            let old = packed.data.len().saturating_sub(PACKED_KEPT);
+            packed.data.drain(..old);
         }
-        report.changed.push(PackedFile {
-            path: entry.path,
-            keys: entry.keys,
-            recorded: ws.head() != before,
-        });
     }
+    if let Err(error) = manifest.write(dir) {
+        report.warnings.push(format!(
+            "the manifest cannot be written, a later pack will take what this one recorded for an \
+             edit of the workspace: {error}"
+        ));
+    }
+    result?;
     Ok(report)
+}
+
+/// How many hashes [`Packed::data`] keeps.
+const PACKED_KEPT: usize = 32;
+
+/// SHA-256 over the file of `entry`, and of a model over the files next to
+/// it too.
+fn packed_digest(dir: &Path, manifest: &Manifest, entry: &FileEntry) -> Result<String> {
+    let sha = |path: &str| -> Result<String> {
+        let full = dir.join(path);
+        let bytes = std::fs::read(&full).map_err(|e| Error::io(&full, e))?;
+        Ok(sha256_hex(&bytes))
+    };
+    let main = sha(&entry.path)?;
+    if entry.kind != FileKind::Model {
+        return Ok(main);
+    }
+    let mut text = main;
+    for side in &manifest.files {
+        if side.kind == FileKind::ModelFile && side.keys == entry.keys {
+            text += &format!("\n{} {}", side.path, sha(&side.path)?);
+        }
+    }
+    Ok(sha256_hex(text.as_bytes()))
+}
+
+/// A changed file of [`pack`]: its entry, the resources (stream, position)
+/// and its bytes.
+type PackPlan = (FileEntry, Vec<(usize, usize)>, Vec<u8>);
+
+/// Records one changed file in the workspace.
+fn record(
+    game: &GameInstance,
+    ws: &mut Workspace,
+    model_plans: &HashMap<String, crate::import::model::ImportPlan>,
+    (entry, located, bytes): PackPlan,
+    report: &mut PackReport,
+) -> Result<()> {
+    let at = |e: Error| Error::InvalidArgument(format!("{}: {e}", entry.path));
+    let (stream, first) = located[0];
+    let before = ws.head();
+    match entry.kind {
+        FileKind::TexturePng | FileKind::TextureDds => {
+            let &[(_, header), (_, data)] = located.as_slice() else {
+                return Err(at(Error::InvalidArgument(
+                    "a texture needs two resources".into(),
+                )));
+            };
+            let pair = TexturePair { header, data };
+            let is_png = entry.kind == FileKind::TexturePng;
+            ws.import_texture(game, stream, pair, &bytes, is_png)
+                .map_err(at)?;
+        }
+        FileKind::Strings => {
+            let document: Value = serde_json::from_slice(&bytes)
+                .map_err(|e| at(Error::InvalidArgument(format!("not valid JSON: {e}"))))?;
+            let key = &entry.keys[0];
+            let data = match ws.data(key)? {
+                Some(data) => data,
+                None => game.open_stream(stream)?.resource_data(first)?,
+            };
+            let mut table = StringTable::parse(&data)?;
+            apply_strings(&mut table, &document).map_err(at)?;
+            ws.set_string_table(game, stream, first, &table)
+                .map_err(at)?;
+        }
+        FileKind::Raw => {
+            let label = format!("Pack {}", entry.path);
+            ws.set_resources(
+                game,
+                &label,
+                stream,
+                &[ResourceEdit {
+                    index: first,
+                    data: bytes,
+                    storage: StorageChoice::Keep,
+                }],
+            )
+            .map_err(at)?;
+        }
+        FileKind::Model => {
+            let plan = &model_plans[&entry.path];
+            for warning in &plan.summary.warnings {
+                report.warnings.push(format!("{}: {warning}", entry.path));
+            }
+            plan.commit(ws, game).map_err(at)?;
+        }
+        FileKind::View | FileKind::ModelFile => {
+            unreachable!("views are rejected by changed_files, side files resolved above")
+        }
+    }
+    report.changed.push(PackedFile {
+        path: entry.path,
+        keys: entry.keys,
+        recorded: ws.head() != before,
+    });
+    Ok(())
 }
 
 /// Relative paths of every file below `dir`, with forward slashes.
@@ -1000,6 +1274,31 @@ fn collect_files(dir: &Path, rel: &str, out: &mut Vec<String>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The data of resource `resource` of the open `stream`, with the edits of
+/// `workspace`.
+fn edited_data(
+    game: &GameInstance,
+    workspace: Option<&Workspace>,
+    stream: &StreamFile,
+    stream_index: usize,
+    resource: usize,
+) -> Result<Vec<u8>> {
+    let Some(ws) = workspace else {
+        return stream.resource_data(resource);
+    };
+    let name = game.streams()[stream_index].stream_name();
+    // The file of a stream the workspace wrote may hold a change that was
+    // removed since.
+    if ws.wrote_stream(&name) {
+        return ws.current_data(game, stream_index, resource);
+    }
+    let header = &stream.layout().resources[resource].header;
+    match ws.data(&ResourceKey::new(&name, header))? {
+        Some(data) => Ok(data),
+        None => stream.resource_data(resource),
+    }
 }
 
 // ----------------------------------------------------------- model assets
@@ -1042,6 +1341,7 @@ impl AssetMaps {
 /// Materials, textures and skeletons for glTF export, found through the index.
 pub struct IndexAssets<'a> {
     game: &'a GameInstance,
+    workspace: Option<&'a Workspace>,
     index: &'a GameIndex,
     maps: &'a AssetMaps,
     open: HashMap<usize, StreamFile>,
@@ -1054,10 +1354,24 @@ impl<'a> IndexAssets<'a> {
     pub fn new(game: &'a GameInstance, index: &'a GameIndex, maps: &'a AssetMaps) -> Self {
         Self {
             game,
+            workspace: None,
             index,
             maps,
             open: HashMap::new(),
         }
+    }
+
+    /// The assets as they are with the edits of `workspace`.
+    pub fn with_edits(mut self, workspace: Option<&'a Workspace>) -> Self {
+        self.workspace = workspace;
+        self
+    }
+
+    /// The data of a record whose stream [`Self::locate`] opened.
+    fn data(&self, id: RecordId) -> Option<Vec<u8>> {
+        let s = self.index.stream_of(id);
+        let r = self.index.record(id).resource as usize;
+        edited_data(self.game, self.workspace, self.open.get(&s)?, s, r).ok()
     }
 
     /// The open stream and resource index of a record.
@@ -1077,15 +1391,17 @@ impl<'a> IndexAssets<'a> {
 impl AssetSource for IndexAssets<'_> {
     fn material(&mut self, hash: u32) -> Option<Material> {
         let id = *self.maps.materials.get(&hash)?;
-        let (stream, r) = self.locate(id)?;
-        Material::parse(&stream.resource_data(r).ok()?).ok()
+        self.locate(id)?;
+        Material::parse(&self.data(id)?).ok()
     }
 
     fn texture(&mut self, hash: u32) -> Option<Texture> {
         let id = *self.maps.textures.get(&hash)?;
         let (stream, r) = self.locate(id)?;
         let pair = texture::pair_of(stream.layout(), r)?;
-        Texture::load(stream.data(), stream.layout(), pair).ok()
+        let s = self.index.stream_of(id);
+        let data = |r| edited_data(self.game, self.workspace, self.open.get(&s)?, s, r).ok();
+        Texture::from_data(&data(pair.header)?, data(pair.data)?).ok()
     }
 
     fn skeleton(&mut self, bones: &[(u32, u32)]) -> Option<Skeleton> {
@@ -1102,8 +1418,8 @@ impl AssetSource for IndexAssets<'_> {
             rigs = all;
         }
         rigs.into_iter().find_map(|rig| {
-            let (stream, r) = self.locate(rig)?;
-            let data = stream.resource_data(r).ok()?;
+            self.locate(rig)?;
+            let data = self.data(rig)?;
             rcb::Rig::parse(&data).ok()?.skeleton_for(bones).cloned()
         })
     }

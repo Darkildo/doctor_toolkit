@@ -146,29 +146,27 @@ fn the_bridge_lends_only_the_workspace_of_the_window() {
     let _ = std::fs::remove_file(&socket);
     app.serve_bridge_for_test(Server::start(&socket, || {}).unwrap());
 
-    let ask = |workspace: PathBuf| {
+    let ask_within = |workspace: PathBuf, patience: Duration| {
         let socket = socket.clone();
         std::thread::spawn(move || {
-            Client::connect(&socket)
-                .unwrap()
-                .request(
-                    &Request::Lend {
-                        client: "test".into(),
-                        summary: "an edit".into(),
-                        workspace: Some(workspace),
-                    },
-                    Duration::from_secs(20),
-                )
-                .unwrap()
+            Client::connect(&socket).unwrap().request(
+                &Request::Lend {
+                    client: "test".into(),
+                    summary: "an edit".into(),
+                    workspace: Some(workspace),
+                },
+                patience,
+            )
         })
     };
+    let ask = |workspace: PathBuf| ask_within(workspace, Duration::from_secs(20));
     let other = Workspace::default_dir(&at.game);
     let refused = ask(other.clone());
     while !refused.is_finished() {
         app.bridge_requests(&ctx);
         std::thread::sleep(Duration::from_millis(5));
     }
-    let reply = refused.join().unwrap();
+    let reply = refused.join().unwrap().unwrap();
     assert!(!reply.ok);
     let error = reply.error.unwrap_or_default();
     assert!(
@@ -177,6 +175,22 @@ fn the_bridge_lends_only_the_workspace_of_the_window() {
         "{error}"
     );
     assert!(!app.bridge_asks_for_test(), "the user is not asked");
+
+    // A program that stops waiting takes its question with it: the window
+    // goes and the next one can ask (A07-03).
+    let impatient = ask_within(at.workspace.clone(), Duration::from_millis(200));
+    let started = std::time::Instant::now();
+    while !app.bridge_asks_for_test() {
+        assert!(started.elapsed() < Duration::from_secs(20), "no question");
+        app.bridge_requests(&ctx);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    while app.bridge_asks_for_test() {
+        assert!(started.elapsed() < Duration::from_secs(20), "it stays");
+        app.bridge_requests(&ctx);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(impatient.join().unwrap().is_err());
 
     // Its own folder: the user is asked (nobody answers here).
     let asked = ask(at.workspace.clone());

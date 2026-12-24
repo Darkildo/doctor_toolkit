@@ -1037,3 +1037,76 @@ fn profiles_are_well_below_a_megabyte_and_broken_ones_are_errors() {
         .writes()
     );
 }
+
+#[test]
+fn a_new_client_gets_little_time_and_memory() {
+    use std::net::{Ipv4Addr, TcpListener, TcpStream};
+    use std::time::{Duration, Instant};
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let pair = || {
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        (client, listener.accept().unwrap().0)
+    };
+    // Silence, and bytes that drip, both end at the limit.
+    let (mut client, server) = pair();
+    let started = Instant::now();
+    let dripping = std::thread::spawn(move || {
+        for b in (Header {
+            version: 1,
+            kind: 0,
+            id: 1,
+            len: 4,
+        })
+        .to_bytes()
+        {
+            if client.write_all(&[b]).is_err() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(40));
+        }
+    });
+    assert!(read_first_frame(&server, Duration::from_millis(200)).is_err());
+    assert!(started.elapsed() < Duration::from_millis(600));
+    drop(server);
+    dripping.join().unwrap();
+    // A large payload is refused by its header.
+    let (mut client, server) = pair();
+    let large = Header {
+        version: 1,
+        kind: 0,
+        id: 1,
+        len: MAX_PAYLOAD as u32,
+    };
+    client.write_all(&large.to_bytes()).unwrap();
+    let e = read_first_frame(&server, Duration::from_secs(5)).unwrap_err();
+    assert!(e.to_string().contains("too long"), "{e}");
+    // Hello itself passes, and afterwards the stream waits again.
+    let (mut client, server) = pair();
+    let hello = Request::Hello {
+        token: "t".repeat(64),
+        client: "test".into(),
+    };
+    client.write_all(&hello.to_frame_of(1, 1)).unwrap();
+    let (header, payload) = read_first_frame(&server, Duration::from_secs(5)).unwrap();
+    assert_eq!(Request::decode(header.kind, &payload).unwrap(), hello);
+    assert_eq!(server.read_timeout().unwrap(), None);
+}
+
+#[test]
+fn a_request_is_carried_out_or_given_up() {
+    let claim = Claim::default();
+    assert!(claim.take() && !claim.give_up());
+    let claim = Claim::default();
+    assert!(claim.give_up() && !claim.take());
+}
+
+#[test]
+fn a_texture_is_logged_by_its_size() {
+    let brief = Request::Texture {
+        name: 0x1234,
+        data: vec![7; 1 << 20],
+    }
+    .brief();
+    assert_eq!(brief, "Texture { name: 0x00001234, data: 1048576 bytes }");
+    assert_eq!(Request::Status.brief(), "Status");
+}

@@ -13,6 +13,10 @@ impl BrowserApp {
     /// Shows the Mods window and reacts to what it did to the game files.
     pub(super) fn show_mods(&mut self, ctx: &egui::Context) {
         if !self.mods_open {
+            // Work started in the window goes on when it is closed: what it
+            // wrote is told, and the files released for it are opened again.
+            let event = self.mods.poll_event();
+            self.mods_event(event);
             return;
         }
         // Open the mods of the current game the first time the window shows it.
@@ -23,7 +27,8 @@ impl BrowserApp {
             (None, None) => true,
             _ => false,
         };
-        if !same_game {
+        // Work on the mods of the game shown before is waited for.
+        if !same_game && !self.mods.is_busy() {
             self.mods.set_game(game, ctx);
         }
         if self.integrity_queued && !self.mods.is_busy() && self.mods.game().is_some() {
@@ -47,6 +52,10 @@ impl BrowserApp {
             // Closed before it began: not done behind a closed window later.
             self.base.bring_queued = false;
         }
+        self.mods_event(event);
+    }
+
+    fn mods_event(&mut self, event: Option<PanelEvent>) {
         match event {
             // Release the memory-mapped streams before their files are replaced.
             Some(PanelEvent::WillWrite) => self.release_files(),
@@ -101,6 +110,6 @@ impl BrowserApp {
 
     /// Whether the Mods window is still working, for the screenshot mode.
     pub(super) fn mods_busy(&self) -> bool {
-        self.mods_open && (self.mods.is_busy() || self.mods.game().is_none())
+        self.mods.is_busy() || (self.mods_open && self.mods.game().is_none())
     }
 }

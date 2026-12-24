@@ -5,6 +5,7 @@
 //! SimGroup users, string tables) are read once per game into a
 //! [`Catalog`] shared by every dialogue view.
 
+use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -23,7 +24,9 @@ use doctor_toolkit::workspace::{FileKey, Workspace};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, RichText};
 
-use crate::views::{ResourceViewer, ViewAction, ViewContext, ViewEntry, ViewSource};
+use crate::views::{
+    Carried, ResourceViewer, ViewAction, ViewContext, ViewEntry, ViewSource, merge, merge_list,
+};
 
 pub const VIEW: ViewEntry = ViewEntry {
     id: "dialogue",
@@ -70,9 +73,49 @@ enum Edit {
     Open(usize, usize),
 }
 
+/// A field whose text can differ from what is recorded.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Slot {
+    /// The speech event of a line.
+    Event(usize),
+    /// The label of an option of a choice.
+    Label(usize, usize),
+    /// The text of a label in a language.
+    Text { lang: String, label: String },
+    /// The subtitle of a speech file in a language.
+    Subtitle { lang: String, entry: String },
+}
+
+impl Slot {
+    /// Whether two texts of the field mean the same.
+    fn same(&self, a: &str, b: &str) -> bool {
+        match self {
+            Self::Event(_) => parse_event(a) == parse_event(b),
+            _ => a == b,
+        }
+    }
+}
+
+/// What was typed into a field, and what it showed before.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Typed {
+    base: String,
+    text: String,
+}
+
+/// Edits that are not recorded: the tree and the fields.
+struct Draft {
+    base: Dialogue,
+    mine: Dialogue,
+    typed: HashMap<Slot, Typed>,
+}
+
 pub struct DialogueView {
     catalog: Arc<Catalog>,
     dref: DialogueRef,
+    /// The data of the resource as recorded, and the dialogue in it.
+    data: Vec<u8>,
+    saved: Dialogue,
     dialogue: Dialogue,
     ws_dir: Option<PathBuf>,
     game_root: PathBuf,
@@ -87,12 +130,15 @@ pub struct DialogueView {
     changed_files: HashSet<String>,
     rows: Vec<Row>,
     selected: usize,
-    // Edit buffers of the selected node.
-    buffer_for: Option<usize>,
-    event_name: String,
-    labels: Vec<String>,
-    texts: Vec<String>,
-    subtitle_edits: HashMap<String, String>,
+    /// The fields with a text that is not recorded, of every node and
+    /// language.
+    typed: HashMap<Slot, Typed>,
+    /// A number is being dragged or typed: the operation that records it
+    /// when that is over.
+    pending: Option<String>,
+    editing: bool,
+    /// Why the last edit could not be handed over.
+    error: Option<String>,
     search: String,
     hits: Vec<Hit>,
 }
@@ -160,6 +206,8 @@ fn load(source: &mut ViewSource<'_>) -> Option<Box<dyn ResourceViewer>> {
     let mut view = DialogueView {
         catalog,
         dref,
+        data,
+        saved: dialogue.clone(),
         dialogue,
         ws_dir: ws.map(|w| w.dir().to_owned()),
         game_root: source.game.root().to_owned(),
@@ -170,11 +218,10 @@ fn load(source: &mut ViewSource<'_>) -> Option<Box<dyn ResourceViewer>> {
         changed_files,
         rows: Vec::new(),
         selected: 0,
-        buffer_for: None,
-        event_name: String::new(),
-        labels: Vec::new(),
-        texts: Vec::new(),
-        subtitle_edits: HashMap::new(),
+        typed: HashMap::new(),
+        pending: None,
+        editing: false,
+        error: None,
         search: String::new(),
         hits: Vec::new(),
     };
@@ -355,34 +402,255 @@ impl DialogueView {
         rows
     }
 
-    fn fill_buffers(&mut self) {
-        if self.buffer_for == Some(self.selected) {
-            return;
+    /// What `slot` shows when nothing is typed into it; `None` when there is
+    /// no such field.
+    fn current(&self, slot: &Slot) -> Option<String> {
+        match slot {
+            Slot::Event(node) => self
+                .dialogue
+                .nodes
+                .get(*node)
+                .filter(|n| n.kind == KIND_LINE)
+                .map(|n| self.catalog.event_name(n.word(LINE_EVENT).unwrap_or(0))),
+            Slot::Label(node, option) => self
+                .dialogue
+                .nodes
+                .get(*node)
+                .filter(|n| n.kind == KIND_CHOICE)
+                .map(|_| self.dialogue.option_label(*node, *option))
+                .map(|l| l.unwrap_or("").to_owned()),
+            Slot::Text { lang, label } => {
+                let (_, table) = self.languages.iter().find(|(c, _)| c == lang)?;
+                Some(dialogue::lookup(table, label).unwrap_or_default())
+            }
+            Slot::Subtitle { lang, entry } => {
+                let table = self.subtitles.get(entry)?;
+                let column = speech::language_column(table, lang)?;
+                Some(table.strings.get(column)?.first()?.clone())
+            }
         }
-        self.buffer_for = Some(self.selected);
-        let i = self.selected;
-        let node = &self.dialogue.nodes[i];
-        self.event_name = node
-            .word(LINE_EVENT)
-            .filter(|_| node.kind == KIND_LINE)
-            .map(|e| self.catalog.event_name(e))
-            .unwrap_or_default();
-        self.labels = (0..CHOICE_SLOTS)
-            .map(|o| self.dialogue.option_label(i, o).unwrap_or("").to_owned())
-            .collect();
-        self.texts = self
-            .labels
-            .iter()
-            .map(|l| self.text_of(l).unwrap_or_default())
-            .collect();
-        self.subtitle_edits.clear();
     }
 
-    fn save(&self, label: String) -> Option<ViewAction> {
-        match self.dialogue.to_bytes() {
-            Ok(data) => Some(ViewAction::SaveData { data, label }),
-            Err(_) => None,
+    /// The text of a field: as typed, else what is recorded.
+    fn shown(&self, slot: &Slot) -> String {
+        match self.typed.get(slot) {
+            Some(typed) => typed.text.clone(),
+            None => self.current(slot).unwrap_or_default(),
         }
+    }
+
+    /// The field shows `text` now.
+    fn put(&mut self, slot: Slot, text: String) {
+        let current = self.current(&slot).unwrap_or_default();
+        if slot.same(&text, &current) {
+            self.typed.remove(&slot);
+        } else {
+            self.typed
+                .entry(slot)
+                .and_modify(|t| t.text.clone_from(&text))
+                .or_insert(Typed {
+                    base: current,
+                    text,
+                });
+        }
+    }
+
+    /// The fields of nodes follow their nodes: `to` gives the new place of
+    /// a node and an option, `None` when it is gone.
+    fn move_fields(&mut self, to: impl Fn(usize, usize) -> Option<(usize, usize)>) {
+        self.typed = std::mem::take(&mut self.typed)
+            .into_iter()
+            .filter_map(|(slot, typed)| {
+                let slot = match slot {
+                    Slot::Event(n) => Slot::Event(to(n, 0)?.0),
+                    Slot::Label(n, o) => {
+                        let (n, o) = to(n, o)?;
+                        Slot::Label(n, o)
+                    }
+                    other => other,
+                };
+                Some((slot, typed))
+            })
+            .collect();
+    }
+
+    /// Changes the event of line `node` to what is typed.
+    fn set_event(&mut self, node: usize) {
+        let hash = parse_event(&self.shown(&Slot::Event(node)));
+        if let Some(p) = self.dialogue.nodes[node].payload.as_mut() {
+            p[LINE_EVENT] = hash;
+        }
+        self.typed.remove(&Slot::Event(node));
+    }
+
+    /// Changes the label of an option to what is typed.
+    fn set_label(&mut self, node: usize, option: usize) -> Result<(), String> {
+        let slot = Slot::Label(node, option);
+        let label = self.shown(&slot);
+        self.dialogue
+            .set_option_label(node, option, label.trim())
+            .map_err(|e| e.to_string())?;
+        self.typed.remove(&slot);
+        Ok(())
+    }
+
+    /// Records the text of a label in a language (adds the string when no
+    /// table has it) or a subtitle.
+    fn text_edit(&self, slot: &Slot) -> Option<(String, crate::views::WorkspaceEdit)> {
+        let text = self.shown(slot);
+        let catalog = self.catalog.clone();
+        match slot {
+            Slot::Text { lang, label } => {
+                let (_, table) = self.languages.iter().find(|(c, _)| c == lang)?;
+                let (lang, label) = (lang.clone(), label.clone());
+                if dialogue::lookup(table, &label).is_none() {
+                    return Some((
+                        trf("dialogue.op_add_string", &[("name", &label)]),
+                        Box::new(move |game, ws| add_string(&catalog, game, ws, &label, &text)),
+                    ));
+                }
+                Some((
+                    trf("dialogue.op_text", &[("name", &label), ("language", &lang)]),
+                    Box::new(move |game, ws| {
+                        dialogue::set_string(game, ws, &catalog.languages, &lang, &label, &text)
+                            .map(|_| ())
+                    }),
+                ))
+            }
+            Slot::Subtitle { lang, entry } => {
+                let short = entry.rsplit('\\').next().unwrap_or(entry);
+                let label = trf(
+                    "dialogue.op_subtitle",
+                    &[("name", &short), ("language", lang)],
+                );
+                let (lang, entry) = (lang.clone(), entry.clone());
+                Some((
+                    label,
+                    Box::new(move |game, ws| {
+                        dialogue::set_subtitle(&catalog, game, ws, &entry, &lang, &text).map(|_| ())
+                    }),
+                ))
+            }
+            Slot::Event(_) | Slot::Label(..) => None,
+        }
+    }
+
+    fn save(&mut self, label: String) -> Option<ViewAction> {
+        match self.dialogue.to_bytes() {
+            Ok(data) => {
+                self.error = None;
+                Some(ViewAction::SaveData { data, label })
+            }
+            Err(error) => {
+                self.error = Some(error.to_string());
+                None
+            }
+        }
+    }
+
+    /// Puts the edits of `draft` on this version of the dialogue.
+    fn merge(&mut self, draft: Draft) -> Carried {
+        let Draft { base, mine, typed } = draft;
+        let mut carried = Carried::default();
+        let recorded = mine.to_bytes().is_ok_and(|bytes| bytes == self.data);
+        if mine != base && !recorded {
+            let now = &self.saved;
+            let lists = (
+                merge_list(&base.nodes, &mine.nodes, &now.nodes),
+                merge_list(&base.groups, &mine.groups, &now.groups),
+                merge_list(&base.animations, &mine.animations, &now.animations),
+                merge_list(&base.labels, &mine.labels, &now.labels),
+            );
+            let merged = match lists {
+                (Some(nodes), Some(groups), Some(animations), Some(labels))
+                    if !(nodes.1 || groups.1 || animations.1 || labels.1) =>
+                {
+                    Some(Dialogue {
+                        nodes: nodes.0,
+                        groups: groups.0,
+                        animations: animations.0,
+                        labels: labels.0,
+                    })
+                }
+                _ => None,
+            };
+            if merged.is_none() {
+                carried.conflicts.push(tr("dialogue.tree").to_owned());
+            }
+            self.dialogue = merged.unwrap_or(mine);
+            self.selected = self
+                .selected
+                .min(self.dialogue.nodes.len().saturating_sub(1));
+        }
+        for (slot, Typed { base, text }) in typed {
+            match self.current(&slot) {
+                Some(now) if slot.same(&now, &text) => {}
+                Some(now) => {
+                    if merge(&base, &text, &now).1 {
+                        carried
+                            .conflicts
+                            .push(format!("{}: {now}", self.slot_name(&slot)));
+                    }
+                    self.typed.insert(slot, Typed { base: now, text });
+                }
+                None => carried
+                    .lost
+                    .push(format!("{}: {text}", self.slot_name(&slot))),
+            }
+        }
+        carried.conflicts.sort();
+        carried.lost.sort();
+        self.rows = self.outline();
+        carried
+    }
+
+    fn slot_name(&self, slot: &Slot) -> String {
+        match slot {
+            Slot::Event(n) => format!("#{n}"),
+            Slot::Label(n, o) => format!("#{n} {}", o + 1),
+            Slot::Text { lang, label } => format!("{label} ({lang})"),
+            Slot::Subtitle { lang, entry } => {
+                format!("{} ({lang})", entry.rsplit('\\').next().unwrap_or(entry))
+            }
+        }
+    }
+
+    /// The tree was edited and is not recorded (yet).
+    fn show_unrecorded(&mut self, ui: &mut egui::Ui, edit: &mut Option<Edit>) {
+        if let Some(error) = &self.error {
+            ui.colored_label(Color32::RED, error);
+        }
+        if self.dialogue == self.saved || self.editing {
+            return;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new(tr("edits.unsaved")).color(crate::changes_view::PENDING));
+            if ui.button(tr("dialogue.save")).clicked() {
+                *edit = Some(Edit::Save(trf(
+                    "dialogue.op_tree",
+                    &[("name", &self.dref.name)],
+                )));
+            }
+            if ui.button(tr("text.discard")).clicked() {
+                self.dialogue = self.saved.clone();
+                self.pending = None;
+                self.error = None;
+                self.selected = self
+                    .selected
+                    .min(self.dialogue.nodes.len().saturating_sub(1));
+                self.rows = self.outline();
+            }
+        });
+    }
+
+    /// A number of the tree: records its change when the drag or the typing
+    /// is over, not at every step of it.
+    fn number(&mut self, response: &egui::Response, label: impl FnOnce() -> String) -> bool {
+        self.editing |= response.dragged() || response.has_focus();
+        if response.changed() {
+            self.pending = Some(label());
+        }
+        response.changed()
     }
 
     fn show_header(&mut self, ui: &mut egui::Ui, edit: &mut Option<Edit>) {
@@ -411,6 +679,7 @@ impl DialogueView {
             ));
             if self.languages.len() > 1 {
                 let codes: Vec<String> = self.languages.iter().map(|(c, _)| c.clone()).collect();
+                let before = self.lang;
                 egui::ComboBox::from_id_salt("lang")
                     .selected_text(codes[self.lang.min(codes.len() - 1)].clone())
                     .show_ui(ui, |ui| {
@@ -420,8 +689,12 @@ impl DialogueView {
                     })
                     .response
                     .on_hover_text(tr("dialogue.language_hint"));
+                if self.lang != before {
+                    self.rows = self.outline();
+                }
             }
         });
+        self.show_unrecorded(ui, edit);
         let usages = self.catalog.usages_of(&self.dref);
         egui::CollapsingHeader::new(trn("dialogue.used_by_count", usages.len() as u64, &[]))
             .id_salt("used")
@@ -492,11 +765,7 @@ impl DialogueView {
         let Ok(game) = GameInstance::open(&self.game_root) else {
             return;
         };
-        let ws = self
-            .ws_dir
-            .as_deref()
-            .filter(|d| Workspace::exists(d))
-            .and_then(|d| Workspace::open(d).ok());
+        let ws = workspace_at(self.ws_dir.as_deref());
         self.hits = dialogue::search(
             &self.catalog,
             &game,
@@ -546,7 +815,7 @@ impl DialogueView {
     }
 
     fn show_details(&mut self, ui: &mut egui::Ui, edit: &mut Option<Edit>) {
-        self.fill_buffers();
+        self.editing = false;
         let i = self.selected;
         let kind = self.dialogue.nodes[i].kind;
         ui.heading(format!("#{i} {}", dlg::kind_name(kind)));
@@ -569,11 +838,11 @@ impl DialogueView {
                 let mut v = self.dialogue.nodes[i].word(0).unwrap_or(0);
                 ui.horizontal(|ui| {
                     ui.label(tr("dialogue.flag_value"));
-                    if ui.add(egui::DragValue::new(&mut v)).changed() {
-                        if let Some(p) = self.dialogue.nodes[i].payload.as_mut() {
-                            p[0] = v;
-                        }
-                        *edit = Some(Edit::Save(trf("dialogue.op_flag", &[("node", &i)])));
+                    let response = ui.add(egui::DragValue::new(&mut v));
+                    if self.number(&response, || trf("dialogue.op_flag", &[("node", &i)]))
+                        && let Some(p) = self.dialogue.nodes[i].payload.as_mut()
+                    {
+                        p[0] = v;
                     }
                 });
             }
@@ -617,10 +886,17 @@ impl DialogueView {
                 .clicked()
                 && self.dialogue.remove_node(i).is_ok()
             {
+                self.move_fields(|n, o| (n != i).then_some((n - usize::from(n > i), o)));
                 self.selected = 0;
                 *edit = Some(Edit::Save(trf("dialogue.op_remove", &[("node", &i)])));
             }
         });
+        if edit.is_none()
+            && !self.editing
+            && let Some(label) = self.pending.take()
+        {
+            *edit = Some(Edit::Save(label));
+        }
     }
 
     fn line_details(&mut self, ui: &mut egui::Ui, edit: &mut Option<Edit>) {
@@ -641,8 +917,15 @@ impl DialogueView {
         });
         ui.horizontal(|ui| {
             ui.label(tr("dialogue.event"));
-            ui.add(egui::TextEdit::singleline(&mut self.event_name).desired_width(220.0));
-            let hash = parse_event(&self.event_name);
+            let slot = Slot::Event(i);
+            let mut name = self.shown(&slot);
+            if ui
+                .add(egui::TextEdit::singleline(&mut name).desired_width(220.0))
+                .changed()
+            {
+                self.put(slot, name.clone());
+            }
+            let hash = parse_event(&name);
             let known = !self.catalog.lines(hash).is_empty();
             if ui
                 .add_enabled(
@@ -652,9 +935,7 @@ impl DialogueView {
                 .on_hover_text(tr("dialogue.event_hint"))
                 .clicked()
             {
-                if let Some(p) = self.dialogue.nodes[i].payload.as_mut() {
-                    p[LINE_EVENT] = hash;
-                }
+                self.set_event(i);
                 *edit = Some(Edit::Save(trf("dialogue.op_speech", &[("node", &i)])));
             }
             if !known {
@@ -731,34 +1012,31 @@ impl DialogueView {
                     .or_else(|| speech::language_column(table, "en"))
                     .unwrap_or(0);
                 let col_code = table.languages.get(col).cloned().unwrap_or_default();
-                let current = table.strings[col].first().cloned().unwrap_or_default();
-                let buffer = self
-                    .subtitle_edits
-                    .entry(entry.clone())
-                    .or_insert_with(|| current.clone());
+                let slot = Slot::Subtitle {
+                    lang: col_code.clone(),
+                    entry: entry.clone(),
+                };
+                let mut text = self.shown(&slot);
                 ui.horizontal(|ui| {
                     ui.weak(&col_code);
-                    ui.add(
-                        egui::TextEdit::multiline(buffer)
-                            .desired_rows(1)
-                            .desired_width(ui.available_width() - 60.0),
-                    );
                     if ui
-                        .add_enabled(*buffer != current, egui::Button::new(tr("dialogue.save")))
+                        .add(
+                            egui::TextEdit::multiline(&mut text)
+                                .desired_rows(1)
+                                .desired_width(ui.available_width() - 60.0),
+                        )
+                        .changed()
+                    {
+                        self.put(slot.clone(), text);
+                    }
+                    let typed = self.typed.contains_key(&slot);
+                    if ui
+                        .add_enabled(typed, egui::Button::new(tr("dialogue.save")))
                         .clicked()
                     {
-                        let catalog = self.catalog.clone();
-                        let (entry2, text, lc) = (entry.clone(), buffer.clone(), col_code.clone());
-                        *edit = Some(Edit::Apply(
-                            trf(
-                                "dialogue.op_subtitle",
-                                &[("name", &short), ("language", &lc)],
-                            ),
-                            Box::new(move |game, ws| {
-                                dialogue::set_subtitle(&catalog, game, ws, &entry2, &lc, &text)
-                                    .map(|_| ())
-                            }),
-                        ));
+                        *edit = self
+                            .text_edit(&slot)
+                            .map(|(label, run)| Edit::Apply(label, run));
                     }
                 });
             } else if let Some(text) = self.catalog.subtitles.get(&entry) {
@@ -782,19 +1060,17 @@ impl DialogueView {
         let mut timeout = f32::from_bits(self.dialogue.nodes[i].word(0).unwrap_or(0));
         ui.horizontal(|ui| {
             ui.label(tr("dialogue.timeout"));
-            if ui
+            let response = ui
                 .add(
                     egui::DragValue::new(&mut timeout)
                         .speed(0.5)
                         .range(-1.0..=3600.0),
                 )
-                .on_hover_text(tr("dialogue.timeout_hint"))
-                .changed()
+                .on_hover_text(tr("dialogue.timeout_hint"));
+            if self.number(&response, || trf("dialogue.op_timeout", &[("node", &i)]))
+                && let Some(p) = self.dialogue.nodes[i].payload.as_mut()
             {
-                if let Some(p) = self.dialogue.nodes[i].payload.as_mut() {
-                    p[0] = timeout.to_bits();
-                }
-                *edit = Some(Edit::Save(trf("dialogue.op_timeout", &[("node", &i)])));
+                p[0] = timeout.to_bits();
             }
         });
         let code = self.lang_code().to_owned();
@@ -812,77 +1088,77 @@ impl DialogueView {
                         && ui.small_button(tr("dialogue.up")).clicked()
                         && self.dialogue.swap_options(i, o, o - 1).is_ok()
                     {
+                        self.swap_fields(i, o, o - 1);
                         *edit = Some(Edit::Save(trf("dialogue.op_move_option", &[("node", &i)])));
                     }
                     if o + 1 < CHOICE_SLOTS
                         && ui.small_button(tr("dialogue.down")).clicked()
                         && self.dialogue.swap_options(i, o, o + 1).is_ok()
                     {
+                        self.swap_fields(i, o, o + 1);
                         *edit = Some(Edit::Save(trf("dialogue.op_move_option", &[("node", &i)])));
                     }
                 });
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.labels[o]).desired_width(170.0));
-                    let current = self.dialogue.option_label(i, o).unwrap_or("").to_owned();
+                    let slot = Slot::Label(i, o);
+                    let mut label = self.shown(&slot);
+                    if ui
+                        .add(egui::TextEdit::singleline(&mut label).desired_width(170.0))
+                        .changed()
+                    {
+                        self.put(slot.clone(), label);
+                    }
                     if ui
                         .add_enabled(
-                            self.labels[o] != current,
+                            self.typed.contains_key(&slot),
                             egui::Button::new(tr("dialogue.set")),
                         )
                         .on_hover_text(tr("dialogue.label_hint"))
                         .clicked()
-                        && self
-                            .dialogue
-                            .set_option_label(i, o, self.labels[o].trim())
-                            .is_ok()
                     {
-                        *edit = Some(Edit::Save(trf(
-                            "dialogue.op_option_label",
-                            &[("option", &(o + 1)), ("node", &i)],
-                        )));
+                        match self.set_label(i, o) {
+                            Ok(()) => {
+                                *edit = Some(Edit::Save(trf(
+                                    "dialogue.op_option_label",
+                                    &[("option", &(o + 1)), ("node", &i)],
+                                )));
+                            }
+                            Err(error) => self.error = Some(error),
+                        }
                     }
                 });
                 ui.horizontal(|ui| {
-                    let label = self.labels[o].trim().to_owned();
+                    let label = self.shown(&Slot::Label(i, o)).trim().to_owned();
                     let exists = !label.is_empty() && self.text_of(&label).is_some();
-                    let current = self.text_of(&label).unwrap_or_default();
-                    ui.add_enabled(
-                        !label.is_empty() && has_lang,
-                        egui::TextEdit::singleline(&mut self.texts[o]).desired_width(240.0),
-                    );
-                    if exists {
-                        if ui
-                            .add_enabled(
-                                self.texts[o] != current,
-                                egui::Button::new(tr("dialogue.save")),
-                            )
-                            .clicked()
-                        {
-                            let tables = self.catalog.languages.clone();
-                            let (lc, text) = (code.clone(), self.texts[o].clone());
-                            *edit = Some(Edit::Apply(
-                                trf("dialogue.op_text", &[("name", &label), ("language", &lc)]),
-                                Box::new(move |game, ws| {
-                                    dialogue::set_string(game, ws, &tables, &lc, &label, &text)
-                                        .map(|_| ())
-                                }),
-                            ));
-                        }
-                    } else if !label.is_empty()
-                        && ui
-                            .add_enabled(
-                                !self.texts[o].is_empty(),
-                                egui::Button::new(tr("dialogue.add_string")),
-                            )
-                            .on_hover_text(tr("dialogue.add_string_hint"))
-                            .clicked()
+                    let editable = !label.is_empty() && has_lang;
+                    let slot = Slot::Text {
+                        lang: code.clone(),
+                        label,
+                    };
+                    let mut text = self.shown(&slot);
+                    if ui
+                        .add_enabled(
+                            editable,
+                            egui::TextEdit::singleline(&mut text).desired_width(240.0),
+                        )
+                        .changed()
                     {
-                        let catalog = self.catalog.clone();
-                        let text = self.texts[o].clone();
-                        *edit = Some(Edit::Apply(
-                            trf("dialogue.op_add_string", &[("name", &label)]),
-                            Box::new(move |game, ws| add_string(&catalog, game, ws, &label, &text)),
-                        ));
+                        self.put(slot.clone(), text);
+                    }
+                    if !editable {
+                        return;
+                    }
+                    let typed = self.typed.contains_key(&slot);
+                    let button = if exists {
+                        ui.add_enabled(typed, egui::Button::new(tr("dialogue.save")))
+                    } else {
+                        ui.add_enabled(typed, egui::Button::new(tr("dialogue.add_string")))
+                            .on_hover_text(tr("dialogue.add_string_hint"))
+                    };
+                    if button.clicked() {
+                        *edit = self
+                            .text_edit(&slot)
+                            .map(|(label, run)| Edit::Apply(label, run));
                     }
                 });
                 let target = self.dialogue.nodes[i].children.get(o).copied().flatten();
@@ -905,12 +1181,14 @@ impl DialogueView {
             tr("dialogue.test_hint")
         });
         let (mut ty, mut var, mut raw) = (t.value_type, t.variable, t.raw_value);
+        // A choice is recorded at once, a number when its drag is over.
         let mut changed = false;
+        let mut number = false;
+        let label = || trf("dialogue.op_values", &[("node", &i)]);
         egui::Grid::new("test").show(ui, |ui| {
             ui.label(tr("dialogue.variable"));
-            changed |= ui
-                .add(egui::DragValue::new(&mut var).hexadecimal(2, false, false))
-                .changed();
+            let response = ui.add(egui::DragValue::new(&mut var).hexadecimal(2, false, false));
+            number |= self.number(&response, label);
             ui.end_row();
             ui.label(tr("dialogue.value_type"));
             egui::ComboBox::from_id_salt("ty")
@@ -937,29 +1215,45 @@ impl DialogueView {
                 }
                 2 => {
                     let mut f = f32::from_bits(raw);
-                    if ui.add(egui::DragValue::new(&mut f).speed(0.1)).changed() {
+                    let response = ui.add(egui::DragValue::new(&mut f).speed(0.1));
+                    if self.number(&response, label) {
                         raw = f.to_bits();
-                        changed = true;
+                        number = true;
                     }
                 }
                 _ => {
                     let mut v = raw as i32;
-                    if ui.add(egui::DragValue::new(&mut v)).changed() {
+                    let response = ui.add(egui::DragValue::new(&mut v));
+                    if self.number(&response, label) {
                         raw = v as u32;
-                        changed = true;
+                        number = true;
                     }
                 }
             }
             ui.end_row();
         });
-        if changed {
-            if let Some(p) = self.dialogue.nodes[i].payload.as_mut() {
-                p[0] = ty;
-                p[2] = var;
-                p[3] = raw;
-            }
-            *edit = Some(Edit::Save(trf("dialogue.op_values", &[("node", &i)])));
+        if (changed || number)
+            && let Some(p) = self.dialogue.nodes[i].payload.as_mut()
+        {
+            p[0] = ty;
+            p[2] = var;
+            p[3] = raw;
         }
+        if changed {
+            *edit = Some(Edit::Save(label()));
+        }
+    }
+
+    /// The typed labels of two options change places with them.
+    fn swap_fields(&mut self, node: usize, a: usize, b: usize) {
+        self.move_fields(|n, o| {
+            Some(match o {
+                _ if n != node => (n, o),
+                o if o == a => (n, b),
+                o if o == b => (n, a),
+                o => (n, o),
+            })
+        });
     }
 
     fn branch_editor(&mut self, ui: &mut egui::Ui, edit: &mut Option<Edit>) {
@@ -1030,9 +1324,11 @@ fn parse_event(text: &str) -> u32 {
     event_hash(t)
 }
 
+/// The workspace of the editor, to read from: `open` would put its files in
+/// order, which only its owner may do.
 fn workspace_at(dir: Option<&Path>) -> Option<Workspace> {
     dir.filter(|d| Workspace::exists(d))
-        .and_then(|d| Workspace::open(d).ok())
+        .and_then(|d| Workspace::open_read_only(d).ok())
 }
 
 /// Writes a speech file as WAV where the user picks.
@@ -1109,6 +1405,7 @@ impl DialogueView {
     fn finish(&mut self, edit: Edit) -> Option<ViewAction> {
         match edit {
             Edit::Save(label) => {
+                self.pending = None;
                 self.rows = self.outline();
                 self.save(label)
             }
@@ -1123,7 +1420,6 @@ impl ResourceViewer for DialogueView {
         let mut edit = None;
         self.show_header(ui, &mut edit);
         ui.separator();
-        let before = self.selected;
         if cx.in_tab() && cx.details {
             // The selected node is edited in the Details panel (stage 56).
             ui.push_id("tree", |ui| self.show_tree(ui));
@@ -1139,9 +1435,6 @@ impl ResourceViewer for DialogueView {
                 });
             });
         }
-        if self.selected != before {
-            self.buffer_for = None;
-        }
         self.finish(edit?)
     }
 
@@ -1156,11 +1449,7 @@ impl ResourceViewer for DialogueView {
     /// The selected node: its kind, branches, line, speech and subtitle.
     fn inspector(&mut self, ui: &mut egui::Ui, _cx: &mut ViewContext<'_>) -> Option<ViewAction> {
         let mut edit = None;
-        let before = self.selected;
         ui.push_id("dialogue details", |ui| self.show_details(ui, &mut edit));
-        if self.selected != before {
-            self.buffer_for = None;
-        }
         self.finish(edit?)
     }
 
@@ -1172,7 +1461,55 @@ impl ResourceViewer for DialogueView {
         true
     }
 
-    fn state(&self) -> Option<Box<dyn std::any::Any>> {
+    fn has_unsaved_edits(&self) -> bool {
+        self.dialogue != self.saved || !self.typed.is_empty()
+    }
+
+    fn draft(&self) -> Option<Box<dyn Any>> {
+        self.has_unsaved_edits().then(|| {
+            Box::new(Draft {
+                base: self.saved.clone(),
+                mine: self.dialogue.clone(),
+                typed: self.typed.clone(),
+            }) as Box<dyn Any>
+        })
+    }
+
+    fn restore_draft(&mut self, draft: Box<dyn Any>) -> Carried {
+        match draft.downcast::<Draft>() {
+            Ok(draft) => self.merge(*draft),
+            Err(_) => Carried::default(),
+        }
+    }
+
+    fn save_draft(&mut self) -> Result<Vec<ViewAction>, String> {
+        let mut slots: Vec<Slot> = self.typed.keys().cloned().collect();
+        slots.sort_by_key(|s| self.slot_name(s));
+        for slot in &slots {
+            match *slot {
+                Slot::Event(node) => self.set_event(node),
+                Slot::Label(node, option) => self.set_label(node, option)?,
+                _ => {}
+            }
+        }
+        let mut actions = Vec::new();
+        if self.dialogue != self.saved {
+            self.pending = None;
+            actions.push(ViewAction::SaveData {
+                data: self.dialogue.to_bytes().map_err(|e| e.to_string())?,
+                label: trf("dialogue.op_tree", &[("name", &self.dref.name)]),
+            });
+        }
+        actions.extend(
+            slots
+                .iter()
+                .filter_map(|s| self.text_edit(s))
+                .map(|(label, run)| ViewAction::Apply { label, run }),
+        );
+        Ok(actions)
+    }
+
+    fn state(&self) -> Option<Box<dyn Any>> {
         Some(Box::new(Kept {
             selected: self.selected,
             lang: self.lang,
@@ -1181,7 +1518,7 @@ impl ResourceViewer for DialogueView {
         }))
     }
 
-    fn restore(&mut self, state: Box<dyn std::any::Any>) {
+    fn restore(&mut self, state: Box<dyn Any>) {
         if let Ok(kept) = state.downcast::<Kept>() {
             self.selected = kept
                 .selected
@@ -1189,14 +1526,136 @@ impl ResourceViewer for DialogueView {
             self.lang = kept.lang.min(self.languages.len().saturating_sub(1));
             self.search = kept.search;
             self.hits = kept.hits;
+            self.rows = self.outline();
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::parse_event;
-    use doctor_toolkit::resource::chv::event_hash;
+    use super::*;
+    use doctor_toolkit::resource::dlg::Node;
+    use doctor_toolkit::testing as mini;
+
+    fn dialogue(events: [u32; 2]) -> Dialogue {
+        let line = |event| {
+            let mut words = vec![0; 16];
+            words[LINE_EVENT] = event;
+            Node {
+                kind: KIND_LINE,
+                children: vec![None],
+                payload: Some(words),
+            }
+        };
+        Dialogue {
+            nodes: events.map(line).to_vec(),
+            groups: Vec::new(),
+            animations: Vec::new(),
+            labels: Vec::new(),
+        }
+    }
+
+    fn view(game: &GameInstance, catalog: &Arc<Catalog>, dialogue: &Dialogue) -> DialogueView {
+        let data = dialogue.to_bytes().unwrap();
+        let saved = Dialogue::parse(&data).unwrap();
+        let mut view = DialogueView {
+            catalog: catalog.clone(),
+            dref: DialogueRef {
+                stream: 0,
+                resource: 0,
+                name: "talk".into(),
+            },
+            data,
+            saved: saved.clone(),
+            dialogue: saved,
+            ws_dir: None,
+            game_root: game.root().to_owned(),
+            languages: vec![("en".into(), mini::sample_table(["Hello", "Bye"]))],
+            lang: 0,
+            near: Vec::new(),
+            subtitles: HashMap::new(),
+            changed_files: HashSet::new(),
+            rows: Vec::new(),
+            selected: 0,
+            typed: HashMap::new(),
+            pending: None,
+            editing: false,
+            error: None,
+            search: String::new(),
+            hits: Vec::new(),
+        };
+        view.rows = view.outline();
+        view
+    }
+
+    /// A09-02: the tree and the text typed into a field go to the version
+    /// recorded by an edit made elsewhere.
+    #[test]
+    fn a_draft_moves_to_the_new_version() {
+        let dir = std::env::temp_dir().join(format!("dt-dialogue-draft-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        mini::write_game(&dir).unwrap();
+        let game = GameInstance::open(&dir).unwrap();
+        let catalog = Arc::new(Catalog::build(&game, &|_, _| {}).unwrap());
+
+        let mut edited = view(&game, &catalog, &dialogue([1, 2]));
+        assert!(edited.draft().is_none());
+        edited.dialogue.nodes[0].payload.as_mut().unwrap()[LINE_EVENT] = 9;
+        edited.typed.insert(
+            Slot::Event(1),
+            Typed {
+                base: edited.current(&Slot::Event(1)).unwrap(),
+                text: "0x00000007".into(),
+            },
+        );
+        assert!(edited.has_unsaved_edits());
+
+        // The same version, then one with another change in it.
+        let mut same = view(&game, &catalog, &dialogue([1, 2]));
+        assert!(same.restore_draft(edited.draft().unwrap()).is_whole());
+        assert!(same.dialogue == edited.dialogue && same.typed == edited.typed);
+        let saved = same.save_draft().unwrap();
+        let [ViewAction::SaveData { data, .. }] = saved.as_slice() else {
+            panic!("the tree is recorded once");
+        };
+        assert!(*data == dialogue([9, 7]).to_bytes().unwrap());
+
+        // The event typed over was changed elsewhere as well.
+        let mut other = view(&game, &catalog, &dialogue([1, 5]));
+        let carried = other.restore_draft(edited.draft().unwrap());
+        assert_eq!(carried.conflicts.len(), 1, "{carried:?}");
+        assert!(other.dialogue == dialogue([9, 5]));
+        assert_eq!(other.typed[&Slot::Event(1)].text, "0x00000007");
+        let mut both = view(&game, &catalog, &dialogue([5, 2]));
+        assert!(!both.restore_draft(edited.draft().unwrap()).is_whole());
+        assert!(both.dialogue == edited.dialogue, "the edits are kept");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A10-11: a text typed for one language stays with it when another one
+    /// is shown.
+    #[test]
+    fn a_typed_text_belongs_to_its_language() {
+        let dir = std::env::temp_dir().join(format!("dt-dialogue-lang-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        mini::write_game(&dir).unwrap();
+        let game = GameInstance::open(&dir).unwrap();
+        let catalog = Arc::new(Catalog::build(&game, &|_, _| {}).unwrap());
+        let mut view = view(&game, &catalog, &dialogue([1, 2]));
+        view.languages
+            .push(("de".into(), mini::sample_table(["Hallo", "Ade"])));
+        let slot = |lang: &str| Slot::Text {
+            lang: lang.into(),
+            label: "N1_LINE1".into(),
+        };
+        view.put(slot("en"), "typed".into());
+        view.lang = 1;
+        assert_eq!(view.shown(&slot("en")), "typed");
+        assert_ne!(view.shown(&slot("de")), "typed");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn events_by_name_or_hash() {

@@ -10,10 +10,11 @@ imports symmetrically (`docs/model-import.md`):
   model with materials, textures and skeleton; Blender's glTF importer
   reads it. The names of the bones and materials and the rest pose of the
   armature are kept on the objects, to check them before the export;
-- export: the checks below (at most four bone weights per vertex, summing
-  to one; bone and material names the game knows; the rest pose), then
-  Blender's glTF exporter with +Y up and the selected objects only, then
-  `Workspace.import_model` (a dry run for the plan, or the real import).
+- export: the checks below (bone weights; bone and material names the game
+  knows; the rest pose; modifiers), then Blender's glTF exporter with +Y up
+  and the selected objects only, then `Workspace.import_model` (a dry run
+  for the plan, or the real import). The scene stays as it was, the
+  selection too.
 """
 
 from __future__ import annotations
@@ -25,6 +26,8 @@ import re
 import struct
 import sys
 import tempfile
+import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Optional
 
@@ -36,6 +39,8 @@ GAME = "doctor_toolkit_game"
 BONES = "doctor_toolkit_bones"
 MATERIALS = "doctor_toolkit_materials"
 LINK = "doctor_toolkit_link"
+# Tells one import of a model from another of the same model.
+IMPORT = "doctor_toolkit_import"
 
 # A vertex of the game has at most this many bone influences.
 MAX_INFLUENCES = 4
@@ -166,7 +171,7 @@ def open_linked(path: str) -> list:
     path = os.path.abspath(path)
     # Objects of an earlier opening of the file are no longer saved to it.
     for obj in bpy.data.objects:
-        if obj.get(LINK) == path:
+        if LINK in obj and same_file(obj[LINK], path):
             del obj[LINK]
     objects = import_glb(path)
     remember(objects, "", "")
@@ -175,26 +180,69 @@ def open_linked(path: str) -> list:
     return objects
 
 
+def _file_id(path: str) -> str:
+    return os.path.normcase(os.path.realpath(path))
+
+
+def same_file(a: str, b: str) -> bool:
+    return _file_id(a) == _file_id(b)
+
+
+def linked_paths(objects: Iterable) -> list[str]:
+    """The linked files the objects were opened from, each once."""
+    found: dict[str, str] = {}
+    for path in dict.fromkeys(o[LINK] for o in objects if LINK in o):
+        found.setdefault(_file_id(path), path)
+    return list(found.values())
+
+
 def linked_path(objects: Iterable) -> Optional[str]:
-    for obj in objects:
-        if LINK in obj:
-            return obj[LINK]
-    return None
+    return next(iter(linked_paths(objects)), None)
+
+
+def linked_set(scene_objects: Iterable, selected: Iterable, path: str = "") -> tuple[list, str]:
+    """What "Save linked file" writes, and where: every object opened from
+    the file of the selected ones (with nothing linked selected, from the only
+    linked file of the scene), and the selected meshes that belong to no file
+    (new parts). `path` is the file for a scene whose objects lost their link.
+    Two files at once are an error: one of them would get the other's model."""
+    scene_objects, selected = list(scene_objects), list(selected)
+    paths = linked_paths(selected) or linked_paths(scene_objects)
+    if len(paths) > 1:
+        raise RuntimeError(
+            "models of several linked files are in the scene: select the objects of the one to "
+            f"save ({', '.join(paths)})"
+        )
+    new = [o for o in selected if LINK not in o]
+    if not paths:
+        return new, path
+    own = [o for o in scene_objects if LINK in o and same_file(o[LINK], paths[0])]
+    return own + new, paths[0]
 
 
 def save_linked(objects: Iterable, path: str = "") -> Check:
     """Checks the objects and writes them over their linked working file."""
     objects = list(objects)
-    path = path or linked_path(objects) or ""
+    paths = linked_paths(objects)
+    if len(paths) > 1 or (path and paths and not same_file(path, paths[0])):
+        raise RuntimeError(
+            "objects of another linked file are among those to save: "
+            + ", ".join(p for p in paths if not (path and same_file(p, path)))
+        )
+    path = path or next(iter(paths), "")
     if not path:
         raise RuntimeError("the objects were not opened from a linked file")
-    check = prepare_for_export(objects, fix=True)
+    check = prepare_for_export(objects, fix=False)
     if not check.errors:
         # Written next to the file and renamed over it: the watcher sees one
         # complete save.
         temp = path + ".part.glb"
-        export_glb(objects, temp)
-        os.replace(temp, path)
+        try:
+            export_glb(objects, temp)
+            os.replace(temp, path)
+        finally:
+            if os.path.exists(temp):
+                os.remove(temp)
     return check
 
 
@@ -210,7 +258,9 @@ def remember(objects: Iterable, key: str, game_path: str) -> None:
             if s.material
         }
     )
+    batch = uuid.uuid4().hex
     for obj in objects:
+        obj[IMPORT] = batch
         if key:
             obj[KEY] = key
             obj[GAME] = game_path
@@ -225,11 +275,49 @@ def rest_pose(armature) -> dict[str, list[float]]:
 
 
 def source_of(objects: Iterable) -> tuple[Optional[str], Optional[str]]:
-    """The model key and game the objects were imported from."""
-    for obj in objects:
-        if KEY in obj:
-            return obj[KEY], obj.get(GAME)
-    return None, None
+    """The model key and game the objects were imported from; an error when
+    they come from several models."""
+    found = {obj[KEY]: obj.get(GAME) for obj in objects if KEY in obj}
+    if len(found) > 1:
+        raise RuntimeError(
+            "objects of several models are selected: select those of the one to export "
+            f"({', '.join(found)})"
+        )
+    return next(iter(found.items()), (None, None))
+
+
+def choose_target(objects: Iterable, typed: str = "", filled: str = "", over: bool = False) -> str:
+    """The key of the model the objects replace.
+
+    It is the model they were imported from. `typed` is the key in the panel,
+    `filled` the one the last import put there; it counts for objects that
+    come from no model, and with `over` ("Over another model") for any."""
+    typed = typed.strip()
+    if over:
+        if not typed:
+            raise RuntimeError("type the key of the model to replace")
+        return typed
+    own, _ = source_of(objects)
+    if own and typed not in ("", own, filled):
+        raise RuntimeError(
+            f"the selected objects come from {own}, the Model field says {typed}: tick "
+            '"Over another model" to replace that one, or clear the field'
+        )
+    if not own and not typed:
+        raise RuntimeError("import a model first, or type the key of the model to replace")
+    return own or typed
+
+
+def imported_objects(objects: Iterable) -> list:
+    """The objects of the only imported model among `objects`; an error when
+    there are several imports: which one is meant is up to the selection."""
+    found = [o for o in objects if KEY in o]
+    if len({(o[KEY], o.get(IMPORT)) for o in found}) > 1:
+        raise RuntimeError(
+            "nothing is selected and the scene has several imported models: select the objects "
+            "of the one to export"
+        )
+    return found
 
 
 # ----------------------------------------------------------------- checks
@@ -257,10 +345,12 @@ def export_set(objects: Iterable) -> list:
     return meshes + armatures
 
 
-def limit_weights(obj, bone_names: Optional[set], limit: int = MAX_INFLUENCES) -> int:
+def limit_weights(
+    obj, bone_names: Optional[set], limit: int = MAX_INFLUENCES, change: bool = True
+) -> int:
     """Keeps the `limit` largest bone weights of each vertex and makes them
     sum to one. Groups that are not bones are left alone. Returns the
-    number of vertices changed."""
+    number of vertices changed; without `change` only counts them."""
     groups = obj.vertex_groups
     bones = {g.index for g in groups if bone_names is None or g.name in bone_names}
     changed = 0
@@ -273,12 +363,14 @@ def limit_weights(obj, bone_names: Optional[set], limit: int = MAX_INFLUENCES) -
         drop = weights[limit:] + [w for w in weights[:limit] if w[1] <= 0.0]
         total = sum(w for _, w in keep)
         touched = False
-        for group, _ in drop:
-            groups[group].remove([vertex.index])
-            touched = True
+        for group, weight in drop:
+            if change:
+                groups[group].remove([vertex.index])
+            touched |= change or weight > 0.0
         if total > 0.0 and not math.isclose(total, 1.0, abs_tol=1e-5):
             for group, weight in keep:
-                groups[group].add([vertex.index], weight / total, "REPLACE")
+                if change:
+                    groups[group].add([vertex.index], weight / total, "REPLACE")
             touched = True
         changed += touched
     return changed
@@ -287,13 +379,13 @@ def limit_weights(obj, bone_names: Optional[set], limit: int = MAX_INFLUENCES) -
 def prepare_for_export(objects: Iterable, fix: bool = True) -> Check:
     """Checks (and with `fix`, repairs) what the game needs before an export:
 
-    - at most four bone weights per vertex, summing to one (fixed);
+    - at most four bone weights per vertex, summing to one (`fix` changes
+      them in the scene; without it the exporter does so in the file only);
     - bones named as in the game's skeleton (by name the import finds the
       bones) and the game's rest pose (the game keeps its own bind pose);
     - material names: a known name reuses or clones that material, a new
       one clones the model's most used material;
-    - no scale or rotation left on skinned meshes (the import takes
-      skinned vertices as they are).
+    - modifiers and shape keys, which the export leaves out.
     """
     check = Check()
     objects = export_set(objects)
@@ -334,13 +426,13 @@ def prepare_for_export(objects: Iterable, fix: bool = True) -> Check:
         )
         if arm is not None:
             bone_names = {b.name for b in arm.data.bones}
-            if fix:
-                changed = limit_weights(obj, bone_names)
-                if changed:
-                    check.fixed.append(
-                        f"{obj.name}: weights of {changed} vertex(es) limited to "
-                        f"{MAX_INFLUENCES} and normalised"
-                    )
+            changed = limit_weights(obj, bone_names, change=fix)
+            if changed:
+                where = "" if fix else " in the exported file (the scene keeps its weights)"
+                check.fixed.append(
+                    f"{obj.name}: weights of {changed} vertex(es) limited to "
+                    f"{MAX_INFLUENCES} and normalised{where}"
+                )
             unweighted = sum(
                 1
                 for v in obj.data.vertices
@@ -348,8 +440,19 @@ def prepare_for_export(objects: Iterable, fix: bool = True) -> Check:
             )
             if unweighted:
                 check.warnings.append(
-                    f"{obj.name}: {unweighted} vertex(es) without bone weights"
+                    f"{obj.name}: {unweighted} vertex(es) without bone weights: they will hang "
+                    "on one bone; give them weights"
                 )
+        lost = [m.name for m in obj.modifiers if m.type != "ARMATURE" and m.show_viewport]
+        if lost:
+            check.warnings.append(
+                f"{obj.name}: modifier(s) {', '.join(lost)} are not applied: the model is "
+                "exported without them. Apply them first"
+            )
+        if obj.data.shape_keys:
+            check.warnings.append(
+                f"{obj.name} has shape keys: the game has none, the basic shape is exported"
+            )
         known = set(json.loads(obj.get(MATERIALS, "[]")))
         for slot in obj.material_slots:
             if slot.material and known and _base_name(slot.material.name) not in known:
@@ -391,16 +494,36 @@ EXPORT_OPTIONS = {
 }
 
 
+@contextmanager
+def only_selected(objects: list):
+    """Selects exactly `objects` for the exporter; the selection and the
+    active object of the user come back, after an error too."""
+    layer = bpy.context.view_layer
+    selected = [o for o in layer.objects if o.select_get()]
+    active = layer.objects.active
+    try:
+        for obj in layer.objects:
+            obj.select_set(obj in objects)
+        # A hidden object is not selected, and would be missing in the file.
+        hidden = [o.name for o in objects if o.name not in layer.objects or not o.select_get()]
+        if hidden:
+            raise RuntimeError(f"hidden object(s) cannot be exported: show {', '.join(hidden)}")
+        if objects:
+            layer.objects.active = objects[0]
+        yield
+    finally:
+        for obj in layer.objects:
+            obj.select_set(obj in selected)
+        layer.objects.active = active
+
+
 def export_glb(objects: Iterable, path: str) -> None:
     """Writes the objects (meshes and their armatures) as GLB, +Y up."""
     objects = export_set(objects)
-    for obj in bpy.context.view_layer.objects:
-        obj.select_set(obj in objects)
-    if objects:
-        bpy.context.view_layer.objects.active = objects[0]
     known = {p.identifier for p in bpy.ops.export_scene.gltf.get_rna_type().properties}
     options = {k: v for k, v in EXPORT_OPTIONS.items() if k in known}
-    result = bpy.ops.export_scene.gltf(filepath=path, **options)
+    with only_selected(objects):
+        result = bpy.ops.export_scene.gltf(filepath=path, **options)
     if "FINISHED" not in result:
         raise RuntimeError("the glTF export failed")
     known = set()
@@ -469,19 +592,27 @@ def export_to_workspace(
     dry_run: bool = False,
     workspace_dir: str = "",
     glb_path: str = "",
+    states: str = "",
 ) -> dict:
     """Exports the objects and imports them over model `key` of the game's
     workspace (or as a new model set `new_name`). Returns the plan: parts,
     records, skeleton, materials, added resources, warnings. `glb_path`
-    keeps the exported file."""
+    keeps the exported file. `states` chooses the states of a metamodel that
+    get the model: `intact` (usual), `all` or their names."""
     game = open_game(dt, game_path)
     ws = game.workspace(workspace_dir or None)
     folder = tempfile.mkdtemp(prefix="doctor-toolkit-blender-")
     path = glb_path or os.path.join(folder, "model.glb")
     try:
         export_glb(objects, path)
+        options = {"states": states.strip()} if states.strip() else {}
         return ws.import_model(
-            key, path, new_name=new_name or None, retarget=list(retarget), dry_run=dry_run
+            key,
+            path,
+            new_name=new_name or None,
+            retarget=list(retarget),
+            dry_run=dry_run,
+            **options,
         )
     finally:
         if not glb_path:
@@ -512,6 +643,12 @@ def plan_lines(summary: dict) -> list[str]:
     )
     for mesh in summary.get("meshes", []):
         lines.append(f"mesh {mesh}")
+    states = summary.get("states", [])
+    if len(states) > 1:
+        for state in states:
+            when = f" ({state['conditions']})" if state["conditions"] else ""
+            what = "replaced" if state["replaced"] else "kept"
+            lines.append(f"state {state['name']}{when}: {what}")
     for added in summary.get("added", []):
         lines.append(f"add {added}")
     for retargeted in summary.get("retargeted", []):

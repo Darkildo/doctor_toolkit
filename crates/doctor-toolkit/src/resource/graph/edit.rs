@@ -269,7 +269,7 @@ impl Graph {
             .map(|(k, n)| (distance(n.position, position), k))
             .filter(|(d, _)| *d <= how.max_distance)
             .collect();
-        near.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
         near.truncate(how.max_links.max(1));
         let near: Vec<usize> = near
             .into_iter()

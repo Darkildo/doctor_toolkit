@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use doctor_toolkit::resource::lh2::StringTable;
 use doctor_toolkit::resource::texture::TexturePair;
+use doctor_toolkit::workspace::restore::restore_originals;
 use doctor_toolkit::workspace::{ApplyOptions, ChangeState, ResourceKey, Workspace, WorkspaceLock};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::RichText;
@@ -59,13 +60,19 @@ impl BrowserApp {
             match WorkspaceLock::acquire(&dir, LOCK_HOLDER) {
                 Ok(lock) => self.ws_lock = Some(lock),
                 // Edits take the lock later (`workspace_mut`).
-                Err(error) => self.status = trf("edits.workspace_busy", &[("error", &error)]),
+                Err(error) => {
+                    self.notify(
+                        Level::Warning,
+                        trf("edits.workspace_busy", &[("error", &error)]),
+                    );
+                }
             }
             match Workspace::open(&dir) {
                 Ok(ws) => self.workspace = Some(ws),
-                Err(error) => {
-                    self.status = trf("edits.cannot_open_workspace", &[("error", &error)])
-                }
+                Err(error) => self.notify(
+                    Level::Error,
+                    trf("edits.cannot_open_workspace", &[("error", &error)]),
+                ),
             }
         }
     }
@@ -75,12 +82,16 @@ impl BrowserApp {
         // A stream or a resource of a new stream came or went: the game the
         // views show lists the new streams as they are now.
         self.restage();
+        self.ops_seen = self.history_place();
         self.changes.invalidate();
         self.ws_status = match (&self.game, &self.workspace) {
             (Some(game), Some(ws)) => match ws.status(game) {
                 Ok(status) => Some(status),
                 Err(error) => {
-                    self.status = trf("edits.cannot_compare", &[("error", &error)]);
+                    self.notify(
+                        Level::Error,
+                        trf("edits.cannot_compare", &[("error", &error)]),
+                    );
                     None
                 }
             },
@@ -88,6 +99,15 @@ impl BrowserApp {
         };
         self.prune_stale();
         self.mark_changed_rows();
+    }
+
+    /// Where the history of the workspace is: how many operations are in
+    /// effect and the number of the last one.
+    pub(super) fn history_place(&self) -> (usize, u64) {
+        self.workspace.as_ref().map_or((0, 0), |ws| {
+            let last = ws.head().checked_sub(1).map(|i| ws.operations()[i].seq);
+            (ws.head(), last.unwrap_or(0))
+        })
     }
 
     /// Finds the resources of the open streams that the workspace changes.
@@ -370,11 +390,8 @@ impl BrowserApp {
 
     /// Removes changes of files outside the streams from the workspace.
     fn revert_files(&mut self, keys: &[doctor_toolkit::workspace::FileKey]) {
-        let Some(ws) = self.workspace.as_mut() else {
-            return;
-        };
         let label = trn("edits.revert_files", keys.len() as u64, &[]);
-        match ws.revert_files(keys, &label) {
+        match self.change_history(|ws| ws.revert_files(keys, &label)) {
             Ok(true) => self.status = trf("edits.in_workspace", &[("label", &label)]),
             Ok(false) => self.status = tr("edits.nothing_to_revert").to_owned(),
             Err(error) => self.notify(
@@ -440,22 +457,28 @@ impl BrowserApp {
         self.after_edit(None);
     }
 
-    /// After the workspace changed: write into the game in direct mode, then
-    /// refresh the marks and the views of `stream` (of all streams for `None`).
+    /// After an edit of the workspace, also one that failed: refreshes the
+    /// marks and the views of `stream` (of all streams for `None`). In direct
+    /// mode the edit is then written into the game — when there is one: after
+    /// a failed import, edits made earlier are not written in its place.
     pub(super) fn after_edit(&mut self, stream: Option<usize>) {
-        if self.direct {
+        let recorded = self.history_place() != self.ops_seen;
+        self.refresh_views(stream);
+        if self.direct && recorded {
             self.apply(false);
-        } else {
-            self.refresh_status();
-            self.reload_docs(stream);
-            for level in self.levels.values_mut() {
-                level.refresh(self.workspace.as_ref(), None);
-            }
-            for logic in self.logics.values_mut() {
-                logic.refresh();
-            }
         }
         self.reload_cine();
+    }
+
+    fn refresh_views(&mut self, stream: Option<usize>) {
+        self.refresh_status();
+        self.reload_docs(stream);
+        for level in self.levels.values_mut() {
+            level.refresh(self.workspace.as_ref(), None);
+        }
+        for logic in self.logics.values_mut() {
+            logic.refresh();
+        }
     }
 
     pub(super) fn apply(&mut self, force: bool) {
@@ -463,6 +486,11 @@ impl BrowserApp {
             return;
         };
         if self.workspace.is_none() || self.project_refuses_write() || self.refuse_write() {
+            // Direct mode comes here after an edit: it is recorded, and the
+            // editor shows it.
+            if self.history_place() != self.ops_seen {
+                self.refresh_views(None);
+            }
             return;
         }
         // Release the memory-mapped streams before their files are replaced.
@@ -471,8 +499,8 @@ impl BrowserApp {
             force,
             streams: None,
         };
-        let ws = self.workspace.as_mut().expect("checked above");
-        let (level, message) = match ws.apply(&game, options) {
+        let applied = self.change_history(|ws| ws.apply(&game, options));
+        let (level, message) = match applied {
             Ok(report) if report.streams.is_empty() => {
                 (Level::Info, tr("edits.up_to_date").to_owned())
             }
@@ -515,8 +543,8 @@ impl BrowserApp {
             return;
         }
         self.release_files();
-        let ws = self.workspace.as_mut().expect("checked above");
-        let (level, message) = match ws.unapply(&game, false) {
+        let unapplied = self.change_history(|ws| ws.unapply(&game, false));
+        let (level, message) = match unapplied {
             Ok(report) => (
                 Level::Info,
                 trn("edits.unapplied", report.streams.len() as u64, &[]),
@@ -540,11 +568,22 @@ impl BrowserApp {
             return;
         }
         self.release_files();
-        let result = game.restore_backups();
+        let result = restore_originals(&game);
         self.refresh_status();
         self.files_changed();
         match result {
-            Ok(files) => self.notify(Level::Info, trn("edits.restored", files.len() as u64, &[])),
+            Ok(report) => {
+                let mut message = trn("edits.restored", report.restored.len() as u64, &[]);
+                for warning in &report.warnings {
+                    message.push('\n');
+                    message.push_str(warning);
+                }
+                let level = match report.warnings.is_empty() {
+                    true => Level::Info,
+                    false => Level::Warning,
+                };
+                self.notify(level, message);
+            }
             Err(error) => self.notify(
                 Level::Error,
                 trf("edits.cannot_restore", &[("error", &error)]),
@@ -552,49 +591,85 @@ impl BrowserApp {
         }
     }
 
+    /// Runs a step on the history of the workspace. Like every write it
+    /// needs the lock of the workspace: another program may be writing it.
+    pub(super) fn change_history<T>(
+        &mut self,
+        step: impl FnOnce(&mut Workspace) -> doctor_toolkit::Result<T>,
+    ) -> Result<T, String> {
+        step(self.workspace_mut()?).map_err(|e| e.to_string())
+    }
+
     pub(super) fn undo(&mut self) {
-        let Some(ws) = self.workspace.as_mut() else {
+        if self.workspace.is_none() {
             self.status = tr("edits.nothing_to_undo").to_owned();
             return;
-        };
-        self.status = match ws.undo() {
-            Ok(Some(label)) => trf("edits.undone", &[("label", &label)]),
-            Ok(None) => tr("edits.nothing_to_undo").to_owned(),
-            Err(error) => trf("edits.cannot_undo", &[("error", &error)]),
-        };
+        }
+        match self.change_history(Workspace::undo) {
+            Ok(Some(label)) => self.status = trf("edits.undone", &[("label", &label)]),
+            Ok(None) => self.status = tr("edits.nothing_to_undo").to_owned(),
+            Err(error) => {
+                self.notify(Level::Error, trf("edits.cannot_undo", &[("error", &error)]));
+            }
+        }
         self.after_edit(None);
         // An undone rebase leaves its edits stale again.
         self.check_stale();
     }
 
     pub(super) fn redo(&mut self) {
-        let Some(ws) = self.workspace.as_mut() else {
+        if self.workspace.is_none() {
             self.status = tr("edits.nothing_to_redo").to_owned();
             return;
-        };
-        self.status = match ws.redo() {
-            Ok(Some(label)) => trf("edits.redone", &[("label", &label)]),
-            Ok(None) => tr("edits.nothing_to_redo").to_owned(),
-            Err(error) => trf("edits.cannot_redo", &[("error", &error)]),
-        };
+        }
+        match self.change_history(Workspace::redo) {
+            Ok(Some(label)) => self.status = trf("edits.redone", &[("label", &label)]),
+            Ok(None) => self.status = tr("edits.nothing_to_redo").to_owned(),
+            Err(error) => {
+                self.notify(Level::Error, trf("edits.cannot_redo", &[("error", &error)]));
+            }
+        }
         self.after_edit(None);
         self.check_stale();
     }
 
     fn revert(&mut self, keys: &[ResourceKey]) {
-        let Some(ws) = self.workspace.as_mut() else {
-            return;
-        };
         let label = if keys.len() == 1 {
             trf("edits.revert_one", &[("key", &keys[0])])
         } else {
             trn("edits.revert_changes", keys.len() as u64, &[])
         };
-        self.status = match ws.revert(keys, &label) {
-            Ok(true) => trf("edits.in_workspace", &[("label", &label)]),
-            Ok(false) => tr("edits.nothing_to_revert").to_owned(),
-            Err(error) => trf("edits.cannot_revert", &[("error", &error)]),
-        };
+        self.reverted(&label, |ws| ws.revert(keys, &label));
+    }
+
+    /// Takes every change out of the workspace — of resources, of files
+    /// outside the streams, and the streams it creates — as one operation.
+    pub(super) fn revert_all(&mut self) {
+        let label = tr("changes.discard_all").to_owned();
+        self.reverted(&label, |ws| {
+            let since = ws.head();
+            let changed = ws.revert_all()?;
+            ws.squash(since, &label)?;
+            Ok(changed)
+        });
+    }
+
+    fn reverted(
+        &mut self,
+        label: &str,
+        step: impl FnOnce(&mut Workspace) -> doctor_toolkit::Result<bool>,
+    ) {
+        if self.workspace.is_none() {
+            return;
+        }
+        match self.change_history(step) {
+            Ok(true) => self.status = trf("edits.in_workspace", &[("label", &label)]),
+            Ok(false) => self.status = tr("edits.nothing_to_revert").to_owned(),
+            Err(error) => self.notify(
+                Level::Error,
+                trf("edits.cannot_revert", &[("error", &error)]),
+            ),
+        }
         self.after_edit(None);
     }
 
@@ -623,10 +698,44 @@ impl BrowserApp {
 
     /// The change indicator of the toolbar (direct mode is in the menu of
     /// "Apply to game", stage 52).
-    pub(super) fn workspace_bar(&mut self, ui: &mut egui::Ui) {
-        let unsaved = self.details.iter().any(|d| d.has_unsaved_edits())
-            || self.docs.values().any(|d| d.has_unsaved_edits());
-        let (text, color) = match &self.ws_status {
+    pub(super) fn workspace_bar(&mut self, ui: &mut egui::Ui, texts: bool) {
+        let unsaved = self.unsaved_documents();
+        let (text, color) = self.workspace_bar_text();
+        let mut label = RichText::new(text);
+        if let Some(color) = color {
+            label = label.color(color);
+        }
+        if ui
+            .button(label)
+            .on_hover_text(tr("edits.bar_hint"))
+            .clicked()
+        {
+            self.dock_ops.push(DockOp::ShowPanel(Pane::Changes));
+        }
+        // Without texts: a mark that tells the rest under the pointer.
+        let mark = |text: &'static str| RichText::new(if texts { text } else { "●" });
+        if !unsaved.is_empty() {
+            let titles: Vec<&str> = unsaved.iter().map(|u| u.title.as_str()).collect();
+            ui.label(mark(tr("edits.unsaved")).color(PENDING))
+                .on_hover_text(format!(
+                    "{}\n{}",
+                    tr("edits.unsaved_hint"),
+                    titles.join("\n")
+                ));
+        }
+        if self.direct {
+            ui.label(mark(tr("edits.direct")).color(PENDING))
+                .on_hover_text(format!(
+                    "{}\n{}",
+                    tr("edits.direct"),
+                    tr("edits.direct_hint")
+                ));
+        }
+    }
+
+    /// The text of the button of the Changes panel and its color.
+    pub(super) fn workspace_bar_text(&self) -> (String, Option<egui::Color32>) {
+        match &self.ws_status {
             Some(s) if !s.conflicts().is_empty() => (
                 trf(
                     "edits.bar_conflict",
@@ -639,7 +748,9 @@ impl BrowserApp {
                     "edits.bar_pending",
                     &[(
                         "count",
-                        &(s.count(ChangeState::Pending) + s.pending_reverts.len()),
+                        &(s.count(ChangeState::Pending)
+                            + s.pending_reverts.len()
+                            + s.pending_file_reverts.len()),
                     )],
                 ),
                 Some(PENDING),
@@ -652,25 +763,6 @@ impl BrowserApp {
                 Some(APPLIED),
             ),
             _ => (tr("pane.changes").to_owned(), None),
-        };
-        let mut label = RichText::new(text);
-        if let Some(color) = color {
-            label = label.color(color);
-        }
-        if ui
-            .button(label)
-            .on_hover_text(tr("edits.bar_hint"))
-            .clicked()
-        {
-            self.dock_ops.push(DockOp::ShowPanel(Pane::Changes));
-        }
-        if unsaved {
-            ui.label(RichText::new(tr("edits.unsaved")).color(PENDING))
-                .on_hover_text(tr("edits.unsaved_hint"));
-        }
-        if self.direct {
-            ui.label(RichText::new(tr("edits.direct")).color(PENDING))
-                .on_hover_text(tr("edits.direct_hint"));
         }
     }
 
@@ -709,6 +801,7 @@ impl BrowserApp {
             Some(ChangesAction::Unapply) => self.unapply(),
             Some(ChangesAction::Revert(keys)) => self.revert(&keys),
             Some(ChangesAction::RevertFiles(keys)) => self.revert_files(&keys),
+            Some(ChangesAction::RevertAll) => self.revert_all(),
             Some(ChangesAction::Open(key)) => self.open_key(&key),
             None => {}
         }

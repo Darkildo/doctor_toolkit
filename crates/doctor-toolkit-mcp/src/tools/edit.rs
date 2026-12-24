@@ -14,6 +14,7 @@ use doctor_toolkit::game::StreamFile;
 use doctor_toolkit::level::Location;
 use doctor_toolkit::level::edit::{self as level_edit, GroupAt, ModelChoice};
 use doctor_toolkit::level::navgraph::{GraphRef, save_graph};
+use doctor_toolkit::level::refs;
 use doctor_toolkit::resource::graph::{Graph, Neighbourhood, TYPE_GRAPH};
 use doctor_toolkit::resource::names::sim_classes;
 use doctor_toolkit::resource::simgroup::{Guid, Kind, SimGroup, Value as SimValue};
@@ -375,6 +376,18 @@ pub(crate) fn object(kit: &Toolkit, ws: &Workspace, text: &str) -> ToolResult<(G
 pub(crate) fn group_ref(kit: &Toolkit, ws: &Workspace, text: &str) -> ToolResult<GroupAt> {
     let text = text.trim();
     if text.contains('#') {
+        // `logic_graph` names the objects of a stream the workspace creates
+        // like those of the game; they are edited by the SimGroup's key.
+        if let Some(staged) = kit.with_new_streams(Some(ws))? {
+            let at = parse_group(&staged, text)?;
+            let file = staged.game.open_stream(at.stream)?;
+            let name = staged.game.streams()[at.stream].stream_name();
+            if ws.new_stream(&name).is_some()
+                && let Some(r) = file.layout().resources.get(at.resource)
+            {
+                return Ok(GroupAt::Added(ResourceKey::new(&name, &r.header)));
+            }
+        }
         return Ok(GroupAt::Game(parse_group(kit, text)?));
     }
     let key: ResourceKey = text.parse().map_err(|_| {
@@ -618,15 +631,7 @@ pub fn move_object(kit: &Toolkit, p: MoveObjectParams) -> ToolResult<Output> {
     let ws = &mut access.ws;
     let (at, o) = object(kit, ws, &object_name)?;
     let g = group(kit, ws, &at)?;
-    let object = g
-        .objects
-        .get(o)
-        .ok_or_else(|| ToolError(format!("the SimGroup has {} object(s)", g.objects.len())))?;
-    let current = g.transform(object).ok_or_else(|| {
-        ToolError(format!(
-            "object {o} has no transform (CMD_LoadMatrix): it is not placed in the world"
-        ))
-    })?;
+    let current = g.placement(o)?;
     let mut m = current;
     if p.rotation.is_some() || p.scale.is_some() {
         let mut t = Transform::from_matrix(&current);
@@ -850,8 +855,11 @@ pub fn remove_object(kit: &Toolkit, p: RemoveObjectParams) -> ToolResult<Output>
     let g = group(kit, ws, &at)?;
     let class = class_label(&g, o);
     let since = ws.head();
-    let dangling = level_edit::remove_at(&kit.game, ws, &at, o)?;
+    let removed = g.objects.get(o).map(|o| o.guid);
+    level_edit::remove_at(&kit.game, ws, &at, o)?;
     let label = ws.operations()[ws.head() - 1].label.clone();
+    let left = refs::references_to(&kit.game, ws, &removed.into_iter().collect())?;
+    let dangling = left.len();
     finish(
         ws,
         since,
@@ -860,8 +868,10 @@ pub fn remove_object(kit: &Toolkit, p: RemoveObjectParams) -> ToolResult<Output>
             "removed": object_name,
             "class": class,
             "dangling_references": dangling,
+            "references": left.iter().take(50).map(ToString::to_string).collect::<Vec<_>>(),
             "note": if dangling > 0 {
-                "attributes of other objects still name its GUID; they are left as they are"
+                "attributes of other objects (of any stream) still name its GUID; they are left \
+                 as they are"
             } else {
                 "objects after it in the SimGroup moved up by one"
             },
@@ -953,6 +963,7 @@ pub fn add_string(kit: &Toolkit, p: AddStringParams) -> ToolResult<Output> {
     let mut access = kit.write_workspace(&format!("add_string: {} = {:?}", p.name, p.text))?;
     let ws = &mut access.ws;
     let plan = text::plan_add(&kit.game, ws, kit.resources(), &tables, &new)?;
+    let warning = plan.font_warning(&kit.game, ws, kit.resources());
     let since = ws.head();
     plan.commit(ws, &kit.game)?;
     finish(
@@ -963,6 +974,7 @@ pub fn add_string(kit: &Toolkit, p: AddStringParams) -> ToolResult<Output> {
             "name": plan.added.name,
             "hash": hex(plan.added.hash),
             "tables": plan.added.tables,
+            "warning": warning,
             "use": format!(
                 "${} in interface movies; hash {} in SimGroup hash attributes",
                 plan.added.name,
@@ -1219,7 +1231,7 @@ pub fn graph_edit(kit: &Toolkit, p: GraphEditParams) -> ToolResult<Output> {
     let problems = graph.problems();
     let label = format!("Edit graph {key}: {}", done.join(", "));
     let since = ws.head();
-    let others = save_graph(&kit.game, ws, &g, renumbered.as_deref(), &label)?;
+    let saved = save_graph(&kit.game, ws, &g, renumbered.as_deref(), &label)?;
     finish(
         ws,
         since,
@@ -1228,7 +1240,8 @@ pub fn graph_edit(kit: &Toolkit, p: GraphEditParams) -> ToolResult<Output> {
             "graph": key.to_string(),
             "edits": done,
             "nodes": g.graph.nodes.len(),
-            "links_of_other_graphs_renumbered": others,
+            "links_of_other_graphs_renumbered": saved.links,
+            "streams": saved.streams,
             "problems": problems,
         }),
     )

@@ -155,6 +155,29 @@ async fn the_editor_shows_and_lends_its_workspace_when_allowed() {
     assert_eq!(Workspace::open_read_only(&f.workspace).unwrap().head(), 2);
 }
 
+/// A write that fails after the editor allowed it gives the workspace back
+/// (A07-03).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_that_fails_after_it_was_allowed_returns_the_workspace() {
+    let f = fixture();
+    let (mut c, editor) = start(&f, true);
+    c.initialize().await;
+    std::fs::write(f.workspace.join("manifest.json"), "{ broken").unwrap();
+    let (text, error) = c
+        .call(
+            "move_object",
+            json!({ "object": "gf2/level#4:0", "offset": [1.0, 0.0, 0.0] }),
+        )
+        .await;
+    assert!(error, "{text}");
+    assert_eq!(
+        *editor.returned.lock().unwrap(),
+        editor.asked.lock().unwrap().len(),
+        "{text}"
+    );
+    assert_eq!(WorkspaceLock::holder(&f.workspace).unwrap().program, EDITOR);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_write_refused_in_the_editor_records_nothing() {
     let f = fixture();

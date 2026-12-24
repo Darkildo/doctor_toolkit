@@ -40,7 +40,7 @@ pub const MESH_ID: u32 = 0x3333;
 /// GUID of the object of the SimGroup.
 pub const OBJECT_GUID: &str = "01020304050607084348524953543432";
 
-fn header(tag: &[u8], ids: [u32; 4]) -> ResourceHeader {
+pub(crate) fn header(tag: &[u8], ids: [u32; 4]) -> ResourceHeader {
     ResourceHeader {
         mem_policy: sdbm(b"default"),
         alignment: 0x10,
@@ -264,6 +264,23 @@ pub fn triangle_glb(offset: f32, material: &str, skinned: bool) -> Vec<u8> {
     out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
     out.extend_from_slice(b"BIN\0");
     out.extend_from_slice(&bin);
+    out
+}
+
+/// A binary glTF of a document and its buffer.
+#[cfg(test)]
+pub(crate) fn glb(document: serde_json::Value, bin: &[u8]) -> Vec<u8> {
+    let mut text = serde_json::to_vec(&document).unwrap_or_default();
+    text.resize(text.len().next_multiple_of(4), b' ');
+    let mut out = b"glTF".to_vec();
+    out.extend_from_slice(&2u32.to_le_bytes());
+    out.extend_from_slice(&((12 + 8 + text.len() + 8 + bin.len()) as u32).to_le_bytes());
+    out.extend_from_slice(&(text.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"JSON");
+    out.extend_from_slice(&text);
+    out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
+    out.extend_from_slice(b"BIN\0");
+    out.extend_from_slice(bin);
     out
 }
 
@@ -620,7 +637,7 @@ pub fn write_cutscene(root: &Path) -> Result<()> {
     }
     fs::write(&path, &data).map_err(|e| Error::io(&path, e))?;
     let mut streams = Vec::new();
-    for rel in [LEVEL, TEXT, NAV, GLOBALS, CUTSCENE, SOUND] {
+    for rel in [LEVEL, TEXT, NAV, GLOBALS, CUTSCENE, SOUND, "gf2/import"] {
         let path = root.join(format!("{rel}.str"));
         if let Ok(data) = fs::read(&path) {
             streams.push((rel, StreamLayout::parse(&data)?.total_data_size()));
@@ -756,7 +773,7 @@ pub fn write_sound(root: &Path) -> Result<()> {
     let path = root.join(format!("{SOUND}.str"));
     fs::write(&path, stream.finish()).map_err(|e| Error::io(&path, e))?;
     let mut streams = Vec::new();
-    for rel in [LEVEL, TEXT, NAV, GLOBALS, CUTSCENE, SOUND] {
+    for rel in [LEVEL, TEXT, NAV, GLOBALS, CUTSCENE, SOUND, "gf2/import"] {
         let path = root.join(format!("{rel}.str"));
         if let Ok(data) = fs::read(&path) {
             streams.push((rel, StreamLayout::parse(&data)?.total_data_size()));
@@ -770,9 +787,9 @@ pub fn write_sound(root: &Path) -> Result<()> {
 
 /// Rewrites the table of contents to list every stream of the miniature
 /// game written so far.
-fn rewrite_toc(root: &Path) -> Result<()> {
+pub(crate) fn rewrite_toc(root: &Path) -> Result<()> {
     let mut streams = Vec::new();
-    for rel in [LEVEL, TEXT, NAV, GLOBALS, CUTSCENE, SOUND] {
+    for rel in [LEVEL, TEXT, NAV, GLOBALS, CUTSCENE, SOUND, "gf2/import"] {
         let path = root.join(format!("{rel}.str"));
         if let Ok(data) = fs::read(&path) {
             streams.push((rel, StreamLayout::parse(&data)?.total_data_size()));

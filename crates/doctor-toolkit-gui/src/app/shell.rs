@@ -342,6 +342,24 @@ pub fn apply_shell_preset(app: &mut BrowserApp, spec: &str) {
     }
 }
 
+/// The parts on the right side of the status bar that are shown.
+struct StatusParts {
+    undo: bool,
+    external: bool,
+    document: bool,
+    edition: bool,
+    nav: bool,
+}
+
+/// Long labels (wizards) are cut: the status bar is one line.
+fn short_label(label: &str) -> String {
+    if label.chars().count() > 32 {
+        label.chars().take(31).chain(['…']).collect()
+    } else {
+        label.to_owned()
+    }
+}
+
 /// Opens a file, folder or address with the desktop's default program.
 pub fn open_external(target: &std::ffi::OsStr) -> Result<(), String> {
     let mut command = if cfg!(windows) {
@@ -481,8 +499,8 @@ impl BrowserApp {
             if let Some(job) = &self.job {
                 jobs.push((
                     job.label.clone(),
-                    Some(job.progress.fraction()),
-                    Some(&job.progress.cancel),
+                    job.fraction(),
+                    job.cancellable.then_some(&job.progress.cancel),
                 ));
             }
             for (label, progress, cancellable) in self.nav.jobs() {
@@ -492,7 +510,7 @@ impl BrowserApp {
                     cancellable.then_some(&progress.cancel),
                 ));
             }
-            if let Some(label) = self.mods.busy_label().filter(|_| self.mods_open) {
+            if let Some(label) = self.mods.busy_label() {
                 jobs.push((label.to_owned(), None, None));
             }
             if self.levels.values().any(|l| l.busy()) {
@@ -503,7 +521,12 @@ impl BrowserApp {
             }
             if let Some((label, progress, cancel)) = jobs.first() {
                 ui.spinner();
-                ui.label(label);
+                ui.scope(|ui| {
+                    // A label with a long path leaves room for the rest.
+                    ui.set_max_width(ui.available_width() * 0.3);
+                    ui.add(egui::Label::new(label).truncate())
+                        .on_hover_text(label);
+                });
                 if let Some(fraction) = progress {
                     ui.add(
                         egui::ProgressBar::new(*fraction)
@@ -549,9 +572,12 @@ impl BrowserApp {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                self.edition_label(ui);
+                let shown = self.status_parts(ui);
+                if shown.edition {
+                    self.edition_label(ui);
+                }
                 // The open project: whose edits these are.
-                if let Some(document) = &self.document {
+                if let Some(document) = self.document.as_ref().filter(|_| shown.document) {
                     ui.add(egui::Label::new(RichText::new(&document.name).strong()).truncate())
                         .on_hover_text(trf(
                             "document.status_hint",
@@ -559,9 +585,13 @@ impl BrowserApp {
                         ));
                     ui.separator();
                 }
-                self.undo_button(ui);
-                self.external_status(ui);
-                if let Some(status) = &self.nav.status {
+                if shown.undo {
+                    self.undo_button(ui);
+                }
+                if shown.external {
+                    self.external_status(ui);
+                }
+                if let Some(status) = self.nav.status.as_ref().filter(|_| shown.nav) {
                     ui.add(egui::Label::new(RichText::new(status).weak()).truncate());
                 }
                 let level = Level::of(&self.status);
@@ -574,10 +604,44 @@ impl BrowserApp {
                     ui.add(
                         egui::Label::new(RichText::new(text).color(level.color(ui.visuals())))
                             .truncate(),
-                    );
+                    )
+                    .on_hover_text(text);
                 });
             });
         });
+    }
+
+    /// Which parts of the right side of the status bar fit into the room
+    /// left in `ui` next to the last message, the most useful first.
+    fn status_parts(&self, ui: &egui::Ui) -> StatusParts {
+        let font = egui::TextStyle::Body.resolve(ui.style());
+        let width = |text: &str| {
+            let galley = ui
+                .painter()
+                .layout_no_wrap(text.to_owned(), font.clone(), Color32::WHITE);
+            // With the button or the separator around it.
+            galley.size().x + 36.0
+        };
+        let message = width(&self.status).min(220.0);
+        let mut room = ui.available_width() - message;
+        let mut fits = |text: Option<String>| {
+            let Some(text) = text else { return true };
+            room -= width(&text);
+            room >= 0.0
+        };
+        let edition = self.game.as_ref().map(|g| {
+            self.edition()
+                .map_or_else(|| g.profile().name.to_owned(), |e| e.name())
+        });
+        let undo = self.workspace.as_ref().and_then(|ws| ws.undo_label());
+        let links = self.external.count();
+        StatusParts {
+            undo: fits(undo.map(|l| trf("status.undo", &[("label", &short_label(l))]))),
+            external: fits((links > 0).then(|| trf("external.status", &[("count", &links)]))),
+            document: fits(self.document.as_ref().map(|d| d.name.clone())),
+            edition: fits(edition),
+            nav: fits(self.nav.status.clone()),
+        }
     }
 
     /// The state of the live link; a click shows the game tab.
@@ -611,13 +675,7 @@ impl BrowserApp {
         let label = self.workspace.as_ref().and_then(|ws| ws.undo_label());
         match label {
             Some(label) => {
-                // Long labels (wizards) are cut: the status bar is one line.
-                let short: String = if label.chars().count() > 32 {
-                    label.chars().take(31).chain(['…']).collect()
-                } else {
-                    label.to_owned()
-                };
-                let text = trf("status.undo", &[("label", &short)]);
+                let text = trf("status.undo", &[("label", &short_label(label))]);
                 let hint = format!(
                     "{} ({})",
                     Command::Undo.label(),

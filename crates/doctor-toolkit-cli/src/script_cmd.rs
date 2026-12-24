@@ -1,7 +1,6 @@
 //! Visual scripts: list nodes, compile, simulate, deploy into a level, remove.
 
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -12,14 +11,6 @@ use doctor_toolkit::script::trial::{TrialEntry, TrialSource};
 use doctor_toolkit::script::{self, ScriptGraph, deploy, library};
 
 use crate::workspace_cmd::{self, EditMode};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Args)]
 pub struct Nodes {
@@ -173,7 +164,7 @@ pub fn compile(args: &Compile) -> Result<()> {
         Some(p) => {
             fs::write(p, &c.source).with_context(|| format!("cannot write {}", p.display()))?
         }
-        None if !args.json => print!("{}", c.source),
+        None if !args.json => out_text!("{}", c.source),
         None => {}
     }
     if c.has_errors() {

@@ -64,6 +64,9 @@ pub struct NewVoiceLine {
     /// Mix category of the line by name (`DIALOG`); `None` keeps the
     /// category of the model line.
     pub category: Option<String>,
+    /// Also change the copies of the chatter set in other streams: the game
+    /// uses the one of the stream it has loaded.
+    pub every_copy: bool,
 }
 
 /// What [`add_line`] did.
@@ -88,6 +91,8 @@ pub struct VoiceLineReport {
     pub channels: u8,
     /// Streams the operation changed.
     pub streams: Vec<String>,
+    /// Streams with a copy of the chatter set that did not get the line.
+    pub other_copies: Vec<String>,
 }
 
 /// Checks a line name, see [`NewVoiceLine::name`].
@@ -149,6 +154,27 @@ pub fn locate(game: &GameInstance, types: &[u32]) -> Vec<(u32, usize, usize)> {
         .collect();
     found.sort_unstable();
     found
+}
+
+/// The other places of the chatter set `key`: many speakers are in the streams
+/// of several missions.
+fn copies(game: &GameInstance, key: &ResourceKey, but: At) -> Vec<At> {
+    let mut opened: Option<(usize, StreamFile)> = None;
+    locate(game, &[TYPE_CHV])
+        .into_iter()
+        .map(|(_, s, r)| (s, r))
+        .filter(|at| *at != but)
+        .filter(|&(s, r)| {
+            if opened.as_ref().is_none_or(|(o, _)| *o != s) {
+                opened = StreamFile::open(&game.streams()[s].path)
+                    .ok()
+                    .map(|f| (s, f));
+            }
+            opened
+                .as_ref()
+                .is_some_and(|(_, f)| f.layout().resources[r].header.ids == key.ids)
+        })
+        .collect()
 }
 
 fn resolve(game: &GameInstance, key: &ResourceKey) -> Result<At> {
@@ -328,15 +354,29 @@ pub fn add_line(
         return Err(Error::InvalidArgument(format!("speech bank: {problem}")));
     }
 
-    // The chatter set.
-    if line.only
-        && let Some(event) = set.events.iter_mut().find(|e| e.hash == hash)
-    {
-        event.lines.clear();
-    }
-    let (new_event, _) = set.add_line(&line.event, sound, string_id(&line.name), line.weight)?;
-    if let Some(problem) = set.validate().first() {
-        return Err(Error::InvalidArgument(format!("chatter set: {problem}")));
+    // The chatter set, and its copies: each keeps what else it has.
+    let add_to = |set: &mut ChatterSet| -> Result<bool> {
+        if line.only
+            && let Some(event) = set.events.iter_mut().find(|e| e.hash == hash)
+        {
+            event.lines.clear();
+        }
+        let (new_event, _) =
+            set.add_line(&line.event, sound, string_id(&line.name), line.weight)?;
+        match set.validate().first() {
+            Some(problem) => Err(Error::InvalidArgument(format!("chatter set: {problem}"))),
+            None => Ok(new_event),
+        }
+    };
+    let new_event = add_to(&mut set)?;
+    let others = copies(game, &line.chv, chv_at);
+    let mut copied = Vec::new();
+    if line.every_copy {
+        for &at in &others {
+            let mut set = ChatterSet::parse(&ws.current_data(game, at.0, at.1)?)?;
+            add_to(&mut set)?;
+            copied.push((at, set.to_bytes()?));
+        }
     }
 
     // The event table.
@@ -359,6 +399,9 @@ pub fn add_line(
         }
     };
     push(chv_at, set.to_bytes()?);
+    for (at, data) in copied {
+        push(at, data);
+    }
     push(bank_at, bank.to_bytes()?);
     if new_record {
         push(get_at, events.to_bytes()?);
@@ -386,6 +429,14 @@ pub fn add_line(
         sample_rate,
         channels,
         streams,
+        other_copies: if line.every_copy {
+            Vec::new()
+        } else {
+            others
+                .iter()
+                .map(|&(s, _)| game.streams()[s].stream_name())
+                .collect()
+        },
     })
 }
 
@@ -491,6 +542,7 @@ mod tests {
             weight: 1.0,
             only: false,
             category: None,
+            every_copy: false,
         }
     }
 
@@ -604,5 +656,55 @@ mod tests {
         // Undoing the first line takes its file away again.
         while ws.undo().unwrap().is_some() {}
         assert!(ws.is_empty() && ws.file_changes().next().is_none());
+    }
+
+    /// A speaker in two streams: the report names the copy, or both change.
+    #[test]
+    fn copies_of_the_chatter_set_are_named_or_changed() {
+        let (dir, game, [chv, ..]) = voice_game();
+        let root = dir.path();
+        let level = stream(&game, LEVEL);
+        let set = game
+            .open_stream(level)
+            .unwrap()
+            .resource_data(chv)
+            .unwrap()
+            .to_vec();
+        let text = root.join("gf2/text/abcd.str");
+        let file = StreamFile::open(&text).unwrap();
+        let mut writer = StreamWriter::new(&FileHeader::GF2_PC, crate::io::Endian::Little);
+        let copy = file.layout().resources.len();
+        for (i, resource) in file.layout().resources.iter().enumerate() {
+            let data = file.resource_data(i).unwrap();
+            writer
+                .push_resource(&resource.header, &data, Storage::Raw)
+                .unwrap();
+        }
+        writer
+            .push_resource(&header(b"chv", [CHV_ID; 4]), &set, Storage::Raw)
+            .unwrap();
+        drop(file);
+        fs::write(&text, writer.finish()).unwrap();
+        let game = GameInstance::open(root).unwrap();
+        let other = stream(&game, TEXT);
+        let lines = |ws: &Workspace, s: usize, r: usize| {
+            let set = ChatterSet::parse(&ws.current_data(&game, s, r).unwrap()).unwrap();
+            set.event(event_hash("F2F_HELLO")).unwrap().lines.len()
+        };
+
+        let mut ws = Workspace::for_game(&game, None).unwrap();
+        let one = line("F2F_HELLO", "doc1_xxx_0000001");
+        let report = add_line(&game, &mut ws, &tone(0.2, 32_000), &one, "One").unwrap();
+        assert_eq!(report.other_copies, [TEXT]);
+        assert_eq!((lines(&ws, level, chv), lines(&ws, other, copy)), (2, 1));
+
+        let mut both = line("F2F_HELLO", "doc1_xxx_0000002");
+        both.every_copy = true;
+        let report = add_line(&game, &mut ws, &tone(0.2, 32_000), &both, "Both").unwrap();
+        assert!(report.other_copies.is_empty());
+        assert!(report.streams.contains(&TEXT.to_owned()));
+        assert_eq!((lines(&ws, level, chv), lines(&ws, other, copy)), (3, 2));
+        ws.undo().unwrap();
+        assert_eq!((lines(&ws, level, chv), lines(&ws, other, copy)), (2, 1));
     }
 }

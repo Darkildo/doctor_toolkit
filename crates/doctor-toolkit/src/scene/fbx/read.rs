@@ -31,7 +31,9 @@ use crate::scene::{
 use crate::{Error, Result};
 
 /// Most node transforms evaluated for one clip (frames × nodes).
-const MAX_SAMPLES: usize = 50_000_000;
+const MAX_SAMPLES: usize = 10_000_000;
+/// Vertices of a scene, corners of shared geometry counted every time.
+const MAX_VERTICES: usize = 1 << 25;
 
 /// FBX time units per second.
 pub const KTIME: f64 = 46_186_158_000.0;
@@ -690,7 +692,7 @@ pub fn read(doc: &Document, files: &SideFiles) -> Result<Scene> {
                     image = Some(SceneImage {
                         name: stem,
                         mime_type: mime.into(),
-                        bytes: content.clone(),
+                        bytes: content.as_slice().into(),
                     });
                     break;
                 }
@@ -777,6 +779,7 @@ pub fn read(doc: &Document, files: &SideFiles) -> Result<Scene> {
 
     // Meshes.
     let points = conversion.points();
+    let mut vertices = 0;
     for &id in &order {
         let model = &graph.objects[&id];
         let Some((geometry, _)) = graph
@@ -804,6 +807,13 @@ pub fn read(doc: &Document, files: &SideFiles) -> Result<Scene> {
         let mut weights: Vec<Vec<(u16, f32)>> = Vec::new();
         let mut mesh_bind: Option<Mat4> = None;
         for (skin, _) in graph.children_of(geometry.id, "Deformer") {
+            if skin.kind == "BlendShape" {
+                scene.warnings.push(format!(
+                    "mesh `{}` has shape keys (blend shapes): the game has none, the basic shape \
+                     is read. Apply the shape you need in the editor",
+                    model.name
+                ));
+            }
             if skin.kind != "Skin" {
                 continue;
             }
@@ -850,6 +860,13 @@ pub fn read(doc: &Document, files: &SideFiles) -> Result<Scene> {
             skinned.then_some(&weights[..]),
             &mut scene.warnings,
         )?;
+        // Any number of nodes may show one geometry.
+        vertices += parts.iter().map(|(_, g)| g.positions.len()).sum::<usize>();
+        if vertices > MAX_VERTICES {
+            return Err(bad(format!(
+                "the scene has more than {MAX_VERTICES} vertices; export only the model you need"
+            )));
+        }
         let several = parts.len() > 1;
         for (slot, mut g) in parts {
             math::transform_geometry(&math::multiply(&points, &world), &mut g);
@@ -894,7 +911,7 @@ pub fn read(doc: &Document, files: &SideFiles) -> Result<Scene> {
             scene.clips.push(clip);
         }
     }
-    Ok(scene)
+    scene.finite()
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -924,10 +941,11 @@ fn read_stack(
     layers.sort_by_key(|l| l.id);
     let layer = layers.first()?;
     // model → [T, R, S] → [x, y, z] keys (times in seconds, values).
-    type Channel = Option<(Vec<f64>, Vec<f64>)>;
+    type Channel = Option<Curve>;
     let mut animated: HashMap<i64, [[Channel; 3]; 3]> = HashMap::new();
     let mut start = f64::INFINITY;
     let mut stop = f64::NEG_INFINITY;
+    let mut curved = false;
     for (cnode, _) in graph.children_of(layer.id, "AnimationCurveNode") {
         let Some((model, property)) = graph
             .parents
@@ -966,7 +984,17 @@ fn read_stack(
             }
             start = start.min(times[0]);
             stop = stop.max(*times.last().unwrap_or(&0.0));
-            entry[slot][axis] = Some((times, values));
+            let kinds = key_kinds(curve.node, times.len());
+            let held: Vec<bool> = kinds.iter().map(|k| k & KEY_CONSTANT != 0).collect();
+            // Keys baked at every frame need no curve between them.
+            curved |= times.windows(2).zip(&kinds).any(|(t, k)| {
+                k & KEY_CUBIC != 0 && k & KEY_CONSTANT == 0 && (t[1] - t[0]) * rate as f64 > 1.5
+            });
+            entry[slot][axis] = Some(Curve {
+                times,
+                values,
+                held,
+            });
         }
         // Constant channels from the curve node defaults (`d|X`…).
         for (axis, key) in ["d|X", "d|Y", "d|Z"].iter().enumerate() {
@@ -976,12 +1004,23 @@ fn read_stack(
                     .and_then(|v| v.first())
                     .and_then(Prop::as_f64)
             {
-                entry[slot][axis] = Some((vec![0.0], vec![v]));
+                entry[slot][axis] = Some(Curve {
+                    times: vec![0.0],
+                    values: vec![v],
+                    held: Vec::new(),
+                });
             }
         }
     }
     if animated.is_empty() {
         return None;
+    }
+    if curved {
+        warnings.push(format!(
+            "animation `{}` has curves between its keys, read as straight lines: bake it (a key \
+             at every frame) when exporting for the exact motion",
+            stack.name
+        ));
     }
     let props = graph.props(stack);
     let local_start = props
@@ -1002,13 +1041,15 @@ fn read_stack(
         start = 0.0;
         stop = 0.0;
     }
-    let frames = (((stop - start) * rate as f64).round() as usize + 1).min(100_000);
+    let frames = (((stop - start) * rate as f64).round() as usize)
+        .saturating_add(1)
+        .min(100_000);
     if frames.saturating_mul(model_ids.len()) > MAX_SAMPLES {
         warnings.push(format!("animation `{}` is too long; skipped", stack.name));
         return None;
     }
-    let sample = |keys: &(Vec<f64>, Vec<f64>), t: f64| -> f64 {
-        let (times, values) = keys;
+    let sample = |curve: &Curve, t: f64| -> f64 {
+        let (times, values) = (&curve.times, &curve.values);
         let n = times.len();
         if n == 1 || t <= times[0] {
             return values[0];
@@ -1018,7 +1059,7 @@ fn read_stack(
         }
         let i = times.partition_point(|&x| x <= t).max(1) - 1;
         let (t0, t1) = (times[i], times[i + 1]);
-        if t1 <= t0 {
+        if t1 <= t0 || curve.held.get(i) == Some(&true) {
             return values[i];
         }
         values[i] + (values[i + 1] - values[i]) * (t - t0) / (t1 - t0)
@@ -1122,6 +1163,32 @@ fn read_stack(
         frame_rate: rate,
         tracks,
     })
+}
+
+/// The keys of one number of a node: seconds and values. A `held` key keeps
+/// its value until the next one; the others are joined by straight lines.
+struct Curve {
+    times: Vec<f64>,
+    values: Vec<f64>,
+    held: Vec<bool>,
+}
+
+/// Interpolation bits of `KeyAttrFlags`.
+const KEY_CONSTANT: i64 = 0x2;
+const KEY_CUBIC: i64 = 0x8;
+
+/// The flags of every key of a curve: `KeyAttrFlags` holds them for runs of
+/// `KeyAttrRefCount` keys. Empty when the file does not say.
+fn key_kinds(curve: &Node, keys: usize) -> Vec<i64> {
+    let flags = curve.array_i64("KeyAttrFlags").unwrap_or_default();
+    let counts = curve.array_i64("KeyAttrRefCount").unwrap_or_default();
+    let mut out = Vec::new();
+    for (flag, count) in flags.into_iter().zip(counts) {
+        let left = keys - out.len();
+        let count = usize::try_from(count).unwrap_or(0).min(left);
+        out.resize(out.len() + count, flag);
+    }
+    out
 }
 
 type Worlds<'a> = dyn Fn(&HashMap<i64, Mat4>) -> HashMap<i64, Mat4> + 'a;
@@ -1450,5 +1517,43 @@ mod tests {
         let expected = math::axis_quat(2, std::f32::consts::PI);
         let dot: f32 = (0..4).map(|i| last[i] * expected[i]).sum();
         assert!(dot.abs() > 0.9999, "{last:?}");
+    }
+
+    /// A03-20: held keys were drawn as ramps, and shape keys and curves were
+    /// lost without a word.
+    #[test]
+    fn held_keys_stay_and_lost_things_are_named() {
+        let read_with = |flags: Vec<i32>| {
+            let mut document = maya_style();
+            for node in &mut document.nodes[2].children {
+                if node.name == "AnimationCurve" {
+                    let counts = vec![2 / flags.len() as i32; flags.len()];
+                    node.children
+                        .push(Node::new("KeyAttrFlags", vec![Prop::I32s(flags.clone())]));
+                    node.children
+                        .push(Node::new("KeyAttrRefCount", vec![Prop::I32s(counts)]));
+                }
+            }
+            document.nodes[2].children.push(Node::new(
+                "Deformer",
+                vec![Prop::I64(20), s("Deformer::smile"), s("BlendShape")],
+            ));
+            document.nodes[3]
+                .children
+                .push(Node::new("C", vec![s("OO"), Prop::I64(20), Prop::I64(4)]));
+            read(&document, &SideFiles::new(None)).unwrap()
+        };
+        let turned = |scene: &Scene, frame: usize| {
+            let r = &scene.clips[0].tracks[0].rotations;
+            let dot: f32 = (0..4).map(|i| r[frame][i] * r[0][i]).sum();
+            dot.abs() < 0.9999
+        };
+        let warned = |scene: &Scene, words: &str| scene.warnings.iter().any(|w| w.contains(words));
+        let held = read_with(vec![2]);
+        assert!(!turned(&held, 29) && turned(&held, 30));
+        assert!(warned(&held, "shape keys") && !warned(&held, "bake it"));
+        let linear = read_with(vec![4]);
+        assert!(turned(&linear, 15) && !warned(&linear, "bake it"));
+        assert!(warned(&read_with(vec![8, 4]), "bake it"));
     }
 }

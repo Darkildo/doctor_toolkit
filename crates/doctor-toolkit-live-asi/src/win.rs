@@ -33,6 +33,13 @@ unsafe extern "system" {
     pub fn VirtualProtect(address: *mut c_void, size: usize, new: u32, old: *mut u32) -> i32;
     pub fn FlushInstructionCache(process: Handle, address: *const c_void, size: usize) -> i32;
     pub fn GetCurrentProcess() -> Handle;
+    pub fn ReadProcessMemory(
+        process: Handle,
+        address: *const c_void,
+        buffer: *mut c_void,
+        size: usize,
+        read: *mut usize,
+    ) -> i32;
     pub fn DisableThreadLibraryCalls(module: Handle) -> i32;
     pub fn GetModuleFileNameW(module: Handle, name: *mut u16, size: u32) -> u32;
     pub fn CreateThread(
@@ -229,6 +236,8 @@ pub struct Mem {
     ok: (usize, usize),
     /// All readable ranges, when the reader was made by [`Mem::mapped`].
     map: Option<Vec<(usize, usize)>>,
+    /// Made by [`Mem::racing`].
+    racing: bool,
 }
 
 impl Mem {
@@ -237,6 +246,18 @@ impl Mem {
         Self {
             ok: (0, 0),
             map: Some(readable_regions()),
+            racing: false,
+        }
+    }
+
+    /// A reader for the module's own threads, while the game runs: it can
+    /// free the memory between a check and the read, so the system does
+    /// both at once and says no instead of raising an access violation in
+    /// the game. Slower than the other readers.
+    pub fn racing() -> Self {
+        Self {
+            racing: true,
+            ..Self::default()
         }
     }
 
@@ -275,6 +296,24 @@ impl Mem {
     }
 
     pub fn bytes(&mut self, address: u32, out: &mut [u8]) -> bool {
+        if self.racing {
+            if address < 0x1_0000 || out.is_empty() {
+                return false;
+            }
+            let mut read = 0;
+            // SAFETY: writes at most `out.len()` bytes into `out`; a range
+            // that cannot be read makes the call fail.
+            let ok = unsafe {
+                ReadProcessMemory(
+                    GetCurrentProcess(),
+                    address as usize as *const c_void,
+                    out.as_mut_ptr().cast(),
+                    out.len(),
+                    &mut read,
+                )
+            };
+            return ok != 0 && read == out.len();
+        }
         if !self.check(address, out.len()) {
             return false;
         }

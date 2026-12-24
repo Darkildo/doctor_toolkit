@@ -46,7 +46,7 @@ impl Staging {
 
 /// The resource at `loc` of `old` in `new`: the same place in a stream of
 /// the game folder, the resource with the same key in a staged stream.
-pub(super) fn remap(old: &GameInstance, new: &GameInstance, loc: Location) -> Option<Location> {
+pub(crate) fn remap(old: &GameInstance, new: &GameInstance, loc: Location) -> Option<Location> {
     let file = old.streams().get(loc.stream)?;
     if !old.is_staged(loc.stream) && !new.is_staged(loc.stream) {
         return (loc.stream < new.streams().len()).then_some(loc);
@@ -121,7 +121,10 @@ impl BrowserApp {
         let staged = match staged {
             Ok(staged) => staged,
             Err(error) => {
-                self.status = trf("staging.failed", &[("error", &error)]);
+                self.notify(
+                    super::Level::Error,
+                    trf("staging.failed", &[("error", &error)]),
+                );
                 return None;
             }
         };
@@ -148,7 +151,8 @@ impl BrowserApp {
         self.assets = None;
         self.type_summary = index.type_summary();
         crate::cutscene_view::preview::share_game(game.clone(), index.clone());
-        self.nav.restage(game.clone());
+        self.nav
+            .restage(game.clone(), |loc| remap(&old, &game, loc));
         self.content.restaged();
         for level in self.levels.values_mut() {
             level.restage(game.clone(), index.clone(), self.workspace.as_ref());
@@ -190,19 +194,19 @@ impl BrowserApp {
         }
         // Resources shown in Details and in tabs follow their keys.
         if let Some(doc) = self.details.take() {
-            self.details = remap(&old, &game, doc.loc).map(|loc| self.load_doc(loc, Some(doc)));
+            self.details = Some(self.reload_doc(doc));
         }
         let ids: Vec<u64> = self.docs.keys().copied().collect();
         for id in ids {
             let Some(doc) = self.docs.remove(&id) else {
                 continue;
             };
-            if !moved(doc.loc.stream) {
-                self.docs.insert(id, doc);
-            } else if let Some(loc) = remap(&old, &game, doc.loc) {
-                let doc = self.load_doc(loc, Some(doc));
-                self.docs.insert(id, doc);
-            }
+            let doc = if moved(doc.loc.stream) {
+                self.reload_doc(doc)
+            } else {
+                doc
+            };
+            self.docs.insert(id, doc);
         }
         if self
             .selected_file

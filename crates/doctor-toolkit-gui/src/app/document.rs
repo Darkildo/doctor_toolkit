@@ -46,6 +46,7 @@ use doctor_toolkit::workspace::{
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::RichText;
 
+use super::unsaved::Leave;
 use super::{BrowserApp, Level};
 
 /// How often the files the base is compared with are looked at.
@@ -194,7 +195,7 @@ pub(super) struct OpenDocument {
     pub own_workspace: bool,
 }
 
-fn same_folder(a: &Path, b: &Path) -> bool {
+pub(super) fn same_folder(a: &Path, b: &Path) -> bool {
     match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,
@@ -283,6 +284,14 @@ impl BrowserApp {
             .filter(|ws| ws.is_saved())
             .ok_or(tr("document.nothing_to_install"))?;
         let project = Project::open(&root).map_err(|e| e.to_string())?;
+        // The mod is what the workspace has: files not built are not in it.
+        let left = project.unbuilt(ws).map_err(|e| e.to_string())?;
+        if !left.is_empty() {
+            return Err(trf(
+                "project.mod_unbuilt",
+                &[("count", &left.len()), ("list", &project::listed(&left))],
+            ));
+        }
         let mut manager = ModManager::open(&game).map_err(|e| e.to_string())?;
         let report = project
             .install_into(&game, &mut manager, ws, Payloads::Copied)
@@ -377,8 +386,8 @@ impl BrowserApp {
             return;
         }
         // Not in the middle of a write of the Mods window: it tells when it
-        // is done. (A closed window does not, and is not waited for.)
-        if self.job.is_some() || (self.mods_open && self.mods.is_busy()) {
+        // is done.
+        if self.job.is_some() || self.mods.is_busy() {
             return;
         }
         if self.base.looked.is_some_and(|at| at.elapsed() < BASE_LOOK) {
@@ -841,6 +850,8 @@ impl BrowserApp {
     /// project's base.
     fn document_gone(&mut self, document: &OpenDocument) {
         self.base = BaseBar::default();
+        // The Project tab showed it as the open project.
+        self.project_forget(&document.root);
         if document.own_workspace {
             let mut info = self.mods.build_info();
             info.relations.depends.clear();
@@ -867,6 +878,29 @@ impl BrowserApp {
         // answered for another project is asked again.
         self.base = BaseBar::default();
         self.check_base();
+    }
+
+    /// Before another game is opened (`other_game`) or the workspace is
+    /// replaced: ends what works on this one — it would go on with the
+    /// numbers of this game and record in the other workspace.
+    pub(super) fn leave_workspace(&mut self, other_game: bool) {
+        self.close_wizards();
+        self.leave_external();
+        self.movies.leave_workspace();
+        self.place_file.forget();
+        self.model_import.forget();
+        self.sound.forget();
+        self.zone.forget();
+        self.findings = Default::default();
+        if let Some(level) = self.cine.as_ref().and_then(|c| c.level) {
+            self.cine_action(level, crate::level_view::cine::CineAction::Close);
+        }
+        self.cine = None;
+        self.inspectors.forget(other_game);
+        // The user was asked about them (`super::unsaved`).
+        self.parked.clear();
+        self.failed_panes.clear();
+        self.question = None;
     }
 
     /// The workspace the editor works with is another one now (a project
@@ -897,6 +931,10 @@ impl BrowserApp {
             self.notify(Level::Warning, tr("status.wait_for_job").to_owned());
             return;
         }
+        self.leave(Leave::OpenDocument(dir), ctx);
+    }
+
+    pub(super) fn open_document_now(&mut self, dir: PathBuf, ctx: &egui::Context) {
         let project = match Project::open(&dir) {
             Ok(project) => project,
             Err(error) => {
@@ -926,25 +964,34 @@ impl BrowserApp {
         if open_root.is_some_and(|root| same_folder(&root, &game_dir)) {
             self.attach_document(&project, ctx);
         } else {
-            self.open_game(game_dir, ctx);
+            self.open_game_now(game_dir, ctx);
             self.pending_document = Some(project);
         }
     }
 
     /// Makes `project` (of the open game) the document.
     fn attach_document(&mut self, project: &Project, ctx: &egui::Context) {
+        self.leave_workspace(false);
         self.remember_level_camera();
         self.set_document(project);
         self.workspace_replaced();
         self.restore_empty_level();
-        // The Project tab shows the open project.
-        self.project_open(project.root().to_owned());
+        self.project_follow();
         self.send_title(ctx);
         self.status = trf("project.opened", &[("name", &project.config.project.name)]);
     }
 
     /// File → Close project: the game stays open, with its own workspace.
     pub(super) fn close_document(&mut self, ctx: &egui::Context) {
+        if self.job.is_some() {
+            self.notify(Level::Warning, tr("status.wait_for_job").to_owned());
+        } else if self.document.is_some() {
+            self.leave(Leave::CloseDocument, ctx);
+        }
+    }
+
+    pub(super) fn close_document_now(&mut self, ctx: &egui::Context) {
+        self.leave_workspace(false);
         self.remember_level_camera();
         let Some(document) = self.document.take() else {
             return;
@@ -988,6 +1035,7 @@ impl BrowserApp {
         let made = !dir.exists();
         let project = project::create_document(&game, dir, &new).map_err(|e| e.to_string())?;
         if from_workspace {
+            self.leave_workspace(false);
             // The editor lets the workspace go: its folder moves.
             self.workspace = None;
             self.ws_lock = None;
@@ -1030,12 +1078,13 @@ impl BrowserApp {
         let Some(dir) = dialog.pick_folder() else {
             return;
         };
-        if let Err(error) = self.new_document(&dir, from_workspace, ctx) {
-            self.notify(
-                Level::Error,
-                trf("document.cannot_make", &[("error", &error)]),
-            );
-        }
+        self.leave(
+            Leave::NewDocument {
+                dir,
+                from_workspace,
+            },
+            ctx,
+        );
     }
 
     /// File → Open project…: asks for the folder.

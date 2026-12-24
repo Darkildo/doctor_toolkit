@@ -4,6 +4,7 @@
 //! back after the listener.
 
 use std::ffi::c_void;
+use std::time::{Duration, Instant};
 
 use doctor_sdk::abi::Overlay;
 
@@ -42,13 +43,19 @@ struct Vertex {
     v: f32,
 }
 
+/// How long after the device refused the texture the painter asks again.
+const RETRY: Duration = Duration::from_secs(2);
+
 /// The fonts and the atlas texture of one mod; keep it for the life of the
 /// mod (a `static` behind a mutex) and draw with [`Painter::frame`].
 pub struct Painter {
     atlas: Option<Atlas>,
     device: Object,
     texture: Object,
-    failed: bool,
+    /// The fonts cannot be read: that never changes.
+    no_fonts: bool,
+    /// The device refused the texture (no memory, a lost device): when.
+    refused: Option<Instant>,
     vertices: Vec<Vertex>,
 }
 
@@ -68,17 +75,18 @@ impl Painter {
             atlas: None,
             device: std::ptr::null_mut(),
             texture: std::ptr::null_mut(),
-            failed: false,
+            no_fonts: false,
+            refused: None,
             vertices: Vec::new(),
         }
     }
 
     /// The fonts, built on first use (also outside a frame, to measure).
     pub fn atlas(&mut self) -> Option<&Atlas> {
-        if self.atlas.is_none() && !self.failed {
+        if self.atlas.is_none() && !self.no_fonts {
             match Atlas::build() {
                 Ok(a) => self.atlas = Some(a),
-                Err(_) => self.failed = true,
+                Err(_) => self.no_fonts = true,
             }
         }
         self.atlas.as_ref()
@@ -97,11 +105,12 @@ impl Painter {
             }
             self.texture = std::ptr::null_mut();
             self.device = device;
+            self.refused = None;
         }
         if !self.texture.is_null() {
             return Some(self.texture);
         }
-        if self.failed {
+        if self.refused.is_some_and(|at| at.elapsed() < RETRY) {
             return None;
         }
         let atlas = self.atlas()?;
@@ -123,7 +132,7 @@ impl Painter {
             ) < 0
                 || texture.is_null()
             {
-                self.failed = true;
+                self.refused = Some(Instant::now());
                 return None;
             }
             let mut locked = d3d::LockedRect {
@@ -134,7 +143,7 @@ impl Painter {
                 || locked.bits.is_null()
             {
                 d3d::release(texture);
-                self.failed = true;
+                self.refused = Some(Instant::now());
                 return None;
             }
             for y in 0..h as usize {
@@ -147,11 +156,13 @@ impl Painter {
             d3d::unlock_rect(texture, 0);
         }
         self.texture = texture;
+        self.refused = None;
         Some(texture)
     }
 
     /// Starts drawing in an overlay listener; `None` when the fonts or the
-    /// texture could not be made. The frame draws when it is dropped.
+    /// texture could not be made (the texture is tried again after a while).
+    /// The frame draws when it is dropped.
     pub fn frame<'a>(&'a mut self, overlay: &Overlay) -> Option<Frame<'a>> {
         let device = overlay.device;
         // SAFETY: the device the platform gives the listener.
@@ -405,5 +416,113 @@ mod tests {
         assert_eq!(Color::rgba(0x11, 0x22, 0x33, 0x44).0, 0x4411_2233);
         assert_eq!(Color::rgb(1, 2, 3).alpha(0x80).0, 0x8001_0203);
         assert_eq!(std::mem::size_of::<Vertex>(), 28);
+    }
+}
+
+#[cfg(all(test, target_pointer_width = "64"))]
+mod device_tests {
+    use super::*;
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
+
+    // A device and a texture with only the methods the painter calls. On
+    // 64-bit targets a function may be called with more arguments than it
+    // takes, so one stub stands for the setters.
+    static CREATES: AtomicU32 = AtomicU32::new(0);
+    static NO_MEMORY: AtomicBool = AtomicBool::new(false);
+    static NO_LOCK: AtomicBool = AtomicBool::new(false);
+    static BITS: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+    extern "system" fn ok() -> i32 {
+        0
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    extern "system" fn create_texture(
+        _: Object,
+        w: u32,
+        h: u32,
+        _: u32,
+        _: u32,
+        _: u32,
+        _: u32,
+        out: *mut Object,
+        _: *mut c_void,
+    ) -> i32 {
+        CREATES.fetch_add(1, SeqCst);
+        if NO_MEMORY.load(SeqCst) {
+            // D3DERR_OUTOFVIDEOMEMORY
+            return 0x8876_017C_u32 as i32;
+        }
+        *BITS.lock().unwrap() = vec![0; (w * h) as usize];
+        WIDTH.store(w, SeqCst);
+        // SAFETY: the painter's variable.
+        unsafe { *out = object(false) };
+        0
+    }
+    static WIDTH: AtomicU32 = AtomicU32::new(0);
+
+    extern "system" fn lock_rect(
+        _: Object,
+        _: u32,
+        out: *mut d3d::LockedRect,
+        _: *const d3d::Rect,
+        _: u32,
+    ) -> i32 {
+        if NO_LOCK.load(SeqCst) {
+            // D3DERR_INVALIDCALL
+            return 0x8876_086C_u32 as i32;
+        }
+        // SAFETY: the painter's variable; the bits stay until the next one.
+        unsafe {
+            (*out).pitch = WIDTH.load(SeqCst) as i32 * 4;
+            (*out).bits = BITS.lock().unwrap().as_mut_ptr().cast();
+        }
+        0
+    }
+
+    fn object(device: bool) -> Object {
+        let mut table = vec![ok as *const () as usize; 128];
+        if device {
+            table[23] = create_texture as *const () as usize;
+        } else {
+            table[19] = lock_rect as *const () as usize;
+        }
+        let table: &'static [usize] = Box::leak(table.into_boxed_slice());
+        Box::into_raw(Box::new(table.as_ptr())).cast()
+    }
+
+    #[test]
+    fn a_refused_texture_is_asked_for_again() {
+        let mut overlay = Overlay {
+            size: size_of::<Overlay>() as u32,
+            device: object(true),
+            width: 1280,
+            height: 720,
+            frame: 1,
+            main_thread: 1,
+        };
+        let mut painter = Painter::new();
+        for flag in [&NO_MEMORY, &NO_LOCK] {
+            let before = CREATES.load(SeqCst);
+            flag.store(true, SeqCst);
+            assert!(painter.frame(&overlay).is_none());
+            // Not in every frame.
+            assert!(painter.frame(&overlay).is_none());
+            assert_eq!(CREATES.load(SeqCst), before + 1);
+            // The memory is there again and the time has passed.
+            flag.store(false, SeqCst);
+            painter.refused = Instant::now().checked_sub(RETRY);
+            assert!(painter.frame(&overlay).is_some());
+            assert!(painter.frame(&overlay).is_some());
+            assert_eq!(CREATES.load(SeqCst), before + 2);
+            painter.texture = std::ptr::null_mut();
+        }
+        // Another device is asked at once.
+        NO_MEMORY.store(true, SeqCst);
+        assert!(painter.frame(&overlay).is_none());
+        NO_MEMORY.store(false, SeqCst);
+        overlay.device = object(true);
+        assert!(painter.frame(&overlay).is_some());
     }
 }

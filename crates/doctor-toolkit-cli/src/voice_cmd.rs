@@ -1,7 +1,6 @@
 //! Voice commands: `voice-add`, `speech-bank`, `speech-events`,
 //! `audio-config`, `mix`.
 
-use std::io::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
@@ -18,15 +17,6 @@ use doctor_toolkit::voice::{self, NewVoiceLine};
 use doctor_toolkit::workspace::Workspace;
 
 use crate::workspace_cmd::{self, EditMode};
-
-/// Writes a line to stdout and exits quietly when the pipe is closed.
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 fn parse_u32(text: &str) -> Result<u32, String> {
     match text.strip_prefix("0x") {
@@ -82,6 +72,10 @@ pub struct AddArgs {
     /// speaker's lines]
     #[arg(long)]
     pub category: Option<String>,
+    /// Add the line to every copy of the chatter set: some speakers are in
+    /// the streams of several missions
+    #[arg(long)]
+    pub all_copies: bool,
     /// List the chatter sets of the game (optionally those with this event)
     /// and exit
     #[arg(long, conflicts_with_all = ["chv", "input"])]
@@ -134,6 +128,7 @@ pub fn add(args: &AddArgs) -> Result<()> {
         weight: args.weight,
         only: args.only,
         category: args.category.clone(),
+        every_copy: args.all_copies,
     };
     let mut ws = workspace_cmd::open_for_edit(&game, &args.mode)?;
     let label = format!("New voice line {name} ({event})");
@@ -169,6 +164,12 @@ pub fn add(args: &AddArgs) -> Result<()> {
             ""
         }
     );
+    if !report.other_copies.is_empty() {
+        out!(
+            "note: the chatter set is also in {}; the line is not heard there (--all-copies adds it)",
+            report.other_copies.join(", ")
+        );
+    }
     workspace_cmd::finish_edit(&game, &mut ws, &args.mode, report.streams)
 }
 

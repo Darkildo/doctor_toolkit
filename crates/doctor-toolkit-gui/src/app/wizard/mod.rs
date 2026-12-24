@@ -7,12 +7,15 @@
 //! (Play) and "Build mod…".
 //!
 //! Whatever a wizard records becomes **one undoable operation**: the
-//! workspace history length is noted when the task starts recording
-//! ([`Wizard::mark`]) and the operations made since then are joined
+//! operations the task makes are noted ([`Tx`]) and joined at the end
 //! ([`doctor_toolkit::workspace::Workspace::squash`]). Wizards that record
-//! as they go (placing an object in the level view) open the mark early;
-//! Cancel then takes their edits back
-//! ([`doctor_toolkit::workspace::Workspace::rollback`]).
+//! as they go (placing an object in the level view) start early; Cancel then
+//! takes their edits back
+//! ([`doctor_toolkit::workspace::Workspace::rollback`]). The rest of the
+//! editor stays usable meanwhile, so both touch the task's own operations
+//! only: when edits made elsewhere came after them, Cancel takes nothing
+//! back and says so. A wizard belongs to the workspace it was opened in and
+//! closes with it ([`BrowserApp::close_wizards`]).
 //!
 //! The tasks live in submodules; each implements [`Task`]:
 //!
@@ -41,8 +44,9 @@ mod zone;
 mod zone_tests;
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 
-use doctor_toolkit_mods::i18n::{tr, trf};
+use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, RichText};
 use serde::{Deserialize, Serialize};
 
@@ -175,17 +179,27 @@ pub(super) trait Task {
     }
 }
 
-/// The open recording of a task: the workspace history length before it.
+/// The open recording of a task: the workspace it records in, the history
+/// length before it, and the operations that are the task's own. The user
+/// can work elsewhere in the editor meanwhile: those operations are not the
+/// task's to join or to take back.
 #[derive(Debug, Default)]
 pub(super) struct Tx {
     pub mark: Option<usize>,
+    /// The folder of the workspace.
+    dir: Option<PathBuf>,
+    /// Sequence numbers of the task's operations, besides those of its level
+    /// view ([`Wizards::recorded_in`]).
+    own: Vec<u64>,
 }
 
 impl Tx {
     /// Starts recording now, unless it has started already.
     pub fn begin(&mut self, app: &mut BrowserApp) -> Result<(), String> {
         if self.mark.is_none() {
-            self.mark = Some(app.workspace_mut()?.head());
+            let ws = app.workspace_mut()?;
+            self.mark = Some(ws.head());
+            self.dir = Some(ws.dir().to_owned());
         }
         Ok(())
     }
@@ -268,13 +282,27 @@ impl Wizard {
 #[derive(Default)]
 pub(crate) struct Wizards {
     pub tabs: HashMap<u64, Wizard>,
+    /// The operations recorded in the level views of wizards, by the view.
+    level_ops: HashMap<u64, Vec<u64>>,
     /// `DOCTOR_TOOLKIT_GUI_WIZARD` was used.
     preset_used: bool,
 }
 
 impl Wizards {
-    pub fn retain(&mut self, keep: impl Fn(u64) -> bool) {
-        self.tabs.retain(|id, _| keep(*id));
+    /// Takes out the wizards whose tab was closed.
+    fn closed(&mut self, open: impl Fn(u64) -> bool) -> Vec<Wizard> {
+        let gone: Vec<u64> = self.tabs.keys().copied().filter(|&id| !open(id)).collect();
+        gone.iter().filter_map(|id| self.tabs.remove(id)).collect()
+    }
+
+    /// The level view `level` is one of a wizard: its edits are noted.
+    pub fn watch_level(&mut self, level: u64) {
+        self.level_ops.entry(level).or_default();
+    }
+
+    /// The operations recorded in the level view `level`.
+    pub fn recorded_in(&self, level: u64) -> &[u64] {
+        self.level_ops.get(&level).map_or(&[], Vec::as_slice)
     }
 
     /// Ids of the level views the wizards show.
@@ -289,6 +317,17 @@ impl Wizards {
     pub fn level_of_tab(&self, tab: u64) -> Option<u64> {
         place::level_of(&self.tabs.get(&tab)?.state)
     }
+}
+
+/// Where the operations of `own` at the end of the history begin.
+fn own_tail(ws: &doctor_toolkit::workspace::Workspace, own: &[u64]) -> usize {
+    let head = ws.head();
+    let tail = ws.operations()[..head]
+        .iter()
+        .rev()
+        .take_while(|op| own.contains(&op.seq))
+        .count();
+    head - tail
 }
 
 impl BrowserApp {
@@ -339,11 +378,13 @@ impl BrowserApp {
         if step >= w.summary_step() {
             return;
         }
+        let before = self.workspace.as_ref().map_or(0, |ws| ws.head());
         let result = w
             .state
             .task_ref()
             .check(step, self)
             .and_then(|()| w.state.task().leave(step, self, &mut w.tx));
+        w.tx.own.extend(self.operations_since(before));
         match result {
             Ok(()) => w.step += 1,
             Err(error) => w.error = Some(error),
@@ -369,23 +410,34 @@ impl BrowserApp {
             w.error = Some(error);
             return;
         }
+        let before = self.workspace.as_ref().map_or(0, |ws| ws.head());
         let result = w.state.task().record(self, &mut w.tx);
-        let mark = w.tx.mark;
+        w.tx.own.extend(self.operations_since(before));
         let result = result.and_then(|label| {
-            let Some(mark) = mark.filter(|_| edits) else {
+            if !edits {
                 return Ok(label);
-            };
+            }
             let name = trf("wizard.operation", &[("task", &label)]);
+            let own = self.wizard_operations(w);
             let ws = self.workspace_mut()?;
-            // Undone below the mark meanwhile: join what is there.
-            let since = mark.min(ws.head());
-            ws.squash(since, &name).map_err(|e| e.to_string())?;
+            let tail = own_tail(ws, &own);
+            ws.squash(tail, &name).map_err(|e| e.to_string())?;
             Ok(name)
         });
         match result {
             Ok(label) => {
-                w.tx.mark = None;
-                self.notify(Level::Info, trf("wizard.recorded", &[("label", &label)]));
+                // Edits made elsewhere came between those of the task.
+                let own = self.wizard_operations(w);
+                let apart = self.operations_of(&own).count().saturating_sub(1);
+                w.tx = Tx::default();
+                if apart > 0 {
+                    self.notify(
+                        Level::Warning,
+                        trn("wizard.recorded_apart", apart as u64, &[("label", &label)]),
+                    );
+                } else {
+                    self.notify(Level::Info, trf("wizard.recorded", &[("label", &label)]));
+                }
                 w.done = Some(label);
                 w.step = w.summary_step() + 1;
                 if edits {
@@ -393,14 +445,17 @@ impl BrowserApp {
                 }
             }
             Err(error) => {
-                // A recording that failed half-way leaves nothing behind.
+                // A recording that failed half-way leaves nothing behind:
+                // what it recorded is the end of the history.
                 if edits
-                    && !opened_before
-                    && let Some(mark) = w.tx.mark.take()
                     && let Some(ws) = self.workspace.as_mut()
+                    && ws.head() > before
                 {
-                    let _ = ws.rollback(mark.min(ws.head()));
+                    let _ = ws.rollback(before);
                     self.after_edit(None);
+                }
+                if !opened_before {
+                    w.tx = Tx::default();
                 }
                 w.error = Some(trf("wizard.failed", &[("error", &error)]));
             }
@@ -408,18 +463,137 @@ impl BrowserApp {
     }
 
     /// Cancel: takes back what the task recorded so far and closes the tab.
+    /// Edits made elsewhere meanwhile stay: when they came after the task's,
+    /// nothing is taken back and the user is told where the edits are.
     pub(super) fn wizard_cancel(&mut self, id: u64, w: &mut Wizard) {
-        if let Some(mark) = w.tx.mark.take()
-            && let Some(ws) = self.workspace.as_mut()
-        {
-            let result = ws.rollback(mark.min(ws.head()));
-            if let Err(error) = result {
-                self.notify(Level::Error, trf("wizard.failed", &[("error", &error)]));
+        if w.tx.mark.is_some() {
+            match self.take_back(w) {
+                Ok(true) => {
+                    self.after_edit(None);
+                    self.notify(Level::Info, tr("wizard.cancelled").to_owned());
+                }
+                Ok(false) => self.wizard_left_edits(w),
+                Err(error) => {
+                    // Part of it can be undone.
+                    self.after_edit(None);
+                    self.notify(Level::Error, trf("wizard.failed", &[("error", &error)]));
+                }
             }
-            self.after_edit(None);
-            self.notify(Level::Info, tr("wizard.cancelled").to_owned());
+            w.tx = Tx::default();
         }
         self.close_pane(id);
+    }
+
+    /// Undoes the operations of the task when they are the last ones in
+    /// effect; false when others came after them.
+    fn take_back(&mut self, w: &Wizard) -> Result<bool, String> {
+        let own = self.wizard_operations(w);
+        let count = self.operations_of(&own).count();
+        if count == 0 {
+            return Ok(true);
+        }
+        let ws = self.workspace_mut()?;
+        let tail = own_tail(ws, &own);
+        if ws.head() - tail < count {
+            return Ok(false);
+        }
+        // Undone edits of others can be redone still: they are kept.
+        let others = ws.operations()[ws.head()..]
+            .iter()
+            .any(|op| !own.contains(&op.seq));
+        if others {
+            while ws.head() > tail {
+                ws.undo().map_err(|e| e.to_string())?;
+            }
+        } else {
+            ws.rollback(tail).map_err(|e| e.to_string())?;
+        }
+        Ok(true)
+    }
+
+    /// Says that the edits of an unfinished task stay in the history.
+    fn wizard_left_edits(&mut self, w: &Wizard) {
+        let own = self.wizard_operations(w);
+        let count = self.operations_of(&own).count();
+        if count > 0 {
+            self.notify(
+                Level::Warning,
+                trn(
+                    "wizard.left_edits",
+                    count as u64,
+                    &[("task", &w.kind.title())],
+                ),
+            );
+        }
+    }
+
+    /// The operations of the task of `w`; none when it recorded in another
+    /// workspace than the open one.
+    fn wizard_operations(&self, w: &Wizard) -> Vec<u64> {
+        let here = self.workspace.as_ref().map(|ws| ws.dir());
+        if w.tx.dir.is_none() || w.tx.dir.as_deref() != here {
+            return Vec::new();
+        }
+        let mut own = w.tx.own.clone();
+        if let Some(level) = place::level_of(&w.state) {
+            own.extend_from_slice(self.wizards.recorded_in(level));
+        }
+        own
+    }
+
+    /// The operations in effect among `seqs`.
+    pub(super) fn operations_of<'a>(
+        &'a self,
+        seqs: &'a [u64],
+    ) -> impl Iterator<Item = &'a doctor_toolkit::workspace::Operation> {
+        self.workspace
+            .iter()
+            .flat_map(|ws| &ws.operations()[..ws.head()])
+            .filter(|op| seqs.contains(&op.seq))
+    }
+
+    /// The operations recorded since the history had `before` in effect.
+    fn operations_since(&self, before: usize) -> Vec<u64> {
+        self.workspace
+            .iter()
+            .flat_map(|ws| ws.operations()[..ws.head()].iter().skip(before))
+            .map(|op| op.seq)
+            .collect()
+    }
+
+    /// A level view recorded an edit (before the marks are refreshed): when
+    /// it is the one of a wizard, the edit belongs to its task.
+    pub(super) fn level_recorded(&mut self, level: u64) {
+        let new = self.operations_since(self.ops_seen.0);
+        let Some(ops) = self.wizards.level_ops.get_mut(&level) else {
+            return;
+        };
+        for seq in new {
+            if !ops.contains(&seq) {
+                ops.push(seq);
+            }
+        }
+    }
+
+    /// Forgets the wizards whose tab was closed; an unfinished task that
+    /// recorded edits says that they stay.
+    pub(super) fn drop_closed_wizards(&mut self, open: impl Fn(u64) -> bool) {
+        for w in self.wizards.closed(open) {
+            self.wizard_left_edits(&w);
+            if let Some(level) = place::level_of(&w.state) {
+                self.wizards.level_ops.remove(&level);
+            }
+        }
+    }
+
+    /// Another game or workspace is opened: the tasks worked on this one.
+    pub(super) fn close_wizards(&mut self) {
+        let ids: Vec<u64> = self.wizards.tabs.keys().copied().collect();
+        self.drop_closed_wizards(|_| false);
+        self.wizards.level_ops.clear();
+        for id in ids {
+            self.close_pane(id);
+        }
     }
 
     fn close_pane(&mut self, id: u64) {
@@ -446,14 +620,20 @@ impl BrowserApp {
             let wizard = self.new_wizard(kind, &Start::default());
             self.wizards.tabs.insert(id, wizard);
         }
-        let Some(mut w) = self.wizards.tabs.remove(&id) else {
+        let Some(w) = self.wizards.tabs.remove(&id) else {
             return;
         };
-        let cancel = self.wizard_frame(ui, id, &mut w);
-        if cancel {
-            self.wizard_cancel(id, &mut w);
-        }
-        self.wizards.tabs.insert(id, w);
+        self.holding(
+            w,
+            |app, w| {
+                if app.wizard_frame(ui, id, w) {
+                    app.wizard_cancel(id, w);
+                }
+            },
+            |app, w| {
+                app.wizards.tabs.insert(id, w);
+            },
+        );
     }
 
     /// Title, steps, the body of the current step and the buttons. Returns

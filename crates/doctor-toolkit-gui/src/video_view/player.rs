@@ -404,7 +404,18 @@ impl Player {
             }
             match self.worker.frames.try_recv() {
                 Ok(d) => self.pending.push_back(d),
-                Err(_) => break,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    // The decoder thread is gone: it panicked on the data.
+                    if self.error.is_none() {
+                        self.error = Some(tr("movies.decoder_stopped").to_owned());
+                    }
+                    if self.playing {
+                        self.playing = false;
+                        self.sound.pause();
+                    }
+                    break;
+                }
             }
         }
         if let Some(d) = take {

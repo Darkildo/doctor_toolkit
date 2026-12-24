@@ -741,7 +741,7 @@ fn memory() -> MemoryMap {
 // --- The answer ---------------------------------------------------------------
 
 fn clock() -> Clock {
-    let mut m = win::Mem::default();
+    let mut m = win::Mem::racing();
     let mut u16_at = |a: u32| {
         let mut b = [0u8; 2];
         m.bytes(a, &mut b).then(|| u16::from_le_bytes(b))
@@ -760,7 +760,7 @@ fn clock() -> Clock {
 
 fn textures() -> Option<TextureUse> {
     let mut table = vec![0u8; TEXTURES * TextureUse::ENTRY];
-    win::Mem::default()
+    win::Mem::racing()
         .bytes(TEXTURE_TABLE, &mut table)
         .then(|| TextureUse::from_table(&table))
 }

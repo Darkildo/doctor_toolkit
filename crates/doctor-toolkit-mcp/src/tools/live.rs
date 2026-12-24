@@ -24,8 +24,10 @@ use super::Output;
 use crate::state::{ToolError, ToolResult, Toolkit, fail};
 
 /// How long a request may wait for the game (1–2 frames a second without
-/// a graphics card under Wine make answers slow).
-const TIMEOUT: Duration = Duration::from_secs(10);
+/// a graphics card under Wine make answers slow). Longer than the module
+/// itself waits for the main thread (20 s, and 3 s for what has begun), so
+/// that its answer — what was done and what was not — arrives.
+const TIMEOUT: Duration = Duration::from_secs(25);
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct LiveStatusParams {}
@@ -697,7 +699,9 @@ pub fn live_object_undo(kit: &Toolkit, p: LiveObjectUndoParams) -> ToolResult<Ou
     loop {
         let e = c.object_undo(guid)?;
         undone.push(edit_json(&e));
-        if !p.all || c.object_edits()?.is_empty() {
+        // `all` of one object ends with its own edits.
+        let left = |e: &proto::ObjectEdit| guid.is_none_or(|g| e.guid == g);
+        if !p.all || !c.object_edits()?.iter().any(left) {
             break;
         }
     }

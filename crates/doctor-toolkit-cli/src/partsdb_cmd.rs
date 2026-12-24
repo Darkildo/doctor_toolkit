@@ -1,7 +1,6 @@
 //! Parts databases (`partsdb`): show the tree, add parts and variants to
 //! sets, and assemble a character into a glTF file.
 
-use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -16,14 +15,6 @@ use doctor_toolkit::resource::partsdb::PartsDb;
 
 use crate::logic_cmd::export_data;
 use crate::workspace_cmd::{self, EditMode};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 const TYPE_PARTSDB: u32 = sdbm(b"partsdb");
 
@@ -125,15 +116,6 @@ pub enum PartsdbCommand {
         #[arg(long, value_name = "DIR")]
         workspace_dir: Option<PathBuf>,
     },
-}
-
-impl PartsdbCommand {
-    pub fn may_write_game(&self) -> bool {
-        match self {
-            Self::AddPart { mode, .. } | Self::Allow { mode, .. } => mode.direct,
-            _ => false,
-        }
-    }
 }
 
 pub fn run(command: PartsdbCommand) -> Result<()> {

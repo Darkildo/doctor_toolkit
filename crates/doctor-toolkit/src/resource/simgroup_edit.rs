@@ -28,6 +28,9 @@ use crate::resource::simgroup::{
 };
 use crate::{Error, Result};
 
+/// The spawn flags: attribute 0 of the `Base` packet.
+pub(crate) const ATTR_SPAWN_FLAGS: u16 = 0;
+
 /// A new object GUID: a canonical NeoGuid of the tool's machine name
 /// ([`neoguid::MachineName::TOOLKIT`]) with keys derived from `seed`
 /// ([`neoguid::new_guid`]); GUIDs for which `taken` is true are skipped. The
@@ -526,7 +529,38 @@ impl SimGroup {
             (None, false) => {}
         }
         self.share_packet(object, slot);
+        if class == crate::hash::sdbm(b"base") && index == ATTR_SPAWN_FLAGS {
+            self.sync_spawn_flags(object);
+        }
         Ok(true)
+    }
+
+    /// Copies the spawn flags of `object` into its record
+    /// ([`Self::spawn_record`]).
+    fn sync_spawn_flags(&mut self, object: usize) {
+        if let Some((flags, flags2)) = self.spawn_record(object) {
+            let o = &mut self.objects[object];
+            (o.flags, o.flags2) = (flags, flags2);
+        }
+    }
+
+    /// `flags` and `flags2` of the record of `object` as attribute 0 of its
+    /// `Base` packet (the spawn flags) has them: the game reads the byte
+    /// there, not the attribute, when it decides whether to create the object
+    /// (`0x00446BF0`). Bit 1 of `flags` says that there is such a packet;
+    /// `None` without one.
+    pub(crate) fn spawn_record(&self, object: usize) -> Option<(u8, u8)> {
+        let base = crate::hash::sdbm(b"base");
+        let o = &self.objects[object];
+        if !self.object_packets(o).any(|p| p.class.0 == base) {
+            return None;
+        }
+        let value = self
+            .attr(o, base, ATTR_SPAWN_FLAGS)
+            .and_then(scalar_bits)
+            .unwrap_or(0);
+        // The record has a byte for it.
+        Some((o.flags | 2, value as u8))
     }
 
     /// Sets attribute `index` of class `class` of `object`; see [`Self::set_attr`].
@@ -550,6 +584,26 @@ impl SimGroup {
             ATTR_LOAD_MATRIX,
             Some(Value::Matrix(matrix)),
         )
+    }
+
+    /// The world matrix of `object` to edit: the identity when none is stored
+    /// (a new object). An object whose class has no place in the world (no
+    /// `CSystemCommands` packet) is an error.
+    pub fn placement(&self, object: usize) -> Result<[[f32; 4]; 4]> {
+        let o = self
+            .objects
+            .get(object)
+            .ok_or_else(|| Error::InvalidArgument(format!("no object {object}")))?;
+        if let Some(m) = self.transform(o) {
+            return Ok(m);
+        }
+        self.slot_of(object, CLASS_SYSTEM_COMMANDS).map_err(|_| {
+            Error::InvalidArgument(format!(
+                "object {object} is not placed in the world: its class has no transform \
+                 (CSystemCommands.CMD_LoadMatrix)"
+            ))
+        })?;
+        Ok(Transform::default().to_matrix())
     }
 
     /// Moves `object` to `position`, keeping its rotation and scale. An
@@ -796,8 +850,9 @@ impl SimGroup {
     /// Appends an object of class `class` with GUID `guid` whose packets
     /// `packets` (class hash and attribute count, base class first) hold no
     /// values; returns its index. Empty packets are shared with equal ones.
-    /// The flags are those of the game's logic objects (3 and 1, no links,
-    /// no components).
+    /// The object is created when its group loads: with a `Base` packet its
+    /// spawn flags (attribute 0) are 1, as in the game's logic objects. It has
+    /// no links and no components.
     pub fn push_object(&mut self, class: u32, guid: Guid, packets: &[(u32, u16)]) -> Result<usize> {
         self.check_new_guid(&guid)?;
         let packets = packets
@@ -825,7 +880,12 @@ impl SimGroup {
             components: None,
             packets,
         });
-        Ok(self.objects.len() - 1)
+        let object = self.objects.len() - 1;
+        let base = crate::hash::sdbm(b"base");
+        if let Ok(slot) = self.slot_of(object, base) {
+            self.set_attr(object, slot, ATTR_SPAWN_FLAGS, Some(Value::Int(1)))?;
+        }
+        Ok(object)
     }
 
     /// Removes object `object` and the packets only it used; returns it.
@@ -1267,5 +1327,49 @@ mod tests {
             (m[0][2] + 1.0).abs() < 1e-6 && m[0][0].abs() < 1e-6,
             "{m:?}"
         );
+    }
+
+    /// A04-08: the game reads the byte of the object record, not the
+    /// attribute (`0x00446BF0`).
+    #[test]
+    fn the_spawn_flags_of_the_record_follow_the_base_attribute() {
+        let base = crate::hash::sdbm(b"base");
+        let mut g = SimGroup::empty();
+        let guids = [Guid(*b"FIRSTOBJECT00001"), Guid(*b"SECONDOBJECT0002")];
+        for guid in guids {
+            g.push_object(0x1234, guid, &[(base, 1), (0x1234, 2)])
+                .unwrap();
+        }
+        let agrees = |g: &SimGroup, o: usize, value: u32| {
+            let g = SimGroup::parse(&g.encode()).unwrap();
+            let o = &g.objects[o];
+            let stored = g.attr(o, base, 0).and_then(scalar_bits).unwrap_or(0);
+            assert_eq!((stored, u32::from(o.flags2)), (value, value));
+            assert_eq!(o.flags & 2, 2);
+        };
+        agrees(&g, 0, 1);
+        assert!(g.set_class_attr(0, base, 0, Some(Value::Int(0))).unwrap());
+        agrees(&g, 0, 0);
+        agrees(&g, 1, 1);
+        assert!(g.set_class_attr(0, base, 0, Some(Value::Int(5))).unwrap());
+        agrees(&g, 0, 5);
+    }
+
+    /// A04-15: a new object has no matrix yet.
+    #[test]
+    fn an_object_without_a_matrix_is_placed_from_the_identity() {
+        let mut g = SimGroup::empty();
+        g.push_object(
+            CLASS_ENTITY,
+            Guid(*b"PLACEDOBJECT0001"),
+            &[(CLASS_SYSTEM_COMMANDS, 4), (CLASS_ENTITY, 4)],
+        )
+        .unwrap();
+        g.push_object(0x1234, Guid(*b"LOGICOBJECT00001"), &[(0x1234, 2)])
+            .unwrap();
+        assert_eq!(g.placement(0).unwrap(), Transform::default().to_matrix());
+        let e = g.placement(1).unwrap_err().to_string();
+        assert!(e.contains("no transform"), "{e}");
+        assert!(g.placement(2).is_err());
     }
 }

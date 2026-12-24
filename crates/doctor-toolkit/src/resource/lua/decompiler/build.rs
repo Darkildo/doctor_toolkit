@@ -9,6 +9,10 @@
 //! from the jump targets of their comparisons. Where several sources give the
 //! same code, any of them is fine; the round trip check compares the result.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use super::ast::is_identifier;
 use super::ast::{BinOp, Block, CallExpr, Expr, FuncExpr, Line, Stat, TableExpr, TableItem, UnOp};
 use crate::resource::lua::chunk::{Constant, Proto};
@@ -80,6 +84,22 @@ impl State {
         !self.pending() && self.assign.is_empty()
     }
 
+    /// Takes the only thing there is: an assignment to one variable.
+    fn take_store(&mut self) -> Option<(Vec<u8>, Expr)> {
+        if !self.idle() || self.stats.len() != 1 {
+            return None;
+        }
+        let Stat::Assign { targets, values } = &self.stats[0].stat else {
+            return None;
+        };
+        let ([Expr::Name(name)], [value]) = (targets.as_slice(), values.as_slice()) else {
+            return None;
+        };
+        let store = (name.clone(), value.clone());
+        self.stats.clear();
+        Some(store)
+    }
+
     fn push(&mut self, stat: Stat) {
         let line = if self.line == u32::MAX { 0 } else { self.line };
         self.stats.push(Line { line, stat });
@@ -87,7 +107,7 @@ impl State {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 struct Ctx {
     /// Target of `break` in the innermost loop.
     break_to: Option<usize>,
@@ -95,6 +115,9 @@ struct Ctx {
     until: Option<(usize, usize)>,
     /// The parent already declared the locals that start at this pc.
     declared: Option<usize>,
+    /// The `until` condition has `true` or `false` among its parts. Such a
+    /// condition looks like `if ... then break end`, which is tried first.
+    constants: bool,
 }
 
 /// One comparison or test of a condition, with its jump.
@@ -113,7 +136,67 @@ struct Atom {
     test_c: u32,
     /// First source line of the operand code.
     line: u32,
+    /// Not a test: the jump the compiler writes for `true` before an `or`
+    /// and for `false` before an `and`.
+    constant: bool,
 }
+
+/// How the atoms of a condition make its boolean expression.
+#[derive(Debug)]
+enum Plan {
+    /// An atom, or its negation.
+    Atom(usize, bool),
+    /// An unconditional jump: `true` or `false`.
+    Constant(usize, bool),
+    /// The value after the last jump.
+    Tail,
+    Both(BinOp, Rc<Plan>, Rc<Plan>),
+}
+
+impl Plan {
+    fn expr(&self, atoms: &[Atom], tail: Option<&Expr>) -> Option<Expr> {
+        Some(match self {
+            Self::Atom(k, positive) => {
+                let a = &atoms[*k];
+                let cond = if *positive {
+                    a.cond.clone()
+                } else {
+                    negate(a.cond.clone())
+                };
+                Expr::At(a.line, Box::new(cond))
+            }
+            Self::Constant(k, value) => {
+                let v = if *value { Expr::True } else { Expr::False };
+                Expr::At(atoms[*k].line, Box::new(v))
+            }
+            Self::Tail => tail?.clone(),
+            Self::Both(op, l, r) => Expr::Bin(
+                *op,
+                Box::new(l.expr(atoms, tail)?),
+                Box::new(r.expr(atoms, tail)?),
+            ),
+        })
+    }
+}
+
+/// A value with jumps, without the operands of its first test: they are
+/// computed before it, by the code that asks.
+struct Region {
+    /// First pc after the value.
+    end: usize,
+    /// Register of the value.
+    reg: u32,
+    atoms: Vec<Atom>,
+    tail: Option<Expr>,
+    plan: Rc<Plan>,
+    line: u32,
+}
+
+/// Atoms `lo..hi` of a condition, their two exits and whether a tail follows.
+type PlanKey = (usize, usize, Exit, Exit, bool);
+
+/// A block and the condition it ends with, if one was asked for.
+type BlockResult = Res<(Block, Option<Expr>)>;
 
 /// The atoms of a condition with their jump classification.
 struct Graph<'x> {
@@ -122,10 +205,13 @@ struct Graph<'x> {
     fall: &'x dyn Fn(usize) -> Exit,
     /// Where the jump of an atom leads.
     class: &'x dyn Fn(&Atom) -> Exit,
+    /// What was found for atoms `lo..hi`, their exits and the tail: without
+    /// it the number of splits tried doubles with every atom.
+    known: RefCell<HashMap<PlanKey, Option<Rc<Plan>>>>,
 }
 
 /// Where a jump of a condition leads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Exit {
     True,
     False,
@@ -139,6 +225,11 @@ pub struct FnDec<'a> {
     implicit: Vec<bool>,
     /// First pc after the code of the body (the final `RETURN`).
     end: usize,
+    // Parts are tried again in every reading of the code around them: each
+    // is worked out once.
+    regions: RefCell<HashMap<usize, Rc<Res<Region>>>>,
+    blocks: RefCell<HashMap<(usize, usize, Ctx), BlockResult>>,
+    closures: RefCell<HashMap<usize, Res<FuncExpr>>>,
 }
 
 fn op(i: u32) -> Option<Op> {
@@ -208,6 +299,9 @@ impl<'a> FnDec<'a> {
             loc_reg,
             implicit,
             end,
+            regions: RefCell::default(),
+            blocks: RefCell::default(),
+            closures: RefCell::default(),
         })
     }
 
@@ -737,7 +831,16 @@ impl<'a> FnDec<'a> {
                         _ => return Err(format!("pc {}: closure without upvalue moves", pc + 1)),
                     }
                 }
-                let func = FnDec::new(proto, self.float)?.function()?;
+                let index = ins::bx(i) as usize;
+                let known = self.closures.borrow().get(&index).cloned();
+                let func = match known {
+                    Some(f) => f?,
+                    None => {
+                        let f = FnDec::new(proto, self.float).and_then(|d| d.function());
+                        self.closures.borrow_mut().insert(index, f.clone());
+                        f?
+                    }
+                };
                 st.line = st.line.min(proto.line_defined);
                 self.write(
                     st,
@@ -866,8 +969,8 @@ impl<'a> FnDec<'a> {
                     (false, false) => b > c && self.active_local(b, pc).is_none(),
                 };
                 let (op, l, r) = match (o, swapped) {
-                    (Op::Eq, false) => (BinOp::Eq, l, r),
-                    (Op::Eq, true) => (BinOp::Eq, r, l),
+                    // The compiler exchanges operands for `>` and `>=` only.
+                    (Op::Eq, _) => (BinOp::Eq, l, r),
                     (Op::Lt, false) => (BinOp::Lt, l, r),
                     (Op::Lt, true) => (BinOp::Gt, r, l),
                     (Op::Le, false) => (BinOp::Le, l, r),
@@ -886,11 +989,32 @@ impl<'a> FnDec<'a> {
             is_test: o == Op::Test,
             test_c: c,
             line: self.span_line(start, pc),
+            constant: false,
+        })
+    }
+
+    /// The unconditional jump at `pc` as an atom ([`Atom::constant`]).
+    fn constant_atom(&self, pc: usize) -> Option<Atom> {
+        let target = self.plain_jump(pc)?;
+        Some(Atom {
+            start: pc,
+            // Code goes on after the jump.
+            test: pc.checked_sub(1)?,
+            target,
+            cond: Expr::True,
+            jump_when: true,
+            copy_to: None,
+            is_test: false,
+            test_c: 0,
+            line: self.line(pc),
+            constant: true,
         })
     }
 
     /// Scans conditions from `from`: operand code, test, jump; repeatedly.
-    fn scan_atoms(&self, from: usize, limit: usize) -> Vec<Atom> {
+    /// With `constants` also the jumps of `true` and `false`, which look like
+    /// `break` and the end of a block.
+    fn scan_atoms(&self, from: usize, limit: usize, constants: bool) -> Vec<Atom> {
         let mut atoms = Vec::new();
         let mut start = from;
         let mut st = State::new(self.p.max_stack as usize);
@@ -920,6 +1044,15 @@ impl<'a> FnDec<'a> {
                 start = pc;
                 continue;
             }
+            if constants
+                && pc == start
+                && let Some(atom) = self.constant_atom(pc)
+            {
+                atoms.push(atom);
+                pc += 1;
+                start = pc;
+                continue;
+            }
             match self.code(pc) {
                 Some((Op::Jmp | Op::ForLoop | Op::TForLoop | Op::TForPrep | Op::Return, _)) => {
                     break;
@@ -944,47 +1077,64 @@ impl<'a> FnDec<'a> {
         hi: usize,
         t: Exit,
         f: Exit,
-        tail: Option<&Expr>,
-    ) -> Option<Expr> {
-        let items = hi - lo + tail.is_some() as usize;
+        tail: bool,
+    ) -> Option<Rc<Plan>> {
+        let key = (lo, hi, t, f, tail);
+        if let Some(found) = g.known.borrow().get(&key) {
+            return found.clone();
+        }
+        let found = self.build_new(g, lo, hi, t, f, tail);
+        g.known.borrow_mut().insert(key, found.clone());
+        found
+    }
+
+    fn build_new(
+        &self,
+        g: &Graph<'_>,
+        lo: usize,
+        hi: usize,
+        t: Exit,
+        f: Exit,
+        tail: bool,
+    ) -> Option<Rc<Plan>> {
+        let items = hi - lo + tail as usize;
         if items == 0 {
             return None;
         }
         if hi == lo {
-            return tail.cloned();
+            return Some(Rc::new(Plan::Tail));
         }
         if items == 1 {
             let a = &g.atoms[lo];
             let fall_to = (g.fall)(lo + 1);
             let jump_to = (g.class)(a);
-            let positive = if fall_to == t && jump_to == f {
-                !a.jump_when
+            let jumps_when_true = if fall_to == t && jump_to == f {
+                false
             } else if fall_to == f && jump_to == t {
-                a.jump_when
+                true
             } else {
                 return None;
             };
-            let cond = if positive {
-                a.cond.clone()
+            return Some(Rc::new(if a.constant {
+                Plan::Constant(lo, jumps_when_true)
             } else {
-                negate(a.cond.clone())
-            };
-            return Some(Expr::At(a.line, Box::new(cond)));
+                Plan::Atom(lo, a.jump_when == jumps_when_true)
+            }));
         }
         for k in (lo + 1..=hi).rev() {
-            if k == hi && tail.is_none() {
+            if k == hi && !tail {
                 continue;
             }
             let split = (g.fall)(k);
-            if let Some(l) = self.build(g, lo, k, split, f, None)
+            if let Some(l) = self.build(g, lo, k, split, f, false)
                 && let Some(r) = self.build(g, k, hi, t, f, tail)
             {
-                return Some(Expr::Bin(BinOp::And, Box::new(l), Box::new(r)));
+                return Some(Rc::new(Plan::Both(BinOp::And, l, r)));
             }
-            if let Some(l) = self.build(g, lo, k, t, split, None)
+            if let Some(l) = self.build(g, lo, k, t, split, false)
                 && let Some(r) = self.build(g, k, hi, t, f, tail)
             {
-                return Some(Expr::Bin(BinOp::Or, Box::new(l), Box::new(r)));
+                return Some(Rc::new(Plan::Both(BinOp::Or, l, r)));
             }
         }
         None
@@ -1047,8 +1197,10 @@ impl<'a> FnDec<'a> {
             atoms,
             fall: &fall,
             class: &class,
+            known: RefCell::default(),
         };
-        self.build(&g, 0, n, Exit::True, Exit::False, None)
+        self.build(&g, 0, n, Exit::True, Exit::False, false)?
+            .expr(atoms, None)
             .map(simplify)
     }
 
@@ -1056,6 +1208,49 @@ impl<'a> FnDec<'a> {
     /// starts with the test at `pc`; on success its value is written to its
     /// register and the pc after it is returned.
     fn value_region(&self, st: &mut State, pc: usize) -> Res<usize> {
+        let known = self.regions.borrow().get(&pc).cloned();
+        let region = known.unwrap_or_else(|| {
+            let r = Rc::new(self.region(pc));
+            self.regions.borrow_mut().insert(pc, r.clone());
+            r
+        });
+        let region = region.as_ref().as_ref().map_err(String::clone)?;
+        let mut work = st.clone();
+        let mut atoms = region.atoms.clone();
+        atoms[0].cond = self.atom(&mut work, pc, pc)?.cond;
+        let expr = region
+            .plan
+            .expr(&atoms, region.tail.as_ref())
+            .ok_or("a value without its last part")?;
+        *st = work;
+        st.line = st.line.min(region.line);
+        self.write(st, region.reg, region.end - 1, simplify(expr), Kind::Value)?;
+        Ok(region.end)
+    }
+
+    /// The first test of a region without its operands.
+    fn bare_atom(&self, pc: usize) -> Res<Atom> {
+        let (o, i) = self.code(pc).ok_or("bad test")?;
+        let (a, b, c) = (ins::a(i), ins::b(i), ins::c(i));
+        let target = self
+            .jump_target(pc + 1)
+            .ok_or_else(|| format!("pc {}: test without a jump", pc + 1))?;
+        let is_test = o == Op::Test;
+        Ok(Atom {
+            start: pc,
+            test: pc,
+            target,
+            cond: Expr::Nil,
+            jump_when: if is_test { c != 0 } else { a != 0 },
+            copy_to: (is_test && a != b).then_some(a),
+            is_test,
+            test_c: c,
+            line: self.span_line(pc, pc),
+            constant: false,
+        })
+    }
+
+    fn region(&self, pc: usize) -> Res<Region> {
         let first_target = self.jump_target(pc + 1).ok_or("test without a jump")?;
         if first_target <= pc + 1 {
             return Err("backward jump".into());
@@ -1097,19 +1292,24 @@ impl<'a> FnDec<'a> {
             }
             _ => (None, end),
         };
+        // The jump over the pair of loads: a value of its own comes last, not
+        // a comparison.
+        let over = loads.is_some() && tail_end + 3 == end;
         // Atoms and the tail value.
-        let mut atoms = vec![];
-        let mut work = st.clone();
-        atoms.push(self.atom(&mut work, pc, pc)?);
+        let mut atoms = vec![self.bare_atom(pc)?];
         let mut at = pc + 2;
         let mut tail = None;
         let mut sub = State::new(self.p.max_stack as usize);
         let mut sub_start = at;
+        // A last value computed right into a variable: its name and the value.
+        let mut stored = None;
         while at < tail_end {
             if self.is_test(at) {
                 let mut trial = sub.clone();
                 if let Ok(next) = self.value_region(&mut trial, at)
                     && next <= tail_end
+                    && trial.stats.is_empty()
+                    && trial.assign.is_empty()
                     // Earlier atoms cannot jump into the middle of an operand.
                     && !atoms.iter().any(|a: &Atom| a.target > at && a.target < next)
                 {
@@ -1126,10 +1326,21 @@ impl<'a> FnDec<'a> {
                 sub_start = at;
                 continue;
             }
+            if at == sub_start
+                && let Some(atom) = self.constant_atom(at).filter(|a| a.target > at)
+            {
+                atoms.push(atom);
+                at += 1;
+                sub_start = at;
+                continue;
+            }
             if self.starts_locals(at) && at != pc + 2 {
                 return Err("local declaration inside a value".into());
             }
             at = self.exec(&mut sub, at)?;
+            if at == tail_end {
+                stored = sub.take_store();
+            }
             if !sub.stats.is_empty() || !sub.assign.is_empty() {
                 return Err("statement inside a value".into());
             }
@@ -1141,12 +1352,34 @@ impl<'a> FnDec<'a> {
             Some((reg, ..)) => reg,
             None => atoms
                 .iter()
-                .find(|a| a.target == end)
-                .and_then(|a| a.copy_to.or(a.is_test.then(|| ins::b(self.p.code[a.test]))))
+                .filter(|a| a.target == end)
+                .find_map(|a| a.copy_to.or(a.is_test.then(|| ins::b(self.p.code[a.test]))))
                 .ok_or("no register for the value")?,
         };
-        let has_tail = sub_start < tail_end || loads.is_none();
-        if has_tail {
+        let has_tail = sub_start < tail_end || loads.is_none() || over;
+        // `ok = x == 1 or ok`: the last value is the variable the whole goes
+        // into, already in its register, so it has no code.
+        let own = (has_tail && sub_start == tail_end)
+            .then(|| self.active_local(reg, tail_end - 1))
+            .flatten();
+        if let Some(k) = own {
+            if loads.is_none() && !atoms.iter().any(|a| a.copy_to == Some(reg)) {
+                return Err("nothing is assigned".into());
+            }
+            tail = Some(Expr::Name(self.p.locals[k].name.clone()));
+        } else if let Some((name, value)) = stored {
+            // `if not x then x = 5 end` is the same code as `x = x or 5`: it
+            // stays a statement, unless a jump carries a value into `x`.
+            if self.local_at(reg, tail_end - 1).as_ref() != Some(&name)
+                || loads.is_none() && !atoms.iter().any(|a| a.copy_to == Some(reg))
+            {
+                return Err("statement inside a value".into());
+            }
+            tail = Some(Expr::At(
+                self.span_line(sub_start, tail_end - 1),
+                Box::new(value),
+            ));
+        } else if has_tail {
             let pending: Vec<u32> = (0..sub.regs.len() as u32)
                 .filter(|&r| sub.regs[r as usize].is_some())
                 .collect();
@@ -1179,8 +1412,14 @@ impl<'a> FnDec<'a> {
                 Exit::At(atoms[k].start)
             }
         };
+        let carries =
+            |a: &Atom| a.is_test && (a.copy_to == Some(reg) || ins::b(self.p.code[a.test]) == reg);
         let class = |a: &Atom| {
-            if a.target == end {
+            if a.target == end && own.is_some() && !carries(a) {
+                // A jump to the last value, which has no code, was joined with
+                // the jump that follows it.
+                Exit::At(tail_start)
+            } else if a.target == end {
                 if a.is_test && a.test_c != 0 {
                     Exit::True
                 } else {
@@ -1195,10 +1434,7 @@ impl<'a> FnDec<'a> {
             }
         };
         for a in &atoms {
-            if a.target == end
-                && !(a.is_test && a.copy_to.is_some_and(|r| r == reg)
-                    || a.is_test && ins::b(self.p.code[a.test]) == reg)
-            {
+            if a.target == end && !carries(a) && class(a) != Exit::At(tail_start) {
                 return Err("jump to the end of a value from a comparison".into());
             }
         }
@@ -1206,15 +1442,20 @@ impl<'a> FnDec<'a> {
             atoms: &atoms,
             fall: &fall,
             class: &class,
+            known: RefCell::default(),
         };
-        let expr = self
-            .build(&g, 0, n, Exit::True, Exit::False, tail.as_ref())
+        let plan = self
+            .build(&g, 0, n, Exit::True, Exit::False, tail.is_some())
             .ok_or("cannot rebuild the boolean expression")?;
-        *st = work;
-        st.line = st.line.min(sub.line);
-        let last = end - 1;
-        self.write(st, reg, last, simplify(expr), Kind::Value)?;
-        Ok(end)
+        drop(g);
+        Ok(Region {
+            end,
+            reg,
+            atoms,
+            tail,
+            plan,
+            line: sub.line,
+        })
     }
 
     // ---------------------------------------------------------------- statements
@@ -1231,6 +1472,16 @@ impl<'a> FnDec<'a> {
     fn declare_locals(&self, st: &mut State, pc: usize) -> Res<Option<usize>> {
         let mut vars: Vec<usize> = (0..self.p.locals.len())
             .filter(|&k| self.p.locals[k].start_pc as usize == pc && !self.implicit[k])
+            // A variable without a line of code in its scope (the last
+            // `local t = {}` of a block) starts where the block ends: the
+            // block has declared it, and what follows has no value for it.
+            .filter(|&k| {
+                self.p.locals[k].end_pc as usize > pc
+                    || st
+                        .regs
+                        .get(self.loc_reg[k] as usize)
+                        .is_some_and(Option::is_some)
+            })
             .collect();
         if vars.is_empty() {
             return Ok(None);
@@ -1304,6 +1555,16 @@ impl<'a> FnDec<'a> {
 
     /// Decompiles a block; in a `repeat` body also returns the `until` condition.
     fn block_until(&self, start: usize, end: usize, ctx: Ctx) -> Res<(Block, Option<Expr>)> {
+        let key = (start, end, ctx);
+        let known = self.blocks.borrow().get(&key).cloned();
+        known.unwrap_or_else(|| {
+            let found = self.block_new(start, end, ctx);
+            self.blocks.borrow_mut().insert(key, found.clone());
+            found
+        })
+    }
+
+    fn block_new(&self, start: usize, end: usize, ctx: Ctx) -> Res<(Block, Option<Expr>)> {
         let mut st = State::new(self.p.max_stack as usize);
         let mut pc = start;
         let mut stmt_start = start;
@@ -1313,7 +1574,11 @@ impl<'a> FnDec<'a> {
             declared: None,
             ..ctx
         };
-        let inner = Ctx { until: None, ..ctx };
+        let inner = Ctx {
+            until: None,
+            constants: false,
+            ..ctx
+        };
         while pc < end {
             let declared = if skip == Some(pc) {
                 None
@@ -1346,7 +1611,7 @@ impl<'a> FnDec<'a> {
                 stmt_start = pc;
                 st.line = u32::MAX;
                 if let Some((loop_start, exit)) = ctx.until
-                    && let Some(cond) = self.until_condition(pc, loop_start, exit)
+                    && let Some(cond) = self.until_condition(pc, loop_start, exit, ctx.constants)
                 {
                     until = Some(cond);
                     pc = exit;
@@ -1393,14 +1658,20 @@ impl<'a> FnDec<'a> {
 
     fn is_until(&self, ctx: Ctx, pc: usize) -> bool {
         ctx.until
-            .is_some_and(|(s, x)| self.until_condition(pc, s, x).is_some())
+            .is_some_and(|(s, x)| self.until_condition(pc, s, x, ctx.constants).is_some())
     }
 
-    fn until_condition(&self, pc: usize, loop_start: usize, exit: usize) -> Option<Expr> {
+    fn until_condition(
+        &self,
+        pc: usize,
+        loop_start: usize,
+        exit: usize,
+        constants: bool,
+    ) -> Option<Expr> {
         if self.plain_jump(pc) == Some(loop_start) && pc + 1 == exit {
             return Some(Expr::False);
         }
-        let atoms = self.scan_atoms(pc, exit);
+        let atoms = self.scan_atoms(pc, exit, constants);
         let n = atoms.iter().position(|a| a.test + 2 == exit)? + 1;
         if atoms[n - 1].target != loop_start {
             return None;
@@ -1426,9 +1697,19 @@ impl<'a> FnDec<'a> {
                     break_to: Some(exit),
                     until: Some((pc, exit)),
                     declared: Some(pc),
+                    constants: false,
                 };
-                let (body, cond) = self.block_until(pc, exit, body_ctx)?;
-                let cond = cond.ok_or_else(|| format!("pc {}: repeat without until", pc + 1))?;
+                let read = |ctx| match self.block_until(pc, exit, ctx)? {
+                    (body, Some(cond)) => Ok((body, cond)),
+                    _ => Err(format!("pc {}: repeat without until", pc + 1)),
+                };
+                let (body, cond) = read(body_ctx).or_else(|e: String| {
+                    read(Ctx {
+                        constants: true,
+                        ..body_ctx
+                    })
+                    .map_err(|_| e)
+                })?;
                 st.line = self.line(pc);
                 st.push(Stat::Repeat { body, cond });
                 return Ok(Some(exit));
@@ -1448,19 +1729,21 @@ impl<'a> FnDec<'a> {
             let (cond, exit) = if self.plain_jump(target) == Some(body_start) {
                 (Some(Expr::True), target + 1)
             } else {
-                let atoms = self.scan_atoms(target, end);
-                let mut found = (None, 0);
-                for n in (1..=atoms.len()).rev() {
-                    if atoms[n - 1].target != body_start {
-                        continue;
-                    }
-                    let exit = atoms[n - 1].test + 2;
-                    if let Some(c) = self.condition(&atoms, n, body_start, exit, false) {
-                        found = (Some(c), exit);
-                        break;
-                    }
+                let found = [false, true].into_iter().find_map(|constants| {
+                    let atoms = self.scan_atoms(target, end, constants);
+                    (1..=atoms.len()).rev().find_map(|n| {
+                        if atoms[n - 1].target != body_start {
+                            return None;
+                        }
+                        let exit = atoms[n - 1].test + 2;
+                        let cond = self.condition(&atoms, n, body_start, exit, false)?;
+                        Some((cond, exit))
+                    })
+                });
+                match found {
+                    Some((cond, exit)) => (Some(cond), exit),
+                    None => (None, 0),
                 }
-                found
             };
             if let Some(cond) = cond
                 && exit <= end
@@ -1472,14 +1755,30 @@ impl<'a> FnDec<'a> {
                         break_to: Some(exit),
                         until: None,
                         declared: None,
+                        constants: false,
                     },
                 )?;
                 st.line = self.line(pc);
                 st.push(Stat::While { cond, body });
                 return Ok(Some(exit));
             }
+            // The end of the block cuts a `while` loop: a jump to its start
+            // was joined with the loop's own, and the block ends before it.
+            if (target..self.end)
+                .any(|j| j > 0 && self.is_test(j - 1) && self.jump_target(j) == Some(body_start))
+            {
+                return Err(format!("pc {}: a loop without its condition", pc + 1));
+            }
             // `if false then ... end`: a jump over a block.
-            let then = self.block(body_start, target, Ctx { until: None, ..ctx })?;
+            let then = self.block(
+                body_start,
+                target,
+                Ctx {
+                    until: None,
+                    constants: false,
+                    ..ctx
+                },
+            )?;
             st.line = self.line(pc);
             st.push(Stat::If {
                 cond: Expr::False,
@@ -1527,6 +1826,7 @@ impl<'a> FnDec<'a> {
                     break_to: Some(forloop + 1),
                     until: None,
                     declared: None,
+                    constants: false,
                 },
             )?;
             st.line = self.line(forloop);
@@ -1570,6 +1870,7 @@ impl<'a> FnDec<'a> {
                     break_to: Some(tfor + 2),
                     until: None,
                     declared: None,
+                    constants: false,
                 },
             )?;
             st.line = self.line(tfor);
@@ -1601,23 +1902,33 @@ impl<'a> FnDec<'a> {
             ));
         }
         let line = st.line;
-        let mut atoms = vec![first];
-        atoms.extend(self.scan_atoms(pc + 2, end));
-        let inner = Ctx { until: None, ..ctx };
+        let inner = Ctx {
+            until: None,
+            constants: false,
+            ..ctx
+        };
         let mut error = String::from("no condition fits the jumps");
-        for n in (1..=atoms.len()).rev() {
-            let then_start = atoms[n - 1].test + 2;
-            let false_at = atoms[n - 1].target;
-            let Some(cond) = self.condition(&atoms, n, then_start, false_at, true) else {
-                continue;
-            };
-            match self.if_parts(cond, then_start, false_at, end, inner) {
-                Ok((stat, next)) => {
-                    st.line = line;
-                    st.push(stat);
-                    return Ok(next);
+        // `if x == 1 and true or y` only when the plain reading fails.
+        for constants in [false, true] {
+            let mut atoms = vec![first.clone()];
+            atoms.extend(self.scan_atoms(pc + 2, end, constants));
+            if constants && !atoms.iter().any(|a| a.constant) {
+                break;
+            }
+            for n in (1..=atoms.len()).rev() {
+                let then_start = atoms[n - 1].test + 2;
+                let false_at = atoms[n - 1].target;
+                let Some(cond) = self.condition(&atoms, n, then_start, false_at, true) else {
+                    continue;
+                };
+                match self.if_parts(cond, then_start, false_at, end, inner) {
+                    Ok((stat, next)) => {
+                        st.line = line;
+                        st.push(stat);
+                        return Ok(next);
+                    }
+                    Err(e) => error = e,
                 }
-                Err(e) => error = e,
             }
         }
         Err(format!(

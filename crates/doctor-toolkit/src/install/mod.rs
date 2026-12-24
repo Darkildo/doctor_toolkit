@@ -767,12 +767,12 @@ fn search_bottles(roots: &SearchRoots, finder: &mut Finder) {
 
 #[cfg(windows)]
 fn reg_query_values(key: &str) -> Vec<(String, String, String)> {
-    let output = std::process::Command::new("reg")
+    let mut command = std::process::Command::new("reg");
+    command
         .args(["query", key, "/s"])
         .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output();
-    match output {
+        .stderr(std::process::Stdio::null());
+    match crate::play::no_window(&mut command).output() {
         Ok(out) if out.status.success() => parse::reg_query(&String::from_utf8_lossy(&out.stdout)),
         _ => Vec::new(),
     }

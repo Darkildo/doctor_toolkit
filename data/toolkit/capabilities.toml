@@ -1455,6 +1455,13 @@ use = ["workspace undo", "workspace redo"]
 use = ["Workspace.undo", "Workspace.redo"]
 
 [[cap]]
+id = "ws.forget-history"
+area = "workspace"
+title = "Забыть старые операции и освободить место"
+[cap.cli]
+use = ["workspace forget-history"]
+
+[[cap]]
 id = "ws.revert"
 area = "workspace"
 title = "Убрать одно изменение или все из рабочего пространства"

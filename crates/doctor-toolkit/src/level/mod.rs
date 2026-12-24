@@ -24,6 +24,7 @@ pub mod model;
 pub mod navgraph;
 pub mod place;
 pub mod presets;
+pub mod refs;
 pub mod venues;
 #[cfg(feature = "walk")]
 pub mod walk;
@@ -327,20 +328,53 @@ impl LevelSource {
         let (found, mesh) = self
             .data(TYPE_MESH, id)
             .ok_or_else(|| Error::InvalidArgument(format!("mesh {id:08x} not found")))?;
-        let volatile = match found {
-            Found::Override(..) => self
-                .overrides
-                .by_id
-                .get(&(TYPE_MESH_VOLATILE, !id))
-                .map(|(_, d)| d.to_vec()),
-            Found::Game(l, _) => {
-                let stream = self.stream(l.stream)?;
-                crate::resource::mesh::volatile_for(stream.layout(), l.resource)
-                    .map(|v| stream.resource_data(v))
-                    .transpose()?
+        let volatile = match self.volatile_override(id, found) {
+            Some(data) => Some(data.to_vec()),
+            // The workspace changed only one of the pair: the other is the
+            // game's.
+            None => {
+                let game = match found {
+                    Found::Game(l, _) => Some(l),
+                    Found::Override(stream, _) => self
+                        .lookup
+                        .locations(TYPE_MESH, id)
+                        .iter()
+                        .copied()
+                        .find(|l| l.stream == stream),
+                };
+                match game {
+                    Some(l) => {
+                        let stream = self.stream(l.stream)?;
+                        crate::resource::mesh::volatile_for(stream.layout(), l.resource)
+                            .map(|v| stream.resource_data(v))
+                            .transpose()?
+                    }
+                    None => None,
+                }
             }
         };
         crate::resource::mesh::Model::parse(&mesh, &volatile.unwrap_or_default())
+    }
+
+    /// The `meshvolatile` data of the workspace for the mesh found at `found`.
+    fn volatile_override(&self, id: u32, found: Found) -> Option<&Arc<Vec<u8>>> {
+        self.overrides
+            .by_id
+            .get(&(TYPE_MESH_VOLATILE, !id))
+            .filter(|(stream, _)| *stream == found.stream())
+            .map(|(_, data)| data)
+    }
+
+    /// The data of the workspace [`Self::mesh`] reads for the mesh found at
+    /// `found` (its `mesh` and `meshvolatile`); empty when it is the game's.
+    pub fn mesh_edits(&self, id: u32, found: Found) -> Vec<&Arc<Vec<u8>>> {
+        let mesh = match found {
+            Found::Override(..) => self.overrides.by_id.get(&(TYPE_MESH, id)).map(|(_, d)| d),
+            Found::Game(..) => None,
+        };
+        mesh.into_iter()
+            .chain(self.volatile_override(id, found))
+            .collect()
     }
 
     /// The tree model with id `id`.
@@ -606,6 +640,32 @@ impl Level {
         }
     }
 
+    /// Reads from `source` from now on: the same streams with other edits of
+    /// the workspace. Models and meshes are found again; the SimGroups are
+    /// left to [`Self::set_group`].
+    pub fn set_source(&mut self, source: Arc<LevelSource>) {
+        let edits = |s: &LevelSource| -> HashMap<u32, StreamData> {
+            s.overrides
+                .by_id
+                .iter()
+                .filter(|((t, _), _)| *t == TYPE_METAMODEL)
+                .map(|((_, id), data)| (*id, data.clone()))
+                .collect()
+        };
+        let models = edits(&self.source) != edits(&source);
+        self.source = source;
+        if models {
+            // A model may be built of others: all of them are expanded again.
+            self.models.clear();
+        }
+        for (list, t) in [(&mut self.meshes, TYPE_MESH), (&mut self.trees, TYPE_TREE)] {
+            for m in list {
+                m.found = self.source.find(t, m.id);
+            }
+        }
+        self.resolve_models();
+    }
+
     /// Index into [`Self::trees`] of a tree model id.
     pub fn tree_slot(&self, id: u32) -> Option<usize> {
         self.tree_index.get(&id).copied()
@@ -692,5 +752,7 @@ impl Level {
     }
 }
 
+#[cfg(test)]
+mod edit_tests;
 #[cfg(test)]
 mod tests;

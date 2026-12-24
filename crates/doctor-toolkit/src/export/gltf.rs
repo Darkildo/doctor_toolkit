@@ -407,6 +407,39 @@ pub fn scene_to_glb(
 
 /// Writes a scene as binary glTF.
 pub fn write_glb(scene: &Scene) -> Result<Vec<u8>> {
+    let (document, bin) = document(scene)?;
+    pack_glb(&document, &bin)
+}
+
+/// Writes a scene as glTF with JSON (`.gltf`), its buffer in a data URI.
+pub fn write_gltf(scene: &Scene) -> Result<Vec<u8>> {
+    let (mut document, bin) = document(scene)?;
+    document["buffers"][0]["uri"] = json!(format!(
+        "data:application/octet-stream;base64,{}",
+        base64(&bin)
+    ));
+    serde_json::to_vec_pretty(&document).map_err(|e| Error::InvalidArgument(e.to_string()))
+}
+
+fn base64(data: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let byte = |i: usize| u32::from(chunk.get(i).copied().unwrap_or(0));
+        let bits = byte(0) << 16 | byte(1) << 8 | byte(2);
+        for k in 0..4 {
+            if k <= chunk.len() {
+                out.push(ALPHABET[(bits >> (18 - 6 * k) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// The JSON of a scene and its binary buffer.
+fn document(scene: &Scene) -> Result<(Value, Vec<u8>)> {
     let mut builder = Builder::default();
     let materials: Vec<usize> = scene
         .materials
@@ -467,6 +500,11 @@ pub fn write_glb(scene: &Scene) -> Result<Vec<u8>> {
             .flat_map(|f| f.to_le_bytes())
             .collect();
         let ibm = builder.accessor(&bytes, None, FLOAT, "MAT4", joints.len(), json!({}));
+        let animated: std::collections::HashSet<usize> = scene
+            .clips
+            .iter()
+            .flat_map(|c| c.tracks.iter().map(|t| t.joint))
+            .collect();
         let mut children = vec![Vec::new(); joints.len()];
         let mut roots = Vec::new();
         for (i, joint) in joints.iter().enumerate() {
@@ -476,7 +514,13 @@ pub fn write_glb(scene: &Scene) -> Result<Vec<u8>> {
             }
         }
         for (i, joint) in joints.iter().enumerate() {
-            let mut node = json!({ "name": joint.name, "matrix": joint.local });
+            // An animated node may not have a matrix (glTF 2.0 §3.6.2.2).
+            let mut node = if animated.contains(&i) {
+                let (t, r, s) = crate::scene::math::decompose(&joint.local);
+                json!({ "name": joint.name, "translation": t, "rotation": r, "scale": s })
+            } else {
+                json!({ "name": joint.name, "matrix": joint.local })
+            };
             if !children[i].is_empty() {
                 node["children"] = json!(children[i]);
             }
@@ -564,7 +608,7 @@ pub fn write_glb(scene: &Scene) -> Result<Vec<u8>> {
             document[key] = Value::Array(list);
         }
     }
-    pack_glb(&document, &builder.bin)
+    Ok((document, builder.bin))
 }
 
 /// Packs a glTF document and its binary buffer into a `.glb` file.
@@ -623,5 +667,42 @@ mod tests {
         let skin = vertex_skin(&[], Some(27), &vertices, 102);
         assert_eq!(skin, vec![([27, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]); 3]);
         assert_eq!(vertex_skin(&[], None, &vertices, 102)[0].0, [0; 4]);
+    }
+
+    #[test]
+    fn animated_joints_have_no_matrix() {
+        use crate::scene::{JointTrack, SceneClip, SceneJoint, math};
+        let joint = |name: &str, parent| SceneJoint {
+            name: name.into(),
+            parent,
+            local: math::compose([1.0, 2.0, 3.0], math::axis_quat(1, 0.5), [1.0; 3]),
+            inverse_bind: math::IDENTITY,
+        };
+        let scene = Scene {
+            joints: vec![joint("a", None), joint("b", Some(0))],
+            clips: vec![SceneClip {
+                name: "c".into(),
+                frame_rate: 30.0,
+                tracks: vec![JointTrack {
+                    joint: 1,
+                    rotations: vec![[0.0, 0.0, 0.0, 1.0]; 2],
+                    ..Default::default()
+                }],
+            }],
+            ..Default::default()
+        };
+        let text = write_gltf(&scene).unwrap();
+        let json: Value = serde_json::from_slice(&text).unwrap();
+        assert!(json["nodes"][0]["matrix"].is_array());
+        assert!(json["nodes"][1]["matrix"].is_null());
+        // The JSON file reads back like the binary one.
+        let back = crate::import::gltf::read(&text, None).unwrap();
+        assert_eq!(
+            back,
+            crate::import::gltf::read(&write_glb(&scene).unwrap(), None).unwrap()
+        );
+        for (a, b) in back.joints[1].local.iter().zip(&scene.joints[1].local) {
+            assert!((a - b).abs() < 1e-6);
+        }
     }
 }

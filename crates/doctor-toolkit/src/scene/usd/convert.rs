@@ -50,19 +50,12 @@ fn identifier(name: &str) -> String {
 
 /// Unique identifiers for names, in order.
 fn unique_identifiers<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
-    let mut used: HashMap<String, usize> = HashMap::new();
-    names
-        .map(|n| {
-            let base = identifier(n);
-            let count = used.entry(base.clone()).or_insert(0);
-            *count += 1;
-            if *count == 1 {
-                base
-            } else {
-                format!("{base}_{}", *count - 1)
-            }
-        })
-        .collect()
+    crate::scene::unique_among(
+        names.map(identifier).collect(),
+        &[],
+        str::to_owned,
+        |s, n| format!("{s}_{n}"),
+    )
 }
 
 fn custom_string(value: &str) -> Attribute {
@@ -296,9 +289,7 @@ pub fn from_scene(scene: &Scene, prefix: &str) -> Result<(Layer, Vec<WrittenFile
         mesh.metadata
             .push(("apiSchemas".into(), Value::Strings(schemas)));
         mesh.set("doctor:name", custom_string(&part.name));
-        if part.object != part.name {
-            mesh.set("doctor:object", custom_string(&part.object));
-        }
+        mesh.set("doctor:object", custom_string(&part.object));
         let (lo, hi) = g.positions.iter().fold(
             ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]),
             |(lo, hi), p| {
@@ -1137,7 +1128,7 @@ pub fn to_scene(layer: &Layer, files: &SideFiles) -> Result<Scene> {
             }
         }
     }
-    Ok(scene)
+    scene.finite()
 }
 
 impl Scene {

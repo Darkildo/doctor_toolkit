@@ -7,11 +7,13 @@
 //! gives it the keyboard. When the game exits or the tab closes the window
 //! is given back to the desktop.
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM};
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GWL_STYLE, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId,
-    IsWindow, IsWindowVisible, MoveWindow, SW_HIDE, SW_SHOW, SetForegroundWindow, SetParent,
-    SetWindowLongPtrW, ShowWindow, WS_CAPTION, WS_CHILD, WS_POPUP, WS_THICKFRAME,
+    IsWindow, IsWindowVisible, MoveWindow, PostMessageW, SW_HIDE, SW_SHOW, SetForegroundWindow,
+    SetParent, SetWindowLongPtrW, ShowWindow, WM_CLOSE, WS_CAPTION, WS_CHILD, WS_POPUP,
+    WS_THICKFRAME,
 };
 
 fn hwnd(handle: isize) -> HWND {
@@ -48,6 +50,26 @@ pub fn find_window(pids: &[u32]) -> Option<isize> {
     search.found
 }
 
+/// Asks a window to close, as its close button does; whether it got the
+/// message (it may still refuse).
+pub fn close(window: isize) -> bool {
+    // SAFETY: posts a message to a handle; a handle that is no longer valid
+    // makes it fail.
+    unsafe { PostMessageW(hwnd(window), WM_CLOSE, 0, 0) != 0 }
+}
+
+/// Ends process `pid`.
+pub fn terminate(pid: u32) {
+    // SAFETY: the handle is the one just opened, closed after use.
+    unsafe {
+        let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
+        if !process.is_null() {
+            TerminateProcess(process, 1);
+            CloseHandle(process);
+        }
+    }
+}
+
 /// The game's window, put inside the editor's.
 pub struct Embedded {
     window: isize,
@@ -68,6 +90,19 @@ impl Embedded {
             ShowWindow(hwnd(window), SW_SHOW);
         }
         Self { window, style }
+    }
+
+    /// Asks the game to close.
+    pub fn close(&self) -> bool {
+        close(self.window)
+    }
+
+    /// The process of the window, while it exists.
+    pub fn pid(&self) -> Option<u32> {
+        let mut pid = 0u32;
+        // SAFETY: a query of a handle; 0 for one that is no longer valid.
+        let thread = unsafe { GetWindowThreadProcessId(hwnd(self.window), &mut pid) };
+        (thread != 0 && pid != 0).then_some(pid)
     }
 
     /// Whether the window still exists.

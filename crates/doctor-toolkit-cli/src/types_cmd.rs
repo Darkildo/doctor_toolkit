@@ -2,7 +2,6 @@
 //! `data/gf2/` (value lists, meanings of attributes, messages) and the check
 //! of the messages a workspace adds. See `docs/logic-graph.md` §2.1.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, anyhow, bail};
@@ -15,14 +14,6 @@ use doctor_toolkit::game_types::{
 use doctor_toolkit::hash::string_id;
 use doctor_toolkit::logic_graph::{LogicSchema, check};
 use doctor_toolkit::workspace::Workspace;
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Subcommand)]
 pub enum TypesCommand {

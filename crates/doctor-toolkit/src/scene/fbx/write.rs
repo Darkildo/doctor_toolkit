@@ -186,7 +186,7 @@ pub fn write(scene: &Scene) -> Result<Vec<u8>> {
     let mut texture_ids: HashMap<(String, &'static str), i64> = HashMap::new();
     let mut material_ids = Vec::with_capacity(scene.materials.len());
     let material_names =
-        crate::scene::obj::unique_names(scene.materials.iter().map(|m| m.name.as_str()));
+        crate::scene::obj::unique_names(scene.materials.iter().map(|m| m.name.as_str()), &[]);
     for (material, name) in scene.materials.iter().zip(&material_names) {
         let id = w.id();
         material_ids.push(id);
@@ -725,7 +725,7 @@ fn texture_node(
                     leaf("UseMipMap", Prop::I32(0)),
                     leaf("Filename", s(file)),
                     leaf("RelativeFilename", s(file)),
-                    leaf("Content", Prop::Bytes(image.bytes.clone())),
+                    leaf("Content", Prop::Bytes(image.bytes.to_vec())),
                 ]),
             );
             videos.insert(file.to_owned(), v);

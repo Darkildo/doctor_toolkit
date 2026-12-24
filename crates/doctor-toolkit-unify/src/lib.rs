@@ -122,7 +122,32 @@ impl Manifest {
                 path.display()
             )));
         }
+        if let Some(bad) = manifest.paths().find(|p| !stays_inside(p)) {
+            return Err(Error::InvalidArgument(format!(
+                "{}: the path {bad:?} leads out of the folder it is for",
+                path.display()
+            )));
+        }
         Ok(manifest)
+    }
+
+    /// Every path of the manifest that is joined to a folder.
+    fn paths(&self) -> impl Iterator<Item = &str> {
+        let editions = self.editions.iter().flat_map(|e| {
+            e.disc
+                .iter()
+                .flat_map(|(p, (cab, _))| [p, cab])
+                .chain([&e.part])
+        });
+        let files = self
+            .files
+            .iter()
+            .flat_map(|f| f.from.values().chain(&f.part).chain([&f.path]));
+        let archives = self
+            .archives
+            .iter()
+            .flat_map(|a| a.lacking.values().chain([&a.path]));
+        editions.chain(files).chain(archives).map(String::as_str)
     }
 
     pub fn edition(&self, id: &str) -> Option<&EditionSource> {
@@ -134,6 +159,13 @@ impl Manifest {
         self.files.iter().map(|f| f.size).sum::<u64>()
             + self.archives.iter().map(|a| a.size).sum::<u64>()
     }
+}
+
+/// Whether a path of a manifest is one below the folder it is joined to, on
+/// every system: a pack may come from anybody.
+fn stays_inside(path: &str) -> bool {
+    path.split('/')
+        .all(|part| !matches!(part, "" | "." | "..") && !part.contains(['\\', ':', '\0']))
 }
 
 /// A pack published with this program.
@@ -347,13 +379,25 @@ impl ArchiveSet {
     }
 }
 
+/// Puts a finished temporary file under its real name; when that fails, the
+/// temporary file goes and what was under the name stays.
+fn put_in_place(temp: &Path, path: &Path) -> Result<()> {
+    fs::rename(temp, path).map_err(|e| {
+        let _ = fs::remove_file(temp);
+        Error::io(path, e)
+    })
+}
+
 /// Writes a `BIGF` archive with the given entries, taking the data of each
-/// from `fetch(name, size, out)`; returns the size and SHA-256.
+/// from `fetch(name, size, out)`. With `sha256` the archive appears under its
+/// name only when it has that hash: otherwise `false` is returned and a file
+/// that was there stays as it was.
 fn write_archive(
     path: &Path,
     entries: &[(String, u64)],
+    sha256: Option<&str>,
     mut fetch: impl FnMut(&str, u64, &mut dyn Write) -> Result<()>,
-) -> Result<(u64, String)> {
+) -> Result<bool> {
     let sizes: Vec<(&str, u64)> = entries.iter().map(|(n, s)| (n.as_str(), *s)).collect();
     let (header, offsets) = big::archive_header(&sizes)?;
     if let Some(dir) = path.parent() {
@@ -376,18 +420,18 @@ fn write_archive(
                 )));
             }
         }
-        let (mut inner, size, sha256) = out.finish();
+        let (mut inner, _, found) = out.finish();
         inner.flush().map_err(|e| Error::io(&temp, e))?;
-        Ok((size, sha256))
+        Ok(sha256.is_none_or(|expected| expected == found))
     })();
     match result {
-        Ok(done) => {
-            fs::rename(&temp, path).map_err(|e| Error::io(path, e))?;
-            Ok(done)
+        Ok(true) => {
+            put_in_place(&temp, path)?;
+            Ok(true)
         }
-        Err(error) => {
+        other => {
             let _ = fs::remove_file(&temp);
-            Err(error)
+            other
         }
     }
 }
@@ -582,7 +626,7 @@ pub fn build_pack(
                 .iter()
                 .map(|e| (e.name.as_str(), e.offset))
                 .collect();
-            write_archive(&pack.join(&rel), &missing, |name, size, out| {
+            write_archive(&pack.join(&rel), &missing, None, |name, size, out| {
                 copy_range(&mut source, &source_path, offsets[name], size, out)
             })?;
             lacking.insert(edition.id.clone(), rel);
@@ -695,7 +739,7 @@ fn copy_checked(from: &mut dyn Read, to: &Path, sha256: &str) -> Result<bool> {
     let flushed = inner.flush().map_err(|e| Error::io(&temp, e));
     drop(inner);
     if copied.is_ok() && flushed.is_ok() && found == sha256 {
-        fs::rename(&temp, to).map_err(|e| Error::io(to, e))?;
+        put_in_place(&temp, to)?;
         return Ok(true);
     }
     let _ = fs::remove_file(&temp);
@@ -802,7 +846,7 @@ pub fn apply(pack: &Path, source_root: &Path, out: &Path, progress: Progress) ->
             .collect();
         let mut open: HashMap<String, (PathBuf, HashWriter<BufWriter<File>>)> = HashMap::new();
         let mut finished: Vec<(&FileEntry, PathBuf, String)> = Vec::new();
-        cabinet.extract(
+        let extracted = cabinet.extract(
             |f| by_inner.contains_key(&f.name.to_ascii_lowercase()),
             |f, piece| {
                 let key = f.name.to_ascii_lowercase();
@@ -829,13 +873,24 @@ pub fn apply(pack: &Path, source_root: &Path, out: &Path, progress: Progress) ->
                 }
                 Ok(())
             },
-        )?;
+        );
+        // What an extraction broken off leaves behind; nothing of it is in place.
+        for (temp, writer) in open.into_values() {
+            drop(writer);
+            let _ = fs::remove_file(&temp);
+        }
+        if let Err(error) = extracted {
+            for (_, temp, _) in &finished {
+                let _ = fs::remove_file(temp);
+            }
+            return Err(error);
+        }
         let mut got: std::collections::HashSet<&str> = Default::default();
         for (entry, temp, sha) in finished {
             got.insert(entry.path.as_str());
             if sha == entry.sha256 {
                 let target = out.join(&entry.path);
-                fs::rename(&temp, &target).map_err(|e| Error::io(&target, e))?;
+                put_in_place(&temp, &target)?;
                 report.from_source += 1;
                 done += entry.size;
                 progress(done, total, &entry.path);
@@ -922,7 +977,8 @@ pub fn apply(pack: &Path, source_root: &Path, out: &Path, progress: Progress) ->
         let mut handles: HashMap<(bool, usize), File> = HashMap::new();
         let base = done;
         let mut written = 0u64;
-        let (_, sha256) = write_archive(&target, &archive.entries, |name, size, out| {
+        let expected = Some(archive.sha256.as_str());
+        let same = write_archive(&target, &archive.entries, expected, |name, size, out| {
             // The pack first: it holds what the source lacks or has changed.
             let (from_pack, (index, offset)) = match (
                 pack_archives.find(name, size),
@@ -965,13 +1021,17 @@ pub fn apply(pack: &Path, source_root: &Path, out: &Path, progress: Progress) ->
             }
             Ok(())
         })?;
-        if sha256 != archive.sha256 {
-            let _ = fs::remove_file(&target);
+        if !same {
             return Err(Error::InvalidArgument(format!(
                 "{} came out different from the unified game: the sound archives of {} are not \
-                 those of the disc",
+                 those of the disc; {}",
                 archive.path,
-                source.root.display()
+                source.root.display(),
+                if target.exists() {
+                    "the file that was there is left as it was"
+                } else {
+                    "it was not written"
+                }
             )));
         }
         report.archives_built += 1;

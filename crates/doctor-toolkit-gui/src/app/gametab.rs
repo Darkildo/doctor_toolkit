@@ -8,7 +8,7 @@
 //! `PlayerSpawn` of that stream (`-playerspawn {GUID}`).
 
 use std::collections::HashMap;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use egui::RichText;
 
@@ -194,10 +194,14 @@ impl BrowserApp {
             });
             Spawns::Loading(rx)
         });
-        if let Spawns::Loading(rx) = entry
-            && let Ok(result) = rx.try_recv()
-        {
-            *entry = Spawns::Done(result);
+        if let Spawns::Loading(rx) = entry {
+            match rx.try_recv() {
+                Ok(result) => *entry = Spawns::Done(result),
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    *entry = Spawns::Done(Err(tr("play.task_stopped").to_owned()));
+                }
+            }
         }
         match entry {
             Spawns::Done(result) => Some(result),

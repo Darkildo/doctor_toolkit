@@ -197,8 +197,9 @@ impl ModManager {
             .collect()
     }
 
-    /// Clashes between mods that add resources or create streams, as dicts:
-    /// `kind` (`stream`, `stream_hash`, `guid`, `shared_stream`, `incompatible`), `mods`
+    /// Clashes between mods that add resources, create streams or carry the
+    /// same file of the archives, as dicts: `kind` (`stream`,
+    /// `stream_hash`, `guid`, `shared_stream`, `file`, `incompatible`), `mods`
     /// (load order), `fatal` (`apply` refuses while such mods are enabled),
     /// `description`.
     #[pyo3(signature = (enabled_only = true))]
@@ -217,6 +218,7 @@ impl ModManager {
                     Clash::StreamHash { .. } => "stream_hash",
                     Clash::Guid { .. } => "guid",
                     Clash::SharedStream { .. } => "shared_stream",
+                    Clash::File { .. } => "file",
                     Clash::Incompatible { .. } => "incompatible",
                 };
                 dict.set_item("kind", kind)?;

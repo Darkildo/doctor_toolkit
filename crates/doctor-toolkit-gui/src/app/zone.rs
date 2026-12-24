@@ -395,6 +395,16 @@ impl ZoneForms {
     }
 }
 
+impl ZoneForms {
+    /// Another game or workspace is opened: what was listed and done is of
+    /// this one.
+    pub(super) fn forget(&mut self) {
+        self.cells = None;
+        self.done = None;
+        self.error = None;
+    }
+}
+
 impl BrowserApp {
     /// Opens the window on `form`.
     pub(super) fn open_zone_form(&mut self, form: Form) {
@@ -1008,7 +1018,7 @@ pub(crate) fn parse_action(item: &str) -> Result<ZoneAction, String> {
             })
         }
         "import" => {
-            known(&["file", "template", "name", "stream", "collision"])?;
+            known(&["file", "template", "name", "stream", "collision", "states"])?;
             ZoneAction::ImportModel(ImportModelParams {
                 file: PathBuf::from(need("file")?),
                 template: need("template")?,
@@ -1017,6 +1027,7 @@ pub(crate) fn parse_action(item: &str) -> Result<ZoneAction, String> {
                 collision: get("collision"),
                 retarget: Vec::new(),
                 format: None,
+                states: get("states"),
             })
         }
         other => return Err(format!("unknown action `{other}`")),

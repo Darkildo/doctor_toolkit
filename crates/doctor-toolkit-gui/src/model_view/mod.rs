@@ -27,7 +27,8 @@ use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, Pos2, Rect, RichText, Sense, Stroke, Vec2};
 
 use crate::render::{
-    Gpu, MeshKey, OrbitCamera, Pick, RenderStats, Scene, SceneOptions, View, Viewport, math,
+    Gpu, MeshClaim, MeshKey, OrbitCamera, Pick, RenderStats, Scene, SceneOptions, View, Viewport,
+    math,
 };
 use load::PartInfo;
 
@@ -149,6 +150,8 @@ pub struct GpuModelView {
     camera: OrbitCamera,
     scene: Scene,
     viewport: Viewport,
+    /// Keeps the mesh on the GPU whatever other views load.
+    _claim: MeshClaim,
     hidden: Vec<bool>,
     show_skeleton: bool,
     /// Collision of the model (through a metamodel of its stream), and whether it is shown.
@@ -195,6 +198,8 @@ impl GpuModelView {
             ),
             Err(_) => (OrbitCamera::default(), 0, 0),
         };
+        let claim = gpu.lock().claim();
+        claim.set([key]);
         let mut view = Self {
             gpu: gpu.clone(),
             model,
@@ -202,6 +207,7 @@ impl GpuModelView {
             camera,
             scene: Scene::single(key),
             viewport: Viewport::new(),
+            _claim: claim,
             hidden: vec![false; parts],
             show_skeleton: false,
             collision: None,

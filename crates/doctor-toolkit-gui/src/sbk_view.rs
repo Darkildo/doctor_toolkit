@@ -7,6 +7,8 @@ use doctor_toolkit::resource::sbk::{SoundBank, cmd, emx_name, flag, name_hash};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::RichText;
 
+use crate::views::{Carried, merge, merge_list};
+
 /// What the structure panel asks the bank view to do.
 pub enum StructureAction {
     /// Play sample `sample` at `pitch` times its rate.
@@ -28,7 +30,105 @@ pub struct Structure {
     new_name: String,
 }
 
+/// Edits of a bank that are not saved: the bank they were made on and the
+/// bank as edited.
+pub struct Draft {
+    base: SoundBank,
+    mine: SoundBank,
+}
+
+/// The place in the structure and the fields that are not applied yet.
+#[derive(Clone)]
+pub struct Kept {
+    selected: usize,
+    filter: String,
+    pitch: f32,
+    velocity: i32,
+    new_name: String,
+}
+
 impl Structure {
+    pub fn draft(&self) -> Option<Draft> {
+        self.dirty().then(|| Draft {
+            base: self.bank.clone(),
+            mine: self.draft.clone(),
+        })
+    }
+
+    /// Puts the edits of `draft` on this bank, whose data is `data`; `name`
+    /// names the bank in what met a change made elsewhere.
+    pub fn restore_draft(&mut self, draft: Draft, data: &[u8], name: &str) -> Carried {
+        let Draft { base, mine } = draft;
+        let mut carried = Carried::default();
+        // Just saved.
+        if mine.to_bytes() == data {
+            return carried;
+        }
+        let now = &self.bank;
+        // The rest of a bank belongs to its lists: additions move it.
+        let rest = |b: &SoundBank| SoundBank {
+            emitters: Vec::new(),
+            instruments: Vec::new(),
+            samples: Vec::new(),
+            ..b.clone()
+        };
+        let lists = (
+            merge_list(&base.emitters, &mine.emitters, &now.emitters),
+            merge_list(&base.instruments, &mine.instruments, &now.instruments),
+            merge_list(&base.samples, &mine.samples, &now.samples),
+        );
+        let (rest, both) = merge(&rest(&base), &rest(&mine), &rest(now));
+        match lists {
+            (Some((emitters, e)), Some((instruments, i)), Some((samples, s))) if !both => {
+                if e || i || s {
+                    carried.conflicts.push(name.to_owned());
+                }
+                self.draft = SoundBank {
+                    emitters,
+                    instruments,
+                    samples,
+                    ..rest
+                };
+            }
+            // Both sides added sounds: the whole bank as edited here.
+            _ => {
+                carried.conflicts.push(name.to_owned());
+                self.draft = mine;
+            }
+        }
+        carried
+    }
+
+    /// Records the draft; the error is what is wrong with it.
+    pub fn save_draft(&self) -> Result<StructureAction, String> {
+        if let Some(problem) = self.new_problems().into_iter().next() {
+            return Err(problem);
+        }
+        let label = self.draft.emitter_label(self.selected);
+        Ok(self.save(trf("sbk.edit_label", &[("name", &label)])))
+    }
+
+    pub fn kept(&self) -> Kept {
+        Kept {
+            selected: self.selected,
+            filter: self.filter.clone(),
+            pitch: self.pitch,
+            velocity: self.velocity,
+            new_name: self.new_name.clone(),
+        }
+    }
+
+    pub fn restore(&mut self, kept: Kept) {
+        if kept.selected >= self.draft.emitters.len() {
+            return;
+        }
+        self.selected = kept.selected;
+        self.filter = kept.filter;
+        self.pitch = kept.pitch;
+        self.velocity = kept.velocity;
+        self.new_name = kept.new_name;
+    }
+
     pub fn new(bank: SoundBank) -> Self {
         let mut s = Self {
             draft: bank.clone(),
@@ -60,7 +160,7 @@ impl Structure {
             .map_or(127, |c| c.arg32);
     }
 
-    fn dirty(&self) -> bool {
+    pub fn dirty(&self) -> bool {
         self.draft != self.bank
     }
 
@@ -346,6 +446,7 @@ impl Structure {
                 .clicked()
                 && let Some(paths) = Self::pick_sounds()
             {
+                let before = self.draft.clone();
                 let result = self.encode(i, &paths).and_then(|samples| {
                     for sample in samples {
                         self.draft
@@ -362,7 +463,8 @@ impl Structure {
                         )))
                     }
                     Err(error) => {
-                        self.draft = self.bank.clone();
+                        // The edits made before stay.
+                        self.draft = before;
                         *status = trf("sound.cannot_import", &[("error", &error)]);
                     }
                 }
@@ -395,6 +497,7 @@ impl Structure {
                 .clicked()
                 && let Some(paths) = Self::pick_sounds()
             {
+                let before = self.draft.clone();
                 let result = self.encode(i, &paths).and_then(|samples| {
                     self.draft
                         .add_emitter(&name, i, samples)
@@ -408,7 +511,8 @@ impl Structure {
                         self.new_name.clear();
                     }
                     Err(error) => {
-                        self.draft = self.bank.clone();
+                        // The edits made before stay.
+                        self.draft = before;
                         *status = trf("sound.cannot_import", &[("error", &error)]);
                     }
                 }

@@ -19,6 +19,9 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use super::gltf::{split_cubic, valid_times, vectors};
+use super::gltf_data::{Accessors, GltfData};
+
 use crate::hash::sdbm;
 use crate::resource::anim::{
     AnimBank, BoneTrack, FRAME_RATE, SourceAnimation, SourceJoint, bone_set, find_skeleton,
@@ -26,7 +29,8 @@ use crate::resource::anim::{
 use crate::resource::anim_encode::{EncodeOptions, encode_clip};
 use crate::resource::anim_image::BankImage;
 use crate::resource::rcb::{Mat4, Rig, Skeleton};
-use crate::scene::{ModelFormat, Scene};
+use crate::scene::anim::{Keys, sample_keys};
+use crate::scene::{ModelFormat, Scene, math};
 use crate::{Error, Result};
 
 fn invalid(message: impl Into<String>) -> Error {
@@ -44,23 +48,6 @@ const IDENTITY: Quat = [0.0, 0.0, 0.0, 1.0];
 fn qnorm(q: Quat) -> Quat {
     let n = q.iter().map(|v| v * v).sum::<f32>().sqrt();
     if n > 1e-8 { q.map(|v| v / n) } else { IDENTITY }
-}
-
-fn slerp(a: Quat, b: Quat, t: f32) -> Quat {
-    let mut d: f32 = a.iter().zip(&b).map(|(x, y)| x * y).sum();
-    let b = if d < 0.0 {
-        d = -d;
-        b.map(|v| -v)
-    } else {
-        b
-    };
-    if d > 0.9995 {
-        return qnorm([0, 1, 2, 3].map(|i| a[i] + (b[i] - a[i]) * t));
-    }
-    let th = d.min(1.0).acos();
-    let s = th.sin();
-    let (wa, wb) = (((1.0 - t) * th).sin() / s, (t * th).sin() / s);
-    qnorm([0, 1, 2, 3].map(|i| a[i] * wa + b[i] * wb))
 }
 
 /// Rotation and translation of an affine column-major matrix (scale removed).
@@ -136,96 +123,37 @@ pub fn read_scene(scene: &Scene) -> Result<Vec<SourceAnimation>> {
     crate::scene::retarget::scene_animations(scene, FRAME_RATE)
 }
 
-/// One animated property of a node.
-struct Channel {
-    times: Vec<f32>,
-    /// Values (4 or 3 per key; cubic splines: in-tangent, value, out-tangent).
-    values: Vec<Vec<f32>>,
-    interpolation: gltf::animation::Interpolation,
-}
-
-impl Channel {
-    fn sample(&self, t: f32, rotation: bool) -> Vec<f32> {
-        use gltf::animation::Interpolation::*;
-        let cubic = self.interpolation == CubicSpline;
-        let value = |k: usize| -> &Vec<f32> { &self.values[if cubic { 3 * k + 1 } else { k }] };
-        let n = self.times.len();
-        if n == 0 {
-            return Vec::new();
-        }
-        if t <= self.times[0] || n == 1 {
-            return value(0).clone();
-        }
-        if t >= self.times[n - 1] {
-            return value(n - 1).clone();
-        }
-        let k = self.times.partition_point(|&x| x <= t).saturating_sub(1);
-        let (t0, t1) = (self.times[k], self.times[k + 1]);
-        let dt = (t1 - t0).max(1e-9);
-        let u = ((t - t0) / dt).clamp(0.0, 1.0);
-        match self.interpolation {
-            Step => value(k).clone(),
-            Linear if rotation => {
-                let q = |v: &Vec<f32>| [v[0], v[1], v[2], v[3]];
-                slerp(q(value(k)), q(value(k + 1)), u).to_vec()
-            }
-            Linear => value(k)
-                .iter()
-                .zip(value(k + 1))
-                .map(|(a, b)| a + (b - a) * u)
-                .collect(),
-            CubicSpline => {
-                let (p0, m0) = (value(k), &self.values[3 * k + 2]);
-                let (p1, m1) = (value(k + 1), &self.values[3 * (k + 1)]);
-                let (u2, u3) = (u * u, u * u * u);
-                let h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
-                let h10 = u3 - 2.0 * u2 + u;
-                let h01 = -2.0 * u3 + 3.0 * u2;
-                let h11 = u3 - u2;
-                let v: Vec<f32> = (0..p0.len())
-                    .map(|i| h00 * p0[i] + h10 * dt * m0[i] + h01 * p1[i] + h11 * dt * m1[i])
-                    .collect();
-                if rotation {
-                    qnorm([v[0], v[1], v[2], v[3]]).to_vec()
-                } else {
-                    v
-                }
-            }
-        }
-    }
-}
-
 /// Reads the animations of a glTF document. Every node is a joint; the rest
-/// pose is the node's own transform.
+/// pose is the bind pose of the skin the node belongs to, else the node's own
+/// transform (which a file may have saved in the middle of an animation).
 pub fn read_gltf(bytes: &[u8], base: Option<&Path>) -> Result<Vec<SourceAnimation>> {
-    let gltf = gltf::Gltf::from_slice(bytes).map_err(|e| invalid(format!("glTF: {e}")))?;
-    let buffers = super::gltf::load_buffers(&gltf, base)?;
-    let document = &gltf.document;
-    let mut parent = vec![None; document.nodes().len()];
-    for node in document.nodes() {
-        for child in node.children() {
-            parent[child.index()] = Some(node.index());
-        }
-    }
+    let data = GltfData::open(bytes, base)?;
+    let accessors = data.accessors();
+    let document = &data.document;
+    let parent = data.parents()?;
+    let binds = bind_locals(document, &accessors, &parent)?;
     let joints: Vec<SourceJoint> = document
         .nodes()
         .map(|node| {
             let (t, r, _) = node.transform().decomposed();
+            let (rest_rotation, rest_translation) =
+                binds.get(&node.index()).copied().unwrap_or((qnorm(r), t));
             SourceJoint {
                 name: node
                     .name()
                     .map_or_else(|| format!("node{}", node.index()), str::to_owned),
                 parent: parent[node.index()],
-                rest_rotation: qnorm(r),
-                rest_translation: t,
+                rest_rotation,
+                rest_translation,
                 rotations: None,
                 translations: None,
             }
         })
         .collect();
+    let mut samples_left = MAX_SAMPLES;
     let mut out = Vec::new();
     for animation in document.animations() {
-        let mut channels: HashMap<(usize, bool), Channel> = HashMap::new();
+        let mut channels: HashMap<(usize, bool), Keys> = HashMap::new();
         let (mut start, mut end) = (f32::INFINITY, f32::NEG_INFINITY);
         for channel in animation.channels() {
             use gltf::animation::Property;
@@ -234,28 +162,33 @@ pub fn read_gltf(bytes: &[u8], base: Option<&Path>) -> Result<Vec<SourceAnimatio
                 Property::Translation => false,
                 _ => continue,
             };
-            let reader = channel.reader(|b| buffers.get(b.index()).map(Vec::as_slice));
-            let times: Vec<f32> = reader
-                .read_inputs()
-                .ok_or_else(|| invalid("glTF: animation input missing"))?
-                .collect();
-            let values: Vec<Vec<f32>> = match reader.read_outputs() {
-                Some(gltf::animation::util::ReadOutputs::Rotations(r)) => {
-                    r.into_f32().map(|q| q.to_vec()).collect()
-                }
-                Some(gltf::animation::util::ReadOutputs::Translations(t)) => {
-                    t.map(|v| v.to_vec()).collect()
-                }
-                _ => return Err(invalid("glTF: animation output missing")),
-            };
-            let interpolation = channel.sampler().interpolation();
-            let keys = if interpolation == gltf::animation::Interpolation::CubicSpline {
-                values.len() / 3
+            let sampler = channel.sampler();
+            let output = sampler.output().index();
+            let values = if rotation {
+                vectors(accessors.units::<4>(output, "rotations")?)
             } else {
-                values.len()
+                vectors(accessors.floats::<3>(output, "translations")?)
             };
-            if keys != times.len() || times.iter().any(|t| !t.is_finite()) {
+            let times: Vec<f32> = accessors
+                .plain::<1>(sampler.input().index(), "key times")?
+                .into_iter()
+                .map(|[t]| t)
+                .collect();
+            use gltf::animation::Interpolation;
+            let (values, tangents) = if sampler.interpolation() == Interpolation::CubicSpline {
+                split_cubic(values)
+            } else {
+                (values, Vec::new())
+            };
+            if values.len() != times.len() {
                 return Err(invalid("glTF: animation input and output differ in length"));
+            }
+            let finite = |v: &Vec<f32>| v.iter().all(|v| v.is_finite());
+            if !valid_times(&times) || !values.iter().chain(tangents.iter().flatten()).all(finite) {
+                return Err(invalid(format!(
+                    "glTF: animation `{}` has key times or values that are not ascending numbers",
+                    animation.name().unwrap_or("")
+                )));
             }
             if let (Some(&a), Some(&b)) = (times.first(), times.last()) {
                 start = start.min(a);
@@ -263,17 +196,25 @@ pub fn read_gltf(bytes: &[u8], base: Option<&Path>) -> Result<Vec<SourceAnimatio
             }
             channels.insert(
                 (channel.target().node().index(), rotation),
-                Channel {
+                Keys {
                     times,
                     values,
-                    interpolation,
+                    tangents,
+                    step: sampler.interpolation() == Interpolation::Step,
                 },
             );
         }
         if channels.is_empty() || !start.is_finite() {
             continue;
         }
-        let frames = (((end - start) * FRAME_RATE).round() as usize + 1).min(100_000);
+        let frames = (((end - start) * FRAME_RATE).round() as usize)
+            .saturating_add(1)
+            .min(100_000);
+        samples_left = samples_left
+            .checked_sub(frames.saturating_mul(channels.len()))
+            .ok_or_else(|| {
+                invalid("glTF: the animations of the file are too long; export fewer at once")
+            })?;
         let mut anim = SourceAnimation {
             name: animation
                 .name()
@@ -283,7 +224,7 @@ pub fn read_gltf(bytes: &[u8], base: Option<&Path>) -> Result<Vec<SourceAnimatio
         };
         for ((node, rotation), channel) in &channels {
             let samples =
-                (0..frames).map(|f| channel.sample(start + f as f32 / FRAME_RATE, *rotation));
+                (0..frames).map(|f| sample_keys(channel, start + f as f32 / FRAME_RATE, *rotation));
             let joint = &mut anim.joints[*node];
             if *rotation {
                 joint.rotations = Some(samples.map(|v| qnorm([v[0], v[1], v[2], v[3]])).collect());
@@ -295,6 +236,70 @@ pub fn read_gltf(bytes: &[u8], base: Option<&Path>) -> Result<Vec<SourceAnimatio
     }
     if out.is_empty() {
         return Err(invalid("the file has no animation"));
+    }
+    Ok(out)
+}
+
+/// Samples of all animations of a file: channels × frames.
+const MAX_SAMPLES: usize = 20_000_000;
+
+/// The bind pose of the nodes that are joints of a skin with inverse bind
+/// matrices, in their parents' space, where it differs from the transform of
+/// the node.
+fn bind_locals(
+    document: &gltf::Document,
+    accessors: &Accessors<'_>,
+    parent: &[Option<usize>],
+) -> Result<HashMap<usize, (Quat, Vec3)>> {
+    let mut binds: HashMap<usize, Mat4> = HashMap::new();
+    for skin in document.skins() {
+        let Some(matrices) = skin.inverse_bind_matrices() else {
+            continue;
+        };
+        let matrices = accessors.plain::<16>(matrices.index(), "inverse bind matrices")?;
+        for (joint, m) in skin.joints().zip(matrices) {
+            binds
+                .entry(joint.index())
+                .or_insert_with(|| math::invert(&m));
+        }
+    }
+    let mut out = HashMap::new();
+    if binds.is_empty() {
+        return Ok(out);
+    }
+    let locals: Vec<Mat4> = document
+        .nodes()
+        .map(|n| {
+            let m = n.transform().matrix();
+            std::array::from_fn(|i| m[i / 4][i % 4])
+        })
+        .collect();
+    // Nodes in order, parents first.
+    let mut worlds: Vec<Option<Mat4>> = vec![None; locals.len()];
+    for start in 0..locals.len() {
+        let mut path = Vec::new();
+        let mut at = Some(start);
+        while let Some(i) = at.filter(|&i| worlds[i].is_none()) {
+            path.push(i);
+            at = parent[i];
+        }
+        for i in path.into_iter().rev() {
+            // A joint is where its bind matrix puts it, whatever its pose.
+            let above = parent[i].and_then(|p| worlds[p]);
+            let world = above.map_or(locals[i], |w| math::multiply(&w, &locals[i]));
+            worlds[i] = Some(binds.get(&i).copied().unwrap_or(world));
+        }
+    }
+    for (&i, bind) in &binds {
+        let above = parent[i].and_then(|p| worlds[p]);
+        let local = above.map_or(*bind, |w| math::multiply(&math::invert(&w), bind));
+        let ((r, t), (r0, t0)) = (decompose(&local), decompose(&locals[i]));
+        let turn: f32 = r.iter().zip(&r0).map(|(a, b)| a * b).sum();
+        let size = 1.0 + t0.iter().fold(0f32, |a, v| a.max(v.abs()));
+        let moved = t.iter().zip(&t0).any(|(a, b)| (a - b).abs() > 1e-4 * size);
+        if local.iter().all(|v| v.is_finite()) && (moved || turn.abs() < 1.0 - 1e-6) {
+            out.insert(i, (r, t));
+        }
     }
     Ok(out)
 }
@@ -594,8 +599,57 @@ mod tests {
         let (r, t) = decompose(&m);
         assert!(crate::resource::anim_encode::quat_angle(r, q) < 1e-5);
         assert_eq!(t, [1.0, 2.0, 3.0]);
-        let h = slerp(IDENTITY, q, 0.5);
+        let h = math::slerp(IDENTITY, q, 0.5);
         assert!((crate::resource::anim_encode::quat_angle(h, IDENTITY) - 0.5).abs() < 1e-4);
+    }
+
+    /// A03-11: a file saved in a pose (Blender writes the current one into
+    /// the nodes) has its rest pose in the inverse bind matrices.
+    #[test]
+    fn the_rest_pose_comes_from_the_bind_matrices() {
+        let q = axis([0.0, 0.0, 1.0], 1.2);
+        let mut bin: Vec<f32> = vec![0.0, 1.0];
+        bin.extend([q, q].concat());
+        let identity = [
+            1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+        ];
+        let mut mid = identity;
+        mid[13] = -1.0;
+        bin.extend(identity);
+        bin.extend(mid);
+        let bytes: Vec<u8> = bin.iter().flat_map(|f| f.to_le_bytes()).collect();
+        let document = serde_json::json!({
+            "asset": {"version": "2.0"},
+            "buffers": [{"byteLength": bytes.len()}],
+            "bufferViews": [
+                {"buffer": 0, "byteLength": 8},
+                {"buffer": 0, "byteOffset": 8, "byteLength": 32},
+                {"buffer": 0, "byteOffset": 40, "byteLength": 128}
+            ],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 2, "type": "SCALAR",
+                 "min": [0.0], "max": [1.0]},
+                {"bufferView": 1, "componentType": 5126, "count": 2, "type": "VEC4"},
+                {"bufferView": 2, "componentType": 5126, "count": 2, "type": "MAT4"}
+            ],
+            "nodes": [
+                {"name": "root", "children": [1]},
+                {"name": "mid", "translation": [0.0, 1.0, 0.0], "rotation": q}
+            ],
+            "skins": [{"joints": [0, 1], "inverseBindMatrices": 2}],
+            "animations": [{
+                "channels": [{"sampler": 0, "target": {"node": 1, "path": "rotation"}}],
+                "samplers": [{"input": 0, "output": 1}]
+            }]
+        });
+        let glb = crate::testing::glb(document, &bytes);
+        let animations = read_gltf(&glb, None).unwrap();
+        let joint = &animations[0].joints[1];
+        assert!(crate::resource::anim_encode::quat_angle(joint.rest_rotation, IDENTITY) < 1e-4);
+        assert!((joint.rest_translation[1] - 1.0).abs() < 1e-5);
+        // The bone turns by the whole angle instead of standing still.
+        let rotation = joint.rotations.as_ref().unwrap()[0];
+        assert!((crate::resource::anim_encode::quat_angle(rotation, IDENTITY) - 1.2).abs() < 1e-3);
     }
 
     /// A chain of three bones going up Y, one unit apart.

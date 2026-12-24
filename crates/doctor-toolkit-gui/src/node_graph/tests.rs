@@ -83,7 +83,7 @@ fn store_round_trips_positions_and_comments() {
     let dir = std::env::temp_dir().join(format!("dtk-node-graph-{}", std::process::id()));
     let path = dir.join("layout.json");
     store.save(&path).unwrap();
-    let loaded = LayoutStore::load(&path);
+    let loaded = LayoutStore::load(&path).0;
     assert_eq!(loaded, store);
     let mut fresh = chain(3);
     let missing = loaded.restore(&mut fresh, &key);
@@ -91,10 +91,18 @@ fn store_round_trips_positions_and_comments() {
     assert_eq!(fresh.nodes[1].pos, Pos2::new(120.0, -40.0));
     assert_eq!(fresh.comments.len(), 1);
     assert_eq!(fresh.comments[0].text, "start");
+    // A broken file is an empty store too, but what is in it is kept.
+    std::fs::write(&path, "{\"version\": 1, \"positions\"").unwrap();
+    let (empty, aside) = LayoutStore::load(&path);
+    assert_eq!(empty, LayoutStore::default());
+    let aside = aside.expect("the broken file is put aside");
+    store.save(&path).unwrap();
+    let kept = std::fs::read_to_string(&aside).unwrap();
+    assert_eq!(kept, "{\"version\": 1, \"positions\"");
     std::fs::remove_dir_all(dir).ok();
-    // A broken file is an empty store.
+    // A missing file is an empty store.
     assert_eq!(
-        LayoutStore::load(std::path::Path::new("/nonexistent/x.json")),
+        LayoutStore::load(std::path::Path::new("/nonexistent/x.json")).0,
         LayoutStore::default()
     );
 }
@@ -201,4 +209,79 @@ fn ctrl_d_duplicates_and_escape_deselects_as_in_the_level_view() {
             .iter()
             .any(|e| matches!(e, GraphEvent::Selection(ids) if ids.is_empty()))
     );
+}
+
+#[test]
+fn a_layout_keeps_the_comments_around_their_nodes() {
+    let mut g = chain(3);
+    for n in &mut g.nodes {
+        n.pos = Pos2::new(n.id.0 as f32 * 1000.0, 0.0);
+    }
+    g.comments
+        .push(g.comment_around(&[NodeId(1)], "one").unwrap());
+    let free = Rect::from_min_size(Pos2::new(0.0, 5000.0), Vec2::splat(50.0));
+    g.comments.push(Comment {
+        rect: free,
+        ..g.comments[0].clone()
+    });
+    let commented = g.commented();
+    assert_eq!(commented, [vec![NodeId(1)], vec![]]);
+    g.nodes[1].pos = Pos2::new(-300.0, 700.0);
+    g.wrap_comments(&commented);
+    assert!(g.comments[0].rect.contains_rect(g.nodes[1].rect()));
+    assert_eq!(g.comments[0].text, "one");
+    assert_eq!(g.comments[1].rect, free);
+}
+
+/// Holding Delete deletes once: the graph is read again under the finger,
+/// and the next repeat would find other nodes.
+#[test]
+fn a_held_delete_key_deletes_once() {
+    let ctx = egui::Context::default();
+    let mut view = GraphView::default();
+    let mut g = chain(2);
+    let pointer = egui::Event::PointerMoved(Pos2::new(400.0, 300.0));
+    run_view(&ctx, &mut view, &mut g, vec![pointer]);
+    view.set_selection([NodeId(1)]);
+    let press = |repeat: bool| egui::Event::Key {
+        key: egui::Key::Delete,
+        physical_key: None,
+        pressed: true,
+        repeat,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let events = run_view(&ctx, &mut view, &mut g, vec![press(false)]);
+    assert_eq!(events, [GraphEvent::Delete(vec![NodeId(1)])]);
+    let events = run_view(&ctx, &mut view, &mut g, vec![press(true)]);
+    assert!(events.is_empty(), "{events:?}");
+}
+
+/// Without a text in the system clipboard the window sends no Paste.
+#[test]
+fn copying_nodes_puts_their_names_into_the_clipboard() {
+    let ctx = egui::Context::default();
+    let mut view = GraphView::default();
+    let mut g = chain(2);
+    let run = |view: &mut GraphView, g: &mut Graph, events| {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(800.0, 600.0))),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            view.show(ui, g, &mut |_, _| {});
+        });
+        output.textures_delta.clear();
+        output
+    };
+    let pointer = egui::Event::PointerMoved(Pos2::new(400.0, 300.0));
+    run(&mut view, &mut g, vec![pointer]);
+    view.set_selection([NodeId(1)]);
+    let output = run(&mut view, &mut g, vec![egui::Event::Copy]);
+    let copied = output
+        .platform_output
+        .commands
+        .iter()
+        .any(|c| matches!(c, egui::OutputCommand::CopyText(t) if t.trim() == g.nodes[1].title));
+    assert!(copied);
 }

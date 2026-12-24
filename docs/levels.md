@@ -405,6 +405,8 @@ doctor-toolkit level copy-zone GAME НОВЫЙ_ПОТОК --from ПОТОК [--f
 - сообщения, которые и шлются, и слушаются внутри копии, получают
   `--prefix`; остальные (музыка, сообщения движка, то, что шлёт код игры)
   остаются;
+- клоны делаются из данных рабочего пространства: правки исходного места
+  переходят в копию; если шаг не удался, не остаётся ничего;
 - номер заведения меняется в атрибутах типа `Enum<venue>`; `Building.5`
   нового здания — GUID новой записи;
 - навигационные графы сдвигаются с узлами и получают GUID своего
@@ -713,7 +715,7 @@ SimGroup. Место — всегда ресурс исходного файла
 `cell:level=,stream=,min=X/Y/Z,max=X/Y/Z[,lod=][,name=][,on_enable]`,
 `remove-cell:level=,stream=`, `clone:stream=,index=1+2[,to=][,retarget=3+4][,keep]`,
 `resource:stream=,type=,file=[,ids=][,policy=][,compress]`,
-`import:file=,template=<поток>#<ресурс>[,name=][,stream=][,collision=mesh|hull|box]`;
+`import:file=,template=<поток>#<ресурс>[,name=][,stream=][,collision=mesh|hull|box][,states=intact|all|<имя>]`;
 `form=stream|simgroup|cell|clone|resource` открывает окно на форме (для
 снимка). Действие, которое не удалось, останавливает редактор с кодом
 выхода 2 и текстом ошибки в stderr; так же — шаг мастера `zone` и опции

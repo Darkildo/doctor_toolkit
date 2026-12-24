@@ -362,7 +362,24 @@ struct Compiler<'a> {
     functions: BTreeMap<String, u32>,
     /// Pure nodes being expanded (cycle guard).
     expanding: HashSet<u32>,
+    /// Links from each data output.
+    uses: HashMap<PinRef, usize>,
+    /// Values of pure nodes the current statement keeps in `S`.
+    kept: HashSet<PinRef>,
+    /// Indent of the current statement; its lines may be written before it.
+    indent: usize,
+    /// The statement after the current one, written by [`Self::enter`].
+    next: Option<PinRef>,
 }
+
+/// Lua's own limit is 200 nested blocks and expressions; a graph beyond this
+/// is refused before it takes the stack of the toolkit.
+const MAX_NESTED: usize = 150;
+/// Longest text of a value that is written at every place that uses it.
+const MAX_REPEATED: usize = 400;
+/// Longest name the game gives a timer (`0x467710`): `CreateTimer` returns -1
+/// for a longer one, and nothing says so.
+const MAX_TIMER_NAME: usize = 63;
 
 fn err(node: Option<u32>, pin: Option<&str>, message: impl Into<String>) -> Diagnostic {
     Diagnostic {
@@ -450,6 +467,10 @@ impl<'a> Compiler<'a> {
             timers: BTreeMap::new(),
             functions: BTreeMap::new(),
             expanding: HashSet::new(),
+            uses: HashMap::new(),
+            kept: HashSet::new(),
+            indent: 0,
+            next: None,
         }
     }
 
@@ -536,8 +557,37 @@ impl<'a> Compiler<'a> {
         self.check_names();
         self.check_links();
         self.check_nodes();
+        self.check_timer_names();
         self.check_exec_cycles();
         self.check_reachability();
+    }
+
+    /// The game finds the callback of a timer by a name that starts with the
+    /// name of the script.
+    fn check_timer_names(&mut self) {
+        let callback = |key: &str| global_prefix(&self.graph.name).len() + key.len();
+        let mut longest = None;
+        for n in self.nodes.values() {
+            let id = n.node.id;
+            let len = match n.def.kind {
+                "event.load" => callback("start"),
+                "event.timer" => callback(&format!("t{id}")),
+                "flow.delay" => callback(&format!("d{id}")),
+                _ => continue,
+            };
+            longest = longest.max(Some((len, id)));
+        }
+        if let Some((len, id)) = longest.filter(|(len, _)| *len > MAX_TIMER_NAME) {
+            self.diags.push(err(
+                Some(id),
+                None,
+                format!(
+                    "the script name is {} character(s) too long: the game does not start \
+                     timers with such a name, and this node would never run",
+                    len - MAX_TIMER_NAME
+                ),
+            ));
+        }
     }
 
     fn check_names(&mut self) {
@@ -636,7 +686,9 @@ impl<'a> Compiler<'a> {
                     "an input can have one link only",
                 ));
             }
-            self.data_in.insert(to, links[0].from.clone());
+            let from = links[0].from.clone();
+            *self.uses.entry(from.clone()).or_default() += 1;
+            self.data_in.insert(to, from);
         }
     }
 
@@ -651,6 +703,12 @@ impl<'a> Compiler<'a> {
                     if m.trim().is_empty() {
                         self.diags
                             .push(err(Some(id), None, "the message name is empty"));
+                    } else if m.contains(char::is_control) {
+                        self.diags.push(err(
+                            Some(id),
+                            None,
+                            "the message name has a line break or another control character",
+                        ));
                     }
                 }
                 "event.timer" => {
@@ -896,6 +954,18 @@ impl<'a> Compiler<'a> {
                 _ => slot(id, pin),
             };
         }
+        let key = PinRef::new(id, pin);
+        if self.kept.contains(&key) {
+            return slot(id, pin);
+        }
+        if self.expanding.len() >= MAX_NESTED {
+            self.diags.push(err(
+                Some(id),
+                None,
+                "too many value nodes one after another: keep a part in a variable",
+            ));
+            return "nil".into();
+        }
         if !self.expanding.insert(id) {
             self.diags
                 .push(err(Some(id), None, "data links go round in a circle"));
@@ -903,6 +973,14 @@ impl<'a> Compiler<'a> {
         }
         let e = self.pure(id, pin);
         self.expanding.remove(&id);
+        // A long value used in several places is computed once: written out
+        // everywhere, a chain of `r = r + r` doubles with every node.
+        if e.len() > MAX_REPEATED && self.uses.get(&key).is_some_and(|n| *n > 1) {
+            self.out
+                .push(self.indent, Some(id), &format!("{} = {e}", slot(id, pin)));
+            self.kept.insert(key);
+            return slot(id, pin);
+        }
         e
     }
 
@@ -1002,14 +1080,40 @@ impl<'a> Compiler<'a> {
     // ---------------------------------------------------------- statements
 
     /// Emits what happens when exec input `pin` of node `id` is entered.
+    /// The statements of a chain are written one after another, not one inside
+    /// another: a chain may have thousands.
     fn enter(&mut self, indent: usize, id: u32, pin: &str, inside: Option<&PinRef>) {
-        let key = PinRef::new(id, pin);
-        let shared = self.exec_in_count.get(&key).copied().unwrap_or(0) > 1;
-        if shared && inside != Some(&key) {
-            self.out.push(indent, Some(id), &format!("K.n{id}_{pin}()"));
+        if indent > MAX_NESTED {
+            self.diags.push(err(
+                Some(id),
+                None,
+                "too many branches inside one another: put a part into a Function",
+            ));
             return;
         }
-        self.statement(indent, id, pin);
+        let mut key = PinRef::new(id, pin);
+        let mut first = true;
+        loop {
+            let shared = self.exec_in_count.get(&key).copied().unwrap_or(0) > 1;
+            if shared && !(first && inside == Some(&key)) {
+                self.out
+                    .push(indent, Some(key.0), &format!("K.n{}_{}()", key.0, key.1));
+                return;
+            }
+            first = false;
+            self.kept.clear();
+            self.indent = indent;
+            self.statement(indent, key.0, &key.1);
+            match self.next.take() {
+                Some(to) => key = to,
+                None => return,
+            }
+        }
+    }
+
+    /// Continues the chain after the current statement with exec output `pin`.
+    fn then(&mut self, id: u32, pin: &str) {
+        self.next = self.exec_out.get(&PinRef::new(id, pin)).cloned();
     }
 
     /// Emits the chain that follows exec output `pin` of node `id`.
@@ -1021,6 +1125,8 @@ impl<'a> Compiler<'a> {
 
     fn comment(&mut self, indent: usize, id: u32, extra: &str) {
         let title = self.nodes[&id].def.title;
+        // A line break would end the comment, and the rest would be code.
+        let extra = extra.replace(char::is_control, " ");
         let line = if extra.is_empty() {
             format!("-- [{id}] {title}")
         } else {
@@ -1085,7 +1191,7 @@ impl<'a> Compiler<'a> {
                 self.line(ind + 1, id, &format!("{} = i{id}", slot(id, "index")));
                 self.follow(ind + 1, id, "body");
                 self.line(ind, id, "end");
-                self.follow(ind, id, "done");
+                self.then(id, "done");
             }
             ("flow.for_each_member", _) => {
                 self.comment(ind, id, "");
@@ -1095,7 +1201,7 @@ impl<'a> Compiler<'a> {
                 self.line(ind + 1, id, &format!("{} = member", slot(id, "member")));
                 self.follow(ind + 1, id, "body");
                 self.line(ind, id, "end)");
-                self.follow(ind, id, "done");
+                self.then(id, "done");
             }
             ("flow.gate", "enter") => {
                 self.comment(ind, id, "enter");
@@ -1148,26 +1254,26 @@ impl<'a> Compiler<'a> {
                     .collect();
                 let args: Vec<String> = args.iter().map(|a| self.input(id, a)).collect();
                 self.line(ind, id, &format!("F.{name}({})", args.join(", ")));
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("var.set", _) => {
                 let name = self.param_str(id, "variable");
                 self.comment(ind, id, &name);
                 let v = self.input(id, "value");
                 self.line(ind, id, &format!("V.{name} = {v}"));
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("engine.set", _) => {
                 self.comment(ind, id, "");
                 let (n, v) = (self.input(id, "name"), self.input(id, "value"));
                 self.line(ind, id, &format!("dt_set({n}, {v})"));
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("action.send_message", _) => {
                 self.comment(ind, id, "");
                 let m = self.input(id, "message");
                 self.line(ind, id, &format!("SendMessage({m})"));
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("action.send_message_data", _) => {
                 self.comment(ind, id, "");
@@ -1177,14 +1283,14 @@ impl<'a> Compiler<'a> {
                     self.input(id, "data"),
                 );
                 self.line(ind, id, &format!("SendMessage({m}, {t}, {d})"));
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("action.query", _) => {
                 self.comment(ind, id, "");
                 let (m, d) = (self.input(id, "message"), self.input(id, "data"));
                 let outs = ["r1", "r2", "r3"].map(|p| slot(id, p)).join(", ");
                 self.line(ind, id, &format!("{outs} = SendMessageEx({m}, {d})"));
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("timer.start" | "timer.stop", _) => {
                 let name = self.param_str(id, "timer");
@@ -1198,7 +1304,7 @@ impl<'a> Compiler<'a> {
                         self.line(ind, id, &format!("dt_stop_timer(\"t{t}\")"));
                     }
                 }
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("audio.play_emx" | "audio.play_stream", _) => {
                 self.comment(ind, id, "");
@@ -1226,7 +1332,7 @@ impl<'a> Compiler<'a> {
                     id,
                     &format!("{} = {f}({name}, {vol})", slot(id, "handle")),
                 );
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("audio.stop_emx" | "audio.stop_stream", _) => {
                 self.comment(ind, id, "");
@@ -1237,13 +1343,13 @@ impl<'a> Compiler<'a> {
                 };
                 let h = self.input(id, "handle");
                 self.line(ind, id, &format!("{f}({h})"));
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("audio.emx_volume", _) => {
                 self.comment(ind, id, "");
                 let (h, v) = (self.input(id, "handle"), self.input(id, "volume"));
                 self.line(ind, id, &format!("SetEmxVolume({h}, {v})"));
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("group.register", _) => {
                 self.comment(ind, id, "");
@@ -1253,7 +1359,7 @@ impl<'a> Compiler<'a> {
                     id,
                     &format!("{} = GroupManager:RegisterGroup({n})", slot(id, "group")),
                 );
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("group.add" | "group.remove", _) => {
                 self.comment(ind, id, "");
@@ -1264,13 +1370,13 @@ impl<'a> Compiler<'a> {
                     "RemoveMember"
                 };
                 self.line(ind, id, &format!("dt.member({g}, \"{f}\", {m})"));
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("group.clear", _) => {
                 self.comment(ind, id, "");
                 let g = self.input(id, "group");
                 self.line(ind, id, &format!("dt.clear({g})"));
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("audio.prime_stream", _) => {
                 self.comment(ind, id, "");
@@ -1283,19 +1389,19 @@ impl<'a> Compiler<'a> {
                         slot(id, "handle")
                     ),
                 );
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("audio.start_stream", _) => {
                 self.comment(ind, id, "");
                 let h = self.input(id, "handle");
                 self.line(ind, id, &format!("PlayEarsAudioStream({h})"));
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("audio.stream_stop_message", _) => {
                 self.comment(ind, id, "");
                 let (h, m) = (self.input(id, "handle"), self.input(id, "message"));
                 self.line(ind, id, &format!("SetEarsAudioStreamStopMessage({h}, {m})"));
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("audio.apply_mix" | "audio.remove_mix", _) => {
                 self.comment(ind, id, "");
@@ -1306,7 +1412,7 @@ impl<'a> Compiler<'a> {
                     format!("RemoveMix({m})")
                 };
                 self.line(ind, id, &call);
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("lua.call", _) => {
                 let f = self.param_str(id, "function");
@@ -1331,7 +1437,7 @@ impl<'a> Compiler<'a> {
                 } else {
                     self.line(ind, id, &format!("{} = {call}", results.join(", ")));
                 }
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("lua.code", _) => {
                 self.comment(ind, id, "");
@@ -1348,7 +1454,7 @@ impl<'a> Compiler<'a> {
                 self.line(ind, id, "do");
                 self.line(ind + 1, id, &text);
                 self.line(ind, id, "end");
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             ("debug.probe", _) => {
                 self.comment(ind, id, "");
@@ -1365,7 +1471,7 @@ impl<'a> Compiler<'a> {
                     _ => format!("\"doctor_probe_\" .. {tag} .. \".lua\""),
                 };
                 self.line(ind, id, &format!("loadfile({name})"));
-                self.follow(ind, id, "then");
+                self.then(id, "then");
             }
             _ => {
                 self.comment(ind, id, "(nothing to do)");

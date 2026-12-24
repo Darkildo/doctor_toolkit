@@ -19,24 +19,31 @@ use crate::create::{
     self, OrderItem, Provided, ReferenceChecker, TYPE_MATERIAL, TYPE_MESH,
     TYPE_MESHVOLATILE as TYPE_MESH_VOLATILE, TYPE_METAMODEL, TYPE_SIMGROUP, Target,
 };
+use crate::cutscene::edit::last_key_past_end;
 use crate::error::Result;
 use crate::game::{GameInstance, ResourceIndex, StreamFile};
+use crate::level::refs;
 use crate::logic_graph::check::{ProblemKind, Severity};
 use crate::navigation::placement;
 use crate::project::{EntryState, Project};
+use crate::resource::chv::{ChatterSet, TYPE_CHV};
+use crate::resource::dlg::{self, Dialogue, TYPE_DLG};
 use crate::resource::graph::{Graph, TYPE_GRAPH};
 use crate::resource::lh2::StringTable;
 use crate::resource::metamodel::MetaModel;
 use crate::resource::simgroup::SimGroup;
-use crate::text::TYPE_LH2;
+use crate::resource::trinity::{SeqMaster, TYPE_TRINITY_SEQ_MASTER};
+use crate::text::{FontCoverage, TYPE_LH2};
 use crate::workspace::store::Blob;
 use crate::workspace::{ChangeState, ResourceKey, StreamState, Workspace};
 
 /// What the check does, in words (part of the report).
-pub const CHECKS: [&str; 9] = [
-    "every changed resource is read by its parser (SimGroup, string table, navigation graph, metamodel, Lua, dialogue)",
+pub const CHECKS: [&str; 11] = [
+    "every changed resource is read by its parser (SimGroup, string table, navigation graph, metamodel, Lua, dialogue, cut-scene shot)",
     "SimGroup objects can show their models (the game crashes otherwise)",
     "navigation graphs: what the file cannot hold or the game cannot use",
+    "dialogues: animation groups that are not there, loops without a way out (errors); speech events of no chatter set, labels of no string table (warnings)",
+    "characters of new texts no font of the game draws, keys past the end of a cut-scene shot, attributes that name a removed object, in every stream (warnings)",
     "references an edit adds resolve in the stream or the streams loaded with it (its prerequisites and the streams their SimGroup data loads); for one that does not, where the game has it and the streams a copy is needed in",
     "the materials of a mesh in a stream the workspace changes come before the mesh when only that stream holds them (the game binds materials when the mesh loads)",
     "copies of a changed resource (a material: the same name hash; else the same type and ids) left with other data in other streams (warnings: the game takes the copy it loads first)",
@@ -204,8 +211,18 @@ fn check_data(
                 problems.push(unreadable(&e));
             }
         }
-        t if t == crate::hash::sdbm(b"dlg") => {
-            if let Err(e) = crate::resource::dlg::Dialogue::parse(data) {
+        TYPE_DLG => match Dialogue::parse(data) {
+            Ok(d) => {
+                let had = original
+                    .and_then(|o| Dialogue::parse(o).ok())
+                    .map(|o| o.problems())
+                    .unwrap_or_default();
+                problems.extend(d.problems().into_iter().filter(|p| !had.contains(p)));
+            }
+            Err(e) => problems.push(unreadable(&e)),
+        },
+        TYPE_TRINITY_SEQ_MASTER => {
+            if let Err(e) = SeqMaster::parse(data) {
                 problems.push(unreadable(&e));
             }
         }
@@ -273,6 +290,7 @@ pub fn validate(
         .collect();
     let parents = game.stream_parents().unwrap_or_default();
     let mut unresolved: Vec<(ResourceKey, Target)> = Vec::new();
+    let mut names = Names::new(game, index, ws);
     let mut checked = 0usize;
     for change in ws.changes() {
         let key = &change.key;
@@ -291,6 +309,9 @@ pub fn validate(
         let original = ws.original_data(key).ok().flatten();
         for problem in check_data(game, index, ws, key, &data, original.as_deref()) {
             errors.push(Finding::key(key, problem));
+        }
+        for warning in names.warnings(key, &data, original.as_deref()) {
+            warnings.push(Finding::key(key, warning));
         }
         // References resolve in the stream or a stream loaded with it: its
         // prerequisites (a stream the workspace creates is loaded after its
@@ -339,6 +360,7 @@ pub fn validate(
         filter.as_deref(),
     )?);
     warnings.extend(copy_findings(game, index, ws, filter.as_deref())?);
+    warnings.extend(removed_findings(game, ws, filter.as_deref())?);
     let mut project_notes = Vec::new();
     if let Some(dir) = &params.project
         && let Ok(project) = Project::open(dir)
@@ -355,6 +377,16 @@ pub fn validate(
             });
         }
         for e in &pstatus.entries {
+            if e.state == EntryState::Conflict {
+                warnings.push(Finding {
+                    project_entry: Some(e.id.clone()),
+                    what: "changed both in the file and in the workspace: neither a build nor a \
+                           pull takes it before one of them is chosen (take_files, \
+                           take_workspace)"
+                        .into(),
+                    ..Finding::default()
+                });
+            }
             if let EntryState::Missing(file) = &e.state {
                 errors.push(Finding {
                     project_entry: Some(e.id.clone()),
@@ -401,6 +433,192 @@ pub fn validate(
         game_running: !running.is_empty(),
         checks: CHECKS.to_vec(),
     })
+}
+
+/// What the checks of texts, dialogues and cut-scenes look names up in, read
+/// from the game when the first of them needs it.
+struct Names<'a> {
+    game: &'a GameInstance,
+    index: &'a ResourceIndex,
+    ws: &'a Workspace,
+    fonts: Option<FontCoverage>,
+    /// Speech events of the chatter sets and entries of the string tables,
+    /// by hash.
+    speech: Option<(HashSet<u32>, HashSet<u32>)>,
+}
+
+impl<'a> Names<'a> {
+    fn new(game: &'a GameInstance, index: &'a ResourceIndex, ws: &'a Workspace) -> Self {
+        Self {
+            game,
+            index,
+            ws,
+            fonts: None,
+            speech: None,
+        }
+    }
+
+    /// Every resource of type `type_id` as the workspace has it.
+    fn each(&self, type_id: u32, mut f: impl FnMut(&[u8])) {
+        for e in &self.index.entries {
+            if e.header.type_id == type_id
+                && let Ok(data) =
+                    self.ws
+                        .current_data(self.game, e.stream as usize, e.resource as usize)
+            {
+                f(&data);
+            }
+        }
+        for c in self.ws.changes() {
+            if c.key.type_id == type_id
+                && c.is_added()
+                && let Ok(Some(data)) = self.ws.data(&c.key)
+            {
+                f(&data);
+            }
+        }
+    }
+
+    /// `(speech events, strings)` by hash.
+    fn speech(&mut self) -> &(HashSet<u32>, HashSet<u32>) {
+        if self.speech.is_none() {
+            let (mut events, mut strings) = (HashSet::new(), HashSet::new());
+            self.each(TYPE_CHV, |d| {
+                if let Ok(set) = ChatterSet::parse(d) {
+                    events.extend(set.events.iter().map(|e| e.hash));
+                }
+            });
+            self.each(TYPE_LH2, |d| {
+                if let Ok(table) = StringTable::parse(d) {
+                    strings.extend(table.hashes);
+                }
+            });
+            self.speech = Some((events, strings));
+        }
+        self.speech.as_ref().expect("just read")
+    }
+
+    /// What an edit of a string table, a dialogue or a shot names that is
+    /// not there; what the game's own data did already is left out.
+    fn warnings(&mut self, key: &ResourceKey, data: &[u8], original: Option<&[u8]>) -> Vec<String> {
+        match key.type_id {
+            TYPE_LH2 => self.texts(data, original),
+            TYPE_DLG => self.dialogue(data, original),
+            TYPE_TRINITY_SEQ_MASTER => {
+                let late = |d: &[u8]| SeqMaster::parse(d).ok().and_then(|s| last_key_past_end(&s));
+                match late(data) {
+                    Some(t) if original.and_then(late).is_none_or(|o| t > o) => vec![format!(
+                        "a key at {t:.3} s is past the end of the shot: the game never reaches it"
+                    )],
+                    _ => Vec::new(),
+                }
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn texts(&mut self, data: &[u8], original: Option<&[u8]>) -> Vec<String> {
+        let Ok(table) = StringTable::parse(data) else {
+            return Vec::new();
+        };
+        let old = original.and_then(|o| StringTable::parse(o).ok());
+        let had: HashSet<&str> = old
+            .iter()
+            .flat_map(|t| t.strings.iter().flatten().map(String::as_str))
+            .collect();
+        let new: Vec<&str> = table
+            .strings
+            .iter()
+            .flatten()
+            .map(String::as_str)
+            .filter(|s| !s.is_ascii() && !had.contains(s))
+            .collect();
+        if new.is_empty() {
+            return Vec::new();
+        }
+        let (game, ws, index) = (self.game, self.ws, self.index);
+        self.fonts
+            .get_or_insert_with(|| FontCoverage::read(game, ws, index))
+            .warning(new.into_iter())
+            .into_iter()
+            .collect()
+    }
+
+    fn dialogue(&mut self, data: &[u8], original: Option<&[u8]>) -> Vec<String> {
+        let Ok(d) = Dialogue::parse(data) else {
+            return Vec::new();
+        };
+        let (events, strings) = self.speech();
+        let problems = |d: &Dialogue| -> Vec<String> {
+            let mut out = Vec::new();
+            for (i, node) in d.nodes.iter().enumerate() {
+                if node.kind == dlg::KIND_LINE
+                    && let Some(event) = node.word(dlg::LINE_EVENT)
+                    && !events.contains(&event)
+                {
+                    out.push(format!(
+                        "line node {i}: no chatter set has the speech event {event:08x}: \
+                         nothing is said"
+                    ));
+                }
+                if node.kind == dlg::KIND_CHOICE {
+                    for o in 0..dlg::CHOICE_SLOTS {
+                        if let Some(label) = d.option_label(i, o)
+                            && !strings.contains(&crate::hash::string_id(label))
+                        {
+                            out.push(format!(
+                                "choice node {i}: option {o} shows `{label}`, which is in no \
+                                 string table"
+                            ));
+                        }
+                    }
+                }
+            }
+            out
+        };
+        let had = original
+            .and_then(|o| Dialogue::parse(o).ok())
+            .map(|o| problems(&o))
+            .unwrap_or_default();
+        let mut out = problems(&d);
+        out.retain(|p| !had.contains(p));
+        out
+    }
+}
+
+/// Attributes that still name objects the edits removed: in the whole game,
+/// as objects name objects of other streams.
+fn removed_findings(
+    game: &GameInstance,
+    ws: &Workspace,
+    filter: Option<&str>,
+) -> Result<Vec<Finding>> {
+    let removed = refs::removed_objects(ws);
+    let mut by_group: BTreeMap<ResourceKey, Vec<refs::Reference>> = BTreeMap::new();
+    for r in refs::references_to(game, ws, &removed)? {
+        if passes(filter, &r.key) {
+            by_group.entry(r.key.clone()).or_default().push(r);
+        }
+    }
+    Ok(by_group
+        .into_iter()
+        .map(|(key, list)| {
+            let shown: Vec<String> = list
+                .iter()
+                .take(4)
+                .map(|r| format!("object {} ({}) {}", r.object, r.class, r.attribute))
+                .collect();
+            Finding::key(
+                &key,
+                format!(
+                    "{} attribute(s) name an object the edits removed: {}{}",
+                    list.len(),
+                    shown.join(", "),
+                    if list.len() > 4 { ", …" } else { "" }
+                ),
+            )
+        })
+        .collect())
 }
 
 /// Whether `key` passes the filter of [`Params::filter`] (lower case).

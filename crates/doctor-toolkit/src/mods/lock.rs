@@ -19,11 +19,36 @@
 //! meanwhile. A launch that stages the mods outside the game
 //! ([`crate::play::overlay`]) holds it while it reads them.
 
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use crate::workspace::LockHolder;
-use crate::workspace::lock::FolderLock;
+use crate::workspace::lock::{FolderLock, LOCK_FILE};
 use crate::{Error, Result};
+
+/// Where the folder of a mod with the id `lock` goes. Before that id was
+/// refused such a mod could be installed: its folder took the place of the
+/// lock file, and no change of the mods was possible any more.
+const PARKED: &str = ".mod-lock";
+
+/// The folder of the installed mod `id` in the mod manager folder `dir`:
+/// named by the id, but for a mod that has the name of the lock file.
+pub(super) fn mod_folder(dir: &Path, id: &str) -> PathBuf {
+    if id != LOCK_FILE || dir.join(LOCK_FILE).is_dir() {
+        dir.join(id)
+    } else {
+        dir.join(PARKED)
+    }
+}
+
+/// Moves the folder of a mod out of the place of the lock file.
+fn free_lock_name(dir: &Path) -> Result<()> {
+    let taken = dir.join(LOCK_FILE);
+    if fs::symlink_metadata(&taken).is_ok_and(|m| m.is_dir()) {
+        fs::rename(&taken, dir.join(PARKED)).map_err(|e| Error::io(&taken, e))?;
+    }
+    Ok(())
+}
 
 /// The lock of the mod manager of one game, held until dropped.
 #[derive(Debug)]
@@ -35,6 +60,7 @@ impl RegistryLock {
     /// `program`. Fails at once, naming the holder, when another program —
     /// or another handle of this one — holds it.
     pub fn acquire(dir: &Path, program: &str) -> Result<Self> {
+        free_lock_name(dir)?;
         FolderLock::acquire(dir, program, has_registry, |who| {
             format!(
                 "the mods in {} are being changed by {who}; wait until it has finished and try \

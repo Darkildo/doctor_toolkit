@@ -427,9 +427,15 @@ pub fn export(kit: &Toolkit, p: ExportParams) -> ToolResult<Output> {
         }
         (lua::TYPE_LUA, None | Some("lua")) => {
             let chunk = lua::Chunk::parse(&src.data)?;
-            let source = lua::decompile(&chunk).source;
-            files.push(write(kit, &base, "lua", source.as_bytes())?);
-            notes.push("decompiled Lua 5.0; import_file compiles it back".into());
+            let rt = lua::round_trip(&chunk);
+            files.push(write(kit, &base, "lua", rt.text().as_bytes())?);
+            notes.push(match rt.problem() {
+                None => "decompiled Lua 5.0; import_file compiles it back".into(),
+                Some(why) => format!(
+                    "the script cannot be restored to source exactly ({why}): \
+                     the file is for reading and does not compile"
+                ),
+            });
         }
         (lua::TYPE_LUA, Some("luac")) => files.push(write(kit, &base, "luac", &src.data)?),
         (ffn::TYPE_FFN, None | Some("png")) => {

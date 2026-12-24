@@ -4,10 +4,17 @@
 //! mip chain from largest to smallest), so conversion only adds or strips the
 //! 128-byte DDS header.
 //!
+//! Reading also takes what other tools write: files with a DX10 header, BC5
+//! normal maps (`ATI2`; stored as `DXT5_NM`) and 24 and 32-bit colours in
+//! any channel order (stored as `RGBA8`).
+//!
 //! Byte order of `L8A8` and `RGBA8` texels is assumed to follow Direct3D 9
 //! (`A8L8`, `A8R8G8B8`); it has not been confirmed against the game.
 
+use std::borrow::Cow;
+
 use crate::io::{self, Endian};
+use crate::resource::pixels;
 use crate::resource::tg4::{Format, Kind, Tg4Header};
 use crate::{Error, Result};
 
@@ -16,6 +23,8 @@ const HEADER_SIZE: u32 = 124;
 const PIXEL_FORMAT_SIZE: u32 = 32;
 /// Magic plus header.
 pub const PREFIX_SIZE: usize = 128;
+/// The extended header after it (`DDS_HEADER_DXT10`).
+const DX10_SIZE: usize = 20;
 
 const DDSD_CAPS: u32 = 0x1;
 const DDSD_HEIGHT: u32 = 0x2;
@@ -169,7 +178,103 @@ pub struct DdsImage<'a> {
     pub mip_count: usize,
     /// Faces or slices.
     pub layer_count: usize,
-    pub data: &'a [u8],
+    /// In the layout of `format`: the file's bytes, or converted ones.
+    pub data: Cow<'a, [u8]>,
+}
+
+/// How the pixels of a file become those of a game format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stored {
+    /// As they are.
+    As,
+    /// Pixels of `bytes` bytes; the byte of red, green, blue and alpha.
+    Bytes {
+        bytes: usize,
+        at: [Option<usize>; 4],
+    },
+    /// Two-channel normal maps.
+    Bc5,
+}
+
+/// The format of a `DXGI_FORMAT` number (DX10 header).
+fn dxgi_format(number: u32) -> Option<(Format, Stored)> {
+    let bytes = |at: [Option<usize>; 4]| (Format::Rgba8, Stored::Bytes { bytes: 4, at });
+    Some(match number {
+        27..=29 => bytes([Some(0), Some(1), Some(2), Some(3)]),
+        87 | 90 | 91 => (Format::Rgba8, Stored::As),
+        88 | 92 | 93 => bytes([Some(2), Some(1), Some(0), None]),
+        60 | 61 => (Format::L8, Stored::As),
+        65 => (Format::A8, Stored::As),
+        70..=72 => (Format::Dxt1c, Stored::As),
+        76..=78 => (Format::Dxt5, Stored::As),
+        82 | 83 => (Format::Dxt5Nm, Stored::Bc5),
+        _ => return None,
+    })
+}
+
+/// 24 and 32-bit pixels with whole-byte channels.
+fn byte_channels(bits: u32, masks: [u32; 4], alpha: bool) -> Option<Stored> {
+    if !matches!(bits, 24 | 32) {
+        return None;
+    }
+    let byte = |mask: u32| (0..bits as usize / 8).find(|&i| mask == 0xFF << (8 * i));
+    let [r, g, b, a] = masks.map(byte);
+    r.and(g).and(b)?;
+    Some(Stored::Bytes {
+        bytes: bits as usize / 8,
+        at: [r, g, b, a.filter(|_| alpha)],
+    })
+}
+
+/// One BC4 block: 16 values of a channel.
+fn bc4(block: &[u8]) -> [u8; 16] {
+    // The alpha half of a BC3 block has the same layout.
+    let mut bc3 = [0u8; 16];
+    bc3[..8].copy_from_slice(&block[..8]);
+    let rgba = pixels::decode(&Format::Dxt5, 4, 4, &bc3).expect("one block");
+    std::array::from_fn(|i| rgba[4 * i + 3])
+}
+
+/// Converts one surface; `data` holds exactly its bytes.
+fn convert(stored: Stored, w: usize, h: usize, data: &[u8]) -> Result<Vec<u8>> {
+    match stored {
+        Stored::As => Ok(data.to_vec()),
+        Stored::Bytes { bytes, at } => Ok(data
+            .chunks_exact(bytes)
+            .flat_map(|p| [at[2], at[1], at[0], at[3]].map(|i| i.map_or(255, |i| p[i])))
+            .collect()),
+        Stored::Bc5 => {
+            let mut rgba = vec![255u8; w * h * 4];
+            let across = w.div_ceil(4);
+            for (i, block) in data.chunks_exact(16).enumerate() {
+                let (x, y) = (bc4(block), bc4(&block[8..]));
+                for t in 0..16 {
+                    let (px, py) = (i % across * 4 + t % 4, i / across * 4 + t / 4);
+                    if px < w && py < h {
+                        rgba[(py * w + px) * 4..][..2].copy_from_slice(&[x[t], y[t]]);
+                    }
+                }
+            }
+            pixels::encode(&Format::Dxt5Nm, w, h, &rgba)
+        }
+    }
+}
+
+/// The largest level of a flat DDS texture as RGBA pixels.
+pub fn rgba(file: &[u8]) -> Result<(usize, usize, Vec<u8>)> {
+    let image = read(file)?;
+    let (w, h) = (usize::from(image.width), usize::from(image.height));
+    let side = pixels::MAX_PNG_SIDE;
+    if u32::from(image.width.max(image.height)) > side {
+        return Err(Error::InvalidArgument(format!(
+            "DDS image of {w}x{h} pixels; at most {side}x{side} is supported"
+        )));
+    }
+    let mut rgba = pixels::decode(&image.format, w, h, &image.data)?;
+    if image.format == Format::Dxt5Nm {
+        pixels::rebuild_normal_map(&mut rgba);
+    }
+    Ok((w, h, rgba))
 }
 
 /// Reads a DDS file written by [`write`] or by a common DDS tool.
@@ -199,39 +304,54 @@ pub fn read(file: &[u8]) -> Result<DdsImage<'_>> {
     let bits = field(21)?;
     let masks = [field(22)?, field(23)?, field(24)?, field(25)?];
     let caps2 = field(27)?;
-    if &four_cc == b"DX10" {
-        return Err(Error::InvalidArgument(
-            "DDS files with a DX10 header are not supported; save as legacy DXT1/DXT5".into(),
-        ));
-    }
-
-    let format = if pf_flags & DDPF_FOURCC != 0 {
+    let compressed = pf_flags & DDPF_FOURCC != 0;
+    let mut prefix = PREFIX_SIZE;
+    let (format, stored) = if compressed && &four_cc == b"DX10" {
+        prefix += DX10_SIZE;
+        let number = io::read_u32(file, PREFIX_SIZE, le)?;
+        if io::read_u32(file, PREFIX_SIZE + 12, le)? > 1 {
+            return Err(Error::InvalidArgument(
+                "the DDS file is an array of textures; save one of them".into(),
+            ));
+        }
+        dxgi_format(number).ok_or_else(|| {
+            Error::InvalidArgument(format!(
+                "unsupported DDS format (DXGI {number}); save the texture as BC1 (DXT1) or BC3 (DXT5)"
+            ))
+        })?
+    } else if compressed {
         match &four_cc {
-            b"DXT1" => Format::Dxt1c,
-            b"DXT5" => Format::Dxt5,
+            b"DXT1" => (Format::Dxt1c, Stored::As),
+            b"DXT5" => (Format::Dxt5, Stored::As),
+            b"ATI2" | b"BC5U" => (Format::Dxt5Nm, Stored::Bc5),
             other => {
                 return Err(Error::InvalidArgument(format!(
-                    "unsupported DDS compression {}",
+                    "unsupported DDS compression {}; save the texture as DXT1 or DXT5",
                     String::from_utf8_lossy(other)
                 )));
             }
         }
     } else {
         let candidates = [Format::L8, Format::A8, Format::L8A8, Format::Rgba8];
-        candidates
-            .into_iter()
-            .find(|f| {
-                pixel_format(f).is_ok_and(|pf| {
-                    pf.bits == bits
-                        && pf.masks == masks
-                        && (pf.flags & !DDPF_ALPHAPIXELS) == (pf_flags & !DDPF_ALPHAPIXELS)
-                })
+        let same = candidates.into_iter().find(|f| {
+            pixel_format(f).is_ok_and(|pf| {
+                pf.bits == bits
+                    && pf.masks == masks
+                    && (pf.flags & !DDPF_ALPHAPIXELS) == (pf_flags & !DDPF_ALPHAPIXELS)
             })
-            .ok_or_else(|| {
-                Error::InvalidArgument(format!(
-                    "unsupported uncompressed DDS layout: {bits} bit(s), masks {masks:08x?}"
-                ))
-            })?
+        });
+        match same {
+            Some(format) => (format, Stored::As),
+            None => byte_channels(bits, masks, pf_flags & DDPF_ALPHAPIXELS != 0)
+                .filter(|_| pf_flags & DDPF_RGB != 0)
+                .map(|stored| (Format::Rgba8, stored))
+                .ok_or_else(|| {
+                    Error::InvalidArgument(format!(
+                        "unsupported uncompressed DDS layout: {bits} bit(s), masks {masks:08x?}; \
+                         save the texture as DXT1, DXT5 or A8R8G8B8"
+                    ))
+                })?,
+        }
     };
 
     let (kind, layer_count) = if caps2 & DDSCAPS2_CUBEMAP_ALL_FACES == DDSCAPS2_CUBEMAP_ALL_FACES {
@@ -263,20 +383,33 @@ pub fn read(file: &[u8]) -> Result<DdsImage<'_>> {
         )));
     }
 
-    let mut size = 0usize;
-    for mip in 0..mips as usize {
-        let w = (width as usize >> mip).max(1);
-        let h = (height as usize >> mip).max(1);
-        size += format.surface_size(w, h).expect("known format");
-    }
-    size *= layer_count;
-    let data = io::slice(file, PREFIX_SIZE, size).map_err(|_| {
-        Error::malformed(
-            "DDS",
-            PREFIX_SIZE,
-            "pixel data shorter than the header implies",
-        )
+    let levels: Vec<(usize, usize, usize)> = (0..mips as usize)
+        .map(|mip| {
+            let w = (width as usize >> mip).max(1);
+            let h = (height as usize >> mip).max(1);
+            let size = match stored {
+                Stored::Bytes { bytes, .. } => w * h * bytes,
+                _ => format.surface_size(w, h).expect("known format"),
+            };
+            (w, h, size)
+        })
+        .collect();
+    let size = levels.iter().map(|l| l.2).sum::<usize>() * layer_count;
+    let data = io::slice(file, prefix, size).map_err(|_| {
+        Error::malformed("DDS", prefix, "pixel data shorter than the header implies")
     })?;
+    let data = if stored == Stored::As {
+        Cow::Borrowed(data)
+    } else {
+        let mut out = Vec::new();
+        let mut rest = data;
+        for &(w, h, size) in levels.iter().cycle().take(levels.len() * layer_count) {
+            let (surface, next) = rest.split_at(size);
+            out.extend(convert(stored, w, h, surface)?);
+            rest = next;
+        }
+        Cow::Owned(out)
+    };
     Ok(DdsImage {
         format,
         kind,
@@ -395,5 +528,65 @@ mod tests {
         slices[24..28].copy_from_slice(&u32::MAX.to_le_bytes());
         slices[112..116].copy_from_slice(&DDSCAPS2_VOLUME.to_le_bytes());
         assert!(read(&slices).is_err());
+    }
+
+    /// A03-20: files of tools that no longer write the old header.
+    #[test]
+    fn reads_the_layouts_of_other_tools() {
+        let flat = |four_cc: &[u8; 4], bits: u32, masks: [u32; 4], data: &[u8]| {
+            let (mut file, _) = roundtrip(&header("DXT1c", 4, 4, 1, None));
+            file.truncate(PREFIX_SIZE);
+            let flags = if four_cc == &[0; 4] {
+                DDPF_RGB
+            } else {
+                DDPF_FOURCC
+            };
+            file[80..84].copy_from_slice(&flags.to_le_bytes());
+            file[84..88].copy_from_slice(four_cc);
+            for (i, v) in [bits].into_iter().chain(masks).enumerate() {
+                file[88 + 4 * i..92 + 4 * i].copy_from_slice(&v.to_le_bytes());
+            }
+            file.extend_from_slice(data);
+            file
+        };
+        // X8R8G8B8 and R8G8B8: opaque.
+        let masks = [0xFF_0000, 0xFF00, 0xFF, 0];
+        let image = flat(&[0; 4], 32, masks, &[3, 2, 1, 0].repeat(16));
+        let image = read(&image).unwrap();
+        assert_eq!(
+            (&image.format, &image.data[..4]),
+            (&Format::Rgba8, &[3, 2, 1, 255][..])
+        );
+        let image = flat(&[0; 4], 24, masks, &[3, 2, 1].repeat(16));
+        assert_eq!(rgba(&image).unwrap().2[..4], [1, 2, 3, 255]);
+        // DX10: BC3 as it is, R8G8B8A8 with the channels in place.
+        let dx10 = |number: u32, data: &[u8]| {
+            let mut extra = Vec::new();
+            for v in [number, 3, 0, 1, 0] {
+                extra.extend_from_slice(&u32::to_le_bytes(v));
+            }
+            extra.extend_from_slice(data);
+            flat(b"DX10", 0, [0; 4], &extra)
+        };
+        let block: Vec<u8> = (0..16).collect();
+        let file = dx10(77, &block);
+        let image = read(&file).unwrap();
+        assert_eq!(
+            (&image.format, &image.data[..]),
+            (&Format::Dxt5, &block[..])
+        );
+        assert_eq!(
+            rgba(&dx10(28, &[1, 2, 3, 4].repeat(16))).unwrap().2[..4],
+            [1, 2, 3, 4]
+        );
+        let error = read(&dx10(98, &block)).unwrap_err().to_string();
+        assert!(error.contains("BC1"), "{error}");
+        // BC5: x 255, y 128.
+        let mut normal = [0u8; 16];
+        (normal[0], normal[8]) = (255, 128);
+        let file = flat(b"ATI2", 0, [0; 4], &normal);
+        assert_eq!(read(&file).unwrap().format, Format::Dxt5Nm);
+        let pixel = &rgba(&file).unwrap().2[..4];
+        assert!(pixel[0] > 250 && pixel[1].abs_diff(128) < 5, "{pixel:?}");
     }
 }

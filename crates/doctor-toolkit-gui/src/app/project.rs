@@ -6,7 +6,7 @@
 //! everything that workspace holds, the resources it adds and the streams
 //! it creates too.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
@@ -14,6 +14,7 @@ use doctor_toolkit::navigation::unpack;
 use doctor_toolkit::project::config::BuildSettings;
 use doctor_toolkit::project::{
     self, BuildOptions, CreateOptions, EntryState, EntryStatus, Kind, Project, ProjectStatus,
+    PullOptions,
 };
 use doctor_toolkit::workspace::ResourceKey;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
@@ -21,6 +22,7 @@ use egui::{Color32, RichText};
 
 use super::BrowserApp;
 use super::dock::{DockOp, Pane};
+use super::document::same_folder;
 use super::shell::Level;
 
 /// The files are checked for changes this often while the browser is shown.
@@ -64,7 +66,9 @@ fn state_color(state: &EntryState) -> Color32 {
         EntryState::Built => Color32::from_rgb(80, 170, 90),
         EntryState::Modified => Color32::from_rgb(220, 160, 40),
         EntryState::OutOfSync => Color32::from_rgb(90, 140, 230),
-        EntryState::Missing(_) | EntryState::ViewChanged => Color32::from_rgb(220, 70, 70),
+        EntryState::Missing(_) | EntryState::ViewChanged | EntryState::Conflict => {
+            Color32::from_rgb(220, 70, 70)
+        }
         EntryState::Removed => Color32::from_rgb(220, 120, 40),
     }
 }
@@ -75,6 +79,7 @@ fn state_text(state: &EntryState) -> &'static str {
         EntryState::Built => tr("project.state_built"),
         EntryState::Modified => tr("project.state_modified"),
         EntryState::OutOfSync => tr("project.state_out_of_sync"),
+        EntryState::Conflict => tr("project.state_conflict"),
         EntryState::Missing(_) => tr("project.state_missing"),
         EntryState::ViewChanged => tr("project.state_view_changed"),
         EntryState::Removed => tr("project.state_removed"),
@@ -152,6 +157,58 @@ impl BrowserApp {
                 trf("project.cannot_open", &[("error", &error)]),
             ),
         }
+    }
+
+    /// The Project tab shows the open project; however it was opened, its
+    /// game and its workspace are there by now.
+    pub(super) fn project_follow(&mut self) {
+        if let Some(root) = self.document.as_ref().map(|d| d.root.clone()) {
+            self.project_open(root);
+        }
+    }
+
+    /// The project in `root` was closed: the Project tab lets it go too.
+    pub(super) fn project_forget(&mut self, root: &Path) {
+        if self.project.dir().as_deref() == Some(root) {
+            self.project = ProjectPanel::default();
+        }
+    }
+
+    /// Why the project of the Project tab cannot work with the workspace the
+    /// editor has open; `None` when it can. A project with a workspace of
+    /// its own is built into that one only, the others into the workspace of
+    /// their game, unless another project is open.
+    fn project_elsewhere(&self) -> Option<String> {
+        let project = self.project.project.as_ref()?;
+        let name = &project.config.project.name;
+        let game = self.game.as_ref()?;
+        if let Some(path) = project.game_path()
+            && path.is_dir()
+            && !same_folder(&path, game.root())
+        {
+            return Some(trf(
+                "project.of_other_game",
+                &[("name", name), ("game", &path.display())],
+            ));
+        }
+        let here = match (project.workspace_dir(), self.workspace_dir()) {
+            (Some(own), Some(open)) => same_folder(&own, &open),
+            (Some(_), None) => false,
+            (None, _) => self
+                .document
+                .as_ref()
+                .is_none_or(|d| !d.own_workspace || same_folder(&d.root, project.root())),
+        };
+        (!here).then(|| trf("project.not_open", &[("name", name)]))
+    }
+
+    /// Says why, when the project cannot work with the open workspace.
+    fn project_refused(&mut self) -> bool {
+        let Some(reason) = self.project_elsewhere() else {
+            return false;
+        };
+        self.notify(Level::Error, reason);
+        true
     }
 
     fn project_new(&mut self, dir: PathBuf) {
@@ -268,7 +325,14 @@ impl BrowserApp {
     }
 
     pub(super) fn project_build(&mut self, force: bool) {
-        if !self.project_reload() {
+        self.project_build_with(BuildOptions {
+            force,
+            ..BuildOptions::default()
+        });
+    }
+
+    fn project_build_with(&mut self, options: BuildOptions) {
+        if self.project_refused() || !self.project_reload() {
             return;
         }
         let (Some(game), Some(project)) = (self.game.clone(), self.project.project.clone()) else {
@@ -277,19 +341,12 @@ impl BrowserApp {
         let started = Instant::now();
         let result = self.workspace_mut().and_then(|ws| {
             project
-                .build(
-                    &game,
-                    ws,
-                    &BuildOptions {
-                        force,
-                        ..BuildOptions::default()
-                    },
-                )
+                .build(&game, ws, &options)
                 .map_err(|e| e.to_string())
         });
         match result {
             Ok(report) => {
-                for error in &report.errors {
+                for error in report.errors.iter().chain(&report.conflicts) {
                     self.notify(Level::Error, error.clone());
                 }
                 for warning in &report.warnings {
@@ -302,7 +359,7 @@ impl BrowserApp {
                     "project.built",
                     &[
                         ("built", &report.built.len()),
-                        ("failed", &report.errors.len()),
+                        ("failed", &(report.errors.len() + report.conflicts.len())),
                         (
                             "seconds",
                             &format!("{:.2}", started.elapsed().as_secs_f64()),
@@ -310,7 +367,7 @@ impl BrowserApp {
                     ],
                 );
                 self.notify(
-                    if report.errors.is_empty() {
+                    if report.errors.is_empty() && report.conflicts.is_empty() {
                         Level::Info
                     } else {
                         Level::Warning
@@ -341,6 +398,9 @@ impl BrowserApp {
     /// (`Project::export_workspace`, as `project sources`). Returns how
     /// many entries were written, taken from the workspace or removed.
     pub(super) fn project_sources(&mut self) -> Option<usize> {
+        if self.project_refused() {
+            return None;
+        }
         let (Some(game), Some(mut project)) = (self.game.clone(), self.project.project.clone())
         else {
             self.notify(Level::Error, tr("project.sources_no_project").to_owned());
@@ -392,17 +452,42 @@ impl BrowserApp {
     /// follows edits made elsewhere (`Project::pull`, as `project pull` and
     /// the MCP tool `project_pull`). Returns how many entries were written.
     pub(super) fn project_pull(&mut self) -> Option<usize> {
+        self.project_pull_with(PullOptions::default())
+    }
+
+    fn project_pull_with(&mut self, options: PullOptions) -> Option<usize> {
+        if self.project_refused() {
+            return None;
+        }
         let (Some(game), Some(mut project)) = (self.game.clone(), self.project.project.clone())
         else {
             self.notify(Level::Error, tr("project.pull_no_project").to_owned());
             return None;
         };
-        let result = self
-            .workspace_mut()
-            .and_then(|ws| project.pull(&game, ws, &[]).map_err(|e| e.to_string()));
+        let result = self.workspace_mut().and_then(|ws| {
+            project
+                .pull_with(&game, ws, &options)
+                .map_err(|e| e.to_string())
+        });
         self.project.checked = None;
         match result {
-            Ok(ids) => {
+            Ok(report) => {
+                // What is left as it was, with the reason; the rest is written.
+                let left: Vec<&String> = report.errors.iter().chain(&report.conflicts).collect();
+                for error in &left {
+                    self.notify(
+                        Level::Error,
+                        trf("project.cannot_pull", &[("error", *error)]),
+                    );
+                }
+                for note in &report.notes {
+                    self.notes.push(Level::Info, note);
+                }
+                let failed = !left.is_empty();
+                let ids: Vec<String> = report.pulled.into_iter().chain(report.removed).collect();
+                if failed && ids.is_empty() {
+                    return None;
+                }
                 let line = if ids.is_empty() {
                     tr("project.pull_nothing").to_owned()
                 } else {
@@ -427,6 +512,9 @@ impl BrowserApp {
     }
 
     fn project_mod(&mut self) {
+        if self.project_refused() {
+            return;
+        }
         let Some(project) = self.project.project.clone() else {
             return;
         };
@@ -444,6 +532,17 @@ impl BrowserApp {
         };
         // With the game at hand the mod is as it is installed: the mods of
         // the project's base are its dependencies, their data its originals.
+        // The mod is what the workspace has: files not built are not in it.
+        if let Ok(left) = project.unbuilt(ws)
+            && !left.is_empty()
+        {
+            let text = trf(
+                "project.mod_unbuilt",
+                &[("count", &left.len()), ("list", &project::listed(&left))],
+            );
+            self.notify(Level::Error, text);
+            return;
+        }
         let built = match self.disk_game() {
             Some(game) => project.build_mod_on(&game, ws, &out, None),
             None => project.build_mod(ws, &out, None),
@@ -503,6 +602,7 @@ impl BrowserApp {
         if self.project.project.is_some() && self.project.stale(self.project_ws_mark()) {
             self.project_refresh();
         }
+        let elsewhere = self.project_elsewhere();
         ui.horizontal_wrapped(|ui| {
             if ui
                 .button(tr("project.open"))
@@ -514,7 +614,8 @@ impl BrowserApp {
             {
                 self.project_open(dir);
             }
-            let has = self.project.project.is_some();
+            // Another project than the open one is looked at, not worked with.
+            let has = self.project.project.is_some() && elsewhere.is_none();
             let to_build = self
                 .project
                 .status
@@ -564,6 +665,7 @@ impl BrowserApp {
             {
                 self.project_mod();
             }
+            let has = self.project.project.is_some();
             if ui
                 .add_enabled(has, egui::Button::new(tr("project.refresh")))
                 .clicked()
@@ -580,6 +682,16 @@ impl BrowserApp {
         if self.project.project.is_none() {
             self.project_new_form(ui);
             return;
+        }
+        if let Some(reason) = elsewhere {
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(Color32::from_rgb(220, 160, 40), reason);
+                if ui.button(tr("cmd.project_open_this")).clicked()
+                    && let Some(dir) = self.project.dir()
+                {
+                    self.open_document(dir, ui.ctx());
+                }
+            });
         }
         ui.separator();
         let Some(project) = self.project.project.clone() else {
@@ -607,9 +719,11 @@ impl BrowserApp {
                 EntryState::Modified,
                 EntryState::Built,
                 EntryState::OutOfSync,
+                EntryState::Conflict,
                 EntryState::Removed,
             ] {
-                if state == EntryState::Removed && status.count(&state) == 0 {
+                let rare = matches!(state, EntryState::Removed | EntryState::Conflict);
+                if rare && status.count(&state) == 0 {
                     continue;
                 }
                 ui.label(
@@ -824,6 +938,34 @@ impl BrowserApp {
             }
         }
         let main = project.root().join(dir).join(&entry.files[0]);
+        // Edited in the workspace since the last build: a build and a pull
+        // leave it alone until one of the sides is chosen here.
+        let edited = state.state == EntryState::OutOfSync && state.workspace_edited;
+        if state.state == EntryState::Conflict || edited {
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .button(tr("project.take_file"))
+                    .on_hover_text(tr("project.take_file_hint"))
+                    .clicked()
+                {
+                    self.project_build_with(BuildOptions {
+                        only: vec![id.clone()],
+                        take_files: true,
+                        ..BuildOptions::default()
+                    });
+                }
+                if ui
+                    .button(tr("project.take_workspace"))
+                    .on_hover_text(tr("project.take_workspace_hint"))
+                    .clicked()
+                {
+                    self.project_pull_with(PullOptions {
+                        only: vec![id.clone()],
+                        take_workspace: true,
+                    });
+                }
+            });
+        }
         ui.horizontal_wrapped(|ui| {
             if entry.kind != Kind::View
                 && ui
@@ -940,6 +1082,30 @@ mod tests {
         assert!(pulled >= 1, "{pulled}");
         assert!(files(&dir.join("project")).contains("Pulled"));
         assert_eq!(app.project_pull(), Some(0), "in sync again");
+        // Changed on both sides: nothing is taken until one side is chosen.
+        let project = app.project.project.clone().unwrap();
+        let id = {
+            let mut entries = project.entries();
+            entries.next().unwrap().0
+        };
+        let path = project.root().join(&id);
+        let source = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, source.replacen("Pulled", "Of the file", 1)).unwrap();
+        assert!(app.edit_strings_everywhere(&[StringEdit {
+            hash: table.hashes[0],
+            text: "Of the editor".into(),
+            language: None,
+        }]));
+        assert_eq!(app.project_pull(), None);
+        app.project_build(false);
+        assert!(files(&dir.join("project")).contains("Of the file"));
+        let taken = app.project_pull_with(PullOptions {
+            only: vec![id],
+            take_workspace: true,
+        });
+        assert_eq!(taken, Some(1));
+        let text = files(&dir.join("project"));
+        assert!(text.contains("Of the editor") && !text.contains("Of the file"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

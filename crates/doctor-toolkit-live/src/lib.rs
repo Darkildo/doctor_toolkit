@@ -37,6 +37,8 @@
 //! - [`crash`]: the crash module `doctor_crash.asi` — its files, the
 //!   places it hooks, the table of named addresses and the report
 //!   (stage 99);
+//! - [`settings_file`]: reading a settings file as the player's editor saved
+//!   it;
 //! - [`platform`]: the platform module `doctor_platform.asi` — new classes,
 //!   Lua functions and hooks of native mods, and the registry of every
 //!   place the modules patch (stage 80).
@@ -57,6 +59,7 @@ pub mod profile;
 pub mod proto;
 pub mod render;
 pub mod resources;
+pub mod settings_file;
 pub mod state;
 mod wire;
 pub mod world;

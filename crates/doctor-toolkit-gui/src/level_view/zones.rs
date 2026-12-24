@@ -167,8 +167,8 @@ impl LevelView {
                             "meshes",
                             &trn("count.meshes", self.failed.len() as u64, &[]),
                         ),
-                        ("first", &format!("{:08x}", self.failed[0].0)),
-                        ("error", &self.failed[0].1),
+                        ("first", &format!("{:08x}", self.failed[0].id)),
+                        ("error", &self.failed[0].error),
                     ],
                 ))
                 .color(Color32::from_rgb(230, 120, 80))

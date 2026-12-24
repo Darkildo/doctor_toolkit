@@ -4,10 +4,16 @@
 //! checked against the kind and bounds of each parameter; the summary is a
 //! diff; everything is recorded as one operation.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
 
+use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::resource::simgroup::{SimGroup, Value};
-use doctor_toolkit::tunables::{self, CATEGORIES, Change, Found, NewValues, Reading, Tunable};
+use doctor_toolkit::tunables::{
+    self, CATEGORIES, Change, DiffLine, Found, NewValues, Reading, Tunable,
+};
 use doctor_toolkit::workspace::ResourceKey;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, RichText};
@@ -157,9 +163,51 @@ pub(crate) struct Params {
     pub readings: HashMap<String, Result<Reading, String>>,
     pub chosen: Vec<Entry>,
     pub finder: Finder,
+    /// The difference shown last: working it out reads the game's streams,
+    /// too much for every frame.
+    diff: RefCell<Option<Diff>>,
+}
+
+/// What the chosen values change, and what it was worked out from.
+struct Diff {
+    changes: Vec<Change>,
+    game: Arc<GameInstance>,
+    /// Where the history of the workspace was.
+    place: (usize, u64),
+    lines: Rc<Result<Vec<DiffLine>, String>>,
 }
 
 impl Params {
+    /// What the chosen values change; worked out again when they, the game
+    /// or the workspace changed.
+    pub(super) fn diff(
+        &self,
+        app: &BrowserApp,
+    ) -> Result<Rc<Result<Vec<DiffLine>, String>>, String> {
+        let changes = self.changes()?;
+        let game = app.game.as_ref().ok_or(tr("edits.no_game"))?;
+        let place = app.history_place();
+        let mut known = self.diff.borrow_mut();
+        if let Some(diff) = &*known
+            && diff.place == place
+            && Arc::ptr_eq(&diff.game, game)
+            && diff.changes == changes
+        {
+            return Ok(diff.lines.clone());
+        }
+        let lines = tunables::plan(game, app.workspace.as_ref(), &changes)
+            .map(|(_, lines)| lines)
+            .map_err(|e| e.to_string());
+        let lines = Rc::new(lines);
+        *known = Some(Diff {
+            changes,
+            game: game.clone(),
+            place,
+            lines: lines.clone(),
+        });
+        Ok(lines)
+    }
+
     pub fn new(app: &mut BrowserApp, start: &Start) -> Self {
         let mut params = Self {
             category: Some(CATEGORIES[0]),
@@ -170,6 +218,7 @@ impl Params {
                 stream: "gf2/globals_global".into(),
                 ..Default::default()
             },
+            diff: RefCell::default(),
         };
         params.read_all(app);
         // From a SimGroup: look for attributes in its stream.
@@ -632,27 +681,18 @@ impl Task for Params {
         if step == 0 {
             return Ok(());
         }
-        let changes = self.changes()?;
-        let game = app.game.as_ref().ok_or(tr("edits.no_game"))?;
-        let (_, diff) =
-            tunables::plan(game, app.workspace.as_ref(), &changes).map_err(|e| e.to_string())?;
-        if diff.is_empty() {
+        if self.diff(app)?.as_ref().as_ref()?.is_empty() {
             return Err(tr("wizard.params.need_change").to_owned());
         }
         Ok(())
     }
 
     fn summary(&self, app: &BrowserApp) -> Vec<String> {
-        let Some(game) = &app.game else {
+        if app.game.is_none() {
             return Vec::new();
-        };
-        let diff = self
-            .changes()
-            .and_then(|c| {
-                tunables::plan(game, app.workspace.as_ref(), &c).map_err(|e| e.to_string())
-            })
-            .map(|(_, diff)| diff);
-        match diff {
+        }
+        let diff = self.diff(app).unwrap_or_else(|error| Rc::new(Err(error)));
+        match diff.as_ref() {
             Ok(diff) => {
                 let mut out = vec![trn("wizard.params.summary_n", diff.len() as u64, &[])];
                 for d in diff.iter().take(60) {
@@ -669,7 +709,7 @@ impl Task for Params {
                 }
                 out
             }
-            Err(error) => vec![error],
+            Err(error) => vec![error.clone()],
         }
     }
 

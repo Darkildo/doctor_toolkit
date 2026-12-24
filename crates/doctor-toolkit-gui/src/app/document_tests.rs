@@ -758,3 +758,282 @@ fn stale_edits_are_told_in_the_bar_and_rebased() {
     app.close_document(&ctx);
     assert!(!app.base_bar_shown());
 }
+
+/// GUI-04: Undo, Redo, History and Revert write the workspace too: not
+/// while another program has it.
+#[test]
+fn a_locked_workspace_keeps_its_history() {
+    let at = folders("locked");
+    let (_ctx, mut first) = open(&at.game);
+    first.zone_action(new_zone()).unwrap();
+    let (_ctx, mut second) = open(&at.game);
+    assert!(first.ws_lock.is_some());
+    assert!(second.ws_lock.is_none());
+    let head = || {
+        let disk = Workspace::open(Workspace::default_dir(&at.game)).unwrap();
+        disk.head()
+    };
+    second.undo();
+    assert_eq!(head(), 1);
+    assert!(second.preset_error().is_some(), "{}", second.status);
+    second.go_to_history(0);
+    second.revert_all();
+    assert_eq!(head(), 1);
+    // Free again: the second editor takes the lock and undoes.
+    drop(first);
+    second.undo();
+    assert_eq!(head(), 0);
+}
+
+/// GUI-10: the Project tab shows the open project also when its game was
+/// opened for it, and lets it go when it is closed.
+#[test]
+fn the_project_tab_follows_the_document() {
+    let at = folders("tab-start");
+    {
+        let (ctx, mut first) = open(&at.game);
+        first.new_document(&at.project, false, &ctx).unwrap();
+    }
+    let (ctx, mut app) = editor();
+    app.open_document(at.project.clone(), &ctx);
+    let started = Instant::now();
+    while app.job.is_some() {
+        assert!(started.elapsed() < Duration::from_secs(30));
+        app.handle_results(&ctx);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(app.project_root(), Some(at.project.clone()));
+    assert_eq!(app.project_tab_root_for_test(), app.project_root());
+    app.close_document(&ctx);
+    assert_eq!(app.project_tab_root_for_test(), None);
+}
+
+/// GUI-01: a project looked at in the Project tab is not built into the
+/// workspace of the open one, nor is that one taken into its files.
+#[test]
+fn the_project_tab_works_with_the_open_project_only() {
+    let at = folders("tab-other");
+    let (ctx, mut app) = open(&at.game);
+    app.new_document(&at.project, false, &ctx).unwrap();
+    app.zone_action(new_zone()).unwrap();
+    app.project_sources().unwrap();
+    let second = at.base.join("Second");
+    app.new_document(&second, false, &ctx).unwrap();
+    assert!(!shows_zone(&app));
+    let files = snapshot(&at.project);
+    app.project_open(at.project.clone());
+    app.project_build(true);
+    assert!(app.status.contains("Yard Mod"), "{}", app.status);
+    assert!(!Workspace::exists(&second.join("workspace")));
+    assert_eq!(app.project_pull(), None);
+    assert_eq!(app.project_sources(), None);
+    assert!(snapshot(&at.project) == files, "its files are as they were");
+    // Opened, it works again.
+    app.open_document(at.project.clone(), &ctx);
+    app.project_build(false);
+    assert!(shows_zone(&app));
+}
+
+/// GUI-03, A09-05: Pack records in the workspace the editor works with.
+#[test]
+fn pack_records_in_the_open_project() {
+    use doctor_toolkit::navigation::unpack;
+    let at = folders("pack");
+    let (ctx, mut app) = open(&at.game);
+    app.new_document(&at.project, false, &ctx).unwrap();
+    let game = app.game.clone().unwrap();
+    let stream = game.find_stream(mini::LEVEL).unwrap();
+    let dir = at.base.join("unpacked");
+    unpack::unpack(
+        &game,
+        None,
+        &vec![(stream, vec![mini::STRINGS])],
+        &dir,
+        Default::default(),
+        &|_, _| {},
+        &false.into(),
+    )
+    .unwrap();
+    let manifest = unpack::Manifest::read(&dir).unwrap();
+    let file = manifest
+        .files
+        .iter()
+        .find(|f| f.kind == unpack::FileKind::Strings)
+        .unwrap();
+    let path = dir.join(&file.path);
+    let data = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, data.replace("World", "Moon")).unwrap();
+    app.pack_folder(dir, &ctx);
+    let started = Instant::now();
+    while app.job.is_some() {
+        assert!(started.elapsed() < Duration::from_secs(30));
+        app.handle_results(&ctx);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!Workspace::exists(&Workspace::default_dir(&at.game)));
+    assert_eq!(app.workspace.as_ref().unwrap().head(), 1, "{}", app.status);
+    app.undo();
+    assert!(app.workspace.as_ref().unwrap().is_empty());
+}
+
+/// GUI-09: Back after the streams of a project are gone.
+#[test]
+fn back_leads_past_the_streams_of_a_closed_project() {
+    use doctor_toolkit::zone_ops::NewGroupParams;
+    let at = folders("back");
+    let (ctx, mut app) = open(&at.game);
+    app.new_document(&at.project, false, &ctx).unwrap();
+    app.zone_action(new_zone()).unwrap();
+    app.zone_action(ZoneAction::AddGroup(NewGroupParams {
+        stream: ZONE.into(),
+        ..Default::default()
+    }))
+    .unwrap();
+    let at_stream = |app: &BrowserApp, name: &str, resource| Location {
+        stream: app.game.as_ref().unwrap().find_stream(name).unwrap(),
+        resource,
+    };
+    for loc in [
+        at_stream(&app, mini::TEXT, 0),
+        at_stream(&app, ZONE, 0),
+        at_stream(&app, mini::LEVEL, mini::STRINGS),
+    ] {
+        app.nav.visit(loc);
+        app.open_location(loc);
+        app.apply_dock_ops();
+    }
+    app.close_document(&ctx);
+    assert!(!shows_zone(&app));
+    app.run(Command::Back, &ctx);
+    app.apply_dock_ops();
+    let text = at_stream(&app, mini::TEXT, 0);
+    assert_eq!(app.details.as_ref().map(|d| d.loc), Some(text));
+}
+
+/// GUI-05: in direct mode a failed edit writes nothing, not even edits
+/// made before it.
+#[test]
+fn a_failed_import_writes_nothing_into_the_game() {
+    let at = folders("direct");
+    let (_ctx, mut app) = open(&at.game);
+    app.zone_action(new_zone()).unwrap();
+    let path = at.game.join("gf2/town/doctor.str");
+    app.direct = true;
+    let stream = app.game.as_ref().unwrap().find_stream(mini::LEVEL).unwrap();
+    let pair = doctor_toolkit::resource::texture::TexturePair { header: 0, data: 1 };
+    app.import_texture(stream, pair, &at.base.join("missing.png"));
+    assert!(app.preset_error().is_some());
+    assert!(!path.exists());
+    // An edit that is recorded is written, with the ones before it.
+    app.add_string(
+        Location {
+            stream,
+            resource: mini::STRINGS,
+        },
+        "doctor_new".into(),
+        "New".into(),
+        false,
+    );
+    assert!(path.exists(), "{}", app.status);
+}
+
+/// GUI-02: a file open in another program stays with its project.
+#[test]
+fn an_external_save_stays_with_its_project() {
+    use doctor_toolkit::external::{EditLink, Format, Target};
+    let at = folders("external");
+    let (ctx, mut app) = open(&at.game);
+    app.new_document(&at.project, false, &ctx).unwrap();
+    let link = |app: &BrowserApp| {
+        let game = app.game.clone().unwrap();
+        let stream = game.find_stream(mini::LEVEL).unwrap();
+        let target = Target::at(&game, stream, mini::STRINGS, Some(Format::Json)).unwrap();
+        let dir = at.base.join("editing");
+        let ws = app.workspace.as_ref();
+        let mut link = EditLink::create(&game, ws, target, &dir, None, None).unwrap();
+        link.set_quiet(Duration::ZERO);
+        link
+    };
+    let first = link(&app);
+    let path = first.path().to_owned();
+    let data = std::fs::read_to_string(&path).unwrap();
+    assert!(data.contains("World"));
+    app.external.attach_for_test(first);
+    // Saved and not noticed yet: recorded before the project is left.
+    std::fs::write(&path, data.replace("World", "In time")).unwrap();
+    app.new_document(&at.base.join("Second"), false, &ctx)
+        .unwrap();
+    let first = Workspace::open(at.project.join("workspace")).unwrap();
+    assert_eq!(first.head(), 1);
+    // Saved later: not recorded in the other project.
+    std::fs::write(&path, data.replace("World", "From old project")).unwrap();
+    app.poll_external(&ctx);
+    assert!(app.workspace.as_ref().is_none_or(Workspace::is_empty));
+}
+
+/// GUI-19: a save made while the workspace is busy is imported when it is
+/// free, without saving the file again.
+#[test]
+fn an_external_save_waits_for_a_busy_workspace() {
+    use doctor_toolkit::external::{EditLink, Format, Target};
+    let at = folders("external-busy");
+    let (ctx, mut app) = open(&at.game);
+    let game = app.game.clone().unwrap();
+    let stream = game.find_stream(mini::LEVEL).unwrap();
+    let target = Target::at(&game, stream, mini::STRINGS, Some(Format::Json)).unwrap();
+    let dir = at.base.join("editing");
+    let mut link = EditLink::create(&game, None, target, &dir, None, None).unwrap();
+    link.set_quiet(Duration::ZERO);
+    let path = link.path().to_owned();
+    app.external.attach_for_test(link);
+    let lock =
+        doctor_toolkit::workspace::WorkspaceLock::acquire(&app.workspace_dir().unwrap(), "other")
+            .unwrap();
+    let data = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, data.replace("World", "Kept")).unwrap();
+    app.poll_external(&ctx);
+    app.poll_external(&ctx);
+    assert!(app.workspace.as_ref().is_none_or(Workspace::is_empty));
+    drop(lock);
+    app.poll_external(&ctx);
+    assert_eq!(app.workspace.as_ref().unwrap().head(), 1, "{}", app.status);
+}
+
+/// GUI-11: a jump in the History panel tells about stale edits as Undo does.
+#[test]
+fn a_history_jump_checks_the_base_of_the_edits() {
+    use doctor_toolkit::mods::ModManager;
+    use doctor_toolkit::resource::lh2::StringTable;
+    let at = folders("history-stale");
+    let place = (mini::LEVEL, mini::STRINGS);
+    let change_base = |version, word| {
+        install_mod(&at, "city", version, place, word);
+        let game = GameInstance::open(&at.game).unwrap();
+        ModManager::open(&game)
+            .unwrap()
+            .apply(&game, Default::default())
+            .unwrap();
+    };
+    change_base("1.0", "City");
+    let (ctx, mut app) = open(&at.game);
+    app.new_document(&at.project, false, &ctx).unwrap();
+    app.run(Command::ProjectBaseRecord, &ctx);
+    let game = app.disk_game().unwrap();
+    let level = game.find_stream(mini::LEVEL).unwrap();
+    let ws = app.workspace_mut().unwrap();
+    let mut table =
+        StringTable::parse(&ws.current_data(&game, level, mini::STRINGS).unwrap()).unwrap();
+    table.strings[0][1] = "Mine".to_owned();
+    ws.set_string_table(&game, level, mini::STRINGS, &table)
+        .unwrap();
+    let head = ws.head();
+    app.after_edit(None);
+    change_base("1.1", "Town");
+    app.check_base();
+    assert_eq!(app.base.stale.len(), 1);
+    app.run(Command::ProjectRebase, &ctx);
+    assert!(app.base.stale.is_empty());
+    app.go_to_history(head);
+    assert_eq!(app.workspace.as_ref().unwrap().head(), head);
+    assert_eq!(app.base.stale.len(), 1);
+}

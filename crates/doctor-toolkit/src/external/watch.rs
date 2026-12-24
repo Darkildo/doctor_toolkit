@@ -70,8 +70,9 @@ pub fn digest(bytes: &[u8]) -> [u8; 32] {
 /// events and stamps and reads the file when asked.
 #[derive(Debug, Clone)]
 pub struct ChangeDetector {
-    /// Digest of the content exported or imported last.
-    known: [u8; 32],
+    /// Digest of the content exported or imported last; `None` when the
+    /// last save could not be imported ([`Self::forget`]).
+    known: Option<[u8; 32]>,
     /// When the last change was noticed; `None` when there is nothing to check.
     dirty_since: Option<Instant>,
     /// When the file was first found missing since it was last seen.
@@ -84,7 +85,7 @@ impl ChangeDetector {
     /// A detector for a file that now holds `content`, with stamp `stamp`.
     pub fn new(content: &[u8], stamp: Option<Stamp>) -> Self {
         Self {
-            known: digest(content),
+            known: Some(digest(content)),
             dirty_since: None,
             missing_since: None,
             stamp,
@@ -136,7 +137,7 @@ impl ChangeDetector {
         };
         self.missing_since = None;
         self.dirty_since = None;
-        let hash = digest(&content);
+        let hash = Some(digest(&content));
         if hash == self.known {
             return Ok(Poll::Unchanged);
         }
@@ -144,9 +145,15 @@ impl ChangeDetector {
         Ok(Poll::Changed(content))
     }
 
+    /// The save [`Poll::Changed`] gave was not imported: the next save counts
+    /// even with the same content.
+    pub fn forget(&mut self) {
+        self.known = None;
+    }
+
     /// The file now holds `content` (written by the link itself).
     pub fn reset(&mut self, content: &[u8], stamp: Option<Stamp>) {
-        self.known = digest(content);
+        self.known = Some(digest(content));
         self.stamp = stamp;
         self.dirty_since = None;
         self.missing_since = None;

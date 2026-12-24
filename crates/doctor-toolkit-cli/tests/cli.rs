@@ -1112,6 +1112,11 @@ fn a_new_zone_is_seen_by_the_level_commands_before_apply() {
         "1",
     ]);
     assert!(second.contains("with 1 object"), "{second}");
+    // The logic commands see the new stream too (A04-04).
+    let object = run_ok(&["simgroup-set", zone, "5", "0", "--position", "41,0,40"]);
+    assert!(object.contains("position"), "{object}");
+    let graph = run_ok(&["logic-graph", &format!("stream:{zone}"), "--all"]);
+    assert!(graph.contains("2 SimGroup(s)"), "{graph}");
     let refs = run_ok(&["check-refs", zone]);
     assert!(refs.contains("unresolved reference"), "{refs}");
     assert!(!root.join("gf2/town/doctor.str").exists());

@@ -328,6 +328,16 @@ fn edit_shot(
     })
 }
 
+/// Says that a key at `t` was set past the end of the shot.
+fn note_late(seq: &SeqMaster, t: f32, done: &mut Vec<String>) {
+    if let Some(over) = edit::past_end(seq, t) {
+        done.push(format!(
+            "warning: {t:.3} s is {over:.3} s past the end of the shot, which the game never \
+             reaches"
+        ));
+    }
+}
+
 fn key_word(edit: KeyEdit) -> &'static str {
     match edit {
         KeyEdit::Replaced => "changed the key",
@@ -447,6 +457,7 @@ impl CameraEdit {
                 "nothing to change: give `position`, `rotation`, `offset`, `turn` or a lens",
             );
         }
+        note_late(seq, t, done);
         Ok(format!("Key of the camera at {t:.2} s ({name})"))
     }
 }
@@ -572,6 +583,7 @@ impl ActorEdit {
                 if position.is_some() || rotation.is_some() {
                     let what = edit::set_actor(seq, guid, t, position, rotation)?;
                     done.push(format!("{} of {name} at {t:.3} s", key_word(what)));
+                    note_late(seq, t, done);
                 }
             }
         }
@@ -735,6 +747,9 @@ pub struct SubtitleDone {
     /// Size of the sound file: all of it is the change (see [`retime`]).
     pub file_bytes: usize,
     pub note: String,
+    /// The line is shown past the end of the sound.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
 }
 
 /// The sound `snu` with line `p.line` of `track`'s subtitle table retimed;
@@ -794,6 +809,14 @@ pub fn retime(
         duration_ms as f32 / 1000.0
     );
     let file_bytes = data.len();
+    let end = u64::from(start_ms) + u64::from(duration_ms);
+    let warning = (end > u64::from(track.duration_ms)).then(|| {
+        format!(
+            "the line ends at {:.3} s, the sound at {:.3} s",
+            end as f64 / 1000.0,
+            f64::from(track.duration_ms) / 1000.0
+        )
+    });
     ws.set_file(game, &key, data, &label)?;
     Ok(SubtitleDone {
         label,
@@ -803,6 +826,7 @@ pub fn retime(
         duration_ms,
         file_bytes,
         note: WHOLE_SOUND_NOTE.to_owned(),
+        warning,
     })
 }
 

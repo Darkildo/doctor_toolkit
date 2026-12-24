@@ -68,6 +68,48 @@ fn strings(words: [&str; 2]) -> Vec<u8> {
 
 // ------------------------------------------------------------------ manifest
 
+/// Part of a workspace takes the sounds of its own operations: an operation
+/// of the same name is another one (W18).
+#[test]
+fn a_part_of_the_workspace_takes_the_sounds_recorded_with_it() {
+    let dir = tempfile::tempdir().unwrap();
+    crate::testing::write_game(dir.path()).unwrap();
+    crate::testing::write_sound(dir.path()).unwrap();
+    let game = GameInstance::open(dir.path()).unwrap();
+    let mut ws = Workspace::create(dir.path().join("ws"), &game).unwrap();
+    let text = game.find_stream(crate::testing::TEXT).unwrap();
+    let table = crate::testing::sample_table(["Bonjour", "No"]);
+    let line = FileKey::archive_entry("audiostreams\\new\\line.exa.snu");
+    let theme = FileKey::archive_entry(crate::testing::MUSIC_ENTRY);
+    ws.change_resources_and_new_files(
+        &game,
+        "Edit",
+        &[(text, vec![edit(0, table.to_bytes().unwrap())])],
+        vec![(line.clone(), b"a new line".to_vec())],
+    )
+    .unwrap();
+    ws.set_file(&game, &theme, b"another theme".to_vec(), "Edit")
+        .unwrap();
+    let info = ModInfo {
+        id: "part".into(),
+        name: "Part".into(),
+        version: "1.0".into(),
+        ..Default::default()
+    };
+    let files = |keys: Option<&[ResourceKey]>| {
+        let built = mod_from_workspace(&ws, &info, keys).unwrap();
+        built
+            .manifest
+            .files
+            .iter()
+            .map(|f| f.key.clone())
+            .collect::<Vec<_>>()
+    };
+    let keys: Vec<ResourceKey> = ws.changes().map(|c| c.key.clone()).collect();
+    assert_eq!(files(Some(&keys)), [line]);
+    assert_eq!(files(None).len(), 2);
+}
+
 #[test]
 fn ids_and_names() {
     for good in ["a", "my-mod_2", "0x"] {
@@ -3495,4 +3537,392 @@ fn two_programs_change_the_mods_without_losing_each_others_changes() {
     let mut none = ModManager::open(&other).unwrap();
     assert!(none.set_enabled("a", true).is_err());
     assert!(!other_dir.path().join("_doctor_toolkit").exists());
+}
+
+// ------------------------------------------- failures in the middle of a change
+
+/// R01: what is in the place of a new mod and is not in the registry is
+/// nobody's to delete.
+#[test]
+fn a_folder_the_registry_does_not_know_is_never_touched() {
+    let (_dir, game) = fake_game();
+    let temp = tempfile::tempdir().unwrap();
+    let mut mods = ModManager::open(&game).unwrap();
+    let theirs = mods.dir().join("a");
+    fs::create_dir_all(&theirs).unwrap();
+    fs::write(theirs.join("notes.txt"), "mine").unwrap();
+    let path = build_mod(&game, temp.path(), "a", vec![(MESH, mesh(1))]);
+    let error = mods
+        .install_file(&game, &path, true)
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("left alone") && error.contains("install the mod again"),
+        "{error}"
+    );
+    assert_eq!(fs::read(theirs.join("notes.txt")).unwrap(), b"mine");
+    assert!(mods.mods().is_empty());
+    assert_eq!(hidden(&mods), Vec::<String>::new());
+    // Out of the way, the mod installs.
+    fs::rename(&theirs, temp.path().join("moved")).unwrap();
+    mods.install_file(&game, &path, true).unwrap();
+    assert!(mods.get("a").unwrap().problem.is_none());
+}
+
+/// The names in the mod manager's folder that start with a dot.
+fn hidden(mods: &ModManager) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(mods.dir())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.starts_with('.'))
+        .collect();
+    names.sort();
+    names
+}
+
+/// R01, R07: the version an update replaces is there until the registry is
+/// written, and comes back when that fails.
+#[test]
+fn a_failed_update_keeps_the_version_before() {
+    let (_dir, game) = fake_game();
+    let temp = tempfile::tempdir().unwrap();
+    let mut mods = ModManager::open(&game).unwrap();
+    let one = build_mod(&game, temp.path(), "a", vec![(MESH, mesh(1))]);
+    mods.install_file(&game, &one, true).unwrap();
+    let before = mods.get("a").unwrap().manifest.clone();
+    // The registry cannot be written.
+    let blocker = crate::atomic::refuse_writes(&mods.dir().join("registry.json"));
+    let other = tempfile::tempdir().unwrap();
+    let two = build_mod(&game, other.path(), "a", vec![(MESH, mesh(2))]);
+    assert!(mods.install_file(&game, &two, true).is_err());
+    let fresh = build_mod(&game, other.path(), "b", vec![(MESH, mesh(3))]);
+    assert!(mods.install_file(&game, &fresh, true).is_err());
+    assert!(!mods.dir().join("b").exists());
+    // Neither does a change in memory outlive its failure.
+    assert!(mods.set_enabled("a", false).is_err());
+    assert!(mods.uninstall("a").is_err());
+    let removed = mods.remove_undoable("a");
+    assert!(removed.is_err());
+    drop(blocker);
+    for mods in [&mods, &ModManager::open(&game).unwrap()] {
+        assert_eq!(order(mods), pairs(&[("a", true)]));
+        let a = mods.get("a").unwrap();
+        assert!(a.problem.is_none(), "{:?}", a.problem);
+        assert_eq!(a.manifest, before);
+        assert_eq!(hidden(mods), Vec::<String>::new());
+    }
+    mods.install_file(&game, &two, true).unwrap();
+    assert_ne!(mods.get("a").unwrap().manifest, before);
+}
+
+/// A02-10: a program that stops between the two renames of an update leaves
+/// the only copy of the mod aside.
+#[test]
+fn an_interrupted_update_gives_the_mod_back() {
+    let (_dir, game) = fake_game();
+    let temp = tempfile::tempdir().unwrap();
+    let mut mods = ModManager::open(&game).unwrap();
+    let path = build_mod(&game, temp.path(), "my-mod", vec![(MESH, mesh(1))]);
+    mods.install_file(&game, &path, true).unwrap();
+    let other = build_mod(&game, temp.path(), "b", vec![(MESH, mesh(2))]);
+    let dir = mods.dir().to_path_buf();
+    fs::rename(dir.join("my-mod"), dir.join(".old-my-mod-4242")).unwrap();
+    fs::create_dir(dir.join(".staging-4242")).unwrap();
+    // A manager open since before finds it with its next change…
+    mods.install_file(&game, &other, true).unwrap();
+    assert!(mods.get("my-mod").unwrap().problem.is_none());
+    assert_eq!(hidden(&mods), Vec::<String>::new());
+    // …a new one at once.
+    fs::rename(dir.join("my-mod"), dir.join(".old-my-mod-4242")).unwrap();
+    let mut mods = ModManager::open(&game).unwrap();
+    assert!(mods.get("my-mod").unwrap().problem.is_none());
+    // Stopped after the registry: the old version is the leftover.
+    fs::create_dir(dir.join(".old-my-mod-4242")).unwrap();
+    // Not of an installed mod: only put back, never deleted.
+    fs::create_dir(dir.join(".old-gone-7")).unwrap();
+    fs::write(dir.join(".old-gone-7/file"), "x").unwrap();
+    mods.set_enabled("b", false).unwrap();
+    assert_eq!(hidden(&mods), Vec::<String>::new());
+    assert!(dir.join("gone/file").is_file());
+}
+
+/// R02: what one window can still bring back is not a leftover for another.
+#[test]
+fn files_kept_for_an_undo_outlive_another_manager() {
+    let (_dir, game) = fake_game();
+    let temp = tempfile::tempdir().unwrap();
+    let mut mods = ModManager::open(&game).unwrap();
+    for id in ["a", "b"] {
+        let path = build_mod(&game, temp.path(), id, vec![(MESH, mesh(1))]);
+        mods.install_file(&game, &path, true).unwrap();
+    }
+    let removed = mods.remove_undoable("a").unwrap();
+    let mut other = ModManager::open(&game).unwrap();
+    assert_eq!(other.purge_removed().unwrap(), 0);
+    // An installation cleans up too, and leaves them as well.
+    let path = build_mod(&game, temp.path(), "c", vec![(MESH, mesh(1))]);
+    other.install_file(&game, &path, true).unwrap();
+    mods.restore_removed(&removed).unwrap();
+    assert!(mods.get("a").unwrap().problem.is_none());
+    assert_eq!(hidden(&mods), Vec::<String>::new());
+    // The undo is given up (or its program was killed): a leftover.
+    drop(removed);
+    drop(mods.remove_undoable("a").unwrap());
+    assert_eq!(hidden(&mods).len(), 2);
+    assert_eq!(other.purge_removed().unwrap(), 1);
+    assert_eq!(hidden(&mods), Vec::<String>::new());
+    // Left by a version without the marks: kept for a day.
+    let nanos = |ago: u64| {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        (now - std::time::Duration::from_secs(ago)).as_nanos()
+    };
+    let young = mods.dir().join(format!(".removed-x-y-1-{}", nanos(60)));
+    let old = mods.dir().join(format!(".removed-x-y-1-{}", nanos(90_000)));
+    fs::create_dir(&young).unwrap();
+    fs::create_dir(&old).unwrap();
+    assert_eq!(mods.purge_removed().unwrap(), 1);
+    assert!(young.is_dir() && !old.exists());
+}
+
+/// R12: an undo that could not be made can be made later.
+#[test]
+fn a_failed_undo_of_a_removal_can_be_repeated() {
+    let (_dir, game) = fake_game();
+    let temp = tempfile::tempdir().unwrap();
+    let mut mods = ModManager::open(&game).unwrap();
+    let path = build_mod(&game, temp.path(), "a", vec![(MESH, mesh(1))]);
+    mods.install_file(&game, &path, true).unwrap();
+    let removed = mods.remove_undoable("a").unwrap();
+    let blocker = crate::atomic::refuse_writes(&mods.dir().join("registry.json"));
+    assert!(mods.restore_removed(&removed).is_err());
+    assert!(mods.get("a").is_none());
+    drop(blocker);
+    mods.restore_removed(&removed).unwrap();
+    assert!(mods.get("a").unwrap().problem.is_none());
+}
+
+/// R06: a mod could be called as the lock file. Its folder then stood in
+/// the place of the lock, and nothing could be changed any more.
+#[test]
+fn a_mod_called_as_the_lock_file_does_not_block_the_others() {
+    assert_eq!(id_from_name("Lock"), "lock-mod");
+    validate_id_form("lock").unwrap();
+    let error = validate_id("lock").unwrap_err().to_string();
+    assert!(error.contains("lock-mod"), "{error}");
+    let (_dir, game) = fake_game();
+    let temp = tempfile::tempdir().unwrap();
+    let mut mods = ModManager::open(&game).unwrap();
+    for id in ["a", "b"] {
+        let path = build_mod(&game, temp.path(), id, vec![(MESH, mesh(1))]);
+        mods.install_file(&game, &path, true).unwrap();
+    }
+    // As 1.4.1 left it.
+    let dir = mods.dir().to_path_buf();
+    fs::remove_file(dir.join("lock")).unwrap();
+    fs::rename(dir.join("a"), dir.join("lock")).unwrap();
+    for file in ["registry.json", "lock/mod.json"] {
+        let text = fs::read_to_string(dir.join(file)).unwrap();
+        fs::write(
+            dir.join(file),
+            text.replace("\"id\": \"a\"", "\"id\": \"lock\""),
+        )
+        .unwrap();
+    }
+    let mut mods = ModManager::open(&game).unwrap();
+    let problem = mods.get("lock").unwrap().problem.clone().unwrap();
+    assert!(problem.contains("cannot have the id `lock`"), "{problem}");
+    mods.set_enabled("b", false).unwrap();
+    assert!(dir.join("lock").is_file());
+    assert!(mods.get("lock").unwrap().dir().join("mod.json").is_file());
+    // It can be removed, brought back and uninstalled.
+    let removed = mods.remove_undoable("lock").unwrap();
+    mods.restore_removed(&removed).unwrap();
+    assert!(mods.get("lock").unwrap().dir().join("mod.json").is_file());
+    mods.uninstall("lock").unwrap();
+    assert_eq!(order(&mods), pairs(&[("b", false)]));
+    assert_eq!(hidden(&mods), Vec::<String>::new());
+}
+
+/// R08: an undo takes back its own change, not what others did since.
+#[test]
+fn an_undo_leaves_the_changes_of_others() {
+    let (_dir, game) = fake_game();
+    let temp = tempfile::tempdir().unwrap();
+    let mut mods = ModManager::open(&game).unwrap();
+    let mod_of = |id: &str| build_mod(&game, temp.path(), id, vec![(MESH, mesh(1))]);
+    for id in ["a", "b", "c"] {
+        mods.install_file(&game, &mod_of(id), true).unwrap();
+    }
+    let mut other = ModManager::open(&game).unwrap();
+    // Installed elsewhere before the change this manager makes.
+    other.install_file(&game, &mod_of("d"), true).unwrap();
+    let (_, change) = mods.rearranging(|m| m.set_enabled("a", false)).unwrap();
+    // …and after it: another mod, another switch, one of ours gone.
+    other.install_file(&game, &mod_of("e"), true).unwrap();
+    other.set_enabled("b", false).unwrap();
+    other.uninstall("c").unwrap();
+    assert!(mods.undo_arrangement(&change).unwrap());
+    let now = [("a", true), ("b", false), ("d", true), ("e", true)];
+    assert_eq!(order(&mods), pairs(&now));
+
+    // A move goes back among the mods it knew; a new one keeps its place.
+    let (_, change) = mods.rearranging(|m| m.move_mod("a", 3)).unwrap();
+    assert_eq!(ids(&mods), ["b", "d", "e", "a"]);
+    other.install_file(&game, &mod_of("f"), true).unwrap();
+    other.move_mod("f", 0).unwrap();
+    assert!(mods.undo_arrangement(&change).unwrap());
+    assert_eq!(ids(&mods), ["f", "a", "b", "d", "e"]);
+
+    // Somebody else ordered them since: that order stays, and it is said.
+    let (_, change) = mods.rearranging(|m| m.move_mod("e", 0)).unwrap();
+    other.move_mod("d", 1).unwrap();
+    let theirs: Vec<String> = ids(&other).iter().map(|s| (*s).to_owned()).collect();
+    assert!(!mods.undo_arrangement(&change).unwrap());
+    assert_eq!(ids(&mods), theirs);
+}
+
+/// A02-08: two mods with one file of the archives.
+#[test]
+fn mods_with_the_same_file_of_the_archives_are_told() {
+    let (dir, _) = fake_game();
+    let archive = crate::container::big::build_archive(&[(
+        "audiostreams\\a\\one.exa.snu".into(),
+        vec![1; 50],
+    )])
+    .unwrap();
+    fs::write(dir.path().join("GODFATH0.viv"), archive).unwrap();
+    let game = GameInstance::open(dir.path()).unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let mut mods = ModManager::open(&game).unwrap();
+    let file = FileKey::archive_entry("audiostreams\\new\\same.exa.snu");
+    for (id, byte) in [("a", 1u8), ("b", 2), ("c", 2)] {
+        let mut ws = Workspace::create(temp.path().join(format!("ws-{id}")), &game).unwrap();
+        ws.change_resources_and_new_files(&game, "f", &[], vec![(file.clone(), vec![byte; 400])])
+            .unwrap();
+        let out = temp.path().join(format!("{id}.zip"));
+        build_from_workspace(&ws, &info(id), None, None, &out).unwrap();
+        mods.install_file(&game, &out, true).unwrap();
+    }
+    let clash = |same_data, ids: &[&str]| Clash::File {
+        key: file.clone(),
+        mods: ids.iter().map(|s| (*s).to_owned()).collect(),
+        same_data,
+    };
+    let clashes = mods.clashes(true);
+    assert_eq!(clashes, [clash(false, &["a", "b", "c"])]);
+    assert!(!clashes[0].is_fatal());
+    assert!(
+        clashes[0].describe().contains("the file of c is used"),
+        "{}",
+        clashes[0].describe()
+    );
+    mods.set_enabled("a", false).unwrap();
+    assert_eq!(mods.clashes(true), [clash(true, &["b", "c"])]);
+    mods.set_enabled("b", false).unwrap();
+    assert!(mods.clashes(true).is_empty());
+    mods.apply(&game, ModApplyOptions::default()).unwrap();
+}
+
+/// A02-09: the names of old patches are in no named encoding, and an id has
+/// Latin letters only.
+#[test]
+fn vpat_patches_with_russian_names_are_told_apart() {
+    let (_dir, game) = fake_game();
+    let temp = tempfile::tempdir().unwrap();
+    let mut mods = ModManager::open(&game).unwrap();
+    let cp1251 = |text: &str| -> Vec<u8> {
+        text.chars()
+            .map(|c| match u32::from(c) {
+                n @ 0x410..=0x44F => (n - 0x410 + 0xC0) as u8,
+                n => n as u8,
+            })
+            .collect()
+    };
+    // `write_vpat` takes a name of ASCII: the bytes are put in its place.
+    let patch = |file: &str, name: &[u8], byte: u8| {
+        let path = temp.path().join(file);
+        write_vpat(
+            &path,
+            "NAME",
+            &[(
+                "gf2\\level.str",
+                vec![vpat_resource(&game, MESH, mesh(byte))],
+            )],
+        );
+        let data = fs::read(&path).unwrap();
+        let at = data.windows(5).position(|w| w == b"NAME\0").unwrap();
+        fs::write(&path, [&data[..at], name, &data[at + 4..]].concat()).unwrap();
+        path
+    };
+    let mut installed = Vec::new();
+    for (file, name) in [
+        ("a.vpat", cp1251("Оружие")),
+        ("b.vpat", cp1251("Машины")),
+        ("c.vpat", "Одежда".as_bytes().to_vec()),
+        ("d.vpat", b"M\xFCller 2".to_vec()),
+        ("e.vpat", b"Plain Name".to_vec()),
+    ] {
+        let report = mods
+            .install_file(&game, &patch(file, &name, 1), true)
+            .unwrap();
+        assert_eq!(report.replaced_version, None, "{file}");
+        validate_id(&report.id).unwrap();
+        installed.push(report.name);
+        if file == "e.vpat" {
+            assert_eq!(report.id, "plain-name");
+        }
+    }
+    assert_eq!(
+        installed,
+        ["Оружие", "Машины", "Одежда", "Müller 2", "Plain Name"]
+    );
+    // The same patch again updates itself.
+    let again = mods
+        .install_file(&game, &patch("a2.vpat", &cp1251("Оружие"), 2), true)
+        .unwrap();
+    assert!(again.replaced_version.is_some());
+    assert_eq!(mods.mods().len(), 5);
+
+    // …also the one installed by 1.4.1, as `mod` under the misread name.
+    mods.uninstall(&again.id).unwrap();
+    let path = build_mod(&game, temp.path(), "mod", vec![(MESH, mesh(1))]);
+    mods.install_file(&game, &path, true).unwrap();
+    let json = mods.dir().join("mod/mod.json");
+    let mut manifest = mods.get("mod").unwrap().manifest.clone();
+    manifest.name = cp1251("Оружие").iter().map(|&b| b as char).collect();
+    manifest.converted_from = Some("vpat".into());
+    fs::write(&json, manifest.to_json().unwrap()).unwrap();
+    let mut mods = ModManager::open(&game).unwrap();
+    let other = mods
+        .install_file(&game, &patch("b2.vpat", &cp1251("Машины"), 2), true)
+        .unwrap();
+    assert_ne!(other.id, "mod");
+    let report = mods
+        .install_file(&game, &patch("a3.vpat", &cp1251("Оружие"), 2), true)
+        .unwrap();
+    assert_eq!(report.id, "mod");
+    assert_eq!(mods.get("mod").unwrap().manifest.name, "Оружие");
+}
+
+/// A02-21: files and modules count towards the size of a mod too.
+#[test]
+fn the_size_of_a_mod_counts_everything_it_carries() {
+    let (_dir, game) = fake_game();
+    let mut manifest = manifest_for(&game, b"data");
+    manifest.format_version = NATIVE_VERSION;
+    let hash = |i: u64| Blob::of(&i.to_le_bytes()).sha256;
+    manifest.files = (0..=MAX_TOTAL_SIZE / MAX_PAYLOAD_SIZE)
+        .map(|i| ModFile {
+            key: FileKey::archive_entry(&format!("audiostreams\\new\\{i}.exa.snu")),
+            payload: Blob {
+                sha256: hash(i),
+                size: MAX_PAYLOAD_SIZE,
+            },
+            label: String::new(),
+        })
+        .collect();
+    let error = manifest.validate().unwrap_err().to_string();
+    assert!(error.contains("add up to"), "{error}");
 }

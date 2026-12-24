@@ -1,7 +1,6 @@
 //! `dialogues`, `dialogue`, `dialogue-export`, `dialogue-import` and
 //! `subtitle`: face-to-face dialogues and the subtitles of speech.
 
-use std::io::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
@@ -15,14 +14,6 @@ use doctor_toolkit::resource::speech;
 use doctor_toolkit::workspace::Workspace;
 
 use crate::workspace_cmd::{self, EditMode};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 fn catalog(game: &GameInstance) -> Result<Catalog> {
     let catalog = Catalog::build(game, &|done, total| {

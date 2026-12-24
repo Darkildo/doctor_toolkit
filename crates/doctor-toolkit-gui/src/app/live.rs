@@ -1479,7 +1479,10 @@ impl BrowserApp {
         let ws = match self.workspace_mut() {
             Ok(ws) => ws,
             Err(error) => {
-                self.status = trf("level.cannot_open_workspace", &[("error", &error)]);
+                self.notify(
+                    Level::Error,
+                    trf("level.cannot_open_workspace", &[("error", &error)]),
+                );
                 return;
             }
         };

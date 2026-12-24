@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use doctor_sdk::abi::{self, FilterFn, Message, MessageFn};
 use doctor_toolkit_live::platform::addr;
 
+use crate::slots::Slots;
 use crate::win::{self, read};
 
 /// Whether the table of messages exists yet.
@@ -243,10 +244,18 @@ unsafe extern "thiscall" fn listener_on(this: *mut Listener) {
 
 static mut LISTENER_VTABLE: [u32; 4] = [0; 4];
 
-struct Listeners(Vec<*mut Listener>);
+/// The listeners by their places. The memory of one is never freed: a
+/// listener of a subscription that ended takes the next one.
+struct Listeners {
+    slots: Slots,
+    at: Vec<*mut Listener>,
+}
 // SAFETY: used on the main thread of the game; the lock only guards the list.
 unsafe impl Send for Listeners {}
-static LISTENERS: Mutex<Listeners> = Mutex::new(Listeners(Vec::new()));
+static LISTENERS: Mutex<Listeners> = Mutex::new(Listeners {
+    slots: Slots::new(),
+    at: Vec::new(),
+});
 
 /// Fills the method table of the listeners. Once.
 pub fn prepare() {
@@ -273,10 +282,10 @@ pub fn subscribe_function(msg: u32, priority: u32, function: MessageFn, user: *m
     let Ok(mut list) = LISTENERS.lock() else {
         return abi::ERR_ENGINE;
     };
-    if list.0.len() >= 4096 {
+    let Some((place, id)) = list.slots.take() else {
         return abi::ERR_FULL;
-    }
-    let listener = Box::into_raw(Box::new(Listener {
+    };
+    let new = Listener {
         vtable: &raw const LISTENER_VTABLE,
         flags: 1,
         subscriptions: 0,
@@ -284,9 +293,25 @@ pub fn subscribe_function(msg: u32, priority: u32, function: MessageFn, user: *m
         function,
         user,
         live: true,
-    }));
-    list.0.push(listener);
-    let id = list.0.len() as i32;
+    };
+    let listener = match list.at.get(place) {
+        Some(&old) => {
+            // SAFETY: a listener whose subscription ended before this frame;
+            // `subscriptions` stays what the engine left there.
+            unsafe {
+                *old = Listener {
+                    subscriptions: (*old).subscriptions,
+                    ..new
+                };
+            }
+            old
+        }
+        None => {
+            let listener = Box::into_raw(Box::new(new));
+            list.at.push(listener);
+            listener
+        }
+    };
     drop(list);
     // SAFETY: a listener of the engine's layout that is never freed.
     unsafe {
@@ -299,22 +324,30 @@ pub fn subscribe_function(msg: u32, priority: u32, function: MessageFn, user: *m
 /// Ends a subscription made by [`subscribe_function`].
 pub fn unsubscribe_function(id: i32) -> i32 {
     let listener = match LISTENERS.lock() {
-        Ok(list) if id >= 1 => list.0.get(id as usize - 1).copied(),
-        _ => None,
+        Ok(mut list) => list
+            .slots
+            .end(id)
+            .and_then(|place| list.at.get(place).copied()),
+        Err(_) => return abi::ERR_ENGINE,
     };
     let Some(listener) = listener else {
         return abi::ERR_ARGUMENT;
     };
     // SAFETY: made by `subscribe_function`.
     unsafe {
-        if !(*listener).live {
-            return abi::ERR_ARGUMENT;
-        }
         (*listener).live = false;
         unsubscribe(listener as u32, &raw mut (*listener).variable);
         release(&raw mut (*listener).variable);
     }
     abi::OK
+}
+
+/// Between two frames, on the main thread: no message is being delivered, so
+/// the listeners whose subscriptions have ended may be used again.
+pub fn settle() {
+    if let Ok(mut list) = LISTENERS.lock() {
+        list.slots.settle();
+    }
 }
 
 // --- The filter --------------------------------------------------------------------

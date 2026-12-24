@@ -28,6 +28,10 @@ fuzz_target!(|data: &[u8]| {
         }
         let bytes = bank.to_bytes();
         let again = SoundBank::parse(&bytes).expect("an edited bank parses");
-        assert_eq!(again.to_bytes(), bytes, "writing an edited bank is not stable");
+        assert_eq!(
+            again.to_bytes(),
+            bytes,
+            "writing an edited bank is not stable"
+        );
     }
 });

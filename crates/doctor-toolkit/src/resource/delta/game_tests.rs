@@ -1094,3 +1094,34 @@ fn grid_delta_applies_to_a_changed_base() {
     );
     assert!(apply_resource(type_id, hand.as_bytes(), &base).is_err());
 }
+
+/// Setting the spawn flags changes the byte of the object record too
+/// (A04-08): the delta is still the one attribute.
+#[test]
+fn spawn_flags_are_a_set_operation() {
+    let (type_id, base) = yard();
+    let class = crate::hash::sdbm(b"base");
+    let base = edit(&base, |group| {
+        group
+            .push_object(0x1234, guid(8), &[(class, 1), (0x1234, 2)])
+            .unwrap();
+    });
+    for value in [Some(Value::Int(0)), Some(Value::Int(5)), None] {
+        let mine = edit(&base, |group| {
+            let one = group.objects.iter().position(|o| o.guid == guid(8));
+            group
+                .set_class_attr(one.unwrap(), class, 0, value.clone())
+                .unwrap();
+        });
+        assert_ne!(mine, base, "{value:?}");
+        let Delta::SimGroup(delta) = exact_delta(type_id, &base, &mine) else {
+            panic!("not a SimGroup delta");
+        };
+        assert!(
+            matches!(&delta.ops[..], [Op::Set { attribute, .. }]
+                if (attribute.class, attribute.index) == (class, 0)),
+            "{:?}",
+            delta.ops
+        );
+    }
+}

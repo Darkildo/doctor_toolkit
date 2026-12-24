@@ -16,6 +16,54 @@ fn config(token: &str, writes: bool) -> Config {
     }
 }
 
+/// A late answer is not taken for the answer to the next question (A07-05).
+#[test]
+fn after_a_timeout_nothing_answers_an_older_question() {
+    let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let endpoint = Endpoint {
+        port: listener.local_addr().unwrap().port(),
+        token: String::new(),
+    };
+    let module = std::thread::spawn(move || {
+        let mut stream = listener.accept().unwrap().0;
+        let mut answered = 0;
+        while let Ok((header, _)) = read_frame(&mut stream) {
+            let reply = if answered == 0 {
+                Response::Hello(Hello {
+                    protocol: PROTOCOL_VERSION,
+                    module: "slow".into(),
+                    edition_ok: true,
+                    edition: String::new(),
+                    writes: true,
+                })
+            } else {
+                std::thread::sleep(Duration::from_millis(400));
+                Response::Peek(vec![answered])
+            };
+            answered += 1;
+            if stream
+                .write_all(&reply.to_frame_of(header.version, header.kind, header.id))
+                .is_err()
+            {
+                break;
+            }
+        }
+        answered
+    });
+    let mut c = Client::connect(&endpoint, "test", T).unwrap();
+    c.set_timeout(Duration::from_millis(100));
+    let e = c.lua("return 1").unwrap_err();
+    assert!(matches!(&e, LinkError::Io(_)), "{e}");
+    assert!(e.to_string().contains("may still have carried"), "{e}");
+    // The late answer is on its way.
+    std::thread::sleep(Duration::from_millis(500));
+    c.set_timeout(T);
+    let e = c.peek(0x1_0000, 1).unwrap_err();
+    assert!(matches!(&e, LinkError::Io(_)), "{e}");
+    assert!(e.to_string().contains("connect again"), "{e}");
+    assert_eq!(module.join().unwrap(), 2, "the second was not sent");
+}
+
 #[test]
 fn reads_through_the_client() {
     let game = FakeGame::start(config("secret", true)).unwrap();
@@ -188,6 +236,94 @@ fn restore_keeps_the_players_files() {
     // Not ours: refused.
     std::fs::write(root.join("scripts/doctor_live.asi"), "other").unwrap();
     assert!(ModuleInstall::write(root, b"MZ", &config("", false)).is_err());
+}
+
+/// A configuration (and a log) without the module is the player's: it is
+/// saved for the launch and comes back, also after a crash (R03).
+#[test]
+fn a_configuration_of_the_player_comes_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let cfg = root.join("scripts/doctor_live.cfg");
+    let log = root.join("scripts/doctor_live.log");
+    std::fs::create_dir(root.join("scripts")).unwrap();
+    let theirs = || {
+        (
+            std::fs::read_to_string(&cfg).unwrap(),
+            std::fs::read_to_string(&log).unwrap(),
+        )
+    };
+    std::fs::write(&cfg, "port=1").unwrap();
+    std::fs::write(&log, "their log").unwrap();
+    let before = theirs();
+    let install = ModuleInstall::write(root, b"MZ", &config("tok", false)).unwrap();
+    assert_eq!(Endpoint::of_game(root).token, "tok");
+    std::fs::write(&log, "our log").unwrap();
+    assert!(install.restore().unwrap());
+    assert_eq!(theirs(), before);
+    assert_eq!(
+        std::fs::read_to_string(root.join(LAST_LOG)).unwrap(),
+        "our log"
+    );
+
+    // The toolkit died while the game ran; the next launch cleans up, also
+    // when it stopped between two steps.
+    std::mem::forget(ModuleInstall::write(root, b"MZ", &config("tok", false)).unwrap());
+    assert!(restore_stale(root).unwrap());
+    assert_eq!(theirs(), before);
+    let state = root.join("_doctor_toolkit/live");
+    std::fs::write(state.join("doctor_live.cfg.original"), "port=1").unwrap();
+    restore_stale(root).unwrap();
+    assert_eq!(theirs(), before);
+    assert!(!restore_stale(root).unwrap(), "nothing left to do");
+
+    // Changed while the game ran: the change stays, the earlier one is kept.
+    let install = ModuleInstall::write(root, b"MZ", &config("tok", false)).unwrap();
+    std::fs::write(&cfg, "port=2").unwrap();
+    install.restore().unwrap();
+    assert_eq!(std::fs::read_to_string(&cfg).unwrap(), "port=2");
+    assert_eq!(
+        std::fs::read_to_string(state.join("doctor_live.cfg.kept")).unwrap(),
+        "port=1"
+    );
+    assert!(!root.join("scripts/doctor_live.asi").exists());
+}
+
+/// One file that cannot be taken away does not keep the others, and is
+/// taken away by the next try.
+#[test]
+fn a_file_that_stays_does_not_keep_the_others() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let asi = root.join("scripts/doctor_live.asi");
+    let install = ModuleInstall::write(root, b"MZ", &config("", false)).unwrap();
+    // In the place of the module something that cannot be read as a file.
+    std::fs::remove_file(&asi).unwrap();
+    std::fs::create_dir(&asi).unwrap();
+    assert!(install.restore().is_err());
+    assert!(!root.join("scripts/doctor_live.cfg").exists());
+    std::fs::remove_dir(&asi).unwrap();
+    std::fs::write(&asi, b"MZ").unwrap();
+    assert!(restore_stale(root).unwrap());
+    assert!(!root.join("scripts").exists());
+}
+
+/// An installation of 1.4.1 left by a crash is taken away as before.
+#[test]
+fn an_installation_of_an_older_version_is_taken_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let state = root.join("_doctor_toolkit/live");
+    for d in [root.join("scripts"), state.clone()] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    for (name, data) in [("doctor_live.asi", "MZ"), ("doctor_live.cfg", "port=5")] {
+        std::fs::write(root.join("scripts").join(name), data).unwrap();
+        std::fs::write(state.join(format!("{name}.written")), data).unwrap();
+    }
+    std::fs::write(state.join("scripts.made"), "").unwrap();
+    assert!(restore_stale(root).unwrap());
+    assert!(!root.join("scripts").exists());
 }
 
 #[test]

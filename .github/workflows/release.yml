@@ -1,9 +1,12 @@
 name: Release
 
 # Packages for a release tag `v<version>` (the version of Cargo.toml):
-# Windows x86_64 only (tools/package.sh), and the in-game modules (Windows
-# files, built by MinGW in the Linux job from the archive of
-# tools/release.sh, which itself is not released). They are put on a draft
+# Windows x86_64 only (tools/package.sh) with the Python module and the
+# Blender add-on, the in-game modules (Windows files, built by MinGW in the
+# Linux job from the archive of tools/release.sh, which itself is not
+# released), the mod of the developer menu and the SDK of native mods
+# (tools/package-sdk.sh). All checks of ci.yml pass on the same commit first.
+# They are put on a draft
 # release; run the workflow by hand to build them without one.
 
 on:
@@ -23,8 +26,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   linux:
-    name: In-game modules
+    name: In-game modules, SDK
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -47,23 +56,30 @@ jobs:
           python3 -m pip install --target "$RUNNER_TEMP/zig" ziglang
           echo "$RUNNER_TEMP/zig/ziglang" >> "$GITHUB_PATH"
           cargo install cargo-zigbuild --locked
-      # Every push to main has passed the tests (ci.yml); the package is
-      # built from the same commit.
       - run: tools/release.sh
+      - name: The SDK of native mods
+        run: tools/package-sdk.sh
       - name: The in-game modules as files of their own
         run: |
           for module in doctor_live.asi doctor_render.asi doctor_crash.asi doctor_platform.asi doctor_cheats.asi doctor_loader.dll; do
             tar -xzOf dist/doctor_toolkit-*-linux-x86_64.tar.gz --wildcards "*/$module" > "dist/$module"
             (cd dist && sha256sum "$module" > "$module.sha256")
           done
+          # release.sh only warns when it cannot make the mod.
+          ls dist/doctor-cheats-*.zip dist/doctor_toolkit-sdk-*.zip
       - uses: actions/upload-artifact@v7
         with:
           name: modules
+          if-no-files-found: error
           path: |
             dist/*.asi
             dist/*.asi.sha256
             dist/*.dll
             dist/*.dll.sha256
+            dist/doctor-cheats-*.zip
+            dist/doctor-cheats-*.zip.sha256
+            dist/doctor_toolkit-sdk-*.zip
+            dist/doctor_toolkit-sdk-*.zip.sha256
 
   windows:
     name: Windows x86_64 package
@@ -72,10 +88,20 @@ jobs:
       run:
         shell: bash
     steps:
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.97.1
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      - run: python -m pip install "maturin>=1.9.4,<2"
       - run: tools/package.sh
+      - name: The wheel is importable, the add-on has it inside
+        run: |
+          python -m pip install --no-index dist/doctor_toolkit-*.whl
+          cd "$RUNNER_TEMP" && python -c "import doctor_toolkit"
+          python -m zipfile -l "$GITHUB_WORKSPACE"/dist/doctor_toolkit_blender-*.zip | grep win_amd64.whl
       - uses: actions/upload-artifact@v7
         with:
           name: windows-x86_64
@@ -83,7 +109,7 @@ jobs:
 
   publish:
     name: Draft release
-    needs: [linux, windows]
+    needs: [checks, linux, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     steps:
@@ -98,4 +124,4 @@ jobs:
           ls -l dist
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft \
             --title "doctor_toolkit $GITHUB_REF_NAME" \
-            --notes "Packages for Windows x86_64, Open Mod Manager alone (open-mod-manager-*), and the in-game modules: live link (doctor_live.asi), graphics (doctor_render.asi), crash reports (doctor_crash.asi), the platform of native mods (doctor_platform.asi), the developer menu (doctor_cheats.asi) and the ASI loader of the mod manager (doctor_loader.dll). See README.md and docs/guide (Russian)."
+            --notes "Packages for Windows x86_64, Open Mod Manager alone (open-mod-manager-*), and the in-game modules: live link (doctor_live.asi), graphics (doctor_render.asi), crash reports (doctor_crash.asi), the platform of native mods (doctor_platform.asi), the developer menu (doctor_cheats.asi; doctor-cheats-*.zip is the same as a mod for Open Mod Manager) and the ASI loader of the mod manager (doctor_loader.dll). For Blender: doctor_toolkit_blender-*.zip; for Python: the .whl file; for authors of native mods: doctor_toolkit-sdk-*.zip. See README.md and docs/guide (Russian)."

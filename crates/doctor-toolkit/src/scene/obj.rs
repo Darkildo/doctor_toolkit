@@ -35,6 +35,33 @@ fn floats<'a>(fields: impl Iterator<Item = &'a str>) -> Vec<f32> {
     fields.map_while(|f| f.parse::<f32>().ok()).collect()
 }
 
+/// The keyword and the arguments of a line of an OBJ or MTL file. A line
+/// starting with `#` is a comment. In a name (material, object, file) `#` is
+/// a character like others; after numbers it starts a comment.
+fn statement(line: &str) -> (&str, &str) {
+    let line = line.trim();
+    if line.starts_with('#') {
+        return ("", "");
+    }
+    let (keyword, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    let rest = rest.trim();
+    let lower = keyword.to_ascii_lowercase();
+    let named = matches!(
+        lower.as_str(),
+        "o" | "g" | "usemtl" | "mtllib" | "newmtl" | "bump" | "norm" | "disp" | "decal" | "refl"
+    ) || lower.starts_with("map_");
+    if named {
+        (keyword, rest)
+    } else {
+        (keyword, rest.split('#').next().unwrap_or("").trim_end())
+    }
+}
+
+/// A name without a comment after it (`wood # oak`).
+fn uncommented(name: &str) -> &str {
+    name.find(" #").map_or(name, |at| name[..at].trim_end())
+}
+
 struct Group {
     object: String,
     name: String,
@@ -74,12 +101,10 @@ pub fn read(bytes: &[u8], files: &SideFiles, name: &str) -> Result<Scene> {
                 None => break,
             }
         }
-        let line = line.split('#').next().unwrap_or("").trim();
-        if line.is_empty() {
+        let (keyword, rest) = statement(&line);
+        if keyword.is_empty() {
             continue;
         }
-        let (keyword, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-        let rest = rest.trim();
         let mut fields = rest.split_whitespace();
         match keyword {
             "v" => {
@@ -202,6 +227,14 @@ pub fn read(bytes: &[u8], files: &SideFiles, name: &str) -> Result<Scene> {
                 current = None;
             }
             "usemtl" => {
+                // `usemtl wood # oak` of a library that has `wood`.
+                let short = uncommented(rest);
+                let rest =
+                    if !material_index.contains_key(rest) && material_index.contains_key(short) {
+                        short
+                    } else {
+                        rest
+                    };
                 let m = match material_index.get(rest) {
                     Some(&m) => m,
                     None => {
@@ -220,7 +253,9 @@ pub fn read(bytes: &[u8], files: &SideFiles, name: &str) -> Result<Scene> {
             }
             "mtllib" => {
                 // File names may contain spaces; try the whole rest first.
-                let candidates: Vec<String> = std::iter::once(rest.to_owned())
+                let candidates: Vec<String> = [rest, uncommented(rest)]
+                    .into_iter()
+                    .map(str::to_owned)
                     .chain(rest.split_whitespace().map(str::to_owned))
                     .collect();
                 let mut loaded = false;
@@ -277,7 +312,7 @@ pub fn read(bytes: &[u8], files: &SideFiles, name: &str) -> Result<Scene> {
             .warnings
             .push("OBJ has no skeleton or bone weights: the model is imported unskinned".into());
     }
-    Ok(scene)
+    scene.finite()
 }
 
 /// Splits texture options (`-bm 1 -o 0 0 0 file.png`) from the file name.
@@ -316,9 +351,7 @@ fn read_mtl(
     let text = String::from_utf8_lossy(bytes);
     let mut current: Option<usize> = None;
     for line in text.lines() {
-        let line = line.split('#').next().unwrap_or("").trim();
-        let (keyword, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-        let rest = rest.trim();
+        let (keyword, rest) = statement(line);
         if keyword == "newmtl" {
             current = Some(match index.get(rest) {
                 Some(&m) => m,
@@ -336,7 +369,14 @@ fn read_mtl(
         let Some(m) = current else { continue };
         let image = |rest: &str, warnings: &mut Vec<String>| {
             let file = map_file(rest);
-            match files.image(&file) {
+            let short = uncommented(&file);
+            match files.image(&file).or_else(|e| {
+                if short == file {
+                    Err(e)
+                } else {
+                    files.image(short)
+                }
+            }) {
                 Ok(image) => Some(image),
                 Err(e) => {
                     warnings.push(format!("texture `{file}`: {e}"));
@@ -418,7 +458,15 @@ pub fn write(scene: &Scene, stem: &str, textures: &str) -> Result<Vec<WrittenFil
         );
     }
     let _ = writeln!(obj, "mtllib {stem}.mtl");
-    let material_names: Vec<String> = unique_names(scene.materials.iter().map(|m| m.name.as_str()));
+    // `default` stands for no material.
+    let bare = scene
+        .parts
+        .iter()
+        .any(|p| p.material.is_none() && !p.geometry.triangles.is_empty());
+    let material_names = unique_names(
+        scene.materials.iter().map(|m| m.name.as_str()),
+        if bare { &["default"] } else { &[] },
+    );
     let (mut base_v, mut base_t, mut base_n) = (1usize, 1usize, 1usize);
     let mut last_object: Option<&str> = None;
     for part in &scene.parts {
@@ -544,21 +592,19 @@ pub fn write(scene: &Scene, stem: &str, textures: &str) -> Result<Vec<WrittenFil
     Ok(out)
 }
 
-/// Names made unique (and usable on one line) in order.
-pub(crate) fn unique_names<'a>(names: impl Iterator<Item = &'a str>) -> Vec<String> {
-    let mut used: HashMap<String, usize> = HashMap::new();
-    names
-        .map(|n| {
-            let base = name_of(n).replace(char::is_whitespace, "_");
-            let count = used.entry(base.clone()).or_insert(0);
-            *count += 1;
-            if *count == 1 {
-                base
-            } else {
-                format!("{base}.{}", *count - 1)
-            }
-        })
-        .collect()
+/// Names made unique (and usable on one line) in order; none of `reserved`.
+pub(crate) fn unique_names<'a>(
+    names: impl Iterator<Item = &'a str>,
+    reserved: &[&str],
+) -> Vec<String> {
+    super::unique_among(
+        names
+            .map(|n| name_of(n).replace(char::is_whitespace, "_"))
+            .collect(),
+        reserved,
+        str::to_owned,
+        |name, n| format!("{name}.{n}"),
+    )
 }
 
 #[cfg(test)]
@@ -591,5 +637,28 @@ mod tests {
         assert_eq!(map_file("-bm 0.5 -o 1 2 3 my file.png"), "my file.png");
         assert_eq!(map_file("tex.png"), "tex.png");
         assert_eq!(map_file("-clamp on a.png"), "a.png");
+    }
+
+    /// A03-16: `#` in the names of materials and files.
+    #[test]
+    fn hashes_inside_names_are_not_comments() {
+        let dir = tempfile::tempdir().unwrap();
+        let png = crate::resource::pixels::encode_png(1, 1, &[1, 2, 3, 255]).unwrap();
+        std::fs::write(dir.path().join("wood#2.png"), &png).unwrap();
+        std::fs::write(dir.path().join("plain.png"), &png).unwrap();
+        std::fs::write(
+            dir.path().join("a#1.mtl"),
+            "# library\nnewmtl wood#2\nKd 0.5 0.5 0.5 # grey\nmap_Kd wood#2.png\n\
+             newmtl plain\nmap_Kd plain.png # a comment\n",
+        )
+        .unwrap();
+        let obj = b"mtllib a#1.mtl\nv 0 0 0 # origin\nv 1 0 0\nv 1 1 0\n  # indented\n\
+            usemtl wood#2\nf 1 2 3 # face\nusemtl plain # again\nf 3 2 1\n";
+        let scene = read(obj, &SideFiles::new(Some(dir.path())), "file").unwrap();
+        assert_eq!(scene.materials.len(), 2);
+        assert_eq!(scene.materials[0].name, "wood#2");
+        assert_eq!(scene.materials[0].base_color_factor[0], 0.5);
+        assert!(scene.materials.iter().all(|m| m.base_color.is_some()));
+        assert_eq!(scene.parts[1].material, Some(1));
     }
 }

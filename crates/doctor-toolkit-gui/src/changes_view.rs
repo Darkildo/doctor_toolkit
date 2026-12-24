@@ -31,6 +31,8 @@ pub enum ChangesAction {
     Revert(Vec<ResourceKey>),
     /// Remove these file changes (streamed sounds, movies) from the workspace.
     RevertFiles(Vec<FileKey>),
+    /// Remove everything from the workspace, streams it creates included.
+    RevertAll,
     /// Show the resource in its stream.
     Open(ResourceKey),
     /// Rebase stale changes by their operations: these, or all of them.
@@ -138,14 +140,9 @@ impl ChangesWindow {
                         trf("changes.in_conflict", &[("count", &conflicts)]),
                     );
                 }
-                if !status.pending_reverts.is_empty() {
-                    ui.colored_label(
-                        PENDING,
-                        trf(
-                            "changes.to_restore",
-                            &[("count", &status.pending_reverts.len())],
-                        ),
-                    );
+                let restores = status.pending_reverts.len() + status.pending_file_reverts.len();
+                if restores > 0 {
+                    ui.colored_label(PENDING, trf("changes.to_restore", &[("count", &restores)]));
                 }
                 if !status.fingerprint_matches {
                     ui.colored_label(CONFLICT, tr("changes.other_build"));
@@ -170,37 +167,48 @@ impl ChangesWindow {
         }
         if ws.file_changes().next().is_some() {
             ui.label(RichText::new(tr("changes.files_outside")).strong());
-            for change in ws.file_changes() {
-                ui.horizontal(|ui| {
-                    let state = status.and_then(|s| {
-                        s.files
-                            .iter()
-                            .find(|(k, _)| *k == change.key)
-                            .map(|(_, st)| *st)
-                    });
-                    let (text, color) = match state {
-                        Some(ChangeState::Applied) => (tr("changes.state_applied"), APPLIED),
-                        Some(ChangeState::Conflict) => (tr("changes.state_conflict"), CONFLICT),
-                        _ => (tr("changes.state_pending"), PENDING),
-                    };
-                    ui.colored_label(color, text);
-                    if ui.small_button(tr("changes.revert")).clicked() {
-                        action = Some(ChangesAction::RevertFiles(vec![change.key.clone()]));
+            // Dozens of sounds leave room for the resources below.
+            egui::ScrollArea::vertical()
+                .id_salt("changed files")
+                .max_height((ui.available_height() * 0.3).max(80.0))
+                .auto_shrink([false, true])
+                .show(ui, |ui| {
+                    for change in ws.file_changes() {
+                        ui.horizontal(|ui| {
+                            let state = status.and_then(|s| {
+                                s.files
+                                    .iter()
+                                    .find(|(k, _)| *k == change.key)
+                                    .map(|(_, st)| *st)
+                            });
+                            let (text, color) = match state {
+                                Some(ChangeState::Applied) => {
+                                    (tr("changes.state_applied"), APPLIED)
+                                }
+                                Some(ChangeState::Conflict) => {
+                                    (tr("changes.state_conflict"), CONFLICT)
+                                }
+                                _ => (tr("changes.state_pending"), PENDING),
+                            };
+                            ui.colored_label(color, text);
+                            if ui.small_button(tr("changes.revert")).clicked() {
+                                action = Some(ChangesAction::RevertFiles(vec![change.key.clone()]));
+                            }
+                            ui.monospace(change.key.to_string());
+                            ui.label(
+                                RichText::new(trf(
+                                    "changes.file_sizes",
+                                    &[
+                                        ("old", &change.original.size),
+                                        ("new", &change.payload.size),
+                                        ("label", &change.label),
+                                    ],
+                                ))
+                                .weak(),
+                            );
+                        });
                     }
-                    ui.monospace(change.key.to_string());
-                    ui.label(
-                        RichText::new(trf(
-                            "changes.file_sizes",
-                            &[
-                                ("old", &change.original.size),
-                                ("new", &change.payload.size),
-                                ("label", &change.label),
-                            ],
-                        ))
-                        .weak(),
-                    );
                 });
-            }
         }
         let up_to_date = status.is_none_or(Status::is_up_to_date);
         let conflicts = status.map_or(0, |s| s.conflicts().len());
@@ -260,9 +268,7 @@ impl ChangesWindow {
                 .on_hover_text(tr("changes.discard_all_hint"))
                 .clicked_twice
             {
-                action = Some(ChangesAction::Revert(
-                    ws.changes().map(|c| c.key.clone()).collect(),
-                ));
+                action = Some(ChangesAction::RevertAll);
             }
         });
         ui.separator();

@@ -2,7 +2,6 @@
 //! `simgroup-set` and `apx-import`. Every edit is recorded in the workspace.
 
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -19,14 +18,6 @@ use doctor_toolkit::workspace::Workspace;
 
 use crate::workspace_cmd::{self, EditMode};
 
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
-
 const SIMGROUP: u32 = sdbm(b"simgroup");
 
 /// Finds a stream by name; returns its index.
@@ -37,7 +28,7 @@ fn stream_index(game: &GameInstance, name: &str) -> Result<usize> {
 
 /// Applies edited JSON files written by `logic-export`.
 pub fn logic_import(game_dir: &Path, files: &[PathBuf], mode: &EditMode) -> Result<()> {
-    let game = GameInstance::open(game_dir)?;
+    let game = workspace_cmd::staged(GameInstance::open(game_dir)?, mode.workspace_dir.as_deref());
     let mut ws = workspace_cmd::open_for_edit(&game, mode)?;
     let mut touched = Vec::new();
     for path in files {
@@ -84,6 +75,9 @@ pub fn logic_import(game_dir: &Path, files: &[PathBuf], mode: &EditMode) -> Resu
         let data = ws.current_data(&game, stream, index)?;
         let imported = apply_json(header.type_id, &data, &doc)
             .with_context(|| format!("{}", path.display()))?;
+        for warning in imported.warnings() {
+            out!("  {warning}");
+        }
         if imported.changes.is_empty() {
             out!("{}: no changes", path.display());
             continue;
@@ -184,7 +178,10 @@ fn parse_value(kind: Option<Kind>, current: Option<&Value>, text: &str) -> Resul
 
 /// Sets attributes, the transform or the model of one SimGroup object.
 pub fn simgroup_set(args: &SimGroupSet) -> Result<()> {
-    let game = GameInstance::open(&args.game_dir)?;
+    let game = workspace_cmd::staged(
+        GameInstance::open(&args.game_dir)?,
+        args.mode.workspace_dir.as_deref(),
+    );
     let stream = stream_index(&game, &args.stream)?;
     let header = game
         .open_stream(stream)?
@@ -262,9 +259,7 @@ pub fn simgroup_set(args: &SimGroupSet) -> Result<()> {
         }
     }
     if args.position.is_some() || args.rotation.is_some() || args.scale.is_some() {
-        let current = group
-            .transform(&object)
-            .with_context(|| format!("object {o} has no transform (CMD_LoadMatrix)"))?;
+        let current = group.placement(o)?;
         let mut m = current;
         if args.rotation.is_some() || args.scale.is_some() {
             let mut t = Transform::from_matrix(&current);

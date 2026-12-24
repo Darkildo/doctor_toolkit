@@ -10,6 +10,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use rayon::prelude::*;
@@ -46,6 +47,7 @@ use super::config::{
 use super::manifest::{
     AddedSource, Entry, Kind, NewStreamSource, SHARED_MANIFEST, STREAM_MANIFEST, SourceManifest,
 };
+use super::paths::Changes;
 use super::{Project, SHARED_DIR, SOURCE_DIR};
 
 const TYPE_LH2: u32 = crate::hash::sdbm(b"lh2");
@@ -387,7 +389,7 @@ pub fn stored_workspace(root: &Path, dir: &Path) -> std::path::PathBuf {
 pub(super) fn game_info(game: &GameInstance) -> GameInfo {
     let edition = crate::edition::Edition::identify(game.root());
     GameInfo {
-        path: Some(std::fs::canonicalize(game.root()).unwrap_or_else(|_| game.root().to_owned())),
+        path: Some(super::paths::real_path(game.root())),
         profile: game.profile().name.to_owned(),
         edition: edition.name(),
         executable_sha256: edition
@@ -493,7 +495,7 @@ pub fn create_with(
             STREAM_MANIFEST
         };
         manifest.write(&root.join(folder).join(file))?;
-        record(&mut cache, ws, root, folder, manifest)?;
+        record(&mut cache, ws, root, &id, folder, manifest)?;
     }
     report.notes.sort();
     let config = ProjectConfig {
@@ -513,6 +515,7 @@ pub fn create_with(
         zones: Vec::new(),
     };
     config.write(root)?;
+    super::document::ensure_gitattributes(root)?;
     crate::atomic::write(
         &root.join(".gitignore"),
         format!(
@@ -534,6 +537,7 @@ pub(super) fn record(
     cache: &mut BuildCache,
     ws: &Workspace,
     root: &Path,
+    project_id: &str,
     folder: &str,
     manifest: &SourceManifest,
 ) -> Result<()> {
@@ -547,22 +551,15 @@ pub(super) fn record(
         );
     }
     for entry in &manifest.resources {
-        let outputs = entry
-            .keys
-            .iter()
-            .map(|k| {
-                (
-                    k.to_string(),
-                    ws.change(k).map(|c| c.payload.sha256.clone()),
-                )
-            })
-            .collect();
         cache.entries.insert(
             format!("{folder}/{}", entry.files[0]),
-            Built {
-                inputs: entry.exported.clone(),
-                outputs,
-            },
+            Built::now(
+                ws,
+                entry.exported.clone(),
+                cache::params(entry, false, project_id),
+                entry.keys.iter(),
+                None,
+            ),
         );
         for f in &entry.files {
             cache.file_sha(root, &format!("{folder}/{f}"))?;
@@ -662,6 +659,8 @@ fn export(
         root,
         model_format,
         dds: settings.textures.eq_ignore_ascii_case("dds"),
+        sink: None,
+        main_data: None,
     };
     let outputs: Vec<Result<StreamOutput>> = plans
         .par_iter()
@@ -803,11 +802,23 @@ pub(super) fn export_more(
     )
 }
 
-/// Writes the files of `entry` (of folder `dir`) again from the workspace's
-/// data of its first stream, under the same names, and returns the entry
-/// with its new digest and base. A model is written again only with
-/// `assets` (its materials and textures come from there); its other files
-/// may change then, and those it no longer has are removed.
+/// The data `ws` (or the game) has for the main resource of `entry`.
+pub(super) fn entry_data(game: &GameInstance, ws: &Workspace, entry: &Entry) -> Result<Vec<u8>> {
+    let key = &entry.keys[0];
+    let source = StreamSource::open(game, ws, &key.stream)?;
+    let resource = source.resource(key).ok_or_else(|| {
+        Error::InvalidArgument(format!("{key} is not in the game or the workspace"))
+    })?;
+    source.data(ws, resource)
+}
+
+/// Makes the files of `entry` (of folder `dir`) again from the workspace's
+/// data of its first stream — or from `main_data` for its main resource —
+/// under the same names, and returns them, not written yet, with the entry
+/// with its new digest and base. A model is made again only with `assets`
+/// (its materials and textures come from there); its other files may change
+/// then, and those it no longer has are removed.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn export_entry(
     game: &GameInstance,
     ws: &Workspace,
@@ -816,7 +827,8 @@ pub(super) fn export_entry(
     entry: &Entry,
     config: &ProjectConfig,
     assets: Option<&mut dyn AssetSource>,
-) -> Result<Entry> {
+    main_data: Option<Vec<u8>>,
+) -> Result<(Changes, Entry)> {
     if entry.kind == Kind::Model && assets.is_none() {
         return Err(Error::InvalidArgument(format!(
             "{dir}/{}: models are not taken back from the workspace; export the model again",
@@ -854,11 +866,14 @@ pub(super) fn export_entry(
     let stem = file
         .rsplit_once('.')
         .map_or_else(|| file.clone(), |(stem, _)| stem.to_owned());
+    let changes = Mutex::new(Changes::default());
     let writer = Writer {
         ws,
         root,
         model_format: model_format_of(&config.build)?,
         dds: file.to_ascii_lowercase().ends_with(".dds"),
+        sink: Some(&changes),
+        main_data,
     };
     let mut notes = Vec::new();
     let fresh = writer
@@ -888,13 +903,14 @@ pub(super) fn export_entry(
             )));
         }
         for stale in entry.files.iter().filter(|f| !fresh.files.contains(f)) {
-            let _ = std::fs::remove_file(root.join(dir).join(stale));
+            writer.changes(|changes| changes.remove(format!("{dir}/{stale}")));
         }
     }
-    Ok(Entry {
+    let entry = Entry {
         name: entry.name.clone(),
         ..fresh
-    })
+    };
+    Ok((changes.into_inner().expect("no writer panicked"), entry))
 }
 
 /// The model format of `settings`.
@@ -1208,9 +1224,47 @@ struct Writer<'a> {
     root: &'a Path,
     model_format: ModelFormat,
     dds: bool,
+    /// Where the files go instead of the disk: they are put in place
+    /// together later.
+    sink: Option<&'a Mutex<Changes>>,
+    /// Data to write for the main resource instead of the workspace's.
+    main_data: Option<Vec<u8>>,
 }
 
 impl Writer<'_> {
+    /// Adds to the files that are put in place later.
+    fn changes(&self, add: impl FnOnce(&mut Changes)) {
+        if let Some(sink) = self.sink {
+            add(&mut sink.lock().expect("no writer panicked"));
+        }
+    }
+
+    /// Writes the file `rel` (from the root), now or later.
+    fn put(&self, rel: String, bytes: &[u8]) -> Result<()> {
+        if self.sink.is_some() {
+            self.changes(|changes| changes.write(rel, bytes.to_vec()));
+            return Ok(());
+        }
+        let path = super::paths::inside(self.root, &rel)?;
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
+        }
+        std::fs::write(&path, bytes).map_err(|e| Error::io(&path, e))
+    }
+
+    /// Keeps `data` in `.doctor/base/`, now or later.
+    fn put_base(&self, data: &[u8]) -> Result<String> {
+        if self.sink.is_none() {
+            return cache::put_base(self.root, data);
+        }
+        let sha = sha256_hex(data);
+        let rel = cache::base_file(&sha);
+        if !self.root.join(&rel).exists() {
+            self.changes(|changes| changes.write(rel, data.to_vec()));
+        }
+        Ok(sha)
+    }
+
     /// Writes the files of `unit` into `folder` (relative to the root) as
     /// `stem.<ext>` and returns its entry. A conversion that fails gives
     /// raw files and a note; a view that fails gives nothing.
@@ -1227,11 +1281,14 @@ impl Writer<'_> {
     ) -> Result<Option<Entry>> {
         let main = unit.resources[0];
         let header = source.header(main);
-        let data: Vec<Vec<u8>> = unit
+        let mut data: Vec<Vec<u8>> = unit
             .resources
             .iter()
             .map(|&r| source.data(self.ws, r))
             .collect::<Result<_>>()?;
+        if let Some(main) = &self.main_data {
+            data[0].clone_from(main);
+        }
         let converted = match self.convert(source, assets, unit, stem, &data) {
             Ok(result) => result,
             Err(error) if unit.kind == Kind::View => {
@@ -1259,22 +1316,18 @@ impl Writer<'_> {
             }
         };
         let base = match &converted.base {
-            Some(b) => Some(cache::put_base(self.root, b)?),
+            Some(b) => Some(self.put_base(b)?),
             None => None,
         };
         let template = converted
             .template
             .iter()
-            .map(|t| cache::put_base(self.root, t))
+            .map(|t| self.put_base(t))
             .collect::<Result<Vec<_>>>()?;
         let mut names = Vec::new();
         let mut shas = Vec::new();
         for (name, bytes) in &converted.files {
-            let path = self.root.join(folder).join(name);
-            if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
-            }
-            std::fs::write(&path, bytes).map_err(|e| Error::io(&path, e))?;
+            self.put(format!("{folder}/{name}"), bytes)?;
             names.push(name.clone());
             shas.push(sha256_hex(bytes));
         }

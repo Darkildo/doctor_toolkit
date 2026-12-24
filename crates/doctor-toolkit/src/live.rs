@@ -34,6 +34,7 @@ use doctor_toolkit_live::{
     read_frame,
 };
 
+use crate::play::launch_files::LaunchFiles;
 use crate::{Error, Result};
 
 pub mod commit;
@@ -157,6 +158,9 @@ pub struct Client {
     /// Protocol version of the frames: [`PROTOCOL_VERSION`], or 1 with a
     /// module of stage 34.
     version: u16,
+    /// An answer did not come or could not be read: what arrives next would
+    /// answer an older question, so nothing more is asked here.
+    broken: bool,
 }
 
 impl Client {
@@ -213,6 +217,7 @@ impl Client {
                 writes: false,
             },
             version,
+            broken: false,
         };
         match this.request(&Request::Hello {
             token: endpoint.token.clone(),
@@ -252,7 +257,10 @@ impl Client {
     }
 
     /// Sends one request and reads its answer; an error answer becomes
-    /// [`LinkError::Refused`].
+    /// [`LinkError::Refused`]. After [`LinkError::Io`] and
+    /// [`LinkError::Unexpected`] the connection is closed and refuses
+    /// further requests: connect again. The module drops a request whose
+    /// client went away before the game came round to it.
     pub fn request(&mut self, request: &Request) -> LinkResult<Response> {
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
@@ -265,10 +273,42 @@ impl Client {
                 ),
             }));
         }
+        if self.broken {
+            return Err(LinkError::Io(std::io::Error::new(
+                std::io::ErrorKind::NotConnected,
+                "an earlier request had no answer: connect again",
+            )));
+        }
+        let answer = self.exchange(request, id);
+        if matches!(answer, Err(LinkError::Io(_) | LinkError::Unexpected(_))) {
+            self.broken = true;
+            let _ = self.stream.shutdown(std::net::Shutdown::Both);
+        }
+        answer
+    }
+
+    fn exchange(&mut self, request: &Request, id: u32) -> LinkResult<Response> {
+        let failed = |e: std::io::Error| {
+            LinkError::Io(match e.kind() {
+                // Windows and Unix name the same thing differently.
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut => {
+                    std::io::Error::new(
+                        std::io::ErrorKind::TimedOut,
+                        if request.writes() {
+                            "the game did not answer in time; it may still have carried the \
+                             request out: look before asking again"
+                        } else {
+                            "the game did not answer in time"
+                        },
+                    )
+                }
+                _ => e,
+            })
+        };
         self.stream
             .write_all(&request.to_frame_of(self.version, id))
-            .map_err(LinkError::Io)?;
-        let (header, payload) = read_frame(&mut self.stream).map_err(LinkError::Io)?;
+            .map_err(failed)?;
+        let (header, payload) = read_frame(&mut self.stream).map_err(failed)?;
         if !proto::supported(header.version) {
             return Err(LinkError::Refused(Failure {
                 code: ErrorCode::Version,
@@ -710,24 +750,25 @@ pub fn module_binary() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
-/// Where the toolkit records what it installed.
-const STATE_DIR: &str = "_doctor_toolkit/live";
-/// Copy of the installed module and configuration (to tell them from the
-/// player's own files when taking them away).
-const WRITTEN_MODULE: &str = "doctor_live.asi.written";
-const WRITTEN_CONFIG: &str = "doctor_live.cfg.written";
-/// Marks that `scripts/` was created by the toolkit.
-const MADE_SCRIPTS: &str = "scripts.made";
 /// The module's log of the last launch, kept after the files are taken
 /// away.
 pub const LAST_LOG: &str = "_doctor_toolkit/live/last.log";
 
+/// The module's files in the game and the record of them.
+const FILES: LaunchFiles = LaunchFiles {
+    state: "_doctor_toolkit/live",
+    module: MODULE_FILE,
+    config: CONFIG_FILE,
+    log: LOG_FILE,
+    last_log: LAST_LOG,
+};
+
 /// The module installed in a game folder for one launch: `scripts/
 /// doctor_live.asi` and `scripts/doctor_live.cfg`. [`ModuleInstall::
 /// restore`] (or [`restore_stale`] after a crash of the toolkit) takes them
-/// away again: files someone changed in between stay, the module's log is
-/// moved to [`LAST_LOG`], and `scripts/` goes when the toolkit made it and
-/// it is empty.
+/// away again: files someone changed in between stay, a configuration of the
+/// player that was there comes back, the module's log is moved to
+/// [`LAST_LOG`], and `scripts/` goes when the toolkit made it and it is empty.
 #[derive(Debug)]
 pub struct ModuleInstall {
     root: PathBuf,
@@ -739,26 +780,14 @@ impl ModuleInstall {
     /// Installs `module` (the DLL bytes) with `config` into `root`.
     pub fn write(root: &Path, module: &[u8], config: &Config) -> Result<Self> {
         restore_stale(root)?;
-        let scripts = root.join(SCRIPTS_DIR);
-        let state = root.join(STATE_DIR);
-        std::fs::create_dir_all(&state).map_err(|e| Error::io(&state, e))?;
-        let target = scripts.join(MODULE_FILE);
+        let target = root.join(SCRIPTS_DIR).join(MODULE_FILE);
         if target.exists() {
             return Err(Error::InvalidArgument(format!(
                 "{} exists and was not installed by the toolkit",
                 target.display()
             )));
         }
-        if !scripts.is_dir() {
-            std::fs::create_dir_all(&scripts).map_err(|e| Error::io(&scripts, e))?;
-            crate::atomic::write(&state.join(MADE_SCRIPTS), b"")?;
-        }
-        let text = config.to_text();
-        crate::atomic::write(&state.join(WRITTEN_MODULE), module)?;
-        crate::atomic::write(&state.join(WRITTEN_CONFIG), text.as_bytes())?;
-        crate::atomic::write(&target, module)?;
-        crate::atomic::write(&scripts.join(CONFIG_FILE), text.as_bytes())?;
-        let _ = std::fs::remove_file(scripts.join(LOG_FILE));
+        FILES.install(root, module, &config.to_text())?;
         Ok(Self {
             root: root.to_path_buf(),
             config: config.clone(),
@@ -836,53 +865,13 @@ pub fn install_for_input(root: &Path) -> Result<InputFix> {
 
 /// Whether the toolkit's module is installed in `root` now.
 pub fn installed(root: &Path) -> bool {
-    root.join(STATE_DIR).join(WRITTEN_MODULE).is_file()
-        && root.join(SCRIPTS_DIR).join(MODULE_FILE).is_file()
+    FILES.is_recorded(root) && root.join(SCRIPTS_DIR).join(MODULE_FILE).is_file()
 }
 
 /// Takes away a module the toolkit installed for an earlier launch (see
 /// [`ModuleInstall`]). Returns whether the game folder changed.
 pub fn restore_stale(root: &Path) -> Result<bool> {
-    let state = root.join(STATE_DIR);
-    let written_module = state.join(WRITTEN_MODULE);
-    let written_config = state.join(WRITTEN_CONFIG);
-    if !written_module.exists() && !written_config.exists() {
-        return Ok(false);
-    }
-    let scripts = root.join(SCRIPTS_DIR);
-    let mut changed = false;
-    for (target, written) in [
-        (scripts.join(MODULE_FILE), &written_module),
-        (scripts.join(CONFIG_FILE), &written_config),
-    ] {
-        let mine = std::fs::read(written).ok();
-        if mine.is_some() && std::fs::read(&target).ok() == mine {
-            std::fs::remove_file(&target).map_err(|e| Error::io(&target, e))?;
-            changed = true;
-        }
-    }
-    let log = scripts.join(LOG_FILE);
-    if log.is_file() {
-        let keep = root.join(LAST_LOG);
-        let _ = std::fs::remove_file(&keep);
-        std::fs::rename(&log, &keep).map_err(|e| Error::io(&log, e))?;
-        changed = true;
-    }
-    if state.join(MADE_SCRIPTS).exists() {
-        // Only when empty: anything else in it is not ours.
-        if std::fs::remove_dir(&scripts).is_ok() {
-            changed = true;
-        }
-        let _ = std::fs::remove_file(state.join(MADE_SCRIPTS));
-    }
-    for path in [&written_module, &written_config] {
-        match std::fs::remove_file(path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(Error::io(path, e)),
-        }
-    }
-    Ok(changed)
+    FILES.restore(root)
 }
 
 /// How many redirected files the game opened, by the module's log (it logs

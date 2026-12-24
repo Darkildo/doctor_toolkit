@@ -448,3 +448,40 @@ fn checks_find_collisions_and_one_ended_messages() {
         problems[0].what
     );
 }
+
+/// F14: two triggers and two listeners share one message. Cutting one wire
+/// cuts a second one, which is named before the edit; ends outside the graph
+/// count as well.
+#[test]
+fn a_disconnect_names_the_other_wires_that_go() {
+    let mut group = SimGroup::empty();
+    for n in [1, 2] {
+        add(&mut group, "TriggerAuto", n, &[("TriggerAuto", 0, "go")]);
+    }
+    for n in [3, 4] {
+        add(&mut group, "FuncSpawn", n, &[("FuncSpawn", 0, "go")]);
+    }
+    let mut g = graph_of(&group);
+    let go = string_id("go");
+    let wires = |g: &LogicGraph| g.wires.iter().filter(|w| w.message == Some(go)).count();
+    let wire = g.wires.iter().position(|w| w.message == Some(go)).unwrap();
+    assert_eq!(wires(&g), 4);
+    let changes = edit::plan_disconnect(&g, wire).unwrap();
+    let lost = edit::also_lost(&g, wire, &changes);
+    assert_eq!(lost.count(), 1);
+    assert!(edit::describe_lost(&g, &lost).contains("TriggerAuto"));
+    assert_eq!(wires(&graph_of(&apply(&group, &changes))), 2);
+
+    // Three more senders in the rest of the game: the sender is cleared, as
+    // the listener would lose more.
+    let m = g.messages.get_mut(&go).unwrap();
+    m.elsewhere = Some((3, 0));
+    let changes = edit::plan_disconnect(&g, wire).unwrap();
+    let lost = edit::also_lost(&g, wire, &changes);
+    assert!(lost.clears_sender);
+    assert_eq!((lost.pins.len(), lost.elsewhere), (1, 0));
+    // Listeners elsewhere are lost with the sender.
+    g.messages.get_mut(&go).unwrap().elsewhere = Some((9, 2));
+    let changes = edit::plan_disconnect(&g, wire).unwrap();
+    assert_eq!(edit::also_lost(&g, wire, &changes).count(), 3);
+}

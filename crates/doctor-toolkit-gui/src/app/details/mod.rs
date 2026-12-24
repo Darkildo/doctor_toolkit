@@ -30,12 +30,14 @@ pub(super) mod tests;
 use std::collections::HashMap;
 
 use doctor_toolkit::level::Location;
+use doctor_toolkit::resource::simgroup::Guid;
 use doctor_toolkit_mods::i18n::tr;
 use egui::RichText;
 
 use super::BrowserApp;
 use super::docs::ResourceDoc;
 use super::theme;
+use crate::level_view::{LevelView, ObjRef};
 pub use object::ObjectState;
 
 /// What was selected last: Details follows it.
@@ -79,7 +81,9 @@ pub enum Pinned {
     Object {
         level: u64,
         group: Location,
-        object: usize,
+        /// The object: its place in the group changes when one before it is
+        /// added or removed.
+        guid: Guid,
     },
     Resource(Box<ResourceDoc>),
     Document(DocRef),
@@ -101,6 +105,24 @@ pub struct Inspectors {
     pub embedded: HashMap<u64, Inspector>,
 }
 
+impl Inspectors {
+    /// Another game or workspace is opened: objects and editors that were
+    /// pinned are not in it, and resources are of the other game.
+    pub fn forget(&mut self, other_game: bool) {
+        for inspector in std::iter::once(&mut self.main)
+            .chain(self.copies.values_mut())
+            .chain(self.embedded.values_mut())
+        {
+            let keep = matches!(&inspector.pinned, Some(Pinned::Resource(_))) && !other_game;
+            let pinned = inspector.pinned.take().filter(|_| keep);
+            *inspector = Inspector {
+                pinned,
+                ..Inspector::default()
+            };
+        }
+    }
+}
+
 /// What a Details panel shows this frame.
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Shown {
@@ -117,20 +139,29 @@ pub(super) enum Shown {
     Nothing,
 }
 
+fn find_guid(level: &LevelView, group: Location, guid: Guid) -> Option<ObjRef> {
+    (0..)
+        .map_while(|object| level.find(group, object))
+        .find(|&r| level.object(r).is_some_and(|o| o.guid == guid))
+}
+
 impl BrowserApp {
     /// The Details panel; `copy` is the pane id of another one.
     pub(super) fn details_pane(&mut self, ui: &mut egui::Ui, copy: Option<u64>) {
-        let mut inspector = match copy {
+        let inspector = match copy {
             None => std::mem::take(&mut self.inspectors.main),
             Some(id) => self.inspectors.copies.remove(&id).unwrap_or_default(),
         };
-        self.inspector_ui(ui, &mut inspector, None, copy.unwrap_or(0));
-        match copy {
-            None => self.inspectors.main = inspector,
-            Some(id) => {
-                self.inspectors.copies.insert(id, inspector);
-            }
-        }
+        self.holding(
+            inspector,
+            |app, inspector| app.inspector_ui(ui, inspector, None, copy.unwrap_or(0)),
+            |app, inspector| match copy {
+                None => app.inspectors.main = inspector,
+                Some(id) => {
+                    app.inspectors.copies.insert(id, inspector);
+                }
+            },
+        );
     }
 
     /// Details of level view `level` inside a wizard's tab.
@@ -170,12 +201,12 @@ impl BrowserApp {
                     Shown::Nothing
                 };
             }
-            Some(Pinned::Object {
-                level,
-                group,
-                object,
-            }) => {
-                return match self.levels.get(level).and_then(|l| l.find(*group, *object)) {
+            Some(Pinned::Object { level, group, guid }) => {
+                let found = self
+                    .levels
+                    .get(level)
+                    .and_then(|l| find_guid(l, *group, *guid));
+                return match found {
                     Some(r) => Shown::Object(*level, r),
                     None => Shown::NoObject(*level),
                 };
@@ -207,11 +238,11 @@ impl BrowserApp {
     fn pin_target(&mut self, shown: Shown, pinned: Option<&Pinned>) -> Option<Pinned> {
         match shown {
             Shown::Object(id, r) => {
-                let (group, object) = self.levels.get(&id)?.location_of(r)?;
+                let level = self.levels.get(&id)?;
                 Some(Pinned::Object {
                     level: id,
-                    group,
-                    object,
+                    group: level.location_of(r)?.0,
+                    guid: level.object(r)?.guid,
                 })
             }
             Shown::Resource => {
@@ -223,14 +254,10 @@ impl BrowserApp {
                 Some(Pinned::Resource(doc)) => {
                     Some(Pinned::Resource(Box::new(self.load_doc(doc.loc, None))))
                 }
-                Some(Pinned::Object {
-                    level,
-                    group,
-                    object,
-                }) => Some(Pinned::Object {
+                Some(Pinned::Object { level, group, guid }) => Some(Pinned::Object {
                     level: *level,
                     group: *group,
-                    object: *object,
+                    guid: *guid,
                 }),
                 Some(Pinned::Document(doc)) => Some(Pinned::Document(*doc)),
                 None => None,
@@ -276,10 +303,14 @@ impl BrowserApp {
             })
             .inner;
         if clicked {
-            inspector.pinned = if pinned {
-                None
-            } else {
-                self.pin_target(shown, None)
+            inspector.pinned = match inspector.pinned.take() {
+                Some(Pinned::Resource(doc)) => {
+                    // Unsaved edits wait for the next visit of the resource.
+                    self.park(*doc);
+                    None
+                }
+                Some(_) => None,
+                None => self.pin_target(shown, None),
             };
         }
         ui.separator();

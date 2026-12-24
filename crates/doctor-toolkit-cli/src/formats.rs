@@ -1,22 +1,12 @@
 //! Export commands for rigs, fonts, audio, scripts and the smaller resource types.
 
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 
 use doctor_toolkit::game::{GameFile, GameInstance};
-
-/// Writes a line to stdout and exits quietly when the pipe is closed (`| head`).
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 /// Calls `f` with the data of every resource of `type_id` in the game.
 ///

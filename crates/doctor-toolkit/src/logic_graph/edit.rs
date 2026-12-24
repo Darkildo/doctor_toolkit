@@ -9,8 +9,8 @@
 //!   listener switches to the sender's message (it stops hearing its old
 //!   one). When neither has one, both get a new name;
 //! - **disconnect** a wire: the side that has no other wire of that message
-//!   is cleared — the sender when the listener is its only one, else the
-//!   listener;
+//!   is cleared. When both sides have others, the side with fewer is; its
+//!   other wires go too, and [`also_lost`] names them before the edit;
 //! - add, remove nodes and set parameters are SimGroup edits too.
 //!
 //! [`plan_connect`] and [`plan_disconnect`] say what to change; [`apply`]
@@ -26,7 +26,7 @@ use crate::workspace::{ResourceEdit, Workspace};
 use crate::{Error, Result};
 
 use super::schema::{LogicSchema, PinKind};
-use super::{LogicGraph, NodeSource, PinRef, WireKind};
+use super::{LogicGraph, Message, MessageState, NodeSource, PinRef, WireKind};
 
 /// An attribute of an object of a SimGroup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -159,10 +159,100 @@ pub fn plan_disconnect(graph: &LogicGraph, wire: usize) -> Result<Vec<Change>> {
     if !is_object(w.to) {
         return Ok(vec![Change::message(attr_of(graph, w.from)?, None)]);
     }
-    // One listener: clearing the sender removes exactly this wire; else
-    // clearing the listener does (with one sender) or cuts it off the message.
-    let end = if m.listeners.len() == 1 { w.from } else { w.to };
+    // The end with fewer other wires, those outside the graph counted when
+    // they are known; none on either side: the sender.
+    let (senders, listeners) = other_ends(m);
+    let end = if listeners == 0 || listeners < senders {
+        w.from
+    } else {
+        w.to
+    };
     Ok(vec![Change::message(attr_of(graph, end)?, None)])
+}
+
+/// Senders and listeners of a message besides one of each: in the graph, in
+/// the rest of the game ([`LogicGraph::annotate`]) and the engine.
+fn other_ends(m: &Message) -> (usize, usize) {
+    let (s, l) = m.elsewhere.unwrap_or_default();
+    let engine = |state: MessageState| usize::from(m.engine && m.state == state);
+    (
+        m.senders.len().saturating_sub(1) + s + engine(MessageState::FromEngine),
+        m.listeners.len().saturating_sub(1) + l + engine(MessageState::ToEngine),
+    )
+}
+
+/// What else an edit of [`plan_disconnect`] cuts: a message has no wires of
+/// its own, so clearing one end takes every wire of that end with it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct AlsoLost {
+    /// Whether the sender is cleared (its other listeners stop hearing it);
+    /// else the listener is (it stops hearing the other senders).
+    pub clears_sender: bool,
+    /// The pins at the other ends of the wires lost, in the graph.
+    pub pins: Vec<PinRef>,
+    /// Ends outside the graph, when the graph knows them
+    /// ([`LogicGraph::annotate`]).
+    pub elsewhere: usize,
+}
+
+impl AlsoLost {
+    pub fn count(&self) -> usize {
+        self.pins.len() + self.elsewhere
+    }
+}
+
+/// The wires besides `wire` that go when `changes` (from
+/// [`plan_disconnect`]) are applied. Show them before the edit.
+pub fn also_lost(graph: &LogicGraph, wire: usize, changes: &[Change]) -> AlsoLost {
+    let Some((w, m)) = graph
+        .wires
+        .get(wire)
+        .and_then(|w| Some((w, graph.messages.get(&w.message?)?)))
+    else {
+        return AlsoLost::default();
+    };
+    let cleared = |p: PinRef| {
+        attr_of(graph, p).is_ok_and(|at| changes.iter().any(|c| c.at == at && c.value.is_none()))
+    };
+    let clears_sender = cleared(w.from);
+    let (s, l) = m.elsewhere.unwrap_or_default();
+    let (ends, this, elsewhere) = if clears_sender {
+        (&m.listeners, w.to, l)
+    } else {
+        (&m.senders, w.from, s)
+    };
+    // A wire through a hub names the hub: every end is another wire.
+    AlsoLost {
+        clears_sender,
+        pins: ends.iter().copied().filter(|p| *p != this).collect(),
+        elsewhere,
+    }
+}
+
+/// The lost wires in words, for a refusal or a question.
+pub fn describe_lost(graph: &LogicGraph, lost: &AlsoLost) -> String {
+    let mut ends: Vec<String> = lost
+        .pins
+        .iter()
+        .take(8)
+        .map(|p| {
+            let n = &graph.nodes[p.node];
+            let place = n
+                .object()
+                .map_or_else(String::new, |(_, o)| format!(" #{o}"));
+            let name = if n.name.is_empty() {
+                String::new()
+            } else {
+                format!(" `{}`", n.name)
+            };
+            format!("{}{place}{name}.{}", n.class_name, n.pins[p.pin].name)
+        })
+        .collect();
+    let more = lost.count() - ends.len();
+    if more > 0 {
+        ends.push(format!("{more} more"));
+    }
+    ends.join(", ")
 }
 
 /// Applies changes to SimGroups in memory.
@@ -282,34 +372,63 @@ pub fn add_node(
     template: NodeTemplate,
     taken: &dyn Fn(&Guid) -> bool,
 ) -> Result<(usize, Guid)> {
-    let mut g = level_edit::current_group(game, ws, group)?;
-    let name = game.streams()[group.stream].stream_name();
-    let (object, guid, class) = match template {
+    match template {
+        NodeTemplate::Copy(at, object) if at == group => {
+            add_object(game, index, ws, group, taken, |g, guid| {
+                let new = g.duplicate_object(object, guid)?;
+                clear_wiring(g, new)?;
+                Ok(new)
+            })
+        }
         NodeTemplate::Copy(at, object) => {
-            let source = if at == group {
-                None
-            } else {
-                Some(level_edit::current_group(game, ws, at)?)
-            };
-            let seed = format!("{name}/logic{}", g.objects.len());
-            let guid = level_edit::new_guid(&g, &seed, taken);
-            let new = match &source {
-                None => g.duplicate_object(object, guid)?,
-                Some(from) => g.copy_object_from(from, object, guid)?,
-            };
-            clear_wiring(&mut g, new)?;
-            (new, guid, g.objects[new].class)
+            let source = level_edit::current_group(game, ws, at)?;
+            add_copy(game, index, ws, group, &source, object, taken)
         }
         NodeTemplate::Empty(class) => {
             let layout = LogicSchema::gf2().layout(class).ok_or_else(|| {
                 Error::InvalidArgument(format!("the schema has no layout of class {class:08x}"))
             })?;
-            let seed = format!("{name}/logic{}", g.objects.len());
-            let guid = level_edit::new_guid(&g, &seed, taken);
-            let new = g.push_object(class, guid, layout)?;
-            (new, guid, class)
+            add_object(game, index, ws, group, taken, |g, guid| {
+                g.push_object(class, guid, layout)
+            })
         }
-    };
+    }
+}
+
+/// [`add_node`] with a copy of object `object` of `source`: a SimGroup kept
+/// in memory (a clipboard), which may be older than the one of the
+/// workspace.
+pub fn add_copy(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    group: Location,
+    source: &SimGroup,
+    object: usize,
+    taken: &dyn Fn(&Guid) -> bool,
+) -> Result<(usize, Guid)> {
+    add_object(game, index, ws, group, taken, |g, guid| {
+        let new = g.copy_object_from(source, object, guid)?;
+        clear_wiring(g, new)?;
+        Ok(new)
+    })
+}
+
+/// Adds the object `make` puts into SimGroup `group` under a new GUID.
+fn add_object(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    group: Location,
+    taken: &dyn Fn(&Guid) -> bool,
+    make: impl FnOnce(&mut SimGroup, Guid) -> Result<usize>,
+) -> Result<(usize, Guid)> {
+    let mut g = level_edit::current_group(game, ws, group)?;
+    let name = game.streams()[group.stream].stream_name();
+    let seed = format!("{name}#{}/logic{}", group.resource, g.objects.len());
+    let guid = level_edit::new_guid(ws, &g, &seed, taken);
+    let object = make(&mut g, guid)?;
+    let class = g.objects[object].class;
     let class_name = LogicSchema::gf2()
         .class_name(class)
         .map_or_else(|| format!("{class:08x}"), str::to_owned);
@@ -328,6 +447,7 @@ pub fn add_node(
         return Err(Error::InvalidArgument(p));
     }
     ws.set_resource(game, group.stream, group.resource, data, &label)?;
+    crate::identity::keep(ws);
     Ok((object, guid))
 }
 

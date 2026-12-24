@@ -39,6 +39,14 @@ pub(super) struct PlaceFile {
     previews: u64,
 }
 
+impl PlaceFile {
+    /// Another game or workspace is opened: the place and the plan belong to
+    /// this one.
+    pub(super) fn forget(&mut self) {
+        self.state = None;
+    }
+}
+
 struct State {
     /// The level tab the file was placed in.
     tab: u64,

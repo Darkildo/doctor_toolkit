@@ -1,6 +1,5 @@
 //! `workspace` subcommands and the workspace/direct choice of the editing commands.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
@@ -12,15 +11,6 @@ use doctor_toolkit::workspace::{
     ApplyOptions, ApplyReport, ChangeState, RebaseRequest, SemanticDiff, StreamAction, StreamState,
     Workspace, WorkspaceLock,
 };
-
-/// Writes a line to stdout and exits quietly when the pipe is closed.
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 /// The game and its workspace.
 #[derive(Args)]
@@ -131,6 +121,18 @@ pub enum WorkspaceCommand {
     Redo(Target),
     /// List the operations; `*` marks those in effect
     Log(Target),
+    /// Forget old operations and delete the data only they need
+    ///
+    /// The changes stay; what is forgotten can no longer be undone. Every
+    /// operation keeps the whole resource it wrote, so a long history of a
+    /// large scene takes hundreds of megabytes.
+    ForgetHistory {
+        #[command(flatten)]
+        target: Target,
+        /// How many of the last operations can still be undone
+        #[arg(long, default_value_t = 50, value_name = "N")]
+        keep: usize,
+    },
 }
 
 pub fn run(command: WorkspaceCommand) -> Result<()> {
@@ -227,6 +229,19 @@ pub fn run(command: WorkspaceCommand) -> Result<()> {
                 Some(label) => out!("redone: {label}"),
                 None => out!("nothing to redo"),
             }
+            Ok(())
+        }
+        WorkspaceCommand::ForgetHistory { target, keep } => {
+            let (_, mut ws) = open_for_write(&target)?;
+            let forgotten = ws.forget_history(keep)?;
+            out!(
+                "{} operation(s) forgotten, {} can be undone; {} file(s) of data deleted, {} MB \
+                 freed",
+                forgotten.operations,
+                ws.head(),
+                forgotten.payloads,
+                forgotten.bytes / 1_000_000
+            );
             Ok(())
         }
         WorkspaceCommand::Log(target) => {

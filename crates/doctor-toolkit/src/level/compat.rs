@@ -19,7 +19,7 @@
 use crate::Result;
 use crate::game::{GameInstance, ResourceIndex};
 use crate::resource::metamodel::MetaModel;
-use crate::resource::simgroup::{SimGroup, Value};
+use crate::resource::simgroup::{Packet, SimGroup, Value};
 use crate::workspace::Workspace;
 
 use super::TYPE_METAMODEL;
@@ -164,10 +164,18 @@ fn same_object(
     b: &SimGroup,
     y: &crate::resource::simgroup::Object,
 ) -> bool {
+    // Without the offsets a pointer attribute stores (`raw`, `target`): an
+    // edit of one object moves the data of the others.
+    let same = |p: &Packet, q: &Packet| {
+        p.class == q.class
+            && (p.attrs.iter().map(|a| (a.index, &a.value)))
+                .eq(q.attrs.iter().map(|a| (a.index, &a.value)))
+    };
     a.model(x) == b.model(y)
+        && a.object_packets(x).count() == b.object_packets(y).count()
         && a.object_packets(x)
-            .map(|p| (p.class, &p.attrs))
-            .eq(b.object_packets(y).map(|p| (p.class, &p.attrs)))
+            .zip(b.object_packets(y))
+            .all(|(p, q)| same(p, q))
 }
 
 /// [`check_edit`] for new data of resource `resource` of stream `stream`:

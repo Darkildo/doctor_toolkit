@@ -559,7 +559,15 @@ impl Drop for FakeGame {
 
 fn serve(mut stream: TcpStream, config: &Config, world: &Mutex<FakeWorld>) {
     let mut greeted = false;
-    while let Ok((header, payload)) = read_frame(&mut stream) {
+    loop {
+        let frame = if greeted {
+            read_frame(&mut stream)
+        } else {
+            doctor_toolkit_live::read_first_frame(&stream, std::time::Duration::from_secs(5))
+        };
+        let Ok((header, payload)) = frame else {
+            return;
+        };
         let newest = world.lock().unwrap_or_else(|e| e.into_inner()).protocol;
         let reply = if !(1..=newest).contains(&header.version) {
             let r = Response::error(ErrorCode::Version, "other protocol version");

@@ -436,6 +436,14 @@ async fn a_save_is_read_and_never_written() {
     assert_eq!(info["play_seconds"], 3723);
     assert_eq!(info["loads_in_game"], true);
     assert_eq!(std::fs::read(&file).unwrap(), bytes);
+    // Not over the network: naming a share signs in to it on Windows.
+    for (tool, args) in [
+        ("save_info", json!({ "path": r"\\server\share\save" })),
+        ("script_run", json!({ "file": r"\\server\share\a.lua" })),
+    ] {
+        let (text, error) = c.call(tool, args).await;
+        assert!(error && text.contains("over the network"), "{text}");
+    }
     let (text, error) = c
         .call("save_info", json!({ "path": file, "chunks": ["nope"] }))
         .await;
@@ -640,6 +648,88 @@ async fn an_empty_project_gets_the_sources_of_its_workspace() {
     assert_eq!(again["added"], json!([]), "{again}");
     let status = c.json("project_status", json!({})).await;
     assert_eq!(status["counts"]["to_build"], 0, "{status}");
+}
+
+/// A mod built here is the mod the project builds: with the dependencies of
+/// `project.toml` and with sounds no resource names (W09, W18).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mod_of_the_project_has_its_dependencies_and_sounds() {
+    use doctor_toolkit::mods::{id_from_name, info::file_info};
+    use doctor_toolkit::workspace::FileKey;
+    let f = fixture();
+    testing::write_sound(&f.game).unwrap();
+    let mut c = start(&f, true).await;
+    let made = c
+        .json("project_new", json!({ "folder": "doc", "name": "Radio" }))
+        .await;
+    let root = PathBuf::from(made["project"].as_str().unwrap());
+    let toml = root.join("project.toml");
+    let text = std::fs::read_to_string(&toml).unwrap().replace(
+        "[dependencies]\n",
+        "[dependencies]\nmods = [\"foundation\"]\n",
+    );
+    assert!(text.contains("foundation"), "{text}");
+    std::fs::write(&toml, text).unwrap();
+    let project = doctor_toolkit::project::Project::open(&root).unwrap();
+    let game = GameInstance::open(&f.game).unwrap();
+    let theme = FileKey::archive_entry(testing::MUSIC_ENTRY);
+    {
+        let mut ws = Workspace::for_game(&game, project.workspace_dir().as_deref()).unwrap();
+        ws.set_file(&game, &theme, b"another theme".to_vec(), "Theme")
+            .unwrap();
+    }
+
+    let mut config = configured(&f, true);
+    config.project = Some(root.clone());
+    config.workspace = None;
+    let mut c = Client::start(doctor_toolkit_mcp::open(&config).unwrap());
+    c.initialize().await;
+    let built = c.json("mod_build", json!({})).await;
+    assert_eq!(built["id"], id_from_name("Radio"), "{built}");
+    assert_eq!(built["depends"], json!({ "foundation": "*" }), "{built}");
+    let ws = Workspace::open_read_only(project.workspace_dir().unwrap()).unwrap();
+    let own = f.out.join("own.zip");
+    project.build_mod_on(&game, &ws, &own, None).unwrap();
+    let info = |path: &std::path::Path| file_info(path).unwrap();
+    let (theirs, ours) = (
+        info(std::path::Path::new(built["file"].as_str().unwrap())),
+        info(&own),
+    );
+    assert_eq!(theirs.files, 1);
+    assert_eq!(theirs.files, ours.files);
+    assert_eq!(theirs.depends, ours.depends);
+
+    // More dependencies are added; what contradicts the project is said.
+    let more = c
+        .json("mod_build", json!({ "depends": { "other": "^1.2" } }))
+        .await;
+    assert_eq!(
+        more["depends"],
+        json!({ "foundation": "*", "other": "^1.2" }),
+        "{more}"
+    );
+    let (text, error) = c
+        .call(
+            "mod_build",
+            json!({ "incompatible": { "foundation": "*" } }),
+        )
+        .await;
+    assert!(error && text.contains("project.toml"), "{text}");
+}
+
+/// Edits of a project that cannot be read do not go into the workspace of
+/// the game (A07-07).
+#[test]
+fn a_broken_project_is_not_served() {
+    let f = fixture();
+    let root = f.out.join("broken");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("project.toml"), "[project\nname = 1").unwrap();
+    let mut config = configured(&f, true);
+    config.project = Some(root.clone());
+    config.workspace = None;
+    let error = doctor_toolkit_mcp::open(&config).err().unwrap().to_string();
+    assert!(error.contains("project.toml"), "{error}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -1052,7 +1052,13 @@ impl ModManifest {
                     key.stream
                 ));
             }
-            total += resource.payload.size;
+            total = total.saturating_add(resource.payload.size);
+        }
+        for file in &self.files {
+            total = total.saturating_add(file.payload.size);
+        }
+        for module in self.native.iter().flat_map(|n| &n.modules) {
+            total = total.saturating_add(module.payload.size);
         }
         if total > MAX_TOTAL_SIZE {
             return bad(format!(
@@ -1464,11 +1470,11 @@ pub fn mod_from_workspace(
     // Changed and new entries of the archives (voice lines, replaced
     // sounds): all of them, or those recorded by the operations of the
     // selected resources. Loose files (movies) stay out of mods.
-    let labels: HashSet<&str> = selected().map(|c| c.label.as_str()).collect();
+    let recorded_with = files_recorded_with(ws, &selected().collect::<Vec<_>>());
     manifest.files = ws
         .file_changes()
         .filter(|c| matches!(c.key, FileKey::Archive(_)))
-        .filter(|c| keys.is_none() || labels.contains(c.label.as_str()))
+        .filter(|c| keys.is_none() || recorded_with.contains(&c.key))
         .map(|c| ModFile {
             key: c.key.clone(),
             payload: c.payload.clone(),
@@ -1864,6 +1870,30 @@ pub fn whole_sound_notes(ws: &Workspace, manifest: &ModManifest) -> Vec<String> 
         .collect()
 }
 
+/// The files whose present contents an operation recorded that also changed
+/// one of the `selected` resources: the sound of a cutscene goes with it, a
+/// sound of another operation of the same name does not. A workspace that
+/// does not have the operation any more is asked by the label.
+fn files_recorded_with(ws: &Workspace, selected: &[&crate::workspace::Change]) -> HashSet<FileKey> {
+    let done = &ws.operations()[..ws.head()];
+    let keys: HashSet<&ResourceKey> = selected.iter().map(|c| &c.key).collect();
+    let labels: HashSet<&str> = selected.iter().map(|c| c.label.as_str()).collect();
+    ws.file_changes()
+        .filter(|c| {
+            let recorded = done.iter().rev().find(|op| {
+                op.file_edits.iter().any(|e| {
+                    e.key == c.key && e.after.as_ref().is_some_and(|a| a.payload == c.payload)
+                })
+            });
+            match recorded {
+                Some(op) => op.edits.iter().any(|e| keys.contains(&e.key)),
+                None => labels.contains(c.label.as_str()),
+            }
+        })
+        .map(|c| c.key.clone())
+        .collect()
+}
+
 /// Builds a mod package from the changes of a workspace (all, or those in
 /// `keys`) and writes it to `out`.
 pub fn build_from_workspace(
@@ -1902,9 +1932,28 @@ pub fn build_from_workspace(
     })
 }
 
+/// Ids no mod can have: the folder of a mod is named by its id, and the mod
+/// manager keeps files of its own under these names next to those folders.
+/// (Its other files have a dot in their names, which no id has.)
+pub const RESERVED_IDS: &[&str] = &[crate::workspace::lock::LOCK_FILE];
+
 /// Checks a mod id: 1 to 64 characters of `a-z`, `0-9`, `-` and `_`,
-/// starting with a letter or digit. Ids name directories, so nothing else is allowed.
+/// starting with a letter or digit, and not one of [`RESERVED_IDS`]. Ids
+/// name directories, so nothing else is allowed.
 pub fn validate_id(id: &str) -> Result<()> {
+    validate_id_form(id)?;
+    if RESERVED_IDS.contains(&id) {
+        return Err(Error::mod_error(format!(
+            "a mod cannot have the id `{id}`: the mod manager keeps a file of its own under \
+             that name; give the mod another id, e.g. `{id}-mod`"
+        )));
+    }
+    Ok(())
+}
+
+/// The characters and the length of a mod id, without [`RESERVED_IDS`]: for
+/// a project made before those were refused, which still has to open.
+pub fn validate_id_form(id: &str) -> Result<()> {
     let ok = !id.is_empty()
         && id.len() <= MAX_ID
         && id
@@ -1934,7 +1983,13 @@ pub fn id_from_name(name: &str) -> String {
     let mut id = id.trim_end_matches('-').to_owned();
     id.truncate(MAX_ID);
     let id = id.trim_end_matches('-').to_owned();
-    if id.is_empty() { "mod".to_owned() } else { id }
+    if id.is_empty() {
+        "mod".to_owned()
+    } else if RESERVED_IDS.contains(&id.as_str()) {
+        format!("{id}-mod")
+    } else {
+        id
+    }
 }
 
 pub(crate) fn check_text(field: &str, value: &str, max: usize, may_be_empty: bool) -> Result<()> {

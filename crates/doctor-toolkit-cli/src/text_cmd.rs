@@ -1,6 +1,5 @@
 //! `text-add` and `apx-text-refs`: new strings and the references to them.
 
-use std::io::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
@@ -13,14 +12,6 @@ use doctor_toolkit::resource::lh2::StringTable;
 use doctor_toolkit::text::{self, NewString, TableRef};
 
 use crate::workspace_cmd::{self, EditMode};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Args)]
 pub struct TextAdd {
@@ -84,6 +75,9 @@ pub fn text_add(args: TextAdd) -> Result<()> {
         new.translations.insert(code.to_owned(), text.to_owned());
     }
     let plan = text::plan_add(&game, &ws, &index, &tables, &new)?;
+    if let Some(warning) = plan.font_warning(&game, &ws, &index) {
+        eprintln!("warning: {warning}");
+    }
     if args.json {
         out!("{}", serde_json::to_string_pretty(&plan.added)?);
     } else {

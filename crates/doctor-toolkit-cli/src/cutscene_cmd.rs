@@ -4,7 +4,6 @@
 //! glTF. The edits are the operations of `doctor_toolkit::cutscene::ops`,
 //! the same the MCP server records.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -20,14 +19,6 @@ use doctor_toolkit::resource::trinity::SeqMaster;
 use doctor_toolkit::workspace::{FILES, Workspace};
 
 use crate::workspace_cmd::{self, EditMode};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 /// A cut-scene: the folder stream and optionally one of its shots.
 #[derive(Args)]
@@ -823,6 +814,9 @@ fn retime_subtitle(
         done.file_bytes as f64 / 1e6,
         done.note
     );
+    if let Some(warning) = &done.warning {
+        out!("warning: {warning}");
+    }
     workspace_cmd::finish_edit(&game, &mut ws, mode, vec![FILES.to_owned()])
 }
 

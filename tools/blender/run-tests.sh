@@ -3,6 +3,9 @@
 #
 #   tools/blender/run-tests.sh --game "/path/to/The Godfather II" --wheel dist/doctor_toolkit-*.whl
 #
+# First comes tests/scene.py, which needs no game: what the panel exports, to
+# which model or linked file, and that the scene stays as it was.
+#
 # Blender runs in background mode (-b) with factory settings and every user
 # folder (configuration, scripts, extensions) in a temporary folder, so the
 # user's Blender settings and add-ons are not read or changed. The wheel is
@@ -85,6 +88,8 @@ export XDG_STATE_HOME="$temp/state"
 
 status=0
 "$blender" -b --factory-startup --python-exit-code 1 \
+    --python "$here/tests/scene.py" </dev/null || status=$?
+((status == 0)) && "$blender" -b --factory-startup --python-exit-code 1 \
     --python "$here/tests/roundtrip.py" -- \
     --game "$game" --work "$work" --module-path "$module_path" "${pass[@]}" </dev/null || status=$?
 if ((status == 0)) && [[ -n "$extension" ]]; then

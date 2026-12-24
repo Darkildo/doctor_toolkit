@@ -84,6 +84,10 @@ pub struct VoiceAddParams {
     /// speaker's lines].
     #[serde(default)]
     pub category: Option<String>,
+    /// Also add the line to the copies of the chatter set in other streams;
+    /// without it `other_copies` of the result names them.
+    #[serde(default)]
+    pub all_copies: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -268,6 +272,7 @@ pub fn voice_add(kit: &Toolkit, p: VoiceAddParams) -> ToolResult<Output> {
         weight: p.weight.unwrap_or(1.0),
         only: p.only.unwrap_or(false),
         category: p.category,
+        every_copy: p.all_copies.unwrap_or(false),
     };
     let mut access = kit.write_workspace(&format!("voice_add: {}", line.name))?;
     let ws = &mut access.ws;

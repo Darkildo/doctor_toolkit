@@ -2,8 +2,8 @@
 //! card, the question before any code is installed, the state of the code
 //! and the buttons that change the answer. The rules are in
 //! `doctor_toolkit::mods::native`: nothing executable is written before the
-//! player's answer, the answer is kept for the files as they are (by
-//! SHA-256), and a mod may be used without its code unless it says the code
+//! player's answer, the answer is for the files the player was shown (by
+//! SHA-256; other files are asked about anew), and a mod may be used without its code unless it says the code
 //! is required.
 
 use egui::{Color32, RichText};
@@ -80,6 +80,9 @@ pub(crate) fn block_words(block: &NativeBlock) -> String {
             &[("required", required), ("have", &native::PLATFORM_ABI)],
         ),
         NativeBlock::FileTaken { file } => trf("native.block_file_taken", &[("file", file)]),
+        NativeBlock::Unwritable { file, why } => {
+            trf("native.block_unwritable", &[("file", file), ("why", why)])
+        }
         NativeBlock::Damaged(why) => trf("native.block_damaged", &[("why", why)]),
     }
 }
@@ -178,6 +181,11 @@ pub(crate) fn question_ui(ui: &mut egui::Ui, view: &CodeView, busy: bool) -> Opt
         ))
         .wrap(),
     );
+    if q.changed {
+        ui.add_space(6.0);
+        let text = RichText::new(tr("native.ask_changed")).color(WARN);
+        ui.add(egui::Label::new(text).wrap());
+    }
     ui.add_space(8.0);
     ui.label(RichText::new(tr("native.ask_files")).strong());
     file_rows(ui, &q.modules);
@@ -329,15 +337,20 @@ impl ModsPanel {
     /// installs nothing yet: "Write to game" does. Refusing and forgetting
     /// take the code out of the game at once.
     pub fn answer_code(&mut self, ctx: &egui::Context, id: &str, allow: Option<bool>) {
-        let name = self.name_of(id);
-        let id = id.to_owned();
+        if let Some(question) = self.code_of(id).map(|view| view.question.clone()) {
+            self.answer_question(ctx, &question, allow);
+        }
+    }
+
+    /// Records the player's answer to `question`: about the files it shows
+    /// and no others.
+    fn answer_question(&mut self, ctx: &egui::Context, question: &Question, allow: Option<bool>) {
+        let name = question.name.clone();
+        let question = question.clone();
         self.run(ctx, tr("native.job_answer"), false, move |_, manager| {
             let answer = allow.map(|yes| if yes { Answer::Code } else { Answer::Data });
-            native::set_consent(manager, &id, answer).map_err(|e| e.to_string())?;
-            let removed = native::prune(manager)
-                .map_err(|e| e.to_string())?
-                .removed
-                .len();
+            let report = native::answer(manager, &question, answer).map_err(|e| e.to_string())?;
+            let removed = report.removed.len();
             let mut message = match allow {
                 Some(true) => trf("native.allowed", &[("name", &name)]),
                 Some(false) => trf("native.refused", &[("name", &name)]),
@@ -347,17 +360,26 @@ impl ModsPanel {
                 message.push(' ');
                 message += &trn("native.removed_now", removed as u64, &[]);
             }
+            for warning in &report.warnings {
+                message.push('\n');
+                message += warning;
+            }
             Ok(message)
         });
     }
 
-    pub(crate) fn code_answered(&mut self, ctx: &egui::Context, id: &str, answer: CodeAnswer) {
+    pub(crate) fn code_answered(
+        &mut self,
+        ctx: &egui::Context,
+        question: &Question,
+        answer: CodeAnswer,
+    ) {
         match answer {
-            CodeAnswer::Allow => self.answer_code(ctx, id, Some(true)),
-            CodeAnswer::DataOnly => self.answer_code(ctx, id, Some(false)),
-            CodeAnswer::Forget => self.answer_code(ctx, id, None),
-            CodeAnswer::Disable => self.switch(ctx, id, false),
-            CodeAnswer::Ask => self.ask_code(id),
+            CodeAnswer::Allow => self.answer_question(ctx, question, Some(true)),
+            CodeAnswer::DataOnly => self.answer_question(ctx, question, Some(false)),
+            CodeAnswer::Forget => self.answer_question(ctx, question, None),
+            CodeAnswer::Disable => self.switch(ctx, &question.id, false),
+            CodeAnswer::Ask => self.ask_code(&question.id),
             CodeAnswer::Later => {}
         }
     }

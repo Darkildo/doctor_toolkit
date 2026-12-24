@@ -14,7 +14,11 @@
 //! - passes `DirectInput8Create` (and the four COM entries of the DLL) on to
 //!   the `dinput8.dll` of the system folder.
 //!
-//! It patches nothing, reads no settings and writes no files. It is the
+//! A module Windows would not load is skipped, and `scripts\doctor_loader.log`
+//! says which one and why; the file is there only when there is something to
+//! say.
+//!
+//! It patches nothing, reads no settings and writes no other files. It is the
 //! toolkit's own code, so the toolkit can ship it; a loader the player
 //! already has is never replaced (`doctor_toolkit::mods::native`).
 //!
@@ -26,6 +30,12 @@
 
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
+use std::io;
+use std::os::windows::ffi::OsStringExt;
+use std::path::{Path, PathBuf};
+
+/// The log, in `scripts\` (in the game folder when there is none).
+const LOG_FILE: &str = "doctor_loader.log";
 
 type Handle = *mut c_void;
 type Hresult = i32;
@@ -90,8 +100,8 @@ fn program_folder() -> Option<Vec<u16>> {
 }
 
 /// Loads every `*.asi` of `folder` (with the final `\`), in the order of
-/// the names; returns how many were loaded.
-fn load_folder(folder: &[u16]) -> usize {
+/// the names; returns how many were loaded and adds the others to `failed`.
+fn load_folder(folder: &[u16], failed: &mut Vec<String>) -> usize {
     let pattern = wide(folder, "*.asi");
     // SAFETY: all-zero is a valid `FindData`.
     let mut data: FindData = unsafe { core::mem::zeroed() };
@@ -130,11 +140,41 @@ fn load_folder(folder: &[u16]) -> usize {
         path.push(0);
         // SAFETY: the path ends with zero. A module that does not load is
         // skipped: the others and the game go on.
-        if !unsafe { LoadLibraryW(path.as_ptr()) }.is_null() {
+        if unsafe { LoadLibraryW(path.as_ptr()) }.is_null() {
+            let error = io::Error::last_os_error();
+            let path = String::from_utf16_lossy(&path[..path.len() - 1]);
+            failed.push(format!("{path}: not loaded: {}", reason(&error)));
+        } else {
             loaded += 1;
         }
     }
     loaded
+}
+
+/// The error of `LoadLibraryW` and what it means for a module, when that is
+/// known.
+fn reason(error: &io::Error) -> String {
+    let more = match error.raw_os_error() {
+        Some(5) => "; an antivirus may hold the file",
+        Some(126) => "; a DLL the module needs is missing",
+        Some(127) => "; a DLL the module needs is of another version",
+        Some(193) => "; not a 32-bit DLL or a damaged file",
+        Some(1114) => "; the module itself refused to start",
+        _ => "",
+    };
+    format!("{error}{more}")
+}
+
+/// Writes what failed, or takes the log of an earlier start away.
+fn report(folder: &Path, failed: &[String]) {
+    let scripts = folder.join("scripts");
+    let dir = if scripts.is_dir() { &scripts } else { folder };
+    let path = dir.join(LOG_FILE);
+    let _ = if failed.is_empty() {
+        std::fs::remove_file(path)
+    } else {
+        std::fs::write(path, failed.join("\r\n") + "\r\n")
+    };
 }
 
 /// How many modules the loader loaded.
@@ -147,16 +187,20 @@ pub extern "C" fn doctor_loader_modules() -> u32 {
     LOADED.load(Ordering::Relaxed) as u32
 }
 
-fn load_modules() {
-    let Some(folder) = program_folder() else {
-        return;
-    };
-    let mut loaded = load_folder(&folder);
+/// Loads the modules of the game folder (with the final `\`), of `scripts\`
+/// and of `plugins\`.
+fn load_modules(folder: &[u16]) {
+    let mut failed = Vec::new();
+    let mut loaded = load_folder(folder, &mut failed);
     for sub in ["scripts\\", "plugins\\"] {
-        let mut path = folder.clone();
+        let mut path = folder.to_vec();
         path.extend(sub.encode_utf16());
-        loaded += load_folder(&path);
+        loaded += load_folder(&path, &mut failed);
     }
+    report(
+        &PathBuf::from(std::ffi::OsString::from_wide(folder)),
+        &failed,
+    );
     LOADED.store(loaded, Ordering::Relaxed);
 }
 
@@ -271,7 +315,49 @@ pub unsafe extern "system" fn DllMain(module: Handle, reason: u32, _: *mut c_voi
     if reason == DLL_PROCESS_ATTACH {
         // SAFETY: a plain Win32 call allowed under the loader lock.
         unsafe { DisableThreadLibraryCalls(module) };
-        load_modules();
+        if let Some(folder) = program_folder() {
+            load_modules(&folder);
+        }
     }
     1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::windows::ffi::OsStrExt;
+
+    #[test]
+    fn a_module_that_does_not_load_is_named_in_the_log() {
+        let dir = std::env::temp_dir().join(format!("doctor-loader-{}", std::process::id()));
+        let scripts = dir.join("scripts");
+        std::fs::create_dir_all(&scripts).unwrap();
+        let broken = scripts.join("broken.asi");
+        std::fs::write(&broken, "not a DLL").unwrap();
+        // A DLL of the system under another name.
+        let mut system = [0u16; MAX_PATH];
+        // SAFETY: the buffer is as long as said.
+        let n = unsafe { GetSystemDirectoryW(system.as_mut_ptr(), MAX_PATH as u32) } as usize;
+        let system = PathBuf::from(std::ffi::OsString::from_wide(&system[..n]));
+        std::fs::copy(system.join("version.dll"), scripts.join("good.asi")).unwrap();
+        let mut folder: Vec<u16> = dir.as_os_str().encode_wide().collect();
+        folder.push(u16::from(b'\\'));
+
+        load_modules(&folder);
+        assert_eq!(doctor_loader_modules(), 1);
+        let log = std::fs::read_to_string(scripts.join(LOG_FILE)).unwrap();
+        assert_eq!(log.lines().count(), 1, "{log}");
+        assert!(log.contains("scripts\\broken.asi: not loaded"), "{log}");
+        assert!(log.contains("os error"), "{log}");
+
+        // Nothing to say at the next start: no old log.
+        std::fs::remove_file(broken).unwrap();
+        load_modules(&folder);
+        assert!(!scripts.join(LOG_FILE).exists());
+
+        // Without `scripts\`: next to the game.
+        report(&dir.join("scripts"), &["x".into()]);
+        assert!(scripts.join(LOG_FILE).is_file());
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

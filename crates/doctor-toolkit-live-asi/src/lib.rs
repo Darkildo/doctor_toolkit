@@ -55,10 +55,9 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, channel};
-use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::sync::{Arc, Mutex, OnceLock};
 
-use doctor_toolkit_live::{Request, Response, addr, config::Config, edition};
+use doctor_toolkit_live::{Claim, Request, Response, addr, config::Config, edition};
 
 /// Version reported in Hello.
 pub const MODULE_VERSION: &str = concat!("doctor_live ", env!("CARGO_PKG_VERSION"));
@@ -89,7 +88,10 @@ static LOG: Mutex<Option<std::fs::File>> = Mutex::new(None);
 /// A request for the main thread.
 pub(crate) struct Job {
     pub request: Request,
-    pub deadline: Instant,
+    /// Taken by the main thread before it carries the request out, given up
+    /// by the network thread when nobody waits for the answer any more:
+    /// "nothing was done" is then true.
+    pub claim: Arc<Claim>,
     pub reply: SyncSender<Response>,
 }
 
@@ -155,17 +157,14 @@ pub(crate) fn submit(job: Job) -> bool {
 static WRITES: Mutex<Vec<Job>> = Mutex::new(Vec::new());
 
 fn finish(job: Job) {
-    let reply = if Instant::now() > job.deadline {
-        Response::error(
-            doctor_toolkit_live::ErrorCode::Timeout,
-            "the game reached the safe point too late; nothing was done",
-        )
-    } else {
-        let request = job.request.clone();
-        std::panic::catch_unwind(move || debug::as_job(|| execute(request))).unwrap_or_else(|_| {
+    if !job.claim.take() {
+        return;
+    }
+    let request = std::panic::AssertUnwindSafe(&job.request);
+    let reply = std::panic::catch_unwind(move || debug::as_job(|| execute(*request)))
+        .unwrap_or_else(|_| {
             Response::error(doctor_toolkit_live::ErrorCode::Failed, "the module failed")
-        })
-    };
+        });
     let _ = job.reply.try_send(reply);
 }
 
@@ -234,8 +233,8 @@ pub(crate) fn serve_held(writes: bool) {
     }
 }
 
-fn execute(request: Request) -> Response {
-    let r = match &request {
+fn execute(request: &Request) -> Response {
+    let r = match request {
         Request::Objects {
             center,
             radius,
@@ -279,7 +278,7 @@ fn execute(request: Request) -> Response {
         ),
     };
     if request.writes() {
-        log(&format!("{request:?} -> {r:?}"));
+        log(&format!("{} -> {r:?}", request.brief()));
     }
     r
 }

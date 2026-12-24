@@ -61,6 +61,37 @@ pub fn language(code: &str) -> Option<&'static Language> {
     LANGUAGES.iter().find(|l| l.code.eq_ignore_ascii_case(code))
 }
 
+/// Names of the game (its string `savegame_displayname_win`) the folders of
+/// its settings are called by, as [`plain_title`] reads them.
+const TITLES: &[&str] = &[
+    "the godfather ii",
+    "el padrino ii",
+    "крестный отец ii",
+    "ojciec chrzestny ii",
+];
+
+/// A setting only this game writes, for a title that is not in [`TITLES`]
+/// (the Czech and Dutch editions may have their own).
+const OWN_SETTING: &str = "QualityOptions.ManipColor = ";
+
+/// `title` in lower case, without `™` and `®`, words one space apart.
+fn plain_title(title: &str) -> String {
+    title
+        .replace(['™', '®'], " ")
+        .to_lowercase()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Whether the folder `title` of `EA Games` with this `settings.txt` is of
+/// The Godfather II: other games of the publisher keep theirs next to it.
+fn is_of_the_game(title: &str, settings: &str) -> bool {
+    let title = plain_title(title);
+    TITLES.contains(&title.as_str())
+        || (title.ends_with(" ii") && settings.lines().any(|l| l.starts_with(OWN_SETTING)))
+}
+
 /// The `settings.txt` files of the game of this user.
 pub fn settings_files() -> Vec<PathBuf> {
     let Some(root) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) else {
@@ -71,8 +102,15 @@ pub fn settings_files() -> Vec<PathBuf> {
     };
     titles
         .filter_map(|e| e.ok())
-        .map(|e| e.path().join("settings.txt"))
-        .filter(|p| p.is_file())
+        .filter_map(|e| {
+            let path = e.path().join("settings.txt");
+            let text = std::fs::read(&path).ok()?;
+            is_of_the_game(
+                &e.file_name().to_string_lossy(),
+                &String::from_utf8_lossy(&text),
+            )
+            .then_some(path)
+        })
         .collect()
 }
 
@@ -152,8 +190,8 @@ fn set_registry(code: &str) -> Result<()> {
 }
 
 /// Sets the language of the game for this user; returns what was done, for
-/// people. On Windows: the registry value and every `settings.txt` that has
-/// the line. Elsewhere the game runs under Wine in a prefix the tool does
+/// people. On Windows: the registry value and every `settings.txt` of the
+/// game ([`settings_files`]) that has the line. Elsewhere the game runs under Wine in a prefix the tool does
 /// not know: the answer is the command to run there.
 pub fn set_language(code: &str) -> Result<String> {
     let language = language(code).ok_or_else(|| {
@@ -182,13 +220,44 @@ pub fn set_language(code: &str) -> Result<String> {
     }
     #[cfg(not(windows))]
     {
-        let _ = done;
+        let changed = if done.is_empty() {
+            String::new()
+        } else {
+            format!("changed {}; ", done.join(", "))
+        };
         Ok(format!(
-            "{}: in the Wine prefix of the game run  wine {}  and, when the game has run before, set \
+            "{}: {changed}in the Wine prefix of the game run  wine {}  and, when the game has run before, set \
              `Locale = {}` in its settings.txt (AppData/Local/EA Games/…)",
             language.name,
             registry_command(language.code),
             language.code
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Other games of the publisher keep a `settings.txt` of the same form
+    /// next to this game's (R05).
+    #[test]
+    fn only_the_folders_of_the_game_are_its_own() {
+        for title in [
+            "The Godfather II",
+            "The Godfather™ II",
+            "Крестный отец™ II",
+            "El Padrino ® II",
+            "Ojciec chrzestny® II",
+        ] {
+            assert!(is_of_the_game(title, "Locale = en \n"), "{title}");
+        }
+        for title in ["Another Game", "The Godfather", "Command Conquer II"] {
+            assert!(!is_of_the_game(title, "Locale = en \n"), "{title}");
+        }
+        // A title this list does not know, by what only this game writes.
+        let settings = "Locale = cs \r\nQualityOptions.ManipColor = true \r\n";
+        assert!(is_of_the_game("Kmotr® II", settings));
+        assert!(!is_of_the_game("Another Game", settings));
     }
 }

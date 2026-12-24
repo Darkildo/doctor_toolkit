@@ -16,6 +16,7 @@
 //! user's, per screen — are in `super::layouts`.
 
 use std::collections::HashSet;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use egui_tiles::{
     Behavior, Container, SimplificationOptions, Tile, TileId, Tiles, Tree, UiResponse,
@@ -370,9 +371,6 @@ pub fn documents(tree: &Tree<Pane>) -> Vec<Pane> {
     out
 }
 
-/// `close_warned` for the script editor (pane ids start at 1).
-const SCRIPT_WARNED: u64 = 0;
-
 /// What the dock asks of the app while it is drawn.
 struct DockBehavior<'a> {
     app: &'a mut BrowserApp,
@@ -400,7 +398,7 @@ impl Behavior<Pane> for DockBehavior<'_> {
             Pane::Outliner => "pane: outliner",
             _ => "pane: other",
         });
-        self.app.pane_ui(ui, pane);
+        self.app.guarded_pane(ui, pane);
         UiResponse::None
     }
 
@@ -414,39 +412,22 @@ impl Behavior<Pane> for DockBehavior<'_> {
 
     fn on_tab_close(&mut self, tiles: &mut Tiles<Pane>, tile_id: TileId) -> bool {
         match tiles.get(tile_id) {
-            // Another Details panel or Content Browser goes for good.
-            Some(Tile::Pane(Pane::DetailsCopy { .. } | Pane::ContentExtra { .. })) => true,
+            // Another Content Browser goes for good, and so does another
+            // Details panel, which can hold unsaved edits as well.
+            Some(Tile::Pane(Pane::ContentExtra { .. })) => true,
+            Some(Tile::Pane(Pane::DetailsCopy { .. })) => {
+                self.app.dock_ops.push(DockOp::Close(tile_id));
+                false
+            }
             Some(Tile::Pane(p)) if p.is_panel() => {
                 tiles.set_visible(tile_id, false);
                 false
             }
-            // The script editor with edits not saved to a file: the first
-            // close only warns.
-            Some(Tile::Pane(Pane::Script)) => {
-                if self.app.script_editor.has_unsaved_edits()
-                    && self.app.close_warned != Some(SCRIPT_WARNED)
-                {
-                    self.app.close_warned = Some(SCRIPT_WARNED);
-                    self.app.warn(tr("tab.unsaved").to_owned());
-                    false
-                } else {
-                    true
-                }
-            }
-            // Unsaved edits of a view: the first close only warns.
-            Some(Tile::Pane(Pane::Resource { id, .. })) => {
-                let unsaved = self
-                    .app
-                    .docs
-                    .get(id)
-                    .is_some_and(super::docs::ResourceDoc::has_unsaved_edits);
-                if unsaved && self.app.close_warned != Some(*id) {
-                    self.app.close_warned = Some(*id);
-                    self.app.warn(tr("tab.unsaved").to_owned());
-                    false
-                } else {
-                    true
-                }
+            // Tabs that can hold unsaved edits are closed after the frame,
+            // where the question about them is asked.
+            Some(Tile::Pane(Pane::Script | Pane::Resource { .. } | Pane::Wizard { .. })) => {
+                self.app.dock_ops.push(DockOp::Close(tile_id));
+                false
             }
             _ => true,
         }
@@ -601,7 +582,7 @@ impl BrowserApp {
                 ui.separator();
                 let id = tile.egui_id(tree.id());
                 if let Some(Tile::Pane(pane)) = tree.tiles.get_mut(tile) {
-                    ui.push_id(id, |ui| self.pane_ui(ui, pane));
+                    ui.push_id(id, |ui| self.guarded_pane(ui, pane));
                 }
             }
             None => {
@@ -611,23 +592,73 @@ impl BrowserApp {
             }
         }
         self.dock = Some(tree);
+        // The window tells about it (`doctor_toolkit_mods::guard`), with the
+        // tabs in place.
+        if let Some(panic) = self.pane_panic.take() {
+            std::panic::resume_unwind(panic);
+        }
+    }
+
+    /// Draws a pane. A panic in it leaves the dock and the other tabs as they
+    /// are; the pane is not drawn again until the user asks for it.
+    fn guarded_pane(&mut self, ui: &mut egui::Ui, pane: &mut Pane) {
+        if self.failed_panes.contains(pane) {
+            ui.add_space(12.0);
+            ui.label(tr("tab.failed"));
+            if ui.button(tr("doc.retry")).clicked() {
+                self.failed_panes.retain(|p| p != pane);
+            }
+            return;
+        }
+        let drawn = catch_unwind(AssertUnwindSafe(|| self.pane_ui(ui, pane)));
+        if let Err(panic) = drawn {
+            self.failed_panes.push(pane.clone());
+            self.pane_panic.get_or_insert(panic);
+        }
+    }
+
+    /// Runs `work` on something taken out of the editor; `back` puts it back,
+    /// also when `work` panics.
+    pub(super) fn holding<T, R>(
+        &mut self,
+        mut taken: T,
+        work: impl FnOnce(&mut Self, &mut T) -> R,
+        back: impl FnOnce(&mut Self, T),
+    ) -> R {
+        let result = catch_unwind(AssertUnwindSafe(|| work(self, &mut taken)));
+        back(self, taken);
+        result.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     }
 
     /// Applies the dock changes asked for during the frame and forgets the
     /// state of closed tabs.
     pub(super) fn apply_dock_ops(&mut self) {
-        let Some(mut tree) = self.dock.take() else {
+        for op in std::mem::take(&mut self.dock_ops) {
+            let Some(tree) = &self.dock else { return };
+            // Closing asks about unsaved edits first.
+            match tiles_to_close(tree, &op, self.maximized, self.active_doc) {
+                Some(tiles) => self.close_tabs(tiles),
+                None => {
+                    if let Some(mut tree) = self.dock.take() {
+                        self.apply_dock_op(&mut tree, op);
+                        self.dock = Some(tree);
+                    }
+                }
+            }
+        }
+        self.forget_closed_tabs();
+    }
+
+    pub(super) fn forget_closed_tabs(&mut self) {
+        let Some(tree) = self.dock.take() else {
             return;
         };
-        for op in std::mem::take(&mut self.dock_ops) {
-            self.apply_dock_op(&mut tree, op);
-        }
         // Forget the tabs that were closed.
         let ids = pane_ids(&tree);
         self.streams.retain(|id, _| ids.contains(id));
         self.docs.retain(|id, _| ids.contains(id));
         self.searches.retain(|id, _| ids.contains(id));
-        self.wizards.retain(|id| ids.contains(&id));
+        self.drop_closed_wizards(|id| ids.contains(&id));
         let wizard_levels = self.wizards.levels();
         self.levels
             .retain(|id, _| ids.contains(id) || wizard_levels.contains(id));
@@ -743,31 +774,8 @@ impl BrowserApp {
             | DockOp::RenameLayout { .. }
             | DockOp::DeleteLayout(_)
             | DockOp::Screen(_)) => self.apply_layout_op(tree, op),
-            DockOp::Close(tile) => close(tree, tile),
-            DockOp::CloseOthers(tile) => {
-                if let Some(parent) = tree.tiles.parent_of(tile)
-                    && let Some(Tile::Container(container)) = tree.tiles.get(parent)
-                {
-                    let others: Vec<TileId> = container
-                        .children()
-                        .copied()
-                        .filter(|&c| c != tile)
-                        .collect();
-                    for other in others {
-                        close(tree, other);
-                    }
-                }
-            }
-            DockOp::CloseActive => {
-                let shown = shown_documents(tree);
-                let tile = self
-                    .maximized
-                    .or(self.active_doc.filter(|t| shown.contains(t)))
-                    .or_else(|| shown.first().copied());
-                if let Some(tile) = tile {
-                    close(tree, tile);
-                }
-            }
+            // See `Self::apply_dock_ops`.
+            DockOp::Close(_) | DockOp::CloseOthers(_) | DockOp::CloseActive => {}
             DockOp::Maximize(id) => {
                 let tile = match id {
                     Some(id) => find(tree, |p| p.id() == Some(id)),
@@ -932,8 +940,42 @@ pub fn dock_below(tree: &mut Tree<Pane>, pane: Pane) -> TileId {
     tile
 }
 
+/// The tabs `op` closes; `None` when it does something else.
+fn tiles_to_close(
+    tree: &Tree<Pane>,
+    op: &DockOp,
+    maximized: Option<TileId>,
+    active: Option<TileId>,
+) -> Option<Vec<TileId>> {
+    match op {
+        DockOp::Close(tile) => Some(vec![*tile]),
+        DockOp::CloseOthers(tile) => {
+            let container = tree
+                .tiles
+                .parent_of(*tile)
+                .and_then(|parent| tree.tiles.get(parent));
+            Some(match container {
+                Some(Tile::Container(container)) => container
+                    .children()
+                    .copied()
+                    .filter(|c| c != tile)
+                    .collect(),
+                _ => Vec::new(),
+            })
+        }
+        DockOp::CloseActive => {
+            let shown = shown_documents(tree);
+            let tile = maximized
+                .or(active.filter(|t| shown.contains(t)))
+                .or_else(|| shown.first().copied());
+            Some(tile.into_iter().collect())
+        }
+        _ => None,
+    }
+}
+
 /// Removes a tab; a tool panel is hidden instead.
-fn close(tree: &mut Tree<Pane>, tile: TileId) {
+pub(super) fn close(tree: &mut Tree<Pane>, tile: TileId) {
     match tree.tiles.get(tile) {
         Some(Tile::Pane(Pane::DetailsCopy { .. } | Pane::ContentExtra { .. })) => {
             tree.remove_recursively(tile);

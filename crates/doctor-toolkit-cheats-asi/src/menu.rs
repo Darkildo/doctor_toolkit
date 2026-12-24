@@ -354,10 +354,10 @@ impl Menu {
                 _ => continue,
             };
             if toggle {
-                if let Some(item) = self.item_mut(what) {
-                    item.kind = Kind::Toggle(value == "on");
+                if let Some(on) = crate::config::flag(value) {
+                    self.set_toggle(what, on);
                 }
-            } else if let Ok(v) = value.parse::<f32>() {
+            } else if let Some(v) = value.parse::<f32>().ok().filter(|v| v.is_finite()) {
                 self.set_value(what, v);
             }
         }
@@ -564,11 +564,13 @@ mod tests {
             ("god".into(), "on".into()),
             ("damage".into(), "99".into()),
             ("spread".into(), "x".into()),
+            ("fire_rate".into(), "nan".into()),
             ("nothing".into(), "on".into()),
         ]);
         assert!(n.on(What::GodMode));
         assert_eq!(n.value(What::Damage), Some(10.0));
         assert_eq!(n.value(What::Spread), Some(1.0));
+        assert_eq!(n.value(What::FireRate), Some(1.0));
     }
 
     #[test]

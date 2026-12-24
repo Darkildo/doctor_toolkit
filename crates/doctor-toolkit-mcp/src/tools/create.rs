@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use doctor_toolkit::container::ustream::{ResourceHeader, Storage};
 use doctor_toolkit::create::{self, CloneOptions, IdForm};
 use doctor_toolkit::game::GameAssets;
+use doctor_toolkit::identity;
 use doctor_toolkit::import::{collision, model};
 use doctor_toolkit::level::Location;
 use doctor_toolkit::level::edit as level_edit;
@@ -206,6 +207,13 @@ pub struct ImportModelParams {
     /// of them it loaded; the answer lists them (`copies`).
     #[serde(default)]
     pub this_stream_only: bool,
+    /// Which states of a metamodel get the model: `intact` (the default
+    /// without `name`: the object before any damage; the destroyed, open…
+    /// states keep their meshes, and the warnings name them), `all` (the
+    /// default with `name`) or state names separated by commas. The answer
+    /// lists the states with their conditions and meshes (`states`).
+    #[serde(default)]
+    pub states: Option<String>,
     /// Float parameters of the new materials the import makes (it makes one
     /// for each material of the file with a texture of its own), by
     /// material name and parameter name: tint colours of new clothes,
@@ -495,6 +503,7 @@ pub fn add_resource(kit: &Toolkit, p: AddResourceParams) -> ToolResult<Output> {
         None => {
             let mut used = ws.used_ids(kit.resources());
             let seed = format!("{stream}:{type_id:08x}:{}", path.display());
+            let seed = identity::seed(ws, &seed);
             used.new_ids(IdForm::for_type(type_id), type_id, &[0; 4], &seed)
         }
     };
@@ -565,11 +574,17 @@ pub fn clone_resource(kit: &Toolkit, p: CloneResourceParams) -> ToolResult<Outpu
     let file = kit.game.open_stream(source_index)?;
     let mut used = ws.used_ids(kit.resources());
     let options = CloneOptions {
-        seed: p.seed.clone().unwrap_or_else(|| target.clone()),
+        seed: match &p.seed {
+            Some(seed) => seed.clone(),
+            None => identity::seed(ws, &target),
+        },
         rewrite_references: p.rewrite_references.unwrap_or(true),
         storage: None,
     };
-    let (clones, remap) = create::clone_resources(&file, &p.indices, &mut used, &options)?;
+    let (clones, remap) =
+        create::clone_resources_with(&file, &p.indices, &mut used, &options, &|i| {
+            ws.current_data(&kit.game, source_index, i)
+        })?;
     // In the same stream the clones follow their sources; in a new stream
     // they go in the order they are added.
     let before = if target == source {
@@ -740,6 +755,7 @@ pub fn import_model(kit: &Toolkit, p: ImportModelParams) -> ToolResult<Output> {
             collision,
             this_stream_only: p.this_stream_only,
             keep_copies: Vec::new(),
+            states: doctor_toolkit::import::states::StateChoice::parse(p.states.as_deref())?,
         },
     )?;
     if let Some(into) = &into {

@@ -16,12 +16,12 @@ use std::sync::mpsc::{Receiver, channel};
 use doctor_toolkit::game::{GameInstance, ResourceIndex};
 use doctor_toolkit::game_types::SemanticType;
 use doctor_toolkit::level::Location;
-use doctor_toolkit::logic_graph::edit::{self, Change, NodeTemplate};
+use doctor_toolkit::logic_graph::edit::{self, Change};
 use doctor_toolkit::logic_graph::{
     self, BuildOptions, Category, Confidence, LogicGraph, LogicSchema, MessageIndex, MessageState,
     Mission, NodeSource, PinKind, PinRef, ScopeSpec, WireKind, scope,
 };
-use doctor_toolkit::resource::simgroup::{Kind, Value};
+use doctor_toolkit::resource::simgroup::{Kind, SimGroup, Value};
 use doctor_toolkit::resource::simgroup_edit::parse_value;
 use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
@@ -41,14 +41,42 @@ const TY_LINK: u32 = 1;
 /// Offset of the keys of delay texts in `LogicEditor::texts`.
 const DELAY_KEY: usize = 1 << 20;
 
+/// An object as the graph shows it. Objects are numbered by their place in
+/// the SimGroup, and a removed one moves the others: the GUID says which
+/// object was meant, and the app compares it before it edits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ObjectRef {
+    pub group: Location,
+    pub object: usize,
+    pub guid: String,
+}
+
+/// Where a new node comes from.
+#[derive(Debug, Clone)]
+pub enum NewNode {
+    /// A copy of an object of the graph.
+    Like(ObjectRef),
+    /// A copy of an object of this class elsewhere in the game (the index of
+    /// messages knows no GUIDs).
+    LikeClass(Location, usize, u32),
+    /// A copy of an object as it was when it was copied to the clipboard.
+    Copied(Arc<SimGroup>, usize),
+    /// An object of a class with empty attributes.
+    Empty(u32),
+}
+
 /// What the user asked for.
 pub enum LogicAction {
-    /// Change attributes (connect, disconnect, edit a value).
-    Apply { changes: Vec<Change>, label: String },
-    /// Add nodes: SimGroup, template.
-    AddNodes(Vec<(Location, NodeTemplate)>),
-    /// Remove objects (by SimGroup and index).
-    RemoveNodes(Vec<(Location, usize)>),
+    /// Change attributes (connect, disconnect, edit a value) of `objects`.
+    Apply {
+        objects: Vec<ObjectRef>,
+        changes: Vec<Change>,
+        label: String,
+    },
+    /// Add nodes: the SimGroup, where they come from.
+    AddNodes(Vec<(Location, NewNode)>),
+    /// Remove objects.
+    RemoveNodes(Vec<ObjectRef>),
     /// Show an object in the 3D level view.
     ShowInLevel { group: Location, object: usize },
     /// Open a SimGroup in its own tab.
@@ -116,10 +144,23 @@ enum PinSource {
     LinkedBy,
 }
 
+/// A node in the clipboard: the object as it was when it was copied, so that
+/// it can be pasted after other objects (or the object itself) were removed.
+struct Copied {
+    /// The SimGroup it was in, where the copy goes.
+    group: Location,
+    source: Arc<SimGroup>,
+    object: usize,
+    /// Its place from the first copied node.
+    offset: egui::Vec2,
+}
+
 /// The view of one logic graph tab.
 pub struct LogicEditor {
     game: Option<Arc<GameInstance>>,
     index: Option<Arc<ResourceIndex>>,
+    /// The game files were written since `index` was made.
+    index_stale: bool,
     missions: Vec<Mission>,
     scope_text: String,
     spec: Option<ScopeSpec>,
@@ -138,13 +179,15 @@ pub struct LogicEditor {
     texts: HashMap<(usize, usize), String>,
     search: String,
     status: String,
+    /// The disconnect that was not done yet because it takes other wires.
+    asked_disconnect: Option<Vec<Change>>,
     store: LayoutStore,
     layout_path: Option<PathBuf>,
     /// Where new nodes go, in the order they were asked for.
     pending_place: Vec<Pos2>,
     /// Objects to select once the graph is loaded.
     pending_select: Option<(Location, usize)>,
-    clipboard: Vec<(Location, usize)>,
+    clipboard: Vec<Copied>,
     messages: Option<Arc<MessageIndex>>,
     messages_job: Option<Receiver<MessageIndex>>,
     workspace_dir: Option<PathBuf>,
@@ -163,6 +206,7 @@ impl LogicEditor {
         Self {
             game: None,
             index: None,
+            index_stale: false,
             missions: Vec::new(),
             scope_text: scope.to_owned(),
             spec: None,
@@ -178,6 +222,7 @@ impl LogicEditor {
             texts: HashMap::new(),
             search: String::new(),
             status: String::new(),
+            asked_disconnect: None,
             store: LayoutStore::default(),
             layout_path: None,
             pending_place: Vec::new(),
@@ -240,8 +285,33 @@ impl LogicEditor {
     ) {
         self.missions = scope::missions(&game);
         self.workspace_dir = Some(workspace_dir);
+        // The SimGroups of the streams the workspace creates may be in other
+        // places now: the clipboard follows them.
+        if let Some(old) = self.game.as_ref().filter(|old| !Arc::ptr_eq(old, &game)) {
+            self.clipboard.retain_mut(|c| {
+                let at = crate::nav::Location {
+                    stream: c.group.stream,
+                    resource: c.group.resource,
+                };
+                let same_game = old.root() == game.root();
+                match same_game
+                    .then(|| crate::app::remap(old, &game, at))
+                    .flatten()
+                {
+                    Some(at) => {
+                        c.group = Location {
+                            stream: at.stream,
+                            resource: at.resource,
+                        };
+                        true
+                    }
+                    None => false,
+                }
+            });
+        }
         self.game = Some(game);
         self.index = Some(index);
+        self.index_stale = false;
         self.messages = None;
         self.messages_job = None;
         self.stale = !self.scope_text.is_empty();
@@ -272,6 +342,50 @@ impl LogicEditor {
         }
     }
 
+    /// The game files were written: their resources may have moved.
+    pub fn files_changed(&mut self) {
+        self.index_stale = self.index.is_some();
+        self.refresh();
+    }
+
+    /// An edit of this graph was refused: nothing waits for its nodes, and
+    /// the graph is read again, so that the next try works on what there is.
+    pub fn edit_refused(&mut self) {
+        self.pending_place.clear();
+        self.refresh();
+    }
+
+    /// The object behind node `n`, for an edit.
+    fn object_ref(graph: &LogicGraph, n: usize) -> Option<ObjectRef> {
+        let node = graph.nodes.get(n)?;
+        let (group, object) = node.object()?;
+        Some(ObjectRef {
+            group,
+            object,
+            guid: node.guid.clone()?,
+        })
+    }
+
+    /// The action that makes `changes`, with the objects they are for.
+    fn apply_action(graph: &LogicGraph, changes: Vec<Change>, label: String) -> LogicAction {
+        let mut objects: Vec<ObjectRef> = Vec::new();
+        for c in &changes {
+            let known = |o: &ObjectRef| o.group == c.at.group && o.object == c.at.object;
+            if !objects.iter().any(known)
+                && let Some(object) = graph
+                    .node_of(c.at.group, c.at.object)
+                    .and_then(|n| Self::object_ref(graph, n))
+            {
+                objects.push(object);
+            }
+        }
+        LogicAction::Apply {
+            objects,
+            changes,
+            label,
+        }
+    }
+
     fn node_key(&self, graph: &LogicGraph, n: usize) -> Option<String> {
         let node = graph.nodes.get(n)?;
         Some(match &node.source {
@@ -290,6 +404,11 @@ impl LogicEditor {
 
     fn load(&mut self, ws: Option<&Workspace>) {
         self.stale = false;
+        if std::mem::take(&mut self.index_stale)
+            && let Some(game) = &self.game
+        {
+            self.index = Some(Arc::new(game.build_index(|_| {}).0));
+        }
         let (Some(game), Some(index)) = (self.game.clone(), self.index.clone()) else {
             return;
         };
@@ -338,27 +457,31 @@ impl LogicEditor {
                         .join(format!("{}.json", file_key(&self.scope_text)))
                 });
                 if new_scope {
-                    self.store = self
+                    let (store, aside) = self
                         .layout_path
                         .as_deref()
                         .map(LayoutStore::load)
                         .unwrap_or_default();
+                    self.store = store;
+                    if let Some(aside) = aside {
+                        self.status = trf("logic.layout_broken", &[("path", &aside.display())]);
+                    }
                     self.selected = None;
                     self.view.set_selection([]);
                 } else {
                     self.capture_layout();
                 }
-                // Keep the selected object across reloads.
-                let selected = self
-                    .selected
-                    .and_then(|n| self.graph.as_ref()?.nodes.get(n)?.object());
+                // The selection and the texts being typed stay with their
+                // objects, whatever their numbers are now; those of an
+                // object that is gone go with it.
+                self.follow_objects(&graph);
                 self.spec = Some(spec);
                 self.live.graph_changed(&graph);
                 self.graph = Some(graph);
                 self.run_reset();
                 self.rebuild_shown();
                 self.place_nodes(new_scope);
-                if let Some(sel) = self.pending_select.take().or(selected) {
+                if let Some(sel) = self.pending_select.take() {
                     self.select_object(sel);
                     if new_scope {
                         self.view.frame_selection();
@@ -377,6 +500,31 @@ impl LogicEditor {
         }
     }
 
+    /// Before `new` replaces the graph: the selection and the texts being
+    /// typed, by the number of the node, get the numbers of the new graph.
+    fn follow_objects(&mut self, new: &LogicGraph) {
+        let Some(old) = &self.graph else { return };
+        let now: HashMap<String, usize> = (0..new.nodes.len())
+            .filter_map(|n| Some((self.node_key(new, n)?, n)))
+            .collect();
+        let moved = |n: usize| now.get(&self.node_key(old, n)?).copied();
+        let selection: Vec<NodeId> = self
+            .view
+            .selection()
+            .iter()
+            .filter_map(|id| Some(NodeId(moved(id.0 as usize)? as u64)))
+            .collect();
+        let selected = self.selected.and_then(moved);
+        let texts = self
+            .texts
+            .iter()
+            .filter_map(|(&(n, pin), text)| Some(((moved(n)?, pin), text.clone())))
+            .collect();
+        self.selected = selected.or_else(|| selection.first().map(|id| id.0 as usize));
+        self.texts = texts;
+        self.view.set_selection(selection);
+    }
+
     fn start_messages(&mut self) {
         let (Some(game), Some(index)) = (self.game.clone(), self.index.clone()) else {
             return;
@@ -386,7 +534,7 @@ impl LogicEditor {
         std::thread::spawn(move || {
             let ws = ws_dir
                 .filter(|d| Workspace::exists(d))
-                .and_then(|d| Workspace::open(&d).ok());
+                .and_then(|d| Workspace::open_read_only(&d).ok());
             let _ = tx.send(MessageIndex::build(&game, &index, ws.as_ref()));
         });
         self.messages_job = Some(rx);
@@ -816,7 +964,7 @@ impl LogicEditor {
             menu_action = self.run_menu(cmd);
         }
         for event in response.events {
-            if let Some(a) = self.on_event(event) {
+            if let Some(a) = self.on_event(event, ws) {
                 action = Some(a);
             }
         }
@@ -966,6 +1114,7 @@ impl LogicEditor {
         let selection: HashSet<NodeId> = self.view.selection().iter().copied().collect();
         let only = (selection.len() > 1).then_some(&selection);
         let pos = ng::layered(&self.shown, only, &ng::LayoutOptions::default());
+        let commented = self.shown.commented();
         let offset = match only {
             Some(sel) => {
                 let corner = self
@@ -978,16 +1127,14 @@ impl LogicEditor {
                     .unwrap_or(Pos2::ZERO);
                 corner.to_vec2()
             }
-            None => {
-                self.shown.comments.clear();
-                egui::Vec2::ZERO
-            }
+            None => egui::Vec2::ZERO,
         };
         for n in &mut self.shown.nodes {
             if let Some(p) = pos.get(&n.id) {
                 n.pos = *p + offset;
             }
         }
+        self.shown.wrap_comments(&commented);
         if only.is_some() {
             self.view.frame_selection();
         } else {
@@ -996,7 +1143,7 @@ impl LogicEditor {
         self.save_layout();
     }
 
-    fn on_event(&mut self, event: GraphEvent) -> Option<LogicAction> {
+    fn on_event(&mut self, event: GraphEvent, ws: Option<&Workspace>) -> Option<LogicAction> {
         let graph = self.graph.as_ref()?;
         match event {
             GraphEvent::Selection(ids) => {
@@ -1019,17 +1166,7 @@ impl LogicEditor {
             GraphEvent::Disconnect { wire } => self.disconnect(wire),
             GraphEvent::Delete(ids) => self.remove(&ids),
             GraphEvent::Copy(ids) => {
-                self.clipboard = ids
-                    .iter()
-                    .filter_map(|id| graph.nodes.get(id.0 as usize)?.object())
-                    .collect();
-                self.status = trf(
-                    "logic.copied",
-                    &[(
-                        "nodes",
-                        &trn("count.nodes", self.clipboard.len() as u64, &[]),
-                    )],
-                );
+                self.copy(&ids, ws);
                 None
             }
             GraphEvent::Paste(at) => self.paste(at),
@@ -1065,10 +1202,11 @@ impl LogicEditor {
         };
         match edit::plan_connect(graph, a, b, fresh) {
             Ok(changes) if changes.is_empty() => None,
-            Ok(changes) => Some(LogicAction::Apply {
-                label: tr("logic.op_connect").to_owned(),
+            Ok(changes) => Some(Self::apply_action(
+                graph,
                 changes,
-            }),
+                tr("logic.op_connect").to_owned(),
+            )),
             Err(e) => {
                 self.status = e.to_string();
                 None
@@ -1077,13 +1215,35 @@ impl LogicEditor {
     }
 
     fn disconnect(&mut self, wire: usize) -> Option<LogicAction> {
-        let graph = self.graph.as_ref()?;
         let w = (*self.wire_of.get(wire)?)?;
+        self.disconnect_wire(w)
+    }
+
+    /// Removes wire `w` of the graph. When other wires go with it, the first
+    /// request names them and the same request again does it.
+    fn disconnect_wire(&mut self, w: usize) -> Option<LogicAction> {
+        let graph = self.graph.as_ref()?;
+        let asked = self.asked_disconnect.take();
         match edit::plan_disconnect(graph, w) {
-            Ok(changes) => Some(LogicAction::Apply {
-                label: tr("logic.op_disconnect").to_owned(),
-                changes,
-            }),
+            Ok(changes) => {
+                let lost = edit::also_lost(graph, w, &changes);
+                if lost.count() > 0 && asked.as_ref() != Some(&changes) {
+                    self.status = trf(
+                        "logic.disconnect_loses",
+                        &[
+                            ("count", &lost.count()),
+                            ("ends", &edit::describe_lost(graph, &lost)),
+                        ],
+                    );
+                    self.asked_disconnect = Some(changes);
+                    return None;
+                }
+                Some(Self::apply_action(
+                    graph,
+                    changes,
+                    tr("logic.op_disconnect").to_owned(),
+                ))
+            }
             Err(e) => {
                 self.status = e.to_string();
                 None
@@ -1093,44 +1253,87 @@ impl LogicEditor {
 
     fn remove(&mut self, ids: &[NodeId]) -> Option<LogicAction> {
         let graph = self.graph.as_ref()?;
-        let nodes: Vec<(Location, usize)> = ids
+        let nodes: Vec<ObjectRef> = ids
             .iter()
-            .filter_map(|id| graph.nodes.get(id.0 as usize)?.object())
+            .filter_map(|id| Self::object_ref(graph, id.0 as usize))
             .collect();
         (!nodes.is_empty()).then_some(LogicAction::RemoveNodes(nodes))
+    }
+
+    /// Copies the objects of nodes `ids` as the workspace has them.
+    fn copy(&mut self, ids: &[NodeId], ws: Option<&Workspace>) {
+        let (Some(graph), Some(game)) = (&self.graph, &self.game) else {
+            return;
+        };
+        let mut groups: HashMap<Location, Arc<SimGroup>> = HashMap::new();
+        let mut copied: Vec<Copied> = Vec::new();
+        let mut origin = None;
+        for id in ids {
+            let Some(o) = Self::object_ref(graph, id.0 as usize) else {
+                continue;
+            };
+            let source = match groups.get(&o.group) {
+                Some(g) => g.clone(),
+                None => match read_group(game, ws, o.group) {
+                    Ok(g) => {
+                        let g = Arc::new(g);
+                        groups.insert(o.group, g.clone());
+                        g
+                    }
+                    Err(e) => {
+                        self.status = trf("logic.cannot_copy", &[("error", &e)]);
+                        return;
+                    }
+                },
+            };
+            if !is_object(&source, &o) {
+                self.status = changed_since(game, &o);
+                self.stale = true;
+                return;
+            }
+            let pos = self.shown.node(*id).map_or(Pos2::ZERO, |n| n.pos);
+            copied.push(Copied {
+                group: o.group,
+                source,
+                object: o.object,
+                offset: pos - *origin.get_or_insert(pos),
+            });
+        }
+        // Nothing to copy (the engine, a hub): what was copied stays.
+        if copied.is_empty() {
+            return;
+        }
+        self.clipboard = copied;
+        self.status = trf(
+            "logic.copied",
+            &[(
+                "nodes",
+                &trn("count.nodes", self.clipboard.len() as u64, &[]),
+            )],
+        );
     }
 
     fn paste(&mut self, at: Pos2) -> Option<LogicAction> {
         if self.clipboard.is_empty() {
             return None;
         }
-        let graph = self.graph.as_ref()?;
-        let first = graph.node_of(self.clipboard[0].0, self.clipboard[0].1);
-        let origin = first
-            .and_then(|n| self.shown.node(NodeId(n as u64)))
-            .map_or(at, |n| n.pos);
-        let mut adds = Vec::new();
-        for &(group, object) in &self.clipboard {
-            let pos = graph
-                .node_of(group, object)
-                .and_then(|n| self.shown.node(NodeId(n as u64)))
-                .map_or(at, |n| at + (n.pos - origin));
-            self.pending_place.push(pos);
-            adds.push((group, NodeTemplate::Copy(group, object)));
-        }
-        Some(LogicAction::AddNodes(adds))
+        self.pending_place = self.clipboard.iter().map(|c| at + c.offset).collect();
+        Some(LogicAction::AddNodes(
+            self.clipboard
+                .iter()
+                .map(|c| (c.group, NewNode::Copied(c.source.clone(), c.object)))
+                .collect(),
+        ))
     }
 
     /// A template for a new node of `class`: an object of the class in the
     /// graph, else anywhere in the game, else empty packets.
-    fn template_for(&self, class: u32) -> NodeTemplate {
-        if let Some((g, o)) = self.graph.as_ref().and_then(|g| {
-            g.nodes
-                .iter()
-                .find(|n| n.class == class)
-                .and_then(|n| n.object())
+    fn template_for(&self, class: u32) -> NewNode {
+        if let Some(object) = self.graph.as_ref().and_then(|g| {
+            let n = g.nodes.iter().position(|n| n.class == class)?;
+            Self::object_ref(g, n)
         }) {
-            return NodeTemplate::Copy(g, o);
+            return NewNode::Like(object);
         }
         if let Some(index) = &self.messages
             && let Some(site) = index
@@ -1139,9 +1342,9 @@ impl LogicEditor {
                 .flat_map(|m| m.senders.iter().chain(&m.listeners))
                 .find(|s| s.class == class)
         {
-            return NodeTemplate::Copy(site.group, site.object);
+            return NewNode::LikeClass(site.group, site.object, class);
         }
-        NodeTemplate::Empty(class)
+        NewNode::Empty(class)
     }
 
     /// The SimGroup new nodes go into: the selected node's, else the first.
@@ -1155,26 +1358,15 @@ impl LogicEditor {
 
     fn run_menu(&mut self, cmd: MenuCmd) -> Option<LogicAction> {
         match cmd {
-            MenuCmd::Disconnect(w) => {
-                let graph = self.graph.as_ref()?;
-                match edit::plan_disconnect(graph, w) {
-                    Ok(changes) => Some(LogicAction::Apply {
-                        label: tr("logic.op_disconnect").to_owned(),
-                        changes,
-                    }),
-                    Err(e) => {
-                        self.status = e.to_string();
-                        None
-                    }
-                }
-            }
+            MenuCmd::Disconnect(w) => self.disconnect_wire(w),
             MenuCmd::Clear(p) => {
                 let graph = self.graph.as_ref()?;
                 let at = edit::attr_of(graph, p).ok()?;
-                Some(LogicAction::Apply {
-                    label: tr("logic.op_clear").to_owned(),
-                    changes: vec![Change { at, value: None }],
-                })
+                Some(Self::apply_action(
+                    graph,
+                    vec![Change { at, value: None }],
+                    tr("logic.op_clear").to_owned(),
+                ))
             }
             MenuCmd::Remove(n) => self.remove(&[NodeId(n as u64)]),
             MenuCmd::ShowInLevel(n) => {
@@ -1200,6 +1392,11 @@ impl LogicEditor {
                     self.shown.comments.push(c);
                     self.save_layout();
                 }
+                None
+            }
+            MenuCmd::RemoveComment(id) => {
+                self.shown.comments.retain(|c| c.id != id);
+                self.save_layout();
                 None
             }
             MenuCmd::Layout => {
@@ -1240,7 +1437,7 @@ impl LogicEditor {
                     action = Some(LogicAction::OpenGroup(group));
                 }
                 if ui.button(tr("logic.remove_node")).clicked() {
-                    action = Some(LogicAction::RemoveNodes(vec![(group, object)]));
+                    action = self.remove(&[NodeId(n as u64)]);
                 }
             });
         }
@@ -1370,14 +1567,12 @@ impl LogicEditor {
                                             class: pin.class,
                                             index: d,
                                         };
-                                        action = Some(LogicAction::Apply {
-                                            label: tr("logic.op_delay").to_owned(),
-                                            changes: vec![Change {
-                                                at,
-                                                value: (delay != 0.0)
-                                                    .then_some(Value::Float(delay)),
-                                            }],
-                                        });
+                                        let value = (delay != 0.0).then_some(Value::Float(delay));
+                                        action = Some(Self::apply_action(
+                                            &graph,
+                                            vec![Change { at, value }],
+                                            tr("logic.op_delay").to_owned(),
+                                        ));
                                     }
                                 }
                                 _ => self.status = tr("logic.bad_delay").to_owned(),
@@ -1479,10 +1674,11 @@ impl LogicEditor {
                 }
             }
         };
-        Some(LogicAction::Apply {
-            label: trf("logic.op_set", &[("pin", &pin.name)]),
-            changes: vec![Change { at, value }],
-        })
+        Some(Self::apply_action(
+            graph,
+            vec![Change { at, value }],
+            trf("logic.op_set", &[("pin", &pin.name)]),
+        ))
     }
 
     fn overview_panel(&mut self, ui: &mut egui::Ui, graph: &LogicGraph) -> Option<LogicAction> {
@@ -1550,6 +1746,119 @@ impl LogicEditor {
     }
 }
 
+#[cfg(test)]
+impl LogicEditor {
+    /// GUIDs of the objects of the graph.
+    pub fn guids_for_test(&self) -> Vec<String> {
+        self.graph
+            .iter()
+            .flat_map(|g| g.nodes.iter().filter_map(|n| n.guid.clone()))
+            .collect()
+    }
+
+    fn nodes_for_test(&self, guids: &[&str]) -> Vec<NodeId> {
+        let graph = self.graph.as_ref().expect("a loaded graph");
+        guids
+            .iter()
+            .map(|want| {
+                let n = graph
+                    .nodes
+                    .iter()
+                    .position(|n| n.guid.as_deref().is_some_and(|g| g.starts_with(want)));
+                NodeId(n.expect("a node with this GUID") as u64)
+            })
+            .collect()
+    }
+
+    /// Selects the nodes whose GUIDs start so, as a click does.
+    pub fn select_for_test(&mut self, guids: &[&str]) {
+        let ids = self.nodes_for_test(guids);
+        self.view.set_selection(ids.iter().copied());
+        self.on_event(GraphEvent::Selection(ids), None);
+    }
+
+    /// GUIDs of the selected nodes.
+    pub fn selection_for_test(&self) -> Vec<String> {
+        let graph = self.graph.as_ref().expect("a loaded graph");
+        self.view
+            .selection()
+            .iter()
+            .filter_map(|id| graph.nodes[id.0 as usize].guid.clone())
+            .collect()
+    }
+
+    /// Delete with these nodes (with the selection when empty).
+    pub fn delete_for_test(&mut self, guids: &[&str]) -> Option<LogicAction> {
+        let ids = match guids {
+            [] => self.view.selection().iter().copied().collect(),
+            guids => self.nodes_for_test(guids),
+        };
+        self.on_event(GraphEvent::Delete(ids), None)
+    }
+
+    pub fn copy_for_test(&mut self, guids: &[&str], ws: Option<&Workspace>) {
+        let ids = self.nodes_for_test(guids);
+        self.on_event(GraphEvent::Copy(ids), ws);
+    }
+
+    pub fn paste_for_test(&mut self) -> Option<LogicAction> {
+        self.on_event(GraphEvent::Paste(Pos2::ZERO), None)
+    }
+
+    /// Types `text` into the message of the first pin of a node.
+    pub fn set_message_for_test(&mut self, guid: &str, text: &str) -> Option<LogicAction> {
+        let n = self.nodes_for_test(&[guid])[0].0 as usize;
+        let graph = self.graph.clone()?;
+        let pin = graph.nodes[n]
+            .pins
+            .iter()
+            .position(|p| p.message.is_some())?;
+        self.set_value(&graph, n, pin, text)
+    }
+
+    pub fn status_for_test(&self) -> &str {
+        &self.status
+    }
+}
+
+/// A SimGroup as the workspace has it (as the game has it without one).
+pub fn read_group(
+    game: &GameInstance,
+    ws: Option<&Workspace>,
+    at: Location,
+) -> doctor_toolkit::Result<SimGroup> {
+    match ws {
+        Some(ws) => doctor_toolkit::level::edit::current_group(game, ws, at),
+        None => SimGroup::parse(&game.open_stream(at.stream)?.resource_data(at.resource)?),
+    }
+}
+
+/// Whether `group` still has the object the graph showed at its number.
+pub fn is_object(group: &SimGroup, o: &ObjectRef) -> bool {
+    group
+        .objects
+        .get(o.object)
+        .is_some_and(|x| x.guid.to_string() == o.guid)
+}
+
+/// Why an edit of `o` is refused: another object has its number now.
+pub fn changed_since(game: &GameInstance, o: &ObjectRef) -> String {
+    let stream = game
+        .streams()
+        .get(o.group.stream)
+        .map(|f| f.stream_name())
+        .unwrap_or_default();
+    trf(
+        "logic.changed_since",
+        &[
+            ("object", &o.object),
+            ("group", &o.group.resource),
+            ("stream", &stream),
+            ("guid", &o.guid),
+        ],
+    )
+}
+
 /// What a context menu asked for.
 enum MenuCmd {
     Disconnect(usize),
@@ -1560,6 +1869,7 @@ enum MenuCmd {
     Add(u32, Pos2),
     Paste(Pos2),
     Comment,
+    RemoveComment(u64),
     Layout,
     Frame,
 }
@@ -1639,6 +1949,13 @@ fn context_menu(
                 ContextTarget::Canvas(p) => p,
                 _ => Pos2::ZERO,
             };
+            if let ContextTarget::Comment(id) = target {
+                if ui.button(tr("logic.remove_comment")).clicked() {
+                    cmd = Some(MenuCmd::RemoveComment(id));
+                    ui.close();
+                }
+                ui.separator();
+            }
             ui.menu_button(tr("logic.add_node"), |ui| {
                 let schema = LogicSchema::gf2();
                 let classes = schema.classes();

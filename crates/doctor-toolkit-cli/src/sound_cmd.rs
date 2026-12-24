@@ -1,7 +1,6 @@
 //! Sound import commands: `sound-encode`, `sound-import`, `viv-list`.
 
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -11,22 +10,14 @@ use doctor_toolkit::container::big::{BigArchive, find_archives, normalize_name};
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::resource::audio::{Sample, parse_sbk};
 use doctor_toolkit::resource::audio_encode::{
-    SampleSpec, build_inline, build_snu, encode_like, fit_pcm, quality, replace_sbk_sound,
+    LoopChoice, SampleSpec, build_inline, build_snu, channel_note, encode_like_with, fit_pcm,
+    quality, replace_sbk_sound,
 };
 use doctor_toolkit::resource::video::import::read_audio_file;
 use doctor_toolkit::resource::video::input::Pcm;
 use doctor_toolkit::workspace::{FileKey, ResourceKey};
 
 use crate::workspace_cmd::{self, EditMode};
-
-/// Writes a line to stdout and exits quietly when the pipe is closed.
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Args)]
 pub struct EncodeArgs {
@@ -36,7 +27,8 @@ pub struct EncodeArgs {
     /// header with its SNS blocks, as in `sbk` banks)
     #[arg(short, long)]
     pub output: PathBuf,
-    /// Take channels, rate and loop of this `.snu` file
+    /// Take channels and rate of this `.snu` file; the new sound loops as a
+    /// whole when this one loops, unless `--loop` says otherwise
     #[arg(long, conflicts_with_all = ["rate", "channels"])]
     pub like: Option<PathBuf>,
     /// Sample rate [default: the input's, at most 48000]
@@ -45,9 +37,16 @@ pub struct EncodeArgs {
     /// Channels [default: the input's]
     #[arg(long)]
     pub channels: Option<u8>,
-    /// Loop the whole sound
-    #[arg(long = "loop")]
-    pub looped: bool,
+    /// Loop the whole sound; `--loop=SECONDS` loops from that second on (what
+    /// is before is heard once), `--loop=none` plays once
+    #[arg(
+        long = "loop",
+        value_name = "none|whole|SECONDS",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "whole"
+    )]
+    pub looped: Option<LoopChoice>,
 }
 
 #[derive(Args)]
@@ -58,9 +57,14 @@ pub struct ImportArgs {
     /// or a streamed file of the `.viv` archives
     /// (`audiostreams\e_screen\title_screen_01.exa.snu`, `/` works too)
     pub target: String,
-    /// New sound: WAV, or any format ffmpeg reads; converted to the format of
-    /// the sound it replaces (channels, sample rate, loop)
+    /// New sound: WAV, or any format ffmpeg reads; converted to the channels
+    /// and sample rate of the sound it replaces
     pub input: PathBuf,
+    /// What loops: `none`, `whole` or the second the loop starts at (streamed
+    /// sounds only; what is before is heard once) [default: the whole sound
+    /// when the old one loops]
+    #[arg(long = "loop", value_name = "none|whole|SECONDS")]
+    pub looped: Option<LoopChoice>,
     #[command(flatten)]
     pub mode: EditMode,
 }
@@ -87,11 +91,15 @@ pub fn encode(args: &EncodeArgs) -> Result<()> {
         .output
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("snr"));
-    let (spec, template) = match &args.like {
+    let (mut spec, template) = match &args.like {
         Some(path) => {
             let data = fs::read(path).with_context(|| path.display().to_string())?;
             let header = Sample::parse_snu(&data)?.header;
-            (SampleSpec::like(&header), Some(data))
+            let spec = SampleSpec {
+                kind: if snr { 0 } else { header.kind },
+                ..SampleSpec::like(&header)
+            };
+            (spec, Some(data))
         }
         None => {
             let channels = args.channels.unwrap_or(pcm.channels.min(64) as u8);
@@ -99,12 +107,19 @@ pub fn encode(args: &EncodeArgs) -> Result<()> {
                 channels,
                 sample_rate: args.rate.unwrap_or(pcm.sample_rate.min(48000)),
                 kind: if snr { 0 } else { 1 },
-                loop_start: args.looped.then_some(0),
+                loop_start: None,
             };
             (spec, None)
         }
     };
     let fitted = fit_pcm(&pcm, spec.channels, spec.sample_rate);
+    spec.loop_start = args
+        .looped
+        .unwrap_or_default()
+        .start(&spec, fitted.frames())?;
+    if let Some(note) = channel_note(pcm.channels, spec.channels) {
+        eprintln!("note: {note}");
+    }
     let data = if snr {
         build_inline(&fitted, &spec)?
     } else {
@@ -157,7 +172,7 @@ pub fn import(args: &ImportArgs) -> Result<()> {
             );
         };
         let old = sounds[position].sample.header;
-        let (fitted, sample) = encode_like(&pcm, &old)?;
+        let (fitted, sample) = encode_like_with(&pcm, &old, args.looped.unwrap_or_default())?;
         let new_bank = replace_sbk_sound(&bank, position, &sample)?;
         let label = format!(
             "Import sound {sound} of {} ({:.2} s)",
@@ -175,15 +190,28 @@ pub fn import(args: &ImportArgs) -> Result<()> {
         workspace_cmd::finish_edit(&game, &mut ws, &args.mode, vec![key.stream.clone()])
     } else {
         let key = FileKey::archive_entry(&args.target);
-        let info =
-            doctor_toolkit::sound::replace_archive_sound(&game, &mut ws, &args.target, &pcm)?;
+        let info = doctor_toolkit::sound::replace_archive_sound_with(
+            &game,
+            &mut ws,
+            &args.target,
+            &pcm,
+            args.looped.unwrap_or_default(),
+        )?;
         out!(
-            "{}: {} Hz, {} channel(s), {:.2} s",
+            "{}: {} Hz, {} channel(s), {:.2} s{}",
             key.name(),
             info.sample_rate,
             info.channels,
-            info.seconds
+            info.seconds,
+            match info.loop_start {
+                None => String::new(),
+                Some(0.0) => ", looped".to_owned(),
+                Some(s) => format!(", looped from {s:.2} s"),
+            }
         );
+        if let Some(note) = channel_note(pcm.channels, info.channels) {
+            out!("note: {note}");
+        }
         workspace_cmd::finish_edit(
             &game,
             &mut ws,

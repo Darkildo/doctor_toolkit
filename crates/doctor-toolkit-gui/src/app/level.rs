@@ -105,13 +105,10 @@ impl BrowserApp {
         let result = match action {
             LevelAction::Many { actions, label } => {
                 // One operation: undone and redone as one.
-                let since = ws.head();
-                let recorded = record_many(&game, &index, ws, actions, &is_taken);
-                let squashed = ws.squash(since, &label).map_err(|e| e.to_string());
-                match (recorded, squashed) {
-                    (Err(e), _) | (_, Err(e)) => Err(e),
-                    (Ok(select), Ok(_)) => Ok((trf("logic.recorded", &[("what", &label)]), select)),
-                }
+                one_operation(ws, &label, |ws| {
+                    record_many(&game, &index, ws, actions, &is_taken)
+                })
+                .map(|select| (trf("logic.recorded", &[("what", &label)]), select))
             }
             action => record(&game, &index, ws, action, &is_taken),
         };
@@ -124,9 +121,9 @@ impl BrowserApp {
                 self.after_level_edit_selecting(tab, &select);
             }
             Err(error) => {
-                if removing {
-                    // Part of the edits may be in: show what there is.
-                    self.after_level_edit(tab, None);
+                // Show what there is (an older version may have been edited).
+                for level in self.levels.values_mut() {
+                    level.refresh(self.workspace.as_ref(), None);
                 }
                 self.notify(
                     super::Level::Error,
@@ -146,6 +143,7 @@ impl BrowserApp {
     /// [`Self::after_level_edit`] selecting several objects (the copies of
     /// several); the last one is the primary.
     pub(super) fn after_level_edit_selecting(&mut self, tab: u64, select: &[(Location, usize)]) {
+        self.level_recorded(tab);
         if self.direct {
             let status = self.status.clone();
             self.apply(false);
@@ -187,6 +185,9 @@ impl BrowserApp {
                 if id == tab && (select.len() > 1 || before.is_some()) {
                     level.select_when_loaded(&select);
                 }
+            }
+            for logic in self.logics.values_mut() {
+                logic.refresh();
             }
             self.reload_docs(None);
         }
@@ -347,6 +348,36 @@ impl BrowserApp {
     }
 }
 
+/// Records what `edits` does as one operation named `label`: undone and
+/// redone as one, written to disk once, and taken back whole when it fails
+/// halfway.
+pub(super) fn one_operation<T>(
+    ws: &mut Workspace,
+    label: &str,
+    edits: impl FnOnce(&mut Workspace) -> Result<T, String>,
+) -> Result<T, String> {
+    let since = ws.head();
+    ws.begin_batch().map_err(|e| e.to_string())?;
+    let done = edits(ws);
+    let written = ws.end_batch().map_err(|e| e.to_string());
+    let result = done.and_then(|value| {
+        written?;
+        // One recorded operation too: it gets the name the user sees.
+        ws.squash(since, label).map_err(|e| e.to_string())?;
+        Ok(value)
+    });
+    // Nothing recorded: the operations that can be redone stay.
+    if result.is_err() && ws.head() > since {
+        ws.rollback(since).map_err(|e| {
+            trf(
+                "level.half_done",
+                &[("label", &label), ("error", &e.to_string())],
+            )
+        })?;
+    }
+    result
+}
+
 /// Records one edit in the workspace.
 fn record(
     game: &GameInstance,
@@ -457,10 +488,10 @@ fn record(
             renumbered.as_deref(),
             &label,
         )
-        .map(|others| {
+        .map(|saved| {
             let mut text = trf("logic.recorded", &[("what", &label)]);
-            if others > 0 {
-                text += &trf("navgraph.others_renumbered", &[("count", &others)]);
+            if saved.links > 0 {
+                text += &trf("navgraph.others_renumbered", &[("count", &saved.links)]);
             }
             (text, Vec::new())
         })

@@ -13,6 +13,7 @@ use rayon::prelude::*;
 use crate::container::ustream::{self, Replacement, ResourceHeader, StreamLayout};
 use crate::profile::GameProfile;
 use crate::toc::{self, Toc};
+use crate::workspace::GameLock;
 use crate::{Error, Result};
 
 /// Directory inside the game directory where originals are kept.
@@ -576,6 +577,8 @@ impl GameInstance {
         options: ReplaceOptions,
     ) -> Result<ReplaceReport> {
         let entry = self.disk_file(stream_index)?;
+        // Held from the first read to the last rename.
+        let _lock = GameLock::acquire(&self.root)?;
 
         let (rebuilt, old_data_size) = {
             let stream = StreamFile::open(&entry.path)?;
@@ -612,7 +615,7 @@ impl GameInstance {
             written: Vec::new(),
             backed_up: Vec::new(),
         };
-        let mut write = self.begin_write();
+        let mut write = self.begin_write()?;
         write.replace(entry, &rebuilt)?;
         for (toc_file, bytes) in toc_updates {
             write.replace(toc_file, &bytes)?;
@@ -700,30 +703,11 @@ impl GameInstance {
         )
     }
 
-    /// Restores every file that has a backup and removes the backups.
-    /// Returns the relative paths of the restored files.
+    /// Puts back everything the toolkit changed in the game files and removes
+    /// the backups; see [`crate::workspace::restore`], which also gives the
+    /// warnings. Returns the relative paths of the files put back.
     pub fn restore_backups(&self) -> Result<Vec<String>> {
-        let backup_root = self.root.join(BACKUP_DIR);
-        let mut restored = Vec::new();
-        if !backup_root.is_dir() {
-            return Ok(restored);
-        }
-        let mut files = Vec::new();
-        collect_files(&backup_root, "", &mut files)?;
-        files.sort();
-        for rel_path in files {
-            let backup = backup_root.join(&rel_path);
-            let target = self.root.join(&rel_path);
-            crate::atomic::copy(&backup, &target)?;
-            fs::remove_file(&backup).map_err(|e| Error::io(&backup, e))?;
-            restored.push(rel_path);
-        }
-        // Remove the now empty backup directories, up to and including the tool directory.
-        remove_empty_dirs(&backup_root)?;
-        if let Some(tool_dir) = backup_root.parent() {
-            let _ = fs::remove_dir(tool_dir);
-        }
-        Ok(restored)
+        Ok(crate::workspace::restore::restore_originals(self)?.restored)
     }
 
     /// Whether `file` has a backup of its original contents.
@@ -761,45 +745,97 @@ impl GameInstance {
         }
         // A staged copy with resource patches keeps no copies of streams:
         // the "backup" is a link to the game's own file (the file here is
-        // itself a link to it).
-        if self.resource_patches
-            && let Ok(target) = fs::canonicalize(&file.path)
-            && link_file(&target, &backup).is_ok()
-        {
-            return Ok(true);
+        // itself a link to it, symbolic or hard).
+        if self.resource_patches {
+            use crate::play::links::{LinkKind, make};
+            let linked = if file.path.is_symlink() {
+                fs::canonicalize(&file.path)
+                    .and_then(|target| make(LinkKind::Symbolic, &target, &backup))
+            } else {
+                make(LinkKind::Hard, &file.path, &backup)
+            };
+            if linked.is_ok() {
+                return Ok(true);
+            }
         }
         crate::atomic::copy(&file.path, &backup)?;
         Ok(true)
     }
 
-    /// Starts a write of several game files as one operation; see [`GameWrite`].
-    pub fn begin_write(&self) -> GameWrite<'_> {
-        GameWrite {
+    /// Starts a write of several game files as one operation; see
+    /// [`GameWrite`]. Takes the lock of the game files
+    /// ([`crate::workspace::GameLock`]) and holds it until the write is over.
+    pub fn begin_write(&self) -> Result<GameWrite<'_>> {
+        Ok(GameWrite {
             game: self,
             steps: Vec::new(),
+            _lock: GameLock::acquire(&self.root)?,
+        })
+    }
+
+    /// Removes what writes that were killed left in the game folder:
+    /// temporary files next to the game files and in the backups, and the
+    /// undo folder. The caller holds [`GameLock`]: under it nobody else is
+    /// writing these files. Temporary files of other files (a `cmd.txt`, a
+    /// module) are left: they are written without this lock.
+    pub(crate) fn sweep_leftovers(&self) {
+        let backups = self.root.join(BACKUP_DIR);
+        let _ = fs::remove_dir_all(self.root.join(UNDO_DIR));
+        let mut found = Vec::new();
+        collect_temp_files(&self.root, "", 0, &mut found);
+        for (path, target) in found {
+            let ours = Path::new(&target)
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| {
+                    ["str", "toc", "viv", "vp6"]
+                        .iter()
+                        .any(|known| e.eq_ignore_ascii_case(known))
+                });
+            if ours || backups.join(&target).is_file() {
+                let _ = fs::remove_file(path);
+            }
+        }
+        let mut found = Vec::new();
+        collect_temp_files(&backups, "", 0, &mut found);
+        for (path, _) in found {
+            let _ = fs::remove_file(path);
         }
     }
 }
 
-fn link_file(target: &Path, at: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(target, at)
-    }
-    #[cfg(windows)]
-    {
-        std::os::windows::fs::symlink_file(target, at)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = (target, at);
-        Err(std::io::Error::other("no symbolic links here"))
+/// The temporary files below `dir` with the relative path of the file each
+/// was written for. The folders of the toolkits are left out, links are not
+/// followed.
+fn collect_temp_files(dir: &Path, rel: &str, depth: usize, out: &mut Vec<(PathBuf, String)>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let (Some(name), Ok(kind)) = (name.to_str(), entry.file_type()) else {
+            continue;
+        };
+        let rel_path = |name: &str| match rel {
+            "" => name.to_owned(),
+            rel => format!("{rel}/{name}"),
+        };
+        if kind.is_dir() {
+            if depth < 16 && !matches!(name, "_doctor_toolkit" | "_toolkit") {
+                collect_temp_files(&entry.path(), &rel_path(name), depth + 1, out);
+            }
+        } else if let Some(target) = crate::atomic::temp_target(name) {
+            out.push((entry.path(), rel_path(target)));
+        }
     }
 }
 
 /// Tool directory where a [`GameWrite`] keeps the files it replaces until
 /// it is done.
 pub const UNDO_DIR: &str = "_doctor_toolkit/undo";
+/// Tool directory where the versions of game files made by other programs
+/// go when a write with `force` replaces them.
+pub const SET_ASIDE_DIR: &str = "_doctor_toolkit/set-aside";
 
 /// Several game files changed as one operation.
 ///
@@ -810,21 +846,34 @@ pub const UNDO_DIR: &str = "_doctor_toolkit/undo";
 /// file in [`UNDO_DIR`]. When a step fails, the files already put in place
 /// get their previous contents back and the backups made by this write are
 /// removed: the game is as before. Dropped without a commit, it changes
-/// nothing.
+/// nothing. The steps are done in the order they were added.
+///
+/// It holds the lock of the game files ([`GameLock`]).
 #[derive(Debug)]
 pub struct GameWrite<'g> {
     game: &'g GameInstance,
     steps: Vec<WriteStep>,
+    _lock: GameLock,
 }
 
 #[derive(Debug)]
 struct WriteStep {
     rel_path: String,
     path: PathBuf,
-    /// The new contents; `None` deletes the file.
-    staged: Option<crate::atomic::Staged>,
+    action: WriteAction,
     /// Back the file up before it changes the first time.
     backup: bool,
+    /// Keep the replaced file here for good.
+    aside: Option<PathBuf>,
+}
+
+#[derive(Debug)]
+enum WriteAction {
+    /// Puts the new contents in place (`None` once they are).
+    Put(Option<crate::atomic::Staged>),
+    Delete,
+    /// Gives the file another name, which must be free.
+    Rename(PathBuf),
 }
 
 /// What [`GameWrite::commit`] changed.
@@ -852,6 +901,10 @@ thread_local! {
     /// files are in place.
     pub(crate) static FAIL_WRITE_AFTER: std::cell::Cell<Option<usize>> =
         const { std::cell::Cell::new(None) };
+    /// Tests: stop a [`GameWrite::commit`] of this thread after this many
+    /// steps as if the process was killed: nothing is put back.
+    pub(crate) static STOP_WRITE_AFTER: std::cell::Cell<Option<usize>> =
+        const { std::cell::Cell::new(None) };
 }
 
 impl GameWrite<'_> {
@@ -862,40 +915,96 @@ impl GameWrite<'_> {
 
     /// Replaces the game file `file` with `contents`; it is backed up first.
     pub fn replace(&mut self, file: &GameFile, contents: &[u8]) -> Result<()> {
-        self.push(&file.rel_path, Some(contents), true)
+        self.replace_path(&file.rel_path, contents)
+    }
+
+    /// Replaces the game file `rel_path` with `contents`; it is backed up first.
+    pub fn replace_path(&mut self, rel_path: &str, contents: &[u8]) -> Result<()> {
+        let staged = self.stage(rel_path, |path| crate::atomic::stage(path, contents))?;
+        self.push(rel_path, WriteAction::Put(Some(staged)), true)
+    }
+
+    /// Puts the backup of the game file `rel_path` in its place.
+    pub fn put_back(&mut self, rel_path: &str) -> Result<()> {
+        let backup = self.game.root.join(BACKUP_DIR).join(rel_path);
+        let mut source = fs::File::open(&backup).map_err(|e| Error::io(&backup, e))?;
+        let staged = self.stage(rel_path, |path| {
+            crate::atomic::stage_with(path, |file| std::io::copy(&mut source, file).map(drop))
+        })?;
+        self.push(rel_path, WriteAction::Put(Some(staged)), false)
     }
 
     /// Writes the file `rel_path` the tool owns (a created stream), without a backup.
     pub fn create(&mut self, rel_path: &str, contents: &[u8]) -> Result<()> {
-        self.push(rel_path, Some(contents), false)
+        let staged = self.stage(rel_path, |path| crate::atomic::stage(path, contents))?;
+        self.push(rel_path, WriteAction::Put(Some(staged)), false)
     }
 
     /// Deletes the file `rel_path` the tool owns (a created stream).
     pub fn delete(&mut self, rel_path: &str) -> Result<()> {
-        self.push(rel_path, None, false)
+        self.push(rel_path, WriteAction::Delete, false)
     }
 
-    fn push(&mut self, rel_path: &str, contents: Option<&[u8]>, backup: bool) -> Result<()> {
+    /// Renames the file `from` to `to` (relative paths). Refused when `to`
+    /// exists at that moment.
+    pub fn rename(&mut self, from: &str, to: &str) -> Result<()> {
+        let to = self.game.root.join(to);
+        self.push(from, WriteAction::Rename(to), false)
+    }
+
+    /// Keeps the file the step for `rel_path` replaces or deletes in
+    /// [`SET_ASIDE_DIR`] for good: it is somebody else's. Returns where,
+    /// relative to the game directory.
+    pub fn keep_aside(&mut self, rel_path: &str) -> String {
+        let root = &self.game.root;
+        let place = (1..)
+            .map(|n| match n {
+                1 => format!("{SET_ASIDE_DIR}/{rel_path}"),
+                n => format!("{SET_ASIDE_DIR}/{rel_path}.{n}"),
+            })
+            .find(|place| fs::symlink_metadata(root.join(place)).is_err())
+            .expect("some name is free");
+        let step = self
+            .steps
+            .iter_mut()
+            .find(|s| s.rel_path == rel_path && !matches!(s.action, WriteAction::Rename(_)));
+        if let Some(step) = step {
+            step.aside = Some(root.join(&place));
+        }
+        place
+    }
+
+    fn stage(
+        &self,
+        rel_path: &str,
+        stage: impl FnOnce(&Path) -> Result<crate::atomic::Staged>,
+    ) -> Result<crate::atomic::Staged> {
         let path = self.game.root.join(rel_path);
-        if self.steps.iter().any(|s| s.path == path) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
+        }
+        stage(&path)
+    }
+
+    fn push(&mut self, rel_path: &str, action: WriteAction, backup: bool) -> Result<()> {
+        let path = self.game.root.join(rel_path);
+        let writes = |action: &WriteAction| !matches!(action, WriteAction::Rename(_));
+        if writes(&action)
+            && self
+                .steps
+                .iter()
+                .any(|s| s.path == path && writes(&s.action))
+        {
             return Err(Error::InvalidArgument(format!(
                 "{rel_path} is written twice in one operation"
             )));
         }
-        let staged = match contents {
-            Some(contents) => {
-                if let Some(parent) = path.parent() {
-                    fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
-                }
-                Some(crate::atomic::stage(&path, contents)?)
-            }
-            None => None,
-        };
         self.steps.push(WriteStep {
             rel_path: rel_path.to_owned(),
             path,
-            staged,
+            action,
             backup,
+            aside: None,
         });
         Ok(())
     }
@@ -939,6 +1048,13 @@ impl GameWrite<'_> {
         let mut failure = None;
         for step in &mut self.steps {
             #[cfg(test)]
+            if STOP_WRITE_AFTER.get() == Some(placed.len()) {
+                return Err(WriteFailure {
+                    error: Error::io(&step.path, std::io::Error::other("simulated kill")),
+                    unchanged: false,
+                });
+            }
+            #[cfg(test)]
             if FAIL_WRITE_AFTER.get() == Some(placed.len()) {
                 failure = Some(Error::io(
                     &step.path,
@@ -950,26 +1066,45 @@ impl GameWrite<'_> {
                 Ok(kept) => placed.push(kept),
                 Err(error) => {
                     failure = Some(error);
+                    if let Some(aside) = &step.aside {
+                        let _ = fs::remove_file(aside);
+                    }
                     break;
                 }
             }
         }
+        #[cfg(test)]
+        if failure.is_none() && STOP_WRITE_AFTER.get() == Some(placed.len()) {
+            return Err(WriteFailure {
+                error: Error::io(&game.root, std::io::Error::other("simulated kill")),
+                unchanged: false,
+            });
+        }
         let Some(error) = failure else {
             let _ = fs::remove_dir_all(&undo_root);
-            done.written = self.steps.iter().map(|s| s.rel_path.clone()).collect();
+            done.written = self
+                .steps
+                .iter()
+                .filter(|s| !matches!(s.action, WriteAction::Rename(_)))
+                .map(|s| s.rel_path.clone())
+                .collect();
             return Ok(done);
         };
         // Give the files already in place their previous contents, last first.
         let mut put_back = Ok(());
         for (step, kept) in self.steps.iter().zip(&placed).rev() {
-            let result = if *kept {
-                fs::rename(undo_root.join(&step.rel_path), &step.path)
-            } else {
-                fs::remove_file(&step.path)
+            let result = match &step.action {
+                WriteAction::Rename(to) => crate::atomic::rename(to, &step.path),
+                _ if *kept => crate::atomic::rename(&undo_root.join(&step.rel_path), &step.path),
+                WriteAction::Put(_) => fs::remove_file(&step.path),
+                WriteAction::Delete => Ok(()),
             };
             if let Err(e) = result {
                 put_back = Err(Error::io(&step.path, e));
                 break;
+            }
+            if let Some(aside) = &step.aside {
+                let _ = fs::remove_file(aside);
             }
         }
         match put_back {
@@ -996,26 +1131,54 @@ impl GameWrite<'_> {
     }
 }
 
-/// Puts the new contents of `step` in place, keeping the file it replaces
-/// (a hard link, or a copy where links are not supported) under `undo_root`.
-/// Returns whether there was a file to keep.
+/// Does `step`, keeping the file it replaces (a hard link, or a copy where
+/// links are not supported) under `undo_root`. Returns whether there was a
+/// file to keep.
 fn place(step: &mut WriteStep, undo_root: &Path) -> Result<bool> {
-    let kept = fs::symlink_metadata(&step.path).is_ok();
-    if kept {
-        let undo = undo_root.join(&step.rel_path);
-        if let Some(parent) = undo.parent() {
-            fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
+    let exists = |path: &Path| fs::symlink_metadata(path).is_ok();
+    if let WriteAction::Rename(to) = &step.action {
+        // A rename replaces what has the name on most systems.
+        if exists(to) {
+            return Err(Error::InvalidArgument(format!(
+                "cannot rename {} to {}: the name is taken",
+                step.rel_path,
+                to.display()
+            )));
         }
-        if fs::hard_link(&step.path, &undo).is_err() {
-            fs::copy(&step.path, &undo).map_err(|e| Error::io(&undo, e))?;
+        crate::atomic::rename(&step.path, to).map_err(|e| Error::io(&step.path, e))?;
+        return Ok(false);
+    }
+    let kept = exists(&step.path);
+    if kept {
+        keep(&step.path, &undo_root.join(&step.rel_path))?;
+        if let Some(aside) = &step.aside {
+            keep(&step.path, aside)?;
         }
     }
-    match step.staged.take() {
-        Some(staged) => staged.commit()?,
-        None if kept => fs::remove_file(&step.path).map_err(|e| Error::io(&step.path, e))?,
-        None => {}
+    match &mut step.action {
+        WriteAction::Put(staged) => {
+            if let Some(staged) = staged.take() {
+                staged.commit()?;
+            }
+        }
+        WriteAction::Delete if kept => {
+            fs::remove_file(&step.path).map_err(|e| Error::io(&step.path, e))?;
+        }
+        WriteAction::Delete | WriteAction::Rename(_) => {}
     }
     Ok(kept)
+}
+
+/// Gives the file at `path` a second name `at`, or copies it there where
+/// links are not supported.
+fn keep(path: &Path, at: &Path) -> Result<()> {
+    if let Some(parent) = at.parent() {
+        fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
+    }
+    if fs::hard_link(path, at).is_err() {
+        fs::copy(path, at).map_err(|e| Error::io(at, e))?;
+    }
+    Ok(())
 }
 
 impl GameInstance {
@@ -1338,7 +1501,7 @@ fn scan(dir: &Path, rel: &str, found: &mut Found) -> Result<()> {
 }
 
 /// Removes `dir` and its subdirectories if they contain no files.
-fn remove_empty_dirs(dir: &Path) -> Result<()> {
+pub(crate) fn remove_empty_dirs(dir: &Path) -> Result<()> {
     for entry in fs::read_dir(dir).map_err(|e| Error::io(dir, e))? {
         let path = entry.map_err(|e| Error::io(dir, e))?.path();
         if path.is_dir() {
@@ -1351,7 +1514,7 @@ fn remove_empty_dirs(dir: &Path) -> Result<()> {
 }
 
 /// Recursively collects the relative paths of all files below `dir`.
-fn collect_files(dir: &Path, rel: &str, out: &mut Vec<String>) -> Result<()> {
+pub(crate) fn collect_files(dir: &Path, rel: &str, out: &mut Vec<String>) -> Result<()> {
     for entry in fs::read_dir(dir).map_err(|e| Error::io(dir, e))? {
         let entry = entry.map_err(|e| Error::io(dir, e))?;
         let Ok(name) = entry.file_name().into_string() else {

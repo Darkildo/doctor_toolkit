@@ -59,7 +59,7 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::fold::{Entry, FoldCache, KeyFold, Originals, Outcome, Step, Want};
-use super::lock::{self, RegistryLock};
+use super::lock::{self, RegistryLock, mod_folder};
 use super::native::{self, NativeBlock, NativeHost, NativeReport};
 use super::order::{self, Rule, Strength};
 use super::package::ModArchive;
@@ -67,13 +67,14 @@ use super::version::{self, Condition};
 use super::vpat::{self, VpatPatch};
 use super::{
     MANIFEST_NAME, MAX_PREVIEW_SIZE, ModGame, ModInfo, ModManifest, ModResource, PAYLOAD_DIR,
-    ensure_workspace_not_in_game, list_some, mods_dir, validate_id,
+    RESERVED_IDS, ensure_workspace_not_in_game, list_some, mods_dir, validate_id,
 };
 use crate::game::{GameInstance, StreamFile};
 use crate::toc::Toc;
 use crate::workspace::{
-    ApplyReport, Blob, Change, DeployStatus, Deployment, FileChange, FileKey, GameFingerprint,
-    NewStream, PayloadStore, ResourceKey, StreamState, SyncProgress, Workspace, files,
+    ApplyReport, Blob, Change, DeployStatus, Deployment, FileChange, FileKey, FileSet,
+    GameFingerprint, NewStream, PayloadStore, ResourceKey, StreamState, SyncProgress, Workspace,
+    files,
 };
 use crate::{Error, Result};
 
@@ -84,6 +85,12 @@ const REGISTRY_VERSION: u32 = 1;
 const STAGING_PREFIX: &str = ".staging-";
 const OLD_PREFIX: &str = ".old-";
 const REMOVED_PREFIX: &str = ".removed-";
+/// Ends the name of the file whose lock says that a removal can still be
+/// undone ([`KeptMark`]); it is next to the folder of the removed mod.
+const REMOVED_MARK: &str = ".lock";
+/// How long the files of a removed mod without such a mark are kept (a
+/// program older than the marks may still offer the undo).
+const REMOVED_UNMARKED_KEPT: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 const SETS_FILE: &str = "sets.json";
 const SETS_FORMAT: &str = "doctor-toolkit-mod-sets";
 
@@ -462,6 +469,15 @@ pub enum Clash {
         adding: Vec<String>,
         replacing: Vec<String>,
     },
+    /// Several mods carry the same file of the archives (format version 4):
+    /// the last one wins, as with a resource ([`Conflict`]).
+    File {
+        key: FileKey,
+        /// Ids of the mods in load order; the last one wins.
+        mods: Vec<String>,
+        /// Whether all of them have the same data (a harmless overlap).
+        same_data: bool,
+    },
     /// A mod says it does not work with another (`incompatible`, format
     /// version 3), and that mod is of a version it names.
     Incompatible {
@@ -484,7 +500,7 @@ impl Clash {
             } => !same_definition,
             Self::StreamHash { .. } | Self::Incompatible { .. } => true,
             Self::Guid { same_data, .. } => !same_data,
-            Self::SharedStream { .. } => false,
+            Self::SharedStream { .. } | Self::File { .. } => false,
         }
     }
 
@@ -497,6 +513,7 @@ impl Clash {
             Self::SharedStream {
                 adding, replacing, ..
             } => adding.iter().chain(replacing).map(String::as_str).collect(),
+            Self::File { mods, .. } => mods.iter().map(String::as_str).collect(),
             Self::Incompatible {
                 declared_by, other, ..
             } => vec![declared_by.as_str(), other.as_str()],
@@ -556,6 +573,16 @@ impl Clash {
                 "{} add resources to {stream}, which {} change",
                 adding.join(", "),
                 replacing.join(", ")
+            ),
+            Self::File {
+                key,
+                mods,
+                same_data: true,
+            } => format!("{key} is in {} with the same data", mods.join(", ")),
+            Self::File { key, mods, .. } => format!(
+                "{key} is in {}: the file of {} is used, being later in the load order",
+                mods.join(", "),
+                mods.last().map_or("", String::as_str)
             ),
             Self::Incompatible {
                 declared_by,
@@ -641,7 +668,7 @@ pub enum Payloads {
 
 /// Gives the payload `blob` of a mod being installed the file `from` of
 /// another store instead of a copy of its data: a symbolic link to it
-/// (`symbolic`) or a second name of the same file. Whether it did; a
+/// (`symbolic`, where one can be made) or a second name of the same file. Whether it did; a
 /// failure (no such file, another size, another file system, no right to
 /// make links) leaves the payload to be copied.
 fn take_payload(from: &Path, to: &Path, blob: &Blob, symbolic: bool) -> bool {
@@ -657,25 +684,15 @@ fn take_payload(from: &Path, to: &Path, blob: &Blob, symbolic: bool) -> bool {
     if fs::create_dir_all(parent).is_err() {
         return false;
     }
+    use crate::play::links::{LinkKind, make};
     if !symbolic {
-        return fs::hard_link(from, to).is_ok();
+        return make(LinkKind::Hard, from, to).is_ok();
     }
-    let Ok(from) = std::path::absolute(from) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(from, to).is_ok()
-    }
-    #[cfg(windows)]
-    {
-        std::os::windows::fs::symlink_file(from, to).is_ok()
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = from;
-        false
-    }
+    // Where symbolic links cannot be made (Windows without Developer Mode)
+    // a second name does: payloads are never written in place.
+    std::path::absolute(from).is_ok_and(|from| {
+        make(LinkKind::Symbolic, &from, to).is_ok() || make(LinkKind::Hard, &from, to).is_ok()
+    })
 }
 
 /// Options for [`ModManager::apply`].
@@ -749,14 +766,30 @@ impl Seen {
             applied: hash(APPLIED_FILE),
         }
     }
+
+    /// Of no state on disk: the mods are read again by the next change or
+    /// the next look.
+    fn unknown() -> Self {
+        Self {
+            registry: Some(String::new()),
+            applied: Some(String::new()),
+        }
+    }
 }
 
 impl ModManager {
     /// Opens the mod manager of `game`. Nothing is written until a mod is
-    /// installed or applied.
+    /// installed or applied, but for an update a stopped program left half
+    /// done: the mod it was replacing gets its files back.
     pub fn open(game: &GameInstance) -> Result<Self> {
         let root = game.root().to_owned();
         let dir = mods_dir(&root);
+        if !replaced_versions(&dir).is_empty()
+            // Held: another program is in the middle of that update.
+            && let Ok(_lock) = RegistryLock::acquire(&dir, &lock::program_name())
+        {
+            let _ = Self::finish_updates(&dir);
+        }
         // Before the files are read: a change in between is then found
         // later, not missed.
         let seen = Seen::of(&dir);
@@ -775,11 +808,40 @@ impl ModManager {
         })
     }
 
-    /// The installed mods in load order and what is written into the game,
-    /// as the folder `dir` has them.
-    fn read(dir: &Path) -> Result<(Vec<InstalledMod>, Deployment)> {
+    /// Brings updates a stopped program did not finish to an end, with the
+    /// lock held; returns whether a folder was moved. An update moves the
+    /// folder of the mod aside, puts the new one in its place, writes the
+    /// registry and only then deletes the old one ([`Self::commit_staged`]).
+    /// So with no folder in the place of the mod the one aside is the only
+    /// copy and goes back; with one there the update got to its end. A
+    /// folder of an id the registry does not name is never deleted.
+    fn finish_updates(dir: &Path) -> Result<bool> {
+        let aside = replaced_versions(dir);
+        if aside.is_empty() {
+            return Ok(false);
+        }
+        let known: BTreeSet<String> = Self::read_registry(dir)?
+            .mods
+            .into_iter()
+            .map(|m| m.id)
+            .collect();
+        let mut moved = false;
+        for (id, old) in aside {
+            let place = mod_folder(dir, &id);
+            if fs::symlink_metadata(&place).is_err() {
+                fs::rename(&old, &place).map_err(|e| Error::io(&old, e))?;
+                moved = true;
+            } else if known.contains(&id) {
+                let _ = fs::remove_dir_all(&old);
+            }
+        }
+        Ok(moved)
+    }
+
+    /// `registry.json` of the folder `dir`; an empty one when there is none.
+    fn read_registry(dir: &Path) -> Result<Registry> {
         let registry_path = dir.join(REGISTRY_FILE);
-        let registry = if registry_path.is_file() {
+        if registry_path.is_file() {
             let text = fs::read(&registry_path).map_err(|e| Error::io(&registry_path, e))?;
             let registry: Registry = serde_json::from_slice(&text)
                 .map_err(|e| Error::mod_error(format!("{}: {e}", registry_path.display())))?;
@@ -789,18 +851,26 @@ impl ModManager {
                     registry_path.display()
                 )));
             }
-            registry
+            Ok(registry)
         } else {
-            Registry {
+            Ok(Registry {
                 format: REGISTRY_FORMAT.to_owned(),
                 version: REGISTRY_VERSION,
                 mods: Vec::new(),
-            }
-        };
+            })
+        }
+    }
+
+    /// The installed mods in load order and what is written into the game,
+    /// as the folder `dir` has them.
+    fn read(dir: &Path) -> Result<(Vec<InstalledMod>, Deployment)> {
         let mut mods = Vec::new();
         let mut seen = BTreeSet::new();
-        for entry in registry.mods {
-            if validate_id(&entry.id).is_err() || !seen.insert(entry.id.clone()) {
+        for entry in Self::read_registry(dir)?.mods {
+            // A mod installed before its id was reserved is shown with that
+            // problem, so that it can be uninstalled.
+            let known = validate_id(&entry.id).is_ok() || RESERVED_IDS.contains(&&*entry.id);
+            if !known || !seen.insert(entry.id.clone()) {
                 continue;
             }
             mods.push(load_installed(dir, entry));
@@ -828,24 +898,48 @@ impl ModManager {
         Ok(true)
     }
 
+    /// Takes the mods as the disk has them after a change that failed: what
+    /// it did in memory was not written, or not all of it.
+    fn read_back(&mut self) {
+        self.seen = Seen::unknown();
+        // Not readable now: the next change or look reads again and says why.
+        let _ = self.reload_if_changed();
+    }
+
     /// Makes a change of the mods — of the registry, of a mod's folder, of
     /// the game files — as the only program doing so ([`RegistryLock`]):
     /// refused, with the holder named, while another program makes one. The
     /// mods are read again first when another program changed them since
     /// ([`Self::reload_if_changed`]), so that the change is made to what is
-    /// there now and loses nothing. A change made of other changes holds
-    /// the lock once.
-    fn changing<T>(&mut self, change: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+    /// there now and loses nothing. After a failure they are read again
+    /// too: the manager never shows a change that was not written. A change
+    /// made of other changes holds the lock once.
+    pub(super) fn changing<T>(&mut self, change: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         if self.lock.is_some() {
-            return change(self);
+            let result = change(self);
+            if result.is_err() {
+                self.read_back();
+            }
+            return result;
         }
         self.lock = Some(RegistryLock::acquire(&self.dir, &lock::program_name())?);
-        let result = self.reload_if_changed().and_then(|_| change(self));
+        // Taking the lock may have moved the folder of such a mod.
+        for m in &mut self.mods {
+            m.dir = mod_folder(&self.dir, &m.id);
+        }
+        let result = Self::finish_updates(&self.dir)
+            .and_then(|moved| {
+                if moved {
+                    self.seen = Seen::unknown();
+                }
+                self.reload_if_changed()
+            })
+            .and_then(|_| change(self));
         if result.is_ok() {
-            // Nobody else wrote meanwhile: the files are what this manager
-            // has. After a failure they are compared again by the next
-            // change, which reads them when a part was written.
+            // Nobody else wrote meanwhile: the files are what this manager has.
             self.seen = Seen::of(&self.dir);
+        } else {
+            self.read_back();
         }
         self.lock = None;
         result
@@ -853,11 +947,24 @@ impl ModManager {
 
     /// The lock for a change that needs no more than `&self` (the saved
     /// sets); nothing when a change of this manager holds it already.
-    fn hold(&self) -> Result<Option<RegistryLock>> {
+    pub(super) fn hold(&self) -> Result<Option<RegistryLock>> {
         match self.lock {
             Some(_) => Ok(None),
             None => RegistryLock::acquire(&self.dir, &lock::program_name()).map(Some),
         }
+    }
+
+    /// [`Self::hold`] for a change that follows from the list of mods: it is
+    /// refused when another program changed them since this manager read
+    /// them.
+    pub(super) fn hold_current(&self) -> Result<Option<RegistryLock>> {
+        let lock = self.hold()?;
+        if lock.is_some() && Seen::of(&self.dir) != self.seen {
+            return Err(Error::mod_error(
+                "another program changed the mods meanwhile; read them again and repeat",
+            ));
+        }
+        Ok(lock)
     }
 
     /// The game and the files of the toolkit, as installing executable code
@@ -892,11 +999,22 @@ impl ModManager {
     /// writing data: for a launch that does not write the mods into the
     /// game. Never fails: what went wrong is in the report.
     pub fn sync_native(&mut self) -> &NativeReport {
-        self.native_report =
-            native::sync(self, self.native_host()).unwrap_or_else(|e| NativeReport {
-                warnings: vec![format!("native code: {e}")],
-                ..NativeReport::default()
-            });
+        // Without code there is nothing to lock for.
+        let idle = if self.lock.is_some() {
+            native::idle(self)
+        } else {
+            self.forget_native_host();
+            self.reload_if_changed().is_ok() && native::idle(self)
+        };
+        self.native_report = if idle {
+            NativeReport::default()
+        } else {
+            self.changing(|manager| native::sync(manager, manager.native_host()))
+                .unwrap_or_else(|e| NativeReport {
+                    warnings: vec![format!("native code: {e}")],
+                    ..NativeReport::default()
+                })
+        };
         self.forget_native_host();
         &self.native_report
     }
@@ -945,8 +1063,9 @@ impl ModManager {
         crate::atomic::write(&self.dir.join(REGISTRY_FILE), &text)?;
         // Code of a mod that is switched off, removed or replaced by a
         // build nobody agreed to leaves the game at once, not at the next
-        // write. What cannot be removed now (the game is running) is said
-        // by the state of the mod and removed the next time.
+        // write. What cannot be removed now (the game is running) stays in
+        // the record, is named by [`native::leftovers`] and removed the
+        // next time.
         let _ = native::prune(self);
         Ok(())
     }
@@ -1100,17 +1219,13 @@ impl ModManager {
 
     fn new_staging(&self) -> Result<PathBuf> {
         fs::create_dir_all(&self.dir).map_err(|e| Error::io(&self.dir, e))?;
-        // Leftovers of an interrupted installation.
-        if let Ok(entries) = fs::read_dir(&self.dir) {
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if (name.starts_with(STAGING_PREFIX) || name.starts_with(OLD_PREFIX))
-                    && entry.file_type().is_ok_and(|t| t.is_dir())
-                {
-                    let _ = fs::remove_dir_all(entry.path());
-                }
-            }
+        // Leftovers of an interrupted installation: only what was being
+        // unpacked. (The version an update was replacing is not one:
+        // [`Self::finish_updates`].)
+        for (_, path) in folders_named(&self.dir, STAGING_PREFIX) {
+            let _ = fs::remove_dir_all(path);
         }
+        let _ = self.purge_removed();
         let staging = self
             .dir
             .join(format!("{STAGING_PREFIX}{}", std::process::id()));
@@ -1157,18 +1272,6 @@ impl ModManager {
             }
             store.put(&data)?;
         }
-        if let Some(native) = &manifest.native {
-            warnings.push(format!(
-                "the mod contains executable code ({}): it is installed into the game only \
-                 after you agree to it",
-                native
-                    .modules
-                    .iter()
-                    .map(|m| m.file.as_str())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ));
-        }
         if let Some(picture) = archive.read_preview()? {
             let name = manifest.preview.clone().expect("a preview has a name");
             crate::atomic::write(&staging.join(name), &picture)?;
@@ -1187,38 +1290,76 @@ impl ModManager {
     ) -> Result<(ModManifest, Vec<String>)> {
         let patch = VpatPatch::open(path)?;
         let store = PayloadStore::new(staging.join(PAYLOAD_DIR));
-        let (manifest, warnings) = patch.to_mod(game, &store)?;
+        let (mut manifest, warnings) = patch.to_mod(game, &store)?;
+        // The same patch installed before ids told Russian names apart is
+        // updated, not installed a second time.
+        let (former, names) = vpat::former_id(&manifest.name);
+        if former != manifest.id
+            && self.get(&manifest.id).is_none()
+            && self.get(&former).is_some_and(|m| {
+                m.manifest.converted_from.is_some() && names.contains(&m.manifest.name)
+            })
+        {
+            manifest.id = former;
+        }
         write_manifest(staging, &manifest)?;
         Ok((manifest, warnings))
     }
 
-    /// Moves a staged mod into place and records it in the registry.
+    /// Moves a staged mod into place and records it in the registry. The
+    /// version it replaces is kept aside until the registry is written, and
+    /// comes back when that fails. A folder the registry does not know is
+    /// never touched: nobody knows what is in it.
     fn commit_staged(
         &mut self,
         game: &GameInstance,
         staging: &Path,
         manifest: ModManifest,
         source: String,
-        warnings: Vec<String>,
+        mut warnings: Vec<String>,
         enable: bool,
     ) -> Result<InstallReport> {
         let id = manifest.id.clone();
+        if let Some(m) = self.get(&id).filter(|m| m.problem.is_none())
+            && m.manifest.author != manifest.author
+        {
+            warnings.push(format!(
+                "it replaces the mod {} {} by another author ({}; this one is by {})",
+                m.manifest.name,
+                m.manifest.version,
+                author_words(&m.manifest.author),
+                author_words(&manifest.author)
+            ));
+        }
+        if let Some(code) = &manifest.native {
+            warnings.push(native::install_note(self, &id, code)?);
+        }
         let target = self.dir.join(&id);
         let existing = self.mods.iter().position(|m| m.id == id);
         let replaced_version = existing.map(|i| self.mods[i].manifest.version.clone());
-        if target.exists() {
-            let old = self
-                .dir
-                .join(format!("{OLD_PREFIX}{id}-{}", std::process::id()));
-            fs::rename(&target, &old).map_err(|e| Error::io(&target, e))?;
-            if let Err(error) = fs::rename(staging, &target) {
+        let in_place = fs::symlink_metadata(&target).is_ok();
+        if in_place && existing.is_none() {
+            let _ = fs::remove_dir_all(staging);
+            return Err(Error::mod_error(format!(
+                "`{id}` is not installed: {} is in its place and is not a mod the mod \
+                 manager installed, so it is left alone. Move that folder elsewhere — or \
+                 delete it, when nothing in it is needed — and install the mod again",
+                target.display()
+            )));
+        }
+        let old = self
+            .dir
+            .join(format!("{OLD_PREFIX}{id}-{}", std::process::id()));
+        if in_place && let Err(error) = fs::rename(&target, &old) {
+            let _ = fs::remove_dir_all(staging);
+            return Err(Error::io(&target, error));
+        }
+        if let Err(error) = fs::rename(staging, &target) {
+            if in_place {
                 let _ = fs::rename(&old, &target);
-                let _ = fs::remove_dir_all(staging);
-                return Err(Error::io(&target, error));
             }
-            let _ = fs::remove_dir_all(&old);
-        } else {
-            fs::rename(staging, &target).map_err(|e| Error::io(&target, e))?;
+            let _ = fs::remove_dir_all(staging);
+            return Err(Error::io(&target, error));
         }
         let installed = InstalledMod {
             id: id.clone(),
@@ -1228,14 +1369,26 @@ impl ModManager {
             workspace: None,
             manifest,
             problem: None,
-            dir: target,
+            dir: target.clone(),
         };
         match existing {
             Some(i) => self.mods[i] = installed,
             None => self.mods.push(installed),
         }
         self.place(&id);
-        self.save_registry()?;
+        if let Err(error) = self.save_registry() {
+            // The list in memory is read back by [`Self::changing`].
+            if fs::rename(&target, staging).is_ok() {
+                if in_place {
+                    let _ = fs::rename(&old, &target);
+                }
+                let _ = fs::remove_dir_all(staging);
+            }
+            return Err(error);
+        }
+        if in_place {
+            let _ = fs::remove_dir_all(&old);
+        }
         let index = self.position(&id)?;
         let issues = self.check_mods(game, &[index])?;
         let m = &self.mods[index];
@@ -1276,12 +1429,10 @@ impl ModManager {
 
     /// [`Self::uninstall`], with the lock held.
     fn uninstall_locked(&mut self, id: &str) -> Result<()> {
-        let index = self.position(id)?;
-        let removed = self.mods.remove(index);
-        self.save_registry()?;
-        if removed.dir.is_dir() {
-            fs::remove_dir_all(&removed.dir).map_err(|e| Error::io(&removed.dir, e))?;
-        }
+        let removed = self.remove_undoable_locked(id)?;
+        // The mod is out; files that cannot be deleted now go with the next
+        // [`Self::purge_removed`].
+        let _ = self.discard_removed(&removed);
         Ok(())
     }
 
@@ -2245,6 +2396,23 @@ impl ModManager {
             }
         }
 
+        let mut by_file: BTreeMap<&FileKey, Vec<(&str, &Blob)>> = BTreeMap::new();
+        for m in &mods {
+            for file in &m.manifest.files {
+                by_file
+                    .entry(&file.key)
+                    .or_default()
+                    .push((&m.id, &file.payload));
+            }
+        }
+        for (key, list) in by_file.into_iter().filter(|(_, l)| l.len() > 1) {
+            clashes.push(Clash::File {
+                key: key.clone(),
+                mods: list.iter().map(|(m, _)| (*m).to_owned()).collect(),
+                same_data: list.iter().all(|(_, payload)| *payload == list[0].1),
+            });
+        }
+
         for m in &mods {
             for (other, incompatible) in &m.manifest.incompatible {
                 let Some(o) = mods.iter().find(|o| o.id == *other) else {
@@ -2403,44 +2571,6 @@ impl ModManager {
             }
         }
         plan
-    }
-
-    /// Writes the files of [`Self::plan_files`] into the overlay archive, or
-    /// takes the overlay away when no enabled mod has files.
-    fn sync_files(
-        &mut self,
-        game: &GameInstance,
-        wanted: bool,
-        force: bool,
-    ) -> Result<ApplyReport> {
-        let plan = if wanted {
-            self.plan_files()
-        } else {
-            BTreeMap::new()
-        };
-        if plan.is_empty() && self.deployment.files.is_empty() {
-            return Ok(ApplyReport::default());
-        }
-        let stores: Vec<PayloadStore> = self.mods.iter().map(InstalledMod::store).collect();
-        let changes: BTreeMap<FileKey, FileChange> = plan
-            .iter()
-            .map(|(key, (change, _))| (key.clone(), change.clone()))
-            .collect();
-        let path = self.dir.join(APPLIED_FILE);
-        files::sync(
-            game,
-            &mut self.deployment,
-            &path,
-            &changes,
-            &|change| {
-                let (_, index) = plan
-                    .get(&change.key)
-                    .ok_or_else(|| Error::mod_error(format!("{} is not planned", change.key)))?;
-                stores[*index].get(&change.payload)
-            },
-            files::MODS_OWNER,
-            force,
-        )
     }
 
     /// The streams the enabled mods create: for each name, the definition of
@@ -2635,6 +2765,9 @@ impl ModManager {
                 m.problem.as_deref().unwrap_or_default()
             )));
         }
+        // The files of the toolkit are looked for now, not as they were when
+        // the window was opened.
+        self.forget_native_host();
         let folded = self.folded_plan(game, Want::Data, |m| m.enabled && m.problem.is_none())?;
         let plan = &folded.changes;
         let new_streams = self.new_streams();
@@ -2682,6 +2815,26 @@ impl ModManager {
                 list_some(&differ)
             )));
         }
+        // The code goes into the game after the data. A mod that is nothing
+        // without it is stopped here, while the game is as it was, when a
+        // part of the code cannot be read or its place cannot be written.
+        let unready: Vec<String> = native::unready(self, self.native_host())?
+            .into_iter()
+            .filter(|(id, _)| {
+                self.get(id)
+                    .and_then(|m| m.manifest.native.as_ref())
+                    .is_some_and(|n| n.required)
+            })
+            .map(|(id, block)| format!("{id}: {}", block.describe()))
+            .collect();
+        if !unready.is_empty() {
+            return Err(Error::mod_error(format!(
+                "nothing was written into the game: {} enabled mod(s) do not work without \
+                 their executable code, and it cannot be installed: {}",
+                unready.len(),
+                list_some(&unready)
+            )));
+        }
         // What the folds left out or wrote over is said with the result.
         let told: Vec<String> = issues
             .iter()
@@ -2707,8 +2860,21 @@ impl ModManager {
         let results = || folded.folded.keys().map(|key| &plan[key].0.payload);
         self.folds.persist(results())?;
         let fold_store = self.folds.store();
+        // The files of the archives go into the overlay archive, in the same
+        // operation as the streams.
+        let file_plan = self.plan_files();
+        let file_changes: BTreeMap<FileKey, FileChange> = file_plan
+            .iter()
+            .map(|(key, (change, _))| (key.clone(), change.clone()))
+            .collect();
+        let read_file = |change: &FileChange| {
+            let (_, index) = file_plan
+                .get(&change.key)
+                .ok_or_else(|| Error::mod_error(format!("{} is not planned", change.key)))?;
+            stores[*index].get(&change.payload)
+        };
         let path = self.dir.join(APPLIED_FILE);
-        let mut report = self.deployment.sync_with_progress(
+        let mut report = self.deployment.sync_all(
             &path,
             game,
             &names,
@@ -2724,6 +2890,11 @@ impl ModManager {
                     false => stores[*index].get(&change.payload),
                 }
             },
+            Some(FileSet {
+                changes: &file_changes,
+                read: &read_file,
+                owner: files::MODS_OWNER,
+            }),
             progress,
         )?;
         report.warnings.extend(told);
@@ -2733,8 +2904,6 @@ impl ModManager {
                 .warnings
                 .push(format!("the folded resources are not tidied: {error}"));
         }
-        // Files of the archives go after the streams, into the overlay archive.
-        report.merge(self.sync_files(game, true, options.force)?);
         // Executable code goes last, and only what the player agreed to.
         let code = self.sync_native().clone();
         report.written.extend(code.written);
@@ -2775,7 +2944,7 @@ impl ModManager {
     ) -> Result<ApplyReport> {
         let names: BTreeSet<String> = self.deployment.streams.keys().cloned().collect();
         let path = self.dir.join(APPLIED_FILE);
-        let mut report = self.deployment.sync_with_progress(
+        let mut report = self.deployment.sync_all(
             &path,
             game,
             &names,
@@ -2783,9 +2952,13 @@ impl ModManager {
             &BTreeMap::new(),
             |_| Vec::new(),
             |change| Err(Error::mod_error(format!("{} is not planned", change.key))),
+            Some(FileSet {
+                changes: &BTreeMap::new(),
+                read: &|change| Err(Error::mod_error(format!("{} is not planned", change.key))),
+                owner: files::MODS_OWNER,
+            }),
             progress,
         )?;
-        report.merge(self.sync_files(game, false, force)?);
         // The code the mod manager installed leaves with the data.
         self.native_report = native::remove_all(self).unwrap_or_else(|e| NativeReport {
             warnings: vec![format!("native code: {e}")],
@@ -2871,6 +3044,83 @@ impl ModManager {
             }
         }
         (out, missing)
+    }
+
+    /// Makes a change of the order or of the enabled mods and tells what it
+    /// changed, for [`Self::undo_arrangement`]. Both states are taken with
+    /// the lock held: a change another program made before is not part of it.
+    pub fn rearranging<T>(
+        &mut self,
+        change: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<(T, ArrangementChange)> {
+        self.changing(|manager| {
+            let before = manager.arrangement();
+            let result = change(manager)?;
+            let after = manager.arrangement();
+            Ok((result, ArrangementChange { before, after }))
+        })
+    }
+
+    /// Takes back `change` and nothing else: the mods it switched are
+    /// switched back, the mods it moved go back among each other. Mods
+    /// installed since stay as they are, in their places; mods removed
+    /// since are left out. When another program changed the order since,
+    /// that order stays: `Ok(false)` when the change had a move in it that
+    /// was left for this.
+    pub fn undo_arrangement(&mut self, change: &ArrangementChange) -> Result<bool> {
+        self.changing(|manager| manager.undo_arrangement_locked(change))
+    }
+
+    /// [`Self::undo_arrangement`], with the lock held.
+    fn undo_arrangement_locked(&mut self, change: &ArrangementChange) -> Result<bool> {
+        for was in &change.before {
+            let switched = change
+                .after
+                .iter()
+                .any(|e| e.id == was.id && e.enabled != was.enabled);
+            if switched && let Some(m) = self.mods.iter_mut().find(|m| m.id == was.id) {
+                m.enabled = was.enabled && m.problem.is_none();
+            }
+        }
+        // The order of the mods the change knew that are still here.
+        let known = |id: &str| {
+            self.get(id).is_some()
+                && [&change.before, &change.after]
+                    .iter()
+                    .all(|list| list.iter().any(|e| e.id == id))
+        };
+        let order = |list: &[SetEntry]| -> Vec<String> {
+            list.iter()
+                .filter(|e| known(&e.id))
+                .map(|e| e.id.clone())
+                .collect()
+        };
+        let (before, after) = (order(&change.before), order(&change.after));
+        let now = order(&self.arrangement());
+        let mut complete = true;
+        if before != after && now == after {
+            let mut back = before.iter();
+            let mut rest: Vec<Option<InstalledMod>> = std::mem::take(&mut self.mods)
+                .into_iter()
+                .map(Some)
+                .collect();
+            let places: Vec<String> = rest.iter().flatten().map(|m| m.id.clone()).collect();
+            for here in &places {
+                let id = if now.contains(here) {
+                    back.next().unwrap_or(here)
+                } else {
+                    here
+                };
+                let from = rest
+                    .iter_mut()
+                    .find(|m| m.as_ref().is_some_and(|m| m.id == *id));
+                self.mods.extend(from.and_then(Option::take));
+            }
+        } else if before != after && now != before {
+            complete = false;
+        }
+        self.save_registry()?;
+        Ok(complete)
     }
 
     /// Puts the mods in the order of `entries` and enables them as listed
@@ -3048,13 +3298,17 @@ impl ModManager {
         ));
         let dir = self.mods[index].dir.clone();
         let moved = dir.is_dir();
-        if moved {
-            fs::rename(&dir, &kept).map_err(|e| Error::io(&dir, e))?;
+        // Marked before the files are there: they are never without it.
+        let mark = moved.then(|| KeptMark::take(&kept)).flatten();
+        if moved && let Err(error) = fs::rename(&dir, &kept) {
+            let _ = fs::remove_file(KeptMark::path(&kept));
+            return Err(Error::io(&dir, error));
         }
         let m = self.mods.remove(index);
         if let Err(error) = self.save_registry() {
             if moved {
                 let _ = fs::rename(&kept, &dir);
+                let _ = fs::remove_file(KeptMark::path(&kept));
             }
             self.mods.insert(index, m);
             return Err(error);
@@ -3071,6 +3325,7 @@ impl ModManager {
                 workspace: m.workspace,
             },
             kept: moved.then_some(kept),
+            _mark: mark.map(std::sync::Arc::new),
         })
     }
 
@@ -3089,7 +3344,7 @@ impl ModManager {
                 removed.id
             )));
         }
-        let dir = self.dir.join(&removed.id);
+        let dir = mod_folder(&self.dir, &removed.id);
         if let Some(kept) = &removed.kept {
             if !kept.is_dir() {
                 return Err(Error::mod_error(format!(
@@ -3105,31 +3360,49 @@ impl ModManager {
         let m = load_installed(&self.dir, removed.entry.clone());
         let position = removed.position.min(self.mods.len());
         self.mods.insert(position, m);
-        self.save_registry()
+        if let Err(error) = self.save_registry() {
+            // The files go back aside: the undo can be tried again.
+            if let Some(kept) = &removed.kept {
+                let _ = fs::rename(&dir, kept);
+            }
+            return Err(error);
+        }
+        if let Some(kept) = &removed.kept {
+            let _ = fs::remove_file(KeptMark::path(kept));
+        }
+        Ok(())
     }
 
     /// Deletes the files of a mod taken out by [`Self::remove_undoable`].
     pub fn discard_removed(&self, removed: &RemovedMod) -> Result<()> {
         match &removed.kept {
-            Some(kept) if kept.is_dir() => fs::remove_dir_all(kept).map_err(|e| Error::io(kept, e)),
+            Some(kept) if kept.is_dir() => {
+                fs::remove_dir_all(kept).map_err(|e| Error::io(kept, e))?;
+                let _ = fs::remove_file(KeptMark::path(kept));
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
 
-    /// Deletes the files of every mod kept aside for undo, e.g. left by a
-    /// program that stopped. Returns how many there were.
+    /// Deletes the files of the mods kept aside for an undo that is not
+    /// possible any more: left by a program that stopped. What a window
+    /// still open can bring back stays ([`RemovedMod`]). Returns how many
+    /// there were.
     pub fn purge_removed(&self) -> Result<usize> {
-        let Ok(entries) = fs::read_dir(&self.dir) else {
+        let kept = folders_named(&self.dir, REMOVED_PREFIX);
+        if kept.is_empty() {
             return Ok(0);
-        };
+        }
+        let _lock = self.hold()?;
         let mut count = 0;
-        for entry in entries.flatten() {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with(REMOVED_PREFIX) && entry.file_type().is_ok_and(|t| t.is_dir()) {
-                let path = entry.path();
-                fs::remove_dir_all(&path).map_err(|e| Error::io(&path, e))?;
-                count += 1;
+        for (name, path) in kept {
+            if KeptMark::is_held(&path, &name) {
+                continue;
             }
+            fs::remove_dir_all(&path).map_err(|e| Error::io(&path, e))?;
+            let _ = fs::remove_file(KeptMark::path(&path));
+            count += 1;
         }
         Ok(count)
     }
@@ -3277,7 +3550,110 @@ fn validate_set_name(name: &str) -> Result<&str> {
     Ok(name)
 }
 
-/// A mod taken out by [`ModManager::remove_undoable`].
+/// The folders in `dir` whose names start with `prefix`: the rest of the
+/// name and the path.
+fn folders_named(dir: &Path, prefix: &str) -> Vec<(String, PathBuf)> {
+    fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|t| t.is_dir()))
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            Some((name.strip_prefix(prefix)?.to_owned(), entry.path()))
+        })
+        .collect()
+}
+
+/// The versions of mods moved aside by an update: the id and the folder.
+fn replaced_versions(dir: &Path) -> Vec<(String, PathBuf)> {
+    folders_named(dir, OLD_PREFIX)
+        .into_iter()
+        .filter_map(|(name, path)| {
+            // `<id>-<process>`; an id may have dashes itself.
+            let (id, _) = name.rsplit_once('-')?;
+            Some((id.to_owned(), path))
+        })
+        .collect()
+}
+
+/// Says that the files of a removed mod can still be asked back: a lock of
+/// the operating system on a file next to them, held as long as the
+/// [`RemovedMod`] lives and gone with the program, also a killed one.
+#[derive(Debug)]
+struct KeptMark {
+    _file: fs::File,
+}
+
+impl KeptMark {
+    fn path(kept: &Path) -> PathBuf {
+        let mut path = kept.as_os_str().to_owned();
+        path.push(REMOVED_MARK);
+        path.into()
+    }
+
+    /// Marks the folder `kept`. `None` when the file system has no locks:
+    /// the files are then kept for [`REMOVED_UNMARKED_KEPT`].
+    fn take(kept: &Path) -> Option<Self> {
+        let path = Self::path(kept);
+        let file = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(&path)
+            .ok()?;
+        if file.try_lock().is_ok() {
+            return Some(Self { _file: file });
+        }
+        let _ = fs::remove_file(&path);
+        None
+    }
+
+    /// Whether the files in `kept` (`name`: `<id>-<process>-<nanoseconds>`)
+    /// can still be asked back.
+    fn is_held(kept: &Path, name: &str) -> bool {
+        match fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(Self::path(kept))
+        {
+            Ok(file) => file.try_lock().is_err(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let removed = name
+                    .rsplit_once('-')
+                    .and_then(|(_, stamp)| stamp.parse::<u64>().ok())
+                    .map(std::time::Duration::from_nanos);
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default();
+                removed.is_some_and(|at| now.saturating_sub(at) < REMOVED_UNMARKED_KEPT)
+            }
+            Err(_) => true,
+        }
+    }
+}
+
+// Two removals are told apart by their folders, not by their marks.
+impl PartialEq for KeptMark {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for KeptMark {}
+
+/// What a change of the order or of the enabled mods did
+/// ([`ModManager::rearranging`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArrangementChange {
+    before: Vec<SetEntry>,
+    after: Vec<SetEntry>,
+}
+
+/// A mod taken out by [`ModManager::remove_undoable`]. While it lives, its
+/// files are kept from every [`ModManager::purge_removed`], also of other
+/// programs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RemovedMod {
     pub id: String,
@@ -3286,6 +3662,7 @@ pub struct RemovedMod {
     entry: RegistryEntry,
     /// Where its files are kept; `None` for a mod without files (damaged).
     kept: Option<PathBuf>,
+    _mark: Option<std::sync::Arc<KeptMark>>,
 }
 
 /// Result of [`ModManager::import_old_toolkit`].
@@ -3299,7 +3676,7 @@ pub struct OldToolkitImport {
 
 /// Reads an installed mod; a damaged one is kept with its problem.
 fn load_installed(dir: &Path, entry: RegistryEntry) -> InstalledMod {
-    let mod_dir = dir.join(&entry.id);
+    let mod_dir = mod_folder(dir, &entry.id);
     let path = mod_dir.join(MANIFEST_NAME);
     let manifest = fs::read(&path)
         .map_err(|e| Error::io(&path, e))
@@ -3403,6 +3780,14 @@ impl GameGuids {
             &file.stream_name(),
             &stream.layout().resources[index].header,
         )))
+    }
+}
+
+fn author_words(author: &str) -> &str {
+    if author.trim().is_empty() {
+        "unknown"
+    } else {
+        author
     }
 }
 

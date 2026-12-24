@@ -341,6 +341,13 @@ fn a_failed_merge_keeps_the_previous_import() {
     }
     assert_eq!(ws.data(&link.target.key).unwrap(), after_first);
     assert_eq!(ws.head(), 1);
+    // Saved again with the same content, it is tried again (A02-21).
+    std::thread::sleep(Duration::from_millis(20));
+    fs::write(link.path(), "x = = 1\n").unwrap();
+    assert!(matches!(
+        wait(&mut link, &game, &mut ws),
+        Some(LinkEvent::Failed(_))
+    ));
     // Writing the workspace version back into the file.
     link.refresh(&game, Some(&ws), None).unwrap();
     assert!(fs::read_to_string(link.path()).unwrap().contains('3'));

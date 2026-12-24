@@ -387,6 +387,28 @@ impl SourceManifest {
                     entry.name
                 )));
             }
+            // A project of somebody else names files of its own folder only.
+            let at = |e: Error| {
+                Error::InvalidArgument(format!(
+                    "{}: the resource `{}`: {}",
+                    path.display(),
+                    entry.name,
+                    super::plain(&e)
+                ))
+            };
+            for file in &entry.files {
+                super::paths::check_relative(file).map_err(at)?;
+            }
+            if let Some(bad) = entry
+                .base
+                .iter()
+                .chain(&entry.template)
+                .find(|sha| !super::cache::is_sha256(sha))
+            {
+                return Err(at(Error::InvalidArgument(format!(
+                    "`{bad}` in `base` or `template` is not a SHA-256 (64 hexadecimal digits)"
+                ))));
+            }
             if let Some(stray) = entry.added.iter().find(|a| !entry.keys.contains(&a.key)) {
                 return Err(Error::InvalidArgument(format!(
                     "{}: `added` of `{}` names {}, which is not one of its keys",
@@ -399,14 +421,17 @@ impl SourceManifest {
         Ok(manifest)
     }
 
+    /// The text of the file.
+    pub fn to_text(&self) -> Result<String> {
+        let mut copy = self.clone();
+        copy.format = self.format_needed();
+        toml::to_string_pretty(&copy).map_err(|e| Error::InvalidArgument(e.to_string()))
+    }
+
     pub fn write(&self, path: &Path) -> Result<()> {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
         }
-        let mut copy = self.clone();
-        copy.format = self.format_needed();
-        let text =
-            toml::to_string_pretty(&copy).map_err(|e| Error::InvalidArgument(e.to_string()))?;
-        crate::atomic::write(path, text.as_bytes())
+        crate::atomic::write(path, self.to_text()?.as_bytes())
     }
 }

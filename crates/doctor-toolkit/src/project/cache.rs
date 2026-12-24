@@ -1,14 +1,17 @@
 //! What the tool keeps in `.doctor/`: the build cache (`build.json`) and
 //! the resource data that strings and logic are applied to (`base/`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
 
 use crate::workspace::store::sha256_hex;
+use crate::workspace::{ResourceKey, StorageChoice, Workspace};
 use crate::{Error, Result};
+
+use super::manifest::Entry;
 
 /// Folder of the tool's data in the project.
 pub const TOOL_DIR: &str = ".doctor";
@@ -16,6 +19,14 @@ pub const TOOL_DIR: &str = ".doctor";
 pub const CACHE_FILE: &str = "build.json";
 /// Resource data by SHA-256 in [`TOOL_DIR`]; needed to build strings and logic.
 pub const BASE_DIR: &str = "base";
+
+/// Version of the conversions between files and resource data: raised when
+/// the same files give other data, so that entries built before are built
+/// again.
+const CONVERTER: u32 = 1;
+
+/// How many hashes of earlier builds an entry remembers ([`Built::made`]).
+const MADE_KEPT: usize = 32;
 
 /// A file changed less than this before it was hashed may change again
 /// within the same time stamp; it is hashed again next time.
@@ -33,6 +44,151 @@ pub struct Built {
     /// What the workspace had for the entry's resources and the resources
     /// the build added or changed besides them, by key.
     pub outputs: Outputs,
+    /// Digest of what besides the files decides the result ([`params`]);
+    /// empty in a cache written before it was recorded, which matches any.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub params: String,
+    /// The keys of `outputs` whose storage the workspace chose; `None` in a
+    /// cache written before it was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub storage: Option<BTreeMap<String, StorageChoice>>,
+    /// SHA-256 of the data earlier builds and pulls of this project left in
+    /// the workspace for the entry, the newest last: data the project made
+    /// itself is no edit of somebody else when an undo brings it back.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub made: Vec<String>,
+}
+
+impl Built {
+    /// What `ws` has for `keys` after files with the digest `inputs` were
+    /// built into it (or written from it) with the parameters `params`.
+    /// `before` is the record this one replaces.
+    pub fn now<'k>(
+        ws: &Workspace,
+        inputs: String,
+        params: String,
+        keys: impl Iterator<Item = &'k ResourceKey>,
+        before: Option<&Built>,
+    ) -> Self {
+        let mut outputs = Outputs::new();
+        let mut storage = BTreeMap::new();
+        for key in keys {
+            let change = ws.change(key);
+            outputs.insert(key.to_string(), change.map(|c| c.payload.sha256.clone()));
+            if let Some(change) = change.filter(|c| !c.storage.is_keep()) {
+                storage.insert(key.to_string(), change.storage);
+            }
+        }
+        let mut made: Vec<String> = before
+            .iter()
+            .flat_map(|b| b.made.iter().chain(b.outputs.values().flatten()))
+            .chain(outputs.values().flatten())
+            .cloned()
+            .collect();
+        // The newest place of each.
+        let mut seen = std::collections::HashSet::new();
+        made.reverse();
+        made.retain(|sha| seen.insert(sha.clone()));
+        made.truncate(MADE_KEPT);
+        made.reverse();
+        Self {
+            inputs,
+            outputs,
+            params,
+            storage: Some(storage),
+            made,
+        }
+    }
+
+    /// Takes what `ws` has now for those of the recorded keys that are in
+    /// `touched`: another entry built them.
+    pub fn refresh(&mut self, ws: &Workspace, touched: &BTreeSet<ResourceKey>) {
+        for (text, sha) in &mut self.outputs {
+            let Some(key) = text.parse().ok().filter(|k| touched.contains(k)) else {
+                continue;
+            };
+            let change = ws.change(&key);
+            *sha = change.map(|c| c.payload.sha256.clone());
+            if let Some(sha) = sha
+                && !self.made.contains(sha)
+            {
+                self.made.push(sha.clone());
+            }
+            if let Some(storage) = &mut self.storage {
+                storage.remove(text);
+                if let Some(change) = change.filter(|c| !c.storage.is_keep()) {
+                    storage.insert(text.clone(), change.storage);
+                }
+            }
+        }
+    }
+
+    /// The keys `ws` has other data (or another storage) for than was
+    /// recorded.
+    pub fn changed_in(&self, ws: &Workspace) -> Vec<&str> {
+        self.outputs
+            .iter()
+            .filter(|(text, sha)| {
+                let Ok(key) = text.parse::<ResourceKey>() else {
+                    return true;
+                };
+                let change = ws.change(&key);
+                if change.map(|c| &c.payload.sha256) != sha.as_ref() {
+                    return true;
+                }
+                match (&self.storage, change) {
+                    (Some(storage), Some(change)) => {
+                        storage.get(*text).copied().unwrap_or_default() != change.storage
+                    }
+                    _ => false,
+                }
+            })
+            .map(|(text, _)| text.as_str())
+            .collect()
+    }
+
+    /// Whether `ws` holds an edit of the entry's resources the project did
+    /// not make: other data than was recorded, which no earlier build of the
+    /// entry left there. A change that is gone (undone, reverted) is none.
+    pub fn edited_in(&self, ws: &Workspace) -> bool {
+        self.changed_in(ws).iter().any(|text| {
+            let change = text.parse().ok().and_then(|key| ws.change(&key));
+            change.is_some_and(|change| {
+                !self.made.contains(&change.payload.sha256)
+                    // A cache written before `made`: by the name of the operation.
+                    && !(self.made.is_empty() && is_build_label(&change.label))
+            })
+        })
+    }
+}
+
+/// Whether `label` is the name a build of a project gives its operation.
+pub(super) fn is_build_label(label: &str) -> bool {
+    ["project ", "src/", "shared/"].iter().any(|what| {
+        label
+            .strip_prefix("Build ")
+            .is_some_and(|l| l.starts_with(what))
+    })
+}
+
+/// Digest of what of `entry` besides its files decides what a build records:
+/// its resources, the data it is applied to, the storage it asks for, the
+/// records of the resources it adds, and with a patch the id of the project
+/// (the GUIDs of new objects come from it).
+pub fn params(entry: &Entry, patch: bool, project_id: &str) -> String {
+    let storage: Vec<StorageChoice> = entry.keys.iter().map(|k| entry.storage_of(k)).collect();
+    let text = serde_json::json!({
+        "converter": CONVERTER,
+        "kind": entry.kind,
+        "type": entry.type_tag,
+        "keys": entry.keys,
+        "base": entry.base,
+        "template": entry.template,
+        "storage": storage,
+        "added": entry.added,
+        "project": patch.then_some(project_id),
+    });
+    sha256_hex(text.to_string().as_bytes())
 }
 
 /// A stream the project creates, as the last build or export left it in
@@ -54,6 +210,14 @@ pub struct FileStamp {
     pub mtime_ns: u64,
     /// When the file was hashed.
     pub hashed_ns: u64,
+    /// When the system last changed the file or its times, and the number
+    /// of the file, where the system tells (Unix): a file replaced or
+    /// rewritten with its old size and time is read again. Zero in a cache
+    /// written before.
+    #[serde(default)]
+    pub ctime_ns: u64,
+    #[serde(default)]
+    pub file_id: u64,
     pub sha256: String,
 }
 
@@ -88,7 +252,7 @@ impl BuildCache {
     }
 
     pub fn write(&self, root: &Path) -> Result<()> {
-        let path = Self::path(root);
+        let path = super::paths::inside(root, &format!("{TOOL_DIR}/{CACHE_FILE}"))?;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
         }
@@ -114,9 +278,12 @@ impl BuildCache {
             .ok()
             .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_nanos() as u64);
+        let (ctime_ns, file_id) = change_of(&metadata);
         if let Some(stamp) = self.files.get(rel)
             && stamp.size == metadata.len()
             && stamp.mtime_ns == mtime_ns
+            && stamp.ctime_ns == ctime_ns
+            && stamp.file_id == file_id
             && mtime_ns != 0
             && stamp.hashed_ns > mtime_ns.saturating_add(RACY_NS)
         {
@@ -130,11 +297,32 @@ impl BuildCache {
                 size: bytes.len() as u64,
                 mtime_ns,
                 hashed_ns: now_ns(),
+                ctime_ns,
+                file_id,
                 sha256: sha256.clone(),
             },
         );
         Ok(Some(sha256))
     }
+
+    /// Forgets the times of the files, so that every one is read again: for
+    /// what is published, and for a file system that keeps no honest times.
+    pub fn forget_files(&mut self) {
+        self.files.clear();
+    }
+}
+
+/// When the file's data or times last changed, and its number.
+#[cfg(unix)]
+fn change_of(metadata: &std::fs::Metadata) -> (u64, u64) {
+    use std::os::unix::fs::MetadataExt as _;
+    let ns = i128::from(metadata.ctime()) * 1_000_000_000 + i128::from(metadata.ctime_nsec());
+    (u64::try_from(ns).unwrap_or(0), metadata.ino())
+}
+
+#[cfg(not(unix))]
+fn change_of(_: &std::fs::Metadata) -> (u64, u64) {
+    (0, 0)
 }
 
 fn now_ns() -> u64 {
@@ -161,18 +349,23 @@ pub fn digest(files: &[(&str, &str)], patch: Option<&str>) -> String {
     sha256_hex(text.as_bytes())
 }
 
-/// Path of the base data with SHA-256 `sha`.
-fn base_path(root: &Path, sha: &str) -> PathBuf {
-    root.join(TOOL_DIR)
-        .join(BASE_DIR)
-        .join(&sha[..2.min(sha.len())])
-        .join(sha)
+/// Path of the base data with SHA-256 `sha` from the project root.
+pub(super) fn base_file(sha: &str) -> String {
+    format!(
+        "{TOOL_DIR}/{BASE_DIR}/{}/{sha}",
+        sha.get(..2).unwrap_or("xx")
+    )
+}
+
+/// Whether `text` is a SHA-256 as the tool writes it.
+pub(crate) fn is_sha256(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Keeps `data` in `.doctor/base/` and returns its SHA-256.
 pub fn put_base(root: &Path, data: &[u8]) -> Result<String> {
     let sha = sha256_hex(data);
-    let path = base_path(root, &sha);
+    let path = super::paths::inside(root, &base_file(&sha))?;
     if !path.exists() {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
@@ -184,7 +377,12 @@ pub fn put_base(root: &Path, data: &[u8]) -> Result<String> {
 
 /// The base data with SHA-256 `sha`, checked against it.
 pub fn get_base(root: &Path, sha: &str) -> Result<Vec<u8>> {
-    let path = base_path(root, sha);
+    if !is_sha256(sha) {
+        return Err(Error::InvalidArgument(format!(
+            "`{sha}` is not a SHA-256 (64 hexadecimal digits)"
+        )));
+    }
+    let path = root.join(base_file(sha));
     let data = std::fs::read(&path).map_err(|e| {
         Error::InvalidArgument(format!(
             "{}: {e}; the data the file is applied to is missing (make the project again)",

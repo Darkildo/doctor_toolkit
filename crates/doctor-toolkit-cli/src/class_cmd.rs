@@ -1,7 +1,6 @@
 //! Classes of native mods (stage 80): `class-schema` checks the class file
 //! of a mod, `simgroup-add` puts a new object of a class into a SimGroup.
 
-use std::io::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
@@ -14,14 +13,6 @@ use doctor_toolkit::resource::simgroup::Guid;
 
 use crate::level_cmd;
 use crate::workspace_cmd::{self, EditMode};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 /// Arguments of `class-schema`.
 #[derive(Args)]

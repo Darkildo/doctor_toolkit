@@ -168,10 +168,12 @@ impl LevelView {
         });
         let (level, input) = (self.level.as_ref()?, self.input.as_ref()?);
         let centre = ray.as_ref().map_or(self.camera.eye, |r| r.origin);
-        let world = self
-            .walk
+        self.walk
             .world_for(level, &self.catalog, &input.parents, centre);
-        let ready = world.is_some();
+        // Without a collision (it cannot be built) nothing waits for it: the
+        // object goes in front of the camera.
+        let ready = self.walk.world().is_some() || self.walk.build_error().is_some();
+        let world = self.walk.world();
         let point = |origin: V3, dir: V3| world.and_then(|w| ground_point(w, origin, dir));
 
         if let Some(p) = pending {

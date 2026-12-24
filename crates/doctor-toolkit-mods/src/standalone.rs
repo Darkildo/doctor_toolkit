@@ -799,7 +799,7 @@ impl ModsPanel {
         if let Some(view) = self.overview.code.iter().find(|c| c.question.id == id)
             && let Some(answer) = crate::native::section_ui(ui, view, idle)
         {
-            code = Some(answer);
+            code = Some((view.question.clone(), answer));
         }
         ui.add_space(10.0);
         ui.horizontal_wrapped(|ui| {
@@ -851,8 +851,8 @@ impl ModsPanel {
         if with_deps {
             self.enable_with_dependencies(&ctx, id);
         }
-        if let Some(answer) = code {
-            self.code_answered(&ctx, id, answer);
+        if let Some((question, answer)) = code {
+            self.code_answered(&ctx, &question, answer);
         }
         match ask {
             Some(Act::Toggle(id, on)) => self.set_enabled(&ctx, &id, on),
@@ -926,6 +926,15 @@ impl ModsPanel {
                 color: skin::MUSTARD,
                 title: tr("mods.game_running").to_owned(),
                 detail: reason.clone(),
+                action: None,
+            });
+        }
+        for (title, detail) in self.unknowns() {
+            checks.push(Check {
+                glyph: Glyph::Warn,
+                color: skin::BLOOD,
+                title: title.to_owned(),
+                detail,
                 action: None,
             });
         }

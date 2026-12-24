@@ -5,6 +5,11 @@
 //! sees either the old or the new contents, never a torn file: an interrupted
 //! write leaves at most a stray temporary file next to the target.
 //!
+//! Every write has a temporary file of its own ([`temp_path`]): two writes of
+//! one file, in one process or in two, never share it. What an interrupted
+//! write left is therefore not overwritten by the next one; the programs that
+//! own a folder take the leftovers away ([`remove_leftovers`]).
+//!
 //! The rename replaces the *path*. When the target is a symbolic link (a
 //! shadow copy of the game made of links to the real files), the link itself
 //! is replaced by a regular file and the file it pointed to stays untouched.
@@ -12,12 +17,21 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use crate::{Error, Result};
 
 /// Suffix of temporary files. They never end in `.str` or `.toc`, so a game
 /// scan ignores leftovers of an interrupted write.
 pub const TEMP_SUFFIX: &str = ".doctor-toolkit-tmp";
+
+/// How many names a write tries for its temporary file: a leftover of an
+/// earlier process with the same id can hold a few of them.
+const TEMP_TRIES: usize = 1000;
+
+/// The number of the next temporary file of this process.
+static NEXT_TEMP: AtomicU64 = AtomicU64::new(1);
 
 /// Replaces `path` with `contents`.
 pub fn write(path: &Path, contents: &[u8]) -> Result<()> {
@@ -59,7 +73,7 @@ impl Staged {
 
     /// Puts the new contents in place.
     pub fn commit(mut self) -> Result<()> {
-        fs::rename(&self.temp, &self.path).map_err(|e| Error::io(&self.path, e))?;
+        rename(&self.temp, &self.path).map_err(|e| Error::io(&self.path, e))?;
         self.placed = true;
         sync_dir(self.path.parent().unwrap_or(Path::new(".")));
         Ok(())
@@ -84,17 +98,7 @@ pub fn stage_with(
     path: &Path,
     fill: impl FnOnce(&mut File) -> std::io::Result<()>,
 ) -> Result<Staged> {
-    let temp = temp_path(path)?;
-    // A leftover of an earlier interrupted write; removing a link removes only the link.
-    if fs::symlink_metadata(&temp).is_ok() {
-        fs::remove_file(&temp).map_err(|e| Error::io(&temp, e))?;
-    }
-    // `create_new` refuses to follow a symbolic link planted at the temporary path.
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temp)
-        .map_err(|e| Error::io(&temp, e))?;
+    let (temp, mut file) = create_temp(path)?;
     let result = (|| {
         fill(&mut file)?;
         file.sync_all()?;
@@ -116,16 +120,123 @@ pub fn stage_with(
     })
 }
 
-/// The temporary file used to replace `path`: same directory, hidden, with the
-/// process id so that two processes never share it.
+/// Tests: while the returned value lives, every write of `path` fails, as
+/// on a full disk. The name of a temporary file is not known before, so a
+/// test cannot take it.
+#[cfg(any(test, feature = "testing"))]
+pub fn refuse_writes(path: &Path) -> RefusedWrites {
+    refused().push(path.to_path_buf());
+    RefusedWrites(path.to_path_buf())
+}
+
+/// See [`refuse_writes`].
+#[cfg(any(test, feature = "testing"))]
+#[derive(Debug)]
+pub struct RefusedWrites(PathBuf);
+
+#[cfg(any(test, feature = "testing"))]
+impl Drop for RefusedWrites {
+    fn drop(&mut self) {
+        refused().retain(|path| *path != self.0);
+    }
+}
+
+#[cfg(any(test, feature = "testing"))]
+fn refused() -> std::sync::MutexGuard<'static, Vec<PathBuf>> {
+    static REFUSED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+    REFUSED.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Creates the temporary file of one write of `path`.
+fn create_temp(path: &Path) -> Result<(PathBuf, File)> {
+    #[cfg(any(test, feature = "testing"))]
+    if refused().iter().any(|refused| refused == path) {
+        let error = std::io::Error::other("the write is refused by a test");
+        return Err(Error::io(path, error));
+    }
+    for _ in 1..TEMP_TRIES {
+        let temp = temp_path(path)?;
+        // `create_new` refuses a name that is taken, also by a symbolic link
+        // planted there: it is never followed.
+        match OpenOptions::new().write(true).create_new(true).open(&temp) {
+            Ok(file) => return Ok((temp, file)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(Error::io(&temp, e)),
+        }
+    }
+    Err(Error::InvalidArgument(format!(
+        "no free name for a temporary file next to {}: remove the files ending in {TEMP_SUFFIX} \
+         there",
+        path.display()
+    )))
+}
+
+/// A name for the temporary file of one write of `path`: same directory,
+/// hidden, with the process id and a number of its own, so that neither two
+/// processes nor two writes of one process share it. Each call gives another.
 pub fn temp_path(path: &Path) -> Result<PathBuf> {
+    temp_path_numbered(path, NEXT_TEMP.fetch_add(1, Ordering::Relaxed))
+}
+
+fn temp_path_numbered(path: &Path, number: u64) -> Result<PathBuf> {
     let name = path
         .file_name()
         .ok_or_else(|| Error::InvalidArgument(format!("{} has no file name", path.display())))?;
     let mut temp = std::ffi::OsString::from(".");
     temp.push(name);
-    temp.push(format!(".{}{TEMP_SUFFIX}", std::process::id()));
+    temp.push(format!(".{}-{number}{TEMP_SUFFIX}", std::process::id()));
     Ok(path.with_file_name(temp))
+}
+
+/// The name of the file a temporary file named `name` was written for;
+/// `None` when `name` is not the name of a temporary file.
+pub fn temp_target(name: &str) -> Option<&str> {
+    let (target, _) = name
+        .strip_prefix('.')?
+        .strip_suffix(TEMP_SUFFIX)?
+        .rsplit_once('.')?;
+    Some(target)
+}
+
+/// Removes the temporary files interrupted writes left in `dir` (not in its
+/// folders) that were last written more than `age` ago: with an age, the
+/// file of a write under way in another program stays. Returns how many went.
+/// Best effort: a file that cannot be removed is left.
+pub fn remove_leftovers(dir: &Path, age: Duration) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|entry| {
+            entry.file_name().to_str().and_then(temp_target).is_some()
+                && entry.metadata().is_ok_and(|m| {
+                    !m.is_dir()
+                        && m.modified()
+                            .is_ok_and(|t| t.elapsed().unwrap_or_default() >= age)
+                })
+                && fs::remove_file(entry.path()).is_ok()
+        })
+        .count()
+}
+
+/// Renames `from` to `to`. On Windows a file another program looks at for a
+/// moment (an antivirus, the indexer) cannot be replaced: the rename is
+/// tried again for about half a second.
+pub(crate) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut result = fs::rename(from, to);
+    if cfg!(windows) {
+        for wait in [10, 20, 40, 80, 160, 200] {
+            // Access denied, sharing violation, lock violation.
+            match &result {
+                Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => {}
+                _ => break,
+            }
+            std::thread::sleep(Duration::from_millis(wait));
+            result = fs::rename(from, to);
+        }
+    }
+    result
 }
 
 /// Flushes a directory entry change (the rename) to disk. Best effort: not
@@ -172,16 +283,71 @@ mod tests {
     }
 
     #[test]
-    fn leftover_temp_file_is_ignored_and_replaced() {
+    fn leftover_temp_file_is_ignored_and_taken_away() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a.str");
         fs::write(&path, b"original").unwrap();
         // A crash after writing the temporary file but before the rename.
-        fs::write(temp_path(&path).unwrap(), b"torn").unwrap();
+        let torn = temp_path(&path).unwrap();
+        fs::write(&torn, b"torn").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"original");
         write(&path, b"new").unwrap();
         assert_eq!(fs::read(&path).unwrap(), b"new");
+        // Another write may be using it: it goes when the owner of the folder says so.
+        assert_eq!(
+            remove_leftovers(dir.path(), Duration::from_secs(3600)),
+            0,
+            "a fresh one may be in use"
+        );
+        assert!(torn.exists());
+        // The name a version before 1.4.2 gave.
+        fs::write(dir.path().join(".a.str.123.doctor-toolkit-tmp"), b"old").unwrap();
+        assert_eq!(remove_leftovers(dir.path(), Duration::ZERO), 2);
         assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn two_writes_of_one_file_do_not_share_a_temporary_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("data");
+        let a = stage(&path, b"A").unwrap();
+        let b = stage(&path, b"B").unwrap();
+        a.commit().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"A");
+        b.commit().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"B");
+        // A dropped one takes only its own file away.
+        let c = stage(&path, b"C").unwrap();
+        drop(stage(&path, b"D").unwrap());
+        c.commit().unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"C");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_refused_write_fails_until_it_is_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("data");
+        write(&path, b"one").unwrap();
+        let refused = refuse_writes(&path);
+        assert!(write(&path, b"two").is_err());
+        write(&dir.path().join("other"), b"two").unwrap();
+        assert_eq!(fs::read(&path).unwrap(), b"one");
+        drop(refused);
+        write(&path, b"two").unwrap();
+    }
+
+    #[test]
+    fn temporary_names_tell_their_target() {
+        let temp = temp_path(Path::new("/g/gf2/level.str")).unwrap();
+        let name = temp.file_name().unwrap().to_str().unwrap();
+        assert_eq!(temp_target(name), Some("level.str"));
+        assert_eq!(
+            temp_target(".level.str.77.doctor-toolkit-tmp"),
+            Some("level.str")
+        );
+        assert_eq!(temp_target("level.str"), None);
+        assert_eq!(temp_target(".hidden"), None);
     }
 
     #[cfg(unix)]
@@ -220,7 +386,12 @@ mod tests {
         let victim = dir.path().join("victim");
         fs::write(&victim, b"keep").unwrap();
         let path = dir.path().join("a.str");
-        std::os::unix::fs::symlink(&victim, temp_path(&path).unwrap()).unwrap();
+        // On the names the next writes take (other tests take some meanwhile).
+        let next = NEXT_TEMP.load(Ordering::Relaxed);
+        for number in next..next + 200 {
+            let temp = temp_path_numbered(&path, number).unwrap();
+            std::os::unix::fs::symlink(&victim, temp).unwrap();
+        }
         write(&path, b"new").unwrap();
         assert_eq!(fs::read(&victim).unwrap(), b"keep");
         assert_eq!(fs::read(&path).unwrap(), b"new");

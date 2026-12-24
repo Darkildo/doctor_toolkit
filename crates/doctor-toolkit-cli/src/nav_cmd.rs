@@ -1,7 +1,6 @@
 //! Navigation commands: the game index, search, references, the name
 //! dictionary, `unpack` and `pack`.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
@@ -15,16 +14,7 @@ use doctor_toolkit::navigation::index::default_cache_file;
 use doctor_toolkit::navigation::unpack::{self, PackOptions, UnpackOptions};
 use doctor_toolkit::navigation::{GameIndex, Query, RecordId, search};
 use doctor_toolkit::resource::names::type_tags;
-use doctor_toolkit::workspace::ResourceKey;
-
-/// Writes a line to stdout and exits quietly when the pipe is closed.
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
+use doctor_toolkit::workspace::{ResourceKey, Workspace};
 
 /// Where the game index is cached.
 #[derive(Args)]
@@ -154,6 +144,11 @@ pub enum NavCommand {
         /// Models without materials, textures and skeletons
         #[arg(long)]
         geometry_only: bool,
+        /// Also replace files that were changed since they were unpacked
+        ///
+        /// Without it they are kept and listed.
+        #[arg(long)]
+        overwrite: bool,
         /// Model file format: glb, fbx, obj, usd, usda, usdc or usdz; `pack`
         /// imports edited models of any of them back
         #[arg(long, default_value = "glb")]
@@ -176,6 +171,12 @@ pub enum NavCommand {
         /// Only list the changed files
         #[arg(long)]
         dry_run: bool,
+        /// Record files whose resources were edited in the workspace too
+        ///
+        /// The files replace those edits; `workspace undo` brings them back.
+        /// Without it such a file is a conflict and nothing is recorded.
+        #[arg(long)]
+        take_files: bool,
     },
 }
 
@@ -218,6 +219,7 @@ pub fn run(command: NavCommand) -> Result<()> {
             no_raw,
             no_views,
             geometry_only,
+            overwrite,
             model_format,
             index,
         } => {
@@ -228,6 +230,7 @@ pub fn run(command: NavCommand) -> Result<()> {
                 views: !no_views,
                 model_assets: !geometry_only,
                 model_format,
+                overwrite,
             };
             unpack_command(&game_dir, &output, &streams, &types, options, &index)
         }
@@ -236,7 +239,15 @@ pub fn run(command: NavCommand) -> Result<()> {
             dir,
             workspace_dir,
             dry_run,
-        } => pack_command(&game_dir, &dir, workspace_dir, dry_run),
+            take_files,
+        } => {
+            let options = PackOptions {
+                workspace_dir,
+                dry_run,
+                take_files,
+            };
+            pack_command(&game_dir, &dir, &options)
+        }
     }
 }
 
@@ -711,27 +722,38 @@ fn unpack_command(
         started.elapsed().as_secs_f64(),
         output.join(unpack::MANIFEST).display()
     );
+    if !report.kept.is_empty() {
+        out!(
+            "{} file(s) were changed since they were unpacked (or are not from an unpack) and are \
+             kept as they are; `--overwrite` replaces them:",
+            report.kept.len()
+        );
+        for path in report.kept.iter().take(20) {
+            out!("  kept: {path}");
+        }
+        if report.kept.len() > 20 {
+            out!("  … {} more", report.kept.len() - 20);
+        }
+    }
     Ok(())
 }
 
-fn pack_command(
-    game_dir: &Path,
-    dir: &Path,
-    workspace_dir: Option<PathBuf>,
-    dry_run: bool,
-) -> Result<()> {
+fn pack_command(game_dir: &Path, dir: &Path, options: &PackOptions) -> Result<()> {
     let game = GameInstance::open(game_dir)?;
-    let options = PackOptions {
-        workspace_dir,
-        dry_run,
-    };
-    let report = unpack::pack(&game, dir, &options)?;
+    if !options.dry_run {
+        let workspace = options
+            .workspace_dir
+            .clone()
+            .unwrap_or_else(|| Workspace::default_dir(game.root()));
+        crate::workspace_cmd::lock(&workspace)?;
+    }
+    let report = unpack::pack(&game, dir, options)?;
     for warning in &report.warnings {
         out!("warning: {warning}");
     }
     for file in &report.changed {
         let keys: Vec<String> = file.keys.iter().map(ToString::to_string).collect();
-        let state = if dry_run {
+        let state = if options.dry_run {
             "would record"
         } else if file.recorded {
             "recorded"

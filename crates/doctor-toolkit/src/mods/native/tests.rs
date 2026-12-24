@@ -406,41 +406,340 @@ fn code_waits_for_the_answer_and_leaves_with_the_mod() {
     assert!(!mods.dir().join(RECORD_FILE).exists());
 }
 
+/// Every new set of files is asked about, also when
+/// the author is the same (A02-04).
 #[test]
-fn an_update_of_a_mod_is_not_asked_about_again() {
+fn an_update_with_other_code_is_asked_about_again() {
     let (dir, game) = fake_game();
     let root = dir.path();
     let temp = tempfile::tempdir().unwrap();
     let host = host(temp.path());
     let mut mods = open(&game, &host);
-    let build_version = |version: &str, tag: &str| {
+    let version = |version: &str, modules: &[(&str, &str)]| {
+        build(
+            &game,
+            temp.path(),
+            &info("code", version, code(modules, false)),
+        )
+    };
+    let note = |mods: &mut ModManager, path: &Path| {
+        let report = mods.install_file(&game, path, true).unwrap();
+        report.warnings.join("; ")
+    };
+    let one = version("1.0", &[("a.asi", "one")]);
+    assert!(note(&mut mods, &one).contains("only after you agree"));
+    let asked = question(&mods, &host, "code").unwrap().unwrap();
+    assert!(!asked.changed);
+    set_consent(&mods, "code", Some(Answer::Code)).unwrap();
+    apply(&mut mods, &game);
+    let module = root.join("scripts/a.asi");
+    assert_eq!(fs::read(&module).unwrap(), dll("one"));
+
+    // The update carries another DLL: the code before leaves the game at
+    // once, and the new one waits for the answer.
+    let two = version("1.1", &[("a.asi", "two")]);
+    assert!(note(&mut mods, &two).contains("not the one you answered about"));
+    assert_eq!(consent(&mods, "code").unwrap(), Consent::Unasked);
+    assert!(!module.exists());
+    let asked = question(&mods, &host, "code").unwrap().unwrap();
+    assert!(asked.changed && asked.lines()[1].contains("NOT the files"));
+    apply(&mut mods, &game);
+    mods.sync_native();
+    assert!(!module.exists());
+    answer(&mut mods, &asked, Some(Answer::Code)).unwrap();
+    apply(&mut mods, &game);
+    assert_eq!(fs::read(&module).unwrap(), dll("two"));
+
+    // The same DLL in a new version of the mod is not asked about again.
+    let same = version("1.2", &[("a.asi", "two")]);
+    assert!(note(&mut mods, &same).contains("the same you agreed to"));
+    assert_eq!(consent(&mods, "code").unwrap(), Consent::Code);
+    assert_eq!(state(&mods, "code"), NativeState::Installed);
+
+    // A module more, or one less, is another set.
+    for (n, modules) in [
+        ("1.3", vec![("a.asi", "two"), ("b.asi", "b")]),
+        ("1.4", vec![("b.asi", "b")]),
+    ] {
+        mods.install_file(&game, &version(n, &modules), true)
+            .unwrap();
+        assert_eq!(consent(&mods, "code").unwrap(), Consent::Unasked, "{n}");
+        set_consent(&mods, "code", Some(Answer::Code)).unwrap();
+    }
+    // "Data only" was said about those files too.
+    set_consent(&mods, "code", Some(Answer::Data)).unwrap();
+    mods.install_file(&game, &one, true).unwrap();
+    assert_eq!(consent(&mods, "code").unwrap(), Consent::Unasked);
+
+    // Another author under the same id: named besides.
+    let mut theirs = info("code", "0.1", code(&[("a.asi", "theirs")], false));
+    theirs.author = "somebody".into();
+    let theirs = build(&game, temp.path(), &theirs);
+    assert!(note(&mut mods, &theirs).contains("by somebody"));
+}
+
+/// The records of 1.4.1 and before had one answer for every version of a
+/// mod: it holds for the code that got into the game by it, no further.
+#[test]
+fn an_answer_of_an_older_version_holds_for_the_code_in_the_game() {
+    let (dir, game) = fake_game();
+    let root = dir.path();
+    let temp = tempfile::tempdir().unwrap();
+    let host = host(temp.path());
+    let mut mods = open(&game, &host);
+    let version = |version: &str, tag: &str| {
         build(
             &game,
             temp.path(),
             &info("code", version, code(&[("a.asi", tag)], false)),
         )
     };
-    mods.install_file(&game, &build_version("1.0", "one"), true)
+    let two = version("1.1", "two");
+    mods.install_file(&game, &two, true).unwrap();
+    set_consent(&mods, "code", Some(Answer::Code)).unwrap();
+    apply(&mut mods, &game);
+    // As 1.4.1 has it: agreed when the mod was 1.0, updated since.
+    let path = mods.dir().join(RECORD_FILE);
+    let hash = |tag: &str| Blob::of(&dll(tag)).sha256;
+    let mut old: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    old.as_object_mut().unwrap().remove("by_files").unwrap();
+    old["consent"]["code"] = serde_json::json!({ hash("one"): "code" });
+    let write = |old: &serde_json::Value| fs::write(&path, old.to_string()).unwrap();
+    write(&old);
+    let mut mods = open(&game, &host);
+    assert_eq!(consent(&mods, "code").unwrap(), Consent::Code);
+    assert_eq!(state(&mods, "code"), NativeState::Installed);
+    prune(&mods).unwrap();
+    assert!(root.join("scripts/a.asi").is_file());
+    // Without any hash the code in the game speaks for itself as well.
+    old["consent"]["code"] = serde_json::json!({});
+    write(&old);
+    assert_eq!(consent(&mods, "code").unwrap(), Consent::Code);
+
+    // A build that has not got there is asked about.
+    old["consent"]["code"] = serde_json::json!({ hash("one"): "code" });
+    write(&old);
+    mods.install_file(&game, &version("1.2", "three"), true)
+        .unwrap();
+    assert_eq!(consent(&mods, "code").unwrap(), Consent::Unasked);
+    assert!(!root.join("scripts/a.asi").exists());
+    // So is one after "data only", whatever is recorded besides.
+    old["consent"]["code"] = serde_json::json!({ hash("one"): "data" });
+    write(&old);
+    assert_eq!(consent(&mods, "code").unwrap(), Consent::Unasked);
+}
+
+/// R09: the answer and the list of mods change under one lock, and the
+/// answer is for the files the question showed.
+#[test]
+fn an_answer_is_one_change_of_the_mods() {
+    let (_dir, game) = fake_game();
+    let temp = tempfile::tempdir().unwrap();
+    let host = host(temp.path());
+    let mut mods = open(&game, &host);
+    let with = |id: &str, version: &str, tag: &str| {
+        let file = format!("{id}.asi");
+        build(
+            &game,
+            temp.path(),
+            &info(id, version, code(&[(&file, tag)], false)),
+        )
+    };
+    for id in ["one", "two"] {
+        mods.install_file(&game, &with(id, "1.0", id), true)
+            .unwrap();
+    }
+    let asked = |mods: &ModManager, id: &str| question(mods, &host, id).unwrap().unwrap();
+    let mut other = open(&game, &host);
+    {
+        let _lock = super::super::RegistryLock::acquire(mods.dir(), "x").unwrap();
+        let q = asked(&mods, "one");
+        assert!(answer(&mut mods, &q, Some(Answer::Code)).is_err());
+        assert!(set_consent(&mods, "one", Some(Answer::Code)).is_err());
+        assert_eq!(consent(&mods, "one").unwrap(), Consent::Unasked);
+    }
+    // Answers of two windows about two mods: both stay.
+    let (q1, q2) = (asked(&mods, "one"), asked(&other, "two"));
+    answer(&mut mods, &q1, Some(Answer::Code)).unwrap();
+    answer(&mut other, &q2, Some(Answer::Code)).unwrap();
+    for id in ["one", "two"] {
+        assert_eq!(consent(&mods, id).unwrap(), Consent::Code);
+    }
+    // Replaced by another program while the question was open: the answer
+    // is not taken for files nobody saw.
+    let q = asked(&mods, "one");
+    other
+        .install_file(&game, &with("one", "2.0", "new"), true)
+        .unwrap();
+    let error = answer(&mut mods, &q, Some(Answer::Code))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("answer again"), "{error}");
+    assert_eq!(consent(&mods, "one").unwrap(), Consent::Unasked);
+    // An old list of mods takes nothing away.
+    let mut third = open(&game, &host);
+    third.uninstall("two").unwrap();
+    assert!(prune(&other).unwrap_err().to_string().contains("meanwhile"));
+}
+
+/// A02-03, R14: a build that could not be replaced stays known as ours.
+#[cfg(unix)]
+#[test]
+fn a_module_that_cannot_be_replaced_now_is_replaced_later() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, game) = fake_game();
+    let root = dir.path();
+    let temp = tempfile::tempdir().unwrap();
+    let host = host(temp.path());
+    let mut mods = open(&game, &host);
+    let version = |version: &str, tag: &str| {
+        build(
+            &game,
+            temp.path(),
+            &info("code", version, code(&[("a.asi", tag)], false)),
+        )
+    };
+    mods.install_file(&game, &version("1.0", "one"), true)
         .unwrap();
     set_consent(&mods, "code", Some(Answer::Code)).unwrap();
     apply(&mut mods, &game);
-    assert_eq!(state(&mods, "code"), NativeState::Installed);
-
-    // The update carries another DLL: it is installed without a new
-    // question — the answer is for the mod, not for a build of its modules.
-    // Like the data of the mod, the code changes with the next write.
-    mods.install_file(&game, &build_version("1.1", "two"), true)
+    let scripts = root.join(SCRIPTS_DIR);
+    let lock = |mode: u32| {
+        fs::set_permissions(&scripts, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    lock(0o555);
+    if fs::write(scripts.join("probe"), b"").is_ok() {
+        // Running as root: nothing is refused, nothing to check.
+        lock(0o755);
+        return;
+    }
+    // The update: the file before cannot be taken away now…
+    mods.install_file(&game, &version("2.0", "two"), true)
         .unwrap();
-    assert_eq!(consent(&mods, "code").unwrap(), Consent::Code);
-    assert_eq!(fs::read(root.join("scripts/a.asi")).unwrap(), dll("one"));
+    assert_eq!(
+        leftovers(&mods).unwrap(),
+        ["scripts/a.asi", "scripts/doctor_platform.asi"]
+    );
+    set_consent(&mods, "code", Some(Answer::Code)).unwrap();
+    assert_eq!(leftovers(&mods).unwrap(), Vec::<String>::new());
+    // …nor replaced: said, and nothing of the record is lost.
+    let applied = apply(&mut mods, &game);
+    assert!(
+        applied
+            .warnings
+            .iter()
+            .any(|w| w.contains("cannot be written")),
+        "{applied:?}"
+    );
+    assert_eq!(state(&mods, "code"), NativeState::NotWritten);
+    lock(0o755);
     apply(&mut mods, &game);
-    assert_eq!(fs::read(root.join("scripts/a.asi")).unwrap(), dll("two"));
+    assert_eq!(fs::read(scripts.join("a.asi")).unwrap(), dll("two"));
 
-    // The same DLL in a new version of the mod is not asked about again.
-    mods.install_file(&game, &build_version("1.2", "two"), true)
-        .unwrap();
-    assert_eq!(consent(&mods, "code").unwrap(), Consent::Code);
+    // A program killed after the record and before the file: both builds
+    // are ours. (1.4.1 recorded the new one only.)
+    let path = mods.dir().join(RECORD_FILE);
+    let good = fs::read(&path).unwrap();
+    for old_program in [false, true] {
+        fs::write(&path, &good).unwrap();
+        let mut json: serde_json::Value = serde_json::from_slice(&good).unwrap();
+        let hash = |tag: &str| Blob::of(&dll(tag)).sha256;
+        json["written"]["scripts/a.asi"]["sha256"] = hash("three").into();
+        if old_program {
+            json.as_object_mut().unwrap().remove("by_files");
+        } else {
+            json["written"]["scripts/a.asi"]["replacing"] = hash("two").into();
+        }
+        fs::write(&path, json.to_string()).unwrap();
+        assert_eq!(state(&mods, "code"), NativeState::Installed);
+        let report = remove_all(&mods).unwrap();
+        assert!(
+            report.removed.contains(&"scripts/a.asi".to_owned()),
+            "{report:?}"
+        );
+        apply(&mut mods, &game);
+    }
+}
+
+/// R10: a mod that is nothing without its code is stopped before the first
+/// byte of the game changes, whatever part of the code is missing.
+#[cfg(unix)]
+#[test]
+fn required_code_is_looked_at_before_the_game_is_written() {
+    use std::os::unix::fs::PermissionsExt;
+    let (dir, game) = fake_game();
+    let root = dir.path();
+    let temp = tempfile::tempdir().unwrap();
+    let host = host(temp.path());
+    let mut mods = open(&game, &host);
+    let path = build(
+        &game,
+        temp.path(),
+        &info("code", "1.0", code(&[("a.asi", "a")], true)),
+    );
+    mods.install_file(&game, &path, true).unwrap();
+    set_consent(&mods, "code", Some(Answer::Code)).unwrap();
+    let before = snapshot(root);
+    let refused = |mods: &mut ModManager, what: &str| {
+        let error = mods
+            .apply(&game, ModApplyOptions::default())
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(what), "{what}: {error}");
+        assert!(snapshot(root) == before, "{what}: the game is as it was");
+    };
+    // The platform module of the toolkit is gone since the host was looked at.
+    let platform = host.platform_binary.clone().unwrap();
+    fs::remove_file(&platform).unwrap();
+    refused(&mut mods, PLATFORM_FILE);
+    fs::write(&platform, dll("platform")).unwrap();
+    // The module of the mod is damaged.
+    let blob = Blob::of(&dll("a"));
+    let stored = mods.get("code").unwrap().store().path(&blob.sha256);
+    fs::write(&stored, dll("b")).unwrap();
+    refused(&mut mods, "damaged");
+    fs::write(&stored, dll("a")).unwrap();
+    // The folder of the game's modules cannot be written.
+    let scripts = root.join(SCRIPTS_DIR);
+    fs::create_dir(&scripts).unwrap();
+    fs::set_permissions(&scripts, fs::Permissions::from_mode(0o555)).unwrap();
+    if fs::write(scripts.join("probe"), b"").is_err() {
+        refused(&mut mods, "cannot be written into the game folder");
+    }
+    fs::set_permissions(&scripts, fs::Permissions::from_mode(0o755)).unwrap();
+    apply(&mut mods, &game);
     assert_eq!(state(&mods, "code"), NativeState::Installed);
+}
+
+/// R11: the loader reads `plugins` too.
+#[test]
+fn the_loader_stays_for_every_folder_it_reads() {
+    let (dir, game) = fake_game();
+    let root = dir.path();
+    let temp = tempfile::tempdir().unwrap();
+    let host = host(temp.path());
+    let mut mods = open(&game, &host);
+    let path = build(
+        &game,
+        temp.path(),
+        &info("code", "1.0", code(&[("a.asi", "a")], false)),
+    );
+    mods.install_file(&game, &path, true).unwrap();
+    set_consent(&mods, "code", Some(Answer::Code)).unwrap();
+    for folder in crate::live::loader::MODULE_DIRS {
+        mods.set_enabled("code", true).unwrap();
+        apply(&mut mods, &game);
+        let other = root.join(folder).join("other.asi");
+        fs::create_dir_all(other.parent().unwrap()).unwrap();
+        fs::write(&other, b"somebody's").unwrap();
+        mods.set_enabled("code", false).unwrap();
+        assert!(root.join(LOADER_FILE).is_file(), "{folder}");
+        assert_eq!(leftovers(&mods).unwrap(), Vec::<String>::new());
+        fs::remove_file(&other).unwrap();
+        mods.set_enabled("code", true).unwrap();
+        mods.set_enabled("code", false).unwrap();
+        assert!(!root.join(LOADER_FILE).exists(), "{folder}");
+    }
 }
 
 #[test]
@@ -766,6 +1065,10 @@ fn a_module_that_cannot_be_removed_now_goes_the_next_time() {
         return;
     }
     mods.set_enabled("code", false).unwrap();
+    assert_eq!(
+        leftovers(&mods).unwrap(),
+        ["scripts/a.asi", "scripts/doctor_platform.asi"]
+    );
     let report = prune(&mods).unwrap();
     assert!(report.removed.is_empty());
     assert!(
@@ -789,5 +1092,6 @@ fn a_module_that_cannot_be_removed_now_goes_the_next_time() {
         report.removed,
         ["scripts/a.asi", "scripts/doctor_platform.asi"]
     );
+    assert!(leftovers(&mods).unwrap().is_empty());
     assert!(!scripts.exists());
 }

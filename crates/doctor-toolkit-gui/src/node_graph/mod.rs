@@ -252,6 +252,26 @@ impl Graph {
             .reduce(|a, b| a.union(b))
     }
 
+    /// The nodes inside each comment, for [`Self::wrap_comments`].
+    pub fn commented(&self) -> Vec<Vec<NodeId>> {
+        let inside = |c: &Comment| {
+            let nodes = self.nodes.iter();
+            let nodes = nodes.filter(|n| c.rect.contains_rect(n.rect()));
+            nodes.map(|n| n.id).collect()
+        };
+        self.comments.iter().map(inside).collect()
+    }
+
+    /// Puts the comments around the same nodes after a layout moved them;
+    /// a comment around nothing stays where it is.
+    pub fn wrap_comments(&mut self, commented: &[Vec<NodeId>]) {
+        for (i, nodes) in commented.iter().enumerate() {
+            if let Some(around) = self.comment_around(nodes, "") {
+                self.comments[i].rect = around.rect;
+            }
+        }
+    }
+
     /// A comment around the given nodes, with a margin.
     pub fn comment_around(&self, ids: &[NodeId], text: &str) -> Option<Comment> {
         let rect = ids

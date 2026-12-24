@@ -1,6 +1,5 @@
 //! `logic-run`: the logic of a scope run without the game (stage 38).
 
-use std::io::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result};
@@ -9,14 +8,6 @@ use clap::Args;
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::logic_graph::run::{self, ManualReaction, RunSpec, What};
 use doctor_toolkit::workspace::Workspace;
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Args)]
 pub struct RunArgs {
@@ -74,7 +65,10 @@ pub struct RunArgs {
 }
 
 pub fn run(args: &RunArgs) -> Result<()> {
-    let game = GameInstance::open(&args.game_dir)?;
+    let mut game = GameInstance::open(&args.game_dir)?;
+    if !args.original {
+        game = crate::workspace_cmd::staged(game, None);
+    }
     let (index, _) = game.build_index(|_| {});
     let dir = Workspace::default_dir(game.root());
     let ws = (!args.original && Workspace::exists(&dir))

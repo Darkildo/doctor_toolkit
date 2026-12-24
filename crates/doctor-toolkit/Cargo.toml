@@ -26,6 +26,7 @@ flate2 = "1"
 lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 notify = "8.2"
+same-file = "1"
 schemars = { version = "1", optional = true }
 rapier3d = { version = "=0.36.1", optional = true }
 

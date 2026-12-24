@@ -7,11 +7,13 @@ mod player;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError};
 
+use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::resource::audio::wav;
 use doctor_toolkit::resource::video::import::{self, AudioSource};
 use doctor_toolkit::resource::video::{self, BuildOptions, MovieFile, MovieFrames, MovieInfo, vp6};
+use doctor_toolkit::workspace::{Blob, FileKey, Workspace};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::RichText;
 
@@ -19,8 +21,57 @@ use player::Player;
 
 struct Loaded {
     rel_path: String,
+    version: Version,
     data: Arc<Vec<u8>>,
     info: Result<MovieInfo, String>,
+}
+
+/// Which contents of a movie were read: a replacement or an undo makes
+/// another version, and the player starts over with it.
+#[derive(Debug, Clone, PartialEq)]
+enum Version {
+    /// The workspace's.
+    Workspace(Blob),
+    /// The file in the game folder.
+    Game(Option<(std::time::SystemTime, u64)>),
+}
+
+impl Version {
+    fn of(movie: &MovieFile, ws: Option<&Workspace>) -> Self {
+        match ws.and_then(|ws| ws.file_change(&FileKey::loose(&movie.rel_path))) {
+            Some(change) => Self::Workspace(change.payload.clone()),
+            None => Self::Game(
+                std::fs::metadata(&movie.path)
+                    .and_then(|m| Ok((m.modified()?, m.len())))
+                    .ok(),
+            ),
+        }
+    }
+}
+
+/// The movie as the workspace has it: its replacement, else what it was
+/// before the workspace replaced it (the file may still have an edit that
+/// was undone), else the file of the game.
+fn read_movie(
+    movie: &MovieFile,
+    game: &GameInstance,
+    ws: Option<&Workspace>,
+) -> Result<Vec<u8>, String> {
+    let key = FileKey::loose(&movie.rel_path);
+    if let Some(ws) = ws {
+        let mut edits = ws.operations().iter().flat_map(|op| &op.file_edits);
+        if ws.file_change(&key).is_some() || edits.any(|f| f.key == key) {
+            return ws.current_file(game, &key).map_err(|e| e.to_string());
+        }
+    }
+    std::fs::read(&movie.path).map_err(|e| format!("{}: {e}", movie.path.display()))
+}
+
+/// An import on its worker thread.
+struct Job {
+    /// The game it was started for.
+    root: PathBuf,
+    rx: Receiver<Result<Result<MovieImport, String>, String>>,
 }
 
 #[derive(Default)]
@@ -40,7 +91,7 @@ pub struct MoviesWindow {
     volume: Option<(f32, bool)>,
     quantizer: u8,
     audio: AudioChoice,
-    job: Option<Receiver<Result<MovieImport, String>>>,
+    job: Option<Job>,
     message: String,
     /// `DOCTOR_TOOLKIT_GUI_MOVIES=<name>[:<frame>][,play][,full]` selects a
     /// movie at start.
@@ -93,18 +144,27 @@ impl MoviesWindow {
         self.open && self.player.as_ref().is_some_and(Player::busy)
     }
 
-    /// Keeps the list, the player and an import going while the Movies tab
-    /// is open (stage 56: a tab, a window before). Returns a finished import
-    /// for the app to record.
-    pub fn update(&mut self, ctx: &egui::Context, root: &Path) -> Option<MovieImport> {
+    /// Keeps the list and the player going while the Movies tab is open
+    /// (stage 56: a tab, a window before), an import also while it is
+    /// closed. Returns a finished import for the app to record.
+    pub fn update(
+        &mut self,
+        ctx: &egui::Context,
+        game: &GameInstance,
+        ws: Option<&Workspace>,
+    ) -> Option<MovieImport> {
+        let root = game.root();
+        let finished = self.poll_import(ctx, root);
         if !self.open {
             if let Some(p) = &mut self.player {
                 p.stop();
             }
-            return None;
+            return finished;
         }
-        let mut finished = None;
         if self.root.as_deref() != Some(root) {
+            if self.root.is_some() {
+                self.leave_workspace();
+            }
             self.root = Some(root.to_owned());
             self.movies = video::game_movies(root).unwrap_or_default();
             self.selected = None;
@@ -115,27 +175,7 @@ impl MoviesWindow {
                 self.start_frame = frame;
             }
         }
-        if let Some(rx) = &self.job {
-            match rx.try_recv() {
-                Ok(result) => {
-                    self.message = match result {
-                        Ok(done) => {
-                            let message = done.message.clone();
-                            finished = Some(done);
-                            message
-                        }
-                        Err(e) => trf("movies.import_failed", &[("error", &e)]),
-                    };
-                    self.job = None;
-                    // Re-read the replaced movie.
-                    self.loaded = None;
-                    self.player = None;
-                    self.movies = video::game_movies(root).unwrap_or_default();
-                }
-                Err(_) => ctx.request_repaint_after(std::time::Duration::from_millis(200)),
-            }
-        }
-        self.load_selected(ctx);
+        self.load_selected(ctx, game, ws);
         if let Some(p) = &mut self.player {
             p.update(ctx);
         }
@@ -147,11 +187,48 @@ impl MoviesWindow {
         finished
     }
 
+    /// The result of an import, once it is there.
+    fn poll_import(&mut self, ctx: &egui::Context, root: &Path) -> Option<MovieImport> {
+        let job = self.job.as_ref()?;
+        let result = match job.rx.try_recv() {
+            Ok(result) => result.and_then(|r| r),
+            Err(TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(200));
+                return None;
+            }
+            Err(TryRecvError::Disconnected) => Err(tr("movies.stopped").to_owned()),
+        };
+        let here = job.root == root;
+        self.job = None;
+        match result {
+            Ok(_) if !here => {
+                self.message = tr("movies.other_game").to_owned();
+                None
+            }
+            Ok(done) => {
+                self.message = done.message.clone();
+                Some(done)
+            }
+            Err(e) => {
+                self.message = trf("movies.import_failed", &[("error", &e)]);
+                None
+            }
+        }
+    }
+
     /// The Movies tab closed: the sound stops.
     pub fn close(&mut self) {
         self.open = false;
         if let Some(p) = &mut self.player {
             p.stop();
+        }
+    }
+
+    /// Another game or workspace is opened: a movie being imported belongs
+    /// to this one and is not recorded in the other.
+    pub fn leave_workspace(&mut self) {
+        if self.job.take().is_some() {
+            self.message = tr("movies.import_left").to_owned();
         }
     }
 
@@ -208,20 +285,28 @@ impl MoviesWindow {
         }
     }
 
-    /// Reads the selected movie and starts its player.
-    fn load_selected(&mut self, ctx: &egui::Context) {
+    /// Reads the selected movie, again when it was replaced, and starts its
+    /// player.
+    fn load_selected(&mut self, ctx: &egui::Context, game: &GameInstance, ws: Option<&Workspace>) {
         let Some(movie) = self.selected.and_then(|i| self.movies.get(i)).cloned() else {
             return;
         };
-        if self
-            .loaded
-            .as_ref()
-            .is_some_and(|l| l.rel_path == movie.rel_path)
+        let version = Version::of(&movie, ws);
+        if let Some(l) = &self.loaded
+            && l.rel_path == movie.rel_path
         {
-            return;
+            if l.version == version {
+                return;
+            }
+            // Another version of the same movie: at the same place.
+            self.start_frame = self.player.as_ref().map_or(0, |p| p.frame);
         }
-        let data = Arc::new(std::fs::read(&movie.path).unwrap_or_default());
-        let info = video::info(&data).map_err(|e| e.to_string());
+        let data = read_movie(&movie, game, ws);
+        let info = match &data {
+            Ok(data) => video::info(data).map_err(|e| e.to_string()),
+            Err(e) => Err(e.clone()),
+        };
+        let data = Arc::new(data.unwrap_or_default());
         let has_video = info.as_ref().is_ok_and(|i| i.video.is_some());
         if let Some(p) = &self.player {
             self.volume = Some(p.volume());
@@ -244,6 +329,7 @@ impl MoviesWindow {
         }
         self.loaded = Some(Loaded {
             rel_path: movie.rel_path.clone(),
+            version,
             data,
             info,
         });
@@ -406,7 +492,7 @@ impl MoviesWindow {
                         .set_title(tr("movies.new_video_title"))
                         .pick_file()
                 {
-                    self.start_import(movie, Some(path));
+                    self.start_import(ui.ctx(), movie, Some(path));
                 }
                 if ui
                     .button(tr("movies.replace_audio"))
@@ -414,7 +500,7 @@ impl MoviesWindow {
                     .clicked()
                 {
                     self.audio = AudioChoice::File;
-                    self.start_import(movie, None);
+                    self.start_import(ui.ctx(), movie, None);
                 }
             });
             if busy {
@@ -474,7 +560,12 @@ impl MoviesWindow {
         }
     }
 
-    fn start_import(&mut self, movie: &MovieFile, video_path: Option<PathBuf>) {
+    fn start_import(
+        &mut self,
+        ctx: &egui::Context,
+        movie: &MovieFile,
+        video_path: Option<PathBuf>,
+    ) {
         let audio = match self.audio {
             AudioChoice::Keep => AudioSource::Keep,
             AudioChoice::None => AudioSource::None,
@@ -490,10 +581,12 @@ impl MoviesWindow {
         let original = loaded.data.as_ref().clone();
         let rel_path = movie.rel_path.clone();
         let quantizer = self.quantizer;
-        let (tx, rx) = channel();
-        self.job = Some(rx);
+        let Some(root) = self.root.clone() else {
+            return;
+        };
         self.message.clear();
-        std::thread::spawn(move || {
+        // A panic of the encoder comes back as an error.
+        let rx = crate::jobs::background(ctx, move || {
             let run = || -> Result<MovieImport, String> {
                 let mut opts = BuildOptions {
                     encoder: vp6::EncoderConfig {
@@ -526,8 +619,9 @@ impl MoviesWindow {
                     message,
                 })
             };
-            let _ = tx.send(run());
+            run()
         });
+        self.job = Some(Job { root, rx });
     }
 }
 
@@ -535,4 +629,160 @@ fn file_stem(movie: &MovieFile) -> String {
     Path::new(&movie.rel_path)
         .file_stem()
         .map_or("movie".into(), |s| s.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use doctor_toolkit::testing as mini;
+
+    /// A movie of `frames` grey pictures.
+    fn movie(frames: usize) -> Vec<u8> {
+        let mut y4m = b"YUV4MPEG2 W48 H32 F30:1 Ip C420
+"
+        .to_vec();
+        for t in 0..frames {
+            y4m.extend(
+                b"FRAME
+",
+            );
+            y4m.extend(std::iter::repeat_n(60 + 20 * t as u8, 48 * 32));
+            y4m.extend(std::iter::repeat_n(128, 48 * 32 / 2));
+        }
+        let mut reader = &y4m[..];
+        let mut options = BuildOptions::default();
+        let video = video::VideoInput::Y4m(&mut reader);
+        video::build_movie(video, video::AudioInput::None, &mut options).unwrap()
+    }
+
+    struct Fixture {
+        dir: PathBuf,
+        ctx: egui::Context,
+        game: GameInstance,
+        ws: Workspace,
+        window: MoviesWindow,
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    const NAME: &str = "movies/common/intro.vp6";
+
+    fn fixture(name: &str) -> Fixture {
+        let dir = std::env::temp_dir().join(format!("dt-movies-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("movies/common")).unwrap();
+        mini::write_game(&dir).unwrap();
+        std::fs::write(dir.join(NAME), movie(2)).unwrap();
+        let game = GameInstance::open(&dir).unwrap();
+        let ws = Workspace::create(dir.join("workspace"), &game).unwrap();
+        let mut window = MoviesWindow {
+            open: true,
+            ..Default::default()
+        };
+        let ctx = egui::Context::default();
+        window.update(&ctx, &game, Some(&ws));
+        window.selected = Some(0);
+        Fixture {
+            dir,
+            ctx,
+            game,
+            ws,
+            window,
+        }
+    }
+
+    impl Fixture {
+        fn update(&mut self) -> Option<MovieImport> {
+            self.window.update(&self.ctx, &self.game, Some(&self.ws))
+        }
+
+        fn frames(&self) -> usize {
+            let info = self.window.loaded.as_ref().unwrap().info.as_ref().unwrap();
+            info.video.as_ref().unwrap().frames as usize
+        }
+
+        fn job(&mut self) -> std::sync::mpsc::Sender<Result<Result<MovieImport, String>, String>> {
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.window.job = Some(Job {
+                root: self.dir.clone(),
+                rx,
+            });
+            tx
+        }
+    }
+
+    fn import(frames: usize) -> MovieImport {
+        MovieImport {
+            rel_path: NAME.into(),
+            data: movie(frames),
+            label: "a movie".into(),
+            message: "built".into(),
+        }
+    }
+
+    /// The player shows the replacement, the next one is built on it, and an
+    /// undo brings the movie back.
+    #[test]
+    fn a_replaced_movie_is_the_one_shown() {
+        let mut f = fixture("replaced");
+        f.update();
+        assert_eq!(f.frames(), 2);
+        for frames in [3, 4] {
+            let tx = f.job();
+            tx.send(Ok(Ok(import(frames)))).unwrap();
+            let done = f.update().expect("a finished import");
+            let key = FileKey::loose(&done.rel_path);
+            f.ws.set_file(&f.game, &key, done.data, &done.label)
+                .unwrap();
+            f.update();
+            assert_eq!(f.frames(), frames);
+            // What `start_import` builds on.
+            let base = f.window.loaded.as_ref().unwrap().data.clone();
+            assert_eq!(*base, movie(frames));
+        }
+        f.ws.undo().unwrap();
+        f.update();
+        assert_eq!(f.frames(), 3);
+        f.ws.undo().unwrap();
+        f.update();
+        assert_eq!(f.frames(), 2);
+    }
+
+    /// Closing the tab does not lose an import that is still running.
+    #[test]
+    fn an_import_is_recorded_with_the_tab_closed() {
+        let mut f = fixture("closed");
+        f.update();
+        let tx = f.job();
+        assert!(f.update().is_none());
+        f.window.close();
+        tx.send(Ok(Ok(import(3)))).unwrap();
+        assert!(f.update().is_some());
+        assert!(f.window.job.is_none());
+        // An import for another game is not put into this one.
+        let tx = f.job();
+        f.window.job.as_mut().unwrap().root = "/another/game".into();
+        tx.send(Ok(Ok(import(3)))).unwrap();
+        assert!(f.update().is_none());
+        assert_eq!(f.window.message, tr("movies.other_game"));
+    }
+
+    /// An import that dies says so, and another one can be started.
+    #[test]
+    fn a_lost_import_is_an_error() {
+        let mut f = fixture("lost");
+        f.update();
+        drop(f.job());
+        assert!(f.update().is_none());
+        assert!(f.window.job.is_none());
+        assert!(f.window.message.contains(tr("movies.stopped")));
+        let tx = f.job();
+        tx.send(Err("a panic".into())).unwrap();
+        assert!(f.update().is_none());
+        assert!(f.window.job.is_none() && f.window.message.contains("a panic"));
+    }
 }

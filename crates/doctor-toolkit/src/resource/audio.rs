@@ -7,6 +7,7 @@
 //! u32  version:4 codec:4 channels-1:6 sample rate:18
 //! u32  type:2 (0 RAM, 1 stream, 2 gigastream) loop:1 sample count:29
 //! u32  loop start, only when the loop flag is set
+//! u32  a looped stream: offset of the loop's SNS blocks from the first block
 //! ```
 //!
 //! Every sample in The Godfather II uses codec 4, EA-XAS v1.
@@ -19,6 +20,11 @@
 //! u32  samples in the block
 //!      EA-XAS frames: 0x4C bytes per channel for 128 samples, channels interleaved
 //! ```
+//!
+//! A stream whose loop does not start at sample 0 has two runs of blocks,
+//! each ending with its own last block: the introduction (`loop start`
+//! samples) and, from the offset in the header, the loop. The game's seven
+//! such files pad each run to 64 bytes inside its last block.
 //!
 //! # SNU file (`.exa.snu` in the `GODFATH*.viv` archives)
 //!
@@ -147,6 +153,36 @@ pub fn sns_blocks(data: &[u8], offset: usize, sample_count: u32) -> Result<Vec<S
     Ok(blocks)
 }
 
+/// The blocks of a looped stream with an introduction: the introduction's,
+/// then the loop's, which start `offset` bytes after the first.
+fn intro_and_loop<'a>(
+    data: &'a [u8],
+    start: usize,
+    offset: usize,
+    header: &SnrHeader,
+    intro: u32,
+) -> Result<Vec<SnsBlock<'a>>> {
+    let run = |at: usize, samples: u32, what: &str| -> Result<Vec<SnsBlock<'a>>> {
+        let blocks = sns_blocks(data, at, samples)?;
+        let have: u64 = blocks.iter().map(|b| u64::from(b.samples)).sum();
+        if have != u64::from(samples) {
+            return Err(Error::malformed(
+                "SNU",
+                at,
+                format!("the {what} has {have} samples, the header says {samples}"),
+            ));
+        }
+        Ok(blocks)
+    };
+    let mut blocks = run(start, intro, "introduction")?;
+    blocks.extend(run(
+        start.saturating_add(offset),
+        header.sample_count - intro,
+        "loop",
+    )?);
+    Ok(blocks)
+}
+
 /// A sample: header and data blocks.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Sample<'a> {
@@ -174,7 +210,17 @@ impl<'a> Sample<'a> {
     pub fn parse_snu(data: &'a [u8]) -> Result<Self> {
         let header = SnrHeader::parse(data, 0x10)?;
         let start = io::read_u32(data, 8, Endian::Little)? as usize;
-        let blocks = sns_blocks(data, start, header.sample_count)?;
+        let blocks = match header.loop_start {
+            // Offset 0 with a loop start: a file of an older toolkit, all of
+            // it in one run.
+            Some(intro) if intro > 0 && intro < header.sample_count => {
+                match io::read_u32(data, 0x1C, Endian::Big)? as usize {
+                    0 => sns_blocks(data, start, header.sample_count)?,
+                    offset => intro_and_loop(data, start, offset, &header, intro)?,
+                }
+            }
+            _ => sns_blocks(data, start, header.sample_count)?,
+        };
         Ok(Self {
             header,
             blocks,

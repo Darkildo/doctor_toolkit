@@ -12,7 +12,7 @@
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -29,7 +29,8 @@ use doctor_toolkit::workspace::{ResourceKey, Workspace};
 use crate::level_view::loader::{self, Batch, LoadInput, LoadJob, Msg};
 use crate::level_view::scene::{self, Filter, Item, ItemKind, LodMode, MeshSphere};
 use crate::render::math::{self, Mat4, Vec3};
-use crate::render::{Environment, Gpu, MeshData, MeshKey, Scene, View};
+use crate::render::{Environment, Gpu, MeshClaim, MeshData, MeshKey, Scene, View};
+use doctor_toolkit_mods::i18n::tr;
 
 /// Largest texture side of the world (as in the level view).
 const TEXTURE_LIMIT: u32 = 512;
@@ -193,6 +194,8 @@ pub struct World {
     /// Meshes converted and to convert.
     pub progress: Option<(usize, usize)>,
     pub error: Option<String>,
+    /// Keeps the meshes of the world on the GPU whatever other views load.
+    claim: Option<MeshClaim>,
 }
 
 pub type SharedWorld = Arc<Mutex<World>>;
@@ -222,6 +225,7 @@ impl Default for World {
             started: None,
             progress: None,
             error: None,
+            claim: None,
         }
     }
 }
@@ -324,10 +328,16 @@ impl World {
                     self.phase = Phase::Ready;
                     changed = true;
                 }
-                Err(_) => {}
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    self.error = Some(tr("level.load_stopped").to_owned());
+                    self.status.clear();
+                    self.phase = Phase::Ready;
+                    changed = true;
+                }
             },
             Phase::Loading(job, _) => {
-                let messages: Vec<Msg> = job.rx.try_iter().collect();
+                let messages = job.messages();
                 let total = job.total.load(Ordering::Relaxed);
                 let done = job.done.load(Ordering::Relaxed);
                 if total > 0 {
@@ -376,7 +386,7 @@ impl World {
 
     /// World items and prop items of a loaded level.
     fn take_level(&mut self, level: &doctor_toolkit::level::Level) {
-        let (items, _) = scene::build_items(level);
+        let (items, _) = scene::build_items(level, &loader::Versions::of(level));
         let shot_groups: Vec<bool> = level
             .groups
             .iter()
@@ -411,9 +421,7 @@ impl World {
         }
         let started = Instant::now();
         let mut renderer = gpu.lock();
-        let wanted = self.meshes.len() + self.pending.iter().map(|b| b.meshes.len()).sum::<usize>();
-        let budget = renderer.mesh_budget().max(wanted + 512);
-        renderer.set_mesh_budget(budget);
+        let claim = self.claim.get_or_insert_with(|| renderer.claim());
         while let Some(batch) = self.pending.pop_front() {
             for (key, texture) in &batch.textures {
                 renderer.upload_texture(*key, texture);
@@ -421,6 +429,7 @@ impl World {
             for (_, key, mesh) in batch.meshes {
                 let bounds = mesh.bounds();
                 self.spheres.insert(key, (bounds.center(), bounds.radius()));
+                claim.add([key]);
                 renderer.upload_mesh(key, mesh.clone());
                 self.meshes.insert(key, mesh);
             }

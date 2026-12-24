@@ -5,7 +5,13 @@
 //! thread and waits for it. The writer was started with the game: its
 //! buffer, the folder's path and `dbghelp.dll` are ready before anything
 //! crashes. It writes the text report first, then the minidump
-//! (`MiniDumpWriteDump`), then the last section of the text.
+//! (`MiniDumpWriteDump`), then the last section of the text. The thread
+//! that crashed may hold the lock of the heap, so the writer neither
+//! allocates nor frees anything from the crash to the end of the report.
+//!
+//! A second thread that crashes meanwhile (a broken heap often takes more
+//! than one) waits for the report too: when its filter returned, the system
+//! would end the process in the middle of the minidump.
 //!
 //! Afterwards the filter passes the exception on as if the module were
 //! not there: to the filter that was installed before it (the C runtime of
@@ -35,7 +41,10 @@ static CHAINING: AtomicU32 = AtomicU32::new(0);
 static REQUEST: AtomicUsize = AtomicUsize::new(0);
 static DONE: AtomicUsize = AtomicUsize::new(0);
 static POINTERS: AtomicUsize = AtomicUsize::new(0);
+/// The thread whose crash the report is about.
 static THREAD: AtomicU32 = AtomicU32::new(0);
+/// The writer thread.
+static WRITER: AtomicU32 = AtomicU32::new(0);
 static WRITER_READY: AtomicBool = AtomicBool::new(false);
 static DUMP: AtomicUsize = AtomicUsize::new(0);
 
@@ -43,6 +52,8 @@ static DUMP: AtomicUsize = AtomicUsize::new(0);
 struct Ready {
     /// The report's text; its capacity is reserved.
     buffer: String,
+    /// The section `[minidump]` and the line of the log, likewise.
+    tail: String,
     /// `…\_doctor_toolkit\crashes\` in UTF-16, no terminator.
     dir: Vec<u16>,
     context: String,
@@ -58,6 +69,10 @@ static STARTUP: OnceLock<(Vec<u16>, String, u32)> = OnceLock::new();
 const WAIT_MS: u32 = 60_000;
 /// Reserved for a report's text.
 const BUFFER: usize = 512 * 1024;
+/// Reserved for the last section.
+const TAIL: usize = 1024;
+/// Most reports of one second.
+const SAME_SECOND: u32 = 100;
 
 unsafe extern "system" fn filter(info: *mut ExceptionPointers) -> i32 {
     // SAFETY: a plain Win32 call.
@@ -66,11 +81,11 @@ unsafe extern "system" fn filter(info: *mut ExceptionPointers) -> i32 {
         // The previous filter passed the exception back to ours.
         return win::EXCEPTION_CONTINUE_SEARCH;
     }
+    let request = REQUEST.load(Ordering::Relaxed) as Handle;
+    let done = DONE.load(Ordering::Relaxed) as Handle;
     if !HANDLING.swap(true, Ordering::SeqCst) {
         POINTERS.store(info as usize, Ordering::SeqCst);
         THREAD.store(thread, Ordering::SeqCst);
-        let request = REQUEST.load(Ordering::Relaxed) as Handle;
-        let done = DONE.load(Ordering::Relaxed) as Handle;
         if WRITER_READY.load(Ordering::SeqCst) && !request.is_null() && !done.is_null() {
             // SAFETY: events of the module.
             unsafe {
@@ -80,7 +95,20 @@ unsafe extern "system" fn filter(info: *mut ExceptionPointers) -> i32 {
         } else {
             // A crash before the writer started: here, on this thread.
             let _ = std::panic::catch_unwind(|| write_report(info, thread));
+            if !done.is_null() {
+                // SAFETY: an event of the module.
+                unsafe { win::SetEvent(done) };
+            }
         }
+    } else if thread != WRITER.load(Ordering::SeqCst)
+        && thread != THREAD.load(Ordering::SeqCst)
+        && !done.is_null()
+    {
+        // Another thread crashed while the report is being written: the
+        // process must live until it is done. Not the threads that write it:
+        // when one of them crashes, nobody would end the wait.
+        // SAFETY: an event of the module; once set it stays set.
+        unsafe { win::WaitForSingleObject(done, WAIT_MS) };
     }
     let previous = PREVIOUS.load(Ordering::Relaxed);
     if previous != 0 && previous != filter as Filter as usize {
@@ -135,7 +163,8 @@ fn wide_ascii(name: &str) -> [u16; 64] {
     out
 }
 
-fn create(path: &[u16; 600]) -> Option<Handle> {
+/// Makes a new file; `Err(true)` when there is one of this name.
+fn create(path: &[u16; 600]) -> Result<Handle, bool> {
     // SAFETY: a NUL-terminated path.
     let file = unsafe {
         win::CreateFileW(
@@ -143,12 +172,16 @@ fn create(path: &[u16; 600]) -> Option<Handle> {
             win::GENERIC_WRITE | win::GENERIC_READ,
             win::FILE_SHARE_READ,
             std::ptr::null_mut(),
-            win::CREATE_ALWAYS,
+            win::CREATE_NEW,
             win::FILE_ATTRIBUTE_NORMAL,
             std::ptr::null_mut(),
         )
     };
-    (file as usize != win::INVALID_HANDLE && !file.is_null()).then_some(file)
+    if file as usize != win::INVALID_HANDLE && !file.is_null() {
+        return Ok(file);
+    }
+    // SAFETY: a plain Win32 call.
+    Err(unsafe { win::GetLastError() } == win::ERROR_FILE_EXISTS)
 }
 
 fn write_all(file: Handle, data: &[u8]) -> bool {
@@ -174,18 +207,55 @@ fn write_all(file: Handle, data: &[u8]) -> bool {
     true
 }
 
-/// `crash-YYYYMMDD-HHMMSS` + extension, as ASCII in a fixed buffer.
-fn file_name(t: &win::SystemTime, extension: &str) -> ([u8; 64], usize) {
-    use std::io::Write;
-    let mut buf = [0u8; 64];
-    let mut cursor = std::io::Cursor::new(&mut buf[..]);
-    let _ = write!(
-        cursor,
-        "{REPORT_PREFIX}{:04}{:02}{:02}-{:02}{:02}{:02}{extension}",
-        t.year, t.month, t.day, t.hour, t.minute, t.second
-    );
-    let len = cursor.position() as usize;
-    (buf, len)
+/// A file name, ASCII in a fixed buffer.
+struct Name {
+    text: [u8; 64],
+    len: usize,
+}
+
+impl Name {
+    /// `crash-YYYYMMDD-HHMMSS` + extension; `crash-YYYYMMDD-HHMMSS-n` for
+    /// `n` above 1 ([`doctor_toolkit_live::crash::report_order`] reads it).
+    fn new(t: &win::SystemTime, n: u32, extension: &str) -> Self {
+        use std::io::Write;
+        let mut text = [0u8; 64];
+        let mut cursor = std::io::Cursor::new(&mut text[..]);
+        let _ = write!(
+            cursor,
+            "{REPORT_PREFIX}{:04}{:02}{:02}-{:02}{:02}{:02}",
+            t.year, t.month, t.day, t.hour, t.minute, t.second
+        );
+        if n > 1 {
+            let _ = write!(cursor, "-{n}");
+        }
+        let _ = write!(cursor, "{extension}");
+        let len = cursor.position() as usize;
+        Self { text, len }
+    }
+
+    fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.text[..self.len]).unwrap_or("crash")
+    }
+}
+
+/// The text file of a report under the first name no earlier report has, nor
+/// its minidump; the name's number, and the file when it could be made.
+fn create_report(dir: &[u16], t: &win::SystemTime) -> (u32, Option<Handle>) {
+    let mut free = None;
+    for n in 1..=SAME_SECOND {
+        let dump = path(dir, Name::new(t, n, ".dmp").as_str());
+        // SAFETY: a NUL-terminated path.
+        if unsafe { win::GetFileAttributesW(dump.as_ptr()) } != win::INVALID_FILE_ATTRIBUTES {
+            continue;
+        }
+        free = free.or(Some(n));
+        match create(&path(dir, Name::new(t, n, ".txt").as_str())) {
+            Ok(file) => return (n, Some(file)),
+            Err(true) => {}
+            Err(false) => break,
+        }
+    }
+    (free.unwrap_or(1), None)
 }
 
 /// Writes the report of the exception `info` of `thread`.
@@ -211,13 +281,15 @@ fn write_report(info: *mut ExceptionPointers, thread: u32) {
         win::GetTickCount()
     };
     // What the writer prepared; a crash before that makes do without.
-    let mut ready = READY
+    // Never dropped: freeing takes the lock of the heap as well.
+    let ready = READY
         .try_lock()
         .ok()
         .and_then(|mut r| r.take())
         .or_else(|| {
             STARTUP.get().map(|(dir, failed, loaded)| Ready {
                 buffer: String::with_capacity(64 * 1024),
+                tail: String::with_capacity(TAIL),
                 dir: dir.clone(),
                 context: String::new(),
                 cmd_txt: String::new(),
@@ -225,11 +297,14 @@ fn write_report(info: *mut ExceptionPointers, thread: u32) {
                 loaded_tick: *loaded,
             })
         });
-    let Some(ready) = &mut ready else {
+    let Some(ready) = ready else {
         return;
     };
-    let mut text = std::mem::take(&mut ready.buffer);
+    let ready = &mut *std::mem::ManuallyDrop::new(ready);
+    let mut text = std::mem::ManuallyDrop::new(std::mem::take(&mut ready.buffer));
+    let mut tail = std::mem::ManuallyDrop::new(std::mem::take(&mut ready.tail));
     text.clear();
+    tail.clear();
     let dir = ready.dir.as_slice();
     let crash = Crash {
         record,
@@ -248,9 +323,7 @@ fn write_report(info: *mut ExceptionPointers, thread: u32) {
     };
     report::write(&mut text, &crash, &startup);
 
-    let (name, len) = file_name(&utc, ".txt");
-    let name = std::str::from_utf8(&name[..len]).unwrap_or("crash.txt");
-    let file = create(&path(dir, name));
+    let (n, file) = create_report(dir, &utc);
     if let Some(file) = file {
         write_all(file, text.as_bytes());
         // SAFETY: the file just made.
@@ -258,18 +331,17 @@ fn write_report(info: *mut ExceptionPointers, thread: u32) {
     }
 
     // The minidump, after the text is on the disk.
-    let (dump_name, dump_len) = file_name(&utc, ".dmp");
-    let dump_name = std::str::from_utf8(&dump_name[..dump_len]).unwrap_or("crash.dmp");
-    let mut tail = String::with_capacity(512);
+    use std::fmt::Write;
+    let dump_name = Name::new(&utc, n, ".dmp");
+    let dump_name = dump_name.as_str();
     tail.push_str("\n[minidump]\n");
     let dump = DUMP.load(Ordering::Relaxed);
     if dump == 0 {
         tail.push_str("# Not written: dbghelp.dll or its MiniDumpWriteDump is not available.\n");
     } else {
-        use std::fmt::Write;
         match create(&path(dir, dump_name)) {
-            None => tail.push_str("# Not written: the file cannot be made.\n"),
-            Some(dump_file) => {
+            Err(_) => tail.push_str("# Not written: the file cannot be made.\n"),
+            Ok(dump_file) => {
                 // SAFETY: `MiniDumpWriteDump` of dbghelp.dll, found when the
                 // module started.
                 let write: win::MiniDumpWriteDump = unsafe { std::mem::transmute(dump) };
@@ -313,10 +385,19 @@ fn write_report(info: *mut ExceptionPointers, thread: u32) {
             win::CloseHandle(file);
         }
     }
-    log(&format!(
-        "crash at {:#010x} (code {:#010X}): report {name}",
-        record.address, record.code
-    ));
+    let name = Name::new(&utc, n, ".txt");
+    tail.clear();
+    let _ = write!(
+        tail,
+        "crash at {:#010x} (code {:#010X}): report {}",
+        record.address,
+        record.code,
+        match file {
+            Some(_) => name.as_str(),
+            None => "not written: the file cannot be made",
+        }
+    );
+    log(&tail);
 }
 
 /// Removes the oldest reports, keeping the newest `keep`.
@@ -329,8 +410,8 @@ fn prune(dir: &std::path::Path, keep: usize) {
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|n| doctor_toolkit_live::crash::is_report_name(n))
         .collect();
-    // The names sort by time.
-    reports.sort();
+    let order = doctor_toolkit_live::crash::report_order;
+    reports.sort_by(|a, b| order(a).cmp(&order(b)));
     let extra = reports.len().saturating_sub(keep);
     for name in &reports[..extra] {
         let _ = std::fs::remove_file(dir.join(name));
@@ -339,6 +420,8 @@ fn prune(dir: &std::path::Path, keep: usize) {
 }
 
 unsafe extern "system" fn writer(_: *mut c_void) -> u32 {
+    // SAFETY: a plain Win32 call.
+    WRITER.store(unsafe { win::GetCurrentThreadId() }, Ordering::SeqCst);
     let _ = std::panic::catch_unwind(|| {
         let dir = crate::crash_dir();
         prune(&dir, doctor_toolkit_live::crash::KEEP_REPORTS);
@@ -385,6 +468,7 @@ unsafe extern "system" fn writer(_: *mut c_void) -> u32 {
         if let Ok(mut ready) = READY.lock() {
             *ready = Some(Ready {
                 buffer: String::with_capacity(BUFFER),
+                tail: String::with_capacity(TAIL),
                 dir: wide_dir,
                 context,
                 cmd_txt,
@@ -481,18 +565,198 @@ pub fn install(hooks_failed: &[&str], loaded_tick: u32) {
     let mut dir = wide(&crate::crash_dir().to_string_lossy());
     dir.push(u16::from(b'\\'));
     let _ = STARTUP.set((dir, hooks_failed.join(", "), loaded_tick));
-    // SAFETY: plain Win32 calls; auto-reset events without names.
+    // SAFETY: plain Win32 calls; events without names. `REQUEST` resets
+    // itself; `DONE` stays set: any number of threads may wait for it.
     unsafe {
         REQUEST.store(
             win::CreateEventW(std::ptr::null_mut(), 0, 0, std::ptr::null()) as usize,
             Ordering::Relaxed,
         );
         DONE.store(
-            win::CreateEventW(std::ptr::null_mut(), 0, 0, std::ptr::null()) as usize,
+            win::CreateEventW(std::ptr::null_mut(), 1, 0, std::ptr::null()) as usize,
             Ordering::Relaxed,
         );
     }
     set_filter();
     spawn(writer);
     spawn(keeper);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::win::{Context, ExceptionRecord};
+    use std::alloc::{GlobalAlloc, Layout, System};
+    use std::sync::Barrier;
+    use std::time::Duration;
+
+    /// Counts what the writer does with the heap while a report is written.
+    struct Counting;
+    static HEAP_CALLS: AtomicU32 = AtomicU32::new(0);
+
+    impl Counting {
+        fn count() {
+            // SAFETY: a plain Win32 call.
+            let me = unsafe { win::GetCurrentThreadId() };
+            if HANDLING.load(Ordering::SeqCst) && WRITER.load(Ordering::SeqCst) == me {
+                HEAP_CALLS.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+    }
+
+    // SAFETY: the system's allocator behind a counter.
+    unsafe impl GlobalAlloc for Counting {
+        unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+            Self::count();
+            // SAFETY: the caller's promise.
+            unsafe { System.alloc(layout) }
+        }
+        unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+            Self::count();
+            // SAFETY: the caller's promise.
+            unsafe { System.dealloc(at, layout) }
+        }
+    }
+
+    #[global_allocator]
+    static HEAP: Counting = Counting;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn ResetEvent(event: Handle) -> i32;
+        fn RtlCaptureContext(context: *mut Context);
+    }
+
+    /// Calls the filter as the system does for a crash on this thread.
+    fn crash() {
+        let mut record = ExceptionRecord {
+            code: 0xC000_0005,
+            flags: 0,
+            record: 0,
+            address: 0x0040_1000,
+            parameters: 2,
+            information: [0; 15],
+        };
+        let mut context = Context { words: [0; 179] };
+        context.words[0] = 0x0001_0007; // CONTEXT_FULL
+        // SAFETY: a context of its size; the pointers live during the call.
+        unsafe {
+            RtlCaptureContext(&mut context);
+            let mut info = ExceptionPointers {
+                record: &mut record,
+                context: &mut context,
+            };
+            assert_eq!(filter(&mut info), win::EXCEPTION_CONTINUE_SEARCH);
+        }
+    }
+
+    /// The module as after a new start of the game.
+    fn rearm(dir: &std::path::Path) {
+        let mut wide_dir = wide(&dir.to_string_lossy());
+        wide_dir.push(u16::from(b'\\'));
+        *READY.lock().unwrap() = Some(Ready {
+            buffer: String::with_capacity(BUFFER),
+            tail: String::with_capacity(TAIL),
+            dir: wide_dir,
+            context: String::new(),
+            cmd_txt: String::new(),
+            hooks_failed: String::new(),
+            loaded_tick: 0,
+        });
+        // SAFETY: an event of the module.
+        unsafe { ResetEvent(DONE.load(Ordering::SeqCst) as Handle) };
+        HANDLING.store(false, Ordering::SeqCst);
+    }
+
+    fn reports(dir: &std::path::Path) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .filter(|n| doctor_toolkit_live::crash::is_report_name(n))
+            .collect();
+        names.sort();
+        names
+    }
+
+    /// A report is whole when its last section names a minidump that is
+    /// there.
+    fn check(dir: &std::path::Path, name: &str) {
+        let text = std::fs::read_to_string(dir.join(name)).unwrap();
+        let tail = text
+            .split_once("[minidump]\n")
+            .unwrap_or_else(|| panic!("{name} has no [minidump]:\n{text}"))
+            .1;
+        let dump = name.replace(".txt", ".dmp");
+        assert!(tail.contains(&format!("file: {dump}")), "{tail}");
+        let size = std::fs::metadata(dir.join(&dump)).unwrap().len();
+        assert!(size > 1000, "{dump}: {size} bytes");
+        assert!(tail.contains(&format!("size: {size}")), "{tail}");
+    }
+
+    // One test: the state of the module is one for the process.
+    #[test]
+    fn a_report_is_whole_whatever_else_crashes() {
+        let dir = crate::crash_dir();
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        install(&[], 0);
+        while !WRITER_READY.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        // Two threads crash together: when the filter returns on any of
+        // them, the system ends the process, so the report must be whole.
+        for late in [0, 0, 1, 3, 10, 30] {
+            rearm(&dir);
+            let before = reports(&dir).len();
+            let start = Barrier::new(2);
+            std::thread::scope(|s| {
+                for wait in [0, late] {
+                    let (start, dir) = (&start, &dir);
+                    s.spawn(move || {
+                        start.wait();
+                        std::thread::sleep(Duration::from_millis(wait));
+                        crash();
+                        let names = reports(dir);
+                        assert_eq!(names.len(), before + 1, "{late} ms: {names:?}");
+                        for name in &names {
+                            check(dir, name);
+                        }
+                    });
+                }
+            });
+        }
+        // Six reports within a second or two: none replaced another.
+        assert_eq!(reports(&dir).len(), 6);
+        assert!(reports(&dir).iter().any(|n| n.ends_with("-2.txt")));
+        assert_eq!(
+            HEAP_CALLS.load(Ordering::SeqCst),
+            0,
+            "the crashed thread may hold the lock of the heap"
+        );
+
+        // A crash of the writer itself does not wait for the writer.
+        rearm(&dir);
+        HANDLING.store(true, Ordering::SeqCst);
+        let writer = WRITER.load(Ordering::SeqCst);
+        // SAFETY: a plain Win32 call.
+        WRITER.store(unsafe { win::GetCurrentThreadId() }, Ordering::SeqCst);
+        let since = std::time::Instant::now();
+        crash();
+        assert!(since.elapsed() < Duration::from_secs(5));
+        WRITER.store(writer, Ordering::SeqCst);
+
+        // Only what the module wrote is removed.
+        let notes = dir.join("crash-000-notes.txt");
+        std::fs::write(&notes, "mine").unwrap();
+        std::fs::write(dir.join("crash-000-notes.dmp"), "mine").unwrap();
+        let newest = reports(&dir).into_iter().max_by(|a, b| {
+            let order = doctor_toolkit_live::crash::report_order;
+            order(a).cmp(&order(b))
+        });
+        prune(&dir, 1);
+        assert_eq!(reports(&dir), Vec::from_iter(newest));
+        assert!(notes.is_file() && dir.join("crash-000-notes.dmp").is_file());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

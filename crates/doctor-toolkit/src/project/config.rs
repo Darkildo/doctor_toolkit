@@ -176,7 +176,7 @@ impl ProjectConfig {
         }
         let at =
             |e: Error| Error::InvalidArgument(format!("{}: {}", path.display(), super::plain(&e)));
-        crate::mods::validate_id(&config.project.id).map_err(at)?;
+        crate::mods::validate_id_form(&config.project.id).map_err(at)?;
         if let Some(base) = &config.base {
             base.validate(&config.project.id).map_err(at)?;
         }

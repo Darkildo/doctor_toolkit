@@ -495,6 +495,106 @@ impl Toc {
         Ok(())
     }
 
+    /// This table without the streams `names`: their entries, their places in
+    /// the lists of streams loaded together with another one, and their name
+    /// records unless an entry that stays depends on them. The reverse of
+    /// [`Self::add_name`], [`Self::add_file`] and [`Self::attach_child`] for
+    /// a table others have changed since.
+    pub fn without_files(&self, names: &[&str]) -> Self {
+        let names: std::collections::HashSet<Vec<u8>> =
+            names.iter().map(|n| normalize_name(n.as_bytes())).collect();
+        let gone: Vec<bool> = self
+            .names
+            .iter()
+            .map(|n| names.contains(&normalize_name(&n.name)))
+            .collect();
+        let mut out = self.clone();
+        if !gone.contains(&true) {
+            return out;
+        }
+        out.files.retain(|f| !gone[f.name]);
+        for file in &mut out.files {
+            let deps = &out.dep_words[file.deps.clone()];
+            let (needed, together) = deps.split_at(file.prerequisite_count());
+            let kept: Vec<usize> = together.iter().copied().filter(|&d| !gone[d]).collect();
+            let removed = together.len() - kept.len();
+            if removed == 0 {
+                continue;
+            }
+            let deps = [needed, &kept].concat();
+            file.flags[1] -= removed as u8;
+            file.deps = if deps.is_empty() {
+                0..0
+            } else {
+                // The list the entry had before a child was attached is
+                // still in the table.
+                let start = out
+                    .dep_words
+                    .windows(deps.len())
+                    .position(|w| w == deps)
+                    .unwrap_or_else(|| {
+                        out.dep_words.extend_from_slice(&deps);
+                        out.dep_words.len() - deps.len()
+                    });
+                start..start + deps.len()
+            };
+        }
+        // Words no entry uses: those at the end, and those that name a
+        // stream that is gone.
+        let mut used = vec![false; out.dep_words.len()];
+        for file in &out.files {
+            used[file.deps.clone()].fill(true);
+        }
+        let end = used.iter().rposition(|&u| u).map_or(0, |i| i + 1);
+        let mut moved = vec![0usize; out.dep_words.len() + 1];
+        let mut words = Vec::with_capacity(end);
+        for (i, &word) in out.dep_words.iter().enumerate() {
+            moved[i] = words.len();
+            if i < end && (used[i] || !gone[word]) {
+                words.push(word);
+            }
+        }
+        for file in &mut out.files {
+            if !file.deps.is_empty() {
+                let start = moved[file.deps.start];
+                file.deps = start..start + file.deps.len();
+            }
+        }
+        let mut index = vec![0usize; out.names.len()];
+        let mut kept = Vec::with_capacity(out.names.len());
+        for (i, name) in out.names.drain(..).enumerate() {
+            index[i] = kept.len();
+            if !gone[i] || words.contains(&i) {
+                kept.push(name);
+            }
+        }
+        for file in &mut out.files {
+            file.name = index[file.name];
+        }
+        out.names = kept;
+        out.dep_words = words.into_iter().map(|w| index[w]).collect();
+        out
+    }
+
+    /// Whether both tables list the same streams with the same hashes,
+    /// flags and dependencies; the data sizes may differ.
+    pub fn same_streams(&self, other: &Self) -> bool {
+        type Entry = (u32, [u8; 4], u32, Vec<Vec<u8>>);
+        let entries = |toc: &Self| -> Vec<(Vec<u8>, Entry)> {
+            let mut out: Vec<_> = (0..toc.files.len())
+                .map(|i| {
+                    let (file, name) = (&toc.files[i], toc.file_name(i));
+                    let deps = toc.file_deps(i).map(|d| normalize_name(&d.name)).collect();
+                    let entry = (name.hash, file.flags, file.dlc_index, deps);
+                    (normalize_name(&name.name), entry)
+                })
+                .collect();
+            out.sort();
+            out
+        };
+        self.files.len() == other.files.len() && entries(self) == entries(other)
+    }
+
     /// Whether the file entries are sorted by name hash, as the game requires.
     pub fn is_sorted_by_hash(&self) -> bool {
         self.files

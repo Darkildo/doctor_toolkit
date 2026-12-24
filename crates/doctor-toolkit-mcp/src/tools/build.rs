@@ -26,6 +26,12 @@ pub struct ProjectBuildParams {
     /// Only list what would be built.
     #[serde(default)]
     pub dry_run: Option<bool>,
+    /// Build also entries whose resources were edited in the workspace since
+    /// the last build: the files replace those edits (an undo brings them
+    /// back). Otherwise an entry changed on both sides is listed in
+    /// `conflicts` and not built.
+    #[serde(default)]
+    pub take_files: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -131,6 +137,8 @@ pub fn project_build(kit: &Toolkit, p: ProjectBuildParams) -> ToolResult<Output>
             dry_run,
             force: p.force.unwrap_or(false),
             only: p.only,
+            take_files: p.take_files.unwrap_or(false),
+            verify: false,
         },
     )?;
     let built: Vec<Value> = report
@@ -153,6 +161,7 @@ pub fn project_build(kit: &Toolkit, p: ProjectBuildParams) -> ToolResult<Output>
         "built": built,
         "up_to_date": report.up_to_date,
         "errors": report.errors,
+        "conflicts": report.conflicts,
         "warnings": report.warnings,
         "operation": (ws.head() > since).then(|| ws.operations()[ws.head() - 1].label.clone()),
         "undo": ws.undo_label(),
@@ -221,6 +230,35 @@ fn native_build(p: &ModBuildParams) -> ToolResult<(Option<mods::NativeBuild>, Ve
     Ok(spec.read()?)
 }
 
+/// The dependencies of the project and those of the call; a call that says
+/// something else about a mod than the project is refused, not guessed.
+fn depends(p: &ModBuildParams, base: Option<&ModInfo>) -> ToolResult<BTreeMap<String, String>> {
+    let mut depends = base
+        .map(|b| b.relations.depends.clone())
+        .unwrap_or_default();
+    if let Some(id) = p.incompatible.keys().find(|id| depends.contains_key(*id)) {
+        return fail(format!(
+            "`incompatible` names `{id}`, on which the project depends (project.toml): change \
+             one of the two"
+        ));
+    }
+    for (id, condition) in &p.depends {
+        match depends.get(id) {
+            // "Any version" is made narrower, nothing else is.
+            Some(own) if own != condition && own.trim() != "*" => {
+                return fail(format!(
+                    "`depends` wants `{id}` {condition}, the project (project.toml) {own}: \
+                     change one of the two"
+                ));
+            }
+            _ => {
+                depends.insert(id.clone(), condition.clone());
+            }
+        }
+    }
+    Ok(depends)
+}
+
 pub(crate) fn plan_mod(
     kit: &Toolkit,
     ws: &Workspace,
@@ -269,7 +307,7 @@ pub(crate) fn plan_mod(
         name,
         relations: Relations {
             native,
-            depends: p.depends.clone(),
+            depends: depends(p, base.as_ref())?,
             recommends: p.recommends.clone(),
             incompatible: p
                 .incompatible
@@ -307,15 +345,20 @@ pub(crate) fn plan_mod(
         }
         None => None,
     };
-    let keys = if !p.changes.is_empty() {
-        Some(match_keys(ws, &p.changes)?)
-    } else {
-        project.as_ref().map(|pr| pr.changed_keys(ws))
+    // The same plan as the project's own build (`Project::mod_of`): all of
+    // its own workspace is not a list of resources, which would leave out
+    // sounds and new streams.
+    let keys = match &project {
+        _ if !p.changes.is_empty() => Some(match_keys(ws, &p.changes)?),
+        Some(project) => project
+            .mod_keys(ws)
+            .map_err(|e| ToolError(format!("{e} (project_build)")))?,
+        None => None,
     };
-    if keys.as_ref().is_some_and(Vec::is_empty) {
-        return fail("the workspace has no changes of the project; build it first (project_build)");
-    }
-    let suggested = mods::add_suggested_dependencies(&mut info, &kit.game, ws, keys.as_deref())?;
+    let suggested = match &project {
+        Some(project) => project.add_mod_dependencies(&mut info, &kit.game, ws, keys.as_deref())?,
+        None => mods::add_suggested_dependencies(&mut info, &kit.game, ws, keys.as_deref())?,
+    };
     Ok(PlannedMod {
         info,
         preview,

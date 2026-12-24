@@ -33,6 +33,10 @@ pub const VERSION: [u8; 3] = [0, 8, 0];
 
 const MIN_COMPRESSED_ARRAY: usize = 16;
 const MAX_ELEMENTS: usize = 1 << 28;
+/// Bytes of values a file may hold beyond a multiple of its size: packed
+/// arrays grow thousands of times, and any number of attributes may point at
+/// one of them.
+const FREE_BYTES: usize = 512 << 20;
 const MAX_DEPTH: usize = 64;
 
 // Value types.
@@ -357,9 +361,20 @@ struct Reader<'a> {
     tokens: Vec<String>,
     strings: Vec<u32>,
     paths: Vec<Option<String>>,
+    /// Bytes of values that may still be read.
+    budget: std::cell::Cell<usize>,
 }
 
 impl<'a> Reader<'a> {
+    fn spend(&self, elements: usize, size: usize) -> Result<()> {
+        let left = elements
+            .checked_mul(size)
+            .and_then(|bytes| self.budget.get().checked_sub(bytes))
+            .ok_or_else(|| bad("the file unpacks to more values than a model can have"))?;
+        self.budget.set(left);
+        Ok(())
+    }
+
     fn slice(&self, at: usize, len: usize) -> Result<&'a [u8]> {
         at.checked_add(len)
             .and_then(|end| self.data.get(at..end))
@@ -387,6 +402,7 @@ impl<'a> Reader<'a> {
         if n > MAX_ELEMENTS {
             return Err(bad("too many integers"));
         }
+        self.spend(n, 16)?;
         let size = self.count(at)?;
         let packed = self.slice(at + 8, size)?;
         let raw_size =
@@ -396,10 +412,12 @@ impl<'a> Reader<'a> {
     }
 
     fn token(&self, index: u64) -> Result<String> {
-        self.tokens
+        let token = self
+            .tokens
             .get(index as usize)
-            .cloned()
-            .ok_or_else(|| bad(format!("token {index} out of range")))
+            .ok_or_else(|| bad(format!("token {index} out of range")))?;
+        self.spend(token.len() + 24, 1)?;
+        Ok(token.clone())
     }
 
     fn string(&self, index: u64) -> Result<String> {
@@ -411,14 +429,17 @@ impl<'a> Reader<'a> {
     }
 
     fn path(&self, index: u64) -> Result<String> {
-        self.paths
+        let path = self
+            .paths
             .get(index as usize)
-            .cloned()
-            .flatten()
-            .ok_or_else(|| bad(format!("path {index} out of range")))
+            .and_then(Option::as_ref)
+            .ok_or_else(|| bad(format!("path {index} out of range")))?;
+        self.spend(path.len() + 24, 1)?;
+        Ok(path.clone())
     }
 
     fn scalars(&self, at: usize, kind: Scalar, n: usize) -> Result<Vec<f64>> {
+        self.spend(n, 8)?;
         let bytes = self.slice(
             at,
             n.checked_mul(kind.size())
@@ -733,6 +754,7 @@ pub fn read(data: &[u8]) -> Result<Layer> {
         tokens: Vec::new(),
         strings: Vec::new(),
         paths: Vec::new(),
+        budget: std::cell::Cell::new(data.len().saturating_mul(16).saturating_add(FREE_BYTES)),
     };
     let toc = usize::try_from(r.u64(16)?).map_err(|_| bad("bad TOC offset"))?;
     let sections = r.count(toc)?;
@@ -1006,6 +1028,7 @@ fn build_paths(r: &mut Reader<'_>, indexes: &[i64], elements: &[i64], jumps: &[i
                     }
                 }
             };
+            r.spend(path.len(), 3)?;
             *r.paths
                 .get_mut(slot)
                 .ok_or_else(|| bad("path index out of range"))? = Some(path.clone());
@@ -1799,5 +1822,30 @@ mod tests {
         for cut in [10, 88, bytes.len() / 2, bytes.len() - 1] {
             assert!(read(&bytes[..cut]).is_err(), "{cut}");
         }
+    }
+
+    /// A few hundred bytes that say 268 million numbers, for as many
+    /// attributes as the file likes.
+    #[test]
+    fn packed_arrays_do_not_outgrow_the_file() {
+        let n = MAX_ELEMENTS;
+        let mut data = compress(&vec![0u8; 4 << 20]);
+        data.splice(0..0, (data.len() as u64).to_le_bytes());
+        let reader = Reader {
+            data: &data,
+            version: (0, 8, 0),
+            tokens: vec!["x".repeat(1 << 20)],
+            strings: Vec::new(),
+            paths: Vec::new(),
+            budget: std::cell::Cell::new(FREE_BYTES),
+        };
+        let error = reader.ints(0, n, false).unwrap_err().to_string();
+        assert!(error.contains("unpacks to more"), "{error}");
+        let mut tokens = 0;
+        while reader.token(0).is_ok() {
+            tokens += 1;
+        }
+        assert!(tokens <= FREE_BYTES >> 20);
+        assert!(reader.ints(0, 100, false).is_err(), "the budget is spent");
     }
 }

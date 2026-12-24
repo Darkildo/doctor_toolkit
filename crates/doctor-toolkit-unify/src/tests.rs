@@ -435,3 +435,87 @@ fn only_a_published_pack_is_known() {
     assert!(latest.magnet.starts_with("magnet:?xt=urn:btih:"));
     assert!(!latest.magnet.contains(' '));
 }
+
+/// A rebuild that does not come out right leaves the archive that was there
+/// (the player's own), and nothing else (R04).
+#[test]
+fn a_failed_rebuild_keeps_the_archive_that_was_there() {
+    let f = fixture();
+    write(
+        &f.path("ntsc/GODFATH0.viv"),
+        sounds(&[
+            ("audiostreams\\line.exa.snu", &noise(10, 5_000)),
+            ("audiostreams\\es\\line.exa.snu", &noise(5, 3_000)),
+        ]),
+    );
+    let out = f.path("out");
+    write(&out.join("GODFATH0.viv"), b"the player's own archive");
+    let error = apply(&f.path("pack"), &f.path("ntsc"), &out, &mut |_, _, _| {}).unwrap_err();
+    assert!(error.to_string().contains("left as it was"), "{error}");
+    assert_eq!(
+        fs::read(out.join("GODFATH0.viv")).unwrap(),
+        b"the player's own archive"
+    );
+    assert!(no_temporaries(&out));
+}
+
+fn no_temporaries(dir: &Path) -> bool {
+    tree_files(dir)
+        .unwrap()
+        .iter()
+        .all(|f| !f.ends_with(atomic::TEMP_SUFFIX))
+}
+
+/// A cabinet cut short: the files that were in the folder stay, the
+/// temporary ones go.
+#[test]
+fn a_broken_cabinet_changes_nothing() {
+    let f = fixture();
+    let cab = f.path("ntsc-disc/data_gf.cab");
+    let data = fs::read(&cab).unwrap();
+    fs::write(&cab, &data[..data.len() - 9_000]).unwrap();
+    let out = f.path("out");
+    write(&out.join("gf2/shared.str"), b"old");
+    assert!(
+        apply(
+            &f.path("pack"),
+            &f.path("ntsc-disc"),
+            &out,
+            &mut |_, _, _| {}
+        )
+        .is_err()
+    );
+    assert_eq!(fs::read(out.join("gf2/shared.str")).unwrap(), b"old");
+    assert!(no_temporaries(&out));
+}
+
+/// A06-20: a pack made by somebody else cannot write outside the new game.
+#[test]
+fn a_path_out_of_the_folder_is_refused() {
+    let f = fixture();
+    let text = fs::read_to_string(f.path("pack").join(MANIFEST)).unwrap();
+    let load = |change: &dyn Fn(&mut Manifest)| {
+        let mut manifest: Manifest = serde_json::from_str(&text).unwrap();
+        change(&mut manifest);
+        let dir = tempfile::tempdir().unwrap();
+        write(
+            &dir.path().join(MANIFEST),
+            serde_json::to_string(&manifest).unwrap(),
+        );
+        Manifest::load(dir.path())
+    };
+    assert!(load(&|_| {}).is_ok());
+    for bad in [
+        "../x",
+        "a/../../x",
+        "/etc/x",
+        "C:/x",
+        "a\\..\\x",
+        "a//x",
+        "",
+    ] {
+        assert!(load(&|m| m.files[0].path = bad.into()).is_err(), "{bad:?}");
+        assert!(load(&|m| m.archives[0].path = bad.into()).is_err());
+        assert!(load(&|m| m.editions[0].part = bad.into()).is_err());
+    }
+}

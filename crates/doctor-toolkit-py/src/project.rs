@@ -244,8 +244,8 @@ impl Project {
 
     /// The state of each entry against the last build and the workspace:
     /// dicts `id`, `state` (`unchanged`, `built`, `modified`, `out of
-    /// sync`, `missing`, `view changed`, `removed`), `kind`, `type`,
-    /// `name`, `patch`.
+    /// sync`, `conflict`, `missing`, `view changed`, `removed`), `kind`,
+    /// `type`, `name`, `patch`.
     fn status<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let ws = self.workspace(py)?;
         let project = &self.project;
@@ -292,22 +292,31 @@ impl Project {
 
     /// Builds the changed entries (all with `force`; those starting with
     /// `only`) into the workspace as one operation. Returns `built` (dicts
-    /// `id`, `changed`, `notes`), `up_to_date`, `errors`, `warnings`, `seq`.
+    /// `id`, `changed`, `notes`), `up_to_date`, `errors`, `conflicts`,
+    /// `warnings`, `seq`. An entry changed both in its file and in the
+    /// workspace is a conflict and is not built, unless `take_files`.
     /// An entry of a resource the project adds whose file was removed is
     /// taken out of its manifest; the project is read again after a build.
-    #[pyo3(signature = (*, only = None, force = false, dry_run = false))]
+    #[pyo3(signature = (*, only = None, force = false, dry_run = false, take_files = false))]
     fn build<'py>(
         &mut self,
         py: Python<'py>,
         only: Option<Vec<String>>,
         force: bool,
         dry_run: bool,
+        take_files: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
         let mut ws = self.workspace(py)?;
+        let _lock = match dry_run {
+            true => None,
+            false => Some(crate::workspace::lock_open(&mut ws).py()?),
+        };
         let options = BuildOptions {
             dry_run,
             force,
             only: only.unwrap_or_default(),
+            take_files,
+            verify: false,
         };
         let (project, game) = (&self.project, &self.game);
         let report = py.detach(|| project.build(game, &mut ws, &options)).py()?;
@@ -336,6 +345,7 @@ impl Project {
         dict.set_item("built", built)?;
         dict.set_item("up_to_date", report.up_to_date)?;
         dict.set_item("errors", &report.errors)?;
+        dict.set_item("conflicts", &report.conflicts)?;
         dict.set_item("warnings", &report.warnings)?;
         dict.set_item("seq", report.seq)?;
         Ok(dict)
@@ -343,12 +353,24 @@ impl Project {
 
     /// Writes the workspace's version of out-of-sync entries (whose id
     /// starts with one of `only`, or all) into their files. Returns their ids.
-    #[pyo3(signature = (only = None))]
-    fn pull(&mut self, py: Python<'_>, only: Option<Vec<String>>) -> PyResult<Vec<String>> {
+    /// An entry that cannot be written, or whose file was changed too, is an
+    /// error and nothing is written; with `take_workspace` the workspace's
+    /// version replaces changed files.
+    #[pyo3(signature = (only = None, take_workspace = false))]
+    fn pull(
+        &mut self,
+        py: Python<'_>,
+        only: Option<Vec<String>>,
+        take_workspace: bool,
+    ) -> PyResult<Vec<String>> {
         let ws = self.workspace(py)?;
         let only = only.unwrap_or_default();
         let (project, game) = (&mut self.project, &self.game);
-        py.detach(|| project.pull(game, &ws, &only)).py()
+        let options = lib::PullOptions {
+            only,
+            take_workspace,
+        };
+        py.detach(|| project.pull_all(game, &ws, &options)).py()
     }
 
     /// Writes sources for everything the project's own workspace holds:
@@ -382,15 +404,29 @@ impl Project {
 
     /// Writes a mod of the project's changes in the workspace to `out`,
     /// with the mods of the project's base as its dependencies. Returns
-    /// `resources`, `added`, `file_size`.
-    #[pyo3(signature = (out, preview = None))]
+    /// `resources`, `added`, `file_size`. Sources that are not built are an
+    /// error (the mod would lack them), unless `stale_ok`.
+    #[pyo3(signature = (out, preview = None, stale_ok = false))]
     fn build_mod<'py>(
         &self,
         py: Python<'py>,
         out: PathBuf,
         preview: Option<PathBuf>,
+        stale_ok: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
         let ws = self.workspace(py)?;
+        if !stale_ok {
+            let project = &self.project;
+            let left = py.detach(|| project.unbuilt(&ws)).py()?;
+            if !left.is_empty() {
+                return Err(invalid(format!(
+                    "{} source(s) of the project are not in the workspace, and the mod would \
+                     lack them; call `build()` first, or pass `stale_ok=True`:\n{}",
+                    left.len(),
+                    lib::listed(&left)
+                )));
+            }
+        }
         let preview = match preview {
             Some(path) => Some(
                 doctor_toolkit::mods::Preview::from_image(

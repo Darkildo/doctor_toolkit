@@ -22,7 +22,11 @@ fuzz_target!(|data: &[u8]| {
             // Key frame: keep the flags, bound the size.
             frame[0] &= 0x7F;
             frame[1] &= !1;
-            let base = if frame[0] & 1 != 0 || frame[1] & 6 == 0 { 4 } else { 2 };
+            let base = if frame[0] & 1 != 0 || frame[1] & 6 == 0 {
+                4
+            } else {
+                2
+            };
             frame[base] = frame[base] % 8 + 1;
             frame[base + 1] = frame[base + 1] % 8 + 1;
         }

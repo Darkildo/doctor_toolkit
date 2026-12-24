@@ -640,10 +640,11 @@ pub fn state() -> Resources {
 /// The record of the loaded resource with these ids in the game's table
 /// (`*0x012053AC`): the bucket of its hash is read as the game's own
 /// lookup (`0x00421170`) reads it; the game's function is not called. The
-/// loader may change the table meanwhile; every read is checked, a chain
-/// is followed for at most 65 536 records.
+/// loader may change the table and free records meanwhile (this is not the
+/// main thread), hence [`win::Mem::racing`]; a chain is followed for at
+/// most 65 536 records.
 pub fn loaded(ids: [u32; 4]) -> Option<Loaded> {
-    let mut m = win::Mem::default();
+    let mut m = win::Mem::racing();
     let table = m.ptr(RESOURCE_TABLE)?;
     let buckets = m.ptr(table)?;
     let count = m.u32(table + 4)?;

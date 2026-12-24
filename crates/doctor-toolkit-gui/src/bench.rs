@@ -395,7 +395,7 @@ fn level(renderer: &mut SceneRenderer, dir: &Path, zones: &str) -> Result<(), St
         "objects {}, placed {}, with a model {}, drawn {}; {} mesh instances",
         c.objects, c.placed, c.with_model, c.rendered, c.instances
     );
-    let (items, _) = scene::build_items(&level);
+    let (items, _) = scene::build_items(&level, &loader::Versions::of(&level));
     let bounds = scene::bounds(&items, &|key| renderer.mesh_data(key).map(|m| m.bounds()));
     let mut overview = FlyCamera::default();
     overview.frame(&bounds);

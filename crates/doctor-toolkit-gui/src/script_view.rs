@@ -1,12 +1,16 @@
 //! Editor for Lua scripts (`lua`): decompiled source with syntax colours,
 //! compile errors at their line, and saving into the workspace.
 
+use std::any::Any;
+
 use doctor_toolkit::resource::lua::{self, Chunk, Comparison, CompileError, TYPE_LUA, opcodes};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, RichText, TextStyle};
 
-use crate::views::{ResourceViewer, ViewAction, ViewContext, ViewEntry, ViewSource};
+use crate::views::{
+    Carried, ResourceViewer, ViewAction, ViewContext, ViewEntry, ViewSource, merge,
+};
 
 pub const VIEW: ViewEntry = ViewEntry { id: "script", load };
 
@@ -15,6 +19,8 @@ pub struct ScriptView {
 }
 
 struct Script {
+    /// The resource as it is recorded.
+    data: Vec<u8>,
     chunk: Chunk,
     /// The source as decompiled from the current data.
     decompiled: String,
@@ -23,6 +29,9 @@ struct Script {
     /// The data differs from the game's original (an edit in the workspace).
     edited: bool,
     source: String,
+    /// The source came from a file: it does not depend on how exactly the
+    /// script was decompiled.
+    loaded: bool,
     /// Result of compiling `source`, refreshed when it changes.
     check: Result<Vec<u8>, CompileError>,
     checked: String,
@@ -30,6 +39,16 @@ struct Script {
     show_listing: bool,
     /// Error line the editor last scrolled to.
     scrolled_to: Option<u32>,
+}
+
+/// The source as edited, with the one it was made from.
+struct Draft {
+    base: String,
+    mine: String,
+    /// What `mine` compiles to: the data of the resource once it is saved.
+    compiled: Option<Vec<u8>>,
+    /// `mine` came from a file of the user's (see [`Script::can_replace`]).
+    loaded: bool,
 }
 
 fn load(source: &mut ViewSource<'_>) -> Option<Box<dyn ResourceViewer>> {
@@ -47,6 +66,7 @@ fn load(source: &mut ViewSource<'_>) -> Option<Box<dyn ResourceViewer>> {
         && let Ok(text) = std::fs::read_to_string(path)
     {
         script.source = text;
+        script.loaded = true;
     }
     Some(Box::new(view))
 }
@@ -68,6 +88,71 @@ impl ResourceViewer for ScriptView {
     fn has_unsaved_edits(&self) -> bool {
         self.state.as_ref().is_ok_and(|s| s.source != s.decompiled)
     }
+
+    fn draft(&self) -> Option<Box<dyn Any>> {
+        let script = self.state.as_ref().ok()?;
+        if script.source == script.decompiled {
+            return None;
+        }
+        let current = script.checked == script.source;
+        Some(Box::new(Draft {
+            base: script.decompiled.clone(),
+            mine: script.source.clone(),
+            compiled: script.check.as_ref().ok().filter(|_| current).cloned(),
+            loaded: script.loaded,
+        }))
+    }
+
+    fn restore_draft(&mut self, draft: Box<dyn Any>) -> Carried {
+        let mut carried = Carried::default();
+        let Ok(draft) = draft.downcast::<Draft>() else {
+            return carried;
+        };
+        match &mut self.state {
+            // Saved: what is recorded was compiled from this source.
+            Ok(script) if draft.compiled.as_ref() == Some(&script.data) => {}
+            Ok(script) => {
+                let (source, conflict) = merge(&draft.base, &draft.mine, &script.decompiled);
+                if conflict {
+                    carried.conflicts.push(script.chunk.source());
+                }
+                script.loaded = draft.loaded && source == draft.mine;
+                script.source = source;
+            }
+            Err(_) => carried.lost.push(draft.mine),
+        }
+        carried
+    }
+
+    fn save_draft(&mut self) -> Result<Vec<ViewAction>, String> {
+        let script = self.state.as_mut().map_err(|e| e.clone())?;
+        script.refresh_check();
+        if !script.can_replace() {
+            return Err(tr("lua.not_exact").to_owned());
+        }
+        match &script.check {
+            Ok(_) => Ok(script.save().into_iter().collect()),
+            Err(e) => Err(trf(
+                "lua.error",
+                &[("line", &e.line), ("message", &e.message)],
+            )),
+        }
+    }
+
+    fn depends_on_others(&self) -> bool {
+        false
+    }
+
+    fn state(&self) -> Option<Box<dyn Any>> {
+        let script = self.state.as_ref().ok()?;
+        Some(Box::new(script.show_listing))
+    }
+
+    fn restore(&mut self, state: Box<dyn Any>) {
+        if let (Ok(show), Ok(script)) = (state.downcast::<bool>(), &mut self.state) {
+            script.show_listing = *show;
+        }
+    }
 }
 
 impl ScriptView {
@@ -76,7 +161,7 @@ impl ScriptView {
         let state = data.and_then(|data| {
             let chunk = Chunk::parse(&data).map_err(|e| e.to_string())?;
             let rt = lua::round_trip(&chunk);
-            let source = rt.decompiled.source.clone();
+            let source = rt.text();
             let check = rt
                 .recompiled
                 .as_ref()
@@ -84,11 +169,13 @@ impl ScriptView {
                 .map_err(Clone::clone);
             Ok(Script {
                 edited: original.is_some_and(|o| o != data),
+                data,
                 chunk,
                 decompiled: source.clone(),
                 round_trip: rt.comparison,
                 checked: source.clone(),
                 source,
+                loaded: false,
                 check,
                 listing: None,
                 show_listing: false,
@@ -152,18 +239,18 @@ impl ScriptView {
         });
         let unsaved = script.source != script.decompiled;
         ui.horizontal(|ui| {
-            let can_save = unsaved && script.check.is_ok();
+            let can_save = unsaved && script.check.is_ok() && script.can_replace();
             if ui
                 .add_enabled(can_save, egui::Button::new(tr("lua.save")))
                 .on_hover_text(tr("lua.save_hint"))
+                .on_disabled_hover_text(if script.can_replace() {
+                    tr("lua.save_hint")
+                } else {
+                    tr("lua.not_exact")
+                })
                 .clicked()
-                && let Ok(data) = &script.check
             {
-                let name = lua::file_name(&script.chunk.source()).to_owned();
-                action = Some(ViewAction::SaveData {
-                    data: data.clone(),
-                    label: trf("lua.edit_label", &[("name", &name)]),
-                });
+                action = script.save();
             }
             if ui
                 .add_enabled(unsaved, egui::Button::new(tr("lua.revert")))
@@ -171,6 +258,7 @@ impl ScriptView {
                 .clicked()
             {
                 script.source = script.decompiled.clone();
+                script.loaded = false;
             }
             if ui.button(tr("lua.export")).clicked() {
                 let name = lua::file_name(&script.chunk.source()).to_owned();
@@ -196,6 +284,7 @@ impl ScriptView {
                 match std::fs::read(&path) {
                     Ok(bytes) => {
                         script.source = String::from_utf8_lossy(&bytes).into_owned();
+                        script.loaded = true;
                         *status = trf("lua.loaded", &[("path", &path.display())]);
                     }
                     Err(e) => {
@@ -245,6 +334,21 @@ impl ScriptView {
 }
 
 impl Script {
+    /// Records the compiled source; `None` while it does not compile.
+    fn save(&self) -> Option<ViewAction> {
+        let name = lua::file_name(&self.chunk.source()).to_owned();
+        Some(ViewAction::SaveData {
+            data: self.check.as_ref().ok()?.clone(),
+            label: trf("lua.edit_label", &[("name", &name)]),
+        })
+    }
+
+    /// The text in the editor may replace the script: it is the whole script,
+    /// decompiled exactly, or a file of the user's.
+    fn can_replace(&self) -> bool {
+        self.loaded || !matches!(self.round_trip, Comparison::Different(_))
+    }
+
     fn refresh_check(&mut self) {
         if self.source == self.checked {
             return;
@@ -433,5 +537,45 @@ mod tests {
         assert!(kinds.contains(&Token::String));
         assert!(kinds.contains(&Token::Comment));
         assert!(kinds.contains(&Token::Number));
+    }
+
+    /// A09-02: the source typed in goes to the version recorded elsewhere;
+    /// a script changed there as well is a conflict, and the source stays.
+    #[test]
+    fn a_draft_is_kept_and_a_changed_script_is_a_conflict() {
+        let compiled = |text: &str| lua::compile_for_game(text.as_bytes(), b"@t.lua").unwrap();
+        let view = |text: &str| ScriptView::from_data(Ok(compiled(text)), None);
+        let mut edited = view("x = 1");
+        assert!(edited.draft().is_none());
+        edited.state.as_mut().unwrap().source = "x = 2".into();
+        let mut same = view("x = 1");
+        assert!(same.restore_draft(edited.draft().unwrap()).is_whole());
+        assert_eq!(same.state.as_ref().unwrap().source, "x = 2");
+        assert_eq!(same.save_draft().unwrap().len(), 1);
+        let mut other = view("x = 3");
+        assert!(!other.restore_draft(edited.draft().unwrap()).is_whole());
+        assert_eq!(other.state.as_ref().unwrap().source, "x = 2");
+    }
+
+    /// A script that did not decompile exactly is not saved from its text,
+    /// Save All included; a file with the whole script is.
+    #[test]
+    fn an_inexact_script_is_saved_only_from_a_file() {
+        let data = lua::compile_for_game(b"x = 1", b"@t.lua").unwrap();
+        let inexact = |source: &str| {
+            let mut view = ScriptView::from_data(Ok(data.clone()), None);
+            let script = view.state.as_mut().unwrap();
+            script.round_trip = Comparison::Different("a test".into());
+            script.source = source.into();
+            view
+        };
+        let mut typed = inexact("x = 2");
+        assert!(typed.save_draft().is_err());
+        typed.state.as_mut().unwrap().loaded = true;
+        assert_eq!(typed.save_draft().unwrap().len(), 1);
+        let mut again = inexact("x = 1");
+        again.state.as_mut().unwrap().source = again.state.as_ref().unwrap().decompiled.clone();
+        assert!(again.restore_draft(typed.draft().unwrap()).is_whole());
+        assert_eq!(again.save_draft().unwrap().len(), 1);
     }
 }

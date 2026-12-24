@@ -336,7 +336,8 @@ pub fn invert_affine(m: &Mat4) -> Mat4 {
     let det = a(0, 0) * (a(1, 1) * a(2, 2) - a(1, 2) * a(2, 1))
         - a(0, 1) * (a(1, 0) * a(2, 2) - a(1, 2) * a(2, 0))
         + a(0, 2) * (a(1, 0) * a(2, 1) - a(1, 1) * a(2, 0));
-    let inv_det = if det.abs() > f32::EPSILON {
+    // Any scale has an inverse: millimetres in metres make a determinant of 1e-9.
+    let inv_det = if det.abs() > f32::MIN_POSITIVE {
         1.0 / det
     } else {
         0.0

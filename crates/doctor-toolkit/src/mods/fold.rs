@@ -473,9 +473,12 @@ impl FoldCache {
     pub fn persist<'a>(&self, blobs: impl IntoIterator<Item = &'a Blob>) -> Result<()> {
         let store = self.store();
         for blob in blobs {
-            if store.contains(blob) {
+            if store.get(blob).is_ok() {
                 continue;
             }
+            // A damaged file of that name would stay: the store writes none
+            // over a file it has.
+            let _ = fs::remove_file(store.path(&blob.sha256));
             let data = self
                 .state()
                 .data

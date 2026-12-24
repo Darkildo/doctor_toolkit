@@ -98,7 +98,20 @@ class DOCTORTK_State(bpy.types.PropertyGroup):
     result_index: IntProperty()
     target_key: StringProperty(
         name="Model",
-        description="Key of the model to replace; filled in for imported models",
+        description="Key of the model to replace, for new objects or with 'Over another model'; "
+        "imported objects replace the model they come from",
+    )
+    # What the last import put into target_key.
+    filled_key: StringProperty(options={"HIDDEN"})
+    over_other: BoolProperty(
+        name="Over another model",
+        description="Replace the model of the field above, not the one the objects come from",
+    )
+    states: StringProperty(
+        name="States",
+        description="States of a metamodel that get the model: empty or 'intact' for the intact "
+        "object (the destroyed one keeps its mesh), 'all', or state names separated by commas; "
+        "Check lists them",
     )
     mode: EnumProperty(
         name="Mode",
@@ -124,7 +137,18 @@ class DOCTORTK_State(bpy.types.PropertyGroup):
 
 def selected_or_all(context):
     objects = list(context.selected_objects)
-    return objects or [o for o in context.scene.objects if core.KEY in o]
+    return objects or core.imported_objects(context.scene.objects)
+
+
+def export_target(context) -> str:
+    """The key the export goes to, for the panel."""
+    state = context.scene.doctor_toolkit
+    try:
+        return core.choose_target(
+            selected_or_all(context), state.target_key, state.filled_key, state.over_other
+        )
+    except RuntimeError as error:
+        return str(error)
 
 
 def set_plan(state, lines, warnings=()):
@@ -214,7 +238,8 @@ class DOCTORTK_OT_import(_Toolkit, bpy.types.Operator):
             return {"CANCELLED"}
         key = state.results[state.result_index].key
         objects = core.import_model(dt, game_dir(context), key, workspace_dir(context))
-        state.target_key = key
+        state.target_key = state.filled_key = key
+        state.over_other = False
         state.plan.clear()
         state.message = f"imported {key}: {len(objects)} object(s)"
         self.report({"INFO"}, state.message)
@@ -242,13 +267,9 @@ class _Export(_Toolkit):
         dt = toolkit(context)
         state = context.scene.doctor_toolkit
         objects = selected_or_all(context)
-        key, source_game = core.source_of(objects)
-        key = state.target_key or key
-        if not key:
-            self.report({"ERROR"}, "Import a model first, or type the key of the model to replace")
-            return {"CANCELLED"}
-        path = game_dir(context) or source_game
-        check = core.prepare_for_export(objects, fix=True)
+        key = core.choose_target(objects, state.target_key, state.filled_key, state.over_other)
+        path = game_dir(context) or next((o[core.GAME] for o in objects if core.GAME in o), "")
+        check = core.prepare_for_export(objects, fix=False)
         if check.errors:
             set_plan(state, [], check.errors)
             self.report({"ERROR"}, check.errors[0])
@@ -259,7 +280,15 @@ class _Export(_Toolkit):
             return {"CANCELLED"}
         retarget = [int(x) for x in state.retarget.replace(",", " ").split()] if new_name else []
         summary = core.export_to_workspace(
-            dt, path, key, objects, new_name, retarget, self.dry_run, workspace_dir(context)
+            dt,
+            path,
+            key,
+            objects,
+            new_name,
+            retarget,
+            self.dry_run,
+            workspace_dir(context),
+            states=state.states,
         )
         set_plan(state, core.plan_lines(summary), check.fixed + check.warnings)
         if self.dry_run:
@@ -275,6 +304,7 @@ class DOCTORTK_OT_check(_Export, bpy.types.Operator):
 
     bl_idname = "doctor_toolkit.check_export"
     bl_label = "Check"
+    bl_options = {"UNDO"}
     dry_run = True
 
 
@@ -283,6 +313,7 @@ class DOCTORTK_OT_export(_Export, bpy.types.Operator):
 
     bl_idname = "doctor_toolkit.export_model"
     bl_label = "Export to workspace"
+    bl_options = {"UNDO"}
     dry_run = False
 
 
@@ -313,24 +344,21 @@ class DOCTORTK_OT_link_save(_Toolkit, bpy.types.Operator):
 
     bl_idname = "doctor_toolkit.link_save"
     bl_label = "Save linked file"
+    bl_options = {"UNDO"}
 
     def run(self, context):
         state = context.scene.doctor_toolkit
-        objects = selected_or_linked(context)
-        check = core.save_linked(objects, state.link_path)
+        objects, path = core.linked_set(
+            context.scene.objects, context.selected_objects, state.link_path
+        )
+        check = core.save_linked(objects, path)
         set_plan(state, check.fixed, check.warnings + check.errors)
         if check.errors:
             self.report({"ERROR"}, check.errors[0])
             return {"CANCELLED"}
-        state.message = f"saved {state.link_path or core.linked_path(objects)}"
+        state.message = f"saved {path}: {len(core.export_set(objects))} object(s)"
         self.report({"INFO"}, state.message)
         return {"FINISHED"}
-
-
-def selected_or_linked(context):
-    """The objects opened from the linked file; the selection when there are none."""
-    linked = [o for o in context.scene.objects if core.LINK in o]
-    return linked or list(context.selected_objects)
 
 
 class DOCTORTK_UL_results(bpy.types.UIList):
@@ -361,6 +389,9 @@ class DOCTORTK_PT_panel(bpy.types.Panel):
 
         box = layout.box()
         box.prop(state, "target_key")
+        box.prop(state, "over_other")
+        box.label(text=f"Replaces: {export_target(context)}", icon="FORWARD")
+        box.prop(state, "states")
         box.prop(state, "mode", expand=True)
         if state.mode == "NEW":
             box.prop(state, "new_name")
@@ -375,8 +406,11 @@ class DOCTORTK_PT_panel(bpy.types.Panel):
         row = box.row(align=True)
         row.operator(DOCTORTK_OT_link_open.bl_idname, icon="FILE_FOLDER")
         row.operator(DOCTORTK_OT_link_save.bl_idname, icon="FILE_TICK")
-        if state.link_path:
-            box.label(text=state.link_path)
+        linked = core.linked_paths(context.selected_objects) or core.linked_paths(
+            context.scene.objects
+        )
+        for path in linked:
+            box.label(text=path)
 
         if state.message:
             layout.label(text=state.message, icon="INFO")

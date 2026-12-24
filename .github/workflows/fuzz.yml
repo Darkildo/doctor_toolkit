@@ -2,14 +2,17 @@ name: Fuzz
 
 # A short run of every fuzz target: weekly, by hand, and when the fuzz
 # targets or their seeds change. Building them (nightly, sanitizers) takes
-# long, so it is not part of every check.
+# long, so it is not part of every check. The run goes through all targets
+# (tools/fuzz-ci.sh); the inputs that failed are the artifact fuzz-failures,
+# laid out as the seeds of the repository, and a failure of the schedule opens
+# an issue that says what to do with them.
 
 on:
   schedule:
     - cron: "17 3 * * 1"
   push:
     branches: [main]
-    paths: ["fuzz/**"]
+    paths: ["fuzz/**", "tools/fuzz-ci.sh", ".github/workflows/fuzz.yml"]
   workflow_dispatch:
 
 env:
@@ -37,20 +40,38 @@ jobs:
       - name: Build the fuzz targets
         run: cargo +nightly fuzz build -O
       - name: Run every target for a few seconds
-        run: |
-          mkdir -p "$RUNNER_TEMP/fuzz"
-          for target in $(cargo +nightly fuzz list); do
-            echo "::group::$target"
-            mkdir -p "$RUNNER_TEMP/fuzz/$target"
-            seeds=()
-            if [ -d "fuzz/seeds/$target" ]; then seeds=("$GITHUB_WORKSPACE/fuzz/seeds/$target"); fi
-            TMPDIR="$RUNNER_TEMP/fuzz" cargo +nightly fuzz run -O "$target" "$RUNNER_TEMP/fuzz/$target" "${seeds[@]}" -- \
-              -max_total_time=10 -rss_limit_mb=2048 -malloc_limit_mb=512 -timeout=10
-            echo "::endgroup::"
-          done
-      - name: Keep crash inputs
+        run: tools/fuzz-ci.sh fuzz-failures
+      - name: Keep the inputs that failed
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: fuzz-artifacts
-          path: fuzz/artifacts/
+          name: fuzz-failures
+          path: fuzz-failures
+          retention-days: 90
+
+  issue:
+    name: Tell of the failure
+    needs: fuzz
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      # None when the targets did not build.
+      - uses: actions/download-artifact@v8
+        continue-on-error: true
+        with:
+          name: fuzz-failures
+          path: fuzz-failures
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          report=fuzz-failures/report.md
+          if [ ! -f "$report" ]; then
+            report=$RUNNER_TEMP/report.md
+            echo "The fuzz targets did not build or did not run: [the run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)." >"$report"
+          fi
+          tools/ci-issue.sh "Weekly fuzzing failed" "$report"

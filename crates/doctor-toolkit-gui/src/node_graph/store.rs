@@ -2,7 +2,7 @@
 //! file), keyed by strings the caller chooses for its nodes.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use egui::{Color32, Pos2, Rect};
 use serde::{Deserialize, Serialize};
@@ -30,12 +30,28 @@ pub struct LayoutStore {
 }
 
 impl LayoutStore {
-    /// Reads a sidecar file; a missing or broken file is an empty store.
-    pub fn load(path: &Path) -> Self {
-        std::fs::read_to_string(path)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+    /// Reads a sidecar file. A missing or broken file is an empty store; a
+    /// broken one is put aside first (the path returned), so that the next
+    /// [`Self::save`] does not write over what is in it.
+    pub fn load(path: &Path) -> (Self, Option<PathBuf>) {
+        let broken = match std::fs::read(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Default::default(),
+            Ok(data) => match serde_json::from_slice(&data) {
+                Ok(store) => return (store, None),
+                Err(e) => std::io::Error::from(e),
+            },
+            Err(e) => e,
+        };
+        let aside = (0..)
+            .map(|n| match n {
+                0 => path.with_extension("json.broken"),
+                n => path.with_extension(format!("json.broken{n}")),
+            })
+            .find(|p| !p.exists())
+            .expect("some name is free");
+        eprintln!("{}: {broken}", path.display());
+        let moved = std::fs::rename(path, &aside).is_ok();
+        (Self::default(), moved.then_some(aside))
     }
 
     /// Writes the file (creating its directory).

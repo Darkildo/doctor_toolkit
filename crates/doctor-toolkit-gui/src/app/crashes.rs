@@ -97,10 +97,11 @@ impl BrowserApp {
                     if ui.button(tr("crashes.folder")).clicked() {
                         let dir = crash::dir(root);
                         if let Err(error) = super::shell::open_external(dir.as_os_str()) {
-                            self.status = trf(
+                            let error = trf(
                                 "status.cannot_open",
                                 &[("what", &dir.display()), ("error", &error)],
                             );
+                            self.notify(super::Level::Error, error);
                         }
                     }
                 });

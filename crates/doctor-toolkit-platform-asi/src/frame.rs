@@ -75,6 +75,12 @@ fn copy<F: Copy>(list: &Mutex<List<F>>) -> Vec<(F, *mut c_void)> {
 
 /// What stands in for the call of the game's tick at `0x0068BC15`.
 pub extern "C" fn tick_hook() {
+    // The poll of the devices has just run (0x0068BC12), and no message is
+    // on its way.
+    let _ = std::panic::catch_unwind(|| {
+        crate::input::settle();
+        crate::bus::settle();
+    });
     // SAFETY: the function the call called before (checked bytes), cdecl
     // without arguments.
     unsafe {
@@ -123,6 +129,7 @@ extern "C" fn on_lost(_: u32) {
 
 /// The game calls it after `Reset`.
 extern "C" fn on_reset(_: u32) {
+    crate::overlay::device_reset();
     device_event(abi::DEVICE_RESET);
 }
 

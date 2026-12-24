@@ -994,12 +994,15 @@ pub mod merge {
     /// The module's index buffer, of the `MANAGED` pool: made once when the
     /// hooks go in, it lives through resets of the device.
     static ARENA_BUFFER: AtomicUsize = AtomicUsize::new(0);
-    /// Index buffers locked for writing since their copy was taken.
+    /// Index buffers open for writing now.
+    static OPEN: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+    /// Index buffers written since their copy was taken.
     static WRITTEN: Mutex<Vec<usize>> = Mutex::new(Vec::new());
     static WRITTEN_ANY: AtomicBool = AtomicBool::new(false);
-    /// The vtable of index buffers and its own `Lock`.
+    /// The vtable of index buffers, its own `Lock` and `Unlock`.
     static INDEX_VTABLE: AtomicUsize = AtomicUsize::new(0);
     static INDEX_LOCK: AtomicUsize = AtomicUsize::new(0);
+    static INDEX_UNLOCK: AtomicUsize = AtomicUsize::new(0);
 
     #[derive(Clone, Copy)]
     struct Draw {
@@ -1458,8 +1461,8 @@ pub mod merge {
             }
         }
 
-        /// [`Merge::watch`] for an index buffer: its `Lock` also tells
-        /// which buffers were written.
+        /// [`Merge::watch`] for an index buffer: its `Lock` and `Unlock`
+        /// also tell which buffers were written.
         ///
         /// # Safety
         /// `buffer` must be null or a live index buffer.
@@ -1472,10 +1475,12 @@ pub mod merge {
                 let vtable = *(buffer as *const *mut usize);
                 if INDEX_VTABLE.load(Ordering::Relaxed) == 0 {
                     INDEX_LOCK.store(*vtable.add(11), Ordering::Relaxed);
+                    INDEX_UNLOCK.store(*vtable.add(12), Ordering::Relaxed);
                     INDEX_VTABLE.store(vtable as usize, Ordering::Relaxed);
                     self.watched.push(vtable as usize);
-                    patch_table(vtable.add(11), 1, |at| {
+                    patch_table(vtable.add(11), 2, |at| {
                         *at = lock_indices as *const () as usize;
+                        *at.add(1) = unlock_indices as *const () as usize;
                     });
                 } else {
                     // Another class of index buffers: its buffers are not
@@ -1526,9 +1531,10 @@ pub mod merge {
         }
     }
 
-    /// Stands in `IDirect3DIndexBuffer9::Lock`: a lock for writing makes
-    /// the module's copy of the buffer stale; the draws held back go
-    /// first.
+    /// Stands in `IDirect3DIndexBuffer9::Lock`: the draws held back go
+    /// first; a lock for writing makes the module's copy of the buffer
+    /// stale, but only at its `Unlock`: a copy taken before that would hold
+    /// the old indices for good.
     unsafe extern "system" fn lock_indices(
         buffer: Object,
         offset: u32,
@@ -1536,16 +1542,34 @@ pub mod merge {
         data: *mut *mut c_void,
         flags: u32,
     ) -> i32 {
-        if flags & D3DLOCK_READONLY == 0
-            && let Ok(mut written) = WRITTEN.lock()
-        {
-            written.push(buffer as usize);
-            WRITTEN_ANY.store(true, Ordering::Relaxed);
-        }
         let _ = state();
         // SAFETY: the buffer's own Lock.
         let lock: LockBuffer = unsafe { std::mem::transmute(INDEX_LOCK.load(Ordering::Relaxed)) };
-        lock(buffer, offset, size, data, flags)
+        let r = lock(buffer, offset, size, data, flags);
+        if r >= 0
+            && flags & D3DLOCK_READONLY == 0
+            && let Ok(mut open) = OPEN.lock()
+        {
+            open.push(buffer as usize);
+        }
+        r
+    }
+
+    /// Stands in `IDirect3DIndexBuffer9::Unlock`. The module itself comes
+    /// here too, with its state in use: only the lists are touched.
+    unsafe extern "system" fn unlock_indices(buffer: Object) -> i32 {
+        let was_open = OPEN.lock().is_ok_and(|mut open| {
+            let at = open.iter().position(|&b| b == buffer as usize);
+            at.map(|i| open.swap_remove(i)).is_some()
+        });
+        if was_open && let Ok(mut written) = WRITTEN.lock() {
+            written.push(buffer as usize);
+            WRITTEN_ANY.store(true, Ordering::Relaxed);
+        }
+        // SAFETY: the buffer's own Unlock.
+        let unlock: extern "system" fn(Object) -> i32 =
+            unsafe { std::mem::transmute(INDEX_UNLOCK.load(Ordering::Relaxed)) };
+        unlock(buffer)
     }
 
     /// Makes the module's index buffer, when the hooks go in: once, early
@@ -1585,6 +1609,91 @@ pub mod merge {
             }
             ARENA_BUFFER.store(arena as usize, Ordering::Relaxed);
             true
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        const WORDS: usize = 6;
+
+        /// An index buffer in memory.
+        #[repr(C)]
+        struct Buffer {
+            vtable: *const usize,
+            data: [u16; WORDS],
+        }
+
+        extern "system" fn own_lock(
+            buffer: Object,
+            _: u32,
+            _: u32,
+            data: *mut *mut c_void,
+            _: u32,
+        ) -> i32 {
+            // SAFETY: a `Buffer` of the test.
+            unsafe { *data = (&raw mut (*(buffer as *mut Buffer)).data).cast() };
+            0
+        }
+
+        extern "system" fn own_unlock(_: Object) -> i32 {
+            0
+        }
+
+        extern "system" fn describe(_: Object, desc: *mut u32) -> i32 {
+            for (i, v) in [D3DFMT_INDEX16, 7, 0, D3DPOOL_MANAGED, 2 * WORDS as u32]
+                .into_iter()
+                .enumerate()
+            {
+                // SAFETY: five words.
+                unsafe { *desc.add(i) = v };
+            }
+            0
+        }
+
+        #[test]
+        fn a_copy_taken_while_the_buffer_is_rewritten_does_not_stay() {
+            let mut vtable = [0usize; 14];
+            vtable[11] = own_lock as *const () as usize;
+            vtable[12] = own_unlock as *const () as usize;
+            vtable[13] = describe as *const () as usize;
+            let vtable = Box::leak(Box::new(vtable));
+            let mut buffer = Buffer {
+                vtable: vtable.as_ptr(),
+                data: [1; WORDS],
+            };
+            let object = &raw mut buffer as Object;
+            let at = object as usize;
+            let mut merge = Merge::new(1);
+            // SAFETY: the buffer above, through its own methods as the game
+            // calls them.
+            unsafe {
+                merge.watch_indices(object);
+                let lock: LockBuffer = std::mem::transmute(method(object, 11));
+                let unlock: extern "system" fn(Object) -> i32 =
+                    std::mem::transmute(method(object, 12));
+                assert_eq!(merge.copy(at), Some(&[1; WORDS][..]));
+                merge.written();
+                assert!(merge.copies.contains_key(&at), "reading is not writing");
+
+                let mut data = std::ptr::null_mut();
+                assert_eq!(lock(object, 0, 0, &mut data, 0), 0);
+                // Draws of the drawing thread between Lock and Unlock of
+                // another one: the indices are the old ones yet.
+                merge.written();
+                merge.copy(at);
+                *(data as *mut [u16; WORDS]) = [2; WORDS];
+                assert_eq!(unlock(object), 0);
+                merge.written();
+                assert_eq!(merge.copy(at), Some(&[2; WORDS][..]));
+
+                // A lock for reading only leaves the copy.
+                assert_eq!(lock(object, 0, 0, &mut data, D3DLOCK_READONLY), 0);
+                unlock(object);
+                merge.written();
+                assert!(merge.copies.contains_key(&at));
+            }
         }
     }
 }

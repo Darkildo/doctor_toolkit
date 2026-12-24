@@ -12,22 +12,28 @@
 //! ([`NewStream`]). A created stream has no original: its "original state" is
 //! that the file does not exist. Its entries in the tables of contents are
 //! added when it is written and removed when it is deleted.
+//!
+//! Streams, tables of contents and the files outside the streams
+//! ([`super::files`]) are written as one operation ([`Deployment::sync_all`])
+//! under the lock of the game files ([`super::GameLock`]): the record is read
+//! again under it, so what another program wrote or put back since is known.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use super::files::{FilePlan, FileSet, PreparedFile};
 use super::{
-    ApplyReport, Blob, Change, ChangeState, FileStamp, NewStream, ResourceKey, StreamAction,
-    StreamState, StreamStatus, read_json, write_json,
+    Added, ApplyReport, Blob, Change, ChangeState, FileStamp, GameLock, NewStream, ResourceKey,
+    StorageChoice, StreamAction, StreamState, StreamStatus, read_json, write_json,
 };
 use crate::container::ustream::{
     self, Insertion, Replacement, ResourceHeader, Storage, StreamLayout,
 };
 use crate::game::{GameInstance, GameWrite};
-use crate::toc::Toc;
+use crate::toc::{self, Toc};
 use crate::{Error, Result};
 
 /// `applied.json`: what one owner (a workspace or the mod manager) has
@@ -38,6 +44,28 @@ pub struct Deployment {
     /// Files outside the streams (overlay archive, movies), by relative path.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub files: BTreeMap<String, super::files::AppliedFile>,
+    /// How the resources in [`Self::streams`] were written, where that is not
+    /// the usual way. Absent in records written before 1.4.2.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub recipes: BTreeMap<ResourceKey, Recipe>,
+}
+
+/// What besides its data decides how a resource is written into its stream.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recipe {
+    #[serde(default, skip_serializing_if = "StorageChoice::is_keep")]
+    pub storage: StorageChoice,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<Added>,
+}
+
+impl Recipe {
+    fn of(change: &Change) -> Self {
+        Self {
+            storage: change.storage,
+            added: change.added.clone(),
+        }
+    }
 }
 
 /// A stream the owner has rewritten or created.
@@ -214,7 +242,7 @@ impl Deployment {
             return Ok(StreamState::ChangedExternally);
         }
         let backup = game.backup_path(file);
-        if backup.is_file() && !FileStamp::of_file(&backup)?.matches_file(&file.path)? {
+        if backup.is_file() && !FileStamp::same_files(&backup, &file.path)? {
             // Changed by a direct write, by another owner, or by another tool.
             return Ok(StreamState::ChangedExternally);
         }
@@ -222,8 +250,9 @@ impl Deployment {
     }
 
     /// Whether the game file of a stream has exactly the changes `desired`.
+    /// The tables of contents are not looked at; [`Self::status`] does.
     pub fn is_up_to_date(&self, name: &str, state: StreamState, desired: &[&Change]) -> bool {
-        self.up_to_date(name, state, desired, None)
+        self.up_to_date(name, state, desired, None, &TocView::default())
     }
 
     fn up_to_date(
@@ -232,27 +261,44 @@ impl Deployment {
         state: StreamState,
         desired: &[&Change],
         wanted_new: Option<&NewStream>,
+        tocs: &TocView,
     ) -> bool {
+        let record = self.streams.get(name);
+        let nothing_wanted = desired.is_empty() && wanted_new.is_none();
         match state {
-            StreamState::Original => desired.is_empty() && wanted_new.is_none(),
+            // Put back by a write that did not finish: the tables of
+            // contents may still have the size of the changed stream.
+            StreamState::Original => {
+                nothing_wanted && record.is_none_or(|record| record.in_flight.is_none())
+            }
             // A write that did not finish: the record cannot tell what the
             // file holds, and the tables of contents may not match it.
-            StreamState::Applied => self.streams.get(name).is_some_and(|record| {
+            StreamState::Applied => record.is_some_and(|record| {
                 record.in_flight.is_none()
                     && record.resources.len() == desired.len()
-                    && desired
-                        .iter()
-                        .all(|c| record.resources.get(&c.key) == Some(&c.payload.sha256))
+                    && desired.iter().all(|c| self.has_written(record, c))
                     && record.new_stream.as_ref() == wanted_new
+                    && tocs.match_record(name, record)
             }),
+            // With a record it is a stream this owner has to put back.
             StreamState::ChangedExternally | StreamState::Missing => {
-                desired.is_empty() && wanted_new.is_none()
+                nothing_wanted && record.is_none()
             }
         }
     }
 
+    /// Whether the file of `record` was written with `change` as it is now.
+    /// A record of an older version does not tell how an added resource was
+    /// written: its stream is written once more.
+    fn has_written(&self, record: &AppliedStream, change: &Change) -> bool {
+        let usual = Recipe::default();
+        record.resources.get(&change.key) == Some(&change.payload.sha256)
+            && *self.recipes.get(&change.key).unwrap_or(&usual) == Recipe::of(change)
+    }
+
     /// Streams whose game file is, right now, as this record wrote it with
-    /// changes in it: the streams this owner holds in the game.
+    /// changes in it, and the files outside the streams it has not put back:
+    /// what this owner holds in the game.
     pub fn held_streams(&self, game: &GameInstance) -> Result<Vec<String>> {
         let mut held = Vec::new();
         for (name, record) in &self.streams {
@@ -263,8 +309,11 @@ impl Deployment {
                 held.push(name.clone());
             }
         }
-        // Files outside the streams (overlay archive, movies) are held while recorded.
-        held.extend(self.files.keys().cloned());
+        for (rel, record) in &self.files {
+            if super::files::is_held(game.root(), rel, record)? {
+                held.push(rel.clone());
+            }
+        }
         Ok(held)
     }
 
@@ -289,6 +338,7 @@ impl Deployment {
             .chain(self.streams.keys())
             .chain(new_streams.keys())
             .collect();
+        let tocs = TocView::for_records(game, self);
         let mut status = DeployStatus::default();
         for name in names {
             let wanted_new = new_streams.get(name);
@@ -297,8 +347,8 @@ impl Deployment {
             let record = self.streams.get(name);
             for change in wanted {
                 let applied = state == StreamState::Applied
-                    && record.and_then(|r| r.resources.get(&change.key))
-                        == Some(&change.payload.sha256);
+                    && record
+                        .is_some_and(|r| self.has_written(r, change) && tocs.match_record(name, r));
                 let change_state = match state {
                     _ if applied => ChangeState::Applied,
                     StreamState::ChangedExternally => ChangeState::Conflict,
@@ -320,7 +370,7 @@ impl Deployment {
             status.streams.push(StreamStatus {
                 stream: name.clone(),
                 state,
-                up_to_date: self.up_to_date(name, state, wanted, wanted_new),
+                up_to_date: self.up_to_date(name, state, wanted, wanted_new, &tocs),
             });
         }
         Ok(status)
@@ -403,6 +453,43 @@ impl Deployment {
         payload: impl Fn(&Change) -> Result<Vec<u8>>,
         progress: &mut dyn FnMut(SyncProgress<'_>),
     ) -> Result<ApplyReport> {
+        self.sync_all(
+            record_path,
+            game,
+            names,
+            force,
+            new_streams,
+            desired,
+            payload,
+            None,
+            progress,
+        )
+    }
+
+    /// Like [`Self::sync_with_progress`], with the files outside the streams
+    /// in the same operation: `files` is the complete set this owner wants
+    /// ([`FileSet`]); with `None` they are left alone. Every check, of the
+    /// streams and of the files, is made before the first file is written,
+    /// and a failure puts all of them back.
+    ///
+    /// The record is read from `record_path` anew: what another program
+    /// wrote or put back since this value was loaded counts, not the value.
+    #[allow(clippy::too_many_arguments)]
+    pub fn sync_all(
+        &mut self,
+        record_path: &Path,
+        game: &GameInstance,
+        names: &BTreeSet<String>,
+        force: bool,
+        new_streams: &BTreeMap<String, NewStream>,
+        desired: impl Fn(&str) -> Vec<Change>,
+        payload: impl Fn(&Change) -> Result<Vec<u8>>,
+        files: Option<FileSet<'_>>,
+        progress: &mut dyn FnMut(SyncProgress<'_>),
+    ) -> Result<ApplyReport> {
+        let _lock = GameLock::acquire(game.root())?;
+        *self = Self::load(record_path)?;
+        let tocs = TocView::for_records(game, self);
         let mut plan = Vec::new();
         let mut conflicts = Vec::new();
         for name in names {
@@ -410,15 +497,20 @@ impl Deployment {
             let state = self.state_of(game, name, wanted_new)?;
             let wanted = desired(name);
             let refs: Vec<&Change> = wanted.iter().collect();
-            if self.up_to_date(name, state, &refs, wanted_new) {
-                if state == StreamState::Original && self.streams.contains_key(name) {
-                    // Restored by other means (e.g. `restore`): forget the record.
+            let nothing_wanted = wanted.is_empty() && wanted_new.is_none();
+            if state == StreamState::Original && nothing_wanted {
+                if self.streams.contains_key(name) {
+                    // Restored by other means, or by a write that did not
+                    // finish: only the tables of contents may be left.
                     plan.push((name.clone(), state, wanted, false));
                 }
                 continue;
             }
+            if self.up_to_date(name, state, &refs, wanted_new, &tocs) {
+                continue;
+            }
             match state {
-                StreamState::Missing => {
+                StreamState::Missing if !nothing_wanted => {
                     return Err(Error::InvalidArgument(format!(
                         "stream {name} is not in the game"
                     )));
@@ -428,15 +520,26 @@ impl Deployment {
             }
             plan.push((name.clone(), state, wanted, true));
         }
+        let mut file_plan = match &files {
+            Some(set) => Some(FilePlan::new(game.root(), self, set, force)?),
+            None => None,
+        };
+        if let Some(files) = &mut file_plan {
+            conflicts.append(&mut files.conflicts);
+        }
         if !conflicts.is_empty() {
             return Err(Error::mod_error(format!(
-                "changed by another program: {}; apply with force to overwrite (the other \
-                 program's changes to these files are lost)",
-                conflicts.join(", ")
+                "changed by another program: {}. Nothing is written. Repeat with force to \
+                 overwrite (the files as they are now are kept in {}), or put back the game's \
+                 originals with Restore originals",
+                conflicts.join(", "),
+                crate::game::SET_ASIDE_DIR
             )));
         }
         // Tables of contents that list a created stream, before or after.
         let mut stream_tocs: BTreeSet<String> = BTreeSet::new();
+        // Created streams this owner has had in them.
+        let mut own_entries: BTreeSet<String> = BTreeSet::new();
         for (name, _, _, _) in &plan {
             for stream in [
                 new_streams.get(name),
@@ -446,22 +549,54 @@ impl Deployment {
             .flatten()
             {
                 stream_tocs.extend(stream.tocs.iter().map(|t| t.to_ascii_lowercase()));
+                own_entries.insert(stream.toc_name());
             }
         }
+        own_entries.extend(
+            self.streams
+                .values()
+                .filter_map(|r| Some(r.new_stream.as_ref()?.toc_name())),
+        );
         // Putting originals back only: a table of contents or an original
         // that cannot be read must not stop it.
-        let restoring = new_streams.is_empty() && plan.iter().all(|(_, _, w, _)| w.is_empty());
+        let restoring = new_streams.is_empty()
+            && plan.iter().all(|(_, _, w, _)| w.is_empty())
+            && !file_plan.as_ref().is_some_and(FilePlan::writes_changes);
+        if !restoring {
+            // Again under the lock: the other owner may have written since
+            // the caller looked.
+            if same_place(
+                record_path,
+                &crate::mods::manager::applied_path(game.root()),
+            ) {
+                crate::mods::ensure_workspace_not_in_game(game)?;
+            } else {
+                crate::mods::ensure_mods_not_in_game(game)?;
+            }
+        }
+        game.sweep_leftovers();
         let mut report = ApplyReport::default();
         let total = plan.iter().filter(|(_, _, _, write)| *write).count();
         let mut done = 0;
         // Everything that can fail happens before the first game file
         // changes: each new file is built and staged next to its target.
-        let mut write = game.begin_write();
+        let mut write = game.begin_write()?;
         let mut prepared = Vec::with_capacity(plan.len());
         let mut sizes: Vec<(String, u64)> = Vec::new();
+        let mut recipes = self.recipes.clone();
         for (name, state, wanted, write_it) in plan {
+            recipes.retain(|key, _| key.stream != name);
+            recipes.extend(
+                wanted
+                    .iter()
+                    .map(|c| (c.key.clone(), Recipe::of(c)))
+                    .filter(|(_, recipe)| *recipe != Recipe::default()),
+            );
+            let created = self.created(&name, new_streams.get(&name)).cloned();
             if !write_it {
-                // Restored by other means (e.g. `restore`): forget the record.
+                if created.is_none() {
+                    self.original_size(game, &name, &mut sizes, &mut report);
+                }
                 prepared.push(Prepared::forget(name));
                 continue;
             }
@@ -471,8 +606,7 @@ impl Deployment {
                 stream: &name,
             });
             done += 1;
-            let created = self.created(&name, new_streams.get(&name)).cloned();
-            prepared.push(match created {
+            let step = match created {
                 Some(stream) => self.prepare_new_stream(
                     game,
                     &stream,
@@ -481,6 +615,9 @@ impl Deployment {
                     &payload,
                     &mut write,
                 )?,
+                None if state == StreamState::Missing => {
+                    self.prepare_missing(game, &name, &mut write, &mut sizes, &mut report)?
+                }
                 None => self.prepare_stream(
                     game,
                     &name,
@@ -492,7 +629,15 @@ impl Deployment {
                     &mut sizes,
                     &mut report,
                 )?,
-            });
+            };
+            if state == StreamState::ChangedExternally {
+                let rel_path = &step.path;
+                let place = write.keep_aside(rel_path);
+                report.warnings.push(format!(
+                    "the {rel_path} found in the game is kept as {place}"
+                ));
+            }
+            prepared.push(step);
         }
         // The records once everything is written: the entries of created
         // streams in the tables of contents come from them.
@@ -506,12 +651,18 @@ impl Deployment {
         prepare_tocs(
             game,
             &sizes,
-            &stream_tocs,
+            (&stream_tocs, &own_entries),
             &after,
             restoring,
             &mut write,
             &mut report,
         )?;
+        let prepared_files = match (file_plan, &files) {
+            (Some(plan), Some(set)) => {
+                plan.stage(game.root(), self, set, &mut write, &mut report)?
+            }
+            _ => Vec::new(),
+        };
 
         // Note the files about to be written, so an interruption is recognised.
         let before = self.clone();
@@ -519,6 +670,11 @@ impl Deployment {
             for p in &prepared {
                 if let Some(record) = &p.in_flight {
                     self.streams.insert(p.name.clone(), record.clone());
+                }
+            }
+            for p in &prepared_files {
+                if let Some(record) = &p.in_flight {
+                    self.files.insert(p.rel.clone(), record.clone());
                 }
             }
             if let Err(error) = self.save(record_path) {
@@ -529,11 +685,18 @@ impl Deployment {
         let written = match write.commit() {
             Ok(written) => written,
             Err(failure) => {
-                if failure.unchanged {
-                    *self = before;
-                    self.save(record_path)?;
+                if !failure.unchanged {
+                    return Err(failure.error);
                 }
-                return Err(failure.error);
+                *self = before;
+                return Err(match self.save(record_path) {
+                    Ok(()) => failure.error,
+                    // Harmless: the files are what they were before.
+                    Err(again) => Error::mod_error(format!(
+                        "{}; the record of the game files is not written either: {again}",
+                        failure.error
+                    )),
+                });
             }
         };
         for p in prepared {
@@ -550,8 +713,24 @@ impl Deployment {
                 report.streams.push((p.name, action));
             }
         }
+        self.recipes = recipes;
+        for PreparedFile {
+            rel, after, action, ..
+        } in prepared_files
+        {
+            match after {
+                Some(mut record) => {
+                    record.written = record.written.placed_at(&game.root().join(&rel));
+                    self.files.insert(rel.clone(), record);
+                }
+                None => {
+                    self.files.remove(&rel);
+                }
+            }
+            report.streams.push((rel, action));
+        }
         self.save(record_path)?;
-        report.written.extend(written.written);
+        report.written.splice(0..0, written.written);
         report.backed_up.extend(written.backed_up);
         progress(SyncProgress {
             done: total,
@@ -559,6 +738,63 @@ impl Deployment {
             stream: "",
         });
         Ok(report)
+    }
+
+    /// Adds the data size of the stream `name`, whose file is the original,
+    /// to `sizes`. A file that cannot be read is told in the report.
+    fn original_size(
+        &self,
+        game: &GameInstance,
+        name: &str,
+        sizes: &mut Vec<(String, u64)>,
+        report: &mut ApplyReport,
+    ) {
+        let Some(file) = game.find_stream(name).map(|i| &game.streams()[i]) else {
+            return;
+        };
+        match crate::game::StreamFile::open(&file.path) {
+            Ok(stream) => sizes.push((file.stream_name(), stream.layout().total_data_size())),
+            Err(error) => report.warnings.push(format!(
+                "{}: {error}; its size in the tables of contents is left as it is",
+                file.rel_path
+            )),
+        }
+    }
+
+    /// Puts back a stream of the record whose file is gone, when there is a
+    /// backup; else only forgets it.
+    fn prepare_missing(
+        &self,
+        game: &GameInstance,
+        name: &str,
+        write: &mut GameWrite<'_>,
+        sizes: &mut Vec<(String, u64)>,
+        report: &mut ApplyReport,
+    ) -> Result<Prepared> {
+        let path = self
+            .streams
+            .get(name)
+            .map(|r| r.path.clone())
+            .unwrap_or_default();
+        let backup = game.root().join(crate::game::BACKUP_DIR).join(&path);
+        if !backup.is_file() {
+            report.warnings.push(format!(
+                "{path} is not in the game and has no backup: verify the game files with the \
+                 store (Steam: Verify integrity of game files)"
+            ));
+            return Ok(Prepared::forget(name.to_owned()));
+        }
+        write.put_back(&path)?;
+        if let Ok(stream) = crate::game::StreamFile::open(&backup) {
+            sizes.push((name.to_owned(), stream.layout().total_data_size()));
+        }
+        Ok(Prepared {
+            name: name.to_owned(),
+            path,
+            in_flight: None,
+            after: None,
+            action: Some(StreamAction::Restored),
+        })
     }
 
     /// Builds the new file of stream `name` from its original with the
@@ -587,7 +823,9 @@ impl Deployment {
             _ if backup.is_file() => backup,
             _ => {
                 return Err(Error::InvalidArgument(format!(
-                    "no backup of the original {}; cannot rebuild it",
+                    "no backup of the original {}; cannot rebuild it. Nothing is written over \
+                     it. Verify the game files with the store (Steam: Verify integrity of \
+                     game files), then try again",
                     file.rel_path
                 )));
             }
@@ -752,6 +990,7 @@ impl Deployment {
         });
         Ok(Prepared {
             name: name.to_owned(),
+            path: file.rel_path.clone(),
             in_flight: Some(in_flight),
             after,
             action: Some(action),
@@ -776,9 +1015,16 @@ impl Deployment {
             if fs::symlink_metadata(&path).is_ok() {
                 write.delete(&rel_path)?;
             }
+            // Until the tables of contents are written too, the record says
+            // that the file is going away.
+            let in_flight = self.streams.get(&name).cloned().map(|mut record| {
+                record.in_flight = Some(FileStamp::of_data(&[]));
+                record
+            });
             return Ok(Prepared {
                 name,
-                in_flight: None,
+                path: rel_path,
+                in_flight,
                 after: None,
                 action: Some(StreamAction::Restored),
             });
@@ -827,7 +1073,7 @@ impl Deployment {
             new_stream: Some(stream.clone()),
         };
         let after = AppliedStream {
-            path: rel_path,
+            path: rel_path.clone(),
             original: empty,
             written: target_stamp,
             in_flight: None,
@@ -840,44 +1086,147 @@ impl Deployment {
         };
         Ok(Prepared {
             name,
+            path: rel_path,
             in_flight: Some(in_flight),
             after: Some(after),
             action: Some(StreamAction::Rebuilt(wanted.len())),
         })
     }
 
-    /// Streams whose last write did not finish: the record still notes a
-    /// file about to be written, and the game file is neither the original
-    /// nor the file written before. The tables of contents may not match
-    /// such a stream; [`Self::sync`] without changes (putting the originals
-    /// back) mends it from the backups.
+    /// Streams, and files outside the streams (by relative path), whose last
+    /// write did not finish: the record still notes a file about to be
+    /// written, and the game file is neither the original nor the file
+    /// written before, or it is but the tables of contents do not match it;
+    /// or the archives stopped half-way between their names.
+    /// [`Self::sync_all`] without changes (putting the originals back) mends
+    /// it.
     pub fn interrupted(&self, game: &GameInstance) -> Result<Vec<String>> {
         let mut out = Vec::new();
+        let mut tocs = None;
         for (name, record) in &self.streams {
-            if record.in_flight.is_none() {
+            let Some(in_flight) = &record.in_flight else {
                 continue;
-            }
+            };
             let path = game.root().join(&record.path);
             if !path.exists() {
-                // A created stream not created yet is as before; a game
-                // stream that is gone is not.
-                if record.new_stream.is_none() {
+                // A created stream not created yet is as before; one just
+                // deleted is still in the tables of contents, and a game
+                // stream that is gone is not as before.
+                if record.new_stream.is_none() || in_flight.size == 0 {
                     out.push(name.clone());
                 }
                 continue;
             }
-            if record.original.matches_file(&path)? || record.written.matches_file(&path)? {
+            if record.written.matches_file(&path)?
+                && !record.original.same_contents(&record.written)
+            {
+                continue;
+            }
+            if record.original.matches_file(&path)? {
+                let tocs = tocs.get_or_insert_with(|| TocView::for_records(game, self));
+                let listed = crate::game::StreamFile::open(&path)
+                    .is_ok_and(|s| !tocs.match_size(name, s.layout().total_data_size()));
+                if listed {
+                    out.push(name.clone());
+                }
                 continue;
             }
             out.push(name.clone());
         }
+        for (rel, record) in &self.files {
+            if super::files::is_interrupted(game.root(), rel, record)? {
+                out.push(rel.clone());
+            }
+        }
         Ok(out)
+    }
+}
+
+/// Whether two paths of files, there or not, are the same file.
+fn same_place(a: &Path, b: &Path) -> bool {
+    let place = |path: &Path| {
+        let dir = path.parent().and_then(|dir| fs::canonicalize(dir).ok());
+        dir.map(|dir| dir.join(path.file_name().unwrap_or_default()))
+    };
+    a == b || place(a).is_some_and(|a| Some(a) == place(b))
+}
+
+/// The streams the tables of contents of a game list, with their data sizes.
+#[derive(Default)]
+struct TocView {
+    /// By normalised stream name: (lower-case path of the table, data size).
+    listed: HashMap<Vec<u8>, Vec<(String, u32)>>,
+    /// Tables that cannot be read: nothing is said about them.
+    unread: BTreeSet<String>,
+    /// Whether the tables were read at all.
+    read: bool,
+}
+
+impl TocView {
+    /// Reads the tables, when `records` has a stream to compare with them.
+    fn for_records(game: &GameInstance, records: &Deployment) -> Self {
+        let mut view = Self::default();
+        if records.streams.is_empty() {
+            return view;
+        }
+        view.read = true;
+        for file in game.tocs() {
+            let rel = file.rel_path.to_ascii_lowercase();
+            let table = fs::read(&file.path)
+                .ok()
+                .and_then(|bytes| Toc::parse(&bytes).ok());
+            let Some(table) = table else {
+                view.unread.insert(rel);
+                continue;
+            };
+            for (index, entry) in table.files.iter().enumerate() {
+                view.listed
+                    .entry(toc::normalize_name(&table.file_name(index).name))
+                    .or_default()
+                    .push((rel.clone(), entry.data_size));
+            }
+        }
+        view
+    }
+
+    fn entries(&self, name: &str) -> &[(String, u32)] {
+        self.listed
+            .get(&toc::normalize_name(name.as_bytes()))
+            .map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether every table that lists stream `name` has the data size `size`.
+    fn match_size(&self, name: &str, size: u64) -> bool {
+        self.entries(name)
+            .iter()
+            .all(|(_, listed)| u64::from(*listed) == size)
+    }
+
+    /// Whether the tables list the stream of `record` as it was written: a
+    /// created stream in each of its tables, every stream with its size.
+    fn match_record(&self, name: &str, record: &AppliedStream) -> bool {
+        if !self.read {
+            return true;
+        }
+        let toc_name = record.new_stream.as_ref().map(NewStream::toc_name);
+        let name = toc_name.as_deref().unwrap_or(name);
+        let entries = self.entries(name);
+        let everywhere = record.new_stream.iter().flat_map(|s| &s.tocs).all(|toc| {
+            let toc = toc.to_ascii_lowercase();
+            self.unread.contains(&toc) || entries.iter().any(|(rel, _)| *rel == toc)
+        });
+        everywhere
+            && record
+                .data_size
+                .is_none_or(|size| self.match_size(name, size))
     }
 }
 
 /// One stream of [`Deployment::sync_with_progress`], staged.
 struct Prepared {
     name: String,
+    /// The file, relative to the game directory.
+    path: String,
     /// The record while the write is under way; `None` keeps the current one.
     in_flight: Option<AppliedStream>,
     /// The record afterwards; `None` forgets the stream.
@@ -891,6 +1240,7 @@ impl Prepared {
     fn forget(name: String) -> Self {
         Self {
             name,
+            path: String::new(),
             in_flight: None,
             after: None,
             action: None,
@@ -900,20 +1250,23 @@ impl Prepared {
 
 /// Stages the tables of contents that change: the data size of every stream
 /// in `sizes` (by stream name), and, for the tables `stream_tocs` (lower-case
-/// relative paths), the entries of created streams.
+/// relative paths), the entries of created streams (`own_entries`: the names
+/// of all this owner creates, before or after).
 ///
 /// A table in `stream_tocs` is rebuilt from its original (the backup, or the
 /// file when there is none) with the current data size of every stream it
 /// lists, plus an entry for every created stream in `records` that names it.
 /// Without created streams a table returns to its original structure, byte
-/// for byte when the sizes are the original ones.
+/// for byte when the sizes are the original ones. A table another program
+/// has added entries to since keeps them: it is rebuilt from itself without
+/// the entries of this owner.
 ///
 /// When `restoring`, a table that cannot be read is left as it is, with a
 /// warning: putting the originals back must not depend on it.
 fn prepare_tocs(
     game: &GameInstance,
     sizes: &[(String, u64)],
-    stream_tocs: &BTreeSet<String>,
+    (stream_tocs, own_entries): (&BTreeSet<String>, &BTreeSet<String>),
     records: &BTreeMap<String, AppliedStream>,
     restoring: bool,
     write: &mut GameWrite<'_>,
@@ -966,6 +1319,11 @@ fn prepare_tocs(
                 Err(error) => return Err(error),
             };
             if let Some(mut original) = original {
+                let own: Vec<&str> = own_entries.iter().map(String::as_str).collect();
+                let others = table.without_files(&own);
+                if !others.same_streams(&original) {
+                    original = others;
+                }
                 // Keep the sizes written since, by anyone.
                 for index in 0..original.files.len() {
                     let name = original.file_name(index).name_lossy();

@@ -2,9 +2,9 @@
 //! the resources stored as deltas of format 6.
 #![no_main]
 
+use doctor_toolkit::mods::version::{Condition, parse_version};
 use doctor_toolkit::mods::{DELTA_VERSION, ModManifest};
 use doctor_toolkit::resource::delta;
-use doctor_toolkit::mods::version::{Condition, parse_version};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

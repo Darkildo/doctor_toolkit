@@ -673,3 +673,103 @@ fn the_mock_has_every_function_of_the_game() {
         assert!(sim.has_table_field("GroupManager", method), "{method}");
     }
 }
+
+/// The game has no timers with names over 63 characters: On start and Delay of
+/// such a script would silently never run.
+#[test]
+fn a_script_name_too_long_for_its_timers_is_an_error() {
+    let graph = |name: &str| {
+        let mut g = ScriptGraph::new(name);
+        let start = g.add(node("event.load"));
+        let delay = g.add(node("flow.delay").input("seconds", 0.5));
+        let send = g.add(node("action.send_message").input("message", "x"));
+        g.connect((start, "then"), (delay, "exec"));
+        g.connect((delay, "then"), (send, "exec"));
+        g
+    };
+    // dts_<53>_start is 63 characters.
+    let mut sim = run(&graph(&"a".repeat(53)));
+    sim.advance(1.0).unwrap();
+    assert_eq!(sim.sent(), ["x"]);
+    let c = compile(&graph(&"a".repeat(54)));
+    let e = c.errors().next().expect("an error");
+    assert!(e.message.contains("1 character(s) too long"), "{e}");
+    assert!(c.chunk.is_none());
+    // Without timers the name does not matter.
+    let mut g = ScriptGraph::new("a".repeat(80).as_str());
+    let ev = g.add(node("event.message").param("message", "x"));
+    let send = g.add(node("action.send_message").input("message", "y"));
+    g.connect((ev, "then"), (send, "exec"));
+    assert!(!compile(&g).has_errors());
+}
+
+#[test]
+fn a_line_break_in_a_message_name_is_not_code() {
+    let mut g = ScriptGraph::new("inject");
+    let ev = g.add(node("event.message").param("message", "door\nSendMessage(\"injected\")"));
+    let send = g.add(node("action.send_message").input("message", "ok"));
+    g.connect((ev, "then"), (send, "exec"));
+    let c = compile(&g);
+    assert_eq!(c.errors().next().and_then(|e| e.node), Some(ev));
+    assert!(
+        !c.source.lines().any(|l| l.starts_with("SendMessage")),
+        "{}",
+        c.source
+    );
+}
+
+#[test]
+fn shared_values_and_long_chains_stay_small() {
+    // r = r + r, 30 times: a doubling text would have 2^30 terms.
+    let mut g = ScriptGraph::new("doubling");
+    let ev = g.add(node("event.message").param("message", "go"));
+    let mut last = g.add(node("math.add").input("a", 1).input("b", 0));
+    for _ in 0..30 {
+        let next = g.add(node("math.add"));
+        g.connect((last, "result"), (next, "a"));
+        g.connect((last, "result"), (next, "b"));
+        last = next;
+    }
+    let send = g.add(node("action.send_message"));
+    g.connect((ev, "then"), (send, "exec"));
+    g.connect((last, "result"), (send, "message"));
+    let c = compile(&g);
+    assert!(c.source.len() < 20_000, "{}", c.source.len());
+    let mut sim = run(&g);
+    sim.send("go").unwrap();
+    assert_eq!(sim.sent(), [format!("{}", 1u64 << 30)]);
+
+    // Actions one after another take no stack.
+    let mut g = ScriptGraph::new("chain");
+    let ev = g.add(node("event.message").param("message", "go"));
+    let mut last = ev;
+    for _ in 0..3000 {
+        let next = g.add(node("action.send_message").input("message", "x"));
+        g.connect((last, "then"), (next, "exec"));
+        last = next;
+    }
+    let mut sim = run(&g);
+    sim.send("go").unwrap();
+    assert_eq!(sim.sent().len(), 3000);
+
+    // Nesting is limited with an error at the node.
+    let mut g = ScriptGraph::new("nested");
+    let ev = g.add(node("event.message").param("message", "go"));
+    let mut last = (ev, "then");
+    for _ in 0..1000 {
+        let next = g.add(node("flow.branch").input("condition", true));
+        g.connect(last, (next, "exec"));
+        last = (next, "true");
+    }
+    assert!(compile(&g).errors().any(|e| e.message.contains("branches")));
+}
+
+#[test]
+fn relays_in_a_circle_stop_with_an_error() {
+    let mut sim = Sim::new();
+    let relays = [("a", "b"), ("b", "a"), ("c", "d")];
+    sim.state.borrow_mut().relays = relays.map(|(a, b)| (a.to_owned(), b.to_owned())).to_vec();
+    sim.send("c").unwrap();
+    let e = sim.send("a").unwrap_err().to_string();
+    assert!(e.contains("circle"), "{e}");
+}

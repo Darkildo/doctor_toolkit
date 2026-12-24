@@ -140,6 +140,20 @@ impl SimGroupPatch {
                 ));
                 continue;
             };
+            // The GUID is made of the project, the group and the name: an
+            // object that has it is this one, taken into the source with the
+            // workspace's version of the group. A second one is not made.
+            let own = super::guid::derived(scope, &new.name, |_| false);
+            if let Some(object) = group.objects.iter().position(|o| o.guid == own) {
+                report.warnings.push(format!(
+                    "{at}: the object is in the source file already; the patch changes it and \
+                     adds no second one"
+                ));
+                if apply_change(group, object, &new.change).map_err(|e| super::at(&at, e))? {
+                    report.changed += 1;
+                }
+                continue;
+            }
             let taken = |g: &Guid| group.objects.iter().any(|o| o.guid == *g);
             let guid = super::guid::derived(scope, &new.name, taken);
             let object = group.duplicate_object(template, guid)?;
@@ -185,9 +199,7 @@ fn apply_change(group: &mut SimGroup, object: usize, change: &Change) -> Result<
         changed |= set_attribute(group, object, target, text)?;
     }
     if change.position.is_some() || change.rotation.is_some() || change.scale.is_some() {
-        let current = group
-            .transform(&group.objects[object])
-            .ok_or_else(|| Error::InvalidArgument("the object has no transform".into()))?;
+        let current = group.placement(object)?;
         let mut m = current;
         if change.rotation.is_some() || change.scale.is_some() {
             let mut t = Transform::from_matrix(&current);
