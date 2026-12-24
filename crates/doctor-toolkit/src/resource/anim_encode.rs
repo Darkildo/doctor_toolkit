@@ -307,8 +307,28 @@ fn segments(v: &[f32], tol: f32) -> Vec<Piece> {
     out
 }
 
+/// Writes the byte length of a segmented channel that starts at `start`
+/// (layout 4 has 16 bits for it).
+fn put_length(out: &mut [u8], start: usize) -> Result<()> {
+    let len = u16::try_from(out.len() - start).map_err(|_| {
+        Error::InvalidArgument(format!(
+            "a bone needs {} bytes for one value of its movement, a clip holds 65535: split the \
+             animation, or allow larger errors",
+            out.len() - start
+        ))
+    })?;
+    out[start + 2..start + 4].copy_from_slice(&len.to_le_bytes());
+    Ok(())
+}
+
 /// Encodes one channel into `out`.
-fn encode_channel(v: &[f32], tol: f32, layout: u32, out: &mut Vec<u8>, codecs: &mut [usize; 16]) {
+fn encode_channel(
+    v: &[f32],
+    tol: f32,
+    layout: u32,
+    out: &mut Vec<u8>,
+    codecs: &mut [usize; 16],
+) -> Result<()> {
     let whole = simple_piece(v, tol, true);
     let n = v.len();
     let mut best_pieces = None;
@@ -339,15 +359,20 @@ fn encode_channel(v: &[f32], tol: f32, layout: u32, out: &mut Vec<u8>, codecs: &
                 out.extend_from_slice(&p.bytes);
             }
             if layout == 4 {
-                let len = (out.len() - start).min(0xFFFF) as u16;
-                out[start + 2..start + 4].copy_from_slice(&len.to_le_bytes());
+                put_length(out, start)?;
             }
         }
     }
+    Ok(())
 }
 
 /// Encodes the sign of `w` (0 positive, 1 negative) for every frame.
-fn encode_signs(neg: &[bool], layout: u32, out: &mut Vec<u8>, codecs: &mut [usize; 16]) {
+fn encode_signs(
+    neg: &[bool],
+    layout: u32,
+    out: &mut Vec<u8>,
+    codecs: &mut [usize; 16],
+) -> Result<()> {
     let n = neg.len();
     if n < 4096 && neg.iter().any(|&x| x) && !neg.iter().all(|&x| x) {
         codecs[0xE] += 1;
@@ -357,7 +382,7 @@ fn encode_signs(neg: &[bool], layout: u32, out: &mut Vec<u8>, codecs: &mut [usiz
             bits[i / 8] |= 1 << (i % 8);
         }
         out.extend_from_slice(&bits);
-        return;
+        return Ok(());
     }
     // Long clips: the bits of each segment.
     let v: Vec<f32> = neg.iter().map(|&x| x as u8 as f32).collect();
@@ -390,15 +415,15 @@ fn encode_signs(neg: &[bool], layout: u32, out: &mut Vec<u8>, codecs: &mut [usiz
             out.extend_from_slice(&p.bytes);
         }
         if layout == 4 {
-            let len = (out.len() - start).min(0xFFFF) as u16;
-            out[start + 2..start + 4].copy_from_slice(&len.to_le_bytes());
+            put_length(out, start)?;
         }
-        return;
+        return Ok(());
     }
     let p = simple_piece(&v, 0.0, false);
     codecs[p.codec as usize] += 1;
     put_header(out, p.codec, p.n);
     out.extend_from_slice(&p.bytes);
+    Ok(())
 }
 
 /// Rotations of a track made unit length and continuous: each frame takes
@@ -531,11 +556,11 @@ pub fn encode_clip(
             let mut codecs = [0usize; 16];
             for c in 0..3 {
                 let v: Vec<f32> = rotations.iter().map(|q| q[c]).collect();
-                encode_channel(&v, rot_tol, layout, &mut bone, &mut codecs);
+                encode_channel(&v, rot_tol, layout, &mut bone, &mut codecs)?;
             }
             if stored_w {
                 let v: Vec<f32> = rotations.iter().map(|q| q[3]).collect();
-                encode_channel(&v, rot_tol, layout, &mut bone, &mut codecs);
+                encode_channel(&v, rot_tol, layout, &mut bone, &mut codecs)?;
             } else {
                 // The bit is 1 for a negative `w` in scheme 4, for a positive one in
                 // scheme 1.
@@ -543,11 +568,11 @@ pub fn encode_clip(
                     .iter()
                     .map(|q| (q[3] < 0.0) != (layout == 1))
                     .collect();
-                encode_signs(&neg, layout, &mut bone, &mut codecs);
+                encode_signs(&neg, layout, &mut bone, &mut codecs)?;
             }
             for c in 0..3 {
                 let v: Vec<f32> = translations.iter().map(|t| t[c]).collect();
-                encode_channel(&v, tra_tol, layout, &mut bone, &mut codecs);
+                encode_channel(&v, tra_tol, layout, &mut bone, &mut codecs)?;
             }
             let decoded = decode_bone(&bone, layout, stored_w, frames)?;
             let angle = decoded
@@ -745,5 +770,23 @@ mod tests {
             c.decode(&clip.streams, &[0]).unwrap()[0].rotations.len(),
             5000
         );
+    }
+
+    /// A03-20: the length was cut to 65535 and the clip read wrong.
+    #[test]
+    fn channels_too_long_for_their_length_are_refused() {
+        // Noise that no polynomial fits.
+        let mut seed = 1u32;
+        let v: Vec<f32> = (0..40_000)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                (seed >> 16) as f32 / 65535.0 * 100.0
+            })
+            .collect();
+        let mut out = Vec::new();
+        let error = encode_channel(&v, 1e-4, 4, &mut out, &mut [0; 16]).unwrap_err();
+        assert!(error.to_string().contains("split the animation"), "{error}");
+        out.clear();
+        encode_channel(&v[..2000], 1e-4, 4, &mut out, &mut [0; 16]).unwrap();
     }
 }

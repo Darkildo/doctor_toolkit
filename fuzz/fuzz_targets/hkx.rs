@@ -1,10 +1,10 @@
 //! Havok packfiles (`hkx`).
 #![no_main]
 
+use doctor_toolkit::resource::hkx::Packfile;
 use doctor_toolkit::resource::hkx::geometry::physics_mesh;
 use doctor_toolkit::resource::hkx::graph::Graph;
 use doctor_toolkit::resource::hkx::physics::{Physics, ShapeKind};
-use doctor_toolkit::resource::hkx::Packfile;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {

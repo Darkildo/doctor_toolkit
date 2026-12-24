@@ -11,6 +11,8 @@
 pub mod authoring;
 pub mod bridge;
 pub mod game;
+#[cfg(windows)]
+mod job;
 pub mod output;
 pub mod resources;
 pub mod server;

@@ -17,18 +17,20 @@ pyo3::create_exception!(
 ///
 /// Returns `source`, `round_trip` (`"identical"`, `"same_code"` or
 /// `"different"`), `detail` (the difference or `None`) and `errors`
-/// (functions that could not be decompiled).
+/// (functions that could not be decompiled). A source that is `"different"`
+/// starts with a line that keeps it from compiling.
 #[pyfunction]
 fn lua_decompile<'py>(py: Python<'py>, data: &[u8]) -> PyResult<Bound<'py, PyDict>> {
     let chunk = Chunk::parse(data).py()?;
     let rt = py.detach(|| lua::round_trip(&chunk));
+    let text = rt.text();
     let (kind, detail) = match rt.comparison {
         Comparison::Identical => ("identical", None),
         Comparison::SameCode => ("same_code", None),
         Comparison::Different(why) => ("different", Some(why)),
     };
     let out = PyDict::new(py);
-    out.set_item("source", rt.decompiled.source)?;
+    out.set_item("source", text)?;
     out.set_item("round_trip", kind)?;
     out.set_item("detail", detail)?;
     out.set_item("errors", rt.decompiled.errors)?;

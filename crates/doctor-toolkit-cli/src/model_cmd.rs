@@ -1,7 +1,6 @@
 //! `model-import`: a model file (glTF, FBX, OBJ, USD) into the game;
 //! `model-info`: what a model file holds.
 
-use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -10,20 +9,13 @@ use clap::Args;
 
 use doctor_toolkit::game::{GameAssets, GameInstance};
 use doctor_toolkit::import::model;
+use doctor_toolkit::import::states::StateChoice;
 use doctor_toolkit::resource::hkx::collision::CollisionKind;
 use doctor_toolkit::resource::logic::TYPE_METAMODEL;
 use doctor_toolkit::resource::mesh::{self, TYPE_MESH};
 use doctor_toolkit::scene;
 
 use crate::workspace_cmd::{self, EditMode};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Args)]
 pub struct ModelImport {
@@ -61,6 +53,12 @@ pub struct ModelImport {
     /// game takes the mesh from whichever of them it loaded
     #[arg(long, conflicts_with = "new")]
     this_stream_only: bool,
+    /// Which states of a metamodel get the model: `intact` (the default when
+    /// a model is replaced: the destroyed, open… object keeps its meshes),
+    /// `all` (the default with --new) or state names separated by commas;
+    /// the output lists the states
+    #[arg(long, value_name = "STATES", default_value = "auto")]
+    states: StateChoice,
     /// Print what would be done without recording anything
     #[arg(long)]
     dry_run: bool,
@@ -99,6 +97,7 @@ pub fn model_import(args: ModelImport) -> Result<()> {
             collision: args.collision,
             this_stream_only: args.this_stream_only,
             keep_copies: Vec::new(),
+            states: args.states.clone(),
         },
     )?;
     if let Some(to) = &args.to {
@@ -136,6 +135,21 @@ pub fn model_import(args: ModelImport) -> Result<()> {
         );
         for m in &s.meshes {
             out!("  mesh {m}");
+        }
+        if s.states.len() > 1 {
+            for state in &s.states {
+                out!(
+                    "  state {}{}: {}, {}",
+                    state.name,
+                    if state.conditions.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" ({})", state.conditions)
+                    },
+                    if state.replaced { "replaced" } else { "kept" },
+                    state.meshes.join(", ")
+                );
+            }
         }
         if !s.copies.is_empty() {
             out!(

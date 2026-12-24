@@ -188,7 +188,13 @@ fn params_wizard_finds_an_attribute_and_sets_it() {
     let State::Params(p) = &mut w.state else {
         panic!()
     };
+    // The difference is worked out once for the same values (A09-17).
+    p.chosen[0].value = "41".into();
+    let first = p.diff(app).unwrap();
+    assert!(std::rc::Rc::ptr_eq(&first, &p.diff(app).unwrap()));
     p.chosen[0].value = "42".into();
+    let second = p.diff(app).unwrap();
+    assert_eq!(second.as_ref().as_ref().unwrap()[0].new, "42");
     w.step = 0;
     let label = finish(app, &mut w);
     assert!(label.contains("Set 1 game parameter:"), "{label}");
@@ -737,4 +743,129 @@ fn texts_wizard_edits_every_table() {
         let table = StringTable::parse(&app.current_data(loc).unwrap()).unwrap();
         assert_eq!(table.strings[0][1], "Mundo", "{loc:?}");
     }
+}
+
+// ----------------------------------------------- the wizard and other edits
+
+/// A placing wizard past its first step, in a tab: it records from here.
+fn place_wizard(f: &mut crate::app::shell_tests::Fixture) -> u64 {
+    let mut w = start(&mut f.app, Kind::PlaceObject, None);
+    f.app.wizard_next(&mut w);
+    let State::Place(p) = &mut w.state else {
+        panic!()
+    };
+    p.model = Some(level(&f.app, mini::MESH));
+    f.app.wizard_next(&mut w);
+    assert!(w.tx.mark.is_some(), "{:?}", w.error);
+    let id = f.app.new_pane_id();
+    f.app.wizards.tabs.insert(id, w);
+    f.app.dock_ops.push(DockOp::Open(Pane::Wizard {
+        id,
+        kind: Kind::PlaceObject,
+    }));
+    f.app.apply_dock_ops();
+    id
+}
+
+fn duplicate(f: &mut crate::app::shell_tests::Fixture, tab: u64) {
+    let group = level(&f.app, mini::SIMGROUP);
+    let group = doctor_toolkit::level::Location {
+        stream: group.stream,
+        resource: group.resource,
+    };
+    let before = f.labels().len();
+    let action = crate::level_view::LevelAction::Duplicate { group, object: 0 };
+    f.app.level_action(tab, action);
+    assert_eq!(f.labels().len(), before + 1, "{}", f.app.status);
+}
+
+fn cancel(f: &mut crate::app::shell_tests::Fixture, id: u64) {
+    let mut w = f.app.wizards.tabs.remove(&id).expect("the wizard is open");
+    f.app.wizard_cancel(id, &mut w);
+}
+
+fn level_tab(f: &crate::app::shell_tests::Fixture, id: u64) -> u64 {
+    match &f.app.wizards.tabs[&id].state {
+        State::Place(p) => p.level,
+        _ => panic!(),
+    }
+}
+
+/// A09-01: Cancel takes back what the wizard recorded and nothing that was
+/// edited in other tabs meanwhile.
+#[test]
+fn cancel_leaves_the_edits_of_others() {
+    let mut f = crate::app::shell_tests::fixture("wizard-foreign");
+    let loc = f.strings();
+    // Only an edit made elsewhere.
+    let id = place_wizard(&mut f);
+    f.record_text(loc, 0, "an hour of work");
+    let own = f.labels();
+    cancel(&mut f, id);
+    assert_eq!(f.labels(), own);
+    // The wizard's edit is the last one: it goes, the other one stays.
+    let id = place_wizard(&mut f);
+    f.record_text(loc, 1, "another hour");
+    let own = f.labels();
+    let tab = level_tab(&f, id);
+    duplicate(&mut f, tab);
+    cancel(&mut f, id);
+    assert_eq!(f.labels(), own);
+    // An edit made after the wizard's: nothing is taken back, and it is told.
+    let id = place_wizard(&mut f);
+    let tab = level_tab(&f, id);
+    duplicate(&mut f, tab);
+    f.record_text(loc, 0, "made after it");
+    let all = f.labels();
+    cancel(&mut f, id);
+    assert_eq!(f.labels(), all);
+    assert!(f.app.preset_error().is_some() || !f.app.status.is_empty());
+}
+
+/// Finishing joins the wizard's own operations, not those of others.
+#[test]
+fn finishing_leaves_the_edits_of_others_apart() {
+    let mut f = crate::app::shell_tests::fixture("wizard-finish");
+    let loc = f.strings();
+    let id = place_wizard(&mut f);
+    f.record_text(loc, 0, "elsewhere");
+    let before = f.labels();
+    let tab = level_tab(&f, id);
+    duplicate(&mut f, tab);
+    duplicate(&mut f, tab);
+    let mut w = f.app.wizards.tabs.remove(&id).unwrap();
+    let label = finish(&mut f.app, &mut w);
+    assert_eq!(f.labels(), [before, vec![label]].concat());
+}
+
+/// A09-01, A09-08: a wizard ends with the workspace it records in.
+#[test]
+fn a_wizard_ends_with_its_workspace() {
+    let mut f = crate::app::shell_tests::fixture("wizard-project");
+    let ctx = f.ctx.clone();
+    let project = f.base.join("Mod");
+    f.app.new_document(&project, false, &ctx).unwrap();
+    let loc = f.strings();
+    for text in ["one", "two", "three"] {
+        f.record_text(loc, 0, text);
+    }
+    let own = f.labels();
+    f.app.close_document(&ctx);
+    let id = place_wizard(&mut f);
+    let tab = level_tab(&f, id);
+    duplicate(&mut f, tab);
+    let kept = f.labels();
+    f.app.open_document(project.clone(), &ctx);
+    f.wait();
+    assert!(f.app.wizards.tabs.is_empty());
+    assert_eq!(f.labels(), own);
+    assert_eq!(f.app.workspace.as_ref().unwrap().redo_label(), None);
+    // What it recorded is in its own workspace still.
+    f.app.close_document(&ctx);
+    assert_eq!(f.labels(), kept);
+    // The same for another game.
+    place_wizard(&mut f);
+    f.open_other_game();
+    assert!(f.app.wizards.tabs.is_empty());
+    assert!(f.labels().is_empty());
 }

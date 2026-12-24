@@ -427,6 +427,9 @@ fn lua_error(e: LuaError) -> Error {
     Error::InvalidArgument(format!("Lua error: {e}"))
 }
 
+/// Relays a message passes one after another before the run stops.
+const MAX_RELAYS: usize = 32;
+
 fn deliver(
     vm: &mut Vm,
     state: &Rc<RefCell<SimState>>,
@@ -434,6 +437,26 @@ fn deliver(
     dtype: Value,
     data: Value,
 ) -> std::result::Result<(), LuaError> {
+    deliver_relayed(vm, state, message, dtype, data, 0)
+}
+
+fn deliver_relayed(
+    vm: &mut Vm,
+    state: &Rc<RefCell<SimState>>,
+    message: &str,
+    dtype: Value,
+    data: Value,
+    depth: usize,
+) -> std::result::Result<(), LuaError> {
+    if depth > MAX_RELAYS {
+        return Err(LuaError {
+            fatal: true,
+            ..LuaError::msg(format!(
+                "the relays send `{message}' round in a circle ({MAX_RELAYS} one after another)"
+            ))
+        });
+    }
+    vm.charge(16)?;
     let targets: Vec<(Value, Value)> = state
         .borrow()
         .receivers
@@ -455,7 +478,7 @@ fn deliver(
         .map(|(_, to)| to.clone())
         .collect();
     for to in relayed {
-        deliver(vm, state, &to, Value::Nil, Value::Nil)?;
+        deliver_relayed(vm, state, &to, Value::Nil, Value::Nil, depth + 1)?;
     }
     Ok(())
 }

@@ -24,7 +24,8 @@ use egui::{Color32, Pos2, Rect, Sense, Vec2};
 use super::world::{self, SharedWorld};
 use crate::model_view::{LoadOptions, load_with};
 use crate::render::{
-    Gpu, Instance, LineVertex, MeshData, MeshKey, OrbitCamera, Scene, View, Viewport, math,
+    Gpu, Instance, LineVertex, MeshClaim, MeshData, MeshKey, OrbitCamera, Scene, View, Viewport,
+    math,
 };
 
 /// A game directory with its game and resource index, opened once.
@@ -83,6 +84,8 @@ pub struct Loaded {
     /// of another view of the same cut-scene (the level view and the
     /// preview pose the same actors at other times).
     pub salt: u64,
+    /// Keeps the meshes of the actors on the GPU whatever other views load.
+    claim: Option<MeshClaim>,
 }
 
 impl Loaded {
@@ -127,6 +130,7 @@ impl Loaded {
             actors: HashMap::new(),
             clips: HashMap::new(),
             salt: 0,
+            claim: None,
         }
     }
 }
@@ -639,7 +643,12 @@ pub(crate) fn ensure_shot(
                     // The actor's own rig: its proportions are the ones the
                     // clip moves the bones to.
                     let skeleton = loaded.assets.rig_skeleton(actor.rig, &part.model.bones);
+                    let posed = key_of(("posed", loaded.salt, shot.resource, a, p));
                     let mut renderer = gpu.lock();
+                    loaded
+                        .claim
+                        .get_or_insert_with(|| renderer.claim())
+                        .add([bind_key, posed]);
                     match load_with(
                         &part.model,
                         bind_key,
@@ -648,7 +657,7 @@ pub(crate) fn ensure_shot(
                         &options,
                     ) {
                         Ok(m) => model.parts.push(PartModel {
-                            key: key_of(("posed", loaded.salt, shot.resource, a, p)),
+                            key: posed,
                             bind: m.mesh,
                             skeleton,
                         }),
@@ -661,11 +670,6 @@ pub(crate) fn ensure_shot(
         }
         loaded.actors.insert((shot.resource, actor.guid.0), model);
     }
-    let count: usize = loaded.actors.values().map(|a| a.parts.len()).sum();
-    // The budget is shared with the world and other views: only raise it.
-    let mut renderer = gpu.lock();
-    let budget = renderer.mesh_budget().max(64.max(count * 3));
-    renderer.set_mesh_budget(budget);
 }
 
 /// How [`draw_actors`] draws.
@@ -769,15 +773,6 @@ pub(crate) fn draw_actors(
                     _ => part.bind.clone(),
                 };
                 let mut renderer = gpu.lock();
-                // A posed copy never pushes out a mesh drawn this frame: when
-                // the budget is full, ties of the least recently drawn
-                // meshes would drop the copies just made.
-                if !renderer.has_mesh(part.key) {
-                    let room = renderer.mesh_count() + 16;
-                    if room > renderer.mesh_budget() {
-                        renderer.set_mesh_budget(room);
-                    }
-                }
                 renderer.upload_mesh(part.key, mesh);
                 drop(renderer);
                 let mut instance = Instance::new(part.key, world);

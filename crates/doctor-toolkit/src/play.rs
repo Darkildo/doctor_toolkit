@@ -417,6 +417,8 @@ pub fn plan(method: &LaunchMethod, root: &Path) -> Result<LaunchPlan> {
 fn open_url(plan: &mut LaunchPlan, url: &str) {
     if cfg!(windows) {
         plan.program = "cmd".into();
+        // `cmd` ends the command at a plain `&`.
+        let url = url.replace('&', "^&");
         plan.args = vec!["/c".into(), "start".into(), "".into(), url.into()];
     } else if cfg!(target_os = "macos") {
         plan.program = "open".into();
@@ -446,50 +448,10 @@ pub fn find_program(name: &str) -> Option<PathBuf> {
         .find(|p| p.is_file())
 }
 
-/// Splits a command line into words: spaces separate, single and double
-/// quotes group, a backslash escapes the next character outside single quotes.
+/// Splits a command line into words, as the commands of external editors
+/// are ([`crate::external::split_command`]).
 pub fn split_words(text: &str) -> Result<Vec<String>> {
-    let mut words = Vec::new();
-    let mut word = String::new();
-    let mut in_word = false;
-    let mut quote: Option<char> = None;
-    let mut chars = text.chars();
-    while let Some(c) = chars.next() {
-        match (quote, c) {
-            (Some(q), c) if c == q => quote = None,
-            (Some('\''), c) => word.push(c),
-            (_, '\\') => {
-                if let Some(next) = chars.next() {
-                    word.push(next);
-                }
-                in_word = true;
-            }
-            (Some(_), c) => word.push(c),
-            (None, '"' | '\'') => {
-                quote = Some(c);
-                in_word = true;
-            }
-            (None, c) if c.is_whitespace() => {
-                if in_word {
-                    words.push(std::mem::take(&mut word));
-                    in_word = false;
-                }
-            }
-            (None, c) => {
-                word.push(c);
-                in_word = true;
-            }
-        }
-    }
-    if quote.is_some() {
-        return Err(Error::InvalidArgument(format!(
-            "unclosed quote in `{text}`"
-        )));
-    }
-    if in_word {
-        words.push(word);
-    }
-    Ok(words)
+    crate::external::split_command(text)
 }
 
 /// Starts `plan`. Its output goes nowhere; the game keeps running when the
@@ -510,6 +472,20 @@ pub fn command(plan: &LaunchPlan) -> Command {
         .stderr(Stdio::null());
     for (key, value) in &plan.env {
         command.env(key, value);
+    }
+    no_window(&mut command);
+    command
+}
+
+/// Keeps a console program started by a program with windows of its own
+/// (`cmd`, `tasklist`, `reg`) from opening a console window. Only Windows
+/// has them.
+pub(crate) fn no_window(command: &mut Command) -> &mut Command {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
     }
     command
 }
@@ -605,23 +581,56 @@ pub fn is_named(cmdline: &[u8], comm: &str, names: &[&str]) -> bool {
 
 #[cfg(windows)]
 fn tasklist(names: &[&str]) -> Vec<u32> {
-    let mut pids = Vec::new();
-    for name in names {
-        let output = Command::new("tasklist")
+    static LAST: Mutex<LastSeen> = Mutex::new(LastSeen::new());
+    let ask = |name: &str| {
+        let mut command = Command::new("tasklist");
+        command
             .args(["/FI", &format!("IMAGENAME eq {name}"), "/NH", "/FO", "CSV"])
             .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output();
-        if let Ok(output) = output {
-            pids.extend(parse_tasklist(
-                &String::from_utf8_lossy(&output.stdout),
-                names,
-            ));
-        }
-    }
+            .stderr(Stdio::null());
+        let output = no_window(&mut command).output().ok()?;
+        output
+            .status
+            .success()
+            .then(|| parse_tasklist(&String::from_utf8_lossy(&output.stdout), names))
+    };
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    let mut pids: Vec<u32> = names
+        .iter()
+        .flat_map(|name| last.settle(name, || ask(name)))
+        .collect();
     pids.sort_unstable();
     pids.dedup();
     pids
+}
+
+/// The processes of each program as the last scan that worked found them.
+///
+/// A scan that failed says nothing about the game: taken for "it has
+/// exited", it would have the files of a launch taken away and the game's
+/// files written while it runs.
+#[cfg(any(windows, test))]
+struct LastSeen(std::collections::BTreeMap<String, Vec<u32>>);
+
+#[cfg(any(windows, test))]
+impl LastSeen {
+    const fn new() -> Self {
+        Self(std::collections::BTreeMap::new())
+    }
+
+    /// The processes of `name` now. `ask` scans, `None` when it could not:
+    /// the last answer then stands. A program that ran and is not found is
+    /// asked about once more before it counts as gone.
+    fn settle(&mut self, name: &str, ask: impl Fn() -> Option<Vec<u32>>) -> Vec<u32> {
+        let known = self.0.get(name).cloned().unwrap_or_default();
+        let mut now = ask();
+        if !known.is_empty() && now.as_ref().is_some_and(Vec::is_empty) {
+            now = ask();
+        }
+        let now = now.unwrap_or(known);
+        self.0.insert(name.to_owned(), now.clone());
+        now
+    }
 }
 
 #[cfg(not(windows))]
@@ -642,6 +651,9 @@ pub fn parse_tasklist(output: &str, names: &[&str]) -> Vec<u32> {
         .collect()
 }
 
+/// Scans in a row without the game before [`GameWatch`] says it is gone.
+const GONE_AFTER: u32 = 2;
+
 /// Follows whether the game runs, on a thread of its own: the editor
 /// reads [`Self::running`] every frame without scanning processes.
 pub struct GameWatch {
@@ -656,6 +668,10 @@ impl GameWatch {
     }
 
     /// Like [`Self::start`] with another scan (for tests).
+    ///
+    /// A game that was seen is gone only when [`GONE_AFTER`] scans in a row
+    /// do not find it: what is cleaned up after it must not go from under a
+    /// game that runs.
     pub fn start_with(
         interval: Duration,
         scan: impl Fn() -> Vec<u32> + Send + 'static,
@@ -667,10 +683,15 @@ impl GameWatch {
         std::thread::Builder::new()
             .name("game-watch".into())
             .spawn(move || {
+                let mut empty = 0;
                 while !stopped.load(Ordering::Relaxed) {
                     std::thread::sleep(interval);
                     let now = scan();
                     let mut current = shared.lock().unwrap_or_else(|e| e.into_inner());
+                    empty = if now.is_empty() { empty + 1 } else { 0 };
+                    if (1..GONE_AFTER).contains(&empty) {
+                        continue;
+                    }
                     if *current != now {
                         *current = now;
                         drop(current);
@@ -806,6 +827,8 @@ impl Session {
 }
 
 pub mod dxvk;
+pub(crate) mod launch_files;
+pub mod links;
 pub mod overlay;
 pub mod render;
 pub mod start;

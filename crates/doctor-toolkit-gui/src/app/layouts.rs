@@ -704,13 +704,37 @@ pub fn to_json(tree: &Tree<Pane>, next_pane: u64, drawers: &[Pane], layouts: &La
     .unwrap_or_default()
 }
 
-/// The saved layout, or the first start's.
-pub fn load(store: &crate::settings::Store) -> Loaded {
-    store
-        .layout_path()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| parse(&text))
-        .unwrap_or_else(Loaded::first_start)
+/// The saved layout, or the first start's. A file that does not read (of a
+/// newer version, damaged) is copied aside, as it will be written over; the
+/// user's layouts that read are kept. Returns also what to tell about it.
+pub fn load(store: &crate::settings::Store) -> (Loaded, Option<String>) {
+    let Some(path) = store.layout_path() else {
+        return (Loaded::first_start(), None);
+    };
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(_) => return (Loaded::first_start(), None),
+    };
+    if let Some(loaded) = parse(&text) {
+        return (loaded, None);
+    }
+    let mut loaded = Loaded::first_start();
+    if let Ok(file) = serde_json::from_str::<serde_json::Value>(&text)
+        && let Some(user) = file["layouts"]["user"].as_array()
+    {
+        loaded.layouts.user = user
+            .iter()
+            .filter_map(|named| serde_json::from_value(named.clone()).ok())
+            .collect();
+    }
+    let error = trf(
+        "app.layout_ignored",
+        &[
+            ("path", &path.display()),
+            ("copy", &crate::settings::keep_copy(&path)),
+        ],
+    );
+    (loaded, Some(error))
 }
 
 /// The window of the user's layouts: save as, rename, delete.
@@ -1422,5 +1446,35 @@ mod tests {
         assert!(dock::find(&loaded.tree, |p| *p == Pane::Script).is_some());
         assert!(dock::find(&loaded.tree, |p| *p == Pane::Movies).is_some());
         assert_eq!(loaded.drawers, drawers);
+    }
+
+    /// A09-14: a layout file of a newer version is kept aside.
+    #[test]
+    fn a_newer_layout_file_is_kept() {
+        let dir = std::env::temp_dir().join(format!("dt-layout-newer-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = crate::settings::Store {
+            dir: Some(dir.clone()),
+        };
+        assert!(load(&store).1.is_none(), "no file: a first start");
+        let start = Loaded::first_start();
+        let layouts = Layouts {
+            user: vec![Named {
+                name: "mine".into(),
+                arrangement: Builtin::Resources.arrangement(),
+            }],
+            ..Layouts::default()
+        };
+        let text = to_json(&start.tree, 1, &start.drawers, &layouts);
+        let mut file: serde_json::Value = serde_json::from_str(&text).unwrap();
+        file["version"] = (LAYOUT_VERSION + 1).into();
+        std::fs::write(dir.join("layout.json"), file.to_string()).unwrap();
+        let (loaded, error) = load(&store);
+        assert!(error.is_some());
+        assert_eq!(loaded.layouts.user[0].name, "mine");
+        let copy = std::fs::read_to_string(dir.join("layout.json.bak")).unwrap();
+        assert_eq!(copy, file.to_string());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

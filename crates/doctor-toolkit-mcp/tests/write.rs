@@ -385,7 +385,9 @@ async fn every_edit_is_one_undoable_operation_and_the_game_is_untouched() {
         ),
         (
             "move_object",
-            json!({ "object": "gf2/level#4:1", "position": [0.0, 0.0, 0.0] }),
+            // A script has no place in the world (an object that has one and
+            // no matrix yet is placed, A04-15).
+            json!({ "object": "gf2/globals_global#0:0", "position": [0.0, 0.0, 0.0] }),
             "no transform",
         ),
         (
@@ -721,6 +723,54 @@ async fn the_game_is_written_run_and_stopped_and_the_live_link_acts_in_it() {
     assert_eq!(original, stream_files(&f.game));
 }
 
+/// `stop` does every step although one fails, says which, and tells a game
+/// that had to be killed (A07-02, A07-14); two `play` at once start one
+/// game (A07-13).
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn stop_cleans_up_to_the_end_and_only_one_play_starts_the_game() {
+    let f = fixture();
+    let original = stream_files(&f.game);
+    let mut config = configured(&f, true, true);
+    std::fs::write(f.game.join("cmd.txt"), "-windowed").unwrap();
+    // Does not listen to SIGTERM.
+    config.launch = Some(LaunchPlan {
+        args: vec!["-c".into(), "trap '' TERM; sleep 60 & wait; wait".into()],
+        ..stand_in_game(&f)
+    });
+    config.x_server = Some(stand_in_server());
+    let kit = doctor_toolkit_mcp::open(&config).unwrap();
+    let play = |kit: Arc<doctor_toolkit_mcp::Toolkit>| {
+        std::thread::spawn(move || {
+            let p = serde_json::from_value(json!({ "stream": "gf2/level", "wait_loaded": false }));
+            doctor_toolkit_mcp::tools::play::play(&kit, p.unwrap()).map(drop)
+        })
+    };
+    let both = [play(kit.clone()), play(kit.clone())].map(|t| t.join().unwrap());
+    assert_eq!(both.iter().filter(|r| r.is_ok()).count(), 1, "{both:?}");
+    assert_ne!(original, stream_files(&f.game));
+
+    // One step cannot be done: the player's cmd.txt cannot be written back.
+    let blocked = doctor_toolkit::atomic::refuse_writes(&f.game.join("cmd.txt"));
+    let mut c = Client::start(kit.clone());
+    c.initialize().await;
+    let stopped = c.json("stop", json!({})).await;
+    assert_eq!(stopped["stopped"], true, "{stopped}");
+    assert!(stopped["done"].to_string().contains("killed"), "{stopped}");
+    assert!(
+        stopped["problems"].to_string().contains("cmd.txt"),
+        "{stopped}"
+    );
+    assert_eq!(original, stream_files(&f.game), "reverted all the same");
+    // What failed is taken away when it can be.
+    drop(blocked);
+    assert!(doctor_toolkit::play::start::restore_stale(&f.game).unwrap());
+    assert_eq!(
+        std::fs::read_to_string(f.game.join("cmd.txt")).unwrap(),
+        "-windowed"
+    );
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn writes_into_the_live_game_need_the_flag_and_the_module() {
     let f = fixture();
@@ -985,6 +1035,21 @@ async fn objects_of_the_live_game_are_edited_and_kept_in_the_workspace() {
         )
         .await;
     assert_eq!(u["undone"][0]["after"], true, "{u}");
+    // All edits of one object: the move of the other one stays (A07-11).
+    let second = "02020202020202020202020202020202";
+    for enabled in [false, true] {
+        c.json(
+            "live_object_enable",
+            json!({ "object": second, "enabled": enabled }),
+        )
+        .await;
+    }
+    let u = c
+        .json("live_object_undo", json!({ "object": second, "all": true }))
+        .await;
+    assert_eq!(u["undone"].as_array().unwrap().len(), 2, "{u}");
+    let e = c.json("live_object_edits", json!({})).await;
+    assert_eq!(e["count"], 1, "{e}");
     let (text, error) = c.call("move_live_object", json!({ "object": hex })).await;
     assert!(error && text.contains("position"), "{text}");
 
@@ -1089,6 +1154,51 @@ async fn a_new_area_is_made_in_a_new_stream_without_touching_the_game() {
         )
         .await;
     assert_eq!(copy["done"]["objects"], 3, "{copy}");
+
+    // Its logic is read, wired and run before it is in the game (A04-04);
+    // objects are named by the key or by the number in the staged stream.
+    let logic = copy["done"]["simgroup"].as_str().unwrap().to_owned();
+    let scope = c
+        .json("logic_graph", json!({ "scope": "stream:gf2/doctor/area" }))
+        .await;
+    assert!(scope["overview"]["nodes"].as_u64().unwrap() >= 2, "{scope}");
+    let spawner = c
+        .json("logic_graph", json!({ "object": format!("{logic}:2") }))
+        .await;
+    let listen = spawner["start"]["pins"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["kind"] == "in")
+        .unwrap_or_else(|| panic!("{spawner}"))["pin"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let staged = spawner["start"]["object"].as_str().unwrap().to_owned();
+    assert!(staged.starts_with("gf2/doctor/area#"), "{spawner}");
+    let wired = c
+        .json(
+            "logic_connect",
+            json!({ "from": format!("{logic}:0:send"), "to": format!("{staged}:{listen}") }),
+        )
+        .await;
+    assert_eq!(wired["changed"], true, "{wired}");
+    c.json("undo", json!({})).await;
+    let run = c
+        .json(
+            "logic_run",
+            json!({ "scope": "stream:gf2/doctor/area", "actors": true }),
+        )
+        .await;
+    assert!(run["total"].as_u64().unwrap() >= 2, "{run}");
+    let moved = c
+        .json(
+            "move_object",
+            json!({ "object": staged, "offset": [0.5, 0.0, 0.0] }),
+        )
+        .await;
+    assert!(moved.to_string().contains(&logic), "{moved}");
+    c.json("undo", json!({})).await;
 
     // A model imported as a new set into the new stream; a texture cloned
     // there; a raw resource added; references of the level checked.

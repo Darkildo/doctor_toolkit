@@ -40,7 +40,7 @@ pub use batch::Batching;
 pub use camera::{OrbitCamera, View};
 pub use game_look::{GameLook, register_tables};
 pub use gpu::{
-    GpuContext, RenderStats, SceneRenderer, Viewport, adapter_rank, device_limits,
+    GpuContext, MeshClaim, RenderStats, SceneRenderer, Viewport, adapter_rank, device_limits,
     optional_features,
 };
 // The whole scene API is public for the level view, even parts the model viewer does not use.

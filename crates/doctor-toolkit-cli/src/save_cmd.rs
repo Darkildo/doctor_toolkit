@@ -47,7 +47,7 @@ pub fn run(args: SaveArgs) -> Result<()> {
             .collect::<Result<_>>()?
     };
     if args.json {
-        println!(
+        out!(
             "{}",
             serde_json::to_string_pretty(&view::to_json(&save, &chunks))?
         );
@@ -61,11 +61,11 @@ pub fn run(args: SaveArgs) -> Result<()> {
         _ => None,
     };
     if chunks.is_empty() || args.all {
-        print!("{}", view::summary(&save));
+        out_text!("{}", view::summary(&save));
     }
     for chunk in chunks {
-        println!("\n[{}]", chunk.name());
-        print!("{}", view::chunk_text(chunk, names.as_ref()));
+        out!("\n[{}]", chunk.name());
+        out_text!("{}", view::chunk_text(chunk, names.as_ref()));
     }
     if !save.checksums.ok() {
         bail!("the checksums of the save do not match: the game will not load it");
@@ -95,13 +95,13 @@ fn list(dir: &Path, as_json: bool) -> Result<()> {
             } else {
                 "  (bad checksums)"
             };
-            println!("{shown}\n    {}{state}", save.description);
+            out!("{shown}\n    {}{state}", save.description);
         }
     }
     if as_json {
-        println!("{}", serde_json::to_string_pretty(&rows)?);
+        out!("{}", serde_json::to_string_pretty(&rows)?);
     } else if files.is_empty() {
-        println!("no saves in {}", dir.display());
+        out!("no saves in {}", dir.display());
     }
     Ok(())
 }

@@ -16,7 +16,7 @@
 use serde_json::Value as Json;
 
 use crate::resource::logic::{
-    TYPE_METAMODEL, TYPE_PARTSDB, TYPE_SIMGROUP, TYPE_VARIABLE_DICTIONARY,
+    TYPE_METAMODEL, TYPE_PARTSDB, TYPE_SIMGROUP, TYPE_VARIABLE_DICTIONARY, to_json,
 };
 use crate::resource::metamodel::{MetaModel, PropValue};
 use crate::resource::metamodel_edit;
@@ -32,6 +32,19 @@ pub struct Imported {
     pub data: Vec<u8>,
     /// One line per changed value.
     pub changes: Vec<String>,
+    /// Values of the document that differ from the resource and are not
+    /// written (links, components, flags and other fields the table of the
+    /// module does not have): `path: value there -> value in the document`.
+    pub ignored: Vec<String>,
+}
+
+impl Imported {
+    /// [`Self::ignored`] as warnings, for the notes of an import.
+    pub fn warnings(&self) -> impl Iterator<Item = String> + '_ {
+        self.ignored
+            .iter()
+            .map(|i| format!("warning: not imported, this field cannot be changed here: {i}"))
+    }
 }
 
 /// Whether [`apply_json`] supports resources of `type_id`.
@@ -47,6 +60,97 @@ pub fn is_supported(type_id: u32) -> bool {
 
 /// Applies the values of `doc` to the resource `data` of type `type_id`.
 pub fn apply_json(type_id: u32, data: &[u8], doc: &Json) -> Result<Imported> {
+    let mut imported = apply(type_id, data, doc)?;
+    if let Some(Ok(before)) = to_json(type_id, data)
+        && let Some(Ok(after)) = to_json(type_id, &imported.data)
+        && let Some(fields) = doc.as_object()
+    {
+        for (name, value) in fields {
+            // Other fields at the top say where the document is from.
+            if let Some(b) = before.get(name) {
+                left_out(name, value, Some(b), after.get(name), &mut imported.ignored);
+            }
+        }
+    }
+    Ok(imported)
+}
+
+/// Whether two JSON values are the same data: numbers as the 32-bit values
+/// of the game.
+fn same_json(a: &Json, b: &Json) -> bool {
+    match (a, b) {
+        (Json::Number(x), Json::Number(y)) => {
+            x == y || matches!((x.as_f64(), y.as_f64()), (Some(x), Some(y)) if x as f32 == y as f32)
+        }
+        (Json::Array(x), Json::Array(y)) => {
+            x.len() == y.len() && x.iter().zip(y).all(|(x, y)| same_json(x, y))
+        }
+        _ => a == b,
+    }
+}
+
+/// Finds what `doc` has that the import did not take: values that are
+/// neither the ones after the import nor followed by a change there.
+fn left_out(
+    path: &str,
+    doc: &Json,
+    before: Option<&Json>,
+    after: Option<&Json>,
+    out: &mut Vec<String>,
+) {
+    if [before, after]
+        .into_iter()
+        .flatten()
+        .any(|v| same_json(doc, v))
+    {
+        return;
+    }
+    match (doc, before, after) {
+        (Json::Object(d), Some(Json::Object(b)), Some(Json::Object(a))) => {
+            for (name, value) in d {
+                left_out(
+                    &format!("{path}.{name}"),
+                    value,
+                    b.get(name),
+                    a.get(name),
+                    out,
+                );
+            }
+        }
+        (Json::Array(d), Some(Json::Array(b)), Some(Json::Array(a))) => {
+            for (i, value) in d.iter().enumerate() {
+                left_out(&format!("{path}[{i}]"), value, b.get(i), a.get(i), out);
+            }
+            if d.len() < b.len() && a.len() == b.len() {
+                out.push(format!(
+                    "{path}: {} item(s) -> {} item(s)",
+                    b.len(),
+                    d.len()
+                ));
+            }
+        }
+        _ => {
+            // Changed, written in another form (a number in quotes).
+            if before != after {
+                return;
+            }
+            let short = |v: &Json| {
+                let text = v.to_string();
+                match text.char_indices().nth(60) {
+                    Some((at, _)) => format!("{}…", &text[..at]),
+                    None => text,
+                }
+            };
+            out.push(format!(
+                "{path}: {} -> {}",
+                before.map_or_else(|| "nothing".to_owned(), short),
+                short(doc)
+            ));
+        }
+    }
+}
+
+fn apply(type_id: u32, data: &[u8], doc: &Json) -> Result<Imported> {
     match type_id {
         TYPE_SIMGROUP => simgroup(data, doc),
         TYPE_METAMODEL => metamodel(data, doc),
@@ -123,7 +227,11 @@ fn parts_database(data: &[u8], doc: &Json) -> Result<Imported> {
     } else {
         new.encode()?
     };
-    Ok(Imported { data, changes })
+    Ok(Imported {
+        data,
+        changes,
+        ignored: Vec::new(),
+    })
 }
 
 fn bad(what: impl std::fmt::Display) -> Error {
@@ -402,7 +510,11 @@ fn simgroup(data: &[u8], doc: &Json) -> Result<Imported> {
     } else {
         group.encode()
     };
-    Ok(Imported { data, changes })
+    Ok(Imported {
+        data,
+        changes,
+        ignored: Vec::new(),
+    })
 }
 
 /// A metamodel value; `Ok(None)` when it cannot be compared (a `null` float).
@@ -593,7 +705,11 @@ fn metamodel(data: &[u8], doc: &Json) -> Result<Imported> {
             ));
         }
     }
-    Ok(Imported { data, changes })
+    Ok(Imported {
+        data,
+        changes,
+        ignored: Vec::new(),
+    })
 }
 
 fn variables(data: &[u8], doc: &Json) -> Result<Imported> {
@@ -667,7 +783,11 @@ fn variables(data: &[u8], doc: &Json) -> Result<Imported> {
     } else {
         dict.encode()
     };
-    Ok(Imported { data, changes })
+    Ok(Imported {
+        data,
+        changes,
+        ignored: Vec::new(),
+    })
 }
 
 #[cfg(test)]
@@ -685,6 +805,32 @@ mod tests {
             assert!(imported.changes.is_empty(), "{:?}", imported.changes);
             assert_eq!(imported.data, data);
         }
+    }
+
+    /// A04-20: what the import does not write is said.
+    #[test]
+    fn ignored_values_are_named() {
+        let data = crate::resource::simgroup::tests::sample();
+        let mut doc = to_json(TYPE_SIMGROUP, &data).unwrap().unwrap();
+        doc["stream"] = "gf2/x".into();
+        assert!(
+            apply_json(TYPE_SIMGROUP, &data, &doc)
+                .unwrap()
+                .ignored
+                .is_empty()
+        );
+        let object = &mut doc["objects"][0];
+        object["links"] = serde_json::json!(["00".repeat(16)]);
+        object["not_a_field"] = 5.into();
+        let imported = apply_json(TYPE_SIMGROUP, &data, &doc).unwrap();
+        assert!(imported.changes.is_empty());
+        let text = imported.ignored.join("\n");
+        assert!(text.contains("objects[0].links"), "{text}");
+        assert!(
+            text.contains("objects[0].not_a_field: nothing -> 5"),
+            "{text}"
+        );
+        assert_eq!(imported.warnings().count(), imported.ignored.len());
     }
 
     #[test]

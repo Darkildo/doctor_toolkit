@@ -155,7 +155,10 @@ impl EditLink {
                 self.imports += 1;
                 LinkEvent::Imported { imported, merged }
             }
-            Err(error) => LinkEvent::Failed(error.to_string()),
+            Err(error) => {
+                self.watcher.detector_mut().forget();
+                LinkEvent::Failed(error.to_string())
+            }
         };
         self.last_event = Some((now, event.clone()));
         event

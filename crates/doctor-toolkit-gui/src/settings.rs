@@ -17,7 +17,11 @@ use std::path::{Path, PathBuf};
 use doctor_toolkit::level::ZoneSet;
 use doctor_toolkit::play::PlayConfig;
 use doctor_toolkit::project::EditorCamera;
+use doctor_toolkit_mods::i18n::trf;
 use serde::{Deserialize, Serialize};
+
+/// Version of the settings file.
+const VERSION: u32 = 1;
 
 /// Games remembered in File → Recent games.
 pub const RECENT_LIMIT: usize = 10;
@@ -110,7 +114,7 @@ fn in_tab_by_default() -> bool {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: VERSION,
             theme: Theme::Dark,
             ui_scale: 1.0,
             language: String::new(),
@@ -236,23 +240,86 @@ impl Default for ViewSettings {
 }
 
 impl Settings {
-    /// Reads settings; a missing file gives the defaults, a broken one the
-    /// defaults and the error.
+    /// Reads settings; a missing file gives the defaults. What cannot be read
+    /// of a file (a mistake, a value of a newer version) gets its default
+    /// and is named in the error; the rest is taken. The file will be
+    /// written over, so such a file, and one of a newer version, is copied
+    /// to `settings.toml.bak` first.
     pub fn load(path: &Path) -> (Self, Option<String>) {
-        match std::fs::read_to_string(path) {
-            Ok(text) => match toml::from_str::<Settings>(&text) {
-                Ok(settings) => (settings.sanitized(), None),
-                Err(error) => (
+        let text = match std::fs::read_to_string(path) {
+            Ok(text) => text,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return (Self::default(), None);
+            }
+            Err(error) => {
+                return (
                     Self::default(),
                     Some(format!("{}: {error}", path.display())),
-                ),
+                );
+            }
+        };
+        let (settings, problems) = match toml::from_str::<Settings>(&text) {
+            Ok(settings) => (settings, Vec::new()),
+            Err(error) => match text.parse::<toml::Table>() {
+                Ok(table) => Self::salvage(table),
+                Err(_) => (Self::default(), vec![error.to_string()]),
             },
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Self::default(), None),
-            Err(error) => (
-                Self::default(),
-                Some(format!("{}: {error}", path.display())),
-            ),
+        };
+        let newer = settings.version > VERSION;
+        if problems.is_empty() && !newer {
+            return (settings.sanitized(), None);
         }
+        let copy = keep_copy(path);
+        let error = (!problems.is_empty()).then(|| {
+            format!(
+                "{}: {}; {copy}",
+                path.display(),
+                problems.join("; ").replace('\n', " ")
+            )
+        });
+        (settings.sanitized(), error)
+    }
+
+    /// The settings of a file with values that do not read: every value that
+    /// does, and what is wrong with the others.
+    fn salvage(table: toml::Table) -> (Self, Vec<String>) {
+        fn at<'a>(root: &'a mut toml::Table, path: &[String]) -> &'a mut toml::Table {
+            path.iter().fold(root, |table, key| {
+                table
+                    .get_mut(key)
+                    .and_then(toml::Value::as_table_mut)
+                    .expect("a table was put here")
+            })
+        }
+        fn add(
+            root: &mut toml::Table,
+            path: &mut Vec<String>,
+            table: toml::Table,
+            problems: &mut Vec<String>,
+        ) {
+            for (key, value) in table {
+                at(root, path).insert(key.clone(), value.clone());
+                let Err(error) = root.clone().try_into::<Settings>() else {
+                    continue;
+                };
+                // A table: what can be read of it.
+                if let toml::Value::Table(inner) = value {
+                    at(root, path).insert(key.clone(), toml::Value::Table(toml::Table::new()));
+                    if root.clone().try_into::<Settings>().is_ok() {
+                        path.push(key);
+                        add(root, path, inner, problems);
+                        path.pop();
+                        continue;
+                    }
+                }
+                at(root, path).remove(&key);
+                let name = path.iter().chain([&key]).cloned().collect::<Vec<_>>();
+                problems.push(format!("{}: {}", name.join("."), error.to_string().trim()));
+            }
+        }
+        let (mut root, mut problems) = (toml::Table::new(), Vec::new());
+        add(&mut root, &mut Vec::new(), table, &mut problems);
+        (root.try_into().unwrap_or_default(), problems)
     }
 
     /// Writes the settings through a temporary file, so a crash never leaves
@@ -267,6 +334,7 @@ impl Settings {
             self.ui_scale = 1.0;
         }
         self.recent_games.truncate(RECENT_LIMIT);
+        self.version = VERSION;
         self
     }
 
@@ -315,6 +383,21 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
     std::fs::write(&tmp, bytes)?;
     std::fs::rename(&tmp, path)
+}
+
+/// Copies a settings file that is going to be written over although not all
+/// of it was read to `<name>.bak`; tells where the copy is.
+pub fn keep_copy(path: &Path) -> String {
+    let mut name = path.as_os_str().to_owned();
+    name.push(".bak");
+    let copy = PathBuf::from(name);
+    match std::fs::copy(path, &copy) {
+        Ok(_) => trf("app.settings_copy", &[("path", &copy.display())]),
+        Err(error) => trf(
+            "app.settings_no_copy",
+            &[("path", &copy.display()), ("error", &error)],
+        ),
+    }
 }
 
 /// Folder of the settings files; `None` when no home folder is known.
@@ -447,6 +530,46 @@ mod tests {
         let (loaded, error) = Settings::load(&path);
         assert_eq!(loaded, Settings::default());
         assert!(error.is_some());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A09-14: one value of a newer version does not cost the others, and the
+    /// file is kept aside before it is written over.
+    #[test]
+    fn a_value_that_does_not_read_costs_only_itself() {
+        let dir = temp_dir("salvage");
+        let path = dir.join("settings.toml");
+        let mut settings = Settings {
+            ui_scale: 1.5,
+            ..Settings::default()
+        };
+        settings.add_recent(Path::new("/games/a"));
+        settings.game_mut(Path::new("/games/a")).skip_first_run = true;
+        settings.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("theme = \"dark\"", "theme = \"solarized\"")
+            .replace("skip_first_run = true", "skip_first_run = true\nin_tab = 7");
+        let text = text.replacen("in_tab = false\n", "", 1);
+        std::fs::write(&path, &text).unwrap();
+        let (loaded, error) = Settings::load(&path);
+        let error = error.unwrap();
+        assert!(
+            error.contains("theme") && error.contains("in_tab"),
+            "{error}"
+        );
+        assert_eq!(loaded.theme, Theme::Dark);
+        assert_eq!(loaded.ui_scale, 1.5);
+        assert_eq!(loaded.recent_games, settings.recent_games);
+        assert!(loaded.game(Path::new("/games/a")).skip_first_run);
+        let copy = dir.join("settings.toml.bak");
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), text);
+        // A file of a newer version reads; its copy has what this one drops.
+        let newer = "version = 9\nui_scale = 1.25\nfuture = \"x\"\n";
+        std::fs::write(&path, newer).unwrap();
+        let (loaded, error) = Settings::load(&path);
+        assert_eq!((loaded.ui_scale, error), (1.25, None));
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), newer);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

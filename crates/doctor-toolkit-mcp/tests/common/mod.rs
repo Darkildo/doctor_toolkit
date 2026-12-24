@@ -153,7 +153,11 @@ pub fn snapshot(dir: &Path) -> BTreeMap<String, (u64, std::time::SystemTime, u64
             let mut h = std::collections::hash_map::DefaultHasher::new();
             std::fs::read(&path).unwrap().hash(&mut h);
             out.insert(
-                path.strip_prefix(dir).unwrap().display().to_string(),
+                path.strip_prefix(dir)
+                    .unwrap()
+                    .display()
+                    .to_string()
+                    .replace('\\', "/"),
                 (meta.len(), meta.modified().unwrap(), h.finish()),
             );
         }

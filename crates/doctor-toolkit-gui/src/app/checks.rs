@@ -6,7 +6,7 @@
 //! Hashes panel: a name under every hash function of the engine, the names
 //! known for a hash and where the hash occurs.
 
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use doctor_toolkit::create::ReferenceChecker;
 use doctor_toolkit::game::GameInstance;
@@ -67,7 +67,7 @@ impl Findings {
 pub(crate) struct Hashes {
     pub text: String,
     /// What `text` was looked up last, and whether the game index was there.
-    looked_up: Option<(String, bool)>,
+    looked_up: Option<(String, u64)>,
     pub result: HashResult,
 }
 
@@ -291,9 +291,13 @@ impl BrowserApp {
         let Some((_, rx)) = &self.findings.job else {
             return;
         };
-        let Ok(result) = rx.try_recv() else {
-            ctx.request_repaint_after(std::time::Duration::from_millis(100));
-            return;
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                return;
+            }
+            Err(TryRecvError::Disconnected) => Err(tr("findings.stopped").to_owned()),
         };
         self.findings.job = None;
         match result {
@@ -407,7 +411,7 @@ impl BrowserApp {
     /// Looks `text` up in the Hashes panel.
     pub(crate) fn look_up_hash(&mut self, text: &str) {
         self.hashes.text = text.to_owned();
-        self.hashes.looked_up = Some((text.to_owned(), self.nav.index.is_some()));
+        self.hashes.looked_up = Some((text.to_owned(), self.nav.index_version()));
         let mut result = HashResult::default();
         let text = text.trim();
         if text.is_empty() {
@@ -476,8 +480,8 @@ impl BrowserApp {
                     .hint_text(tr("hashes.text_hint")),
             );
         });
-        // Looked up again when the text changes and when the index arrives.
-        let now = (self.hashes.text.clone(), self.nav.index.is_some());
+        // Looked up again when the text changes and when another index arrives.
+        let now = (self.hashes.text.clone(), self.nav.index_version());
         if self.hashes.looked_up.as_ref() != Some(&now) {
             let text = self.hashes.text.clone();
             self.look_up_hash(&text);

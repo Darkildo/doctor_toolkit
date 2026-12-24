@@ -139,6 +139,37 @@ impl Resources {
         Ok(r)
     }
 
+    /// Makes the texture between the passes of this size, when there is
+    /// none; `false`: the device refused.
+    unsafe fn between(&mut self, device: Object, size: (u32, u32)) -> bool {
+        if !self.between.is_null() && self.between_size == size {
+            return true;
+        }
+        // SAFETY: the game's device and an object made on it.
+        unsafe {
+            d3d::clear(&mut self.between);
+            self.between_size = (0, 0);
+            if d3d::create_texture(
+                device,
+                size.0,
+                size.1,
+                1,
+                d3d::D3DUSAGE_RENDERTARGET,
+                d3d::D3DFMT_A8R8G8B8,
+                d3d::D3DPOOL_DEFAULT,
+                &mut self.between,
+                std::ptr::null_mut(),
+            ) < 0
+                || self.between.is_null()
+            {
+                self.between = std::ptr::null_mut();
+                return false;
+            }
+        }
+        self.between_size = size;
+        true
+    }
+
     /// The resources of the `DEFAULT` pool.
     unsafe fn release_default(&mut self) {
         // SAFETY: objects made on this device.
@@ -325,25 +356,9 @@ unsafe fn draw() -> bool {
         let mut back_desc = d3d::SurfaceDesc::default();
         d3d::surface_desc(back, &mut back_desc);
         let back_size = (back_desc.width, back_desc.height);
-        if fxaa && sharpen && r.between_size != scene_size {
-            d3d::clear(&mut r.between);
-            if d3d::create_texture(
-                device,
-                scene_size.0,
-                scene_size.1,
-                1,
-                d3d::D3DUSAGE_RENDERTARGET,
-                d3d::D3DFMT_A8R8G8B8,
-                d3d::D3DPOOL_DEFAULT,
-                &mut r.between,
-                std::ptr::null_mut(),
-            ) < 0
-            {
-                r.between = std::ptr::null_mut();
-                d3d::release(back);
-                return fail("cannot make the texture between the passes");
-            }
-            r.between_size = scene_size;
+        if fxaa && sharpen && !r.between(device, scene_size) {
+            d3d::release(back);
+            return fail("cannot make the texture between the passes");
         }
         let mut old_target: Object = std::ptr::null_mut();
         let mut old_depth: Object = std::ptr::null_mut();
@@ -461,5 +476,91 @@ pub fn install(config: &RenderConfig, done: &mut Vec<String>) {
                 }
             ));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A device that makes textures until told not to; the textures are
+    /// objects with a `Release` only.
+    static REFUSE: AtomicBool = AtomicBool::new(false);
+    static MADE: Mutex<Vec<(u32, u32)>> = Mutex::new(Vec::new());
+    static ALIVE: AtomicU32 = AtomicU32::new(0);
+
+    extern "system" fn none() -> i32 {
+        panic!("not a method this test calls");
+    }
+
+    extern "system" fn release_texture(texture: Object) -> u32 {
+        ALIVE.fetch_sub(1, Ordering::SeqCst);
+        // SAFETY: made by `create` below.
+        drop(unsafe { Box::from_raw(texture as *mut *const [usize; 24]) });
+        0
+    }
+
+    extern "system" fn create(
+        _: Object,
+        w: u32,
+        h: u32,
+        _: u32,
+        _: u32,
+        _: u32,
+        _: u32,
+        out: *mut Object,
+        _: *mut c_void,
+    ) -> i32 {
+        if REFUSE.load(Ordering::SeqCst) {
+            return 0x8876_017C_u32 as i32; // D3DERR_OUTOFVIDEOMEMORY
+        }
+        MADE.lock().unwrap().push((w, h));
+        ALIVE.fetch_add(1, Ordering::SeqCst);
+        // SAFETY: the out-parameter of the call.
+        unsafe { *out = Box::into_raw(Box::new(table())) as Object };
+        0
+    }
+
+    fn table() -> &'static [usize; 24] {
+        static TABLE: std::sync::OnceLock<[usize; 24]> = std::sync::OnceLock::new();
+        TABLE.get_or_init(|| {
+            let mut t = [none as extern "system" fn() -> i32 as usize; 24];
+            t[2] = release_texture as *const () as usize;
+            t[23] = create as *const () as usize;
+            t
+        })
+    }
+
+    #[test]
+    fn the_texture_is_made_again_after_a_refused_size() {
+        let mut device = table();
+        let device = &mut device as *mut _ as Object;
+        let null = std::ptr::null_mut();
+        let mut r = Resources {
+            device: device as usize,
+            vs: null,
+            decl: null,
+            fxaa: null,
+            cas: null,
+            state: null,
+            between: null,
+            between_size: (0, 0),
+        };
+        let (a, b) = ((1920, 1080), (3840, 2160));
+        // SAFETY: the device above; the methods called are its own.
+        unsafe {
+            assert!(r.between(device, a));
+            assert!(r.between(device, a));
+            assert_eq!(*MADE.lock().unwrap(), [a], "made once");
+            REFUSE.store(true, Ordering::SeqCst);
+            assert!(!r.between(device, b));
+            REFUSE.store(false, Ordering::SeqCst);
+            // Back to the first size without a reset of the device.
+            assert!(r.between(device, a));
+            assert!(!r.between.is_null());
+            assert_eq!(*MADE.lock().unwrap(), [a, a]);
+        }
+        drop(r);
+        assert_eq!(ALIVE.load(Ordering::SeqCst), 0);
     }
 }

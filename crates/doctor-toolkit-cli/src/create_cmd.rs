@@ -3,7 +3,6 @@
 //! `check-refs`, `world-grid`. What they do is in
 //! [`doctor_toolkit::zone_ops`], shared with the editor.
 
-use std::io::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
@@ -18,14 +17,6 @@ use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit::zone_ops;
 
 use crate::workspace_cmd::{self, EditMode};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Args)]
 pub struct AddResource {

@@ -22,12 +22,13 @@
 //! computer's and one author's, so it is in `.doctor/editor.json`
 //! ([`EditorState`]), which is not for version control either.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use crate::game::GameInstance;
-use crate::workspace::{Deployment, Workspace};
+use crate::workspace::{Deployment, Workspace, WorkspaceLock};
 use crate::{Error, Result};
 
 use super::config::{BuildSettings, Dependencies, FORMAT, ProjectConfig, ProjectInfo};
@@ -80,7 +81,7 @@ impl EditorState {
     /// is the one [`create_document`] wrote) keeps it out of version
     /// control: a project made before stage 113 does not list it.
     pub fn write(&self, root: &Path) -> Result<()> {
-        let path = root.join(EDITOR_FILE);
+        let path = super::paths::inside(root, EDITOR_FILE)?;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
         }
@@ -125,7 +126,7 @@ impl LocalSettings {
     }
 
     pub fn write(&self, root: &Path) -> Result<()> {
-        let path = root.join(LOCAL_FILE);
+        let path = super::paths::inside(root, LOCAL_FILE)?;
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
         }
@@ -153,6 +154,7 @@ impl Project {
         LocalSettings::read(self.root())
             .game
             .or_else(|| self.config.game.path.clone())
+            .map(super::paths::plain_path)
     }
 
     /// Installs the project into `manager` as a mod: its changes in `ws`
@@ -196,22 +198,42 @@ impl Project {
         game: &GameInstance,
         ws: &Workspace,
     ) -> Result<(ModInfo, Option<Vec<crate::workspace::ResourceKey>>)> {
-        // All of its own workspace: the new streams and the files of the
-        // archives too, which no list of resources names.
+        let keys = self.mod_keys(ws)?;
+        let mut info = self.mod_info();
+        self.add_mod_dependencies(&mut info, game, ws, keys.as_deref())?;
+        Ok((info, keys))
+    }
+
+    /// The changes of `ws` a mod of the project holds, `None` for all of
+    /// them. All of its own workspace: the new streams and the files of the
+    /// archives too, which no list of resources names.
+    pub fn mod_keys(&self, ws: &Workspace) -> Result<Option<Vec<crate::workspace::ResourceKey>>> {
         let keys = (!self.has_own_workspace()).then(|| self.changed_keys(ws));
         if keys.as_ref().is_some_and(Vec::is_empty) {
             return Err(Error::mod_error(
                 "the workspace has no changes of this project; build it first",
             ));
         }
-        let mut info = self.mod_info();
+        Ok(keys)
+    }
+
+    /// Completes the dependencies of `info`, made from [`Self::mod_info`],
+    /// for the changes `keys` of `ws` ([`Self::mod_of`]). Returns the ids
+    /// that were added.
+    pub fn add_mod_dependencies(
+        &self,
+        info: &mut ModInfo,
+        game: &GameInstance,
+        ws: &Workspace,
+        keys: Option<&[crate::workspace::ResourceKey]>,
+    ) -> Result<Vec<String>> {
         if self.config.base.is_some() {
             let manager = ModManager::open(game)?;
-            crate::mods::add_made_on(&mut info, game, &manager, ws, keys.as_deref())?;
+            crate::mods::add_made_on(info, game, &manager, ws, keys)?;
+            Ok(Vec::new())
         } else {
-            crate::mods::add_suggested_dependencies(&mut info, game, ws, keys.as_deref())?;
+            crate::mods::add_suggested_dependencies(info, game, ws, keys)
         }
-        Ok((info, keys))
     }
 
     /// Saves the sets of zones of the project (`[[zones]]` of
@@ -225,7 +247,7 @@ impl Project {
     /// Remembers where the game is on this computer (`.doctor/local.toml`).
     pub fn set_game_path(&self, game: &Path) -> Result<()> {
         let mut local = LocalSettings::read(self.root());
-        local.game = Some(std::fs::canonicalize(game).unwrap_or_else(|_| game.to_owned()));
+        local.game = Some(super::paths::real_path(game));
         local.write(self.root())
     }
 }
@@ -320,6 +342,7 @@ pub fn create_document(game: &GameInstance, root: &Path, new: &NewDocument) -> R
     config.write(root)?;
     LocalSettings { game: game_path }.write(root)?;
     crate::atomic::write(&root.join(".gitignore"), gitignore().as_bytes())?;
+    ensure_gitattributes(root)?;
     Project::open(root)
 }
 
@@ -345,6 +368,52 @@ fn gitignore() -> String {
     )
 }
 
+/// Keeps Git from changing line ends in the files of the project: with
+/// `core.autocrlf` (the choice of the installer of Git for Windows) a
+/// checkout would damage small binary resources and make every JSON file
+/// look changed. A project without `.gitattributes` gets one; to one the
+/// author wrote, the rules for the folders of the tool are added at the end,
+/// once.
+pub(super) fn ensure_gitattributes(root: &Path) -> Result<()> {
+    const EVERYTHING: &str = "* -text";
+    let folders: Vec<String> = [
+        super::SOURCE_DIR,
+        super::SHARED_DIR,
+        super::PATCH_DIR,
+        cache::TOOL_DIR,
+        WORKSPACE_DIR,
+    ]
+    .iter()
+    .map(|dir| format!("/{dir}/** -text"))
+    .collect();
+    let path = super::paths::inside(root, ".gitattributes")?;
+    let text = match std::fs::read(&path) {
+        Ok(bytes) => String::from_utf8_lossy(&bytes).into_owned(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            let text = format!(
+                "# doctor_toolkit: the files are kept byte for byte, also with core.autocrlf.\n\
+                 {EVERYTHING}\n"
+            );
+            return crate::atomic::write(&path, text.as_bytes());
+        }
+        Err(e) => return Err(Error::io(&path, e)),
+    };
+    let has = |rule: &str| text.lines().any(|line| line.trim() == rule);
+    if has(EVERYTHING) || folders.iter().all(|rule| has(rule)) {
+        return Ok(());
+    }
+    let mut new = text.clone();
+    if !new.is_empty() && !new.ends_with('\n') {
+        new.push('\n');
+    }
+    new += "# doctor_toolkit: its files are kept byte for byte, also with core.autocrlf.\n";
+    for rule in folders.iter().filter(|rule| !has(rule)) {
+        new += rule;
+        new.push('\n');
+    }
+    crate::atomic::write(&path, new.as_bytes())
+}
+
 /// Files of a workspace folder that describe one game folder or one
 /// running program, not the edits: they do not move with the workspace.
 const NOT_MOVED: &[&str] = &["applied.json", "lock", "lock.holder", "staged"];
@@ -366,7 +435,10 @@ pub struct Adopted {
 /// (`workspace revert --game`): a project's workspace does not own files of
 /// the game.
 ///
-/// The caller holds no lock of either workspace.
+/// The workspace is locked for the whole move, so nothing can be recorded in
+/// it between the copy and the removal; the caller holds no lock of it. The
+/// old folder goes only after every payload of the changes and of the
+/// history has been read back from the new one.
 pub fn adopt_workspace(game: &GameInstance, from: &Path, project: &Project) -> Result<Adopted> {
     let to = project.workspace_dir().ok_or_else(|| {
         Error::InvalidArgument("the project has no workspace of its own to move into".into())
@@ -383,6 +455,24 @@ pub fn adopt_workspace(game: &GameInstance, from: &Path, project: &Project) -> R
             to.display()
         )));
     }
+    let real = |path: &Path| {
+        path.ancestors()
+            .find_map(|a| {
+                let below = path.strip_prefix(a).ok()?;
+                Some(std::fs::canonicalize(a).ok()?.join(below))
+            })
+            .unwrap_or_else(|| path.to_owned())
+    };
+    let (real_from, real_to) = (real(from), real(&to));
+    if real_to.starts_with(&real_from) || real_from.starts_with(&real_to) {
+        return Err(Error::InvalidArgument(format!(
+            "the workspace in {} and the place it would move to, {}, are one inside the other; \
+             make the project in another folder",
+            from.display(),
+            to.display()
+        )));
+    }
+    let lock = WorkspaceLock::acquire(from, "a move of the workspace into a project")?;
     let held = Deployment::load(&from.join("applied.json"))?.held_streams(game)?;
     if !held.is_empty() {
         return Err(Error::InvalidArgument(format!(
@@ -398,7 +488,8 @@ pub fn adopt_workspace(game: &GameInstance, from: &Path, project: &Project) -> R
     // The project's from now on: it does not write into the game by itself.
     let copied = copy_tree(from, &to, true, &mut files)
         .and_then(|()| Workspace::open(&to))
-        .and_then(|mut ws| ws.make_project_owned().map(|()| ws));
+        .and_then(|mut ws| ws.make_project_owned().map(|()| ws))
+        .and_then(|ws| check_copied(from, &ws).map(|()| ws));
     let ws = match copied {
         Ok(ws) => ws,
         Err(error) => {
@@ -406,12 +497,83 @@ pub fn adopt_workspace(game: &GameInstance, from: &Path, project: &Project) -> R
             return Err(error);
         }
     };
-    std::fs::remove_dir_all(from).map_err(|e| Error::io(from, e))?;
+    remove_moved(from, lock).map_err(|e| {
+        Error::InvalidArgument(format!(
+            "the workspace is in the project now ({}), but the old folder could not be removed \
+             whole: {}; delete {} by hand",
+            to.display(),
+            super::plain(&e),
+            from.display()
+        ))
+    })?;
     Ok(Adopted {
         changes: ws.changes().count(),
         operations: ws.head(),
         files,
     })
+}
+
+/// Checks that `copy` holds every payload of the workspace in `from`. One
+/// that was lost there before only fails when a change needs it now: the
+/// move does not make the history worse.
+fn check_copied(from: &Path, copy: &Workspace) -> Result<()> {
+    let source = Workspace::open_read_only(from)?;
+    let mut current: HashSet<&str> = HashSet::new();
+    for change in copy.changes() {
+        current.insert(&change.payload.sha256);
+        current.insert(&change.original.sha256);
+    }
+    current.extend(copy.file_changes().map(|c| c.payload.sha256.as_str()));
+    for blob in copy.blobs() {
+        if let Err(error) = copy.store().get(blob)
+            && (current.contains(blob.sha256.as_str()) || source.store().get(blob).is_ok())
+        {
+            return Err(Error::InvalidArgument(format!(
+                "nothing is moved: the data of an edit cannot be read from the copy of the \
+                 workspace: {}",
+                super::plain(&error)
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Removes the workspace in `from`, which was moved away, and gives its lock
+/// back: the manifest first, so that a removal cut short leaves no
+/// workspace with data missing; the lock file last, when nothing is there
+/// any more that another program could open.
+fn remove_moved(from: &Path, lock: WorkspaceLock) -> Result<()> {
+    use crate::workspace::lock::{HOLDER_FILE, LOCK_FILE};
+    let gone = |result: std::io::Result<()>, path: &Path| match result {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(Error::io(path, e)),
+        _ => Ok(()),
+    };
+    let manifest = from.join("manifest.json");
+    gone(std::fs::remove_file(&manifest), &manifest)?;
+    for entry in std::fs::read_dir(from).map_err(|e| Error::io(from, e))? {
+        let entry = entry.map_err(|e| Error::io(from, e))?;
+        let path = entry.path();
+        if [LOCK_FILE, HOLDER_FILE]
+            .iter()
+            .any(|n| entry.file_name() == *n)
+        {
+            continue;
+        }
+        let kind = entry.file_type().map_err(|e| Error::io(&path, e))?;
+        gone(
+            match kind.is_dir() {
+                true => std::fs::remove_dir_all(&path),
+                false => std::fs::remove_file(&path),
+            },
+            &path,
+        )?;
+    }
+    drop(lock);
+    let path = from.join(LOCK_FILE);
+    gone(std::fs::remove_file(&path), &path)?;
+    // Only when empty: another program may have begun a new workspace here.
+    let _ = std::fs::remove_dir(from);
+    Ok(())
 }
 
 fn copy_tree(from: &Path, to: &Path, top: bool, files: &mut usize) -> Result<()> {
@@ -426,9 +588,16 @@ fn copy_tree(from: &Path, to: &Path, top: bool, files: &mut usize) -> Result<()>
         let kind = entry.file_type().map_err(|e| Error::io(&source, e))?;
         if kind.is_dir() {
             copy_tree(&source, &target, false, files)?;
-        } else if kind.is_file() {
+        } else if std::fs::metadata(&source).is_ok_and(|m| m.is_file()) {
+            // Of a link the file it leads to: the copy stands by itself.
             std::fs::copy(&source, &target).map_err(|e| Error::io(&source, e))?;
             *files += 1;
+        } else {
+            return Err(Error::InvalidArgument(format!(
+                "nothing is moved: {} is neither a file nor a folder of its own (a link to a \
+                 folder, or one that leads nowhere); put what it stands for in its place",
+                source.display()
+            )));
         }
     }
     Ok(())

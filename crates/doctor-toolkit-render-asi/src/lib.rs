@@ -19,7 +19,7 @@
 //!   2 GB reserved) and lines about the address space in the log.
 //!
 //! It opens no port and writes no game file; its only file is
-//! `doctor_render.log` next to it. Nothing unwinds into the game: every
+//! `doctor_render.log` next to it, begun anew at every start. Nothing unwinds into the game: every
 //! entry point catches panics.
 
 #![allow(clippy::missing_safety_doc)]
@@ -41,6 +41,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use doctor_toolkit_live::render::{self, RenderConfig};
+use doctor_toolkit_live::settings_file;
 
 /// Version written to the log.
 pub const MODULE_VERSION: &str = concat!("doctor_render ", env!("CARGO_PKG_VERSION"));
@@ -49,6 +50,8 @@ static MODULE: AtomicU32 = AtomicU32::new(0);
 /// The thread that loaded the module: the game's main thread.
 pub(crate) static MAIN_THREAD: AtomicU32 = AtomicU32::new(0);
 static CONFIG: OnceLock<RenderConfig> = OnceLock::new();
+/// Why `doctor_render.cfg` could not be read.
+static UNREAD: OnceLock<String> = OnceLock::new();
 /// What was installed, or why nothing was.
 static INSTALLED: OnceLock<Result<Vec<String>, String>> = OnceLock::new();
 static LOG: Mutex<Option<std::fs::File>> = Mutex::new(None);
@@ -75,7 +78,8 @@ pub(crate) fn log(line: &str) {
         if file.is_none() {
             *file = std::fs::OpenOptions::new()
                 .create(true)
-                .append(true)
+                .write(true)
+                .truncate(true)
                 .open(module_dir().join(render::LOG_FILE))
                 .ok();
         }
@@ -117,6 +121,9 @@ unsafe extern "system" fn start(_: *mut c_void) -> u32 {
             module_dir().display(),
             config.summary()
         ));
+        if let Some(why) = UNREAD.get() {
+            log(&format!("{} not read: {why}", render::CONFIG_FILE));
+        }
         match INSTALLED.get() {
             Some(Ok(done)) if done.is_empty() => log("edition PC 1.0.789.0; nothing to patch"),
             Some(Ok(done)) => log(&format!("edition PC 1.0.789.0; {}", done.join("; "))),
@@ -161,9 +168,13 @@ pub unsafe extern "system" fn DllMain(module: *mut c_void, reason: u32, _: *mut 
             MAIN_THREAD.store(unsafe { win::GetCurrentThreadId() }, Ordering::Relaxed);
             // SAFETY: plain Win32 calls allowed under the loader lock.
             unsafe { win::DisableThreadLibraryCalls(module) };
-            let config = std::fs::read_to_string(module_dir().join(render::CONFIG_FILE))
-                .map(|t| RenderConfig::parse(&t))
-                .unwrap_or_default();
+            let config = match settings_file::read(&module_dir().join(render::CONFIG_FILE)) {
+                Ok(text) => RenderConfig::parse(&text),
+                Err(e) => {
+                    let _ = UNREAD.set(e.to_string());
+                    RenderConfig::default()
+                }
+            };
             let config = CONFIG.get_or_init(|| config);
             pace::start_clock();
             let installed = install(config);

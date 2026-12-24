@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::resource::auc::AudioConfig;
 use doctor_toolkit::resource::audio::Sample;
+use doctor_toolkit::resource::audio_encode::channel_note;
 use doctor_toolkit::resource::get::SpeechEventTable;
 use doctor_toolkit::resource::mix::{LEVEL_TIMES, Mix};
 use doctor_toolkit::resource::smb::SpeechBank;
@@ -161,8 +162,9 @@ struct Events {
 pub(crate) struct SoundWindow {
     pub open: bool,
     pub page: Page,
-    /// The workspace as the cached data saw it: (head, operations).
-    seen: Option<(usize, usize)>,
+    /// The workspace as the cached data saw it: its folder, the place in
+    /// its history ([`BrowserApp::history_place`]) and the operations.
+    seen: Option<(PathBuf, (usize, u64), usize)>,
     error: Option<String>,
 
     entries: Option<Vec<ArchiveSound>>,
@@ -244,13 +246,24 @@ fn parse_flags(text: &str) -> Result<Option<u32>, String> {
 }
 
 impl SoundWindow {
-    /// Drops what was read from the game: the workspace changed.
+    /// Drops what was read from the game: the workspace changed. What is
+    /// typed into the forms stays.
     fn invalidate(&mut self) {
         self.banks = None;
         self.events = None;
         self.configs = None;
         self.mixes = None;
-        self.channels.clear();
+    }
+
+    /// Another game or workspace is opened: the sounds and the forms filled
+    /// in are of this one.
+    pub(super) fn forget(&mut self) {
+        *self = Self {
+            open: self.open,
+            page: self.page,
+            preset_used: self.preset_used,
+            ..Self::default()
+        };
     }
 
     /// Loads what the page shows, once.
@@ -455,6 +468,29 @@ impl SoundWindow {
             texts,
         });
         Ok(())
+    }
+
+    /// The workspace changed: reads the chosen sound again. Subtitles typed
+    /// in and not applied yet stay, and a sound that did not change plays on.
+    fn refresh_selected(&mut self, game: &GameInstance, ws: Option<&Workspace>) {
+        let Some(name) = self.selected.as_ref().map(|s| s.name.clone()) else {
+            return;
+        };
+        let data = sound::archive_sound_data(game, ws, &name);
+        if matches!((&data, &self.selected), (Ok(now), Some(s)) if *now == s.data) {
+            return;
+        }
+        let typed = self.selected.as_ref().map(Selected::changed_texts);
+        if self.select(game, ws, &name).is_err() {
+            return;
+        }
+        if let Some(selected) = &mut self.selected {
+            for (language, text) in typed.unwrap_or_default() {
+                if let Some(now) = selected.texts.iter_mut().find(|t| t.0 == language) {
+                    now.1 = text;
+                }
+            }
+        }
     }
 
     /// The event edit of the form.
@@ -1048,17 +1084,14 @@ impl BrowserApp {
             return;
         };
         // An edit, an undo or a redo anywhere: read the tables again.
-        let now = self
-            .workspace
-            .as_ref()
-            .map(|ws| (ws.head(), ws.operations().len()));
+        let now = self.workspace.as_ref().map(|ws| {
+            let place = self.history_place();
+            (ws.dir().to_owned(), place, ws.operations().len())
+        });
         if now != self.sound.seen {
             self.sound.seen = now;
             self.sound.invalidate();
-            if let Some(name) = self.sound.selected.as_ref().map(|s| s.name.clone()) {
-                let ws = self.workspace.as_ref();
-                let _ = self.sound.select(&game, ws, &name);
-            }
+            self.sound.refresh_selected(&game, self.workspace.as_ref());
         }
         self.sound.error = None;
         let dir = self.workspace_dir();
@@ -1294,14 +1327,19 @@ impl BrowserApp {
         let ws = self.workspace_mut()?;
         let info = sound::replace_archive_sound(game, ws, name, &pcm).map_err(|e| e.to_string())?;
         self.after_edit(None);
-        Ok(trf(
+        let mut text = trf(
             "sounds.replaced",
             &[
                 ("name", &name),
                 ("seconds", &format!("{:.2}", info.seconds)),
                 ("rate", &info.sample_rate),
             ],
-        ))
+        );
+        if channel_note(pcm.channels, info.channels).is_some() {
+            text.push(' ');
+            text.push_str(&trf("sounds.pairs", &[("channels", &info.channels)]));
+        }
+        Ok(text)
     }
 
     /// `DOCTOR_TOOLKIT_GUI_SOUND`, once the game is open.
@@ -1848,5 +1886,36 @@ mod tests {
         assert!(f.app.sound.open);
         assert_eq!(f.app.sound.page, Page::Mixes);
         assert_eq!(f.app.sound.chosen_mix().unwrap().0.channels.len(), 1);
+    }
+
+    /// A09-18, GUI-25: an edit elsewhere keeps what is typed in the forms;
+    /// another project with a history of the same length does not show the
+    /// tables of this one.
+    #[test]
+    fn the_forms_live_as_long_as_their_workspace() {
+        let mut f = crate::app::shell_tests::fixture("sound-forms");
+        let ctx = f.ctx.clone();
+        f.app.sound.open = true;
+        let loc = f.strings();
+        f.record_text(loc, 0, "one");
+        f.frame();
+        f.app.sound.channels.insert(1, ChannelForm::default());
+        f.app.sound.new_channel = "typed".into();
+        let seen = f.app.sound.seen.clone();
+        f.record_text(loc, 0, "two");
+        f.frame();
+        assert_ne!(f.app.sound.seen, seen);
+        assert!(f.app.sound.channels.contains_key(&1));
+        assert_eq!(f.app.sound.new_channel, "typed");
+        for name in ["First", "Second"] {
+            let seen = f.app.sound.seen.clone();
+            let project = f.base.join(name);
+            f.app.new_document(&project, false, &ctx).unwrap();
+            assert!(f.app.sound.open && f.app.sound.channels.is_empty());
+            assert_eq!(f.app.sound.new_channel, "");
+            f.record_text(loc, 0, "one");
+            f.frame();
+            assert_ne!(f.app.sound.seen, seen);
+        }
     }
 }

@@ -14,19 +14,19 @@
 
 ## Числа
 
-Возможностей в таблице: **151**.
+Возможностей в таблице: **152**.
 
 | Поверхность | Полностью | Частично | Нет | Намеренно нет |
 |---|---|---|---|---|
-| MCP | 130 | 5 | 2 | 14 |
-| Редактор | 141 | 0 | 2 | 8 |
-| CLI | 133 | 5 | 13 | 0 |
-| Python | 52 | 1 | 98 | 0 |
+| MCP | 130 | 5 | 3 | 14 |
+| Редактор | 141 | 0 | 3 | 8 |
+| CLI | 134 | 5 | 13 | 0 |
+| Python | 52 | 1 | 99 | 0 |
 
 - Есть в MCP, нет в редакторе: **0**.
 - Есть в редакторе, нет в MCP: **0**.
 - Есть в обоих, но в редакторе частично: **0**; в MCP частично: **5**.
-- Нет ни в MCP, ни в редакторе — только командная строка: **2**.
+- Нет ни в MCP, ни в редакторе — только командная строка: **3**.
 - Строк с «намеренно нет»: **15**.
 - В редакторе только мышью: **3**.
 
@@ -177,6 +177,7 @@
 | Состояние рабочего пространства: изменения, новые потоки, история операций | `workspace_status` | «Changes panel», «Undo history panel». Без рук: `CHANGES=1; SHELL=drawer=history` | `workspace status`, `workspace log`, `workspace init` | `Game.workspace`, `Game.init_workspace`, `Workspace.status`, `Workspace.changes`, `Workspace.history` |
 | Что каждое изменение делает против оригинала | `workspace_diff` | «Changes panel»; панель Changes: строка изменения → диапазоны и строки | `workspace diff` | `Workspace.diff` |
 | Отменить и вернуть операцию | `undo`ᴱ, `redo`ᴱ | «Undo», «Redo»; панель History: щелчок по операции | `workspace undo`, `workspace redo` | `Workspace.undo`, `Workspace.redo` |
+| Забыть старые операции и освободить место | — | — | `workspace forget-history` | — |
 | Убрать одно изменение или все из рабочего пространства | `revert`ᴱ | панель Changes → Revert this change, Discard all changes | `workspace revert` | `Workspace.revert`, `Workspace.revert_files`, `Workspace.revert_all` |
 | Сохранить несохранённые правки открытых просмотрщиков в рабочее пространство | **намеренно нет**: у инструмента нет несохранённого состояния: каждый вызов сразу записан операцией | «Save» | — | — |
 | Записать рабочее пространство в файлы игры | `apply`ᴳ | «Apply changes to game»; панель Changes → Apply to game | `workspace apply` | `Workspace.apply` |
@@ -294,6 +295,7 @@
 
 - **Заведения города (bricknmortarres): список, новое заведение по образцу, владелец, тип, место** (`level.venues`): `venue list`, `venue add`, `venue set`, `venue remove`.
 - **Копия места игры на новом месте: потоки заведения с интерьером и оболочкой, свои клоны ресурсов, сдвиг, новый номер заведения с записью, ячейки мировой сетки** (`level.copy-zone`): `level copy-zone`.
+- **Забыть старые операции и освободить место** (`ws.forget-history`): `workspace forget-history`.
 
 ## Намеренно нет
 

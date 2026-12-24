@@ -1,0 +1,30 @@
+# Settings of `cargo audit` (.github/workflows/audit.yml checks every
+# Cargo.lock of the repository with them). An advisory is listed here only
+# after its code was looked at; when the crate is updated, take it out.
+
+[advisories]
+ignore = [
+    # heapless 0.8 comes from rstar 0.13 <- parry3d 0.31 <- rapier3d. rstar
+    # 0.14 has a fixed heapless, no parry3d uses it yet. rstar calls only
+    # heapless::BinaryHeap (new, push, pop, into_vec) in its nearest
+    # neighbour search, and parry3d calls that only when it intersects two
+    # meshes, which the toolkit never does. None of the types below is used.
+    "RUSTSEC-2026-0574", # SortedLinkedList: FindMutView::pop
+    "RUSTSEC-2026-0575", # Spsc::peek
+    "RUSTSEC-2026-0576", # IndexMap::truncate
+    "RUSTSEC-2026-0577", # panicking Drop in clear and truncate
+    "RUSTSEC-2026-0578", # SortedLinkedList::zeroize
+    "RUSTSEC-2026-0579", # Deque from an array
+    "RUSTSEC-2026-0580", # the memory pools
+    "RUSTSEC-2026-0581", # Deque::make_contiguous
+    "RUSTSEC-2026-0582", # IndexMap::insert of 65535 elements
+    # ttf-parser is unmaintained, with no known flaw. fontdue (the text of
+    # doctor-toolkit-overlay) reads with it only the fonts compiled into the
+    # module, never a file of a player.
+    "RUSTSEC-2026-0192",
+]
+informational_warnings = ["unmaintained", "unsound"]
+
+[output]
+deny = ["unmaintained", "unsound"]
+quiet = false

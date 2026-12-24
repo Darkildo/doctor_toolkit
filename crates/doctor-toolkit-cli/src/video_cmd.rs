@@ -109,28 +109,30 @@ pub fn info(args: &InfoArgs) -> Result<()> {
                     a.codec, a.header.channels, a.header.sample_rate, a.duration
                 )
             });
-            println!(
+            out!(
                 "{:40} {:>10}  {:5} {v:42} {a}",
-                m.rel_path, m.len, info.format
+                m.rel_path,
+                m.len,
+                info.format
             );
         }
         if args.json {
-            println!("{}", serde_json::to_string_pretty(&rows)?);
+            out!("{}", serde_json::to_string_pretty(&rows)?);
         } else {
-            println!("{} movies", movies.len());
+            out!("{} movies", movies.len());
         }
         return Ok(());
     }
     let data = fs::read(&args.path).with_context(|| args.path.display().to_string())?;
     let info = video::info(&data)?;
     if args.json {
-        println!("{}", serde_json::to_string_pretty(&info)?);
+        out!("{}", serde_json::to_string_pretty(&info)?);
         return Ok(());
     }
-    println!("format: {}", info.format);
+    out!("format: {}", info.format);
     if let Some(v) = &info.video {
         let h = &v.header;
-        println!(
+        out!(
             "video: {} {}x{}, {} frames ({} in header), {} key frames, {:.4} fps ({}/{}), {:.2} s",
             String::from_utf8_lossy(&h.codec),
             h.width,
@@ -143,13 +145,15 @@ pub fn info(args: &InfoArgs) -> Result<()> {
             h.rate_den,
             v.duration
         );
-        println!(
+        out!(
             "       largest frame {} bytes (header {}), quantizers {:?}",
-            v.largest_frame, h.largest_frame, v.quantizers
+            v.largest_frame,
+            h.largest_frame,
+            v.quantizers
         );
     }
     if let Some(a) = &info.audio {
-        println!(
+        out!(
             "audio: {}, {} channels, {} Hz, {} samples, {:.2} s, {} chunks",
             a.codec,
             a.header.channels,
@@ -182,13 +186,13 @@ pub fn export(args: &ExportArgs) -> Result<()> {
             Some(pcm) => {
                 let out = args.output.join(format!("{stem}.wav"));
                 fs::write(&out, wav(&pcm.samples, pcm.channels, pcm.sample_rate))?;
-                println!(
+                out!(
                     "{} ({:.2} s)",
                     out.display(),
                     pcm.frames() as f64 / pcm.sample_rate as f64
                 );
             }
-            None => println!("no audio track"),
+            None => out!("no audio track"),
         }
         did = true;
     }
@@ -225,9 +229,9 @@ pub fn export(args: &ExportArgs) -> Result<()> {
             out
         };
         if shown == index {
-            println!("{}", out.display());
+            out!("{}", out.display());
         } else {
-            println!("{} (the movie has {} frames)", out.display(), shown + 1);
+            out!("{} (the movie has {} frames)", out.display(), shown + 1);
         }
         did = true;
     }
@@ -251,7 +255,7 @@ pub fn export(args: &ExportArgs) -> Result<()> {
         if !status.success() {
             bail!("ffmpeg failed ({status})");
         }
-        println!("{}", target.display());
+        out!("{}", target.display());
         did = true;
     }
     if !did {
@@ -391,7 +395,7 @@ pub fn import(args: &ImportArgs) -> Result<()> {
     let movie = imported.movie;
     let info = video::info(&movie)?;
     if let Some(v) = &info.video {
-        println!(
+        out!(
             "{}x{}, {} frames ({} key), {:.3} fps, largest frame {} bytes, {} bytes",
             v.header.width,
             v.header.height,
@@ -403,15 +407,17 @@ pub fn import(args: &ImportArgs) -> Result<()> {
         );
     }
     if let Some(a) = &info.audio {
-        println!(
+        out!(
             "audio: {} ch, {} Hz, {:.2} s",
-            a.header.channels, a.header.sample_rate, a.duration
+            a.header.channels,
+            a.header.sample_rate,
+            a.duration
         );
     }
     match &args.output {
         Some(out) => {
             fs::write(out, &movie)?;
-            println!("wrote {}", out.display());
+            out!("wrote {}", out.display());
         }
         None => {
             let ws = ws.as_mut().expect("opened without --output");
@@ -421,7 +427,7 @@ pub fn import(args: &ImportArgs) -> Result<()> {
                 movie,
                 &format!("Import movie {}", target.rel_path),
             )?;
-            println!("{key}: recorded");
+            out!("{key}: recorded");
             crate::workspace_cmd::finish_edit(
                 &game,
                 ws,

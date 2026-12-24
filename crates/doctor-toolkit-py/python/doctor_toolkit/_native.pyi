@@ -266,14 +266,22 @@ class Game:
         views: bool = True,
         model_assets: bool = True,
         model_format: str = "glb",
+        overwrite: bool = False,
     ) -> dict[str, Any]:
         """Writes resources in common formats with a manifest (`doctor-toolkit unpack`);
         models as `model_format` (glb, fbx, obj, usd, usda, usdc, usdz), which `pack`
-        imports back when edited."""
+        imports back when edited. Files changed since an earlier `unpack` are kept and
+        listed in `kept`, unless `overwrite`."""
     def pack(
-        self, dir: StrPath, workspace_dir: Optional[StrPath] = None, dry_run: bool = False
+        self,
+        dir: StrPath,
+        workspace_dir: Optional[StrPath] = None,
+        dry_run: bool = False,
+        take_files: bool = False,
     ) -> dict[str, Any]:
-        """Records the changed files of an unpacked directory in the workspace."""
+        """Records the changed files of an unpacked directory in the workspace. A file
+        whose resource was edited in the workspace too is an error (nothing is recorded),
+        unless `take_files`."""
     def integrity(self, full: bool = False) -> list[dict[str, Any]]:
         """`path`, `condition`, `changed` of every stream and table of contents."""
     def archive_entries(self) -> list[dict[str, Any]]:
@@ -560,8 +568,9 @@ class Workspace:
         new_name: Optional[str] = None,
         retarget: Sequence[int] = (),
         dry_run: bool = False,
+        states: Optional[str] = None,
     ) -> dict[str, Any]:
-        """Imports a model file (glTF, FBX, OBJ, USD) over a mesh or metamodel, or as a new model set; returns the summary."""
+        """Imports a model file (glTF, FBX, OBJ, USD) over a mesh or metamodel, or as a new model set; returns the summary. `states`: the states of a metamodel that get the model, `intact` (usual), `all` or names."""
     def export_model(self, key: Key, index: Optional[Index] = None) -> bytes:
         """The workspace version of a mesh or metamodel as GLB, the file `import_model` takes back."""
     def import_animation(
@@ -676,20 +685,34 @@ class Project:
     def status(self) -> dict[str, Any]:
         """`entries` (`id`, `state`, `kind`, `type`, `name`, `patch`),
         `unknown_files`, `new_streams` (name, built), `removed_streams`,
-        `warnings`, `to_build`."""
+        `warnings`, `to_build`. The state `conflict`: the file and the
+        workspace both changed since the last build."""
     def build(
-        self, *, only: list[str] | None = None, force: bool = False, dry_run: bool = False
+        self,
+        *,
+        only: list[str] | None = None,
+        force: bool = False,
+        dry_run: bool = False,
+        take_files: bool = False,
     ) -> dict[str, Any]:
         """Builds changed entries into the workspace as one operation:
-        `built`, `up_to_date`, `errors`, `warnings`, `seq`."""
-    def pull(self, only: list[str] | None = None) -> list[str]:
-        """Writes the workspace's version of out-of-sync entries into their files."""
+        `built`, `up_to_date`, `errors`, `conflicts`, `warnings`, `seq`. An
+        entry in conflict is not built, unless `take_files`: then its files
+        replace the edits of the workspace."""
+    def pull(self, only: list[str] | None = None, take_workspace: bool = False) -> list[str]:
+        """Writes the workspace's version of out-of-sync entries into their
+        files: all of them, or an error and none. An entry in conflict is an
+        error, unless `take_workspace`: then its files are replaced."""
     def sources(self, index: Index | None = None) -> dict[str, Any]:
         """Writes sources for everything the project's own workspace holds
         (added resources and new streams too): `added`, `pulled`, `removed`,
         `streams`, `files`, `bytes`, `notes`."""
-    def build_mod(self, out: StrPath, preview: StrPath | None = None) -> dict[str, Any]:
-        """A mod of the project's changes in the workspace: `resources`, `added`, `file_size`."""
+    def build_mod(
+        self, out: StrPath, preview: StrPath | None = None, stale_ok: bool = False
+    ) -> dict[str, Any]:
+        """A mod of the project's changes in the workspace: `resources`,
+        `added`, `file_size`. Sources that are not built are an error, unless
+        `stale_ok`."""
 
 def project_object_guid(scope: str, name: str) -> str:
     """GUID (32 hexadecimal digits) a project gives the new object `name`."""

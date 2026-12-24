@@ -58,12 +58,23 @@ target=i686-pc-windows-gnu
 
 mkdir -p "$out/scripts"
 out=$(cd "$out" && pwd)
+[[ -z $game || $game == /* ]] || game=$PWD/$game
+[[ -z $ws || $ws == /* ]] || ws=$PWD/$ws
+[[ -z $mod || $mod == /* ]] || mod=$PWD/$mod
+# cargo and rustup look at rust-toolchain.toml of the current folder.
+cd "$root"
 
 # 1. The platform module and the ASI loader of the toolkit, where the mod
 #    manager looks for them; a copy of the platform for copying by hand.
-"$root/tools/build-platform-module.sh" >/dev/null
-"$root/tools/build-loader.sh" >/dev/null
-cp "$root/target/live/doctor_platform.asi" "$out/scripts/doctor_platform.asi"
+#    The SDK archive of a release has no sources of the two: they are files
+#    of the release.
+if [[ -f $root/tools/build-platform-module.sh ]]; then
+    "$root/tools/build-platform-module.sh" >/dev/null
+    "$root/tools/build-loader.sh" >/dev/null
+    cp "$root/target/live/doctor_platform.asi" "$out/scripts/doctor_platform.asi"
+else
+    echo "take doctor_platform.asi from the release" >&2
+fi
 
 # 2. The mod in Rust.
 CARGO_TARGET_I686_PC_WINDOWS_GNU_LINKER=i686-w64-mingw32-gcc \
@@ -77,7 +88,7 @@ i686-w64-mingw32-gcc -std=c11 -Wall -Wextra -O2 -shared -static-libgcc \
     -I "$root/crates/doctor-toolkit-sdk/include" \
     -o "$out/scripts/doctor_example_c.asi" "$here/c/doctor_example_c.c"
 
-echo "built: $out/scripts/doctor_platform.asi doctor_example.asi doctor_example_c.asi"
+echo "built: $(echo "$out"/scripts/*.asi)"
 [[ -n $game ]] || exit 0
 : "${ws:?workspace directory}"
 

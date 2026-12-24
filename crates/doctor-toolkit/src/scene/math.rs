@@ -265,22 +265,34 @@ pub fn quat_euler_xyz(q: [f32; 4]) -> [f32; 3] {
     [x.to_degrees(), y.to_degrees(), z.to_degrees()]
 }
 
+fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
 /// Applies `m` to the geometry of a part (positions, normals, tangents);
 /// a mirroring transform reverses the triangles.
 pub fn transform_geometry(m: &Mat4, g: &mut PartGeometry) {
     if *m == IDENTITY {
         return;
     }
-    let inv = invert(m);
     let det = determinant3(m);
+    // Normals go by the cofactors: the inverse transpose without the
+    // division by the determinant, of which only the sign matters.
+    let column = |c: usize| [m[4 * c], m[4 * c + 1], m[4 * c + 2]];
+    let (x, y, z) = (column(0), column(1), column(2));
+    let sign = if det < 0.0 { -1.0 } else { 1.0 };
+    let cofactors = [cross(y, z), cross(z, x), cross(x, y)].map(|c| c.map(|v| v * sign));
     for p in &mut g.positions {
         *p = point(m, *p);
     }
     if let Some(normals) = &mut g.normals {
         for n in normals.iter_mut() {
-            // Inverse transpose.
             let v = [0, 1, 2]
-                .map(|r| inv[r * 4] * n[0] + inv[r * 4 + 1] * n[1] + inv[r * 4 + 2] * n[2]);
+                .map(|r| cofactors[0][r] * n[0] + cofactors[1][r] * n[1] + cofactors[2][r] * n[2]);
             *n = normalize3(v);
         }
     }

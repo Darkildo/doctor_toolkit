@@ -4,18 +4,19 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use doctor_toolkit::game::{GameInstance, ResourceIndex};
-use doctor_toolkit::level::{Found, Level, LevelAssets, LevelSource, Lookup, Overrides, Scope};
+use doctor_toolkit::level::{Level, LevelAssets, LevelSource, Lookup, Overrides, Scope};
 use doctor_toolkit::resource::material::TextureRole;
 use doctor_toolkit::resource::mesh::{Model, RENDER_FLAG_ALPHA_SORT, RENDER_FLAG_NO_DEPTH};
 use doctor_toolkit::resource::texture::Texture;
 use doctor_toolkit::resource::tg4::{Format, Kind};
 use doctor_toolkit::resource::treemodel::TreeModel;
 use doctor_toolkit::resource::world_shading::{WorldModel, WorldShading};
+use doctor_toolkit_mods::i18n::tr;
 use rayon::prelude::*;
 
 use crate::render::tree::{TreeMaterial, tree_mesh, tree_part_material};
@@ -27,58 +28,81 @@ use crate::render::{
 /// Meshes converted per batch.
 const BATCH: usize = 32;
 /// Key namespaces: level meshes and textures do not mix with the model viewer's.
+/// The low 48 bits are free.
 const MESH_TAG: u64 = 0x4C56_0000_0000_0000;
-const OVERRIDE_TAG: u64 = 0x0001_0000_0000_0000;
+/// An edited mesh: below it a hash of its data instead of its id.
+const OVERRIDE_TAG: u64 = 0x0000_8000_0000_0000;
 const TEXTURE_TAG: u64 = 0x4C54_0000_0000_0000;
 const TREE_TAG: u64 = 0x4C52_0000_0000_0000;
 
-/// Renderer key of a level mesh.
-pub fn mesh_key(id: u32, found: Option<Found>) -> MeshKey {
-    let tag = match found {
-        Some(Found::Override(..)) => MESH_TAG | OVERRIDE_TAG,
-        _ => MESH_TAG,
-    };
-    tag | id as u64
+/// Hashes of the workspace's data of the edited meshes of a level, by id. A
+/// mesh edited again is another mesh for the renderer: its key says which
+/// version it holds, so that the view sees that the new one is missing.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Versions(HashMap<u32, u64>);
+
+impl Versions {
+    pub fn of(level: &Level) -> Self {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut out = HashMap::new();
+        for m in &level.meshes {
+            let Some(found) = m.found else { continue };
+            let edits = level.source.mesh_edits(m.id, found);
+            if !edits.is_empty() {
+                let mut hasher = DefaultHasher::new();
+                m.id.hash(&mut hasher);
+                edits.hash(&mut hasher);
+                out.insert(m.id, hasher.finish());
+            }
+        }
+        Self(out)
+    }
+
+    /// Renderer key of a level mesh.
+    pub fn mesh_key(&self, id: u32) -> MeshKey {
+        match self.0.get(&id) {
+            // 47 bits of the hash: the tag and the override bit stay.
+            Some(hash) => MESH_TAG | OVERRIDE_TAG | (hash & (OVERRIDE_TAG - 1)),
+            None => MESH_TAG | id as u64,
+        }
+    }
 }
 
 /// Renderer key of a level tree model.
-pub fn tree_key(id: u32, found: Option<Found>) -> MeshKey {
-    let tag = match found {
-        Some(Found::Override(..)) => TREE_TAG | OVERRIDE_TAG,
-        _ => TREE_TAG,
-    };
-    tag | id as u64
+pub fn tree_key(id: u32) -> MeshKey {
+    TREE_TAG | id as u64
 }
 
 /// Something of a level the loader converts: a mesh or a tree model.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
-    Mesh(u32, Option<Found>),
-    Tree(u32, Option<Found>),
+    /// Its id and its key ([`Versions::mesh_key`]).
+    Mesh(u32, MeshKey),
+    Tree(u32),
 }
 
 impl Part {
     pub fn key(&self) -> MeshKey {
         match *self {
-            Part::Mesh(id, found) => mesh_key(id, found),
-            Part::Tree(id, found) => tree_key(id, found),
+            Part::Mesh(_, key) => key,
+            Part::Tree(id) => tree_key(id),
         }
     }
 
     fn id(&self) -> u32 {
         match *self {
-            Part::Mesh(id, _) | Part::Tree(id, _) => id,
+            Part::Mesh(id, _) | Part::Tree(id) => id,
         }
     }
 }
 
 /// The meshes and trees of a level that are in the game files.
-pub fn parts(level: &Level) -> Vec<Part> {
+pub fn parts(level: &Level, versions: &Versions) -> Vec<Part> {
     let meshes = level.meshes.iter().filter(|m| m.found.is_some());
     let trees = level.trees.iter().filter(|m| m.found.is_some());
     meshes
-        .map(|m| Part::Mesh(m.id, m.found))
-        .chain(trees.map(|t| Part::Tree(t.id, t.found)))
+        .map(|m| Part::Mesh(m.id, versions.mesh_key(m.id)))
+        .chain(trees.map(|t| Part::Tree(t.id)))
         .collect()
 }
 
@@ -86,11 +110,19 @@ pub fn texture_key(hash: u32) -> TextureKey {
     TEXTURE_TAG | hash as u64
 }
 
+/// A mesh or tree that cannot be shown, and why.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Failed {
+    pub id: u32,
+    pub key: MeshKey,
+    pub error: String,
+}
+
 /// Converted meshes and the textures they need (upload the textures first).
 pub struct Batch {
     pub textures: Vec<(TextureKey, TextureData)>,
     pub meshes: Vec<(u32, MeshKey, Arc<MeshData>)>,
-    pub failed: Vec<(u32, String)>,
+    pub failed: Vec<Failed>,
 }
 
 pub enum Msg {
@@ -120,6 +152,37 @@ pub struct LoadJob {
 impl Drop for LoadJob {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+impl LoadJob {
+    #[cfg(test)]
+    pub fn for_test(rx: Receiver<Msg>) -> Self {
+        Self {
+            rx,
+            done: Arc::default(),
+            total: Arc::default(),
+            cancel: Arc::default(),
+        }
+    }
+
+    /// What came since the last call. A load that stopped without a word (a
+    /// panic of its thread) ends with an error too, not with an eternal
+    /// "loading".
+    pub fn messages(&self) -> Vec<Msg> {
+        let mut out = Vec::new();
+        loop {
+            match self.rx.try_recv() {
+                Ok(msg) => out.push(msg),
+                Err(TryRecvError::Empty) => return out,
+                Err(TryRecvError::Disconnected) => {
+                    if !matches!(out.last(), Some(Msg::Done { .. } | Msg::Error(_))) {
+                        out.push(Msg::Error(tr("level.load_stopped").to_owned()));
+                    }
+                    return out;
+                }
+            }
+        }
     }
 }
 
@@ -163,7 +226,7 @@ pub fn start(input: LoadInput, streams: Vec<usize>, ctx: egui::Context) -> LoadJ
             }
         };
         let assets = Arc::new(LevelAssets::new(&source, &input.index));
-        let meshes = parts(&level);
+        let meshes = parts(&level, &Versions::of(&level));
         let _ = tx.send(Msg::Level {
             level: Box::new(level),
             assets: assets.clone(),
@@ -252,7 +315,7 @@ fn convert(
                         .mesh(id)
                         .map_err(|e| e.to_string())
                         .and_then(|model| mesh_data(&model, source, assets, &materials)),
-                    Part::Tree(id, _) => source
+                    Part::Tree(id) => source
                         .tree(id)
                         .map_err(|e| e.to_string())
                         .map(|tree| tree_data(&tree, source, assets, &tree_materials)),
@@ -288,7 +351,11 @@ fn convert(
                     triangles += data.triangle_count();
                     batch.meshes.push((part.id(), part.key(), Arc::new(data)));
                 }
-                Err(error) => batch.failed.push((part.id(), error)),
+                Err(error) => batch.failed.push(Failed {
+                    id: part.id(),
+                    key: part.key(),
+                    error,
+                }),
             }
         }
         mesh_count += batch.meshes.len();
@@ -688,13 +755,15 @@ mod tests {
 
     #[test]
     fn keys_do_not_collide() {
-        assert_ne!(mesh_key(5, None), 5);
-        assert_ne!(
-            mesh_key(5, None),
-            mesh_key(5, Some(Found::Override(0, true)))
-        );
-        assert_ne!(texture_key(5), mesh_key(5, None));
-        assert_ne!(tree_key(5, None), mesh_key(5, None));
-        assert_ne!(tree_key(5, None), texture_key(5));
+        let game = Versions::default();
+        let edited = |hash: u64| Versions(HashMap::from([(5, hash)])).mesh_key(5);
+        assert_ne!(game.mesh_key(5), 5);
+        assert_ne!(game.mesh_key(5), edited(5));
+        assert_ne!(edited(1), edited(2), "another version is another mesh");
+        assert_ne!(texture_key(5), game.mesh_key(5));
+        for key in [game.mesh_key(5), edited(u64::MAX), texture_key(5)] {
+            assert_ne!(tree_key(5), key);
+        }
+        assert_eq!(edited(u64::MAX) >> 48, MESH_TAG >> 48);
     }
 }

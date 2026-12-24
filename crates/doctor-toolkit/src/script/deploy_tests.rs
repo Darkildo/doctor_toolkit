@@ -128,6 +128,8 @@ fn deploy_update_undo_apply_and_remove() {
     assert_eq!(types[1], TYPE_LUA, "the script goes before the SimGroup");
     let applied = file.resource_data(1).unwrap();
     assert_eq!(Chunk::parse(&applied).unwrap().source(), "hello.lua");
+    // Windows does not replace a file that is mapped.
+    drop(file);
     // Found again after apply, and updated in place.
     let d3 = deploy::deploy(&game, &index, &mut ws, zone, &g, &chunk2).unwrap();
     assert!(d3.updated);

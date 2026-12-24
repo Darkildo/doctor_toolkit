@@ -46,9 +46,11 @@ pub mod document;
 pub mod guid;
 pub mod manifest;
 pub mod patch;
+pub(crate) mod paths;
+pub mod pull;
 pub mod rebase;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::str::FromStr;
 
@@ -69,6 +71,7 @@ pub use document::{
 };
 pub use manifest::{AddedSource, Entry, Kind, NewStreamSource, SourceManifest};
 pub use patch::SimGroupPatch;
+pub use pull::{PullOptions, PullReport, SourcesReport};
 pub use rebase::stale_warning;
 
 /// Folder of the stream folders.
@@ -105,11 +108,17 @@ pub enum EntryState {
     /// built into this workspace: a checkout of the sources whose workspace
     /// does not hold what they describe yet.
     Modified,
-    /// The files are built, but the workspace has other data for the
-    /// resources now (undone, reverted or edited elsewhere). Building
-    /// writes the project's version again; [`Project::pull`] takes the
-    /// workspace's.
+    /// The files did not change since they were built, but the workspace has
+    /// other data for the resources now. What was undone or reverted, a
+    /// build writes again; what was edited elsewhere
+    /// ([`EntryStatus::workspace_edited`]) it leaves alone:
+    /// [`Project::pull`] takes it into the files.
     OutOfSync,
+    /// Both changed since the last build: the files, and the resources in
+    /// the workspace. Neither a build nor a pull chooses by itself which
+    /// one to drop: [`BuildOptions::take_files`],
+    /// [`PullOptions::take_workspace`].
+    Conflict,
     /// A file is missing.
     Missing(String),
     /// A view (for reading only) was changed; it is not built.
@@ -122,17 +131,13 @@ pub enum EntryState {
 }
 
 impl EntryState {
-    /// Whether a build would write the entry.
-    pub fn needs_build(&self) -> bool {
-        matches!(self, Self::Modified | Self::OutOfSync | Self::Removed)
-    }
-
     pub fn label(&self) -> &'static str {
         match self {
             Self::Unchanged => "unchanged",
             Self::Built => "built",
             Self::Modified => "modified",
             Self::OutOfSync => "out of sync",
+            Self::Conflict => "conflict",
             Self::Missing(_) => "missing",
             Self::ViewChanged => "view changed",
             Self::Removed => "removed",
@@ -155,6 +160,20 @@ pub struct EntryStatus {
     pub patch: Option<String>,
     /// Digest of its files and patch now.
     pub inputs: Option<String>,
+    /// The workspace holds data for its resources that no build of the
+    /// project made: somebody's edit.
+    pub workspace_edited: bool,
+}
+
+impl EntryStatus {
+    /// Whether a build writes the entry.
+    pub fn needs_build(&self) -> bool {
+        match self.state {
+            EntryState::Modified | EntryState::Removed => true,
+            EntryState::OutOfSync => !self.workspace_edited,
+            _ => false,
+        }
+    }
 }
 
 /// A stream the project creates, against the workspace.
@@ -194,10 +213,7 @@ impl ProjectStatus {
 
     /// What a build would write: entries, and streams to create or remove.
     pub fn to_build(&self) -> usize {
-        self.entries
-            .iter()
-            .filter(|e| e.state.needs_build())
-            .count()
+        self.entries.iter().filter(|e| e.needs_build()).count()
             + self.new_streams.iter().filter(|s| !s.built).count()
             + self.removed_streams.len()
     }
@@ -215,6 +231,12 @@ pub struct BuildOptions {
     pub force: bool,
     /// Only entries whose id (path from the root) starts with one of these.
     pub only: Vec<String>,
+    /// Build also what was edited in the workspace meanwhile: the files
+    /// replace those edits (an undo brings them back). Otherwise a conflict
+    /// is an error, and an edit of files that did not change stays.
+    pub take_files: bool,
+    /// Read every file again instead of trusting its size and times.
+    pub verify: bool,
 }
 
 /// One built entry.
@@ -227,24 +249,6 @@ pub struct BuiltEntry {
     pub notes: Vec<String>,
 }
 
-/// What [`Project::export_workspace`] did.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SourcesReport {
-    /// Entries written for changes that had no sources (ids).
-    pub added: Vec<String>,
-    /// Entries whose files now hold the workspace's version.
-    pub pulled: Vec<String>,
-    /// Entries and folders of streams removed: the workspace no longer adds
-    /// the resource or creates the stream.
-    pub removed: Vec<String>,
-    /// Streams the workspace creates whose description was written.
-    pub streams: Vec<String>,
-    pub files: usize,
-    pub bytes: u64,
-    /// What stays in the workspace only or was kept as raw data, and why.
-    pub notes: Vec<String>,
-}
-
 /// What [`Project::build`] did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BuildReport {
@@ -253,6 +257,9 @@ pub struct BuildReport {
     pub up_to_date: usize,
     /// `path: error` of each entry that failed.
     pub errors: Vec<String>,
+    /// Entries that were changed both in their files and in the workspace
+    /// ([`EntryState::Conflict`]), with what to do; they are not built.
+    pub conflicts: Vec<String>,
     pub warnings: Vec<String>,
     /// Workspace operation of the build; `None` when nothing changed.
     pub seq: Option<u64>,
@@ -359,6 +366,47 @@ impl Project {
         Ok(status)
     }
 
+    /// [`Self::status`] with every file read again, whatever its size and
+    /// times say: before something is published.
+    pub fn status_verified(&self, ws: &Workspace) -> Result<ProjectStatus> {
+        let mut cache = BuildCache::read(&self.root);
+        cache.forget_files();
+        let status = self.status_with(ws, &mut cache)?;
+        let _ = cache.write(&self.root);
+        Ok(status)
+    }
+
+    /// What of the project a mod made of `ws` now would lack or have in an
+    /// older version: files that are not built (every file is read again),
+    /// each with what is wrong. Empty when the workspace is what the sources
+    /// describe. Edits of the workspace the files do not have are no reason
+    /// to stop: the mod has them.
+    pub fn unbuilt(&self, ws: &Workspace) -> Result<Vec<String>> {
+        let status = self.status_verified(ws)?;
+        let entries = status.entries.iter().filter_map(|e| {
+            let why = match &e.state {
+                EntryState::Modified => "changed and not built",
+                EntryState::Removed => "its file is gone, the workspace still adds the resource",
+                EntryState::Conflict => "changed both in the file and in the workspace",
+                EntryState::Missing(file) => return Some(format!("{}: {file} is missing", e.id)),
+                EntryState::OutOfSync if !e.workspace_edited => {
+                    "the workspace does not hold what was built (undone?)"
+                }
+                _ => return None,
+            };
+            Some(format!("{}: {why}", e.id))
+        });
+        let streams = status
+            .new_streams
+            .iter()
+            .filter(|s| !s.built)
+            .map(|s| format!("{}: the stream is not built", s.dir));
+        let gone = status.removed_streams.iter().map(|(dir, _)| {
+            format!("{dir}: the folder is gone, the workspace still has the stream")
+        });
+        Ok(entries.chain(streams).chain(gone).collect())
+    }
+
     /// [`Self::status`] without writing anything: the build cache that
     /// spares reading unchanged files next time is read but not updated.
     pub fn status_read_only(&self, ws: &Workspace) -> Result<ProjectStatus> {
@@ -413,7 +461,15 @@ impl Project {
                 let removed = missing.is_some()
                     && entry.is_added()
                     && !self.root.join(&folder.dir).join(&entry.files[0]).exists();
+                let built = cache.entries.get(&id);
+                let params = cache::params(entry, patch.is_some(), &self.config.project.id);
+                let edited = entry.kind != Kind::View
+                    && match built {
+                        Some(built) => built.edited_in(ws),
+                        None => edited_since_export(ws, entry),
+                    };
                 let state = match (&missing, &inputs) {
+                    (Some(_), _) if removed && edited => EntryState::Conflict,
                     (Some(_), _) if removed => EntryState::Removed,
                     (Some(file), _) => EntryState::Missing(file.clone()),
                     (None, Some(inputs)) if entry.kind == Kind::View => {
@@ -423,30 +479,42 @@ impl Project {
                             EntryState::ViewChanged
                         }
                     }
-                    (None, Some(inputs)) => match cache.entries.get(&id) {
-                        Some(built) if built.inputs == *inputs => {
-                            if outputs_match(ws, &built.outputs) {
-                                if *inputs == entry.exported {
-                                    EntryState::Unchanged
-                                } else {
-                                    EntryState::Built
-                                }
-                            } else {
+                    // The workspace has what the files were written from,
+                    // whatever the cache says (it is written last).
+                    (None, Some(inputs))
+                        if *inputs == entry.exported
+                            && !entry.outputs.is_empty()
+                            && recorded_outputs_match(ws, entry) =>
+                    {
+                        EntryState::Unchanged
+                    }
+                    (None, Some(inputs)) => match built {
+                        Some(built)
+                            if built.inputs == *inputs
+                                && (built.params.is_empty() || built.params == params) =>
+                        {
+                            if !built.changed_in(ws).is_empty() {
                                 EntryState::OutOfSync
+                            } else if *inputs == entry.exported {
+                                EntryState::Unchanged
+                            } else {
+                                EntryState::Built
                             }
                         }
-                        Some(_) => EntryState::Modified,
                         // No record of a build: files of the unmodified
                         // game are what the game has; files written from a
-                        // changed workspace are built unless this workspace
-                        // holds the same.
+                        // changed workspace are built when this workspace
+                        // changes nothing.
+                        None if *inputs == entry.exported && edited => EntryState::OutOfSync,
                         None if *inputs == entry.exported
-                            && (entry.outputs.is_empty() && entry.added.is_empty()
-                                || recorded_outputs_match(ws, entry)) =>
+                            && entry.outputs.is_empty()
+                            && entry.added.is_empty()
+                            && entry.keys.iter().all(|k| ws.change(k).is_none()) =>
                         {
                             EntryState::Unchanged
                         }
-                        None => EntryState::Modified,
+                        _ if edited => EntryState::Conflict,
+                        _ => EntryState::Modified,
                     },
                     (None, None) => unreachable!("inputs exist when no file is missing"),
                 };
@@ -459,6 +527,7 @@ impl Project {
                     state,
                     patch,
                     inputs,
+                    workspace_edited: edited,
                 });
             }
         }
@@ -503,7 +572,9 @@ impl Project {
             let mut files = Vec::new();
             collect_files(&patch_dir, PATCH_DIR, &mut files)?;
             for file in files {
-                if !patches.contains(&file) {
+                // A patch a pull folded into its source is kept, not used.
+                let merged = file.contains(".toml.merged");
+                if !patches.contains(&file) && !merged {
                     status.warnings.push(format!(
                         "{file}: no SimGroup source of this name; the patch is not used"
                     ));
@@ -574,6 +645,9 @@ impl Project {
         options: &BuildOptions,
     ) -> Result<BuildReport> {
         let mut cache = BuildCache::read(&self.root);
+        if options.verify {
+            cache.forget_files();
+        }
         let status = self.status_with(ws, &mut cache)?;
         let mut report = BuildReport {
             warnings: status.warnings.clone(),
@@ -611,7 +685,27 @@ impl Project {
                     "{}: changed, but it is a view for reading only; edit the raw file of the resource",
                     entry.id
                 )),
-                state if state.needs_build() => work.push(entry),
+                EntryState::Conflict if !options.take_files => report.conflicts.push(format!(
+                    "{}: conflict: {}, and the resource was edited in the workspace; take the \
+                     workspace's version into the file (`project pull --take-workspace`) or \
+                     build the file over it (`project build --take-files`, an undo brings the \
+                     edit back)",
+                    entry.id,
+                    if entry.inputs.is_some() {
+                        "the file changed"
+                    } else {
+                        "the file is gone"
+                    }
+                )),
+                EntryState::OutOfSync if entry.workspace_edited && !options.take_files => {
+                    report.warnings.push(format!(
+                        "{}: edited in the workspace since it was built; the edit stays (`project \
+                         pull` takes it into the file, `project build --take-files` replaces it)",
+                        entry.id
+                    ));
+                }
+                EntryState::Conflict | EntryState::OutOfSync => work.push(entry),
+                _ if entry.needs_build() => work.push(entry),
                 _ if options.force && entry.kind.is_built() => work.push(entry),
                 _ => report.up_to_date += 1,
             }
@@ -646,6 +740,17 @@ impl Project {
                 .collect();
             let _ = cache.write(&self.root);
             return Ok(report);
+        }
+        // Nothing is recorded when the cache could not be written.
+        paths::inside(
+            &self.root,
+            &format!("{}/{}", cache::TOOL_DIR, cache::CACHE_FILE),
+        )?;
+        // The rules for Git, also in a project made before they were written.
+        if let Err(error) = document::ensure_gitattributes(&self.root) {
+            report
+                .warnings
+                .push(format!(".gitattributes is not written: {error}"));
         }
         let since = ws.head();
         let mut touched: BTreeSet<ResourceKey> = BTreeSet::new();
@@ -719,13 +824,19 @@ impl Project {
             &self.config.project.id,
             self.entries().flat_map(|(_, e, _)| e.keys.iter()),
         );
+        let owned: BTreeSet<&ResourceKey> = self
+            .entries()
+            .filter(|(_, e, _)| e.kind != Kind::View)
+            .flat_map(|(_, e, _)| e.keys.iter())
+            .collect();
         let mut removed: Vec<String> = Vec::new();
         for status_entry in work {
             let (entry, dir) = self
                 .entry(&status_entry.id)
                 .expect("the status lists entries of the project");
             let before = ws.head();
-            if status_entry.state == EntryState::Removed {
+            let Some(inputs) = status_entry.inputs.clone() else {
+                // Its file is gone.
                 let gone: Vec<ResourceKey> = entry
                     .keys
                     .iter()
@@ -752,17 +863,39 @@ impl Project {
                     }
                 }
                 continue;
-            }
-            let inputs = status_entry.inputs.clone().expect("not missing");
-            // Sources as they were last built, and the workspace without
-            // them: the original data comes back exactly (an image is not
-            // encoded again).
-            let restore = cache.entries.get(&status_entry.id).is_some_and(|b| {
-                !options.force && b.inputs == inputs && b.outputs.values().all(Option::is_none)
-            });
+            };
+            let before_built = cache.entries.get(&status_entry.id);
+            // The files are what was written from the unmodified game (put
+            // back by the author, say), or what the last build found equal
+            // to it: the original data comes back exactly, an image or a
+            // model is not encoded again. With it goes what an earlier build
+            // of the files made of other resources (the textures of a model),
+            // unless another entry has them.
+            let original = inputs == entry.exported
+                && entry.outputs.is_empty()
+                && entry.template.is_empty()
+                && entry.added.is_empty();
+            let restore = !options.force
+                && (original
+                    || before_built.is_some_and(|b| {
+                        b.inputs == inputs && b.outputs.values().all(Option::is_none)
+                    }));
             let result = if restore {
-                ws.revert(&entry.keys, &format!("Build {}", status_entry.id))
-                    .map(|_| Vec::new())
+                let mut gone = entry.keys.clone();
+                if let Some(built) = before_built {
+                    let changed = built.changed_in(ws);
+                    gone.extend(
+                        built
+                            .outputs
+                            .keys()
+                            .filter(|text| !changed.contains(&text.as_str()))
+                            .filter_map(|text| ResourceKey::from_str(text).ok())
+                            .filter(|key| !owned.contains(key)),
+                    );
+                }
+                ws.revert(&gone, &format!("Build {}", status_entry.id))
+                    .and_then(|_| cook.storage(ws, dir, entry))
+                    .map(|()| Vec::new())
             } else {
                 cook.entry(
                     ws,
@@ -785,13 +918,16 @@ impl Project {
                     changed.sort();
                     changed.dedup();
                     touched.extend(changed.iter().cloned());
-                    cache.entries.insert(
-                        status_entry.id.clone(),
-                        cache::Built {
-                            inputs,
-                            outputs: state_of(ws, keys.iter()),
-                        },
+                    let params =
+                        cache::params(entry, status_entry.patch.is_some(), &self.config.project.id);
+                    let built = cache::Built::now(
+                        ws,
+                        inputs,
+                        params,
+                        keys.iter(),
+                        cache.entries.get(&status_entry.id),
                     );
+                    cache.entries.insert(status_entry.id.clone(), built);
                     report.built.push(BuiltEntry {
                         id: status_entry.id.clone(),
                         changed,
@@ -820,13 +956,7 @@ impl Project {
         // resources have now, too.
         if !touched.is_empty() {
             for built in cache.entries.values_mut() {
-                for (key, state) in built.outputs.iter_mut() {
-                    if let Ok(k) = ResourceKey::from_str(key)
-                        && touched.contains(&k)
-                    {
-                        *state = ws.change(&k).map(|c| c.payload.sha256.clone());
-                    }
-                }
+                built.refresh(ws, &touched);
             }
         }
         // The entries whose files are gone leave their manifests.
@@ -840,7 +970,7 @@ impl Project {
             {
                 let mut manifest = folder.manifest.clone();
                 manifest.resources.retain(|e| !removed.contains(&id_of(e)));
-                manifest.write(&self.root.join(&folder.dir).join(manifest_name(&folder.dir)))?;
+                manifest.write(&paths::inside(&self.root, &manifest_path(&folder.dir))?)?;
             }
         }
         cache.write(&self.root)?;
@@ -931,353 +1061,6 @@ impl Project {
         crate::mods::build_from_workspace(ws, &self.mod_info(), Some(&keys), preview, out)
     }
 
-    /// Writes the workspace's version of out-of-sync entries (`ids`, or all
-    /// of them) into their files, so that the project follows edits made
-    /// elsewhere. Returns the ids written. Strings and logic also take the
-    /// workspace's data as their new base. An entry of a resource the
-    /// project adds that the workspace no longer has is removed with its
-    /// files (its id is returned too): that is the workspace's version.
-    pub fn pull(
-        &mut self,
-        game: &GameInstance,
-        ws: &Workspace,
-        ids: &[String],
-    ) -> Result<Vec<String>> {
-        let mut cache = BuildCache::read(&self.root);
-        let status = self.status_with(ws, &mut cache)?;
-        let wanted: Vec<EntryStatus> = status
-            .entries
-            .into_iter()
-            .filter(|e| e.state == EntryState::OutOfSync)
-            .filter(|e| ids.is_empty() || ids.iter().any(|i| e.id.starts_with(i.as_str())))
-            .collect();
-        let (pulled, removed) = self.pull_entries(game, ws, &mut cache, &wanted, None, None)?;
-        cache.write(&self.root)?;
-        let mut all = pulled;
-        all.extend(removed);
-        Ok(all)
-    }
-
-    /// [`Self::pull`] of the entries `wanted`: the ids written and the ids
-    /// removed. Models are written again only with `assets`. With `notes`
-    /// an entry that fails is told there and the others go on; without, the
-    /// first failure is the error.
-    fn pull_entries(
-        &mut self,
-        game: &GameInstance,
-        ws: &Workspace,
-        cache: &mut BuildCache,
-        wanted: &[EntryStatus],
-        mut assets: Option<&mut (dyn crate::export::gltf::AssetSource + '_)>,
-        mut notes: Option<&mut Vec<String>>,
-    ) -> Result<(Vec<String>, Vec<String>)> {
-        let mut pulled = Vec::new();
-        let mut removed = Vec::new();
-        for status_entry in wanted {
-            let (folder_index, entry_index) = self
-                .locate_entry(&status_entry.id)
-                .expect("the status lists entries of the project");
-            let dir = self.folders[folder_index].dir.clone();
-            let entry = self.folders[folder_index].manifest.resources[entry_index].clone();
-            // What the project adds and the workspace no longer has.
-            if entry.is_added() && entry.keys.iter().all(|k| ws.change(k).is_none()) {
-                for file in &entry.files {
-                    let path = self.root.join(&dir).join(file);
-                    let _ = std::fs::remove_file(&path);
-                    // The folder of a model's textures, when it is empty now.
-                    if let Some(parent) = path.parent() {
-                        let _ = std::fs::remove_dir(parent);
-                    }
-                    cache.files.remove(&format!("{dir}/{file}"));
-                }
-                cache.entries.remove(&status_entry.id);
-                removed.push(status_entry.id.clone());
-                continue;
-            }
-            let lent: Option<&mut dyn crate::export::gltf::AssetSource> = match &mut assets {
-                Some(assets) => Some(&mut **assets),
-                None => None,
-            };
-            let fresh = match create::export_entry(
-                game,
-                ws,
-                &self.root,
-                &dir,
-                &entry,
-                &self.config,
-                lent,
-            ) {
-                Ok(fresh) => fresh,
-                Err(error) => match notes.as_deref_mut() {
-                    Some(notes) => {
-                        let message = plain(&error);
-                        notes.push(if message.starts_with(&status_entry.id) {
-                            message
-                        } else {
-                            format!("{}: {message}", status_entry.id)
-                        });
-                        continue;
-                    }
-                    None => return Err(error),
-                },
-            };
-            let id = format!("{dir}/{}", fresh.files[0]);
-            let mut outputs: BTreeMap<String, Option<String>> = BTreeMap::new();
-            for key in &fresh.keys {
-                outputs.insert(
-                    key.to_string(),
-                    ws.change(key).map(|c| c.payload.sha256.clone()),
-                );
-            }
-            let mut shas = Vec::new();
-            for f in &fresh.files {
-                shas.push(
-                    cache
-                        .file_sha(&self.root, &format!("{dir}/{f}"))?
-                        .unwrap_or_default(),
-                );
-            }
-            let pairs: Vec<(&str, &str)> = fresh
-                .files
-                .iter()
-                .zip(&shas)
-                .map(|(f, s)| (f.as_str(), s.as_str()))
-                .collect();
-            let patch_sha = match &status_entry.patch {
-                Some(p) => cache.file_sha(&self.root, p)?,
-                None => None,
-            };
-            cache.entries.insert(
-                id.clone(),
-                cache::Built {
-                    inputs: cache::digest(&pairs, patch_sha.as_deref()),
-                    outputs,
-                },
-            );
-            self.folders[folder_index].manifest.resources[entry_index] = fresh;
-            pulled.push(id);
-        }
-        for folder in &mut self.folders {
-            let dir = folder.dir.clone();
-            let touched = |ids: &[String]| ids.iter().any(|p| p.starts_with(&format!("{dir}/")));
-            if !touched(&pulled) && !touched(&removed) {
-                continue;
-            }
-            folder
-                .manifest
-                .resources
-                .retain(|e| !removed.contains(&format!("{dir}/{}", e.files[0])));
-            folder
-                .manifest
-                .write(&self.root.join(&dir).join(manifest_name(&dir)))?;
-        }
-        Ok((pulled, removed))
-    }
-
-    /// Writes sources for everything the project's own workspace holds, so
-    /// that `src/` describes all of it: new entries for the changes no
-    /// entry has yet (resources replaced and added, with the description of
-    /// the streams the workspace creates), the workspace's version of the
-    /// entries that are out of sync ([`Self::pull`]; models too, with
-    /// `index`), and nothing left of what the workspace no longer adds or
-    /// creates. Files changed and not built yet are left as they are.
-    /// `index` names the files and gives models their materials and
-    /// textures.
-    ///
-    /// Only for a project with its own workspace: the workspace of the game
-    /// may hold other work, which a project made of streams does not take.
-    pub fn export_workspace(
-        &mut self,
-        game: &GameInstance,
-        ws: &Workspace,
-        index: Option<&crate::navigation::GameIndex>,
-    ) -> Result<SourcesReport> {
-        use crate::navigation::unpack::{AssetMaps, IndexAssets};
-        if !self.has_own_workspace() {
-            return Err(Error::InvalidArgument(
-                "the project builds into the workspace of the game, which may hold other work; \
-                 sources of a workspace are written for a project with its own workspace (make \
-                 one from the workspace: `project new GAME DIR --move-workspace`)"
-                    .into(),
-            ));
-        }
-        let mut report = SourcesReport::default();
-        let mut cache = BuildCache::read(&self.root);
-
-        // 1. Entries that are out of sync follow the workspace.
-        let status = self.status_with(ws, &mut cache)?;
-        let wanted: Vec<EntryStatus> = status
-            .entries
-            .into_iter()
-            .filter(|e| e.state == EntryState::OutOfSync)
-            .collect();
-        let maps = index
-            .filter(|_| wanted.iter().any(|e| e.kind == Kind::Model))
-            .map(AssetMaps::new);
-        let mut assets = index
-            .zip(maps.as_ref())
-            .map(|(index, maps)| IndexAssets::new(game, index, maps));
-        let (pulled, removed) = self.pull_entries(
-            game,
-            ws,
-            &mut cache,
-            &wanted,
-            assets
-                .as_mut()
-                .map(|a| a as &mut dyn crate::export::gltf::AssetSource),
-            Some(&mut report.notes),
-        )?;
-        report.pulled = pulled;
-        report.removed = removed;
-
-        // 2. What no entry has yet.
-        let covered: BTreeSet<ResourceKey> = self
-            .entries()
-            .flat_map(|(_, e, _)| e.keys.clone())
-            .collect();
-        let mut selection: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        let mut additions = Additions::default();
-        for change in ws.changes().filter(|c| !covered.contains(&c.key)) {
-            if change.is_added() {
-                additions.resources.push(change.key.clone());
-                continue;
-            }
-            let place = game.find_stream(&change.key.stream).and_then(|s| {
-                let file = game.open_stream(s).ok()?;
-                Some((s, change.key.find_in(file.layout())?))
-            });
-            match place {
-                Some((s, r)) => selection.entry(s).or_default().push(r),
-                None => report
-                    .notes
-                    .push(format!("{} is not in the game; no sources", change.key)),
-            }
-        }
-        for stream in ws.new_streams() {
-            let dir = create::stream_dir(&stream.name);
-            let described = NewStreamSource::of(stream);
-            let recorded = cache::BuiltStream {
-                stream: stream.name.clone(),
-                described: described.digest(),
-            };
-            match self.folders.iter_mut().find(|f| f.dir == dir) {
-                Some(folder) if folder.manifest.new.as_ref() == Some(&described) => {
-                    cache.streams.insert(dir, recorded);
-                }
-                // A description changed in `stream.toml` and not built yet
-                // is the author's, like a changed file.
-                Some(folder)
-                    if folder.manifest.new.as_ref().is_some_and(|new| {
-                        cache
-                            .streams
-                            .get(&dir)
-                            .is_none_or(|built| built.described != new.digest())
-                    }) =>
-                {
-                    report.notes.push(format!(
-                        "{dir}/{}: the description of stream {} was changed and is not built; \
-                         left as it is",
-                        manifest::STREAM_MANIFEST,
-                        stream.name
-                    ));
-                }
-                // Described anew: the workspace changed how it is loaded.
-                Some(folder) => {
-                    folder.manifest.new = Some(described);
-                    folder.manifest.stream = Some(stream.name.clone());
-                    folder
-                        .manifest
-                        .write(&self.root.join(&dir).join(manifest::STREAM_MANIFEST))?;
-                    report.streams.push(stream.name.clone());
-                    cache.streams.insert(dir, recorded);
-                }
-                None => additions.streams.push(stream.name.clone()),
-            }
-        }
-        let selection: Vec<(usize, Vec<usize>)> = selection.into_iter().collect();
-        if !selection.is_empty() || !additions.is_empty() {
-            let exported = create::export_more(game, ws, index, self, &selection, &additions)?;
-            report.files = exported.report.files;
-            report.bytes = exported.report.bytes;
-            report.notes.extend(exported.report.notes);
-            for (dir, fresh) in exported.manifests {
-                create::record(&mut cache, ws, &self.root, &dir, &fresh)?;
-                report.added.extend(
-                    fresh
-                        .resources
-                        .iter()
-                        .map(|e| format!("{dir}/{}", e.files[0])),
-                );
-                if fresh.new.is_some() {
-                    report.streams.extend(fresh.stream.clone());
-                }
-                let folder = match self.folders.iter().position(|f| f.dir == dir) {
-                    Some(at) => {
-                        let folder = &mut self.folders[at];
-                        folder.manifest.resources.extend(fresh.resources);
-                        if folder.manifest.new.is_none() {
-                            folder.manifest.new = fresh.new;
-                        }
-                        folder
-                    }
-                    None => {
-                        self.folders.push(Folder {
-                            dir: dir.clone(),
-                            manifest: fresh,
-                        });
-                        self.folders.last_mut().expect("pushed above")
-                    }
-                };
-                folder
-                    .manifest
-                    .resources
-                    .sort_by(|a, b| a.files[0].cmp(&b.files[0]));
-                folder
-                    .manifest
-                    .write(&self.root.join(&dir).join(manifest_name(&dir)))?;
-            }
-        }
-
-        // 3. Streams the workspace no longer creates.
-        let mut gone = Vec::new();
-        for folder in &self.folders {
-            let (Some(stream), Some(_)) = (&folder.manifest.stream, &folder.manifest.new) else {
-                continue;
-            };
-            // Only a folder that was built or written from the workspace:
-            // one written by hand and not built yet is the author's.
-            if ws.new_stream(stream).is_some() || !cache.streams.contains_key(&folder.dir) {
-                continue;
-            }
-            if folder.manifest.resources.is_empty() {
-                let path = self.root.join(&folder.dir);
-                let _ = std::fs::remove_file(path.join(manifest::STREAM_MANIFEST));
-                let _ = std::fs::remove_dir(&path);
-                cache.streams.remove(&folder.dir);
-                gone.push(folder.dir.clone());
-            } else {
-                report.notes.push(format!(
-                    "{}: the workspace does not create {stream}, but the folder has files that \
-                     were changed and not built; a build creates the stream again",
-                    folder.dir
-                ));
-            }
-        }
-        self.folders.retain(|f| !gone.contains(&f.dir));
-        report.removed.extend(gone);
-        let outside = ws.file_changes().count();
-        if outside > 0 {
-            report.notes.push(format!(
-                "{outside} file(s) outside the streams (sound archives, movies) have no sources: \
-                 they stay in the workspace"
-            ));
-        }
-        report.notes.sort();
-        self.folders.sort_by(|a, b| a.dir.cmp(&b.dir));
-        cache.write(&self.root)?;
-        Ok(report)
-    }
-
     fn locate_entry(&self, id: &str) -> Option<(usize, usize)> {
         self.folders.iter().enumerate().find_map(|(f, folder)| {
             folder
@@ -1299,9 +1082,24 @@ pub(crate) fn plain(error: &Error) -> String {
     }
 }
 
+/// The lines of a list for a message, not more than a screen of them.
+pub fn listed(lines: &[String]) -> String {
+    const SHOWN: usize = 20;
+    let mut text = lines[..lines.len().min(SHOWN)].join("\n");
+    if lines.len() > SHOWN {
+        text += &format!("\n… {} more", lines.len() - SHOWN);
+    }
+    text
+}
+
 /// `error` with `at: ` before its message.
 pub(crate) fn at(at: &str, error: Error) -> Error {
     Error::InvalidArgument(format!("{at}: {}", plain(&error)))
+}
+
+/// The path of the manifest of folder `dir` from the root.
+fn manifest_path(dir: &str) -> String {
+    format!("{dir}/{}", manifest_name(dir))
 }
 
 /// `stream.toml`, or `shared.toml` in the shared folder.
@@ -1340,30 +1138,21 @@ fn same_stream(
 fn recorded_outputs_match(ws: &Workspace, entry: &Entry) -> bool {
     entry.outputs.len() == entry.keys.len()
         && entry.keys.iter().zip(&entry.outputs).all(|(key, sha)| {
-            ws.change(key).map(|c| c.payload.sha256.as_str())
-                == (!sha.is_empty()).then_some(sha.as_str())
+            let change = ws.change(key);
+            change.map(|c| c.payload.sha256.as_str()) == (!sha.is_empty()).then_some(sha.as_str())
+                && change.is_none_or(|c| c.is_added() || c.storage == entry.storage_of(key))
         })
 }
 
-/// Whether the workspace has for each key what `outputs` recorded.
-fn outputs_match(ws: &Workspace, outputs: &cache::Outputs) -> bool {
-    outputs.iter().all(|(key, sha)| {
-        let Ok(key) = ResourceKey::from_str(key) else {
-            return false;
-        };
-        ws.change(&key).map(|c| &c.payload.sha256) == sha.as_ref()
+/// Whether the workspace holds data for the keys of `entry` that is neither
+/// what its files were written from nor a build of the project: told for an
+/// entry the build cache does not know (the cache may be deleted).
+fn edited_since_export(ws: &Workspace, entry: &Entry) -> bool {
+    entry.keys.iter().any(|key| {
+        ws.change(key).is_some_and(|change| {
+            !entry.outputs.contains(&change.payload.sha256) && !cache::is_build_label(&change.label)
+        })
     })
-}
-
-/// The workspace's state of `keys`.
-fn state_of<'k>(ws: &Workspace, keys: impl Iterator<Item = &'k ResourceKey>) -> cache::Outputs {
-    keys.map(|k| {
-        (
-            k.to_string(),
-            ws.change(k).map(|c| c.payload.sha256.clone()),
-        )
-    })
-    .collect()
 }
 
 /// Stream folders below `dir` (`rel` from the root): every folder with a
@@ -1412,5 +1201,7 @@ fn collect_files(dir: &Path, rel: &str, out: &mut Vec<String>) -> Result<()> {
 
 #[cfg(test)]
 mod added_tests;
+#[cfg(test)]
+mod sync_tests;
 #[cfg(test)]
 mod tests;

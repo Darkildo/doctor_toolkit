@@ -15,8 +15,11 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-$root/target/live/doctor_live.asi}
+[[ $out == /* ]] || out=$PWD/$out
 target=i686-pc-windows-gnu
 
+# rustup looks at rust-toolchain.toml of the current folder.
+cd "$root"
 if ! rustup target list --installed 2>/dev/null | grep -qx "$target"; then
     echo "build-live-module: the Rust target $target is missing: rustup target add $target" >&2
     exit 1
@@ -26,7 +29,6 @@ if ! command -v i686-w64-mingw32-gcc >/dev/null; then
     exit 1
 fi
 
-cd "$root"
 CARGO_TARGET_I686_PC_WINDOWS_GNU_LINKER=i686-w64-mingw32-gcc \
     cargo build --release --target "$target" \
     --manifest-path crates/doctor-toolkit-live-asi/Cargo.toml \

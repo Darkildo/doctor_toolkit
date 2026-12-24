@@ -7,9 +7,15 @@
 //! - The table [`Api`] only grows: a new function goes to its end and
 //!   [`Api::size`] grows with it; a mod built against an older table keeps
 //!   working, a mod that wants a newer function checks `size` first.
+//! - A structure whose first field is `size` ([`Class`], [`Input`],
+//!   [`Overlay`]) grows the same way: new fields go to its end, and whoever
+//!   reads it takes the fields `size` covers. The platform accepts the
+//!   structures of every mod back to the first ones ([`CLASS_SIZE_V1`],
+//!   [`INPUT_SIZE_V1`]).
 //! - [`ABI_VERSION`] changes only when something existing changes its
-//!   meaning or layout; the platform then refuses mods of the other number
-//!   and a mod must refuse a platform of another number.
+//!   meaning or layout. A mod must refuse a platform of another number; the
+//!   platform refuses a mod that says ([`MOD_ABI`]) it was built for
+//!   another one.
 
 use core::ffi::{c_char, c_void};
 
@@ -19,6 +25,11 @@ pub const ABI_VERSION: u32 = 1;
 /// Name of the function a mod exports; the platform calls it once, on the
 /// main thread, after the engine has registered its own classes.
 pub const MOD_ENTRY: &str = "doctor_mod_init";
+/// Name of the function a mod may export to say which [`ABI_VERSION`] it was
+/// built with ([`ModAbi`]; [`crate::export_abi`] writes it). The platform
+/// does not call [`MOD_ENTRY`] of a mod with another number; a mod without
+/// the export checks the number itself, as the first mods do.
+pub const MOD_ABI: &str = "doctor_mod_abi";
 
 /// Done.
 pub const OK: i32 = 0;
@@ -112,7 +123,10 @@ pub struct Class {
         Option<unsafe extern "C" fn(object: *mut Object, data: *mut c_void, attr: *const Attr)>,
     /// Every attribute has been given.
     pub loaded: Option<unsafe extern "C" fn(object: *mut Object, data: *mut c_void)>,
-    /// A message the object listens to.
+    /// A message the object listens to. The bus delivers at once: when the
+    /// callbacks of an object send a message it listens to itself, directly
+    /// or through other objects, this is called again before the send
+    /// returns.
     pub message:
         Option<unsafe extern "C" fn(object: *mut Object, data: *mut c_void, msg: u32, word: u32)>,
     /// The object is being destroyed; its subscriptions are dropped after
@@ -181,7 +195,8 @@ pub struct Pad {
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct Input {
-    /// `size_of::<Input>()`; a mod sets it before `input_read`.
+    /// `size_of::<Input>()`; a mod sets it before `input_read`, which puts
+    /// here how many bytes it has filled.
     pub size: u32,
     /// Devices read since the game started; changes when anything was read.
     pub serial: u32,
@@ -238,6 +253,34 @@ pub const DEVICE_RESET: u32 = 2;
 /// the 32 functions up to `hook_call`. A platform gives at least this; a
 /// function after it is there when `size` covers it.
 pub const API_SIZE_V1: u32 = 8 + 32 * 4;
+/// Size of [`Class`] in the game when it first had its `size` (stage 80).
+pub const CLASS_SIZE_V1: u32 = 32;
+/// Size of [`Input`] when it first had its `size` (stage 117).
+pub const INPUT_SIZE_V1: u32 = 384;
+
+/// What a function answers that the table of an older platform does not
+/// have: [`ERR_STATE`], null, zero.
+trait Absent {
+    const ABSENT: Self;
+}
+impl Absent for () {
+    const ABSENT: Self = ();
+}
+impl Absent for i32 {
+    const ABSENT: Self = ERR_STATE;
+}
+impl Absent for u32 {
+    const ABSENT: Self = 0;
+}
+impl Absent for f32 {
+    const ABSENT: Self = 0.0;
+}
+impl<T> Absent for *const T {
+    const ABSENT: Self = core::ptr::null();
+}
+impl<T> Absent for *mut T {
+    const ABSENT: Self = core::ptr::null_mut();
+}
 
 macro_rules! api {
     ($( $(#[$doc:meta])* $name:ident : fn($($arg:ident : $ty:ty),*) $(-> $ret:ty)? ;)*) => {
@@ -257,6 +300,18 @@ macro_rules! api {
         /// Names of the functions of [`Api`], in order (after `size` and
         /// `abi`).
         pub const API_FUNCTIONS: &[&str] = &[$(stringify!($name)),*];
+
+        /// A table whose functions all answer that they are not there.
+        const ABSENT: Api = Api {
+            size: 0,
+            abi: 0,
+            $( $name: {
+                unsafe extern "C" fn $name($(_: $ty),*) $(-> $ret)? {
+                    Absent::ABSENT
+                }
+                $name
+            }, )*
+        };
     };
 }
 
@@ -299,7 +354,8 @@ api! {
     /// The object a data word points to, when it is the engine's pointer to
     /// an object; null otherwise.
     data_object: fn(word: u32) -> *mut Object;
-    /// Subscribes a function; returns an identifier above 0 or an error.
+    /// Subscribes a function; returns an identifier above 0 or an error. At
+    /// most 4096 at a time for all mods; `unsubscribe` frees the place.
     subscribe: fn(msg: u32, priority: u32, listener: MessageFn, user: *mut c_void) -> i32;
     /// Ends a subscription made by `subscribe`.
     unsubscribe: fn(id: i32) -> i32;
@@ -359,13 +415,20 @@ api! {
     /// itself.
     overlay_listen: fn(listener: OverlayFn, user: *mut c_void, order: i32) -> i32;
     /// Shows (1) or hides (0) an overlay listener: while none is shown the
-    /// platform does nothing in the frame.
+    /// platform does nothing in the frame. [`ERR_ENGINE`] when the platform
+    /// cannot draw now (the device refuses): the listener gets its frames
+    /// once it can; a menu should not take the input meanwhile.
     overlay_show: fn(id: i32, on: u32) -> i32;
-    /// Ends a subscription made by `overlay_listen`.
+    /// Ends a subscription made by `overlay_listen`, after the call that may
+    /// be running on the other thread has returned: what `user` points to
+    /// can be freed then. [`ERR_STATE`] when that call does not end within a
+    /// second (the mod holds a lock its listener waits for): do not free
+    /// anything then.
     overlay_unlisten: fn(id: i32) -> i32;
 
     /// The real state of the devices at the game's last poll (stage 117);
-    /// `out.size` set by the mod. Any thread.
+    /// `out.size` set by the mod. While the game does not read a device (its
+    /// window is in the background) nothing is pressed on it. Any thread.
     input_read: fn(out: *mut Input) -> i32;
     /// Closes (1) or opens (0) the game's input: while one capture or more
     /// is held, the game and its menus see nothing pressed; after the last
@@ -378,6 +441,37 @@ api! {
     /// notices it. Counted per key. Any thread.
     input_reserve: fn(key: u32, on: u32) -> i32;
 }
+
+/// The table of the platform as a whole [`Api`]. A platform older than this
+/// crate gives a shorter table, which no reference to [`Api`] may point to:
+/// it is copied into one of the full length, where the functions it does not
+/// have answer [`ERR_STATE`] (null, zero). `size` stays the platform's.
+///
+/// # Safety
+/// `api` must point to a table of the size its first word says, at least
+/// `size` and `abi`, that stays there while the game runs.
+pub(crate) unsafe fn whole_table(api: *const Api) -> &'static Api {
+    // SAFETY: the first word of every table.
+    let size = unsafe { (&raw const (*api).size).read() } as usize;
+    if size >= core::mem::size_of::<Api>() {
+        // SAFETY: long enough, and it stays.
+        return unsafe { &*api };
+    }
+    const HEAD: usize = core::mem::offset_of!(Api, edition);
+    const WORD: usize = core::mem::size_of::<usize>();
+    let whole = HEAD + size.saturating_sub(HEAD) / WORD * WORD;
+    let mut table = Box::new(ABSENT);
+    // SAFETY: `whole` bytes of whole fields, not more than the platform's
+    // table has nor than `Api` is long.
+    unsafe {
+        api.cast::<u8>()
+            .copy_to_nonoverlapping((&raw mut *table).cast(), whole);
+    }
+    Box::leak(table)
+}
+
+/// The export [`MOD_ABI`] of a mod: `uint32_t doctor_mod_abi(void)`.
+pub type ModAbi = unsafe extern "C" fn() -> u32;
 
 /// The entry of a mod: `int doctor_mod_init(const DoctorApi*)`. Returns
 /// [`OK`] or an error; the platform writes it into its log.

@@ -1,7 +1,6 @@
 //! Level commands: zones, coverage of the 3D view, and object edits
 //! (duplicate, remove, add with an existing or cloned model).
 
-use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -12,6 +11,7 @@ use clap::{Args, Subcommand};
 use doctor_toolkit::game::{GameInstance, ResourceIndex};
 use doctor_toolkit::import::collision;
 use doctor_toolkit::level::edit::{self, ModelChoice};
+use doctor_toolkit::level::refs;
 use doctor_toolkit::level::{
     Catalog, Coverage, Level, LevelSource, Location, Lookup, Overrides, Presets, Scope, Zone,
 };
@@ -19,14 +19,6 @@ use doctor_toolkit::resource::hkx::collision::CollisionKind;
 use doctor_toolkit::resource::simgroup::Guid;
 
 use crate::workspace_cmd::{self, EditMode};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Subcommand)]
 pub enum LevelCommand {
@@ -319,10 +311,24 @@ pub fn run(command: LevelCommand) -> Result<()> {
         LevelCommand::Remove { object, mode } => {
             let (game, _, group) = open_group(&object, &mode)?;
             let mut ws = workspace_cmd::open_for_edit(&game, &mode)?;
-            let dangling = edit::remove(&game, &mut ws, group, object.object)?;
+            let removed = edit::current_group(&game, &ws, group)?
+                .objects
+                .get(object.object)
+                .map(|o| o.guid);
+            edit::remove(&game, &mut ws, group, object.object)?;
             out!("object {} removed", object.object);
-            if dangling > 0 {
-                out!("warning: {dangling} attribute(s) of other objects still refer to it");
+            let left = refs::references_to(&game, &ws, &removed.into_iter().collect())?;
+            if !left.is_empty() {
+                out!(
+                    "warning: {} attribute(s) of other objects still refer to it:",
+                    left.len()
+                );
+                for r in left.iter().take(20) {
+                    out!("  {r}");
+                }
+                if left.len() > 20 {
+                    out!("  … {} more", left.len() - 20);
+                }
             }
             workspace_cmd::finish_edit(&game, &mut ws, &mode, vec![object.stream.clone()])
         }

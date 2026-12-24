@@ -8,20 +8,8 @@
 //! row) and a UTF-8 byte order mark.
 
 use crate::resource::lh2::StringTable;
+pub use crate::text::json_columns as columns;
 use crate::{Error, Result};
-
-/// Column names of a string table: its language codes, or `text`, `text1`, ….
-pub fn columns(table: &StringTable) -> Vec<String> {
-    if !table.languages.is_empty() {
-        table.languages.clone()
-    } else if table.strings.len() == 1 {
-        vec!["text".to_owned()]
-    } else {
-        (0..table.strings.len())
-            .map(|i| format!("text{i}"))
-            .collect()
-    }
-}
 
 /// The table as CSV text, rows separated by `\r\n` as RFC 4180 has it.
 pub fn write_table(table: &StringTable) -> String {
@@ -149,9 +137,11 @@ fn separator(text: &str) -> char {
 }
 
 /// Applies a CSV file written by [`write_table`] (and edited) to `table`.
-/// Every row must name a hash of the table and every language column must
-/// be present; the order of rows and columns is free. Returns the number of
-/// changed strings.
+/// Every row must name a hash of the table and have a cell for every
+/// language column, which match by name; the order of rows and columns is
+/// free, an empty cell is an empty text, and columns the table does not have
+/// (notes of a translator) are skipped. Returns the number of changed
+/// strings; a file in error changes nothing.
 pub fn apply_table(table: &mut StringTable, bytes: &[u8]) -> Result<usize> {
     let text = std::str::from_utf8(bytes)
         .map_err(|e| Error::InvalidArgument(format!("the CSV file is not UTF-8: {e}")))?;
@@ -159,20 +149,24 @@ pub fn apply_table(table: &mut StringTable, bytes: &[u8]) -> Result<usize> {
     let Some((header, body)) = rows.split_first() else {
         return Err(Error::InvalidArgument("the CSV file is empty".into()));
     };
-    let find = |name: &str| {
-        header
-            .iter()
-            .position(|h| h.trim().eq_ignore_ascii_case(name))
-    };
-    let hash_column = find("hash")
-        .ok_or_else(|| Error::InvalidArgument("the CSV file has no `hash` column".into()))?;
-    let mut language_columns = Vec::new();
-    for name in columns(table) {
-        let column = find(&name).ok_or_else(|| {
+    let find = |name: &str| -> Result<usize> {
+        let mut found = (0..header.len()).filter(|&i| header[i].trim().eq_ignore_ascii_case(name));
+        let first = found.next().ok_or_else(|| {
             Error::InvalidArgument(format!("the CSV file has no `{name}` column"))
         })?;
-        language_columns.push(column);
-    }
+        if found.next().is_some() {
+            return Err(Error::InvalidArgument(format!(
+                "the CSV file has the column `{name}` twice; leave one of them"
+            )));
+        }
+        Ok(first)
+    };
+    let hash_column = find("hash")?;
+    let languages: Vec<(String, usize)> = columns(table)
+        .into_iter()
+        .map(|name| find(&name).map(|column| (name, column)))
+        .collect::<Result<_>>()?;
+    let mut new = table.clone();
     let mut changed = 0;
     for (n, row) in body.iter().enumerate() {
         if row.iter().all(|f| f.trim().is_empty()) {
@@ -183,19 +177,33 @@ pub fn apply_table(table: &mut StringTable, bytes: &[u8]) -> Result<usize> {
         let hash = u32::from_str_radix(text.trim_start_matches("0x"), 16).map_err(|_| {
             Error::InvalidArgument(format!("CSV row {line}: `{text}` is not a hash"))
         })?;
-        let entry = table.find(hash).ok_or_else(|| {
+        let entry = new.find(hash).ok_or_else(|| {
             Error::InvalidArgument(format!(
                 "CSV row {line}: hash {hash:08x} is not in the table; adding strings is not supported"
             ))
         })?;
-        for (lang, &column) in language_columns.iter().enumerate() {
-            let value = row.get(column).map(String::as_str).unwrap_or_default();
-            if table.strings[lang][entry] != value {
-                table.strings[lang][entry] = value.to_owned();
+        for (lang, (name, column)) in languages.iter().enumerate() {
+            let Some(value) = row.get(*column) else {
+                // Programs leave out empty fields at the end of a row; a text
+                // that is not there must not empty the one of the table.
+                if new.strings[lang][entry].is_empty() {
+                    continue;
+                }
+                return Err(Error::InvalidArgument(format!(
+                    "CSV row {line} (hash {hash:08x}) has no `{name}` cell: it has {} of {} \
+                     columns; nothing is imported (for an empty text leave the cell empty but \
+                     keep its separator)",
+                    row.len(),
+                    header.len()
+                )));
+            };
+            if new.strings[lang][entry] != *value {
+                new.strings[lang][entry] = value.clone();
                 changed += 1;
             }
         }
     }
+    *table = new;
     Ok(changed)
 }
 
@@ -218,6 +226,28 @@ mod tests {
             version: 0,
             flags: 0,
         }
+    }
+
+    /// A02-21: a row cut short must not empty the texts it does not have.
+    #[test]
+    fn a_short_row_does_not_empty_texts() {
+        let mut t = table();
+        let before = t.clone();
+        let error = apply_table(&mut t, b"hash,en,ru\n00000001,plain\n")
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("row 2") && error.contains("`ru`"), "{error}");
+        assert_eq!(t.strings, before.strings);
+        // An empty text may be left out at the end, and written as empty.
+        assert_eq!(
+            apply_table(&mut t, b"hash,ru,en\n12345678, spaced \n").unwrap(),
+            0
+        );
+        assert_eq!(
+            apply_table(&mut t, b"hash,en,ru\n00000001,plain,\n").unwrap(),
+            1
+        );
+        assert_eq!(t.strings[1][0], "");
     }
 
     #[test]
@@ -246,6 +276,17 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_cell_is_an_empty_text() {
+        let mut t = table();
+        let text = "hash,note,ru,en\n00000001,ask,,plain\n";
+        assert_eq!(apply_table(&mut t, text.as_bytes()).unwrap(), 1);
+        assert_eq!(
+            (t.strings[0][0].as_str(), t.strings[1][0].as_str()),
+            ("plain", "")
+        );
+    }
+
+    #[test]
     fn bad_files_are_refused() {
         let mut t = table();
         for (text, why) in [
@@ -256,6 +297,13 @@ mod tests {
             ("hash,en,ru\nzz,a,b\n", "not a hash"),
             ("hash,en,ru\n00000001,\"open,b\n", "not closed"),
             ("hash,en,ru\n00000001,\"a\"b,c\n", "after a closing quote"),
+            // F05: the texts of the missing cells were erased.
+            (
+                "hash,en,ru\n00000001,a\n",
+                "row 2 (hash 00000001) has no `ru`",
+            ),
+            ("hash,en,ru\n00000001,a,b\ndeadbeef\n", "row 3"),
+            ("hash,en,ru,en\n00000001,a,b,c\n", "`en` twice"),
         ] {
             let error = apply_table(&mut t, text.as_bytes())
                 .unwrap_err()

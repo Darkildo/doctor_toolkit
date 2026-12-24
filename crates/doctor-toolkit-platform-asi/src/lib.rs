@@ -51,6 +51,8 @@ mod hooks;
 mod input;
 mod lua;
 mod overlay;
+mod sized;
+mod slots;
 mod win;
 
 use std::ffi::c_void;
@@ -109,33 +111,61 @@ pub(crate) fn in_init() -> bool {
     IN_INIT.load(Ordering::Relaxed)
 }
 
-/// The mods: every loaded module that exports `doctor_mod_init`, by the
-/// name of its file.
-fn mods() -> Vec<(String, abi::ModInit)> {
+/// A loaded module that exports `doctor_mod_init`.
+struct Mod {
+    /// The name of its file.
+    name: String,
+    init: abi::ModInit,
+    /// The version of the interface it says it is built with.
+    abi: Option<u32>,
+}
+
+/// Why a mod is not called: it says it is built for another version of the
+/// interface. A mod that says nothing checks the version itself.
+fn refusal(mod_abi: Option<u32>) -> Option<String> {
+    let theirs = mod_abi.filter(|&v| v != abi::ABI_VERSION)?;
+    Some(format!(
+        "not called: built for ABI {theirs}, this platform has ABI {}; {}",
+        abi::ABI_VERSION,
+        if theirs > abi::ABI_VERSION {
+            "update doctor_platform.asi"
+        } else {
+            "a newer build of the mod is needed"
+        }
+    ))
+}
+
+/// The mods, by the names of their files.
+fn mods() -> Vec<Mod> {
     let me = MODULE.load(Ordering::Relaxed);
     let mut out = Vec::new();
     for base in win::modules() {
         if base == me {
             continue;
         }
-        // SAFETY: a module of this process; the name is zero-terminated.
-        let entry = unsafe {
-            win::GetProcAddress(
-                base as usize as *mut c_void,
-                c"doctor_mod_init".as_ptr().cast(),
-            )
+        let export = |name: &std::ffi::CStr| {
+            // SAFETY: a module of this process; the name is zero-terminated.
+            unsafe { win::GetProcAddress(base as usize as *mut c_void, name.as_ptr().cast()) }
         };
+        let entry = export(c"doctor_mod_init");
         if entry.is_null() {
             continue;
         }
         let path = win::module_path(base);
         let name = path.rsplit(['\\', '/']).next().unwrap_or(&path).to_owned();
-        // SAFETY: the export every mod declares as `ModInit`.
-        out.push((name, unsafe {
-            std::mem::transmute::<*mut c_void, abi::ModInit>(entry)
-        }));
+        let says = export(c"doctor_mod_abi");
+        // SAFETY: the exports a mod declares as `ModInit` and `ModAbi`; the
+        // second only returns a number.
+        out.push(unsafe {
+            Mod {
+                name,
+                init: std::mem::transmute::<*mut c_void, abi::ModInit>(entry),
+                abi: (!says.is_null())
+                    .then(|| std::mem::transmute::<*mut c_void, abi::ModAbi>(says)()),
+            }
+        });
     }
-    out.sort_by_key(|m| m.0.to_ascii_lowercase());
+    out.sort_by_key(|m| m.name.to_ascii_lowercase());
     out
 }
 
@@ -162,7 +192,13 @@ fn init_mods() {
         }
     ));
     IN_INIT.store(true, Ordering::Relaxed);
-    for (name, init) in mods {
+    for Mod { name, init, abi } in mods {
+        if let Some(why) = refusal(abi) {
+            log(&format!("mod {name}: {why}"));
+            continue;
+        }
+        // Before the call: when it crashes, the log names the mod.
+        log(&format!("mod {name}: calling doctor_mod_init"));
         let before = (classes::count(), lua::count(), hooks::count());
         // SAFETY: the entry of a mod, called with the table of the platform.
         let result = unsafe { init(&api::API) };
@@ -288,4 +324,20 @@ pub unsafe extern "system" fn DllMain(module: *mut c_void, reason: u32, _: *mut 
         });
     }
     1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_mod_that_names_another_abi_is_refused() {
+        assert_eq!(refusal(None), None, "the mods released before the export");
+        assert_eq!(refusal(Some(abi::ABI_VERSION)), None);
+        let why = refusal(Some(abi::ABI_VERSION + 1)).unwrap();
+        assert!(why.contains("update doctor_platform.asi"), "{why}");
+        assert!(refusal(Some(0)).unwrap().contains("newer build of the mod"));
+        assert_eq!(c"doctor_mod_init".to_str(), Ok(abi::MOD_ENTRY));
+        assert_eq!(c"doctor_mod_abi".to_str(), Ok(abi::MOD_ABI));
+    }
 }

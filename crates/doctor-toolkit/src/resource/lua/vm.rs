@@ -8,12 +8,15 @@
 //!
 //! It is not a full Lua: no coroutines, no garbage collection (values are
 //! reference counted; cycles leak until the VM is dropped), no metamethods
-//! besides `__index`, patterns in `string.find`/`gsub` are matched only as
-//! plain text plus the classes `%w`, `%d`, `%a`, `%s` and `.`. It exists to
-//! test generated scripts against a mock of the game API
-//! ([`crate::script::sim`]) and to simulate them in the editor.
+//! besides `__index`, no `io` and `os`. It exists to test generated scripts
+//! against a mock of the game API ([`crate::script::sim`]) and to simulate them
+//! in the editor.
+//!
+//! A script cannot take the process down: its instructions, memory, depth of
+//! calls and the size of a string are limited, the bytecode is checked before
+//! it runs, and long chains of tables are freed without recursion.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
@@ -23,6 +26,80 @@ use super::opcodes::{FIELDS_PER_FLUSH, MAXSTACK, Op, ins};
 
 /// Calls deeper than this fail with "stack overflow".
 const MAX_DEPTH: usize = 180;
+/// The longest string: the same bytes in one string are not in proportion to
+/// the instructions that made it.
+const MAX_STRING: usize = 16 << 20;
+/// What the tables and functions of a script may take, roughly, in bytes.
+const MAX_MEMORY: usize = 256 << 20;
+/// Bytes of a new string that count as one instruction: with the limit of
+/// instructions this limits the strings outside tables.
+const BYTES_PER_STEP: usize = 32;
+/// `LUA_MAXCSTACK`: values `unpack` may return.
+const MAX_UNPACK: usize = 2048;
+
+thread_local! {
+    /// Bytes of the live tables and closures of this thread.
+    static LIVE: Cell<usize> = const { Cell::new(0) };
+    /// Values waiting to be freed; `None` — nothing is being freed now.
+    static DOOMED: RefCell<Option<Vec<Value>>> = const { RefCell::new(None) };
+}
+
+fn live_bytes() -> usize {
+    LIVE.try_with(Cell::get).unwrap_or(0)
+}
+
+/// Bytes counted in [`LIVE`] while this exists.
+struct Held(usize);
+
+impl Held {
+    fn new(bytes: usize) -> Self {
+        let mut held = Self(0);
+        held.add(bytes);
+        held
+    }
+
+    fn add(&mut self, bytes: usize) {
+        self.0 += bytes;
+        let _ = LIVE.try_with(|l| l.set(l.get().wrapping_add(bytes)));
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let _ = LIVE.try_with(|l| l.set(l.get().wrapping_sub(self.0)));
+    }
+}
+
+/// Frees values one after another: a chain of tables (each in the next) would
+/// otherwise be freed by recursion as deep as the chain is long.
+fn free(values: impl IntoIterator<Item = Value>) {
+    let holds_more =
+        |v: &Value| matches!(v, Value::Table(_) | Value::Function(_) | Value::Thread(_));
+    let mut values = values.into_iter().filter(holds_more).peekable();
+    if values.peek().is_none() {
+        return;
+    }
+    // Without the queue (the thread is ending) the values go as they are.
+    let first = DOOMED.try_with(|d| {
+        let mut queue = d.borrow_mut();
+        match &mut *queue {
+            Some(q) => {
+                q.extend(values);
+                false
+            }
+            None => {
+                *queue = Some(values.collect());
+                true
+            }
+        }
+    });
+    if first == Ok(true) {
+        while let Some(v) = DOOMED.with(|d| d.borrow_mut().as_mut().and_then(Vec::pop)) {
+            drop(v);
+        }
+        DOOMED.with(|d| *d.borrow_mut() = None);
+    }
+}
 
 /// A Lua value.
 #[derive(Clone, Default)]
@@ -158,11 +235,41 @@ impl Function {
     }
 }
 
+/// A function of a chunk, shared by its closures.
+struct Code {
+    /// Without its nested functions: they are in `children`.
+    proto: Proto,
+    children: Vec<Rc<Code>>,
+}
+
+impl Code {
+    fn new(mut proto: Proto) -> Rc<Self> {
+        let children = std::mem::take(&mut proto.protos)
+            .into_iter()
+            .map(Self::new)
+            .collect();
+        Rc::new(Self { proto, children })
+    }
+}
+
 /// A Lua function with its upvalues.
 pub struct Closure {
-    proto: Rc<Proto>,
+    code: Rc<Code>,
     upvalues: Vec<UpvalRef>,
     source: Rc<str>,
+    _held: Held,
+}
+
+impl Closure {
+    fn value(code: Rc<Code>, upvalues: Vec<UpvalRef>, source: Rc<str>) -> Value {
+        let _held = Held::new(128 + upvalues.len() * 80);
+        Value::Function(Function::Lua(Rc::new(Self {
+            code,
+            upvalues,
+            source,
+            _held,
+        })))
+    }
 }
 
 type UpvalRef = Rc<RefCell<Upval>>;
@@ -232,6 +339,14 @@ enum Upval {
     Closed(Value),
 }
 
+impl Drop for Upval {
+    fn drop(&mut self) {
+        if let Upval::Closed(v) = self {
+            free([std::mem::take(v)]);
+        }
+    }
+}
+
 /// A table: values by key in insertion order, and an optional metatable.
 #[derive(Clone, Default)]
 pub struct TableRef(pub Rc<RefCell<Table>>);
@@ -294,11 +409,30 @@ enum Key {
 }
 
 /// Contents of a table.
-#[derive(Default)]
 pub struct Table {
     slots: Vec<(Value, Value)>,
     index: HashMap<Key, usize>,
     meta: Option<TableRef>,
+    held: Held,
+}
+
+impl Default for Table {
+    fn default() -> Self {
+        Self {
+            slots: Vec::new(),
+            index: HashMap::new(),
+            meta: None,
+            held: Held::new(192),
+        }
+    }
+}
+
+impl Drop for Table {
+    fn drop(&mut self) {
+        let meta = self.meta.take().map(Value::Table);
+        let slots = std::mem::take(&mut self.slots);
+        free(slots.into_iter().flat_map(|(k, v)| [k, v]).chain(meta));
+    }
 }
 
 impl Table {
@@ -334,10 +468,21 @@ impl Table {
                 "table index is NaN"
             }));
         };
+        let bytes = |v: &Value| match v {
+            Value::Str(s) => s.len(),
+            _ => 0,
+        };
         match self.index.get(&k) {
-            Some(&i) => self.slots[i].1 = value,
+            Some(&i) => {
+                self.held.add(bytes(&value));
+                self.slots[i].1 = value;
+            }
             None if value.is_nil() => {}
             None => {
+                if self.slots.is_empty() {
+                    self.held.add(256);
+                }
+                self.held.add(128 + bytes(&key) + bytes(&value));
                 self.index.insert(k, self.slots.len());
                 self.slots.push((key, value));
             }
@@ -435,6 +580,9 @@ pub struct Vm {
     pub steps: u64,
     /// Fail with a fatal error after this many instructions.
     pub step_limit: u64,
+    /// When to look at the memory next, and what there was before this VM.
+    memory_check: u64,
+    memory_before: usize,
     /// Lines passed to `print`.
     pub printed: Vec<String>,
     /// Significant digits of numbers turned into text (`LUA_NUMBER_FMT`
@@ -469,6 +617,8 @@ impl Vm {
             float: true,
             steps: 0,
             step_limit: 10_000_000,
+            memory_check: 0,
+            memory_before: live_bytes(),
             printed: Vec::new(),
             number_digits: 14,
             rng: 0x2545_F491_4F6C_DD1D,
@@ -501,13 +651,48 @@ impl Vm {
     /// Runs the main function of a chunk.
     pub fn run_chunk(&mut self, chunk: &Chunk) -> Result<Vec<Value>, LuaError> {
         self.float = chunk.number_size == 4;
-        let source: Rc<str> = Rc::from(chunk.source().as_str());
-        let f = Value::Function(Function::Lua(Rc::new(Closure {
-            proto: Rc::new(chunk.main.clone()),
-            upvalues: Vec::new(),
-            source,
-        })));
+        let f = Self::load(chunk)?;
         self.call(&f, Vec::new())
+    }
+
+    /// The main function of a chunk whose bytecode was checked.
+    fn load(chunk: &Chunk) -> Result<Value, LuaError> {
+        verify(&chunk.main, "main").map_err(|e| LuaError::msg(format!("bad bytecode: {e}")))?;
+        let source: Rc<str> = Rc::from(chunk.source().as_str());
+        Ok(Closure::value(
+            Code::new(chunk.main.clone()),
+            Vec::new(),
+            source,
+        ))
+    }
+
+    /// Counts work done outside instructions.
+    pub fn charge(&mut self, steps: usize) -> Result<(), LuaError> {
+        self.steps = self.steps.saturating_add(steps as u64);
+        if self.steps > self.step_limit {
+            return Err(LuaError::fatal("instruction limit reached"));
+        }
+        Ok(())
+    }
+
+    /// Counts the strings among `values`: every one of them may be a copy.
+    fn charge_strings(&mut self, values: &[Value]) -> Result<(), LuaError> {
+        let bytes: usize = values
+            .iter()
+            .map(|v| match v {
+                Value::Str(s) => s.len() / BYTES_PER_STEP,
+                _ => 0,
+            })
+            .sum();
+        self.charge(bytes)
+    }
+
+    fn check_memory(&mut self) -> Result<(), LuaError> {
+        self.memory_check = self.steps + 256;
+        if live_bytes().saturating_sub(self.memory_before) > MAX_MEMORY {
+            return Err(LuaError::fatal("not enough memory"));
+        }
+        Ok(())
     }
 
     /// Calls a function value.
@@ -526,8 +711,13 @@ impl Vm {
             Function::Native(n) => {
                 let n = n.clone();
                 self.natives += 1;
-                let r = n(self, args);
+                let mut r = self.charge_strings(&args).and_then(|()| n(self, args));
                 self.natives -= 1;
+                if let Ok(values) = &r
+                    && let Err(e) = self.charge_strings(values)
+                {
+                    r = Err(e);
+                }
                 r
             }
             Function::Lua(c) => {
@@ -571,7 +761,7 @@ impl Vm {
     }
 
     fn call_lua(&mut self, c: &Rc<Closure>, mut args: Vec<Value>) -> Result<Vec<Value>, LuaError> {
-        let p = &c.proto;
+        let p = &c.code.proto;
         let base = self.stack.len();
         let nparams = p.num_params as usize;
         let extra = if args.len() > nparams {
@@ -862,7 +1052,8 @@ impl Vm {
         mut top: usize,
         pending: Option<Pending>,
     ) -> Result<Vec<Value>, LuaError> {
-        let p = c.proto.clone();
+        let code = c.code.clone();
+        let p = &code.proto;
         if let Some(pending) = pending {
             // A resumed frame: its call returns now.
             let i = p.code[pc];
@@ -891,7 +1082,10 @@ impl Vm {
             if self.steps > self.step_limit {
                 return Err(LuaError::fatal("instruction limit reached"));
             }
-            match self.step(c, &p, base, i, &mut pc, &mut top) {
+            if self.steps >= self.memory_check {
+                self.check_memory()?;
+            }
+            match self.step(c, p, base, i, &mut pc, &mut top) {
                 Ok(Some(ret)) => return Ok(ret),
                 Ok(None) => {}
                 Err(e) if self.yielding.is_some() => {
@@ -1053,7 +1247,9 @@ impl Vm {
                 let mut out = Vec::new();
                 for r in b..=cc {
                     out.extend(self.concat_piece(&self.stack[base + r as usize])?);
+                    check_length(out.len())?;
                 }
+                self.charge(out.len() / BYTES_PER_STEP)?;
                 self.stack[ra] = Value::Str(Rc::from(out));
             }
             Op::Jmp => jump(pc, ins::sbx(i)),
@@ -1085,7 +1281,7 @@ impl Vm {
             Op::Call | Op::TailCall => {
                 let f = self.stack[ra].clone();
                 let end = if b == 0 { *top } else { ra + b as usize };
-                let args = self.stack[ra + 1..end].to_vec();
+                let args = self.stack[ra + 1..end.max(ra + 1)].to_vec();
                 let results = self.call(&f, args)?;
                 if op == Op::TailCall {
                     return Ok(Some(results));
@@ -1156,9 +1352,9 @@ impl Vm {
             }
             Op::Close => self.close_upvalues(ra),
             Op::Closure => {
-                let proto = Rc::new(p.protos[ins::bx(i) as usize].clone());
-                let mut upvalues = Vec::with_capacity(proto.num_upvalues as usize);
-                for _ in 0..proto.num_upvalues {
+                let code = c.code.children[ins::bx(i) as usize].clone();
+                let mut upvalues = Vec::with_capacity(code.proto.num_upvalues as usize);
+                for _ in 0..code.proto.num_upvalues {
                     let pseudo = p.code[*pc];
                     *pc += 1;
                     let ub = ins::b(pseudo) as usize;
@@ -1168,11 +1364,7 @@ impl Vm {
                         upvalues.push(self.find_upvalue(base + ub));
                     }
                 }
-                self.stack[ra] = Value::Function(Function::Lua(Rc::new(Closure {
-                    proto,
-                    upvalues,
-                    source: c.source.clone(),
-                })));
+                self.stack[ra] = Closure::value(code, upvalues, c.source.clone());
             }
         }
         Ok(None)
@@ -1181,6 +1373,140 @@ impl Vm {
 
 fn jump(pc: &mut usize, offset: i32) {
     *pc = (*pc as i64 + offset as i64) as usize;
+}
+
+fn check_length(bytes: usize) -> Result<(), LuaError> {
+    if bytes > MAX_STRING {
+        return Err(LuaError::fatal("not enough memory: string too long"));
+    }
+    Ok(())
+}
+
+/// Checks that the instructions of a function (and of those in it) use only
+/// registers, constants, functions and jumps that exist, as `luaG_checkcode`
+/// does: a chunk may come from a damaged or a hand-made file.
+fn verify(p: &Proto, path: &str) -> Result<(), String> {
+    let stack = u32::from(p.max_stack);
+    if u32::from(p.num_params) + u32::from(p.is_vararg) > stack {
+        return Err(format!("{path}: more parameters than registers"));
+    }
+    for (pc, &i) in p.code.iter().enumerate() {
+        let bad = |what: &str| format!("{path}: instruction {}: {what}", pc + 1);
+        let op = ins::op(i).ok_or_else(|| bad("unknown opcode"))?;
+        let (a, b, c) = (ins::a(i), ins::b(i), ins::c(i));
+        let reg = |r: u32| (r < stack).then_some(()).ok_or_else(|| bad("bad register"));
+        let rk = |x: u32| {
+            if x < MAXSTACK {
+                return reg(x);
+            }
+            (((x - MAXSTACK) as usize) < p.constants.len())
+                .then_some(())
+                .ok_or_else(|| bad("bad constant"))
+        };
+        let upvalue = |u: u32| {
+            (u < u32::from(p.num_upvalues))
+                .then_some(())
+                .ok_or_else(|| bad("bad upvalue"))
+        };
+        // The instruction after a test is the jump it takes.
+        let next_jumps = || {
+            p.code
+                .get(pc + 1)
+                .is_some_and(|&n| ins::op(n) == Some(Op::Jmp))
+                .then_some(())
+                .ok_or_else(|| bad("no jump after a test"))
+        };
+        let no_register = matches!(op, Op::Jmp | Op::Eq | Op::Lt | Op::Le)
+            || (op == Op::Test && a == super::opcodes::NO_REG);
+        if !no_register {
+            reg(a)?;
+        }
+        match op {
+            Op::Move | Op::Unm | Op::Not => reg(b)?,
+            Op::LoadK | Op::GetGlobal | Op::SetGlobal => {
+                if ins::bx(i) as usize >= p.constants.len() {
+                    return Err(bad("bad constant"));
+                }
+            }
+            Op::LoadBool | Op::NewTable | Op::Close => {}
+            Op::LoadNil => reg(b)?,
+            Op::GetUpval | Op::SetUpval => upvalue(b)?,
+            Op::GetTable => {
+                reg(b)?;
+                rk(c)?;
+            }
+            Op::SelfOp => {
+                reg(a + 1)?;
+                reg(b)?;
+                rk(c)?;
+            }
+            Op::SetTable | Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Pow => {
+                rk(b)?;
+                rk(c)?;
+            }
+            Op::Eq | Op::Lt | Op::Le => {
+                rk(b)?;
+                rk(c)?;
+                next_jumps()?;
+            }
+            Op::Concat => {
+                reg(b)?;
+                reg(c)?;
+            }
+            Op::Test => {
+                reg(b)?;
+                next_jumps()?;
+            }
+            Op::Call | Op::TailCall => {
+                if b > 0 {
+                    reg(a + b - 1)?;
+                }
+                if c > 1 {
+                    reg(a + c - 2)?;
+                }
+            }
+            Op::Return => {
+                if b > 1 {
+                    reg(a + b - 2)?;
+                }
+            }
+            Op::ForLoop => reg(a + 2)?,
+            Op::TForLoop => {
+                reg(a + 2 + c)?;
+                next_jumps()?;
+            }
+            Op::TForPrep => reg(a + 1)?,
+            Op::SetList => reg(a + ins::bx(i) % FIELDS_PER_FLUSH + 1)?,
+            Op::SetListO => {}
+            Op::Closure => {
+                let child = p
+                    .protos
+                    .get(ins::bx(i) as usize)
+                    .ok_or_else(|| bad("bad function"))?;
+                for k in 1..=child.num_upvalues as usize {
+                    let ok = p.code.get(pc + k).is_some_and(|&u| match ins::op(u) {
+                        Some(Op::GetUpval) => ins::b(u) < u32::from(p.num_upvalues),
+                        Some(Op::Move) => ins::b(u) < stack,
+                        _ => false,
+                    });
+                    if !ok {
+                        return Err(bad("bad upvalues of a function"));
+                    }
+                }
+            }
+            Op::Jmp => {}
+        }
+        if matches!(op, Op::Jmp | Op::ForLoop | Op::TForPrep) {
+            let to = pc as i64 + 1 + i64::from(ins::sbx(i));
+            if to < 0 || to > p.code.len() as i64 {
+                return Err(bad("bad jump"));
+            }
+        }
+    }
+    p.protos
+        .iter()
+        .enumerate()
+        .try_for_each(|(k, f)| verify(f, &format!("{path}.{k}")))
 }
 
 fn constant(k: &Constant) -> Value {
@@ -1219,7 +1545,8 @@ pub fn format_g(x: f64, precision: usize) -> String {
     if x == 0.0 {
         return if x.is_sign_negative() { "-0" } else { "0" }.into();
     }
-    let p = precision.max(1);
+    // More digits than a number has mean nothing and cost time.
+    let p = precision.clamp(1, 99);
     let sci = format!("{:.*e}", p - 1, x);
     let (mantissa, exp) = sci.split_once('e').unwrap_or((&sci, "0"));
     let exp: i32 = exp.parse().unwrap_or(0);
@@ -1242,6 +1569,7 @@ fn strip_zeros(s: &str) -> &str {
 
 /// The libraries: base, string, table and math (the parts scripts use).
 mod stdlib {
+    use super::super::pattern::{Capture, Matcher};
     use super::*;
 
     fn arg(args: &[Value], i: usize) -> Value {
@@ -1267,6 +1595,21 @@ mod stdlib {
         }
     }
 
+    /// A string argument as the bytes it has.
+    fn bytes_arg(vm: &Vm, args: &[Value], i: usize, f: &str) -> Result<Rc<[u8]>, LuaError> {
+        match arg(args, i) {
+            Value::Str(s) => Ok(s),
+            _ => Ok(Rc::from(str_arg(vm, args, i, f)?.into_bytes())),
+        }
+    }
+
+    /// `#t` for a loop over it: the loop counts as instructions.
+    fn counted_len(vm: &mut Vm, t: &TableRef) -> Result<usize, LuaError> {
+        let n = t.len();
+        vm.charge(n / 8)?;
+        Ok(n)
+    }
+
     fn table_arg(args: &[Value], i: usize, f: &str) -> Result<TableRef, LuaError> {
         arg(args, i).as_table().cloned().ok_or_else(|| {
             LuaError::msg(format!("bad argument #{} to `{f}' (table expected)", i + 1))
@@ -1279,8 +1622,15 @@ mod stdlib {
 
     pub fn open(vm: &mut Vm) {
         vm.register("print", |vm, args| {
-            let line: Vec<String> = args.iter().map(|v| vm.tostring(v)).collect();
-            vm.printed.push(line.join("\t"));
+            let mut line = String::new();
+            for (i, v) in args.iter().enumerate() {
+                if i > 0 {
+                    line.push('\t');
+                }
+                line.push_str(&vm.tostring(v));
+                check_length(line.len())?;
+            }
+            vm.printed.push(line);
             Ok(Vec::new())
         });
         vm.register("type", |_, args| {
@@ -1305,6 +1655,11 @@ mod stdlib {
         vm.register("tonumber", |_, args| {
             let v = arg(&args, 0);
             Ok(vec![match arg(&args, 1).as_number() {
+                Some(base) if !(2.0..37.0).contains(&base) => {
+                    return Err(LuaError::msg(
+                        "bad argument #2 to `tonumber' (base out of range)",
+                    ));
+                }
                 Some(base) if base != 10.0 => v
                     .as_str()
                     .and_then(|s| u64::from_str_radix(s.trim(), base as u32).ok())
@@ -1344,6 +1699,9 @@ mod stdlib {
         });
         vm.register("unpack", |_, args| {
             let t = table_arg(&args, 0, "unpack")?;
+            if t.len() > MAX_UNPACK {
+                return Err(LuaError::msg("table too big to unpack"));
+            }
             Ok((1..=t.len())
                 .map(|i| t.get(&Value::Number(i as f64)))
                 .collect())
@@ -1401,6 +1759,22 @@ mod stdlib {
             t.set(arg(&args, 1), arg(&args, 2))?;
             one(Value::Table(t))
         });
+        vm.register("loadstring", |vm, args| {
+            let text = bytes_arg(vm, &args, 0, "loadstring")?;
+            let name = match arg(&args, 1) {
+                Value::Nil => text.clone(),
+                _ => bytes_arg(vm, &args, 1, "loadstring")?,
+            };
+            vm.charge(text.len())?;
+            let size = if vm.float { 4 } else { 8 };
+            Ok(match super::super::compile(&text, &name, size) {
+                Ok(chunk) => vec![Vm::load(&chunk)?],
+                Err(e) => vec![
+                    Value::Nil,
+                    Value::str(&format!("{}: {}", e.line, e.message)),
+                ],
+            })
+        });
         vm.register("loadfile", |_, _| {
             Ok(vec![Value::Nil, Value::str("cannot read file")])
         });
@@ -1409,7 +1783,7 @@ mod stdlib {
         let s = |f: fn(&mut Vm, Vec<Value>) -> Result<Vec<Value>, LuaError>| native(f);
         string.set_str(
             "len",
-            s(|vm, a| one(Value::Number(str_arg(vm, &a, 0, "len")?.len() as f64))),
+            s(|vm, a| one(Value::Number(bytes_arg(vm, &a, 0, "len")?.len() as f64))),
         );
         string.set_str(
             "lower",
@@ -1422,17 +1796,22 @@ mod stdlib {
         string.set_str(
             "rep",
             s(|vm, a| {
-                let t = str_arg(vm, &a, 0, "rep")?;
+                let t = bytes_arg(vm, &a, 0, "rep")?;
                 let n = num_arg(&a, 1, "rep")?.max(0.0) as usize;
-                one(Value::str(&t.repeat(n.min(1 << 20))))
+                check_length(t.len().saturating_mul(n))?;
+                one(Value::Str(Rc::from(if t.is_empty() {
+                    Vec::new()
+                } else {
+                    t.repeat(n)
+                })))
             }),
         );
         string.set_str(
             "sub",
             s(|vm, a| {
-                let t = str_arg(vm, &a, 0, "sub")?.into_bytes();
+                let t = bytes_arg(vm, &a, 0, "sub")?;
                 let len = t.len() as i64;
-                let fix = |i: i64| if i < 0 { len + i + 1 } else { i };
+                let fix = |i: i64| if i < 0 { len.saturating_add(i) + 1 } else { i };
                 let i = fix(num_arg(&a, 1, "sub")? as i64).max(1);
                 let j = fix(arg(&a, 2).as_number().map_or(-1, |n| n as i64)).min(len);
                 Ok(vec![if i > j {
@@ -1450,40 +1829,55 @@ mod stdlib {
             }),
         );
         string.set_str(
-            "find",
+            "byte",
             s(|vm, a| {
-                let t = str_arg(vm, &a, 0, "find")?;
-                let pat = str_arg(vm, &a, 1, "find")?;
-                let init = arg(&a, 2).as_number().map_or(1, |n| n.max(1.0) as usize);
-                let from = (init - 1).min(t.len());
-                Ok(match pattern::find(t.as_bytes(), pat.as_bytes(), from) {
-                    Some((s, e)) => vec![Value::Number((s + 1) as f64), Value::Number(e as f64)],
-                    None => vec![Value::Nil],
-                })
+                let t = bytes_arg(vm, &a, 0, "byte")?;
+                let i = arg(&a, 1).as_number().map_or(1, |n| n as i64);
+                let i = if i < 0 { t.len() as i64 + i + 1 } else { i };
+                Ok(usize::try_from(i - 1)
+                    .ok()
+                    .and_then(|i| t.get(i))
+                    .map(|&b| Value::Number(f64::from(b)))
+                    .into_iter()
+                    .collect())
             }),
         );
         string.set_str(
-            "gsub",
-            s(|vm, a| {
-                let t = str_arg(vm, &a, 0, "gsub")?;
-                let pat = str_arg(vm, &a, 1, "gsub")?;
-                let rep = str_arg(vm, &a, 2, "gsub")?;
-                let (out, n) = pattern::gsub(t.as_bytes(), pat.as_bytes(), rep.as_bytes());
-                Ok(vec![Value::Str(Rc::from(out)), Value::Number(n as f64)])
+            "char",
+            s(|_, a| {
+                let bytes: Result<Vec<u8>, LuaError> = (0..a.len())
+                    .map(|i| {
+                        let n = num_arg(&a, i, "char")?;
+                        if !(0.0..256.0).contains(&n) {
+                            return Err(LuaError::msg(format!(
+                                "bad argument #{} to `char' (invalid value)",
+                                i + 1
+                            )));
+                        }
+                        Ok(n as u8)
+                    })
+                    .collect();
+                one(Value::Str(Rc::from(bytes?)))
             }),
         );
+        string.set_str("find", s(find));
+        string.set_str("gfind", s(gfind));
+        string.set_str("gsub", s(gsub));
         vm.set_global("string", Value::Table(string));
 
         let table = TableRef::new();
         table.set_str(
             "getn",
-            s(|_, a| one(Value::Number(table_arg(&a, 0, "getn")?.len() as f64))),
+            s(|vm, a| {
+                let t = table_arg(&a, 0, "getn")?;
+                one(Value::Number(counted_len(vm, &t)? as f64))
+            }),
         );
         table.set_str(
             "insert",
-            s(|_, a| {
+            s(|vm, a| {
                 let t = table_arg(&a, 0, "insert")?;
-                let n = t.len();
+                let n = counted_len(vm, &t)?;
                 if a.len() >= 3 {
                     let pos = num_arg(&a, 1, "insert")? as usize;
                     for i in (pos..=n).rev() {
@@ -1502,9 +1896,9 @@ mod stdlib {
         );
         table.set_str(
             "remove",
-            s(|_, a| {
+            s(|vm, a| {
                 let t = table_arg(&a, 0, "remove")?;
-                let n = t.len();
+                let n = counted_len(vm, &t)?;
                 if n == 0 {
                     return Ok(vec![Value::Nil]);
                 }
@@ -1525,11 +1919,42 @@ mod stdlib {
             "concat",
             s(|vm, a| {
                 let t = table_arg(&a, 0, "concat")?;
-                let sep = arg(&a, 1).as_str().unwrap_or_default();
-                let parts: Vec<String> = (1..=t.len())
-                    .map(|i| vm.tostring(&t.get(&Value::Number(i as f64))))
-                    .collect();
-                one(Value::str(&parts.join(&sep)))
+                let sep = match arg(&a, 1) {
+                    Value::Nil => Rc::from([].as_slice()),
+                    _ => bytes_arg(vm, &a, 1, "concat")?,
+                };
+                let first = arg(&a, 2).as_number().map_or(1, |n| n.max(0.0) as usize);
+                let last = match arg(&a, 3).as_number() {
+                    Some(n) => n.max(0.0) as usize,
+                    None => counted_len(vm, &t)?,
+                };
+                let mut out = Vec::new();
+                for i in first..=last {
+                    vm.charge(1)?;
+                    let v = t.get(&Value::Number(i as f64));
+                    let piece = vm
+                        .concat_piece(&v)
+                        .map_err(|_| LuaError::msg("table contains non-strings"))?;
+                    if i > first {
+                        out.extend_from_slice(&sep);
+                    }
+                    out.extend(piece);
+                    check_length(out.len())?;
+                }
+                one(Value::Str(Rc::from(out)))
+            }),
+        );
+        table.set_str(
+            "sort",
+            s(|vm, a| {
+                let t = table_arg(&a, 0, "sort")?;
+                let n = counted_len(vm, &t)?;
+                vm.charge(n)?;
+                let v = (1..=n).map(|i| t.get(&Value::Number(i as f64))).collect();
+                for (i, v) in sort(vm, v, &arg(&a, 1))?.into_iter().enumerate() {
+                    t.set(Value::Number((i + 1) as f64), v)?;
+                }
+                Ok(Vec::new())
             }),
         );
         vm.set_global("table", Value::Table(table));
@@ -1545,8 +1970,8 @@ mod stdlib {
         math.set_str("ceil", m1("ceil", f64::ceil));
         math.set_str("abs", m1("abs", f64::abs));
         math.set_str("sqrt", m1("sqrt", f64::sqrt));
-        math.set_str("sin", m1("sin", |x| x.to_radians().sin()));
-        math.set_str("cos", m1("cos", |x| x.to_radians().cos()));
+        math.set_str("sin", m1("sin", f64::sin));
+        math.set_str("cos", m1("cos", f64::cos));
         math.set_str("rad", m1("rad", f64::to_radians));
         math.set_str("deg", m1("deg", f64::to_degrees));
         math.set_str("pi", Value::Number(std::f64::consts::PI as f32 as f64));
@@ -1600,6 +2025,198 @@ mod stdlib {
         );
         vm.set_global("math", Value::Table(math));
         open_coroutine(vm);
+    }
+
+    /// What a pattern captured, or the whole match when it has no captures.
+    fn captured(m: &Matcher<'_>, whole: &[u8]) -> Result<Vec<Value>, LuaError> {
+        let captures = m.captures().map_err(LuaError::msg)?;
+        if captures.is_empty() {
+            return Ok(vec![Value::Str(Rc::from(whole))]);
+        }
+        Ok(captures.into_iter().map(capture).collect())
+    }
+
+    fn capture(c: Capture) -> Value {
+        match c {
+            Capture::Text(t) => Value::Str(Rc::from(t)),
+            Capture::Position(n) => Value::Number(n as f64),
+        }
+    }
+
+    /// The next match, its work counted as instructions.
+    fn next_match(
+        vm: &mut Vm,
+        m: &mut Matcher<'_>,
+        from: usize,
+    ) -> Result<Option<(usize, usize)>, LuaError> {
+        let before = m.steps;
+        let r = m.find(from);
+        vm.charge(((m.steps - before) / 4) as usize)?;
+        r.map_err(LuaError::msg)
+    }
+
+    fn matcher<'a>(vm: &Vm, s: &'a [u8], p: &'a [u8]) -> Matcher<'a> {
+        let left = vm.step_limit.saturating_sub(vm.steps).saturating_add(1);
+        Matcher::new(s, p, left.saturating_mul(4))
+    }
+
+    /// `string.find(s, pattern [, init [, plain]])`
+    fn find(vm: &mut Vm, a: Vec<Value>) -> Result<Vec<Value>, LuaError> {
+        let t = bytes_arg(vm, &a, 0, "find")?;
+        let pat = bytes_arg(vm, &a, 1, "find")?;
+        let init = arg(&a, 2).as_number().map_or(1, |n| n as i64);
+        let init = if init < 0 {
+            (t.len() as i64).saturating_add(init) + 1
+        } else {
+            init
+        };
+        let from = (init.max(1) - 1).min(t.len() as i64) as usize;
+        let range =
+            |s: usize, e: usize| vec![Value::Number((s + 1) as f64), Value::Number(e as f64)];
+        if arg(&a, 3).truthy() {
+            vm.charge(t.len() * pat.len().min(16) / BYTES_PER_STEP)?;
+            let at = (from..=t.len()).find(|&k| t[k..].starts_with(&pat));
+            return Ok(at.map_or(vec![Value::Nil], |s| range(s, s + pat.len())));
+        }
+        let mut m = matcher(vm, &t, &pat);
+        Ok(match next_match(vm, &mut m, from)? {
+            Some((s, e)) => {
+                let mut out = range(s, e);
+                out.extend(
+                    m.captures()
+                        .map_err(LuaError::msg)?
+                        .into_iter()
+                        .map(capture),
+                );
+                out
+            }
+            None => vec![Value::Nil],
+        })
+    }
+
+    /// `string.gfind(s, pattern)`: an iterator over the matches.
+    fn gfind(vm: &mut Vm, a: Vec<Value>) -> Result<Vec<Value>, LuaError> {
+        let t = bytes_arg(vm, &a, 0, "gfind")?;
+        let pat = bytes_arg(vm, &a, 1, "gfind")?;
+        let at = Cell::new(0);
+        one(native(move |vm, _| {
+            if at.get() > t.len() {
+                return one(Value::Nil);
+            }
+            let mut m = matcher(vm, &t, &pat);
+            match next_match(vm, &mut m, at.get())? {
+                Some((s, e)) => {
+                    // An empty match moves on by one character.
+                    at.set(if e == s { e + 1 } else { e });
+                    captured(&m, &t[s..e])
+                }
+                None => {
+                    at.set(t.len() + 1);
+                    one(Value::Nil)
+                }
+            }
+        }))
+    }
+
+    /// `string.gsub(s, pattern, replacement [, n])`: the replacement is a string
+    /// or a function.
+    fn gsub(vm: &mut Vm, a: Vec<Value>) -> Result<Vec<Value>, LuaError> {
+        let t = bytes_arg(vm, &a, 0, "gsub")?;
+        let pat = bytes_arg(vm, &a, 1, "gsub")?;
+        let function = arg(&a, 2);
+        let text = match &function {
+            Value::Function(_) => None,
+            Value::Str(_) | Value::Number(_) => Some(bytes_arg(vm, &a, 2, "gsub")?),
+            _ => {
+                return Err(LuaError::msg(
+                    "bad argument #3 to `gsub' (string or function expected)",
+                ));
+            }
+        };
+        let most = arg(&a, 3)
+            .as_number()
+            .map_or(usize::MAX, |n| n.max(0.0) as usize);
+        let anchor = pat.first() == Some(&b'^');
+        let mut m = matcher(vm, &t, &pat);
+        let mut out = Vec::new();
+        let (mut at, mut n) = (0, 0);
+        while n < most {
+            let Some((s, e)) = next_match(vm, &mut m, at)? else {
+                break;
+            };
+            out.extend_from_slice(&t[at..s]);
+            n += 1;
+            let captures = captured(&m, &t[s..e])?;
+            if let Some(text) = &text {
+                let mut it = text.iter();
+                while let Some(&c) = it.next() {
+                    let Some(&d) = (if c == b'%' { it.next() } else { Some(&c) }) else {
+                        break;
+                    };
+                    if c != b'%' || !d.is_ascii_digit() {
+                        out.push(d);
+                        continue;
+                    }
+                    let v = (d as usize)
+                        .checked_sub(b'1' as usize)
+                        .and_then(|k| captures.get(k))
+                        // `%1` is the whole match only for a function.
+                        .filter(|_| m.captures().is_ok_and(|c| !c.is_empty()))
+                        .ok_or_else(|| LuaError::msg("invalid capture index"))?;
+                    out.extend(vm.concat_piece(v)?);
+                    check_length(out.len())?;
+                }
+            } else {
+                let r = vm.call(&function, captures)?;
+                if let Some(v @ (Value::Str(_) | Value::Number(_))) = r.first() {
+                    out.extend(vm.concat_piece(v)?);
+                }
+            }
+            check_length(out.len())?;
+            at = e;
+            if e == s {
+                match t.get(e) {
+                    Some(&c) => out.push(c),
+                    None => {
+                        at = t.len() + 1;
+                        break;
+                    }
+                }
+                at += 1;
+            }
+            if anchor {
+                break;
+            }
+        }
+        out.extend_from_slice(t.get(at..).unwrap_or_default());
+        check_length(out.len())?;
+        Ok(vec![Value::Str(Rc::from(out)), Value::Number(n as f64)])
+    }
+
+    /// Merge sort: a comparison that contradicts itself cannot break it.
+    fn sort(vm: &mut Vm, v: Vec<Value>, less: &Value) -> Result<Vec<Value>, LuaError> {
+        if v.len() < 2 {
+            return Ok(v);
+        }
+        let mut left = v;
+        let right = left.split_off(left.len() / 2);
+        let left = sort(vm, left, less)?;
+        let right = sort(vm, right, less)?;
+        let mut out = Vec::with_capacity(left.len() + right.len());
+        let (mut l, mut r) = (left.into_iter().peekable(), right.into_iter().peekable());
+        while let (Some(a), Some(b)) = (l.peek(), r.peek()) {
+            vm.charge(1)?;
+            let swap = if less.is_nil() {
+                vm.less(b, a, false)?
+            } else {
+                let args = vec![b.clone(), a.clone()];
+                vm.call(less, args)?.first().is_some_and(Value::truthy)
+            };
+            out.extend(if swap { r.next() } else { l.next() });
+        }
+        out.extend(l);
+        out.extend(r);
+        Ok(out)
     }
 
     fn thread_arg(args: &[Value], f: &str) -> Result<ThreadRef, LuaError> {
@@ -1718,6 +2335,12 @@ mod stdlib {
                 }
                 precision = Some(p.parse().unwrap_or(0));
             }
+            if width.len() > 2 || precision.is_some_and(|p| p > 99) {
+                return Err(LuaError::msg(
+                    "invalid format (width or precision too long)",
+                ));
+            }
+            check_length(out.len())?;
             let conv = it
                 .next()
                 .ok_or_else(|| LuaError::msg("invalid format (ends with `%')"))?;
@@ -1783,128 +2406,6 @@ mod stdlib {
             out.push_str(&body);
         }
         Ok(out)
-    }
-}
-
-/// The small subset of Lua patterns the VM understands: literal characters,
-/// `.`, the classes `%a %d %l %s %u %w %p` and their complements, escaped
-/// punctuation, sets `[...]` of those, and the anchors `^`/`$`. No captures
-/// and no repetition.
-mod pattern {
-    fn class(c: u8, k: u8) -> bool {
-        let r = match k.to_ascii_lowercase() {
-            b'a' => c.is_ascii_alphabetic(),
-            b'd' => c.is_ascii_digit(),
-            b'l' => c.is_ascii_lowercase(),
-            b's' => c.is_ascii_whitespace(),
-            b'u' => c.is_ascii_uppercase(),
-            b'w' => c.is_ascii_alphanumeric(),
-            b'p' => c.is_ascii_punctuation(),
-            _ => return c == k,
-        };
-        if k.is_ascii_uppercase() { !r } else { r }
-    }
-
-    /// One pattern item: returns whether `c` matches and the length of the item.
-    fn item(c: u8, p: &[u8]) -> (bool, usize) {
-        match p[0] {
-            b'.' => (true, 1),
-            b'%' if p.len() > 1 => (class(c, p[1]), 2),
-            b'[' => {
-                let mut i = 1;
-                let negate = p.get(1) == Some(&b'^');
-                if negate {
-                    i += 1;
-                }
-                let mut hit = false;
-                while i < p.len() && p[i] != b']' {
-                    if p[i] == b'%' && i + 1 < p.len() {
-                        hit |= class(c, p[i + 1]);
-                        i += 2;
-                    } else if i + 2 < p.len() && p[i + 1] == b'-' && p[i + 2] != b']' {
-                        hit |= (p[i]..=p[i + 2]).contains(&c);
-                        i += 3;
-                    } else {
-                        hit |= p[i] == c;
-                        i += 1;
-                    }
-                }
-                (hit != negate, (i + 1).min(p.len()))
-            }
-            x => (x == c, 1),
-        }
-    }
-
-    fn match_at(s: &[u8], mut at: usize, p: &[u8]) -> Option<usize> {
-        let mut i = 0;
-        while i < p.len() {
-            if p[i] == b'$' && i + 1 == p.len() {
-                return (at == s.len()).then_some(at);
-            }
-            let c = *s.get(at)?;
-            let (ok, len) = item(c, &p[i..]);
-            if !ok {
-                return None;
-            }
-            i += len;
-            at += 1;
-        }
-        Some(at)
-    }
-
-    pub fn find(s: &[u8], p: &[u8], from: usize) -> Option<(usize, usize)> {
-        let (anchored, p) = match p.first() {
-            Some(b'^') => (true, &p[1..]),
-            _ => (false, p),
-        };
-        let last = if anchored { from } else { s.len() };
-        (from..=last).find_map(|start| match_at(s, start, p).map(|end| (start, end)))
-    }
-
-    pub fn gsub(s: &[u8], p: &[u8], rep: &[u8]) -> (Vec<u8>, usize) {
-        let mut out = Vec::new();
-        let mut at = 0;
-        let mut n = 0;
-        let anchored = p.first() == Some(&b'^');
-        while at <= s.len() {
-            match find(s, p, at).filter(|&(st, _)| st == at || !anchored) {
-                Some((st, end)) => {
-                    out.extend_from_slice(&s[at..st]);
-                    let mut k = 0;
-                    while k < rep.len() {
-                        if rep[k] == b'%' && k + 1 < rep.len() {
-                            if rep[k + 1] == b'0' {
-                                out.extend_from_slice(&s[st..end]);
-                            } else {
-                                out.push(rep[k + 1]);
-                            }
-                            k += 2;
-                        } else {
-                            out.push(rep[k]);
-                            k += 1;
-                        }
-                    }
-                    n += 1;
-                    if end == st {
-                        if st < s.len() {
-                            out.push(s[st]);
-                        }
-                        at = st + 1;
-                    } else {
-                        at = end;
-                    }
-                    if anchored {
-                        out.extend_from_slice(&s[at.min(s.len())..]);
-                        return (out, n);
-                    }
-                }
-                None => {
-                    out.extend_from_slice(&s[at..]);
-                    break;
-                }
-            }
-        }
-        (out, n)
     }
 }
 
@@ -2156,5 +2657,135 @@ mod tests {
         assert_eq!(format_g(1.5, 14), "1.5");
         assert_eq!(format_g(-2.25, 6), "-2.25");
         assert_eq!(format_g(1e15, 14), "1e+15");
+    }
+
+    fn failure(src: &str) -> LuaError {
+        let chunk = compile(src.as_bytes(), b"test.lua", 4).expect("compiles");
+        let mut vm = Vm::new();
+        vm.run_chunk(&chunk).expect_err("fails")
+    }
+
+    /// Scripts that took the whole process down.
+    #[test]
+    fn a_script_cannot_take_the_process_down() {
+        for (src, message) in [
+            ("s = 'x' while true do s = s .. s end", "string too long"),
+            ("t = {} while true do t = {t} end", "not enough memory"),
+            (
+                "t = {} i = 0 while true do i = i + 1 t[i] = {} end",
+                "not enough memory",
+            ),
+            ("print(unpack({n = 1000000000}))", "too big to unpack"),
+            ("tonumber('10', 40)", "base out of range"),
+            ("string.format('%.70000f', 1)", "too long"),
+            ("string.format('%70000d', 1)", "too long"),
+            ("string.rep('abcdefgh', 1e9)", "string too long"),
+            ("table.insert({n = 1e15}, 1, 2)", "instruction limit"),
+            (
+                "local s = string.rep('x', 1e7) local t = {s, s, s} table.concat(t)",
+                "string too long",
+            ),
+            (
+                "local s = string.rep('x', 1e7) while true do print(s) end",
+                "instruction limit",
+            ),
+        ] {
+            let e = failure(src);
+            assert!(e.text().contains(message), "{src}: {e}");
+        }
+        // Memory is about what is alive, not about all that was made.
+        run("for i = 1, 200000 do local t = {i, {i}} end");
+    }
+
+    #[test]
+    fn long_chains_are_freed_without_recursion() {
+        run("local t = {} for i = 1, 300000 do t = {t} end");
+        run("local t = {} for i = 1, 300000 do t = setmetatable({}, t) end");
+        run("local f for i = 1, 200000 do local g = f f = function() return g end end");
+        let before = live_bytes();
+        run("t = {} for i = 1, 1000 do t[i] = {i} end");
+        assert_eq!(live_bytes(), before);
+    }
+
+    /// Any byte of a chunk may be wrong: an error, never a panic.
+    #[test]
+    fn damaged_bytecode_is_refused() {
+        let chunk = compile(
+            b"local t = {1, 2} for i, v in t do if v > 1 then print(i, 'a' .. v) end end \
+              local function f(...) return t[1], arg.n end for i = 1, 2 do f(i) end",
+            b"test.lua",
+            4,
+        )
+        .unwrap();
+        let bytes = chunk.to_bytes();
+        let mut refused = 0;
+        for at in 0..bytes.len() {
+            for bit in [0x01, 0x10, 0x80] {
+                let mut bad = bytes.clone();
+                bad[at] ^= bit;
+                let Ok(chunk) = Chunk::parse(&bad) else {
+                    continue;
+                };
+                let mut vm = Vm::new();
+                vm.step_limit = 10_000;
+                refused += usize::from(
+                    vm.run_chunk(&chunk)
+                        .is_err_and(|e| e.text().contains("bad bytecode")),
+                );
+            }
+        }
+        assert!(refused > 50, "{refused}");
+    }
+
+    /// `math.sin` of the game takes radians (0x00630CE0).
+    #[test]
+    fn angles_are_radians() {
+        assert_eq!(
+            printed("print(math.sin(math.pi / 2), math.cos(math.pi), math.deg(math.pi))"),
+            ["1\t-1\t180"]
+        );
+    }
+
+    #[test]
+    fn strings_and_sorting_as_in_lua() {
+        assert_eq!(
+            printed(
+                r#"
+                print(string.find("abc 123", "(%d+)"))
+                print(string.find("a.b", ".", 1, true))
+                print(string.byte("A"), string.byte("AB", -1), string.char(72, 105))
+                print(string.gsub("hello world", "o", "0", 1))
+                print(string.gsub("hello world", "(%w+)", "<%1>"))
+                print(string.gsub("abc", "%w", function(c) return string.byte(c) .. "," end))
+                print(string.gsub("abc", "", "-"))
+                local t = {}
+                for k, v in string.gfind("a=1, b=2", "(%w+)=(%w+)") do table.insert(t, k .. v) end
+                print(table.concat(t, "|"))
+                local s = {5, 2, 8, 1}
+                table.sort(s)
+                print(table.concat(s, " "))
+                table.sort(s, function(a, b) return a > b end)
+                print(table.concat(s, " "))
+                print(loadstring("return 1 + 1")())
+                print(loadstring("return +"))
+                print(pcall(string.find, "a", "("))
+            "#
+            ),
+            [
+                "5\t7\t123",
+                "2\t2",
+                "65\t66\tHi",
+                "hell0 world\t1",
+                "<hello> <world>\t2",
+                "97,98,99,\t3",
+                "-a-b-c-\t4",
+                "a1|b2",
+                "1 2 5 8",
+                "8 5 2 1",
+                "2",
+                "nil\t1: unexpected symbol near `+'",
+                "false\tunfinished capture",
+            ]
+        );
     }
 }

@@ -9,7 +9,10 @@
 # OUT.asi defaults to target/live/doctor_cheats.asi. With GAME (a copy of the
 # game, only read) and MOD.zip it writes a mod of format version 5 with the
 # module in its `native` section and no data; the mod manager installs it,
-# with doctor_platform.asi, after the player agrees:
+# with doctor_platform.asi, after the player agrees. The mod has nothing of
+# the game in it, so `-` for GAME makes it without one (the release does):
+#
+#   tools/build-cheats-module.sh OUT.asi - MOD.zip
 #
 #   doctor-toolkit mods install GAME MOD.zip
 #   doctor-toolkit mods native GAME doctor-cheats --allow
@@ -24,9 +27,14 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 out=${1:-$root/target/live/doctor_cheats.asi}
 game=${2:-}
 mod=${3:-}
+[[ $out == /* ]] || out=$PWD/$out
+[[ -z $game || $game == /* || $game == - ]] || game=$PWD/$game
+[[ -z $mod || $mod == /* ]] || mod=$PWD/$mod
 t=${DOCTOR_TOOLKIT:-doctor-toolkit}
 target=i686-pc-windows-gnu
 
+# rustup looks at rust-toolchain.toml of the current folder.
+cd "$root"
 if ! rustup target list --installed 2>/dev/null | grep -qx "$target"; then
     echo "build-cheats-module: the Rust target $target is missing: rustup target add $target" >&2
     exit 1
@@ -36,7 +44,6 @@ if ! command -v i686-w64-mingw32-gcc >/dev/null; then
     exit 1
 fi
 
-cd "$root"
 CARGO_TARGET_I686_PC_WINDOWS_GNU_LINKER=i686-w64-mingw32-gcc \
     cargo build --release --target "$target" \
     --manifest-path crates/doctor-toolkit-cheats-asi/Cargo.toml \
@@ -51,6 +58,13 @@ echo "$out"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 ws=$tmp/workspace
+if [[ $game == - ]]; then
+    game=$tmp/game
+    mkdir -p "$game"
+    # What makes a folder a game for the toolkit: a table of contents, here an
+    # empty one (the magic, version 10, no streams).
+    printf '\x28\x7b\xba\x9c\x0a\0\0\0\0\0\0\0\0\0\0\0' >"$game/empty.toc"
+fi
 "$t" workspace init "$game" --dir "$ws" >/dev/null
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/doctor-toolkit-cheats-asi/Cargo.toml | head -1)
 "$t" mods build "$game" -o "$mod" --name "Doctor: developer menu" --id doctor-cheats \

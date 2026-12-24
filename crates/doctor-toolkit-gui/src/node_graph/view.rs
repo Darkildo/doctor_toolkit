@@ -550,7 +550,18 @@ impl GraphView {
             }
             let (del, all, frame, home, copy, paste) = ui.input(|i| {
                 (
-                    i.key_pressed(Key::Delete),
+                    // One press deletes once, however long it is held.
+                    i.events.iter().any(|e| {
+                        matches!(
+                            e,
+                            egui::Event::Key {
+                                key: Key::Delete,
+                                pressed: true,
+                                repeat: false,
+                                ..
+                            }
+                        )
+                    }),
                     i.modifiers.command && i.key_pressed(Key::A),
                     !i.modifiers.any() && i.key_pressed(Key::F),
                     i.key_pressed(Key::Home),
@@ -579,6 +590,15 @@ impl GraphView {
                 self.frame = Some(false);
             }
             if copy && !self.selected.is_empty() {
+                // Ctrl+V comes only when the system clipboard has a text:
+                // the names of the nodes.
+                let names: Vec<&str> = graph
+                    .nodes
+                    .iter()
+                    .filter(|n| self.selected.contains(&n.id))
+                    .map(|n| n.title.as_str())
+                    .collect();
+                ui.ctx().copy_text(format!("{}\n", names.join("\n")));
                 events.push(GraphEvent::Copy(self.selected.iter().copied().collect()));
             }
             if paste {

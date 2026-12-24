@@ -15,7 +15,15 @@
 //! What was written is kept in `applied.json` ([`AppliedFile`]): the
 //! original file (none for the overlay), the written file and which payload of
 //! which change it holds. Applying writes every file that differs from the
-//! wanted state and puts back every file that no change wants any more.
+//! wanted state and puts back every file that no change wants any more. It
+//! is one operation with the streams ([`Deployment::sync_all`]): every
+//! check is made and every file built before the first one changes.
+//!
+//! No original is lost, with `force` neither: a loose file is replaced only
+//! when it is the original itself, which is then backed up, or when there is a
+//! backup; an archive without the marker is never written over
+//! ([`super::archives`]); and what another program made of a file goes to
+//! `_doctor_toolkit/set-aside/` when `force` replaces it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -24,10 +32,11 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Serialize};
 
+use super::archives::{self, Moves, Shift};
 use super::deploy::Deployment;
 use super::{ApplyReport, Blob, ChangeState, FileStamp, StreamAction};
 use crate::container::big::{self, BigArchive, archive_number, find_archives, normalize_name};
-use crate::game::{BACKUP_DIR, GameInstance};
+use crate::game::{BACKUP_DIR, GameInstance, GameWrite};
 use crate::{Error, Result};
 
 /// Owner name the mod manager gives to [`sync`].
@@ -133,6 +142,14 @@ pub struct FileEdit {
     pub after: Option<FileChange>,
 }
 
+impl FileEdit {
+    /// Whether the file has the same contents before and after.
+    pub(super) fn is_same_data(&self) -> bool {
+        let payload = |change: &Option<FileChange>| change.as_ref().map(|c| c.payload.clone());
+        payload(&self.before) == payload(&self.after)
+    }
+}
+
 /// A file outside the streams written by an owner, in `applied.json`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppliedFile {
@@ -159,12 +176,7 @@ fn target_path(key: &FileKey, overlay: &str) -> String {
 
 /// Whether the archive at `path` is an overlay written by the toolkit.
 pub fn is_overlay(path: &Path) -> bool {
-    path.is_file()
-        && BigArchive::open(path).is_ok_and(|a| {
-            a.entries
-                .first()
-                .is_some_and(|e| normalize_name(&e.name) == OVERLAY_MARKER)
-        })
+    path.is_file() && BigArchive::open(path).is_ok_and(|a| archives::has_marker(&a))
 }
 
 /// The game's own archives, in the order the game mounts them.
@@ -179,7 +191,7 @@ pub fn original_archives(game_root: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// Extension of the game's archive names as written on disk (`viv`).
-fn archive_extension(game_root: &Path) -> Result<String> {
+pub(super) fn archive_extension(game_root: &Path) -> Result<String> {
     let first = original_archives(game_root)?
         .into_iter()
         .find(|p| archive_number(p).is_some())
@@ -192,62 +204,6 @@ fn archive_extension(game_root: &Path) -> Result<String> {
 /// File name of the overlay archive: number 0, which the game opens first.
 pub fn overlay_name(game_root: &Path) -> Result<String> {
     Ok(format!("GODFATH0.{}", archive_extension(game_root)?))
-}
-
-/// Renames that move the game's archives one number up, highest first.
-fn shift_plan(game_root: &Path) -> Result<Vec<(String, String)>> {
-    let ext = archive_extension(game_root)?;
-    let mut numbered: Vec<(usize, String)> = original_archives(game_root)?
-        .iter()
-        .filter_map(|p| Some((archive_number(p)?, p.file_name()?.to_str()?.to_owned())))
-        .collect();
-    numbered.sort();
-    let existing: Vec<String> = find_archives(game_root)?
-        .iter()
-        .filter_map(|p| Some(p.file_name()?.to_str()?.to_owned()))
-        .collect();
-    let mut plan: Vec<(String, String)> = Vec::new();
-    for (n, name) in numbered.into_iter().rev() {
-        if n + 1 >= big::MAX_ARCHIVES {
-            return Err(Error::InvalidArgument(format!(
-                "cannot rename {name}: the game opens GODFATH0..{}.VIV only",
-                big::MAX_ARCHIVES - 1
-            )));
-        }
-        let to = format!("GODFATH{}.{ext}", n + 1);
-        // The target is free, or is itself renamed before (highest first).
-        let taken = existing.iter().any(|e| e.eq_ignore_ascii_case(&to))
-            && !plan.iter().any(|(from, _)| from.eq_ignore_ascii_case(&to));
-        if taken {
-            return Err(Error::InvalidArgument(format!(
-                "cannot rename {name} to {to}: {to} exists"
-            )));
-        }
-        plan.push((name, to));
-    }
-    Ok(plan)
-}
-
-/// Does the renames of `plan` that are not done yet.
-fn do_renames(root: &Path, plan: &[(String, String)]) -> Result<()> {
-    for (from, to) in plan {
-        let (from, to) = (root.join(from), root.join(to));
-        if from.symlink_metadata().is_ok() && to.symlink_metadata().is_err() {
-            std::fs::rename(&from, &to).map_err(|e| Error::io(&from, e))?;
-        }
-    }
-    Ok(())
-}
-
-/// Undoes the renames of `plan`, lowest first.
-fn undo_renames(root: &Path, plan: &[(String, String)]) -> Result<()> {
-    for (from, to) in plan.iter().rev() {
-        let (from, to) = (root.join(from), root.join(to));
-        if to.symlink_metadata().is_ok() && from.symlink_metadata().is_err() {
-            std::fs::rename(&to, &from).map_err(|e| Error::io(&to, e))?;
-        }
-    }
-    Ok(())
 }
 
 /// The unmodified contents of a file: the archive entry from the game's own
@@ -297,40 +253,89 @@ fn build_overlay(changes: &[(&FileKey, Vec<u8>)], owner: &str) -> Result<Vec<u8>
     big::build_archive(&entries)
 }
 
-/// State of one written file relative to the record.
-fn file_state(root: &Path, rel: &str, record: Option<&AppliedFile>) -> Result<FileState> {
+/// State of a loose file relative to its record and its backup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LooseState {
+    /// Holds what the record says was written.
+    Written,
+    /// The unmodified file.
+    Original,
+    /// Changed, or deleted, by someone else.
+    Changed,
+    /// Not in the game, and not recorded.
+    Missing,
+}
+
+fn loose_state(root: &Path, rel: &str, record: Option<&AppliedFile>) -> Result<LooseState> {
     let path = root.join(rel);
     let exists = path.is_file();
-    let matches = |stamp: Option<&FileStamp>| -> Result<bool> {
-        match stamp {
-            Some(s) if exists => s.matches_file(&path),
-            _ => Ok(false),
+    let Some(record) = record else {
+        if !exists {
+            return Ok(LooseState::Missing);
         }
+        // Written and put back earlier: whoever changed it since is not us.
+        let backup = root.join(BACKUP_DIR).join(rel);
+        let changed = backup.is_file() && !FileStamp::same_files(&backup, &path)?;
+        return Ok(match changed {
+            true => LooseState::Changed,
+            false => LooseState::Original,
+        });
     };
-    Ok(match record {
-        Some(r) if matches(Some(&r.written))? || matches(r.in_flight.as_ref())? => {
-            FileState::Written
-        }
-        Some(r) => match &r.original {
-            None if !exists => FileState::Original,
-            Some(o) if matches(Some(o))? => FileState::Original,
-            _ => FileState::Changed,
-        },
-        None if exists => FileState::Original,
-        None => FileState::Missing,
+    if !exists {
+        return Ok(LooseState::Changed);
+    }
+    // The original first: a write stopped before the rename leaves it in place.
+    if let Some(original) = &record.original
+        && original.matches_file(&path)?
+    {
+        return Ok(LooseState::Original);
+    }
+    Ok(match holds_written(&path, record)? {
+        true => LooseState::Written,
+        false => LooseState::Changed,
     })
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FileState {
-    /// Holds what the record says was written.
-    Written,
-    /// The unmodified file (for the overlay: no overlay).
-    Original,
-    /// Changed by someone else.
-    Changed,
-    /// A loose file that does not exist.
-    Missing,
+/// Whether the file at `path` is one the record says was written, or was
+/// about to be.
+fn holds_written(path: &Path, record: &AppliedFile) -> Result<bool> {
+    if record.written.matches_file(path)? {
+        return Ok(true);
+    }
+    match &record.in_flight {
+        Some(stamp) => stamp.matches_file(path),
+        None => Ok(false),
+    }
+}
+
+/// Whether the game still holds something of `record`: the overlay or
+/// archives that are not back under their own names, or a loose file that is
+/// not the original.
+pub(super) fn is_held(root: &Path, rel: &str, record: &AppliedFile) -> Result<bool> {
+    if record.original.is_none() {
+        return Ok(archives::shift_state(root, rel, &record.shifted)? != Shift::Home);
+    }
+    Ok(loose_state(root, rel, Some(record))? != LooseState::Original)
+}
+
+/// Whether the last write of the file of `record` stopped half-way.
+pub(super) fn is_interrupted(root: &Path, rel: &str, record: &AppliedFile) -> Result<bool> {
+    if record.original.is_none() {
+        match archives::shift_state(root, rel, &record.shifted)? {
+            Shift::Partly => return Ok(true),
+            Shift::Done => {}
+            _ => return Ok(false),
+        }
+    }
+    let Some(in_flight) = &record.in_flight else {
+        return Ok(false);
+    };
+    let path = root.join(rel);
+    let original = match &record.original {
+        Some(original) => original.matches_file(&path)?,
+        None => false,
+    };
+    Ok(!original && !record.written.matches_file(&path)? && in_flight.matches_file(&path)?)
 }
 
 /// The overlay path in a record, if one was written; else where it would go
@@ -357,27 +362,279 @@ pub fn status(
     let root = game.root();
     let needed = changes.keys().any(|k| matches!(k, FileKey::Archive(_)));
     let overlay = overlay_path(root, applied, needed)?;
+    // What a change is when the file does not hold it: whether it can be
+    // written, and whether the file is as it was written.
+    let archive = match applied.files.get(&overlay) {
+        Some(record) if needed => {
+            let written = holds_written(&root.join(&overlay), record)?;
+            match archives::shift_state(root, &overlay, &record.shifted)? {
+                Shift::Done if written => (ChangeState::Pending, true),
+                Shift::Home | Shift::Partly => (ChangeState::Pending, false),
+                Shift::Full if archives::may_have_duplicate(root, &overlay, &record.shifted) => {
+                    (ChangeState::Pending, false)
+                }
+                _ => (ChangeState::Conflict, false),
+            }
+        }
+        _ => (ChangeState::Pending, false),
+    };
     let mut out = Vec::new();
     for (key, change) in changes {
         let rel = target_path(key, &overlay);
         let record = applied.files.get(&rel);
-        let state = match record.map(|_| file_state(root, &rel, record)).transpose()? {
-            Some(FileState::Written)
-                if record.and_then(|r| r.changes.get(key)) == Some(&change.payload.sha256) =>
-            {
-                ChangeState::Applied
-            }
-            Some(FileState::Changed) => ChangeState::Conflict,
-            _ => ChangeState::Pending,
+        let (otherwise, written) = match key {
+            FileKey::Archive(_) => archive,
+            FileKey::Loose(_) => match loose_state(root, &rel, record)? {
+                LooseState::Written => (ChangeState::Pending, true),
+                LooseState::Changed => (ChangeState::Conflict, false),
+                LooseState::Original | LooseState::Missing => (ChangeState::Pending, false),
+            },
+        };
+        let recorded = record.and_then(|r| r.changes.get(key));
+        let state = match written && recorded == Some(&change.payload.sha256) {
+            true => ChangeState::Applied,
+            false => otherwise,
         };
         out.push((key.clone(), state));
     }
     Ok(out)
 }
 
-/// Writes `changes` into the game (or, with no changes, puts every file back).
-/// `owner` is written into the overlay's marker. Saves `applied` to
-/// `record_path` around every write.
+/// The files outside the streams an owner wants in the game, for
+/// [`Deployment::sync_all`]; with no changes, every file it wrote goes back.
+pub struct FileSet<'a> {
+    pub changes: &'a BTreeMap<FileKey, FileChange>,
+    /// Reads the new contents of a change.
+    pub read: &'a dyn Fn(&FileChange) -> Result<Vec<u8>>,
+    /// Written into the overlay's marker.
+    pub owner: &'a str,
+}
+
+/// What is to be done to one file.
+struct FileStep<'a> {
+    rel: String,
+    want: Vec<&'a FileChange>,
+    kind: StepKind,
+}
+
+enum StepKind {
+    /// The overlay archive, with the moves of the game's archives.
+    Overlay(Moves),
+    Loose(LooseState),
+}
+
+/// The checked changes of the files outside the streams, before anything is
+/// written.
+pub(super) struct FilePlan<'a> {
+    steps: Vec<FileStep<'a>>,
+    /// Files that need `force`.
+    pub conflicts: Vec<String>,
+}
+
+/// One file staged by [`FilePlan::stage`].
+pub(super) struct PreparedFile {
+    pub rel: String,
+    /// The record while the write is under way; `None` keeps the current one.
+    pub in_flight: Option<AppliedFile>,
+    /// The record afterwards; `None` forgets the file.
+    pub after: Option<AppliedFile>,
+    pub action: StreamAction,
+}
+
+fn no_backup(rel: &str) -> Error {
+    Error::InvalidArgument(format!(
+        "no backup of {rel} to restore: the file in the game is not the original, and the \
+         original is not kept in {BACKUP_DIR}. Nothing is written over it. Verify the game files \
+         with the store (Steam: Verify integrity of game files) or put the original there \
+         yourself, then try again"
+    ))
+}
+
+impl<'a> FilePlan<'a> {
+    /// Compares `set` with the game. Changes nothing.
+    pub fn new(root: &Path, applied: &Deployment, set: &FileSet<'a>, force: bool) -> Result<Self> {
+        let needed = set.changes.keys().any(|k| matches!(k, FileKey::Archive(_)));
+        let overlay = overlay_path(root, applied, needed)?;
+        // Wanted contents per target path.
+        let mut wanted: BTreeMap<String, Vec<&'a FileChange>> = BTreeMap::new();
+        for change in set.changes.values() {
+            wanted
+                .entry(target_path(&change.key, &overlay))
+                .or_default()
+                .push(change);
+        }
+        let paths: BTreeSet<String> = wanted.keys().chain(applied.files.keys()).cloned().collect();
+        let mut plan = Self {
+            steps: Vec::new(),
+            conflicts: Vec::new(),
+        };
+        for rel in paths {
+            let record = applied.files.get(&rel);
+            let want = wanted.remove(&rel).unwrap_or_default();
+            let settled = |written: bool| {
+                written
+                    && !want.is_empty()
+                    && record.is_some_and(|r| r.in_flight.is_none() && r.changes == hashes(&want))
+            };
+            let kind = if rel == overlay {
+                let ours = match record {
+                    Some(record) => holds_written(&root.join(&rel), record)?,
+                    None => false,
+                };
+                let shifted = record.map_or(&[][..], |r| &r.shifted);
+                if ours && settled(archives::shift_state(root, &rel, shifted)? == Shift::Done) {
+                    continue;
+                }
+                let moves = match want.is_empty() {
+                    true => archives::take_away(root, &rel, shifted, ours, force)?,
+                    false => archives::make_room(root, &rel, record, ours, force)?,
+                };
+                match moves {
+                    Some(moves) => StepKind::Overlay(moves),
+                    None => {
+                        plan.conflicts.push(rel);
+                        continue;
+                    }
+                }
+            } else {
+                let state = loose_state(root, &rel, record)?;
+                if settled(state == LooseState::Written) {
+                    continue;
+                }
+                match state {
+                    LooseState::Changed if !force => {
+                        plan.conflicts.push(rel);
+                        continue;
+                    }
+                    LooseState::Missing => {
+                        return Err(Error::InvalidArgument(format!(
+                            "{rel} is not a file of the game"
+                        )));
+                    }
+                    LooseState::Changed | LooseState::Written
+                        if !root.join(BACKUP_DIR).join(&rel).is_file() =>
+                    {
+                        return Err(no_backup(&rel));
+                    }
+                    _ => {}
+                }
+                StepKind::Loose(state)
+            };
+            plan.steps.push(FileStep { rel, want, kind });
+        }
+        Ok(plan)
+    }
+
+    /// Whether a change is to be written (not only files put back).
+    pub fn writes_changes(&self) -> bool {
+        self.steps.iter().any(|s| !s.want.is_empty())
+    }
+
+    /// Builds the new files and adds them to `write`.
+    pub fn stage(
+        self,
+        root: &Path,
+        applied: &Deployment,
+        set: &FileSet<'_>,
+        write: &mut GameWrite<'_>,
+        report: &mut ApplyReport,
+    ) -> Result<Vec<PreparedFile>> {
+        let mut out = Vec::with_capacity(self.steps.len());
+        for FileStep { rel, want, kind } in self.steps {
+            let previous = applied.files.get(&rel);
+            let data = match &kind {
+                _ if want.is_empty() => None,
+                StepKind::Overlay(_) => {
+                    let mut entries = Vec::with_capacity(want.len());
+                    for change in &want {
+                        entries.push((&change.key, (set.read)(change)?));
+                    }
+                    Some(build_overlay(&entries, set.owner)?)
+                }
+                StepKind::Loose(_) => Some((set.read)(want[0])?),
+            };
+            let (original, shifted) = match kind {
+                StepKind::Overlay(mut moves) => {
+                    moves.stage(write, &rel, data.as_deref())?;
+                    if want.is_empty() {
+                        report
+                            .written
+                            .extend(moves.back().filter(|name| **name != rel).cloned());
+                    }
+                    report.warnings.append(&mut moves.warnings);
+                    (None, moves.shifted)
+                }
+                StepKind::Loose(state) => {
+                    match &data {
+                        Some(data) => write.replace_path(&rel, data)?,
+                        // Already back: only the record goes.
+                        None if state == LooseState::Original => {}
+                        None => write.put_back(&rel)?,
+                    }
+                    if state == LooseState::Changed && root.join(&rel).is_file() {
+                        let place = write.keep_aside(&rel);
+                        report
+                            .warnings
+                            .push(format!("the {rel} found in the game is kept as {place}"));
+                    }
+                    let backup = root.join(BACKUP_DIR).join(&rel);
+                    let original = match backup.is_file() {
+                        true => backup,
+                        false => root.join(&rel),
+                    };
+                    (Some(FileStamp::of_file(&original)?), Vec::new())
+                }
+            };
+            let Some(data) = data else {
+                out.push(PreparedFile {
+                    rel,
+                    in_flight: None,
+                    after: None,
+                    action: StreamAction::Restored,
+                });
+                continue;
+            };
+            let target = FileStamp::of_data(&data);
+            // Until the write is over the file is what it was: written
+            // before, the original, or (the overlay) not there.
+            let before = previous.map_or_else(
+                || original.clone().unwrap_or_else(|| FileStamp::of_data(&[])),
+                |r| r.written.clone(),
+            );
+            out.push(PreparedFile {
+                in_flight: Some(AppliedFile {
+                    original: original.clone(),
+                    written: before,
+                    in_flight: Some(target.clone()),
+                    changes: previous.map(|r| r.changes.clone()).unwrap_or_default(),
+                    shifted: shifted.clone(),
+                }),
+                after: Some(AppliedFile {
+                    original,
+                    written: target,
+                    in_flight: None,
+                    changes: hashes(&want),
+                    shifted,
+                }),
+                action: StreamAction::Rebuilt(want.len()),
+                rel,
+            });
+        }
+        Ok(out)
+    }
+}
+
+/// The payload hash of every change, as a record has them.
+fn hashes(changes: &[&FileChange]) -> BTreeMap<FileKey, String> {
+    changes
+        .iter()
+        .map(|c| (c.key.clone(), c.payload.sha256.clone()))
+        .collect()
+}
+
+/// Writes `changes` into the game (or, with no changes, puts every file back)
+/// without the streams; [`Deployment::sync_all`] does both as one operation.
+/// `owner` is written into the overlay's marker.
 pub fn sync(
     game: &GameInstance,
     applied: &mut Deployment,
@@ -387,169 +644,26 @@ pub fn sync(
     owner: &str,
     force: bool,
 ) -> Result<ApplyReport> {
-    let root = game.root();
-    let mut report = ApplyReport::default();
-    let needed = changes.keys().any(|k| matches!(k, FileKey::Archive(_)));
-    let overlay = overlay_path(root, applied, needed)?;
-    // Wanted contents per target path.
-    let mut wanted: BTreeMap<String, Vec<&FileChange>> = BTreeMap::new();
-    for change in changes.values() {
-        wanted
-            .entry(target_path(&change.key, &overlay))
-            .or_default()
-            .push(change);
-    }
-    let paths: BTreeSet<String> = wanted.keys().chain(applied.files.keys()).cloned().collect();
-    // Check everything before the first write.
-    let mut plan = Vec::new();
-    for rel in &paths {
-        let at_overlay = *rel == overlay;
-        let record = applied.files.get(rel);
-        // Before the first apply, the overlay's name is the game's first archive.
-        let state = if at_overlay && record.is_none() {
-            FileState::Original
-        } else {
-            file_state(root, rel, record)?
-        };
-        let want = wanted.get(rel);
-        let want_map: BTreeMap<FileKey, String> = want
-            .into_iter()
-            .flatten()
-            .map(|c| (c.key.clone(), c.payload.sha256.clone()))
-            .collect();
-        let up_to_date = match (state, record) {
-            (FileState::Written, Some(r)) => !want_map.is_empty() && r.changes == want_map,
-            (FileState::Original | FileState::Missing, None) => want_map.is_empty(),
-            (FileState::Original, Some(_)) => want_map.is_empty() && !at_overlay,
-            _ => false,
-        };
-        if up_to_date {
-            continue;
-        }
-        if state == FileState::Changed && !force {
-            return Err(Error::InvalidArgument(format!(
-                "{rel} was changed outside the toolkit; use force to overwrite it"
-            )));
-        }
-        if at_overlay && record.is_none() && is_overlay(&root.join(rel)) {
-            return Err(Error::InvalidArgument(format!(
-                "{rel} is an overlay archive of another owner (the mod manager?)"
-            )));
-        }
-        if !at_overlay && state == FileState::Missing {
-            return Err(Error::InvalidArgument(format!(
-                "{rel} is not a file of the game"
-            )));
-        }
-        plan.push((
-            rel.clone(),
-            want_map,
-            want.cloned().unwrap_or_default(),
-            state,
-        ));
-    }
-    if plan.iter().any(|(_, m, _, _)| !m.is_empty()) {
-        // The workspace and the mod manager do not write at the same time.
-        if owner == MODS_OWNER {
-            crate::mods::ensure_workspace_not_in_game(game)?;
-        } else {
-            crate::mods::ensure_mods_not_in_game(game)?;
-        }
-    }
-    for (rel, want_map, want, state) in plan {
-        let path = root.join(&rel);
-        let at_overlay = rel == overlay;
-        if want.is_empty() {
-            // Put the original back.
-            if at_overlay {
-                if is_overlay(&path) {
-                    std::fs::remove_file(&path).map_err(|e| Error::io(&path, e))?;
-                }
-                let shifted = applied.files[&rel].shifted.clone();
-                undo_renames(root, &shifted)?;
-                report
-                    .written
-                    .extend(shifted.into_iter().map(|(from, _)| from));
-            } else if state != FileState::Original {
-                let backup = root.join(BACKUP_DIR).join(&rel);
-                if !backup.is_file() {
-                    return Err(Error::InvalidArgument(format!(
-                        "no backup of {rel} to restore"
-                    )));
-                }
-                crate::atomic::copy(&backup, &path)?;
-                report.written.push(rel.clone());
-            }
-            applied.files.remove(&rel);
-            applied.save(record_path)?;
-            report.streams.push((rel, StreamAction::Restored));
-            continue;
-        }
-        let data = if at_overlay {
-            let mut entries = Vec::with_capacity(want.len());
-            for change in &want {
-                entries.push((&change.key, read(change)?));
-            }
-            build_overlay(&entries, owner)?
-        } else {
-            read(want[0])?
-        };
-        let previous = applied.files.get(&rel).cloned();
-        let original = match &previous {
-            Some(r) => r.original.clone(),
-            None if at_overlay => None,
-            None => {
-                let backup = root.join(BACKUP_DIR).join(&rel);
-                if !backup.exists() {
-                    if let Some(parent) = backup.parent() {
-                        std::fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
-                    }
-                    crate::atomic::copy(&path, &backup)?;
-                    report.backed_up.push(rel.clone());
-                }
-                Some(FileStamp::of_file(&backup)?)
-            }
-        };
-        let shifted = match &previous {
-            Some(r) => r.shifted.clone(),
-            None if at_overlay => shift_plan(root)?,
-            None => Vec::new(),
-        };
-        let in_flight = FileStamp::of_data(&data);
-        applied.files.insert(
-            rel.clone(),
-            AppliedFile {
-                original: original.clone(),
-                written: previous
-                    .as_ref()
-                    .map_or_else(|| in_flight.clone(), |r| r.written.clone()),
-                in_flight: Some(in_flight),
-                changes: previous.map(|r| r.changes).unwrap_or_default(),
-                shifted: shifted.clone(),
-            },
-        );
-        applied.save(record_path)?;
-        if at_overlay {
-            do_renames(root, &shifted)?;
-        }
-        crate::atomic::write(&path, &data)?;
-        applied.files.insert(
-            rel.clone(),
-            AppliedFile {
-                original,
-                written: FileStamp::of_written(&path, &data),
-                in_flight: None,
-                changes: want_map.clone(),
-                shifted,
-            },
-        );
-        applied.save(record_path)?;
-        report.written.push(rel.clone());
-        report
-            .streams
-            .push((rel, StreamAction::Rebuilt(want_map.len())));
-    }
-    Ok(report)
+    applied.sync_all(
+        record_path,
+        game,
+        &BTreeSet::new(),
+        force,
+        &BTreeMap::new(),
+        |_| Vec::new(),
+        |change| {
+            Err(Error::InvalidArgument(format!(
+                "{} is not planned",
+                change.key
+            )))
+        },
+        Some(FileSet {
+            changes,
+            read,
+            owner,
+        }),
+        &mut |_| {},
+    )
 }
 
 #[cfg(test)]

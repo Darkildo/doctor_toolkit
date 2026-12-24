@@ -11,7 +11,9 @@
 //! too.
 //!
 //! Elsewhere the game is started as it is (its window shows) and
-//! `screenshot` is not available.
+//! `screenshot` is not available. On Windows the game and everything it
+//! starts are in a job object ([`crate::job`]): stopping asks their windows
+//! to close and terminates the job after [`KILL_AFTER`].
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -23,10 +25,11 @@ use doctor_toolkit::play::dxvk::DxvkInstall;
 use doctor_toolkit::play::start::{CmdFile, StartOptions};
 use doctor_toolkit::play::{self, LaunchPlan, Session, SessionState};
 
-/// How long the game may take to end after SIGTERM.
+/// How long the game may take to end when asked (SIGTERM, `WM_CLOSE`).
 pub const KILL_AFTER: Duration = Duration::from_secs(4);
 
 /// How long an X server may take to start.
+#[cfg(unix)]
 const SERVER_START: Duration = Duration::from_secs(15);
 
 /// The X server to run the game on.
@@ -228,15 +231,30 @@ fn signal_group(pid: u32, signal: rustix::process::Signal) -> bool {
         .is_some_and(|pid| rustix::process::kill_process_group(pid, signal).is_ok())
 }
 
+/// How the game ended ([`GameSession::kill`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ended {
+    /// It had ended before.
+    Before,
+    /// When asked to.
+    Asked,
+    /// It did not end when asked and was killed.
+    Killed,
+    /// It still runs (these processes, when they are known): nothing could
+    /// end it.
+    StillRunning(Vec<u32>),
+}
+
 /// The game `play` started and what was put into its folder for it.
 pub struct GameSession {
     pub started: Instant,
     pub display: Option<Display>,
     session: Session,
-    /// Process group (the launched program's id).
+    /// The launched program's id; on Unix its process group too.
     group: u32,
-    /// The launched program, killed when nothing else ended it.
-    child_pid: Option<u32>,
+    /// The game and what it started; `None` when Windows refused the job.
+    #[cfg(windows)]
+    job: Option<crate::job::Job>,
     pub start: StartOptions,
     pub cmd_file: Option<CmdFile>,
     pub live: Option<ModuleInstall>,
@@ -275,12 +293,17 @@ impl GameSession {
         }
         let child: Child = play::spawn(plan, &mut command)?;
         let group = child.id();
+        #[cfg(windows)]
+        let job = crate::job::Job::of(&child)
+            .inspect_err(|e| doctor_toolkit::report::log(&format!("no job for the game: {e}")))
+            .ok();
         Ok(Self {
             started: Instant::now(),
             display,
             session: Session::adopt(child, false),
             group,
-            child_pid: Some(group),
+            #[cfg(windows)]
+            job,
             start: StartOptions::default(),
             cmd_file: None,
             live: None,
@@ -294,17 +317,21 @@ impl GameSession {
         })
     }
 
+    /// Processes with the name of the game.
+    fn named_processes(&self) -> Vec<u32> {
+        if self.own_processes_only {
+            Vec::new()
+        } else {
+            play::game_processes()
+        }
+    }
+
     /// Where the game is.
     pub fn state(&mut self) -> SessionState {
         if self.exited {
             return SessionState::Exited;
         }
-        let running = if self.own_processes_only {
-            Vec::new()
-        } else {
-            play::game_processes()
-        };
-        let state = self.session.poll(&running);
+        let state = self.session.poll(&self.named_processes());
         if matches!(state, SessionState::Exited | SessionState::NotStarted(_)) {
             self.exited = true;
         }
@@ -316,37 +343,110 @@ impl GameSession {
         self.live.as_ref().map(ModuleInstall::endpoint)
     }
 
-    /// Ends the game: SIGTERM to its process group, SIGKILL after
-    /// [`KILL_AFTER`], then its X server. Returns whether it had to be killed.
-    pub fn kill(&mut self) -> bool {
-        let mut killed = false;
-        #[cfg(unix)]
-        {
-            use rustix::process::Signal;
-            if !self.exited {
-                signal_group(self.group, Signal::TERM);
-                let until = Instant::now() + KILL_AFTER;
-                while Instant::now() < until && !matches!(self.state(), SessionState::Exited) {
-                    std::thread::sleep(Duration::from_millis(50));
-                }
-                if !self.exited {
-                    killed = true;
-                }
+    fn over(&mut self) -> bool {
+        matches!(
+            self.state(),
+            SessionState::Exited | SessionState::NotStarted(_)
+        )
+    }
+
+    /// Waits until the game is over, at most `longest`.
+    fn wait_over(&mut self, longest: Duration) -> bool {
+        let until = Instant::now() + longest;
+        loop {
+            if self.over() {
+                return true;
             }
-            // Whatever is left of the group (Wine's helpers) goes too.
-            signal_group(self.group, Signal::KILL);
+            if Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(50));
         }
-        #[cfg(not(unix))]
-        {
-            let _ = self.child_pid;
-            killed = !self.exited;
-        }
-        self.exited = true;
-        self.child_pid = None;
+    }
+
+    /// Ends the game: asks it (SIGTERM to its process group; `WM_CLOSE` to
+    /// its windows), kills it after [`KILL_AFTER`], then its X server.
+    /// Returns what came of it; a game that still runs can be tried again.
+    pub fn kill(&mut self) -> Ended {
+        let ended = self.end_processes();
         if let Some(mut display) = self.display.take() {
             display.stop();
         }
-        killed
+        // Killed: gone, or only said to be? Under Wine the game leaves with
+        // its X server.
+        if ended == Ended::Killed && !self.wait_over(KILL_AFTER) {
+            return Ended::StillRunning(match self.session.poll(&self.named_processes()) {
+                SessionState::Running(pids) => pids,
+                _ => Vec::new(),
+            });
+        }
+        if !matches!(ended, Ended::StillRunning(_)) {
+            self.exited = true;
+        }
+        ended
+    }
+
+    #[cfg(unix)]
+    fn end_processes(&mut self) -> Ended {
+        use rustix::process::Signal;
+        let mut ended = Ended::Before;
+        if !self.over() {
+            signal_group(self.group, Signal::TERM);
+            ended = if self.wait_over(KILL_AFTER) {
+                Ended::Asked
+            } else {
+                Ended::Killed
+            };
+        }
+        // Whatever is left of the group (Wine's helpers) goes too.
+        signal_group(self.group, Signal::KILL);
+        ended
+    }
+
+    #[cfg(windows)]
+    fn end_processes(&mut self) -> Ended {
+        let over = self.over();
+        if let Some(job) = &self.job {
+            let mut ended = if over { Ended::Before } else { Ended::Asked };
+            if !over {
+                job.ask_to_close();
+            }
+            if job.wait(if over { Duration::ZERO } else { KILL_AFTER }) {
+                return ended;
+            }
+            if !over {
+                ended = Ended::Killed;
+            }
+            // Of a game that is over, its helpers.
+            let done = job.terminate();
+            if job.wait(KILL_AFTER) {
+                return ended;
+            }
+            if let Err(e) = done {
+                doctor_toolkit::report::log(&format!("the game could not be terminated: {e}"));
+            }
+            return Ended::StillRunning(job.processes().unwrap_or_default());
+        }
+        if over {
+            return Ended::Before;
+        }
+        // Without a job: the launched program and what descends from it.
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &self.group.to_string(), "/T", "/F"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        Ended::Killed
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    fn end_processes(&mut self) -> Ended {
+        if self.over() {
+            Ended::Before
+        } else {
+            Ended::Killed
+        }
     }
 }
 

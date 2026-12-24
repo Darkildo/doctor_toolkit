@@ -10,7 +10,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::Duration;
 
 use egui::RichText;
@@ -20,6 +20,7 @@ use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::install::{self, Install, SearchRoots};
 use doctor_toolkit::mods::integrity::{self, Condition, IntegrityOptions};
 use doctor_toolkit::play::{self, GameWatch, LaunchMethod, Session, SessionState};
+use doctor_toolkit::workspace::{Workspace, WorkspaceLock};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 
 use super::dock::{DockOp, Pane};
@@ -75,7 +76,9 @@ use doctor_toolkit_mods::launch::{dxvk_ui, graphics_ui, remove_dxvk_env};
 
 struct AfterExit {
     root: PathBuf,
-    revert: bool,
+    /// The workspace that was written into the game for this launch, to be
+    /// taken out again. The editor may work with another one by now.
+    revert: Option<PathBuf>,
     since: std::time::Instant,
 }
 
@@ -90,7 +93,8 @@ struct Launched {
     session: Option<Session>,
     root: PathBuf,
     method: LaunchMethod,
-    revert_after: bool,
+    /// See [`AfterExit::revert`].
+    revert_after: Option<PathBuf>,
     announced: bool,
     /// `cmd.txt` written for this launch (start in a level), taken away
     /// when the game exits.
@@ -199,6 +203,17 @@ impl PlayState {
         self.watch.set_running(pids.clone());
         self.running = pids;
     }
+
+    /// The game in `root` has just exited; `workspace` was written into it
+    /// for the launch.
+    #[cfg(test)]
+    pub(super) fn exited_for_test(&mut self, root: PathBuf, workspace: PathBuf) {
+        self.after_exit = Some(AfterExit {
+            root,
+            revert: Some(workspace),
+            since: std::time::Instant::now(),
+        });
+    }
 }
 
 impl BrowserApp {
@@ -293,7 +308,15 @@ impl BrowserApp {
 
     fn poll_checks(&mut self) {
         let Some(rx) = &self.play.checks else { return };
-        let Ok(checked) = rx.try_recv() else { return };
+        let checked = match rx.try_recv() {
+            Ok(checked) => checked,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => {
+                self.play.checks = None;
+                self.notify(Level::Warning, tr("play.check_failed").to_owned());
+                return;
+            }
+        };
         self.play.checks = None;
         let current = self.game.as_ref().map(|g| g.root().to_path_buf());
         if current.as_deref() != Some(checked.root.as_path()) {
@@ -353,9 +376,18 @@ impl BrowserApp {
         let Detection::Searching(rx) = &self.play.detection else {
             return;
         };
-        if let Ok(found) = rx.try_recv() {
-            doctor_toolkit::report::log(&format!("detected {} installed game(s)", found.len()));
-            self.play.detection = Detection::Done(found);
+        match rx.try_recv() {
+            Ok(found) => {
+                doctor_toolkit::report::log(&format!("detected {} installed game(s)", found.len()));
+                self.play.detection = Detection::Done(found);
+            }
+            Err(TryRecvError::Empty) => {}
+            // The search failed; "Search again" is offered as after one that
+            // found nothing.
+            Err(TryRecvError::Disconnected) => {
+                self.play.detection = Detection::Done(Vec::new());
+                self.notify(Level::Warning, tr("play.detect_failed").to_owned());
+            }
         }
     }
 
@@ -575,6 +607,7 @@ impl BrowserApp {
             match play::overlay::availability(game.root()) {
                 Ok(()) => play::overlay::Choice::Overlay,
                 Err(reason) => {
+                    let reason = doctor_toolkit_mods::play::obstacle_words(game.root(), &reason);
                     self.notify(
                         Level::Error,
                         trf("document.needs_overlay", &[("reason", &reason)]),
@@ -594,9 +627,10 @@ impl BrowserApp {
             play::overlay::Choice::Write(None)
         };
         if let play::overlay::Choice::Write(Some(reason)) = &choice {
+            let reason = doctor_toolkit_mods::play::obstacle_words(game.root(), reason);
             self.notify(
                 Level::Warning,
-                trf("play.overlay_not_used", &[("reason", reason)]),
+                trf("play.overlay_not_used", &[("reason", &reason)]),
             );
         }
         let overlay = if choice == play::overlay::Choice::Overlay {
@@ -775,7 +809,9 @@ impl BrowserApp {
                     root: game.root().to_path_buf(),
                     method,
                     // Nothing was written into the game with the module.
-                    revert_after: config.revert_after && overlay.is_none(),
+                    revert_after: self
+                        .workspace_dir()
+                        .filter(|_| config.revert_after && overlay.is_none()),
                     announced: false,
                     cmd_file,
                     dxvk,
@@ -895,25 +931,73 @@ impl BrowserApp {
     /// After the game exited: puts the originals back (once no game
     /// process is left, waiting up to a minute) and starts the game again
     /// for the tab's Restart.
-    fn finish_exit(&mut self) {
+    pub(super) fn finish_exit(&mut self) {
         let Some(after) = &self.play.after_exit else {
             return;
         };
         let same_game = self.game.as_ref().is_some_and(|g| g.root() == after.root);
-        if after.revert && same_game {
+        if let Some(workspace) = after.revert.clone() {
             if self.write_lock().is_some() {
                 if after.since.elapsed() < Duration::from_secs(60) {
                     return;
                 }
                 self.notify(Level::Warning, tr("play.not_reverted").to_owned());
-            } else {
+            } else if same_game && self.workspace_dir().as_ref() == Some(&workspace) {
                 self.unapply();
+            } else {
+                let root = after.root.clone();
+                self.revert_other(&root, &workspace);
             }
         }
         self.play.after_exit = None;
         // The tab's Restart: the same start once the files are back.
         if std::mem::take(&mut self.play.restart) && same_game {
             self.pending.push(super::Command::Play);
+        }
+    }
+
+    /// Puts back the originals of the game in `root` that `workspace`
+    /// replaced, while the editor works with another game or project: only
+    /// the workspace that wrote them knows which they are.
+    fn revert_other(&mut self, root: &Path, workspace: &Path) {
+        let same_game = self.game.as_ref().is_some_and(|g| g.root() == root);
+        if same_game {
+            self.release_files();
+        }
+        let result =
+            WorkspaceLock::acquire(workspace, doctor_toolkit::bridge::EDITOR).and_then(|_lock| {
+                let game = GameInstance::open(root)?;
+                Workspace::open(workspace)?.unapply(&game, false)
+            });
+        if same_game {
+            self.refresh_status();
+            self.files_changed();
+        }
+        match result {
+            Ok(report) => self.notify(
+                Level::Info,
+                trf(
+                    "play.reverted_other",
+                    &[
+                        (
+                            "streams",
+                            &trn("count.streams", report.streams.len() as u64, &[]),
+                        ),
+                        ("game", &root.display()),
+                    ],
+                ),
+            ),
+            Err(error) => self.notify(
+                Level::Error,
+                trf(
+                    "play.cannot_revert_other",
+                    &[
+                        ("error", &error),
+                        ("workspace", &workspace.display()),
+                        ("game", &root.display()),
+                    ],
+                ),
+            ),
         }
     }
 

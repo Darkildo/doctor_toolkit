@@ -33,6 +33,11 @@
 //! `DOCTOR_TOOLKIT_GUI_BENCH=instances:<n>` or `model:<stream>:<index>` runs
 //! the renderer benchmark without a window (see `bench.rs`).
 
+// On Windows a program with windows of its own has no console window;
+// closing it would end the editor. `print_version_or_help` prints into the
+// console the program was started from.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 mod anim_graph_view;
 mod anim_view;
 mod app;
@@ -108,6 +113,8 @@ fn main() -> eframe::Result {
         std::process::exit(code);
     }
     let store = settings::Store::for_run();
+    // The messages about a damaged file are in the language it names, when
+    // that much of it reads.
     let (settings, settings_error) = store.load();
     if let Some(error) = &settings_error {
         doctor_toolkit::report::log(&format!("settings ignored: {error}"));
@@ -122,7 +129,9 @@ fn main() -> eframe::Result {
         .with_icon(icon::icon_data(icon::Variant::Editor))
         .with_inner_size([window.width.max(400.0), window.height.max(300.0)])
         .with_maximized(window.maximized);
-    if let (Some(x), Some(y)) = (window.x, window.y) {
+    if let (Some(x), Some(y)) = (window.x, window.y)
+        && on_a_monitor(x, y)
+    {
         viewport = viewport.with_position([x, y]);
     }
     let renderer = choose_renderer(settings.renderer);
@@ -164,6 +173,38 @@ fn main() -> eframe::Result {
     );
     profile::write_report();
     result
+}
+
+/// Whether the title bar of a window at `x`, `y` is on a monitor: the one it
+/// was on may be gone. Only Windows opens the window there all the same.
+fn on_a_monitor(x: f32, y: f32) -> bool {
+    #[cfg(windows)]
+    {
+        #[repr(C)]
+        struct Rect {
+            left: i32,
+            top: i32,
+            right: i32,
+            bottom: i32,
+        }
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn MonitorFromRect(rect: *const Rect, flags: u32) -> *mut std::ffi::c_void;
+        }
+        const MONITOR_DEFAULTTONULL: u32 = 0;
+        let rect = Rect {
+            left: x as i32 + 40,
+            top: y as i32,
+            right: x as i32 + 200,
+            bottom: y as i32 + 30,
+        };
+        // SAFETY: the documented signature; the rectangle lives for the call.
+        unsafe { !MonitorFromRect(&rect, MONITOR_DEFAULTTONULL).is_null() }
+    }
+    #[cfg(not(windows))]
+    {
+        x.is_finite() && y.is_finite()
+    }
 }
 
 /// `--write-icons <dir>`: the icons of both programs as `hicolor/…` files.

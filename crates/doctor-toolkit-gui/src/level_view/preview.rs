@@ -11,8 +11,8 @@ use crate::render::{Instance, OrbitCamera, Scene, Viewport, math};
 #[derive(Default)]
 pub struct ModelPreview {
     viewport: Option<Viewport>,
-    /// Model, size in pixels and meshes uploaded when it was drawn.
-    key: Option<(u32, [u32; 2], usize)>,
+    /// Model, size in pixels and the state of the level when it was drawn.
+    key: Option<(u32, [u32; 2], u64)>,
 }
 
 impl LevelView {
@@ -43,7 +43,7 @@ impl LevelView {
             if mesh.found.is_none() {
                 continue;
             }
-            let key = loader::mesh_key(mesh.id, mesh.found);
+            let key = self.versions.mesh_key(mesh.id);
             let Some(data) = renderer.mesh_data(key) else {
                 continue;
             };
@@ -55,11 +55,10 @@ impl LevelView {
             let Some(slot) = level.tree_slot(tree.resource) else {
                 continue;
             };
-            let found = level.trees[slot].found;
-            if found.is_none() {
+            if level.trees[slot].found.is_none() {
                 continue;
             }
-            let key = loader::tree_key(tree.resource, found);
+            let key = loader::tree_key(tree.resource);
             let Some(data) = renderer.mesh_data(key) else {
                 continue;
             };
@@ -80,7 +79,7 @@ impl LevelView {
             .model_preview
             .viewport
             .get_or_insert_with(Viewport::new);
-        let key = (id, pixels, self.uploaded.len());
+        let key = (id, pixels, self.generation);
         if self.model_preview.key != Some(key) {
             let view = OrbitCamera::framing(&bounds).view(rect.aspect_ratio());
             renderer.render(viewport, pixels, &scene, &view);

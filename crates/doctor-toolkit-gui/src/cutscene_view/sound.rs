@@ -63,7 +63,18 @@ pub struct SoundPlayer {
     /// The tracks are in the mixer.
     #[cfg(feature = "audio")]
     ready: bool,
+    /// The output played and stopped by itself: the next Play opens the
+    /// device again.
+    #[cfg(feature = "audio")]
+    lost: bool,
+    /// The time heard last and since when.
+    #[cfg(feature = "audio")]
+    heard: Option<(f64, std::time::Instant)>,
 }
+
+/// An output whose time stands for so long while it should play is lost.
+#[cfg(feature = "audio")]
+const STALLED: std::time::Duration = std::time::Duration::from_secs(3);
 
 impl SoundPlayer {
     /// Cut-scene sound tracks (`.snu`).
@@ -87,6 +98,39 @@ impl SoundPlayer {
             loading: None,
             #[cfg(feature = "audio")]
             ready: false,
+            #[cfg(feature = "audio")]
+            lost: false,
+            #[cfg(feature = "audio")]
+            heard: None,
+        }
+    }
+
+    /// Notices an output that stopped playing (the device was unplugged):
+    /// the frame timer goes on from the time heard last.
+    #[cfg(feature = "audio")]
+    fn watch(&mut self) {
+        let Some(output) = &self.output else { return };
+        let mut failure = output.failure();
+        if self.ready && self.session && output.state.playing() {
+            let time = output.state.time();
+            match self.heard {
+                Some((heard, since)) if heard == time => {
+                    if since.elapsed() > STALLED && failure.is_none() {
+                        failure = Some(tr("cutscene.sound_stalled").to_owned());
+                    }
+                }
+                _ => self.heard = Some((time, std::time::Instant::now())),
+            }
+        } else {
+            self.heard = None;
+        }
+        if let Some(e) = failure {
+            self.problem = Some(trf("cutscene.sound_lost", &[("error", &e)]));
+            self.lost = true;
+            self.output = None;
+            self.loading = None;
+            self.ready = false;
+            self.heard = None;
         }
     }
 
@@ -126,6 +170,7 @@ impl SoundPlayer {
         #[cfg(feature = "audio")]
         {
             self.poll();
+            self.watch();
             if self.loading.is_some() {
                 return Clock::Waiting;
             }
@@ -146,6 +191,10 @@ impl SoundPlayer {
 
     #[cfg(feature = "audio")]
     fn start_output(&mut self, ctx: &egui::Context, at: f32, end: f32) {
+        if std::mem::take(&mut self.lost) {
+            self.problem = None;
+        }
+        self.heard = None;
         if self.sources.is_empty() || self.problem.is_some() {
             return;
         }
@@ -288,4 +337,33 @@ fn prepare(
             ))
         })
         .collect()
+}
+
+#[cfg(all(test, feature = "audio"))]
+mod tests {
+    use super::*;
+
+    /// The device goes away while a cut-scene or a movie plays: the picture
+    /// goes on by the timer, the bar says why there is no sound, and the
+    /// next Play tries the device again.
+    #[test]
+    fn a_lost_device_hands_the_clock_to_the_timer() {
+        let mut p = SoundPlayer::new(vec![TrackSource {
+            data: Arc::default(),
+            start: 0.0,
+            volume: 1.0,
+        }]);
+        let output = crate::audio_out::MixOutput::silent();
+        output.state.set_playing(true);
+        p.output = Some(output);
+        (p.ready, p.session, p.last) = (true, true, 1.5);
+        assert!(matches!(p.clock(), Clock::Audio { playing: true, .. }));
+        let (time, since) = p.heard.expect("the time is watched");
+        p.heard = Some((time, since - STALLED * 2));
+        assert_eq!(p.clock(), Clock::Timer);
+        assert!(p.output.is_none());
+        let problem = p.problem.clone().expect("a message");
+        assert!(problem.contains(tr("cutscene.sound_stalled")), "{problem}");
+        assert!(p.lost, "Play opens the device again");
+    }
 }

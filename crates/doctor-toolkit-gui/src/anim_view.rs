@@ -7,6 +7,7 @@
 //! parts switched on the bar of the tab: Clips and the animation graph
 //! (`anim_graph_view`), whose selected node is edited in the Details panel.
 
+use std::any::Any;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Instant;
@@ -25,7 +26,7 @@ use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, Pos2, RichText, Sense, Stroke, Vec2};
 
 use crate::render::{OrbitCamera, math};
-use crate::views::{ResourceViewer, ViewAction, ViewContext, ViewEntry, ViewSource};
+use crate::views::{Carried, ResourceViewer, ViewAction, ViewContext, ViewEntry, ViewSource};
 
 /// Clips of an animation bank.
 pub struct AnimView {
@@ -64,6 +65,7 @@ struct Preview {
 }
 
 /// The import window: a file read, its animation chosen and the target.
+#[derive(Clone)]
 struct ImportDialog {
     path: PathBuf,
     animations: Vec<SourceAnimation>,
@@ -73,6 +75,18 @@ struct ImportDialog {
     /// 0 keep, 1 loop, 2 once.
     looping: usize,
     result: Option<Result<(Vec<u8>, ImportSummary), String>>,
+    /// Handed to the workspace: the window goes with the view that made it,
+    /// or stays when the clip could not be recorded.
+    applied: bool,
+}
+
+/// The place in the bank, kept across reloads.
+struct Kept {
+    show_graph: bool,
+    graph: Option<crate::anim_graph_view::Kept>,
+    selected: usize,
+    clips: usize,
+    import: Option<ImportDialog>,
 }
 
 pub const VIEW: ViewEntry = ViewEntry { id: "anim", load };
@@ -279,6 +293,7 @@ impl AnimView {
                     name,
                     looping: 0,
                     result: None,
+                    applied: false,
                 });
             }
             Err(e) => *status = trf("anim.cannot_read", &[("error", &e)]),
@@ -428,7 +443,9 @@ impl AnimView {
             self.import = None;
         }
         let (data, clip, mode) = apply?;
-        self.import = None;
+        if let Some(dialog) = &mut self.import {
+            dialog.applied = true;
+        }
         let args: [(&str, &dyn std::fmt::Display); 2] = [("clip", &clip), ("bank", &self.key)];
         let label = if mode == "add" {
             trf("anim.add_label", &args)
@@ -631,17 +648,75 @@ impl ResourceViewer for AnimView {
         crate::anim_graph_view::KEYS
     }
 
-    fn state(&self) -> Option<Box<dyn std::any::Any>> {
-        Some(Box::new(self.show_graph))
+    fn has_unsaved_edits(&self) -> bool {
+        self.graph.as_ref().is_some_and(|g| g.has_unsaved_edits())
     }
 
-    fn restore(&mut self, state: Box<dyn std::any::Any>) {
-        if let Ok(show) = state.downcast::<bool>()
-            && *show
+    fn draft(&self) -> Option<Box<dyn Any>> {
+        Some(Box::new(self.graph.as_ref()?.draft()?))
+    }
+
+    fn restore_draft(&mut self, draft: Box<dyn Any>) -> Carried {
+        let mut carried = Carried::default();
+        let Ok(draft) = draft.downcast::<crate::anim_graph_view::Draft>() else {
+            return carried;
+        };
+        let mut error = String::new();
+        if !self.ensure_graph(&mut error) {
+            carried.lost.push(error);
+        } else if let Some(graph) = &mut self.graph
+            && !graph.restore_draft(*draft, &self.data)
         {
-            let mut status = String::new();
-            self.show_graph = self.ensure_graph(&mut status);
+            carried.conflicts.push(tr("anim.graph").to_owned());
         }
+        carried
+    }
+
+    fn save_draft(&mut self) -> Result<Vec<ViewAction>, String> {
+        let Some(graph) = &self.graph else {
+            return Ok(Vec::new());
+        };
+        let (data, label) = graph.save_draft(&self.key)?;
+        Ok(vec![ViewAction::SaveData { data, label }])
+    }
+
+    fn depends_on_others(&self) -> bool {
+        false
+    }
+
+    fn state(&self) -> Option<Box<dyn Any>> {
+        Some(Box::new(Kept {
+            show_graph: self.show_graph,
+            graph: self.graph.as_ref().map(|g| g.kept()),
+            selected: self.selected,
+            clips: self.bank.clips.len(),
+            // Its result was made of the bank as it was.
+            import: (self.import.as_ref())
+                .filter(|i| !i.applied)
+                .map(|i| ImportDialog {
+                    result: None,
+                    ..i.clone()
+                }),
+        }))
+    }
+
+    fn restore(&mut self, state: Box<dyn Any>) {
+        let Ok(kept) = state.downcast::<Kept>() else {
+            return;
+        };
+        let kept = *kept;
+        if kept.selected < self.bank.clips.len() && kept.clips <= self.bank.clips.len() {
+            self.selected = kept.selected;
+            self.import = kept.import;
+        }
+        let mut status = String::new();
+        if let Some(graph) = kept.graph
+            && self.ensure_graph(&mut status)
+            && let Some(editor) = &mut self.graph
+        {
+            editor.restore(graph);
+        }
+        self.show_graph = kept.show_graph && self.ensure_graph(&mut status);
     }
 }
 

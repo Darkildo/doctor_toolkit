@@ -19,6 +19,14 @@ use super::index::{
 const MAGIC: &[u8; 8] = b"DTKINDEX";
 const FORMAT_VERSION: u32 = 2;
 
+/// The game directory as the header names it: the same text however the path
+/// was written (relative, through a link, with the `\\?\` of Windows).
+fn root_text(root: &Path) -> String {
+    crate::project::paths::real_path(root)
+        .to_string_lossy()
+        .into_owned()
+}
+
 /// Encodes the chunks of the index of the game in `root`.
 pub(crate) fn write(root: &Path, chunks: &[Chunk]) -> Vec<u8> {
     let mut w = Writer::default();
@@ -26,7 +34,7 @@ pub(crate) fn write(root: &Path, chunks: &[Chunk]) -> Vec<u8> {
     w.u32(FORMAT_VERSION);
     w.u32(HARVEST_VERSION);
     w.u32(names_stamp());
-    w.raw_str(&root.to_string_lossy());
+    w.raw_str(&root_text(root));
     w.u32(chunks.len() as u32);
     for chunk in chunks {
         write_chunk(&mut w, chunk);
@@ -47,7 +55,7 @@ pub(crate) fn read(path: &Path, root: &Path) -> Result<Vec<Chunk>> {
     if r.u32()? != names_stamp() {
         return Err(r.bad("written with other name lists"));
     }
-    if r.raw_str()? != root.to_string_lossy() {
+    if r.raw_str()? != root_text(root) {
         return Err(r.bad("written for another game directory"));
     }
     let count = r.u32()? as usize;

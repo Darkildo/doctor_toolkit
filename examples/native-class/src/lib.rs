@@ -39,6 +39,7 @@
 //! `build.sh` builds the DLL and the data of the mod; what was checked in
 //! the game is in `docs/analysis/game-bench.md` §43.
 
+use std::cell::Cell;
 use std::ffi::{CString, c_void};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU32, Ordering::Relaxed};
@@ -85,22 +86,23 @@ const ECLIPSE_LOG: u32 = 0x0043_E5C0;
 /// What runs the five bytes the hook replaced.
 static ECLIPSE_LOG_ORIGINAL: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 
-/// The data of one `DoctorCounter` object.
+/// The data of one `DoctorCounter` object. `Cell`s: a message the object
+/// sends may come back to it before the send returns.
 #[derive(Default)]
 struct Counter {
-    count_on: u32,
-    send: u32,
-    reset_on: u32,
-    limit: i32,
-    count: i32,
+    count_on: Cell<u32>,
+    send: Cell<u32>,
+    reset_on: Cell<u32>,
+    limit: Cell<i32>,
+    count: Cell<i32>,
     /// The object, once it is loaded.
-    me: Option<Object>,
+    me: Cell<Option<Object>>,
 }
 
 impl ObjectClass for Counter {
     const NAME: &'static std::ffi::CStr = c"DoctorCounter";
 
-    fn attribute(&mut self, p: &Platform, object: Object, attr: &Attr) {
+    fn attribute(&self, p: &Platform, object: Object, attr: &Attr) {
         match attr.index {
             // A message to listen to: hash the name and subscribe.
             0 | 3 => {
@@ -109,41 +111,47 @@ impl ObjectClass for Counter {
                     p.listen(object, msg);
                 }
                 if attr.index == 0 {
-                    self.count_on = msg;
+                    self.count_on.set(msg);
                 } else {
-                    self.reset_on = msg;
+                    self.reset_on.set(msg);
                 }
             }
-            1 => self.send = attr.text().map_or(0, |name| p.hash(name)),
+            1 => self.send.set(attr.text().map_or(0, |name| p.hash(name))),
             // An attribute the object does not store comes as 0.
-            2 => self.limit = attr.int().max(1),
+            2 => self.limit.set(attr.int().max(1)),
             _ => {}
         }
     }
 
-    fn loaded(&mut self, p: &Platform, object: Object) {
-        self.me = Some(object);
+    fn loaded(&self, p: &Platform, object: Object) {
+        self.me.set(Some(object));
         LAST.store(object.0, Relaxed);
         OBJECTS.fetch_add(1, Relaxed);
         let guid = p.guid(object).unwrap_or_default();
         let text = format!(
             "DoctorCounter {:02x}{:02x}{:02x}{:02x}…: counts {:08x}, sends {:08x} every {} time(s)",
-            guid[0], guid[1], guid[2], guid[3], self.count_on, self.send, self.limit
+            guid[0],
+            guid[1],
+            guid[2],
+            guid[3],
+            self.count_on.get(),
+            self.send.get(),
+            self.limit.get()
         );
         p.log(&CString::new(text).unwrap_or_default());
     }
 
-    fn message(&mut self, p: &Platform, object: Object, msg: u32, _word: u32) {
-        if msg == self.reset_on {
-            self.count = 0;
-        } else if msg == self.count_on {
+    fn message(&self, p: &Platform, object: Object, msg: u32, _word: u32) {
+        if msg == self.reset_on.get() {
+            self.count.set(0);
+        } else if msg == self.count_on.get() {
             COUNTED.fetch_add(1, Relaxed);
-            self.count += 1;
-            if self.count >= self.limit {
-                self.count = 0;
+            self.count.set(self.count.get() + 1);
+            if self.count.get() >= self.limit.get() {
+                self.count.set(0);
                 SENT.fetch_add(1, Relaxed);
-                if self.send != 0 {
-                    p.send_about(self.send, object);
+                if self.send.get() != 0 {
+                    p.send_about(self.send.get(), object);
                 }
             }
         }
@@ -152,7 +160,7 @@ impl ObjectClass for Counter {
 
 impl Drop for Counter {
     fn drop(&mut self) {
-        if let Some(me) = self.me {
+        if let Some(me) = self.me.get() {
             OBJECTS.fetch_sub(1, Relaxed);
             let _ = LAST.compare_exchange(me.0, std::ptr::null_mut(), Relaxed, Relaxed);
         }
@@ -512,6 +520,9 @@ unsafe extern "C" fn lua_overlay(state: *mut LuaState) -> i32 {
     lua.push_number((size & 0xFFFF) as f32);
     3
 }
+
+// The platform checks the version of the interface before it calls the mod.
+doctor_sdk::export_abi!();
 
 /// # Safety
 /// Called by `doctor_platform.asi` with its table.

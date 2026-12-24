@@ -13,6 +13,42 @@ use super::theme::{self, Icon, Tone};
 use super::{BrowserApp, Command};
 use crate::level_view::{GizmoMode, GizmoSpace};
 
+/// How much of the toolbar is shown: 0 all of it, 1 the windows are in the
+/// menu "»", 2 also without the texts of the gizmo buttons, 3 also without
+/// those on the right.
+#[derive(Default)]
+pub(super) struct Fit {
+    /// What `level` was found for.
+    key: Option<FitKey>,
+    level: u8,
+}
+
+impl Fit {
+    const LAST: u8 = 3;
+}
+
+/// What the width of the toolbar depends on.
+#[derive(PartialEq)]
+struct FitKey {
+    width: i32,
+    context: Context,
+    snap: Option<String>,
+    changes: String,
+    marks: (bool, bool),
+    running: bool,
+    language: &'static str,
+}
+
+/// The steps of the grid on the snap button.
+fn snap_text(snap: &crate::level_view::Snap) -> String {
+    format!(
+        "{} · {}° · ×{}",
+        trf("toolbar.metres", &[("m", &snap.step)]),
+        snap.angle,
+        snap.scale
+    )
+}
+
 /// What the toolbar shows: depends on the document in front.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Context {
@@ -82,10 +118,30 @@ impl BrowserApp {
         }
     }
 
-    /// The main toolbar.
+    /// The main toolbar. When it is wider than the window, what matters
+    /// least goes into the menu "»" and texts go away ([`Fit`]).
     pub(super) fn toolbar(&mut self, ui: &mut egui::Ui) {
         let context = self.toolbar_context();
-        ui.horizontal_centered(|ui| {
+        let key = FitKey {
+            width: ui.available_width().round() as i32,
+            context,
+            snap: match context {
+                Context::Level(id) => self.levels.get(&id).map(|l| snap_text(&l.snap())),
+                _ => None,
+            },
+            changes: self.workspace_bar_text().0,
+            marks: (self.unsaved_documents().is_empty(), self.direct),
+            running: self.play.launched(),
+            language: tr("window.mods"),
+        };
+        if self.toolbar_fit.key.as_ref() != Some(&key) {
+            self.toolbar_fit = Fit {
+                key: Some(key),
+                level: 0,
+            };
+        }
+        let fit = self.toolbar_fit.level;
+        let bar = ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
             if context == Context::NoGame {
                 if theme::tool_button(
@@ -99,12 +155,12 @@ impl BrowserApp {
                 {
                     self.pending.push(Command::OpenGame);
                 }
-                return;
+                return false;
             }
             self.command_button(ui, Icon::Save, Command::Save, "");
             theme::separator(ui);
             if let Context::Level(id) = context {
-                self.gizmo_buttons(ui, id);
+                self.gizmo_buttons(ui, id, fit < 2);
                 theme::separator(ui);
                 self.add_menu(ui, id);
                 theme::separator(ui);
@@ -113,46 +169,89 @@ impl BrowserApp {
                 self.asset_buttons(ui, doc);
                 theme::separator(ui);
             }
-            let mods = theme::tool_button(ui, None, tr("window.mods"), self.mods_open, Tone::Plain)
-                .on_hover_text(tr("mods.window_hint"));
-            if mods.clicked() {
-                self.pending.push(Command::Mods);
+            if fit > 0 {
+                self.more_menu(ui);
+            } else {
+                self.window_buttons(ui);
             }
-            let movies = theme::tool_button(
-                ui,
-                None,
-                tr("movies.title"),
-                self.front_is(&Pane::Movies),
-                Tone::Plain,
-            )
-            .on_hover_text(tr("movies.button_hint"));
-            if movies.clicked() {
-                self.pending.push(Command::Movies);
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                self.play_button(ui);
-                theme::separator(ui);
-                self.apply_menu(ui);
-                let apply = ui
-                    .add_enabled_ui(self.enabled(Command::ApplyToGame), |ui| {
-                        theme::tool_button(
-                            ui,
-                            Some(Icon::Apply),
-                            tr("toolbar.apply"),
-                            false,
-                            Tone::Primary,
-                        )
-                    })
-                    .inner
-                    .on_hover_text(tr("toolbar.apply_hint"))
-                    .on_disabled_hover_text(tr("toolbar.apply_hint"));
-                if apply.clicked() {
-                    self.pending.push(Command::ApplyToGame);
-                }
-                self.workspace_bar(ui);
+            let left = ui.min_rect().right();
+            let right = ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                self.game_buttons(ui, fit < 3);
             });
+            right.response.rect.left() < left
         });
+        // Too wide: with less in it, from this frame on.
+        if bar.inner && fit < Fit::LAST {
+            self.toolbar_fit.level += 1;
+            ui.ctx().request_discard("the toolbar did not fit");
+        }
+    }
+
+    /// The buttons of the windows, or "»" with them.
+    fn window_buttons(&mut self, ui: &mut egui::Ui) {
+        let mods = theme::tool_button(ui, None, tr("window.mods"), self.mods_open, Tone::Plain)
+            .on_hover_text(tr("mods.window_hint"));
+        if mods.clicked() {
+            self.pending.push(Command::Mods);
+        }
+        let movies = theme::tool_button(
+            ui,
+            None,
+            tr("movies.title"),
+            self.front_is(&Pane::Movies),
+            Tone::Plain,
+        )
+        .on_hover_text(tr("movies.button_hint"));
+        if movies.clicked() {
+            self.pending.push(Command::Movies);
+        }
+    }
+
+    fn more_menu(&mut self, ui: &mut egui::Ui) {
+        let more = theme::tool_button(ui, None, "»", false, Tone::Plain)
+            .on_hover_text(tr("toolbar.more_hint"));
+        egui::Popup::menu(&more).show(|ui| {
+            ui.set_min_width(200.0);
+            for (text, on, command) in [
+                (tr("window.mods"), self.mods_open, Command::Mods),
+                (
+                    tr("movies.title"),
+                    self.front_is(&Pane::Movies),
+                    Command::Movies,
+                ),
+            ] {
+                if ui.selectable_label(on, text).clicked() {
+                    self.pending.push(command);
+                    ui.close();
+                }
+            }
+        });
+    }
+
+    /// On the right: the changes, Apply and Play; `texts`: with the text of
+    /// Apply.
+    fn game_buttons(&mut self, ui: &mut egui::Ui, texts: bool) {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        self.play_button(ui);
+        theme::separator(ui);
+        self.apply_menu(ui);
+        let apply = ui
+            .add_enabled_ui(self.enabled(Command::ApplyToGame), |ui| {
+                theme::tool_button(
+                    ui,
+                    Some(Icon::Apply),
+                    if texts { tr("toolbar.apply") } else { "" },
+                    false,
+                    Tone::Primary,
+                )
+            })
+            .inner
+            .on_hover_text(tr("toolbar.apply_hint"))
+            .on_disabled_hover_text(tr("toolbar.apply_hint"));
+        if apply.clicked() {
+            self.pending.push(Command::ApplyToGame);
+        }
+        self.workspace_bar(ui, texts);
     }
 
     /// An icon button that runs a command, with its label and shortcut as
@@ -199,7 +298,8 @@ impl BrowserApp {
     }
 
     /// Select, move, rotate, scale; world or local axes; snapping.
-    fn gizmo_buttons(&mut self, ui: &mut egui::Ui, id: u64) {
+    /// `texts`: with the axes and the steps written on the buttons.
+    fn gizmo_buttons(&mut self, ui: &mut egui::Ui, id: u64, texts: bool) {
         let Some(level) = self.levels.get(&id) else {
             return;
         };
@@ -230,17 +330,14 @@ impl BrowserApp {
             GizmoSpace::World => (Icon::World, tr("toolbar.world")),
             GizmoSpace::Local => (Icon::Local, tr("toolbar.local")),
         };
-        let space_clicked = theme::tool_button(ui, Some(icon), text, false, Tone::Plain)
-            .on_hover_text(tr("toolbar.space_hint"))
+        let shown = if texts { text } else { "" };
+        let space_clicked = theme::tool_button(ui, Some(icon), shown, false, Tone::Plain)
+            .on_hover_text(format!("{text}\n{}", tr("toolbar.space_hint")))
             .clicked();
-        let label = format!(
-            "{} · {}° · ×{}",
-            trf("toolbar.metres", &[("m", &snap.step)]),
-            snap.angle,
-            snap.scale
-        );
-        let snap_clicked = theme::tool_button(ui, Some(Icon::Snap), &label, snap.on, Tone::Plain)
-            .on_hover_text(tr("toolbar.snap_hint"))
+        let label = snap_text(&snap);
+        let shown = if texts { label.as_str() } else { "" };
+        let snap_clicked = theme::tool_button(ui, Some(Icon::Snap), shown, snap.on, Tone::Plain)
+            .on_hover_text(format!("{label}\n{}", tr("toolbar.snap_hint")))
             .clicked();
         let arrow = theme::menu_arrow(ui, Tone::Plain).on_hover_text(tr("toolbar.snap_steps"));
         let mut changed = false;

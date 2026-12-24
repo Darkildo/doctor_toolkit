@@ -38,13 +38,60 @@ fn run_to_end(session: &mut Session) -> Vec<SessionState> {
 
 #[test]
 fn words_split_like_a_shell() {
+    let last: &[&str] = if cfg!(windows) {
+        &["c\\", "d"]
+    } else {
+        &["c d"]
+    };
     assert_eq!(
         split_words(r#"wine "{exe}" -windowed 'a b' c\ d"#).unwrap(),
-        ["wine", "{exe}", "-windowed", "a b", "c d"]
+        [&["wine", "{exe}", "-windowed", "a b"], last].concat()
     );
     assert_eq!(split_words(r#""" x"#).unwrap(), ["", "x"]);
     assert!(split_words("'unclosed").is_err());
     assert!(split_words("   ").unwrap().is_empty());
+}
+
+/// A02-12: the paths of a Windows command keep their backslashes.
+#[test]
+fn windows_paths_stay_whole_in_a_command() {
+    let command = r#"C:\Games\run.bat -x "D:\My Games\gf2\godfather2.exe" "say \"hi\"""#;
+    assert_eq!(
+        crate::external::split_command_of(command, true).unwrap(),
+        [
+            r"C:\Games\run.bat",
+            "-x",
+            r"D:\My Games\gf2\godfather2.exe",
+            "say \"hi\""
+        ]
+    );
+    // In quotes also elsewhere (a command for Wine).
+    assert_eq!(
+        split_words(r#"wine "C:\Games\run.bat""#).unwrap(),
+        ["wine", r"C:\Games\run.bat"]
+    );
+}
+
+/// A02-18: a scan of the processes that failed is not the exit of the game.
+#[test]
+fn a_failed_scan_is_not_an_exit() {
+    use std::cell::RefCell;
+    let mut last = LastSeen::new();
+    let mut scan = |answers: Vec<Option<Vec<u32>>>| {
+        let answers = RefCell::new(answers.into_iter());
+        last.settle("godfather2.exe", || {
+            answers.borrow_mut().next().expect("asked too often")
+        })
+    };
+    assert!(scan(vec![None]).is_empty());
+    assert!(scan(vec![Some(vec![])]).is_empty());
+    assert_eq!(scan(vec![Some(vec![42])]), [42]);
+    assert_eq!(scan(vec![None]), [42]);
+    // One empty answer is asked again; two are the exit.
+    assert_eq!(scan(vec![Some(vec![]), Some(vec![42])]), [42]);
+    assert_eq!(scan(vec![Some(vec![]), None]), [42]);
+    assert!(scan(vec![Some(vec![]), Some(vec![])]).is_empty());
+    assert!(scan(vec![None]).is_empty());
 }
 
 #[test]
@@ -316,6 +363,32 @@ fn the_watch_reports_changes() {
     let disabled = GameWatch::disabled();
     disabled.set_running(vec![1]);
     assert_eq!(disabled.running(), [1]);
+}
+
+/// One scan without the game is not its end (A02-18): a hiccup of the list
+/// of processes would take the module away under a running game.
+#[test]
+fn the_watch_waits_for_a_second_empty_scan() {
+    let scans = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counter = Arc::clone(&scans);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let watch = GameWatch::start_with(
+        Duration::from_millis(5),
+        // Found, missing once, found, then gone.
+        move || match counter.fetch_add(1, Ordering::SeqCst) {
+            0 | 1 | 3 => vec![7],
+            _ => Vec::new(),
+        },
+        move || {
+            let _ = tx.send(());
+        },
+    );
+    rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert!(watch.running().is_empty());
+    assert!(
+        scans.load(Ordering::SeqCst) >= 6,
+        "gone at the second empty scan in a row, not at the first"
+    );
 }
 
 #[test]

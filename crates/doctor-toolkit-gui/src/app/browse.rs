@@ -226,6 +226,7 @@ impl BrowserApp {
             }
         };
         let layout = file.layout();
+        let workspace = self.workspace_dir();
         let tab = self.streams.get(&id).expect("checked above");
         let stream = tab.stream.as_ref().expect("checked above");
         ui.horizontal(|ui| {
@@ -279,7 +280,7 @@ impl BrowserApp {
                 )
                 .on_hover_text(tr("browse.extract_shown_hint"))
                 .clicked();
-            self.nav.export_selected_button(ui, &game);
+            self.nav.export_selected_button(ui, &game, workspace);
         });
         if let Some(filter) = new_filter
             && let Some(stream) = self.streams.get_mut(&id).and_then(|t| t.stream.as_mut())
@@ -296,6 +297,9 @@ impl BrowserApp {
             {
                 self.settings.export_dirs.extract = Some(dir.clone());
                 self.job = Some(jobs::extract(
+                    game.clone(),
+                    self.workspace_dir(),
+                    stream_index,
                     file.clone(),
                     stream.rows.clone(),
                     dir,
@@ -544,9 +548,10 @@ impl BrowserApp {
                 .on_hover_text(tr("browse.export_shown_hint"))
                 .clicked()
             {
-                self.nav.export(&game, shown);
+                self.nav.export(&game, self.workspace_dir(), shown);
             }
-            self.nav.export_selected_button(ui, &game);
+            self.nav
+                .export_selected_button(ui, &game, self.workspace_dir());
         });
         if let Some(t) = new_type {
             self.index_type = t;
@@ -632,6 +637,7 @@ impl BrowserApp {
             ui.label(RichText::new(tr("files.no_game")).weak());
             return;
         };
+        let workspace = self.workspace_dir();
         let search = self
             .searches
             .entry(id)
@@ -642,7 +648,7 @@ impl BrowserApp {
         if ui.rect_contains_pointer(ui.max_rect()) && ui.input(|i| i.pointer.any_pressed()) {
             self.focus_search = Some(id);
         }
-        let action = search.view(ui, &mut self.nav, &game);
+        let action = search.view(ui, &mut self.nav, &game, workspace);
         query.clone_from(&search.query);
         if let Some(action) = action {
             self.focus_search = Some(id);
@@ -652,6 +658,12 @@ impl BrowserApp {
 
     /// Shows a resource in its stream: in the stream tab used last, or a new one.
     pub(super) fn open_location(&mut self, target: Location) {
+        let known = |game: &std::sync::Arc<doctor_toolkit::game::GameInstance>| {
+            target.stream < game.streams().len()
+        };
+        if !self.game.as_ref().is_some_and(known) {
+            return;
+        }
         self.open_file(FileSel::Stream(target.stream), false);
         let Some(id) = self.focus_stream else { return };
         let Some(game) = self.game.clone() else {
@@ -732,7 +744,8 @@ impl BrowserApp {
                 return None;
             }
             if ui.button(tr("doc.retry")).clicked() {
-                *doc = self.load_doc(doc.loc, None);
+                let old = std::mem::replace(doc, ResourceDoc::empty(doc.loc));
+                *doc = self.reload_doc(old);
             }
             return None;
         }
@@ -775,6 +788,7 @@ impl BrowserApp {
             return Some(DocAction::Nav(nav));
         }
         ui.separator();
+        self.conflict_bar(ui, doc);
         self.model_import_button(ui, doc.loc, doc.type_id);
         let mut cx = ViewContext {
             status: &mut self.status,
@@ -789,8 +803,8 @@ impl BrowserApp {
             }
             ui.separator();
         }
-        if let Some(action @ DocAction::View(_)) = action {
-            return Some(action);
+        if matches!(action, Some(DocAction::View(_))) {
+            return self.hold_conflict(doc, action);
         }
         match &doc.hex {
             Some(Ok(data)) => {
@@ -875,8 +889,12 @@ impl BrowserApp {
                     dialog = dialog.set_directory(dir);
                 }
                 if let Some(path) = dialog.save_file() {
-                    let result = file
-                        .resource_data(index)
+                    // What the editor shows: with the edits of the workspace.
+                    let data = match (&self.game, &self.workspace) {
+                        (Some(game), Some(ws)) => ws.current_data(game, doc.loc.stream, index),
+                        _ => file.resource_data(index),
+                    };
+                    let result = data
                         .map_err(|e| e.to_string())
                         .and_then(|data| std::fs::write(&path, data).map_err(|e| e.to_string()));
                     match result {

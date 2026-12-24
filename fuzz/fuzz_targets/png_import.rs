@@ -10,7 +10,10 @@ fuzz_target!(|data: &[u8]| {
         return;
     };
     assert_eq!(rgba.len(), width * height * 4, "RGBA buffer size");
-    for original in [tg4_header("DXT1c", 64, 64, 7), tg4_header("DXT5_NM", 32, 32, 6)] {
+    for original in [
+        tg4_header("DXT1c", 64, 64, 7),
+        tg4_header("DXT5_NM", 32, 32, 6),
+    ] {
         if let Ok(texture) = texture::from_png(&original, data) {
             assert_eq!(
                 texture.data.len(),

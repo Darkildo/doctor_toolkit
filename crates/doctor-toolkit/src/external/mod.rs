@@ -34,6 +34,8 @@ use crate::resource::{logic, logic_import};
 use crate::workspace::{ResourceKey, Workspace};
 use crate::{Error, Result};
 
+#[cfg(test)]
+pub(crate) use launch::split_command_of;
 pub use launch::{launch, open_with_desktop, split_command};
 pub use link::{EditLink, LinkEvent};
 pub use watch::{ChangeDetector, FileWatcher, Poll};
@@ -393,7 +395,16 @@ pub fn export(
         }
         Format::Lua => {
             let chunk = Chunk::parse(&data(target.resource)?)?;
-            Ok(lua::round_trip(&chunk).decompiled.source.into_bytes())
+            let rt = lua::round_trip(&chunk);
+            // An edit of a source that is not the script would lose code.
+            if let Some(why) = rt.problem() {
+                return Err(Error::InvalidArgument(format!(
+                    "the script {} cannot be restored to source exactly ({why}); \
+                     write its source anew and import that file",
+                    lua::file_name(&chunk.source())
+                )));
+            }
+            Ok(rt.decompiled.source.into_bytes())
         }
         Format::Glb => {
             let (m, v) = model_mesh(game, target)?;
@@ -498,6 +509,7 @@ pub fn import(
             let data = ws.current_data(game, target.stream, target.resource)?;
             let imported = logic_import::apply_json(target.type_id, &data, &document)?;
             notes.extend(imported.changes.iter().map(ToString::to_string));
+            notes.extend(imported.warnings());
             let label = format!(
                 "Edit {} {:08x} in {}",
                 type_tags().display(target.type_id),
@@ -550,6 +562,7 @@ pub fn import(
                     collision: None,
                     this_stream_only: false,
                     keep_copies: Vec::new(),
+                    states: Default::default(),
                 },
             )?;
             let s = &plan.summary;

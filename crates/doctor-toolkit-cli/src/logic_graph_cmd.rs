@@ -1,7 +1,6 @@
 //! The logic graph of missions: `logic-graph`, `messages`, `logic-missions`,
 //! `logic-schema`.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
@@ -12,14 +11,6 @@ use doctor_toolkit::logic_graph::{
     BuildOptions, LogicSchema, MessageIndex, MessageState, ScopeSpec, index::Site, scope,
 };
 use doctor_toolkit::workspace::Workspace;
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Args)]
 pub struct GraphArgs {
@@ -73,7 +64,10 @@ fn open(
     game_dir: &Path,
     original: bool,
 ) -> Result<(GameInstance, ResourceIndex, Option<Workspace>)> {
-    let game = GameInstance::open(game_dir)?;
+    let mut game = GameInstance::open(game_dir)?;
+    if !original {
+        game = crate::workspace_cmd::staged(game, None);
+    }
     let (index, errors) = game.build_index(|_| {});
     if let Some((stream, error)) = errors.first() {
         eprintln!(
@@ -110,7 +104,7 @@ pub fn graph(args: &GraphArgs) -> Result<()> {
         );
     }
     if args.dot {
-        print!("{}", graph.to_dot());
+        out_text!("{}", graph.to_dot());
         return Ok(());
     }
     if args.json {
@@ -296,6 +290,9 @@ pub struct ConnectArgs {
     /// Remove the wire between the two pins instead
     #[arg(long)]
     pub disconnect: bool,
+    /// With `--disconnect`: also when other wires of the message go with it
+    #[arg(long, requires = "disconnect")]
+    pub force: bool,
     #[command(flatten)]
     pub mode: crate::workspace_cmd::EditMode,
 }
@@ -321,7 +318,10 @@ fn parse_pin(
 /// `logic-connect`: wire a sender to a listener (sets message attributes).
 pub fn connect(args: &ConnectArgs) -> Result<()> {
     use doctor_toolkit::logic_graph::{GraphBuilder, PinRef, edit};
-    let game = GameInstance::open(&args.game_dir)?;
+    let game = crate::workspace_cmd::staged(
+        GameInstance::open(&args.game_dir)?,
+        args.mode.workspace_dir.as_deref(),
+    );
     let (index, _) = game.build_index(|_| {});
     let mut ws = crate::workspace_cmd::open_for_edit(&game, &args.mode)?;
     let (from_group, from_object, from_pin) = parse_pin(&game, &args.from)?;
@@ -338,11 +338,16 @@ pub fn connect(args: &ConnectArgs) -> Result<()> {
     for g in &loaded {
         builder.add_group(g.location, &g.stream, &g.group);
     }
-    let graph = builder.build(BuildOptions {
+    let mut graph = builder.build(BuildOptions {
         hub_threshold: 0,
         keep_unwired: true,
         ..BuildOptions::default()
     });
+    if args.disconnect {
+        // Who else sends and hears the message in the rest of the game.
+        graph.annotate(&MessageIndex::build(&game, &index, Some(&ws)));
+    }
+    let graph = graph;
     let find = |group, object, pin: &str| -> Result<PinRef> {
         let node = graph
             .node_of(group, object)
@@ -366,7 +371,29 @@ pub fn connect(args: &ConnectArgs) -> Result<()> {
             .iter()
             .position(|w| w.from == a && w.to == b)
             .ok_or_else(|| anyhow::anyhow!("no wire between these pins"))?;
-        edit::plan_disconnect(&graph, w)?
+        let changes = edit::plan_disconnect(&graph, w)?;
+        let lost = edit::also_lost(&graph, w, &changes);
+        if lost.count() > 0 {
+            let what = format!(
+                "{} other wire(s) of the message ({})",
+                lost.count(),
+                edit::describe_lost(&graph, &lost)
+            );
+            if !args.force {
+                bail!(
+                    "disconnecting clears the {} and takes {what} with it, as a wire is only a \
+                     shared message name; give --force to do that, or give one of the ends a \
+                     message of its own first (simgroup-set)",
+                    if lost.clears_sender {
+                        "sender"
+                    } else {
+                        "listener"
+                    }
+                );
+            }
+            out!("also removed: {what}");
+        }
+        changes
     } else {
         edit::plan_connect(&graph, a, b, || {
             let base = format!("dtk_{}_{from_pin}", graph.nodes[a.node].class_name);

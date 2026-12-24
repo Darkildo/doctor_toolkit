@@ -11,6 +11,7 @@
 //! neither program puts back an old value of the other.
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use egui::RichText;
 
@@ -297,6 +298,11 @@ pub struct LaunchWindow {
     open: bool,
     root: Option<PathBuf>,
     shared: Shared,
+    /// The settings of the file, for the method when it cannot be found.
+    play: PlayConfig,
+    /// How the game is started and whether DXVK can be used, looked up by a
+    /// thread: the games are looked for on the whole computer.
+    looking: Option<Receiver<(LaunchMethod, DxvkCheck)>>,
     method: Option<LaunchMethod>,
     dxvk: Option<DxvkCheck>,
 }
@@ -309,11 +315,19 @@ impl LaunchWindow {
     /// Opens the window for the game in `root` with the values of the file.
     pub fn open(&mut self, config: Option<&Path>, root: &Path) {
         let play = config.map(|c| load(c, root)).unwrap_or_default();
-        let installs = doctor_toolkit::install::detect(&crate::games::search_roots());
-        let method = method(&play, root, &installs);
-        self.dxvk = Some(play::dxvk::check(&method, root));
-        self.method = Some(method);
+        let (tx, rx) = channel();
+        let (config, folder) = (play.clone(), root.to_path_buf());
+        std::thread::spawn(move || {
+            let installs = doctor_toolkit::install::detect(&crate::games::search_roots());
+            let method = method(&config, &folder, &installs);
+            let dxvk = play::dxvk::check(&method, &folder);
+            let _ = tx.send((method, dxvk));
+        });
+        self.looking = Some(rx);
+        self.method = None;
+        self.dxvk = None;
         self.shared = Shared::of(&play);
+        self.play = play;
         self.root = Some(root.to_path_buf());
         self.open = true;
     }
@@ -324,10 +338,27 @@ impl LaunchWindow {
         if !self.open {
             return None;
         }
-        let (Some(root), Some(method)) = (self.root.clone(), self.method.clone()) else {
+        let Some(root) = self.root.clone() else {
             self.open = false;
             return None;
         };
+        if let Some(rx) = &self.looking {
+            match rx.try_recv() {
+                Ok((method, dxvk)) => {
+                    self.method = Some(method);
+                    self.dxvk = Some(dxvk);
+                    self.looking = None;
+                }
+                // The search failed: by the settings alone.
+                Err(TryRecvError::Disconnected) => {
+                    self.method = Some(method(&self.play, &root, &[]));
+                    self.looking = None;
+                }
+                Err(TryRecvError::Empty) => {
+                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
+                }
+            }
+        }
         let before = self.shared.clone();
         let mut open = true;
         egui::Window::new(tr("launch.title"))
@@ -337,6 +368,13 @@ impl LaunchWindow {
             .show(ctx, |ui| {
                 ui.add(egui::Label::new(RichText::new(tr("launch.shared")).weak().small()).wrap());
                 ui.separator();
+                let Some(method) = &self.method else {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.weak(tr("launch.looking"));
+                    });
+                    return;
+                };
                 ui.strong(tr("dxvk.title"));
                 ui.checkbox(&mut self.shared.dxvk, tr("dxvk.enabled"))
                     .on_hover_text(tr("dxvk.enabled_hint"));
@@ -348,7 +386,7 @@ impl LaunchWindow {
                 graphics_ui(
                     ui,
                     &mut self.shared.graphics,
-                    &method,
+                    method,
                     &root,
                     self.shared.dxvk,
                 );

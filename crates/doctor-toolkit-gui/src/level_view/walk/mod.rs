@@ -19,7 +19,7 @@ pub use doctor_toolkit::level::walk::{build, physics};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 use doctor_toolkit::level::{Catalog, Level, LevelGroup, LevelSource, RowMatrix, Scope};
@@ -74,6 +74,16 @@ pub struct OwnObject {
     pub new: bool,
 }
 
+/// What a worker sent, if anything; `Some(None)` when it stopped without a
+/// result (a panic).
+fn received<T>(rx: &Receiver<T>) -> Option<Option<T>> {
+    match rx.try_recv() {
+        Ok(result) => Some(Some(result)),
+        Err(TryRecvError::Empty) => None,
+        Err(TryRecvError::Disconnected) => Some(None),
+    }
+}
+
 #[derive(Default)]
 struct Route {
     /// Check the route once the world is built.
@@ -120,6 +130,9 @@ pub struct Walk {
     pub revision: u64,
     /// The level changed since the world was built.
     stale: bool,
+    /// Why the last build failed: it is not tried again by itself until the
+    /// level changes.
+    failed: Option<String>,
     /// Woken by the build threads.
     ctx: Option<egui::Context>,
 }
@@ -146,6 +159,7 @@ impl Default for Walk {
             status: String::new(),
             revision: 0,
             stale: false,
+            failed: None,
             ctx: None,
         }
     }
@@ -222,6 +236,7 @@ impl Walk {
     /// one is used until then).
     pub fn level_changed(&mut self) {
         self.stale = true;
+        self.failed = None;
     }
 
     /// The level was unloaded or another one loaded.
@@ -252,9 +267,14 @@ impl Walk {
     /// built (stage 54: End puts objects on the ground). Progress comes
     /// with [`Self::poll_build`].
     pub fn prepare(&mut self, level: &Level, catalog: &Catalog, parents: &Parents, centre: V3) {
-        if !self.ready_for(level) && self.job.is_none() {
+        if !self.ready_for(level) && self.job.is_none() && self.failed.is_none() {
             self.start_build(level, catalog, parents, centre);
         }
+    }
+
+    /// Why the collision could not be built.
+    pub fn build_error(&self) -> Option<&str> {
+        self.failed.as_deref()
     }
 
     /// Whether the collision is being built.
@@ -356,6 +376,7 @@ impl Walk {
         });
         self.job = Some(rx);
         self.stale = false;
+        self.failed = None;
         self.own = own_objects(level);
         self.own_set = self.own.iter().map(|o| o.object).collect();
         self.status = tr("walk.building").into();
@@ -363,8 +384,9 @@ impl Walk {
 
     fn poll(&mut self) {
         if let Some(rx) = &self.job
-            && let Ok(result) = rx.try_recv()
+            && let Some(result) = received(rx)
         {
+            let result = result.unwrap_or_else(|| Err(tr("walk.build_stopped").to_owned()));
             self.job = None;
             match result {
                 Ok(built) => {
@@ -388,7 +410,12 @@ impl Walk {
                     self.built = Some(Arc::new(built));
                     self.revision += 1;
                 }
-                Err(error) => self.status = trf("walk.cannot_build", &[("error", &error)]),
+                Err(error) => {
+                    self.status = trf("walk.cannot_build", &[("error", &error)]);
+                    self.failed = Some(self.status.clone());
+                    self.enter_at = None;
+                    self.route.pending = false;
+                }
             }
         }
         if self.route.pending && self.built.is_some() && self.job.is_none() {
@@ -396,9 +423,13 @@ impl Walk {
             self.check_route();
         }
         if let Some(rx) = &self.route.job
-            && let Ok((outcome, path)) = rx.try_recv()
+            && let Some(result) = received(rx)
         {
             self.route.job = None;
+            let Some((outcome, path)) = result else {
+                self.status = tr("walk.route_stopped").to_owned();
+                return;
+            };
             match outcome {
                 Outcome::Stuck(at) => self.mark(at, MarkKind::Stuck),
                 Outcome::Fell(at) => self.mark(at, MarkKind::Fell),
@@ -441,9 +472,14 @@ impl Walk {
             .built
             .as_ref()
             .is_some_and(|b| b.key == Arc::as_ptr(&level.source) as usize);
-        if (!fresh || self.stale) && self.job.is_none() {
+        if (!fresh || self.stale) && self.job.is_none() && self.failed.is_none() {
             self.start_build(level, catalog, parents, centre);
         }
+        self.built.as_ref().map(|b| &b.world)
+    }
+
+    /// The collision world built last.
+    pub fn world(&self) -> Option<&World> {
         self.built.as_ref().map(|b| &b.world)
     }
 

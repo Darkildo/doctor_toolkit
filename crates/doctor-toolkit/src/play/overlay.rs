@@ -2,8 +2,9 @@
 //! folder (stage 46).
 //!
 //! [`Overlay::build`] makes a **staged copy** of the game in a folder of the
-//! toolkit: real directories, and for every file a symbolic link to the
-//! game's file. The workspace (or the mod manager) is applied to that copy
+//! toolkit: real directories, and for every file a link to the game's file —
+//! symbolic, or a hard link where symbolic ones cannot be made
+//! ([`super::links`]). The workspace (or the mod manager) is applied to that copy
 //! with the same code that writes into the game ([`crate::workspace`]): its
 //! writes replace links by files of their own (`atomic::write` renames over
 //! the link, never writing through it), and the overlay archive of `.viv`
@@ -44,6 +45,7 @@ use serde::{Deserialize, Serialize};
 use doctor_toolkit_live::files::{Redirect, line_safe};
 use doctor_toolkit_live::resources::PatchLine;
 
+use super::links::{self, LinkKind};
 use crate::game::GameInstance;
 use crate::mods::manager::{ModApplyOptions, Payloads};
 use crate::mods::{ModManager, RegistryLock};
@@ -147,20 +149,23 @@ impl Source {
 
 /// Folders of the toolkit in the game folder: mirrored for the workspace
 /// and the mod manager, never redirected (the game does not read them).
-const TOOLKIT_DIRS: &[&str] = &["_doctor_toolkit", "_toolkit"];
+pub(crate) const TOOLKIT_DIRS: &[&str] = &["_doctor_toolkit", "_toolkit"];
 /// What is not mirrored: the state of the live module's installation, and
-/// the lock of the mod manager — the manager of the staged copy locks a
-/// file of its own, not the game's through a link.
+/// the locks of the mod manager and of the game files — a write into the
+/// staged copy locks files of its own, not the game's through a link.
 const NOT_MIRRORED: &[&str] = &[
     "_doctor_toolkit/live",
     "_doctor_toolkit/mods/lock",
     "_doctor_toolkit/mods/lock.holder",
+    crate::workspace::lock::GAME_LOCK_FILE,
+    crate::workspace::lock::GAME_HOLDER_FILE,
 ];
 
 /// Why the module cannot redirect the files of this game, if it cannot: it
-/// is not built, the game has no ASI loader, or the executable is not the
+/// is not built, the game has no ASI loader, the executable is not the
 /// build the module knows (it would install nothing and the game would run
-/// without the mod).
+/// without the mod), or no links to the game's files can be made for the
+/// staged copy ([`links_problem`]).
 pub fn availability(root: &Path) -> std::result::Result<(), String> {
     if crate::live::module_binary().is_none() {
         return Err("the live module is not built (tools/build-live-module.sh)".into());
@@ -175,7 +180,20 @@ pub fn availability(root: &Path) -> std::result::Result<(), String> {
     if !cfg!(windows) && !wine_sees_root() {
         return Err("Wine's drive Z: is not the root of the file system".into());
     }
-    Ok(())
+    match links_problem(root) {
+        Some(why) => Err(why),
+        None => Ok(()),
+    }
+}
+
+/// Why the staged copy of the game in `root` cannot be made of links to its
+/// files, if it cannot: tried in the folder of the staged copies.
+pub fn links_problem(root: &Path) -> Option<String> {
+    let Some(dir) = default_dir(root) else {
+        return Some("no folder for the staged files (no HOME or LOCALAPPDATA)".into());
+    };
+    let sample = crate::play::find_executable(root)?;
+    links::usable(&sample, dir.parent()?).err()
 }
 
 /// Under Wine the module opens the staged files as `Z:\…`: the default
@@ -265,7 +283,17 @@ pub struct Overlay {
     redirects: Vec<Redirect>,
     resources: Vec<PatchLine>,
     report: ApplyReport,
+    copies: Vec<Copied>,
     removed: bool,
+}
+
+/// A file of the game that was copied into the staged copy, not linked
+/// ([`links::written_in_place`]).
+#[derive(Debug, Clone)]
+pub(crate) struct Copied {
+    pub rel: String,
+    /// When the game's file was changed last, as of the copy.
+    modified: Option<std::time::SystemTime>,
 }
 
 impl Overlay {
@@ -288,6 +316,26 @@ impl Overlay {
         dir: &Path,
         streams: Streams,
     ) -> Result<Self> {
+        let sample = crate::play::find_executable(game.root());
+        std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
+        let first = sample.and_then(|s| links::usable(&s, dir).ok());
+        let kinds = match first {
+            Some(LinkKind::Hard) => vec![LinkKind::Hard, LinkKind::Symbolic],
+            _ => links::KINDS.to_vec(),
+        };
+        Self::build_linked(game, source, cmd_txt, dir, streams, &kinds)
+    }
+
+    /// [`Self::build_with`] with the kinds of links to use, the first that
+    /// works for a file.
+    pub(crate) fn build_linked(
+        game: &GameInstance,
+        source: Option<&Source>,
+        cmd_txt: Option<&str>,
+        dir: &Path,
+        streams: Streams,
+        kinds: &[LinkKind],
+    ) -> Result<Self> {
         let root = std::path::absolute(game.root()).map_err(|e| Error::io(game.root(), e))?;
         remove_dir(dir)?;
         let staged_root = dir.join("game");
@@ -297,7 +345,12 @@ impl Overlay {
             redirects: Vec::new(),
             resources: Vec::new(),
             report: ApplyReport::default(),
+            copies: Vec::new(),
             removed: false,
+        };
+        let mut links = Mirror {
+            kinds,
+            copies: Vec::new(),
         };
         // The mods are mirrored and read as they are now: no other program
         // installs, removes or writes one meanwhile.
@@ -309,7 +362,8 @@ impl Overlay {
             )?),
             _ => None,
         };
-        mirror(&root, &staged_root, "")?;
+        links.folder(&root, &staged_root, "")?;
+        overlay.copies = std::mem::take(&mut links.copies);
         if let Some(source) = source {
             let mut staged = GameInstance::open(&staged_root)?;
             if streams == Streams::Patched {
@@ -323,7 +377,7 @@ impl Overlay {
                         Err(_) => {
                             let to = dir.join("workspace");
                             std::fs::create_dir_all(&to).map_err(|e| Error::io(&to, e))?;
-                            mirror(&ws_dir, &to, "")?;
+                            links.folder(&ws_dir, &to, "")?;
                             to
                         }
                     };
@@ -393,6 +447,26 @@ impl Overlay {
     /// What the workspace or the mod manager wrote into the staged copy.
     pub fn report(&self) -> &ApplyReport {
         &self.report
+    }
+
+    /// Files of the game folder that were copied for the launch and are not
+    /// what they were: the game wrote them (its settings, a cache). Put into
+    /// the game folder, where the game writes them without a mirror; a file
+    /// changed there meanwhile stays. Returns how many.
+    pub(crate) fn return_written(&self, game_root: &Path) -> usize {
+        let staged_root = self.dir.join("game");
+        self.copies
+            .iter()
+            .filter(|c| {
+                let (from, to) = (staged_root.join(&c.rel), game_root.join(&c.rel));
+                let toolkit = c.rel.split('/').next().unwrap_or_default();
+                !TOOLKIT_DIRS.contains(&toolkit)
+                    && modified(&to) == c.modified
+                    && from.is_file()
+                    && !links::same_contents(&from, &to)
+                    && crate::atomic::copy(&from, &to).is_ok()
+            })
+            .count()
     }
 
     /// The folder of the staged copy.
@@ -550,54 +624,80 @@ fn remove_dir(dir: &Path) -> Result<()> {
     }
 }
 
-fn link(target: &Path, at: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        std::os::unix::fs::symlink(target, at)
-    }
-    #[cfg(windows)]
-    {
-        std::os::windows::fs::symlink_file(target, at)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = (target, at);
-        Err(std::io::Error::other("no symbolic links here"))
-    }
+fn modified(path: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
 
-/// Mirrors the folder `from` into `to`: real directories, a symbolic link
-/// for every file.
-fn mirror(from: &Path, to: &Path, rel: &str) -> Result<()> {
-    let entries = std::fs::read_dir(from).map_err(|e| Error::io(from, e))?;
-    for entry in entries {
-        let entry = entry.map_err(|e| Error::io(from, e))?;
-        let name = entry.file_name();
-        let Some(name_str) = name.to_str() else {
-            continue;
-        };
-        let rel_path = if rel.is_empty() {
-            name_str.to_owned()
-        } else {
-            format!("{rel}/{name_str}")
-        };
-        if NOT_MIRRORED.contains(&rel_path.as_str()) {
-            continue;
+/// Mirrors folders: real directories, a link for every file.
+struct Mirror<'a> {
+    kinds: &'a [LinkKind],
+    copies: Vec<Copied>,
+}
+
+impl Mirror<'_> {
+    fn folder(&mut self, from: &Path, to: &Path, rel: &str) -> Result<()> {
+        let entries = std::fs::read_dir(from).map_err(|e| Error::io(from, e))?;
+        for entry in entries {
+            let entry = entry.map_err(|e| Error::io(from, e))?;
+            let name = entry.file_name();
+            let Some(name_str) = name.to_str() else {
+                continue;
+            };
+            let rel_path = if rel.is_empty() {
+                name_str.to_owned()
+            } else {
+                format!("{rel}/{name_str}")
+            };
+            if NOT_MIRRORED.contains(&rel_path.as_str()) {
+                continue;
+            }
+            let path = entry.path();
+            let target = to.join(&name);
+            // Follows links: a linked folder of the game is a folder here.
+            let Ok(meta) = std::fs::metadata(&path) else {
+                continue;
+            };
+            if meta.is_dir() {
+                std::fs::create_dir_all(&target).map_err(|e| Error::io(&target, e))?;
+                self.folder(&path, &target, &rel_path)?;
+            } else {
+                self.file(&path, &target, rel_path, meta.len())?;
+            }
         }
-        let path = entry.path();
-        let target = to.join(&name);
-        // Follows links: a linked folder of the game is a folder here.
-        let Ok(meta) = std::fs::metadata(&path) else {
-            continue;
-        };
-        if meta.is_dir() {
-            std::fs::create_dir_all(&target).map_err(|e| Error::io(&target, e))?;
-            mirror(&path, &target, &rel_path)?;
-        } else {
-            link(&path, &target).map_err(|e| Error::io(&target, e))?;
-        }
+        Ok(())
     }
-    Ok(())
+
+    fn file(&mut self, path: &Path, target: &Path, rel: String, size: u64) -> Result<()> {
+        let mut failed = None;
+        for &kind in self.kinds {
+            let made = if kind == LinkKind::Hard && links::written_in_place(&rel, size) {
+                let modified = modified(path);
+                std::fs::copy(path, target).map(|_| {
+                    self.copies.push(Copied {
+                        rel: rel.clone(),
+                        modified,
+                    });
+                })
+            } else {
+                links::make(kind, path, target)
+            };
+            match made {
+                Ok(()) => return Ok(()),
+                Err(e) => failed = Some(e),
+            }
+        }
+        let e = failed.unwrap_or_else(|| std::io::Error::other("no way to link files"));
+        Err(Error::io(
+            target,
+            std::io::Error::new(
+                e.kind(),
+                format!(
+                    "cannot link {} here ({e}); the changes can be written into the game instead",
+                    path.display()
+                ),
+            ),
+        ))
+    }
 }
 
 /// A redirect of the game path `rel` to a file outside the game.
@@ -620,7 +720,7 @@ fn redirect(rel: &str, to: String) -> Result<Redirect> {
 }
 
 /// The redirects of the staged copy `staged` of the game `root`: files that
-/// are no longer links to the same file of the game.
+/// are no longer links to the same file of the game (or unchanged copies).
 fn collect(root: &Path, staged: &Path, rel: &str, out: &mut Vec<Redirect>) -> Result<()> {
     let entries = std::fs::read_dir(staged).map_err(|e| Error::io(staged, e))?;
     let mut names: BTreeSet<String> = BTreeSet::new();
@@ -658,7 +758,15 @@ fn collect(root: &Path, staged: &Path, rel: &str, out: &mut Vec<Redirect>) -> Re
                 Err(_) => out.push(redirect_to(&rel_path, &target)?),
             }
         } else {
-            out.push(redirect_to(&rel_path, &path)?);
+            let own = root.join(&rel_path);
+            let unchanged = links::same_file(&path, &own)
+                || (links::written_in_place(&rel_path, meta.len())
+                    && links::same_contents(&path, &own));
+            // A hard link to another file of the game (the archives one
+            // number up) is that file under this name.
+            if !unchanged {
+                out.push(redirect_to(&rel_path, &path)?);
+            }
         }
     }
     Ok(())

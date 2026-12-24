@@ -203,7 +203,7 @@ pub fn add_venue(
             let taken: Vec<String> = city.table.venues.iter().map(|v| v.guid.clone()).collect();
             let guid = neoguid::new_guid(
                 &MachineName::TOOLKIT,
-                &format!("venue/{level}/{}", new.id),
+                &crate::identity::seed(ws, &format!("venue/{level}/{}", new.id)),
                 |g: &Guid| {
                     let text: String = g.0.iter().map(|b| format!("{b:02x}")).collect();
                     taken.contains(&text)

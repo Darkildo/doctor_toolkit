@@ -5,7 +5,6 @@
 //! missions, variables (stage 48, [`crate::live_state_cmd`]); editing the
 //! world while it runs (stage 47, [`crate::live_object_cmd`]).
 
-use std::io::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -19,14 +18,6 @@ use doctor_toolkit::live::proto::{self, MessageId, World, WorldFilter, WorldObje
 pub use doctor_toolkit::live::view::object_label;
 use doctor_toolkit::live::view::{debug_json, debug_lines, event_json, event_lines, free_camera};
 use doctor_toolkit::live::{self, Client, Config, Endpoint, ModuleInstall};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 /// Where the module listens.
 #[derive(Args, Clone)]
@@ -910,6 +901,9 @@ pub fn run(command: LiveCommand) -> Result<()> {
                             out!("{l}");
                         }
                     }
+                }
+                if crate::output::closed() {
+                    break;
                 }
                 next = b.next.saturating_sub(1);
                 if !follow {

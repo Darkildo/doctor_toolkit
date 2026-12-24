@@ -1,6 +1,5 @@
 //! `edit`: a resource in another program, imported back on every save.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -15,14 +14,6 @@ use doctor_toolkit::game::{GameAssets, GameInstance};
 use doctor_toolkit::workspace::{ApplyOptions, ResourceKey};
 
 use crate::workspace_cmd::{self, EditMode};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Args)]
 pub struct Edit {
@@ -61,13 +52,6 @@ pub struct Edit {
     coalesce: u64,
     #[command(flatten)]
     mode: EditMode,
-}
-
-impl Edit {
-    /// Whether every save is also written into the game.
-    pub fn is_direct(&self) -> bool {
-        self.mode.direct
-    }
 }
 
 pub fn edit(args: Edit) -> Result<()> {
@@ -159,6 +143,10 @@ pub fn edit(args: Edit) -> Result<()> {
         }
         // After the program exits, the last save is waited for and imported.
         if finishing && !link.is_pending() {
+            break;
+        }
+        // Nobody reads what it says, and nothing else would end it.
+        if crate::output::closed() && !args.wait {
             break;
         }
         std::thread::sleep(Duration::from_millis(if link.is_pending() {

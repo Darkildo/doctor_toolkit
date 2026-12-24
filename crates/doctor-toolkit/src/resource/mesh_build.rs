@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use crate::resource::mesh::{
     self, ElementType, Primitive, RENDER_FLAG_LOW_LOD_ONLY, RENDER_FLAG_TRI_SORT, Usage,
 };
-use crate::resource::mesh_grid::Grid;
+use crate::resource::mesh_grid::{self, Grid};
 use crate::resource::mesh_image::{
     BufferImage, DataRef, FLAG_CPU, FLAG_VOLATILE, MeshImage, RECORD_SIZE, RecordImage,
 };
@@ -493,7 +493,7 @@ pub fn build(
         };
         if static_ {
             let strip: Vec<u16> = r.indices.clone();
-            rec.grid = Some(Grid::build(&r.positions, &strip, r.min as u16, &r.runs).to_bytes());
+            rec.grid = Some(Grid::build(&r.positions, &strip, r.min as u16, &r.runs).to_bytes()?);
         }
         out_records.push(rec);
     }
@@ -712,6 +712,11 @@ fn split(part: &PartGeometry, kind: RecordKind, warnings: &mut Vec<String>) -> V
     if !current.triangles.is_empty() {
         chunks.push(current);
     }
+    let by_strip = chunks.len();
+    if kind == RecordKind::Static {
+        chunks = chunks.into_iter().flat_map(fit_strip).collect();
+    }
+    let by_strip = chunks.len() > by_strip;
     if chunks.len() > 1 {
         warnings.push(format!(
             "part `{}` split into {} records ({})",
@@ -719,12 +724,49 @@ fn split(part: &PartGeometry, kind: RecordKind, warnings: &mut Vec<String>) -> V
             chunks.len(),
             if kind == RecordKind::Skinned {
                 "palette or vertex limit"
+            } else if by_strip {
+                "triangle strip limit"
             } else {
                 "vertex limit"
             }
         ));
     }
     chunks
+}
+
+/// Halves a static chunk until the strip of every piece can be listed in a
+/// triangle grid ([`mesh_grid::MAX_STRIP`]).
+fn fit_strip(chunk: Chunk) -> Vec<Chunk> {
+    // Six strip positions for a triangle at worst.
+    if chunk.triangles.len() * 6 <= mesh_grid::MAX_STRIP
+        || strip(&chunk.triangles, 0).0.len() <= mesh_grid::MAX_STRIP
+    {
+        return vec![chunk];
+    }
+    let (first, second) = chunk.triangles.split_at(chunk.triangles.len() / 2);
+    [first, second]
+        .into_iter()
+        .flat_map(|triangles| {
+            let mut local: HashMap<u32, u32> = HashMap::new();
+            let mut vertices = Vec::new();
+            let triangles = triangles
+                .iter()
+                .map(|t| {
+                    t.map(|v| {
+                        *local.entry(v).or_insert_with(|| {
+                            vertices.push(chunk.vertices[v as usize]);
+                            (vertices.len() - 1) as u32
+                        })
+                    })
+                })
+                .collect();
+            fit_strip(Chunk {
+                triangles,
+                vertices,
+                bones: chunk.bones.clone(),
+            })
+        })
+        .collect()
 }
 
 /// A record before the buffers are numbered.
@@ -1412,6 +1454,45 @@ mod tests {
         // The encoded image parses back to the same structure.
         let (mesh, vol) = image.encode().unwrap();
         assert_eq!(MeshImage::parse(&mesh, &vol).unwrap(), image);
+    }
+
+    /// A03-05: run starts beyond 131070 were cut to 16 bits in the grid.
+    #[test]
+    fn long_strips_are_split_into_records() {
+        // Triangles that share vertices but no edge in order: every one
+        // restarts the strip.
+        let positions: Vec<[f32; 3]> = (0..1000)
+            .map(|i| [(i % 10) as f32, (i / 10 % 10) as f32, (i / 100) as f32])
+            .collect();
+        let triangles: Vec<[u32; 3]> = (0..40_000u32)
+            .map(|i| [i % 1000, (i * 7 + 1) % 1000, (i * 13 + 2) % 1000])
+            .filter(|t| t[0] != t[1] && t[1] != t[2] && t[0] != t[2])
+            .collect();
+        let part = PartGeometry {
+            name: "rubble".into(),
+            positions,
+            triangles: triangles.clone(),
+            ..Default::default()
+        };
+        let (image, warnings) = build(&[part], &BuildOptions::default()).unwrap();
+        assert!(
+            warnings.iter().any(|w| w.contains("strip limit")),
+            "{warnings:?}"
+        );
+        assert!(image.records.len() > 1);
+        for record in &image.records {
+            assert!(record.u32_at(0x30) as usize <= mesh_grid::MAX_STRIP);
+            let grid = Grid::parse(record.grid.as_ref().unwrap()).unwrap();
+            let entries: usize = grid.cells.iter().map(Vec::len).sum();
+            assert!(entries <= usize::from(u16::MAX));
+        }
+        let model = decoded(&image);
+        let total: usize = model
+            .records
+            .iter()
+            .map(|r| model.triangles(r).unwrap().len())
+            .sum();
+        assert_eq!(total, triangles.len());
     }
 
     #[test]

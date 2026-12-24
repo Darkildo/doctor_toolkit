@@ -789,13 +789,6 @@ impl BrowserApp {
             C::Undo | C::Redo if self.front_is(&Pane::Script) => {
                 let redo = command == C::Redo;
                 self.script_editor.can_undo(redo)
-                    || self.workspace.as_ref().is_some_and(|ws| {
-                        if redo {
-                            ws.redo_label().is_some()
-                        } else {
-                            ws.undo_label().is_some()
-                        }
-                    })
             }
             C::Undo => self
                 .workspace
@@ -940,27 +933,24 @@ impl BrowserApp {
                     } else {
                         self.nav.selected.iter().copied().collect()
                     };
-                    self.nav.export(&game, list);
+                    self.nav.export(&game, self.workspace_dir(), list);
                 }
             }
             C::Unpack => {
                 if let Some(game) = self.game.clone() {
                     let list = self.nav.selected.iter().copied().collect();
-                    self.nav.export(&game, list);
+                    self.nav.export(&game, self.workspace_dir(), list);
                 }
             }
             C::Pack => self.pack_dialog(ctx),
             C::CloseTab => self.dock_ops.push(DockOp::CloseActive),
-            C::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            C::Quit => self.leave(super::unsaved::Leave::Quit, ctx),
             // The script editor in front has a history of its own (its graph
-            // is a file, not the workspace); everything else goes through the
-            // workspace's.
-            C::Undo if self.front_is(&Pane::Script) && self.script_editor.can_undo(false) => {
-                self.script_editor.undo();
-            }
-            C::Redo if self.front_is(&Pane::Script) && self.script_editor.can_undo(true) => {
-                self.script_editor.redo();
-            }
+            // is a file, not the workspace), also when it is at its end: an
+            // edit that is not in sight is not undone. Everything else goes
+            // through the workspace's.
+            C::Undo if self.front_is(&Pane::Script) => self.script_editor.undo(),
+            C::Redo if self.front_is(&Pane::Script) => self.script_editor.redo(),
             C::Undo => self.undo(),
             C::Redo => self.redo(),
             C::Preferences => self.windows.preferences = true,
@@ -1161,13 +1151,21 @@ impl BrowserApp {
         }
     }
 
-    /// File → Save: edits are in the workspace as soon as they are made;
-    /// this writes the settings and the layout and says what is kept where.
+    /// File → Save: records what is typed into the documents and not
+    /// recorded yet, writes the settings and the layout and says what is
+    /// kept where.
     fn save_all(&mut self) {
+        let failed = self.save_documents();
         self.saved.1.clear();
-        self.save_settings();
-        let unsaved = self.details.iter().any(|d| d.has_unsaved_edits())
-            || self.docs.values().any(|d| d.has_unsaved_edits());
+        let written = self.save_settings();
+        for line in failed {
+            self.notify(Level::Warning, line);
+        }
+        if !written {
+            // Said already: "everything is saved" would hide it.
+            return;
+        }
+        let unsaved = !self.unsaved_documents().is_empty();
         let count = self
             .workspace
             .as_ref()
@@ -1181,9 +1179,6 @@ impl BrowserApp {
 
     /// File → Pack…: records an unpacked, edited folder in the workspace.
     fn pack_dialog(&mut self, ctx: &egui::Context) {
-        let Some(game) = self.game.clone() else {
-            return;
-        };
         let mut dialog = rfd::FileDialog::new().set_title(tr("dialog.pack_dir"));
         if let Some(dir) = self.settings.export_dirs.pack.as_ref().or(self
             .settings
@@ -1195,8 +1190,23 @@ impl BrowserApp {
         }
         if let Some(dir) = dialog.pick_folder() {
             self.settings.export_dirs.pack = Some(dir.clone());
-            self.job = Some(crate::jobs::pack(game, dir, ctx, &self.tx));
+            self.pack_folder(dir, ctx);
         }
+    }
+
+    /// Records what changed in an unpacked folder, in the workspace the
+    /// editor works with (the project's, when one is open).
+    pub(super) fn pack_folder(&mut self, dir: std::path::PathBuf, ctx: &egui::Context) {
+        let Some(game) = self.game.clone() else {
+            return;
+        };
+        self.job = Some(crate::jobs::pack(
+            game,
+            dir,
+            self.workspace_dir(),
+            ctx,
+            &self.tx,
+        ));
     }
 
     /// The pack job finished: the workspace on disk changed.
@@ -1210,11 +1220,12 @@ impl BrowserApp {
             String,
         >,
     ) {
+        // Also after an error: part of the files may be recorded.
+        self.open_workspace();
+        self.after_edit(None);
         match result {
             Ok((report, dir)) => {
                 let recorded = report.changed.iter().filter(|f| f.recorded).count();
-                self.open_workspace();
-                self.after_edit(None);
                 let text = trf(
                     "edits.packed",
                     &[

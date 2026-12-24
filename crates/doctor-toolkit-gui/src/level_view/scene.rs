@@ -196,7 +196,10 @@ pub fn scene_lights(lights: &[WorldLight], night: f32) -> Vec<crate::render::Poi
 }
 
 /// Every drawable item of the level; meshes not found are left out.
-pub fn build_items(level: &Level) -> (Vec<Item>, HashMap<ObjRef, Vec<usize>>) {
+pub fn build_items(
+    level: &Level,
+    versions: &loader::Versions,
+) -> (Vec<Item>, HashMap<ObjRef, Vec<usize>>) {
     let mut items = Vec::new();
     let mut by_object: HashMap<ObjRef, Vec<usize>> = HashMap::new();
     for (g, group) in level.groups.iter().enumerate() {
@@ -227,7 +230,7 @@ pub fn build_items(level: &Level) -> (Vec<Item>, HashMap<ObjRef, Vec<usize>>) {
                     push(
                         Item {
                             kind: ItemKind::Mesh,
-                            mesh: loader::mesh_key(mesh.id, mesh.found),
+                            mesh: versions.mesh_key(mesh.id),
                             local: piece.matrix,
                             world: flatten(&compose(&piece.matrix, &transform)),
                             object: Some(r),
@@ -243,9 +246,9 @@ pub fn build_items(level: &Level) -> (Vec<Item>, HashMap<ObjRef, Vec<usize>>) {
                         .tree_slot(tree.resource)
                         .and_then(|slot| level.trees[slot].found);
                     let item = match found {
-                        Some(found) => Item {
+                        Some(_) => Item {
                             kind: ItemKind::Tree,
-                            mesh: loader::tree_key(tree.resource, Some(found)),
+                            mesh: loader::tree_key(tree.resource),
                             local: tree.matrix,
                             world: flatten(&compose(&tree.matrix, &transform)),
                             object: Some(r),

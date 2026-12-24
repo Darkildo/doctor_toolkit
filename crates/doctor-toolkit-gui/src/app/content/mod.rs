@@ -35,7 +35,7 @@ mod tests;
 pub mod thumb;
 
 use std::collections::HashMap;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -452,7 +452,14 @@ impl Content {
 
     /// Takes a decoded sound and plays it; returns an error to show.
     fn poll_sound(&mut self) -> Option<String> {
-        let (key, result) = self.sound.as_ref()?.try_recv().ok()?;
+        let (key, result) = match self.sound.as_ref()?.try_recv() {
+            Ok(done) => done,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => {
+                self.sound = None;
+                return Some(tr("play.task_stopped").to_owned());
+            }
+        };
         self.sound = None;
         match result {
             #[cfg(feature = "audio")]
@@ -704,7 +711,7 @@ impl BrowserApp {
                         );
                     }
                 }
-                Act::Export(loc) => self.nav.export(game, vec![loc]),
+                Act::Export(loc) => self.nav.export(game, self.workspace_dir(), vec![loc]),
                 Act::OpenInLevel(loc) => self.cine_open = Some(loc),
                 Act::Play(asset) => self.content.play(game.clone(), &asset),
                 Act::Drag(asset) => {
@@ -863,7 +870,11 @@ fn dragged_asset(
 /// Starts or takes the search of the game index.
 fn poll_search(state: &mut ContentState, names: Option<&Arc<GameIndex>>, ctx: &egui::Context) {
     if let Some(job) = &state.job
-        && let Ok(result) = job.rx.try_recv()
+        && let Some(result) = match job.rx.try_recv() {
+            Ok(result) => Some(result),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err(tr("play.task_stopped").to_owned())),
+        }
     {
         let text = job.text.clone();
         state.job = None;

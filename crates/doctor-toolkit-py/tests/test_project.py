@@ -1,6 +1,7 @@
 """Projects on a synthetic game: make, status, build, mod (docs/project.md)."""
 
 import json
+import sys
 
 import pytest
 
@@ -95,3 +96,82 @@ def test_an_empty_project_gets_the_sources_of_its_workspace(sample, tmp_path):
     # Nothing of it is in the game folder.
     assert snapshot(root) == original
     assert not (root / "_doctor_toolkit").exists()
+
+
+def strings_file(project, keys):
+    return next(
+        project.root / e["files"][0] for e in project.entries() if keys["strings"] in e["keys"]
+    )
+
+
+def set_text(path, text):
+    doc = json.loads(path.read_text())
+    doc["entries"][0]["text"] = text
+    path.write_text(json.dumps(doc))
+
+
+def test_an_edit_on_both_sides_is_a_conflict(sample, tmp_path):
+    game, keys, _ = sample
+    project = dt.Project.create(game, tmp_path / "mod", streams=["gf2/level"])
+    path = strings_file(project, keys)
+    set_text(path, "Built")
+    project.build()
+    set_text(path, "File")
+    ws = game.workspace()
+    ws.edit_strings(keys["strings"], {ws.string_table(keys["strings"]).items()[0][0]: "Workspace"})
+
+    report = project.build()
+    assert report["built"] == [] and len(report["conflicts"]) == 1
+    with pytest.raises(dt.DoctorToolkitError, match="changed"):
+        project.pull()
+    assert "File" in path.read_text()
+    ws = game.workspace()
+    assert ws.string_table(keys["strings"]).items()[0][1] == "Workspace"
+
+    # A mod would lack the file.
+    out = tmp_path / "mod.zip"
+    with pytest.raises(dt.InvalidArgumentError, match="stale_ok"):
+        project.build_mod(out)
+    assert not out.exists()
+    assert project.build_mod(out, stale_ok=True)["resources"] == 1
+
+    assert project.build(take_files=True)["conflicts"] == []
+    assert game.workspace().string_table(keys["strings"]).items()[0][1] == "File"
+    assert project.build_mod(out)["resources"] == 1
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the test takes the lock with flock")
+def test_a_locked_workspace_is_not_written(sample, tmp_path):
+    import fcntl
+
+    game, keys, _ = sample
+    project = dt.Project.create(game, tmp_path / "mod", streams=["gf2/level"])
+    ws = game.workspace()
+    ws.set_data(keys["vfx"], b"before")
+    set_text(strings_file(project, keys), "Locked")
+    with (ws.dir / "lock").open("a+") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for write in (
+            lambda: ws.set_data(keys["vfx"], b"after"),
+            ws.undo,
+            ws.apply,
+            project.build,
+        ):
+            with pytest.raises(dt.DoctorToolkitError, match="open for writing"):
+                write()
+        assert len(project.build(dry_run=True)["built"]) == 1
+    assert game.workspace().read(keys["vfx"]) == b"before"
+    assert project.build()["errors"] == []
+
+
+def test_a_script_does_not_write_over_an_edit_made_meanwhile(sample):
+    game, keys, _ = sample
+    ws = game.workspace()
+    ws.set_data(keys["vfx"], b"first")
+    other = game.workspace()
+    other.set_data(keys["strings"], other.read(keys["strings"]) + b"\0")
+    with pytest.raises(dt.InvalidArgumentError, match="reopen"):
+        ws.set_data(keys["vfx"], b"second")
+    ws.reload()
+    ws.set_data(keys["vfx"], b"second")
+    assert len(game.workspace()) == 2

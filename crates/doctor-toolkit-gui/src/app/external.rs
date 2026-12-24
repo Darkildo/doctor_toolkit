@@ -1,13 +1,17 @@
 //! "Open in external editor": resources linked to working files that other
 //! programs edit. Every save is imported into the workspace (rapid saves as
 //! one undoable operation, `doctor_toolkit::external::EditLink`) and the
-//! views of the resource are loaded again.
+//! views of the resource are loaded again. A link belongs to the workspace
+//! it was made in: when another game or project is opened, saves made until
+//! then are imported and the links end ([`BrowserApp::leave_external`]).
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use doctor_toolkit::external::{
     EditLink, EditorRole, Format, LinkEvent, ModelContext, Poll, Target,
 };
+use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::workspace::ResourceKey;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::RichText;
@@ -23,6 +27,9 @@ const CHECK_EVERY: Duration = Duration::from_secs(1);
 /// The links of the open game.
 pub(crate) struct Links {
     links: Vec<EditLink>,
+    /// Saves read from the working files that wait for the workspace, which
+    /// another program writes.
+    waiting: Vec<(ResourceKey, Vec<u8>)>,
     /// What the views and the status bar show.
     pub(crate) infos: Vec<LinkInfo>,
     /// Repaints the window when a working file changes.
@@ -33,9 +40,15 @@ pub(crate) struct Links {
 }
 
 impl Links {
+    /// How many files are open in other programs.
+    pub(super) fn count(&self) -> usize {
+        self.links.len()
+    }
+
     pub(crate) fn new(ctx: &egui::Context) -> Self {
         Self {
             links: Vec::new(),
+            waiting: Vec::new(),
             infos: Vec::new(),
             ctx: ctx.clone(),
             preset: std::env::var("DOCTOR_TOOLKIT_GUI_EXTERNAL").ok(),
@@ -44,7 +57,15 @@ impl Links {
 
     pub(crate) fn clear(&mut self) {
         self.links.clear();
+        self.waiting.clear();
         self.infos.clear();
+    }
+
+    /// Watches `link`, as [`BrowserApp::open_external`] does.
+    #[cfg(test)]
+    pub(crate) fn attach_for_test(&mut self, link: EditLink) {
+        self.links.push(link);
+        self.refresh_infos();
     }
 
     fn refresh_infos(&mut self) {
@@ -191,6 +212,7 @@ impl BrowserApp {
     pub(super) fn unlink_external(&mut self, key: &ResourceKey) {
         let before = self.external.links.len();
         self.external.links.retain(|l| &l.target.key != key);
+        self.external.waiting.retain(|(k, _)| k != key);
         if self.external.links.len() != before {
             self.external.refresh_infos();
             self.notify(Level::Info, trf("external.unlinked", &[("key", key)]));
@@ -218,13 +240,35 @@ impl BrowserApp {
             return;
         };
         let now = Instant::now();
-        let mut saved = Vec::new();
+        let mut touched = self.read_external(now, Some(ctx));
+        touched |= self.import_waiting(&game, now);
+        if touched {
+            self.external.refresh_infos();
+        }
+        // The file times are checked even when no events come, and saves that
+        // wait for the workspace are tried again.
+        ctx.request_repaint_after(CHECK_EVERY);
+    }
+
+    /// Looks at the working files as of `now`; what was saved waits for
+    /// [`Self::import_waiting`]. Returns whether a link has news.
+    fn read_external(&mut self, now: Instant, ctx: Option<&egui::Context>) -> bool {
         let mut touched = false;
-        for (i, link) in self.external.links.iter_mut().enumerate() {
+        let links = &mut self.external;
+        for link in &mut links.links {
             match link.poll(now) {
                 Ok(Poll::Idle) => {}
-                Ok(Poll::Waiting(wait)) => ctx.request_repaint_after(wait),
-                Ok(Poll::Changed(bytes)) => saved.push((i, bytes)),
+                Ok(Poll::Waiting(wait)) => {
+                    if let Some(ctx) = ctx {
+                        ctx.request_repaint_after(wait);
+                    }
+                }
+                Ok(Poll::Changed(bytes)) => {
+                    let key = &link.target.key;
+                    links.waiting.retain(|(k, _)| k != key);
+                    links.waiting.push((key.clone(), bytes));
+                    touched = true;
+                }
                 Ok(Poll::Unchanged) => {
                     link.last_event = Some((now, LinkEvent::Unchanged));
                     touched = true;
@@ -239,76 +283,138 @@ impl BrowserApp {
                 }
             }
         }
-        for (i, bytes) in saved {
-            touched = true;
-            if let Err(error) = self.workspace_mut() {
-                self.notify(
-                    Level::Error,
-                    trf("external.cannot_import", &[("error", &error)]),
-                );
-                continue;
-            }
-            let is_model = self.external.links[i].target.is_model();
-            if is_model
-                && self.assets.is_none()
-                && let Some(index) = &self.index
-            {
-                self.assets = Some(doctor_toolkit::game::GameAssets::new(game.clone(), index));
-            }
-            let models = match (&self.index, &mut self.assets) {
-                (Some(index), Some(assets)) if is_model => Some(ModelContext {
-                    index: index.as_ref(),
-                    assets,
-                }),
-                _ => None,
-            };
-            let ws = self.workspace.as_mut().expect("made above");
-            let link = &mut self.external.links[i];
-            let stream = link.target.stream;
-            let file = link
-                .path()
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            match link.import(&game, ws, &bytes, models, now) {
-                LinkEvent::Imported { imported, merged } => {
-                    let text = match (imported.seq, merged) {
-                        (None, _) => trf("external.no_change", &[("file", &file)]),
-                        (Some(_), true) => trf(
-                            "external.imported_merged",
-                            &[("file", &file), ("label", &imported.label)],
-                        ),
-                        (Some(_), false) => trf(
-                            "external.imported",
-                            &[("file", &file), ("label", &imported.label)],
-                        ),
-                    };
-                    let warnings: Vec<&String> = imported
-                        .notes
-                        .iter()
-                        .filter(|n| n.starts_with("warning"))
-                        .collect();
-                    match warnings.first() {
-                        Some(first) => self.notify(Level::Warning, format!("{text}; {first}")),
-                        None => self.notify(Level::Info, text),
-                    }
-                    self.after_edit(Some(stream));
+        touched
+    }
+
+    /// Imports the saves that were read, once the workspace can be written.
+    fn import_waiting(&mut self, game: &Arc<GameInstance>, now: Instant) -> bool {
+        if self.external.waiting.is_empty() {
+            return false;
+        }
+        if let Err(error) = self.workspace_mut() {
+            // Said once; the saves are kept and tried again.
+            let failed = LinkEvent::Failed(error.clone());
+            let mut news = false;
+            for link in &mut self.external.links {
+                let waits = self
+                    .external
+                    .waiting
+                    .iter()
+                    .any(|(k, _)| *k == link.target.key);
+                let said = matches!(&link.last_event, Some((_, e)) if *e == failed);
+                if waits && !said {
+                    link.last_event = Some((now, failed.clone()));
+                    news = true;
                 }
-                LinkEvent::Failed(error) => self.notify(
-                    Level::Error,
-                    trf(
-                        "external.import_failed",
-                        &[("file", &file), ("error", &error)],
-                    ),
-                ),
-                LinkEvent::Unchanged | LinkEvent::Missing => {}
+            }
+            if news {
+                self.notify(Level::Warning, trf("external.waits", &[("error", &error)]));
+            }
+            return news;
+        }
+        for (key, bytes) in std::mem::take(&mut self.external.waiting) {
+            if let Some(i) = (self.external.links.iter()).position(|l| l.target.key == key) {
+                self.import_external(game, i, &bytes, now);
             }
         }
-        if touched {
-            self.external.refresh_infos();
+        true
+    }
+
+    /// Another game or workspace is opened. Its resources are not the ones
+    /// linked: saves made so far are imported here, and the links end.
+    pub(super) fn leave_external(&mut self) {
+        let Some(game) = self
+            .game
+            .clone()
+            .filter(|_| !self.external.links.is_empty())
+        else {
+            self.external.clear();
+            return;
+        };
+        // Not waiting for the files to be quiet.
+        let now = Instant::now() + Duration::from_secs(60);
+        self.read_external(now, None);
+        self.import_waiting(&game, now);
+        let mut text = trn(
+            "external.left",
+            self.external.links.len() as u64,
+            &[(
+                "files",
+                &self
+                    .external
+                    .links
+                    .iter()
+                    .map(|l| l.path().display().to_string())
+                    .collect::<Vec<_>>()
+                    .join(", "),
+            )],
+        );
+        for (key, _) in &self.external.waiting {
+            text.push('\n');
+            text += &trf("external.left_unsaved", &[("key", key)]);
         }
-        // The file times are checked even when no events come.
-        ctx.request_repaint_after(CHECK_EVERY);
+        self.notify(Level::Warning, text);
+        self.external.clear();
+    }
+
+    fn import_external(&mut self, game: &Arc<GameInstance>, i: usize, bytes: &[u8], now: Instant) {
+        let is_model = self.external.links[i].target.is_model();
+        if is_model
+            && self.assets.is_none()
+            && let Some(index) = &self.index
+        {
+            self.assets = Some(doctor_toolkit::game::GameAssets::new(game.clone(), index));
+        }
+        let models = match (&self.index, &mut self.assets) {
+            (Some(index), Some(assets)) if is_model => Some(ModelContext {
+                index: index.as_ref(),
+                assets,
+            }),
+            _ => None,
+        };
+        let Some(ws) = self.workspace.as_mut() else {
+            return;
+        };
+        let link = &mut self.external.links[i];
+        let stream = link.target.stream;
+        let file = link
+            .path()
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        match link.import(game, ws, bytes, models, now) {
+            LinkEvent::Imported { imported, merged } => {
+                let text = match (imported.seq, merged) {
+                    (None, _) => trf("external.no_change", &[("file", &file)]),
+                    (Some(_), true) => trf(
+                        "external.imported_merged",
+                        &[("file", &file), ("label", &imported.label)],
+                    ),
+                    (Some(_), false) => trf(
+                        "external.imported",
+                        &[("file", &file), ("label", &imported.label)],
+                    ),
+                };
+                let warnings: Vec<&String> = imported
+                    .notes
+                    .iter()
+                    .filter(|n| n.starts_with("warning"))
+                    .collect();
+                match warnings.first() {
+                    Some(first) => self.notify(Level::Warning, format!("{text}; {first}")),
+                    None => self.notify(Level::Info, text),
+                }
+                self.after_edit(Some(stream));
+            }
+            LinkEvent::Failed(error) => self.notify(
+                Level::Error,
+                trf(
+                    "external.import_failed",
+                    &[("file", &file), ("error", &error)],
+                ),
+            ),
+            LinkEvent::Unchanged | LinkEvent::Missing => {}
+        }
     }
 
     /// The links in the status bar: how many, and a list to manage them.

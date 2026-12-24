@@ -240,3 +240,38 @@ path = "fuzz_targets/delta.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "dlg"
+path = "fuzz_targets/dlg.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "wgi"
+path = "fuzz_targets/wgi.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bricknmortar"
+path = "fuzz_targets/bricknmortar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "trinity"
+path = "fuzz_targets/trinity.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "points"
+path = "fuzz_targets/points.rs"
+test = false
+doc = false
+bench = false

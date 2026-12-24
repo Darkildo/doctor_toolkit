@@ -1,6 +1,5 @@
 //! `mods` subcommands (building, installing and applying mods) and `integrity`.
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -16,14 +15,6 @@ use doctor_toolkit::mods::{
     self, Incompatible, ModArchive, ModInfo, ModManager, NativeBuild, Preview, Relations,
 };
 use doctor_toolkit::workspace::{ApplyReport, ResourceKey, StreamAction, Workspace};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 /// Metadata of a mod being built.
 #[derive(Args)]
@@ -780,14 +771,35 @@ fn refuse_needed(mods: &ModManager, ids: &[String], verb: &str) -> Result<()> {
     Ok(())
 }
 
+/// Says which code of the mods is in the game against the player's word.
+fn warn_of_leftovers(mods: &ModManager) -> Result<()> {
+    let left = native::leftovers(mods)?;
+    if !left.is_empty() {
+        out!(
+            "warning: {} still in the game although not switched on and agreed to, and the \
+             game would run it; close the game and run `doctor-toolkit mods apply {}`",
+            left.join(", "),
+            quote(mods.game_root())
+        );
+    }
+    Ok(())
+}
+
 /// After a mod is installed: what its code is and how to answer.
 fn ask_about_code(game: &GameInstance, mods: &ModManager, id: &str) -> Result<()> {
     let Some(question) = native::question(mods, mods.native_host(), id)? else {
         return Ok(());
     };
-    if native::consent(mods, id)? == native::Consent::Code {
-        out!("  the executable code of {id} is the one you agreed to before");
-        return Ok(());
+    match native::consent(mods, id)? {
+        native::Consent::Unasked => {}
+        native::Consent::Code => {
+            out!("  the executable code of {id} is the one you agreed to before");
+            return Ok(());
+        }
+        native::Consent::DataOnly => {
+            out!("  the executable code of {id} is the one you chose to go without");
+            return Ok(());
+        }
     }
     for line in question.lines() {
         out!("  {line}");
@@ -845,6 +857,7 @@ fn native_command(
         for (path, owner) in native::written(&mods)? {
             out!("in the game: {path}  ({owner})");
         }
+        warn_of_leftovers(&mods)?;
         let host = mods.native_host();
         if let Err(why) = &host.edition {
             out!("the game: {why}");
@@ -869,7 +882,14 @@ fn native_command(
         for line in question.lines() {
             out!("{line}");
         }
-        out!("your answer: {:?}", native::consent(&mods, id)?);
+        out!(
+            "your answer: {}",
+            match native::consent(&mods, id)? {
+                native::Consent::Code => "the code is agreed to",
+                native::Consent::DataOnly => "only the data of the mod is used",
+                native::Consent::Unasked => "none for these files yet: --allow or --data-only",
+            }
+        );
         return Ok(());
     }
     if data_only && question.required {
@@ -885,10 +905,9 @@ fn native_command(
     } else {
         None
     };
-    native::set_consent(&mods, id, answer)?;
     // Code that is not agreed to any more leaves the game at once.
-    for path in native::prune(&mods)?.removed {
-        out!("removed   {path}");
+    for line in native::answer(&mut mods, &question, answer)?.lines() {
+        out!("{line}");
     }
     mods.set_native_host(mods.native_host().clone());
     match answer {
@@ -1216,6 +1235,7 @@ fn status(game: &GameInstance, mods: &ModManager) -> Result<()> {
         };
         out!("  {:<40} {state}, {todo}", stream.stream);
     }
+    warn_of_leftovers(mods)?;
     if status.streams.iter().all(|s| s.up_to_date) {
         out!("the game is up to date");
     } else {

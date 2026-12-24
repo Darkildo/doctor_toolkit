@@ -30,6 +30,7 @@ pub mod external;
 pub mod game;
 pub mod game_types;
 pub mod hash;
+pub mod identity;
 pub mod import;
 pub mod install;
 pub mod io;

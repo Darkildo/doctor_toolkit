@@ -12,6 +12,11 @@ use crate::resource::lh2::StringTable;
 use crate::resource::tg4::{PARAM_DATA_SIZE, PARAM_FORMAT, ParamValue, Tg4Header};
 use crate::toc::{self, Toc};
 
+thread_local! {
+    /// Fail the next save of this thread between the log and the manifest.
+    pub(crate) static FAIL_MANIFEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 pub(crate) const LEVEL: &str = "gf2/level";
 pub(crate) const TEXT: &str = "gf2/text/abcd";
 /// Resource indices in `gf2/level.str`.

@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use crate::container::ustream::{ResourceHeader, Storage};
 use crate::create::{self, CloneOptions, IdForm, Remap};
 use crate::game::{GameAssets, GameInstance, ResourceIndex};
+use crate::identity;
 use crate::import::model;
 use crate::level::edit::{self, GroupAt, NewGroup};
 use crate::level::world_grid::{self, ZoneCell, ZoneCellAdded};
@@ -471,15 +472,19 @@ pub fn clone_resources(
     let file = game.open_stream(source_index)?;
     let mut used = ws.used_ids(index);
     let options = CloneOptions {
-        seed: p
-            .seed
-            .clone()
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| target.clone()),
+        // A seed given by the caller is used as it is: the ids are then the
+        // caller's to keep apart.
+        seed: match p.seed.clone().filter(|s| !s.is_empty()) {
+            Some(seed) => seed,
+            None => identity::seed(ws, &target),
+        },
         rewrite_references: !p.keep_references,
         storage: None,
     };
-    let (clones, remap) = create::clone_resources(&file, &p.indices, &mut used, &options)?;
+    let (clones, remap) =
+        create::clone_resources_with(&file, &p.indices, &mut used, &options, &|i| {
+            ws.current_data(game, source_index, i)
+        })?;
     let last = clones.iter().filter_map(|c| c.source).max().unwrap_or(0);
     let before = place_for_clones(game, ws, source_index, &target, last)?;
     let additions: Vec<NewResourceEdit> = clones
@@ -536,6 +541,7 @@ pub fn clone_resources(
         vec![(source_index, edits)]
     };
     ws.change_resources(game, &label, &edits, &additions)?;
+    identity::keep(ws);
     Ok(Cloned {
         source,
         target,
@@ -588,6 +594,7 @@ pub fn add_resource(
         None => {
             let mut used = ws.used_ids(index);
             let seed = format!("{stream}:{type_id:08x}:{}", p.file.display());
+            let seed = identity::seed(ws, &seed);
             used.new_ids(IdForm::for_type(type_id), type_id, &[0; 4], &seed)
         }
     };
@@ -671,6 +678,12 @@ pub struct ImportModelParams {
     /// Vertex format of every draw record.
     #[serde(default)]
     pub format: Option<u8>,
+    /// Which states of a metamodel get the model
+    /// ([`crate::import::states::StateChoice`]): `intact`, `all` or state
+    /// names; the intact one when a model is replaced and all of a new set
+    /// when `None`.
+    #[serde(default)]
+    pub states: Option<String>,
 }
 
 /// The collision kind of a name; `None` for nothing or `none`.
@@ -726,6 +739,7 @@ pub fn plan_model_import(
             collision: parse_collision(p.collision.as_deref())?,
             this_stream_only: false,
             keep_copies: Vec::new(),
+            states: crate::import::states::StateChoice::parse(p.states.as_deref())?,
         },
     )?;
     if let Some(into) = &into {

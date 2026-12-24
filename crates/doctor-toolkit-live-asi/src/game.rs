@@ -725,6 +725,10 @@ pub fn lua(code: &str) -> Response {
     let (Some(top), Some(stack)) = (m.u32(l + 8), m.u32(l + 0x1C)) else {
         return Response::error(ErrorCode::NotReady, "Lua state unreadable");
     };
+    // The stack moves when Lua grows it, in the loader as in the call: the
+    // place is kept as an offset, and the address is taken anew after each.
+    let old_top = top.wrapping_sub(stack);
+    let place = |m: &mut Mem| m.u32(l + 0x1C).map(|stack| stack.wrapping_add(old_top));
     let bytes = code.as_bytes();
     let mut status: u32;
     // SAFETY: `0x00629280` with its register arguments (buffer in ECX,
@@ -745,11 +749,12 @@ pub fn lua(code: &str) -> Response {
             clobber_abi("C"),
         );
     }
+    let Some(func) = place(&mut m) else {
+        return Response::error(ErrorCode::Failed, "Lua state unreadable after loading");
+    };
     if status == 0 {
-        // The chunk is at top; call it with LUA_MULTRET.
-        let func = top;
+        // The chunk is at the old top; call it with LUA_MULTRET.
         let call = [func, u32::MAX];
-        let old_top = func - stack;
         // SAFETY: `luaD_pcall(f_call, &{func, -1}, old_top)` with L in ESI
         // and no error function, as `0x006293C0` calls it.
         unsafe {
@@ -774,6 +779,9 @@ pub fn lua(code: &str) -> Response {
             );
         }
     }
+    let Some(top) = place(&mut m) else {
+        return Response::error(ErrorCode::Failed, "Lua state unreadable after the call");
+    };
     let end = m.u32(l + 8).unwrap_or(top);
     let mut values = Vec::new();
     let mut at = top;

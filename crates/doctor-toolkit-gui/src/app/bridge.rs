@@ -20,6 +20,9 @@ pub(super) struct Ask {
     client: String,
     summary: String,
     reply: std::sync::mpsc::Sender<Reply>,
+    /// The program that asked does not wait any more.
+    #[cfg(unix)]
+    gone: doctor_toolkit::bridge::Gone,
 }
 
 #[derive(Default)]
@@ -63,6 +66,11 @@ impl BrowserApp {
     #[cfg(unix)]
     pub(super) fn bridge_requests(&mut self, ctx: &egui::Context) {
         {
+            // Nobody waits for the answer: the window goes, and the next
+            // program can ask.
+            if self.bridge.ask.as_ref().is_some_and(|a| a.gone.get()) {
+                self.bridge.ask = None;
+            }
             let incoming = self
                 .bridge
                 .server
@@ -97,6 +105,7 @@ impl BrowserApp {
                             client,
                             summary,
                             reply: i.reply,
+                            gone: i.gone,
                         });
                     }
                     continue;

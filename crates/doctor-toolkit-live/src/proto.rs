@@ -77,6 +77,9 @@
 
 use std::fmt;
 use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::{Duration, Instant};
 
 pub use crate::debug::{BreakOn, BreakRule, Control, DebugState, Stop, StopPlace, StopReason};
 pub use crate::edit::{EditJournal, EditKind, EditValue, Matrix, ObjectEdit, ObjectState};
@@ -211,13 +214,78 @@ pub fn frame_of(version: u16, kind: u16, id: u32, payload: &[u8]) -> Vec<u8> {
 /// Reads one frame. I/O errors and broken headers come back as
 /// [`std::io::Error`] (kind `InvalidData` for the latter).
 pub fn read_frame(r: &mut impl Read) -> std::io::Result<(Header, Vec<u8>)> {
+    read_frame_within(r, MAX_PAYLOAD)
+}
+
+fn read_frame_within(r: &mut impl Read, longest: usize) -> std::io::Result<(Header, Vec<u8>)> {
+    let invalid = |e| std::io::Error::new(std::io::ErrorKind::InvalidData, e);
     let mut head = [0u8; HEADER_LEN];
     r.read_exact(&mut head)?;
-    let header = Header::parse(&head)
-        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    let header = Header::parse(&head).map_err(invalid)?;
+    if header.len as usize > longest {
+        return Err(invalid(DecodeError::TooLong(header.len)));
+    }
     let mut payload = vec![0u8; header.len as usize];
     r.read_exact(&mut payload)?;
     Ok((header, payload))
+}
+
+/// Largest payload of a client that has not said Hello.
+pub const MAX_FIRST_PAYLOAD: usize = 4 << 10;
+
+/// Reads the frame a new client begins with: all of it within `longest`, at
+/// most [`MAX_FIRST_PAYLOAD`] bytes of payload. The stream waits without
+/// limit again afterwards.
+pub fn read_first_frame(
+    stream: &TcpStream,
+    longest: Duration,
+) -> std::io::Result<(Header, Vec<u8>)> {
+    /// Every read ends at the same moment, however few bytes come at once.
+    struct Until<'a>(&'a TcpStream, Instant);
+    impl Read for Until<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            let left = self.1.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(std::io::ErrorKind::TimedOut.into());
+            }
+            self.0.set_read_timeout(Some(left))?;
+            let mut stream = self.0;
+            stream.read(buf)
+        }
+    }
+    let frame = read_frame_within(
+        &mut Until(stream, Instant::now() + longest),
+        MAX_FIRST_PAYLOAD,
+    )?;
+    stream.set_read_timeout(None)?;
+    Ok(frame)
+}
+
+/// Who has a request that waits for the game's main thread: the thread
+/// takes it before carrying it out, the one who waits for the answer gives
+/// it up. Only one of the two succeeds, so a request that was given up is
+/// not carried out later.
+#[derive(Debug, Default)]
+pub struct Claim(AtomicU8);
+
+impl Claim {
+    fn set(&self, to: u8) -> bool {
+        self.0
+            .compare_exchange(0, to, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
+    /// The main thread is about to carry the request out; `false` when
+    /// nobody waits for it any more.
+    pub fn take(&self) -> bool {
+        self.set(1)
+    }
+
+    /// Nobody waits any more; `false` when the request is already being
+    /// carried out.
+    pub fn give_up(&self) -> bool {
+        self.set(2)
+    }
 }
 
 /// Writes one frame.
@@ -548,6 +616,20 @@ impl Request {
                 | Self::ObjectEnable { .. }
                 | Self::ObjectUndo { .. }
         )
+    }
+
+    /// The request in one line for a log: a texture by its name and size,
+    /// not by its bytes.
+    pub fn brief(&self) -> String {
+        match self {
+            Self::Texture { name, data } => {
+                format!(
+                    "Texture {{ name: {name:#010x}, data: {} bytes }}",
+                    data.len()
+                )
+            }
+            other => format!("{other:?}"),
+        }
     }
 
     pub fn encode(&self) -> Vec<u8> {

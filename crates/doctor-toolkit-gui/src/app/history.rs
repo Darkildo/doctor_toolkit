@@ -7,8 +7,8 @@ use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{RichText, Sense};
 
-use super::BrowserApp;
 use super::theme;
+use super::{BrowserApp, Level};
 
 /// Height of a row of the list.
 const ROW: f32 = 20.0;
@@ -114,32 +114,32 @@ impl BrowserApp {
 
     /// Undoes or redoes operations until `head` of them are in effect.
     pub(super) fn go_to_history(&mut self, head: usize) {
-        let Some(ws) = self.workspace.as_mut() else {
+        if self.workspace.is_none() {
             return;
-        };
+        }
         let mut steps = 0u64;
-        let mut error = None;
-        while ws.head() != head {
-            let step = if ws.head() > head {
-                ws.undo()
-            } else {
-                ws.redo()
-            };
-            match step {
-                Ok(Some(_)) => steps += 1,
-                Ok(None) => break,
-                Err(e) => {
-                    error = Some(e);
+        let result = self.change_history(|ws| {
+            while ws.head() != head {
+                let step = if ws.head() > head {
+                    ws.undo()?
+                } else {
+                    ws.redo()?
+                };
+                if step.is_none() {
                     break;
                 }
+                steps += 1;
             }
+            Ok(())
+        });
+        match result {
+            Ok(()) => self.status = trn("history.moved", steps, &[]),
+            Err(error) => self.notify(Level::Error, trf("history.cannot", &[("error", &error)])),
         }
-        self.status = match error {
-            Some(e) => trf("history.cannot", &[("error", &e)]),
-            None => trn("history.moved", steps, &[]),
-        };
         if steps > 0 {
             self.after_edit(None);
+            // As after Undo and Redo: a rebase can be among the steps.
+            self.check_stale();
         }
     }
 }

@@ -31,6 +31,9 @@ pub struct Keys {
     pub times: Vec<f32>,
     /// One value per key (3 or 4 components).
     pub values: Vec<Vec<f32>>,
+    /// Cubic (Hermite) keys: the slopes, per second, before and after each
+    /// key; empty for the others.
+    pub tangents: Vec<[Vec<f32>; 2]>,
     /// Hold each value until the next key.
     pub step: bool,
 }
@@ -55,6 +58,22 @@ pub fn sample_keys(keys: &Keys, time: f32, quaternion: bool) -> Vec<f32> {
         return a.clone();
     }
     let t = (time - t0) / (t1 - t0);
+    if let (Some([_, out]), Some([into, _])) = (keys.tangents.get(i), keys.tangents.get(i + 1))
+        && out.len() == a.len()
+        && into.len() == a.len()
+    {
+        let (dt, t2, t3) = (t1 - t0, t * t, t * t * t);
+        let (h00, h10) = (2.0 * t3 - 3.0 * t2 + 1.0, t3 - 2.0 * t2 + t);
+        let (h01, h11) = (-2.0 * t3 + 3.0 * t2, t3 - t2);
+        let v: Vec<f32> = (0..a.len())
+            .map(|k| h00 * a[k] + h10 * dt * out[k] + h01 * b[k] + h11 * dt * into[k])
+            .collect();
+        return if quaternion && v.len() == 4 {
+            math::quat_normalize([v[0], v[1], v[2], v[3]]).to_vec()
+        } else {
+            v
+        };
+    }
     if quaternion && a.len() == 4 {
         return math::slerp([a[0], a[1], a[2], a[3]], [b[0], b[1], b[2], b[3]], t).to_vec();
     }
@@ -331,6 +350,7 @@ mod tests {
         let keys = Keys {
             times: vec![0.0, 1.0],
             values: vec![vec![0.0, 0.0, 0.0], vec![2.0, 4.0, 6.0]],
+            tangents: Vec::new(),
             step: false,
         };
         assert_eq!(sample_keys(&keys, 0.5, false), vec![1.0, 2.0, 3.0]);

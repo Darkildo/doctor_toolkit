@@ -1,7 +1,6 @@
 //! `collision-export` and `collision-build`: Havok collision (`hkx`).
 
 use std::fs;
-use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -16,14 +15,6 @@ use doctor_toolkit::resource::hkx::physics::Physics;
 use doctor_toolkit::resource::hkx::{Packfile, TYPE_HKX};
 
 use crate::workspace_cmd::{self, EditMode};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Clone, Copy, ValueEnum)]
 pub enum MeshFormat {

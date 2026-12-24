@@ -25,6 +25,7 @@ mod compiler;
 mod decompiler;
 mod lexer;
 pub mod opcodes;
+mod pattern;
 pub mod vm;
 
 use std::fmt;

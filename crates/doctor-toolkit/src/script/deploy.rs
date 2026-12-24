@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use crate::container::ustream::StreamLayout;
 use crate::create;
 use crate::game::{GameInstance, ResourceIndex};
+use crate::identity;
 use crate::level::{self, Location, TYPE_SIMGROUP};
 use crate::resource::lua::{Chunk, TYPE_LUA};
 use crate::resource::simgroup::{Guid, SimGroup, Value};
@@ -317,7 +318,8 @@ pub fn deploy(
         ),
         None => {
             let mut used = ws.used_ids(index);
-            let id = used.allocate(&format!("script:{stream_name}:{chunk_name}"));
+            let seed = format!("script:{stream_name}:{chunk_name}");
+            let id = used.allocate(&identity::seed(ws, &seed));
             let defaults = create::type_defaults(TYPE_LUA);
             let header = crate::container::ustream::ResourceHeader {
                 mem_policy: defaults.mem_policy,
@@ -344,7 +346,7 @@ pub fn deploy(
         Some(&o) => o,
         None => {
             let seed = format!("{stream_name}/script/{chunk_name}");
-            let new = level::edit::new_guid(&group, &seed, &|_| false);
+            let new = level::edit::new_guid(ws, &group, &seed, &|_| false);
             let (at, template, t) = template(game, ws)?;
             if at == group_at {
                 group.duplicate_object(t, new)?
@@ -373,6 +375,7 @@ pub fn deploy(
     let changed = ws
         .change_resources_and_added(game, &label, &edits, &additions, &added)?
         .is_some();
+    identity::keep(ws);
     Ok(Deployment {
         stream: stream_name,
         key,

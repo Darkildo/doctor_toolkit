@@ -74,8 +74,22 @@ fn seen_by_game(root: &Path, redirects: &[Redirect], rel: &str) -> Option<Vec<u8
 
 #[test]
 fn the_game_sees_what_applying_would_write_and_its_folder_stays() {
+    the_game_sees_what_applying_would_write(&links::KINDS);
+}
+
+/// The same where symbolic links cannot be made (Windows without Developer
+/// Mode, A02-05).
+#[test]
+fn hard_links_give_the_game_the_same_files() {
+    the_game_sees_what_applying_would_write(&[LinkKind::Hard]);
+}
+
+fn the_game_sees_what_applying_would_write(kinds: &[LinkKind]) {
     let (dir, game) = fake_game_with_files();
     let root = dir.path();
+    // Files the game writes itself: copied, not linked, and no redirects.
+    fs::write(root.join("imgui.ini"), "[Window]").unwrap();
+    fs::write(root.join("GF2_Hook.txt"), "").unwrap();
     let mut ws = Workspace::for_game(&game, None).unwrap();
     // A replaced resource, an archive entry, a movie and a new stream.
     let level = stream(&game, LEVEL);
@@ -115,11 +129,13 @@ fn the_game_sees_what_applying_would_write_and_its_folder_stays() {
         .unwrap();
 
     let cache = tempfile::tempdir().unwrap();
-    let overlay = Overlay::build(
+    let overlay = Overlay::build_linked(
         &game,
         Some(&Source::Workspace(Workspace::default_dir(root))),
         Some("-stream gf2 level\r\n"),
         &cache.path().join("overlay"),
+        Streams::Rebuilt,
+        kinds,
     )
     .unwrap();
     // Nothing in the game folder changed, the toolkit's folder neither.
@@ -141,17 +157,22 @@ fn the_game_sees_what_applying_would_write_and_its_folder_stays() {
     ] {
         assert!(froms.contains(&wanted), "{wanted} in {froms:?}");
     }
-    assert!(
-        !froms.contains(&"gf2/text/abcd.str"),
-        "unchanged: {froms:?}"
-    );
+    for unchanged in ["gf2/text/abcd.str", "imgui.ini", "gf2_hook.txt"] {
+        assert!(!froms.contains(&unchanged), "{unchanged} in {froms:?}");
+    }
     // The archives one number up are the game's own files.
     let shifted = overlay
         .redirects()
         .iter()
         .find(|r| r.from == "godfath1.viv")
         .unwrap();
-    assert_eq!(shifted.to, "GODFATH0.viv");
+    if cfg!(unix) && kinds[0] == LinkKind::Symbolic {
+        assert_eq!(shifted.to, "GODFATH0.viv");
+    }
+    assert!(links::same_file(
+        &host_path(root, &shifted.to),
+        &root.join("GODFATH0.viv")
+    ));
     // The game sees, file by file, what the old way wrote.
     for (rel, data) in everything(written.path()) {
         if rel.starts_with("_doctor_toolkit") {
@@ -332,6 +353,15 @@ fn resources_of(data: &[u8]) -> Vec<(crate::container::ustream::ResourceHeader, 
 /// stream is made.
 #[test]
 fn patched_streams_hold_the_resources_applying_would_write() {
+    patched_streams_hold_what_applying_would_write(&links::KINDS);
+}
+
+#[test]
+fn patched_streams_work_with_hard_links() {
+    patched_streams_hold_what_applying_would_write(&[LinkKind::Hard]);
+}
+
+fn patched_streams_hold_what_applying_would_write(kinds: &[LinkKind]) {
     use crate::workspace::tests::{STRINGS, TEXT, sample_table};
     let (dir, game) = fake_game_with_files();
     let root = dir.path();
@@ -404,12 +434,13 @@ fn patched_streams_hold_the_resources_applying_would_write() {
         .unwrap();
 
     let cache = tempfile::tempdir().unwrap();
-    let overlay = Overlay::build_with(
+    let overlay = Overlay::build_linked(
         &game,
         Some(&Source::Workspace(Workspace::default_dir(root))),
         None,
         &cache.path().join("overlay"),
         Streams::Patched,
+        kinds,
     )
     .unwrap();
     assert_eq!(everything(root), before);
@@ -468,16 +499,11 @@ fn patched_streams_hold_the_resources_applying_would_write() {
             .join("game")
             .join(crate::game::BACKUP_DIR)
             .join(&r.from);
-        if cfg!(unix) {
-            assert!(
-                fs::symlink_metadata(&backup)
-                    .unwrap()
-                    .file_type()
-                    .is_symlink(),
-                "{}",
-                backup.display()
-            );
-        }
+        assert!(
+            links::same_file(&backup, &root.join(&r.from)),
+            "{}",
+            backup.display()
+        );
     }
     // The configuration of the module carries both lists.
     let mut config = doctor_toolkit_live::config::Config::default();
@@ -787,8 +813,10 @@ fn a_project_is_staged_on_top_of_the_mods_written_into_the_game() {
         let payloads = everything_below(&staged_mod.join("payloads"));
         assert_eq!(payloads.len(), 2, "{payloads:?}");
         for payload in payloads {
-            let link = fs::read_link(&payload).unwrap();
-            assert!(link.starts_with(&ws_dir), "{}", link.display());
+            let of_the_workspace = everything_below(&ws_dir)
+                .iter()
+                .any(|file| links::same_file(file, &payload));
+            assert!(of_the_workspace, "{}", payload.display());
         }
         // Nothing of the game changed, the mod manager's files neither.
         assert!(
@@ -898,12 +926,13 @@ fn the_staged_mods_and_a_project_are_folded() {
     let index = overlay
         .dir()
         .join("game/_doctor_toolkit/mods/.folded/index.json");
-    assert!(
-        fs::symlink_metadata(&index)
-            .unwrap()
-            .file_type()
-            .is_symlink()
-    );
+    if cfg!(unix) {
+        assert!(index.is_symlink());
+    }
+    assert!(links::same_contents(
+        &index,
+        &root.join("_doctor_toolkit/mods/.folded/index.json")
+    ));
     overlay.remove().unwrap();
     assert!(everything(root) == written);
 
@@ -1061,4 +1090,25 @@ fn the_installed_state_of_a_project_is_replaced_for_the_launch() {
     .to_string();
     assert!(error.contains("changed by open-mod-manager"), "{error}");
     drop(held);
+}
+
+/// Neither kind of link: the error names the file and what to do.
+#[test]
+fn a_file_that_cannot_be_linked_is_named() {
+    let (_dir, game) = fake_game_with_files();
+    let cache = tempfile::tempdir().unwrap();
+    let error = Overlay::build_linked(
+        &game,
+        None,
+        None,
+        &cache.path().join("o"),
+        Streams::Rebuilt,
+        &[],
+    )
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("written into the game instead"),
+        "{error}"
+    );
+    assert!(!cache.path().join("o").exists(), "nothing is left behind");
 }

@@ -1,9 +1,9 @@
 //! The wgpu side: pipelines, uploaded meshes and textures, offscreen viewports
 //! and the id pass used for picking.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::num::NonZeroU64;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 use eframe::egui_wgpu;
@@ -27,7 +27,8 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const PICK_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg32Uint;
 /// Winding of front faces in the game data (Direct3D: clockwise).
 const FRONT_FACE: wgpu::FrontFace = wgpu::FrontFace::Cw;
-/// Meshes kept on the GPU before the least recently drawn ones are dropped.
+/// Meshes no open view claims kept on the GPU before the least recently
+/// drawn ones are dropped.
 const DEFAULT_MESH_BUDGET: usize = 48;
 
 const FLAG_TEXTURES: u32 = 1;
@@ -298,6 +299,8 @@ struct GpuTexture {
     srgb: bool,
     /// Unique per upload: materials made with this texture name it.
     serial: u64,
+    /// The frame it was uploaded before.
+    uploaded: u64,
 }
 
 /// The bind group of a material, shared by every part with the same
@@ -342,6 +345,30 @@ struct GpuMesh {
     /// The parts' material slots in the part table of the game look:
     /// offset and count.
     table: Option<(u32, usize)>,
+}
+
+/// The meshes an open view shows. All views draw with one renderer, and most
+/// of them draw only when something changes: a mesh that was not drawn for
+/// long may still be on the screen. So the renderer never drops a claimed
+/// mesh or its textures, whatever the other views load; dropping the claim
+/// (closing the view) or changing it gives the meshes back to the budget.
+#[derive(Debug, Default)]
+pub struct MeshClaim(Arc<Mutex<HashSet<MeshKey>>>);
+
+impl MeshClaim {
+    fn keys(&self) -> std::sync::MutexGuard<'_, HashSet<MeshKey>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Claims these meshes instead of the ones before.
+    pub fn set(&self, keys: impl IntoIterator<Item = MeshKey>) {
+        *self.keys() = keys.into_iter().collect();
+    }
+
+    /// Claims these meshes too.
+    pub fn add(&self, keys: impl IntoIterator<Item = MeshKey>) {
+        self.keys().extend(keys);
+    }
 }
 
 /// Offscreen targets of one on-screen view.
@@ -643,6 +670,7 @@ pub struct SceneRenderer {
     lines: Option<(wgpu::Buffer, u64)>,
     frame: u64,
     mesh_budget: usize,
+    claims: Vec<Weak<Mutex<HashSet<MeshKey>>>>,
     timer: Option<GpuTimer>,
     pub stats: RenderStats,
 }
@@ -1125,6 +1153,7 @@ impl SceneRenderer {
             lines: None,
             frame: 0,
             mesh_budget: DEFAULT_MESH_BUDGET,
+            claims: Vec::new(),
             timer,
             stats: RenderStats::default(),
         }
@@ -1146,19 +1175,25 @@ impl SceneRenderer {
         &self.context
     }
 
-    /// Keeps up to `budget` meshes on the GPU (at least the ones drawn last).
+    /// Keeps up to `budget` meshes on the GPU besides the claimed ones
+    /// ([`MeshClaim`]): for a renderer of its own (previews, the benchmark).
+    /// The views of the editor claim what they show instead.
     pub fn set_mesh_budget(&mut self, budget: usize) {
         self.mesh_budget = budget.max(1);
     }
 
-    /// Meshes kept on the GPU (see [`Self::set_mesh_budget`]).
-    /// Meshes on the GPU now.
-    pub fn mesh_count(&self) -> usize {
-        self.meshes.len()
+    /// A claim for the meshes of a view, empty at first.
+    pub fn claim(&mut self) -> MeshClaim {
+        let claim = MeshClaim::default();
+        self.claims.retain(|c| c.strong_count() > 0);
+        self.claims.push(Arc::downgrade(&claim.0));
+        claim
     }
 
-    pub fn mesh_budget(&self) -> usize {
-        self.mesh_budget
+    /// Meshes on the GPU now.
+    #[cfg(test)]
+    pub fn mesh_count(&self) -> usize {
+        self.meshes.len()
     }
 
     pub fn has_texture(&self, key: TextureKey) -> bool {
@@ -1245,6 +1280,7 @@ impl SceneRenderer {
                 bytes,
                 srgb: data.srgb,
                 serial: self.next_texture,
+                uploaded: self.frame,
             },
         );
     }
@@ -1560,30 +1596,56 @@ impl SceneRenderer {
         bind
     }
 
-    /// Drops the least recently drawn meshes over the budget and textures no
-    /// remaining mesh uses.
+    /// Drops meshes when there are more than the budget and the claims allow.
     fn evict(&mut self) {
-        if self.meshes.len() <= self.mesh_budget {
+        let claimed: usize = self
+            .claims
+            .iter()
+            .filter_map(Weak::upgrade)
+            .map(|c| MeshClaim(c).keys().len())
+            .sum();
+        if self.meshes.len() > self.mesh_budget + claimed {
+            self.trim();
+        }
+    }
+
+    /// Drops the least recently drawn of the meshes nobody claims until they
+    /// fit the budget, and the textures no remaining mesh uses. A view calls
+    /// it when it stops showing many meshes.
+    pub fn trim(&mut self) {
+        self.claims.retain(|c| c.strong_count() > 0);
+        let mut claimed: HashSet<MeshKey> = HashSet::new();
+        for claim in self.claims.iter().filter_map(Weak::upgrade) {
+            claimed.extend(MeshClaim(claim).keys().iter());
+        }
+        let mut order: Vec<(u64, MeshKey)> = self
+            .meshes
+            .iter()
+            .filter(|(k, _)| !claimed.contains(k))
+            .map(|(k, m)| (m.last_used, *k))
+            .collect();
+        if order.len() <= self.mesh_budget {
             return;
         }
-        let mut order: Vec<(u64, MeshKey)> =
-            self.meshes.iter().map(|(k, m)| (m.last_used, *k)).collect();
-        order.sort();
-        let excess = self.meshes.len() - self.mesh_budget;
+        order.sort_unstable();
+        let excess = order.len() - self.mesh_budget;
         for (_, key) in order.into_iter().take(excess) {
             if let Some(mesh) = self.meshes.remove(&key) {
                 self.drop_mesh(mesh);
             }
         }
         self.forget_materials();
-        let used: std::collections::HashSet<TextureKey> = self
+        let used: HashSet<TextureKey> = self
             .meshes
             .values()
             .flat_map(|m| m.data.parts.iter().flat_map(|p| p.material.textures()))
             .collect();
         let game = &mut self.game;
-        self.textures.retain(|key, _| {
-            let keep = used.contains(key);
+        let frame = self.frame;
+        self.textures.retain(|key, texture| {
+            // Textures come before the meshes that use them: those uploaded
+            // since the last picture may be waiting for theirs.
+            let keep = used.contains(key) || texture.uploaded == frame;
             if !keep && let Some(game) = game.as_mut() {
                 game.bindless.remove_texture(*key);
             }
@@ -3085,5 +3147,124 @@ mod tests {
         };
         renderer.upload_mesh(40, Arc::new(cubes(2, &[red, green])));
         assert_eq!(renderer.material_count(), 2);
+    }
+
+    fn solid(color: [u8; 3]) -> TextureData {
+        TextureData {
+            name: "solid".into(),
+            width: 1,
+            height: 1,
+            srgb: false,
+            mips: vec![vec![color[0], color[1], color[2], 255]],
+        }
+    }
+
+    /// A cube with this texture.
+    fn textured(texture: TextureKey) -> Arc<MeshData> {
+        let mut mesh = cube();
+        for v in &mut mesh.vertices {
+            v.color = [255; 4];
+        }
+        for part in &mut mesh.parts {
+            part.material = MaterialData {
+                texture: Some(texture),
+                color: [1.0; 4],
+                ..part.material.clone()
+            };
+        }
+        Arc::new(mesh)
+    }
+
+    /// The colour in the middle of a picture of one mesh.
+    fn centre(renderer: &mut SceneRenderer, key: MeshKey) -> [u8; 3] {
+        let mut camera = OrbitCamera::framing(&cube().bounds());
+        (camera.yaw, camera.pitch) = (0.3, 0.5);
+        let view = camera.view(64.0 / 48.0);
+        let mut viewport = Viewport::new();
+        let mut scene = Scene::single(key);
+        scene.options.background = [0.0, 0.0, 0.0, 1.0];
+        renderer.render(&mut viewport, [64, 48], &scene, &view);
+        let (w, _, p) = renderer.read_pixels(&viewport).unwrap();
+        let at = (24 * w as usize + 32) * 4;
+        [p[at], p[at + 1], p[at + 2]]
+    }
+
+    /// A batch of a level (its textures first, then its meshes) in a
+    /// renderer that is full.
+    #[test]
+    fn a_batch_over_the_budget_keeps_its_textures() {
+        let Some(context) = GpuContext::headless() else {
+            eprintln!("no wgpu adapter; GPU test skipped");
+            return;
+        };
+        let mut renderer = SceneRenderer::new(context);
+        renderer.set_mesh_budget(8);
+        for key in 100..108 {
+            renderer.upload_texture(key, &solid([0, 255, 0]));
+            renderer.upload_mesh(key, textured(key));
+        }
+        for key in 200..206 {
+            renderer.upload_texture(key, &solid([255, 0, 0]));
+        }
+        for key in 200..206 {
+            renderer.upload_mesh(key, textured(key));
+        }
+        assert_eq!(renderer.mesh_count(), 8);
+        for key in 200..206 {
+            let [r, g, b] = centre(&mut renderer, key);
+            assert!(r > 100 && g < 20 && b < 20, "{key}: {r} {g} {b}");
+        }
+        // The textures of the meshes that went are gone too.
+        for key in 300..310 {
+            renderer.upload_mesh(key, textured(key));
+        }
+        assert!(!renderer.has_texture(100) && !renderer.has_texture(200));
+    }
+
+    /// Two levels and a character are open: none loses a mesh or a texture
+    /// to the others, and a closed one gives its room back.
+    #[test]
+    fn claimed_meshes_stay_whatever_other_views_load() {
+        let Some(context) = GpuContext::headless() else {
+            eprintln!("no wgpu adapter; GPU test skipped");
+            return;
+        };
+        let mut renderer = SceneRenderer::new(context);
+        renderer.set_mesh_budget(4);
+        let mut load = |keys: std::ops::Range<u64>| {
+            let claim = renderer.claim();
+            claim.set(keys.clone());
+            for key in keys.clone() {
+                renderer.upload_texture(key, &solid([255, 0, 0]));
+                renderer.upload_mesh(key, textured(key));
+            }
+            // Drawn once; the other views are drawn after it.
+            centre(&mut renderer, keys.start);
+            claim
+        };
+        let first = load(0..40);
+        let second = load(100..130);
+        let character = load(200..212);
+        let whole = |r: &mut SceneRenderer, keys: std::ops::Range<u64>| {
+            keys.into_iter().all(|k| r.has_mesh(k) && r.has_texture(k))
+        };
+        assert!(whole(&mut renderer, 0..40));
+        assert!(whole(&mut renderer, 100..130));
+        assert!(whole(&mut renderer, 200..212));
+        assert_eq!(centre(&mut renderer, 39), centre(&mut renderer, 0));
+        // The first level loads other zones.
+        first.set(300..310);
+        renderer.trim();
+        assert_eq!(renderer.mesh_count(), 30 + 12 + 4);
+        for key in 300..310 {
+            renderer.upload_texture(key, &solid([255, 0, 0]));
+            renderer.upload_mesh(key, textured(key));
+        }
+        assert!(whole(&mut renderer, 300..310) && whole(&mut renderer, 100..130));
+        drop((first, second));
+        renderer.trim();
+        assert_eq!(renderer.mesh_count(), 12 + 4);
+        assert!(whole(&mut renderer, 200..212));
+        drop(character);
     }
 }

@@ -906,7 +906,7 @@ fn model_import_records_replacements_and_new_sets_on_copies() {
     recoloured.materials[material].base_color = Some(import::GltfImage {
         name: "red".into(),
         mime_type: "image/png".into(),
-        bytes: png,
+        bytes: png.into(),
     });
     let plan = model::plan(
         &game,
@@ -1130,7 +1130,9 @@ fn model_imported_again_keeps_its_material_and_textures() {
         model.materials[material].base_color = Some(import::GltfImage {
             name: "colour".into(),
             mime_type: "image/png".into(),
-            bytes: doctor_toolkit::resource::pixels::encode_png(64, 64, &pixels).unwrap(),
+            bytes: doctor_toolkit::resource::pixels::encode_png(64, 64, &pixels)
+                .unwrap()
+                .into(),
         });
         model
     };
@@ -3254,6 +3256,19 @@ fn every_apx_takes_texture_and_movie_replacements() {
     assert!(replaced >= 400, "{replaced}");
 }
 
+/// The checks of a dialogue find nothing wrong in the dialogues of the game.
+#[test]
+fn dialogues_of_the_game_have_no_problems() {
+    let count = check_every("dlg", |data| {
+        let d = doctor_toolkit::resource::dlg::Dialogue::parse(data).map_err(|e| e.to_string())?;
+        match d.problems().first() {
+            Some(p) => Err(p.clone()),
+            None => Ok(()),
+        }
+    });
+    eprintln!("{count} dialogue(s) checked");
+}
+
 #[test]
 fn exported_logic_json_imports_back_without_changes() {
     use doctor_toolkit::resource::logic::{self, TYPE_SIMGROUP};
@@ -3272,6 +3287,9 @@ fn exported_logic_json_imports_back_without_changes() {
             if !imported.changes.is_empty() || imported.data != data {
                 return Err(format!("unchanged JSON changed {:?}", imported.changes));
             }
+            if !imported.ignored.is_empty() {
+                return Err(format!("unchanged JSON left out {:?}", imported.ignored));
+            }
             // Moving the first placed object through JSON changes exactly that.
             if type_id == TYPE_SIMGROUP {
                 let mut doc = doc;
@@ -3285,8 +3303,8 @@ fn exported_logic_json_imports_back_without_changes() {
                 };
                 object["position"][1] = 12345.5.into();
                 let imported = apply_json(type_id, data, &doc).map_err(|e| e.to_string())?;
-                if imported.changes.len() != 1 {
-                    return Err(format!("moving changed {:?}", imported.changes));
+                if imported.changes.len() != 1 || !imported.ignored.is_empty() {
+                    return Err(format!("moving changed {imported:?}"));
                 }
                 moved.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             }
@@ -4513,6 +4531,118 @@ fn encoder_round_trips_game_sounds() {
     );
     assert!(median(&s.snr) > 25.0);
     assert!(median(&s.second) > median(&s.psnr));
+}
+
+/// The looped streams of the game: every one decodes to the length its header
+/// says, those with a part before the loop too (seven files keep it apart), and
+/// a new file of that kind keeps it apart the same way. A stereo
+/// recording in the place of a song of four or six channels is heard in every
+/// pair.
+#[test]
+fn looped_and_many_channel_streams_are_read_and_written_whole() {
+    use doctor_toolkit::container::big::{BigArchive, find_archives};
+    use doctor_toolkit::resource::audio::Sample;
+    use doctor_toolkit::resource::audio_encode::{SampleSpec, build_snu, encode_snu_like};
+    use doctor_toolkit::resource::video::input::Pcm;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let Some(dir) = game_dir() else { return };
+    let failures = Failures::default();
+    let (looped, intro, wide) = (
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+    );
+    let check = |data: &[u8]| -> Result<(), String> {
+        let sample = Sample::parse_snu(data).map_err(|e| e.to_string())?;
+        let h = sample.header;
+        let channels = usize::from(h.channels);
+        if channels > 2 && wide.fetch_add(1, Ordering::Relaxed) % 50 == 0 {
+            // A tone on the left only.
+            let samples = (0..8000)
+                .flat_map(|i| [((f64::from(i) * 0.05).sin() * 9000.0) as i16, 0])
+                .collect();
+            let pcm = Pcm {
+                channels: 2,
+                sample_rate: h.sample_rate,
+                samples,
+            };
+            let new = encode_snu_like(&pcm, data).map_err(|e| e.to_string())?;
+            let heard = Sample::parse_snu(&new)
+                .and_then(|s| s.decode())
+                .map_err(|e| e.to_string())?;
+            for c in 0..channels {
+                let peak = heard.iter().skip(c).step_by(channels).max();
+                if peak.is_some_and(|&p| p > 8000) != (c % 2 == 0) {
+                    return Err(format!("channel {c} of {channels}: peak {peak:?}"));
+                }
+            }
+        }
+        let Some(start) = h.loop_start else {
+            return Ok(());
+        };
+        looped.fetch_add(1, Ordering::Relaxed);
+        let pcm = sample.decode().map_err(|e| e.to_string())?;
+        if pcm.len() != h.sample_count as usize * channels {
+            return Err(format!("{} of {} samples", pcm.len(), h.sample_count));
+        }
+        if start == 0 {
+            return Ok(());
+        }
+        intro.fetch_add(1, Ordering::Relaxed);
+        // The introduction and a little of the loop, written again.
+        let short = Pcm {
+            channels: u16::from(h.channels),
+            sample_rate: h.sample_rate,
+            samples: pcm[..(start as usize + 1000) * channels].to_vec(),
+        };
+        let new =
+            build_snu(&short, &SampleSpec::like(&h), Some(data)).map_err(|e| e.to_string())?;
+        // The frames of the introduction and 8 bytes for each of its blocks,
+        // up to a multiple of 64. The number of blocks differs: the game
+        // mixes blocks of 13 and 14 frames, the toolkit fills them.
+        let word = |d: &[u8], at: usize| u32::from_be_bytes(d[at..at + 4].try_into().unwrap());
+        for (whose, d) in [("the game's", data), ("the new", &new[..])] {
+            let first = u32::from_le_bytes(d[8..12].try_into().unwrap()) as usize;
+            let (mut at, mut blocks) = (first, 1);
+            while word(d, at) >> 24 != 0x80 {
+                at += (word(d, at) & 0xFF_FFFF) as usize;
+                blocks += 1;
+            }
+            let end = at + (word(d, at) & 0xFF_FFFF) as usize - first;
+            let frames = (start as usize).div_ceil(128) * 76 * channels;
+            let expected = (frames + 8 * blocks).next_multiple_of(64);
+            let offset = word(d, 0x1C) as usize;
+            if word(d, 0x18) != start || offset != expected || offset != end {
+                return Err(format!(
+                    "{whose} loop offset {offset}, {expected} by its blocks, which end at {end}"
+                ));
+            }
+        }
+        let again = Sample::parse_snu(&new)
+            .and_then(|s| s.decode())
+            .map_err(|e| e.to_string())?;
+        if again.len() != short.samples.len() {
+            return Err("the new file is shorter".into());
+        }
+        Ok(())
+    };
+    for path in find_archives(&dir).unwrap() {
+        let archive = BigArchive::open(&path).unwrap();
+        archive.entries.par_iter().for_each(|entry| {
+            // Speech neither loops nor has more than one channel.
+            if entry.size < 100_000 || !entry.name.ends_with(".snu") {
+                return;
+            }
+            let data = archive.read(entry).unwrap();
+            if let Err(e) = check(&data) {
+                failures.push(format!("{}: {e}", entry.name));
+            }
+        });
+    }
+    failures.assert_empty();
+    assert_eq!((looped.into_inner(), intro.into_inner()), (40, 7));
+    assert!(wide.into_inner() > 400);
 }
 
 /// EA-XAS encoder on audio that never was EA-XAS: the soundtracks of the
@@ -8054,7 +8184,7 @@ fn model_import_replaces_every_copy_of_a_mesh() {
     gltf.materials[material].base_color = Some(import::GltfImage {
         name: "red".into(),
         mime_type: "image/png".into(),
-        bytes: png,
+        bytes: png.into(),
     });
 
     // Only this stream: nothing for the copy.

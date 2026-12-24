@@ -8,7 +8,7 @@
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::resource::video::input::{Pcm, y4m_header};
@@ -180,7 +180,7 @@ fn start_ffmpeg(
     out: &Path,
     wav: Option<&Path>,
 ) -> Result<Child> {
-    let mut command = Command::new(ffmpeg);
+    let mut command = crate::resource::video::import::ffmpeg_command(ffmpeg);
     command
         .args(["-hide_banner", "-loglevel", "error", "-y"])
         .args(["-f", "rawvideo", "-pix_fmt", "rgba"])

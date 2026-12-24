@@ -19,8 +19,17 @@
  *
  *  - The table DoctorApi only grows: new functions go to its end and
  *    api->size grows. A mod that wants a function added later checks size.
+ *  - A structure whose first field is size grows the same way; whoever reads
+ *    it takes the fields size covers. The platform accepts the structures of
+ *    mods built with any earlier header of this version.
  *  - DOCTOR_ABI_VERSION changes only when something existing changes; a mod
- *    must refuse a platform of another version.
+ *    must refuse a platform of another version. A mod with DOCTOR_EXPORT_ABI
+ *    in one of its files is refused by the platform itself, by name.
+ *  - The bus delivers a message at once. When a callback of an object sends a
+ *    message the object listens to itself, directly or through other
+ *    objects, message() is called again with the same data before send()
+ *    returns: read the data again after a send, and finish with it before
+ *    one. The same goes for listeners and filters.
  *  - Unless said otherwise, call the functions on the main thread of the
  *    game: from doctor_mod_init and from the callbacks the platform makes.
  */
@@ -102,7 +111,8 @@ typedef struct DoctorClass {
     void (*attribute)(DoctorObject *object, void *data, const DoctorAttr *attr);
     /* every attribute has been given */
     void (*loaded)(DoctorObject *object, void *data);
-    /* a message the object listens to */
+    /* a message the object listens to; may be called again from inside a
+     * send this object makes */
     void (*message)(DoctorObject *object, void *data, uint32_t msg, uint32_t word);
     /* the object is being destroyed; its subscriptions end after the call */
     void (*destroy)(DoctorObject *object, void *data);
@@ -150,7 +160,8 @@ typedef struct DoctorPad {
 
 /* The real state of the devices at the game's last poll (stage 117). */
 typedef struct DoctorInput {
-    uint32_t size;          /* sizeof(DoctorInput), set by the mod */
+    uint32_t size;          /* sizeof(DoctorInput), set by the mod;
+                               input_read puts here the bytes it filled */
     uint32_t serial;        /* changes when a device was read */
     uint8_t keys[256];      /* DIK_* scan codes, bit 7 pressed */
     int32_t mouse_dx;
@@ -211,7 +222,9 @@ typedef struct DoctorApi {
     int (*send_later)(uint32_t msg, float seconds, DoctorObject *about);
     /* The object a data word points to, or NULL. */
     DoctorObject *(*data_object)(uint32_t word);
-    /* Subscribes a function; an identifier above 0 or an error. */
+    /* Subscribes a function; an identifier above 0 or an error. At most 4096
+     * at a time for all mods; after unsubscribe the place is free again and
+     * the identifier is not used for another subscription soon. */
     int (*subscribe)(uint32_t msg, uint32_t priority, DoctorMessageFn listener, void *user);
     int (*unsubscribe)(int id);
     /* Adds a filter of sends to all listeners. */
@@ -256,12 +269,20 @@ typedef struct DoctorApi {
     /* Stage 116. Draws over the frame after the interface and the
      * post-effects, before Present, lower order first; shown at once. */
     int (*overlay_listen)(DoctorOverlayFn listener, void *user, int32_t order);
-    /* Shows (1) or hides (0); with none shown the frame is left alone. */
+    /* Shows (1) or hides (0); with none shown the frame is left alone.
+     * DOCTOR_ERR_ENGINE when the platform cannot draw now (the device
+     * refuses): the listener gets its frames once it can; do not take the
+     * input for a menu the player does not see. */
     int (*overlay_show)(int id, uint32_t on);
+    /* Ends the subscription after the call that may be running on the other
+     * thread has returned: what user points to can be freed then.
+     * DOCTOR_ERR_STATE when that call does not end within a second - the mod
+     * holds a lock its listener waits for; do not free anything then. */
     int (*overlay_unlisten)(int id);
 
     /* Stage 117. The real state of the devices at the last poll; any
-     * thread. */
+     * thread. While the game does not read a device (its window is in the
+     * background) nothing is pressed on it. */
     int (*input_read)(DoctorInput *out);
     /* Closes (1) or opens (0) the game's input; returns the captures held.
      * After the last one, what was held stays hidden until released. */
@@ -273,9 +294,20 @@ typedef struct DoctorApi {
 
 /* The entry of a mod. */
 #ifdef _WIN32
-__declspec(dllexport)
+#define DOCTOR_EXPORT __declspec(dllexport)
+#else
+#define DOCTOR_EXPORT
 #endif
+DOCTOR_EXPORT
 int doctor_mod_init(const DoctorApi *api);
+
+/* Optional: which version of this interface the mod is built with. The
+ * platform does not call doctor_mod_init of a mod of another version. Put
+ * DOCTOR_EXPORT_ABI once into one file of the mod. */
+DOCTOR_EXPORT
+uint32_t doctor_mod_abi(void);
+#define DOCTOR_EXPORT_ABI \
+    uint32_t doctor_mod_abi(void) { return DOCTOR_ABI_VERSION; }
 
 /* sdbm(lower(name)), for constants computed by the mod itself. */
 static inline uint32_t doctor_hash(const char *name) {

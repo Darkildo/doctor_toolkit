@@ -209,6 +209,56 @@ pub fn downsample(width: usize, height: usize, rgba: &[u8]) -> (usize, usize, Ve
     (w, h, out)
 }
 
+/// Scales an RGBA image: each pixel is the average of the source pixels it
+/// covers when shrinking, linear between them when growing.
+pub fn resize(width: usize, height: usize, rgba: &[u8], w: usize, h: usize) -> Vec<u8> {
+    // Per target pixel: the first source pixel and the weights from it on.
+    let weights = |from: usize, to: usize| -> Vec<(usize, Vec<f32>)> {
+        let step = from as f32 / to as f32;
+        let reach = step.max(1.0);
+        (0..to)
+            .map(|i| {
+                let center = (i as f32 + 0.5) * step - 0.5;
+                let first = (center - reach).ceil().max(0.0) as usize;
+                let last = ((center + reach).floor() as usize).min(from - 1);
+                let list: Vec<f32> = (first..=last)
+                    .map(|k| (1.0 - (k as f32 - center).abs() / reach).max(0.0))
+                    .collect();
+                let sum: f32 = list.iter().sum();
+                if sum > 0.0 {
+                    (first, list.into_iter().map(|v| v / sum).collect())
+                } else {
+                    ((center.round().max(0.0) as usize).min(from - 1), vec![1.0])
+                }
+            })
+            .collect()
+    };
+    let (columns, rows) = (weights(width, w), weights(height, h));
+    let mut across = vec![0f32; w * height * 4];
+    for y in 0..height {
+        for (x, (first, list)) in columns.iter().enumerate() {
+            for (k, weight) in list.iter().enumerate() {
+                for c in 0..4 {
+                    across[(y * w + x) * 4 + c] +=
+                        weight * f32::from(rgba[(y * width + first + k) * 4 + c]);
+                }
+            }
+        }
+    }
+    let mut out = vec![0u8; w * h * 4];
+    for (y, (first, list)) in rows.iter().enumerate() {
+        for i in 0..w * 4 {
+            let sum: f32 = list
+                .iter()
+                .enumerate()
+                .map(|(k, weight)| weight * across[(first + k) * w * 4 + i])
+                .sum();
+            out[y * w * 4 + i] = sum.round().clamp(0.0, 255.0) as u8;
+        }
+    }
+    out
+}
+
 /// Largest width or height of an imported PNG image. Textures of the game are
 /// at most 2048 pixels wide; the limit keeps a forged header from making the
 /// decoder allocate gigabytes.

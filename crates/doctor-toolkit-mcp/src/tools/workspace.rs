@@ -293,6 +293,7 @@ pub fn project_status(kit: &Toolkit, p: ProjectStatusParams) -> ToolResult<Outpu
             "built": status.count(&EntryState::Built),
             "modified": status.count(&EntryState::Modified),
             "out_of_sync": status.count(&EntryState::OutOfSync),
+            "conflict": status.count(&EntryState::Conflict),
             "removed": status.count(&EntryState::Removed),
             "to_build": status.to_build(),
         },

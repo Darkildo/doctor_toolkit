@@ -252,9 +252,12 @@ impl Dialogue {
             });
         }
 
-        let mut groups = Vec::with_capacity(group_count);
+        let mut groups = Vec::new();
         if let Some(at) = groups_at {
+            // The count comes from the file: the table must be there before
+            // memory is taken for it.
             io::slice(data, at, group_count.saturating_mul(8))?;
+            groups.reserve(group_count);
             for k in 0..group_count {
                 let e = at + 8 * k;
                 let values_at = rel(e, u(e)?);
@@ -512,6 +515,70 @@ impl Dialogue {
             return Err(Error::InvalidArgument("a name contains NUL".into()));
         }
         Ok(())
+    }
+
+    /// What the file can hold and the game has no use for (or no answer to):
+    /// lines whose speaker or listener has an animation group the dialogue
+    /// does not have, and loops the player cannot leave. The group before the
+    /// line ([`LINE_ANIM_LEAD`]) is not checked: dialogues of the game name
+    /// groups past their last one there.
+    pub fn problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        let groups = self.groups.len() as u32;
+        for (i, node) in self.nodes.iter().enumerate() {
+            if node.kind != KIND_LINE {
+                continue;
+            }
+            for (at, what) in [
+                (LINE_ANIM_SPEAKER, "speaker"),
+                (LINE_ANIM_LISTENER, "listener"),
+            ] {
+                if let Some(g) = node.word(at)
+                    && g != NONE
+                    && g >= groups
+                {
+                    out.push(format!(
+                        "line node {i}: the {what} animation group is {g}, the dialogue has {groups}"
+                    ));
+                }
+            }
+        }
+        for node in self.endless() {
+            out.push(format!(
+                "node {node} leads back to itself with no choice, condition or end on the way: \
+                 the conversation never ends"
+            ));
+        }
+        out
+    }
+
+    /// The first node of every loop that has only one way through: a chain
+    /// of nodes with a single branch that comes back to itself.
+    fn endless(&self) -> Vec<usize> {
+        let next = |i: usize| -> Option<usize> {
+            let node = self.nodes.get(i)?;
+            if node.kind == KIND_CHOICE {
+                return None;
+            }
+            let mut ways = node.children.iter().flatten().copied();
+            let first = ways.next()?;
+            // Several branches to one node are one way.
+            (ways.all(|w| w == first) && node.children.iter().all(Option::is_some)).then_some(first)
+        };
+        // 0: not seen, else the number of the walk that saw the node.
+        let mut seen = vec![0usize; self.nodes.len()];
+        let mut out = Vec::new();
+        for start in 0..self.nodes.len() {
+            let mut at = Some(start);
+            while let Some(i) = at.filter(|&i| i < seen.len() && seen[i] == 0) {
+                seen[i] = start + 1;
+                at = next(i);
+            }
+            if let Some(i) = at.filter(|&i| i < seen.len() && seen[i] == start + 1) {
+                out.push(i);
+            }
+        }
+        out
     }
 
     /// Choice nodes in node order; the label slots of choice `k` are
@@ -898,6 +965,32 @@ mod tests {
         }
         // The game's smallest dialogue has this size.
         assert_eq!(sample().to_bytes().unwrap().len(), 680);
+    }
+
+    /// A04-17: a group count from a broken file ends as an error, not as a
+    /// request for its memory (which aborts the process).
+    #[test]
+    fn a_huge_group_count_is_an_error() {
+        let mut bytes = sample().to_bytes().unwrap();
+        bytes[0x14..0x18].copy_from_slice(&0x7FFF_FFFFu32.to_le_bytes());
+        assert!(Dialogue::parse(&bytes).is_err());
+    }
+
+    /// A04-11.
+    #[test]
+    fn missing_groups_and_endless_loops_are_problems() {
+        assert_eq!(with_choice().problems(), Vec::<String>::new());
+        let mut d = sample();
+        d.nodes[3].payload.as_mut().unwrap()[LINE_ANIM_SPEAKER] = 999;
+        d.nodes[3].children[0] = Some(3);
+        let found = d.problems();
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert!(found[0].contains("animation group is 999"), "{found:?}");
+        assert!(found[1].contains("node 3 leads back"), "{found:?}");
+        // A loop through a choice has a way out.
+        let mut d = with_choice();
+        d.nodes[3].children[0] = Some(6);
+        assert_eq!(d.problems(), Vec::<String>::new());
     }
 
     #[test]

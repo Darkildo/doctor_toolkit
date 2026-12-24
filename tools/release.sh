@@ -7,7 +7,8 @@
 # the Python module as a wheel (when maturin is installed) and the Blender
 # add-on as an extension package, with that wheel inside
 # (dist/doctor_toolkit_blender-<version>-<platform>.zip); the archive has the
-# add-on package too, in blender/.
+# add-on package too, in blender/. When the in-game modules can be built, also
+# the mod of the developer menu, dist/doctor-cheats-<version>.zip.
 #
 # Usage: tools/release.sh [--skip-build]
 #
@@ -132,11 +133,16 @@ if "$root/tools/build-platform-module.sh" "$stage/$name/doctor_platform.asi" >/d
 else
     echo "warning: the platform module was not built (see tools/build-platform-module.sh)" >&2
 fi
-# The developer menu (PLAN-cheats.md), a native mod on that platform; its
-# mod for the mod manager is built from a copy of the game
-# (tools/build-cheats-module.sh OUT.asi GAME MOD.zip), outside this script.
-if "$root/tools/build-cheats-module.sh" "$stage/$name/doctor_cheats.asi" >/dev/null; then
-    echo "developer menu: doctor_cheats.asi"
+# The developer menu (PLAN-cheats.md), a native mod on that platform, and its
+# mod for the mod manager: dist/doctor-cheats-<version of the mod>.zip.
+mkdir -p dist
+menu_version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/doctor-toolkit-cheats-asi/Cargo.toml | head -n1)
+menu="doctor-cheats-$menu_version.zip"
+rm -f -- "dist/$menu" "dist/$menu.sha256"
+if DOCTOR_TOOLKIT="$bin_dir/doctor-toolkit" "$root/tools/build-cheats-module.sh" \
+    "$stage/$name/doctor_cheats.asi" - "$root/dist/$menu" >/dev/null; then
+    (cd dist && sha256sum "$menu" >"$menu.sha256")
+    echo "developer menu: doctor_cheats.asi, dist/$menu"
 else
     echo "warning: the developer menu was not built (see tools/build-cheats-module.sh)" >&2
 fi
@@ -156,7 +162,7 @@ cp docs/viewers.md docs/shell.md docs/model-import.md docs/blender.md docs/exter
     "$stage/$name/docs/"
 
 # The Python module (abi3 wheel) and the Blender add-on with it.
-mkdir -p dist "$stage/$name/blender"
+mkdir -p "$stage/$name/blender"
 wheels=()
 maturin=${MATURIN:-maturin}
 if command -v "$maturin" >/dev/null && [[ ${1:-} != --skip-build ]]; then

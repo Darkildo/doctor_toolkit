@@ -13,7 +13,7 @@
 use super::{HALF_APERTURE_MM, Shot};
 use crate::resource::trinity::{
     CURVE_FRAME_RATE, Command, CurveKey, FixedText, Guid, PositionKey, RotationKey, SeqBlock,
-    SeqMaster, eval_curve, eval_curves, eval_rotations,
+    SeqMaster, eval_curve, eval_curves, eval_positions, eval_rotations,
 };
 use crate::{Error, Result};
 
@@ -353,6 +353,16 @@ pub fn set_actor(
     };
     let local = (t - at).max(0.0);
     let mut edit = KeyEdit::Replaced;
+    // A key of a position and one of a rotation go together: the file holds
+    // as many of one as of the other.
+    let position = position.or_else(|| {
+        let keyed = positions
+            .iter()
+            .any(|k| (k.time - local).abs() < KEY_TOLERANCE);
+        rotation
+            .filter(|_| !keyed)
+            .and_then(|_| eval_positions(positions, local))
+    });
     if let Some(p) = position {
         match positions
             .iter_mut()
@@ -423,6 +433,36 @@ pub fn set_actor(
         );
     }
     Ok(edit)
+}
+
+/// Seconds of `t` past the end of the shot: a key there is never reached.
+pub fn past_end(seq: &SeqMaster, t: f32) -> Option<f32> {
+    let end = seq.block().map(|b| b.duration.max(b.wait_total()))?;
+    (t > end + KEY_TOLERANCE).then_some(t - end)
+}
+
+/// The latest key of the camera and the actors that is past the end of the
+/// shot, in seconds from its start.
+pub fn last_key_past_end(seq: &SeqMaster) -> Option<f32> {
+    let block = seq.block()?;
+    let mut last = f32::NEG_INFINITY;
+    for (c, at) in block.commands.iter().zip(block.times()) {
+        let keys: &mut dyn Iterator<Item = f32> = match c {
+            Command::CameraCurves { curves, .. } => &mut curves.iter().flatten().map(|k| k.time),
+            Command::CameraFov { keys, .. } => &mut keys.iter().map(|k| k.time),
+            Command::ActorTransform {
+                positions,
+                rotations,
+                ..
+            } => &mut positions
+                .iter()
+                .map(|k| k.time)
+                .chain(rotations.iter().map(|k| k.time)),
+            _ => continue,
+        };
+        last = keys.map(|t| at + t).fold(last, f32::max);
+    }
+    past_end(seq, last).map(|_| last)
 }
 
 /// Removes the keys of `target` at `t` (seconds from the start of the
@@ -860,6 +900,47 @@ mod tests {
             delete_key(&mut s, Target::Actor(g), 1.0).is_err(),
             "last key"
         );
+    }
+
+    /// A04-09: a rotation alone, at a time without a key, is written with
+    /// the position the actor has then.
+    #[test]
+    fn a_rotation_key_brings_a_position_key() {
+        let mut s = seq();
+        let g = guid();
+        set_actor(&mut s, g, 1.0, Some([2.0, 0.0, 0.0]), None).unwrap();
+        set_actor(&mut s, g, 2.0, Some([4.0, 0.0, 0.0]), None).unwrap();
+        let q = crate::resource::trinity::euler_quaternion(0.0, 90.0, 0.0);
+        assert_eq!(
+            set_actor(&mut s, g, 1.5, None, Some(q)).unwrap(),
+            KeyEdit::Inserted
+        );
+        let back = SeqMaster::parse(&s.to_bytes().unwrap()).unwrap();
+        let (positions, rotations) = back.blocks[0]
+            .commands
+            .iter()
+            .find_map(|c| match c {
+                Command::ActorTransform {
+                    positions,
+                    rotations,
+                    ..
+                } => Some((positions, rotations)),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!((positions.len(), rotations.len()), (3, 3));
+        assert_eq!(positions[1].position, [3.0, 0.0, 0.0]);
+    }
+
+    /// A04-19.
+    #[test]
+    fn keys_past_the_end_are_found() {
+        let mut s = seq();
+        assert_eq!(last_key_past_end(&s), None);
+        assert_eq!(past_end(&s, 2.0), None);
+        set_camera(&mut s, 99.0, [0.0; 6]).unwrap();
+        assert_eq!(past_end(&s, 99.0), Some(97.0));
+        assert_eq!(last_key_past_end(&s), Some(99.0));
     }
 
     #[test]

@@ -94,7 +94,7 @@ documentation of this tool only.
 
 ## Quick start
 
-1. Download `doctor_toolkit-1.4.1-windows-x86_64.zip` from the
+1. Download `doctor_toolkit-1.4.2-windows-x86_64.zip` from the
    [latest release](https://github.com/Darkildo/doctor_toolkit/releases).
    Releases are built for Windows x86_64 only; on Linux and macOS
    [build from source](#building-from-source) (Linux:
@@ -304,7 +304,7 @@ which puts `dist/doctor_toolkit-<version>-linux-x86_64.tar.gz`, then unpack
 it anywhere and run the programs from that folder:
 
 ```sh
-tar xzf doctor_toolkit-1.4.1-linux-x86_64.tar.gz && cd doctor_toolkit-1.4.1-linux-x86_64
+tar xzf doctor_toolkit-1.4.2-linux-x86_64.tar.gz && cd doctor_toolkit-1.4.2-linux-x86_64
 ./doctor-toolkit-gui "/path/to/The Godfather II"     # the editor
 ./open-mod-manager "/path/to/The Godfather II"       # Open Mod Manager, for players
 ./doctor-toolkit --help                              # the command line
@@ -416,7 +416,7 @@ $T cutscene list "$GAME"                         # the 25 in-engine cut-scenes a
 $T cutscene show "$GAME" gf2/cuba/global/objectives/cp_010_030_mission_1/cp_009/cp_009_hotel_interior_folderstream
 $T subtitle "$GAME" 'audiostreams\b4_xxx_0\d_mob4_xxx_0001cc7.exa.snu' --set en="New line"
 $T video-info "$GAME"                            # every movie: size, frames, audio
-$T video-export load --game "$GAME" -o out --audio --frame 0   # WAV and a PNG frame
+$T video-export en/load --game "$GAME" -o out --audio --frame 0   # WAV and a PNG frame
 $T video-import "$GAME" en/load --video new.y4m --audio new.wav  # replace a movie
 $T sound-import "$GAME" 'gf2/frontend:sbk:6d4bafbd#11' click.wav  # a sound of a bank
 $T sound-import "$GAME" 'audiostreams\e_screen\title_screen_01.exa.snu' theme.wav
@@ -441,7 +441,8 @@ $T script-deploy "$GAME" gf2/globals_global graph.json   # lua resource + LuaAud
 $T logic-export "$GAME" -o logic --type simgroup --stream mp_mall   # level objects as JSON
 $T logic-import "$GAME" logic/gf2/frontend/00046_simgroup_00000000.json   # edited JSON back
 $T save GF2-EN-autosave --chunk variables --game "$GAME"   # look into a save file (read only)
-$T simgroup-set "$GAME" gf2/frontend 46 12 --set RenderingParams.1=0.5 --position 1,2,3
+$T simgroup-set "$GAME" gf2/frontend 46 12 --set RenderingParams.1=0.5   # an attribute of a level object
+$T simgroup-set "$GAME" gf2/cuba/local 714 66 --position 1,2,3   # a place, of an object that has one
 $T simgroup-add "$GAME" gf2/cuba/local 714 TriggerAuto   # a new object of a class, empty attributes
 $T class-schema examples/native-class/classes.toml   # classes of a native mod (DOCTOR_TOOLKIT_CLASSES)
 $T logic-graph "$GAME" mission:killingcastro      # nodes, wires, dangling messages
@@ -696,9 +697,9 @@ doctor-toolkit edit "$GAME" gf2/text/dd7d7050:0
 The editor has the same as an "Open in external editor" bar above textures,
 string tables, logic, scripts and models; the programs are set in
 Preferences → External editors (`{file}` is the file; empty means the
-desktop's program). The Blender add-on is packed by `tools/release.sh` as
-`dist/doctor_toolkit_blender-<version>-linux-x64.zip` with the Python module
-inside: Blender → Preferences → Get Extensions → Install from Disk. Its panel
+desktop's program). The Blender add-on for Windows is a file of the release,
+`doctor_toolkit_blender-<version>-windows-x64.zip`, with the Python module
+inside; `tools/release.sh` packs the same for Linux: Blender → Preferences → Get Extensions → Install from Disk. Its panel
 (sidebar → Doctor Toolkit) imports game models and exports them into the
 workspace; `tools/blender/run-tests.sh` runs the round trip in headless
 Blender. Details: `docs/external-editors.md`, `docs/blender.md` (Russian).
@@ -871,11 +872,19 @@ Release archive: `tools/release.sh` builds `dist/doctor_toolkit-<version>-linux-
 with the `dist` profile (thin LTO, stripped) and checks the dynamic
 dependencies (the C library, and `libasound.so.2` for the editor); with
 `cargo-zigbuild` and `zig` installed it links against glibc 2.31;
-`tools/package.sh` builds the Windows and macOS packages. CI
-(`.github/workflows/`): every change to the code runs fmt, clippy and the
-tests on Linux and the Python bindings (`ci.yml`); the fuzz targets run
-weekly (`fuzz.yml`); a `v*` tag builds the Windows package and the in-game
-modules and puts them on a draft release (`release.yml`).
+`tools/package.sh` builds the Windows and macOS packages, both with the
+Python wheel and the Blender add-on when `maturin` is installed;
+`tools/package-sdk.sh` packs the SDK of native mods. The in-game modules are
+32-bit Windows DLLs outside the workspace: `tools/test-modules.sh` lints them
+and runs their tests (under Wine on Linux). CI (`.github/workflows/`): every
+change to the code runs fmt, clippy and the tests on Linux, the Python
+bindings and the in-game modules, a push to `main` also the tests on Windows
+(`ci.yml`); every `Cargo.lock` is checked by `cargo audit` when it changes
+and weekly (`audit.yml`); the fuzz targets run weekly (`fuzz.yml`), and a
+failure opens an issue with the inputs and what to do with them; a `v*` tag
+runs the checks, builds the Windows package, the wheel, the Blender add-on,
+the in-game modules, the mod of the developer menu and the SDK and puts them
+on a draft release (`release.yml`).
 
 Documentation of the file formats is in `docs/formats/` (Russian).
 

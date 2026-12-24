@@ -65,10 +65,18 @@ K=gf2/miami/local/betsy/high/terrain1:graph:37c8a18f.1c9d14bb.56414843.39315a45
 doctor-toolkit graph-info "$GAME" $K --nodes            # сводка и узлы с рёбрами
 doctor-toolkit graph-export "$GAME" $K -o graph.json    # JSON
 doctor-toolkit graph-import "$GAME" $K graph.json       # обратно (длины и пути пересчитаются)
+doctor-toolkit graph-import "$GAME" $K graph.json --renumber 9:7,8:-   # узлы сменили номера
 doctor-toolkit graph-edit "$GAME" $K --move 3:-424,-20.9,54 --link 3:9 --two-way
 doctor-toolkit graph-edit "$GAME" $K --attach=-400,-21,40 --max-links 2
 doctor-toolkit graph-edit "$GAME" $K --remove-node 12 --direct
 ```
+
+На узлы графа по номерам ссылаются соседние графы. Удаление узла правит их в
+той же записи (одна отмена возвращает всё), а с `--direct` в игру пишутся все
+затронутые потоки. Если вы удалили или переставили узлы в JSON, импорт
+узнаёт их по координатам, а когда не может — отказывается, пока
+`--renumber СТАРЫЙ:НОВЫЙ,…` (`-` — узел удалён) не скажет, куда они делись:
+иначе соседи вели бы не туда.
 
 В проекте (глава 19) граф — файл `graph/<имя>.json`; сборка проекта тоже
 приводит длины, R-дерево и пути к правке. Из Python —

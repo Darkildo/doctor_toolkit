@@ -53,6 +53,12 @@ pub(super) struct Cook<'a> {
     copied: HashSet<[u32; 4]>,
 }
 
+/// What the GUIDs of the objects a patch of `entry` adds are derived in: the
+/// project and the group.
+pub(super) fn patch_scope(project_id: &str, entry: &Entry) -> String {
+    format!("{project_id}:{}:{}", entry.type_tag, entry.ids)
+}
+
 /// Where one key of an entry is built into.
 enum Slot<'e> {
     /// A resource of the game: its position in the stream, and the storage
@@ -230,6 +236,45 @@ impl<'a> Cook<'a> {
         Ok(())
     }
 
+    /// Gives the resources of the game the storage `entry` (of folder `dir`)
+    /// asks for, with the data they have.
+    pub fn storage(&self, ws: &mut Workspace, dir: &str, entry: &Entry) -> Result<()> {
+        if entry.storage.iter().all(StorageChoice::is_keep) {
+            return Ok(());
+        }
+        let label = format!("Build {dir}/{}", entry.files[0]);
+        for target in &self.locate(entry)? {
+            self.store_as_asked(ws, &label, target)?;
+        }
+        Ok(())
+    }
+
+    /// Gives the resources of the game an importer recorded the storage the
+    /// entry asks for: importers keep the storage of the game.
+    fn store_as_asked(&self, ws: &mut Workspace, label: &str, target: &Target<'_>) -> Result<()> {
+        let Some(stream) = target.stream else {
+            return Ok(());
+        };
+        let mut edits = Vec::new();
+        for (key, slot) in &target.slots {
+            let Slot::Game(index, storage) = slot else {
+                continue;
+            };
+            let now = ws.change(key).map_or_else(Default::default, |c| c.storage);
+            if now != *storage {
+                edits.push(ResourceEdit {
+                    index: *index,
+                    data: ws.current_data(self.game, stream, *index)?,
+                    storage: *storage,
+                });
+            }
+        }
+        if !edits.is_empty() {
+            ws.set_resources(self.game, label, stream, &edits)?;
+        }
+        Ok(())
+    }
+
     /// Builds `entry` of folder `dir` (relative to the root) into `ws`.
     /// `patch` is the path of its patch from the root; `unchanged` tells
     /// that its files are as they were written from the workspace (a
@@ -298,6 +343,7 @@ impl<'a> Cook<'a> {
                         &bytes,
                         is_png,
                     )?;
+                    self.store_as_asked(ws, &label, t)?;
                 }
             }
             Kind::Strings => {
@@ -332,7 +378,7 @@ impl<'a> Cook<'a> {
                     let text = std::fs::read_to_string(&path).map_err(|e| Error::io(&path, e))?;
                     let parsed = SimGroupPatch::parse(&text).map_err(|e| super::at(patch, e))?;
                     let mut group = SimGroup::parse(&data)?;
-                    let scope = format!("{}:{}:{}", self.project_id, entry.type_tag, entry.ids);
+                    let scope = patch_scope(self.project_id, entry);
                     let report = parsed
                         .apply(&mut group, &scope)
                         .map_err(|e| super::at(patch, e))?;
@@ -452,6 +498,9 @@ impl<'a> Cook<'a> {
                 for plan in plans {
                     notes.extend(plan.summary.warnings.iter().cloned());
                     plan.commit(ws, game)?;
+                }
+                for t in &targets {
+                    self.store_as_asked(ws, &label, t)?;
                 }
                 self.copied.extend(ids);
             }

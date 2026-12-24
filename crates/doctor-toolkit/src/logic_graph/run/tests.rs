@@ -789,3 +789,64 @@ fn the_journal_compares_with_a_journal_of_the_game() {
         .collect();
     assert_eq!(parse_game_journal(&lines).unwrap().len(), 3);
 }
+
+/// A04-13: `0x00476E50` and `0x00477A90` look a variable up (`0x004420F0`);
+/// without it the object switches itself off (`0x004088C0`) and sends
+/// nothing.
+#[test]
+fn an_unknown_variable_switches_the_object_off() {
+    let mut b = Builder::new();
+    b.add(
+        "VariableSwitch",
+        &[
+            ("VariableSwitch", 0, V::S("check")),
+            ("VariableSwitch", 1, V::H("no_such_variable")),
+            ("VariableSwitch", 3, V::S("default")),
+            ("VariableSwitch", 5, V::I(0)),
+            ("VariableSwitch", 6, V::S("case_zero")),
+        ],
+    );
+    b.add(
+        "VariableWatcher",
+        &[
+            ("VariableWatcher", 0, V::S("check")),
+            ("VariableWatcher", 2, V::S("watched")),
+            ("VariableWatcher", 4, V::H("no_such_variable")),
+            ("VariableWatcher", 5, V::I(2)),
+        ],
+    );
+    let mut run = b.run();
+    for (t, i) in parse_inputs(&["send:check; send:check".into()]).unwrap() {
+        run.schedule(t, i);
+    }
+    run.run(Until::Idle, 1000);
+    assert_eq!(names(&run), ["check", "check"], "nothing is sent");
+    let warnings = run
+        .journal()
+        .iter()
+        .filter(|e| matches!(&e.what, What::Warning { text } if text.contains("no variable")))
+        .count();
+    assert_eq!(warnings, 2, "each object says it once");
+}
+
+/// A04-18: `0x004C1260` removes a trigger that sent its last message.
+#[test]
+fn a_used_up_trigger_does_not_come_back() {
+    let mut b = Builder::new();
+    b.add(
+        "TriggerBox",
+        &[
+            ("TriggerBase", 1, V::S("box_on")),
+            ("TriggerBase", 4, V::S("entered")),
+            ("TriggerBase", 6, V::I(1)),
+            ("TriggerBase", 8, V::I(1)),
+        ],
+    );
+    let mut run = b.run();
+    let inputs = "enter:#0; exit:#0; send:box_on; enter:#0; exit:#0; enter:#0";
+    for (t, i) in parse_inputs(&[inputs.into()]).unwrap() {
+        run.schedule(t, i);
+    }
+    run.run(Until::Idle, 1000);
+    assert_eq!(names(&run).iter().filter(|m| *m == "entered").count(), 1);
+}

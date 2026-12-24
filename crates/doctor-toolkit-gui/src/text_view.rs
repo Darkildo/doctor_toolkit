@@ -1,11 +1,16 @@
 //! Editor for localised string tables (`lh2`).
 
+use std::any::Any;
+
 use doctor_toolkit::game::StreamFile;
 use doctor_toolkit::hash::sdbm;
 use doctor_toolkit::resource::lh2::StringTable;
+use doctor_toolkit::text::{StringEdit, column_names};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::RichText;
 use egui_extras::{Column, TableBuilder};
+
+use crate::views::{Carried, ViewAction, merge};
 
 const LH2: u32 = sdbm(b"lh2");
 const ROW_HEIGHT: f32 = 20.0;
@@ -43,11 +48,83 @@ pub enum TextAction {
         everywhere: bool,
         translations: Vec<(String, String)>,
     },
-    /// Give these entries (hash, text) the text in every table and language.
-    SaveEverywhere(Vec<(u32, String)>),
+    /// Make these edits in every table.
+    SaveEverywhere(Vec<StringEdit>),
 }
 
 const CHANGED: egui::Color32 = crate::changes_view::PENDING;
+
+/// The texts of entry `hash` in every column of `table`.
+fn row(table: &StringTable, hash: u32) -> Option<Vec<String>> {
+    let at = table.find(hash)?;
+    table.strings.iter().map(|c| c.get(at).cloned()).collect()
+}
+
+/// Gives `table` entry `hash` with these texts, or takes the entry out.
+fn set_row(table: &mut StringTable, hash: u32, texts: Option<Vec<String>>) {
+    match (table.hashes.binary_search(&hash), texts) {
+        (Ok(at), Some(texts)) => {
+            for (column, text) in table.strings.iter_mut().zip(texts) {
+                column[at] = text;
+            }
+        }
+        (Err(at), Some(mut texts)) => {
+            table.hashes.insert(at, hash);
+            texts.resize(table.strings.len(), String::new());
+            for (column, text) in table.strings.iter_mut().zip(texts) {
+                column.insert(at, text);
+            }
+        }
+        (Ok(at), None) => {
+            table.hashes.remove(at);
+            for column in &mut table.strings {
+                column.remove(at);
+            }
+        }
+        (Err(_), None) => {}
+    }
+}
+
+/// How many texts of `a` differ from `b`, with entries only one of them has.
+fn differences(a: &StringTable, b: &StringTable) -> usize {
+    if a.hashes == b.hashes {
+        return a
+            .strings
+            .iter()
+            .zip(&b.strings)
+            .map(|(a, b)| a.iter().zip(b).filter(|(x, y)| x != y).count())
+            .sum();
+    }
+    let mut count = b.hashes.iter().filter(|h| a.find(**h).is_none()).count();
+    for (i, &hash) in a.hashes.iter().enumerate() {
+        count += match b.find(hash) {
+            Some(j) => (a.strings.iter().zip(&b.strings))
+                .filter(|(a, b)| a.get(i) != b.get(j))
+                .count(),
+            None => 1,
+        };
+    }
+    count
+}
+
+/// Edits that are not saved: the table they were made on and the table as
+/// edited.
+struct Draft {
+    base: StringTable,
+    mine: StringTable,
+}
+
+/// The place in the table and the "Add string" form, kept across reloads.
+struct Kept {
+    filter: String,
+    language: usize,
+    changed_only: bool,
+    save_everywhere: bool,
+    new_name: String,
+    new_text: String,
+    new_everywhere: bool,
+    new_translations: Vec<(String, String)>,
+}
 
 impl TextView {
     /// Loads resource `index` if it is a string table.
@@ -115,11 +192,45 @@ impl TextView {
             let (Some(new), Some(old)) = (table.strings.get(c), saved.strings.get(c)) else {
                 continue;
             };
-            for (i, (n, o)) in new.iter().zip(old).enumerate() {
-                let hash = table.hashes[i];
-                if n != o && !out.iter().any(|(h, _)| *h == hash) {
+            for (n, &hash) in new.iter().zip(&table.hashes) {
+                let before = saved.find(hash).and_then(|i| old.get(i));
+                if before != Some(n) && !out.iter().any(|(h, _)| *h == hash) {
                     out.push((hash, n.clone()));
                 }
+            }
+        }
+        out
+    }
+
+    /// The changed entries as edits of every table: the new text goes into
+    /// every language, unless the entry was given different texts in several
+    /// languages; then each of them gets its own and the others stay.
+    pub fn everywhere_edits(&self) -> Vec<StringEdit> {
+        let (Ok(table), Some(saved)) = (&self.table, &self.saved) else {
+            return Vec::new();
+        };
+        let names = column_names(table);
+        let mut out = Vec::new();
+        for (hash, text) in self.changed_entries() {
+            let Some(at) = table.find(hash) else { continue };
+            let changed: Vec<usize> = (0..table.strings.len())
+                .filter(|&c| {
+                    let old = saved.strings.get(c).and_then(|s| s.get(at));
+                    old != Some(&table.strings[c][at])
+                })
+                .collect();
+            if changed.iter().all(|&c| table.strings[c][at] == text) {
+                out.push(StringEdit {
+                    hash,
+                    text,
+                    language: None,
+                });
+            } else {
+                out.extend(changed.into_iter().map(|c| StringEdit {
+                    hash,
+                    text: table.strings[c][at].clone(),
+                    language: Some(names[c].clone()),
+                }));
             }
         }
         out
@@ -138,6 +249,68 @@ impl TextView {
             }
             None => false,
         }
+    }
+
+    /// The text of entry `hash` in the shown language (tests).
+    #[cfg(test)]
+    pub fn text(&self, hash: u32) -> Option<&str> {
+        let table = self.table.as_ref().ok()?;
+        let at = table.find(hash)?;
+        Some(table.strings[self.language][at].as_str())
+    }
+
+    /// Puts the edits of `draft` on this version of the table, entry by
+    /// entry: an edit of a text changed elsewhere stays and is named.
+    fn merge(&mut self, draft: Draft) -> Carried {
+        let Draft { base, mine } = draft;
+        let mut carried = Carried::default();
+        let (Ok(table), Some(saved)) = (&mut self.table, &self.saved) else {
+            for (hash, texts) in mine.hashes.iter().map(|&h| (h, row(&mine, h))) {
+                if row(&base, hash) != texts {
+                    let text = texts.unwrap_or_default().join(" / ");
+                    carried.lost.push(format!("{hash:08x}: {text}"));
+                }
+            }
+            return carried;
+        };
+        let mut hashes = mine.hashes.clone();
+        hashes.extend(base.hashes.iter().filter(|h| mine.find(**h).is_none()));
+        for hash in hashes {
+            let (b, m, n) = (row(&base, hash), row(&mine, hash), row(saved, hash));
+            if m == b || m == n {
+                continue;
+            }
+            match (b, m, n) {
+                (Some(b), Some(m), Some(n)) if b.len() == m.len() && n.len() == m.len() => {
+                    let mut texts = Vec::with_capacity(m.len());
+                    let mut both = false;
+                    for ((b, m), n) in b.iter().zip(&m).zip(&n) {
+                        let (text, conflict) = merge(b, m, n);
+                        both |= conflict;
+                        texts.push(text);
+                    }
+                    if both {
+                        let now = n.get(self.language).or(n.first()).cloned();
+                        carried
+                            .conflicts
+                            .push(format!("{hash:08x}: {}", now.unwrap_or_default()));
+                    }
+                    set_row(table, hash, Some(texts));
+                }
+                // The entry was removed since.
+                (Some(_), Some(m), None) => {
+                    carried.lost.push(format!("{hash:08x}: {}", m.join(" / ")));
+                }
+                (b, m, n) => {
+                    if b != n {
+                        carried.conflicts.push(format!("{hash:08x}"));
+                    }
+                    set_row(table, hash, m);
+                }
+            }
+        }
+        self.refilter();
+        carried
     }
 
     fn refilter(&mut self) {
@@ -177,17 +350,9 @@ impl TextView {
         } else {
             table.languages.clone()
         };
-        let changed = {
-            let original = self.saved.as_ref();
-            original.map_or(0, |o| {
-                table
-                    .strings
-                    .iter()
-                    .zip(&o.strings)
-                    .map(|(a, b)| a.iter().zip(b).filter(|(x, y)| x != y).count())
-                    .sum()
-            })
-        };
+        let changed = self.saved.as_ref().map_or(0, |s| differences(table, s));
+        // The table was replaced: its rows are other rows.
+        let mut replaced = false;
         ui.horizontal_wrapped(|ui| {
             ui.strong(trn("count.strings", table.hashes.len() as u64, &[]));
             if languages.len() > 1 {
@@ -223,14 +388,10 @@ impl TextView {
                 && let Some(saved) = &self.saved
             {
                 *table = saved.clone();
+                replaced = true;
             }
             if let Some(original) = &self.game_original {
-                let edited: usize = table
-                    .strings
-                    .iter()
-                    .zip(&original.strings)
-                    .map(|(a, b)| a.iter().zip(b).filter(|(x, y)| x != y).count())
-                    .sum();
+                let edited = differences(table, original);
                 ui.label(RichText::new(trn("text.differ", edited as u64, &[])).color(CHANGED));
                 refilter |= ui
                     .checkbox(&mut self.changed_only, tr("text.changed_only"))
@@ -241,9 +402,16 @@ impl TextView {
                     .clicked()
                 {
                     *table = original.clone();
+                    replaced = true;
                 }
             }
         });
+        if replaced {
+            self.refilter();
+        }
+        let Ok(table) = &mut self.table else {
+            return action;
+        };
         egui::CollapsingHeader::new(tr("text.add_string"))
             .id_salt("lh2-add")
             .show(ui, |ui| {
@@ -389,7 +557,7 @@ impl TextView {
             self.refilter();
         }
         if self.save_everywhere && matches!(action, Some(TextAction::Save(_))) {
-            action = Some(TextAction::SaveEverywhere(self.changed_entries()));
+            action = Some(TextAction::SaveEverywhere(self.everywhere_edits()));
         }
         action
     }
@@ -432,34 +600,203 @@ impl crate::views::ResourceViewer for TextView {
         &mut self,
         ui: &mut egui::Ui,
         _cx: &mut crate::views::ViewContext<'_>,
-    ) -> Option<crate::views::ViewAction> {
+    ) -> Option<ViewAction> {
         match TextView::show(self, ui)? {
-            TextAction::Save(table) => Some(crate::views::ViewAction::SaveStrings(table)),
+            TextAction::Save(table) => Some(ViewAction::SaveStrings(table)),
             TextAction::AddString {
                 name,
                 text,
                 everywhere,
                 translations,
-            } => Some(crate::views::ViewAction::AddString {
+            } => Some(ViewAction::AddString {
                 name,
                 text,
                 everywhere,
                 translations,
             }),
-            TextAction::SaveEverywhere(entries) => Some(crate::views::ViewAction::EditStrings(
-                entries
-                    .into_iter()
-                    .map(|(hash, text)| doctor_toolkit::text::StringEdit {
-                        hash,
-                        text,
-                        language: None,
-                    })
-                    .collect(),
-            )),
+            TextAction::SaveEverywhere(edits) => Some(crate::views::ViewAction::EditStrings(edits)),
         }
     }
 
     fn has_unsaved_edits(&self) -> bool {
         TextView::has_unsaved_edits(self)
+    }
+
+    fn draft(&self) -> Option<Box<dyn Any>> {
+        if !TextView::has_unsaved_edits(self) {
+            return None;
+        }
+        Some(Box::new(Draft {
+            base: self.saved.clone()?,
+            mine: self.table.as_ref().ok()?.clone(),
+        }))
+    }
+
+    fn restore_draft(&mut self, draft: Box<dyn Any>) -> Carried {
+        match draft.downcast::<Draft>() {
+            Ok(draft) => self.merge(*draft),
+            Err(_) => Carried::default(),
+        }
+    }
+
+    fn save_draft(&mut self) -> Result<Vec<ViewAction>, String> {
+        let table = self.table.as_ref().map_err(Clone::clone)?;
+        if self.save_everywhere {
+            return Ok(vec![ViewAction::EditStrings(self.everywhere_edits())]);
+        }
+        Ok(vec![ViewAction::SaveStrings(table.clone())])
+    }
+
+    fn depends_on_others(&self) -> bool {
+        false
+    }
+
+    fn state(&self) -> Option<Box<dyn Any>> {
+        Some(Box::new(Kept {
+            filter: self.filter.clone(),
+            language: self.language,
+            changed_only: self.changed_only,
+            save_everywhere: self.save_everywhere,
+            new_name: self.new_name.clone(),
+            new_text: self.new_text.clone(),
+            new_everywhere: self.new_everywhere,
+            new_translations: self.new_translations.clone(),
+        }))
+    }
+
+    fn restore(&mut self, state: Box<dyn Any>) {
+        let (Ok(kept), Ok(table)) = (state.downcast::<Kept>(), &self.table) else {
+            return;
+        };
+        let kept = *kept;
+        self.language = kept.language.min(table.strings.len().saturating_sub(1));
+        self.filter = kept.filter;
+        self.changed_only = kept.changed_only && self.game_original.is_some();
+        self.save_everywhere = kept.save_everywhere;
+        self.new_everywhere = kept.new_everywhere;
+        // The string of the form is in the table now: the form is done.
+        let added = doctor_toolkit::text::valid_name(&kept.new_name)
+            && table
+                .find(doctor_toolkit::hash::string_id(&kept.new_name))
+                .is_some();
+        if !added {
+            self.new_name = kept.new_name;
+            self.new_text = kept.new_text;
+            self.new_translations = kept.new_translations;
+        }
+        self.refilter();
+    }
+}
+
+#[cfg(test)]
+mod draft_tests {
+    use super::*;
+    use crate::views::ResourceViewer as _;
+
+    fn table(rows: &[(u32, &str)]) -> StringTable {
+        StringTable {
+            version: 0,
+            flags: 0,
+            languages: vec!["en".into()],
+            hashes: rows.iter().map(|r| r.0).collect(),
+            strings: vec![rows.iter().map(|r| r.1.to_owned()).collect()],
+        }
+    }
+
+    fn carry(from: &TextView, to: StringTable) -> (TextView, Carried) {
+        let mut new = TextView::from_table(Ok(to), None);
+        let carried = new.restore_draft(from.draft().expect("a draft"));
+        (new, carried)
+    }
+
+    #[test]
+    fn a_draft_moves_to_the_new_version_entry_by_entry() {
+        let mut view = TextView::from_table(Ok(table(&[(1, "one"), (3, "three")])), None);
+        assert!(view.draft().is_none());
+        assert!(view.set_text(3, "typed"));
+        // Another entry changed and one was added before it: the edit fits.
+        let (new, carried) = carry(&view, table(&[(1, "ONE"), (2, "two"), (3, "three")]));
+        assert!(carried.is_whole());
+        assert_eq!((new.text(1), new.text(3)), (Some("ONE"), Some("typed")));
+        assert!(new.has_unsaved_edits());
+        // The edit was just recorded: nothing is left to save.
+        let (new, carried) = carry(&view, table(&[(1, "one"), (3, "typed")]));
+        assert!(carried.is_whole() && !new.has_unsaved_edits());
+        // The same entry changed elsewhere: the typed text stays, named.
+        let (new, carried) = carry(&view, table(&[(1, "one"), (3, "other")]));
+        assert_eq!(carried.conflicts, ["00000003: other"]);
+        assert_eq!(new.text(3), Some("typed"));
+        // The entry is gone: the text is in the message.
+        let (_, carried) = carry(&view, table(&[(1, "one")]));
+        assert_eq!(carried.lost, ["00000003: typed"]);
+    }
+
+    /// GUI-14: "Revert to original" of a table with an added string: the
+    /// rows shown are of the table that is there now.
+    #[test]
+    fn revert_after_a_string_was_added() {
+        let original = table(&[(1, "Hello"), (2, "World")]);
+        let edited = table(&[(1, "Hello"), (2, "World"), (3, "New")]);
+        let mut view = TextView::from_table(Ok(edited), Some(original));
+        let ctx = egui::Context::default();
+        let mut draw = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1600.0, 800.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut frame = ctx.run_ui(input, |ui| {
+                let _ = TextView::show(&mut view, ui);
+            });
+            frame.textures_delta.clear();
+            frame
+        };
+        let _ = draw(vec![]);
+        let button = tr("text.revert");
+        let pos = (draw(vec![]).shapes.iter())
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == button => {
+                    Some(t.pos + t.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .expect("the button");
+        let click = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let _ = draw(vec![egui::Event::PointerMoved(pos), click(true)]);
+        let _ = draw(vec![click(false)]);
+        assert_eq!(view.table.unwrap().hashes.len(), 2);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saving_everywhere_keeps_the_text_of_each_language() {
+        let mut table = doctor_toolkit::testing::sample_table(["one", "two"]);
+        let hash = table.hashes[0];
+        table.strings = vec![table.strings[0].clone(); 3];
+        table.languages = vec!["enUS".into(), "frFR".into(), "deDE".into()];
+        let mut view = TextView::from_table(Ok(table), None);
+        view.set_text(hash, "Hello");
+        let edit = |text: &str, language: Option<&str>| StringEdit {
+            hash,
+            text: text.into(),
+            language: language.map(str::to_owned),
+        };
+        assert_eq!(view.everywhere_edits(), [edit("Hello", None)]);
+        view.language = 1;
+        view.set_text(hash, "Bonjour");
+        let edits = [edit("Hello", Some("enUS")), edit("Bonjour", Some("frFR"))];
+        assert_eq!(view.everywhere_edits(), edits);
     }
 }

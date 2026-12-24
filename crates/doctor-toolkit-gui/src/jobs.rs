@@ -10,6 +10,7 @@ use std::thread;
 use doctor_toolkit::game::{GameInstance, ResourceIndex, StreamFile};
 use doctor_toolkit::navigation::unpack::{self, PackOptions, PackReport};
 use doctor_toolkit::resource::names::type_tags;
+use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 
 /// Results delivered to the interface thread.
@@ -52,6 +53,20 @@ impl Progress {
 pub struct Job {
     pub label: String,
     pub progress: Arc<Progress>,
+    /// The job looks at [`Progress::cancel`].
+    pub cancellable: bool,
+}
+
+impl Job {
+    fn cancellable(mut self) -> Self {
+        self.cancellable = true;
+        self
+    }
+
+    /// How far it is; `None` for a job that does not tell.
+    pub fn fraction(&self) -> Option<f32> {
+        (self.progress.total.load(Ordering::Relaxed) > 0).then(|| self.progress.fraction())
+    }
 }
 
 fn spawn(
@@ -73,7 +88,11 @@ fn spawn(
         let _ = tx.send(result);
         ctx.request_repaint();
     });
-    Job { label, progress }
+    Job {
+        label,
+        progress,
+        cancellable: false,
+    }
 }
 
 fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
@@ -132,8 +151,13 @@ pub fn open_game(dir: PathBuf, ctx: &egui::Context, tx: &Sender<JobResult>) -> J
     })
 }
 
-/// Writes the decompressed data of the given resources of a stream into `dir`.
+/// Writes the decompressed data of the given resources of stream `at` into
+/// `dir`, as the editor shows them: with the edits recorded in `workspace`.
+#[allow(clippy::too_many_arguments)]
 pub fn extract(
+    game: Arc<GameInstance>,
+    workspace: Option<PathBuf>,
+    at: usize,
     stream: Arc<StreamFile>,
     resources: Vec<usize>,
     dir: PathBuf,
@@ -145,12 +169,30 @@ pub fn extract(
         progress.total.store(resources.len(), Ordering::Relaxed);
         let mut written = 0;
         let mut failed = Vec::new();
+        let workspace = match workspace
+            .filter(|ws| Workspace::exists(ws))
+            .map(Workspace::open_read_only)
+            .transpose()
+        {
+            Ok(workspace) => workspace,
+            Err(error) => {
+                return JobResult::Extracted {
+                    written,
+                    failed: vec![error.to_string()],
+                    dir,
+                };
+            }
+        };
         for index in resources {
             if progress.cancel.load(Ordering::Relaxed) {
                 failed.push(tr("jobs.cancelled").to_owned());
                 break;
             }
-            match write_resource(&stream, index, &dir) {
+            let data = match &workspace {
+                Some(ws) => ws.current_data(&game, at, index),
+                None => stream.resource_data(index),
+            };
+            match write_resource(&stream, index, data, &dir) {
                 Ok(()) => written += 1,
                 Err(error) => failed.push(trf(
                     "jobs.resource_failed",
@@ -165,20 +207,27 @@ pub fn extract(
             dir,
         }
     })
+    .cancellable()
 }
 
 /// Records the files of an unpacked folder that changed in the workspace of
-/// the game, as `doctor-toolkit pack` does.
+/// the game in `workspace` (its own when `None`), as `doctor-toolkit pack`
+/// does.
 pub fn pack(
     game: Arc<GameInstance>,
     dir: PathBuf,
+    workspace: Option<PathBuf>,
     ctx: &egui::Context,
     tx: &Sender<JobResult>,
 ) -> Job {
     let label = trf("jobs.packing", &[("dir", &dir.display())]);
     spawn(label, ctx, tx, move |_| {
+        let options = PackOptions {
+            workspace_dir: workspace,
+            ..PackOptions::default()
+        };
         JobResult::Packed(
-            unpack::pack(&game, &dir, &PackOptions::default())
+            unpack::pack(&game, &dir, &options)
                 .map(|report| (report, dir))
                 .map_err(|e| e.to_string()),
         )
@@ -195,8 +244,13 @@ pub fn resource_file_name(stream: &StreamFile, index: usize) -> String {
     )
 }
 
-fn write_resource(stream: &StreamFile, index: usize, dir: &Path) -> Result<(), String> {
-    let data = stream.resource_data(index).map_err(|e| e.to_string())?;
+fn write_resource(
+    stream: &StreamFile,
+    index: usize,
+    data: doctor_toolkit::Result<Vec<u8>>,
+    dir: &Path,
+) -> Result<(), String> {
+    let data = data.map_err(|e| e.to_string())?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let path = dir.join(resource_file_name(stream, index));
     std::fs::write(&path, data).map_err(|e| format!("{}: {e}", path.display()))

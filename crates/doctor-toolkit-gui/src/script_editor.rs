@@ -9,7 +9,7 @@
 //! and Remove are returned as [`ScriptAction`]s for the app to record.
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use doctor_toolkit::script::graph::{Link, Node, PinRef, PinType, ScriptGraph, Variable};
 use doctor_toolkit::script::library::{self, Category, ParamKind};
@@ -55,6 +55,38 @@ pub const KEYS: &[(&str, &str)] = &[
     ("RMB", "keys.add_node"),
 ];
 
+/// One continuous edit: typing into a field or dragging a value.
+#[derive(Debug, Clone, PartialEq)]
+struct Gesture {
+    /// What is edited: a node, the settings.
+    place: String,
+    focused: Option<egui::Id>,
+    /// When the button that is still down was pressed.
+    pressed: Option<f64>,
+}
+
+impl Gesture {
+    fn of(ctx: &egui::Context, place: String) -> Self {
+        Self {
+            place,
+            focused: ctx.memory(|m| m.focused()),
+            pressed: ctx.input(|i| i.pointer.press_start_time()),
+        }
+    }
+
+    /// Whether this edit goes on with the one before.
+    fn continues(&self, last: &Self) -> bool {
+        self == last && (self.focused.is_some() || self.pressed.is_some())
+    }
+}
+
+/// See [`ScriptEditor::pins_text`].
+struct PinsText {
+    node: u32,
+    param: &'static str,
+    text: String,
+}
+
 /// Tabs of the bottom panel.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Bottom {
@@ -86,6 +118,14 @@ pub struct ScriptEditor {
     clipboard_links: Vec<Link>,
     undo: Vec<ScriptGraph>,
     redo: Vec<ScriptGraph>,
+    /// The field or drag the last step of `undo` belongs to: the next edits
+    /// of it join the step.
+    gesture: Option<Gesture>,
+    /// The text of a list of pins while it is typed (`name:type` lines); it
+    /// becomes the list when the field loses the focus.
+    pins_text: Option<PinsText>,
+    /// New or Open waits for the answer about the edits not saved.
+    ask: Option<FileCmd>,
     pub status: String,
     dirty: bool,
     /// The script in the running game: nodes that fired, errors, breakpoints.
@@ -174,6 +214,9 @@ impl ScriptEditor {
             clipboard_links: Vec::new(),
             undo: Vec::new(),
             redo: Vec::new(),
+            gesture: None,
+            pins_text: None,
+            ask: None,
             status: String::new(),
             dirty: false,
             live: crate::script_live::ScriptLive::default(),
@@ -183,11 +226,14 @@ impl ScriptEditor {
         e
     }
 
-    /// Opens a graph (replacing the current one).
+    /// Opens a graph (replacing the current one, saved or not). The
+    /// clipboard stays: nodes are copied from script to script.
     pub fn load(&mut self, graph: ScriptGraph, path: Option<PathBuf>) {
-        let stream = std::mem::take(&mut self.stream);
-        *self = Self::new(graph);
-        self.stream = stream;
+        let old = std::mem::replace(self, Self::new(graph));
+        self.stream = old.stream;
+        self.steps = old.steps;
+        self.clipboard = old.clipboard;
+        self.clipboard_links = old.clipboard_links;
         self.path = path;
         self.open = true;
     }
@@ -206,21 +252,67 @@ impl ScriptEditor {
         self.live.feed(&self.graph, &self.compiled, events);
     }
 
+    /// Whether the graph has edits its file does not.
     pub fn has_unsaved_edits(&self) -> bool {
-        self.dirty
+        self.dirty || self.pins_text.is_some()
     }
 
-    pub fn mark_saved(&mut self, path: PathBuf) {
-        self.path = Some(path);
-        self.dirty = false;
+    /// Saves the script to its file; asks for one when it has none. Returns
+    /// whether it is saved: `false` when the user did not choose a file or
+    /// it cannot be written (`status` says why, the file stays as it was).
+    pub fn save(&mut self) -> bool {
+        self.save_as(self.path.clone())
+    }
+
+    /// [`Self::save`] into `path`, or into a file the user chooses.
+    fn save_as(&mut self, path: Option<PathBuf>) -> bool {
+        let path = path.or_else(|| {
+            rfd::FileDialog::new()
+                .add_filter(tr("script.graph_filter"), &["json"])
+                .set_file_name(format!("{}.json", self.graph.name))
+                .save_file()
+        });
+        path.is_some_and(|p| self.save_to(p))
+    }
+
+    fn save_to(&mut self, path: PathBuf) -> bool {
+        self.commit_pins();
+        match write_file(&path, self.graph.to_json().as_bytes()) {
+            Ok(()) => {
+                self.status = trf("script.saved", &[("path", &path.display())]);
+                self.path = Some(path);
+                self.dirty = false;
+                true
+            }
+            Err(e) => {
+                self.status = trf(
+                    "script.not_saved",
+                    &[("path", &path.display()), ("error", &e)],
+                );
+                false
+            }
+        }
     }
 
     /// Records the graph before an edit (undo) and recompiles after it.
     fn edit(&mut self, f: impl FnOnce(&mut ScriptGraph)) {
+        self.edit_in(None, f);
+    }
+
+    /// [`Self::edit`]; an edit that goes on with the gesture of the last one
+    /// joins its undo step.
+    fn edit_in(&mut self, gesture: Option<Gesture>, f: impl FnOnce(&mut ScriptGraph)) {
         let before = self.graph.clone();
         f(&mut self.graph);
         if self.graph != before {
-            self.undo.push(before);
+            let joins = match (&gesture, &self.gesture) {
+                (Some(new), Some(last)) => new.continues(last) && !self.undo.is_empty(),
+                _ => false,
+            };
+            self.gesture = gesture;
+            if !joins {
+                self.undo.push(before);
+            }
             if self.undo.len() > 200 {
                 self.undo.remove(0);
             }
@@ -236,6 +328,8 @@ impl ScriptEditor {
     }
 
     pub fn undo(&mut self) {
+        self.commit_pins();
+        self.gesture = None;
         if let Some(g) = self.undo.pop() {
             self.redo.push(std::mem::replace(&mut self.graph, g));
             self.dirty = true;
@@ -244,11 +338,28 @@ impl ScriptEditor {
     }
 
     pub fn redo(&mut self) {
+        self.commit_pins();
+        self.gesture = None;
         if let Some(g) = self.redo.pop() {
             self.undo.push(std::mem::replace(&mut self.graph, g));
             self.dirty = true;
             self.changed();
         }
+    }
+
+    /// Makes the list of pins of the text typed into its field.
+    fn commit_pins(&mut self) {
+        let Some(p) = self.pins_text.take() else {
+            return;
+        };
+        let list = parse_pins(&p.text);
+        self.edit(|g| {
+            let Some(n) = g.node_mut(p.node) else { return };
+            let current = library::get(&n.kind).map(|def| library::param(n, def, p.param));
+            if current.as_ref().map(pins_as_text) != Some(pins_as_text(&list)) {
+                n.params.insert(p.param.into(), list);
+            }
+        });
     }
 
     /// The widget's graph from the script graph.
@@ -557,6 +668,7 @@ impl ScriptEditor {
     pub fn show(&mut self, ui: &mut egui::Ui, details: bool) -> Option<ScriptAction> {
         let mut action = None;
         self.toolbar(ui, &mut action);
+        self.ask_ui(ui.ctx());
         egui::Panel::left("script-palette")
             .resizable(true)
             .default_size(200.0)
@@ -646,6 +758,71 @@ impl ScriptEditor {
         }
     }
 
+    /// New or Open; asks first when edits would be lost.
+    fn replace(&mut self, cmd: FileCmd) {
+        if self.has_unsaved_edits() {
+            self.ask = Some(cmd);
+        } else {
+            self.replace_now(cmd);
+        }
+    }
+
+    fn replace_now(&mut self, cmd: FileCmd) {
+        if cmd == FileCmd::New {
+            self.load(starter(), None);
+            return;
+        }
+        let Some(p) = rfd::FileDialog::new()
+            .add_filter(tr("script.graph_filter"), &["json"])
+            .pick_file()
+        else {
+            return;
+        };
+        match std::fs::read_to_string(&p)
+            .map_err(|e| e.to_string())
+            .and_then(|t| ScriptGraph::from_json(&t).map_err(|e| e.to_string()))
+        {
+            Ok(g) => self.load(g, Some(p)),
+            Err(e) => self.status = e,
+        }
+    }
+
+    /// The question about the edits New or Open would drop.
+    fn ask_ui(&mut self, ctx: &egui::Context) {
+        let Some(cmd) = self.ask else { return };
+        let mut answer = None;
+        let modal = egui::Modal::new(egui::Id::unique("script-unsaved")).show(ctx, |ui| {
+            ui.set_max_width(420.0);
+            ui.heading(tr("script.unsaved_title"));
+            ui.label(trf("script.unsaved", &[("name", &self.graph.name)]));
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                for (key, a) in [
+                    ("script.save", Answer::Save),
+                    ("script.dont_save", Answer::Drop),
+                    ("script.cancel", Answer::Cancel),
+                ] {
+                    if ui.button(tr(key)).clicked() {
+                        answer = Some(a);
+                    }
+                }
+            });
+        });
+        if modal.should_close() {
+            answer = answer.or(Some(Answer::Cancel));
+        }
+        if let Some(answer) = answer {
+            self.ask = None;
+            if match answer {
+                Answer::Save => self.save(),
+                Answer::Drop => true,
+                Answer::Cancel => false,
+            } {
+                self.replace_now(cmd);
+            }
+        }
+    }
+
     fn toolbar(&mut self, ui: &mut egui::Ui, action: &mut Option<ScriptAction>) {
         use crate::app::theme::{self, Icon, Tone};
         let mut file = None;
@@ -672,7 +849,8 @@ impl ScriptEditor {
                 .add(egui::TextEdit::singleline(&mut name).desired_width(140.0))
                 .changed()
             {
-                self.edit(|g| g.name = name);
+                let gesture = Gesture::of(ui.ctx(), "name".into());
+                self.edit_in(Some(gesture), |g| g.name = name);
             }
             theme::separator(ui);
             let undo = theme::tool_button_if(
@@ -730,6 +908,9 @@ impl ScriptEditor {
                 Tone::Primary,
             )
             .on_hover_text(tr("script.deploy_hint"));
+            if deploy.clicked() {
+                self.commit_pins();
+            }
             if deploy.clicked()
                 && let Some(chunk) = self.compiled.chunk.clone()
             {
@@ -762,39 +943,12 @@ impl ScriptEditor {
             theme::help_button(ui, KEYS);
         });
         match file {
-            Some(FileCmd::New) => self.load(starter(), None),
-            Some(FileCmd::Open) => {
-                if let Some(p) = rfd::FileDialog::new()
-                    .add_filter(tr("script.graph_filter"), &["json"])
-                    .pick_file()
-                {
-                    match std::fs::read_to_string(&p)
-                        .map_err(|e| e.to_string())
-                        .and_then(|t| ScriptGraph::from_json(&t).map_err(|e| e.to_string()))
-                    {
-                        Ok(g) => self.load(g, Some(p)),
-                        Err(e) => self.status = e,
-                    }
-                }
+            Some(cmd @ (FileCmd::New | FileCmd::Open)) => self.replace(cmd),
+            Some(FileCmd::Save) => {
+                self.save();
             }
-            Some(cmd @ (FileCmd::Save | FileCmd::SaveAs)) => {
-                let path = if cmd == FileCmd::SaveAs || self.path.is_none() {
-                    rfd::FileDialog::new()
-                        .add_filter(tr("script.graph_filter"), &["json"])
-                        .set_file_name(format!("{}.json", self.graph.name))
-                        .save_file()
-                } else {
-                    self.path.clone()
-                };
-                if let Some(p) = path {
-                    match std::fs::write(&p, self.graph.to_json()) {
-                        Ok(()) => {
-                            self.status = trf("script.saved", &[("path", &p.display())]);
-                            self.mark_saved(p);
-                        }
-                        Err(e) => self.status = e.to_string(),
-                    }
-                }
+            Some(FileCmd::SaveAs) => {
+                self.save_as(None);
             }
             None => {}
         }
@@ -888,6 +1042,10 @@ impl ScriptEditor {
             ui.colored_label(color, format!("{pin}{}", d.message));
         }
         ui.separator();
+        if (self.pins_text.as_ref()).is_some_and(|p| p.node != id) {
+            self.commit_pins();
+        }
+        let mut pins_done = false;
         let mut new_params = node.params.clone();
         for p in def.params {
             let current = library::param(&node, def, p.name);
@@ -920,32 +1078,25 @@ impl ScriptEditor {
                     }
                 }
                 ParamKind::Pins => {
-                    // name:type, one per line.
-                    let mut text = library::pin_list(&current)
-                        .iter()
-                        .map(|p| format!("{}:{}", p.name, p.ty.name()))
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                    if ui
+                    // name:type, one per line. While it is typed the text is
+                    // kept as it is: half a type is not a type yet.
+                    let typed = (self.pins_text.as_ref()).filter(|t| t.param == p.name);
+                    let mut text = typed.map_or_else(|| pins_as_text(&current), |t| t.text.clone());
+                    let field = ui
                         .add(
                             egui::TextEdit::multiline(&mut text)
                                 .desired_rows(3)
                                 .hint_text("name:number"),
                         )
-                        .on_hover_text(tr("script.pins_hint"))
-                        .changed()
-                    {
-                        let list: Vec<Json> = text
-                            .lines()
-                            .filter_map(|l| {
-                                let (n, t) = l.split_once(':').unwrap_or((l, "any"));
-                                let n = n.trim();
-                                (!n.is_empty())
-                                    .then(|| serde_json::json!({"name": n, "type": t.trim()}))
-                            })
-                            .collect();
-                        new_params.insert(p.name.into(), Json::from(list));
+                        .on_hover_text(tr("script.pins_hint"));
+                    if field.changed() {
+                        self.pins_text = Some(PinsText {
+                            node: id,
+                            param: p.name,
+                            text,
+                        });
                     }
+                    pins_done |= field.lost_focus();
                 }
                 ParamKind::Message => {
                     let mut text = json_text(&current);
@@ -966,8 +1117,12 @@ impl ScriptEditor {
                 }
             }
         }
+        if pins_done {
+            self.commit_pins();
+        }
         if new_params != node.params {
-            self.edit(|g| {
+            let gesture = Gesture::of(ui.ctx(), format!("params of {id}"));
+            self.edit_in(Some(gesture), |g| {
                 if let Some(n) = g.node_mut(id) {
                     n.params = new_params;
                 }
@@ -1035,7 +1190,8 @@ impl ScriptEditor {
             });
         }
         if new_inputs != node.inputs {
-            self.edit(|g| {
+            let gesture = Gesture::of(ui.ctx(), format!("inputs of {id}"));
+            self.edit_in(Some(gesture), |g| {
                 if let Some(n) = g.node_mut(id) {
                     n.inputs = new_inputs;
                 }
@@ -1104,7 +1260,8 @@ impl ScriptEditor {
             });
         }
         if g != self.graph {
-            self.edit(|graph| *graph = g);
+            let gesture = Gesture::of(ui.ctx(), "settings".into());
+            self.edit_in(Some(gesture), |graph| *graph = g);
         }
     }
 
@@ -1263,6 +1420,51 @@ impl ScriptEditor {
     }
 }
 
+/// The answers to [`ScriptEditor::ask_ui`].
+#[derive(Clone, Copy)]
+enum Answer {
+    Save,
+    Drop,
+    Cancel,
+}
+
+/// A list of pins as `name:type` lines.
+fn pins_as_text(list: &Json) -> String {
+    library::pin_list(list)
+        .iter()
+        .map(|p| format!("{}:{}", p.name, p.ty.name()))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The list of pins `name:type` lines stand for.
+fn parse_pins(text: &str) -> Json {
+    let pin = |l: &str| {
+        let (name, ty) = l.split_once(':').unwrap_or((l, "any"));
+        let name = name.trim();
+        (!name.is_empty()).then(|| serde_json::json!({"name": name, "type": ty.trim()}))
+    };
+    Json::from(text.lines().filter_map(pin).collect::<Vec<_>>())
+}
+
+/// Writes a file through a temporary one beside it: whatever fails, the old
+/// file stays whole.
+fn write_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    // A link stays a link: the file it leads to is written.
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(format!(".tmp{}", std::process::id()));
+    let tmp = path.with_file_name(name);
+    let written = std::fs::File::create(&tmp)
+        .and_then(|mut f| f.write_all(data).and_then(|()| f.sync_all()))
+        .and_then(|()| std::fs::rename(&tmp, &path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
 fn describe(e: &SimEvent) -> String {
     match e {
         SimEvent::Message {
@@ -1327,6 +1529,15 @@ fn context_menu(ui: &mut egui::Ui, target: ContextTarget, clipboard: bool) -> Op
                 ContextTarget::Canvas(p) => p,
                 _ => Pos2::ZERO,
             };
+            if let ContextTarget::Comment(id) = target
+                && let Ok(id) = u32::try_from(id)
+            {
+                if ui.button(tr("script.delete_comment")).clicked() {
+                    cmd = Some(MenuCmd::Delete(id));
+                    ui.close();
+                }
+                ui.separator();
+            }
             ui.menu_button(tr("script.add_node"), |ui| {
                 let mut by_cat: BTreeMap<Category, Vec<&library::NodeDef>> = BTreeMap::new();
                 for d in library::all() {
@@ -1427,5 +1638,157 @@ mod tests {
                 .any(|l| l.contains("doctor_probe_my_script_started.lua")),
             "{log:?}"
         );
+    }
+
+    /// Draws the inspector for one frame with this input.
+    fn inspect(e: &mut ScriptEditor, ctx: &egui::Context, events: Vec<egui::Event>) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                Pos2::ZERO,
+                egui::vec2(400.0, 900.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| e.inspector_ui(ui));
+        output.textures_delta.clear();
+    }
+
+    fn click(at: Pos2, pressed: bool) -> Vec<egui::Event> {
+        vec![
+            egui::Event::PointerMoved(at),
+            egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]
+    }
+
+    fn letter(c: char) -> Vec<egui::Event> {
+        vec![egui::Event::Text(c.to_string())]
+    }
+
+    /// Clicks down the inspector until a letter typed into the text field
+    /// there does what `wanted` looks for.
+    fn focus_a_field(
+        e: &mut ScriptEditor,
+        ctx: &egui::Context,
+        wanted: impl Fn(&ScriptEditor) -> bool,
+    ) {
+        inspect(e, ctx, vec![]);
+        for y in (0..900).step_by(6) {
+            let at = Pos2::new(60.0, y as f32);
+            inspect(e, ctx, click(at, true));
+            inspect(e, ctx, click(at, false));
+            inspect(e, ctx, letter('x'));
+            if wanted(e) {
+                return;
+            }
+        }
+        panic!("no such field in the inspector");
+    }
+
+    fn pins_node() -> (ScriptEditor, u32, &'static str) {
+        let (kind, param) = library::all()
+            .iter()
+            .find_map(|d| {
+                let p = d.params.iter().find(|p| p.kind == ParamKind::Pins)?;
+                Some((d.kind, p.name))
+            })
+            .expect("a node with a list of pins");
+        let mut e = ScriptEditor::default();
+        e.add_node(kind, Pos2::ZERO);
+        let id = e.selected.unwrap();
+        let node = e.graph.node_mut(id).unwrap();
+        node.params.insert(param.into(), parse_pins(""));
+        (e, id, param)
+    }
+
+    /// Pins of a Lua node are typed a letter at a time.
+    #[test]
+    fn a_list_of_pins_can_be_typed() {
+        let (mut e, id, param) = pins_node();
+        let ctx = egui::Context::default();
+        focus_a_field(&mut e, &ctx, |e| e.pins_text.is_some());
+        for c in "speed:number".chars() {
+            inspect(&mut e, &ctx, letter(c));
+        }
+        assert!(e.has_unsaved_edits());
+        // Another node is selected: what was typed is taken.
+        e.selected = Some(1);
+        inspect(&mut e, &ctx, vec![]);
+        let pins = e.graph.node(id).unwrap().params[param].clone();
+        assert_eq!(pins_as_text(&pins), "xspeed:number");
+        e.undo();
+        assert_eq!(pins_as_text(&e.graph.node(id).unwrap().params[param]), "");
+    }
+
+    #[test]
+    fn typing_into_a_field_is_one_undo_step() {
+        let mut e = ScriptEditor::default();
+        let before = e.graph.clone();
+        let ctx = egui::Context::default();
+        focus_a_field(&mut e, &ctx, |e| e.graph.start.message.is_some());
+        for c in "started".chars() {
+            inspect(&mut e, &ctx, letter(c));
+        }
+        assert_eq!(e.graph.start.message.as_deref(), Some("xstarted"));
+        let steps = e.undo.len();
+        assert_eq!(e.undo[steps - 1].start.message, before.start.message);
+        e.undo();
+        e.redo();
+        // After an undo a new step begins.
+        inspect(&mut e, &ctx, letter('x'));
+        assert_eq!(e.undo.len(), steps + 1);
+    }
+
+    #[test]
+    fn new_and_open_ask_about_unsaved_edits() {
+        let mut e = ScriptEditor::default();
+        e.edit(|g| g.name = "work".into());
+        e.copy(&[NodeId(1)]);
+        e.replace(FileCmd::New);
+        assert_eq!(e.graph.name, "work", "nothing is dropped without an answer");
+        assert!(e.ask == Some(FileCmd::New) && e.has_unsaved_edits());
+        // Without edits there is nothing to ask; the clipboard stays.
+        let dir = std::env::temp_dir().join(format!("dt-script-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        e.path = Some(dir.join("work.json"));
+        e.ask = None;
+        assert!(e.save());
+        e.replace(FileCmd::New);
+        assert!(e.ask.is_none() && e.path.is_none());
+        assert_eq!(e.graph.name, starter().name);
+        assert_eq!(e.clipboard.len(), 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A write that fails half way leaves the file as it was.
+    #[test]
+    fn a_failed_save_keeps_the_old_file() {
+        let dir = std::env::temp_dir().join(format!("dt-script-save-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.json");
+        let mut e = ScriptEditor {
+            path: Some(path.clone()),
+            ..Default::default()
+        };
+        assert!(e.save());
+        let old = std::fs::read(&path).unwrap();
+        // The temporary file cannot be made: the disk is as good as full.
+        let tmp = dir.join(format!("a.json.tmp{}", std::process::id()));
+        std::fs::create_dir(&tmp).unwrap();
+        e.edit(|g| g.name = "other".into());
+        assert!(!e.save());
+        assert!(e.has_unsaved_edits() && e.status.contains("a.json"));
+        assert_eq!(std::fs::read(&path).unwrap(), old);
+        std::fs::remove_dir(&tmp).unwrap();
+        assert!(e.save() && !e.has_unsaved_edits());
+        let saved = ScriptGraph::from_json(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(saved.name, "other");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

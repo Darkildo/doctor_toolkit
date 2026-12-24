@@ -10,8 +10,8 @@
 //! - The resources are cloned under new ids ([`create::clone_resources`]):
 //!   models, collision, materials and textures of the copy are its own, and
 //!   the references between them follow the clones.
-//! - The objects of each SimGroup are copied with new GUIDs (links between
-//!   them follow), moved by the offset, and pointed at the cloned resources.
+//! - The objects of each SimGroup are copied with new GUIDs (attributes and
+//!   links that name a copied object of any of the groups follow), moved by the offset, and pointed at the cloned resources.
 //! - Objects of other streams (`also`: the shell of a venue in the `medium`
 //!   zone of its district) go with their models into a stream of their own
 //!   with a cell of the source's level of detail; a `Building` goes into the
@@ -27,13 +27,14 @@
 //!   the original place are dropped); the points of `covernodetable` are
 //!   moved and get new GUIDs.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use crate::container::ustream::ResourceHeader;
 use crate::create::{self, CloneOptions, Remap};
 use crate::game::StreamFile;
 use crate::game::{GameInstance, ResourceIndex};
 use crate::game_types::{SemanticType, attr_type};
+use crate::identity;
 use crate::level::world_grid::{self, ZoneCell};
 use crate::logic_graph::schema::LogicSchema;
 use crate::resource::graph::{Graph, TYPE_GRAPH};
@@ -46,7 +47,7 @@ use crate::zone_ops::{self, NewStreamParams};
 use crate::{Error, Result};
 
 use super::TYPE_SIMGROUP;
-use super::edit::new_guid;
+use super::edit::{as_one, new_guid};
 
 /// What to copy and where.
 #[derive(Debug, Clone, PartialEq)]
@@ -133,24 +134,31 @@ fn message_attrs(g: &SimGroup) -> Vec<(usize, usize, u16, String, bool)> {
     out
 }
 
-/// A copy of the objects of `source` with new GUIDs; GUID attributes and
-/// links between the copies follow them.
+/// A copy of the objects of `source` with new GUIDs, which `map` takes
+/// (original, copy).
 fn copy_group(
+    ws: &Workspace,
     source: &SimGroup,
     group_hash: u32,
     seed: &str,
     taken: &dyn Fn(&Guid) -> bool,
+    map: &mut HashMap<Guid, Guid>,
 ) -> Result<SimGroup> {
     let mut g = SimGroup::empty();
     g.group_hash = group_hash;
     g.version = source.version;
     g.flags = source.flags;
-    let mut map: HashMap<Guid, Guid> = HashMap::new();
     for o in 0..source.objects.len() {
-        let new = new_guid(&g, &format!("{seed}/{o}"), taken);
+        let new = new_guid(ws, &g, &format!("{seed}/{o}"), taken);
         g.copy_object_from(source, o, new)?;
-        map.insert(source.objects[o].guid, new);
+        map.entry(source.objects[o].guid).or_insert(new);
     }
+    Ok(g)
+}
+
+/// Points the GUID attributes and links of `g` that name a copied object of
+/// any group at its copy.
+fn follow_copies(g: &mut SimGroup, map: &HashMap<Guid, Guid>) -> Result<()> {
     for o in 0..g.objects.len() {
         let mut sets = Vec::new();
         for (slot, &p) in g.objects[o].packets.iter().enumerate() {
@@ -175,7 +183,7 @@ fn copy_group(
             g.set_link(o, i, new)?;
         }
     }
-    Ok(g)
+    Ok(())
 }
 
 /// Moves a navigation graph by `offset`, gives it the GUID of its new
@@ -232,13 +240,19 @@ fn parse_object(text: &str) -> Result<(String, usize, usize)> {
 /// The resources of `stream` a model needs, the model first: what its
 /// references reach inside the stream (meshes, collision, nested models,
 /// materials, textures). What the stream does not have stays shared.
-fn model_closure(stream: &StreamFile, model: u32) -> Result<Vec<usize>> {
+///
+/// `data_of` gives the data of a resource as the workspace has it.
+fn model_closure(
+    stream: &StreamFile,
+    model: u32,
+    data_of: &dyn Fn(usize) -> Result<Vec<u8>>,
+) -> Result<Vec<usize>> {
     use crate::create::Target;
     let resources = &stream.layout().resources;
     let mut material_at: HashMap<u32, usize> = HashMap::new();
     for (i, r) in resources.iter().enumerate() {
         if r.header.type_id == create::TYPE_MATERIAL {
-            let data = stream.resource_data(i)?;
+            let data = data_of(i)?;
             if data.len() >= 12 {
                 let hash = u32::from_le_bytes(data[8..12].try_into().expect("4 bytes"));
                 material_at.insert(hash, i);
@@ -259,7 +273,7 @@ fn model_closure(stream: &StreamFile, model: u32) -> Result<Vec<usize>> {
         let i = out[k];
         k += 1;
         let header = &resources[i].header;
-        let data = stream.resource_data(i)?;
+        let data = data_of(i)?;
         let mut targets = create::references(header.type_id, &data)?;
         // `create::references` leaves out the references of type `hka`; a
         // venue's shell names its collision so, and the `hkx` of the stream
@@ -334,9 +348,25 @@ struct CellSpec {
 }
 
 /// Copies the streams `p.from` (and the objects `p.also`) into new streams
-/// named after `p.to` (see the module). Several operations of the
-/// workspace: the streams, the venue record, the resources, the cells.
+/// named after `p.to` (see the module), as the workspace has them. One
+/// undoable operation: the streams, the venue record, the resources and the
+/// cells come and go together, and an error leaves the workspace as it was.
 pub fn copy_zone(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    p: &ZoneCopy,
+    taken: &dyn Fn(&Guid) -> bool,
+) -> Result<ZoneCopied> {
+    as_one(
+        ws,
+        |ws| record_copy(game, index, ws, p, taken),
+        |done| format!("Copy {} into {}", p.from.join(", "), done.stream),
+    )
+}
+
+/// The steps of [`copy_zone`], an operation each.
+fn record_copy(
     game: &GameInstance,
     index: &ResourceIndex,
     ws: &mut Workspace,
@@ -368,6 +398,10 @@ pub fn copy_zone(
     let mut extra_streams: Vec<(String, u32)> = Vec::new();
     let mut boxes: Vec<([f32; 3], [f32; 3])> = Vec::new();
     let mut remap = Remap::default();
+    // Copied objects (original, copy) of every group: objects of one stream
+    // name objects of another (the `SpawnPoint.0` of an interior, people of
+    // its zone).
+    let mut copies: HashMap<Guid, Guid> = HashMap::new();
 
     for (i, from) in p.from.iter().enumerate() {
         let from = normalize_stream(from.trim());
@@ -423,11 +457,14 @@ pub fn copy_zone(
             .collect();
         if !indices.is_empty() {
             let options = CloneOptions {
-                seed: format!("{to}/{from}"),
+                seed: identity::seed(ws, &format!("{to}/{from}")),
                 rewrite_references: true,
                 storage: None,
             };
-            let (clones, map) = create::clone_resources(&file, &indices, &mut used, &options)?;
+            let (clones, map) =
+                create::clone_resources_with(&file, &indices, &mut used, &options, &|i| {
+                    ws.current_data(game, source, i)
+                })?;
             remap.guids.extend(map.guids);
             remap.names.extend(map.names);
             for c in clones {
@@ -458,12 +495,18 @@ pub fn copy_zone(
             let data = ws.current_data(game, source, r)?;
             let original = SimGroup::parse(&data)?;
             let seed = format!("{to}/{from}#{r}");
-            let copy = copy_group(&original, target_hash, &seed, &|g| {
-                taken(g)
-                    || groups
-                        .iter()
-                        .any(|(_, h)| h.objects.iter().any(|o| o.guid == *g))
-            })?;
+            let made: HashSet<Guid> = groups
+                .iter()
+                .flat_map(|(_, h)| h.objects.iter().map(|o| o.guid))
+                .collect();
+            let copy = copy_group(
+                ws,
+                &original,
+                target_hash,
+                &seed,
+                &|g| taken(g) || made.contains(g),
+                &mut copies,
+            )?;
             report.objects += copy.objects.len();
             groups.push((target.clone(), copy));
         }
@@ -496,8 +539,9 @@ pub fn copy_zone(
                     .iter_mut()
                     .find(|(s, _)| *s == to)
                     .ok_or_else(|| bad("a Building goes into a copied SimGroup: copy one"))?;
-                let guid = new_guid(g, &format!("{to}/also/{n}"), taken);
+                let guid = new_guid(ws, g, &format!("{to}/also/{n}"), taken);
                 g.copy_object_from(&group, object, guid)?;
+                copies.entry(group.objects[object].guid).or_insert(guid);
                 report.objects += 1;
                 continue;
             }
@@ -540,13 +584,16 @@ pub fn copy_zone(
             ))
         })?;
         if let Some(model) = group.model(o) {
-            let indices = model_closure(&file, model)?;
+            let indices = model_closure(&file, model, &|i| ws.current_data(game, source, i))?;
             let options = CloneOptions {
-                seed: format!("{target}/{text}"),
+                seed: identity::seed(ws, &format!("{target}/{text}")),
                 rewrite_references: true,
                 storage: None,
             };
-            let (clones, map) = create::clone_resources(&file, &indices, &mut used, &options)?;
+            let (clones, map) =
+                create::clone_resources_with(&file, &indices, &mut used, &options, &|i| {
+                    ws.current_data(game, source, i)
+                })?;
             remap.guids.extend(map.guids);
             remap.names.extend(map.names);
             for c in clones {
@@ -567,9 +614,14 @@ pub fn copy_zone(
             g.version = group.version;
             g.flags = group.flags;
         }
-        let guid = new_guid(g, &format!("{target}/also/{n}"), taken);
+        let guid = new_guid(ws, g, &format!("{target}/also/{n}"), taken);
         g.copy_object_from(&group, object, guid)?;
+        copies.entry(o.guid).or_insert(guid);
         report.objects += 1;
+    }
+
+    for (_, g) in &mut groups {
+        follow_copies(g, &copies)?;
     }
 
     // Messages inside the copy: sent and heard by its own objects.
@@ -635,7 +687,7 @@ pub fn copy_zone(
         let Some((_, g)) = groups.iter_mut().find(|(s, _)| *s == to) else {
             continue;
         };
-        let guid = new_guid(g, &format!("{to}/enable/{name}"), taken);
+        let guid = new_guid(ws, g, &format!("{to}/enable/{name}"), taken);
         let o = g.push_object(class, guid, layout)?;
         // the box is the scale of the matrix, around its translation
         let mut m = [[0.0f32; 4]; 4];
@@ -716,7 +768,7 @@ pub fn copy_zone(
             create::IdForm::for_type(TYPE_SIMGROUP),
             TYPE_SIMGROUP,
             &[0; 4],
-            &format!("{to}:simgroup:{k}"),
+            &identity::seed(ws, &format!("{to}:simgroup:{k}")),
         );
         let defaults = create::type_defaults(TYPE_SIMGROUP);
         additions.push(NewResourceEdit {

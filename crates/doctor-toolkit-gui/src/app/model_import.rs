@@ -31,6 +31,10 @@ pub(crate) struct ModelImport {
     /// New collision built from the imported geometry: `mesh`, `hull`,
     /// `box`; none when empty.
     collision: String,
+    /// Which states of a metamodel get the model
+    /// ([`StateChoice`](doctor_toolkit::import::states::StateChoice)): empty
+    /// for the usual ones, `intact`, `all` or a state's name.
+    states: String,
     plan: Option<Result<model::ImportPlan, String>>,
     preview: Option<ModelPreview>,
     /// Counter that keeps preview meshes apart in the renderer cache.
@@ -42,6 +46,17 @@ pub(crate) struct ModelImport {
 }
 
 impl ModelImport {
+    /// Another game or workspace is opened: the target and the plan belong to
+    /// this one.
+    pub(super) fn forget(&mut self) {
+        *self = Self {
+            previews: self.previews,
+            preset_used: self.preset_used,
+            export_format: self.export_format,
+            ..Self::default()
+        };
+    }
+
     fn reset_plan(&mut self) {
         self.plan = None;
         self.preview = None;
@@ -237,6 +252,13 @@ impl BrowserApp {
             },
             this_stream_only: false,
             keep_copies: Vec::new(),
+            states: match self.model_import.states.parse() {
+                Ok(states) => states,
+                Err(error) => {
+                    self.model_import.plan = Some(Err(error.to_string()));
+                    return;
+                }
+            },
         };
         let into =
             (state.as_new && !state.into.trim().is_empty()).then(|| state.into.trim().to_owned());
@@ -389,6 +411,36 @@ impl BrowserApp {
                         .response
                         .on_hover_text(tr("import.collision_hint"));
                 });
+                // The states of the last plan; a mesh and most metamodels
+                // have no choice.
+                let names: Vec<String> = match &state.plan {
+                    Some(Ok(plan)) => plan.summary.states.iter().map(|s| s.name.clone()).collect(),
+                    _ => Vec::new(),
+                };
+                if names.len() > 1 || !state.states.is_empty() {
+                    ui.horizontal(|ui| {
+                        ui.label(tr("import.states"));
+                        let label = |choice: &str| match choice {
+                            "" => tr("import.states_auto").to_owned(),
+                            "intact" => tr("import.states_intact").to_owned(),
+                            "all" => tr("import.states_all").to_owned(),
+                            name => name.to_owned(),
+                        };
+                        egui::ComboBox::from_id_salt("model_import_states")
+                            .selected_text(label(&state.states))
+                            .show_ui(ui, |ui| {
+                                let fixed = ["", "intact", "all"].map(str::to_owned);
+                                for choice in fixed.into_iter().chain(names) {
+                                    let text = label(&choice);
+                                    replan |= ui
+                                        .selectable_value(&mut state.states, choice, text)
+                                        .changed();
+                                }
+                            })
+                            .response
+                            .on_hover_text(tr("import.states_hint"));
+                    });
+                }
                 ui.separator();
                 match &state.plan {
                     None => {
@@ -534,5 +586,25 @@ pub(super) fn summary(ui: &mut egui::Ui, plan: &model::ImportPlan) {
     });
     for w in &s.warnings {
         ui.colored_label(Color32::YELLOW, format!("⚠ {w}"));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use doctor_toolkit::testing as mini;
+
+    /// GUI-18: a plan made for one project is not recorded in another.
+    #[test]
+    fn a_plan_ends_with_its_project() {
+        let mut f = crate::app::shell_tests::fixture("import-plan");
+        let ctx = f.ctx.clone();
+        let mesh = f.at(mini::LEVEL, mini::MESH);
+        f.app.model_import.open = true;
+        f.app.model_import.target = Some((mesh.stream, mesh.resource));
+        f.app.model_import.plan = Some(Err("made for the first project".into()));
+        let project = f.base.join("Mod");
+        f.app.new_document(&project, false, &ctx).unwrap();
+        let import = &f.app.model_import;
+        assert!(!import.open && import.target.is_none() && import.plan.is_none());
     }
 }

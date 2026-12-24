@@ -17,7 +17,10 @@
 #![cfg_attr(not(all(windows, target_arch = "x86")), allow(dead_code))]
 
 pub mod config;
+pub mod guns;
 pub mod menu;
+pub mod one_hit;
+pub mod teleport;
 pub mod text;
 pub mod view;
 

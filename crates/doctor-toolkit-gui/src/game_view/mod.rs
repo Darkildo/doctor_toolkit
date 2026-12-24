@@ -74,6 +74,44 @@ struct Running {
     session: doctor_toolkit::play::Session,
     embedded: Option<windows::Embedded>,
     pids: Vec<u32>,
+    closing: Option<Closing>,
+}
+
+/// How long the game may take to close its window before it is ended.
+#[cfg(any(windows, test))]
+const CLOSE_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// A game asked to close (Windows): it gets the time to do so, then its
+/// process is ended. A window inside another one has no close button, and a
+/// game that does not answer would keep Stop and Restart waiting forever.
+#[cfg(any(windows, test))]
+#[derive(Debug)]
+struct Closing {
+    asked: std::time::Instant,
+    ended: bool,
+}
+
+#[cfg(any(windows, test))]
+impl Closing {
+    /// `asked`: the window got the message; without a window there is
+    /// nothing to wait for.
+    fn new(asked: bool, now: std::time::Instant) -> Self {
+        Self {
+            asked: if asked {
+                now
+            } else {
+                now.checked_sub(CLOSE_LIMIT).unwrap_or(now)
+            },
+            ended: false,
+        }
+    }
+
+    /// Whether to end the process now (once).
+    fn due(&mut self, now: std::time::Instant) -> bool {
+        let due = !self.ended && now.duration_since(self.asked) >= CLOSE_LIMIT;
+        self.ended |= due;
+        due
+    }
 }
 
 #[cfg(not(any(
@@ -180,6 +218,7 @@ impl GameView {
                 session,
                 embedded: None,
                 pids: Vec::new(),
+                closing: None,
             });
         }
         #[cfg(not(any(
@@ -205,7 +244,14 @@ impl GameView {
         {
             self.run.as_ref().is_some_and(|r| r.game.stopping())
         }
-        #[cfg(not(all(unix, not(target_os = "macos"))))]
+        #[cfg(all(windows, target_pointer_width = "64"))]
+        {
+            self.run.as_ref().is_some_and(|r| r.closing.is_some())
+        }
+        #[cfg(not(any(
+            all(unix, not(target_os = "macos")),
+            all(windows, target_pointer_width = "64")
+        )))]
         {
             false
         }
@@ -259,12 +305,43 @@ impl GameView {
         if let Some(run) = &mut self.run {
             run.game.stop();
         }
-        #[cfg(not(all(unix, not(target_os = "macos"))))]
-        if let Some(pid) = self.run.as_ref().and_then(|r| r.session.pid()) {
-            // The launched program; the game's window closes with it.
-            let _ = std::process::Command::new("taskkill")
-                .args(["/PID", &pid.to_string(), "/T"])
-                .status();
+        #[cfg(all(windows, target_pointer_width = "64"))]
+        if let Some(run) = &mut self.run
+            && run.closing.is_none()
+        {
+            // `taskkill` without /F asks top-level windows only: the game's
+            // is a child of the editor's, so it is asked here.
+            let asked = match &run.embedded {
+                Some(embedded) => embedded.close(),
+                None => windows::find_window(&run.pids).is_some_and(windows::close),
+            };
+            run.closing = Some(Closing::new(asked, std::time::Instant::now()));
+            self.end_closing(ctx);
+        }
+    }
+
+    /// Ends the process of a game that was asked to close and did not.
+    #[cfg(all(windows, target_pointer_width = "64"))]
+    fn end_closing(&mut self, ctx: &egui::Context) {
+        let Some(run) = &mut self.run else { return };
+        let Some(closing) = &mut run.closing else {
+            return;
+        };
+        ctx.request_repaint_after(std::time::Duration::from_millis(200));
+        if !closing.due(std::time::Instant::now()) {
+            return;
+        }
+        // The program started here and the owner of the window; the ones the
+        // last scan found when there is no window.
+        let window = run.embedded.as_ref().and_then(windows::Embedded::pid);
+        let mut pids: Vec<u32> = run.session.pid().into_iter().chain(window).collect();
+        if window.is_none() {
+            pids.extend(&run.pids);
+        }
+        pids.sort_unstable();
+        pids.dedup();
+        for pid in pids {
+            windows::terminate(pid);
         }
     }
 
@@ -315,6 +392,8 @@ impl GameView {
     /// After the frame: a tab that was not drawn (another tab is shown)
     /// gives the input back and hides the game's window.
     pub fn after_frame(&mut self, ctx: &egui::Context) {
+        #[cfg(all(windows, target_pointer_width = "64"))]
+        self.end_closing(ctx);
         let pass = ctx.cumulative_pass_nr();
         if self.drawn_pass + 1 < pass {
             if self.captured {
@@ -581,6 +660,7 @@ impl GameView {
                 run.embedded = None;
             }
             if run.embedded.is_none()
+                && run.closing.is_none()
                 && let Some(window) = windows::find_window(&run.pids)
             {
                 run.embedded = Some(windows::Embedded::attach(window, parent));
@@ -768,5 +848,23 @@ impl Drop for GameView {
         if let Some(run) = &mut self.run {
             run.game.stop();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    #[test]
+    fn a_game_that_does_not_close_is_ended_once() {
+        let now = Instant::now() + Duration::from_secs(60);
+        let mut asked = Closing::new(true, now);
+        assert!(!asked.due(now));
+        assert!(!asked.due(now + CLOSE_LIMIT - Duration::from_millis(1)));
+        assert!(asked.due(now + CLOSE_LIMIT));
+        assert!(!asked.due(now + CLOSE_LIMIT * 2));
+        // No window to ask (it is still starting): at once.
+        assert!(Closing::new(false, now).due(now));
     }
 }

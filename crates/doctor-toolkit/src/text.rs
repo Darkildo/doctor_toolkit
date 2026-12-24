@@ -12,13 +12,14 @@
 //! entry to all of them (or to tables the caller chooses), each in its own
 //! language when a translation is given, and records one workspace operation.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
 use crate::game::{GameInstance, ResourceIndex};
 use crate::hash::{sdbm, string_id};
 use crate::resource::apx::AptFile;
+use crate::resource::ffn::{Font, TYPE_FFN};
 use crate::resource::lh2::StringTable;
 use crate::workspace::{ResourceEdit, ResourceKey, StorageChoice, Workspace};
 use crate::{Error, Result};
@@ -110,6 +111,85 @@ pub struct NewString {
     pub text: String,
     /// Language code → text.
     pub translations: BTreeMap<String, String>,
+}
+
+/// The characters the fonts of the game draw: those of any `ffn` resource,
+/// as the workspace has it, and of fonts it adds.
+pub struct FontCoverage {
+    characters: HashSet<char>,
+    pub fonts: usize,
+}
+
+impl FontCoverage {
+    pub fn read(game: &GameInstance, ws: &Workspace, index: &ResourceIndex) -> Self {
+        let of_game = index
+            .entries
+            .iter()
+            .filter(|e| e.header.type_id == TYPE_FFN)
+            .filter_map(|e| {
+                ws.current_data(game, e.stream as usize, e.resource as usize)
+                    .ok()
+            });
+        let added = ws
+            .changes()
+            .filter(|c| c.key.type_id == TYPE_FFN && c.is_added())
+            .filter_map(|c| ws.data(&c.key).ok().flatten());
+        let mut out = Self {
+            characters: HashSet::new(),
+            fonts: 0,
+        };
+        for font in of_game.chain(added).filter_map(|d| Font::parse(&d).ok()) {
+            out.fonts += 1;
+            out.characters
+                .extend(font.glyphs.iter().filter_map(|g| g.character()));
+        }
+        out
+    }
+
+    /// The characters of `text` that no font draws, each once, in order.
+    /// Nothing when there are no fonts to ask.
+    pub fn missing(&self, text: &str) -> Vec<char> {
+        let mut out = Vec::new();
+        if self.fonts > 0 {
+            for c in text.chars() {
+                let drawn = c.is_whitespace() || c.is_control() || self.characters.contains(&c);
+                if !drawn && !out.contains(&c) {
+                    out.push(c);
+                }
+            }
+        }
+        out
+    }
+
+    /// What to say about the texts of `what` when characters are missing.
+    pub fn warning<'a>(&self, texts: impl Iterator<Item = &'a str>) -> Option<String> {
+        let missing = self.missing(&texts.collect::<String>());
+        (!missing.is_empty()).then(|| {
+            let shown: String = missing.iter().take(40).collect();
+            format!(
+                "no font of the game draws {} character(s) of the text: {shown}{}",
+                missing.len(),
+                if missing.len() > 40 { "…" } else { "" }
+            )
+        })
+    }
+}
+
+impl StringPlan {
+    /// Characters of the added texts no font of the game draws, in words.
+    pub fn font_warning(
+        &self,
+        game: &GameInstance,
+        ws: &Workspace,
+        index: &ResourceIndex,
+    ) -> Option<String> {
+        let texts = self.added.tables.iter().flat_map(|(_, t)| t);
+        // Every font has ASCII.
+        if texts.clone().all(|(_, t)| t.is_ascii()) {
+            return None;
+        }
+        FontCoverage::read(game, ws, index).warning(texts.map(|(_, t)| t.as_str()))
+    }
 }
 
 /// Whether `name` can be used in `$name` references.
@@ -477,60 +557,179 @@ pub fn export_json(
     })
 }
 
+/// Which column of `file` each of `columns` (the columns of a string table)
+/// is: columns match by name, in any order. Names written twice, missing or
+/// unknown to the table are an error that tells them: a text must not go to
+/// another language.
+pub(crate) fn match_columns(columns: &[String], file: &[&str]) -> Result<Vec<usize>> {
+    if columns.iter().map(String::as_str).eq(file.iter().copied()) {
+        return Ok((0..file.len()).collect());
+    }
+    let same = |a: &str, b: &str| a.trim().eq_ignore_ascii_case(b.trim());
+    let bad = |why: String| {
+        Error::InvalidArgument(format!(
+            "{why}; the string table has the column(s) {}",
+            columns.join(", ")
+        ))
+    };
+    if let Some((_, twice)) = file
+        .iter()
+        .enumerate()
+        .find(|(i, name)| file[..*i].iter().any(|f| same(f, name)))
+    {
+        return Err(bad(format!("the file has the column `{twice}` twice")));
+    }
+    let list = |names: Vec<&str>| names.join(", ");
+    let missing: Vec<&str> = columns
+        .iter()
+        .map(String::as_str)
+        .filter(|c| !file.iter().any(|f| same(f, c)))
+        .collect();
+    if !missing.is_empty() {
+        return Err(bad(format!("the file has no column(s) {}", list(missing))));
+    }
+    let unknown: Vec<&str> = file
+        .iter()
+        .copied()
+        .filter(|f| !columns.iter().any(|c| same(f, c)))
+        .collect();
+    if !unknown.is_empty() {
+        return Err(bad(format!(
+            "the file has the column(s) {} the table does not",
+            list(unknown)
+        )));
+    }
+    Ok(columns
+        .iter()
+        .map(|c| {
+            file.iter()
+                .position(|f| same(f, c))
+                .expect("checked above: every column is in the file")
+        })
+        .collect())
+}
+
 /// Takes the texts of a `text-export` document into `table` (entries by
-/// hash; adding entries is not supported). Returns how many strings changed.
+/// hash, languages by name; adding entries is not supported). Returns how
+/// many strings changed; a document in error changes nothing.
 pub fn import_json(table: &mut StringTable, document: &serde_json::Value) -> Result<usize> {
-    let bad = Error::InvalidArgument;
-    let columns: Vec<&str> = document
+    Ok(import_json_with(table, document, false)?.0)
+}
+
+/// [`import_json`]; with `add`, an entry whose hash the table does not have
+/// is added to it with its text of every language. Returns the numbers of
+/// changed strings and of added entries.
+pub(crate) fn import_json_with(
+    table: &mut StringTable,
+    document: &serde_json::Value,
+    add: bool,
+) -> Result<(usize, usize)> {
+    use serde_json::Value;
+    let bad = |why: String| Error::InvalidArgument(why);
+    let named: Vec<&str> = document
         .get("languages")
-        .and_then(|v| v.as_array())
-        .ok_or_else(|| bad("missing `languages` list".into()))?
+        .and_then(Value::as_array)
+        .ok_or_else(|| bad("`languages` must be a list".into()))?
         .iter()
         .map(|v| {
             v.as_str()
                 .ok_or_else(|| bad("language codes must be strings".into()))
         })
         .collect::<Result<_>>()?;
-    if columns.len() != table.strings.len() {
-        return Err(bad(format!(
-            "{} language column(s) in the file, {} in the table",
-            columns.len(),
-            table.strings.len()
-        )));
-    }
-    let mut changed = 0;
-    for entry in document
+    let columns: Vec<&str> = match_columns(&json_columns(table), &named)?
+        .into_iter()
+        .map(|i| named[i])
+        .collect();
+    let entries = document
         .get("entries")
-        .and_then(|v| v.as_array())
-        .ok_or_else(|| bad("missing `entries` list".into()))?
-    {
+        .and_then(Value::as_array)
+        .ok_or_else(|| bad("`entries` must be a list".into()))?;
+    let mut new = table.clone();
+    let (mut changed, mut added) = (0, 0);
+    for entry in entries {
         let hash = entry
             .get("hash")
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| bad("entry without `hash`".into()))?;
-        let hash = u32::from_str_radix(hash, 16).map_err(|_| bad(format!("bad hash `{hash}`")))?;
-        let row = table.find(hash).ok_or_else(|| {
-            bad(format!(
-                "hash {hash:08x} is not in the table; adding entries is not supported"
-            ))
-        })?;
+            .and_then(Value::as_str)
+            .and_then(|h| u32::from_str_radix(h, 16).ok())
+            .ok_or_else(|| bad("entry without a valid `hash`".into()))?;
+        let text = |column: &str| {
+            entry
+                .get(column)
+                .and_then(Value::as_str)
+                .ok_or_else(|| bad(format!("entry {hash:08x} has no `{column}`")))
+        };
+        let Some(row) = new.find(hash) else {
+            if !add {
+                return Err(bad(format!(
+                    "hash {hash:08x} is not in the table; adding entries is not supported"
+                )));
+            }
+            let texts = columns
+                .iter()
+                .map(|column| text(column).map(str::to_owned))
+                .collect::<Result<Vec<_>>>()?;
+            new.insert(hash, &texts)?;
+            added += 1;
+            continue;
+        };
         for (lang, column) in columns.iter().enumerate() {
-            let value = entry
-                .get(*column)
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| bad(format!("entry {hash:08x} has no `{column}`")))?;
-            if table.strings[lang][row] != value {
-                table.strings[lang][row] = value.to_owned();
+            let value = text(column)?;
+            if new.strings[lang][row] != value {
+                new.strings[lang][row] = value.to_owned();
                 changed += 1;
             }
         }
     }
-    Ok(changed)
+    *table = new;
+    Ok((changed, added))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// F04: a file with the languages in another order went to the wrong
+    /// languages, silently.
+    #[test]
+    fn languages_are_matched_by_name() {
+        use serde_json::json;
+        let table = StringTable {
+            version: 1,
+            flags: 0,
+            languages: vec!["en".into(), "es".into()],
+            hashes: vec![1, 2],
+            strings: vec![
+                vec!["Yes".into(), "No".into()],
+                vec!["Si".into(), "Nada".into()],
+            ],
+        };
+        let entries = json!([{"hash": "00000001", "en": "Yes!", "es": "Si!", "ss": "x"}]);
+        let mut swapped = table.clone();
+        let document = json!({"languages": ["es", "en"], "entries": entries});
+        assert_eq!(import_json(&mut swapped, &document).unwrap(), 2);
+        assert_eq!(swapped.strings[0], ["Yes!", "No"]);
+        assert_eq!(swapped.strings[1], ["Si!", "Nada"]);
+        for (languages, why) in [
+            (json!(["en", "ss"]), "no column(s) es"),
+            (json!(["en"]), "no column(s) es"),
+            (json!(["en", "es", "ss"]), "column(s) ss the table does not"),
+            (json!(["en", "en"]), "`en` twice"),
+        ] {
+            let mut copy = table.clone();
+            let document = json!({"languages": languages, "entries": entries});
+            let error = import_json(&mut copy, &document).unwrap_err().to_string();
+            assert!(error.contains(why), "{languages}: {error}");
+            assert_eq!(copy, table);
+        }
+        // An error half way changes nothing.
+        let mut copy = table.clone();
+        let document = json!({"languages": ["en", "es"], "entries": [
+            {"hash": "00000001", "en": "Yes!", "es": "Si!"},
+            {"hash": "00000002", "en": "No!"},
+        ]});
+        assert!(import_json(&mut copy, &document).is_err());
+        assert_eq!(copy, table);
+    }
 
     #[test]
     fn lhr_lists_languages_and_streams() {

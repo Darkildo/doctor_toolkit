@@ -1,6 +1,5 @@
 //! `material`: the parameters of a material resource, shown or set.
 
-use std::io::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
@@ -10,14 +9,6 @@ use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::resource::material::{self, Material, ParamEdit, ParamValue, TYPE_MATERIAL};
 
 use crate::workspace_cmd::{self, EditMode};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Args)]
 pub struct MaterialArgs {

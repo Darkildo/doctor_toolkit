@@ -29,7 +29,7 @@ impl<A> Guarded<A> {
     }
 }
 
-fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
+pub(crate) fn panic_text(payload: &(dyn std::any::Any + Send)) -> String {
     payload
         .downcast_ref::<&str>()
         .map(|s| (*s).to_owned())
@@ -107,9 +107,31 @@ impl<A: eframe::App> eframe::App for Guarded<A> {
     }
 }
 
+/// Lets a program without a console of its own (`windows_subsystem =
+/// "windows"`) print into the console it was started from. Output sent to a
+/// file or a pipe goes there as it is.
+fn use_the_console_of_the_parent() {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn AttachConsole(process: u32) -> i32;
+        }
+        const ATTACH_PARENT_PROCESS: u32 = u32::MAX;
+        // SAFETY: the documented signature. Fails without harm when there is
+        // no such console, or this program has one.
+        unsafe {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
+
 /// Handles `--version` and `--help` of a graphical program. Returns `true`
 /// when one was given and printed; the program should then exit.
 pub fn print_version_or_help(program: &str, usage: &str) -> bool {
+    if std::env::args().len() > 1 {
+        use_the_console_of_the_parent();
+    }
     match std::env::args().nth(1).as_deref() {
         Some("--version" | "-V") => {
             println!("{}", report::version_line(program));

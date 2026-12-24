@@ -52,7 +52,7 @@ impl BrowserApp {
         }
     }
 
-    fn script_action(&mut self, action: ScriptAction) {
+    pub(super) fn script_action(&mut self, action: ScriptAction) {
         let (Some(game), Some(index)) = (self.game.clone(), self.index.clone()) else {
             self.script_editor.status = tr("files.no_game").to_owned();
             return;
@@ -108,14 +108,19 @@ impl BrowserApp {
             Ok(text) => {
                 self.script_editor.status = text.clone();
                 self.notify(Level::Info, text);
-                if self.direct {
-                    self.apply(false);
-                } else {
-                    self.refresh_status();
-                    self.reload_docs(None);
-                }
+                // A script is an object of a SimGroup: the levels and the
+                // logic graphs show it too.
+                self.after_edit(None);
             }
             Err(error) => {
+                // The script may be in though its graph was not saved: show
+                // what there is.
+                for level in self.levels.values_mut() {
+                    level.refresh(self.workspace.as_ref(), None);
+                }
+                for logic in self.logics.values_mut() {
+                    logic.refresh();
+                }
                 self.script_editor.status = error.clone();
                 self.notify(Level::Error, error);
             }

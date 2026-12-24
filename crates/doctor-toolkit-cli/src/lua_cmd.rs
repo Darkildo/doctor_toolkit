@@ -1,7 +1,6 @@
 //! Lua scripts: decompile, compile, list, import into the workspace.
 
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -11,15 +10,6 @@ use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::resource::lua::{self, Chunk, Comparison, GAME_NUMBER_SIZE, TYPE_LUA, opcodes};
 
 use crate::workspace_cmd::{self, EditMode};
-
-/// Writes a line to stdout and exits quietly when the pipe is closed (`| head`).
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Args)]
 pub struct Decompile {
@@ -114,14 +104,17 @@ pub fn decompile(args: &Decompile) -> Result<()> {
         let rt = lua::round_trip(&chunk);
         match &args.output {
             Some(path) => {
-                fs::write(path, &rt.decompiled.source)
+                fs::write(path, rt.text())
                     .with_context(|| format!("cannot write {}", path.display()))?;
                 out!("{}: {}", path.display(), rt.comparison);
             }
             None => {
-                print!("{}", rt.decompiled.source);
+                out_text!("{}", rt.text());
                 eprintln!("round trip: {}", rt.comparison);
             }
+        }
+        if let Some(why) = rt.problem() {
+            bail!("the script cannot be restored to source exactly: {why}");
         }
         return Ok(());
     }
@@ -140,7 +133,7 @@ pub fn decompile(args: &Decompile) -> Result<()> {
             n => n.to_owned(),
         };
         let path = dir.join(&name);
-        fs::write(&path, &rt.decompiled.source)?;
+        fs::write(&path, rt.text())?;
         counts[match rt.comparison {
             Comparison::Identical => 0,
             Comparison::SameCode => 1,
@@ -155,6 +148,12 @@ pub fn decompile(args: &Decompile) -> Result<()> {
         counts[1],
         counts[2]
     );
+    if counts[2] > 0 {
+        bail!(
+            "{} script(s) cannot be restored to source exactly",
+            counts[2]
+        );
+    }
     Ok(())
 }
 
@@ -194,7 +193,7 @@ pub fn list(input: &Path) -> Result<()> {
         chunk.source(),
         chunk.number_size
     );
-    print!("{}", opcodes::listing(&chunk.main));
+    out_text!("{}", opcodes::listing(&chunk.main));
     Ok(())
 }
 

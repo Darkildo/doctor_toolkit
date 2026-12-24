@@ -373,9 +373,9 @@ const ITEM_KIND: u32 = 0x1A8;
 const PLAYER_HANDS: u32 = 0x8E0;
 const HANDS_ARMED: u32 = 1 << 10;
 const GUN_FLAGS: u32 = 0x2D8;
-/// Bit 5 — a reload takes nothing from the store; bit 6 — "infinite
-/// ammunition" (bit 5 follows it on every reset).
-pub const GUN_INFINITE: u32 = 0x60;
+/// The GUID of the item the gun is made from (16 bytes, the attribute
+/// `Item`; the save of the inventory has it).
+const GUN_ITEM: u32 = 0x2AC;
 /// Base damage, interval between shots (s), the two ends of the spread.
 pub const GUN_BASE: [u32; 4] = [0x38C, 0x390, 0x394, 0x398];
 /// Their effective copies.
@@ -406,6 +406,12 @@ pub fn gun_flags(g: u32) -> u32 {
 pub fn set_gun_flags(g: u32, flags: u32) {
     // SAFETY: a word of the gun, written by the game the same way.
     unsafe { std::ptr::write_volatile((g + GUN_FLAGS) as usize as *mut u32, flags) };
+}
+
+/// The GUID of the item the gun is made from.
+pub fn gun_id(g: u32) -> [u32; 4] {
+    // SAFETY: four words of the gun.
+    [0, 4, 8, 12].map(|i| unsafe { word(g + GUN_ITEM + i) })
 }
 
 pub fn gun_f32(g: u32, offset: u32) -> f32 {

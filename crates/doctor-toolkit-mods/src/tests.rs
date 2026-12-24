@@ -815,12 +815,16 @@ fn a_mod_file_is_described_before_installing_and_saved_as_a_file() {
     let mut panel = panel(&game, &ctx);
     frame(&ctx, &mut panel, &[]);
     panel.offer_install(vec![a.clone(), junk]);
+    // The question is there at once; the files are read by a thread.
+    assert!(panel.has_dialog() && panel.is_busy());
+    frame(&ctx, &mut panel, &[]);
+    panel.wait();
     let Some(dialogs::Dialog::Install(paths, infos)) = &panel.dialog else {
         panic!("the question is asked");
     };
     assert_eq!(paths.len(), 2);
-    assert!(infos[0].as_ref().is_ok_and(|i| i.name == info.name));
-    assert!(infos[1].is_err());
+    assert!(matches!(&infos[0], Some(Ok(i)) if i.name == info.name));
+    assert!(matches!(infos[1], Some(Err(_))));
     frame(&ctx, &mut panel, &[]);
     frame(&ctx, &mut panel, &[]);
     // Installed, then saved as a file: the same mod.
@@ -844,6 +848,104 @@ fn a_mod_file_is_described_before_installing_and_saved_as_a_file() {
     let (message, error) = panel.message().unwrap();
     assert!(error, "{message}");
     assert!(!missing.exists());
+}
+
+/// R18, A02-13: a panic in a job is told, and the window goes on with the
+/// mods read again.
+#[test]
+fn a_panic_in_a_job_does_not_lock_the_window() {
+    let (_dir, game) = game(false);
+    let temp = tempfile::tempdir().unwrap();
+    let a = build(&game, temp.path(), "a", LEVEL, MESH, vec![1; 300]);
+    let ctx = egui::Context::default();
+    let mut panel = panel(&game, &ctx);
+    panel.install_files(&ctx, vec![a]);
+    panel.wait();
+    panel.run(&ctx, "the job", false, |_, manager| {
+        manager.set_enabled("a", false).unwrap();
+        panic!("a bug");
+    });
+    panel.wait();
+    let (message, error) = panel.message().unwrap();
+    assert!(
+        error && message.contains("the job") && message.contains("a bug"),
+        "{message}"
+    );
+    assert!(!panel.is_busy());
+    assert_eq!(order(&panel), pairs(&[("a", false)]));
+    // The thread gone without a word: the same.
+    panel.running = Some(Running {
+        label: "lost".into(),
+        rx: channel().1,
+        progress: Default::default(),
+        kind: JobKind::Quiet,
+    });
+    panel.manager = None;
+    frame(&ctx, &mut panel, &[]);
+    assert!(panel.message().unwrap().0.contains("lost"));
+    assert!(panel.manager().is_some() && !panel.is_busy());
+    panel.set_enabled(&ctx, "a", true);
+    panel.wait();
+    assert_eq!(order(&panel), pairs(&[("a", true)]));
+}
+
+/// A02-14: what could not be compared is not "up to date".
+#[test]
+fn a_failed_comparison_is_told_and_is_not_up_to_date() {
+    let (_dir, game) = game(false);
+    let temp = tempfile::tempdir().unwrap();
+    let a = build(&game, temp.path(), "a", LEVEL, MESH, vec![1; 300]);
+    let ctx = egui::Context::default();
+    let mut panel = panel(&game, &ctx);
+    panel.install_files(&ctx, vec![a]);
+    panel.wait();
+    assert!(!panel.up_to_date());
+    panel.apply(&ctx);
+    panel.wait();
+    panel.dialog = None;
+    assert!(panel.up_to_date(), "{:?}", panel.overview.errors);
+    let applied = panel.manager().unwrap().dir().join("applied.json");
+    let good = std::fs::read(&applied).unwrap();
+    std::fs::write(&applied, "not json").unwrap();
+    panel.refresh(&ctx);
+    panel.wait();
+    assert!(!panel.up_to_date());
+    assert_eq!(panel.unknowns().len(), 1);
+    frame(&ctx, &mut panel, &[]);
+    std::fs::write(&applied, good).unwrap();
+    panel.refresh(&ctx);
+    panel.wait();
+    assert!(panel.up_to_date() && panel.unknowns().is_empty());
+}
+
+/// R08: an order another program made since stays, and the undo says so.
+#[test]
+fn an_undo_that_leaves_the_order_says_so() {
+    let (_dir, game) = game(false);
+    let temp = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let mut panel = panel(&game, &ctx);
+    let files = ["a", "b", "c"]
+        .map(|id| build(&game, temp.path(), id, LEVEL, MESH, vec![1; 300]))
+        .to_vec();
+    panel.install_files(&ctx, files);
+    panel.wait();
+    panel.move_mod(&ctx, "a", 2);
+    panel.wait();
+    let mut other = ModManager::open(&game).unwrap();
+    other.move_mod("c", 0).unwrap();
+    panel.undo(&ctx);
+    panel.wait();
+    let (message, warning) = panel.message().unwrap();
+    assert!(
+        warning && message.contains(tr("mods.undone_order_left")),
+        "{message}"
+    );
+    assert!(panel.undo_label().is_none());
+    assert_eq!(
+        order(&panel),
+        pairs(&[("c", true), ("b", true), ("a", true)])
+    );
 }
 
 /// Stage 110: mods of format version 6 merge. Two mods that set one

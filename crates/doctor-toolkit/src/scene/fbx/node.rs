@@ -334,9 +334,9 @@ impl<'a> Binary<'a> {
                         std::borrow::Cow::Borrowed(&raw[..want])
                     }
                     1 => {
-                        // zlib packs at most ~1032:1; more is a damaged or hostile file.
-                        let budget =
-                            (self.data.len().saturating_mul(1100)).clamp(64 << 20, 1 << 31);
+                        // Real arrays shrink a few times, zeros a thousand
+                        // times: a small file may not hold gigabytes.
+                        let budget = self.data.len().saturating_mul(64).clamp(256 << 20, 1 << 31);
                         self.inflated += want;
                         if self.inflated > budget {
                             return Err(bad("compressed arrays too large for the file"));

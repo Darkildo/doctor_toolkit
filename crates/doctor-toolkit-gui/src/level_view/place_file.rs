@@ -87,8 +87,17 @@ impl LevelView {
     /// [:collision=mesh|hull|box|none][:limit=<pixels>]`: the file is placed
     /// without the window, at the point or where the view looks.
     pub(super) fn preset_place_file(&mut self, value: &str) -> Result<(), String> {
-        let mut tokens = value.split(':');
-        let path = tokens.next().filter(|p| !p.is_empty()).ok_or("no file")?;
+        // The colon of a drive (`C:\models\box.glb`) ends no path.
+        let drive = value.as_bytes().get(..3).is_some_and(|b| {
+            b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'\\' | b'/')
+        });
+        let end = value[if drive { 2 } else { 0 }..]
+            .find(':')
+            .map_or(value.len(), |at| at + if drive { 2 } else { 0 });
+        let path = Some(&value[..end])
+            .filter(|p| !p.is_empty())
+            .ok_or("no file")?;
+        let tokens = value[end..].split(':').skip(1);
         let mut place = Place::Centre;
         let mut options = PlaceOptions::default();
         for token in tokens {
@@ -218,16 +227,16 @@ impl LevelView {
             }
         };
         let (level, input) = (self.level.as_ref()?, self.input.as_ref()?);
-        let Some(world) = self
-            .walk
-            .world_for(level, &self.catalog, &input.parents, origin)
-        else {
+        self.walk
+            .world_for(level, &self.catalog, &input.parents, origin);
+        let world = self.walk.world();
+        if world.is_none() && self.walk.build_error().is_none() {
             // The collision is being built: the file waits.
             self.status = tr("drop.waiting").to_owned();
             ui.ctx().request_repaint();
             return None;
-        };
-        let ground = ground_point(world, origin, dir);
+        }
+        let ground = world.and_then(|w| ground_point(w, origin, dir));
         self.file_drop = None;
         Some(LevelAction::PlaceFile {
             path: waiting.path,

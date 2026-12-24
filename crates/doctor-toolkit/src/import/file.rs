@@ -13,7 +13,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::game::GameInstance;
-use crate::level::navgraph::{GraphRef, save_graph};
+use crate::level::navgraph::{GraphRef, import_graph};
 use crate::resource::dlg::{self, Dialogue};
 use crate::resource::graph::{Graph, TYPE_GRAPH};
 use crate::resource::lh2::StringTable;
@@ -196,12 +196,18 @@ pub fn import_file(
                         return Ok(done(false, notes));
                     }
                     // Links of other graphs into this one follow it.
-                    let g = GraphRef {
+                    let old = GraphRef {
                         stream: *stream,
                         resource: *resource,
-                        graph,
+                        graph: old,
                     };
-                    save_graph(game, ws, &g, None, &label)?;
+                    let saved = import_graph(game, ws, &old, graph, None, &label)?;
+                    if saved.links > 0 {
+                        notes.push(format!(
+                            "{} link(s) of other graphs into this one renumbered",
+                            saved.links
+                        ));
+                    }
                     return Ok(done(true, notes));
                 }
                 graph.to_bytes()?
@@ -255,6 +261,7 @@ pub fn import_file(
             t if logic_import::is_supported(t) => {
                 let imported = logic_import::apply_json(t, &data, &read_json(path)?)?;
                 notes.extend(imported.changes.iter().map(ToString::to_string));
+                notes.extend(imported.warnings());
                 imported.data
             }
             _ => {

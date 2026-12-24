@@ -5,9 +5,9 @@
 //! Executable code of mods (stage 81): the tools show its state and what a
 //! mod would put into the game, and they install mods that carry code, but
 //! no tool answers the question about it. The answer is the player's, given
-//! in the window of the mod manager or with `doctor-toolkit mods native`;
-//! a mod whose code differs from what the player agreed to is not installed
-//! through the server at all ([`refuse_changed_code`]).
+//! in the window of the mod manager or with `doctor-toolkit mods native`,
+//! and it is for the files the player was shown: a mod installed here with
+//! other code waits for a new answer, as it does everywhere.
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -302,6 +302,8 @@ fn native_state(mods: &ModManager, id: Option<&str>) -> ToolResult<Value> {
             "in_the_game": native::written(mods)?.into_iter().map(|(path, owner)| json!({
                 "file": path, "owner": owner,
             })).collect::<Vec<_>>(),
+            // Not switched on or not agreed to, and could not be taken away.
+            "left_in_the_game": native::leftovers(mods)?,
             "game": host.edition.clone().err(),
             "asi_loader": host.loader,
             "where_to_agree": WHERE_TO_AGREE,
@@ -318,6 +320,8 @@ fn native_state(mods: &ModManager, id: Option<&str>) -> ToolResult<Value> {
         "version": question.version,
         "author": question.author,
         "required": question.required,
+        // The answer before was for other files of this mod.
+        "changed_since_the_answer": question.changed,
         "answer": consent_word(native::consent(mods, id)?),
         "state": code_states(mods).get(id),
         "would_install": question.modules.iter().map(file).collect::<Vec<_>>(),
@@ -451,25 +455,6 @@ fn install_json(r: &InstallReport) -> Value {
     })
 }
 
-/// Refuses to install a mod `id` whose modules (`sha256`) are not the ones
-/// the player agreed to: the answer holds for later versions of a mod, so
-/// an update through the server would run code nobody was shown.
-fn refuse_changed_code<'a>(
-    mods: &ModManager,
-    id: &str,
-    sha256: impl IntoIterator<Item = &'a str>,
-) -> ToolResult<()> {
-    if native::replaces_agreed_code(mods, id, sha256)? {
-        return fail(format!(
-            "mod `{id}` is installed and the player agreed to its executable code; this file \
-             carries other code. The answer of the player holds for later versions of a mod, \
-             so an update with new code is for the player to install: in Open Mod Manager, or \
-             `doctor-toolkit mods install GAME FILE`"
-        ));
-    }
-    Ok(())
-}
-
 /// The state of the code of an installed mod, for the answer of an install.
 fn code_after_install(mods: &ModManager, id: &str) -> Value {
     if mods.get(id).is_none_or(|m| m.manifest.native.is_none()) {
@@ -499,15 +484,8 @@ pub fn mods_manage(kit: &Toolkit, p: ModsManageParams) -> ToolResult<Output> {
                 );
             }
             let planned = super::build::plan_mod(kit, &ws, info)?;
-            if let Some(code) = &planned.info.relations.native {
-                let hashes: Vec<String> = code
-                    .modules
-                    .iter()
-                    .map(|(_, data)| doctor_toolkit::workspace::Blob::of(data).sha256)
-                    .collect();
-                refuse_changed_code(&mods, &planned.info.id, hashes.iter().map(String::as_str))?;
-            }
-            let r = mods.install_workspace(&kit.game, &ws, &planned.info, None)?;
+            let r =
+                mods.install_workspace(&kit.game, &ws, &planned.info, planned.keys.as_deref())?;
             json!({
                 "installed": install_json(&r),
                 "depends_added": planned.suggested,
@@ -569,18 +547,25 @@ pub fn mods_manage(kit: &Toolkit, p: ModsManageParams) -> ToolResult<Output> {
             }
             let mut out = Vec::new();
             for file in &p.files {
-                let path = input_file(file)?;
-                // Code other than the player agreed to is not for the server to install.
-                if let Ok(archive) = ModArchive::open(&path)
-                    && let Some(code) = &archive.manifest().native
-                {
-                    refuse_changed_code(
-                        &mods,
-                        &archive.manifest().id,
-                        code.modules.iter().map(|m| m.payload.sha256.as_str()),
-                    )?;
-                }
-                let r = mods.install_file(&kit.game, &path, !p.disabled.unwrap_or(false))?;
+                let done = input_file(file).and_then(|path| {
+                    Ok(mods.install_file(&kit.game, &path, !p.disabled.unwrap_or(false))?)
+                });
+                let r = match done {
+                    Ok(r) => r,
+                    Err(error) if out.is_empty() => return Err(error),
+                    // The files before this one are installed: that is said too.
+                    Err(error) => {
+                        return fail(format!(
+                            "{file}: {}. Installed before it: {}; the files after it were not \
+                             looked at",
+                            error.0,
+                            out.iter()
+                                .filter_map(|r: &Value| r["id"].as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ));
+                    }
+                };
                 let mut installed = install_json(&r);
                 installed["code"] = code_after_install(&mods, &r.id);
                 out.push(installed);

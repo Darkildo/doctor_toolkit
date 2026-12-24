@@ -19,6 +19,23 @@ use crate::node_graph::{
     self as ng, Badge, GraphEvent, GraphView, LayoutOptions, Node, NodeId, Pin, Wire,
 };
 
+/// Edits of a graph that are not recorded, with the graph they were made on
+/// and the place in it.
+pub struct Draft {
+    base: AnimGraph,
+    mine: AnimGraph,
+    /// The bank with them: the data of the resource once they are recorded.
+    data: Option<Vec<u8>>,
+}
+
+/// The place in the graph, kept across reloads.
+pub struct Kept {
+    entry: Option<String>,
+    selected: Option<usize>,
+    filter: String,
+    rename: String,
+}
+
 /// The graph window of an animation bank.
 pub struct GraphEditor {
     image: BankImage,
@@ -112,6 +129,69 @@ impl GraphEditor {
             .map(|e| e.name.clone())
             .unwrap_or_default();
         Ok(editor)
+    }
+
+    pub fn has_unsaved_edits(&self) -> bool {
+        self.graph != self.original
+    }
+
+    pub fn draft(&self) -> Option<Draft> {
+        self.has_unsaved_edits().then(|| Draft {
+            base: self.original.clone(),
+            mine: self.graph.clone(),
+            data: self.encode().ok(),
+        })
+    }
+
+    /// Puts the edits of `draft` on this version of the bank, whose data is
+    /// `data`; false when the graph was changed elsewhere too (the graph is
+    /// then the edited one).
+    pub fn restore_draft(&mut self, draft: Draft, data: &[u8]) -> bool {
+        if draft.data.as_deref() == Some(data) {
+            return true;
+        }
+        let (graph, conflict) = crate::views::merge(&draft.base, &draft.mine, &self.original);
+        self.graph = graph;
+        self.stale = true;
+        !conflict
+    }
+
+    /// The new bank with the edits, or why they cannot be recorded.
+    pub fn save_draft(&self, bank: &str) -> Result<(Vec<u8>, String), String> {
+        let issues = self.graph.check(&self.image);
+        if let Some(i) = issues.iter().find(|i| i.severity == Severity::Error) {
+            return Err(i.text.clone());
+        }
+        Ok((self.encode()?, trf("anim_graph.label", &[("bank", &bank)])))
+    }
+
+    /// The bank with the graph as edited.
+    fn encode(&self) -> Result<Vec<u8>, String> {
+        let mut image = self.image.clone();
+        self.graph
+            .store(&mut image)
+            .and_then(|()| image.encode())
+            .map_err(|e| e.to_string())
+    }
+
+    pub fn kept(&self) -> Kept {
+        Kept {
+            entry: self.graph.entries.get(self.entry).map(|e| e.name.clone()),
+            selected: self.selected,
+            filter: self.filter.clone(),
+            rename: self.rename.clone(),
+        }
+    }
+
+    pub fn restore(&mut self, kept: Kept) {
+        let at = |name: &String| self.graph.entries.iter().position(|e| e.name == *name);
+        if let Some(e) = kept.entry.as_ref().and_then(at) {
+            self.entry = e;
+            self.rename = kept.rename;
+        }
+        self.selected = kept.selected.filter(|&n| n < self.graph.nodes.len());
+        self.filter = kept.filter;
+        self.stale = true;
     }
 
     /// Shows entry `entry` (by name) and selects its node `node` (depth-first
@@ -276,10 +356,9 @@ impl GraphEditor {
                     self.selected = ids.first().map(|id| id.0 as usize);
                 }
                 GraphEvent::Delete(ids) => {
-                    if let Some(&id) = ids.first() {
-                        self.edit(|g| g.remove_node(id.0 as usize));
-                        self.selected = None;
-                    }
+                    let nodes: Vec<usize> = ids.iter().map(|id| id.0 as usize).collect();
+                    self.edit(|g| g.remove_nodes(&nodes));
+                    self.selected = None;
                 }
                 _ => {}
             }
@@ -443,14 +522,13 @@ impl GraphEditor {
                 .on_hover_text(tr("anim_graph.apply_hint"))
                 .clicked()
             {
-                let mut image = self.image.clone();
-                match self.graph.store(&mut image).and_then(|()| image.encode()) {
+                // The graph stays an unsaved edit until the bank is recorded:
+                // the view is then loaded again.
+                match self.encode() {
                     Ok(data) => {
-                        self.image = image;
-                        self.original = self.graph.clone();
                         result = Some((data, trf("anim_graph.label", &[("bank", &bank)])));
                     }
-                    Err(e) => self.error = Some(e.to_string()),
+                    Err(e) => self.error = Some(e),
                 }
             }
             if ui
@@ -698,8 +776,47 @@ mod tests {
         let out = image.encode().unwrap();
         let back = BankImage::parse(&out).unwrap();
         assert_eq!(back.entry_list()[0].clips, [0, 1, 1]);
+        // Several nodes go together, whatever numbers they get meanwhile, or
+        // none of them does.
+        let children = ed.graph.nodes[1].children.clone();
+        assert_eq!(children.len(), 3);
+        let before = ed.graph.clone();
+        ed.edit(|g| g.remove_nodes(&children));
+        assert!(ed.error.is_some());
+        assert_eq!(ed.graph, before);
+        ed.edit(|g| g.remove_nodes(&[children[0], children[2]]));
+        assert!(ed.error.is_none(), "{:?}", ed.error);
+        let mut image = ed.image.clone();
+        ed.graph.store(&mut image).unwrap();
+        let out = image.encode().unwrap();
+        let back = BankImage::parse(&out).unwrap();
+        assert_eq!(back.entry_list()[0].clips, [1]);
         // A fixed child count refuses removal.
         ed.edit(|g| g.remove_node(1));
         assert!(ed.error.is_some());
+    }
+
+    #[test]
+    fn a_draft_goes_to_the_same_version_only() {
+        let data = bank();
+        let mut ed = GraphEditor::new(&data, vec!["a".into(), "b".into()]).unwrap();
+        ed.edit(|g| g.add_clip_node(1, 1, 3, false).map(|_| ()));
+        let out = ed.encode().unwrap();
+        // The edit is unsaved until the new bank is loaded, and goes to
+        // another version of the bank.
+        assert!(ed.has_unsaved_edits());
+        let names = || vec!["a".into(), "b".into()];
+        let mut saved = GraphEditor::new(&out, names()).unwrap();
+        assert!(saved.restore_draft(ed.draft().unwrap(), &out));
+        assert!(!saved.has_unsaved_edits());
+        let mut same = GraphEditor::new(&data, names()).unwrap();
+        assert!(same.restore_draft(ed.draft().unwrap(), &data));
+        assert!(same.graph == ed.graph && same.has_unsaved_edits());
+        let mut other = GraphEditor::new(&data, names()).unwrap();
+        other.edit(|g| g.rename_entry(0, "walk"));
+        let changed = other.encode().unwrap();
+        let mut other = GraphEditor::new(&changed, names()).unwrap();
+        assert!(!other.restore_draft(ed.draft().unwrap(), &changed));
+        assert!(other.graph == ed.graph);
     }
 }

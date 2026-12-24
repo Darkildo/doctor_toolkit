@@ -6,7 +6,11 @@ use libfuzzer_sys::fuzz_target;
 
 fn decode(sample: &Sample<'_>) {
     if let Ok(pcm) = sample.decode() {
-        let _ = audio::wav(&pcm, u16::from(sample.header.channels), sample.header.sample_rate);
+        let _ = audio::wav(
+            &pcm,
+            u16::from(sample.header.channels),
+            sample.header.sample_rate,
+        );
     }
 }
 

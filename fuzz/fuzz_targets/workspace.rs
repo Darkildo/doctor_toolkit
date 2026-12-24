@@ -11,7 +11,10 @@ fuzz_target!(|data: &[u8]| {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let parts = split_parts(data, 3);
-    for (name, part) in ["manifest.json", "log.json", "applied.json"].iter().zip(&parts) {
+    for (name, part) in ["manifest.json", "log.json", "applied.json"]
+        .iter()
+        .zip(&parts)
+    {
         std::fs::write(dir.join(name), part).unwrap();
     }
     let Ok(mut workspace) = Workspace::open(&dir) else {

@@ -16,7 +16,7 @@ use crate::container::big::{BigArchive, find_archives, is_tool_entry, normalize_
 use crate::game::GameInstance;
 use crate::resource::auc::AudioConfig;
 use crate::resource::audio::Sample;
-use crate::resource::audio_encode::encode_snu_like;
+use crate::resource::audio_encode::{LoopChoice, encode_snu_like_with};
 use crate::resource::mix::Mix;
 use crate::resource::speech;
 use crate::resource::video::input::Pcm;
@@ -78,6 +78,8 @@ pub struct SoundInfo {
     pub channels: u8,
     pub sample_rate: u32,
     pub seconds: f64,
+    /// Second the loop starts at; `None` when the sound plays once.
+    pub loop_start: Option<f64>,
     /// `(language, text)` of the subtitle of a speech file; `None` when the
     /// file has no subtitles.
     pub subtitles: Option<Vec<(String, String)>>,
@@ -103,6 +105,10 @@ pub fn sound_info(data: &[u8]) -> Result<SoundInfo> {
         channels: sample.header.channels,
         sample_rate: sample.header.sample_rate,
         seconds: sample.duration(),
+        loop_start: sample
+            .header
+            .loop_start
+            .map(|s| f64::from(s) / f64::from(sample.header.sample_rate)),
         subtitles,
     })
 }
@@ -122,20 +128,32 @@ pub fn archive_sound_data(
 }
 
 /// Replaces the streamed sound or speech file `name` of the archives with
-/// `pcm`, converted to the channels, sample rate and loop of the sound it
-/// replaces; the subtitles of a speech file stay. Returns the new sound.
+/// `pcm`, converted to the channels and sample rate of the sound it
+/// replaces and looped as a whole when that one loops; the subtitles of a
+/// speech file stay. Returns the new sound.
 pub fn replace_archive_sound(
     game: &GameInstance,
     ws: &mut Workspace,
     name: &str,
     pcm: &Pcm,
 ) -> Result<SoundInfo> {
+    replace_archive_sound_with(game, ws, name, pcm, LoopChoice::Like)
+}
+
+/// [`replace_archive_sound`] with a loop of the caller's choice.
+pub fn replace_archive_sound_with(
+    game: &GameInstance,
+    ws: &mut Workspace,
+    name: &str,
+    pcm: &Pcm,
+    looped: LoopChoice,
+) -> Result<SoundInfo> {
     if pcm.frames() == 0 {
         return Err(Error::InvalidArgument("the sound is empty".into()));
     }
     let key = FileKey::archive_entry(name.trim());
     let original = ws.current_file(game, &key)?;
-    let data = encode_snu_like(pcm, &original)?;
+    let data = encode_snu_like_with(pcm, &original, looped)?;
     let info = sound_info(&data)?;
     let label = format!("Import sound {}", key.name());
     ws.set_file(game, &key, data, &label)?;

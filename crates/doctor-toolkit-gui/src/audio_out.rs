@@ -5,26 +5,50 @@
 //! refuses the stream or even a panic inside the audio backend comes back as
 //! an error message, and the caller goes on without sound.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 /// A sound being played; dropping it stops playback.
 pub struct Playback {
     _stream: cpal::Stream,
+    failure: Failure,
     position: Arc<AtomicUsize>,
     len: usize,
 }
 
 impl Playback {
+    /// Whether it ended, or the device went away.
     pub fn finished(&self) -> bool {
-        self.position.load(Ordering::Relaxed) >= self.len
+        self.failure.get().is_some() || self.position.load(Ordering::Relaxed) >= self.len
     }
 
     /// Played fraction, 0..1.
     pub fn progress(&self) -> f32 {
         (self.position.load(Ordering::Relaxed) as f32 / self.len.max(1) as f32).min(1.0)
+    }
+}
+
+/// Why the device stopped, set by the error callback of a stream.
+#[derive(Clone, Default)]
+struct Failure(Arc<Mutex<Option<String>>>);
+
+impl Failure {
+    /// The error callback. Only a device that is gone ends the playback:
+    /// other errors (a buffer that came late) pass by themselves.
+    fn callback(&self) -> impl FnMut(cpal::StreamError) + Send + 'static {
+        let failure = self.clone();
+        move |error| {
+            eprintln!("audio: {error}");
+            if matches!(error, cpal::StreamError::DeviceNotAvailable) {
+                *failure.0.lock().unwrap_or_else(|e| e.into_inner()) = Some(error.to_string());
+            }
+        }
+    }
+
+    fn get(&self) -> Option<String> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 }
 
@@ -63,17 +87,19 @@ fn play_on_device(samples: &[i16], channels: u16, sample_rate: u32) -> Result<Pl
         config.sample_rate.0,
     ));
     let position = Arc::new(AtomicUsize::new(0));
+    let failure = Failure::default();
     let stream = match format {
-        cpal::SampleFormat::F32 => build::<f32>(&device, &config, &buffer, &position),
-        cpal::SampleFormat::I16 => build::<i16>(&device, &config, &buffer, &position),
-        cpal::SampleFormat::U16 => build::<u16>(&device, &config, &buffer, &position),
-        cpal::SampleFormat::I32 => build::<i32>(&device, &config, &buffer, &position),
+        cpal::SampleFormat::F32 => build::<f32>(&device, &config, &buffer, &position, &failure),
+        cpal::SampleFormat::I16 => build::<i16>(&device, &config, &buffer, &position, &failure),
+        cpal::SampleFormat::U16 => build::<u16>(&device, &config, &buffer, &position, &failure),
+        cpal::SampleFormat::I32 => build::<i32>(&device, &config, &buffer, &position, &failure),
         other => return Err(format!("unsupported output format {other}")),
     }
     .map_err(|e| e.to_string())?;
     stream.play().map_err(|e| e.to_string())?;
     Ok(Playback {
         _stream: stream,
+        failure,
         position,
         len: buffer.len(),
     })
@@ -84,6 +110,7 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32>>(
     config: &cpal::StreamConfig,
     buffer: &Arc<Vec<f32>>,
     position: &Arc<AtomicUsize>,
+    failure: &Failure,
 ) -> Result<cpal::Stream, cpal::BuildStreamError> {
     let buffer = buffer.clone();
     let position = position.clone();
@@ -96,7 +123,7 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32>>(
                 *sample = T::from_sample(value);
             }
         },
-        |error| eprintln!("audio: {error}"),
+        failure.callback(),
         None,
     )
 }
@@ -104,8 +131,26 @@ fn build<T: cpal::SizedSample + cpal::FromSample<f32>>(
 /// A mixer playing on the default output device; dropping it closes the
 /// device.
 pub struct MixOutput {
-    _stream: cpal::Stream,
+    _stream: Option<cpal::Stream>,
+    failure: Failure,
     pub state: Arc<crate::audio_mix::MixState>,
+}
+
+impl MixOutput {
+    /// Why the device stopped playing, if it did.
+    pub fn failure(&self) -> Option<String> {
+        self.failure.get()
+    }
+
+    /// An output nothing plays: a device that went away without a word.
+    #[cfg(test)]
+    pub fn silent() -> Self {
+        Self {
+            _stream: None,
+            failure: Failure::default(),
+            state: Arc::new(crate::audio_mix::MixState::new(2, 48000)),
+        }
+    }
 }
 
 /// Opens the default output device for a mixer. It renders silence until
@@ -129,17 +174,19 @@ fn open_mix_on_device() -> Result<MixOutput, String> {
         config.channels as usize,
         config.sample_rate.0,
     ));
+    let failure = Failure::default();
     let stream = match format {
-        cpal::SampleFormat::F32 => build_mix::<f32>(&device, &config, &state),
-        cpal::SampleFormat::I16 => build_mix::<i16>(&device, &config, &state),
-        cpal::SampleFormat::U16 => build_mix::<u16>(&device, &config, &state),
-        cpal::SampleFormat::I32 => build_mix::<i32>(&device, &config, &state),
+        cpal::SampleFormat::F32 => build_mix::<f32>(&device, &config, &state, &failure),
+        cpal::SampleFormat::I16 => build_mix::<i16>(&device, &config, &state, &failure),
+        cpal::SampleFormat::U16 => build_mix::<u16>(&device, &config, &state, &failure),
+        cpal::SampleFormat::I32 => build_mix::<i32>(&device, &config, &state, &failure),
         other => return Err(format!("unsupported output format {other}")),
     }
     .map_err(|e| e.to_string())?;
     stream.play().map_err(|e| e.to_string())?;
     Ok(MixOutput {
-        _stream: stream,
+        _stream: Some(stream),
+        failure,
         state,
     })
 }
@@ -148,6 +195,7 @@ fn build_mix<T: cpal::SizedSample + cpal::FromSample<f32>>(
     device: &cpal::Device,
     config: &cpal::StreamConfig,
     state: &Arc<crate::audio_mix::MixState>,
+    failure: &Failure,
 ) -> Result<cpal::Stream, cpal::BuildStreamError> {
     let state = state.clone();
     let mut buffer: Vec<f32> = Vec::new();
@@ -161,7 +209,7 @@ fn build_mix<T: cpal::SizedSample + cpal::FromSample<f32>>(
                 *o = T::from_sample(*s);
             }
         },
-        |error| eprintln!("audio: {error}"),
+        failure.callback(),
         None,
     )
 }

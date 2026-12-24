@@ -46,7 +46,8 @@ pub const TEST_FILE: &str = "crash-now.txt";
 /// of address 0 on the module's own thread.
 pub const TEST_KINDS: [&str; 3] = ["read", "jump", "thread"];
 /// Start of the names of a report's files: `crash-YYYYMMDD-HHMMSS.txt` and
-/// `.dmp` (UTC).
+/// `.dmp` (UTC); a second report of the same second is
+/// `crash-YYYYMMDD-HHMMSS-2.txt` and so on.
 pub const REPORT_PREFIX: &str = "crash-";
 /// Reports the module keeps; older ones go when the game starts.
 pub const KEEP_REPORTS: usize = 10;
@@ -416,9 +417,30 @@ impl Report {
     }
 }
 
-/// Whether a file name is a report's text (`crash-….txt`).
+/// Whether a file name is the text of a report the module wrote. Any other
+/// `crash-….txt` is the player's own: it is not listed and never removed.
 pub fn is_report_name(name: &str) -> bool {
-    name.starts_with(REPORT_PREFIX) && name.ends_with(".txt")
+    report_order(name).is_some()
+}
+
+/// Sorts the names of reports by time: `YYYYMMDD-HHMMSS` and the number
+/// within the second (1 for a name without one). `None` for any other name.
+pub fn report_order(name: &str) -> Option<(&str, u32)> {
+    let stem = name.strip_prefix(REPORT_PREFIX)?.strip_suffix(".txt")?;
+    let (time, rest) = stem.split_at_checked(15)?;
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let (date, clock) = time.split_once('-')?;
+    if date.len() != 8 || !digits(date) || !digits(clock) {
+        return None;
+    }
+    if rest.is_empty() {
+        return Some((time, 1));
+    }
+    let n = rest.strip_prefix('-')?;
+    if !digits(n) || n.starts_with('0') || n.len() > 4 {
+        return None;
+    }
+    n.parse().ok().filter(|&n| n > 1).map(|n| (time, n))
 }
 
 #[cfg(test)]
@@ -434,6 +456,33 @@ mod tests {
         assert!(known.iter().any(|s| s.note == "known-crashes"), "{known:?}");
         assert!(all.iter().any(|s| s.address == 0x0040_8A00));
         assert!(all.iter().any(|s| s.address == LUA_THROW));
+    }
+
+    #[test]
+    fn only_the_names_the_module_writes_are_reports() {
+        assert_eq!(
+            report_order("crash-20261116-125500.txt"),
+            Some(("20261116-125500", 1))
+        );
+        assert_eq!(
+            report_order("crash-20261116-125500-12.txt"),
+            Some(("20261116-125500", 12))
+        );
+        for name in [
+            "crash-000-notes.txt",
+            "crash-now.txt",
+            "crash-20261116-125500.dmp",
+            "crash-20261116-125500-notes.txt",
+            "crash-20261116-125500-1.txt",
+            "crash-20261116-125500-02.txt",
+            "crash-20261116-125500-.txt",
+            "crash-20261116-1255001.txt",
+            "crash-20261116-12550\u{e9}.txt",
+            "crash-20261116.txt",
+            "my crash-20261116-125500.txt",
+        ] {
+            assert!(!is_report_name(name), "{name}");
+        }
     }
 
     #[test]

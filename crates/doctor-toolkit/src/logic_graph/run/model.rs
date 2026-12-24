@@ -211,8 +211,10 @@ pub enum Model {
         on_exit: Option<Msg>,
         /// `on_enter` goes out when the touch ends, not when it starts.
         on_leave: bool,
-        /// Sends left (`TriggerBase` attribute 6); not positive — no limit.
-        remaining: i32,
+        /// Sends left (`TriggerBase` attribute 6); `None` (not positive in
+        /// the file) — no limit. At 0 the object is removed from the game:
+        /// nothing switches it on again.
+        remaining: Option<u32>,
         switch: Switch,
     },
     /// `LuaAudioScript` (`docs/formats/mission-logic.md` §3.2): runs a Lua
@@ -450,7 +452,7 @@ pub(super) fn build(class_name: &str, a: &Attrs<'_>) -> Model {
             on_enter: a.out(ENTER_EXIT_TRIGGER, 0, None),
             on_exit: a.msg(ENTER_EXIT_TRIGGER, 1),
             on_leave: false,
-            remaining: 0,
+            remaining: None,
             switch: switch_at_load(a.int(ENTER_EXIT_TRIGGER, 6)),
         },
         "LuaAudioScript" if a.has(LUA_AUDIO_SCRIPT) => Model::LuaScript {
@@ -467,7 +469,10 @@ pub(super) fn build(class_name: &str, a: &Attrs<'_>) -> Model {
             on_enter: a.out(TRIGGER_BASE, 4, Some(5)),
             on_exit: None,
             on_leave: a.int(TRIGGER_BASE, 9) == Some(1),
-            remaining: a.int(TRIGGER_BASE, 6).unwrap_or(0),
+            remaining: a
+                .int(TRIGGER_BASE, 6)
+                .and_then(|n| u32::try_from(n).ok())
+                .filter(|&n| n > 0),
             switch: switch_at_load(a.int(TRIGGER_BASE, 8)),
         },
         _ => Model::BlackBox,
@@ -554,12 +559,24 @@ pub(super) struct Reaction {
     pub actions: Vec<Action>,
     /// The model has no reaction for this message (or it is a black box).
     pub unknown: bool,
+    /// The game has no such variable: the object switched itself off.
+    pub no_variable: Option<u32>,
 }
 
 impl Reaction {
     fn said(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),
+            ..Self::default()
+        }
+    }
+
+    /// `0x004420F0` finds no variable: `0x004088C0` switches the object off
+    /// for good, nothing is sent.
+    fn no_variable(hash: u32) -> Self {
+        Self {
+            text: "no such variable in the game: switches itself off, sends nothing".to_owned(),
+            no_variable: Some(hash),
             ..Self::default()
         }
     }
@@ -660,6 +677,7 @@ impl Model {
                         target: *target,
                     }],
                     unknown: false,
+                    no_variable: None,
                 }
             }
             Self::AndGate {
@@ -814,27 +832,27 @@ impl Model {
                     return Reaction::said("no variable");
                 };
                 let (value, known) = (ctx.variable)(v);
+                if !known {
+                    // No message reaches it any more.
+                    *trigger = None;
+                    return Reaction::no_variable(v);
+                }
                 let hits: Vec<&Out> = cases
                     .iter()
                     .filter(|(x, _)| *x == value)
                     .map(|(_, o)| o)
                     .collect();
-                let note = if known {
-                    ""
-                } else {
-                    " (variable not in the dictionaries: 0 assumed)"
-                };
                 let mut r = Reaction::default();
                 if hits.is_empty() {
                     match default {
                         Some(out) => {
-                            r.text = format!("value {value}{note}: default {}", sends_text(&[out]));
+                            r.text = format!("value {value}: default {}", sends_text(&[out]));
                             r.send(out);
                         }
-                        None => r.text = format!("value {value}{note}: no case, no default"),
+                        None => r.text = format!("value {value}: no case, no default"),
                     }
                 } else {
-                    r.text = format!("value {value}{note}: {}", sends_text(&hits));
+                    r.text = format!("value {value}: {}", sends_text(&hits));
                     for out in hits {
                         r.send(out);
                     }
@@ -846,6 +864,7 @@ impl Model {
                 deactivate,
                 on_spawn,
                 active,
+                variable,
                 max_fires,
                 fired,
                 ..
@@ -855,6 +874,12 @@ impl Model {
                     return Reaction::said("stops watching");
                 }
                 if is(activate, hash) || (*on_spawn && hash == post_spawn) {
+                    if let Some(v) = *variable
+                        && !(ctx.variable)(v).1
+                    {
+                        (*activate, *deactivate, *on_spawn) = (None, None, false);
+                        return Reaction::no_variable(v);
+                    }
                     // The only place the limit is tested: a watch that is
                     // already on is left as it is.
                     if *max_fires != 0 && *fired as u32 >= *max_fires as u32 {
@@ -890,7 +915,7 @@ impl Model {
                     return Reaction {
                         text: format!("starts: expires in {duration} s"),
                         actions: vec![Action::Timer { due, generation }],
-                        unknown: false,
+                        ..Reaction::default()
                     };
                 }
                 if is(stop, hash) {
@@ -923,6 +948,7 @@ impl Model {
                             text: format!("resumes: expires in {left} s"),
                             actions: vec![Action::Timer { due, generation }],
                             unknown: false,
+                            no_variable: None,
                         };
                     }
                     return Reaction::said("resume: not paused");
@@ -945,6 +971,7 @@ impl Model {
                             .to_owned(),
                         actions: Vec::new(),
                         unknown: true,
+                        no_variable: None,
                     };
                 };
                 let (c, v) = (current as u32, *checkpoint as u32);
@@ -973,8 +1000,12 @@ impl Model {
                 enable,
                 disable,
                 switch,
+                remaining,
                 ..
             } => {
+                if *remaining == Some(0) {
+                    return Reaction::said("removed after its last message: nothing");
+                }
                 if is(toggle, hash) {
                     *switch = match *switch {
                         Switch::Off => Switch::On,
@@ -998,14 +1029,14 @@ impl Model {
                     return Reaction {
                         text: "starts the script".to_owned(),
                         actions: vec![Action::LuaStart],
-                        unknown: false,
+                        ..Reaction::default()
                     };
                 }
                 if is(stop, hash) {
                     return Reaction {
                         text: "stops the script".to_owned(),
                         actions: vec![Action::LuaStop],
-                        unknown: false,
+                        ..Reaction::default()
                     };
                 }
                 Reaction::said("heard; no reaction in the handler")
@@ -1014,6 +1045,7 @@ impl Model {
                 text: "reaction not known".to_owned(),
                 actions: Vec::new(),
                 unknown: true,
+                no_variable: None,
             },
         }
     }

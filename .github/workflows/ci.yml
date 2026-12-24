@@ -1,9 +1,12 @@
 name: CI
 
-# Checks of every change, kept short to spend few runner minutes: one Linux
-# job (format, lints, tests) and the Python bindings. Packages for Linux,
-# Windows and macOS are built only for a release tag (release.yml); the
-# fuzzers run weekly (fuzz.yml). Changes of documentation alone run only the
+# Checks of every change, kept short to spend few runner minutes: Linux
+# (format, lints, tests), the Python bindings and the in-game modules, which
+# are outside the workspace. What runs on Windows, whose minutes cost twice,
+# waits for a push to main: the workspace, the Python bindings and the tests
+# of the modules. A release tag runs all of it on its own commit
+# (release.yml calls this file). The fuzzers run weekly (fuzz.yml), the
+# dependencies are checked by audit.yml. Changes of documentation alone run only the
 # checks of the knowledge base (kb.yml).
 
 on:
@@ -21,6 +24,7 @@ on:
       - "LICENSE"
       - "tools/screenshots.sh"
   workflow_dispatch:
+  workflow_call:
 
 env:
   CARGO_TERM_COLOR: always
@@ -72,8 +76,8 @@ jobs:
       # editor command and command of the command line).
       - name: Check the table of capabilities
         run: cargo run -p doctor-toolkit-cli -- parity-gen --check
-      - name: Check the release scripts
-        run: bash -n tools/release.sh && bash -n tools/package.sh
+      - name: Check the scripts
+        run: git ls-files '*.sh' | while read -r script; do bash -n "$script" || exit 1; done
 
   python:
     name: Python bindings
@@ -97,3 +101,87 @@ jobs:
           .venv/bin/pip install "maturin>=1.9.4,<2" pytest
           VIRTUAL_ENV=$PWD/.venv .venv/bin/maturin develop
           .venv/bin/python -m pytest -q
+
+  modules:
+    name: In-game modules (i686)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.97.1
+        with:
+          targets: i686-pc-windows-gnu
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # The crates are outside the workspace; their target folders:
+          cache-directories: target
+      - name: Install MinGW
+        run: sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-i686
+      # Format, lints, the tests of the developer menu; the tests of Windows
+      # code are built here and run by the next job.
+      - run: tools/test-modules.sh --collect module-tests
+      # From another folder: the scripts must not depend on the current one.
+      - name: Build the modules, the loader and the example mod
+        working-directory: ${{ runner.temp }}
+        run: |
+          for module in live render crash platform cheats; do
+            "$GITHUB_WORKSPACE/tools/build-$module-module.sh"
+          done
+          "$GITHUB_WORKSPACE/tools/build-loader.sh"
+          "$GITHUB_WORKSPACE/examples/native-class/build.sh" example
+      - name: The SDK archive builds the example by itself
+        run: |
+          tools/package-sdk.sh
+          cd "$RUNNER_TEMP" && unzip -q "$GITHUB_WORKSPACE"/dist/doctor_toolkit-sdk-*.zip
+          doctor_toolkit-sdk-*/examples/native-class/build.sh from-sdk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: module-tests
+          path: module-tests
+          if-no-files-found: error
+          retention-days: 3
+
+  modules-windows:
+    name: Tests of the in-game modules (Windows)
+    needs: modules
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: module-tests
+          path: module-tests
+      - run: for test in module-tests/*.exe; do echo "== $test"; "$test" || exit 1; done
+
+  windows:
+    name: tests (Windows)
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The files as they are in the repository: the tests compare some of them.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.97.1
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+      # Without `-D warnings`: code and tests for Linux alone leave imports and
+      # constants without a use here. What clippy takes for an error fails.
+      - run: cargo clippy --locked --workspace --exclude doctor-toolkit-py --all-targets
+      - run: cargo test --locked --workspace --exclude doctor-toolkit-py
+      - name: Python bindings
+        run: |
+          python -m pip install "maturin>=1.9.4,<2" pytest
+          maturin build --locked -m crates/doctor-toolkit-py/Cargo.toml -o wheel
+          python -m pip install --no-index wheel/*.whl
+          cd crates/doctor-toolkit-py/tests && python -m pytest -q

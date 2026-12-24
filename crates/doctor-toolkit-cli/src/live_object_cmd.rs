@@ -2,7 +2,6 @@
 //! in the running game, undo there, and the moves written into the
 //! workspace (stage 47, protocol 6).
 
-use std::io::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
@@ -17,14 +16,6 @@ use doctor_toolkit::live::proto::{self, EditValue, ObjectEdit, ObjectState, edit
 use doctor_toolkit::workspace::Workspace;
 
 use crate::live_cmd::{LinkArgs, confirm, object_label};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 /// `live object …`
 #[derive(Subcommand)]

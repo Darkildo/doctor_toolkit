@@ -19,26 +19,31 @@
 //! it. A mod in Rust:
 //!
 //! ```no_run
+//! use std::cell::Cell;
+//!
 //! use doctor_sdk::{Attr, Object, ObjectClass, Platform};
 //!
 //! #[derive(Default)]
 //! struct Counter {
-//!     count: u32,
+//!     count: Cell<u32>,
 //! }
 //!
 //! impl ObjectClass for Counter {
 //!     const NAME: &'static core::ffi::CStr = c"MyCounter";
-//!     fn attribute(&mut self, p: &Platform, object: Object, attr: &Attr) {
+//!     fn attribute(&self, p: &Platform, object: Object, attr: &Attr) {
 //!         if attr.index == 0 {
 //!             if let Some(name) = attr.text() {
 //!                 p.listen(object, p.hash(name));
 //!             }
 //!         }
 //!     }
-//!     fn message(&mut self, _: &Platform, _: Object, _msg: u32, _word: u32) {
-//!         self.count += 1;
+//!     fn message(&self, _: &Platform, _: Object, _msg: u32, _word: u32) {
+//!         self.count.set(self.count.get() + 1);
 //!     }
 //! }
+//!
+//! // The platform checks the version of the interface before the call.
+//! doctor_sdk::export_abi!();
 //!
 //! #[unsafe(no_mangle)]
 //! pub unsafe extern "C" fn doctor_mod_init(api: *const doctor_sdk::abi::Api) -> i32 {
@@ -89,20 +94,41 @@ impl Attr {
     }
 }
 
+/// Exports `doctor_mod_abi` ([`abi::MOD_ABI`]): the version of the interface
+/// the mod is built with, so that a platform of another version refuses it
+/// by name instead of calling it. Once in a mod.
+#[macro_export]
+macro_rules! export_abi {
+    () => {
+        /// The version of the interface this mod is built with.
+        #[unsafe(no_mangle)]
+        pub extern "C" fn doctor_mod_abi() -> u32 {
+            $crate::abi::ABI_VERSION
+        }
+    };
+}
+
 /// A class of a mod in Rust: one value of the type lives in every object.
+///
+/// The methods take `&self`: the bus delivers a message at once, so an
+/// object that sends one it listens to itself, directly or through other
+/// objects, gets [`Self::message`] again before [`Platform::send`] returns.
+/// What changes lives in a [`Cell`](core::cell::Cell) or a
+/// [`RefCell`](core::cell::RefCell) (its borrow must end before the send).
+/// Everything runs on the main thread of the game.
 pub trait ObjectClass: Default + 'static {
     /// Name of the class and of its packet of attributes.
     const NAME: &'static CStr;
 
     /// One attribute of the packet; called for every attribute in order,
     /// stored or not, when the game creates the object.
-    fn attribute(&mut self, _platform: &Platform, _object: Object, _attr: &Attr) {}
+    fn attribute(&self, _platform: &Platform, _object: Object, _attr: &Attr) {}
 
     /// Every attribute has been given.
-    fn loaded(&mut self, _platform: &Platform, _object: Object) {}
+    fn loaded(&self, _platform: &Platform, _object: Object) {}
 
     /// A message the object listens to.
-    fn message(&mut self, _platform: &Platform, _object: Object, _msg: u32, _word: u32) {}
+    fn message(&self, _platform: &Platform, _object: Object, _msg: u32, _word: u32) {}
 }
 
 /// The table of the platform, kept for the callbacks of the classes.
@@ -126,26 +152,33 @@ impl Platform {
         if api.is_null() {
             return None;
         }
-        // SAFETY: `size` and `abi` are the first two words of every table.
-        let (size, version) = unsafe { ((*api).size, (*api).abi) };
+        // SAFETY: `size` and `abi` are the first two words of every table;
+        // no reference is made, the table may be shorter than `Api`.
+        let (size, version) = unsafe {
+            (
+                (&raw const (*api).size).read(),
+                (&raw const (*api).abi).read(),
+            )
+        };
         if version != ABI_VERSION || size < abi::API_SIZE_V1 {
             return None;
         }
-        API.store(api.cast_mut(), Ordering::Relaxed);
         // SAFETY: checked above; the platform keeps the table for the
         // life of the process.
-        Some(Self(unsafe { &*api }))
+        let table = unsafe { abi::whole_table(api) };
+        API.store(core::ptr::from_ref(table).cast_mut(), Ordering::Relaxed);
+        Some(Self(table))
     }
 
     /// The platform, in a callback after [`Self::new`] succeeded.
     pub fn get() -> Option<Self> {
         let api = API.load(Ordering::Relaxed);
-        // SAFETY: stored by `new` after its checks.
+        // SAFETY: stored by `new`: a whole table that is never freed.
         (!api.is_null()).then(|| Self(unsafe { &*api }))
     }
 
-    /// The raw table. Fields past [`abi::API_SIZE_V1`] may be beyond the
-    /// table of an older platform: check [`Self::has`] first.
+    /// The raw table. A function the platform does not have yet (see
+    /// [`Self::has`]) answers [`abi::ERR_STATE`].
     pub fn api(&self) -> &'static abi::Api {
         self.0
     }
@@ -289,13 +322,13 @@ impl Platform {
         ) {
             if let Some(p) = Platform::get() {
                 // SAFETY: written by `create`; the attribute lives during the call.
-                unsafe { (*data.cast::<T>()).attribute(&p, Object(object), &*attr) }
+                unsafe { (*data.cast_const().cast::<T>()).attribute(&p, Object(object), &*attr) }
             }
         }
         unsafe extern "C" fn loaded<T: ObjectClass>(object: *mut abi::Object, data: *mut c_void) {
             if let Some(p) = Platform::get() {
                 // SAFETY: written by `create`.
-                unsafe { (*data.cast::<T>()).loaded(&p, Object(object)) }
+                unsafe { (*data.cast_const().cast::<T>()).loaded(&p, Object(object)) }
             }
         }
         unsafe extern "C" fn message<T: ObjectClass>(
@@ -305,8 +338,9 @@ impl Platform {
             word: u32,
         ) {
             if let Some(p) = Platform::get() {
-                // SAFETY: written by `create`.
-                unsafe { (*data.cast::<T>()).message(&p, Object(object), msg, word) }
+                // SAFETY: written by `create`; shared, as this may be a call
+                // from inside another one on the same object.
+                unsafe { (*data.cast_const().cast::<T>()).message(&p, Object(object), msg, word) }
             }
         }
         unsafe extern "C" fn destroy<T: ObjectClass>(_: *mut abi::Object, data: *mut c_void) {
@@ -553,6 +587,7 @@ mod tests {
             i64::from(PRIORITY_DEFAULT)
         );
         assert!(HEADER.contains(&format!("int {MOD_ENTRY}(const DoctorApi *api);")));
+        assert!(HEADER.contains(&format!("uint32_t {MOD_ABI}(void)")));
     }
 
     #[test]
@@ -589,6 +624,9 @@ mod tests {
         assert!(HEADER.contains("DOCTOR_STATIC_ASSERT(sizeof(DoctorInput) == 384"));
         assert_eq!(core::mem::size_of::<Pad>(), 12);
         assert_eq!(core::mem::size_of::<Input>(), 384);
+        // The first sizes never change; the structures may grow past them.
+        assert_eq!(INPUT_SIZE_V1, 384);
+        assert_eq!(CLASS_SIZE_V1, 32);
         if core::mem::size_of::<usize>() == 4 {
             assert_eq!(core::mem::size_of::<Overlay>(), 24);
         }

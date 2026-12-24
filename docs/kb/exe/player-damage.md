@@ -18,6 +18,7 @@ updated: 2026-11-20
 | `0x009AE900` | `SetInvulnerable(this, int)`, `thiscall`, `RET 4`: ≠ 0 — счётчик `+0x1C` +1, 0 — −1 (не ниже 0); бит 0 `+0x18` = «счётчик > 0»; 23 вызова и обработчик `SetInvulnerability` (`0x008E9411`) | dev-menu-cheat-table.md §1.1 |
 | `0x009AEB90` | `SetHealth(this, f32)`, `thiscall`, `RET 4`: `+0x10` с ограничением `+0x14`, затем слушатели списка `+0x20` (цикл `0x009AEC00…0x009AEC1E`) | dev-menu-cheat-table.md §1.1 |
 | `0x009AEC30` | `SetMaxHealth(this, f32)`, `thiscall`, `RET 4`: пишет `+0x14`; если здоровье больше — `SetHealth` через слот `+0x3C`; слушатели — метод `+4` | dev-menu-cheat-table.md §2.9 |
+| `0x007A908D` | создание игрока: `SetMaxHealth(Player+0x3164)` через слот `+0x40`; `+0x3164` — атрибут `Player` с полным здоровьем (его пишет только разбор атрибутов, `0x0079C623`) | код exe |
 | `0x00D93518` | данные: таблица методов `StandardDamageComponent` (конструктор `0x009AF100`): `+0x3C` `SetHealth`, `+0x40` `SetMaxHealth`, `+0x4C` фильтр попаданий | dev-menu-cheat-table.md §1.1 |
 | `0x00D754B0` | данные: таблица методов второго класса компонента (конструктор у `0x0085AAC0`), те же слоты; фильтр — `0x00858FE0` | dev-menu-cheat-table.md §1.1 |
 | `0x009AFA10` | фильтр попаданий: при бите 0 `+0x18` — 2 (не пройти), кроме ударов с битом 6 `DamageInfo+0x44`; с битом 6 — 0 (пройти) | dev-menu-cheat-table.md §1.1 |

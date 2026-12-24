@@ -196,6 +196,7 @@ impl Voice {
             weight: self.weight,
             only: self.only,
             category: None,
+            every_copy: true,
         })
     }
 

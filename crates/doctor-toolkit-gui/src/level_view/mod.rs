@@ -71,6 +71,8 @@ mod presets;
 pub use presets::{SavedSets, ZoneRequest};
 mod preview;
 pub mod scene;
+#[cfg(test)]
+mod tests;
 mod viewbar;
 pub mod walk;
 mod zones;
@@ -96,7 +98,7 @@ use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, Pos2, Rect, RichText, Sense, Vec2};
 
 use crate::logic_view::LogicView;
-use crate::render::{Gpu, MeshData, RenderStats, Scene, View, Viewport, math};
+use crate::render::{Gpu, MeshClaim, MeshData, MeshKey, RenderStats, Scene, View, Viewport, math};
 use camera::FlyCamera;
 use loader::{Batch, LoadInput, LoadJob, Msg};
 use scene::{Filter, Item, LodMode, MARKER_KEY};
@@ -113,6 +115,43 @@ const FOCUS_PITCH: (f32, f32) = (-1.0, -0.2);
 /// How high above a camera under the ground "Play from here" looks for the
 /// ground, metres.
 const PLAY_HERE_ABOVE: f32 = 300.0;
+
+/// A SimGroup by name: the numbers of streams and resources may be others
+/// after a reload.
+#[derive(Clone)]
+struct GroupName {
+    stream: String,
+    resource: usize,
+    /// Its first object, to know a SimGroup that moved.
+    first: Option<Guid>,
+}
+
+type ObjectName = (GroupName, Guid);
+
+/// An [`ObjectSet`] by name.
+struct KeptSet {
+    groups: Vec<GroupName>,
+    classes: Vec<(GroupName, u32)>,
+    objects: Vec<ObjectName>,
+}
+
+/// What a reload of the same zones keeps: the camera and, by GUID, the
+/// selection, the eyes and the locks.
+struct Kept {
+    camera: FlyCamera,
+    selected: Option<ObjectName>,
+    selection: Vec<ObjectName>,
+    hidden: KeptSet,
+    locked: KeptSet,
+}
+
+/// Keys of everything a level draws.
+fn claimed(level: &Level, versions: &loader::Versions) -> impl Iterator<Item = MeshKey> {
+    loader::parts(level, versions)
+        .into_iter()
+        .map(|p| p.key())
+        .chain([MARKER_KEY])
+}
 
 /// An edit the app records in the workspace.
 pub enum LevelAction {
@@ -375,7 +414,16 @@ pub struct LevelView {
     load_started: Option<Instant>,
     pending: VecDeque<Batch>,
     uploaded: HashSet<u64>,
-    failed: Vec<(u32, String)>,
+    failed: Vec<loader::Failed>,
+    /// Which data the edited meshes have (their keys name it).
+    versions: loader::Versions,
+    /// Keeps the meshes of the level on the GPU whatever other views load.
+    claim: Option<MeshClaim>,
+    /// Look for meshes that are not on the GPU yet once nothing loads.
+    check_missing: bool,
+    /// Meshes asked for since something changed: one that still is not there
+    /// after its load is not asked for again and again.
+    asked: HashSet<MeshKey>,
     items: Vec<Item>,
     /// Lights of the objects (game look, stage 70).
     lights: Vec<scene::WorldLight>,
@@ -439,8 +487,8 @@ pub struct LevelView {
     pending_autoload: bool,
     /// An object to select and fly to once the level is loaded.
     goto: Option<(Location, usize)>,
-    /// Camera and selection to restore after a reload.
-    keep_view: Option<(FlyCamera, Option<ObjRef>)>,
+    /// What to restore after a reload.
+    keep_view: Option<Kept>,
     /// Objects to select once a reload is done (an edit that changed the
     /// layout of a staged stream reloads the level).
     select_after_load: Vec<(Location, usize)>,
@@ -528,6 +576,10 @@ impl LevelView {
             load_started: None,
             pending: VecDeque::new(),
             uploaded: HashSet::new(),
+            versions: loader::Versions::default(),
+            claim: None,
+            check_missing: false,
+            asked: HashSet::new(),
             failed: Vec::new(),
             items: Vec::new(),
             lights: Vec::new(),
@@ -624,6 +676,7 @@ impl LevelView {
     pub fn busy(&self) -> bool {
         self.job.is_some()
             || !self.pending.is_empty()
+            || self.check_missing
             || self.autoload.is_some()
             || self.pending_autoload
             || self.preset.as_ref().is_some_and(|p| !p.actions.is_empty())
@@ -772,6 +825,12 @@ impl LevelView {
         self.uploaded.clear();
         self.spheres.clear();
         self.failed.clear();
+        self.collisions.clear();
+        self.check_missing = false;
+        self.asked.clear();
+        if let Some(claim) = &self.claim {
+            claim.set([]);
+        }
         self.clear_selection();
         self.filter.hidden.clear();
         self.locked.clear();
@@ -811,8 +870,9 @@ impl LevelView {
 
     fn poll(&mut self, ctx: &egui::Context) {
         let Some(job) = &self.job else { return };
-        let messages: Vec<Msg> = job.rx.try_iter().collect();
+        let messages = job.messages();
         let mut finished = false;
+        let mut failed = false;
         for msg in messages {
             match msg {
                 Msg::Level {
@@ -844,23 +904,14 @@ impl LevelView {
                         ],
                     );
                     self.group_generation = vec![0; level.groups.len()];
+                    self.versions = loader::Versions::of(&level);
                     self.level = Some(level);
                     self.walk.level_changed();
                     self.assets = Some(assets);
                     self.rebuild_items();
                     let restored = self.restore_camera.take();
                     match self.keep_view.take() {
-                        Some((camera, selected)) => {
-                            self.camera = camera;
-                            let exists = selected.filter(|r| {
-                                self.level.as_ref().is_some_and(|l| {
-                                    l.groups
-                                        .get(r.group)
-                                        .is_some_and(|g| r.object < g.objects.len())
-                                })
-                            });
-                            self.select(exists);
-                        }
+                        Some(kept) => self.restore_kept(kept),
                         None => {
                             self.frame_all();
                             // Where it stood over these zones last time
@@ -879,11 +930,11 @@ impl LevelView {
                     }
                     if let Some(gpu) = &self.gpu {
                         let mut renderer = gpu.lock();
-                        let budget = self.level.as_ref().map_or(0, |l| l.meshes.len());
-                        // Only raised: a cut-scene's characters (stage 62) and
-                        // other views share the renderer.
-                        let budget = (budget + 256).max(renderer.mesh_budget());
-                        renderer.set_mesh_budget(budget);
+                        let claim = self.claim.get_or_insert_with(|| renderer.claim());
+                        if let Some(level) = &self.level {
+                            claim.set(claimed(level, &self.versions));
+                        }
+                        renderer.trim();
                         let marker = scene::marker_mesh();
                         let b = marker.bounds();
                         self.spheres.insert(MARKER_KEY, (b.center(), b.radius()));
@@ -922,14 +973,61 @@ impl LevelView {
                 Msg::Error(error) => {
                     self.status = trf("level.cannot_load", &[("error", &error)]);
                     finished = true;
+                    failed = true;
                 }
             }
         }
         if finished {
             self.job = None;
-            self.status.clear();
+            if !failed {
+                self.status.clear();
+                // An edit made meanwhile may need more meshes.
+                self.check_missing = true;
+            }
         } else {
             ctx.request_repaint_after(Duration::from_millis(50));
+        }
+    }
+
+    /// Loads the meshes of the level that are not on the GPU: those of new
+    /// models, edited ones and any the renderer lost. A mesh that failed is
+    /// not tried again until it changes.
+    fn load_missing(&mut self) {
+        if !self.check_missing || self.job.is_some() || !self.pending.is_empty() {
+            return;
+        }
+        self.check_missing = false;
+        let (Some(level), Some(assets), Some(gpu)) = (&self.level, &self.assets, &self.gpu) else {
+            return;
+        };
+        // First of all, so that a mesh does not go as soon as it comes.
+        if let Some(claim) = &self.claim {
+            claim.set(claimed(level, &self.versions));
+        }
+        let parts = loader::parts(level, &self.versions);
+        self.failed
+            .retain(|f| parts.iter().any(|p| p.key() == f.key));
+        let mut renderer = gpu.lock();
+        let missing: Vec<loader::Part> = parts
+            .into_iter()
+            .filter(|p| {
+                let key = p.key();
+                !(self.uploaded.contains(&key) && renderer.has_mesh(key))
+                    && self.failed.iter().all(|f| f.key != key)
+                    && self.asked.insert(key)
+            })
+            .collect();
+        drop(renderer);
+        if !missing.is_empty() {
+            // The camera stays: this is not a load of the zones.
+            self.camera_moved = true;
+            self.job = Some(loader::more(
+                level.source.clone(),
+                assets.clone(),
+                missing,
+                TEXTURE_LIMIT,
+                self.ctx.clone(),
+            ));
         }
     }
 
@@ -966,7 +1064,7 @@ impl LevelView {
 
     fn rebuild_items(&mut self) {
         let Some(level) = &self.level else { return };
-        let (items, by_object) = scene::build_items(level);
+        let (items, by_object) = scene::build_items(level, &self.versions);
         self.lights = scene::build_lights(level);
         let mut classes: HashMap<u32, (String, usize)> = HashMap::new();
         for g in &level.groups {
@@ -1359,7 +1457,6 @@ impl LevelView {
     /// Reads the edited SimGroups (and cloned models) from the workspace and
     /// updates the scene. `select` selects an object afterwards.
     pub fn refresh(&mut self, ws: Option<&Workspace>, select: Option<(Location, usize)>) {
-        let ctx = self.ctx.clone();
         if let Some(input) = &self.input {
             self.nav.reload(&input.game, ws);
         }
@@ -1371,12 +1468,25 @@ impl LevelView {
         let source = Arc::new(LevelSource::new(
             input.game.clone(),
             input.lookup.clone(),
-            overrides.clone(),
+            overrides,
             level.source.scope.clone(),
         ));
-        level.source = source.clone();
-        let mut changed = false;
+        let before = level.source.clone();
+        // Models, meshes and collisions of the workspace.
+        let mut changed = before.overrides.by_id != source.overrides.by_id;
+        if changed {
+            level.set_source(source.clone());
+            self.versions = loader::Versions::of(level);
+            self.collisions.clear();
+        } else {
+            level.source = source.clone();
+        }
         for (g, location) in locations.iter().enumerate() {
+            // Only the SimGroups whose data in the workspace changed: a level
+            // of a whole city has hundreds of them.
+            if before.overrides.groups.get(location) == source.overrides.groups.get(location) {
+                continue;
+            }
             let data = match source.resource_data(*location) {
                 Ok(data) => data,
                 Err(error) => {
@@ -1421,24 +1531,14 @@ impl LevelView {
         if !changed && select.is_none() {
             return;
         }
-        // Meshes of new models.
-        let new: Vec<loader::Part> = loader::parts(level)
-            .into_iter()
-            .filter(|p| !self.uploaded.contains(&p.key()))
-            .collect();
         self.coverage = level.coverage();
-        if !new.is_empty()
-            && self.job.is_none()
-            && let Some(assets) = &self.assets
-        {
-            self.job = Some(loader::more(
-                source,
-                assets.clone(),
-                new,
-                TEXTURE_LIMIT,
-                ctx.clone(),
-            ));
+        if let Some(claim) = &self.claim {
+            claim.set(claimed(level, &self.versions));
         }
+        // Meshes of new models and new versions of edited ones.
+        self.asked.clear();
+        self.check_missing = true;
+        self.load_missing();
         self.rebuild_items();
         self.walk.level_changed();
         self.drag = None;
@@ -1501,36 +1601,136 @@ impl LevelView {
 
     /// Closes the stream files the level reads, before the game files are replaced.
     pub fn release_files(&mut self) {
-        self.job = None;
+        if self.job.take().is_some() {
+            // What was loading is not lost: the zones or the meshes left.
+            self.pending_autoload |= self.level.is_none();
+            self.asked.clear();
+            self.check_missing = true;
+        }
         if let Some(level) = &self.level {
             level.source.close_streams();
         }
     }
 
+    /// The camera and the names of what is selected, hidden and locked.
+    fn kept(&self) -> Option<Kept> {
+        let level = self.level.as_ref()?;
+        let game = &self.input.as_ref()?.game;
+        let group = |g: usize| -> Option<GroupName> {
+            let g = level.groups.get(g)?;
+            Some(GroupName {
+                stream: game.streams().get(g.location.stream)?.stream_name(),
+                resource: g.location.resource,
+                first: g.objects.first().map(|o| o.guid),
+            })
+        };
+        let object = |r: ObjRef| -> Option<ObjectName> {
+            let guid = level.groups.get(r.group)?.objects.get(r.object)?.guid;
+            Some((group(r.group)?, guid))
+        };
+        let set = |set: &ObjectSet| KeptSet {
+            groups: set.groups.iter().filter_map(|&g| group(g)).collect(),
+            classes: set
+                .classes
+                .iter()
+                .filter_map(|&(g, class)| Some((group(g)?, class)))
+                .collect(),
+            objects: set.objects.iter().filter_map(|&r| object(r)).collect(),
+        };
+        Some(Kept {
+            camera: self.camera,
+            selected: self.filter.selected.and_then(object),
+            selection: self
+                .filter
+                .selection
+                .iter()
+                .filter_map(|&r| object(r))
+                .collect(),
+            hidden: set(&self.filter.hidden),
+            locked: set(&self.locked),
+        })
+    }
+
+    /// Puts [`Self::kept`] back into the level that was loaded again.
+    fn restore_kept(&mut self, kept: Kept) {
+        self.camera = kept.camera;
+        // Loaded where it was: it does not fly to the zone again.
+        self.camera_moved = true;
+        let (Some(level), Some(input)) = (&self.level, &self.input) else {
+            return;
+        };
+        let streams = input.game.streams();
+        let in_stream = |g: usize, name: &GroupName| {
+            let s = streams.get(level.groups[g].location.stream);
+            s.is_some_and(|s| s.stream_name() == name.stream)
+        };
+        let object = |(name, guid): &ObjectName| -> Option<ObjRef> {
+            // The SimGroup may have moved in a staged stream.
+            let mut found = (0..level.groups.len())
+                .filter(|&g| in_stream(g, name))
+                .filter_map(|g| {
+                    let group = &level.groups[g];
+                    let o = group.objects.iter().find(|o| o.guid == *guid)?;
+                    let same = group.location.resource == name.resource;
+                    Some((
+                        !same,
+                        ObjRef {
+                            group: g,
+                            object: o.index,
+                        },
+                    ))
+                })
+                .collect::<Vec<_>>();
+            found.sort_by_key(|f| f.0);
+            Some(found.first()?.1)
+        };
+        let group = |name: &GroupName| -> Option<usize> {
+            name.first
+                .and_then(|guid| object(&(name.clone(), guid)))
+                .map(|r| r.group)
+                .or_else(|| {
+                    (0..level.groups.len()).find(|&g| {
+                        in_stream(g, name) && level.groups[g].location.resource == name.resource
+                    })
+                })
+        };
+        let set = |kept: &KeptSet| ObjectSet {
+            groups: kept.groups.iter().filter_map(group).collect(),
+            classes: kept
+                .classes
+                .iter()
+                .filter_map(|(g, class)| Some((group(g)?, *class)))
+                .collect(),
+            objects: kept.objects.iter().filter_map(object).collect(),
+        };
+        let (hidden, locked) = (set(&kept.hidden), set(&kept.locked));
+        let selection: BTreeSet<ObjRef> = kept.selection.iter().filter_map(object).collect();
+        let selected = kept.selected.as_ref().and_then(object);
+        self.filter.hidden = hidden;
+        self.locked = locked;
+        self.set_selection(selected, selection);
+    }
+
     /// The game files changed (apply, revert, restore, mods): index them
     /// again and reload the loaded zones, keeping the camera.
     pub fn game_files_changed(&mut self, ws: Option<&Workspace>) {
-        if self.level.is_none() && self.job.is_none() {
-            // Nothing loaded: index again when zones are loaded next.
+        if self.level.is_none() {
+            // Nothing loaded: index again when zones are loaded next (those
+            // that were loading start over).
+            self.pending_autoload |= self.job.take().is_some();
             self.index_stale = true;
             return;
         }
         // Before the index is read again: that forgets the level.
         let loaded = self.level.as_ref().map(|l| l.streams.clone());
+        let kept = self.kept();
         self.reindex();
         self.walk.forget_cache();
-        let camera = self.camera;
-        let selected = self.filter.selected;
-        // The same zones load again: the objects keep their numbers.
-        let hidden = self.filter.hidden.clone();
-        let locked = self.locked.clone();
         if let Some(streams) = loaded {
             self.chosen = streams.into_iter().collect();
             let ctx = self.ctx.clone();
             self.start_load(&ctx, ws);
-            self.keep_view = Some((camera, selected));
-            self.filter.hidden = hidden;
-            self.locked = locked;
+            self.keep_view = kept;
         }
     }
 
@@ -1571,10 +1771,7 @@ impl LevelView {
             list.iter().filter_map(|n| game.find_stream(n)).collect()
         };
         if reload {
-            let camera = self.camera;
-            let selected = self.filter.selected;
-            let hidden = self.filter.hidden.clone();
-            let locked = self.locked.clone();
+            let kept = self.kept().or_else(|| self.keep_view.take());
             let autoload = self.autoload.take();
             let shown = again(shown);
             self.open_game(game, index);
@@ -1583,9 +1780,7 @@ impl LevelView {
             self.chosen = shown;
             let ctx = self.ctx.clone();
             self.start_load(&ctx, ws);
-            self.keep_view = Some((camera, selected));
-            self.filter.hidden = hidden;
-            self.locked = locked;
+            self.keep_view = kept;
             return;
         }
         // In place: what is loaded reads streams whose numbers did not change.
@@ -2274,6 +2469,7 @@ impl LevelView {
         }
         self.poll(&ctx);
         self.upload();
+        self.load_missing();
         if self.level.is_some() && self.job.is_none() && self.pending.is_empty() {
             crate::profile::mark("level");
         }

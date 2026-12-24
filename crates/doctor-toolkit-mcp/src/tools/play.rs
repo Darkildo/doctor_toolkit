@@ -18,7 +18,9 @@ use doctor_toolkit::play::{self, LaunchMethod, PlayConfig, SessionState};
 use doctor_toolkit::workspace::{ApplyOptions, ApplyReport, StreamAction, Workspace};
 
 use super::Output;
-use crate::game::{Display, GameSession, XServer};
+#[cfg(unix)]
+use crate::game::XServer;
+use crate::game::{Display, Ended, GameSession};
 use crate::state::{ToolError, ToolResult, Toolkit, fail};
 
 /// Size of the game's screen when not given (as the editor's game tab).
@@ -196,6 +198,16 @@ fn report_json(report: &ApplyReport) -> Value {
 }
 
 pub(crate) fn refuse_while_running(kit: &Toolkit) -> ToolResult<()> {
+    if matches!(
+        kit.launching.try_lock(),
+        Err(std::sync::TryLockError::WouldBlock)
+    ) {
+        return fail("the game is being started or stopped by another call: wait for its answer");
+    }
+    refuse_while_game_runs(kit)
+}
+
+fn refuse_while_game_runs(kit: &Toolkit) -> ToolResult<()> {
     // A stand-in launch (tests) does not look for the real game on the machine.
     let running = if kit.launch.is_some() {
         Vec::new()
@@ -310,6 +322,18 @@ fn start_problem(stream: &str) -> Option<String> {
 }
 
 pub fn play(kit: &Toolkit, p: PlayParams) -> ToolResult<Output> {
+    // Until the session is stored: a second `play` meanwhile would put its
+    // files over this one's and take its place.
+    let launching = match kit.launching.try_lock() {
+        Ok(guard) => guard,
+        Err(std::sync::TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(std::sync::TryLockError::WouldBlock) => {
+            return fail(
+                "another `play` or `stop` is starting or ending the game: wait for its answer",
+            );
+        }
+    };
+    let mut notes = Vec::new();
     {
         let mut session = kit.session.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(s) = session.as_mut() {
@@ -322,11 +346,14 @@ pub fn play(kit: &Toolkit, p: PlayParams) -> ToolResult<Output> {
             // An ended launch: clean up after it before the next.
             let ended = session.take().expect("checked");
             drop(session);
-            finish(kit, ended)?;
+            let ended = finish(kit, ended)?;
+            if let Some(problems) = ended.get("problems") {
+                notes.push(format!("cleaning up after the last launch: {problems}"));
+            }
         }
     }
     if kit.launch.is_none() {
-        refuse_while_running(kit)?;
+        refuse_while_game_runs(kit)?;
     }
     let root = kit.game.root().to_path_buf();
     let size = p.size.unwrap_or(DEFAULT_SIZE);
@@ -371,7 +398,6 @@ pub fn play(kit: &Toolkit, p: PlayParams) -> ToolResult<Output> {
         resolution: Some((size[0], size[1])),
     };
     let editor = editor_play_config(kit).unwrap_or_default();
-    let mut notes = Vec::new();
     if let Some((_, made)) = &made_spawn {
         notes.push(format!("spawn point made in the workspace: {made}"));
     }
@@ -506,7 +532,13 @@ pub fn play(kit: &Toolkit, p: PlayParams) -> ToolResult<Output> {
         )
         .map_err(|e| {
             ToolError(format!(
-                "cannot stage the changes; the game was not started: {e}"
+                "cannot stage the changes; the game was not started: {e} ({} writes them into the \
+                 game folder instead)",
+                if mods {
+                    "`mods_manage` with `apply`"
+                } else {
+                    "`write_game: true`"
+                }
             ))
         })?;
         notes.push(format!(
@@ -589,6 +621,8 @@ pub fn play(kit: &Toolkit, p: PlayParams) -> ToolResult<Output> {
     session.notes = notes;
     let endpoint = session.endpoint();
     *kit.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
+    // `stop` may come while this call waits for the level.
+    drop(launching);
 
     let mut waited = json!(null);
     if p.wait_loaded.unwrap_or(true) {
@@ -746,63 +780,147 @@ fn wait_loaded(kit: &Toolkit, endpoint: Option<&live::Endpoint>, timeout: Durati
     })
 }
 
+/// Steps of cleaning up: every one is done, whatever became of the others.
+#[derive(Default)]
+struct Steps {
+    done: Vec<String>,
+    problems: Vec<String>,
+}
+
+impl Steps {
+    /// Notes what `result` says: `did` when something was done, the error
+    /// under `what` when it failed.
+    fn note(&mut self, what: &str, did: &str, result: doctor_toolkit::Result<bool>) {
+        match result {
+            Ok(true) => self.done.push(did.to_owned()),
+            Ok(false) => {}
+            Err(e) => self.problems.push(format!("{what}: {e}")),
+        }
+    }
+}
+
+/// Takes files of a launch away; Windows can hold a module for a moment
+/// after the game ended, so a failure is tried again before it counts.
+fn take_away(
+    first: doctor_toolkit::Result<bool>,
+    again: impl Fn() -> doctor_toolkit::Result<bool>,
+) -> doctor_toolkit::Result<bool> {
+    let mut result = first;
+    for _ in 0..5 {
+        if result.is_ok() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        result = again();
+    }
+    result
+}
+
 /// Ends a launch: the game and its X server, then what `play` wrote into
-/// the game folder, then the workspace taken out of the game.
+/// the game folder, then the workspace taken out of the game. A step that
+/// fails does not keep the others (`problems` names it). A game that cannot
+/// be ended keeps its files and its session, for another `stop`.
 pub fn finish(kit: &Toolkit, mut session: GameSession) -> ToolResult<Value> {
-    let mut done = Vec::new();
+    let root = kit.game.root();
+    let mut steps = Steps::default();
     // A game held by a pause or a breakpoint does not take its end: Wine
     // runs it in a session of its own, so it leaves when its X server goes,
     // and a held main thread does not see that. Let it go first.
     if let Some(endpoint) = session.endpoint()
         && super::debug::release(&endpoint)
     {
-        done.push("the game stood at a pause or a breakpoint: let go before the end".to_owned());
+        steps
+            .done
+            .push("the game stood at a pause or a breakpoint: let go before the end".to_owned());
     }
-    let killed = session.kill();
-    if killed {
-        done.push("the game did not end after SIGTERM and was killed".to_owned());
+    match session.kill() {
+        Ended::Before | Ended::Asked => {}
+        Ended::Killed => steps
+            .done
+            .push("the game did not end when asked and was killed".to_owned()),
+        Ended::StillRunning(pids) => {
+            let which = pids.iter().map(u32::to_string).collect::<Vec<_>>();
+            *kit.session.lock().unwrap_or_else(|e| e.into_inner()) = Some(session);
+            return fail(format!(
+                "the game could not be ended and still runs (process {}): nothing was taken away \
+                 from its folder. Close it (Task Manager, kill), then call `stop` again",
+                if which.is_empty() {
+                    "unknown".to_owned()
+                } else {
+                    which.join(", ")
+                }
+            ));
+        }
     }
-    if let Some(f) = session.cmd_file.take()
-        && f.restore()?
-    {
-        done.push(format!("took away {}", start::CMD_FILE));
+    if let Some(f) = session.cmd_file.take() {
+        let result = take_away(f.restore(), || start::restore_stale(root));
+        let did = format!("took away {}", start::CMD_FILE);
+        steps.note(start::CMD_FILE, &did, result);
     }
     // Before the live module: the LAA mirror hands its logs back first.
     if let Some(g) = session.graphics.take() {
-        done.extend(g.finish(kit.game.root())?);
+        match g.finish(root) {
+            Ok(lines) => steps.done.extend(lines),
+            Err(e) => {
+                let again = take_away(Err(e), || {
+                    play::render::remove_stale_mirror(root)?;
+                    play::render::restore_stale(root)
+                });
+                steps.note("graphics", "took away the graphics module", again);
+            }
+        }
     }
-    if let Some(m) = session.live.take()
-        && m.restore()?
-    {
-        done.push("took away the live module".into());
+    if let Some(m) = session.live.take() {
+        let result = take_away(m.restore(), || live::restore_stale(root));
+        steps.note("live module", "took away the live module", result);
     }
-    if let Some(d) = session.dxvk.take()
-        && d.restore()?
-    {
-        done.push(format!("took away {}", dxvk::DLL));
+    if let Some(d) = session.dxvk.take() {
+        let result = take_away(d.restore(), || dxvk::restore_stale(root));
+        steps.note(dxvk::DLL, &format!("took away {}", dxvk::DLL), result);
     }
     if let Some(o) = session.overlay.take() {
-        o.remove()?;
-        done.push(
-            "removed the files staged for the live module; the game folder was not written".into(),
+        let result = take_away(o.remove().map(|()| true), || {
+            overlay::remove_stale(root).map(|_| true)
+        });
+        steps.note(
+            "staged files",
+            "removed the files staged for the live module; the game folder was not written",
+            result,
         );
     }
     let mut reverted = json!(null);
     if session.revert_after {
         session.revert_after = false;
-        let mut access = kit.write_workspace("stop: take the workspace out of the game")?;
-        let report = access.ws.unapply(&kit.game, false)?;
-        reverted = report_json(&report);
+        let result = kit
+            .write_workspace("stop: take the workspace out of the game")
+            .and_then(|mut access| Ok(access.ws.unapply(&kit.game, false)?));
+        match result {
+            Ok(report) => reverted = report_json(&report),
+            Err(e) => steps.problems.push(format!(
+                "the workspace is still written in the game files: {}; `unapply` takes it out",
+                e.0
+            )),
+        }
     }
-    Ok(json!({
+    let mut out = json!({
         "stopped": true,
         "ran_seconds": session.started.elapsed().as_secs(),
-        "done": done,
+        "done": steps.done,
         "workspace_taken_out_of_the_game": reverted,
-    }))
+    });
+    if !steps.problems.is_empty() {
+        out["problems"] = json!(steps.problems);
+        out["note"] = json!(
+            "the game has ended, but not everything it was started with could be taken away: \
+             the next `play` takes away what is left of the launch"
+        );
+    }
+    Ok(out)
 }
 
 pub fn stop(kit: &Toolkit, _: StopParams) -> ToolResult<Output> {
+    // A `play` that is starting the game is waited for, then stopped.
+    let _launching = kit.launching.lock().unwrap_or_else(|e| e.into_inner());
     let session = kit.session.lock().unwrap_or_else(|e| e.into_inner()).take();
     let Some(session) = session else {
         return fail("no game was started by `play` (a game started elsewhere is closed there)");

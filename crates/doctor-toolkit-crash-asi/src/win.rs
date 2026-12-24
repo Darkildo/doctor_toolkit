@@ -105,7 +105,8 @@ pub const INVALID_HANDLE: usize = usize::MAX;
 pub const GENERIC_READ: u32 = 0x8000_0000;
 pub const GENERIC_WRITE: u32 = 0x4000_0000;
 pub const FILE_SHARE_READ: u32 = 1;
-pub const CREATE_ALWAYS: u32 = 2;
+pub const CREATE_NEW: u32 = 1;
+pub const ERROR_FILE_EXISTS: u32 = 80;
 pub const FILE_ATTRIBUTE_NORMAL: u32 = 0x80;
 pub const INVALID_FILE_ATTRIBUTES: u32 = u32::MAX;
 pub const WAIT_OBJECT_0: u32 = 0;
@@ -171,6 +172,7 @@ unsafe extern "system" {
         overlapped: *mut c_void,
     ) -> i32;
     pub fn FlushFileBuffers(file: Handle) -> i32;
+    pub fn GetLastError() -> u32;
     pub fn GetFileSize(file: Handle, high: *mut u32) -> u32;
     pub fn GetFileAttributesW(name: *const u16) -> u32;
 }

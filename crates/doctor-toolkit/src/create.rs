@@ -354,6 +354,19 @@ pub fn clone_resources(
     used: &mut UsedIds,
     options: &CloneOptions,
 ) -> Result<(Vec<NewResource>, Remap)> {
+    clone_resources_with(stream, indices, used, options, &|i| stream.resource_data(i))
+}
+
+/// [`clone_resources`] with the data of each resource from `data`: the edits
+/// of a workspace ([`crate::workspace::Workspace::current_data`]) go into
+/// the clones instead of what the game file holds.
+pub fn clone_resources_with(
+    stream: &StreamFile,
+    indices: &[usize],
+    used: &mut UsedIds,
+    options: &CloneOptions,
+    data_of: &dyn Fn(usize) -> Result<Vec<u8>>,
+) -> Result<(Vec<NewResource>, Remap)> {
     let layout = stream.layout();
     let mut set: Vec<usize> = Vec::new();
     for &index in indices {
@@ -412,7 +425,7 @@ pub fn clone_resources(
     for &index in &set {
         let header = layout.resources[index].header;
         if header.type_id == TYPE_MATERIAL {
-            let data = stream.resource_data(index)?;
+            let data = data_of(index)?;
             let old = io::read_u32(&data, 8, Endian::Little)?;
             let new = used.allocate(&format!("{}:material:{old:08x}", options.seed));
             remap.names.insert(old, new);
@@ -422,7 +435,7 @@ pub fn clone_resources(
     let mut out = Vec::with_capacity(set.len());
     for &index in &set {
         let header = layout.resources[index].header;
-        let mut data = stream.resource_data(index)?;
+        let mut data = data_of(index)?;
         let ids = new_ids[&index];
         rewrite_identity(header.type_id, &header.ids, &ids, &remap, &mut data)?;
         if options.rewrite_references {

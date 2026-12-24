@@ -155,6 +155,10 @@ pub struct Toolkit {
     writer: Mutex<()>,
     /// The game started by `play`.
     pub session: Mutex<Option<GameSession>>,
+    /// Held while `play` prepares and starts the game and while `stop`
+    /// ends it and cleans up: one launch at a time, and nobody writes the
+    /// game files meanwhile.
+    pub launching: Mutex<()>,
     /// GUIDs of every SimGroup object of the game files.
     guids: OnceLock<std::collections::HashSet<Guid>>,
     cache: Option<PathBuf>,
@@ -162,6 +166,8 @@ pub struct Toolkit {
     resources: OnceLock<ResourceIndex>,
     dictionary: OnceLock<Dictionary>,
     messages: Mutex<Option<(WsStamp, Arc<Messages>)>>,
+    /// This game with the streams the workspace creates ([`Self::with_new_streams`]).
+    staged: Mutex<Option<(WsStamp, Arc<Toolkit>)>>,
     dialogues: OnceLock<Result<Catalog, String>>,
     /// Names of messages and objects of the game files, for the journal of
     /// the running game.
@@ -171,12 +177,17 @@ pub struct Toolkit {
 impl Toolkit {
     /// Opens the game of `config` (scans its folder; nothing is read yet).
     pub fn open(config: &Config) -> doctor_toolkit::Result<Self> {
-        let game = GameInstance::open(&config.game)?;
+        Self::serving(GameInstance::open(&config.game)?, config)
+    }
+
+    fn serving(game: GameInstance, config: &Config) -> doctor_toolkit::Result<Self> {
         let project_dir = config.project.clone();
+        // A project that cannot be read has a workspace nobody knows: its
+        // edits must not go into the game's own instead.
+        let project = project_dir.as_deref().map(Project::open).transpose()?;
         let workspace_dir = match (&config.workspace, &project_dir) {
             (Some(dir), _) => dir.clone(),
-            (None, Some(p)) => Project::open(p)
-                .ok()
+            (None, Some(_)) => project
                 .and_then(|p| p.config.workspace_dir(p.root()))
                 .unwrap_or_else(|| Workspace::default_dir(game.root())),
             (None, None) => Workspace::default_dir(game.root()),
@@ -195,15 +206,53 @@ impl Toolkit {
             output_dir: config.output_dir.clone(),
             writer: Mutex::new(()),
             session: Mutex::new(None),
+            launching: Mutex::new(()),
             guids: OnceLock::new(),
             cache: config.index_cache.clone(),
             index: OnceLock::new(),
             resources: OnceLock::new(),
             dictionary: OnceLock::new(),
             messages: Mutex::new(None),
+            staged: Mutex::new(None),
             dialogues: OnceLock::new(),
             live_names: OnceLock::new(),
         })
+    }
+
+    /// The game as `ws` leaves it, when `ws` creates streams: a new stream
+    /// is addressed and read like the others, before it is written into the
+    /// game ([`Workspace::stage`]). `None` when there is nothing to add.
+    /// Kept until the workspace changes.
+    ///
+    /// The result reads; whoever writes does it through `self`.
+    pub fn with_new_streams(&self, ws: Option<&Workspace>) -> ToolResult<Option<Arc<Toolkit>>> {
+        let Some(ws) = ws.filter(|ws| ws.new_streams().next().is_some()) else {
+            return Ok(None);
+        };
+        let stamp = self.workspace_stamp();
+        let mut cached = self.staged.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((s, kit)) = cached.as_ref()
+            && *s == stamp
+        {
+            return Ok(Some(kit.clone()));
+        }
+        let config = Config {
+            game: self.game.root().to_path_buf(),
+            workspace: Some(self.workspace_dir.clone()),
+            project: self.project_dir.clone(),
+            index_cache: None,
+            max_chars: self.max_chars,
+            allow_edits: false,
+            allow_game: false,
+            live: None,
+            launch: None,
+            x_server: None,
+            bridge: None,
+            output_dir: None,
+        };
+        let kit = Arc::new(Self::serving(ws.stage(&self.game)?, &config)?);
+        *cached = Some((stamp, kit.clone()));
+        Ok(Some(kit))
     }
 
     /// The game index (names and references), loaded from its cache or built.
@@ -282,8 +331,15 @@ impl Toolkit {
                 }
             }
         };
-        let ws = Workspace::for_game(&self.game, Some(&self.workspace_dir))
-            .map_err(|e| ToolError(format!("cannot open the workspace: {e}")))?;
+        let ws = match Workspace::for_game(&self.game, Some(&self.workspace_dir)) {
+            Ok(ws) => ws,
+            Err(e) => {
+                // The lock first, as in `WriteAccess::drop`.
+                drop(lock);
+                drop(bridge);
+                return fail(format!("cannot open the workspace: {e}"));
+            }
+        };
         Ok(WriteAccess {
             ws,
             lock: Some(lock),
@@ -330,13 +386,21 @@ impl Toolkit {
 
     /// Stops the game started by `play` (when the client goes away).
     pub fn shutdown(&self) {
+        let _launching = self.launching.lock().unwrap_or_else(|e| e.into_inner());
         let session = self
             .session
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .take();
         if let Some(session) = session {
-            let _ = crate::tools::play::finish(self, session);
+            // Nobody is left to read the answer: into the log.
+            match crate::tools::play::finish(self, session) {
+                Ok(done) if done.get("problems").is_some() => {
+                    doctor_toolkit::report::log(&format!("mcp: end of the game: {done}"));
+                }
+                Ok(_) => {}
+                Err(e) => doctor_toolkit::report::log(&format!("mcp: end of the game: {}", e.0)),
+            }
         }
     }
 
@@ -453,8 +517,6 @@ impl Drop for WriteAccess<'_> {
     fn drop(&mut self) {
         // The lock first: the editor takes it when it gets the workspace back.
         self.lock.take();
-        if let Some(lent) = self.bridge.take() {
-            lent.give_back();
-        }
+        self.bridge.take();
     }
 }

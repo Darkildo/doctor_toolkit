@@ -1,0 +1,71 @@
+name: Audit
+
+# Known vulnerabilities of the dependencies (https://rustsec.org) in every
+# Cargo.lock: the workspace, the in-game modules, the example and the fuzzers.
+# When a lock changes, and weekly, since an advisory comes without a change
+# here. What is known and does not concern the toolkit is listed with the
+# reason in .cargo/audit.toml. A failure of the schedule opens an issue.
+
+on:
+  schedule:
+    - cron: "41 4 * * 1"
+  push:
+    branches: [main]
+    paths: ["**/Cargo.lock", ".cargo/audit.toml", ".github/workflows/audit.yml"]
+  pull_request:
+    paths: ["**/Cargo.lock", ".cargo/audit.toml", ".github/workflows/audit.yml"]
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+
+permissions:
+  contents: read
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.97.1
+      # Keeps the installed cargo-audit.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-targets: false
+      - name: Install cargo-audit
+        run: command -v cargo-audit || cargo install cargo-audit --locked
+      - name: Audit every Cargo.lock
+        run: |
+          failed=0
+          while read -r lock; do
+            echo "== $lock"
+            cargo audit --file "$lock" || failed=1
+          done < <(git ls-files 'Cargo.lock' '*/Cargo.lock')
+          exit $failed
+
+  issue:
+    name: Tell of the failure
+    needs: audit
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat >"$RUNNER_TEMP/body.md" <<TXT
+          cargo audit found an advisory: [the run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID).
+
+          Update the dependency (\`cargo update -p NAME\`, in every Cargo.lock that has it), or, when the
+          flaw cannot be reached, add the advisory with the reason to \`.cargo/audit.toml\`.
+          TXT
+          tools/ci-issue.sh "Advisory for a dependency (cargo audit)" "$RUNNER_TEMP/body.md"

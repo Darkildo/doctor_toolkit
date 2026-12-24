@@ -57,8 +57,15 @@ pub struct Texture {
 impl Texture {
     /// Reads the texture of `pair` from the stream file `file`.
     pub fn load(file: &[u8], layout: &StreamLayout, pair: TexturePair) -> Result<Self> {
-        let header = Tg4Header::parse(&layout.resource_data(file, pair.header)?)?;
-        let data = layout.resource_data(file, pair.data)?;
+        Self::from_data(
+            &layout.resource_data(file, pair.header)?,
+            layout.resource_data(file, pair.data)?,
+        )
+    }
+
+    /// The texture of the data of its two resources.
+    pub fn from_data(header: &[u8], data: Vec<u8>) -> Result<Self> {
+        let header = Tg4Header::parse(header)?;
         if data.len() != header.data_size as usize {
             return Err(Error::malformed(
                 "tg4d",
@@ -158,7 +165,7 @@ pub fn from_dds(original: &Tg4Header, dds_file: &[u8]) -> Result<Texture> {
     debug_assert_eq!(header.expected_data_size()?, image.data.len());
     Ok(Texture {
         header,
-        data: image.data.to_vec(),
+        data: image.data.into_owned(),
     })
 }
 
@@ -190,7 +197,30 @@ pub fn from_png_with_mips(
     from_rgba(original, width, height, rgba, max_mips)
 }
 
-/// Like [`from_png_with_mips`], from decoded RGBA pixels.
+/// The size the pixels of a `width` × `height` picture get in a texture:
+/// every texture of the game has sides that are powers of two, and Direct3D 9
+/// refuses compressed textures whose sides are not multiples of four.
+/// `original` with other sides is one that already breaks the rule and may be
+/// replaced by a picture of any size.
+pub fn fitted_size(original: &Tg4Header, width: usize, height: usize) -> (usize, usize) {
+    let regular = original.width.is_power_of_two() && original.height.is_power_of_two();
+    if !regular {
+        return (width, height);
+    }
+    // The nearest power of two by ratio, at least 1.
+    let near = |side: usize| {
+        let up = side.next_power_of_two();
+        if side * side * 2 < up * up {
+            up / 2
+        } else {
+            up
+        }
+    };
+    (near(width), near(height))
+}
+
+/// Like [`from_png_with_mips`], from decoded RGBA pixels. A picture whose
+/// sides are not powers of two is scaled ([`fitted_size`]).
 pub fn from_rgba(
     original: &Tg4Header,
     width: usize,
@@ -212,6 +242,13 @@ pub fn from_rgba(
             rgba.len()
         )));
     }
+    let fitted = fitted_size(original, width, height);
+    let rgba = if fitted == (width, height) {
+        rgba
+    } else {
+        pixels::resize(width, height, &rgba, fitted.0, fitted.1)
+    };
+    let (width, height) = fitted;
     let to_u16 = |v: usize| {
         u16::try_from(v).map_err(|_| Error::InvalidArgument(format!("image size {v} too large")))
     };
@@ -298,23 +335,36 @@ mod tests {
     fn png_replacement_builds_full_mip_chain() {
         let original = header("DXT1c", 64, 64, 7);
         let rgba: Vec<u8> = (0..100 * 50)
-            .flat_map(|i| [(i % 256) as u8, 50, 90, 255])
+            .flat_map(|i| [(i % 100) as u8, 50, 90, 255])
             .collect();
         let png = pixels::encode_png(100, 50, &rgba).unwrap();
+        // The sides become powers of two (A03-09): Direct3D 9 creates no
+        // compressed texture of 100×50.
         let texture = from_png(&original, &png).unwrap();
-        assert_eq!((texture.header.width, texture.header.height), (100, 50));
+        assert_eq!((texture.header.width, texture.header.height), (128, 64));
         assert_eq!(
             texture.header.mip_count(),
-            7,
-            "100 → 50 → 25 → 12 → 6 → 3 → 1"
+            8,
+            "128 → 64 → 32 → 16 → 8 → 4 → 2 → 1"
         );
         assert_eq!(texture.data.len(), texture.header.data_size as usize);
         let (w, h, back) = texture.rgba(0).unwrap();
-        assert_eq!((w, h), (100, 50));
-        assert!(back[0].abs_diff(rgba[0]) < 16);
+        assert_eq!((w, h), (128, 64));
+        // The gradient is still one, over the whole width.
+        for x in [0, 64, 127] {
+            let want = (x * 100 / 128) as u8;
+            assert!(back[x * 4].abs_diff(want) < 12, "{x}: {}", back[x * 4]);
+        }
         let (w, h, level) = texture.rgba_level(0, 3).unwrap();
-        assert_eq!((w, h, level.len()), (12, 6, 12 * 6 * 4));
-        assert!(texture.rgba_level(0, 7).is_err());
+        assert_eq!((w, h, level.len()), (16, 8, 16 * 8 * 4));
+        assert!(texture.rgba_level(0, 8).is_err());
+        // A texture that is not one of the regular ones keeps its size.
+        let odd = header("DXT1c", 100, 50, 7);
+        let texture = from_png(&odd, &png).unwrap();
+        assert_eq!((texture.header.width, texture.header.height), (100, 50));
+        assert_eq!(texture.header.mip_count(), 7);
+        assert_eq!(fitted_size(&original, 1000, 90), (1024, 64));
+        assert_eq!(fitted_size(&original, 512, 1), (512, 1));
     }
 
     #[test]

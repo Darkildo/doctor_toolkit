@@ -549,13 +549,26 @@ impl NavLayer {
                     }),
                 );
             }
+            // While the field is used it keeps its value here: the node has the
+            // old one until the edit is recorded.
+            let typed = ui.scope_id().with(("nav-radius", r.graph, r.node));
+            if let Some(value) = ui.data(|d| d.get_temp::<f32>(typed)) {
+                radius = value;
+            }
             let resp = ui.add(
                 egui::DragValue::new(&mut radius)
                     .range(0.0..=10.0)
                     .speed(0.01)
                     .prefix(tr("navgraph.radius")),
             );
-            if (resp.drag_stopped() || resp.lost_focus()) && radius != node.radius {
+            if resp.changed() {
+                ui.data_mut(|d| d.insert_temp(typed, radius));
+            }
+            let done = resp.drag_stopped() || resp.lost_focus();
+            if done || !(resp.dragged() || resp.has_focus() || resp.changed()) {
+                ui.data_mut(|d| d.remove::<f32>(typed));
+            }
+            if done && radius != node.radius {
                 action = Some(
                     self.edit(r.graph, tr("navgraph.radius_set").to_owned(), |g| {
                         g.set_radius(r.node, radius).map(|()| None)
@@ -690,5 +703,67 @@ mod tests {
         assert!(layer.preset_edit("flags:zz").is_err());
         assert!(layer.preset_edit("explode").is_err());
         assert!(layer.rebuild_rtree(4).is_err());
+    }
+
+    /// The radius is dragged with the mouse and recorded on the release.
+    #[test]
+    fn a_dragged_radius_is_recorded() {
+        let mut graph = Graph::new(Guid([7; 16]), graph_flags::PED);
+        graph.add_node([0.0, 0.0, 0.0], 0.5).unwrap();
+        let mut layer = NavLayer {
+            graphs: vec![GraphRef {
+                stream: 0,
+                resource: 3,
+                graph,
+            }],
+            names: vec!["test".to_owned()],
+            ..NavLayer::default()
+        };
+        let ctx = egui::Context::default();
+        let mut frame = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(400.0, 600.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut action = None;
+            let mut output = ctx.run_ui(input, |ui| {
+                action = layer.node_editor(ui, NodeRef { graph: 0, node: 0 });
+            });
+            output.textures_delta.clear();
+            match action {
+                Some(Ok(LevelAction::Graph { graph, .. })) => Some(graph.graph.nodes[0].radius),
+                _ => None,
+            }
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        };
+        // The field is somewhere on the right: drag from every point there
+        // until a radius is recorded.
+        let mut recorded = Vec::new();
+        'search: for y in (60..300).step_by(8) {
+            for x in (80..300).step_by(40) {
+                let from = egui::pos2(x as f32, y as f32);
+                frame(vec![egui::Event::PointerMoved(from)]);
+                frame(vec![button(from, true)]);
+                let to = from + egui::vec2(100.0, 0.0);
+                frame(vec![egui::Event::PointerMoved(to)]);
+                recorded.extend(frame(vec![button(to, false)]));
+                recorded.extend(frame(vec![]));
+                recorded.retain(|&r| r != 0.5);
+                if !recorded.is_empty() {
+                    break 'search;
+                }
+            }
+        }
+        assert_eq!(recorded.len(), 1, "{recorded:?}");
+        assert!(recorded[0] > 0.6, "{recorded:?}");
     }
 }

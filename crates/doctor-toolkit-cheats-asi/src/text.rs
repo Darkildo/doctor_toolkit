@@ -120,7 +120,7 @@ pub fn language(setting: Option<Lang>, settings_txt: &[PathBuf], registry: Optio
         return lang;
     }
     for path in settings_txt {
-        if let Some(code) = std::fs::read_to_string(path)
+        if let Some(code) = doctor_toolkit_live::settings_file::read(path)
             .ok()
             .as_deref()
             .and_then(locale_line)

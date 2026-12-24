@@ -106,6 +106,31 @@ async fn the_journal_reports_and_copies_of_the_game_are_read_without_flags() {
     assert_eq!(traced["events"].as_array().unwrap().len(), 1, "{traced}");
     let errors = c.json("game_log", json!({ "errors": true })).await;
     assert_eq!(errors["events"], json!([]), "{errors}");
+    // With a filter, `next` stands at the last event given: the ones that
+    // did not fit into `limit` come with the next call (A07-06).
+    {
+        let mut w = f.fake.world.lock().unwrap();
+        for i in 0..40 {
+            w.print(if i % 4 == 0 { "wanted" } else { "other" }, "", i);
+        }
+    }
+    let mut after = json!(0);
+    let mut lines = Vec::new();
+    loop {
+        let page = c
+            .json(
+                "game_log",
+                json!({ "filter": "wanted", "limit": 3, "after": after }),
+            )
+            .await;
+        let events = page["events"].as_array().unwrap().clone();
+        if events.is_empty() {
+            break;
+        }
+        lines.extend(events.iter().map(|e| e["seq"].as_u64().unwrap()));
+        after = page["next"].clone();
+    }
+    assert_eq!(lines.len(), 10, "{lines:?}");
     let (error_text, error) = c
         .call("game_log", json!({ "errors": true, "messages": true }))
         .await;

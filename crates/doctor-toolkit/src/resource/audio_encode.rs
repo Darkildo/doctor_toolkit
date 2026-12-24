@@ -164,6 +164,97 @@ impl SampleSpec {
     }
 }
 
+/// What part of a new recording loops.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum LoopChoice {
+    /// All of it when the sound it replaces loops, else nothing. The point
+    /// the old sound loops from says nothing about the new recording.
+    #[default]
+    Like,
+    /// Plays once.
+    None,
+    /// The whole recording.
+    Whole,
+    /// From this second to the end; the part before is heard once. Only
+    /// streamed sounds have such loops.
+    From(f64),
+}
+
+impl std::str::FromStr for LoopChoice {
+    type Err = String;
+
+    fn from_str(text: &str) -> std::result::Result<Self, String> {
+        match text.trim().to_ascii_lowercase().as_str() {
+            "like" => Ok(Self::Like),
+            "none" | "no" => Ok(Self::None),
+            "whole" | "all" => Ok(Self::Whole),
+            other => other
+                .parse()
+                .ok()
+                .filter(|s: &f64| s.is_finite() && *s >= 0.0)
+                .map(Self::From)
+                .ok_or_else(|| {
+                    format!(
+                        "`{text}`: give `none`, `whole` or the second the loop starts at \
+                         (`like`: loop the whole sound when the old one loops)"
+                    )
+                }),
+        }
+    }
+}
+
+impl LoopChoice {
+    /// The loop start of a sound of `frames` samples that replaces `old`.
+    pub fn start(self, old: &SampleSpec, frames: usize) -> Result<Option<u32>> {
+        let start = match self {
+            Self::Like => return Ok(old.loop_start.map(|_| 0)),
+            Self::None => return Ok(None),
+            Self::Whole => return Ok(Some(0)),
+            Self::From(seconds) => (seconds * f64::from(old.sample_rate)).round(),
+        };
+        if start >= frames as f64 {
+            return Err(Error::InvalidArgument(format!(
+                "the loop starts at {:.3} s, the sound ends at {:.3} s",
+                start / f64::from(old.sample_rate),
+                frames as f64 / f64::from(old.sample_rate)
+            )));
+        }
+        if start > 0.0 && old.kind == 0 {
+            return Err(Error::InvalidArgument(
+                "a sound of a bank loops as a whole: only streamed sounds have a part before \
+                 the loop"
+                    .into(),
+            ));
+        }
+        Ok(Some(start as u32))
+    }
+}
+
+/// `pcm` in the format of the sound it replaces, and how to write it.
+fn fit_like(pcm: &Pcm, header: &SnrHeader, looped: LoopChoice) -> Result<(Pcm, SampleSpec)> {
+    let mut spec = SampleSpec::like(header);
+    let fitted = fit_pcm(pcm, spec.channels, spec.sample_rate);
+    spec.loop_start = looped.start(&spec, fitted.frames())?;
+    Ok((fitted, spec))
+}
+
+/// What to say when a recording of `from` channels goes into a sound of
+/// `to`: the game's sounds of four and six channels are pairs of channels.
+pub fn channel_note(from: u16, to: u8) -> Option<String> {
+    (to > 2 && from != u16::from(to)).then(|| {
+        format!(
+            "the sound has {to} channels, pairs of left and right: the first is the full mix, \
+             the others are versions of it that scripts of the game fade separately. Every pair \
+             gets the same {}; a file of {to} channels sets each pair",
+            if from == 1 {
+                "mono recording"
+            } else {
+                "left and right"
+            }
+        )
+    })
+}
+
 fn check(pcm: &Pcm, spec: &SampleSpec) -> Result<usize> {
     if pcm.channels as u8 != spec.channels || pcm.sample_rate != spec.sample_rate {
         return Err(Error::InvalidArgument(format!(
@@ -235,12 +326,37 @@ fn header_for(spec: &SampleSpec, n: usize) -> SnrHeader {
     }
 }
 
+/// Grows the last block of the run of blocks at `at` (to the end of `out`)
+/// until `out` is a multiple of `align` bytes after `base`: the decoder
+/// reads only the frames it needs.
+fn pad_run(out: &mut Vec<u8>, mut at: usize, base: usize, align: usize) -> Result<()> {
+    let len = out.len() - base;
+    let pad = len.next_multiple_of(align) - len;
+    if pad == 0 {
+        return Ok(());
+    }
+    loop {
+        let head = io::read_u32(out, at, io::Endian::Big)?;
+        let size = (head & 0xFF_FFFF) as usize;
+        if head >> 24 == 0x80 {
+            let grown = (head & 0xFF00_0000) | (size + pad) as u32;
+            out[at..at + 4].copy_from_slice(&grown.to_be_bytes());
+            break;
+        }
+        at += size;
+    }
+    out.resize(out.len() + pad, 0);
+    Ok(())
+}
+
 /// An `.snu` file for the streamed audio of the `.viv` archives. From
 /// `template` (the `.snu` being replaced) the flags byte 1, the field at 0x0C
 /// and the metadata between the header and the SNS blocks (speech files keep
 /// their subtitles there, an `LCH2` chunk) are kept; the duration field at 4
 /// is set to the new length in milliseconds. The file is padded to a multiple
-/// of 16 bytes inside the last block, as the game's files are.
+/// of 16 bytes inside the last block, as the game's files are. A loop that
+/// starts after sample 0 has its blocks apart, with their offset in the header
+/// (see [`audio`]).
 pub fn build_snu(pcm: &Pcm, spec: &SampleSpec, template: Option<&[u8]>) -> Result<Vec<u8>> {
     let n = check(pcm, spec)?;
     let header = header_for(spec, n);
@@ -263,29 +379,33 @@ pub fn build_snu(pcm: &Pcm, spec: &SampleSpec, template: Option<&[u8]>) -> Resul
     }
     let blocks_at = out.len();
     out[8..12].copy_from_slice(&(blocks_at as u32).to_le_bytes());
-    out.extend_from_slice(&build_sns(pcm, spec)?);
-    let pad = out.len().next_multiple_of(16) - out.len();
-    if pad > 0 {
-        // Grow the last block: the decoder reads only the frames it needs.
-        let mut at = blocks_at;
-        loop {
-            let head = io::read_u32(&out, at, io::Endian::Big)?;
-            let size = (head & 0xFF_FFFF) as usize;
-            if head >> 24 == 0x80 {
-                let grown = (head & 0xFF00_0000) | (size + pad) as u32;
-                out[at..at + 4].copy_from_slice(&grown.to_be_bytes());
-                break;
-            }
-            at += size;
+    let part = |from: usize, to: usize| Pcm {
+        channels: pcm.channels,
+        sample_rate: pcm.sample_rate,
+        samples: pcm.samples[from * spec.channels as usize..to * spec.channels as usize].to_vec(),
+    };
+    match header.loop_start.map(|s| s as usize).filter(|&s| s > 0) {
+        None => {
+            out.extend_from_slice(&build_sns(pcm, spec)?);
+            pad_run(&mut out, blocks_at, 0, 16)?;
         }
-        out.resize(out.len() + pad, 0);
+        Some(intro) => {
+            out.extend_from_slice(&build_sns(&part(0, intro), spec)?);
+            pad_run(&mut out, blocks_at, blocks_at, 64)?;
+            let loop_at = out.len();
+            let offset = (loop_at - blocks_at) as u32;
+            out[0x1C..0x20].copy_from_slice(&offset.to_be_bytes());
+            out.extend_from_slice(&build_sns(&part(intro, n), spec)?);
+            pad_run(&mut out, loop_at, blocks_at, 64)?;
+        }
     }
     Ok(out)
 }
 
 /// Converts PCM to `channels` and `sample_rate`: mono is duplicated, extra
-/// channels are mixed down (odd channels left, even right), the rate is
-/// converted with a windowed-sinc filter.
+/// channels are mixed down (odd channels left, even right), a stereo recording
+/// goes to every pair of a sound of four or six channels ([`channel_note`]),
+/// the rate is converted with a windowed-sinc filter.
 pub fn fit_pcm(pcm: &Pcm, channels: u8, sample_rate: u32) -> Pcm {
     let from = pcm.channels.max(1) as usize;
     let to = channels.max(1) as usize;
@@ -304,7 +424,8 @@ pub fn fit_pcm(pcm: &Pcm, channels: u8, sample_rate: u32) -> Pcm {
                 let picked: Vec<i32> = s.iter().skip(c).step_by(2).map(|&v| v as i32).collect();
                 picked.iter().sum::<i32>() / picked.len().max(1) as i32
             } else {
-                s[c.min(from - 1)] as i32
+                // Left to the even channels, right to the odd ones.
+                s[if c < from { c } else { c % 2 }] as i32
             };
             plane.push(v as i16);
         }
@@ -437,10 +558,18 @@ pub fn replace_sbk_sound(bank: &[u8], position: usize, sample: &[u8]) -> Result<
 }
 
 /// Encodes `pcm` (any format) for the slot of an existing sample: converted to
-/// the sample's channels and rate, the loop flag kept.
+/// the sample's channels and rate, looped as a whole when the sample loops.
 pub fn encode_like(pcm: &Pcm, header: &SnrHeader) -> Result<(Pcm, Vec<u8>)> {
-    let spec = SampleSpec::like(header);
-    let fitted = fit_pcm(pcm, spec.channels, spec.sample_rate);
+    encode_like_with(pcm, header, LoopChoice::Like)
+}
+
+/// [`encode_like`] with a loop of the caller's choice.
+pub fn encode_like_with(
+    pcm: &Pcm,
+    header: &SnrHeader,
+    looped: LoopChoice,
+) -> Result<(Pcm, Vec<u8>)> {
+    let (fitted, spec) = fit_like(pcm, header, looped)?;
     let data = build_inline(&fitted, &spec)?;
     Ok((fitted, data))
 }
@@ -452,11 +581,16 @@ pub fn roundtrip_frame(samples: &[i16; XAS_SAMPLES]) -> [i16; XAS_SAMPLES] {
     out
 }
 
-/// Encodes PCM for a streamed `.snu` slot, keeping the format of `original`.
+/// Encodes PCM for a streamed `.snu` slot, keeping the format of `original`;
+/// looped as a whole when `original` loops.
 pub fn encode_snu_like(pcm: &Pcm, original: &[u8]) -> Result<Vec<u8>> {
+    encode_snu_like_with(pcm, original, LoopChoice::Like)
+}
+
+/// [`encode_snu_like`] with a loop of the caller's choice.
+pub fn encode_snu_like_with(pcm: &Pcm, original: &[u8], looped: LoopChoice) -> Result<Vec<u8>> {
     let sample = audio::Sample::parse_snu(original)?;
-    let spec = SampleSpec::like(&sample.header);
-    let fitted = fit_pcm(pcm, spec.channels, spec.sample_rate);
+    let (fitted, spec) = fit_like(pcm, &sample.header, looped)?;
     build_snu(&fitted, &spec, Some(original))
 }
 
@@ -558,6 +692,86 @@ mod tests {
         assert_eq!(u32::from_le_bytes(snu[4..8].try_into().unwrap()), 1000);
         let sample = Sample::parse_snu(&snu).unwrap();
         assert_eq!(sample.decode().unwrap().len(), 32000);
+    }
+
+    /// A05-01: a loop after an introduction is written as the game has it and
+    /// read back whole; a replaced sound loops where the caller says.
+    #[test]
+    fn a_loop_with_an_introduction_has_two_runs() {
+        let pcm = Pcm {
+            channels: 2,
+            sample_rate: 44100,
+            samples: tone(20_000, 44100, 500.0, 9000.0)
+                .into_iter()
+                .flat_map(|v| [v, -v])
+                .collect(),
+        };
+        let spec = SampleSpec {
+            channels: 2,
+            sample_rate: 44100,
+            kind: 1,
+            loop_start: Some(2033),
+        };
+        let snu = build_snu(&pcm, &spec, None).unwrap();
+        let sample = Sample::parse_snu(&snu).unwrap();
+        assert_eq!(sample.header.loop_start, Some(2033));
+        let offset = u32::from_be_bytes(snu[0x1C..0x20].try_into().unwrap()) as usize;
+        assert_eq!(offset, 2496, "as in puerto_rico of the game");
+        let last: Vec<usize> = (0..sample.blocks.len())
+            .filter(|&i| sample.blocks[i].last)
+            .collect();
+        assert_eq!(last, [1, sample.blocks.len() - 1]);
+        let decoded = sample.decode().unwrap();
+        assert_eq!(decoded.len(), pcm.samples.len());
+        assert!(quality(&pcm.samples, &decoded).snr_db > 25.0);
+
+        let written = |choice| {
+            let new = encode_snu_like_with(&pcm, &snu, choice).unwrap();
+            let sample = Sample::parse_snu(&new).unwrap();
+            assert_eq!(sample.decode().unwrap().len(), pcm.samples.len());
+            sample.header.loop_start
+        };
+        // The old point means nothing in the new recording.
+        assert_eq!(written(LoopChoice::Like), Some(0));
+        assert_eq!(written(LoopChoice::None), None);
+        assert_eq!(written(LoopChoice::From(0.1)), Some(4410));
+        assert!(encode_snu_like_with(&pcm, &snu, LoopChoice::From(1.0)).is_err());
+        let bank = SnrHeader {
+            kind: 0,
+            ..sample.header
+        };
+        assert!(encode_like_with(&pcm, &bank, LoopChoice::From(0.1)).is_err());
+        assert_eq!("none".parse(), Ok(LoopChoice::None));
+        assert_eq!("2.5".parse(), Ok(LoopChoice::From(2.5)));
+        assert!("-1".parse::<LoopChoice>().is_err());
+        // A loop offset past the end is an error, not a shorter sound.
+        let mut broken = snu.clone();
+        broken[0x1C..0x20].copy_from_slice(&u32::MAX.to_be_bytes());
+        assert!(Sample::parse_snu(&broken).is_err());
+    }
+
+    /// A05-02: the left channel is heard in every pair.
+    #[test]
+    fn stereo_goes_to_every_pair_of_channels() {
+        let pcm = Pcm {
+            channels: 2,
+            sample_rate: 32000,
+            samples: [5000, 0].repeat(200),
+        };
+        for channels in [4u8, 6] {
+            let fitted = fit_pcm(&pcm, channels, 32000);
+            let frame = &fitted.samples[..channels as usize];
+            assert!(
+                frame
+                    .iter()
+                    .enumerate()
+                    .all(|(c, &v)| v == if c % 2 == 0 { 5000 } else { 0 }),
+                "{frame:?}"
+            );
+        }
+        assert!(channel_note(2, 4).is_some());
+        assert_eq!(channel_note(4, 4), None);
+        assert_eq!(channel_note(1, 2), None);
     }
 
     #[test]

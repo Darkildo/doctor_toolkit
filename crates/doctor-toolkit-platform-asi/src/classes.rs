@@ -340,13 +340,11 @@ pub fn register(class: *const Class) -> Result<String, i32> {
     if class.is_null() {
         return Err(abi::ERR_ARGUMENT);
     }
-    // SAFETY: a descriptor of a mod; its size is checked before the rest
-    // is read.
+    // SAFETY: a descriptor of a mod as long as its first word says; a
+    // callback it does not have is null, that is `None`.
     let class = unsafe {
-        if ((*class).size as usize) < std::mem::size_of::<Class>() {
-            return Err(abi::ERR_ARGUMENT);
-        }
-        *class
+        let size = (&raw const (*class).size).read();
+        crate::sized::read(class, size, abi::CLASS_SIZE_V1).ok_or(abi::ERR_ARGUMENT)?
     };
     if class.name.is_null() || class.data_size > 0x10_0000 {
         return Err(abi::ERR_ARGUMENT);

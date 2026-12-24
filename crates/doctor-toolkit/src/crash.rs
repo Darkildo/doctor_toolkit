@@ -29,7 +29,9 @@ use crate::game::GameInstance;
 use crate::live::SCRIPTS_DIR;
 use crate::{Error, Result};
 
-/// The hash of the module the toolkit installed, in [`CRASH_DIR`].
+/// The hash of the module the toolkit installed, in [`CRASH_DIR`]. While
+/// the module is being replaced, a second line has the hash of the one
+/// before: should that fail, the file is still known as the toolkit's.
 const WRITTEN: &str = "module.sha256";
 /// Marks that the player does not want the module, in [`CRASH_DIR`].
 const DISABLED: &str = "disabled";
@@ -89,7 +91,8 @@ pub fn installed(root: &Path) -> Installed {
         return Installed::No;
     };
     let written = std::fs::read_to_string(dir(root).join(WRITTEN)).unwrap_or_default();
-    if written.trim() == crate::workspace::store::sha256_hex(&bytes) {
+    let hash = crate::workspace::store::sha256_hex(&bytes);
+    if written.lines().any(|line| line.trim() == hash) {
         Installed::Ours
     } else {
         Installed::Foreign
@@ -159,11 +162,21 @@ pub fn install(root: &Path, module: &[u8]) -> Result<PathBuf> {
     let scripts = root.join(SCRIPTS_DIR);
     std::fs::create_dir_all(&scripts).map_err(|e| Error::io(&scripts, e))?;
     std::fs::create_dir_all(dir(root)).map_err(|e| Error::io(dir(root), e))?;
-    crate::atomic::write(
-        &dir(root).join(WRITTEN),
-        crate::workspace::store::sha256_hex(module).as_bytes(),
-    )?;
+    let mark = dir(root).join(WRITTEN);
+    let hash = crate::workspace::store::sha256_hex(module);
+    let replacing = std::fs::read(&target)
+        .map(|old| crate::workspace::store::sha256_hex(&old))
+        .ok()
+        .filter(|old| *old != hash);
+    if let Some(old) = &replacing {
+        crate::atomic::write(&mark, format!("{hash}\n{old}").as_bytes())?;
+    } else {
+        crate::atomic::write(&mark, hash.as_bytes())?;
+    }
     crate::atomic::write(&target, module)?;
+    if replacing.is_some() {
+        crate::atomic::write(&mark, hash.as_bytes())?;
+    }
     Ok(target)
 }
 
@@ -347,11 +360,12 @@ pub fn collect_from(mirror_root: &Path, game_root: &Path) -> usize {
     let mut moved = 0;
     for entry in entries.flatten() {
         let path = entry.path();
-        // Links are the game folder's own files, mirrored.
-        let real = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file());
         let Some(name) = path.file_name() else {
             continue;
         };
+        // Links, symbolic or hard, are the game folder's own files, mirrored.
+        let real = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file())
+            && !crate::play::links::same_file(&path, &to.join(name));
         if real
             && std::fs::create_dir_all(&to).is_ok()
             && std::fs::copy(&path, to.join(name)).is_ok()
@@ -458,9 +472,10 @@ pub fn reports(root: &Path) -> Vec<CrashReport> {
         .filter_map(|e| e.file_name().into_string().ok())
         .filter(|n| doctor_toolkit_live::crash::is_report_name(n))
         .collect();
-    // The names sort by time.
-    names.sort();
-    names.reverse();
+    names.sort_by(|a, b| {
+        let order = doctor_toolkit_live::crash::report_order;
+        order(b).cmp(&order(a))
+    });
     names
         .into_iter()
         .filter_map(|file| {
@@ -611,6 +626,19 @@ function: 0x004212b0 +0xdb; the knowledge base names 0x004212b0 in it: [resource
         std::fs::write(dir.join(LOG_FILE), "log").unwrap();
         let all = reports(&root);
         assert_eq!(all.len(), 2);
+        // Another report of the same second is newer.
+        let second = dir.join("crash-20261117-080000-2.txt");
+        std::fs::write(&second, REPORT).unwrap();
+        let names: Vec<String> = reports(&root).into_iter().map(|r| r.name).collect();
+        assert_eq!(
+            names,
+            [
+                "crash-20261117-080000-2",
+                "crash-20261117-080000",
+                "crash-20261116-125500"
+            ]
+        );
+        std::fs::remove_file(&second).unwrap();
         assert_eq!(all[0].name, "crash-20261117-080000");
         assert!(all[0].dump.is_none());
         assert!(all[1].dump.is_some());
@@ -652,6 +680,25 @@ function: 0x004212b0 +0xdb; the knowledge base names 0x004212b0 in it: [resource
         assert!(uninstall(&root).is_err());
         assert!(matches!(ensure(&root), Ensured::Skipped(_)));
         assert_eq!(std::fs::read(module_path(&root)).unwrap(), b"someone's");
+    }
+
+    /// The record is written before the file: a replacement that fails must
+    /// not make the module somebody else's (R14).
+    #[test]
+    fn a_module_that_could_not_be_replaced_is_still_ours() {
+        let (_keep, root) = game();
+        install(&root, b"module one").unwrap();
+        let blocker = crate::atomic::refuse_writes(&module_path(&root));
+        assert!(install(&root, b"module two").is_err());
+        assert_eq!(std::fs::read(module_path(&root)).unwrap(), b"module one");
+        assert_eq!(installed(&root), Installed::Ours);
+        drop(blocker);
+        install(&root, b"module two").unwrap();
+        assert_eq!(installed(&root), Installed::Ours);
+        assert_eq!(
+            std::fs::read_to_string(dir(&root).join(WRITTEN)).unwrap(),
+            crate::workspace::store::sha256_hex(b"module two")
+        );
     }
 
     #[test]

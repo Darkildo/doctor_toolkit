@@ -43,7 +43,7 @@ use crate::resource::simgroup::{
     ATTR_LOAD_MATRIX, ATTR_SET_MODEL, Attr, CLASS_ENTITY, CLASS_SYSTEM_COMMANDS, Guid, Hash32,
     Object, Packet, Schema, SimGroup, Target, Value,
 };
-use crate::resource::simgroup_edit::{compare_by_guid, describe};
+use crate::resource::simgroup_edit::{ATTR_SPAWN_FLAGS, compare_by_guid, describe};
 use crate::workspace::store::sha256_hex;
 use crate::{Error, Result};
 
@@ -513,7 +513,16 @@ fn ops_between(old: &SimGroup, new: &SimGroup) -> Option<Vec<Op>> {
                 .map(|p| (p.class.0, p.attr_count))
                 .collect()
         };
-        if (x.flags, x.flags2) != (y.flags, y.flags2) || shape(old, x) != shape(new, y) {
+        // The record follows the spawn flags: setting the attribute sets it.
+        let base = crate::hash::sdbm(b"base");
+        let respawned = compared
+            .attrs
+            .iter()
+            .any(|d| (d.object, d.class, d.index) == (b, base, ATTR_SPAWN_FLAGS))
+            && new.spawn_record(b) == Some((x.flags | 2, y.flags2))
+            && y.flags == x.flags | 2;
+        let same_record = (x.flags, x.flags2) == (y.flags, y.flags2);
+        if !(same_record || respawned) || shape(old, x) != shape(new, y) {
             return None;
         }
     }

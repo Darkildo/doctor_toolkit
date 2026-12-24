@@ -118,14 +118,17 @@ pub fn socket_path() -> Option<PathBuf> {
 }
 
 #[cfg(unix)]
-pub use unix::{Client, Incoming, Server};
+pub use unix::{Client, Gone, Incoming, Server};
 
 #[cfg(unix)]
 mod unix {
+    use std::collections::VecDeque;
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::path::{Path, PathBuf};
-    use std::sync::mpsc::{Receiver, Sender, channel};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
     use std::time::Duration;
 
     use super::{Reply, Request};
@@ -167,6 +170,19 @@ mod unix {
     pub struct Incoming {
         pub request: Request,
         pub reply: Sender<Reply>,
+        /// Whether the sender went away before the answer (its own time ran
+        /// out, or it ended): a question to the user is void then.
+        pub gone: Gone,
+    }
+
+    /// See [`Incoming::gone`].
+    #[derive(Debug, Clone, Default)]
+    pub struct Gone(Arc<AtomicBool>);
+
+    impl Gone {
+        pub fn get(&self) -> bool {
+            self.0.load(Ordering::Acquire)
+        }
     }
 
     /// The editor's side: requests arrive on [`Server::incoming`]; the
@@ -235,44 +251,104 @@ mod unix {
         }
     }
 
+    /// Serves one connection. The workspace lent over it ([`Request::Lend`])
+    /// comes back with its end, however the program ended: the editor gets
+    /// the [`Request::Return`] that did not come.
     fn serve(stream: UnixStream, tx: &Sender<Incoming>, wake: &dyn Fn()) {
         let Ok(mut out) = stream.try_clone() else {
             return;
         };
-        let mut reader = BufReader::new(stream);
-        let mut line = String::new();
-        loop {
-            line.clear();
-            match reader.read_line(&mut line) {
-                Ok(0) | Err(_) => return,
-                Ok(_) => {}
-            }
+        // Lines come from a thread of their own, so that the end of the
+        // connection is seen while the user thinks.
+        let (line_tx, lines) = channel();
+        let reader = std::thread::Builder::new()
+            .name("bridge client".into())
+            .spawn(move || {
+                for line in BufReader::new(stream).lines().map_while(Result::ok) {
+                    if line_tx.send(line).is_err() {
+                        break;
+                    }
+                }
+            });
+        if reader.is_err() {
+            return;
+        }
+        let mut lent = false;
+        let mut early = VecDeque::new();
+        while let Some(line) = early.pop_front().or_else(|| lines.recv().ok()) {
             let reply = match serde_json::from_str::<Request>(&line) {
                 Ok(request) => {
-                    let (reply_tx, reply_rx) = channel();
-                    if tx
-                        .send(Incoming {
-                            request,
-                            reply: reply_tx,
-                        })
-                        .is_err()
-                    {
-                        return;
-                    }
-                    wake();
-                    match reply_rx.recv() {
-                        Ok(r) => r,
-                        Err(_) => Reply::error("the editor did not answer"),
-                    }
+                    let (lends, returns) = (
+                        matches!(request, Request::Lend { .. }),
+                        matches!(request, Request::Return),
+                    );
+                    let Some(reply) = ask(request, tx, wake, &lines, &mut early) else {
+                        break;
+                    };
+                    lent = (lent || (lends && reply.ok)) && !(returns && reply.ok);
+                    reply
                 }
                 Err(e) => Reply::error(format!("not a request: {e}")),
             };
             let Ok(mut text) = serde_json::to_string(&reply) else {
-                return;
+                break;
             };
             text.push('\n');
             if out.write_all(text.as_bytes()).is_err() {
-                return;
+                break;
+            }
+        }
+        if lent {
+            let _ = tx.send(Incoming {
+                request: Request::Return,
+                reply: channel().0,
+                gone: Gone::default(),
+            });
+            wake();
+        }
+        // The reader ends with the connection.
+        let _ = out.shutdown(std::net::Shutdown::Both);
+    }
+
+    /// Hands a request to the editor and waits for its answer; `None` when
+    /// the sender went away or the editor ended. Lines that come meanwhile
+    /// go to `early`.
+    fn ask(
+        request: Request,
+        tx: &Sender<Incoming>,
+        wake: &dyn Fn(),
+        lines: &Receiver<String>,
+        early: &mut VecDeque<String>,
+    ) -> Option<Reply> {
+        let (reply_tx, reply_rx) = channel();
+        let gone = Gone::default();
+        tx.send(Incoming {
+            request,
+            reply: reply_tx,
+            gone: gone.clone(),
+        })
+        .ok()?;
+        wake();
+        loop {
+            match reply_rx.recv_timeout(Duration::from_millis(100)) {
+                Ok(reply) => return Some(reply),
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Some(Reply::error("the editor did not answer"));
+                }
+                Err(RecvTimeoutError::Timeout) => {}
+            }
+            match lines.try_recv() {
+                Ok(line) => early.push_back(line),
+                Err(TryRecvError::Empty) => {}
+                Err(TryRecvError::Disconnected) => {
+                    gone.0.store(true, Ordering::Release);
+                    // An answer given at the very same moment still counts:
+                    // what it lent comes back.
+                    let last = reply_rx.try_recv().ok();
+                    drop(reply_rx);
+                    wake();
+                    return last;
+                }
             }
         }
     }
@@ -282,6 +358,57 @@ mod unix {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    fn next(server: &Server) -> Incoming {
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            if let Some(i) = server.incoming().into_iter().next() {
+                return i;
+            }
+            assert!(std::time::Instant::now() < until, "nothing arrived");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// A program that dies with the lent workspace gives it back, and one
+    /// that stopped waiting for the user is told apart (A07-03).
+    #[test]
+    fn the_end_of_the_connection_returns_the_workspace() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(SOCKET_NAME);
+        let server = Server::start(&path, || {}).unwrap();
+        let lend = |timeout: Duration| {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                let request = Request::Lend {
+                    client: "test".into(),
+                    summary: "an edit".into(),
+                    workspace: None,
+                };
+                Client::connect(&path).unwrap().request(&request, timeout)
+            })
+        };
+        // Allowed; the connection ends without a return.
+        let client = lend(Duration::from_secs(10));
+        let asked = next(&server);
+        assert!(matches!(asked.request, Request::Lend { .. }));
+        assert!(!asked.gone.get());
+        asked.reply.send(Reply::ok(serde_json::json!({}))).unwrap();
+        assert!(client.join().unwrap().unwrap().ok);
+        assert_eq!(next(&server).request, Request::Return);
+
+        // Not answered in time: the question is void, a late yes lends nothing.
+        let client = lend(Duration::from_millis(50));
+        let asked = next(&server);
+        assert!(client.join().unwrap().is_err());
+        let until = std::time::Instant::now() + Duration::from_secs(10);
+        while !asked.gone.get() || asked.reply.send(Reply::error("no")).is_ok() {
+            assert!(std::time::Instant::now() < until, "not seen");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(server.incoming().is_empty(), "nothing was lent");
+    }
 
     #[test]
     fn requests_go_over_the_socket_and_back() {

@@ -1,6 +1,5 @@
 //! Sound bank structure commands: `sbk-info`, `sbk-edit`, `sound-add`.
 
-use std::io::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -13,15 +12,6 @@ use doctor_toolkit::sound_edit::{self, SbkEdit, SoundAdd};
 use doctor_toolkit::workspace::{ResourceKey, Workspace};
 
 use crate::workspace_cmd::{self, EditMode};
-
-/// Writes a line to stdout and exits quietly when the pipe is closed.
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Args)]
 pub struct InfoArgs {

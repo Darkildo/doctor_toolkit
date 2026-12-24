@@ -9,9 +9,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use doctor_toolkit::import::file::{self, FileOptions, FileTarget};
-use doctor_toolkit::logic_graph::{BuildOptions, GraphBuilder, LogicSchema, PinRef, edit, scope};
+use doctor_toolkit::logic_graph::{
+    BuildOptions, GraphBuilder, LogicSchema, MessageIndex, PinRef, edit, scope,
+};
 use doctor_toolkit::resource::audio::parse_sbk;
-use doctor_toolkit::resource::audio_encode::{encode_like, replace_sbk_sound};
+use doctor_toolkit::resource::audio_encode::{
+    LoopChoice, channel_note, encode_like_with, replace_sbk_sound,
+};
 use doctor_toolkit::resource::video::import::{AudioSource, build_from_files, read_audio_file};
 use doctor_toolkit::resource::video::{self, vp6::EncoderConfig};
 use doctor_toolkit::workspace::{FileKey, ResourceKey, Workspace};
@@ -50,8 +54,13 @@ pub struct ImportSoundParams {
     /// with `kind: sounds` lists them).
     pub target: String,
     /// The new sound (an absolute path): WAV, or any format ffmpeg reads;
-    /// converted to the channels, rate and loop of the sound it replaces.
+    /// converted to the channels and rate of the sound it replaces.
     pub file: String,
+    /// What loops: `none`, `whole` or the second the loop starts at
+    /// (streamed sounds only; what is before is heard once). Without it the
+    /// whole sound loops when the old one loops.
+    #[serde(default, rename = "loop")]
+    pub looped: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -107,6 +116,10 @@ pub struct LogicConnectParams {
     /// Remove the wire between the two pins instead.
     #[serde(default)]
     pub disconnect: Option<bool>,
+    /// With `disconnect`: also when other wires of the message go with it
+    /// (without it the call fails and names them).
+    #[serde(default)]
+    pub force: Option<bool>,
 }
 
 // ------------------------------------------------------------ import_file
@@ -183,6 +196,10 @@ pub fn import_sound(kit: &Toolkit, p: ImportSoundParams) -> ToolResult<Output> {
     if pcm.frames() == 0 {
         return fail(format!("{} holds no audio", path.display()));
     }
+    let looped: LoopChoice = match &p.looped {
+        Some(text) => text.parse().map_err(ToolError)?,
+        None => LoopChoice::Like,
+    };
     let mut access = kit.write_workspace(&format!("import_sound: {}", p.target))?;
     let ws = &mut access.ws;
     let since = ws.head();
@@ -200,7 +217,7 @@ pub fn import_sound(kit: &Toolkit, p: ImportSoundParams) -> ToolResult<Output> {
             ));
         };
         let old = sounds[position].sample.header;
-        let (fitted, sample) = encode_like(&pcm, &old)?;
+        let (fitted, sample) = encode_like_with(&pcm, &old, looped)?;
         let new_bank = replace_sbk_sound(&data, position, &sample)?;
         let seconds = fitted.frames() as f64 / f64::from(old.sample_rate);
         let label = format!(
@@ -223,7 +240,8 @@ pub fn import_sound(kit: &Toolkit, p: ImportSoundParams) -> ToolResult<Output> {
         );
     }
     let key = FileKey::archive_entry(p.target.trim());
-    let info = doctor_toolkit::sound::replace_archive_sound(&kit.game, ws, &p.target, &pcm)?;
+    let info =
+        doctor_toolkit::sound::replace_archive_sound_with(&kit.game, ws, &p.target, &pcm, looped)?;
     let label = format!("Import sound {}", key.name());
     finish(
         ws,
@@ -234,6 +252,8 @@ pub fn import_sound(kit: &Toolkit, p: ImportSoundParams) -> ToolResult<Output> {
             "channels": info.channels,
             "sample_rate": info.sample_rate,
             "seconds": info.seconds,
+            "loop_start": info.loop_start,
+            "note": channel_note(pcm.channels, info.channels),
         }),
     )
 }
@@ -350,11 +370,13 @@ fn pin(kit: &Toolkit, text: &str) -> ToolResult<(doctor_toolkit::level::Location
 }
 
 pub fn logic_connect(kit: &Toolkit, p: LogicConnectParams) -> ToolResult<Output> {
-    let (from_group, from_object, from_pin) = pin(kit, &p.from)?;
-    let (to_group, to_object, to_pin) = pin(kit, &p.to)?;
     let disconnect = p.disconnect.unwrap_or(false);
     let mut access = kit.write_workspace(&format!("logic_connect: {} -> {}", p.from, p.to))?;
     let ws = &mut access.ws;
+    let staged = kit.with_new_streams(Some(ws))?;
+    let kit = staged.as_deref().unwrap_or(kit);
+    let (from_group, from_object, from_pin) = pin(kit, &p.from)?;
+    let (to_group, to_object, to_pin) = pin(kit, &p.to)?;
     let mut groups = vec![from_group];
     if to_group != from_group {
         groups.push(to_group);
@@ -367,11 +389,16 @@ pub fn logic_connect(kit: &Toolkit, p: LogicConnectParams) -> ToolResult<Output>
     for g in &loaded {
         builder.add_group(g.location, &g.stream, &g.group);
     }
-    let graph = builder.build(BuildOptions {
+    let mut graph = builder.build(BuildOptions {
         hub_threshold: 0,
         keep_unwired: true,
         ..BuildOptions::default()
     });
+    if disconnect {
+        // Who else sends and hears the message in the rest of the game.
+        graph.annotate(&MessageIndex::build(&kit.game, kit.resources(), Some(ws)));
+    }
+    let graph = graph;
     let find = |group, object, pin: &str| -> ToolResult<PinRef> {
         let node = graph
             .node_of(group, object)
@@ -395,7 +422,23 @@ pub fn logic_connect(kit: &Toolkit, p: LogicConnectParams) -> ToolResult<Output>
             .iter()
             .position(|w| w.from == a && w.to == b)
             .ok_or_else(|| ToolError("no wire between these pins".into()))?;
-        edit::plan_disconnect(&graph, w)?
+        let changes = edit::plan_disconnect(&graph, w)?;
+        let lost = edit::also_lost(&graph, w, &changes);
+        if lost.count() > 0 && !p.force.unwrap_or(false) {
+            return fail(format!(
+                "disconnecting clears the {} and takes {} other wire(s) of the message with it \
+                 ({}); call again with `force` to do that, or give one of the ends a message of \
+                 its own first (set_attribute)",
+                if lost.clears_sender {
+                    "sender"
+                } else {
+                    "listener"
+                },
+                lost.count(),
+                edit::describe_lost(&graph, &lost)
+            ));
+        }
+        changes
     } else {
         edit::plan_connect(&graph, a, b, || {
             let base = format!("dtk_{}_{from_pin}", graph.nodes[a.node].class_name);

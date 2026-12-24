@@ -1,7 +1,6 @@
 //! `venue`: the venues of a city (`bricknmortarres`). What it does is in
 //! [`doctor_toolkit::level::venues`].
 
-use std::io::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -13,14 +12,6 @@ use doctor_toolkit::resource::bricknmortar::Venue;
 use doctor_toolkit::workspace::Workspace;
 
 use crate::workspace_cmd::{self, EditMode};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Subcommand)]
 pub enum VenueCommand {

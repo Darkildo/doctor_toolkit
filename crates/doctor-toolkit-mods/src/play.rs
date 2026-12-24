@@ -11,9 +11,10 @@
 //! editor ([`crate::launch`]), and are put in the same order as the editor's
 //! Play does.
 
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use egui::RichText;
 
@@ -29,15 +30,23 @@ use crate::widgets::{Prominence, action_button};
 /// for players.
 pub fn obstacle(root: &Path) -> Option<String> {
     let why = overlay::availability(root).err()?;
-    Some(if live::module_binary().is_none() {
+    Some(obstacle_words(root, &why))
+}
+
+/// The reason `why` of [`overlay::availability`] in the words of the
+/// interface.
+pub fn obstacle_words(root: &Path, why: &str) -> String {
+    if live::module_binary().is_none() {
         tr("play_mods.need_module").to_owned()
     } else if live::loader::find(root).is_none() {
         tr("play_mods.need_loader").to_owned()
     } else if play::find_executable(root).is_none() {
         tr("play_mods.need_exe").to_owned()
+    } else if overlay::links_problem(root).is_some() {
+        tr("play_mods.need_links").to_owned()
     } else {
         trf("play_mods.need_other", &[("why", &why)])
-    })
+    }
 }
 
 /// A launched game and what goes away after it.
@@ -82,6 +91,13 @@ impl Launched {
     }
 }
 
+/// Why the game did not start.
+struct Failed {
+    why: String,
+    /// The mods could not be staged: writing them into the game may work.
+    offer_writing: bool,
+}
+
 /// What the player chose in the window of [`Player`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlayChoice {
@@ -92,7 +108,7 @@ pub enum PlayChoice {
 /// Starts the game with the mods and follows it.
 #[derive(Default)]
 pub struct Player {
-    starting: Option<Receiver<Result<Launched, String>>>,
+    starting: Option<Receiver<Result<Launched, Failed>>>,
     launched: Option<Launched>,
     /// Why playing without writing is not possible (the window is open).
     obstacle: Option<String>,
@@ -154,7 +170,16 @@ impl Player {
             .map(|c| crate::launch::load(c, game.root()))
             .unwrap_or_default();
         std::thread::spawn(move || {
-            let _ = tx.send(launch(&game, staged, streams, &config).map_err(|e| e.to_string()));
+            // A panic takes away what the launch had put into the game (its
+            // guards are dropped) and is told as any failure.
+            let done = catch_unwind(AssertUnwindSafe(|| launch(&game, staged, streams, &config)))
+                .unwrap_or_else(|payload| {
+                    Err(Failed {
+                        why: crate::guard::panic_text(payload.as_ref()),
+                        offer_writing: false,
+                    })
+                });
+            let _ = tx.send(done);
             ctx.request_repaint();
         });
         self.starting = Some(rx);
@@ -163,9 +188,15 @@ impl Player {
 
     /// Follows the game; `running` are the game's processes.
     pub fn poll(&mut self, running: &[u32]) {
-        if let Some(rx) = &self.starting
-            && let Ok(result) = rx.try_recv()
-        {
+        let started = self.starting.as_ref().and_then(|rx| match rx.try_recv() {
+            Ok(result) => Some(result),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err(Failed {
+                why: "?".to_owned(),
+                offer_writing: false,
+            })),
+        });
+        if let Some(result) = started {
             self.starting = None;
             match result {
                 Ok(launched) => {
@@ -177,8 +208,11 @@ impl Player {
                     self.launched = Some(launched);
                     self.message = Some((text, false));
                 }
-                Err(error) => {
-                    self.message = Some((trf("play_mods.failed", &[("error", &error)]), true));
+                Err(failed) => {
+                    if failed.offer_writing {
+                        self.obstacle = Some(trf("play_mods.not_staged", &[("why", &failed.why)]));
+                    }
+                    self.message = Some((trf("play_mods.failed", &[("error", &failed.why)]), true));
                 }
             }
         }
@@ -266,6 +300,20 @@ fn launch(
     staged: bool,
     streams: Streams,
     config: &PlayConfig,
+) -> Result<Launched, Failed> {
+    let mut offer_writing = false;
+    try_launch(game, staged, streams, config, &mut offer_writing).map_err(|e| Failed {
+        why: e.to_string(),
+        offer_writing,
+    })
+}
+
+fn try_launch(
+    game: &GameInstance,
+    staged: bool,
+    streams: Streams,
+    config: &PlayConfig,
+    offer_writing: &mut bool,
 ) -> doctor_toolkit::Result<Launched> {
     let root = game.root();
     let running = play::game_processes();
@@ -277,13 +325,21 @@ fn launch(
     // The code of the mods the player agreed to (stage 81): staged data
     // still needs its code in the game folder. Before the plan of the
     // launch: a loader installed now changes it (the DLL override of Wine).
-    for note in doctor_toolkit::mods::native::prepare(game) {
-        doctor_toolkit::report::log(&note);
+    let mut notes = Vec::new();
+    match doctor_toolkit::mods::ModManager::open(game) {
+        Ok(mut manager) => {
+            let report = manager.sync_native();
+            for line in report.lines() {
+                doctor_toolkit::report::log(&line);
+            }
+            // Code that stayed in the game or did not get there.
+            notes.extend(report.warnings.iter().cloned());
+        }
+        Err(error) => notes.push(format!("native code: {error}")),
     }
     let installs = doctor_toolkit::install::detect(&crate::games::search_roots());
     let method = crate::launch::method(config, root, &installs);
     let mut plan = play::plan(&method, root)?;
-    let mut notes = Vec::new();
     // Hardware rendering under Wine; when it cannot be used the game still
     // starts, with a word why.
     let dxvk_found = if config.dxvk {
@@ -310,7 +366,8 @@ fn launch(
         let dir = overlay::default_dir(root).ok_or_else(|| {
             doctor_toolkit::Error::InvalidArgument("no folder for the staged files".into())
         })?;
-        let built = Overlay::build_with(game, Some(&Source::Mods), None, &dir, streams)?;
+        let built = Overlay::build_with(game, Some(&Source::Mods), None, &dir, streams)
+            .inspect_err(|_| *offer_writing = true)?;
         let path = live::module_binary().ok_or_else(|| {
             doctor_toolkit::Error::InvalidArgument("the live module is not found".into())
         })?;

@@ -3,7 +3,6 @@
 //! Game parameters wizard of the editor and the MCP tools `tunables` and
 //! `set_tunables` do).
 
-use std::io::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
@@ -14,15 +13,6 @@ use doctor_toolkit::tunables::{self, SetTunable};
 use doctor_toolkit::workspace::Workspace;
 
 use crate::workspace_cmd::{self, EditMode};
-
-/// Writes a line to stdout and exits quietly when the pipe is closed.
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Args)]
 pub struct TunablesArgs {

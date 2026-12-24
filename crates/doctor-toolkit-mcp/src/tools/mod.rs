@@ -371,7 +371,9 @@ pub fn object_id(kit: &Toolkit, group: doctor_toolkit::level::Location, object: 
     format!("{stream}#{}:{object}", group.resource)
 }
 
-/// Parses `<stream>#<resource>:<object>`.
+/// Parses `<stream>#<resource>:<object>`, or `<SimGroup key>:<object>` as
+/// the tools name objects of a SimGroup the workspace added (when the
+/// stream is one of `kit`'s: see [`Toolkit::with_new_streams`]).
 pub fn parse_object_id(
     kit: &Toolkit,
     text: &str,
@@ -379,6 +381,23 @@ pub fn parse_object_id(
     let Some((group, object)) = text.trim().rsplit_once(':') else {
         return Ok(None);
     };
+    if let Ok(key) = group.parse::<doctor_toolkit::workspace::ResourceKey>()
+        && let Ok(object) = object.parse()
+    {
+        let stream = kit.stream(&key.stream)?;
+        let resource = key
+            .find_in(kit.game.open_stream(stream)?.layout())
+            .ok_or_else(|| {
+                ToolError(format!(
+                    "{key} is not in the stream yet: a SimGroup added to a stream of the game \
+                     can be wired after workspace_apply"
+                ))
+            })?;
+        return Ok(Some((
+            doctor_toolkit::level::Location { stream, resource },
+            object,
+        )));
+    }
     let Some((stream, resource)) = group.rsplit_once('#') else {
         return Ok(None);
     };

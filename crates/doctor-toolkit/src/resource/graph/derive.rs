@@ -364,20 +364,15 @@ pub fn build_rtree(nodes: &[Node]) -> RTree {
             }
         }
         let axis = (0..3)
-            .max_by(|&a, &b| {
-                (max[a] - min[a])
-                    .partial_cmp(&(max[b] - min[b]))
-                    .unwrap_or(Ordering::Equal)
-            })
+            .max_by(|&a, &b| (max[a] - min[a]).total_cmp(&(max[b] - min[b])))
             .unwrap_or(0);
         ids.sort_by(|&x, &y| {
             let (px, py) = (
                 nodes[x as usize].position[axis],
                 nodes[y as usize].position[axis],
             );
-            px.partial_cmp(&py)
-                .unwrap_or(Ordering::Equal)
-                .then(x.cmp(&y))
+            // A total order: a damaged file may hold NaN.
+            px.total_cmp(&py).then(x.cmp(&y))
         });
         let right = ids.split_off(ids.len().div_ceil(2));
         RShape::Inner(vec![split(nodes, ids), split(nodes, right)])
@@ -395,11 +390,7 @@ impl Eq for Item {}
 
 impl Ord for Item {
     fn cmp(&self, other: &Self) -> Ordering {
-        other
-            .0
-            .partial_cmp(&self.0)
-            .unwrap_or(Ordering::Equal)
-            .then(other.1.cmp(&self.1))
+        other.0.total_cmp(&self.0).then(other.1.cmp(&self.1))
     }
 }
 
@@ -471,7 +462,7 @@ pub fn compute_paths(graph: &Graph) -> Option<PathTable> {
                 .iter()
                 .enumerate()
                 .map(|(k, l)| (k, l.length.max(0.0) as f64 + dist[l.to as usize]))
-                .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(Ordering::Equal));
+                .min_by(|a, b| a.1.total_cmp(&b.1));
             if let Some((k, _)) = best {
                 let i = from * n + to;
                 table[i / 2] |= ((k + 1) as u8) << (4 * (i % 2));

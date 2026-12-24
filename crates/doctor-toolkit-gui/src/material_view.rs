@@ -9,13 +9,17 @@
 //! The material panel of the model and character views leads here with
 //! "Edit material…" ([`ask_edit`]).
 
+use std::any::Any;
+
 use doctor_toolkit::resource::material::{
     self, Material, ParamEdit, ParamEditValue, ParamValue, TYPE_MATERIAL,
 };
 use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::RichText;
 
-use crate::views::{ResourceViewer, ViewAction, ViewContext, ViewEntry, ViewSource};
+use crate::views::{
+    Carried, ResourceViewer, ViewAction, ViewContext, ViewEntry, ViewSource, merge,
+};
 
 /// A value as it is edited.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +51,29 @@ impl Field {
             Self::Unknown(_) => None,
         }
     }
+
+    /// Both give a parameter the same value (a hash can be typed in more
+    /// than one way).
+    fn same(&self, other: &Self) -> bool {
+        self == other || self.edit().is_some_and(|e| Some(e) == other.edit())
+    }
+
+    /// As the user reads it.
+    fn text(&self) -> String {
+        match self {
+            Self::Floats(v) => v.iter().map(f32::to_string).collect::<Vec<_>>().join(" "),
+            Self::Texture(text) => text.clone(),
+            Self::Unknown(kind) => format!("{kind}"),
+        }
+    }
+}
+
+/// A field that differs from the material: the parameter, its value when
+/// the field was edited, and the field.
+struct Edited {
+    name: String,
+    base: Field,
+    mine: Field,
 }
 
 pub struct MaterialView {
@@ -155,6 +182,25 @@ impl MaterialView {
             .collect()
     }
 
+    /// The fields that differ from the material, also a texture hash that does
+    /// not read (yet).
+    fn edited(&self) -> Vec<Edited> {
+        let Ok(material) = &self.material else {
+            return Vec::new();
+        };
+        self.shown
+            .iter()
+            .map(|&(i, _)| &material.params[i])
+            .zip(&self.fields)
+            .map(|(p, f)| Edited {
+                name: p.name.clone(),
+                base: Field::of(&p.value),
+                mine: f.clone(),
+            })
+            .filter(|e| !e.base.same(&e.mine))
+            .collect()
+    }
+
     /// Puts `values` into the field of number parameter `name` (tests); false when there is no such parameter of that size.
     #[cfg(test)]
     pub fn set_floats(&mut self, name: &str, values: &[f32]) -> bool {
@@ -226,6 +272,7 @@ impl ResourceViewer for MaterialView {
         });
         ui.label(RichText::new(tr("material.shared_hint")).weak().small());
         let changed = self.edits().len();
+        let unsaved = self.has_unsaved_edits();
         let mut action = None;
         let mut reset = false;
         ui.horizontal(|ui| {
@@ -238,7 +285,7 @@ impl ResourceViewer for MaterialView {
                 action = self.apply();
             }
             if ui
-                .add_enabled(changed > 0, egui::Button::new(tr("text.discard")))
+                .add_enabled(unsaved, egui::Button::new(tr("text.discard")))
                 .clicked()
             {
                 reset = true;
@@ -313,7 +360,67 @@ impl ResourceViewer for MaterialView {
     }
 
     fn has_unsaved_edits(&self) -> bool {
-        !self.edits().is_empty()
+        !self.edited().is_empty()
+    }
+
+    fn draft(&self) -> Option<Box<dyn Any>> {
+        let edited = self.edited();
+        (!edited.is_empty()).then(|| Box::new(edited) as Box<dyn Any>)
+    }
+
+    fn restore_draft(&mut self, draft: Box<dyn Any>) -> Carried {
+        let mut carried = Carried::default();
+        let Ok(edited) = draft.downcast::<Vec<Edited>>() else {
+            return carried;
+        };
+        for Edited { name, base, mine } in *edited {
+            let at = self.material.as_ref().ok().and_then(|m| {
+                self.shown
+                    .iter()
+                    .position(|&(i, _)| m.params[i].name == name)
+            });
+            let field = at.and_then(|i| self.fields.get_mut(i));
+            // The parameter takes the same kind of value still.
+            let fits = |now: &Field| match (now, &mine) {
+                (Field::Floats(now), Field::Floats(new)) => now.len() == new.len(),
+                (now, new) => std::mem::discriminant(now) == std::mem::discriminant(new),
+            };
+            match field {
+                Some(field) if fits(field) => {
+                    let (value, conflict) = merge(&base, &mine, field);
+                    if conflict && !mine.same(field) {
+                        carried.conflicts.push(format!("{name}: {}", field.text()));
+                    }
+                    *field = value;
+                }
+                _ => (carried.lost).push(format!("{name}: {}", mine.text())),
+            }
+        }
+        carried
+    }
+
+    fn save_draft(&mut self) -> Result<Vec<ViewAction>, String> {
+        if let Some(e) = self.edited().iter().find(|e| e.mine.edit().is_none()) {
+            return Err(trf(
+                "material.bad_hash_of",
+                &[("name", &e.name), ("text", &e.mine.text())],
+            ));
+        }
+        Ok(self.apply().into_iter().collect())
+    }
+
+    fn depends_on_others(&self) -> bool {
+        false
+    }
+
+    fn state(&self) -> Option<Box<dyn Any>> {
+        Some(Box::new(self.this_stream_only))
+    }
+
+    fn restore(&mut self, state: Box<dyn Any>) {
+        if let Ok(only) = state.downcast::<bool>() {
+            self.this_stream_only = *only;
+        }
     }
 }
 
@@ -355,10 +462,51 @@ mod tests {
         // A hash that does not read is not an edit.
         view.fields[0] = Field::Texture("wall".into());
         assert_eq!(view.edits().len(), 1);
+        // ... but it is unsaved, and cannot be saved as it is.
+        assert!(view.has_unsaved_edits());
+        assert!(view.save_draft().is_err_and(|e| e.contains("wall")));
         view.reset();
         assert!(view.edits().is_empty());
         assert!(is_colour("g_TintColor0", 4) && !is_colour("g_TintColor0", 2));
         assert!(!is_colour("g_SpecularPower", 3));
         assert!(!is_colour("g_ColorSpecUVScaleOffset", 4));
+    }
+
+    #[test]
+    fn a_draft_moves_to_the_new_version_by_parameter() {
+        let data = mini::material(mini::MATERIAL_NAME, mini::TEXTURE_HASH);
+        let view_of = |data: &[u8]| {
+            MaterialView::new(Material::parse(data).map_err(|e| e.to_string()), (0, 0))
+        };
+        let mut view = view_of(&data);
+        let old = Material::parse(&data)
+            .unwrap()
+            .floats("g_Color")
+            .unwrap()
+            .to_vec();
+        let new: Vec<f32> = old.iter().map(|v| v + 0.25).collect();
+        assert!(view.draft().is_none());
+        assert!(view.set_floats("g_Color", &new));
+        // The texture changed elsewhere: the colour stays typed.
+        let texture = ParamEdit {
+            name: "g_BaseSampler".into(),
+            value: ParamEditValue::Texture(0xaa),
+        };
+        let mut other = view_of(&Material::edit(&data, &[texture]).unwrap());
+        assert!(other.restore_draft(view.draft().unwrap()).is_whole());
+        assert_eq!(other.fields[0], Field::Texture("000000aa".into()));
+        assert_eq!(other.edits().len(), 1);
+        // The colour itself was just recorded, then changed elsewhere.
+        let mut saved = view_of(&Material::edit(&data, &view.edits()).unwrap());
+        assert!(saved.restore_draft(view.draft().unwrap()).is_whole());
+        assert!(!saved.has_unsaved_edits());
+        let colour = ParamEdit {
+            name: "g_Color".into(),
+            value: ParamEditValue::Floats(vec![0.125; old.len()]),
+        };
+        let mut both = view_of(&Material::edit(&data, &[colour]).unwrap());
+        let carried = both.restore_draft(view.draft().unwrap());
+        assert_eq!(carried.conflicts.len(), 1);
+        assert_eq!(both.edits(), view.edits(), "the typed value stays");
     }
 }

@@ -1,5 +1,8 @@
 //! Command line interface of doctor_toolkit.
 
+#[macro_use]
+mod output;
+
 mod anim_cmd;
 mod class_cmd;
 mod collision_cmd;
@@ -40,12 +43,11 @@ mod voice_cmd;
 mod workspace_cmd;
 
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use anyhow::{Context, Result, bail};
-use clap::{Parser, Subcommand};
+use clap::{ArgMatches, CommandFactory as _, FromArgMatches as _, Parser, Subcommand};
 use rayon::prelude::*;
 
 use doctor_toolkit::container::ustream::{self, BlockKind, Replacement, Storage, StreamLayout};
@@ -429,7 +431,10 @@ enum Command {
 
     /// Restore all files changed by this tool from their backups
     ///
-    /// Changes recorded in the workspace stay there, pending.
+    /// Also takes away what the tool created: new streams and the overlay
+    /// archive, giving the game's .viv archives their names back. Changes
+    /// recorded in the workspace stay there, pending, and the mods stay
+    /// installed.
     Restore { game_dir: PathBuf },
 
     /// Edits kept on disk with history: status, diff, apply, revert, undo, redo
@@ -803,9 +808,13 @@ enum Command {
 }
 
 fn main() -> std::process::ExitCode {
-    let cli = Cli::parse();
+    // As `Cli::parse()`, with the matches kept for `writes_directly`.
+    let matches = Cli::command().get_matches();
+    let direct = writes_directly(&matches);
+    let cli =
+        Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.format(&mut Cli::command()).exit());
     report::init("doctor-toolkit");
-    if cli.command.may_write_game()
+    if cli.command.may_write_game(direct)
         && let Some(warning) = report::game_running_warning()
     {
         eprintln!("warning: {warning}");
@@ -818,15 +827,23 @@ fn main() -> std::process::ExitCode {
     }
 }
 
+/// Whether the command, whichever it is, was given `--direct`
+/// ([`workspace_cmd::EditMode`]).
+fn writes_directly(matches: &ArgMatches) -> bool {
+    matches!(matches.try_get_one::<bool>("direct"), Ok(Some(true)))
+        || matches
+            .subcommand()
+            .is_some_and(|(_, matches)| writes_directly(matches))
+}
+
 impl Command {
-    /// Whether the command can change the files of the game.
-    fn may_write_game(&self) -> bool {
+    /// Whether the command can change the files of the game; `direct`:
+    /// whether it was given `--direct`.
+    fn may_write_game(&self, direct: bool) -> bool {
         use mods_cmd::ModsCommand as M;
         use workspace_cmd::WorkspaceCommand as W;
         match self {
-            Self::Replace { no_toc, mode, .. } => *no_toc || mode.direct,
-            Self::TextureImport { mode, .. } | Self::TextImport { mode, .. } => mode.direct,
-            Self::Edit(args) => args.is_direct(),
+            Self::Replace { no_toc, .. } => *no_toc || direct,
             Self::Rewrite { .. } | Self::Restore { .. } => true,
             Self::Play(args) => args.writes(),
             Self::Render(command) => command.may_write_game(),
@@ -834,11 +851,10 @@ impl Command {
             Self::Live(command) => command.may_write_game(),
             Self::Workspace(command) => matches!(command, W::Apply { .. } | W::Revert { .. }),
             Self::Mods(command) => matches!(command, M::Apply { .. } | M::Unapply { .. }),
-            Self::Partsdb(command) => command.may_write_game(),
             Self::Tunables(args) => args.may_write_game(),
             Self::Project(command) => command.may_write_game(),
             Self::Mcp(args) => args.allow_game,
-            _ => false,
+            _ => direct,
         }
     }
 }
@@ -1076,15 +1092,6 @@ fn run(command: Command) -> Result<()> {
         Command::ParityGen(args) => kb_cmd::parity(args),
         Command::LogicCheck(args) => types_cmd::logic_check(&args),
     }
-}
-
-/// Writes a line to stdout and exits quietly when the pipe is closed (`| head`).
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
 }
 
 fn parse_type(filter: Option<&str>) -> Result<Option<u32>> {
@@ -2140,7 +2147,7 @@ fn logic_export(
             logic::TAGS.join(", ")
         );
     }
-    let game = GameInstance::open(game_dir)?;
+    let game = workspace_cmd::staged(GameInstance::open(game_dir)?, None);
     let ws_dir = doctor_toolkit::workspace::Workspace::default_dir(game.root());
     let ws = doctor_toolkit::workspace::Workspace::exists(&ws_dir)
         .then(|| doctor_toolkit::workspace::Workspace::open(&ws_dir))
@@ -2202,11 +2209,17 @@ fn logic_export(
 
 fn restore(game_dir: &Path) -> Result<()> {
     let game = GameInstance::open(game_dir)?;
-    let restored = game.restore_backups()?;
-    for path in &restored {
+    let report = doctor_toolkit::workspace::restore::restore_originals(&game)?;
+    for path in &report.restored {
         out!("restored {path}");
     }
-    out!("{} file(s) restored", restored.len());
+    for path in &report.removed {
+        out!("removed {path}");
+    }
+    for warning in &report.warnings {
+        out!("warning: {warning}");
+    }
+    out!("{} file(s) restored", report.restored.len());
     Ok(())
 }
 

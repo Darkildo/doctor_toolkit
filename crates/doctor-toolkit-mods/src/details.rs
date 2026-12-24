@@ -23,7 +23,10 @@ enum Ask {
     Remove(String),
     EnableWith(String),
     /// The answer about the executable code of the mod.
-    Code(String, crate::native::CodeAnswer),
+    Code(
+        Box<doctor_toolkit::mods::native::Question>,
+        crate::native::CodeAnswer,
+    ),
 }
 
 /// A relation of a mod in words, with the colour of its state.
@@ -209,7 +212,7 @@ impl ModsPanel {
                         if let Some(view) = self.overview.code.iter().find(|c| c.question.id == id)
                             && let Some(answer) = crate::native::section_ui(ui, view, idle)
                         {
-                            ask = Some(Ask::Code(id.clone(), answer));
+                            ask = Some(Ask::Code(Box::new(view.question.clone()), answer));
                         }
                         ui.add_space(6.0);
                         ui.horizontal(|ui| {
@@ -240,7 +243,7 @@ impl ModsPanel {
             Some(Ask::Toggle(id, on)) => self.set_enabled(&ctx, &id, on),
             Some(Ask::Remove(id)) => self.ask_remove(&id),
             Some(Ask::EnableWith(id)) => self.enable_with_dependencies(&ctx, &id),
-            Some(Ask::Code(id, answer)) => self.code_answered(&ctx, &id, answer),
+            Some(Ask::Code(question, answer)) => self.code_answered(&ctx, &question, answer),
             None => {}
         }
     }

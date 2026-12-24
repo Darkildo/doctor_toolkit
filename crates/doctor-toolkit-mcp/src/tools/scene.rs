@@ -15,7 +15,7 @@ use doctor_toolkit::level::edit::GroupAt;
 use doctor_toolkit::level::walk::build::Area;
 use doctor_toolkit::level::walk::physics::BodySize;
 use doctor_toolkit::level::walk::{REACH, Scene, SceneOptions, ground_point};
-use doctor_toolkit::level::{RowMatrix, TYPE_SIMGROUP, many};
+use doctor_toolkit::level::{RowMatrix, TYPE_SIMGROUP, many, refs};
 use doctor_toolkit::resource::simgroup::Guid;
 use doctor_toolkit::resource::simgroup_edit::Transform;
 use doctor_toolkit::workspace::Workspace;
@@ -397,17 +397,9 @@ pub fn move_objects(kit: &Toolkit, p: MoveObjectParams) -> ToolResult<Output> {
     for text in &texts {
         let (at, o) = object(kit, ws, text)?;
         let g = group(kit, ws, &at)?;
-        let item = g.objects.get(o).ok_or_else(|| {
-            ToolError(format!(
-                "{text}: the SimGroup has {} object(s)",
-                g.objects.len()
-            ))
-        })?;
-        let current = g.transform(item).ok_or_else(|| {
-            ToolError(format!(
-                "{text} has no transform (CMD_LoadMatrix): it is not placed in the world"
-            ))
-        })?;
+        let current = g
+            .placement(o)
+            .map_err(|e| ToolError(format!("{text}: {e}")))?;
         let mut m = current;
         if p.rotation.is_some() || p.scale.is_some() {
             let mut t = Transform::from_matrix(&current);
@@ -542,27 +534,31 @@ pub fn remove_objects(kit: &Toolkit, p: RemoveObjectParams) -> ToolResult<Output
     let mut access = kit.write_workspace(&format!("remove_object: {}", texts.join(", ")))?;
     let ws = &mut access.ws;
     let mut objects = Vec::new();
+    let mut removed = std::collections::HashSet::new();
     for text in &texts {
         let (at, o) = object(kit, ws, text)?;
         let g = group(kit, ws, &at)?;
-        if o >= g.objects.len() {
+        let Some(object) = g.objects.get(o) else {
             return fail(format!(
                 "{text}: the SimGroup has {} object(s)",
                 g.objects.len()
             ));
-        }
+        };
+        removed.insert(object.guid);
         objects.push((at, o));
     }
     let since = ws.head();
-    let dangling = many::remove_many(&kit.game, ws, &objects)?;
+    many::remove_many(&kit.game, ws, &objects)?;
     let label = last_label(ws);
+    let left = refs::references_to(&kit.game, ws, &removed)?;
     finish(
         ws,
         since,
         &label,
         json!({
             "removed": texts,
-            "dangling_references": dangling,
+            "dangling_references": left.len(),
+            "references": left.iter().take(50).map(ToString::to_string).collect::<Vec<_>>(),
             "note": "the objects after a removed one in its SimGroup moved up: read \
                      level_objects again before naming objects of these SimGroups",
         }),

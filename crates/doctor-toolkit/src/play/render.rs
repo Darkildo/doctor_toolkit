@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 
 pub use doctor_toolkit_live::render::{CONFIG_FILE, LOG_FILE, MODULE_FILE, RenderConfig};
 
+use super::launch_files::LaunchFiles;
 use super::{LaunchMethod, LaunchPlan};
 use crate::game::GameInstance;
 use crate::live::SCRIPTS_DIR;
@@ -141,19 +142,23 @@ pub fn module_binary() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
-/// Where the toolkit records what it installed for a launch.
-const STATE_DIR: &str = "_doctor_toolkit/render";
-const WRITTEN_MODULE: &str = "doctor_render.asi.written";
-const WRITTEN_CONFIG: &str = "doctor_render.cfg.written";
-/// Marks that `scripts/` was created by the toolkit.
-const MADE_SCRIPTS: &str = "scripts.made";
 /// The module's log of the last launch, kept after the files are taken
 /// away.
 pub const LAST_LOG: &str = "_doctor_toolkit/render/last.log";
 
+/// The module's files in the game and the record of them.
+const FILES: LaunchFiles = LaunchFiles {
+    state: "_doctor_toolkit/render",
+    module: MODULE_FILE,
+    config: CONFIG_FILE,
+    log: LOG_FILE,
+    last_log: LAST_LOG,
+};
+
 /// The module in a game folder for one launch; [`RenderInstall::restore`]
 /// (or [`restore_stale`] after a crash) takes it away: files someone
-/// changed in between stay, the log moves to [`LAST_LOG`].
+/// changed in between stay, a configuration of the player that was there
+/// comes back, the log moves to [`LAST_LOG`].
 #[derive(Debug)]
 pub struct RenderInstall {
     root: PathBuf,
@@ -164,26 +169,14 @@ impl RenderInstall {
     /// Installs `module` (the DLL bytes) with `config` into `root`.
     pub fn write(root: &Path, module: &[u8], config: &RenderConfig) -> Result<Self> {
         restore_stale(root)?;
-        let scripts = root.join(SCRIPTS_DIR);
-        let state = root.join(STATE_DIR);
-        std::fs::create_dir_all(&state).map_err(|e| Error::io(&state, e))?;
-        let target = scripts.join(MODULE_FILE);
+        let target = root.join(SCRIPTS_DIR).join(MODULE_FILE);
         if target.exists() {
             return Err(Error::InvalidArgument(format!(
                 "{} exists and was not installed for this launch (the player's own: `render uninstall` takes it away)",
                 target.display()
             )));
         }
-        if !scripts.is_dir() {
-            std::fs::create_dir_all(&scripts).map_err(|e| Error::io(&scripts, e))?;
-            crate::atomic::write(&state.join(MADE_SCRIPTS), b"")?;
-        }
-        let text = config.to_text();
-        crate::atomic::write(&state.join(WRITTEN_MODULE), module)?;
-        crate::atomic::write(&state.join(WRITTEN_CONFIG), text.as_bytes())?;
-        crate::atomic::write(&target, module)?;
-        crate::atomic::write(&scripts.join(CONFIG_FILE), text.as_bytes())?;
-        let _ = std::fs::remove_file(scripts.join(LOG_FILE));
+        FILES.install(root, module, &config.to_text())?;
         Ok(Self {
             root: root.to_path_buf(),
             restored: false,
@@ -207,59 +200,20 @@ impl Drop for RenderInstall {
 
 /// Takes away a module the toolkit installed for an earlier launch.
 pub fn restore_stale(root: &Path) -> Result<bool> {
-    let state = root.join(STATE_DIR);
-    let written_module = state.join(WRITTEN_MODULE);
-    let written_config = state.join(WRITTEN_CONFIG);
-    if !written_module.exists() && !written_config.exists() {
-        return Ok(false);
-    }
-    let scripts = root.join(SCRIPTS_DIR);
-    let mut changed = false;
-    for (target, written) in [
-        (scripts.join(MODULE_FILE), &written_module),
-        (scripts.join(CONFIG_FILE), &written_config),
-    ] {
-        let mine = std::fs::read(written).ok();
-        if mine.is_some() && std::fs::read(&target).ok() == mine {
-            std::fs::remove_file(&target).map_err(|e| Error::io(&target, e))?;
-            changed = true;
-        }
-    }
-    let log = scripts.join(LOG_FILE);
-    if log.is_file() {
-        let keep = root.join(LAST_LOG);
-        let _ = std::fs::remove_file(&keep);
-        std::fs::rename(&log, &keep).map_err(|e| Error::io(&log, e))?;
-        changed = true;
-    }
-    if state.join(MADE_SCRIPTS).exists() {
-        if std::fs::remove_dir(&scripts).is_ok() {
-            changed = true;
-        }
-        let _ = std::fs::remove_file(state.join(MADE_SCRIPTS));
-    }
-    for path in [&written_module, &written_config] {
-        match std::fs::remove_file(path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(Error::io(path, e)),
-        }
-    }
-    Ok(changed)
+    FILES.restore(root)
 }
 
 /// Whether the player keeps the module in the game (`scripts/
 /// doctor_render.asi` not installed for a launch).
 pub fn permanent(root: &Path) -> bool {
-    root.join(SCRIPTS_DIR).join(MODULE_FILE).is_file()
-        && !root.join(STATE_DIR).join(WRITTEN_MODULE).is_file()
+    root.join(SCRIPTS_DIR).join(MODULE_FILE).is_file() && !FILES.is_recorded(root)
 }
 
 /// Puts the module and its configuration into `scripts/` of the game for
 /// good (the player's choice: `render install`); a launch then leaves them
 /// alone. Refuses while a launch of the toolkit has its own there.
 pub fn install_permanent(root: &Path, module: &[u8], config: &RenderConfig) -> Result<PathBuf> {
-    if root.join(STATE_DIR).join(WRITTEN_MODULE).is_file() {
+    if FILES.is_recorded(root) {
         return Err(Error::InvalidArgument(
             "the module is installed for a running launch; install after the game exits".into(),
         ));
@@ -275,7 +229,7 @@ pub fn install_permanent(root: &Path, module: &[u8], config: &RenderConfig) -> R
 /// Takes away the module the player keeps in the game (and its
 /// configuration and log). Returns whether there was one.
 pub fn uninstall_permanent(root: &Path) -> Result<bool> {
-    if root.join(STATE_DIR).join(WRITTEN_MODULE).is_file() {
+    if FILES.is_recorded(root) {
         return restore_stale(root);
     }
     let scripts = root.join(SCRIPTS_DIR);
@@ -348,8 +302,8 @@ pub fn laa_problem(method: &LaunchMethod) -> Option<String> {
 }
 
 /// The mirror of a game folder for a launch with LAA: `<dir>/game` holds a
-/// symbolic link to every file of the game, except the executable — a copy
-/// with the flag. Made after everything else of the launch is in the game
+/// link to every file of the game ([`super::links`]), except the executable —
+/// a copy with the flag. Made after everything else of the launch is in the game
 /// folder (the live module, DXVK, the graphics module), so that it links
 /// them too. The modules write their logs into the mirror;
 /// [`LaaMirror::finish`] moves them where their launches look.
@@ -381,13 +335,17 @@ pub fn remove_stale_mirror(root: &Path) -> Result<bool> {
 impl LaaMirror {
     /// Mirrors `game` into `dir` with the executable flagged.
     pub fn build(game: &GameInstance, dir: &Path) -> Result<Self> {
+        Self::flagged(game, super::overlay::Overlay::build(game, None, None, dir)?)
+    }
+
+    /// The mirror `overlay` with the executable flagged.
+    pub(crate) fn flagged(game: &GameInstance, overlay: super::overlay::Overlay) -> Result<Self> {
         let exe = super::find_executable(game.root()).ok_or_else(|| Error::NotAGame {
             path: game.root().to_path_buf(),
         })?;
         let data = std::fs::read(&exe).map_err(|e| Error::io(&exe, e))?;
         let flagged = with_large_address_aware(&data)?;
-        let overlay = super::overlay::Overlay::build(game, None, None, dir)?;
-        let root = dir.join("game");
+        let root = overlay.dir().join("game");
         let target = root.join(exe.file_name().unwrap_or_default());
         // A real file in place of the link: atomic::write renames over it.
         crate::atomic::write(&target, &flagged)?;
@@ -409,11 +367,14 @@ impl LaaMirror {
     /// game folder (where their launches take them from), then the mirror
     /// goes.
     pub fn finish(self, game_root: &Path) -> Result<()> {
+        // Where the mirror has copies, not links: what the game wrote into them.
+        self.overlay.return_written(game_root);
         for name in [crate::live::proto::LOG_FILE, LOG_FILE] {
             let log = self.root.join(SCRIPTS_DIR).join(name);
             let to = game_root.join(SCRIPTS_DIR).join(name);
             if std::fs::symlink_metadata(&log).is_ok_and(|m| m.is_file())
                 && game_root.join(SCRIPTS_DIR).is_dir()
+                && !super::links::same_file(&log, &to)
             {
                 let _ = std::fs::copy(&log, &to);
             }

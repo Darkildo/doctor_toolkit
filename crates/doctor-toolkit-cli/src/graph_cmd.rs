@@ -1,29 +1,19 @@
 //! Navigation graph commands: `graph-info`, `graph-export`, `graph-import`,
 //! `graph-edit`.
 
-use std::io::Write as _;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
 
 use doctor_toolkit::game::{GameInstance, StreamFile};
-use doctor_toolkit::level::navgraph::{GraphRef, save_graph};
+use doctor_toolkit::level::navgraph::{GraphRef, SavedGraph, import_graph, save_graph};
 use doctor_toolkit::resource::graph::{
     Graph, Neighbourhood, TYPE_GRAPH, flag_names, graph_flags, link_flags,
 };
 use doctor_toolkit::workspace::{ResourceKey, Workspace};
 
 use crate::workspace_cmd::{self, EditMode};
-
-/// Writes a line to stdout and exits quietly when the pipe is closed.
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 #[derive(Args)]
 pub struct InfoArgs {
@@ -62,6 +52,11 @@ pub struct ImportArgs {
     /// JSON file as `graph-export` writes it; lengths, R-tree and paths are
     /// brought up to date with the positions and links
     pub input: PathBuf,
+    /// Where nodes that graphs of other streams link to went, when their
+    /// positions do not tell: `OLD:NEW`, `OLD:-` for a removed node. Nodes
+    /// not named keep their number
+    #[arg(long, value_name = "OLD:NEW,…", value_delimiter = ',')]
+    pub renumber: Vec<String>,
     #[command(flatten)]
     pub mode: EditMode,
 }
@@ -282,7 +277,7 @@ pub fn export(args: &ExportArgs) -> Result<()> {
 pub fn import(args: &ImportArgs) -> Result<()> {
     let game = GameInstance::open(&args.game_dir)?;
     let mut ws = workspace_cmd::open_for_edit(&game, &args.mode)?;
-    let (key, mut g) = load(&game, &ws, &args.key)?;
+    let (key, g) = load(&game, &ws, &args.key)?;
     let text = std::fs::read_to_string(&args.input)
         .with_context(|| format!("reading {}", args.input.display()))?;
     let mut graph: Graph = serde_json::from_str(&text)
@@ -301,11 +296,46 @@ pub fn import(args: &ImportArgs) -> Result<()> {
         out!("{key}: no change");
         return Ok(());
     }
-    g.graph = graph;
+    let renumbered = parse_renumbering(&args.renumber, g.graph.nodes.len(), graph.nodes.len())?;
     let label = format!("Import graph {key}");
-    save_graph(&game, &mut ws, &g, None, &label)?;
+    let saved = import_graph(&game, &mut ws, &g, graph, renumbered.as_deref(), &label)?;
     out!("{label}");
-    workspace_cmd::finish_edit(&game, &mut ws, &args.mode, vec![key.stream.clone()])
+    tell_others(&saved);
+    workspace_cmd::finish_edit(&game, &mut ws, &args.mode, saved.streams)
+}
+
+/// `--renumber`: the new number of every old node, `None` when the option is
+/// not given.
+fn parse_renumbering(list: &[String], old: usize, new: usize) -> Result<Option<Vec<Option<u16>>>> {
+    if list.is_empty() {
+        return Ok(None);
+    }
+    let mut map: Vec<Option<u16>> = (0..old).map(|i| (i < new).then_some(i as u16)).collect();
+    for text in list {
+        let (a, b) = text
+            .split_once(':')
+            .with_context(|| format!("`{text}`: expected OLD:NEW or OLD:-"))?;
+        let a: usize = a.trim().parse().with_context(|| format!("`{text}`"))?;
+        let slot = map
+            .get_mut(a)
+            .with_context(|| format!("`{text}`: the graph has {old} node(s)"))?;
+        *slot = match b.trim() {
+            "-" => None,
+            b => Some(b.parse().with_context(|| format!("`{text}`"))?),
+        };
+    }
+    Ok(Some(map))
+}
+
+/// What else changed with a graph.
+fn tell_others(saved: &SavedGraph) {
+    if saved.links > 0 {
+        out!(
+            "{} link(s) of other graphs into this one renumbered ({} stream(s) changed)",
+            saved.links,
+            saved.streams.len()
+        );
+    }
 }
 
 /// `graph-edit`.
@@ -390,10 +420,8 @@ pub fn edit(args: &EditArgs) -> Result<()> {
         bail!("nothing to change: give --move, --attach, --link, … (see --help)");
     }
     let label = format!("Edit graph {key}: {}", done.join(", "));
-    let others = save_graph(&game, &mut ws, &g, renumbered.as_deref(), &label)?;
+    let saved = save_graph(&game, &mut ws, &g, renumbered.as_deref(), &label)?;
     out!("{label}");
-    if others > 0 {
-        out!("{others} link(s) of other graphs into this one renumbered");
-    }
-    workspace_cmd::finish_edit(&game, &mut ws, &args.mode, vec![key.stream.clone()])
+    tell_others(&saved);
+    workspace_cmd::finish_edit(&game, &mut ws, &args.mode, saved.streams)
 }

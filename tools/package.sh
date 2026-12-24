@@ -4,7 +4,10 @@
 #   dist/doctor_toolkit-<version>-macos-<arch>.tar.gz
 # with doctor-toolkit, doctor-toolkit-gui, open-mod-manager, README,
 # LICENSE, the documentation and BUILD-INFO.txt, plus a .sha256 file next to
-# it, and open-mod-manager-<version>-<os>-<arch> (.zip/.tar.gz) with Open
+# it; the Python module as a wheel (when maturin is installed) and the Blender
+# add-on as an extension package with that wheel inside
+# (dist/doctor_toolkit_blender-<version>-<platform>.zip, also in blender/ of
+# the archive); and open-mod-manager-<version>-<os>-<arch> (.zip/.tar.gz) with Open
 # Mod Manager alone. Run on the system the package is for (the release workflow does);
 # Git Bash on Windows.
 #
@@ -44,6 +47,27 @@ cp -r docs/guide docs/formats docs/workspace.md docs/mods.md docs/navigation.md 
 cp docs/viewers.md docs/shell.md docs/model-import.md docs/blender.md docs/external-editors.md docs/python.md \
     "$stage/$name/docs/"
 
+# The Python module (abi3 wheel) and the Blender add-on with it, as in
+# tools/release.sh.
+mkdir -p dist "$stage/$name/blender"
+python=$(command -v python3 || command -v python)
+maturin=${MATURIN:-maturin}
+if command -v "$maturin" >/dev/null && [[ ${1:-} != --skip-build ]]; then
+    env -u CONDA_PREFIX "$maturin" build --profile dist --strip --locked \
+        -m crates/doctor-toolkit-py/Cargo.toml -o dist </dev/null
+fi
+wheels=()
+for wheel in dist/doctor_toolkit-"$version"-*.whl; do
+    [[ -f $wheel ]] && wheels+=(--wheel "$wheel")
+done
+if ((${#wheels[@]} == 0)); then
+    echo "note: no wheel in dist/ (maturin not found); the Blender add-on is packed without the module" >&2
+fi
+# macOS has bash 3.2, where an empty array is unset; Python on Windows prints
+# its own line ends and separators.
+addon=$("$python" tools/blender/build-extension.py -o dist ${wheels[@]+"${wheels[@]}"} | tr -d '\r' | tr '\\' /)
+cp "$addon" "$stage/$name/blender/"
+
 commit=$(git rev-parse --short HEAD 2>/dev/null || echo unknown)
 cat >"$stage/$name/BUILD-INFO.txt" <<EOF
 doctor_toolkit $version for $os $arch
@@ -58,7 +82,6 @@ or run: xattr -d com.apple.quarantine doctor-toolkit doctor-toolkit-gui open-mod
 EOF
 fi
 
-mkdir -p dist
 if [[ $os == windows ]]; then
     archive="dist/$name.zip"
     rm -f -- "$archive"

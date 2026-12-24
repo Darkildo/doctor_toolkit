@@ -13,8 +13,8 @@ use crate::{BAD, GOOD, JobKind, ModsPanel, Report};
 /// A window of the panel.
 pub(crate) enum Dialog {
     /// Install these files? With what each of them holds, read and checked
-    /// before the question (stage 103).
-    Install(Vec<PathBuf>, Vec<FileSummary>),
+    /// before the answer (stage 103); `None` while a file is read.
+    Install(Vec<PathBuf>, Vec<Option<FileSummary>>),
     /// Write the enabled mods into the game?
     Write,
     /// Put the originals back?
@@ -136,8 +136,11 @@ enum Answer {
     /// Switch a mod on (with what it needs when `true`) or off.
     Switch(String, bool),
     EnableWith(String),
-    /// The answer about the executable code of a mod.
-    Code(String, crate::native::CodeAnswer),
+    /// The answer to the question about the executable code of a mod.
+    Code(
+        Box<doctor_toolkit::mods::native::Question>,
+        crate::native::CodeAnswer,
+    ),
 }
 
 /// The heading and the text of a question.
@@ -178,7 +181,7 @@ impl ModsPanel {
                 Dialog::Code(view) => {
                     if let Some(pressed) = crate::native::question_ui(ui, view, busy) {
                         if pressed != crate::native::CodeAnswer::Later {
-                            answer = Some(Answer::Code(view.question.id.clone(), pressed));
+                            answer = Some(Answer::Code(Box::new(view.question.clone()), pressed));
                         }
                         keep = false;
                     }
@@ -198,14 +201,21 @@ impl ModsPanel {
                         &trn("mods.ask_install_title", paths.len() as u64, &[]),
                         tr("mods.ask_install_text"),
                     );
-                    let readable = infos.iter().any(Result::is_ok);
+                    let read = infos.iter().all(Option::is_some);
+                    let readable = read && infos.iter().flatten().any(Result::is_ok);
                     egui::ScrollArea::vertical()
                         .max_height(360.0)
                         .show(ui, |ui| {
                             for (i, name) in names.iter().enumerate() {
                                 ui.label(RichText::new(format!("•  {name}")).strong());
-                                if let Some(info) = infos.get(i) {
-                                    file_summary(ui, info);
+                                match infos.get(i) {
+                                    Some(Some(info)) => file_summary(ui, info),
+                                    _ => {
+                                        ui.horizontal(|ui| {
+                                            ui.spinner();
+                                            ui.weak(tr("mods.info_reading"));
+                                        });
+                                    }
                                 }
                             }
                         });
@@ -384,7 +394,7 @@ impl ModsPanel {
             Some(Answer::DeleteSet(name)) => self.delete_set(ctx, &name),
             Some(Answer::Switch(id, on)) => self.switch(ctx, &id, on),
             Some(Answer::EnableWith(id)) => self.enable_with_dependencies(ctx, &id),
-            Some(Answer::Code(id, pressed)) => self.code_answered(ctx, &id, pressed),
+            Some(Answer::Code(question, pressed)) => self.code_answered(ctx, &question, pressed),
             None => {}
         }
     }

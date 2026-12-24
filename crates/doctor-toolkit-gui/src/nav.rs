@@ -19,6 +19,7 @@ use doctor_toolkit::navigation::index::default_cache_file;
 use doctor_toolkit::navigation::unpack::{self, UnpackOptions, UnpackReport};
 use doctor_toolkit::navigation::{Dictionary, GameIndex, Query, RecordId, SearchResult, search};
 use doctor_toolkit::resource::names::type_tags;
+use doctor_toolkit::workspace::Workspace;
 
 use crate::jobs::Progress;
 
@@ -49,10 +50,16 @@ pub enum NavAction {
 
 enum Message {
     Indexed {
+        /// The game it was read from ([`Nav::generation`]).
+        generation: u64,
         index: Box<GameIndex>,
         elapsed: Duration,
         rebuilt: usize,
         error: Option<String>,
+    },
+    /// The indexing pass panicked: a bug, logged by the panic hook.
+    IndexFailed {
+        generation: u64,
     },
     Exported(Result<(UnpackReport, PathBuf), String>),
 }
@@ -67,9 +74,14 @@ pub struct Nav {
     rx: Receiver<Message>,
     ctx: egui::Context,
     pub index: Option<Arc<GameIndex>>,
+    /// Counts the changes of `index` ([`Self::index_version`]).
+    index_changes: u64,
     /// Status line of the last navigation job.
     pub status: Option<String>,
     indexing: Option<Running>,
+    /// Counts the games opened: a pass that ends after another game was
+    /// opened is not its index.
+    generation: u64,
     /// The game to index once the running pass is done ([`Self::restage`]).
     again: Option<Arc<GameInstance>>,
     exporting: Option<Running>,
@@ -101,8 +113,10 @@ impl Nav {
             rx,
             ctx: ctx.clone(),
             index: None,
+            index_changes: 0,
             status: None,
             indexing: None,
+            generation: 0,
             again: None,
             exporting: None,
             dictionary: None,
@@ -118,6 +132,12 @@ impl Nav {
         }
     }
 
+    /// Another number whenever the index is another one or gone: for what
+    /// was looked up in it.
+    pub fn index_version(&self) -> u64 {
+        self.index_changes
+    }
+
     /// Whether a navigation job runs.
     pub fn busy(&self) -> bool {
         self.indexing.is_some() || self.exporting.is_some()
@@ -127,6 +147,9 @@ impl Nav {
 
     /// Starts indexing a newly opened game; the old index and history go away.
     pub fn open_game(&mut self, game: Arc<GameInstance>) {
+        self.generation += 1;
+        self.index_changes += 1;
+        self.again = None;
         self.index = None;
         self.dictionary = None;
         self.back.clear();
@@ -136,17 +159,31 @@ impl Nav {
         self.start_indexing(game, tr("nav.indexing"));
     }
 
-    /// Re-reads the streams that changed, after the game files were written.
-    pub fn refresh(&mut self, game: Arc<GameInstance>) {
-        if self.indexing.is_none() {
-            self.start_indexing(game, tr("nav.updating"));
+    /// The list of streams changed (the workspace's new streams were staged
+    /// again): the history and the selection follow their resources, `None`
+    /// for one that is gone, and the index is read again.
+    pub fn restage(
+        &mut self,
+        game: Arc<GameInstance>,
+        follow: impl Fn(Location) -> Option<Location>,
+    ) {
+        for list in [&mut self.back, &mut self.forward] {
+            *list = list.drain(..).filter_map(&follow).collect();
+            list.dedup();
         }
+        self.current = self.current.and_then(&follow);
+        self.anchor = self.anchor.and_then(&follow);
+        self.selected = std::mem::take(&mut self.selected)
+            .into_iter()
+            .filter_map(&follow)
+            .collect();
+        self.refresh(game);
     }
 
-    /// The list of streams changed (the workspace's new streams were staged
-    /// again): the index is read for `game`, after the running pass if one
-    /// is running.
-    pub fn restage(&mut self, game: Arc<GameInstance>) {
+    /// Re-reads the streams that changed, after the game files were
+    /// written: after the running pass if one is running, which may have
+    /// read them before.
+    pub fn refresh(&mut self, game: Arc<GameInstance>) {
         if self.indexing.is_none() {
             self.start_indexing(game, tr("nav.updating"));
         } else {
@@ -186,18 +223,25 @@ impl Nav {
             .total
             .store(game.streams().len(), Ordering::Relaxed);
         let (tx, shared) = (self.tx.clone(), progress.clone());
+        let generation = self.generation;
         thread::spawn(move || {
             let started = Instant::now();
             let cache = default_cache_file(game.root());
             let report_progress = |done: usize, _total: usize| {
                 shared.done.store(done, Ordering::Relaxed);
             };
-            let (index, report) = GameIndex::open(&game, cache.as_deref(), &report_progress);
-            let _ = tx.send(Message::Indexed {
-                index: Box::new(index),
-                elapsed: started.elapsed(),
-                rebuilt: report.rebuilt,
-                error: report.cache_error,
+            let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                GameIndex::open(&game, cache.as_deref(), &report_progress)
+            }));
+            let _ = tx.send(match read {
+                Ok((index, report)) => Message::Indexed {
+                    generation,
+                    index: Box::new(index),
+                    elapsed: started.elapsed(),
+                    rebuilt: report.rebuilt,
+                    error: report.cache_error,
+                },
+                Err(_) => Message::IndexFailed { generation },
             });
             ctx.request_repaint();
         });
@@ -212,7 +256,15 @@ impl Nav {
         let mut actions = Vec::new();
         while let Ok(message) = self.rx.try_recv() {
             match message {
+                Message::Indexed { generation, .. } | Message::IndexFailed { generation }
+                    if generation != self.generation => {}
+                Message::IndexFailed { .. } => {
+                    self.indexing = None;
+                    self.again = None;
+                    self.status = Some(tr("nav.index_failed").to_owned());
+                }
                 Message::Indexed {
+                    generation: _,
                     index,
                     elapsed,
                     rebuilt,
@@ -240,6 +292,7 @@ impl Nav {
                         ],
                     ));
                     self.index = Some(Arc::from(index));
+                    self.index_changes += 1;
                     // Results point into the index: searches run again in the new one.
                     actions.push(NavAction::IndexReady);
                     if std::mem::take(&mut self.show_search_when_ready) {
@@ -265,6 +318,18 @@ impl Nav {
                                 text += &trf(
                                     "nav.export_failed_some",
                                     &[("count", &report.failed.len()), ("first", &first)],
+                                );
+                            }
+                            if let Some(first) = report.kept.first() {
+                                text += &trf(
+                                    "nav.export_kept",
+                                    &[
+                                        (
+                                            "files",
+                                            &trn("count.files", report.kept.len() as u64, &[]),
+                                        ),
+                                        ("first", &first),
+                                    ],
                                 );
                             }
                             if report.cancelled {
@@ -457,6 +522,7 @@ impl Search {
         ui: &mut egui::Ui,
         nav: &mut Nav,
         game: &Arc<GameInstance>,
+        workspace: Option<PathBuf>,
     ) -> Option<NavAction> {
         let mut action = None;
         ui.horizontal(|ui| {
@@ -507,9 +573,9 @@ impl Search {
                 egui::Button::new(trn("search.export_results", self.results.len() as u64, &[])),
             );
             if export_all.clicked() {
-                nav.export(game, locations.clone());
+                nav.export(game, workspace.clone(), locations.clone());
             }
-            nav.export_selected_button(ui, game);
+            nav.export_selected_button(ui, game, workspace);
         });
         let mut clicked = None;
         let modifiers = ui.input(|i| i.modifiers);
@@ -604,7 +670,12 @@ impl Nav {
     }
 
     /// "Export selected (n)…" and "Clear selection".
-    pub fn export_selected_button(&mut self, ui: &mut egui::Ui, game: &Arc<GameInstance>) {
+    pub fn export_selected_button(
+        &mut self,
+        ui: &mut egui::Ui,
+        game: &Arc<GameInstance>,
+        workspace: Option<PathBuf>,
+    ) {
         let n = self.selected.len();
         let button = ui
             .add_enabled(
@@ -614,15 +685,21 @@ impl Nav {
             .on_hover_text(tr("nav.export_selected_hint"));
         if button.clicked() {
             let list = self.selected.iter().copied().collect();
-            self.export(game, list);
+            self.export(game, workspace, list);
         }
         if n > 1 && ui.small_button(tr("nav.clear_selection")).clicked() {
             self.selected.clear();
         }
     }
 
-    /// Exports `locations` into a folder the user picks, in the background.
-    pub fn export(&mut self, game: &Arc<GameInstance>, locations: Vec<Location>) {
+    /// Exports `locations` into a folder the user picks, in the background:
+    /// as the editor shows them, with the edits recorded in `workspace`.
+    pub fn export(
+        &mut self,
+        game: &Arc<GameInstance>,
+        workspace: Option<PathBuf>,
+        locations: Vec<Location>,
+    ) {
         let mut dialog = rfd::FileDialog::new().set_title(tr("nav.export_into"));
         if let Some(dir) = &self.export_dir {
             dialog = dialog.set_directory(dir);
@@ -631,10 +708,16 @@ impl Nav {
             return;
         };
         self.export_dir = Some(dir.clone());
-        self.export_to(game, locations, dir);
+        self.export_to(game, workspace, locations, dir);
     }
 
-    pub fn export_to(&mut self, game: &Arc<GameInstance>, locations: Vec<Location>, dir: PathBuf) {
+    pub fn export_to(
+        &mut self,
+        game: &Arc<GameInstance>,
+        workspace: Option<PathBuf>,
+        locations: Vec<Location>,
+        dir: PathBuf,
+    ) {
         let ctx = self.ctx.clone();
         let mut by_stream: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
         for l in &locations {
@@ -653,17 +736,28 @@ impl Nav {
             let report_progress = |done: usize, _total: usize| {
                 shared.done.store(done, Ordering::Relaxed);
             };
-            let result = unpack::unpack(
-                &game,
-                index.as_deref(),
-                &selection,
-                &dir,
-                UnpackOptions::default(),
-                &report_progress,
-                &shared.cancel,
-            )
-            .map(|report| (report, dir))
-            .map_err(|e| e.to_string());
+            let export = std::panic::AssertUnwindSafe(|| {
+                workspace
+                    .filter(|ws| Workspace::exists(ws))
+                    .map(Workspace::open_read_only)
+                    .transpose()
+                    .and_then(|workspace| {
+                        unpack::unpack_edited(
+                            &game,
+                            workspace.as_ref(),
+                            index.as_deref(),
+                            &selection,
+                            &dir,
+                            UnpackOptions::default(),
+                            &report_progress,
+                            &shared.cancel,
+                        )
+                    })
+                    .map(|report| (report, dir))
+                    .map_err(|e| e.to_string())
+            });
+            let result = std::panic::catch_unwind(export)
+                .unwrap_or_else(|_| Err(tr("nav.export_stopped").to_owned()));
             let _ = tx.send(Message::Exported(result));
             ctx.request_repaint();
         });

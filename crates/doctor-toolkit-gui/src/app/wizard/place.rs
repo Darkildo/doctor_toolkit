@@ -31,10 +31,10 @@ pub(crate) struct Place {
     pub collision: bool,
     /// Id of the level view of the wizard (in `BrowserApp::levels`).
     pub level: u64,
-    /// History length when the task started recording, and after the
-    /// import, before anything was placed.
-    pub started: Option<usize>,
-    pub placed_from: Option<usize>,
+    /// The first step is done: the level view records from here on.
+    pub ready: bool,
+    /// The operations of the import of the model file.
+    pub imported: Vec<u64>,
     /// The model to fill into the add panel of the level view.
     prefill: Option<u32>,
     /// Zones to load in the level view (screenshot preset).
@@ -47,6 +47,8 @@ impl Place {
             .loc
             .filter(|&l| app.type_of(l) == Some(TYPE_METAMODEL))
             .or_else(|| start.model.and_then(|id| find_metamodel(app, id)));
+        let level = app.new_pane_id();
+        app.wizards.watch_level(level);
         Self {
             picker: Picker::default(),
             model,
@@ -55,9 +57,9 @@ impl Place {
             plan: None,
             clone: true,
             collision: false,
-            level: app.new_pane_id(),
-            started: None,
-            placed_from: None,
+            level,
+            ready: false,
+            imported: Vec::new(),
             prefill: None,
             zones: Vec::new(),
         }
@@ -189,12 +191,11 @@ impl Place {
         app.level_with_panels(ui, self.level);
     }
 
-    /// Edits recorded in the level view since the model was ready.
+    /// Edits of the level view of the wizard that are in effect; edits made
+    /// meanwhile elsewhere in the editor do not count.
     pub fn placed(&self, app: &BrowserApp) -> usize {
-        match (self.placed_from, &app.workspace) {
-            (Some(from), Some(ws)) => ws.head().saturating_sub(from),
-            _ => 0,
-        }
+        let own = app.wizards.recorded_in(self.level);
+        app.operations_of(own).count()
     }
 
     /// Makes the level view of the wizard and fills in its add panel.
@@ -248,7 +249,7 @@ impl Task for Place {
     }
 
     fn leave(&mut self, step: usize, app: &mut BrowserApp, tx: &mut Tx) -> Result<(), String> {
-        if step != 0 || self.placed_from.is_some() {
+        if step != 0 || self.ready {
             return Ok(());
         }
         let model = self
@@ -256,14 +257,18 @@ impl Task for Place {
             .ok_or_else(|| tr("wizard.place.need_model").to_owned())?;
         // From here on the level view records; Cancel takes it back.
         tx.begin(app)?;
-        self.started = tx.mark;
         if let Some(Ok(plan)) = &self.plan {
             let game = app.game.clone().ok_or(tr("edits.no_game"))?;
-            plan.commit(app.workspace_mut()?, &game)
-                .map_err(|e| e.to_string())?;
+            let ws = app.workspace_mut()?;
+            let before = ws.head();
+            plan.commit(ws, &game).map_err(|e| e.to_string())?;
+            self.imported = ws.operations()[before..ws.head()]
+                .iter()
+                .map(|op| op.seq)
+                .collect();
             app.after_edit(None);
         }
-        self.placed_from = Some(app.workspace_mut()?.head());
+        self.ready = true;
         self.prefill = Some(model);
         Ok(())
     }
@@ -276,11 +281,9 @@ impl Task for Place {
                 &[("id", &format!("{id:08x}"))],
             ));
         }
-        if let (Some(ws), Some(from)) = (&app.workspace, self.started) {
-            for op in ws.operations().iter().take(ws.head()).skip(from) {
-                out.push(op.label.clone());
-            }
-        }
+        let mut own = self.imported.clone();
+        own.extend_from_slice(app.wizards.recorded_in(self.level));
+        out.extend(app.operations_of(&own).map(|op| op.label.clone()));
         out
     }
 

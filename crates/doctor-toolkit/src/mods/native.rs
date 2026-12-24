@@ -19,10 +19,11 @@
 //! here are stricter than anywhere else in the mod manager:
 //!
 //! - **Nothing executable is written without the player's answer.** The
-//!   answer is asked once for each mod ([`consent`], [`set_consent`]) and
-//!   holds for its later versions: an update with another build of a module
-//!   is installed without a new question (the hashes of the files shown are
-//!   kept in the record). The player may take the data of the mod without its code
+//!   answer ([`consent`], [`answer`]) is for the files the player was
+//!   shown, by their hashes. A mod that comes with any other set of files —
+//!   an update by the same author too — is asked about again, and until
+//!   the answer its new code stays out of the game and the code before is
+//!   taken away. The player may take the data of the mod without its code
 //!   ([`Answer::Data`]) unless the mod says its code is `required`.
 //! - **Only into the edition the code is built for** ([`EDITION`]): the
 //!   executable of the game is checked as the platform module checks it.
@@ -223,6 +224,14 @@ impl ModNative {
         Ok(out)
     }
 
+    /// The hashes of the modules: what an answer of the player is for.
+    pub fn hashes(&self) -> BTreeSet<String> {
+        self.modules
+            .iter()
+            .map(|m| m.payload.sha256.clone())
+            .collect()
+    }
+
     /// Checks the section against the format and the limits.
     pub fn validate(&self) -> Result<()> {
         let bad = |why: String| Err(Error::mod_error(format!("mod.json: `native`: {why}")));
@@ -284,10 +293,10 @@ pub enum Answer {
 /// What the player said about the code of a mod as it is now.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Consent {
-    /// The player was not asked about this mod yet: nothing executable is
-    /// installed.
+    /// The player was not asked about these files of the mod yet: nothing
+    /// executable is installed.
     Unasked,
-    /// The player agreed to the code of the mod (this and later versions).
+    /// The player agreed to exactly these files.
     Code,
     /// The player wants the mod without its code.
     DataOnly,
@@ -296,6 +305,10 @@ pub enum Consent {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Written {
     sha256: String,
+    /// While the file is being replaced, the hash of the one before: should
+    /// the replacement fail, the file is still known as the mod manager's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    replacing: Option<String>,
     /// The id of the mod, [`OWNER_PLATFORM`] or [`OWNER_LOADER`].
     owner: String,
 }
@@ -305,6 +318,12 @@ struct Written {
 struct Record {
     format: String,
     version: u32,
+    /// The answers are for the files named in them ([`Consent`]). Not in
+    /// the records of versions up to 1.4.1, where an answer held for the
+    /// later versions of the mod ([`Self::bind_answers`]); those versions
+    /// drop the field when they write the record.
+    #[serde(default)]
+    by_files: bool,
     /// Mod id → SHA-256 of a module → the answer.
     #[serde(default)]
     consent: BTreeMap<String, BTreeMap<String, Answer>>,
@@ -318,6 +337,7 @@ impl Default for Record {
         Self {
             format: RECORD_FORMAT.to_owned(),
             version: RECORD_VERSION,
+            by_files: true,
             consent: BTreeMap::new(),
             written: BTreeMap::new(),
         }
@@ -336,7 +356,7 @@ impl Record {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
             Err(e) => return Err(Error::io(&path, e)),
         };
-        let record: Self = serde_json::from_slice(&text)
+        let mut record: Self = serde_json::from_slice(&text)
             .map_err(|e| Error::mod_error(format!("{}: {e}", path.display())))?;
         if record.format != RECORD_FORMAT || record.version > RECORD_VERSION {
             return Err(Error::mod_error(format!(
@@ -344,7 +364,51 @@ impl Record {
                 path.display()
             )));
         }
+        if !record.by_files {
+            record.bind_answers(manager);
+        }
         Ok(record)
+    }
+
+    /// An answer of the versions up to 1.4.1 was for the mod, whatever files
+    /// it came with later. Such a "yes" is taken for the files it was given
+    /// for and for the code of the mod that is in the game already; a build
+    /// that has not got there yet is asked about.
+    fn bind_answers(&mut self, manager: &ModManager) {
+        self.by_files = true;
+        // Those versions recorded the hash of a new build before they
+        // replaced the file; when that failed, they took the build before,
+        // one the player agreed to, for a file of somebody else.
+        for (rel, w) in &mut self.written {
+            let there = game_file(manager.game_root(), rel).and_then(|p| hash_of(&p));
+            if let Some(there) = there
+                && there != w.sha256
+                && self
+                    .consent
+                    .get(&w.owner)
+                    .is_some_and(|answers| answers.contains_key(&there))
+            {
+                w.replacing = Some(there);
+            }
+        }
+        for (id, answers) in &mut self.consent {
+            let Some(native) = manager.get(id).and_then(|m| m.manifest.native.as_ref()) else {
+                continue;
+            };
+            let installed = |sha: &String| {
+                self.written
+                    .values()
+                    .any(|w| w.owner == *id && w.sha256 == *sha)
+            };
+            let hashes = native.hashes();
+            if answers.values().all(|a| *a == Answer::Code)
+                && hashes
+                    .iter()
+                    .all(|sha| answers.contains_key(sha) || installed(sha))
+            {
+                *answers = hashes.into_iter().map(|sha| (sha, Answer::Code)).collect();
+            }
+        }
     }
 
     /// Writes the record; an empty one leaves no file.
@@ -368,12 +432,16 @@ impl Record {
         let Some(native) = &m.manifest.native else {
             return Consent::Code;
         };
-        // The answer is for the mod, whatever build of its modules it
-        // carries now: an update of the mod is not asked about again (the
-        // owner's decision; the hashes in the record say what was shown).
-        let _ = native;
-        match self.consent.get(&m.id) {
-            Some(answers) if !answers.is_empty() => {
+        self.answer_for(&m.id, native)
+    }
+
+    /// The answer about the files of `native` of the mod `id`: only one
+    /// given for the same set of files counts.
+    fn answer_for(&self, id: &str, native: &ModNative) -> Consent {
+        match self.consent.get(id) {
+            Some(answers)
+                if answers.keys().cloned().collect::<BTreeSet<_>>() == native.hashes() =>
+            {
                 if answers.values().all(|a| *a == Answer::Code) {
                     Consent::Code
                 } else {
@@ -394,25 +462,32 @@ pub fn consent(manager: &ModManager, id: &str) -> Result<Consent> {
         .map_or(Consent::Unasked, |m| record.consent(m)))
 }
 
-/// Whether installing a mod `id` with the modules `sha256` would put code
-/// into the game that the player was never shown: the player agreed to the
-/// code of the mod (the answer holds for its later versions), and one of
-/// these modules is not among the files of that answer. A person updating
-/// a mod knows what they install; a program acting for them (the MCP
-/// server) must not change agreed code behind the answer.
-pub fn replaces_agreed_code<'a>(
-    manager: &ModManager,
-    id: &str,
-    sha256: impl IntoIterator<Item = &'a str>,
-) -> Result<bool> {
+/// What is said about the `code` of a mod `id` being installed.
+pub(super) fn install_note(manager: &ModManager, id: &str, code: &ModNative) -> Result<String> {
     let record = Record::load(manager)?;
-    let Some(answers) = record.consent.get(id) else {
-        return Ok(false);
-    };
-    if answers.is_empty() || !answers.values().all(|a| *a == Answer::Code) {
-        return Ok(false);
-    }
-    Ok(sha256.into_iter().any(|hash| !answers.contains_key(hash)))
+    let files = code
+        .modules
+        .iter()
+        .map(|m| m.file.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    Ok(match record.answer_for(id, code) {
+        Consent::Code => {
+            format!("the mod contains executable code ({files}), the same you agreed to before")
+        }
+        Consent::DataOnly => {
+            format!("the mod contains executable code ({files}), the same you chose to go without")
+        }
+        Consent::Unasked if record.consent.contains_key(id) => format!(
+            "the executable code of the mod ({files}) is not the one you answered about: the \
+             code before is taken out of the game, the new one is installed only after you \
+             agree to it"
+        ),
+        Consent::Unasked => format!(
+            "the mod contains executable code ({files}): it is installed into the game only \
+             after you agree to it"
+        ),
+    })
 }
 
 /// A module of a mod being built as the surfaces take it: `FILE`, or
@@ -488,7 +563,10 @@ impl NativeSpec {
 /// Records the player's answer for mod `id` (with the hashes of its modules
 /// as they are now); `None` forgets the answer, so the question is asked again.
 /// Nothing is written into the game: [`sync`] installs, [`prune`] removes.
+/// Refused while another program changes the mods, as every change is. A
+/// surface that showed the question uses [`answer`].
 pub fn set_consent(manager: &ModManager, id: &str, answer: Option<Answer>) -> Result<()> {
+    let _lock = manager.hold()?;
     let m = manager
         .get(id)
         .ok_or_else(|| Error::mod_error(format!("no mod `{id}` is installed")))?;
@@ -515,6 +593,33 @@ pub fn set_consent(manager: &ModManager, id: &str, answer: Option<Answer>) -> Re
         }
     }
     record.save(manager)
+}
+
+/// The player's answer to `question` as one change of the mods: recorded
+/// ([`set_consent`]), and the code it does not allow taken out of the game
+/// ([`prune`]). Refused when the mod has other files now than the question
+/// showed — another program replaced it meanwhile.
+pub fn answer(
+    manager: &mut ModManager,
+    question: &Question,
+    answer: Option<Answer>,
+) -> Result<NativeReport> {
+    let id = question.id.as_str();
+    manager.changing(|manager| {
+        let shown: BTreeSet<String> = question.modules.iter().map(|f| f.sha256.clone()).collect();
+        let now = manager
+            .get(id)
+            .and_then(|m| m.manifest.native.as_ref())
+            .map(ModNative::hashes);
+        if now.is_some_and(|now| now != shown) {
+            return Err(Error::mod_error(format!(
+                "the executable code of mod `{id}` was changed by another program since you \
+                 were asked; look at its files and answer again"
+            )));
+        }
+        set_consent(manager, id, answer)?;
+        prune(manager)
+    })
 }
 
 // ----------------------------------------------------------------- the host
@@ -616,6 +721,8 @@ pub enum NativeBlock {
     FileTaken { file: String },
     /// A module of the installed mod is damaged: what is wrong.
     Damaged(String),
+    /// The file cannot be written into the game folder: why.
+    Unwritable { file: String, why: String },
 }
 
 impl NativeBlock {
@@ -655,6 +762,10 @@ impl NativeBlock {
                  alone"
             ),
             Self::Damaged(why) => format!("its executable code is damaged: {why}"),
+            Self::Unwritable { file, why } => format!(
+                "{file} cannot be written into the game folder ({why}); close the game, or \
+                 allow writing there, and write the mods again"
+            ),
         }
     }
 }
@@ -726,17 +837,32 @@ fn hash_of(path: &Path) -> Option<String> {
 }
 
 /// Whether the file at `rel` is the one the record says the mod manager
-/// wrote: there, and unchanged.
+/// wrote: there, and unchanged — or still the one before, when replacing it
+/// failed.
 fn is_ours(root: &Path, record: &Record, rel: &str) -> bool {
     record.written.get(rel).is_some_and(|w| {
         game_file(root, rel)
             .and_then(|p| hash_of(&p))
-            .is_some_and(|h| h == w.sha256)
+            .is_some_and(|h| h == w.sha256 || Some(&h) == w.replacing.as_ref())
     })
 }
 
 fn evaluate(manager: &ModManager, host: &NativeHost, record: &Record) -> Evaluation {
+    evaluate_without(manager, host, record, &BTreeMap::new())
+}
+
+/// [`evaluate`] with the mods in `unready` held back.
+fn evaluate_without(
+    manager: &ModManager,
+    host: &NativeHost,
+    record: &Record,
+    unready: &BTreeMap<String, NativeBlock>,
+) -> Evaluation {
     let root = manager.game_root();
+    // The host may be older than the files of the toolkit it names.
+    let there = |file: &Option<PathBuf>| file.clone().filter(|p| p.is_file());
+    let platform_binary = there(&host.platform_binary);
+    let loader_binary = there(&host.loader_binary);
     let mut eval = Evaluation::default();
     // File name → hash of the module an earlier mod puts there.
     let mut taken: BTreeMap<&str, &str> = BTreeMap::new();
@@ -775,7 +901,7 @@ fn evaluate(manager: &ModManager, host: &NativeHost, record: &Record) -> Evaluat
                     });
                 }
             }
-            None
+            unready.get(&m.id).cloned()
         })();
         if block.is_none() {
             for module in &native.modules {
@@ -799,7 +925,7 @@ fn evaluate(manager: &ModManager, host: &NativeHost, record: &Record) -> Evaluat
     if going.iter().any(needs_platform) {
         let there = game_file(root, &platform_rel).is_some();
         let ours = is_ours(root, record, &platform_rel);
-        platform = match (&host.platform_binary, there, ours) {
+        platform = match (&platform_binary, there, ours) {
             // Ours, or none yet: the toolkit's file goes there.
             (Some(binary), _, true) | (Some(binary), false, _) => Some(Desired {
                 owner: OWNER_PLATFORM.to_owned(),
@@ -833,10 +959,7 @@ fn evaluate(manager: &ModManager, host: &NativeHost, record: &Record) -> Evaluat
         if is_ours(root, record, LOADER_FILE) {
             loader = Some(Desired {
                 owner: OWNER_LOADER.to_owned(),
-                source: host
-                    .loader_binary
-                    .clone()
-                    .map_or(Source::Keep, Source::File),
+                source: loader_binary.map_or(Source::Keep, Source::File),
             });
         } else if !there
             // The host may be older than the last removal: a loader it
@@ -846,11 +969,11 @@ fn evaluate(manager: &ModManager, host: &NativeHost, record: &Record) -> Evaluat
                 .as_ref()
                 .is_some_and(|name| name.is_empty() || game_file(root, name).is_some())
         {
-            match &host.loader_binary {
+            match loader_binary {
                 Some(binary) => {
                     loader = Some(Desired {
                         owner: OWNER_LOADER.to_owned(),
-                        source: Source::File(binary.clone()),
+                        source: Source::File(binary),
                     });
                 }
                 None => {
@@ -950,6 +1073,127 @@ pub fn written(manager: &ModManager) -> Result<Vec<(String, String)>> {
         .collect())
 }
 
+/// The code of mods switched off, removed or not agreed to that is still
+/// in the game, because it could not be taken away (the game holds its DLLs
+/// while it runs): paths relative to the game folder. It is taken away with
+/// the next change of the mods or before the next launch, and until then
+/// the game would run it.
+pub fn leftovers(manager: &ModManager) -> Result<Vec<String>> {
+    let record = Record::load(manager)?;
+    if record.written.is_empty() {
+        return Ok(Vec::new());
+    }
+    let root = manager.game_root();
+    let wanted = evaluate(manager, &NativeHost::permissive(), &record).desired;
+    Ok(record
+        .written
+        .keys()
+        .filter(|rel| !wanted.contains_key(*rel) && is_ours(root, &record, rel))
+        // The loader stays on purpose while there is something to load.
+        .filter(|rel| *rel != LOADER_FILE || !any_modules(root))
+        .cloned()
+        .collect())
+}
+
+/// The mods whose code is agreed to and would be installed, but for a part
+/// of it that cannot be read or a place that cannot be written: looked at
+/// before the first file of the game is changed.
+pub(super) fn unready(
+    manager: &ModManager,
+    host: &NativeHost,
+) -> Result<BTreeMap<String, NativeBlock>> {
+    let record = Record::load(manager)?;
+    let eval = evaluate(manager, host, &record);
+    let root = manager.game_root();
+    let going = |platform: bool| {
+        manager.mods().iter().filter(move |m| {
+            m.manifest
+                .native
+                .as_ref()
+                .is_some_and(|n| !platform || n.platform_abi.is_some())
+        })
+    };
+    let mut out = BTreeMap::new();
+    for (rel, desired) in &eval.desired {
+        let block = match read_source(manager, rel, &desired.source) {
+            Ok(None) => continue,
+            Ok(Some(data)) => match cannot_write(root, rel, &sha256_hex(&data)) {
+                None => continue,
+                Some(why) => NativeBlock::Unwritable {
+                    file: rel.clone(),
+                    why,
+                },
+            },
+            Err(error) => NativeBlock::Damaged(error.to_string()),
+        };
+        match desired.owner.as_str() {
+            owner @ (OWNER_PLATFORM | OWNER_LOADER) if rel_of_toolkit(rel) => {
+                for m in going(owner == OWNER_PLATFORM) {
+                    if eval.mods.get(&m.id) == Some(&None) {
+                        out.entry(m.id.clone()).or_insert_with(|| block.clone());
+                    }
+                }
+            }
+            owner => {
+                out.insert(owner.to_owned(), block);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Whether the file at `rel` is one of the toolkit: a mod may be called
+/// `platform` or `loader` too.
+fn rel_of_toolkit(rel: &str) -> bool {
+    rel == LOADER_FILE || rel.strip_prefix(SCRIPTS_DIR) == Some(&format!("/{PLATFORM_FILE}"))
+}
+
+/// What goes to `rel`, read and checked; `None`: whatever is there stays.
+fn read_source(manager: &ModManager, rel: &str, source: &Source) -> Result<Option<Vec<u8>>> {
+    match source {
+        Source::Keep => Ok(None),
+        Source::Payload(index, blob) => {
+            // The store checks the hash; the DLL is checked again.
+            let m = &manager.mods()[*index];
+            let data = m.store().get(blob)?;
+            check_module(&data)
+                .map_err(|why| Error::mod_error(format!("mod `{}`: {rel}: {why}", m.id)))?;
+            Ok(Some(data))
+        }
+        Source::File(path) => fs::read(path).map(Some).map_err(|e| Error::io(path, e)),
+    }
+}
+
+/// Why a file with the hash `sha256` cannot be put at `rel`: a file is made
+/// next to it and taken away again, and on Windows the one there is opened
+/// for writing, which a running game does not allow. `None` when it can, or
+/// is there already.
+fn cannot_write(root: &Path, rel: &str, sha256: &str) -> Option<String> {
+    let there = game_file(root, rel);
+    if there.as_deref().and_then(hash_of).as_deref() == Some(sha256) {
+        return None;
+    }
+    let target = there.clone().unwrap_or_else(|| root.join(rel));
+    let folder = target.ancestors().skip(1).find(|dir| dir.is_dir())?;
+    let probe = folder.join(format!(
+        ".native-{}{}",
+        std::process::id(),
+        crate::atomic::TEMP_SUFFIX
+    ));
+    let made = fs::File::create(&probe).map(drop);
+    let _ = fs::remove_file(&probe);
+    if let Err(error) = made {
+        return Some(error.to_string());
+    }
+    #[cfg(windows)]
+    if let Some(file) = there
+        && let Err(error) = fs::OpenOptions::new().write(true).open(file)
+    {
+        return Some(error.to_string());
+    }
+    None
+}
+
 // ------------------------------------------------------------ the question
 
 /// One file of the question to the player.
@@ -970,6 +1214,9 @@ pub struct Question {
     pub author: String,
     /// The mod is not installed at all without its code.
     pub required: bool,
+    /// The player answered about other files of this mod before: the mod was
+    /// updated, or another one with its id took its place.
+    pub changed: bool,
     /// The modules of the mod: code of its author.
     pub modules: Vec<QuestionFile>,
     /// Files of the toolkit that come with them when they are not in the
@@ -995,6 +1242,13 @@ impl Question {
                 format!(", by {}", self.author)
             }
         )];
+        if self.changed {
+            out.push(
+                "these are NOT the files you answered about before: the mod was replaced by \
+                 one with other code."
+                    .to_owned(),
+            );
+        }
         out.push("files of the mod that would go into the game folder:".to_owned());
         for f in &self.modules {
             out.push(format!(
@@ -1056,12 +1310,14 @@ pub fn question(manager: &ModManager, host: &NativeHost, id: &str) -> Result<Opt
     // What would stand in the way after a "yes": the same evaluation with
     // the answer given.
     let mut record = Record::load(manager)?;
+    let changed =
+        record.consent.contains_key(id) && record.answer_for(id, native) == Consent::Unasked;
     record.consent.insert(
         id.to_owned(),
         native
-            .modules
-            .iter()
-            .map(|m| (m.payload.sha256.clone(), Answer::Code))
+            .hashes()
+            .into_iter()
+            .map(|sha| (sha, Answer::Code))
             .collect(),
     );
     let obstacle = if m.enabled {
@@ -1077,6 +1333,7 @@ pub fn question(manager: &ModManager, host: &NativeHost, id: &str) -> Result<Opt
         version: m.manifest.version.clone(),
         author: m.manifest.author.clone(),
         required: native.required,
+        changed,
         modules: native
             .modules
             .iter()
@@ -1134,12 +1391,12 @@ impl NativeReport {
     }
 }
 
-/// Whether the game folder or its `scripts/` has an `.asi` file: something
-/// a loader is there for.
+/// Whether a folder the loader reads has an `.asi` file: something a loader
+/// is there for.
 fn any_modules(root: &Path) -> bool {
-    [root.to_path_buf(), root.join(SCRIPTS_DIR)]
+    crate::live::loader::MODULE_DIRS
         .iter()
-        .filter_map(|dir| fs::read_dir(dir).ok())
+        .filter_map(|dir| fs::read_dir(root.join(dir)).ok())
         .flat_map(|list| list.filter_map(|e| e.ok()))
         .any(|e| {
             e.file_name()
@@ -1221,23 +1478,14 @@ fn run(
     // 2. What is wanted and not there as wanted is written: the record
     //    first, so that a file is never in the game without its record.
     if write {
-        let stores: Vec<_> = manager.mods().iter().map(InstalledMod::store).collect();
         for (rel, desired) in &eval.desired {
-            let data = match &desired.source {
-                Source::Keep => continue,
-                Source::Payload(index, blob) => {
-                    // The store checks the hash; the DLL is checked again.
-                    let data = stores[*index].get(blob)?;
-                    check_module(&data).map_err(|why| {
-                        Error::mod_error(format!("mod `{}`: {rel}: {why}", desired.owner))
-                    })?;
-                    data
-                }
-                Source::File(path) => fs::read(path).map_err(|e| Error::io(path, e))?,
+            let Some(data) = read_source(manager, rel, &desired.source)? else {
+                continue;
             };
             let sha256 = sha256_hex(&data);
             let existing = game_file(root, rel);
-            if existing.as_deref().and_then(hash_of).as_deref() == Some(sha256.as_str()) {
+            let present = existing.as_deref().and_then(hash_of);
+            if present.as_deref() == Some(sha256.as_str()) {
                 // There already. A file the mod manager did not write stays
                 // unrecorded: it is never removed either.
                 continue;
@@ -1250,19 +1498,39 @@ fn run(
                 continue;
             }
             let target = existing.unwrap_or_else(|| root.join(rel));
-            if let Some(parent) = target.parent() {
-                fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
-            }
-            record.written.insert(
-                rel.clone(),
-                Written {
-                    sha256,
-                    owner: desired.owner.clone(),
-                },
-            );
+            let entry = Written {
+                sha256,
+                replacing: present,
+                owner: desired.owner.clone(),
+            };
+            let before = record.written.insert(rel.clone(), entry);
             record.save(manager)?;
-            crate::atomic::write(&target, &data)?;
-            report.written.push(rel.clone());
+            let written = target
+                .parent()
+                .map_or(Ok(()), |dir| {
+                    fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))
+                })
+                .and_then(|()| crate::atomic::write(&target, &data));
+            match written {
+                Ok(()) => {
+                    if let Some(entry) = record.written.get_mut(rel) {
+                        entry.replacing = None;
+                    }
+                    report.written.push(rel.clone());
+                }
+                Err(e) => {
+                    // The file is as it was, and so is what is known of it.
+                    match before {
+                        Some(before) => record.written.insert(rel.clone(), before),
+                        None => record.written.remove(rel),
+                    };
+                    report.warnings.push(format!(
+                        "native code: {rel} could not be written ({e}); is the game running? \
+                         Close it and write the mods again"
+                    ));
+                }
+            }
+            record.save(manager)?;
         }
     }
 
@@ -1281,22 +1549,31 @@ fn run(
 /// one), takes away those of mods switched off, removed or refused.
 /// "Apply to game" calls it after the data is written.
 pub fn sync(manager: &ModManager, host: &NativeHost) -> Result<NativeReport> {
-    let record = Record::load(manager)?;
-    if record == Record::default() && !manager.mods().iter().any(|m| m.manifest.native.is_some()) {
+    if idle(manager) {
         return Ok(NativeReport::default());
     }
-    let eval = evaluate(manager, host, &record);
+    let _lock = manager.hold_current()?;
+    let unready = unready(manager, host)?;
+    let record = Record::load(manager)?;
+    let eval = evaluate_without(manager, host, &record, &unready);
     run(manager, eval, record, true)
+}
+
+/// Whether there is no code to install or to take away.
+pub(super) fn idle(manager: &ModManager) -> bool {
+    !manager.mods().iter().any(|m| m.manifest.native.is_some())
+        && Record::load(manager).is_ok_and(|record| record == Record::default())
 }
 
 /// Takes away the code that is not wanted any more — of mods switched off,
 /// uninstalled or no longer agreed to — and installs nothing. Called
 /// whenever the list of mods changes.
 pub fn prune(manager: &ModManager) -> Result<NativeReport> {
-    let record = Record::load(manager)?;
-    if record == Record::default() {
+    if Record::load(manager)? == Record::default() {
         return Ok(NativeReport::default());
     }
+    let _lock = manager.hold_current()?;
+    let record = Record::load(manager)?;
     let eval = evaluate(manager, &NativeHost::permissive(), &record);
     let mut report = run(manager, eval, record, false)?;
     // What a mod waits for is said by the checks, not by a removal.
@@ -1319,10 +1596,11 @@ pub fn prepare(game: &crate::game::GameInstance) -> Vec<String> {
 /// Takes away everything the mod manager installed: "Restore originals".
 /// The answers of the player stay.
 pub fn remove_all(manager: &ModManager) -> Result<NativeReport> {
-    let record = Record::load(manager)?;
-    if record.written.is_empty() {
+    if Record::load(manager)?.written.is_empty() {
         return Ok(NativeReport::default());
     }
+    let _lock = manager.hold_current()?;
+    let record = Record::load(manager)?;
     run(manager, Evaluation::default(), record, false)
 }
 

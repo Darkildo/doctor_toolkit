@@ -21,6 +21,15 @@
 //! the returned action, then loads the views of the resource again from the
 //! workspace (keeping what [`ResourceViewer::state`] returned).
 //!
+//! **Unsaved edits.** Views are loaded again after every edit anywhere in the
+//! editor, so a view with a buffer must not own the only copy of what the
+//! user typed. A view whose resource did not change stays as it is
+//! ([`load_all`]); when it did change, [`ResourceViewer::draft`] of the old
+//! view goes to [`ResourceViewer::restore_draft`] of the new one, which puts
+//! the edits on the new version and names those that meet a change made
+//! elsewhere ([`Carried`]). A view with edits that gives no draft is kept
+//! instead of being loaded again: nothing typed is dropped without a word.
+//!
 //! **A view in a tab** (stage 56). A resource opened in its own tab is an
 //! asset editor in the manner of Unreal Engine: a bar of tools over the
 //! editor, the editor in the rest of the tab and the properties of what is
@@ -40,6 +49,7 @@ use doctor_toolkit::game::{GameInstance, StreamFile};
 use doctor_toolkit::resource::lh2::StringTable;
 use doctor_toolkit::resource::texture::TexturePair;
 use doctor_toolkit::workspace::{ResourceKey, Status, Workspace};
+use doctor_toolkit_mods::i18n::tr;
 
 use crate::render::Gpu;
 
@@ -83,6 +93,33 @@ pub trait ResourceViewer {
     /// The view holds edits that are not recorded yet.
     fn has_unsaved_edits(&self) -> bool {
         false
+    }
+
+    /// The edits that are not recorded yet, with what they were made on, for
+    /// [`Self::restore_draft`] of the view loaded for a newer version of the
+    /// resource; `None` without such edits.
+    fn draft(&self) -> Option<Box<dyn Any>> {
+        None
+    }
+
+    /// Puts the edits of [`Self::draft`] on the version this view shows.
+    /// Edits the version has already (they were just recorded) are dropped,
+    /// edits of what was changed elsewhere are put in and named.
+    fn restore_draft(&mut self, _draft: Box<dyn Any>) -> Carried {
+        Carried::default()
+    }
+
+    /// What records the unsaved edits ("Save" of the question about them);
+    /// the error says why they cannot be recorded as they are.
+    fn save_draft(&mut self) -> Result<Vec<ViewAction>, String> {
+        Ok(Vec::new())
+    }
+
+    /// Whether the view shows more than its own resource (textures of a
+    /// model, strings of a dialogue): it is then loaded again after every
+    /// change, otherwise only when its resource changed.
+    fn depends_on_others(&self) -> bool {
+        true
     }
 
     /// Selection and similar state to carry over when the resource is loaded
@@ -130,6 +167,76 @@ pub trait ResourceViewer {
     fn keys(&self) -> &'static [(&'static str, &'static str)] {
         &[]
     }
+}
+
+/// How the unsaved edits of a view fit the version loaded now.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Carried {
+    /// Edits of what was changed elsewhere too: they are in the view, and
+    /// recording them replaces the other change.
+    pub conflicts: Vec<String>,
+    /// Edits with no place in the new version, with what was typed.
+    pub lost: Vec<String>,
+}
+
+impl Carried {
+    pub fn is_whole(&self) -> bool {
+        self.conflicts.is_empty() && self.lost.is_empty()
+    }
+
+    pub fn add(&mut self, other: Self) {
+        for (list, more) in [
+            (&mut self.conflicts, other.conflicts),
+            (&mut self.lost, other.lost),
+        ] {
+            for item in more {
+                if !list.contains(&item) {
+                    list.push(item);
+                }
+            }
+        }
+    }
+}
+
+/// One value of three versions: what the edit was made on, the edit, and the
+/// value now. The edited value unless it was not edited; the flag says that
+/// it was changed elsewhere too.
+pub fn merge<T: PartialEq + Clone>(base: &T, mine: &T, now: &T) -> (T, bool) {
+    if mine == base {
+        (now.clone(), false)
+    } else {
+        (mine.clone(), now != base && now != mine)
+    }
+}
+
+/// [`merge`] of the items of a list. Items added at the end by one side are
+/// kept; `None` when both added or one took some away.
+pub fn merge_list<T: PartialEq + Clone>(
+    base: &[T],
+    mine: &[T],
+    now: &[T],
+) -> Option<(Vec<T>, bool)> {
+    if mine == base || mine == now {
+        return Some((now.to_vec(), false));
+    }
+    if now == base {
+        return Some((mine.to_vec(), false));
+    }
+    let n = base.len();
+    if mine.len() < n || now.len() < n || (mine.len() > n && now.len() > n) {
+        return None;
+    }
+    let mut conflict = false;
+    let mut out: Vec<T> = (0..n)
+        .map(|i| {
+            let (value, both) = merge(&base[i], &mine[i], &now[i]);
+            conflict |= both;
+            value
+        })
+        .collect();
+    out.extend_from_slice(&mine[n..]);
+    out.extend_from_slice(&now[n..]);
+    Some((out, conflict))
 }
 
 /// How a view takes part in a tab of its own.
@@ -201,6 +308,28 @@ pub enum ViewAction {
         page: &'static str,
         mix: Option<String>,
     },
+}
+
+impl ViewAction {
+    /// The action writes into the workspace.
+    pub fn records(&self) -> bool {
+        match self {
+            Self::SaveData { .. }
+            | Self::SaveStrings(_)
+            | Self::AddString { .. }
+            | Self::EditStrings(_)
+            | Self::ImportTexture { .. }
+            | Self::Apply { .. } => true,
+            Self::OpenLogicGraph { .. }
+            | Self::Open { .. }
+            | Self::OpenExternal { .. }
+            | Self::Unlink(_)
+            | Self::StartWizard(_)
+            | Self::OpenInTab(_)
+            | Self::OpenInLevel
+            | Self::OpenSound { .. } => false,
+        }
+    }
 }
 
 /// An edit a view hands to the app, see [`ViewAction::Apply`].
@@ -279,7 +408,7 @@ impl ViewSource<'_> {
                     .and_then(|s| {
                         let i = key.find_in(s.layout()).ok_or_else(|| {
                             doctor_toolkit::Error::InvalidArgument(
-                                doctor_toolkit_mods::i18n::tr("docs.not_in_original").into(),
+                                tr("docs.not_in_original").into(),
                             )
                         })?;
                         s.resource_data(i)
@@ -307,30 +436,99 @@ impl ViewSource<'_> {
     }
 }
 
-/// Loads every registered view of a resource, with the state of the views
-/// it replaces.
+/// The views of a resource, by their names in [`REGISTRY`].
+pub type Views = Vec<(&'static str, Box<dyn ResourceViewer>)>;
+
+/// What of the views loaded before is still true.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Unchanged {
+    /// The data of the resource itself.
+    pub own: bool,
+    /// Everything else a view can show.
+    pub others: bool,
+}
+
+/// Loads every registered view of a resource. Views in `previous` that show
+/// what they showed (`unchanged`) stay as they are; the others give their
+/// state and their unsaved edits to the views that replace them.
 pub fn load_all(
     source: &mut ViewSource<'_>,
-    mut previous: Vec<(&'static str, Box<dyn ResourceViewer>)>,
-) -> Vec<(&'static str, Box<dyn ResourceViewer>)> {
-    let mut views = Vec::new();
+    mut previous: Views,
+    unchanged: Unchanged,
+) -> (Views, Carried) {
+    let mut views: Views = Vec::new();
+    let mut carried = Carried::default();
     for entry in REGISTRY {
-        let Some(mut view) = (entry.load)(source) else {
-            continue;
+        let old = previous
+            .iter()
+            .position(|(id, _)| *id == entry.id)
+            .map(|i| previous.swap_remove(i).1);
+        let old = match old {
+            Some(old) if unchanged.own && (unchanged.others || !old.depends_on_others()) => {
+                views.push((entry.id, old));
+                continue;
+            }
+            old => old,
         };
-        if let Some(i) = previous.iter().position(|(id, _)| *id == entry.id)
-            && let Some(state) = previous.swap_remove(i).1.state()
-        {
-            view.restore(state);
+        let unsaved = old.as_ref().is_some_and(|v| v.has_unsaved_edits());
+        let new = (entry.load)(source);
+        match (new, old) {
+            (Some(mut new), Some(old)) => {
+                if let Some(state) = old.state() {
+                    new.restore(state);
+                }
+                match old.draft() {
+                    Some(draft) => carried.add(new.restore_draft(draft)),
+                    // The view cannot hand its edits over: it stays.
+                    None if unsaved => {
+                        if !unchanged.own {
+                            carried.conflicts.push(tr("draft.whole").to_owned());
+                        }
+                        new = old;
+                    }
+                    None => {}
+                }
+                views.push((entry.id, new));
+            }
+            (Some(new), None) => views.push((entry.id, new)),
+            // The new version does not read: the edits stay where they are.
+            (None, Some(old)) if unsaved => {
+                carried.conflicts.push(tr("draft.whole").to_owned());
+                views.push((entry.id, old));
+            }
+            (None, _) => {}
         }
-        views.push((entry.id, view));
     }
-    views
+    (views, carried)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::REGISTRY;
+    use super::{REGISTRY, merge, merge_list};
+
+    #[test]
+    fn lists_merge_by_item_and_keep_additions() {
+        let base = [1, 2];
+        assert_eq!(merge_list(&base, &base, &[1, 9]), Some((vec![1, 9], false)));
+        assert_eq!(
+            merge_list(&base, &[5, 2, 7], &[1, 9]),
+            Some((vec![5, 9, 7], false))
+        );
+        assert_eq!(
+            merge_list(&base, &[5, 2], &[6, 2]),
+            Some((vec![5, 2], true))
+        );
+        assert_eq!(merge_list(&base, &[1, 2, 7], &[1, 2, 8]), None);
+        assert_eq!(merge_list(&base, &[1], &[1, 9]), None);
+    }
+
+    #[test]
+    fn a_value_is_merged_with_a_change_made_elsewhere() {
+        assert_eq!(merge(&1, &1, &2), (2, false), "not edited");
+        assert_eq!(merge(&1, &3, &1), (3, false), "changed only here");
+        assert_eq!(merge(&1, &3, &3), (3, false), "just recorded");
+        assert_eq!(merge(&1, &3, &2), (3, true));
+    }
 
     #[test]
     fn view_ids_are_unique() {

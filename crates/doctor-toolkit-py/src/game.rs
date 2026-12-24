@@ -304,6 +304,7 @@ impl Game {
             if ws::Workspace::exists(&dir) {
                 ws::Workspace::open(&dir)
             } else if create {
+                let _lock = crate::workspace::acquire(&dir)?;
                 ws::Workspace::create(&dir, game)
             } else {
                 Err(doctor_toolkit::Error::InvalidArgument(format!(
@@ -321,7 +322,12 @@ impl Game {
     fn init_workspace(&self, py: Python<'_>, dir: Option<PathBuf>) -> PyResult<Workspace> {
         let dir = dir.unwrap_or_else(|| ws::Workspace::default_dir(self.game.root()));
         let game = &self.game;
-        let created = py.detach(|| ws::Workspace::create(&dir, game)).py()?;
+        let created = py
+            .detach(|| {
+                let _lock = crate::workspace::acquire(&dir)?;
+                ws::Workspace::create(&dir, game)
+            })
+            .py()?;
         Ok(Workspace::new(self.game.clone(), created))
     }
 
@@ -335,8 +341,10 @@ impl Game {
     /// `.snu`, raw `.bin`) with a `manifest.json`, like
     /// `doctor-toolkit unpack`. `streams` and `types` select (all when `None`);
     /// `keys` selects single resources instead (needs `index`). `index` gives
-    /// names and model assets. Returns `files`, `resources`, `bytes`, `failed`.
-    #[pyo3(signature = (out, streams = None, types = None, *, keys = None, index = None, dds = false, wav = false, raw = true, views = true, model_assets = true, model_format = "glb"))]
+    /// names and model assets. A file changed since an earlier `unpack` wrote
+    /// it is kept unless `overwrite`. Returns `files`, `resources`, `bytes`,
+    /// `failed` and `kept` (the files left as they were).
+    #[pyo3(signature = (out, streams = None, types = None, *, keys = None, index = None, dds = false, wav = false, raw = true, views = true, model_assets = true, model_format = "glb", overwrite = false))]
     #[allow(clippy::too_many_arguments)]
     fn unpack<'py>(
         &self,
@@ -352,6 +360,7 @@ impl Game {
         views: bool,
         model_assets: bool,
         model_format: &str,
+        overwrite: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
         let model_format: doctor_toolkit::scene::ModelFormat = model_format.parse().py()?;
         let types = types
@@ -384,6 +393,7 @@ impl Game {
             views,
             model_assets,
             model_format,
+            overwrite,
         };
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let report = py
@@ -394,28 +404,47 @@ impl Game {
         dict.set_item("resources", report.resources)?;
         dict.set_item("bytes", report.bytes)?;
         dict.set_item("failed", report.failed)?;
+        dict.set_item("kept", report.kept)?;
         Ok(dict)
     }
 
     /// Records the files of an unpacked directory that changed since
     /// `unpack` in the workspace (`workspace_dir`, default the game's), like
     /// `doctor-toolkit pack`. Nothing is recorded when any file cannot be
-    /// imported. Returns `changed` (dicts `path`, `keys`, `recorded`),
-    /// `unchanged`, `warnings`, `workspace`.
-    #[pyo3(signature = (dir, workspace_dir = None, dry_run = false))]
+    /// imported, or when a file and the workspace were both changed (a
+    /// conflict) unless `take_files`: then the files replace those edits.
+    /// Returns `changed` (dicts `path`, `keys`, `recorded`), `unchanged`,
+    /// `warnings`, `workspace`.
+    #[pyo3(signature = (dir, workspace_dir = None, dry_run = false, take_files = false))]
     fn pack<'py>(
         &self,
         py: Python<'py>,
         dir: PathBuf,
         workspace_dir: Option<PathBuf>,
         dry_run: bool,
+        take_files: bool,
     ) -> PyResult<Bound<'py, PyDict>> {
         let game = &self.game;
         let options = unpack::PackOptions {
             workspace_dir,
             dry_run,
+            take_files,
         };
-        let report = py.detach(|| unpack::pack(game, &dir, &options)).py()?;
+        let report = py
+            .detach(|| {
+                let _lock = match dry_run {
+                    true => None,
+                    false => {
+                        let dir = options
+                            .workspace_dir
+                            .clone()
+                            .unwrap_or_else(|| ws::Workspace::default_dir(game.root()));
+                        Some(crate::workspace::acquire(&dir)?)
+                    }
+                };
+                unpack::pack(game, &dir, &options)
+            })
+            .py()?;
         let changed = report
             .changed
             .iter()

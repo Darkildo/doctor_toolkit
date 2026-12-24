@@ -12,9 +12,16 @@ use std::process::{Child, Command, Stdio};
 
 use crate::{Error, Result};
 
-/// Splits a command line into words: whitespace separates, quotes group,
-/// a backslash outside single quotes takes the next character as it is.
+/// Splits a command line into words: whitespace separates, quotes group, a
+/// backslash outside quotes takes the next character as it is — but on
+/// Windows, where it is a part of a path. In double quotes a backslash only
+/// goes before a quote or another backslash, so a Windows path stays whole.
 pub fn split_command(line: &str) -> Result<Vec<String>> {
+    split_command_of(line, cfg!(windows))
+}
+
+/// [`split_command`] of the given system.
+pub(crate) fn split_command_of(line: &str, windows: bool) -> Result<Vec<String>> {
     let mut words = Vec::new();
     let mut word = String::new();
     let mut in_word = false;
@@ -50,7 +57,7 @@ pub fn split_command(line: &str) -> Result<Vec<String>> {
                 }
             }
             // Windows paths keep their backslashes.
-            '\\' if !cfg!(windows) => {
+            '\\' if !windows => {
                 in_word = true;
                 if let Some(c) = chars.next() {
                     word.push(c);

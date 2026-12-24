@@ -199,7 +199,26 @@ impl Cursor {
         Ok(u32::from_le_bytes(self.bytes()?))
     }
 
+    /// A string of ASCII (a path): any other byte is a character of Latin-1.
     fn cstr(&mut self) -> Result<String> {
+        let bytes = self.cstr_bytes()?;
+        self.printable(bytes.iter().map(|&b| b as char).collect())
+    }
+
+    /// A string for the person, in the encoding [`decode_text`] finds.
+    fn text(&mut self) -> Result<String> {
+        let bytes = self.cstr_bytes()?;
+        self.printable(decode_text(&bytes))
+    }
+
+    fn printable(&self, text: String) -> Result<String> {
+        if text.chars().any(char::is_control) {
+            return Err(self.fail("control characters in a string"));
+        }
+        Ok(text)
+    }
+
+    fn cstr_bytes(&mut self) -> Result<Vec<u8>> {
         let mut bytes = Vec::new();
         loop {
             if self.pos >= self.len {
@@ -214,12 +233,7 @@ impl Cursor {
             }
             bytes.push(byte);
         }
-        // Latin-1: every byte is a character.
-        let text: String = bytes.iter().map(|&b| b as char).collect();
-        if text.chars().any(char::is_control) {
-            return Err(self.fail("control characters in a string"));
-        }
-        Ok(text)
+        Ok(bytes)
     }
 
     fn skip(&mut self, n: u64) -> Result<()> {
@@ -256,6 +270,62 @@ impl Cursor {
     }
 }
 
+/// The text of a string of a patch, which does not say its encoding: UTF-8
+/// when it reads as that, else Windows-1251 when it has Russian words (their
+/// letters stand next to each other), else Latin-1, whose accented letters
+/// stand among plain ones.
+fn decode_text(bytes: &[u8]) -> String {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_owned();
+    }
+    let letter = |b: u8| b >= 0xC0 || b == 0xA8 || b == 0xB8;
+    if bytes.windows(2).any(|w| letter(w[0]) && letter(w[1])) {
+        bytes.iter().map(|&b| cp1251(b)).collect()
+    } else {
+        bytes.iter().map(|&b| b as char).collect()
+    }
+}
+
+/// The character of a byte of Windows-1251.
+fn cp1251(byte: u8) -> char {
+    const FROM_80: [char; 64] = [
+        'Ђ', 'Ѓ', '‚', 'ѓ', '„', '…', '†', '‡', '€', '‰', 'Љ', '‹', 'Њ', 'Ќ', 'Ћ', 'Џ', 'ђ', '‘',
+        '’', '“', '”', '•', '–', '—', '\u{98}', '™', 'љ', '›', 'њ', 'ќ', 'ћ', 'џ', '\u{A0}', 'Ў',
+        'ў', 'Ј', '¤', 'Ґ', '¦', '§', 'Ё', '©', 'Є', '«', '¬', '\u{AD}', '®', 'Ї', '°', '±', 'І',
+        'і', 'ґ', 'µ', '¶', '·', 'ё', '№', 'є', '»', 'ј', 'Ѕ', 'ѕ', 'ї',
+    ];
+    match byte {
+        0..=0x7F => byte as char,
+        0x80..=0xBF => FROM_80[usize::from(byte - 0x80)],
+        0xC0..=0xFF => char::from_u32(0x410 + u32::from(byte - 0xC0)).unwrap_or('?'),
+    }
+}
+
+/// The id of the mod made from a patch called `name`: the name in Latin
+/// letters ([`super::id_from_name`]). Letters an id cannot have would be
+/// lost, and patches called `Оружие` and `Машины` would be one mod: such a
+/// name adds a part of its hash.
+fn patch_id(name: &str) -> String {
+    let id = super::id_from_name(name);
+    if !name.chars().any(|c| !c.is_ascii() && c.is_alphanumeric()) {
+        return id;
+    }
+    let hash = crate::workspace::store::sha256_hex(name.as_bytes());
+    let head: String = id.chars().take(super::MAX_ID - 9).collect();
+    format!("{}-{}", head.trim_end_matches('-'), &hash[..8])
+}
+
+/// The id patches called `name` got before [`patch_id`] and the reading of
+/// Russian names, and the names they were installed under.
+pub(super) fn former_id(name: &str) -> (String, Vec<String>) {
+    let latin: Option<String> = name
+        .chars()
+        .map(|c| (0..=u8::MAX).find(|&b| cp1251(b) == c).map(|b| b as char))
+        .collect();
+    let names: Vec<String> = latin.into_iter().chain([name.to_owned()]).collect();
+    (super::id_from_name(&names[0]), names)
+}
+
 impl VpatPatch {
     /// Reads the structure of the patch at `path`; the resource data is not read.
     pub fn open(path: &Path) -> Result<Self> {
@@ -279,8 +349,8 @@ impl VpatPatch {
                 path.display()
             )));
         }
-        let name = c.cstr()?;
-        let author = c.cstr()?;
+        let name = c.text()?;
+        let author = c.text()?;
         let version = c.u32()?;
         let game = c.u32()?;
         let patch_id = c.u32()?;
@@ -402,7 +472,7 @@ impl VpatPatch {
             )));
         }
         let info = ModInfo {
-            id: super::id_from_name(&self.name),
+            id: patch_id(&self.name),
             name: if self.name.trim().is_empty() {
                 file_stem(&self.path)
             } else {

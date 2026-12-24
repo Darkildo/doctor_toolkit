@@ -1,6 +1,5 @@
 //! `detect` and `play`: finding installed games and starting one.
 
-use std::io::Write as _;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -15,15 +14,6 @@ use doctor_toolkit::play::overlay::{self, Choice, Overlay, OverlayMode, Source};
 use doctor_toolkit::play::start::{self, CmdFile, StartOptions};
 use doctor_toolkit::play::{self, LaunchMethod, Session, SessionState};
 use doctor_toolkit::workspace::{ApplyOptions, Workspace};
-
-/// Writes a line to stdout and exits quietly when the pipe is closed.
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 /// `detect`.
 #[derive(Args)]
@@ -553,7 +543,11 @@ pub fn play(args: &PlayArgs) -> Result<()> {
             .context("no folder for the staged files (no HOME or LOCALAPPDATA)")?;
         let streams = overlay::Streams::in_memory(args.resources_in_memory);
         let built = Overlay::build_with(&game, source.as_ref(), cmd_txt.as_deref(), &dir, streams)
-            .context("cannot stage the changes; the game was not started")?;
+            .context(if args.mods {
+                "cannot stage the mods; the game was not started (`mods apply` writes them into the game instead)"
+            } else {
+                "cannot stage the changes; the game was not started (`--write-game` writes them into the game instead)"
+            })?;
         if built.resources().is_empty() {
             out!(
                 "staged: {} file(s) the game opens from {} instead of its folder ({} stream(s) rebuilt)",

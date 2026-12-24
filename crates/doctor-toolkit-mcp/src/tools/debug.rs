@@ -265,17 +265,21 @@ pub fn game_log(kit: &Toolkit, p: GameLogParams) -> ToolResult<Output> {
         recording = batch.recording;
         lost += batch.lost;
         let done = batch.events.is_empty();
+        next = batch.next.saturating_sub(1);
         for e in &batch.events {
             let v = event_json(e, names);
             if want
                 .as_ref()
                 .is_none_or(|w| v.to_string().to_ascii_lowercase().contains(w))
-                && events.len() < usize::from(limit)
             {
                 events.push(v);
+                if events.len() == usize::from(limit) {
+                    // The rest of the batch is for the next call.
+                    next = e.seq;
+                    break;
+                }
             }
         }
-        next = batch.next.saturating_sub(1);
         if done || events.len() >= usize::from(limit) || want.is_none() {
             break;
         }
@@ -483,25 +487,41 @@ pub fn push_textures(kit: &Toolkit, p: PushTexturesParams) -> ToolResult<Output>
             "the workspace edits no texture (import_texture records one)"
         });
     }
-    let mut client = connect_for_write(kit)?;
+    let client = connect_for_write(kit)?;
     need_debug(&client)?;
+    let mut client = Some(client);
     let mut failed = 0;
     let sent: Vec<Value> = textures
         .into_iter()
-        .map(|t| match client.texture(t.name, t.data) {
-            Ok(done) => json!({
+        .map(|t| {
+            // After an answer that did not come, the rest goes over a new
+            // connection.
+            let connected = match &mut client {
+                Some(c) => Ok(c),
+                gone => connect_for_write(kit).map(|c| gone.insert(c)),
+            };
+            let result = match connected {
+                Ok(c) => {
+                    let result = c.texture(t.name, t.data);
+                    if matches!(result, Err(live::LinkError::Io(_))) {
+                        client = None;
+                    }
+                    result.map_err(|e| e.to_string())
+                }
+                Err(e) => Err(format!("not sent: {}", e.0)),
+            };
+            let mut line = json!({
                 "texture": format!("{:#010x}", t.name),
                 "stream": t.stream,
-                "done": done.note,
-            }),
-            Err(e) => {
-                failed += 1;
-                json!({
-                    "texture": format!("{:#010x}", t.name),
-                    "stream": t.stream,
-                    "error": e.to_string(),
-                })
+            });
+            match result {
+                Ok(done) => line["done"] = json!(done.note),
+                Err(e) => {
+                    failed += 1;
+                    line["error"] = json!(e);
+                }
             }
+            line
         })
         .collect();
     Ok(Output::Json(json!({

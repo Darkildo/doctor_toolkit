@@ -36,6 +36,7 @@ use crate::game::{GameAssets, GameInstance, ResourceIndex};
 use crate::hash::crc32;
 use crate::import::collision as new_collision;
 use crate::import::gltf::GltfModel;
+use crate::import::states::{self, StateChoice, StateReport};
 use crate::resource::hkx::collision::{CollisionKind, CollisionSummary};
 use crate::resource::material::{Material, TextureRole};
 use crate::resource::mesh::{Model, TYPE_MESH, TYPE_MESH_VOLATILE};
@@ -70,6 +71,10 @@ pub struct ImportOptions {
     /// ids): the game takes a resource from whichever stream loaded it, so
     /// a copy left old shows the old model there ([`ImportSummary::copies`]).
     pub this_stream_only: bool,
+    /// Which states of a metamodel get the model; by default the intact
+    /// object only when a model is replaced ([`ImportSummary::states`] tells
+    /// what stays), every state of a new set.
+    pub states: StateChoice,
     /// Copies (mesh keys of other streams) the replacement leaves as they
     /// are, when it reaches copies: a project builds the meshes of its
     /// entries from those entries (`docs/project.md`), so the build of one
@@ -96,6 +101,10 @@ pub struct ImportSummary {
     /// Meshes replaced or created (resource keys).
     pub meshes: Vec<String>,
     pub parts: Vec<PartReport>,
+    /// The states of a metamodel target with their meshes and whether the
+    /// import replaces them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub states: Vec<StateReport>,
     /// Draw records of the first mesh.
     pub records: usize,
     pub skeleton: Option<String>,
@@ -318,9 +327,20 @@ struct Target {
     resource: usize,
     /// Mesh resources to rebuild and their meshvolatile.
     meshes: Vec<(usize, Option<usize>)>,
+    /// The states of a metamodel target.
+    states: Vec<StateReport>,
+    /// Resources only states that are not replaced use (`ids`).
+    elsewhere: Vec<[u32; 4]>,
+    /// What stays as it was.
+    warnings: Vec<String>,
 }
 
-fn find_target(game: &GameInstance, stream: usize, resource: usize) -> Result<Target> {
+fn find_target(
+    game: &GameInstance,
+    stream: usize,
+    resource: usize,
+    choice: &StateChoice,
+) -> Result<Target> {
     let file = game.open_stream(stream)?;
     let layout = file.layout();
     let header = layout
@@ -329,28 +349,58 @@ fn find_target(game: &GameInstance, stream: usize, resource: usize) -> Result<Ta
         .ok_or_else(|| Error::InvalidArgument(format!("no resource {resource}")))?
         .header;
     let stream_name = game.streams()[stream].stream_name();
+    let (mut reports, mut elsewhere, mut warnings) = (Vec::new(), Vec::new(), Vec::new());
     let meshes: Vec<usize> = match header.type_id {
         TYPE_MESH => vec![resource],
         TYPE_METAMODEL => {
             let meta = MetaModel::parse(&file.resource_data(resource)?)?;
-            let mut out = Vec::new();
-            for r in meta.resources.iter().filter(|r| r.type_id.0 == TYPE_MESH) {
+            let find = |r: usize| {
+                let r = meta.resources.get(r)?;
                 let ids = r.ids.map(|h| h.0);
-                if let Some(i) = layout
+                layout
                     .resources
                     .iter()
                     .position(|x| x.header.type_id == TYPE_MESH && x.header.ids == ids)
-                    && !out.contains(&i)
-                {
-                    out.push(i);
-                }
-            }
-            if out.is_empty() {
+            };
+            let chosen = states::states(&meta, choice)?;
+            elsewhere = states::only_elsewhere(&meta, &chosen);
+            let meshes = choose_meshes(
+                &meta,
+                layout,
+                &stream_name,
+                choice,
+                &chosen,
+                &find,
+                &mut warnings,
+            );
+            if meshes.is_empty() {
                 return Err(Error::InvalidArgument(format!(
-                    "metamodel {resource} of {stream_name} has no mesh in this stream"
+                    "metamodel {resource} of {stream_name} has no mesh{} in this stream",
+                    match choice {
+                        StateChoice::Named(_) => format!(" of the state {choice}"),
+                        _ => String::new(),
+                    }
                 )));
             }
-            out
+            reports = chosen
+                .iter()
+                .map(|s| {
+                    let found: Vec<usize> = s.meshes.iter().filter_map(|&r| find(r)).collect();
+                    StateReport {
+                        name: s.name.clone(),
+                        conditions: s.conditions.clone(),
+                        replaced: found.iter().any(|m| meshes.contains(m)),
+                        meshes: found
+                            .iter()
+                            .map(|&m| {
+                                ResourceKey::new(&stream_name, &layout.resources[m].header)
+                                    .to_string()
+                            })
+                            .collect(),
+                    }
+                })
+                .collect();
+            meshes
         }
         other => {
             return Err(Error::InvalidArgument(format!(
@@ -367,7 +417,125 @@ fn find_target(game: &GameInstance, stream: usize, resource: usize) -> Result<Ta
         stream_name,
         resource,
         meshes,
+        states: reports,
+        elsewhere,
+        warnings,
     })
+}
+
+/// The meshes of the stream an import over a metamodel replaces: the main
+/// mesh (the one with the most data) of every chosen state; with
+/// [`StateChoice::All`], and for a metamodel whose states draw no mesh, every
+/// mesh it refers to. `warnings` says which stay and how to replace them.
+fn choose_meshes(
+    meta: &MetaModel,
+    layout: &StreamLayout,
+    stream: &str,
+    choice: &StateChoice,
+    states: &[states::StateMeshes],
+    find: &impl Fn(usize) -> Option<usize>,
+    warnings: &mut Vec<String>,
+) -> Vec<usize> {
+    let mut out: Vec<usize> = Vec::new();
+    if *choice == StateChoice::All || states.is_empty() {
+        for (i, r) in meta.resources.iter().enumerate() {
+            if r.type_id.0 == TYPE_MESH
+                && let Some(m) = find(i)
+                && !out.contains(&m)
+            {
+                out.push(m);
+            }
+        }
+        let others: Vec<String> = states::states(meta, &StateChoice::Intact)
+            .unwrap_or_default()
+            .iter()
+            .filter(|s| !s.chosen)
+            .map(state_label)
+            .collect();
+        if !others.is_empty() {
+            warnings.push(format!(
+                "all states of the metamodel get this model, also {}: the object will look the \
+                 same in them",
+                others.join(", ")
+            ));
+        }
+        return out;
+    }
+    let size = |m: usize| layout.resources[m].header.data_size;
+    let volatile = |m: usize| crate::resource::mesh::volatile_for(layout, m).map_or(0, size);
+    let key = |m: usize| ResourceKey::new(stream, &layout.resources[m].header).to_string();
+    let found = |s: &states::StateMeshes| -> Vec<usize> {
+        s.meshes.iter().filter_map(|&r| find(r)).collect()
+    };
+    for state in states.iter().filter(|s| s.chosen) {
+        // The first of equals.
+        let main = found(state)
+            .into_iter()
+            .rev()
+            .max_by_key(|&m| u64::from(size(m)) + u64::from(volatile(m)));
+        if let Some(m) = main
+            && !out.contains(&m)
+        {
+            out.push(m);
+        }
+    }
+    let mut besides: Vec<usize> = Vec::new();
+    let mut others: Vec<String> = Vec::new();
+    for state in states {
+        let left: Vec<usize> = found(state)
+            .into_iter()
+            .filter(|m| !out.contains(m))
+            .collect();
+        if state.chosen {
+            for m in left {
+                if !besides.contains(&m) {
+                    besides.push(m);
+                }
+            }
+        } else if !left.is_empty() {
+            others.push(format!(
+                "{}: {}",
+                state_label(state),
+                left.into_iter().map(key).collect::<Vec<_>>().join(", ")
+            ));
+        }
+    }
+    if !besides.is_empty() {
+        warnings.push(format!(
+            "the metamodel draws {} more mesh(es) with the replaced one, which stay as they are: \
+             {}. If parts of the old model show through, import a model over each of them",
+            besides.len(),
+            besides.into_iter().map(key).collect::<Vec<_>>().join(", ")
+        ));
+    }
+    if !others.is_empty() {
+        const SHOWN: usize = 6;
+        let more = others.len().saturating_sub(SHOWN);
+        others.truncate(SHOWN);
+        if more > 0 {
+            others.push(format!("{more} more"));
+        }
+        warnings.push(format!(
+            "only the {} model is replaced; other states of the metamodel keep theirs: {}. \
+             Import over a mesh of the list to change it, or choose the states (their names, or \
+             `all` to give every state this model)",
+            match choice {
+                StateChoice::Named(names) => names.join(", "),
+                _ => "intact".to_owned(),
+            },
+            others.join("; ")
+        ));
+    }
+    out
+}
+
+/// `Destroyed (health ≤ 0)`.
+fn state_label(state: &states::StateMeshes) -> String {
+    if state.conditions.is_empty() {
+        format!("`{}`", state.name)
+    } else {
+        format!("`{}` ({})", state.name, state.conditions)
+    }
 }
 
 /// Works out an import of `model` into resource `resource` (a mesh or a
@@ -388,7 +556,12 @@ pub fn plan(
             "the model file has no triangle meshes".into(),
         ));
     }
-    let target = find_target(game, stream, resource)?;
+    let target = find_target(
+        game,
+        stream,
+        resource,
+        &options.states.settled(options.new_name.is_some()),
+    )?;
     let file = game.open_stream(stream)?;
     let layout = file.layout();
     let key_of = |i: usize| ResourceKey::new(&target.stream_name, &layout.resources[i].header);
@@ -413,7 +586,8 @@ pub fn plan(
             "replace"
         }
         .into(),
-        warnings: model.warnings.clone(),
+        warnings: [&model.warnings[..], &target.warnings[..]].concat(),
+        states: target.states.clone(),
         ..Default::default()
     };
     if !options.retarget.is_empty() && options.new_name.is_none() {
@@ -588,6 +762,7 @@ pub fn plan(
                         material,
                         &mut used,
                         &format!("{seed}:collision"),
+                        &target.elsewhere,
                     )?;
                     edits.push(ResourceEdit {
                         index: target.resource,
@@ -695,6 +870,7 @@ pub fn plan(
                             material,
                             &mut used,
                             &format!("{seed}:collision"),
+                            &target.elsewhere,
                         )?;
                         clone.data = new.metamodel;
                         new_edits.push(new_edit(
@@ -1431,11 +1607,15 @@ fn resolve_skeleton(
 /// name, hash of the material it is based on)`.
 ///
 /// The base is the target's material with the glTF material's name, else
-/// any game material with that name (CRC-32 of the lower-case name; copied
-/// unchanged into the target stream when no stream loaded with it has it),
-/// else the target's most used material. The base is reused when the glTF
-/// material brings no image or the same pixels; otherwise it is cloned with
-/// new textures.
+/// any game material with that name (CRC-32 of the lower-case name), else the
+/// target's most used material. The base is reused when it was found by name
+/// and the glTF material brings no image or the same pixels (a material of
+/// another model is copied into the target stream when no stream loaded with
+/// it has it); otherwise it is cloned with new textures. A clone with a new
+/// colour texture and no normal map in the file gets a flat one: the base's
+/// was painted for another surface. A material that has a colour but neither
+/// a picture nor the name of a known material gets a texture of that colour.
+/// Pictures that cannot be read are left out with a warning.
 #[allow(clippy::too_many_arguments)]
 fn resolve_material(
     game: &GameInstance,
@@ -1470,14 +1650,20 @@ fn resolve_material(
             .find(|(_, m)| m.name.eq_ignore_ascii_case(&g.name))
             .cloned()
     });
+    // A material of another model, found by its name.
+    let mut foreign = false;
     if named.is_none()
         && let Some(g) = gltf_material
     {
-        // A material of another model, found by its name.
         let hash = crc32(g.name.to_ascii_lowercase().as_bytes());
         if let Some(m) = crate::export::gltf::AssetSource::material(assets, hash) {
-            copy_if_unreachable(game, assets, checker, stream, hash, &m, additions, summary)?;
+            summary.warnings.push(format!(
+                "the model being replaced has no material `{}`, the game has one with this name: \
+                 it is used. Rename the material in the file if you did not mean the game's",
+                g.name
+            ));
             named = Some((hash, m));
+            foreign = true;
         }
     }
     let (base_hash, base) = match named.clone().or_else(|| known.first().cloned()) {
@@ -1500,18 +1686,67 @@ fn resolve_material(
     let own = own.remove(&base_hash);
     let same_kept = named.is_some() || own.is_some();
     // Images that differ from the base material's textures.
-    type Rgba = (usize, usize, Vec<u8>);
-    let mut replace: Vec<(TextureRole, u32, Rgba)> = Vec::new();
+    let mut replace: Vec<(TextureRole, u32, Picture)> = Vec::new();
+    let mut unreadable = false;
+    let mut decode =
+        |image: &crate::scene::SceneImage, summary: &mut ImportSummary| match image.rgba() {
+            Ok(rgba) => Some(rgba),
+            Err(e) => {
+                unreadable = true;
+                let e = match e {
+                    Error::InvalidArgument(message) => message,
+                    e => e.to_string(),
+                };
+                summary.warnings.push(format!(
+                    "material `{}`: {e}. The material keeps the picture of the game's `{}` in \
+                     its place",
+                    gm.name, base.name
+                ));
+                None
+            }
+        };
+    let color = gm.base_color.as_ref().and_then(|i| decode(i, summary));
+    let normal = gm.normal.as_ref().and_then(|i| decode(i, summary));
+    let has_normal = gm.normal.is_some();
+    let plain = named.is_none() && gm.base_color.is_none() && {
+        let [r, g, b, _] = gm.base_color_factor;
+        [r, g, b].iter().any(|c| *c < 0.99)
+    };
+    let color = match color {
+        Some(picture) => Some((gm.base_color.as_ref().map_or("", |i| &i.name), picture)),
+        None if plain => {
+            summary.warnings.push(format!(
+                "material `{}` has a colour and no picture: a plain texture of that colour is made",
+                gm.name
+            ));
+            Some(("colour", plain_picture(gm.base_color_factor)))
+        }
+        None => None,
+    };
+    if color.is_none() && named.is_none() && !unreadable {
+        summary.warnings.push(format!(
+            "material `{}` has no picture: the parts are drawn with `{}` of the model being \
+             replaced",
+            gm.name, base.name
+        ));
+    }
+    // Whether the file has the base's own normal map: a model exported from
+    // the game and edited, whose other maps fit it.
+    let mut own_maps = false;
     for (role, image) in [
-        (TextureRole::Diffuse, gm.base_color.as_ref()),
-        (TextureRole::Normal, gm.normal.as_ref()),
+        (TextureRole::Diffuse, color),
+        (
+            TextureRole::Normal,
+            normal.map(|p| (gm.normal.as_ref().map_or("", |i| &i.name), p)),
+        ),
     ] {
-        let Some(image) = image else { continue };
-        let decoded = image.rgba()?;
+        let Some((image_name, mut decoded)) = image else {
+            continue;
+        };
         let Some(texture_hash) = base.texture(role) else {
             summary.warnings.push(format!(
                 "material `{}` has no {role:?} texture; the image `{}` is not used",
-                base.name, image.name
+                base.name, image_name
             ));
             continue;
         };
@@ -1523,22 +1758,26 @@ fn resolve_material(
                 "material `{}` takes its {role:?} texture {texture_hash:08x} from the engine, \
                  not from a stream: the image `{}` is not used (take a model whose material \
                  has such a texture of its own as the template)",
-                base.name, image.name
+                base.name, image_name
             ));
             continue;
         }
-        let current = in_workspace
+        let texture = in_workspace
             .map(|t| t.texture)
-            .or_else(|| crate::export::gltf::AssetSource::texture(assets, texture_hash))
-            .and_then(|t| {
-                let (w, h, mut rgba) = t.rgba(0).ok()?;
-                if role == TextureRole::Normal && t.header.format() == tg4::Format::Dxt5Nm {
-                    pixels::rebuild_normal_map(&mut rgba);
-                }
-                Some((w, h, rgba))
-            });
-        if same_kept && current.as_ref() == Some(&decoded) {
-            continue;
+            .or_else(|| crate::export::gltf::AssetSource::texture(assets, texture_hash));
+        let old_header = texture.as_ref().map(|t| t.header.clone());
+        let current = texture.and_then(|t| {
+            let (w, h, mut rgba) = t.rgba(0).ok()?;
+            if role == TextureRole::Normal && t.header.format() == tg4::Format::Dxt5Nm {
+                pixels::rebuild_normal_map(&mut rgba);
+            }
+            Some((w, h, rgba))
+        });
+        if current.as_ref() == Some(&decoded) {
+            own_maps |= role == TextureRole::Normal;
+            if same_kept {
+                continue;
+            }
         }
         // Clothes, hair and eyes are exported with their colour baked in
         // (`scene::game`): that image stands for the game's mask.
@@ -1553,9 +1792,12 @@ fn resolve_material(
                 summary.warnings.push(format!(
                     "the base texture of `{}` is a mask of tint colours (or an iris mask), not \
                      the colour: the image `{}` is used as that mask",
-                    base.name, image.name
+                    base.name, image_name
                 ));
             }
+        }
+        if let Some(header) = &old_header {
+            fit_picture(&mut decoded, header, image_name, summary);
         }
         if let Some((w, h, _)) = &current
             // More than four times the side, and more than 1024x1024.
@@ -1566,25 +1808,100 @@ fn resolve_material(
                 "the image `{}` is {}x{}, the game's texture it stands for is {w}x{h}: the \
                  new texture takes {} times the memory; scale the image down unless the \
                  model is seen that close",
-                image.name,
+                image_name,
                 decoded.0,
                 decoded.1,
                 decoded.0 * decoded.1 / (w * h).max(1)
             ));
         }
-        replace.push((role, texture_hash, decoded));
+        let alpha = role == TextureRole::Diffuse && gm.alpha && see_through(&decoded.2);
+        if alpha && base.flags & crate::resource::material::FLAG_ALPHA_TEST == 0 {
+            summary.warnings.push(format!(
+                "the picture `{image_name}` is transparent in places, the game's material `{}` \
+                 draws everything solid: its texture keeps the transparency, the game will not \
+                 show it. Import over a model with a cut-out material (leaves, a fence) for that",
+                base.name
+            ));
+        }
+        replace.push((
+            role,
+            texture_hash,
+            Picture {
+                size: (decoded.0, decoded.1),
+                rgba: decoded.2,
+                alpha,
+            },
+        ));
+    }
+    let new_color = replace.iter().any(|r| r.0 == TextureRole::Diffuse);
+    if new_color && !own_maps {
+        // The other maps of the base were painted for its own surface. A
+        // material of the game under its own name keeps its normal map
+        // (only the colour was repainted), a new one starts flat.
+        let real = |hash: u32| {
+            added_texture(workspace, hash).is_some() || assets.texture_location(hash).is_some()
+        };
+        if !has_normal
+            && named.is_none()
+            && let Some(hash) = base.texture(TextureRole::Normal)
+            && real(hash)
+        {
+            replace.push((TextureRole::Normal, hash, Picture::flat_normal()));
+            summary.warnings.push(format!(
+                "material `{}` of the file has no normal map: it gets a flat one instead of that \
+                 of `{}`",
+                gm.name, base.name
+            ));
+        }
+        let kept: Vec<String> = base
+            .textures()
+            .iter()
+            .filter(|(_, hash, _)| real(*hash) && replace.iter().all(|r| r.1 != *hash))
+            .filter(|(role, ..)| {
+                matches!(
+                    role,
+                    TextureRole::Normal
+                        | TextureRole::Specular
+                        | TextureRole::Gloss
+                        | TextureRole::Detail
+                        | TextureRole::Mask
+                )
+            })
+            .map(|(role, hash, param)| {
+                format!(
+                    "{} {hash:08x} ({})",
+                    format!("{role:?}").to_lowercase(),
+                    param.name
+                )
+            })
+            .collect();
+        if !kept.is_empty() {
+            summary.warnings.push(format!(
+                "material `{}` keeps maps of the game's `{}` that were painted for its own \
+                 surface: {}. If relief or highlights lie in wrong places, give the file a normal \
+                 map and the material other textures",
+                gm.name,
+                base.name,
+                kept.join(", ")
+            ));
+        }
     }
     if same_kept && replace.is_empty() {
+        if foreign {
+            copy_if_unreachable(
+                game, assets, checker, stream, base_hash, &base, additions, summary,
+            )?;
+        }
         summary.materials_reused += 1;
         return Ok((base_hash, false, base.name.clone(), base_hash));
     }
     if let Some((key, mut data)) = own {
         let mut texture_remap = Remap::default();
-        for (role, texture_hash, (w, h, rgba)) in replace {
+        for (role, texture_hash, picture) in replace {
             match added_texture(workspace, texture_hash) {
                 // A texture of the workspace: new pixels under its ids.
                 Some(found) => {
-                    let new = texture::from_rgba(&found.texture.header, w, h, rgba, None)?;
+                    let new = picture.texture(&found.texture.header)?;
                     if updates.iter().all(|(k, _)| *k != found.header_key) {
                         updates.push((found.header_key, Some(new.header.to_bytes()?)));
                         updates.push((found.data_key, Some(new.data)));
@@ -1598,7 +1915,7 @@ fn resolve_material(
                         used,
                         &format!("{seed}:{role:?}"),
                         texture_hash,
-                        (w, h, rgba),
+                        picture,
                         additions,
                     )?;
                     texture_remap.names.extend(names);
@@ -1638,14 +1955,14 @@ fn resolve_material(
     let mut material = clone.remove(0);
     let new_hash = remap.names[&base_hash];
     let mut texture_remap = Remap::default();
-    for (role, texture_hash, rgba) in replace {
+    for (role, texture_hash, picture) in replace {
         let names = clone_texture(
             game,
             assets,
             used,
             &format!("{seed}:{role:?}"),
             texture_hash,
-            rgba,
+            picture,
             additions,
         )?;
         texture_remap.names.extend(names);
@@ -1666,6 +1983,82 @@ fn resolve_material(
         format!("{} (new, from {})", gm.name, base.name),
         base_hash,
     ))
+}
+
+/// Pixels for a new texture.
+struct Picture {
+    size: (usize, usize),
+    rgba: Vec<u8>,
+    /// Transparent in places, and the material wants it.
+    alpha: bool,
+}
+
+impl Picture {
+    fn flat_normal() -> Self {
+        Self {
+            size: (4, 4),
+            rgba: [128, 128, 255, 255].repeat(16),
+            alpha: false,
+        }
+    }
+
+    /// The texture with the identity of `header`, in its format; `DXT1c`,
+    /// which has no transparency, gives way to `DXT5` for a picture with it.
+    fn texture(self, header: &tg4::Tg4Header) -> Result<Texture> {
+        let mut header = header.clone();
+        if self.alpha && header.format() == tg4::Format::Dxt1c {
+            header.set_param(
+                tg4::PARAM_FORMAT,
+                tg4::ParamValue::Str(tg4::Format::Dxt5.name().to_owned()),
+            );
+        }
+        texture::from_rgba(&header, self.size.0, self.size.1, self.rgba, None)
+    }
+}
+
+/// Whether a picture has pixels that are not solid.
+fn see_through(rgba: &[u8]) -> bool {
+    rgba.chunks_exact(4).any(|p| p[3] < 250)
+}
+
+/// A picture of one colour (RGB linear, as in a scene).
+fn plain_picture(color: [f32; 4]) -> (usize, usize, Vec<u8>) {
+    let srgb = |c: f32| {
+        let c = c.clamp(0.0, 1.0);
+        let c = if c <= 0.003_130_8 {
+            c * 12.92
+        } else {
+            1.055 * c.powf(1.0 / 2.4) - 0.055
+        };
+        (c * 255.0).round() as u8
+    };
+    let alpha = (color[3].clamp(0.0, 1.0) * 255.0).round() as u8;
+    let pixel = [srgb(color[0]), srgb(color[1]), srgb(color[2]), alpha];
+    (4, 4, pixel.repeat(16))
+}
+
+/// Brings a picture to a size the game can take: at most 2048 pixels a side,
+/// powers of two ([`texture::fitted_size`]).
+fn fit_picture(
+    picture: &mut (usize, usize, Vec<u8>),
+    header: &tg4::Tg4Header,
+    name: &str,
+    summary: &mut ImportSummary,
+) {
+    const LARGEST: usize = 2048;
+    let (w, h, _) = *picture;
+    let shrink = (w.max(h) as f32 / LARGEST as f32).max(1.0);
+    let part = |side: usize| ((side as f32 / shrink).round() as usize).clamp(1, LARGEST);
+    let (nw, nh) = texture::fitted_size(header, part(w), part(h));
+    if (nw, nh) == (w, h) {
+        return;
+    }
+    picture.2 = pixels::resize(w, h, &picture.2, nw, nh);
+    (picture.0, picture.1) = (nw, nh);
+    summary.warnings.push(format!(
+        "the image `{name}` is {w}x{h}: scaled to {nw}x{nh}, the sides of the game's textures \
+         are powers of two up to {LARGEST}"
+    ));
 }
 
 /// A material the workspace added (a clone made by an import) with name
@@ -1715,7 +2108,7 @@ fn added_texture(workspace: &Workspace, hash: u32) -> Option<AddedTexture> {
 }
 
 /// Clones texture `texture_hash` of the game under new ids with the pixels
-/// `rgba` (format and mip chain of the original) into `additions`. Returns
+/// of `picture` and a full mip chain into `additions`. Returns
 /// the old name hash and the new one.
 fn clone_texture(
     game: &GameInstance,
@@ -1723,7 +2116,7 @@ fn clone_texture(
     used: &mut UsedIds,
     seed: &str,
     texture_hash: u32,
-    (w, h, rgba): (usize, usize, Vec<u8>),
+    picture: Picture,
     additions: &mut Vec<NewResource>,
 ) -> Result<HashMap<u32, u32>> {
     let (ts, tr) = assets.texture_location(texture_hash).ok_or_else(|| {
@@ -1745,7 +2138,7 @@ fn clone_texture(
         .find(|p| p.header.type_id == TYPE_TG4H)
         .ok_or_else(|| Error::InvalidArgument("texture header missing".into()))?;
     let header = tg4::Tg4Header::parse(&header_res.data)?;
-    let new_texture: Texture = texture::from_rgba(&header, w, h, rgba, None)?;
+    let new_texture: Texture = picture.texture(&header)?;
     for mut res in pair {
         res.data = if res.header.type_id == TYPE_TG4H {
             new_texture.header.to_bytes()?

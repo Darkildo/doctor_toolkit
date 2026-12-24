@@ -26,6 +26,11 @@ const MARKS: &[&[u8]] = &[
     b"Ultimate-ASI-Loader",
 ];
 
+/// The folders of the game the loader takes `*.asi` from, relative to the
+/// game folder: its own, `scripts` and `plugins`. The toolkit's loader
+/// (`doctor-toolkit-loader`, a crate of its own for Windows) names the same.
+pub const MODULE_DIRS: &[&str] = &["", super::SCRIPTS_DIR, "plugins"];
+
 /// What was found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Loader {
@@ -33,7 +38,7 @@ pub struct Loader {
     pub file: PathBuf,
     /// Recognised as Ultimate ASI Loader by its strings.
     pub ultimate: bool,
-    /// `.asi` files already in the folder and `scripts/` (other mods).
+    /// `.asi` files already in [`MODULE_DIRS`] (other mods).
     pub modules: Vec<String>,
 }
 
@@ -81,17 +86,17 @@ pub fn find(root: &Path) -> Option<Loader> {
     }
     let (file, ultimate) = found?;
     let mut modules = Vec::new();
-    for dir in [root.to_path_buf(), root.join(super::SCRIPTS_DIR)] {
-        let Ok(list) = std::fs::read_dir(&dir) else {
+    for dir in MODULE_DIRS {
+        let Ok(list) = std::fs::read_dir(root.join(dir)) else {
             continue;
         };
         for e in list.filter_map(|e| e.ok()) {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.to_ascii_lowercase().ends_with(".asi") {
-                modules.push(if dir == root {
+                modules.push(if dir.is_empty() {
                     name
                 } else {
-                    format!("{}/{name}", super::SCRIPTS_DIR)
+                    format!("{dir}/{name}")
                 });
             }
         }

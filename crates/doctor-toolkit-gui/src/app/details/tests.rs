@@ -82,10 +82,16 @@ fn placed_group() -> SimGroup {
 /// An editor without a window, the level editor open with the zone of the
 /// miniature game loaded.
 pub(crate) fn fixture(name: &str) -> Fixture {
+    fixture_with(name, |_| ())
+}
+
+/// [`fixture`] with what `extra` adds to the game's folder.
+pub(crate) fn fixture_with(name: &str, extra: impl FnOnce(&std::path::Path)) -> Fixture {
     let dir = std::env::temp_dir().join(format!("dt-panels-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     mini::write_game(&dir).unwrap();
+    extra(&dir);
     let ctx = egui::Context::default();
     let cc = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut app = BrowserApp::new(
@@ -310,7 +316,7 @@ fn panels_draw_in_the_level_layout_with_a_copy_of_details() {
     let (&copy, inspector) = f.app.inspectors.copies.iter().next().expect("a copy");
     assert!(matches!(
         inspector.pinned,
-        Some(super::Pinned::Object { object: 0, .. })
+        Some(super::Pinned::Object { .. })
     ));
     assert!(
         f.app

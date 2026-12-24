@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use doctor_toolkit::level::world_grid;
 use doctor_toolkit::navigation::unpack::{self, PackOptions, UnpackOptions};
-use doctor_toolkit::project::{self, NewProject, Project};
+use doctor_toolkit::project::{self, NewProject, Project, PullOptions};
 use doctor_toolkit::resource::names::type_tags;
 use doctor_toolkit::workspace::{RebaseOutcome, RebaseRequest, Stale, Workspace};
 
@@ -54,6 +54,10 @@ pub struct UnpackParams {
     /// Model file format: glb (default), fbx, obj, usd, usda, usdc or usdz.
     #[serde(default)]
     pub model_format: Option<String>,
+    /// Also replace files that were changed since they were unpacked;
+    /// otherwise they are kept and listed in `kept`.
+    #[serde(default)]
+    pub overwrite: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -64,6 +68,11 @@ pub struct PackParams {
     /// Only list the changed files.
     #[serde(default)]
     pub dry_run: Option<bool>,
+    /// Record files whose resources were edited in the workspace too: the
+    /// files replace those edits (an undo brings them back). Otherwise such
+    /// a file is a conflict and nothing is recorded.
+    #[serde(default)]
+    pub take_files: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -87,6 +96,11 @@ pub struct ProjectPullParams {
     /// `project sources`). Not with `only`.
     #[serde(default)]
     pub sources: Option<bool>,
+    /// Also entries whose files were changed too: the workspace's version
+    /// replaces those changes. Otherwise they are listed in `conflicts` and
+    /// left alone. Not with `sources`.
+    #[serde(default)]
+    pub take_workspace: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -211,6 +225,7 @@ pub fn unpack(kit: &Toolkit, p: UnpackParams) -> ToolResult<Output> {
         views: !no_views,
         model_assets: !p.geometry_only.unwrap_or(false),
         model_format,
+        overwrite: p.overwrite.unwrap_or(false),
     };
     let selection = unpack::select(&kit.game, &p.streams, &types)?;
     let report = unpack::unpack(
@@ -230,6 +245,8 @@ pub fn unpack(kit: &Toolkit, p: UnpackParams) -> ToolResult<Output> {
         "bytes": report.bytes,
         "not_converted": report.failed.iter().take(40).collect::<Vec<_>>(),
         "not_converted_total": report.failed.len(),
+        "kept": report.kept.iter().take(40).collect::<Vec<_>>(),
+        "kept_total": report.kept.len(),
         "layout": "<folder>/<stream>/<type>/<name>.<ext>",
         "next": "edit the files, then `pack` records the changed ones in the workspace \
                  (views for reading only are marked in the manifest)",
@@ -271,6 +288,7 @@ pub fn pack(kit: &Toolkit, p: PackParams) -> ToolResult<Output> {
             &PackOptions {
                 workspace_dir: Some(kit.workspace_dir.clone()),
                 dry_run: true,
+                take_files: p.take_files.unwrap_or(false),
             },
         )?;
         return Ok(Output::Json(json!({
@@ -289,6 +307,7 @@ pub fn pack(kit: &Toolkit, p: PackParams) -> ToolResult<Output> {
         &PackOptions {
             workspace_dir: Some(kit.workspace_dir.clone()),
             dry_run: false,
+            take_files: p.take_files.unwrap_or(false),
         },
     )?;
     access.ws = Workspace::for_game(&kit.game, Some(&kit.workspace_dir))?;
@@ -389,14 +408,28 @@ pub fn project_pull(kit: &Toolkit, p: ProjectPullParams) -> ToolResult<Output> {
             "notes": report.notes,
         })));
     }
-    let pulled = project.pull(&kit.game, &ws, &p.only)?;
+    let report = project.pull_with(
+        &kit.game,
+        &ws,
+        &PullOptions {
+            only: p.only,
+            take_workspace: p.take_workspace.unwrap_or(false),
+        },
+    )?;
+    let nothing = report.pulled.is_empty() && report.removed.is_empty();
     Ok(Output::Json(json!({
         "project": dir,
-        "pulled": pulled,
-        "note": if pulled.is_empty() {
+        "pulled": report.pulled,
+        "removed": report.removed,
+        "conflicts": report.conflicts,
+        "errors": report.errors,
+        "notes": report.notes,
+        "note": if !nothing {
+            "the files of these entries now hold the workspace's version"
+        } else if report.conflicts.is_empty() && report.errors.is_empty() {
             "no entry is out of sync with the workspace"
         } else {
-            "the files of these entries now hold the workspace's version"
+            "nothing is written: see `conflicts` and `errors`"
         },
     })))
 }
@@ -570,10 +603,12 @@ pub fn restore_originals(kit: &Toolkit, _: RestoreOriginalsParams) -> ToolResult
     super::play::refuse_while_running(kit)?;
     // Under the lock of the workspace: nothing applies while files go back.
     let access = kit.write_workspace("restore_originals: put every original game file back")?;
-    let restored = kit.game.restore_backups()?;
+    let report = doctor_toolkit::workspace::restore::restore_originals(&kit.game)?;
     Ok(Output::Json(json!({
-        "restored": restored,
-        "files": restored.len(),
+        "files": report.restored.len(),
+        "restored": report.restored,
+        "removed": report.removed,
+        "warnings": report.warnings,
         "changes_kept_in_workspace": access.ws.len(),
         "note": "every file the toolkit changed is as in its backup; the edits stay in the \
                  workspace, pending (`apply` writes them again)",

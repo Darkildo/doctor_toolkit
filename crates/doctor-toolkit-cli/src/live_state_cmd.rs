@@ -1,7 +1,6 @@
 //! `live time`, `weather`, `stream`, `money`, `family`, `mission`, `var`:
 //! the world and the state of the game through the live link (stage 48).
 
-use std::io::Write as _;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
@@ -13,14 +12,6 @@ use doctor_toolkit::live::names::LiveNames;
 use doctor_toolkit::live::proto::{self, MessageId, MoneyChange, StreamAction, TimeChange, state};
 
 use crate::live_cmd::{LinkArgs, confirm, object_label};
-
-macro_rules! out {
-    ($($arg:tt)*) => {
-        if writeln!(std::io::stdout(), $($arg)*).is_err() {
-            std::process::exit(0);
-        }
-    };
-}
 
 /// `live resources`: the streams the module composes in memory from the
 /// game's files and resource patches (stage 100).
