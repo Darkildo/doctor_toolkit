@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [77]
 sources: ["docs/analysis/story.md §2", "docs/analysis/story.md §3", "docs/analysis/story.md §6", "docs/analysis/story.md §7", "research/class_handlers.py"]
 tags: [exe, missions, checkpoints, objectives, rewards]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Классы сюжета: чекпоинты, цели, награды
 
@@ -24,6 +24,8 @@ updated: 2026-11-16
 | `0x008FCE70` | менеджер чекпоинтов: провал (ключ `CHKF`, `iMsgCheckpointFailed`, эффект `accomp_blood`) | analysis/story.md §3.5 |
 | `0x008FD0F0` | менеджер чекпоинтов: запись в сохранение (номер чекпоинта или его атрибут 14, матрица игрока) | analysis/story.md §5 |
 | `0x008FD510` | менеджер чекпоинтов: чтение из сохранения, запуск чекпоинта с сохранённым номером | analysis/story.md §5 |
+| `0x008FD6B0`, `0x008FD610` | менеджер чекпоинтов: окно провала и его кнопки (перенос игрока `0x008FD000`, перезапуск `0x008FCB40`; вторая кнопка — `0x008FD4A0`) | analysis/story.md §3.5 |
+| `0x007DC670` | автомат переноса игрока: сбросы очереди задержки, ожидание чекпоинта, в конце `iMsgPlayerTeleportControlEnabled` (`0x007DC9E4`) | analysis/story.md §3.5 |
 | `0x008FC310` | читатель атрибутов `CheckpointFailure` | analysis/story.md §2 |
 | `0x008FC5D0`, `0x008FC470` | обработчик `CheckpointFailure` (`0x008FC5D0` → `0x008FC470`): провал, если чекпоинт атрибута 2 текущий или не задан | analysis/story.md §3.5 |
 | `0x0094E8A0` | читатель атрибутов `UIHudObjective` | analysis/story.md §6.1 |
@@ -62,7 +64,7 @@ updated: 2026-11-16
 
 ## Что неизвестно
 
-Поведение `HitMission`, `DynamicJob`, `DynamicJobInvoker`, `TestScore`, `UnlockCheck`, `UIHudTutorial`; перезапуск после провала (`0x008FD6B0`); формат базы очков — см. [вопрос](../questions/story-open-items.md).
+Поведение `HitMission`, `DynamicJob`, `DynamicJobInvoker`, `TestScore`, `UnlockCheck`, `UIHudTutorial`; формат базы очков — см. [вопрос](../questions/story-open-items.md).
 
 ## Подробнее
 

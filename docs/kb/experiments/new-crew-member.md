@@ -4,9 +4,9 @@ status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [82]
-sources: ["docs/analysis/game-bench.md §44", "examples/crew/new-crew-member.sh", "research/bench_crew.sh", "docs/analysis/crew.md §11"]
+sources: ["docs/analysis/game-bench.md §44", "examples/crew/new-crew-member.sh", "research/bench_crew.sh", "docs/analysis/crew.md §11", "docs/analysis/new-characters.md"]
 tags: [experiment, crew, family, made-men, mod]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Опыт: новый человек чести одними данными
 
@@ -14,7 +14,7 @@ updated: 2026-11-16
 
 ## Как
 
-Пример `examples/crew/new-crew-member.sh` собирает рабочее пространство из копий объектов игры: тексты имени и биографии, новый элемент внешности в базе частей `player`, копия шаблона `NPC_CRW_0006` и его `SimNpc`, объект `AddPlayerFamilyMember` на сообщение `dcrew_join`, рекрут в мире (`TriggerAuto` → `SpecificNpcRequester` → `SpawnPoint`). Игра на стенде (`-stream gf2 queens`) получает его подменой файлов; шаги — `research/bench_crew.sh`, сообщения — `live send`.
+Пример `examples/crew/new-crew-member.sh` (теперь — вызов `npc create`, [new-characters.md](../../analysis/new-characters.md)) собирает рабочее пространство из копий объектов игры: тексты имени и биографии, новый элемент внешности в базе частей `player`, копия шаблона `NPC_CRW_0006` и его `SimNpc`, объект `AddPlayerFamilyMember` на сообщение `dcrew_join`, рекрут в мире (`TriggerAuto` → `SpecificNpcRequester` → `SpawnPoint`). Игра на стенде (`-stream gf2 queens`) получает его подменой файлов; шаги — `research/bench_crew.sh`, сообщения — `live send`.
 
 ## Результат
 
@@ -22,10 +22,10 @@ updated: 2026-11-16
 - Пункта найма в разговоре нет, пока нет открытого свободного места солдата; после `iMsgTreeType1S` он появляется, и человек входит в семью, сразу в команду, и идёт за игроком.
 - По сообщению `dcrew_join` он входит в семью и без появления в мире; место открывается само.
 - В древе: имя, ранг, состояние, лицензия, специальности; повышение до капо добавило третью специальность; в сохранении — его GUID, лицензия, ранг, место и специальности.
-- Портрет во всех окнах — голова по умолчанию; у людей игры в том же сеансе портреты верные.
+- Портрет во всех окнах — голова по умолчанию; у людей игры в том же сеансе портреты верные. Исправлено в `npc create`: [ответ](../questions/crew-portrait-of-new-member.md).
 
 ## Что из этого следует
 
-Человек чести — это данные: шаблон, `SimNpc`, тексты и объект, который вводит его в семью; модуль в игре для этого не нужен. Нерешённым остался портрет — [вопрос](../questions/crew-portrait-of-new-member.md).
+Человек чести — это данные: шаблон, `SimNpc`, тексты и объект, который вводит его в семью; модуль в игре для этого не нужен.
 
 Не проверено на стенде: специальность в деле, ранение и приговор, загрузка сохранения с этим человеком, рекруты дополнений. См. [команду игрока](../systems/crew.md).

@@ -1771,6 +1771,11 @@ impl LogicEditor {
     }
 
     /// Selects the nodes whose GUIDs start so, as a click does.
+    /// Add node → `class` on the empty canvas.
+    pub fn add_for_test(&mut self, class: u32) -> Option<LogicAction> {
+        self.run_menu(MenuCmd::Add(class, Pos2::ZERO))
+    }
+
     pub fn select_for_test(&mut self, guids: &[&str]) {
         let ids = self.nodes_for_test(guids);
         self.view.set_selection(ids.iter().copied());

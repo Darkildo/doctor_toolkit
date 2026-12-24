@@ -119,6 +119,52 @@ impl Transform {
     }
 }
 
+/// A new place of an object said in parts; what is `None` stays.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct Placing {
+    pub position: Option<[f32; 3]>,
+    /// Metres added to the position.
+    pub offset: Option<[f32; 3]>,
+    /// Degrees about X, then Y, then Z, instead of the current rotation.
+    pub rotation: Option<[f32; 3]>,
+    /// Along the axes of the object, instead of the current scale.
+    pub scale: Option<[f32; 3]>,
+}
+
+impl Placing {
+    /// The matrix of an object that has the matrix `current` now. Without a
+    /// rotation and a scale the axes stay as stored, shear included.
+    pub fn of(&self, current: &[[f32; 4]; 4]) -> [[f32; 4]; 4] {
+        let mut m = *current;
+        if self.rotation.is_some() || self.scale.is_some() {
+            let mut t = Transform::from_matrix(current);
+            t.rotation = self.rotation.unwrap_or(t.rotation);
+            t.scale = self.scale.unwrap_or(t.scale);
+            m = t.to_matrix();
+            m[3] = current[3];
+        }
+        if let Some(p) = self.position {
+            m[3][..3].copy_from_slice(&p);
+        }
+        for (i, d) in self.offset.unwrap_or_default().iter().enumerate() {
+            m[3][i] += d;
+        }
+        m
+    }
+}
+
+/// An attribute of an object ([`SimGroup::find_target`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AttrTarget {
+    /// The packet among those of the object.
+    pub slot: usize,
+    pub index: u16,
+    /// What its values are; `None` when that is not known.
+    pub kind: Option<Kind>,
+    /// The stored value; `None` for the default.
+    pub current: Option<Value>,
+}
+
 /// One attribute whose value differs between two versions of a SimGroup.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttrDiff {
@@ -561,6 +607,109 @@ impl SimGroup {
             .unwrap_or(0);
         // The record has a byte for it.
         Some((o.flags | 2, value as u8))
+    }
+
+    /// The attribute of `object` that `target` names: `Class.attribute`,
+    /// class and attribute by name (`ZoneStreamEnable.CMD_SetName`) or as
+    /// hexadecimal class hash and attribute index (`b390b11a.2`).
+    pub fn find_target(&self, object: usize, target: &str) -> Result<AttrTarget> {
+        let bad = Error::InvalidArgument;
+        let packets = match self.objects.get(object) {
+            Some(o) => &o.packets,
+            None => {
+                return Err(bad(format!(
+                    "the SimGroup has {} object(s)",
+                    self.objects.len()
+                )));
+            }
+        };
+        let (class, attr) = target
+            .split_once('.')
+            .ok_or_else(|| bad(format!("`{target}`: Class.attribute expected")))?;
+        let hash = u32::from_str_radix(class.trim_start_matches("0x"), 16).ok();
+        let slot = packets
+            .iter()
+            .position(|&p| {
+                let packet = &self.packets[p];
+                packet
+                    .class_name
+                    .is_some_and(|n| n.eq_ignore_ascii_case(class))
+                    || hash == Some(packet.class.0)
+            })
+            .ok_or_else(|| {
+                let classes: Vec<String> = packets
+                    .iter()
+                    .map(|&p| {
+                        let packet = &self.packets[p];
+                        packet
+                            .class_name
+                            .map_or_else(|| packet.class.to_string(), str::to_owned)
+                    })
+                    .collect();
+                bad(format!(
+                    "the object has no packet of class `{class}`; its packets: {}",
+                    classes.join(", ")
+                ))
+            })?;
+        let packet = &self.packets[packets[slot]];
+        let index = match attr.parse::<u16>() {
+            Ok(index) => index,
+            Err(_) => (0..packet.attr_count)
+                .find(|&i| {
+                    crate::resource::simgroup::Schema::gf2()
+                        .get(packet.class.0, i)
+                        .and_then(|info| info.name)
+                        .is_some_and(|n| n.eq_ignore_ascii_case(attr))
+                })
+                .ok_or_else(|| bad(format!("class `{class}` has no attribute named `{attr}`")))?,
+        };
+        let current = packet
+            .attrs
+            .iter()
+            .find(|a| a.index == index)
+            .map(|a| a.value.clone());
+        // An unknown kind follows the stored scalar value.
+        let kind = self
+            .attr_kind(packet.class.0, index)
+            .or(match current.as_ref() {
+                Some(Value::Int(_)) => Some(Kind::Int),
+                Some(Value::Float(_)) => Some(Kind::Float),
+                Some(Value::Hash(_)) => Some(Kind::Hash),
+                _ => None,
+            });
+        Ok(AttrTarget {
+            slot,
+            index,
+            kind,
+            current,
+        })
+    }
+
+    /// Sets an attribute of `object` said in text, as the command line, the
+    /// MCP server and Python take it: `target` as [`Self::find_target`]
+    /// reads it, `text` the value as [`parse_value`] reads it, empty for the
+    /// default. Returns the old and the new value, or `None` when the
+    /// attribute has the value already.
+    pub fn set_attr_text(
+        &mut self,
+        object: usize,
+        target: &str,
+        text: &str,
+    ) -> Result<Option<(Option<Value>, Option<Value>)>> {
+        let bad = Error::InvalidArgument;
+        let at = self.find_target(object, target)?;
+        let value = match at.kind {
+            Some(kind) => parse_value(kind, text).map_err(|e| bad(format!("`{target}`: {e}")))?,
+            None if text.is_empty() => None,
+            None => {
+                return Err(bad(format!(
+                    "`{target}`: the kind of this attribute is not known, so its value cannot \
+                     be read from text"
+                )));
+            }
+        };
+        let changed = self.set_attr(object, at.slot, at.index, value.clone())?;
+        Ok(changed.then_some((at.current, value)))
     }
 
     /// Sets attribute `index` of class `class` of `object`; see [`Self::set_attr`].

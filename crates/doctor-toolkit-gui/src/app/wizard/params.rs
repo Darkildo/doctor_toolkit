@@ -10,14 +10,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use doctor_toolkit::game::GameInstance;
-use doctor_toolkit::resource::simgroup::{SimGroup, Value};
+use doctor_toolkit::resource::simgroup::Value;
 use doctor_toolkit::tunables::{
-    self, CATEGORIES, Change, DiffLine, Found, NewValues, Reading, Tunable,
+    self, CATEGORIES, Change, DiffLine, Document, Found, NewValues, Reading, Tunable,
 };
 use doctor_toolkit::workspace::ResourceKey;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, RichText};
 
+use super::venue_economy::VenueForm;
 use super::{Start, Task, Tx};
 use crate::app::BrowserApp;
 
@@ -163,6 +164,8 @@ pub(crate) struct Params {
     pub readings: HashMap<String, Result<Reading, String>>,
     pub chosen: Vec<Entry>,
     pub finder: Finder,
+    /// Venues of the strategy game, shown with the economy.
+    pub venues: VenueForm,
     /// The difference shown last: working it out reads the game's streams,
     /// too much for every frame.
     diff: RefCell<Option<Diff>>,
@@ -218,6 +221,7 @@ impl Params {
                 stream: "gf2/globals_global".into(),
                 ..Default::default()
             },
+            venues: VenueForm::default(),
             diff: RefCell::default(),
         };
         params.read_all(app);
@@ -237,6 +241,21 @@ impl Params {
                 for id in value.split('+') {
                     self.add_curated(id);
                 }
+            }
+            // ID.INCOME, or ID.INCOME.LIKE for a new venue.
+            "venue" => {
+                let mut parts = value.split('.');
+                let mut next = || parts.next().unwrap_or_default().to_owned();
+                let (id, income, like) = (next(), next(), next());
+                if let Ok(like) = like.parse() {
+                    self.venues.pick(like);
+                    self.venues.like = Some(like);
+                    self.venues.id = id;
+                } else if let Ok(id) = id.parse() {
+                    self.venues.pick(id);
+                }
+                self.venues.income = income;
+                self.venues.add();
             }
             "category" => self.category = CATEGORIES.iter().copied().find(|c| *c == value),
             "value" => {
@@ -261,27 +280,30 @@ impl Params {
         }
     }
 
-    /// Reads every curated parameter; each SimGroup is parsed once.
+    /// Reads every curated parameter; each resource is parsed once.
     pub fn read_all(&mut self, app: &BrowserApp) {
         let Some(game) = app.game.clone() else { return };
-        let mut groups: HashMap<ResourceKey, Result<(Reading, SimGroup), String>> = HashMap::new();
+        self.venues.load(app);
+        let mut documents: HashMap<ResourceKey, Result<(Reading, Document), String>> =
+            HashMap::new();
         for t in tunables::gf2() {
-            let group = groups.entry(t.resource.clone()).or_insert_with(|| {
+            let document = documents.entry(t.resource.clone()).or_insert_with(|| {
                 let (stream, resource) =
                     tunables::locate(&game, &t.resource).map_err(|e| e.to_string())?;
                 let loc = crate::nav::Location { stream, resource };
                 let data = app.current_data(loc)?;
-                let group = SimGroup::parse(&data).map_err(|e| e.to_string())?;
+                let document =
+                    Document::parse(t.resource.type_id, &data).map_err(|e| e.to_string())?;
                 let empty = Reading {
                     stream,
                     resource,
                     objects: Vec::new(),
                 };
-                Ok((empty, group))
+                Ok((empty, document))
             });
-            let reading = match group {
-                Ok((empty, group)) => t
-                    .read_group(group)
+            let reading = match document {
+                Ok((empty, document)) => t
+                    .read_document(document)
                     .map(|objects| Reading {
                         objects,
                         ..empty.clone()
@@ -415,11 +437,23 @@ impl Params {
             }
         });
         ui.label(
-            RichText::new(trn("wizard.params.chosen_n", self.chosen.len() as u64, &[])).strong(),
+            RichText::new(trn(
+                "wizard.params.chosen_n",
+                (self.chosen.len() + self.venues.edits.len()) as u64,
+                &[],
+            ))
+            .strong(),
         );
         ui.separator();
         match self.category {
-            Some(category) => self.curated_list(ui, category),
+            Some(category) => {
+                if category == "economy" {
+                    egui::CollapsingHeader::new(tr("wizard.params.venue.title"))
+                        .default_open(!self.venues.edits.is_empty())
+                        .show(ui, |ui| self.venues.ui(ui));
+                }
+                self.curated_list(ui, category);
+            }
             None => self.finder_ui(ui, app),
         }
     }
@@ -570,10 +604,9 @@ impl Params {
                             ui.strong(texts(&e.tunable).0);
                             ui.label(
                                 RichText::new(format!(
-                                    "{} {}.{}",
+                                    "{} {}",
                                     e.tunable.resource,
-                                    e.tunable.class_name(),
-                                    e.tunable.attribute
+                                    e.tunable.place()
                                 ))
                                 .weak()
                                 .small(),
@@ -675,10 +708,10 @@ impl Task for Params {
     }
 
     fn check(&self, step: usize, app: &BrowserApp) -> Result<(), String> {
-        if self.chosen.is_empty() {
+        if self.chosen.is_empty() && self.venues.edits.is_empty() {
             return Err(tr("wizard.params.need_choice").to_owned());
         }
-        if step == 0 {
+        if step == 0 || self.chosen.is_empty() {
             return Ok(());
         }
         if self.diff(app)?.as_ref().as_ref()?.is_empty() {
@@ -690,6 +723,10 @@ impl Task for Params {
     fn summary(&self, app: &BrowserApp) -> Vec<String> {
         if app.game.is_none() {
             return Vec::new();
+        }
+        let venues = self.venues.edits.iter().map(|e| e.line());
+        if self.chosen.is_empty() {
+            return venues.collect();
         }
         let diff = self.diff(app).unwrap_or_else(|error| Rc::new(Err(error)));
         match diff.as_ref() {
@@ -707,6 +744,7 @@ impl Task for Params {
                 if diff.len() > 60 {
                     out.push(trf("wizard.more_lines", &[("count", &(diff.len() - 60))]));
                 }
+                out.extend(venues);
                 out
             }
             Err(error) => vec![error.clone()],
@@ -716,16 +754,25 @@ impl Task for Params {
     fn record(&mut self, app: &mut BrowserApp, _tx: &mut Tx) -> Result<String, String> {
         let changes = self.changes()?;
         let game = app.game.clone().ok_or(tr("edits.no_game"))?;
-        let labels: Vec<&str> = changes.iter().map(|c| texts(&c.tunable).0).collect();
+        let venues: Vec<String> = self.venues.edits.iter().map(|e| e.line()).collect();
+        let labels: Vec<&str> = changes
+            .iter()
+            .map(|c| texts(&c.tunable).0)
+            .chain(venues.iter().map(String::as_str))
+            .collect();
         let label = trn(
             "wizard.params.label_n",
             labels.len() as u64,
             &[("first", &labels[0])],
         );
-        let ws = app.workspace_mut()?;
-        tunables::apply(&game, ws, &changes, &label)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| tr("wizard.params.need_change").to_owned())?;
+        self.venues.record(app)?;
+        if !changes.is_empty() {
+            let ws = app.workspace_mut()?;
+            tunables::apply(&game, ws, &changes, &label)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| tr("wizard.params.need_change").to_owned())?;
+        }
+        self.venues.edits.clear();
         self.read_all(app);
         Ok(label)
     }

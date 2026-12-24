@@ -424,7 +424,7 @@ pub(crate) fn find_stream(game: &GameInstance, name: &str) -> Result<usize> {
         .with_context(|| format!("stream `{name}` not found"))
 }
 
-fn parse_floats(text: &str) -> Result<[f32; 3]> {
+pub(crate) fn parse_floats(text: &str) -> Result<[f32; 3]> {
     let parts: Vec<&str> = text.split(',').map(str::trim).collect();
     if parts.len() != 3 {
         bail!("`{text}`: X,Y,Z expected");
@@ -477,31 +477,7 @@ pub(crate) fn all_guids(
     game: &GameInstance,
     index: &ResourceIndex,
 ) -> std::collections::HashSet<Guid> {
-    use rayon::prelude::*;
-    let simgroup = doctor_toolkit::level::TYPE_SIMGROUP;
-    let mut by_stream: std::collections::HashMap<usize, Vec<usize>> = Default::default();
-    for e in index
-        .entries
-        .iter()
-        .filter(|e| e.header.type_id == simgroup)
-    {
-        by_stream
-            .entry(e.stream as usize)
-            .or_default()
-            .push(e.resource as usize);
-    }
-    by_stream
-        .par_iter()
-        .flat_map_iter(|(&s, resources)| {
-            let stream = game.open_stream(s).ok();
-            resources
-                .iter()
-                .filter_map(|&r| stream.as_ref()?.resource_data(r).ok())
-                .filter_map(|d| doctor_toolkit::resource::simgroup::SimGroup::parse(&d).ok())
-                .flat_map(|g| g.objects.into_iter().map(|o| o.guid))
-                .collect::<Vec<_>>()
-        })
-        .collect()
+    edit::game_guids(game, index)
 }
 
 fn list(game_dir: &std::path::Path, prefix: Option<&str>) -> Result<()> {

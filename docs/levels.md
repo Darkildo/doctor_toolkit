@@ -320,6 +320,11 @@ metamodel с одним `State`. Но ни у одного из этих 925 н�
 `CMD_SetTranslationX/Y/Z`, `Entity.CMD_SetInteriorLit` и флагов
 `CMD_SetThrowableFlags`, кроме 0 и 128, — а у объектов с разрушаемыми
 состояниями они встречаются тысячами (у люстры — `InteriorLit` и флаги 64).
+Среди классов, которые наследуют `Destructible`, у самой игры есть 21
+исключение (из 30 746 объектов с моделью): `TrafficLight` с флагами 32 и
+моделями `5b1f8368`, `755454b1` и `RewardDestructible` с флагами 256,
+`CMD_SetTargetingOffset` и моделью `162e0554`. Почему игра на них не падает, неизвестно; пропускаются
+только эти сочетания (`compat::GAME_EXCEPTIONS`).
 Поэтому `level add --model/--clone-model`, `simgroup-set --model` (и любая
 правка атрибутов через `simgroup-set`), новый объект и правки SimGroup в
 GUI отказывают именно в этом сочетании с понятным сообщением; `--force` в

@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Класс `Bank`
 
@@ -23,8 +23,8 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | int | — | — | `Money` | смысл: guess | 4 |
-| 1 | int | — | — | `Money` | смысл: guess | 4 |
+| 0 | int | — | — | `Money` | смысл: exe | 4 |
+| 1 | int | — | — | `Money` | смысл: exe | 4 |
 | 2 | string | вход (сообщение, которое объект слушает) | — | `MsgIn` | роль: exe | 4 |
 | 3 | int | — | — | — | — | 4 |
 | 5 | hash | — | — | — | — | 4 |
@@ -36,8 +36,8 @@ updated: 2026-11-16
 
 | Параметр | Атрибут | Вид | Подпись |
 |---|---:|---|---|
-| `economy.banks.cash_a` | 0 | int | Banks: cash value A |
-| `economy.banks.cash_b` | 1 | int | Banks: cash value B |
+| `economy.banks.cash_a` | 0 | int | Banks: most cash in the vault |
+| `economy.banks.cash_b` | 1 | int | Banks: refill of the vault |
 
 ## Подробнее
 
@@ -48,5 +48,5 @@ updated: 2026-11-16
 <!-- kb:manual:begin -->
 ## Заметки
 
-_Пока пусто._
+0 — деньги в хранилище в начале и наибольшие; 1 — единица пополнения, по сообщению `iMsgBankUpdateMoney` прибавляется трижды (код `0x006AC060`, `0x006AC420`; в игре не проверено).
 <!-- kb:manual:end -->

@@ -307,7 +307,7 @@ impl ModsPanel {
     /// answered about, once for each build of its code; "Decide later"
     /// leaves the card waiting, and the details open the question again.
     pub(crate) fn offer_code_question(&mut self) {
-        if self.dialog.is_some() {
+        if self.dialog.is_some() || self.settle.is_some() {
             return;
         }
         let Some(view) = self

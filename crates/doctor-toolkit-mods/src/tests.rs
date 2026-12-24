@@ -510,6 +510,55 @@ fn an_interrupted_write_is_told_and_restored() {
     assert!(!panel.manager().unwrap().has_written());
 }
 
+/// A restore gives back also what a workspace in some folder wrote, and asks
+/// about files another program changed instead of writing over them.
+#[test]
+fn a_restore_takes_everything_and_asks_about_changed_files() {
+    use doctor_toolkit::restore::Changed;
+
+    let (dir, game) = game(false);
+    let temp = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let level = root.join("gf2/level.str");
+    let original = std::fs::read(&level).unwrap();
+    let ctx = egui::Context::default();
+    assert!(!panel(&game, &ctx).can_restore());
+    let mut ws = Workspace::create(temp.path().join("elsewhere"), &game).unwrap();
+    let edit = ResourceEdit {
+        index: MESH,
+        data: vec![7; 400],
+        storage: StorageChoice::Keep,
+    };
+    ws.set_resources(&game, "edit", game.find_stream(LEVEL).unwrap(), &[edit])
+        .unwrap();
+    ws.apply(&game, Default::default()).unwrap();
+    let written = std::fs::read(&level).unwrap();
+    assert_ne!(written, original);
+    drop(ws);
+    std::fs::remove_dir_all(temp.path().join("elsewhere")).unwrap();
+    let mut panel = panel(&game, &ctx);
+    assert_eq!(panel.overview.workspace_held, [LEVEL]);
+    assert!(panel.can_restore());
+
+    // Another program writes the file.
+    let mut theirs = original.clone();
+    *theirs.last_mut().unwrap() ^= 1;
+    std::fs::write(&level, &theirs).unwrap();
+    panel.unapply(&ctx);
+    panel.wait();
+    assert_eq!(std::fs::read(&level).unwrap(), theirs);
+    let asked = |panel: &ModsPanel| match &panel.dialog {
+        Some(dialogs::Dialog::Changed(files)) => files.clone(),
+        _ => Vec::new(),
+    };
+    assert_eq!(asked(&panel), ["gf2/level.str"]);
+    frame(&ctx, &mut panel, &[]);
+    panel.restore(&ctx, Changed::Replace);
+    panel.wait();
+    assert_eq!(std::fs::read(&level).unwrap(), original);
+    assert!(matches!(&panel.dialog, Some(dialogs::Dialog::Report(_))));
+}
+
 /// A mod `id` of version `version` that needs the mods `depends` (id,
 /// condition) and sets resource `index` of `gf2/level` to `data`.
 fn build_needing(
@@ -1001,6 +1050,44 @@ fn mods_that_merge_tell_their_conflict_by_element() {
     );
     let manager = panel.manager.as_ref().unwrap();
     assert_eq!(manager.get("a").unwrap().manifest.deltas().count(), 1);
+
+    // The window of the two: no patch without a choice, then the side of b.
+    panel.compare_mods(&ctx, "a", "b");
+    panel.wait();
+    let settle = panel.settle.as_mut().expect("the window opens");
+    assert_eq!(settle.found.as_ref().unwrap().places.len(), 1);
+    assert_eq!(settle.compared[0].fields.len(), 1);
+    assert!(settle.choices().is_none());
+    settle.sides[0] = Some(0);
+    assert_eq!(
+        settle.choices().unwrap().places.values().next().unwrap(),
+        "a"
+    );
+    frame(&ctx, &mut panel, &[]);
+    assert!(panel.settle.is_some(), "drawing does not close it");
+    panel.make_patch(&ctx);
+    panel.wait();
+    assert!(panel.settle.is_none());
+    let patch = panel.selected.clone().unwrap();
+    assert_eq!(
+        panel.overview.conflicts[0].settled_by.as_ref(),
+        Some(&patch)
+    );
+    assert_ne!(
+        panel
+            .state_of("a")
+            .map(|s| matches!(s, ModState::Conflict(_))),
+        Some(true),
+        "what a patch settles is no conflict"
+    );
+    panel.apply(&ctx);
+    panel.wait();
+    assert_eq!(
+        yard(&game).attr(&yard(&game).objects[0], CLASS_ENTITY, 3),
+        Some(&Value::Int(5))
+    );
+    panel.set_enabled(&ctx, &patch, false);
+    panel.wait();
     panel.apply(&ctx);
     panel.wait();
     assert!(panel.up_to_date());

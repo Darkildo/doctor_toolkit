@@ -1,11 +1,17 @@
 //! Collision for new objects: Havok packfiles built from triangle meshes.
 //!
-//! Three kinds, all on one fixed (static) rigid body, laid out like the
+//! Five kinds, all on one fixed (static) rigid body, laid out like the
 //! game's own packfiles:
 //!
 //! - [`CollisionKind::Mesh`]: the triangles as an `hkpSimpleMeshShape` under
 //!   an `hkpMoppBvTreeShape` with new MOPP code ([`super::mopp::build`]) — the
 //!   form of 8 430 static meshes in the game;
+//! - [`CollisionKind::Simple`]: the same, of a mesh with fewer triangles
+//!   ([`super::decompose::simplify`]);
+//! - [`CollisionKind::Parts`]: convex pieces that follow the shape
+//!   ([`super::decompose::convex_pieces`], or one per collision object of the
+//!   file) as an `hkpListShape` under an `hkpMoppBvTreeShape` — the form of
+//!   the 22 lists of the game;
 //! - [`CollisionKind::Hull`]: the convex hull of the vertices as an
 //!   `hkpConvexVerticesShape`;
 //! - [`CollisionKind::Box`]: the axis-aligned bounding box as an
@@ -36,23 +42,48 @@ pub enum CollisionKind {
     /// Triangle mesh with MOPP code (static objects).
     #[default]
     Mesh,
+    /// The same of a mesh with at most [`SIMPLE_TRIANGLES`] triangles.
+    Simple,
+    /// At most [`MAX_PIECES`] convex pieces that follow the shape.
+    Parts,
     /// Convex hull of the vertices.
     Hull,
     /// Axis-aligned bounding box.
     Box,
 }
 
+/// The most convex pieces a model is cut into for [`CollisionKind::Parts`].
+pub const MAX_PIECES: usize = 16;
+/// The most triangles of [`CollisionKind::Simple`].
+pub const SIMPLE_TRIANGLES: usize = 500;
+
+impl CollisionKind {
+    /// Every kind, the closest to the model first.
+    pub const ALL: [Self; 5] = [Self::Mesh, Self::Simple, Self::Parts, Self::Hull, Self::Box];
+
+    /// The name the command line, the tools and the window know it by.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Mesh => "mesh",
+            Self::Simple => "simple",
+            Self::Parts => "parts",
+            Self::Hull => "hull",
+            Self::Box => "box",
+        }
+    }
+}
+
 impl std::str::FromStr for CollisionKind {
     type Err = Error;
     fn from_str(s: &str) -> Result<Self> {
-        match s {
-            "mesh" => Ok(Self::Mesh),
-            "hull" => Ok(Self::Hull),
-            "box" => Ok(Self::Box),
-            other => Err(Error::InvalidArgument(format!(
-                "collision kind `{other}`: expected mesh, hull or box"
-            ))),
-        }
+        Self::ALL
+            .into_iter()
+            .find(|k| k.name() == s)
+            .ok_or_else(|| {
+                Error::InvalidArgument(format!(
+                    "collision kind `{s}`: expected mesh, simple, parts, hull or box"
+                ))
+            })
     }
 }
 
@@ -61,6 +92,10 @@ impl std::str::FromStr for CollisionKind {
 pub struct CollisionMesh {
     pub positions: Vec<[f32; 3]>,
     pub triangles: Vec<[u32; 3]>,
+    /// The first triangle of each collision object of a model file: every
+    /// one is a convex piece of [`CollisionKind::Parts`]. Empty for a model
+    /// that is cut into pieces.
+    pub pieces: Vec<usize>,
 }
 
 impl CollisionMesh {
@@ -92,7 +127,7 @@ impl CollisionMesh {
         Ok(())
     }
 
-    fn bounds(&self) -> ([f32; 3], [f32; 3]) {
+    pub(super) fn bounds(&self) -> ([f32; 3], [f32; 3]) {
         let mut lo = [f32::MAX; 3];
         let mut hi = [f32::MIN; 3];
         for p in &self.positions {
@@ -114,6 +149,9 @@ pub struct CollisionSummary {
     /// Triangles dropped because two of their corners coincide.
     pub degenerate: usize,
     pub mopp_bytes: usize,
+    /// Convex pieces of [`CollisionKind::Parts`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pieces: Option<usize>,
     pub bounds_min: [f32; 3],
     pub bounds_max: [f32; 3],
     pub material: [u32; 8],
@@ -207,6 +245,84 @@ pub fn box_shape(mesh: &CollisionMesh) -> Result<Shape> {
     .into())
 }
 
+/// The convex pieces of a model: one per collision object of the file, or the
+/// model cut into pieces. Several are an `hkpListShape` under MOPP code.
+/// Returns the number of pieces.
+pub fn parts_shape(mesh: &CollisionMesh) -> Result<(Shape, usize)> {
+    mesh.check()?;
+    let mut sets: Vec<Vec<[f32; 3]>> = if mesh.pieces.is_empty() {
+        super::decompose::convex_pieces(mesh, MAX_PIECES)
+    } else {
+        let ends = mesh.pieces.iter().skip(1).copied();
+        mesh.pieces
+            .iter()
+            .zip(ends.chain([mesh.triangles.len()]))
+            .map(|(&from, to)| {
+                mesh.triangles[from.min(to)..to]
+                    .iter()
+                    .flatten()
+                    .map(|&i| mesh.positions[i as usize])
+                    .collect()
+            })
+            .collect()
+    };
+    sets.retain(|s| !s.is_empty());
+    let mut shapes: Vec<(Shape, [f32; 3], [f32; 3])> = Vec::new();
+    for points in sets {
+        let piece = CollisionMesh {
+            positions: super::decompose::outermost(&points),
+            ..Default::default()
+        };
+        // A piece in one plane (a sign, a sheet of tin) is a thin box.
+        let shape = hull_shape(&piece).or_else(|_| box_shape(&piece))?;
+        let (lo, hi) = piece.bounds();
+        shapes.push((
+            shape,
+            lo.map(|v| v - CONVEX_RADIUS),
+            hi.map(|v| v + CONVEX_RADIUS),
+        ));
+    }
+    let count = shapes.len();
+    if count < 2 {
+        let (shape, ..) = shapes
+            .pop()
+            .ok_or_else(|| Error::InvalidArgument("the collision mesh has no triangles".into()))?;
+        return Ok((shape, count));
+    }
+    let primitives: Vec<Primitive> = shapes
+        .iter()
+        .enumerate()
+        .map(|(key, &(_, min, max))| Primitive {
+            key: key as u32,
+            min,
+            max,
+        })
+        .collect();
+    let bound = |pick: fn(f32, f32) -> f32, of: fn(&Primitive) -> [f32; 3]| {
+        primitives
+            .iter()
+            .map(of)
+            .reduce(|a, b| [0, 1, 2].map(|i| pick(a[i], b[i])))
+            .expect("two pieces at least")
+    };
+    let (lo, hi) = (bound(f32::min, |p| p.min), bound(f32::max, |p| p.max));
+    let half = [0, 1, 2].map(|a| (hi[a] - lo[a]) * 0.5);
+    let centre = [0, 1, 2].map(|a| (hi[a] + lo[a]) * 0.5);
+    let shape = ShapeKind::Mopp {
+        code: mopp::build(&primitives, 0.01),
+        child: Box::new(
+            ShapeKind::List {
+                child_info: Vec::new(),
+                children: shapes.into_iter().map(|s| s.0).collect(),
+                aabb_half_extents: [half[0], half[1], half[2], 0.0],
+                aabb_center: [centre[0], centre[1], centre[2], 0.0],
+            }
+            .into(),
+        ),
+    };
+    Ok((shape.into(), count))
+}
+
 /// The convex hull shape.
 pub fn hull_shape(mesh: &CollisionMesh) -> Result<Shape> {
     mesh.check()?;
@@ -247,8 +363,21 @@ pub fn build(
     material: EaMaterial,
     name: &str,
 ) -> Result<(Vec<u8>, CollisionSummary)> {
+    let simple;
+    let (mut mesh, mut pieces) = (mesh, None);
     let (shape, degenerate) = match kind {
         CollisionKind::Mesh => mesh_shape(mesh)?,
+        CollisionKind::Simple => {
+            mesh.check()?;
+            simple = super::decompose::simplify(mesh, SIMPLE_TRIANGLES);
+            mesh = &simple;
+            mesh_shape(mesh)?
+        }
+        CollisionKind::Parts => {
+            let (shape, count) = parts_shape(mesh)?;
+            pieces = Some(count);
+            (shape, 0)
+        }
         CollisionKind::Hull => (hull_shape(mesh)?, 0),
         CollisionKind::Box => (box_shape(mesh)?, 0),
     };
@@ -265,6 +394,7 @@ pub fn build(
         triangles: mesh.triangles.len() - degenerate,
         degenerate,
         mopp_bytes,
+        pieces,
         bounds_min,
         bounds_max,
         material: material.words,
@@ -313,7 +443,7 @@ mod tests {
 
     #[test]
     fn every_kind_builds_a_packfile_the_reader_takes_back() {
-        for kind in [CollisionKind::Mesh, CollisionKind::Hull, CollisionKind::Box] {
+        for kind in CollisionKind::ALL {
             let (bytes, summary) = build(&cube(), kind, DEFAULT_MATERIAL, "doctor").unwrap();
             assert_eq!(summary.size, bytes.len());
             let packfile = Packfile::parse(&bytes).unwrap();

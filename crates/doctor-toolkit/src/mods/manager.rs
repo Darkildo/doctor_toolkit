@@ -69,12 +69,14 @@ use super::{
     MANIFEST_NAME, MAX_PREVIEW_SIZE, ModGame, ModInfo, ModManifest, ModResource, PAYLOAD_DIR,
     RESERVED_IDS, ensure_workspace_not_in_game, list_some, mods_dir, validate_id,
 };
+use crate::create;
 use crate::game::{GameInstance, StreamFile};
 use crate::toc::Toc;
+use crate::workspace::deploy::Companion;
 use crate::workspace::{
     ApplyReport, Blob, Change, DeployStatus, Deployment, FileChange, FileKey, FileSet,
-    GameFingerprint, NewStream, PayloadStore, ResourceKey, StreamState, SyncProgress, Workspace,
-    files,
+    GameFingerprint, GameLock, NewStream, PayloadStore, ResourceKey, StorageChoice, StreamState,
+    SyncProgress, Workspace, files,
 };
 use crate::{Error, Result};
 
@@ -84,6 +86,11 @@ const REGISTRY_FORMAT: &str = "doctor-toolkit-mods";
 const REGISTRY_VERSION: u32 = 1;
 const STAGING_PREFIX: &str = ".staging-";
 const OLD_PREFIX: &str = ".old-";
+/// In the folder of a mod that is being installed for the first time, until
+/// the registry names it: with the mark, a folder the registry does not name
+/// is what an installation that was killed left ([`ModManager::
+/// finish_updates`]), and not somebody's.
+const INSTALLING_MARK: &str = ".installing";
 const REMOVED_PREFIX: &str = ".removed-";
 /// Ends the name of the file whose lock says that a removal can still be
 /// undone ([`KeptMark`]); it is next to the folder of the removed mod.
@@ -93,6 +100,38 @@ const REMOVED_MARK: &str = ".lock";
 const REMOVED_UNMARKED_KEPT: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 const SETS_FILE: &str = "sets.json";
 const SETS_FORMAT: &str = "doctor-toolkit-mod-sets";
+
+/// Whether two folders have the same files with the same contents, and no
+/// links.
+fn same_tree(a: &Path, b: &Path) -> bool {
+    fn files(dir: &Path, rel: &str, out: &mut BTreeMap<String, u64>) -> std::io::Result<()> {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            let rel = format!("{rel}/{}", entry.file_name().to_string_lossy());
+            if kind.is_dir() {
+                files(&entry.path(), &rel, out)?;
+            } else if kind.is_file() {
+                out.insert(rel, entry.metadata()?.len());
+            } else {
+                return Err(std::io::ErrorKind::Unsupported.into());
+            }
+        }
+        Ok(())
+    }
+    let list = |dir: &Path| {
+        let mut out = BTreeMap::new();
+        files(dir, "", &mut out).ok().map(|()| out)
+    };
+    let (Some(in_a), Some(in_b)) = (list(a), list(b)) else {
+        return false;
+    };
+    in_a == in_b
+        && in_a.keys().all(|rel| {
+            let read = |dir: &Path| fs::read(dir.join(&rel[1..])).ok();
+            read(a).is_some() && read(a) == read(b)
+        })
+}
 
 /// Path of the mod manager's record of what it wrote into the game.
 pub fn applied_path(game_root: &Path) -> PathBuf {
@@ -277,6 +316,13 @@ pub enum Problem {
         /// Each as `<what it addresses>: <what was there>`.
         elements: Vec<String>,
     },
+    /// The mod removes the resource (format version 7), and resources of the
+    /// enabled mods still name it. Only said: what the game does without it
+    /// depends on the resource.
+    StillNamed {
+        /// Each as `<mod>: <resource>`.
+        users: Vec<String>,
+    },
 }
 
 impl Problem {
@@ -295,6 +341,7 @@ impl Problem {
                 | Self::Recommended { .. }
                 | Self::OperationsSkipped { .. }
                 | Self::ValuesDiffer { .. }
+                | Self::StillNamed { .. }
         )
     }
 
@@ -308,6 +355,7 @@ impl Problem {
                     | Self::Recommended { .. }
                     | Self::OperationsSkipped { .. }
                     | Self::ValuesDiffer { .. }
+                    | Self::StillNamed { .. }
             ),
         }
     }
@@ -426,6 +474,12 @@ impl CompatIssue {
                 "{} value(s) were not what the mod was made on; the mod's values are written: {}",
                 elements.len(),
                 list_some(elements)
+            ),
+            Problem::StillNamed { users } => format!(
+                "the mod removes the resource, but {} resource(s) of the enabled mods name it: \
+                 {}; what they need of it will not be in the game",
+                users.len(),
+                list_some(users)
             ),
         };
         match self.subject {
@@ -620,12 +674,26 @@ pub struct Conflict {
     /// elements, which the delta of the last mod set over a value another
     /// mod gave them: each as `<object and attribute>: <what was there>`.
     pub elements: Vec<String>,
+    /// Those of [`Self::mods`] that remove the resource (format version 7),
+    /// where another changes it. When the last mod is one of them the
+    /// resource is not in the game; otherwise it stays, and the removals
+    /// have no effect.
+    pub removed_by: Vec<String>,
+    /// A later mod that depends on all of [`Self::mods`] and gives the
+    /// resource, or the elements, itself: a patch made to settle the
+    /// conflict ([`super::reconcile`]).
+    pub settled_by: Option<String>,
 }
 
 impl Conflict {
     /// The mod whose data is used.
     pub fn winner(&self) -> &str {
         self.mods.last().map_or("", String::as_str)
+    }
+
+    /// Whether the winner removes the resource the others change.
+    pub fn winner_removes(&self) -> bool {
+        self.removed_by.iter().any(|id| id == self.winner())
     }
 }
 
@@ -744,6 +812,26 @@ pub(super) struct FoldedPlan {
 /// mod, in load order.
 type Chain<'a> = Vec<(usize, &'a ModResource)>;
 
+/// What the removals of a chain come to. The last mod of the chain decides:
+/// when it removes the resource (format version 7), the resource is not in
+/// the game. A removal below a mod that changes the resource counts for
+/// nothing: that mod needs it.
+pub(super) struct Removals<'a> {
+    /// The entry that removes the resource, when it is the last.
+    pub by: Option<(usize, &'a ModResource)>,
+    /// The chain without the entries that remove it.
+    pub rest: Chain<'a>,
+}
+
+impl<'a> Removals<'a> {
+    pub fn of(chain: &[(usize, &'a ModResource)]) -> Self {
+        Self {
+            by: chain.last().copied().filter(|(_, r)| r.removed),
+            rest: chain.iter().copied().filter(|(_, r)| !r.removed).collect(),
+        }
+    }
+}
+
 /// The registry and the record of what is written into the game as a mod
 /// manager read or last wrote them (the SHA-256 of each; `None`: no such
 /// file). When they are something else on disk, another program changed
@@ -814,10 +902,22 @@ impl ModManager {
     /// registry and only then deletes the old one ([`Self::commit_staged`]).
     /// So with no folder in the place of the mod the one aside is the only
     /// copy and goes back; with one there the update got to its end. A
-    /// folder of an id the registry does not name is never deleted.
+    /// folder of an id the registry does not name is deleted only with the
+    /// mark of a first installation ([`INSTALLING_MARK`]) in it.
     fn finish_updates(dir: &Path) -> Result<bool> {
         let aside = replaced_versions(dir);
-        if aside.is_empty() {
+        let marked: Vec<PathBuf> = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| Some(e.ok()?.path()))
+            .filter(|path| {
+                let name = path.file_name().and_then(|n| n.to_str());
+                name.is_some_and(|n| !n.starts_with('.'))
+                    && fs::symlink_metadata(path).is_ok_and(|m| m.is_dir())
+                    && fs::symlink_metadata(path.join(INSTALLING_MARK)).is_ok_and(|m| m.is_file())
+            })
+            .collect();
+        if aside.is_empty() && marked.is_empty() {
             return Ok(false);
         }
         let known: BTreeSet<String> = Self::read_registry(dir)?
@@ -825,6 +925,24 @@ impl ModManager {
             .into_iter()
             .map(|m| m.id)
             .collect();
+        for path in marked {
+            let name = path.file_name().and_then(|n| n.to_str());
+            if name.is_some_and(|name| known.contains(name)) {
+                // Only the mark was left to take away.
+                let _ = fs::remove_file(path.join(INSTALLING_MARK));
+                continue;
+            }
+            // Out of the way under a name of ours first: a deletion that is
+            // broken off leaves nothing that looks like a mod.
+            let gone = dir.join(format!(
+                "{STAGING_PREFIX}{}-{}",
+                std::process::id(),
+                name.unwrap_or_default()
+            ));
+            let _ = fs::remove_dir_all(&gone);
+            fs::rename(&path, &gone).map_err(|e| Error::io(&path, e))?;
+            let _ = fs::remove_dir_all(&gone);
+        }
         let mut moved = false;
         for (id, old) in aside {
             let place = mod_folder(dir, &id);
@@ -1033,7 +1151,7 @@ impl ModManager {
         self.mods.iter().find(|m| m.id == id)
     }
 
-    fn position(&self, id: &str) -> Result<usize> {
+    pub(super) fn position(&self, id: &str) -> Result<usize> {
         self.mods
             .iter()
             .position(|m| m.id == id)
@@ -1225,6 +1343,7 @@ impl ModManager {
         for (_, path) in folders_named(&self.dir, STAGING_PREFIX) {
             let _ = fs::remove_dir_all(path);
         }
+        crate::atomic::remove_leftovers(&self.dir, crate::workspace::store::LEFTOVER_AGE);
         let _ = self.purge_removed();
         let staging = self
             .dir
@@ -1338,7 +1457,13 @@ impl ModManager {
         let target = self.dir.join(&id);
         let existing = self.mods.iter().position(|m| m.id == id);
         let replaced_version = existing.map(|i| self.mods[i].manifest.version.clone());
-        let in_place = fs::symlink_metadata(&target).is_ok();
+        let mut in_place = fs::symlink_metadata(&target).is_ok();
+        if in_place && existing.is_none() && same_tree(&target, staging) {
+            // Left by an installation a version without the mark did not
+            // finish: the very mod that is installed now.
+            fs::remove_dir_all(&target).map_err(|e| Error::io(&target, e))?;
+            in_place = false;
+        }
         if in_place && existing.is_none() {
             let _ = fs::remove_dir_all(staging);
             return Err(Error::mod_error(format!(
@@ -1355,12 +1480,20 @@ impl ModManager {
             let _ = fs::remove_dir_all(staging);
             return Err(Error::io(&target, error));
         }
-        if let Err(error) = fs::rename(staging, &target) {
+        let mark = target.join(INSTALLING_MARK);
+        let marked = match in_place {
+            true => Ok(()),
+            false => crate::atomic::write(&staging.join(INSTALLING_MARK), b"doctor_toolkit\n"),
+        };
+        let moved = marked.and_then(|()| {
+            crate::atomic::rename(staging, &target).map_err(|e| Error::io(&target, e))
+        });
+        if let Err(error) = moved {
             if in_place {
                 let _ = fs::rename(&old, &target);
             }
             let _ = fs::remove_dir_all(staging);
-            return Err(Error::io(&target, error));
+            return Err(error);
         }
         let installed = InstalledMod {
             id: id.clone(),
@@ -1389,6 +1522,9 @@ impl ModManager {
         }
         if in_place {
             let _ = fs::remove_dir_all(&old);
+        } else {
+            // One that stays goes with the next change of the mods.
+            let _ = crate::atomic::remove(&mark);
         }
         let index = self.position(&id)?;
         let issues = self.check_mods(game, &[index])?;
@@ -1734,6 +1870,10 @@ impl ModManager {
             let chains = self.chains(|m| m.enabled && m.problem.is_none() && deps.contains(&m.id));
             let mut base = HashMap::new();
             for (key, chain) in chains {
+                let Removals { by: None, rest } = Removals::of(&chain) else {
+                    continue;
+                };
+                let chain = rest;
                 let data = match chain.iter().any(|(_, r)| r.is_delta()) {
                     true => self.fold(originals, key, &chain, Want::Hash)?.result,
                     false => chain.last().map(|(_, r)| r.payload.clone()),
@@ -1776,8 +1916,13 @@ impl ModManager {
         Originals::new(game, created)
     }
 
+    /// The data `blob` of a fold made with [`Want::Data`].
+    pub(super) fn folded_data(&self, blob: &Blob) -> Result<Vec<u8>> {
+        self.folds.data(blob)
+    }
+
     /// The fold of the resource `key` over the entries `chain`.
-    fn fold(
+    pub(super) fn fold(
         &self,
         originals: &mut Originals<'_>,
         key: &ResourceKey,
@@ -1796,9 +1941,9 @@ impl ModManager {
 
     /// For each value the last delta of `chain` set over one its author did
     /// not see ([`Outcome::conflicts`]), the mod that gave the value: the
-    /// nearest mod below whose delta addresses the same element, else the
-    /// mod of the whole resource the fold starts from, else none — the
-    /// value is the game's.
+    /// nearest mod below whose delta addresses the same element (or adds
+    /// the object or variable the element is of), else the mod of the whole
+    /// resource the fold starts from, else none — the value is the game's.
     fn conflict_sources(
         &self,
         chain: &[(usize, &ModResource)],
@@ -1824,6 +1969,7 @@ impl ModManager {
             .map(|note| {
                 let source = set_by
                     .get(&note.target)
+                    .or_else(|| set_by.get(note.target.rsplit_once(", ")?.0))
                     .copied()
                     .or(whole.map(|w| chain[w].0));
                 (format!("{}: {}", note.target, note.reason), source)
@@ -1931,6 +2077,29 @@ impl ModManager {
         let id = |index: &usize| self.mods[*index].id.clone();
         let mut conflicts = Vec::new();
         for (key, chain) in chains.into_iter().filter(|(_, chain)| chain.len() > 1) {
+            let removals = Removals::of(&chain);
+            if removals.rest.len() < chain.len() {
+                let all: Vec<usize> = chain.iter().map(|(index, _)| *index).collect();
+                let (winner, others) = all.split_last().expect("more than one");
+                conflicts.push(Conflict {
+                    key: key.clone(),
+                    same_data: removals.rest.is_empty(),
+                    patch: needs(*winner, others),
+                    mods: all.iter().map(id).collect(),
+                    elements: Vec::new(),
+                    removed_by: chain
+                        .iter()
+                        .filter(|(_, r)| r.removed)
+                        .map(|(index, _)| id(index))
+                        .collect(),
+                    settled_by: None,
+                });
+            }
+            // Of a removed resource the mods below have nothing in the game.
+            if removals.by.is_some() || removals.rest.len() < 2 {
+                continue;
+            }
+            let chain = removals.rest;
             let whole = chain.iter().rposition(|(_, r)| !r.is_delta());
             if let Some(w) = whole.filter(|w| *w > 0) {
                 let below: Vec<usize> = chain[..w].iter().map(|(index, _)| *index).collect();
@@ -1942,6 +2111,8 @@ impl ModManager {
                     patch: needs(chain[w].0, &below),
                     mods: chain[..=w].iter().map(|(index, _)| id(index)).collect(),
                     elements: Vec::new(),
+                    removed_by: Vec::new(),
+                    settled_by: None,
                 });
             }
             let first = whole.map_or(0, |w| w + 1);
@@ -1973,11 +2144,51 @@ impl ModManager {
                         same_data: false,
                         patch: needs(winner, &[other]),
                         elements,
+                        removed_by: Vec::new(),
+                        settled_by: None,
                     });
                 }
             }
         }
+        let chains = self.chains(|m| (m.enabled || !enabled_only) && m.problem.is_none());
+        for conflict in conflicts.iter_mut().filter(|c| !c.patch && !c.same_data) {
+            conflict.settled_by = self.settled_by(conflict, &chains[&conflict.key])?;
+        }
         Ok(conflicts)
+    }
+
+    /// The mod of `chain`, all entries for the resource of `conflict`, that
+    /// settles it ([`Conflict::settled_by`]).
+    fn settled_by(
+        &self,
+        conflict: &Conflict,
+        chain: &[(usize, &ModResource)],
+    ) -> Result<Option<String>> {
+        let last = self.position(conflict.winner())?;
+        for (index, resource) in chain.iter().filter(|(index, _)| *index > last) {
+            let id = &self.mods[*index].id;
+            if !conflict.mods.iter().all(|other| self.depends_on(id, other)) {
+                continue;
+            }
+            let settles = conflict.elements.is_empty() || !resource.is_delta() || {
+                let document = self.mods[*index].store().get(&resource.payload)?;
+                let targets = super::read_delta(resource, &document)?.targets();
+                conflict.elements.iter().all(|element| {
+                    // The element itself, or a part of it (a variable that
+                    // is there: its value).
+                    targets.iter().any(|t| {
+                        let whole = t.rsplit_once(", ").map_or(t.as_str(), |(whole, _)| whole);
+                        [t.as_str(), whole]
+                            .iter()
+                            .any(|t| element.strip_prefix(t).is_some_and(|r| r.starts_with(": ")))
+                    })
+                })
+            };
+            if settles {
+                return Ok(Some(id.clone()));
+            }
+        }
+        Ok(None)
     }
 
     /// Checks every enabled mod against the game.
@@ -2095,7 +2306,10 @@ impl ModManager {
                     // On what the enabled mods below this one give it.
                     let mut chain: Chain<'_> = enabled
                         .get(key)
-                        .map(|chain| chain.iter().filter(|(i, _)| *i < index).copied().collect())
+                        .map(|chain| {
+                            let below = chain.iter().filter(|(i, r)| *i < index && !r.removed);
+                            below.copied().collect()
+                        })
                         .unwrap_or_default();
                     chain.push((index, resource));
                     let fold = self.fold(&mut originals, key, &chain, Want::Hash)?;
@@ -2222,7 +2436,79 @@ impl ModManager {
                 }
             }
         }
+        issues.extend(self.still_named(game, &mut originals, indices)?);
         Ok(issues)
+    }
+
+    /// What resources of the enabled mods and of those at `indices` still
+    /// name what the mods at `indices` remove ([`Problem::StillNamed`]).
+    /// Resources of the game are not looked through here: its author is told
+    /// about those ([`crate::workspace::remove::users`]).
+    fn still_named(
+        &self,
+        game: &GameInstance,
+        originals: &mut Originals<'_>,
+        indices: &[usize],
+    ) -> Result<Vec<CompatIssue>> {
+        let removing = indices.iter().any(|&i| {
+            let m = &self.mods[i];
+            m.problem.is_none() && m.manifest.removed().next().is_some()
+        });
+        if !removing {
+            return Ok(Vec::new());
+        }
+        let checked: HashSet<&str> = indices.iter().map(|&i| &*self.mods[i].id).collect();
+        let plan = self.folded_plan(game, Want::Data, |m| {
+            m.problem.is_none() && (m.enabled || checked.contains(m.id.as_str()))
+        })?;
+        let mut removed = Vec::new();
+        for (key, (_, index)) in plan.changes.iter().filter(|(_, (c, _))| c.removed) {
+            if let Some(data) = originals.data(key)? {
+                removed.push((key, *index, create::names_of(key, &data)));
+            }
+        }
+        let mut users: BTreeMap<&ResourceKey, Vec<String>> = BTreeMap::new();
+        for (user, (change, index)) in plan.changes.iter().filter(|(_, (c, _))| !c.removed) {
+            if removed.is_empty() || !create::has_references(user.type_id) {
+                continue;
+            }
+            let Ok(named) = create::references(user.type_id, &self.planned_data(&plan, user)?)
+            else {
+                continue;
+            };
+            for (key, _, names) in &removed {
+                if !named.iter().any(|t| names.contains(t)) {
+                    continue;
+                }
+                // Another stream may have a copy of its own.
+                let copy = ResourceKey {
+                    stream: user.stream.clone(),
+                    ..(*key).clone()
+                };
+                let has_copy = copy != **key
+                    && !plan.changes.get(&copy).is_some_and(|(c, _)| c.removed)
+                    && originals
+                        .stream(&user.stream)?
+                        .is_some_and(|s| copy.find_in(s.layout()).is_some());
+                if !has_copy {
+                    let list = users.entry(key).or_default();
+                    list.push(format!("{}: {}", self.mods[*index].id, change.key));
+                }
+            }
+        }
+        Ok(removed
+            .into_iter()
+            .filter(|(_, index, _)| indices.contains(index))
+            .filter_map(|(key, index, _)| {
+                Some(CompatIssue {
+                    mod_id: self.mods[index].id.clone(),
+                    subject: Subject::Resource(key.clone()),
+                    problem: Problem::StillNamed {
+                        users: users.remove(key)?,
+                    },
+                })
+            })
+            .collect())
     }
 
     /// Problems of a new stream: `existing` is the stream of the game with its name.
@@ -2460,6 +2746,31 @@ impl ModManager {
         let mut plan = FoldedPlan::default();
         let mut originals = self.originals(game);
         for (key, chain) in self.chains(included) {
+            let removals = Removals::of(&chain);
+            if let Some((index, resource)) = removals.by {
+                // What a mod adds is not there when no mod adds it.
+                if removals.rest.iter().any(|(_, r)| r.is_added()) {
+                    continue;
+                }
+                // The data of the game, of which the write leaves nothing.
+                let original = match removals.rest.iter().find(|(_, r)| !r.is_delta()) {
+                    Some((_, below)) => below.original.clone(),
+                    None => resource.original.clone(),
+                };
+                let change = Change {
+                    key: key.clone(),
+                    payload: original.clone(),
+                    original,
+                    storage: StorageChoice::Keep,
+                    label: self.mods[index].manifest.name.clone(),
+                    added: None,
+                    made_on: None,
+                    removed: true,
+                };
+                plan.changes.insert(key.clone(), (change, index));
+                continue;
+            }
+            let chain = removals.rest;
             let fold = match chain.iter().any(|(_, r)| r.is_delta()) {
                 true => Some(self.fold(&mut originals, key, &chain, want)?),
                 false => None,
@@ -2478,6 +2789,7 @@ impl ModManager {
                             label,
                             added: resource.added.clone(),
                             made_on: None,
+                            removed: false,
                         };
                         if let Some((earlier, _)) = &planned {
                             change.original = earlier.original.clone();
@@ -2505,6 +2817,7 @@ impl ModManager {
                                 label: String::new(),
                                 added: None,
                                 made_on: None,
+                                removed: false,
                             },
                         };
                         let storage = match resource.storage.is_keep() {
@@ -2552,6 +2865,33 @@ impl ModManager {
             true => self.folds.data(&change.payload),
             false => self.mods[*index].store().get(&change.payload),
         }
+    }
+
+    /// The resources mod `id` replaces, adds or removes as the enabled mods
+    /// leave them in `game` (its deltas applied), each with its data (none
+    /// for a removed one): what a
+    /// check of the mod looks at ([`crate::release`]).
+    pub(crate) fn contents_of(
+        &self,
+        game: &GameInstance,
+        id: &str,
+    ) -> Result<Vec<(Change, Vec<u8>)>> {
+        let Some(m) = self.get(id) else {
+            return Err(Error::mod_error(format!("no mod `{id}` is installed")));
+        };
+        let plan = self.folded_plan(game, Want::Data, |m| m.enabled && m.problem.is_none())?;
+        m.manifest
+            .resources
+            .iter()
+            .filter_map(|r| plan.changes.get(&r.key))
+            .map(|(change, _)| {
+                let data = match change.removed {
+                    true => Vec::new(),
+                    false => self.planned_data(&plan, &change.key)?,
+                };
+                Ok((change.clone(), data))
+            })
+            .collect()
     }
 
     /// The files of the archives the enabled mods carry: for each entry, the
@@ -2683,6 +3023,20 @@ impl ModManager {
                 .and_then(|record| record.resources.get(key))
                 .is_some_and(|sha| holds(sha, payload, plan.get(key).map(|(c, _)| &c.payload)))
         };
+        // A removed resource: the stream was written without it, or as a
+        // later mod has it.
+        let removal_written = |r: &ModResource| {
+            let written = self.deployment.recipes.get(&r.key);
+            let gone = written.is_some_and(|recipe| recipe.removed);
+            records
+                .get(r.key.stream.as_str())
+                .and_then(|record| record.resources.get(&r.key))
+                .is_some_and(|sha| {
+                    gone || plan
+                        .get(&r.key)
+                        .is_some_and(|(c, _)| !c.removed && *sha == c.payload.sha256)
+                })
+        };
         let file_written = |key: &FileKey, payload: &Blob| {
             self.deployment.files.values().any(|record| {
                 record.in_flight.is_none()
@@ -2700,10 +3054,10 @@ impl ModManager {
                 // written by its resources, streams and files.
                 let written = m.enabled
                     && m.problem.is_none()
-                    && manifest
-                        .resources
-                        .iter()
-                        .all(|r| resource_written(&r.key, &r.payload))
+                    && manifest.resources.iter().all(|r| match r.removed {
+                        true => removal_written(r),
+                        false => resource_written(&r.key, &r.payload),
+                    })
                     && manifest.streams.iter().all(|s| {
                         records
                             .get(s.name.as_str())
@@ -2766,6 +3120,10 @@ impl ModManager {
                 m.problem.as_deref().unwrap_or_default()
             )));
         }
+        // From here nobody else writes the game files, and a write that did
+        // not finish is undone: what follows is decided on whole files.
+        let _game = GameLock::acquire(game.root())?;
+        self.deployment = Deployment::load(&self.dir.join(APPLIED_FILE))?;
         // The files of the toolkit are looked for now, not as they were when
         // the window was opened.
         self.forget_native_host();
@@ -2816,8 +3174,8 @@ impl ModManager {
                 list_some(&differ)
             )));
         }
-        // The code goes into the game after the data. A mod that is nothing
-        // without it is stopped here, while the game is as it was, when a
+        // The code goes into the game with the data, in one operation. A mod
+        // that is nothing without it is stopped here, with the reason, when a
         // part of the code cannot be read or its place cannot be written.
         let unready: Vec<String> = native::unready(self, self.native_host())?
             .into_iter()
@@ -2842,7 +3200,9 @@ impl ModManager {
             .filter(|i| {
                 matches!(
                     i.problem,
-                    Problem::OperationsSkipped { .. } | Problem::ValuesDiffer { .. }
+                    Problem::OperationsSkipped { .. }
+                        | Problem::ValuesDiffer { .. }
+                        | Problem::StillNamed { .. }
                 )
             })
             .map(CompatIssue::describe)
@@ -2875,7 +3235,16 @@ impl ModManager {
             stores[*index].get(&change.payload)
         };
         let path = self.dir.join(APPLIED_FILE);
-        let mut report = self.deployment.sync_all(
+        // Executable code goes last, and only what the player agreed to.
+        let (mut code, no_code) = match native::idle(self) {
+            true => (None, None),
+            false => match native::CodeWrite::apply(self, self.native_host()) {
+                Ok(code) => (Some(code), None),
+                Err(error) => (None, Some(error)),
+            },
+        };
+        let mut deployment = Deployment::default();
+        let result = deployment.sync_with_companion(
             &path,
             game,
             &names,
@@ -2896,8 +3265,13 @@ impl ModManager {
                 read: &read_file,
                 owner: files::MODS_OWNER,
             }),
+            code.as_mut().map(|code| code as &mut dyn Companion),
             progress,
-        )?;
+        );
+        let mut report = result?;
+        let mut code = code.map(native::CodeWrite::conclude).unwrap_or_default();
+        code.warnings
+            .extend(no_code.map(|error| format!("native code: {error}")));
         report.warnings.extend(told);
         // The folds of mods that are no longer in the game are not kept.
         if let Err(error) = self.folds.settle(results(), &folded.steps) {
@@ -2905,8 +3279,9 @@ impl ModManager {
                 .warnings
                 .push(format!("the folded resources are not tidied: {error}"));
         }
-        // Executable code goes last, and only what the player agreed to.
-        let code = self.sync_native().clone();
+        self.deployment = deployment;
+        self.native_report = code.clone();
+        self.forget_native_host();
         report.written.extend(code.written);
         report
             .warnings
@@ -2943,9 +3318,17 @@ impl ModManager {
         force: bool,
         progress: &mut dyn FnMut(SyncProgress<'_>),
     ) -> Result<ApplyReport> {
-        let names: BTreeSet<String> = self.deployment.streams.keys().cloned().collect();
+        let _game = GameLock::acquire(game.root())?;
         let path = self.dir.join(APPLIED_FILE);
-        let mut report = self.deployment.sync_all(
+        self.deployment = Deployment::load(&path)?;
+        let names: BTreeSet<String> = self.deployment.streams.keys().cloned().collect();
+        // The code the mod manager installed leaves with the data.
+        let (mut code, no_code) = match native::CodeWrite::remove(self) {
+            Ok(code) => (Some(code), None),
+            Err(error) => (None, Some(error)),
+        };
+        let mut deployment = Deployment::default();
+        let mut report = deployment.sync_with_companion(
             &path,
             game,
             &names,
@@ -2958,13 +3341,14 @@ impl ModManager {
                 read: &|change| Err(Error::mod_error(format!("{} is not planned", change.key))),
                 owner: files::MODS_OWNER,
             }),
+            code.as_mut().map(|code| code as &mut dyn Companion),
             progress,
         )?;
-        // The code the mod manager installed leaves with the data.
-        self.native_report = native::remove_all(self).unwrap_or_else(|e| NativeReport {
-            warnings: vec![format!("native code: {e}")],
-            ..NativeReport::default()
-        });
+        let mut code = code.map(native::CodeWrite::conclude).unwrap_or_default();
+        code.warnings
+            .extend(no_code.map(|error| format!("native code: {error}")));
+        self.deployment = deployment;
+        self.native_report = code;
         self.forget_native_host();
         report
             .warnings

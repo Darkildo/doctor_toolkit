@@ -183,25 +183,30 @@ pub fn install(root: &Path, module: &[u8]) -> Result<PathBuf> {
 /// Takes the module away (only the file the toolkit wrote) and records
 /// that the player does not want it. Returns whether a file was removed.
 pub fn uninstall(root: &Path) -> Result<bool> {
-    let removed = match installed(root) {
+    let removed = remove(root)?;
+    set_disabled(root, true)?;
+    Ok(removed)
+}
+
+/// Takes the module away (only the file the toolkit wrote). What the player
+/// said about crash reports stays: a later launch may install it again.
+/// Returns whether a file was removed.
+pub fn remove(root: &Path) -> Result<bool> {
+    match installed(root) {
         Installed::Ours => {
             let target = module_path(root);
             std::fs::remove_file(&target).map_err(|e| Error::io(&target, e))?;
             let _ = std::fs::remove_file(dir(root).join(WRITTEN));
             // `scripts/` goes only when nothing else is in it.
             let _ = std::fs::remove_dir(root.join(SCRIPTS_DIR));
-            true
+            Ok(true)
         }
-        Installed::Foreign => {
-            return Err(Error::InvalidArgument(format!(
-                "{} was not installed by the toolkit; remove it by hand",
-                module_path(root).display()
-            )));
-        }
-        Installed::No => false,
-    };
-    set_disabled(root, true)?;
-    Ok(removed)
+        Installed::Foreign => Err(Error::InvalidArgument(format!(
+            "{} was not installed by the toolkit; remove it by hand",
+            module_path(root).display()
+        ))),
+        Installed::No => Ok(false),
+    }
 }
 
 /// What [`ensure`] did.

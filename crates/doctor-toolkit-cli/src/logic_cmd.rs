@@ -12,8 +12,8 @@ use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::hash::sdbm;
 use doctor_toolkit::resource::logic_import::{self, apply_json};
 use doctor_toolkit::resource::names::{sim_classes, type_tags};
-use doctor_toolkit::resource::simgroup::{Kind, SimGroup, Value};
-use doctor_toolkit::resource::simgroup_edit::{self, Transform, describe};
+use doctor_toolkit::resource::simgroup::{SimGroup, Value};
+use doctor_toolkit::resource::simgroup_edit::{Transform, describe};
 use doctor_toolkit::workspace::Workspace;
 
 use crate::workspace_cmd::{self, EditMode};
@@ -160,22 +160,6 @@ fn parse_hex(text: &str) -> Result<u32> {
         .with_context(|| format!("`{text}` is not a hexadecimal number"))
 }
 
-/// Parses `text` for an attribute of `kind`; an unknown kind follows the
-/// stored scalar value.
-fn parse_value(kind: Option<Kind>, current: Option<&Value>, text: &str) -> Result<Option<Value>> {
-    let kind = kind.or(match current {
-        Some(Value::Int(_)) => Some(Kind::Int),
-        Some(Value::Float(_)) => Some(Kind::Float),
-        Some(Value::Hash(_)) => Some(Kind::Hash),
-        _ => None,
-    });
-    match kind {
-        Some(kind) => Ok(simgroup_edit::parse_value(kind, text)?),
-        None if text.is_empty() => Ok(None),
-        None => bail!("the kind of this attribute is not known; use `logic-import`"),
-    }
-}
-
 /// Sets attributes, the transform or the model of one SimGroup object.
 pub fn simgroup_set(args: &SimGroupSet) -> Result<()> {
     let game = workspace_cmd::staged(
@@ -212,48 +196,14 @@ pub fn simgroup_set(args: &SimGroupSet) -> Result<()> {
         let (target, text) = item
             .split_once('=')
             .with_context(|| format!("`{item}`: CLASS.ATTR=VALUE expected"))?;
-        let (class, attr) = target
-            .split_once('.')
-            .with_context(|| format!("`{target}`: CLASS.ATTR expected"))?;
-        // The packets of the object as they are now: setting an attribute
-        // of a packet shared with other objects gives the object its own.
-        let packets = group.objects[o].packets.clone();
-        let slot = packets
-            .iter()
-            .position(|&p| {
-                let packet = &group.packets[p];
-                packet
-                    .class_name
-                    .is_some_and(|n| n.eq_ignore_ascii_case(class))
-                    || parse_hex(class).is_ok_and(|h| h == packet.class.0)
-            })
-            .with_context(|| format!("object {o} has no packet of class `{class}`"))?;
-        let packet = &group.packets[packets[slot]];
-        let class_hash = packet.class.0;
-        let schema = doctor_toolkit::resource::simgroup::Schema::gf2();
-        let index = match attr.parse::<u16>() {
-            Ok(index) => index,
-            Err(_) => (0..packet.attr_count)
-                .find(|&i| {
-                    schema
-                        .get(class_hash, i)
-                        .and_then(|info| info.name)
-                        .is_some_and(|n| n.eq_ignore_ascii_case(attr))
-                })
-                .with_context(|| format!("class `{class}` has no attribute named `{attr}`"))?,
-        };
-        let current = packet
-            .attrs
-            .iter()
-            .find(|a| a.index == index)
-            .map(|a| a.value.clone());
-        let value = parse_value(group.attr_kind(class_hash, index), current.as_ref(), text)
-            .with_context(|| format!("`{item}`"))?;
-        if group.set_attr(o, slot, index, value.clone())? {
+        if let Some((old, new)) = group
+            .set_attr_text(o, target, text)
+            .with_context(|| format!("`{item}`"))?
+        {
             out!(
                 "{target}: {} -> {}",
-                describe(current.as_ref()),
-                describe(value.as_ref())
+                describe(old.as_ref()),
+                describe(new.as_ref())
             );
             changed += 1;
         }

@@ -536,7 +536,7 @@ impl<'a> FilePlan<'a> {
         root: &Path,
         applied: &Deployment,
         set: &FileSet<'_>,
-        write: &mut GameWrite<'_>,
+        write: &mut GameWrite,
         report: &mut ApplyReport,
     ) -> Result<Vec<PreparedFile>> {
         let mut out = Vec::with_capacity(self.steps.len());

@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt"]
+stages: [72, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Класс `DefaultAerodynamics`
 
@@ -15,7 +15,16 @@ updated: 2026-11-16
 - Хэш класса: `0x6173a1d6` — SDBM имени `DefaultAerodynamics` в нижнем регистре.
 - Объектов этого класса в схеме графа логики нет: это пакет атрибутов базового класса или компонента.
 - Пакет этого класса есть у объектов классов (1): [AICarBehavior](AICarBehavior.md).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Сопротивление воздуха, подъёмная сила и добавка к тяжести.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x00548B56`.
+- Обновление: не разобрано: описаны только чтение и смысл атрибутов
+- Когда срабатывает: Не срабатывает: это данные объекта.
 
 ## Атрибуты
 
@@ -23,11 +32,23 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | float | — | — | — | — | 7 |
-| 1 | float | — | — | — | — | 7 |
-| 2 | float | — | — | — | — | 7 |
-| 3 | float | — | — | — | — | 7 |
-| 4 | vec3 | — | — | — | — | 7 |
+| 0 | float | параметр | `air_density` | — | имя: exe | 7 |
+| 1 | float | параметр | `frontal_area` | — | имя: exe | 7 |
+| 2 | float | параметр | `drag_coefficient` | — | имя: exe | 7 |
+| 3 | float | параметр | `lift_coefficient` | — | имя: exe | 7 |
+| 4 | vec3 | параметр | `extra_gravity` | — | имя: exe | 7 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `air_density` | float | — | Плотность воздуха (кг/м³). Поле airDensity класса hkpVehicleDefaultAerodynamics (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548B56` | exe |
+| 1 | `frontal_area` | float | — | Лобовая площадь (м²). Поле frontalArea класса hkpVehicleDefaultAerodynamics (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548B56` | exe |
+| 2 | `drag_coefficient` | float | — | Коэффициент сопротивления воздуха. Поле dragCoefficient класса hkpVehicleDefaultAerodynamics (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548B56` | exe |
+| 3 | `lift_coefficient` | float | — | Коэффициент подъёмной силы; отрицательный прижимает машину к дороге. Поле liftCoefficient класса hkpVehicleDefaultAerodynamics (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548B56` | exe |
+| 4 | `extra_gravity` | vec3 | — | Добавка к ускорению свободного падения (м/с²). Поле extraGravityws класса hkpVehicleDefaultAerodynamics (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548B56` | exe |
 
 ## Подробнее
 

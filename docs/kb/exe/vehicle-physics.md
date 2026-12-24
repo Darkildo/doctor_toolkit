@@ -1,0 +1,39 @@
+---
+type: exe
+status: partial
+confidence: exe
+editions: ["1.0.789.0"]
+stages: [89]
+sources: ["data/gf2/class_behavior.toml", "docs/analysis/tunables.md §3"]
+tags: [exe, vehicles, physics, havok]
+updated: 2026-12-24
+---
+# Физика машин: кто читает пакеты
+
+Адреса — виртуальные, издание PC 1.0.789.0. Машина игры — готовая машина Havok (`hkpVehicleInstance`): пакеты шаблона [AICarBehavior](../classes/AICarBehavior.md) по одному заполняют её части. Имена полей взяты из описаний классов Havok, которые лежат в самом `godfather2.exe`, поэтому смысл атрибутов — не догадка по числам.
+
+| Адрес | Что это |
+|---|---|
+| `0x00548D86` | [DefaultEngine](../classes/DefaultEngine.md) → `hkpVehicleDefaultEngine` |
+| `0x0054723D` | [DefaultTransmission](../classes/DefaultTransmission.md) → `hkpVehicleDefaultTransmission` |
+| `0x005489D7`, `0x005464CC`, `0x009F3D60` | [DefaultChassis](../classes/DefaultChassis.md): масса → машина `+0x370` → `setMass` тела Havok |
+| `0x00548458` | [DefaultBrake](../classes/DefaultBrake.md) → `hkpVehicleDefaultBrake` |
+| `0x00546ECB` | [DefaultSteering](../classes/DefaultSteering.md) → `hkpVehicleDefaultSteering` (градусы в файле, радианы в памяти) |
+| `0x00546980` | [DefaultSuspension](../classes/DefaultSuspension.md) → `hkpVehicleDefaultSuspension` |
+| `0x00548B56` | [DefaultAerodynamics](../classes/DefaultAerodynamics.md) → `hkpVehicleDefaultAerodynamics` |
+| `0x005477FD` | [DefaultWheels](../classes/DefaultWheels.md) → колёса `hkpVehicleData` |
+| `0x00548FDB` | [AngularVelocityDamper](../classes/AngularVelocityDamper.md) → `hkpVehicleDefaultVelocityDamper` |
+| `0x0054601F` | [WheeledVehicle](../classes/WheeledVehicle.md) 0–10 → `hkpVehicleData`; 11–25 читает `0x005447B0`, не разобрано |
+
+Поля объекта машины: `+0x2E8` тело Havok (`+0x19C` — обратная масса, `+0x160` — центр тяжести), `+0x360` `hkpVehicleInstance`, `+0x368` её данные, `+0x370` масса, `+0x374` двигатель, `+0x37C` коробка передач.
+
+## Что неизвестно
+
+- Атрибуты `WheeledVehicle` 11–25.
+- Имена классов пакетов `0x7F1D424F` (восемь векторов — места колёс и подвески) и `0x55645E11` (имена костей `JO_wheel_FL` и других).
+
+## Подробнее
+
+- [Транспорт и трафик](../systems/vehicles.md)
+- [Опыт: масса, момент и передачи](../experiments/vehicle-physics-drive.md)
+- [Вопрос о пакетах физики](../questions/vehicle-physics-packets.md)

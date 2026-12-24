@@ -42,7 +42,9 @@ pub struct ExportParams {
     /// workspace added), `<stream>#<index>`, or a one-result search query.
     pub resource: String,
     /// Format: texture `png` (default) or `dds`; mesh and metamodel `glb`
-    /// (default), `gltf`, `obj`, `fbx`, `usd`, `usda`; collision (hkx) `obj`
+    /// (default), `gltf`, `obj`, `fbx`, `usd`, `usda` (a metamodel: one file
+    /// with the mesh of every state named for it, `pump@State_destroyed`, as
+    /// `import_model` reads them back; `split` for a file each); collision (hkx) `obj`
     /// (default) or `glb`, with its JSON; interface file (apx) `parts`
     /// (default: its movie `.apt`, constants `.const` and embedded textures
     /// as PNG, or as `dds`); parts database `glb` with `set`
@@ -54,6 +56,9 @@ pub struct ExportParams {
     /// back); `raw` for the data as stored, any type.
     #[serde(default)]
     pub format: Option<String>,
+    /// Metamodel: a file for each mesh instead of one with all of them.
+    #[serde(default)]
+    pub split: Option<bool>,
     /// File name (without extension, relative to the output folder)
     /// [default: `<stream>/<index>_<type>_<id>`].
     #[serde(default)]
@@ -304,6 +309,27 @@ pub fn export(kit: &Toolkit, p: ExportParams) -> ToolResult<Output> {
             let m = model(kit, ws.as_ref(), &src, &src.data, src.key.ids)?;
             notes.push(format!("{}: {} draw record(s)", m.name, m.records.len()));
             files.extend(write_model(kit, &m, &base, format)?);
+        }
+        (TYPE_METAMODEL, f)
+            if f != Some("json") && !p.split.unwrap_or(false) && src.at.is_some() =>
+        {
+            let format = model_format(f)?;
+            let (stream, resource) = src.at.expect("checked above");
+            let mut assets = GameAssets::new(kit.game.clone(), kit.resources());
+            let built = doctor_toolkit::export::metamodel::metamodel_scene(
+                &kit.game,
+                ws.as_ref(),
+                stream,
+                resource,
+                &mut assets,
+            )?;
+            for part in &built.parts {
+                notes.push(part.object.clone());
+            }
+            notes.dedup();
+            notes.extend(built.warnings.iter().cloned());
+            let path = kit.output_path(&format!("{base}.{}", format.extension()))?;
+            files.extend(scene::write_file(&built, &path, Some(format))?);
         }
         (TYPE_METAMODEL, f) if f != Some("json") => {
             let format = model_format(f)?;

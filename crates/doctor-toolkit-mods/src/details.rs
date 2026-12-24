@@ -279,6 +279,10 @@ impl ModsPanel {
         if added > 0 {
             ui.label(trn("mods.adds", added as u64, &[]));
         }
+        let removed = m.manifest.removed().count();
+        if removed > 0 {
+            ui.label(trn("mods.removes", removed as u64, &[]));
+        }
         let deltas = m.manifest.deltas().count();
         if deltas > 0 {
             ui.label(trn("mods.merges", deltas as u64, &[]))
@@ -314,7 +318,9 @@ impl ModsPanel {
             .id_salt(("mod-resources", &id))
             .show(ui, |ui| {
                 for resource in m.manifest.resources.iter().take(500) {
-                    let text = if resource.is_delta() {
+                    let text = if resource.removed {
+                        trf("mods.resource_removed", &[("key", &resource.key)])
+                    } else if resource.is_delta() {
                         trf(
                             "mods.resource_delta",
                             &[
@@ -363,6 +369,8 @@ impl ModsPanel {
             &[("count", &(list.len() + clashes.len()))],
         );
         let mut show_all = self.show_all_conflicts;
+        let idle = self.running.is_none();
+        let mut compare = None;
         egui::CollapsingHeader::new(title)
             .id_salt("mods-conflicts")
             .show(ui, |ui| {
@@ -392,6 +400,25 @@ impl ModsPanel {
                         if conflict.same_data {
                             ui.weak(tr("mods.same_data"));
                         }
+                        if let Some(patch) = &conflict.settled_by {
+                            ui.colored_label(GOOD, trf("mods.settled_by", &[("name", patch)]));
+                        }
+                        if !conflict.removed_by.is_empty() {
+                            ui.weak(trf(
+                                "mods.removed_by",
+                                &[("mods", &conflict.removed_by.join(", "))],
+                            ));
+                        }
+                        // Each mod that loses against the one that wins.
+                        let settled = conflict.settled_by.is_some() || conflict.patch;
+                        let rivals = conflict.mods.iter().filter(|id| *id != conflict.winner());
+                        for id in rivals.filter(|_| !settled && !conflict.same_data) {
+                            let text = trf("mods.compare_with", &[("name", id)]);
+                            let button = ui.add_enabled(idle, egui::Button::new(text).small());
+                            if button.on_hover_text(tr("mods.compare_with_hint")).clicked() {
+                                compare = Some((id.clone(), conflict.winner().to_owned()));
+                            }
+                        }
                         if !conflict.elements.is_empty() {
                             ui.weak(trn(
                                 "mods.conflict_elements",
@@ -416,6 +443,9 @@ impl ModsPanel {
                 }
             });
         self.show_all_conflicts = show_all;
+        if let Some((first, second)) = compare {
+            self.compare_mods(ui.ctx(), &first, &second);
+        }
     }
 
     fn integrity_section(&mut self, ui: &mut egui::Ui) {

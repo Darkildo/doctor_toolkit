@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/research"]
 tags: [index]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Этапы исследований
 
@@ -14,7 +14,7 @@ updated: 2026-11-16
 
 Этапы исследования движка и игры: запланированные (`planned`) и выполненные.
 
-Заметок: 31 (`known` — 14, `partial` — 3, `planned` — 14).
+Заметок: 31 (`known` — 15, `partial` — 4, `planned` — 12).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -34,11 +34,11 @@ updated: 2026-11-16
 | [Этап 82: Команда](stage-82.md) | known | bench | 82 |
 | [Этап 83: Озвучка](stage-83.md) | known | bench | 83 |
 | [Этап 84: Загрузка зон](stage-84.md) | known | bench | 84 |
-| [Этап 85: Экономика](stage-85.md) | planned | guess | 85 |
+| [Этап 85: Экономика](stage-85.md) | known | bench | 85 |
 | [Этап 86: Семьи и война](stage-86.md) | planned | guess | 86 |
 | [Этап 87: Полиция и закон](stage-87.md) | planned | guess | 87 |
 | [Этап 88: ИИ](stage-88.md) | planned | guess | 88 |
-| [Этап 89: Транспорт и трафик](stage-89.md) | planned | guess | 89 |
+| [Этап 89: Транспорт и трафик](stage-89.md) | partial | bench | 89 |
 | [Этап 90: Навыки и улучшения](stage-90.md) | planned | guess | 90 |
 | [Этап 91: Взаимодействия](stage-91.md) | planned | guess | 91 |
 | [Этап 92: Карта менеджеров игры](stage-92.md) | planned | guess | 92 |

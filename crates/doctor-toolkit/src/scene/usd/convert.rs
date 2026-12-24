@@ -32,7 +32,7 @@ use crate::{Error, Result};
 
 /// A valid prim name (`[A-Za-z_][A-Za-z0-9_]*`).
 fn identifier(name: &str) -> String {
-    let mut s: String = name
+    let mut s: String = crate::import::objects::plain_name(name)
         .chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '_' {

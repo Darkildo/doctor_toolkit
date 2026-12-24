@@ -100,6 +100,8 @@ pub fn asset_menu(ui: &mut egui::Ui, in_tab: bool, type_id: u32, out: &mut Vec<A
             );
             for (kind, text) in [
                 (K::Mesh, "doc.collision_mesh"),
+                (K::Simple, "doc.collision_simple"),
+                (K::Parts, "doc.collision_parts"),
                 (K::Hull, "doc.collision_hull"),
                 (K::Box, "doc.collision_box"),
             ] {

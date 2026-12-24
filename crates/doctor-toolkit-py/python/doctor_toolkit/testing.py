@@ -11,8 +11,12 @@
 
 It returns a dict of the resource keys (``texture_header``, ``texture_data``,
 ``strings``, ``simgroup``, ``vfx``, ``text``) and ``model_id``.
+
+``build_level_game(root, content="town")`` writes the miniature games of the
+library's own tests, which have a level: ``town``, ``characters``, ``city`` or
+``dialogues``.
 """
 
-from ._native import build_sample_game
+from ._native import build_level_game, build_sample_game
 
-__all__ = ["build_sample_game"]
+__all__ = ["build_level_game", "build_sample_game"]

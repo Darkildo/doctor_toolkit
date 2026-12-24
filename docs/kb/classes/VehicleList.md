@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Класс `VehicleList`
 
@@ -15,7 +15,16 @@ updated: 2026-11-16
 - Хэш класса: `0xb4fcbb2a` — SDBM имени `VehicleList` в нижнем регистре.
 - Класс объектов; категория в графе логики: `action`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [VehicleList](VehicleList.md) (13).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+До 13 шаблонов машин (AICarBehavior). Модель выбирается случайно, все заполненные ячейки равновероятны (0x0083FA70): повтор шаблона увеличивает его долю.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x0083FE31`.
+- Обновление: не разобрано: описаны только чтение и смысл атрибутов
+- Когда срабатывает: Не срабатывает: это данные объекта.
 
 ## Атрибуты
 
@@ -23,17 +32,39 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | guid | ссылка на объект (GUID) | — | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, смысл: data | 12 |
-| 1 | guid | ссылка на объект (GUID) | — | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, смысл: data | 10 |
-| 2 | guid | ссылка на объект (GUID) | — | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, смысл: data | 10 |
-| 3 | guid | ссылка на объект (GUID) | — | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, смысл: data | 3 |
-| 4 | guid | ссылка на объект (GUID) | — | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, смысл: data | 3 |
-| 5 | guid | ссылка на объект (GUID) | — | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, смысл: data | 3 |
-| 6 | guid | ссылка на объект (GUID) | — | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, смысл: guess | 2 |
-| 7 | guid | ссылка на объект (GUID) | — | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, смысл: guess | 2 |
-| 9 | guid | ссылка на объект (GUID) | — | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, смысл: data | 7 |
-| 11 | guid | ссылка на объект (GUID) | — | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, смысл: guess | 1 |
-| 12 | guid | ссылка на объект (GUID) | — | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, смысл: guess | 2 |
+| 0 | guid | ссылка на объект (GUID) | `car_1` | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, имя: exe, смысл: data | 12 |
+| 1 | guid | ссылка на объект (GUID) | `car_2` | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, имя: exe, смысл: data | 10 |
+| 2 | guid | ссылка на объект (GUID) | `car_3` | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, имя: exe, смысл: data | 10 |
+| 3 | guid | ссылка на объект (GUID) | `car_4` | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, имя: exe, смысл: data | 3 |
+| 4 | guid | ссылка на объект (GUID) | `car_5` | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, имя: exe, смысл: data | 3 |
+| 5 | guid | ссылка на объект (GUID) | `car_6` | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, имя: exe, смысл: data | 3 |
+| 6 | guid | ссылка на объект (GUID) | `car_7` | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, имя: exe, смысл: guess | 2 |
+| 7 | guid | ссылка на объект (GUID) | `car_8` | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, имя: exe, смысл: guess | 2 |
+| 8 | — | параметр | `car_9` | — | имя: exe | — |
+| 9 | guid | ссылка на объект (GUID) | `car_10` | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, имя: exe, смысл: data | 7 |
+| 10 | — | параметр | `car_11` | — | имя: exe | — |
+| 11 | guid | ссылка на объект (GUID) | `car_12` | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 12 | guid | ссылка на объект (GUID) | `car_13` | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, имя: exe, смысл: guess | 2 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `car_1` | guid | — | Шаблон машины. | `0x0083FE31` | exe |
+| 1 | `car_2` | guid | — | Шаблон машины. | `0x0083FE31` | exe |
+| 2 | `car_3` | guid | — | Шаблон машины. | `0x0083FE31` | exe |
+| 3 | `car_4` | guid | — | Шаблон машины. | `0x0083FE31` | exe |
+| 4 | `car_5` | guid | — | Шаблон машины. | `0x0083FE31` | exe |
+| 5 | `car_6` | guid | — | Шаблон машины. | `0x0083FE31` | exe |
+| 6 | `car_7` | guid | — | Шаблон машины. | `0x0083FE31` | exe |
+| 7 | `car_8` | guid | — | Шаблон машины. | `0x0083FE31` | exe |
+| 8 | `car_9` | guid | — | Шаблон машины. | `0x0083FE31` | exe |
+| 9 | `car_10` | guid | — | Шаблон машины. | `0x0083FE31` | exe |
+| 10 | `car_11` | guid | — | Шаблон машины. | `0x0083FE31` | exe |
+| 11 | `car_12` | guid | — | Шаблон машины. | `0x0083FE31` | exe |
+| 12 | `car_13` | guid | — | Шаблон машины. | `0x0083FE31` | exe |
 
 ## Подробнее
 

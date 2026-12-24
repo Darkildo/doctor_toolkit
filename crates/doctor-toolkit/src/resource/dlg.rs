@@ -79,18 +79,39 @@ pub const KIND_ASSIGN: u32 = 0x24;
 pub const LINE_WORDS: usize = 16;
 /// Line payload: speaker, 1 or 2.
 pub const LINE_SPEAKER: usize = 0;
-/// Line payload: index of the line (its runtime slots), twice.
+/// Line payload: index of the line among the lines (its records in the lists
+/// `0x24` and `0x28`), twice.
 pub const LINE_INDEX: usize = 6;
 /// Line payload: hash of the speech event (`chv`).
 pub const LINE_EVENT: usize = 8;
-/// Line payload: animation group played before the line, or [`NONE`].
-pub const LINE_ANIM_LEAD: usize = 9;
+/// Line payload: a record of the state list `0x2C` or [`NONE`]. Every line and
+/// choice has two records there, `2k` and `2k + 1` for the `k`-th of them in
+/// node order; a line names its first one or none (99 of the 931 lines of the
+/// game do), a choice both ([`CHOICE_STATE`]).
+pub const LINE_STATE: usize = 9;
 /// Line payload: animation group of the speaker.
 pub const LINE_ANIM_SPEAKER: usize = 10;
 /// Line payload: animation group of the listener.
 pub const LINE_ANIM_LISTENER: usize = 12;
+/// Choice payload: the two records of the choice in the state list `0x2C`,
+/// each followed by an animation group ([`CHOICE_ANIMS`]).
+pub const CHOICE_STATE: [usize; 2] = [1, 3];
+/// Choice payload: animation groups of the two actors while the game waits.
+pub const CHOICE_ANIMS: [usize; 2] = [2, 4];
 /// Choice payload: first label slot of the five options.
 pub const CHOICE_LABELS: usize = 11;
+/// The option that is not one of the player's: where the conversation goes
+/// when the time to answer is over.
+pub const OPTION_TIMEOUT: usize = 3;
+/// The options the player sees, in the order an author gives them: left,
+/// right, bottom, top.
+pub const PLAYER_OPTIONS: [usize; 4] = [0, 1, 2, 4];
+/// Clip flag: the clip is for the first actor (the player).
+pub const CLIP_PLAYER: u32 = 0x02;
+/// Clip flag: the clip is for the second actor (the NPC).
+pub const CLIP_NPC: u32 = 0x04;
+/// Clip flag of the clips for who listens or waits (394 of the clips of the game).
+pub const CLIP_LISTEN: u32 = 0x20;
 
 /// Name of a node kind.
 pub fn kind_name(kind: u32) -> String {
@@ -160,6 +181,15 @@ pub struct Dialogue {
 
 fn rel(base: usize, offset: u32) -> usize {
     base.wrapping_add(offset as i32 as isize as usize)
+}
+
+/// A branch is written as the distance from its node, and 0 says it leads
+/// nowhere: a node that led to itself would be read as one that does not.
+fn to_itself(node: usize) -> Error {
+    Error::InvalidArgument(format!(
+        "node {node} cannot lead to itself: the game's files have no such link; \
+         lead it to a node before it"
+    ))
 }
 
 impl Dialogue {
@@ -481,6 +511,9 @@ impl Dialogue {
                     "node {i} links to a node that does not exist"
                 )));
             }
+            if node.children.contains(&Some(i)) {
+                return Err(to_itself(i));
+            }
             if node.kind == KIND_LINE && node.payload.as_ref().is_none_or(|p| p.len() < LINE_WORDS)
             {
                 return Err(Error::InvalidArgument(format!(
@@ -517,14 +550,11 @@ impl Dialogue {
         Ok(())
     }
 
-    /// What the file can hold and the game has no use for (or no answer to):
-    /// lines whose speaker or listener has an animation group the dialogue
-    /// does not have, and loops the player cannot leave. The group before the
-    /// line ([`LINE_ANIM_LEAD`]) is not checked: dialogues of the game name
-    /// groups past their last one there.
-    pub fn problems(&self) -> Vec<String> {
-        let mut out = Vec::new();
+    /// Lines whose speaker or listener has an animation group the dialogue
+    /// does not have: `(node, group, whose, number of groups)`.
+    pub fn missing_groups(&self) -> Vec<(usize, u32, &'static str, u32)> {
         let groups = self.groups.len() as u32;
+        let mut out = Vec::new();
         for (i, node) in self.nodes.iter().enumerate() {
             if node.kind != KIND_LINE {
                 continue;
@@ -533,28 +563,17 @@ impl Dialogue {
                 (LINE_ANIM_SPEAKER, "speaker"),
                 (LINE_ANIM_LISTENER, "listener"),
             ] {
-                if let Some(g) = node.word(at)
-                    && g != NONE
-                    && g >= groups
-                {
-                    out.push(format!(
-                        "line node {i}: the {what} animation group is {g}, the dialogue has {groups}"
-                    ));
+                if let Some(g) = node.word(at).filter(|&g| g != NONE && g >= groups) {
+                    out.push((i, g, what, groups));
                 }
             }
-        }
-        for node in self.endless() {
-            out.push(format!(
-                "node {node} leads back to itself with no choice, condition or end on the way: \
-                 the conversation never ends"
-            ));
         }
         out
     }
 
     /// The first node of every loop that has only one way through: a chain
     /// of nodes with a single branch that comes back to itself.
-    fn endless(&self) -> Vec<usize> {
+    pub fn endless(&self) -> Vec<usize> {
         let next = |i: usize| -> Option<usize> {
             let node = self.nodes.get(i)?;
             if node.kind == KIND_CHOICE {
@@ -617,24 +636,9 @@ impl Dialogue {
         if option >= CHOICE_SLOTS {
             return Err(Error::InvalidArgument(format!("no option {option}")));
         }
-        let payload = self.nodes[node]
-            .payload
-            .as_mut()
-            .expect("checked by choice_ordinal");
-        let word = &mut payload[CHOICE_LABELS + option];
-        let slot = if *word == NONE {
-            (CHOICE_SLOTS * ordinal + option) as u32
-        } else {
-            *word
-        };
-        if name.is_empty() {
-            *word = NONE;
-        } else {
-            *word = slot;
-        }
-        if let Some(label) = self.labels.get_mut(slot as usize) {
-            *label = name.to_owned();
-        }
+        let mut options = self.take_options();
+        options[ordinal][option] = name.to_owned();
+        self.put_options(options);
         Ok(())
     }
 
@@ -653,6 +657,7 @@ impl Dialogue {
         let len = choice.children.len().max(a.max(b) + 1);
         choice.children.resize(len, None);
         choice.children.swap(a, b);
+        self.renumber();
         Ok(())
     }
 
@@ -660,6 +665,9 @@ impl Dialogue {
     pub fn set_child(&mut self, node: usize, slot: usize, target: Option<usize>) -> Result<()> {
         if target.is_some_and(|t| t >= self.nodes.len()) {
             return Err(Error::InvalidArgument("no such target node".into()));
+        }
+        if target == Some(node) {
+            return Err(to_itself(node));
         }
         let n = self
             .nodes
@@ -671,6 +679,67 @@ impl Dialogue {
             .ok_or_else(|| Error::InvalidArgument(format!("node {node} has no branch {slot}")))?;
         *child = target;
         Ok(())
+    }
+
+    /// Puts `new` into the tree: before the end node when that is the last
+    /// one, as in every dialogue of the game, else at the end. Targets in
+    /// `new` are numbers of the tree as it is before the call. Returns the
+    /// number of the new node; nodes from it on moved up by one.
+    pub fn insert_node(&mut self, new: Node) -> Result<usize> {
+        let at = match self.nodes.last() {
+            Some(last) if last.kind == KIND_END => self.nodes.len() - 1,
+            _ => self.nodes.len(),
+        };
+        self.insert_at(at, new)
+    }
+
+    /// Makes `new` the first node of the conversation: its first branch goes
+    /// to the node that was the first. Every number goes up by one.
+    pub fn insert_first(&mut self, mut new: Node) -> Result<()> {
+        if let Some(first) = new.children.first_mut() {
+            *first = (!self.nodes.is_empty()).then_some(0);
+        }
+        self.insert_at(0, new).map(drop)
+    }
+
+    fn insert_at(&mut self, at: usize, mut new: Node) -> Result<usize> {
+        if new
+            .children
+            .iter()
+            .flatten()
+            .any(|&c| c >= self.nodes.len())
+        {
+            return Err(Error::InvalidArgument("no such target node".into()));
+        }
+        if payload_words(new.kind) != new.payload.as_ref().map(Vec::len) {
+            return Err(Error::InvalidArgument(format!(
+                "a node of kind {} has {} payload words",
+                kind_name(new.kind),
+                payload_words(new.kind).unwrap_or(0)
+            )));
+        }
+        let mut options = self.take_options();
+        if new.kind == KIND_CHOICE {
+            let before = self.nodes[..at]
+                .iter()
+                .filter(|n| n.kind == KIND_CHOICE)
+                .count();
+            options.insert(before, Default::default());
+        }
+        for c in self
+            .nodes
+            .iter_mut()
+            .chain(std::iter::once(&mut new))
+            .flat_map(|n| n.children.iter_mut().flatten())
+        {
+            if *c >= at {
+                *c += 1;
+            }
+        }
+        self.nodes.insert(at, new);
+        self.put_options(options);
+        self.renumber();
+        Ok(at)
     }
 
     /// Inserts a new line on branch `slot` of `node`: the new line goes to
@@ -690,36 +759,57 @@ impl Dialogue {
             .and_then(|t| t.payload.clone())
             .ok_or_else(|| Error::InvalidArgument(format!("node {template} is not a line")))?;
         payload[LINE_EVENT] = event;
+        self.insert_on_branch(
+            node,
+            slot,
+            Node {
+                kind: KIND_LINE,
+                children: vec![None],
+                payload: Some(payload),
+            },
+        )
+    }
+
+    /// Inserts `new` on branch `slot` of `node`: its first branch goes to
+    /// where the branch went. Returns the new node.
+    pub fn insert_on_branch(&mut self, node: usize, slot: usize, mut new: Node) -> Result<usize> {
         let next = *self
             .nodes
             .get(node)
             .and_then(|n| n.children.get(slot))
             .ok_or_else(|| Error::InvalidArgument(format!("node {node} has no branch {slot}")))?;
-        let new = self.nodes.len();
-        self.nodes.push(Node {
-            kind: KIND_LINE,
-            children: vec![next],
-            payload: Some(payload),
-        });
-        self.nodes[node].children[slot] = Some(new);
-        self.renumber_lines();
-        Ok(new)
+        if let Some(first) = new.children.first_mut() {
+            *first = next;
+        }
+        let at = self.insert_node(new)?;
+        let node = if node >= at { node + 1 } else { node };
+        self.nodes[node].children[slot] = Some(at);
+        Ok(at)
     }
 
-    /// Removes a line, a condition or an assignment; branches that led to it
-    /// lead to its first branch. Node numbers above it move down by one.
+    /// Removes a node other than the first and the end; branches that led to
+    /// it lead to its first branch that goes anywhere else. Node numbers
+    /// above it move down by one.
     pub fn remove_node(&mut self, node: usize) -> Result<()> {
         let removed = self
             .nodes
             .get(node)
             .ok_or_else(|| Error::InvalidArgument(format!("no node {node}")))?;
-        if node == 0 || matches!(removed.kind, KIND_CHOICE | KIND_END) {
+        if node == 0 || removed.kind == KIND_END {
             return Err(Error::InvalidArgument(
-                "the start node, choices and the end node cannot be removed".into(),
+                "the start node and the end node cannot be removed".into(),
             ));
         }
-        let next = removed.children.first().copied().flatten();
-        let next = next.filter(|&t| t != node);
+        let next = removed
+            .children
+            .iter()
+            .flatten()
+            .copied()
+            .find(|&t| t != node);
+        let mut options = self.take_options();
+        if let Some(k) = self.choice_ordinal(node) {
+            options.remove(k);
+        }
         self.nodes.remove(node);
         let fix = |t: usize| if t > node { t - 1 } else { t };
         for n in &mut self.nodes {
@@ -731,23 +821,78 @@ impl Dialogue {
                 };
             }
         }
-        self.renumber_lines();
+        self.put_options(options);
+        self.renumber();
         Ok(())
     }
 
-    /// Gives the lines their index in node order (the game's files do).
-    pub fn renumber_lines(&mut self) {
-        let mut k = 0u32;
-        for n in &mut self.nodes {
-            if n.kind == KIND_LINE
-                && let Some(p) = n.payload.as_mut()
-                && p.len() > LINE_INDEX + 1
-            {
-                p[LINE_INDEX] = k;
-                p[LINE_INDEX + 1] = k;
-                k += 1;
+    /// The labels of the options of every choice, in node order.
+    fn take_options(&self) -> Vec<[String; CHOICE_SLOTS]> {
+        (0..self.nodes.len())
+            .filter(|&i| self.nodes[i].kind == KIND_CHOICE)
+            .map(|i| std::array::from_fn(|o| self.option_label(i, o).unwrap_or("").to_owned()))
+            .collect()
+    }
+
+    /// Lays the labels of [`Self::take_options`] out as the game's files
+    /// do: slots `5k..5k + 5` for the `k`-th choice, no slot without a label.
+    fn put_options(&mut self, options: Vec<[String; CHOICE_SLOTS]>) {
+        let choices = self.nodes.iter_mut().filter(|n| n.kind == KIND_CHOICE);
+        for (k, (node, labels)) in choices.zip(&options).enumerate() {
+            let Some(payload) = node.payload.as_mut() else {
+                continue;
+            };
+            for (o, label) in labels.iter().enumerate() {
+                if let Some(word) = payload.get_mut(CHOICE_LABELS + o) {
+                    *word = if label.is_empty() {
+                        NONE
+                    } else {
+                        (CHOICE_SLOTS * k + o) as u32
+                    };
+                }
             }
         }
+        self.labels = options.into_iter().flatten().collect();
+    }
+
+    /// Gives lines and choices the numbers that follow from the order of the
+    /// nodes: the index of a line, the state records of lines and choices,
+    /// the label slots. In a dialogue of the game this changes nothing; after
+    /// nodes were added or removed other numbers would name the records of
+    /// another node, or none.
+    pub fn renumber(&mut self) {
+        let options = self.take_options();
+        self.put_options(options);
+        let (mut line, mut spoken) = (0u32, 0u32);
+        for n in &mut self.nodes {
+            let Some(p) = n.payload.as_mut() else {
+                continue;
+            };
+            match n.kind {
+                KIND_LINE if p.len() >= LINE_WORDS => {
+                    p[LINE_INDEX] = line;
+                    p[LINE_INDEX + 1] = line;
+                    if p[LINE_STATE] != NONE {
+                        p[LINE_STATE] = 2 * spoken;
+                    }
+                    line += 1;
+                    spoken += 1;
+                }
+                KIND_CHOICE if p.len() > CHOICE_STATE[1] => {
+                    p[CHOICE_STATE[0]] = 2 * spoken;
+                    p[CHOICE_STATE[1]] = 2 * spoken + 1;
+                    spoken += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Whether the numbers of [`Self::renumber`] are as it would set them.
+    pub fn is_numbered(&self) -> bool {
+        let mut other = self.clone();
+        other.renumber();
+        other == *self
     }
 
     /// Nodes that lead to `node`: `(parent, branch)`.
@@ -861,7 +1006,7 @@ pub fn summary(d: &Dialogue, i: usize) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A dialogue like the smallest of the game: test, flag, assign, two
@@ -937,7 +1082,7 @@ mod tests {
         }
     }
 
-    fn with_choice() -> Dialogue {
+    pub(crate) fn with_choice() -> Dialogue {
         let mut d = sample();
         let mut p = vec![0x4416_0000, 4, 4, 5, 5, 0x40041, 0, 0, 0x1080, 8, 8];
         p.extend([0, 1, NONE, NONE, NONE]);
@@ -976,23 +1121,6 @@ mod tests {
         assert!(Dialogue::parse(&bytes).is_err());
     }
 
-    /// A04-11.
-    #[test]
-    fn missing_groups_and_endless_loops_are_problems() {
-        assert_eq!(with_choice().problems(), Vec::<String>::new());
-        let mut d = sample();
-        d.nodes[3].payload.as_mut().unwrap()[LINE_ANIM_SPEAKER] = 999;
-        d.nodes[3].children[0] = Some(3);
-        let found = d.problems();
-        assert_eq!(found.len(), 2, "{found:?}");
-        assert!(found[0].contains("animation group is 999"), "{found:?}");
-        assert!(found[1].contains("node 3 leads back"), "{found:?}");
-        // A loop through a choice has a way out.
-        let mut d = with_choice();
-        d.nodes[3].children[0] = Some(6);
-        assert_eq!(d.problems(), Vec::<String>::new());
-    }
-
     #[test]
     fn edits_choices() {
         let mut d = with_choice();
@@ -1014,9 +1142,12 @@ mod tests {
     fn inserts_and_removes_lines() {
         let mut d = sample();
         let new = d.insert_line(1, 0, 3, 0x1234).unwrap();
-        assert_eq!(new, 6);
-        assert_eq!(d.nodes[1].children[0], Some(6));
-        assert_eq!(d.nodes[6].children[0], Some(2));
+        // Before the end node, which stays the last one.
+        assert_eq!(new, 5);
+        assert_eq!(d.nodes[6].kind, KIND_END);
+        assert_eq!(d.nodes[1].children[0], Some(5));
+        assert_eq!(d.nodes[5].children[0], Some(2));
+        assert_eq!(d.nodes[4].children[0], Some(6));
         let indices: Vec<u32> = d
             .nodes
             .iter()
@@ -1026,13 +1157,45 @@ mod tests {
         assert_eq!(indices, [0, 1, 2]);
         let back = Dialogue::parse(&d.to_bytes().unwrap()).unwrap();
         assert_eq!(back, d);
-        d.remove_node(6).unwrap();
+        d.remove_node(5).unwrap();
         assert_eq!(d, sample());
         assert!(d.remove_node(5).is_err());
         assert!(d.remove_node(0).is_err());
         d.remove_node(3).unwrap();
         assert_eq!(d.nodes[2].children[0], Some(4));
         assert_eq!(d.parents(4).len(), 2);
+    }
+
+    /// The records of a line or choice follow from its place: after an edit
+    /// no node may name those of another.
+    #[test]
+    fn nodes_are_numbered_by_their_place() {
+        let mut d = with_choice();
+        assert!(d.is_numbered());
+        d.nodes[6].payload.as_mut().unwrap()[CHOICE_STATE[0]] = 9;
+        assert!(!d.is_numbered());
+        d.renumber();
+        assert!(d.is_numbered());
+        assert_eq!(d.nodes[6].word(CHOICE_STATE[0]), Some(4));
+        assert_eq!(d.nodes[6].word(CHOICE_STATE[1]), Some(5));
+        // A line in front of the choice moves its records by two.
+        let mut second = d.nodes[6].clone();
+        second.children = vec![Some(5); CHOICE_SLOTS];
+        d.nodes[4].payload.as_mut().unwrap()[LINE_STATE] = 2;
+        d.remove_node(3).unwrap();
+        assert_eq!(d.nodes[5].word(CHOICE_STATE[0]), Some(2));
+        assert_eq!(d.nodes[3].word(LINE_STATE), Some(0));
+        // A second choice gets label slots of its own, the first keeps its.
+        let at = d.insert_node(second).unwrap();
+        d.set_option_label(at, 1, "doctor_two").unwrap();
+        assert_eq!(d.labels.len(), 2 * CHOICE_SLOTS);
+        assert_eq!(d.option_label(5, 0), Some("hud_csa_f2f_choicea"));
+        assert_eq!(d.option_label(at, 1), Some("doctor_two"));
+        assert_eq!(d.nodes[at].word(CHOICE_LABELS + 1), Some(6));
+        d.remove_node(5).unwrap();
+        assert_eq!(d.option_label(at - 1, 1), Some("doctor_two"));
+        assert_eq!(d.nodes[at - 1].word(CHOICE_LABELS + 1), Some(1));
+        assert_eq!(Dialogue::parse(&d.to_bytes().unwrap()).unwrap(), d);
     }
 
     #[test]

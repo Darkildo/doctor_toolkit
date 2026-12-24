@@ -175,3 +175,34 @@ def test_a_script_does_not_write_over_an_edit_made_meanwhile(sample):
     ws.reload()
     ws.set_data(keys["vfx"], b"second")
     assert len(game.workspace()) == 2
+
+
+def test_base_and_release_check_of_a_project(sample, tmp_path):
+    game, keys, _ = sample
+    project = dt.Project.create(game, tmp_path / "mod", name="On a base", streams=["gf2/level"])
+    assert project.base is None and project.check_base() == []
+    with pytest.raises(dt.InvalidArgumentError, match="record_base"):
+        project.bring_base()
+
+    # The mod the project is made on.
+    ws = game.workspace(tmp_path / "ws")
+    ws.edit_strings(keys["text"], {1: "Yeah"})
+    ws.build_mod(tmp_path / "under.zip", "Under", version="1.1")
+    mods = game.mods()
+    mods.install(tmp_path / "under.zip")
+    assert project.record_base() == ["under"], "installed, not written into the game"
+    mods.apply()
+    assert project.record_base() == []
+    assert [m["id"] for m in project.base["mod"]] == ["under"]
+    assert project.check_base() == []
+
+    mods = game.mods()
+    mods.unapply()
+    mods.enable("under", False)
+    (difference,) = project.check_base()
+    assert "under" in difference.lower()
+    brought = project.bring_base()
+    assert brought["written"] and project.check_base() == []
+
+    report = project.release_check(trial=False)
+    assert report["issues"], "nothing is edited yet"

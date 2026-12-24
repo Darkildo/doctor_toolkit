@@ -5,9 +5,9 @@ use std::path::PathBuf;
 use anyhow::{Context as _, Result};
 use clap::Args;
 
-use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::logic_graph::run::{self, ManualReaction, RunSpec, What};
-use doctor_toolkit::workspace::Workspace;
+
+use crate::workspace_cmd::ReadMode;
 
 #[derive(Args)]
 pub struct RunArgs {
@@ -59,21 +59,12 @@ pub struct RunArgs {
     /// List the objects of the run and their models, then stop
     #[arg(long)]
     pub actors: bool,
-    /// Read the game files only, without the edits of the workspace
-    #[arg(long)]
-    pub original: bool,
+    #[command(flatten)]
+    pub read: ReadMode,
 }
 
 pub fn run(args: &RunArgs) -> Result<()> {
-    let mut game = GameInstance::open(&args.game_dir)?;
-    if !args.original {
-        game = crate::workspace_cmd::staged(game, None);
-    }
-    let (index, _) = game.build_index(|_| {});
-    let dir = Workspace::default_dir(game.root());
-    let ws = (!args.original && Workspace::exists(&dir))
-        .then(|| Workspace::open(&dir))
-        .transpose()?;
+    let (game, index, ws) = args.read.open_index(&args.game_dir)?;
     let reactions: Vec<ManualReaction> = match &args.reactions {
         Some(path) => {
             let text = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;

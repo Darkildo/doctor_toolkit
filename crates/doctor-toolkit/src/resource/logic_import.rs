@@ -22,7 +22,7 @@ use crate::resource::metamodel::{MetaModel, PropValue};
 use crate::resource::metamodel_edit;
 use crate::resource::partsdb::PartsDb;
 use crate::resource::simgroup::{Guid, Hash32, SimGroup, Value};
-use crate::resource::variabledictionary::{Variable, VariableDictionary};
+use crate::resource::variabledictionary::VariableDictionary;
 use crate::{Error, Result};
 
 /// The result of [`apply_json`].
@@ -748,33 +748,16 @@ fn variables(data: &[u8], doc: &Json) -> Result<Imported> {
     for (k, item) in items.iter().enumerate().skip(known) {
         let at = format!("variables[{k}]");
         let name = field(item, "name", &at)?.as_str().unwrap_or_default();
-        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_graphic()) {
-            return Err(bad(format!(
-                "{at}: a new variable needs a name of visible ASCII characters"
-            )));
-        }
         let hash = hex_u32(field(item, "hash", &at)?, &at)?;
-        if dict
-            .variables
-            .iter()
-            .any(|v| v.hash.0 == hash || v.name.eq_ignore_ascii_case(name))
-        {
-            return Err(bad(format!(
-                "{at}: the dictionary already has a variable `{name}` or the hash {hash:08x}"
-            )));
-        }
         let kind = int(field(item, "kind", &at)?, &at)? as u32;
         let value = int(field(item, "value", &at)?, &at)? as u32;
+        dict.insert(name, hash, kind, value).map_err(|e| match e {
+            Error::InvalidArgument(text) => bad(format!("{at}: {text}")),
+            other => other,
+        })?;
         changes.push(format!(
             "new variable {name} ({hash:08x}): kind {kind}, value {value}"
         ));
-        dict.variables.push(Variable {
-            name: name.to_string(),
-            hash: Hash32(hash),
-            kind,
-            value,
-            name_offset: 0,
-        });
     }
     // The entries of the resource are sorted by hash.
     dict.variables.sort_by_key(|v| v.hash.0);
@@ -794,6 +777,7 @@ fn variables(data: &[u8], doc: &Json) -> Result<Imported> {
 mod tests {
     use super::*;
     use crate::resource::logic::to_json;
+    use crate::resource::variabledictionary::Variable;
 
     #[test]
     fn unchanged_documents_change_nothing() {

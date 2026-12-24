@@ -4,9 +4,9 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Класс `NPC`
 
@@ -42,12 +42,12 @@ updated: 2026-11-16
 | 18 | hash | — | — | — | — | 3425 |
 | 19 | guid | ссылка на объект (GUID) | — | [`Ref<Item>`](Item.md) | роль: data, смысл: data | 2082 |
 | 20 | float | — | — | — | — | 2168 |
-| 21 | int | — | — | — | — | 3430 |
-| 22 | int | — | — | — | — | 3430 |
+| 21 | int | — | — | `Money` | смысл: exe | 3430 |
+| 22 | int | — | — | `Money` | смысл: exe | 3430 |
 | 23 | guid | ссылка на объект (GUID) | — | [`Ref<Item>`](Item.md) | роль: data, смысл: data | 2094 |
 | 24 | float | — | — | — | — | 2082 |
-| 25 | int | — | — | `Money` | смысл: guess | 3430 |
-| 26 | int | — | — | `Money` | смысл: guess | 3430 |
+| 25 | int | — | — | — | — | 3430 |
+| 26 | int | — | — | — | — | 3430 |
 | 29 | string | выход (сообщение, которое объект шлёт) | — | `MsgOut` | роль: exe | 135 |
 | 30 | string | выход (сообщение, которое объект шлёт) | — | `MsgOut` | роль: exe | 128 |
 | 31 | string | выход (сообщение, которое объект шлёт) | — | `MsgOut` | роль: exe | 214 |
@@ -72,6 +72,31 @@ updated: 2026-11-16
 | 57 | float | — | — | — | — | 3430 |
 | 58 | int | — | — | — | — | 3430 |
 
+## Параметры игры
+
+Атрибуты этого класса в списке параметров мастера «Изменить параметры игры» (`data/gf2/tunables.toml`):
+
+| Параметр | Атрибут | Вид | Подпись |
+|---|---:|---|---|
+| `economy.npc_cash.carmine.min` | 21 | int | Cash on Carmine Rosato's soldiers: least |
+| `economy.npc_cash.carmine.max` | 22 | int | Cash on Carmine Rosato's soldiers: most |
+| `economy.npc_cash.carmine.chance` | 20 | float | Cash on Carmine Rosato's soldiers: chance |
+| `economy.npc_cash.tony.min` | 21 | int | Cash on Tony Rosato's soldiers: least |
+| `economy.npc_cash.tony.max` | 22 | int | Cash on Tony Rosato's soldiers: most |
+| `economy.npc_cash.tony.chance` | 20 | float | Cash on Tony Rosato's soldiers: chance |
+| `economy.npc_cash.granados.min` | 21 | int | Cash on Granados soldiers: least |
+| `economy.npc_cash.granados.max` | 22 | int | Cash on Granados soldiers: most |
+| `economy.npc_cash.granados.chance` | 20 | float | Cash on Granados soldiers: chance |
+| `economy.npc_cash.mangano.min` | 21 | int | Cash on Mangano soldiers: least |
+| `economy.npc_cash.mangano.max` | 22 | int | Cash on Mangano soldiers: most |
+| `economy.npc_cash.mangano.chance` | 20 | float | Cash on Mangano soldiers: chance |
+| `economy.npc_cash.almeida.min` | 21 | int | Cash on Almeida soldiers: least |
+| `economy.npc_cash.almeida.max` | 22 | int | Cash on Almeida soldiers: most |
+| `economy.npc_cash.almeida.chance` | 20 | float | Cash on Almeida soldiers: chance |
+| `economy.npc_cash.police.min` | 21 | int | Cash on police officers: least |
+| `economy.npc_cash.police.max` | 22 | int | Cash on police officers: most |
+| `economy.npc_cash.police.chance` | 20 | float | Cash on police officers: chance |
+
 ## Подробнее
 
 - [Список классов](index.md)
@@ -81,5 +106,6 @@ updated: 2026-11-16
 <!-- kb:manual:begin -->
 ## Заметки
 
-_Пока пусто._
+- 19–22 — деньги с убитого: предмет, вероятность, наименьшая и наибольшая сумма; 23–26 — то же для аптечки, 25 и 26 — здоровье, а не деньги (код `0x00735980`, `0x00733740`; [вопрос](../questions/npc-money-drop.md)).
+- 8 — хэш величины [`score`](../resources/score.md) с ценой взятки (`0x0072F370`); у 1 517 шаблонов — `POLICE_BRIBE_AMOUNT_COST`.
 <!-- kb:manual:end -->

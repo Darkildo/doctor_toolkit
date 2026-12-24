@@ -4,6 +4,8 @@
 //! level with a world grid and a zone that places a prop with collision
 //! ([`write_town`]).
 
+pub mod dialogue;
+
 use std::fs;
 use std::path::Path;
 
@@ -465,6 +467,46 @@ pub fn write_languages(root: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Name and hash of the variable [`write_variables`] puts into the game.
+pub const VARIABLE: (&str, u32) = ("bridge_open", 0x0200_0000);
+
+/// Adds a variable dictionary with [`VARIABLE`] and `yard_timer` to the end
+/// of [`LEVEL`] of the miniature game of [`write_game`].
+pub fn write_variables(root: &Path) -> Result<()> {
+    use crate::resource::variabledictionary::{VERSION, Variable, VariableDictionary};
+    let variable = |name: &str, hash, kind, value| Variable {
+        name: name.to_owned(),
+        hash: crate::resource::simgroup::Hash32(hash),
+        kind,
+        value,
+        name_offset: 0,
+    };
+    let data = VariableDictionary {
+        version: VERSION,
+        variables: vec![
+            variable("yard_timer", 0x0100_0000, 0, 0),
+            variable(VARIABLE.0, VARIABLE.1, 1, 1),
+        ],
+    }
+    .encode();
+    let path = root.join(format!("{LEVEL}.str"));
+    let old = fs::read(&path).map_err(|e| Error::io(&path, e))?;
+    let layout = StreamLayout::parse(&old)?;
+    let new = crate::container::ustream::rebuild_with(
+        &old,
+        &layout,
+        &[],
+        &[crate::container::ustream::Insertion {
+            before: layout.resources.len(),
+            header: header(b"variabledictionary", [0; 4]),
+            data: &data,
+            storage: Storage::Raw,
+        }],
+    )?;
+    fs::write(&path, new).map_err(|e| Error::io(&path, e))?;
+    rewrite_toc(root)
+}
+
 /// Stream with a navigation graph, added by [`write_extra_streams`].
 pub const NAV: &str = "gf2/nav";
 
@@ -789,7 +831,16 @@ pub fn write_sound(root: &Path) -> Result<()> {
 /// game written so far.
 pub(crate) fn rewrite_toc(root: &Path) -> Result<()> {
     let mut streams = Vec::new();
-    for rel in [LEVEL, TEXT, NAV, GLOBALS, CUTSCENE, SOUND, "gf2/import"] {
+    for rel in [
+        LEVEL,
+        TEXT,
+        NAV,
+        GLOBALS,
+        CUTSCENE,
+        SOUND,
+        CITY,
+        "gf2/import",
+    ] {
         let path = root.join(format!("{rel}.str"));
         if let Ok(data) = fs::read(&path) {
             streams.push((rel, StreamLayout::parse(&data)?.total_data_size()));
@@ -803,7 +854,8 @@ pub(crate) fn rewrite_toc(root: &Path) -> Result<()> {
 /// Adds to [`GLOBALS`] (after [`write_extra_streams`]) the SimGroup the
 /// curated game parameters name (`gf2/globals_global:simgroup:00000000`)
 /// with the four pistols of `weapons.pistol.damage` as `Gun` objects:
-/// damage 25, 26, 27 and 28 (attribute 6), clip size 8 (attribute 7).
+/// damage 25, 26, 27 and 28 (attribute 6), clip size 8 (attribute 7); and
+/// the resources of the incomes and prices: `push_economy`.
 pub fn write_tunable_globals(root: &Path) -> Result<()> {
     use crate::resource::simgroup::{Guid, SimGroup, Value};
     let path = root.join(format!("{GLOBALS}.str"));
@@ -832,6 +884,285 @@ pub fn write_tunable_globals(root: &Path) -> Result<()> {
     }
     stream.push_resource(
         &header(b"simgroup", [0; 4]),
+        &group.encode(),
+        Storage::RefPack,
+    )?;
+    push_economy(&mut stream)?;
+    fs::write(&path, stream.finish()).map_err(|e| Error::io(&path, e))?;
+    rewrite_toc(root)
+}
+
+/// Number of the racket of the miniature strategy table ([`push_economy`]).
+pub const RACKET: i32 = 115;
+/// Number of its business outside of the crime rings.
+pub const FRONT: i32 = 15;
+
+/// Number of a venue that is not in the strategy table.
+pub const PLAIN_VENUE: i32 = 300;
+
+/// The table of the strategy game (`trb`): the Corleone family, racket
+/// [`RACKET`] (income 550) and business [`FRONT`] (income 340) of Carmine
+/// Rosato, crime rings 4 (one racket) and 3; and a `score` document with the
+/// price of a bribe (250) and of the first Heart skill (1000); and a venue
+/// table with the two and venue [`PLAIN_VENUE`], which has no such settings.
+fn push_economy(stream: &mut StreamWriter) -> Result<()> {
+    use crate::resource::trb::{Row, Section, TrbTable, VenueRow};
+    let row = |section: Section, first: u32| {
+        let mut words = vec![0; section.row_size() / 4];
+        words[0] = first;
+        Row(words)
+    };
+    let mut table = TrbTable {
+        version: 20,
+        families: vec![row(Section::Family, sdbm(b"corleone"))],
+        rackets: Vec::new(),
+        fronts: Vec::new(),
+        rings: vec![row(Section::Ring, 4), row(Section::Ring, 3)],
+        globals: vec![40.0, 18.0],
+    };
+    let racket = VenueRow {
+        id: RACKET,
+        income: 550,
+        ring: Some(4),
+        owner: sdbm(b"rosato_carmine"),
+        city: sdbm(b"newyork"),
+        guards: 3,
+        max_guards: 10,
+        placed_guards: 7,
+        neighbours: [7, 16, 114],
+        extra: 0,
+        weight: 1.0,
+    };
+    table.put_venue(&racket);
+    table.put_venue(&VenueRow {
+        id: FRONT,
+        income: 340,
+        ring: None,
+        extra: 0.05f32.to_bits(),
+        ..racket
+    });
+    table.recount_rings();
+    let score = crate::resource::score::sample(&[
+        ("POLICE_BRIBE_AMOUNT_COST", 250.0),
+        ("SCORE_UPGRADE_COST_HEART_LEVEL_1", 1000.0),
+    ]);
+    let venues = [(RACKET, 1), (FRONT, 0), (PLAIN_VENUE, 9)].map(|(id, kind)| {
+        crate::resource::bricknmortar::Venue {
+            guid: format!("931bc932{id:08x}52454953444f5246"),
+            owner: sdbm(b"rosato_carmine"),
+            id,
+            city: sdbm(b"newyork"),
+            flags: 0,
+            kind,
+            unknown_24: 0,
+            unknown_28: 20,
+            position: [1.0, 2.0, 3.0],
+            point_b: [0.0; 3],
+            point_c: [0.0; 3],
+            values: [8.0, 22.0],
+            effects: Default::default(),
+        }
+    });
+    let venues = crate::resource::bricknmortar::VenueTable {
+        venues: venues.to_vec(),
+    };
+    for (tag, id, data) in [
+        (&b"bricknmortarres"[..], 0, venues.to_bytes()?),
+        (&b"trb"[..], 0x391d_7b47, table.to_bytes()?),
+        (&b"score"[..], 0x84b3_3acd, score),
+    ] {
+        stream.push_resource(&header(tag, [id; 4]), &data, Storage::RefPack)?;
+    }
+    Ok(())
+}
+
+/// The root stream of a city, added by [`write_city`]: a variable dictionary
+/// (resource 0) and a SimGroup with two checkpoints, 104 and 109 (resource 1).
+pub const CITY: &str = "gf2/queens";
+/// GUID of the pistol [`write_city`] puts into [`GLOBALS`]: the one of the
+/// game that missions hand out.
+pub const PISTOL_GUID: &str = crate::mission::WEAPONS[0].0;
+
+/// Adds what a mission needs to the miniature game (after
+/// [`write_languages`] and [`write_extra_streams`]): [`CITY`], and a SimGroup
+/// with the `Item` of money and a pistol in [`GLOBALS`].
+pub fn write_city(root: &Path) -> Result<()> {
+    use crate::hash::string_id;
+    use crate::resource::simgroup::{Guid, SimGroup, Value};
+    use crate::resource::variabledictionary::{VERSION, VariableDictionary};
+    let mut dict = VariableDictionary {
+        version: VERSION,
+        variables: Vec::new(),
+    };
+    dict.insert("queens_visited", 0x1234_5678, 1, 0)?;
+    let mut city = SimGroup::empty();
+    let class = string_id("Checkpoint");
+    let layout = crate::logic_graph::LogicSchema::gf2()
+        .layout(class)
+        .ok_or_else(|| Error::InvalidArgument("no layout of Checkpoint".into()))?;
+    for (n, number) in [104, 109].into_iter().enumerate() {
+        let mut guid = *b"0CHECKPOINTTESTS";
+        guid[0] += n as u8;
+        let o = city.push_object(class, Guid(guid), layout)?;
+        let set = |city: &mut SimGroup, index, value| {
+            city.set_class_attr(o, class, index, Some(value))
+                .map(|_| ())
+        };
+        set(&mut city, 0, Value::String(format!("Story {number}")))?;
+        set(&mut city, 1, Value::Int(number))?;
+        set(&mut city, 3, Value::Int(4 + n as i32))?;
+        for (index, what) in [
+            (7, "load"),
+            (8, "loaded"),
+            (9, "started"),
+            (10, "restarted"),
+        ] {
+            let message = format!("checkpoint_{number}_{what}");
+            set(&mut city, index, Value::String(message))?;
+        }
+    }
+    let mut stream = StreamWriter::new(&FileHeader::GF2_PC, Endian::Little);
+    stream.push_resource(
+        &header(b"variabledictionary", [0, 0, 0, 5]),
+        &dict.encode(),
+        Storage::RefPack,
+    )?;
+    stream.push_resource(
+        &header(b"simgroup", [0; 4]),
+        &city.encode(),
+        Storage::RefPack,
+    )?;
+    let path = root.join(format!("{CITY}.str"));
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
+    }
+    fs::write(&path, stream.finish()).map_err(|e| Error::io(&path, e))?;
+
+    let path = root.join(format!("{GLOBALS}.str"));
+    let old = fs::read(&path).map_err(|e| Error::io(&path, e))?;
+    let layout = StreamLayout::parse(&old)?;
+    let mut stream = StreamWriter::new(&FileHeader::GF2_PC, Endian::Little);
+    for (index, resource) in layout.resources.iter().enumerate() {
+        stream.push_resource(
+            &resource.header,
+            &layout.resource_data(&old, index)?,
+            Storage::RefPack,
+        )?;
+    }
+    let mut items = SimGroup::empty();
+    let (item, gun) = (string_id("Item"), string_id("Gun"));
+    let cash = items.push_object(item, Guid(*b"CASHITEMTESTTEST"), &[(item, 15)])?;
+    items.set_class_attr(cash, item, 0, Some(Value::String("Cash".into())))?;
+    items.set_class_attr(cash, item, 4, Some(Value::Int(100)))?;
+    items.push_object(gun, crate::mission::parse_guid(PISTOL_GUID)?, &[(gun, 100)])?;
+    stream.push_resource(
+        &header(b"simgroup", [0x62; 4]),
+        &items.encode(),
+        Storage::RefPack,
+    )?;
+    fs::write(&path, stream.finish()).map_err(|e| Error::io(&path, e))?;
+    rewrite_toc(root)
+}
+
+/// Designer names of the characters added by [`write_characters`]: a recruit
+/// of the player's family, a soldier and a citizen.
+pub const CHARACTERS: [&str; 3] = ["NPC_CRW_0001", "NPC_CCR_0001", "NPC_LWD_0001"];
+
+/// Adds to [`GLOBALS`] (after [`write_extra_streams`] and before
+/// [`write_town`], which lists the streams again) what new characters
+/// are made after: a parts database `player` (sets `guy`, with a preset of
+/// the items `plain` and `fancy`, and `mobface`, which uses the same preset)
+/// and a SimGroup with the templates [`CHARACTERS`], their `SimNpc` objects,
+/// a level-1 pistol and the items "Cash" and "Health Pack".
+pub fn write_characters(root: &Path) -> Result<()> {
+    use crate::logic_graph::LogicSchema;
+    use crate::npc::{HEALTH_PACK, class};
+    use crate::resource::partsdb::{MaterialSwap, PresetItem};
+    use crate::resource::simgroup::{Guid, SimGroup, Value};
+    let path = root.join(format!("{GLOBALS}.str"));
+    let old = fs::read(&path).map_err(|e| Error::io(&path, e))?;
+    let layout = StreamLayout::parse(&old)?;
+    let mut stream = StreamWriter::new(&FileHeader::GF2_PC, Endian::Little);
+    for (index, resource) in layout.resources.iter().enumerate() {
+        stream.push_resource(
+            &resource.header,
+            &layout.resource_data(&old, index)?,
+            Storage::RefPack,
+        )?;
+    }
+
+    let mut db = parts_db();
+    db.name = "player".into();
+    let swap = |from, to| MaterialSwap {
+        from: Hash32(from),
+        to: Hash32(to),
+        damaged: Hash32(0),
+    };
+    db.presets[0].name = "guy".into();
+    db.presets[0].items = [("plain", 0x10), ("fancy", 0x20)]
+        .map(|(name, to)| PresetItem {
+            name: name.into(),
+            blender: None,
+            swaps: (1..=4).map(|k| swap(k, to + k)).collect(),
+        })
+        .to_vec();
+    db.sets[0].name = "guy".into();
+    db.sets[0].presets[0].items = vec![0, 1];
+    // No part without a mesh of the game.
+    db.sets[0].choices[0].variants = vec![2];
+    db.variants[2].name = "bald".into();
+    db.variants[2].parts = vec![0];
+    db.parts[1].models = [Hash32(MESH_ID), Hash32(0), Hash32(0), Hash32(0), Hash32(0)];
+    db.sets[0].choices.truncate(1);
+    let mut portrait = db.sets[0].clone();
+    portrait.name = "mobface".into();
+    db.sets.push(portrait);
+    stream.push_resource(
+        &header(b"partsdb", [0x62; 4]),
+        &db.encode()?,
+        Storage::RefPack,
+    )?;
+
+    let schema = LogicSchema::gf2();
+    let mut group = SimGroup::empty();
+    let add = |group: &mut SimGroup, class: u32, guid: Guid| {
+        let layout = schema.layout(class).ok_or_else(|| {
+            Error::InvalidArgument(format!("the schema has no layout of class {class:08x}"))
+        })?;
+        group.push_object(class, guid, layout)
+    };
+    let text = |s: &str| Some(Value::String(s.into()));
+    let pistol = crate::tunables::by_id("weapons.pistol.damage")?.objects[0].parse::<Guid>()?;
+    for (k, name) in CHARACTERS.iter().enumerate() {
+        let mut guid = *b"\0NPCTEMPLATE\0TST";
+        guid[0] = k as u8 + 1;
+        let npc = add(&mut group, class::COMMON_NPC, Guid(guid))?;
+        for (packet, index, value) in [
+            (class::NPC, 2, text(name)),
+            (class::NPC, 18, Some(Value::Hash(Hash32(1)))),
+            (class::PARTED, 0, text("guy")),
+            (class::PARTED, 1, text("plain")),
+            (class::PARTED, 2, text("guy")),
+            (class::HEALTH, 0, Some(Value::Float(2000.0))),
+            (class::CREW, 0, Some(Value::Int(0x105))),
+        ] {
+            group.set_class_attr(npc, packet, index, value)?;
+        }
+        let mut sim_guid = *b"\0SIMNPC\0\0\0\0\0\0TST";
+        sim_guid[0] = k as u8 + 1;
+        let sim = add(&mut group, class::SIM_NPC, Guid(sim_guid))?;
+        group.set_class_attr(sim, class::SIM_NPC, 1, Some(Value::Guid(Guid(guid))))?;
+        group.set_class_attr(sim, class::SIM_NPC, 0, Some(Value::Int(3)))?;
+    }
+    let gun = add(&mut group, class::GUN, pistol)?;
+    group.set_class_attr(gun, class::ITEM, 0, text("weapon_pistol_level_01"))?;
+    for (guid, name) in [(crate::npc::CASH, "Cash"), (HEALTH_PACK, "Health Pack")] {
+        let item = add(&mut group, class::ITEM, guid.parse()?)?;
+        group.set_class_attr(item, class::ITEM, 0, text(name))?;
+        group.set_class_attr(item, class::ITEM, 4, Some(Value::Int(100)))?;
+    }
+    stream.push_resource(
+        &header(b"simgroup", [0x63; 4]),
         &group.encode(),
         Storage::RefPack,
     )?;

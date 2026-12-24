@@ -16,12 +16,13 @@ use doctor_toolkit::project::{self, CreateOptions};
 use doctor_toolkit::testing::{self, LEVEL, SIMGROUP, TEXT};
 use doctor_toolkit::workspace::Workspace;
 
-const TOOLS: [&str; 47] = [
+const TOOLS: [&str; 54] = [
     "game_info",
     "list_streams",
     "search",
     "resource_info",
     "resource_json",
+    "dialogue_read",
     "lookup_hash",
     "strings",
     "kb_search",
@@ -50,6 +51,7 @@ const TOOLS: [&str; 47] = [
     "editor_show_object",
     // Stage 104 (packages B, D, E, G).
     "tunables",
+    "venue_economy",
     "logic_run",
     "script_run",
     "save_info",
@@ -65,6 +67,11 @@ const TOOLS: [&str; 47] = [
     "game_log",
     "crash_reports",
     "detect_games",
+    "release_check",
+    "saves",
+    "mission_check",
+    "character_bases",
+    "check_character",
 ];
 
 struct Fixture {

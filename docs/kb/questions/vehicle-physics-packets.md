@@ -1,27 +1,33 @@
 ---
 type: question
-status: hypothesis
-confidence: data
+status: known
+confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 89]
-sources: ["docs/analysis/tunables.md §3", "data/gf2/sim_classes.txt"]
+sources: ["data/gf2/class_behavior.toml", "data/gf2/sim_classes.txt", "docs/analysis/tunables.md §3", "docs/analysis/game-bench.md §72"]
 tags: [question, vehicles, physics]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
-# Физика машин: пакеты `34f699a5`, `DefaultEngine`, `DefaultTransmission`
+# Физика машин: пакеты `DefaultChassis`, `DefaultEngine`, `DefaultTransmission`
 
-Скорость и масса машин лежат в трёх пакетах `AICarBehavior`: `34f699a5` 0 (750, 1500, 2500, 4500 — похоже на массу), `DefaultEngine` (`50f03f03`) 4 (175–400), `DefaultTransmission` (`e9613cc5`: обороты 4000/6500 и передаточные числа). Имена двух классов — из `data/gf2/sim_classes.txt`: `sdbm("defaultengine")` = `0x50F03F03`, `sdbm("defaulttransmission")` = `0xE9613CC5`; `34f699a5` остаётся без имени. Атрибуты всех трёх не названы, в список параметров они не включены.
+**Ответ (этап 89).** Безымянный класс `34f699a5` — `DefaultChassis` (`sdbm("defaultchassis")` = `0x34F699A5`), его атрибут 0 — масса в килограммах. Код читает пакеты и заполняет ими машину Havok; имена и единицы всех атрибутов взяты из описаний классов Havok в `godfather2.exe`:
 
-## Следующий шаг
+- `DefaultEngine` — обороты (сцепление, холостой ход, наибольший момент, предел), наибольший момент (4) и его доли на краях, сопротивление;
+- `DefaultTransmission` — обороты переключения (0, 1), главная передача (3), четыре передачи (4–7), задний ход (8), доля момента на задние колёса (9);
+- заодно названы `DefaultWheels` (`e97cfb79`), `AngularVelocityDamper` (`d891b9ac`), `DefaultBrake`, `DefaultSteering`, `DefaultSuspension`, `DefaultAerodynamics` и `WheeledVehicle` 0–10.
 
-Назвать класс `34f699a5` и атрибуты всех трёх классов (читатели в Ghidra), проверить массу и передачи на стенде.
+Массу, момент, главную передачу и обороты проверили в игре: [опыт](../experiments/vehicle-physics-drive.md).
 
-Запланировано: [Этап 89: Транспорт и трафик](../research/stage-89.md).
+## Что осталось
+
+- `WheeledVehicle` 11–25 (второй читатель `0x005447B0`) и пакеты `7f1d424f`, `55645e11` (похоже, места колёс и имена их костей) — не разобраны.
+- Остальные атрибуты названы по коду, в игре по одному не менялись.
 
 ## Связанное
 
 - [Транспорт и трафик](../systems/vehicles.md)
-- [Класс `0x34f699a5` (имя неизвестно)](../classes/class-34f699a5.md)
+- [Кто читает пакеты физики](../exe/vehicle-physics.md)
+- [Класс `DefaultChassis`](../classes/DefaultChassis.md)
 - [Класс `DefaultEngine`](../classes/DefaultEngine.md)
 - [Класс `DefaultTransmission`](../classes/DefaultTransmission.md)
-- [docs/analysis/tunables.md](../../analysis/tunables.md) §3
+- [docs/analysis/tunables.md](../../analysis/tunables.md) §2

@@ -30,7 +30,7 @@ impl<'a> EditedAssets<'a> {
         let mut materials = HashMap::new();
         let mut headers = HashMap::new();
         let mut pixels = HashMap::new();
-        for change in workspace.changes() {
+        for change in workspace.changes().filter(|c| !c.removed) {
             let key = &change.key;
             match key.type_id {
                 // The name hash is in the data (offset 8).

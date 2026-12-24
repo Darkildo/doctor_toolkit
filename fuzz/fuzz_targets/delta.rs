@@ -8,8 +8,9 @@ use doctor_toolkit::resource::delta::{Delta, Kind};
 use doctor_toolkit::resource::lh2::StringTable;
 use doctor_toolkit::resource::partsdb::PartsDb;
 use doctor_toolkit::resource::simgroup::{
-    CLASS_ENTITY, CLASS_SYSTEM_COMMANDS, Guid, SimGroup, Value,
+    CLASS_ENTITY, CLASS_SYSTEM_COMMANDS, Guid, Hash32, SimGroup, Value,
 };
+use doctor_toolkit::resource::variabledictionary::{VERSION, Variable, VariableDictionary};
 use doctor_toolkit::resource::wgi::{self, GridStream, NewCell, WorldGrid};
 use doctor_toolkit::workspace::store::sha256_hex;
 use libfuzzer_sys::fuzz_target;
@@ -102,15 +103,34 @@ fn grid() -> Vec<u8> {
     grid.to_bytes().expect("a grid")
 }
 
+fn variables() -> Vec<u8> {
+    let variable = |name: &str, hash, kind, value| Variable {
+        name: name.into(),
+        hash: Hash32(hash),
+        kind,
+        value,
+        name_offset: 0,
+    };
+    VariableDictionary {
+        version: VERSION,
+        variables: vec![
+            variable("timer", 0x10, 0, 0),
+            variable("bridge", 0x20, 1, 1),
+        ],
+    }
+    .encode()
+}
+
 /// A resource of each kind for the operations to find their targets in.
 fn base(kind: Kind) -> &'static [u8] {
-    static BASES: OnceLock<[Vec<u8>; 4]> = OnceLock::new();
-    let bases = BASES.get_or_init(|| [group(), table(), parts(), grid()]);
+    static BASES: OnceLock<[Vec<u8>; 5]> = OnceLock::new();
+    let bases = BASES.get_or_init(|| [group(), table(), parts(), grid(), variables()]);
     match kind {
         Kind::SimGroup => &bases[0],
         Kind::Lh2 => &bases[1],
         Kind::PartsDb => &bases[2],
         Kind::Wgi => &bases[3],
+        Kind::Variables => &bases[4],
     }
 }
 
@@ -149,6 +169,9 @@ fuzz_target!(|data: &[u8]| {
         }
         Kind::Wgi => {
             WorldGrid::parse(&applied.data).expect("the grid parses");
+        }
+        Kind::Variables => {
+            VariableDictionary::parse(&applied.data).expect("the dictionary parses");
         }
     }
 });

@@ -101,7 +101,8 @@ pub fn run(args: &TunablesArgs) -> Result<()> {
     let mut streams: Vec<String> = changes
         .iter()
         .filter_map(|c| tunables::by_id(&c.id).ok())
-        .map(|t| t.resource.stream.clone())
+        .flat_map(|t| std::iter::once(&t.resource).chain(&t.copies))
+        .map(|key| key.stream.clone())
         .collect();
     streams.sort();
     streams.dedup();
@@ -122,12 +123,7 @@ fn show(game: &GameInstance, ws: &Workspace, args: &TunablesArgs) -> Result<()> 
         if !t.description.is_empty() {
             out!("  {}", t.description);
         }
-        out!(
-            "  {} attribute {} of {}",
-            t.class_name(),
-            t.attribute,
-            t.resource
-        );
+        out!("  {} of {}", t.place(), t.resource);
         if t.min.is_some() || t.max.is_some() {
             out!(
                 "  bounds: {} .. {}",
@@ -140,16 +136,19 @@ fn show(game: &GameInstance, ws: &Workspace, args: &TunablesArgs) -> Result<()> 
         }
         return Ok(());
     }
-    let mut shown = 0;
-    for t in tunables::gf2() {
-        if args
-            .category
-            .as_deref()
-            .is_some_and(|c| !t.category.eq_ignore_ascii_case(c))
-        {
-            continue;
-        }
-        let values = match t.read(game, Some(ws)) {
+    let listed: Vec<&tunables::Tunable> = tunables::gf2()
+        .iter()
+        .filter(|t| {
+            args.category
+                .as_deref()
+                .is_none_or(|c| t.category.eq_ignore_ascii_case(c))
+        })
+        .collect();
+    for (t, reading) in listed
+        .iter()
+        .zip(tunables::read_all(game, Some(ws), &listed))
+    {
+        let values = match reading {
             Ok(reading) => {
                 let distinct: Vec<String> =
                     reading.distinct().iter().map(|&v| t.format(v)).collect();
@@ -162,14 +161,13 @@ fn show(game: &GameInstance, ws: &Workspace, args: &TunablesArgs) -> Result<()> 
             Err(e) => format!("unavailable: {e}"),
         };
         out!("{:<44} {:<40} {values}", t.id, t.label);
-        shown += 1;
     }
-    if shown == 0 && args.category.is_some() {
+    if listed.is_empty() && args.category.is_some() {
         bail!(
             "no such category; categories: {}",
             tunables::CATEGORIES.join(", ")
         );
     }
-    out!("{shown} parameter(s)");
+    out!("{} parameter(s)", listed.len());
     Ok(())
 }

@@ -5,7 +5,10 @@ pub mod collision;
 pub mod file;
 pub mod gltf;
 mod gltf_data;
+pub mod materials;
 pub mod model;
+pub mod objects;
+pub mod placement;
 #[cfg(test)]
 mod plan_tests;
 pub mod states;

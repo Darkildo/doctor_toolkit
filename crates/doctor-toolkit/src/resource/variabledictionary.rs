@@ -88,6 +88,39 @@ impl VariableDictionary {
         Ok(Self { version, variables })
     }
 
+    /// Adds a variable at its place by the hash. The game finds a variable by
+    /// the hash of its entry (SimGroup objects, saves) and by
+    /// `sdbm(lower(name))` (Lua); the entry hash is any number no other
+    /// variable of the game has (docs/formats/save.md §4).
+    pub fn insert(&mut self, name: &str, hash: u32, kind: u32, value: u32) -> Result<()> {
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(Error::InvalidArgument(
+                "a new variable needs a name of visible ASCII characters".into(),
+            ));
+        }
+        if self
+            .variables
+            .iter()
+            .any(|v| v.hash.0 == hash || v.name.eq_ignore_ascii_case(name))
+        {
+            return Err(Error::InvalidArgument(format!(
+                "the dictionary already has a variable `{name}` or the hash {hash:08x}"
+            )));
+        }
+        let at = self.variables.partition_point(|v| v.hash.0 < hash);
+        self.variables.insert(
+            at,
+            Variable {
+                name: name.to_owned(),
+                hash: Hash32(hash),
+                kind,
+                value,
+                name_offset: 0,
+            },
+        );
+        Ok(())
+    }
+
     /// Writes the dictionary: entries in the given order, names in the
     /// order of [`Variable::name_offset`], new names last.
     pub fn encode(&self) -> Vec<u8> {

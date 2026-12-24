@@ -7,7 +7,7 @@ use doctor_toolkit::export::gltf::{self, NoAssets};
 use doctor_toolkit::navigation::unpack::IndexAssets;
 use doctor_toolkit::resource::audio::{self, Sample, SnrHeader};
 use doctor_toolkit::resource::texture::{self as tex, TYPE_TG4D, TYPE_TG4H, TexturePair};
-use doctor_toolkit::resource::tg4::{self, Kind, ParamValue};
+use doctor_toolkit::resource::tg4::{Kind, ParamValue};
 use doctor_toolkit::resource::{
     anim, apx, ffn, hkx, lh2, logic, lua, material, mesh, names::type_tags, rcb, tob,
 };
@@ -168,13 +168,13 @@ impl Texture {
         Ok((w, h, util::bytes(py, &rgba)))
     }
 
-    /// A replacement for this texture made from a PNG or DDS file: name and
-    /// parameters are kept, the format family must fit (see the library's
-    /// `texture::from_png` / `from_dds`). Nothing is recorded; use
+    /// A replacement for this texture made from a picture file (PNG, DDS, TGA,
+    /// WebP, BMP, JPEG): name and parameters are kept, the format family must
+    /// fit (see the library's `texture::from_file`). Nothing is recorded; use
     /// `Workspace.import_texture` to record it.
     fn replaced_by(&self, py: Python<'_>, image: &[u8]) -> PyResult<Texture> {
         let header = &self.texture.header;
-        let replacement = py.detach(|| import_image(header, image)).py()?;
+        let replacement = py.detach(|| tex::from_file(header, image, None)).py()?;
         Ok(Texture::new(replacement, self.keys.clone()))
     }
 
@@ -205,28 +205,6 @@ impl Texture {
             self.texture.header.height,
             self.format()
         )
-    }
-}
-
-/// A replacement texture from a PNG (by its signature) or DDS file.
-pub fn import_image(header: &tg4::Tg4Header, image: &[u8]) -> doctor_toolkit::Result<tex::Texture> {
-    if is_png(image)? {
-        tex::from_png(header, image)
-    } else {
-        tex::from_dds(header, image)
-    }
-}
-
-/// Whether `image` is a PNG file (`false` for DDS); other files are refused.
-pub fn is_png(image: &[u8]) -> doctor_toolkit::Result<bool> {
-    if image.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Ok(true)
-    } else if image.starts_with(b"DDS ") {
-        Ok(false)
-    } else {
-        Err(doctor_toolkit::Error::InvalidArgument(
-            "the image must be a PNG or DDS file".into(),
-        ))
     }
 }
 

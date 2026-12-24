@@ -8,16 +8,45 @@ use doctor_toolkit::logic_graph::{BuildOptions, LogicSchema, MessageIndex, Scope
 use doctor_toolkit::workspace::Workspace;
 use pyo3::prelude::*;
 
+use crate::edit::Ctx;
 use crate::error::ResultExt;
 use crate::game::Game;
-use crate::util::to_python;
+use crate::util::{from_python, to_python};
 
-fn workspace(game: &Game, original: bool) -> PyResult<Option<Workspace>> {
-    let dir = Workspace::default_dir(game.game.root());
-    if original || !Workspace::exists(&dir) {
-        return Ok(None);
+/// The changes a function reads the game with: those of the workspace it
+/// was given, or of the game's own one.
+enum Edits<'py> {
+    Given(PyRef<'py, crate::workspace::Workspace>),
+    Own(Option<Box<Workspace>>),
+}
+
+impl<'py> Edits<'py> {
+    fn new(
+        game: &Game,
+        given: Option<PyRef<'py, crate::workspace::Workspace>>,
+        original: bool,
+    ) -> PyResult<Self> {
+        if original {
+            return Ok(Self::Own(None));
+        }
+        if let Some(ws) = given {
+            return Ok(Self::Given(ws));
+        }
+        let dir = Workspace::default_dir(game.game.root());
+        if !Workspace::exists(&dir) {
+            return Ok(Self::Own(None));
+        }
+        Workspace::open(&dir)
+            .py()
+            .map(|ws| Self::Own(Some(Box::new(ws))))
     }
-    Workspace::open(&dir).py().map(Some)
+
+    fn get(&self) -> Option<&Workspace> {
+        match self {
+            Self::Given(ws) => Some(ws.inner()),
+            Self::Own(ws) => ws.as_deref(),
+        }
+    }
 }
 
 /// The logic graph of a scope as a dict: `nodes` (class, name, stream,
@@ -28,9 +57,10 @@ fn workspace(game: &Game, original: bool) -> PyResult<Option<Workspace>> {
 /// `scope`: `mission:<name>`, `checkpoint:<n>`, `stream:<stream>`,
 /// `group:<stream>#<resource>`, `level:<stream>` or `game`. `hubs` draws
 /// messages with many ends through hub nodes; `all` keeps objects without
-/// messages; `original` ignores the workspace.
+/// messages; `original` ignores the workspace. The changes are those of
+/// `workspace`, or of the game's own workspace on the disk when `None`.
 #[pyfunction]
-#[pyo3(signature = (game, scope, hubs = true, all = false, original = false))]
+#[pyo3(signature = (game, scope, hubs = true, all = false, original = false, workspace = None))]
 fn logic_graph<'py>(
     py: Python<'py>,
     game: &Game,
@@ -38,20 +68,23 @@ fn logic_graph<'py>(
     hubs: bool,
     all: bool,
     original: bool,
+    workspace: Option<PyRef<'py, crate::workspace::Workspace>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let ws = workspace(game, original)?;
-    let g = game.game.clone();
+    let edits = Edits::new(game, workspace, original)?;
+    let ws = edits.get();
+    let (disk, reads) = (&game.game, &*game.reads);
     let value = py
         .detach(|| -> doctor_toolkit::Result<serde_json::Value> {
-            let (index, _) = g.build_index(|_| {});
-            let spec = ScopeSpec::parse(&g, scope)?;
+            let ctx = Ctx::read(disk, reads, ws)?;
+            let (g, index) = (&*ctx.game, &*ctx.index);
+            let spec = ScopeSpec::parse(g, scope)?;
             let options = BuildOptions {
                 hub_threshold: if hubs { 48 } else { 0 },
                 keep_unwired: all,
                 ..BuildOptions::default()
             };
-            let (mut graph, _) = scope::build(&g, &index, ws.as_ref(), &spec, options)?;
-            graph.annotate(&MessageIndex::build(&g, &index, ws.as_ref()));
+            let (mut graph, _) = scope::build(g, index, ws, &spec, options)?;
+            graph.annotate(&MessageIndex::build(g, index, ws));
             let mut v = serde_json::to_value(&graph)
                 .map_err(|e| doctor_toolkit::Error::InvalidArgument(e.to_string()))?;
             v["overview"] = serde_json::to_value(graph.overview())
@@ -65,22 +98,27 @@ fn logic_graph<'py>(
 /// Who sends and who hears a message across the game: a dict with `name`,
 /// `senders`, `listeners` (each: `group` = (stream, resource), `object`,
 /// `class_name`, `name`, `pin`), or `None`. With `search`, a list of the
-/// messages whose name contains `name`.
+/// messages whose name contains `name`. `original` and `workspace` as in
+/// `logic_graph`.
 #[pyfunction]
-#[pyo3(signature = (game, name, search = false, original = false))]
+#[pyo3(signature = (game, name, search = false, original = false, workspace = None))]
 fn logic_messages<'py>(
     py: Python<'py>,
     game: &Game,
     name: &str,
     search: bool,
     original: bool,
+    workspace: Option<PyRef<'py, crate::workspace::Workspace>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let ws = workspace(game, original)?;
-    let g = game.game.clone();
-    let index = py.detach(|| {
-        let (resources, _) = g.build_index(|_| {});
-        MessageIndex::build(&g, &resources, ws.as_ref())
-    });
+    let edits = Edits::new(game, workspace, original)?;
+    let ws = edits.get();
+    let (disk, reads) = (&game.game, &*game.reads);
+    let index = py
+        .detach(|| {
+            let ctx = Ctx::read(disk, reads, ws)?;
+            doctor_toolkit::Result::Ok(MessageIndex::build(&ctx.game, &ctx.index, ws))
+        })
+        .py()?;
     if search {
         to_python(py, &index.search(name))
     } else {
@@ -237,12 +275,19 @@ fn attr_types<'py>(py: Python<'py>, class_name: &str) -> PyResult<Bound<'py, PyA
 /// — `error` for a new name with the hash of a game message, `warning` for
 /// a message heard but never sent or sent but never heard — `kind`,
 /// `message`, `what`, `groups`) and `ok`. Without a workspace: `ok` only.
+/// `workspace` as in `logic_graph`.
 #[pyfunction]
-fn logic_check<'py>(py: Python<'py>, game: &Game) -> PyResult<Bound<'py, PyAny>> {
-    let Some(ws) = workspace(game, false)? else {
+#[pyo3(signature = (game, workspace = None))]
+fn logic_check<'py>(
+    py: Python<'py>,
+    game: &Game,
+    workspace: Option<PyRef<'py, crate::workspace::Workspace>>,
+) -> PyResult<Bound<'py, PyAny>> {
+    let edits = Edits::new(game, workspace, false)?;
+    let Some(ws) = edits.get() else {
         return to_python(py, &serde_json::json!({ "ok": true, "groups": 0 }));
     };
-    let report = py.detach(|| doctor_toolkit::logic_graph::check::check_workspace(&ws));
+    let report = py.detach(|| doctor_toolkit::logic_graph::check::check_workspace(ws));
     let mut value = serde_json::to_value(&report)
         .map_err(|e| doctor_toolkit::Error::InvalidArgument(e.to_string()))
         .py()?;
@@ -262,8 +307,9 @@ fn logic_check<'py>(py: Python<'py>, game: &Game) -> PyResult<Bound<'py, PyAny>>
 /// `at:T:…`), default `["load"]`; `until`: game time to stop at;
 /// `reactions`: list of dicts `{"object", "on", "send": [{"message",
 /// "delay"}]}` for black boxes; `breaks`: message names to stop before.
+/// `original` and `workspace` as in `logic_graph`.
 #[pyfunction]
-#[pyo3(signature = (game, scope, events = None, until = None, steps = 20000, seed = 1, lua = true, reactions = None, breaks = None, compare = None, original = false))]
+#[pyo3(signature = (game, scope, events = None, until = None, steps = 20000, seed = 1, lua = true, reactions = None, breaks = None, compare = None, original = false, workspace = None))]
 #[allow(clippy::too_many_arguments)]
 fn logic_run<'py>(
     py: Python<'py>,
@@ -278,29 +324,24 @@ fn logic_run<'py>(
     breaks: Option<Vec<String>>,
     compare: Option<String>,
     original: bool,
+    workspace: Option<PyRef<'py, crate::workspace::Workspace>>,
 ) -> PyResult<Bound<'py, PyAny>> {
     use doctor_toolkit::logic_graph::run::{
         self, Breakpoint, ManualReaction, Run, RunOptions, Until,
     };
     let reactions: Vec<ManualReaction> = match reactions {
-        Some(r) => {
-            let text = py
-                .import("json")?
-                .call_method1("dumps", (r,))?
-                .extract::<String>()?;
-            serde_json::from_str(&text)
-                .map_err(|e| doctor_toolkit::Error::InvalidArgument(format!("reactions: {e}")))
-                .py()?
-        }
+        Some(r) => from_python(&r, "reactions")?,
         None => Vec::new(),
     };
-    let ws = workspace(game, original)?;
-    let g = game.game.clone();
+    let edits = Edits::new(game, workspace, original)?;
+    let ws = edits.get();
+    let (disk, reads) = (&game.game, &*game.reads);
     let value = py
         .detach(|| -> doctor_toolkit::Result<serde_json::Value> {
-            let (index, _) = g.build_index(|_| {});
-            let spec = ScopeSpec::parse(&g, scope)?;
-            let (input, _) = run::load(&g, &index, ws.as_ref(), &spec)?;
+            let ctx = Ctx::read(disk, reads, ws)?;
+            let (g, index) = (&*ctx.game, &*ctx.index);
+            let spec = ScopeSpec::parse(g, scope)?;
+            let (input, _) = run::load(g, index, ws, &spec)?;
             let mut r = Run::new(
                 input,
                 RunOptions {
@@ -357,6 +398,39 @@ fn logic_run<'py>(
     to_python(py, &value)
 }
 
+/// Runs a script without the game: `source` is a graph (a dict) or a file
+/// (`.lua`, `.luac`, a graph as JSON). `steps` are `send:MESSAGE`,
+/// `wait:SECONDS`, `var:NAME=NUMBER`, `player:X,Y,Z`, `relay:FROM=TO`,
+/// `stop`; `digits` the precision of numbers as text. A dict with the log
+/// and the error that ended the run. What the functions of the game return
+/// is a model (`docs/scripts.md`). Needs no game.
+#[pyfunction]
+#[pyo3(signature = (source, steps = Vec::new(), digits = None))]
+fn script_trial<'py>(
+    py: Python<'py>,
+    source: &Bound<'_, PyAny>,
+    steps: Vec<String>,
+    digits: Option<usize>,
+) -> PyResult<Bound<'py, PyAny>> {
+    use doctor_toolkit::script::trial::{self, TrialSource};
+    let source = match source.extract::<std::path::PathBuf>() {
+        Ok(path) => TrialSource::read(&path).py()?,
+        Err(_) => {
+            let graph = crate::util::script_graph(source)?;
+            TrialSource::Graph(Box::new(graph))
+        }
+    };
+    let report = py.detach(|| trial::run(&source, &steps, digits)).py()?;
+    to_python(py, &report)
+}
+
+/// The nodes a visual script is made of: a list of dicts with the name, the
+/// pins and what each does (`docs/scripts.md`).
+#[pyfunction]
+fn script_nodes<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    to_python(py, &doctor_toolkit::script::trial::node_kinds())
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(logic_run, m)?)?;
     m.add_function(wrap_pyfunction!(logic_graph, m)?)?;
@@ -368,5 +442,7 @@ pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(enum_values, m)?)?;
     m.add_function(wrap_pyfunction!(attr_types, m)?)?;
     m.add_function(wrap_pyfunction!(logic_check, m)?)?;
+    m.add_function(wrap_pyfunction!(script_nodes, m)?)?;
+    m.add_function(wrap_pyfunction!(script_trial, m)?)?;
     Ok(())
 }

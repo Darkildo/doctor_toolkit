@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt"]
+stages: [72, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Класс `DefaultSuspension`
 
@@ -15,7 +15,16 @@ updated: 2026-11-16
 - Хэш класса: `0x06fd313e` — SDBM имени `DefaultSuspension` в нижнем регистре.
 - Объектов этого класса в схеме графа логики нет: это пакет атрибутов базового класса или компонента.
 - Пакет этого класса есть у объектов классов (1): [AICarBehavior](AICarBehavior.md).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Подвеска машины.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x00546980`.
+- Обновление: не разобрано: описаны только чтение и смысл атрибутов
+- Когда срабатывает: Не срабатывает: это данные объекта.
 
 ## Атрибуты
 
@@ -23,12 +32,25 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | float | — | — | — | — | 13 |
-| 1 | float | — | — | — | — | 13 |
-| 2 | float | — | — | — | — | 13 |
-| 3 | float | — | — | — | — | 13 |
-| 4 | float | — | — | — | — | 13 |
-| 5 | float | — | — | — | — | 13 |
+| 0 | float | параметр | `front_strength` | — | имя: exe | 13 |
+| 1 | float | параметр | `rear_strength` | — | имя: exe | 13 |
+| 2 | float | параметр | `front_damping_compression` | — | имя: exe | 13 |
+| 3 | float | параметр | `rear_damping_compression` | — | имя: exe | 13 |
+| 4 | float | параметр | `front_damping_relaxation` | — | имя: exe | 13 |
+| 5 | float | параметр | `rear_damping_relaxation` | — | имя: exe | 13 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `front_strength` | float | — | Жёсткость пружин передних колёс. Поле strength класса hkpVehicleDefaultSuspension (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00546980` | exe |
+| 1 | `rear_strength` | float | — | Жёсткость пружин задних колёс. Поле strength класса hkpVehicleDefaultSuspension (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00546980` | exe |
+| 2 | `front_damping_compression` | float | — | Гашение при сжатии, передние колёса. Поле dampingCompression класса hkpVehicleDefaultSuspension (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00546980` | exe |
+| 3 | `rear_damping_compression` | float | — | Гашение при сжатии, задние колёса. Поле dampingCompression класса hkpVehicleDefaultSuspension (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00546980` | exe |
+| 4 | `front_damping_relaxation` | float | — | Гашение при отбое, передние колёса. Поле dampingRelaxation класса hkpVehicleDefaultSuspension (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00546980` | exe |
+| 5 | `rear_damping_relaxation` | float | — | Гашение при отбое, задние колёса. Поле dampingRelaxation класса hkpVehicleDefaultSuspension (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00546980` | exe |
 
 ## Подробнее
 

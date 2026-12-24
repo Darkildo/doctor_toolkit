@@ -376,11 +376,12 @@ pub fn rivals(m: &InstalledMod, manager: &ModManager, overview: &Overview) -> Ve
     let position = |id: &str| manager.mods().iter().position(|x| x.id == id);
     let mine = position(&m.id);
     let mut out: Vec<Rival> = Vec::new();
-    // A patch on top of other mods wins on purpose: not a conflict to warn of.
+    // A patch on top of other mods wins on purpose, and what a patch settles
+    // is settled: not conflicts to warn of.
     for conflict in overview
         .conflicts
         .iter()
-        .filter(|c| !c.same_data && !c.patch)
+        .filter(|c| !c.same_data && !c.patch && c.settled_by.is_none())
     {
         if !conflict.mods.contains(&m.id) {
             continue;

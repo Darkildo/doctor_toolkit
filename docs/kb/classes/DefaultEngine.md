@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt"]
+stages: [72, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Класс `DefaultEngine`
 
@@ -15,7 +15,20 @@ updated: 2026-11-16
 - Хэш класса: `0x50f03f03` — SDBM имени `DefaultEngine` в нижнем регистре.
 - Объектов этого класса в схеме графа логики нет: это пакет атрибутов базового класса или компонента.
 - Пакет этого класса есть у объектов классов (1): [AICarBehavior](AICarBehavior.md).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Двигатель машины: пакет заполняет hkpVehicleDefaultEngine. Крутящий момент растёт от min_rpm до opt_rpm и падает к max_rpm.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x00548D86`.
+- Обновление: не разобрано: описаны только чтение и смысл атрибутов
+- Когда срабатывает: Не срабатывает: это данные объекта.
+
+Что не выяснено:
+
+- Влияние каждого из множителей сопротивления по отдельности в игре не измерялось.
 
 ## Атрибуты
 
@@ -23,16 +36,50 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | float | — | — | — | — | 13 |
-| 1 | float | — | — | — | — | 13 |
-| 2 | float | — | — | — | — | 13 |
-| 3 | float | — | — | — | — | 13 |
-| 4 | float | — | — | — | — | 13 |
-| 5 | float | — | — | — | — | 13 |
-| 6 | float | — | — | — | — | 13 |
-| 7 | float | — | — | — | — | 13 |
-| 8 | float | — | — | — | — | 13 |
-| 9 | float | — | — | — | — | 13 |
+| 0 | float | параметр | `clutch_slip_rpm` | — | имя: exe | 13 |
+| 1 | float | параметр | `min_rpm` | — | имя: exe | 13 |
+| 2 | float | параметр | `opt_rpm` | — | имя: exe | 13 |
+| 3 | float | параметр | `max_rpm` | — | имя: exe | 13 |
+| 4 | float | параметр | `max_torque` | — | имя: exe | 13 |
+| 5 | float | параметр | `torque_factor_at_min_rpm` | — | имя: exe | 13 |
+| 6 | float | параметр | `torque_factor_at_max_rpm` | — | имя: exe | 13 |
+| 7 | float | параметр | `resistance_factor_at_min_rpm` | — | имя: exe | 13 |
+| 8 | float | параметр | `resistance_factor_at_opt_rpm` | — | имя: exe | 13 |
+| 9 | float | параметр | `resistance_factor_at_max_rpm` | — | имя: exe | 13 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `clutch_slip_rpm` | float | — | Обороты, при которых сцепление проскальзывает (об/мин). Поле clutchSlipRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548D86` | exe |
+| 1 | `min_rpm` | float | — | Обороты холостого хода (об/мин). Поле minRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548D86` | exe |
+| 2 | `opt_rpm` | float | — | Обороты наибольшего крутящего момента (об/мин). Поле optRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548D86` | exe |
+| 3 | `max_rpm` | float | — | Предел оборотов (об/мин). Поле maxRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548D86` | exe |
+| 4 | `max_torque` | float | — | Наибольший крутящий момент (Н·м). Поле maxTorque класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548D86` | exe |
+| 5 | `torque_factor_at_min_rpm` | float | — | Доля max_torque на min_rpm. Поле torqueFactorAtMinRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548D86` | exe |
+| 6 | `torque_factor_at_max_rpm` | float | — | Доля max_torque на max_rpm. Поле torqueFactorAtMaxRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548D86` | exe |
+| 7 | `resistance_factor_at_min_rpm` | float | — | Сопротивление двигателя на min_rpm, доля max_torque. Поле resistanceFactorAtMinRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548D86` | exe |
+| 8 | `resistance_factor_at_opt_rpm` | float | — | Сопротивление двигателя на opt_rpm, доля max_torque. Поле resistanceFactorAtOptRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548D86` | exe |
+| 9 | `resistance_factor_at_max_rpm` | float | — | Сопротивление двигателя на max_rpm, доля max_torque. Поле resistanceFactorAtMaxRPM класса hkpVehicleDefaultEngine (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548D86` | exe |
+
+## Параметры игры
+
+Атрибуты этого класса в списке параметров мастера «Изменить параметры игры» (`data/gf2/tunables.toml`):
+
+| Параметр | Атрибут | Вид | Подпись |
+|---|---:|---|---|
+| `vehicles.sedans.engine_torque` | 4 | float | Sedans, taxi and wagon: engine torque |
+| `vehicles.sports_cars.engine_torque` | 4 | float | Sports cars: engine torque |
+| `vehicles.muscle_cars.engine_torque` | 4 | float | Muscle cars: engine torque |
+| `vehicles.vans.engine_torque` | 4 | float | Vans: engine torque |
+| `vehicles.pickups.engine_torque` | 4 | float | Pickups and flatbed: engine torque |
+| `vehicles.heavy_trucks.engine_torque` | 4 | float | Heavy trucks: engine torque |
+| `vehicles.family_cars.engine_torque` | 4 | float | Family (thug) cars: engine torque |
+| `vehicles.armored_family_cars.engine_torque` | 4 | float | Armored family cars: engine torque |
+| `vehicles.police_cars.engine_torque` | 4 | float | Police cars and jeeps: engine torque |
+| `vehicles.police_wagons.engine_torque` | 4 | float | Police wagons and army trucks: engine torque |
 
 ## Подробнее
 

@@ -207,6 +207,33 @@ impl Index {
         Ok(dict)
     }
 
+    /// What names the resources `keys` (whole keys), apart from each other:
+    /// ask before `Workspace.remove_resources`. Dicts `removed`, `users` (the
+    /// first keys), `count`, `copies` (of the resource in other streams) and
+    /// `text`. Only references the toolkit reads are found: an empty list
+    /// does not prove that nothing uses a resource.
+    fn users<'py>(&self, py: Python<'py>, keys: Vec<String>) -> PyResult<Bound<'py, PyAny>> {
+        use doctor_toolkit::workspace::{ResourceKey, remove};
+        let keys = keys
+            .iter()
+            .map(|k| k.parse::<ResourceKey>())
+            .collect::<Result<Vec<_>, _>>()
+            .py()?;
+        let rows: Vec<serde_json::Value> = remove::users(&self.index, &keys)
+            .iter()
+            .map(|user| {
+                serde_json::json!({
+                    "removed": user.removed.to_string(),
+                    "users": user.users.iter().map(ToString::to_string).collect::<Vec<_>>(),
+                    "count": user.count,
+                    "copies": user.copies,
+                    "text": user.describe(),
+                })
+            })
+            .collect();
+        crate::util::to_python(py, &rows)
+    }
+
     /// References of one resource (a key or a `Resource`):
     /// `uses` — outgoing references as dicts `label`, `target` (description),
     /// `resolved` (keys of the resources it points at);

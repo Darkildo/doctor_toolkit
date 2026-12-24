@@ -1,0 +1,1 @@
+{"format":1,"kind":"variabledictionary","ops":[{"op":"remove","hash":"00000010","name":"timer"},{"op":"set","hash":"00000020","name":"bridge","field":"value","old":1,"value":0},{"op":"add","hash":"77d00001","name":"quest","kind":1,"value":0}]}

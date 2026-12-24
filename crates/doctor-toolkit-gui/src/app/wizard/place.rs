@@ -307,6 +307,8 @@ impl Task for Place {
 pub(super) fn level_of(state: &super::State) -> Option<u64> {
     match state {
         super::State::Place(p) => Some(p.level),
+        super::State::Mission(m) => Some(m.level),
+        super::State::Character(c) => Some(c.level),
         _ => None,
     }
 }

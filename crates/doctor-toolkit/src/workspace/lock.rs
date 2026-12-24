@@ -130,13 +130,15 @@ impl WorkspaceLock {
 /// several of them and what it reads in between.
 #[derive(Debug)]
 pub struct GameLock {
-    _held: Rc<HeldGame>,
+    held: Rc<HeldGame>,
 }
 
 #[derive(Debug)]
 struct HeldGame {
     file: Option<LockFile>,
     tool_dir: PathBuf,
+    /// What undoing an unfinished write left for a person to know.
+    notes: Vec<String>,
 }
 
 thread_local! {
@@ -148,10 +150,15 @@ impl GameLock {
     /// Takes the lock of the game in `root`. Fails at once, naming the
     /// holder, when another program — or another thread of this one — holds
     /// it.
+    ///
+    /// A write into the game that a program did not finish is undone first
+    /// ([`crate::game::write`]): who holds the lock sees the game files and
+    /// the records of them as one whole write left them. When that is not
+    /// possible now, the lock is not given.
     pub fn acquire(root: &Path) -> Result<Self> {
         let key = fs::canonicalize(root).map_err(|e| Error::io(root, e))?;
         if let Some(held) = HELD.with_borrow(|held| held.get(&key).and_then(Weak::upgrade)) {
-            return Ok(Self { _held: held });
+            return Ok(Self { held });
         }
         let path = root.join(GAME_LOCK_FILE);
         let tool_dir = path.parent().expect("a file in a folder").to_path_buf();
@@ -167,15 +174,24 @@ impl GameLock {
                 root.display()
             ))
         })?;
-        let held = Rc::new(HeldGame {
+        let mut held = HeldGame {
             file: Some(file),
             tool_dir,
-        });
+            notes: Vec::new(),
+        };
+        held.notes = crate::game::write::recover(root)?;
+        let held = Rc::new(held);
         HELD.with_borrow_mut(|all| {
             all.retain(|_, held| held.strong_count() > 0);
             all.insert(key, Rc::downgrade(&held));
         });
-        Ok(Self { _held: held })
+        Ok(Self { held })
+    }
+
+    /// What was found when an unfinished write was undone and a person
+    /// should know, for the report of who holds the lock.
+    pub(crate) fn notes(&self) -> &[String] {
+        &self.held.notes
     }
 
     /// Who writes the files of the game in `root` right now, when someone does.

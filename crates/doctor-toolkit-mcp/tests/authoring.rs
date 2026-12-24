@@ -311,6 +311,7 @@ async fn the_flags_turn_the_tools_on() {
     for tool in [
         "set_tunables",
         "voice_add",
+        "mission_create",
         "partsdb_add_part",
         "partsdb_allow",
         "set_material",
@@ -517,6 +518,21 @@ async fn streams_are_unpacked_and_changed_files_packed_back() {
         let (text, error) = c.call("revert", bad).await;
         assert!(error, "{text}");
     }
+    // A resource of the game taken out of it, and put back by undo.
+    c.json("undo", json!({})).await;
+    let mesh = doctor_toolkit::testing::MESH_ID;
+    let key = format!("gf2/level:mesh:{mesh:08x}");
+    let removed = c.json("remove_resources", json!({ "keys": [&key] })).await;
+    assert_eq!(removed["done"]["removed"][0], key.as_str(), "{removed}");
+    let diff = c.json("workspace_diff", json!({ "filter": "mesh" })).await;
+    assert_eq!(diff["changes"][0]["removed"], true, "{diff}");
+    let again = c.json("remove_resources", json!({ "keys": [&key] })).await;
+    assert_eq!(again["changed"], false, "{again}");
+    c.json("undo", json!({})).await;
+    let (text, error) = c
+        .call("remove_resources", json!({ "keys": ["gf2/level:mesh"] }))
+        .await;
+    assert!(error, "{text}");
     // Not a folder of unpack; too many streams.
     let (text, error) = c.call("pack", json!({ "folder": "nope" })).await;
     assert!(error && text.contains("manifest.json"), "{text}");
@@ -788,6 +804,19 @@ async fn the_original_game_files_come_back() {
     assert_eq!(restored["files"], 2, "{restored}");
     assert_eq!(restored["changes_kept_in_workspace"], 1);
     assert_eq!(common::snapshot(&f.game)[&level].2, before[&level].2);
+    assert_eq!(restored["not_restored"], json!([]), "{restored}");
+    // A file another program changed is left, told of, and taken as the
+    // original on the user's word.
+    c.json("apply", json!({})).await;
+    let mut theirs = std::fs::read(f.game.join(&level)).unwrap();
+    *theirs.last_mut().unwrap() ^= 1;
+    std::fs::write(f.game.join(&level), &theirs).unwrap();
+    let left = c.json("restore_originals", json!({})).await;
+    assert_eq!(left["not_restored"][0]["what"], level, "{left}");
+    let args = json!({ "changed": "accept" });
+    let taken = c.json("restore_originals", args).await;
+    assert_eq!(taken["accepted_as_originals"], json!([level]), "{taken}");
+    assert_eq!(std::fs::read(f.game.join(&level)).unwrap(), theirs);
     // Not offered without --allow-game.
     let mut plain = start(&f, true).await;
     let listed = plain.request("tools/list", json!({})).await;
@@ -1478,4 +1507,55 @@ async fn the_ground_of_a_level_without_collision_is_not_made_up() {
         let (text, error) = c.call(tool, bad).await;
         assert!(error, "{tool}: {text}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mission_is_made_checked_and_undone() {
+    let f = fixture();
+    testing::write_languages(&f.game).unwrap();
+    testing::write_extra_streams(&f.game).unwrap();
+    testing::write_city(&f.game).unwrap();
+    let mut c = start(&f, true).await;
+    // Nothing made yet: the answer is a description to start from.
+    let none = c.json("mission_check", json!({})).await;
+    let mut mission = none["example"].clone();
+    // The miniature game has neither the checkpoint nor its message.
+    mission["goals"].as_array_mut().unwrap().truncate(2);
+    mission["stream"] = json!("gf2/queens/doctor");
+    let dry = c
+        .json(
+            "mission_create",
+            json!({ "mission": mission, "dry_run": true }),
+        )
+        .await;
+    assert_eq!(dry["dry_run"], true, "{dry}");
+    assert!(!Workspace::exists(&f.workspace));
+
+    let done = c
+        .json("mission_create", json!({ "mission": mission }))
+        .await;
+    assert_eq!(done["changed"], true, "{done}");
+    assert_eq!(done["done"]["created"]["stream"], "gf2/queens/doctor");
+    // The stream is only in the workspace.
+    let report = c.json("mission_check", json!({ "id": "dq" })).await;
+    let report = &report["missions"][0];
+    assert_eq!(report["playable"], true, "{report}");
+    assert_eq!(report["goals"].as_array().unwrap().len(), 2);
+
+    // A dialogue nobody made.
+    mission["id"] = json!("talk");
+    mission["goals"] = json!([{
+        "text": { "text": "Talk to him" },
+        "do": "signal", "message": "talk_over", "dialogue": "gf2/globalfolder/dlg/deadbeef",
+    }]);
+    mission["checkpoint"] = json!({ "number": 106, "chapter": 4 });
+    mission["stream"] = json!(null);
+    let (text, error) = c
+        .call("mission_create", json!({ "mission": mission }))
+        .await;
+    assert!(error && text.contains("deadbeef"), "{text}");
+
+    c.json("undo", json!({})).await;
+    let left = c.json("mission_check", json!({})).await;
+    assert_eq!(left["missions"], json!([]));
 }

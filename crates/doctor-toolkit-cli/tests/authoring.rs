@@ -103,6 +103,33 @@ fn commands_over_the_shared_operations() {
         w,
     ]);
 
+    // An income (the strategy table) and a price (the score document).
+    let set = ok(&[
+        "tunables",
+        g,
+        "--set",
+        "economy.venue_115.income=5000",
+        "--set",
+        "economy.price.heart_1=17",
+        "--workspace-dir",
+        w,
+    ]);
+    assert!(
+        set.contains("550 -> 5000") && set.contains("1000 -> 17"),
+        "{set}"
+    );
+    let one = ok(&[
+        "tunables",
+        g,
+        "economy.venue_115.income",
+        "--workspace-dir",
+        w,
+    ]);
+    assert!(
+        one.contains("trb racket field 0x08") && one.contains("5000"),
+        "{one}"
+    );
+
     // Clothes.
     let added = ok(&[
         "partsdb",
@@ -236,6 +263,15 @@ fn commands_over_the_shared_operations() {
     assert!(reverted.contains("revert gf2/sound:mix"), "{reverted}");
     refused(&["workspace", "revert", g, "nothing-like-this", "--dir", w]);
 
+    // A resource taken out of the game may be the first edit there is.
+    let fresh = dir.path().join("fresh");
+    let f = fresh.to_str().unwrap();
+    let mesh = "gf2/level:mesh:00003333";
+    let removed = ok(&["workspace", "remove", g, mesh, "--dir", f]);
+    assert!(removed.contains(&format!("remove {mesh}")), "{removed}");
+    let again = ok(&["workspace", "remove", g, mesh, "--dir", f]);
+    assert!(again.contains("nothing to remove"), "{again}");
+
     // Runs without the game.
     let script = dir.path().join("hello.lua");
     std::fs::write(&script, "print(\"hello\")\nSendMessage(\"Go\")\n").unwrap();
@@ -265,4 +301,162 @@ fn commands_over_the_shared_operations() {
     assert!(info.contains("\"profile\": \"Don\""), "{info}");
     let list = ok(&["save", dir.path().to_str().unwrap()]);
     assert!(list.contains("GF2-EN-autosave"), "{list}");
+}
+
+/// The miniature game with its city.
+fn city(dir: &Path) -> std::path::PathBuf {
+    let game = dir.join("game");
+    std::fs::create_dir_all(&game).unwrap();
+    testing::write_game(&game).unwrap();
+    testing::write_languages(&game).unwrap();
+    testing::write_extra_streams(&game).unwrap();
+    testing::write_city(&game).unwrap();
+    game
+}
+
+/// A mission in a new stream: made, shown, checked and run from the
+/// workspace, with nothing written into the game.
+#[test]
+fn a_mission_is_made_and_its_logic_read_before_apply() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = city(dir.path());
+    let logs = dir.path().join("logs");
+    let ws = dir.path().join("ws");
+    let (g, w) = (game.to_str().unwrap(), ws.to_str().unwrap());
+    let before = std::fs::read_dir(game.join("gf2")).unwrap().count();
+    let ok = |args: &[&str]| {
+        let (ok, text) = run(args, &logs);
+        assert!(ok, "{args:?}: {text}");
+        text
+    };
+    let example = ok(&["mission", "example", "--full"]);
+    let mut spec: serde_json::Value = serde_json::from_str(&example).unwrap();
+    spec["goals"].as_array_mut().unwrap().truncate(2);
+    spec["stream"] = "gf2/queens/doctor".into();
+    let file = dir.path().join("mission.json");
+    std::fs::write(&file, spec.to_string()).unwrap();
+    let f = file.to_str().unwrap();
+
+    let dry = ok(&["mission", "create", g, f, "--dry-run", "--workspace-dir", w]);
+    assert!(dry.contains("dq_objective"), "{dry}");
+    assert!(!ws.exists(), "a dry run records nothing");
+    ok(&["mission", "create", g, f, "--workspace-dir", w]);
+    let list = ok(&["mission", "list", g, "--workspace-dir", w]);
+    assert!(list.contains("dq"), "{list}");
+    let check = ok(&["mission", "check", g, "dq", "--workspace-dir", w]);
+    assert!(
+        check.contains("goal 2") && !check.contains("error:"),
+        "{check}"
+    );
+    let scope = "stream:gf2/queens/doctor";
+    let graph = ok(&["logic-graph", g, scope, "--all", "--workspace-dir", w]);
+    assert!(graph.contains("dq_start"), "{graph}");
+    let sent = ok(&["messages", g, "dq_ready", "--workspace-dir", w]);
+    assert!(sent.contains("UIHudObjective"), "{sent}");
+    ok(&["logic-check", g, "--workspace-dir", w]);
+    let run = ok(&["logic-run", g, scope, "--workspace-dir", w]);
+    assert!(!run.is_empty());
+    assert_eq!(
+        std::fs::read_dir(game.join("gf2")).unwrap().count(),
+        before,
+        "nothing is written into the game"
+    );
+
+    // The same again is refused and leaves the workspace as it was.
+    let (made, text) = self::run(&["mission", "create", g, f, "--workspace-dir", w], &logs);
+    assert!(!made, "{text}");
+    ok(&["workspace", "undo", g, "--dir", w]);
+    let list = ok(&["mission", "list", g, "--workspace-dir", w]);
+    assert!(list.contains("0 mission(s)"), "{list}");
+}
+
+/// The example script is no more than a call of `mission create`.
+#[cfg(unix)]
+#[test]
+fn the_example_script_makes_its_mission() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = city(dir.path());
+    let ws = dir.path().join("ws");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/quests/new-quest.sh");
+    let output = Command::new("bash")
+        .arg(script)
+        .arg(&game)
+        .arg(&ws)
+        .env("DOCTOR_TOOLKIT", env!("CARGO_BIN_EXE_doctor-toolkit"))
+        .env("DOCTOR_TOOLKIT_LOG_DIR", dir.path().join("logs"))
+        .env("DOCTOR_TOOLKIT_GAME_PROCESS", "no-such-game.exe")
+        .env("QUEST_PLACE", "1,2,3")
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).into_owned()
+        + &String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{text}");
+    assert!(text.contains("checkpoint 105"), "{text}");
+    assert!(text.contains("77d00001"), "{text}");
+}
+
+/// `npc`: whom a character can be made after, making one from options and
+/// from a file, checking him.
+#[test]
+fn characters_are_listed_made_and_checked() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = dir.path().join("game");
+    std::fs::create_dir_all(&game).unwrap();
+    testing::write_game(&game).unwrap();
+    testing::write_languages(&game).unwrap();
+    testing::write_extra_streams(&game).unwrap();
+    testing::write_characters(&game).unwrap();
+    testing::write_town(&game).unwrap();
+    let logs = dir.path().join("logs");
+    let ws = dir.path().join("ws");
+    let (g, w) = (game.to_str().unwrap(), ws.to_str().unwrap());
+    let run_in = |args: &[&str]| {
+        let mut all = args.to_vec();
+        all.extend(["--workspace-dir", w]);
+        run(&all, &logs)
+    };
+    let (ok, list) = run_in(&["npc", "list", g, "--kind", "recruit"]);
+    assert!(ok && list.contains("NPC_CRW_0001"), "{list}");
+    assert!(list.contains("1 character(s)"), "{list}");
+    let (ok, look) = run_in(&["npc", "look", g, "NPC_CRW_0001"]);
+    assert!(ok && look.contains("plain, fancy"), "{look}");
+    assert!(!ws.exists(), "reading writes nothing");
+
+    let options = [
+        "npc",
+        "create",
+        g,
+        "--id",
+        "sal",
+        "--base",
+        "NPC_CRW_0001",
+        "--role",
+        "crew",
+        "--name",
+        "Sal",
+        "--mix",
+        "doctor=plain+fancy",
+        "--specialties",
+        "medic,arsonist",
+        "--place",
+        "4.5,1,6.5",
+        "--stream",
+        testing::YARD,
+    ];
+    let mut print = options.to_vec();
+    print.push("--print-spec");
+    let (ok, spec) = run_in(&print);
+    assert!(ok, "{spec}");
+    assert!(!ws.exists(), "--print-spec makes nothing");
+    let file = dir.path().join("sal.json");
+    std::fs::write(&file, &spec).unwrap();
+    let (ok, made) = run_in(&["npc", "create", g, "--spec", file.to_str().unwrap()]);
+    assert!(ok && made.contains("made NPC_CRW_SAL (crew)"), "{made}");
+    assert!(made.contains("sal_join"), "{made}");
+    let (ok, again) = run_in(&options);
+    assert!(!ok && again.contains("NPC_CRW_SAL"), "{again}");
+    let (ok, checked) = run_in(&["npc", "check", g, "NPC_CRW_SAL"]);
+    assert!(ok && checked.contains("Sal"), "{checked}");
+    let (ok, bad) = run_in(&["npc", "check", g, "NPC_NOBODY"]);
+    assert!(!ok && bad.contains("NPC_NOBODY"), "{bad}");
 }

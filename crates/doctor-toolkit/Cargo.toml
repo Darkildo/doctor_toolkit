@@ -22,6 +22,9 @@ toml = "1"
 sha2 = "0.10"
 gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
 jpeg-decoder = { version = "0.3", default-features = false }
+# Pictures of modern tools: WebP, and BC7 blocks of DDS files.
+image-webp = "0.2"
+bcdec_rs = "0.2"
 flate2 = "1"
 lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

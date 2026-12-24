@@ -5,17 +5,58 @@ use std::sync::Arc;
 
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::mods::manager::{Clash, InstallReport, ModApplyOptions};
+use doctor_toolkit::mods::native::NativeSpec;
 use doctor_toolkit::mods::vpat::{self, VpatPatch};
-use doctor_toolkit::mods::{ModArchive, ModManager as LibModManager};
+use doctor_toolkit::mods::{self, ModArchive, ModInfo, ModManager as LibModManager};
 use doctor_toolkit::workspace::ResourceKey;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 
 use crate::error::{ResultExt, to_py};
+use crate::params::{ModRelations, structure_or_default};
 use crate::util;
-use crate::workspace::{
-    Workspace, match_keys, mod_info, report_dict, state_name, stream_state_name,
-};
+use crate::workspace::{Workspace, match_keys, report_dict, state_name, stream_state_name};
+
+/// What the arguments of a method say about a mod being built.
+pub struct ModAbout<'a> {
+    pub name: &'a str,
+    pub id: Option<String>,
+    pub version: &'a str,
+    pub author: &'a str,
+    pub description: &'a str,
+    pub url: Option<String>,
+    pub deltas: bool,
+}
+
+impl ModAbout<'_> {
+    /// The description of the mod with its relations and its executable
+    /// code, and what its author should hear about the code.
+    pub fn info(
+        self,
+        relations: Option<&Bound<'_, PyAny>>,
+        native: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<(ModInfo, Vec<String>)> {
+        let relations: ModRelations = structure_or_default(relations, "relations")?;
+        let native: NativeSpec = structure_or_default(native, "native")?;
+        let (native, notes) = native.read().py()?;
+        let mut relations = relations.into_relations();
+        relations.native = native;
+        let info = ModInfo {
+            id: self.id.unwrap_or_else(|| mods::id_from_name(self.name)),
+            name: self.name.to_owned(),
+            version: self.version.to_owned(),
+            author: self.author.to_owned(),
+            description: self.description.to_owned(),
+            url: self.url,
+            relations,
+            whole_resources: !self.deltas,
+        };
+        Ok((info, notes))
+    }
+}
+
+/// A long operation that tells nobody how far it is.
+pub fn silent(_: &str) {}
 
 /// The installed mods of a game (`<game>/_doctor_toolkit/mods`), in load
 /// order; later mods win. Nothing is written into the game until `apply`.
@@ -113,9 +154,9 @@ impl ModManager {
     }
 
     /// Installs the changes of a workspace (all, or those matching `keys`) as
-    /// a mod, enabled and last in the load order. `deltas` as in
+    /// a mod, enabled and last in the load order. The arguments are those of
     /// `Workspace.build_mod`.
-    #[pyo3(signature = (workspace, name, *, id = None, version = "1.0", author = "", description = "", url = None, keys = None, deltas = true))]
+    #[pyo3(signature = (workspace, name, *, id = None, version = "1.0", author = "", description = "", url = None, keys = None, deltas = true, relations = None, native = None))]
     #[allow(clippy::too_many_arguments)]
     fn install_workspace<'py>(
         &mut self,
@@ -129,15 +170,31 @@ impl ModManager {
         url: Option<String>,
         keys: Option<Vec<String>>,
         deltas: bool,
+        relations: Option<&Bound<'_, PyAny>>,
+        native: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Bound<'py, PyDict>> {
-        let info = mod_info(name, id, version, author, description, url, deltas);
+        let about = ModAbout {
+            name,
+            id,
+            version,
+            author,
+            description,
+            url,
+            deltas,
+        };
+        let (mut info, notes) = about.info(relations, native)?;
         let keys: Option<Vec<ResourceKey>> = match_keys(workspace.inner(), keys)?;
         let game = &self.game;
         let manager = &mut self.manager;
         let ws = workspace.inner();
-        let report = py
-            .detach(|| manager.install_workspace(game, ws, &info, keys.as_deref()))
+        let mut report = py
+            .detach(|| {
+                let keys = keys.as_deref();
+                doctor_toolkit::mods::add_suggested_dependencies(&mut info, game, ws, keys)?;
+                manager.install_workspace(game, ws, &info, keys)
+            })
             .py()?;
+        report.warnings.extend(notes);
         install_dict(py, &report)
     }
 
@@ -174,7 +231,9 @@ impl ModManager {
     /// Resources more than one mod changes so that one of them loses, as
     /// dicts: `key`, `mods` (load order, the last one wins), `same_data`,
     /// `elements` — empty when the last mod replaces the resource whole;
-    /// else the mods merge (deltas) and these are the values both set.
+    /// else the mods merge (deltas) and these are the values both set —,
+    /// `removed_by` (those that remove the resource), `settled_by` (the
+    /// patch above that settles it, or `None`).
     #[pyo3(signature = (enabled_only = true))]
     fn conflicts<'py>(
         &self,
@@ -192,9 +251,106 @@ impl ModManager {
                 dict.set_item("mods", &c.mods)?;
                 dict.set_item("same_data", c.same_data)?;
                 dict.set_item("elements", &c.elements)?;
+                dict.set_item("removed_by", &c.removed_by)?;
+                dict.set_item("settled_by", &c.settled_by)?;
                 Ok(dict)
             })
             .collect()
+    }
+
+    /// What the installed mods `first` and `second` do to the resources both
+    /// change, field by field, as dicts: `key`, `by` (`elements`, `values`,
+    /// `bytes`, `whole`), `more` (fields not listed), `fields` — dicts of
+    /// `field`, `state` (`first`, `second`, `same`, `differ`), `original`,
+    /// `first`, `second` (texts or `None`).
+    fn compare<'py>(
+        &self,
+        py: Python<'py>,
+        first: &str,
+        second: &str,
+    ) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        let (game, manager) = (&self.game, &self.manager);
+        let seen = py
+            .detach(|| {
+                let keys = manager.shared_keys(first, second)?;
+                keys.iter()
+                    .map(|key| manager.compare(game, key, first, second))
+                    .collect::<doctor_toolkit::Result<Vec<_>>>()
+            })
+            .py()?;
+        seen.into_iter()
+            .map(|c| {
+                let dict = PyDict::new(py);
+                dict.set_item("key", c.key.to_string())?;
+                dict.set_item("by", format!("{:?}", c.by).to_lowercase())?;
+                dict.set_item("more", c.more)?;
+                let fields = c
+                    .fields
+                    .iter()
+                    .map(|f| {
+                        let field = PyDict::new(py);
+                        field.set_item("field", &f.field)?;
+                        field.set_item("state", format!("{:?}", f.state).to_lowercase())?;
+                        field.set_item("original", &f.original)?;
+                        field.set_item("first", &f.first)?;
+                        field.set_item("second", &f.second)?;
+                        Ok(field)
+                    })
+                    .collect::<PyResult<Vec<_>>>()?;
+                dict.set_item("fields", fields)?;
+                Ok(dict)
+            })
+            .collect()
+    }
+
+    /// The places the installed mods `first` and `second` disagree about, as
+    /// dicts: `place` (for `take` of `reconcile`), `first`, `second` (what
+    /// each gives), `lost_with_it` (changes of one mod that may be lost
+    /// where the resource is taken whole).
+    fn disputes<'py>(
+        &self,
+        py: Python<'py>,
+        first: &str,
+        second: &str,
+    ) -> PyResult<Vec<Bound<'py, PyDict>>> {
+        let (game, manager) = (&self.game, &self.manager);
+        py.detach(|| manager.disputes(game, first, second))
+            .py()?
+            .places
+            .into_iter()
+            .map(|d| {
+                let dict = PyDict::new(py);
+                dict.set_item("place", d.place)?;
+                dict.set_item("first", d.first)?;
+                dict.set_item("second", d.second)?;
+                dict.set_item("lost_with_it", d.lost_with_it)?;
+                Ok(dict)
+            })
+            .collect()
+    }
+
+    /// Makes and installs a patch that depends on both mods and gives each
+    /// disputed place the side of `take` (place → mod id), else of `prefer`.
+    /// Returns the id of the patch and notes about it.
+    #[pyo3(signature = (first, second, prefer = None, take = None))]
+    fn reconcile(
+        &mut self,
+        py: Python<'_>,
+        first: &str,
+        second: &str,
+        prefer: Option<String>,
+        take: Option<std::collections::BTreeMap<String, String>>,
+    ) -> PyResult<(String, Vec<String>)> {
+        let choices = doctor_toolkit::mods::reconcile::Choices {
+            prefer,
+            places: take.unwrap_or_default(),
+        };
+        let game = &self.game;
+        let manager = &mut self.manager;
+        let info = manager.patch_info(first, second);
+        py.detach(|| manager.install_patch(game, first, second, &choices, &info))
+            .py()
+            .map(|(done, report)| (report.id, done.notes))
     }
 
     /// Clashes between mods that add resources, create streams or carry the

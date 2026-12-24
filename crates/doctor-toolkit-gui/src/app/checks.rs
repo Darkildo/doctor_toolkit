@@ -26,13 +26,18 @@ use crate::nav::{Location, NavAction};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Finding {
     pub error: bool,
+    /// Only makes the mod better (the release check).
+    pub advice: bool,
     /// Where: a resource key, a stream, a project entry, a message.
     pub place: String,
     pub what: String,
+    /// What it does to the player and what to do about it (the release
+    /// check).
+    pub more: Option<String>,
     /// The changed resource to open.
-    key: Option<ResourceKey>,
+    pub(super) key: Option<ResourceKey>,
     /// The resource of the game to open.
-    at: Option<Location>,
+    pub(super) at: Option<Location>,
 }
 
 /// What a check of references found.
@@ -48,13 +53,24 @@ pub(crate) struct Findings {
     pub summary: String,
     /// The check of references at work.
     job: Option<(String, Receiver<RefsResult>)>,
+    /// The release check at work ([`super::release`]).
+    pub(super) release: Option<super::release::Job>,
     /// Apply was held back by errors: the panel offers to apply anyway.
     pub apply_held: bool,
 }
 
 impl Findings {
     pub fn busy(&self) -> bool {
-        self.job.is_some()
+        self.job.is_some() || self.release.is_some()
+    }
+
+    /// Empties the panel for a release check that starts.
+    pub(super) fn start_release(&mut self, title: String, summary: String) {
+        *self = Self {
+            title,
+            summary,
+            ..Self::default()
+        };
     }
 
     pub fn errors(&self) -> usize {
@@ -101,8 +117,10 @@ fn parse_hash(text: &str) -> Option<u32> {
 fn rows_of(report: &Report) -> Vec<Finding> {
     let row = |error: bool, f: &validate::Finding| Finding {
         error,
+        advice: false,
         place: f.place(),
         what: f.what.clone(),
+        more: None,
         key: f.key.as_deref().and_then(|k| k.parse().ok()),
         at: None,
     };
@@ -122,6 +140,7 @@ fn check_refs(game: &GameInstance, streams: &[usize]) -> RefsResult {
         for p in checker.check(stream).map_err(|e| e.to_string())? {
             rows.push(Finding {
                 error: true,
+                advice: false,
                 place: format!(
                     "{}#{} ({})",
                     p.stream,
@@ -129,6 +148,7 @@ fn check_refs(game: &GameInstance, streams: &[usize]) -> RefsResult {
                     type_tags().display(p.type_id)
                 ),
                 what: p.what(),
+                more: None,
                 key: None,
                 at: Some(Location {
                     stream,
@@ -164,6 +184,7 @@ impl BrowserApp {
     pub(crate) fn check_edits(&mut self) -> bool {
         self.findings.apply_held = false;
         self.findings.job = None;
+        self.findings.release = None;
         self.findings.title = tr("findings.title_edits").to_owned();
         let report = match self.validate_edits() {
             Ok(Some(report)) => report,
@@ -241,6 +262,7 @@ impl BrowserApp {
             return;
         };
         self.findings.apply_held = false;
+        self.findings.release = None;
         self.findings.rows.clear();
         self.findings.title = trf("findings.title_refs", &[("what", &label)]);
         self.findings.summary = trf(
@@ -341,6 +363,7 @@ impl BrowserApp {
             {
                 again = true;
             }
+            self.release_buttons(ui, can_check);
             if self.findings.apply_held
                 && ui
                     .button(tr("findings.apply_anyway"))
@@ -368,6 +391,8 @@ impl BrowserApp {
                 for (i, row) in self.findings.rows.iter().enumerate() {
                     let (tag, color) = if row.error {
                         (tr("log.error"), doctor_toolkit_mods::BAD)
+                    } else if row.advice {
+                        (tr("release.advice"), visuals.weak_text_color())
                     } else {
                         (tr("log.warning"), doctor_toolkit_mods::WARN)
                     };
@@ -390,6 +415,11 @@ impl BrowserApp {
                         }
                         ui.label(&row.what);
                     });
+                    if let Some(more) = &row.more {
+                        ui.indent(("finding-more", i), |ui| {
+                            ui.add(egui::Label::new(RichText::new(more).weak()).wrap());
+                        });
+                    }
                 }
             });
         if again {

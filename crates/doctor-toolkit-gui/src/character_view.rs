@@ -346,6 +346,26 @@ impl CharacterView {
         self.rebuild();
     }
 
+    /// Dresses the character anew: the database as an edit would leave it,
+    /// the set and what is chosen of it. The camera stays when he has as many
+    /// parts as before.
+    pub fn wear(&mut self, db: PartsDb, set: usize, selection: Selection) {
+        self.db = db;
+        self.set = set.min(self.db.sets.len().saturating_sub(1));
+        self.selection = selection;
+        self.rebuild();
+    }
+
+    /// Only the picture, without the choices and the lists.
+    pub fn picture(&mut self, ui: &mut egui::Ui, size: Vec2) {
+        if self.view_ready(ui) {
+            self.viewport_ui(ui, size);
+        }
+        if !self.status.is_empty() {
+            ui.label(RichText::new(&self.status).weak().small());
+        }
+    }
+
     /// The assembled character's part names, or why it did not assemble.
     pub fn parts(&self) -> Result<Vec<String>, String> {
         match &self.loaded {

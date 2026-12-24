@@ -449,7 +449,7 @@ impl ModsApp {
                         }
                         if menu_item(
                             ui,
-                            idle && self.panel.has_written(),
+                            idle && self.panel.can_restore(),
                             tr("gf2.menu_restore"),
                             "",
                         ) {

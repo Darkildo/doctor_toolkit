@@ -16,10 +16,28 @@
 //! [`Catalog::build`] reads all of this once (a few seconds); edits go
 //! through the workspace: the dialogue resource, the string tables and, for
 //! subtitles and audio, the overlay archive ([`crate::workspace::files`]).
+//!
+//! - [`edit`]: new nodes, options and links, with their texts and voice lines;
+//! - [`create`]: a whole new conversation and who starts it;
+//! - [`check`]: what is wrong with a tree;
+//! - [`read`]: the conversation as a text;
+//! - [`run`]: the conversation without the game;
+//! - [`variables`]: the numbers its conditions and assignments name.
 
-use std::collections::{BTreeMap, HashMap};
+#[cfg(test)]
+mod tests;
+
+pub mod check;
+pub mod create;
+pub mod edit;
+pub mod read;
+pub mod run;
+pub mod variables;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::Arc;
 
 use rayon::prelude::*;
 use serde::Serialize;
@@ -29,11 +47,12 @@ use crate::game::{GameInstance, IndexEntry, ResourceIndex, StreamFile};
 use crate::hash::{sdbm, string_id};
 use crate::resource::chv::{ChatterLine, ChatterSet, TYPE_CHV};
 use crate::resource::dlg::{
-    self, CHOICE_SLOTS, Dialogue, KIND_CHOICE, KIND_LINE, LINE_ANIM_LEAD, LINE_ANIM_LISTENER,
-    LINE_ANIM_SPEAKER, LINE_EVENT, LINE_SPEAKER, NONE, TYPE_DLG, Test,
+    self, CHOICE_SLOTS, Dialogue, KIND_CHOICE, KIND_LINE, LINE_ANIM_LISTENER, LINE_ANIM_SPEAKER,
+    LINE_EVENT, LINE_SPEAKER, NONE, TYPE_DLG, Test,
 };
+use crate::resource::get::{SpeechEventTable, TYPE_GET};
 use crate::resource::lh2::StringTable;
-use crate::resource::simgroup::{SimGroup, Value};
+use crate::resource::simgroup::{Guid, SimGroup, Value};
 use crate::resource::smb::{self, TYPE_SMB};
 use crate::resource::speech;
 use crate::text::{TYPE_LH2, TYPE_LHR, TableRef};
@@ -43,6 +62,17 @@ use crate::{Error, Result};
 const TYPE_SIMGROUP: u32 = sdbm(b"simgroup");
 /// Start of the SimGroup string that names a dialogue.
 pub const DIALOGUE_PATH_PREFIX: &str = "gf2\\globalfolder\\dlg\\";
+/// Id of the chatter set of the player (Dominic) in `gf2/globals_global`.
+pub const PLAYER_VOICE: u32 = 0x18C7_062E;
+
+const CHATTER_COMPONENT: u32 = sdbm(b"chattercomponent");
+const COMMON_NPC: u32 = sdbm(b"commonnpc");
+const NPC: u32 = sdbm(b"npc");
+const CHANGE_NPC_SETTINGS: u32 = sdbm(b"changenpcsettings");
+const CHANGE_DIALOG: u32 = sdbm(b"changedialog");
+const SIM_NPC: u32 = sdbm(b"simnpc");
+const SPAWN_POINT: u32 = sdbm(b"spawnpoint");
+const NPC_REQUESTER: u32 = sdbm(b"specificnpcrequester");
 
 /// A dialogue resource of the game.
 #[derive(Debug, Clone, Serialize)]
@@ -84,6 +114,40 @@ pub struct Usage {
     pub class: String,
     /// `Class.attribute`.
     pub attribute: String,
+    /// Index of the object in its SimGroup.
+    pub index: usize,
+    /// The character the dialogue is given to: the object itself, or the one
+    /// `ChangeNPCSettings` and `ChangeDialog` name.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub npc: Option<Guid>,
+    /// Without a character named: the `SimNpc` whose `SpawnPoint` in the same
+    /// SimGroup sends the message the object waits for, so the character is
+    /// the sender ([`Catalog::character_of`]).
+    #[serde(skip)]
+    pub spawned: Option<Guid>,
+    /// Chatter sets the object gives the character (`ChangeNPCSettings` 20
+    /// to 23, by slot).
+    #[serde(skip)]
+    pub voices: [Option<u32>; 4],
+}
+
+/// A character (`CommonNPC`) and the chatter sets it speaks with.
+#[derive(Debug, Clone, Serialize)]
+pub struct Character {
+    pub guid: Guid,
+    pub name: String,
+    pub stream: usize,
+    pub resource: usize,
+    pub object: usize,
+    /// Chatter set ids of the four slots of its `ChatterComponent`.
+    pub voices: [Option<u32>; 4],
+}
+
+/// A chatter set of the game: the same one may be in several streams.
+#[derive(Debug, Clone, Default)]
+pub struct Voice {
+    pub places: Vec<(usize, usize)>,
+    pub events: HashSet<u32>,
 }
 
 /// Everything the dialogue editor looks up, read once from the game.
@@ -99,38 +163,120 @@ pub struct Catalog {
     pub languages: Vec<TableRef>,
     /// English subtitles of the speech files the dialogues play, by archive entry.
     pub subtitles: HashMap<String, String>,
+    /// The characters that can be talked to, by GUID.
+    pub characters: HashMap<Guid, Character>,
+    /// The character (`CommonNPC`) of each `SimNpc`.
+    people: HashMap<Guid, Guid>,
+    /// The chatter sets by id.
+    pub voices: HashMap<u32, Voice>,
+    /// Speech events with a record in the event table (`get`): the game says
+    /// no other.
+    pub records: HashSet<u32>,
     /// The string tables (`lh2`, `lhr`) of the game, for [`crate::text::plan_add`].
     pub text_index: ResourceIndex,
-    archives: Vec<BigArchive>,
-    /// Normalised entry name → (archive, entry).
-    entries: HashMap<String, (usize, usize)>,
+    archives: Arc<Archives>,
+    /// What was read of every stream, to read again only what changed.
+    scans: Vec<(String, Arc<Scan>)>,
+    /// Streams and archive entries read with the changes of a workspace.
+    changed: HashSet<String>,
+    files: HashSet<String>,
+    stamp: u64,
 }
 
-#[derive(Default)]
+/// The archives of the game.
+struct Archives {
+    list: Vec<BigArchive>,
+    /// Normalised entry name → (archive, entry).
+    entries: HashMap<String, (usize, usize)>,
+    /// Entries by file name.
+    by_file: HashMap<String, Vec<String>>,
+}
+
+impl Archives {
+    fn open(game: &GameInstance) -> Result<Self> {
+        let mut out = Self {
+            list: Vec::new(),
+            entries: HashMap::new(),
+            by_file: HashMap::new(),
+        };
+        for path in files::original_archives(game.root())? {
+            let archive = BigArchive::open(&path)?;
+            let a = out.list.len();
+            for (e, entry) in archive.entries.iter().enumerate() {
+                let name = normalize_name(&entry.name);
+                out.entries.entry(name.clone()).or_insert((a, e));
+                out.by_file.entry(base(&name)).or_default().push(name);
+            }
+            out.list.push(archive);
+        }
+        Ok(out)
+    }
+}
+
+/// File name of an archive entry.
+fn base(entry: &str) -> String {
+    entry.rsplit('\\').next().unwrap_or(entry).to_owned()
+}
+
+/// What of a workspace the catalog reads: a number that changes with it.
+fn stamp(game: &GameInstance, ws: Option<&Workspace>) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    game.root().hash(&mut h);
+    game.streams().len().hash(&mut h);
+    if let Some(ws) = ws {
+        for c in ws.changes().filter(|c| WANTED.contains(&c.key.type_id)) {
+            c.key.to_string().hash(&mut h);
+            c.payload.sha256.hash(&mut h);
+        }
+        for f in ws.file_changes() {
+            if let FileKey::Archive(name) = &f.key {
+                name.hash(&mut h);
+                f.payload.sha256.hash(&mut h);
+            }
+        }
+    }
+    h.finish()
+}
+
+/// Types of the resources a catalog reads.
+const WANTED: [u32; 7] = [
+    TYPE_DLG,
+    TYPE_CHV,
+    TYPE_SMB,
+    TYPE_SIMGROUP,
+    TYPE_LH2,
+    TYPE_LHR,
+    TYPE_GET,
+];
+
+#[derive(Default, Clone)]
 struct Scan {
     dialogues: Vec<DialogueRef>,
-    chatter: Vec<((usize, usize), ChatterSet)>,
+    chatter: Vec<((usize, usize), u32, ChatterSet)>,
+    characters: Vec<Character>,
+    people: Vec<(Guid, Guid)>,
+    records: Vec<u32>,
     sounds: Vec<(u32, String)>,
     usages: Vec<(String, Usage)>,
     text: Vec<IndexEntry>,
 }
 
-fn scan_stream(game: &GameInstance, s: usize) -> Result<Scan> {
+fn scan_stream(game: &GameInstance, ws: Option<&Workspace>, s: usize) -> Result<Scan> {
     let mut out = Scan::default();
-    let wanted = [
-        TYPE_DLG,
-        TYPE_CHV,
-        TYPE_SMB,
-        TYPE_SIMGROUP,
-        TYPE_LH2,
-        TYPE_LHR,
-    ];
     let file = &game.streams()[s];
+    let name = file.stream_name();
+    let ws = ws.filter(|ws| {
+        ws.wrote_stream(&name)
+            || ws
+                .changes()
+                .any(|c| c.key.stream.eq_ignore_ascii_case(&name))
+    });
     let stream = StreamFile::open(&file.path)?;
     let layout = stream.layout();
     for (r, res) in layout.resources.iter().enumerate() {
         let type_id = res.header.type_id;
-        if !wanted.contains(&type_id) {
+        if !WANTED.contains(&type_id) {
             continue;
         }
         if type_id == TYPE_LH2 || type_id == TYPE_LHR {
@@ -143,20 +289,30 @@ fn scan_stream(game: &GameInstance, s: usize) -> Result<Scan> {
             });
             continue;
         }
-        let data = stream.resource_data(r)?;
+        let data = match ws {
+            Some(ws) => ws.current_data(game, s, r)?,
+            None => stream.resource_data(r)?,
+        };
         match type_id {
             TYPE_DLG => out.dialogues.push(DialogueRef {
                 stream: s,
                 resource: r,
-                name: file.stream_name(),
+                name: name.clone(),
             }),
-            TYPE_CHV => out.chatter.push(((s, r), ChatterSet::parse(&data)?)),
+            TYPE_CHV => {
+                out.chatter
+                    .push(((s, r), res.header.ids[3], ChatterSet::parse(&data)?));
+            }
+            TYPE_GET => {
+                let table = SpeechEventTable::parse(&data)?;
+                out.records.extend(table.events.iter().map(|e| e.hash));
+            }
             TYPE_SMB => out
                 .sounds
                 .extend(smb::parse(&data)?.into_iter().map(|e| (e.sound, e.file))),
             _ => {
                 if contains(&data, b"\\dlg\\") || contains(&data, b"\\DLG\\") {
-                    usages_of(&data, s, r, &mut out.usages)?;
+                    usages_of(&data, s, r, &mut out)?;
                 }
             }
         }
@@ -184,14 +340,74 @@ fn display_name(group: &SimGroup, object: &crate::resource::simgroup::Object) ->
         .unwrap_or_else(|| object.guid.to_string())
 }
 
-fn usages_of(
-    data: &[u8],
-    stream: usize,
-    resource: usize,
-    out: &mut Vec<(String, Usage)>,
-) -> Result<()> {
+/// The `SimNpc` a `SpawnPoint` of the group puts into the world and says so
+/// with `message` (its attribute 6), when it is one.
+fn spawned_by(group: &SimGroup, message: Option<&Value>) -> Option<Guid> {
+    let Some(Value::String(message)) = message else {
+        return None;
+    };
+    let guid = |object, class, attr| match group.attr(object, class, attr) {
+        Some(Value::Guid(g)) => Some(*g),
+        _ => None,
+    };
+    let mut found = group
+        .objects
+        .iter()
+        .filter(|o| {
+            matches!(group.attr(o, SPAWN_POINT, 6),
+                Some(Value::String(m)) if !m.is_empty() && m.eq_ignore_ascii_case(message))
+        })
+        .filter_map(|o| guid(o, SPAWN_POINT, 0))
+        .filter_map(|requester| group.objects.iter().find(|o| o.guid == requester))
+        .filter_map(|o| guid(o, NPC_REQUESTER, 1));
+    let first = found.next()?;
+    found.all(|other| other == first).then_some(first)
+}
+
+fn usages_of(data: &[u8], stream: usize, resource: usize, out: &mut Scan) -> Result<()> {
     let group = SimGroup::parse(data)?;
-    for object in &group.objects {
+    for (index, object) in group.objects.iter().enumerate() {
+        // Four chatter sets of a packet, from attribute `first` on.
+        let voices = |class: u32, first: u16| -> [Option<u32>; 4] {
+            std::array::from_fn(|k| match group.attr(object, class, first + k as u16) {
+                Some(Value::Guid(g)) => g.resource_id(),
+                _ => None,
+            })
+        };
+        let guid = |class: u32, attr: u16| match group.attr(object, class, attr) {
+            Some(Value::Guid(g)) if *g != Guid([0; 16]) => Some(*g),
+            _ => None,
+        };
+        if object.class == SIM_NPC
+            && let Some(character) = guid(SIM_NPC, 1)
+        {
+            out.people.push((object.guid, character));
+        }
+        let (npc, own) = match object.class {
+            COMMON_NPC => {
+                out.characters.push(Character {
+                    guid: object.guid,
+                    name: display_name(&group, object),
+                    stream,
+                    resource,
+                    object: index,
+                    voices: voices(CHATTER_COMPONENT, 0),
+                });
+                (Some(object.guid), [None; 4])
+            }
+            CHANGE_NPC_SETTINGS => (
+                guid(CHANGE_NPC_SETTINGS, 2),
+                voices(CHANGE_NPC_SETTINGS, 20),
+            ),
+            CHANGE_DIALOG => (guid(CHANGE_DIALOG, 1), [None; 4]),
+            _ => (None, [None; 4]),
+        };
+        let spawned = match object.class {
+            CHANGE_NPC_SETTINGS | CHANGE_DIALOG if npc.is_none() => {
+                spawned_by(&group, group.attr(object, object.class, 0))
+            }
+            _ => None,
+        };
         for packet in group.object_packets(object) {
             for attr in &packet.attrs {
                 let Value::String(text) = &attr.value else {
@@ -208,7 +424,7 @@ fn usages_of(
                     Some(name) => format!("{class}.{name}"),
                     None => format!("{class}.{}", attr.index),
                 };
-                out.push((
+                out.usages.push((
                     lower,
                     Usage {
                         stream,
@@ -218,6 +434,10 @@ fn usages_of(
                             .class_name()
                             .map_or_else(|| format!("{:08x}", object.class), str::to_owned),
                         attribute,
+                        index,
+                        npc,
+                        spawned,
+                        voices: own,
                     },
                 ));
             }
@@ -231,64 +451,115 @@ impl Catalog {
     /// tables and archive listings of the game. `progress(done, total)` is
     /// called as streams are read.
     pub fn build(game: &GameInstance, progress: &(dyn Fn(usize, usize) + Sync)) -> Result<Self> {
+        Self::build_with(game, None, progress)
+    }
+
+    /// As [`Self::build`], with what `ws` changes and adds: new dialogues
+    /// are there when `game` is the staged one ([`Workspace::stage`]).
+    pub fn build_with(
+        game: &GameInstance,
+        ws: Option<&Workspace>,
+        progress: &(dyn Fn(usize, usize) + Sync),
+    ) -> Result<Self> {
+        Self::assemble(game, ws, None, progress)
+    }
+
+    /// Whether the workspace changed anything the catalog reads.
+    pub fn is_current(&self, game: &GameInstance, ws: Option<&Workspace>) -> bool {
+        self.stamp == stamp(game, ws)
+    }
+
+    /// The catalog of the same game with the workspace as it is now: only
+    /// the streams it changes, or changed before, are read again.
+    pub fn updated(&self, game: &GameInstance, ws: Option<&Workspace>) -> Result<Self> {
+        Self::assemble(game, ws, Some(self), &|_, _| {})
+    }
+
+    fn assemble(
+        game: &GameInstance,
+        ws: Option<&Workspace>,
+        old: Option<&Self>,
+        progress: &(dyn Fn(usize, usize) + Sync),
+    ) -> Result<Self> {
         let total = game.streams().len();
+        let changed: HashSet<String> = ws
+            .iter()
+            .flat_map(|ws| ws.changes())
+            .map(|c| c.key.stream.to_lowercase())
+            .collect();
         let done = std::sync::atomic::AtomicUsize::new(0);
-        let scans: Vec<Result<Scan>> = (0..total)
+        let scans: Vec<(String, Arc<Scan>)> = (0..total)
             .into_par_iter()
             .map(|s| {
-                let r = scan_stream(game, s);
+                let name = game.streams()[s].stream_name();
+                let lower = name.to_lowercase();
+                let kept = old
+                    .filter(|o| !changed.contains(&lower) && !o.changed.contains(&lower))
+                    .and_then(|o| o.scans.get(s))
+                    .filter(|(n, _)| *n == name);
+                if let Some(kept) = kept {
+                    return kept.clone();
+                }
+                // A stream that does not parse is left out, as the index does.
+                let scan = scan_stream(game, ws, s).unwrap_or_default();
                 let n = done.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
                 if n.is_multiple_of(50) || n == total {
                     progress(n, total);
                 }
-                r
+                (name, Arc::new(scan))
             })
             .collect();
         let mut all = Scan::default();
-        for scan in scans {
-            // A stream that does not parse is left out, as the index does.
-            let Ok(scan) = scan else { continue };
+        for (_, scan) in &scans {
+            let scan = Scan::clone(scan);
             all.dialogues.extend(scan.dialogues);
             all.chatter.extend(scan.chatter);
             all.sounds.extend(scan.sounds);
             all.usages.extend(scan.usages);
             all.text.extend(scan.text);
+            all.characters.extend(scan.characters);
+            all.people.extend(scan.people);
+            all.records.extend(scan.records);
         }
         all.dialogues.sort_by(|a, b| a.name.cmp(&b.name));
 
-        // Archive entries by file name.
-        let mut archives = Vec::new();
-        let mut entries = HashMap::new();
-        let mut by_file: HashMap<String, Vec<String>> = HashMap::new();
-        for path in files::original_archives(game.root())? {
-            let archive = BigArchive::open(&path)?;
-            let a = archives.len();
-            for (e, entry) in archive.entries.iter().enumerate() {
-                let name = normalize_name(&entry.name);
-                let base = name.rsplit('\\').next().unwrap_or(&name).to_owned();
-                entries.entry(name.clone()).or_insert((a, e));
-                by_file.entry(base).or_default().push(name);
+        let archives = match old {
+            Some(old) => old.archives.clone(),
+            None => Arc::new(Archives::open(game)?),
+        };
+        // Files the workspace adds are not in the archives yet.
+        let mut added: HashMap<String, Vec<String>> = HashMap::new();
+        for change in ws.iter().flat_map(|ws| ws.file_changes()) {
+            if let FileKey::Archive(name) = &change.key {
+                added.entry(base(name)).or_default().push(name.clone());
             }
-            archives.push(archive);
         }
-        for list in by_file.values_mut() {
+        let entries_of = |file: &str| -> Vec<String> {
+            let file = format!("{}.snu", file.to_lowercase());
+            let mut list: Vec<String> = [&archives.by_file, &added]
+                .into_iter()
+                .filter_map(|m| m.get(&file))
+                .flatten()
+                .cloned()
+                .collect();
             // The first voice (no language directory) first.
             list.sort_by_key(|n| (n.contains("\\es\\"), n.clone()));
             list.dedup();
-        }
+            list
+        };
         let sounds: HashMap<u32, String> = all.sounds.into_iter().collect();
         let mut speech: HashMap<u32, Vec<SpeechLine>> = HashMap::new();
         let mut event_names = HashMap::new();
-        for (at, set) in &all.chatter {
+        let mut voices: HashMap<u32, Voice> = HashMap::new();
+        for (at, id, set) in &all.chatter {
+            let voice = voices.entry(*id).or_default();
+            voice.places.push(*at);
+            voice.events.extend(set.events.iter().map(|e| e.hash));
             for event in &set.events {
                 event_names.insert(event.hash, event.name.clone());
                 for line in &event.lines {
                     let file = sounds.get(&line.sound()).cloned();
-                    let entries = file
-                        .as_ref()
-                        .and_then(|f| by_file.get(&format!("{}.snu", f.to_lowercase())))
-                        .cloned()
-                        .unwrap_or_default();
+                    let entries = file.as_deref().map(entries_of).unwrap_or_default();
                     speech.entry(event.hash).or_default().push(SpeechLine {
                         chv: *at,
                         event: event.name.clone(),
@@ -312,25 +583,31 @@ impl Catalog {
             usages,
             languages,
             subtitles: HashMap::new(),
+            characters: all.characters.into_iter().map(|c| (c.guid, c)).collect(),
+            people: all.people.into_iter().collect(),
+            voices,
+            records: all.records.into_iter().collect(),
             text_index: index,
-            archives,
-            entries,
+            archives: archives.clone(),
+            scans,
+            changed,
+            files: added.into_values().flatten().collect(),
+            stamp: stamp(game, ws),
         };
-        catalog.subtitles = catalog.read_dialogue_subtitles(game);
+        catalog.subtitles = catalog.read_dialogue_subtitles(game, ws, old);
         Ok(catalog)
     }
 
     /// English subtitles of every speech file the dialogues of the game play.
-    fn read_dialogue_subtitles(&self, game: &GameInstance) -> HashMap<String, String> {
+    fn read_dialogue_subtitles(
+        &self,
+        game: &GameInstance,
+        ws: Option<&Workspace>,
+        old: Option<&Self>,
+    ) -> HashMap<String, String> {
         let mut wanted = Vec::new();
         for d in &self.dialogues {
-            let Ok(data) = game
-                .open_stream(d.stream)
-                .and_then(|s| s.resource_data(d.resource))
-            else {
-                continue;
-            };
-            let Ok(dialogue) = Dialogue::parse(&data) else {
+            let Ok(dialogue) = load(game, ws, d) else {
                 continue;
             };
             for (_, event) in dialogue.events() {
@@ -344,8 +621,15 @@ impl Catalog {
         wanted
             .par_iter()
             .filter_map(|entry| {
-                let data = self.read_head(entry).ok()?;
-                let table = speech::subtitles(&data).ok()??;
+                // Read before, and not changed by a workspace then or now.
+                if let Some(text) = old.and_then(|o| o.subtitles.get(entry))
+                    && self.archives.entries.contains_key(entry)
+                    && ws.is_none_or(|ws| ws.file_change(&FileKey::archive_entry(entry)).is_none())
+                    && !old.is_some_and(|o| o.files.contains(entry))
+                {
+                    return Some((entry.clone(), text.clone()));
+                }
+                let table = self.subtitles_of(game, ws, entry).ok()??;
                 let col = speech::language_column(&table, "en").unwrap_or(0);
                 Some((entry.clone(), table.strings.get(col)?.first()?.clone()))
             })
@@ -355,10 +639,11 @@ impl Catalog {
     /// The beginning of an archive entry of the game, enough for its metadata.
     fn read_head(&self, entry: &str) -> Result<Vec<u8>> {
         let &(a, e) = self
+            .archives
             .entries
             .get(&normalize_name(entry))
             .ok_or_else(|| Error::InvalidArgument(format!("no archive entry {entry}")))?;
-        let archive = &self.archives[a];
+        let archive = &self.archives.list[a];
         let item = &archive.entries[e];
         let mut file =
             std::fs::File::open(&archive.path).map_err(|x| Error::io(&archive.path, x))?;
@@ -396,10 +681,12 @@ impl Catalog {
             return ws.current_file(game, &key);
         }
         let &(a, e) = self
+            .archives
             .entries
             .get(key.name())
             .ok_or_else(|| Error::InvalidArgument(format!("no archive entry {entry}")))?;
-        self.archives[a].read(&self.archives[a].entries[e])
+        let archive = &self.archives.list[a];
+        archive.read(&archive.entries[e])
     }
 
     /// The subtitle table of a speech file as the workspace has it.
@@ -463,6 +750,125 @@ impl Catalog {
         self.usages.get(&dialogue.path()).map_or(&[], Vec::as_slice)
     }
 
+    /// The character `usage` gives the dialogue to: the one it names, or the
+    /// one whose appearance it waits for.
+    pub fn character_of(&self, usage: &Usage) -> Option<&Character> {
+        let guid = usage
+            .npc
+            .or_else(|| self.people.get(&usage.spawned?).copied())?;
+        self.characters.get(&guid)
+    }
+
+    /// The chatter sets the character of `usage` speaks with, in the order
+    /// the game asks them (`0x006F3B80`: slots 3, 2, 1, 0).
+    pub fn voices_of(&self, usage: &Usage) -> Vec<u32> {
+        let own = self.character_of(usage).map_or([None; 4], |c| c.voices);
+        (0..4)
+            .rev()
+            .filter_map(|k| usage.voices[k].or(own[k]))
+            .collect()
+    }
+
+    /// The key of a chatter set by its id: the place in the globals first.
+    pub fn voice_key(&self, game: &GameInstance, id: u32) -> Option<ResourceKey> {
+        let voice = self.voices.get(&id)?;
+        let name = |s: usize| game.streams()[s].stream_name();
+        let &(s, r) = voice
+            .places
+            .iter()
+            .find(|(s, _)| name(*s) == crate::voice::GLOBAL_STREAM)
+            .or(voice.places.first())?;
+        let stream = game.open_stream(s).ok()?;
+        Some(ResourceKey::new(
+            &name(s),
+            &stream.layout().resources.get(r)?.header,
+        ))
+    }
+
+    /// What `speaker` of a dialogue `usages` start says for an event: an
+    /// event no chatter set has, one without a record, a line without a file.
+    /// Whether the speaker has the event is not certain: missions give
+    /// characters sets of their own (322 lines of the game have their event only in such a set).
+    pub fn sound(&self, usages: &[Usage], speaker: u32, event: u32) -> check::Sound {
+        use check::Sound::{Heard, Silent, Unsure};
+        let name = self.event_name(event);
+        let lines = self.lines(event);
+        if lines.is_empty() {
+            return Silent(format!(
+                "no chatter set has the speech event {name}: nothing is said"
+            ));
+        }
+        if !self.records.contains(&event) {
+            return Silent(format!(
+                "the speech event {name} has no record in the event table: nothing is said"
+            ));
+        }
+        if lines.iter().all(|l| l.entries.is_empty()) {
+            return Silent(format!(
+                "the speech event {name} has no recording in the archives"
+            ));
+        }
+        let has = |id: &u32| {
+            self.voices
+                .get(id)
+                .is_some_and(|v| v.events.contains(&event))
+        };
+        if speaker == 1 {
+            if self.voices.contains_key(&PLAYER_VOICE) && !has(&PLAYER_VOICE) {
+                return Unsure(format!(
+                    "the player's own chatter set has no speech event {name}: he says it only \
+                     where a mission gives him another set"
+                ));
+            }
+            return Heard;
+        }
+        let mut silent: Vec<&str> = usages
+            .iter()
+            .filter(|u| {
+                let voices = self.voices_of(u);
+                !voices.is_empty() && !voices.iter().any(has)
+            })
+            .map(|u| u.object.as_str())
+            .collect();
+        silent.dedup();
+        if silent.is_empty() {
+            return Heard;
+        }
+        let shown = silent
+            .iter()
+            .take(3)
+            .copied()
+            .collect::<Vec<_>>()
+            .join(", ");
+        let more = if silent.len() > 3 { ", …" } else { "" };
+        Unsure(format!(
+            "no chatter set of {shown}{more} has the speech event {name}: it is said only where \
+             the game gives another set"
+        ))
+    }
+
+    /// Checks a dialogue with the texts and recordings of the game.
+    pub fn check(
+        &self,
+        dialogue: &DialogueRef,
+        d: &Dialogue,
+        languages: &[(String, StringTable)],
+    ) -> Vec<check::Issue> {
+        let usages = self.usages_of(dialogue);
+        check::check(
+            d,
+            check::Facts {
+                sound: Some(&|speaker, event| self.sound(usages, speaker, event)),
+                text: Some(&|name| {
+                    languages
+                        .iter()
+                        .map(|(code, table)| (code.clone(), lookup(table, name)))
+                        .collect()
+                }),
+            },
+        )
+    }
+
     /// The dialogue in stream `stream`.
     pub fn find(&self, name_or_hash: &str) -> Option<&DialogueRef> {
         let q = name_or_hash
@@ -474,6 +880,15 @@ impl Catalog {
             .iter()
             .find(|d| d.name == q || d.name.ends_with(&format!("/{q}")))
     }
+}
+
+/// The tree of a dialogue as the workspace has it.
+pub fn load(game: &GameInstance, ws: Option<&Workspace>, d: &DialogueRef) -> Result<Dialogue> {
+    let data = match ws {
+        Some(ws) => ws.current_data(game, d.stream, d.resource)?,
+        None => game.open_stream(d.stream)?.resource_data(d.resource)?,
+    };
+    Dialogue::parse(&data)
 }
 
 /// The game's language tables as the workspace has them: `(code, table)`.
@@ -687,7 +1102,6 @@ pub fn node_report(
         let event = node.word(LINE_EVENT).unwrap_or(0);
         let mut animations = BTreeMap::new();
         for (label, w) in [
-            ("lead", LINE_ANIM_LEAD),
             ("speaker", LINE_ANIM_SPEAKER),
             ("listener", LINE_ANIM_LISTENER),
         ] {

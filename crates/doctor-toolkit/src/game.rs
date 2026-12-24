@@ -14,7 +14,13 @@ use crate::container::ustream::{self, Replacement, ResourceHeader, StreamLayout}
 use crate::profile::GameProfile;
 use crate::toc::{self, Toc};
 use crate::workspace::GameLock;
+
+pub mod write;
+
 use crate::{Error, Result};
+#[cfg(test)]
+pub(crate) use write::{FAIL_WRITE_AFTER, STOP_WRITE_AFTER};
+pub use write::{GameWrite, SET_ASIDE_DIR, UNDO_DIR, WriteDone, WriteFailure};
 
 /// Directory inside the game directory where originals are kept.
 pub const BACKUP_DIR: &str = "_doctor_toolkit/backups";
@@ -626,17 +632,18 @@ impl GameInstance {
         Ok(report)
     }
 
-    /// Replaces a texture of stream `stream_index` with a DDS or PNG image.
+    /// Replaces a texture of stream `stream_index` with a picture of any
+    /// format [`crate::resource::picture`] reads, by its contents.
     ///
     /// `pair` locates the texture; the header keeps its identity, see
-    /// [`crate::resource::texture::from_dds`] and [`crate::resource::texture::from_png`].
+    /// [`crate::resource::texture::from_file`].
     /// Both resources keep their storage (raw or compressed).
     pub fn import_texture(
         &self,
         stream_index: usize,
         pair: crate::resource::texture::TexturePair,
         image: &[u8],
-        is_png: bool,
+        _is_png: bool,
     ) -> Result<(crate::resource::texture::Texture, ReplaceReport)> {
         use crate::container::ustream::Storage;
         use crate::resource::texture::{self, Texture};
@@ -644,11 +651,7 @@ impl GameInstance {
         let stream = self.open_stream(stream_index)?;
         let layout = stream.layout();
         let original = Texture::load(stream.data(), layout, pair)?;
-        let replacement = if is_png {
-            texture::from_png(&original.header, image)?
-        } else {
-            texture::from_dds(&original.header, image)?
-        };
+        let replacement = texture::from_file(&original.header, image, None)?;
         let header_bytes = replacement.header.to_bytes()?;
         let storage = |index: usize| {
             if layout.is_compressed(index) {
@@ -736,51 +739,28 @@ impl GameInstance {
     /// The backup is written atomically: a torn backup would later be trusted
     /// as the original.
     pub fn ensure_backup(&self, file: &GameFile) -> Result<bool> {
-        let backup = self.backup_path(file);
-        if backup.exists() {
-            return Ok(false);
-        }
-        if let Some(parent) = backup.parent() {
-            fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
-        }
-        // A staged copy with resource patches keeps no copies of streams:
-        // the "backup" is a link to the game's own file (the file here is
-        // itself a link to it, symbolic or hard).
-        if self.resource_patches {
-            use crate::play::links::{LinkKind, make};
-            let linked = if file.path.is_symlink() {
-                fs::canonicalize(&file.path)
-                    .and_then(|target| make(LinkKind::Symbolic, &target, &backup))
-            } else {
-                make(LinkKind::Hard, &file.path, &backup)
-            };
-            if linked.is_ok() {
-                return Ok(true);
-            }
-        }
-        crate::atomic::copy(&file.path, &backup)?;
-        Ok(true)
+        make_backup(&self.root, &file.rel_path, self.resource_patches)
     }
 
     /// Starts a write of several game files as one operation; see
     /// [`GameWrite`]. Takes the lock of the game files
     /// ([`crate::workspace::GameLock`]) and holds it until the write is over.
-    pub fn begin_write(&self) -> Result<GameWrite<'_>> {
-        Ok(GameWrite {
-            game: self,
-            steps: Vec::new(),
-            _lock: GameLock::acquire(&self.root)?,
-        })
+    pub fn begin_write(&self) -> Result<GameWrite> {
+        GameWrite::new(&self.root, self.resource_patches)
     }
 
     /// Removes what writes that were killed left in the game folder:
-    /// temporary files next to the game files and in the backups, and the
-    /// undo folder. The caller holds [`GameLock`]: under it nobody else is
+    /// temporary files next to the game files and in the backups, and an undo
+    /// folder without a journal (of a version up to 1.4.2). The caller holds
+    /// [`GameLock`]: under it nobody else is
     /// writing these files. Temporary files of other files (a `cmd.txt`, a
-    /// module) are left: they are written without this lock.
+    /// module) may be written without this lock: those of the last hour are
+    /// left.
     pub(crate) fn sweep_leftovers(&self) {
         let backups = self.root.join(BACKUP_DIR);
-        let _ = fs::remove_dir_all(self.root.join(UNDO_DIR));
+        if !self.root.join(write::JOURNAL_FILE).exists() {
+            let _ = fs::remove_dir_all(self.root.join(UNDO_DIR));
+        }
         let mut found = Vec::new();
         collect_temp_files(&self.root, "", 0, &mut found);
         for (path, target) in found {
@@ -792,7 +772,12 @@ impl GameInstance {
                         .iter()
                         .any(|known| e.eq_ignore_ascii_case(known))
                 });
-            if ours || backups.join(&target).is_file() {
+            let old = fs::metadata(&path)
+                .and_then(|m| m.modified())
+                .is_ok_and(|time| {
+                    time.elapsed().unwrap_or_default() >= crate::workspace::store::LEFTOVER_AGE
+                });
+            if ours || old || backups.join(&target).is_file() {
                 let _ = fs::remove_file(path);
             }
         }
@@ -802,6 +787,34 @@ impl GameInstance {
             let _ = fs::remove_file(path);
         }
     }
+}
+
+/// Backs up the file `rel_path` of the game in `root`; see
+/// [`GameInstance::ensure_backup`].
+fn make_backup(root: &Path, rel_path: &str, link: bool) -> Result<bool> {
+    let (path, backup) = (root.join(rel_path), root.join(BACKUP_DIR).join(rel_path));
+    if backup.exists() {
+        return Ok(false);
+    }
+    if let Some(parent) = backup.parent() {
+        crate::atomic::create_dirs(parent)?;
+    }
+    // A staged copy with resource patches keeps no copies of streams:
+    // the "backup" is a link to the game's own file (the file here is
+    // itself a link to it, symbolic or hard).
+    if link {
+        use crate::play::links::{LinkKind, make};
+        let linked = if path.is_symlink() {
+            fs::canonicalize(&path).and_then(|target| make(LinkKind::Symbolic, &target, &backup))
+        } else {
+            make(LinkKind::Hard, &path, &backup)
+        };
+        if linked.is_ok() {
+            return Ok(true);
+        }
+    }
+    crate::atomic::copy(&path, &backup)?;
+    Ok(true)
 }
 
 /// The temporary files below `dir` with the relative path of the file each
@@ -826,366 +839,6 @@ fn collect_temp_files(dir: &Path, rel: &str, depth: usize, out: &mut Vec<(PathBu
             }
         } else if let Some(target) = crate::atomic::temp_target(name) {
             out.push((entry.path(), rel_path(target)));
-        }
-    }
-}
-
-/// Tool directory where a [`GameWrite`] keeps the files it replaces until
-/// it is done.
-pub const UNDO_DIR: &str = "_doctor_toolkit/undo";
-/// Tool directory where the versions of game files made by other programs
-/// go when a write with `force` replaces them.
-pub const SET_ASIDE_DIR: &str = "_doctor_toolkit/set-aside";
-
-/// Several game files changed as one operation.
-///
-/// Everything that can fail is done first: the new contents are written and
-/// flushed next to their files ([`crate::atomic::Staged`]). [`Self::commit`]
-/// then backs up every replaced file that has no backup yet, and only after
-/// that puts the new files in place, one rename each, keeping every replaced
-/// file in [`UNDO_DIR`]. When a step fails, the files already put in place
-/// get their previous contents back and the backups made by this write are
-/// removed: the game is as before. Dropped without a commit, it changes
-/// nothing. The steps are done in the order they were added.
-///
-/// It holds the lock of the game files ([`GameLock`]).
-#[derive(Debug)]
-pub struct GameWrite<'g> {
-    game: &'g GameInstance,
-    steps: Vec<WriteStep>,
-    _lock: GameLock,
-}
-
-#[derive(Debug)]
-struct WriteStep {
-    rel_path: String,
-    path: PathBuf,
-    action: WriteAction,
-    /// Back the file up before it changes the first time.
-    backup: bool,
-    /// Keep the replaced file here for good.
-    aside: Option<PathBuf>,
-}
-
-#[derive(Debug)]
-enum WriteAction {
-    /// Puts the new contents in place (`None` once they are).
-    Put(Option<crate::atomic::Staged>),
-    Delete,
-    /// Gives the file another name, which must be free.
-    Rename(PathBuf),
-}
-
-/// What [`GameWrite::commit`] changed.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct WriteDone {
-    /// Relative paths of the files written or deleted.
-    pub written: Vec<String>,
-    /// Relative paths of the files backed up by this write.
-    pub backed_up: Vec<String>,
-}
-
-/// A failed [`GameWrite::commit`].
-#[derive(Debug)]
-pub struct WriteFailure {
-    pub error: Error,
-    /// Whether the game files are as they were before the write. When not,
-    /// the replaced files are in [`UNDO_DIR`] and the originals in
-    /// [`BACKUP_DIR`].
-    pub unchanged: bool,
-}
-
-#[cfg(test)]
-thread_local! {
-    /// Tests: fail a [`GameWrite::commit`] of this thread after this many
-    /// files are in place.
-    pub(crate) static FAIL_WRITE_AFTER: std::cell::Cell<Option<usize>> =
-        const { std::cell::Cell::new(None) };
-    /// Tests: stop a [`GameWrite::commit`] of this thread after this many
-    /// steps as if the process was killed: nothing is put back.
-    pub(crate) static STOP_WRITE_AFTER: std::cell::Cell<Option<usize>> =
-        const { std::cell::Cell::new(None) };
-}
-
-impl GameWrite<'_> {
-    /// Whether nothing is to be written.
-    pub fn is_empty(&self) -> bool {
-        self.steps.is_empty()
-    }
-
-    /// Replaces the game file `file` with `contents`; it is backed up first.
-    pub fn replace(&mut self, file: &GameFile, contents: &[u8]) -> Result<()> {
-        self.replace_path(&file.rel_path, contents)
-    }
-
-    /// Replaces the game file `rel_path` with `contents`; it is backed up first.
-    pub fn replace_path(&mut self, rel_path: &str, contents: &[u8]) -> Result<()> {
-        let staged = self.stage(rel_path, |path| crate::atomic::stage(path, contents))?;
-        self.push(rel_path, WriteAction::Put(Some(staged)), true)
-    }
-
-    /// Puts the backup of the game file `rel_path` in its place.
-    pub fn put_back(&mut self, rel_path: &str) -> Result<()> {
-        let backup = self.game.root.join(BACKUP_DIR).join(rel_path);
-        let mut source = fs::File::open(&backup).map_err(|e| Error::io(&backup, e))?;
-        let staged = self.stage(rel_path, |path| {
-            crate::atomic::stage_with(path, |file| std::io::copy(&mut source, file).map(drop))
-        })?;
-        self.push(rel_path, WriteAction::Put(Some(staged)), false)
-    }
-
-    /// Writes the file `rel_path` the tool owns (a created stream), without a backup.
-    pub fn create(&mut self, rel_path: &str, contents: &[u8]) -> Result<()> {
-        let staged = self.stage(rel_path, |path| crate::atomic::stage(path, contents))?;
-        self.push(rel_path, WriteAction::Put(Some(staged)), false)
-    }
-
-    /// Deletes the file `rel_path` the tool owns (a created stream).
-    pub fn delete(&mut self, rel_path: &str) -> Result<()> {
-        self.push(rel_path, WriteAction::Delete, false)
-    }
-
-    /// Renames the file `from` to `to` (relative paths). Refused when `to`
-    /// exists at that moment.
-    pub fn rename(&mut self, from: &str, to: &str) -> Result<()> {
-        let to = self.game.root.join(to);
-        self.push(from, WriteAction::Rename(to), false)
-    }
-
-    /// Keeps the file the step for `rel_path` replaces or deletes in
-    /// [`SET_ASIDE_DIR`] for good: it is somebody else's. Returns where,
-    /// relative to the game directory.
-    pub fn keep_aside(&mut self, rel_path: &str) -> String {
-        let root = &self.game.root;
-        let place = (1..)
-            .map(|n| match n {
-                1 => format!("{SET_ASIDE_DIR}/{rel_path}"),
-                n => format!("{SET_ASIDE_DIR}/{rel_path}.{n}"),
-            })
-            .find(|place| fs::symlink_metadata(root.join(place)).is_err())
-            .expect("some name is free");
-        let step = self
-            .steps
-            .iter_mut()
-            .find(|s| s.rel_path == rel_path && !matches!(s.action, WriteAction::Rename(_)));
-        if let Some(step) = step {
-            step.aside = Some(root.join(&place));
-        }
-        place
-    }
-
-    fn stage(
-        &self,
-        rel_path: &str,
-        stage: impl FnOnce(&Path) -> Result<crate::atomic::Staged>,
-    ) -> Result<crate::atomic::Staged> {
-        let path = self.game.root.join(rel_path);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
-        }
-        stage(&path)
-    }
-
-    fn push(&mut self, rel_path: &str, action: WriteAction, backup: bool) -> Result<()> {
-        let path = self.game.root.join(rel_path);
-        let writes = |action: &WriteAction| !matches!(action, WriteAction::Rename(_));
-        if writes(&action)
-            && self
-                .steps
-                .iter()
-                .any(|s| s.path == path && writes(&s.action))
-        {
-            return Err(Error::InvalidArgument(format!(
-                "{rel_path} is written twice in one operation"
-            )));
-        }
-        self.steps.push(WriteStep {
-            rel_path: rel_path.to_owned(),
-            path,
-            action,
-            backup,
-            aside: None,
-        });
-        Ok(())
-    }
-
-    /// Puts every file in place; see [`GameWrite`].
-    pub fn commit(mut self) -> std::result::Result<WriteDone, WriteFailure> {
-        let game = self.game;
-        let undo_root = game.root.join(UNDO_DIR);
-        // A leftover of an earlier write that could not finish.
-        if undo_root.exists() {
-            fs::remove_dir_all(&undo_root).map_err(|e| WriteFailure {
-                error: Error::io(&undo_root, e),
-                unchanged: true,
-            })?;
-        }
-        let mut done = WriteDone::default();
-        // Backups first: until every one is made, no game file changes.
-        for step in &self.steps {
-            if !step.backup || fs::symlink_metadata(&step.path).is_err() {
-                continue;
-            }
-            let file = GameFile {
-                rel_path: step.rel_path.clone(),
-                path: step.path.clone(),
-                len: 0,
-            };
-            match game.ensure_backup(&file) {
-                Ok(true) => done.backed_up.push(step.rel_path.clone()),
-                Ok(false) => {}
-                Err(error) => {
-                    game.remove_backups(&done.backed_up);
-                    return Err(WriteFailure {
-                        error,
-                        unchanged: true,
-                    });
-                }
-            }
-        }
-        // `placed[i]`: whether step `i` kept a replaced file in the undo folder.
-        let mut placed: Vec<bool> = Vec::new();
-        let mut failure = None;
-        for step in &mut self.steps {
-            #[cfg(test)]
-            if STOP_WRITE_AFTER.get() == Some(placed.len()) {
-                return Err(WriteFailure {
-                    error: Error::io(&step.path, std::io::Error::other("simulated kill")),
-                    unchanged: false,
-                });
-            }
-            #[cfg(test)]
-            if FAIL_WRITE_AFTER.get() == Some(placed.len()) {
-                failure = Some(Error::io(
-                    &step.path,
-                    std::io::Error::other("simulated failure"),
-                ));
-                break;
-            }
-            match place(step, &undo_root) {
-                Ok(kept) => placed.push(kept),
-                Err(error) => {
-                    failure = Some(error);
-                    if let Some(aside) = &step.aside {
-                        let _ = fs::remove_file(aside);
-                    }
-                    break;
-                }
-            }
-        }
-        #[cfg(test)]
-        if failure.is_none() && STOP_WRITE_AFTER.get() == Some(placed.len()) {
-            return Err(WriteFailure {
-                error: Error::io(&game.root, std::io::Error::other("simulated kill")),
-                unchanged: false,
-            });
-        }
-        let Some(error) = failure else {
-            let _ = fs::remove_dir_all(&undo_root);
-            done.written = self
-                .steps
-                .iter()
-                .filter(|s| !matches!(s.action, WriteAction::Rename(_)))
-                .map(|s| s.rel_path.clone())
-                .collect();
-            return Ok(done);
-        };
-        // Give the files already in place their previous contents, last first.
-        let mut put_back = Ok(());
-        for (step, kept) in self.steps.iter().zip(&placed).rev() {
-            let result = match &step.action {
-                WriteAction::Rename(to) => crate::atomic::rename(to, &step.path),
-                _ if *kept => crate::atomic::rename(&undo_root.join(&step.rel_path), &step.path),
-                WriteAction::Put(_) => fs::remove_file(&step.path),
-                WriteAction::Delete => Ok(()),
-            };
-            if let Err(e) = result {
-                put_back = Err(Error::io(&step.path, e));
-                break;
-            }
-            if let Some(aside) = &step.aside {
-                let _ = fs::remove_file(aside);
-            }
-        }
-        match put_back {
-            Ok(()) => {
-                game.remove_backups(&done.backed_up);
-                let _ = fs::remove_dir_all(&undo_root);
-                Err(WriteFailure {
-                    error: Error::mod_error(format!(
-                        "{error}. The files written so far were put back: nothing is changed \
-                         in the game"
-                    )),
-                    unchanged: true,
-                })
-            }
-            Err(again) => Err(WriteFailure {
-                error: Error::mod_error(format!(
-                    "{error}. Putting the written files back failed too ({again}); the \
-                     replaced files are in {UNDO_DIR}. Use Restore originals to put the \
-                     game's originals back"
-                )),
-                unchanged: false,
-            }),
-        }
-    }
-}
-
-/// Does `step`, keeping the file it replaces (a hard link, or a copy where
-/// links are not supported) under `undo_root`. Returns whether there was a
-/// file to keep.
-fn place(step: &mut WriteStep, undo_root: &Path) -> Result<bool> {
-    let exists = |path: &Path| fs::symlink_metadata(path).is_ok();
-    if let WriteAction::Rename(to) = &step.action {
-        // A rename replaces what has the name on most systems.
-        if exists(to) {
-            return Err(Error::InvalidArgument(format!(
-                "cannot rename {} to {}: the name is taken",
-                step.rel_path,
-                to.display()
-            )));
-        }
-        crate::atomic::rename(&step.path, to).map_err(|e| Error::io(&step.path, e))?;
-        return Ok(false);
-    }
-    let kept = exists(&step.path);
-    if kept {
-        keep(&step.path, &undo_root.join(&step.rel_path))?;
-        if let Some(aside) = &step.aside {
-            keep(&step.path, aside)?;
-        }
-    }
-    match &mut step.action {
-        WriteAction::Put(staged) => {
-            if let Some(staged) = staged.take() {
-                staged.commit()?;
-            }
-        }
-        WriteAction::Delete if kept => {
-            fs::remove_file(&step.path).map_err(|e| Error::io(&step.path, e))?;
-        }
-        WriteAction::Delete | WriteAction::Rename(_) => {}
-    }
-    Ok(kept)
-}
-
-/// Gives the file at `path` a second name `at`, or copies it there where
-/// links are not supported.
-fn keep(path: &Path, at: &Path) -> Result<()> {
-    if let Some(parent) = at.parent() {
-        fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
-    }
-    if fs::hard_link(path, at).is_err() {
-        fs::copy(path, at).map_err(|e| Error::io(at, e))?;
-    }
-    Ok(())
-}
-
-impl GameInstance {
-    /// Removes the backups `rel_paths`, made by a write that did not happen.
-    fn remove_backups(&self, rel_paths: &[String]) {
-        for rel_path in rel_paths {
-            let _ = fs::remove_file(self.root.join(BACKUP_DIR).join(rel_path));
         }
     }
 }

@@ -339,6 +339,16 @@ pub fn companions(layout: &StreamLayout, index: usize) -> Vec<usize> {
     }
 }
 
+/// Whether two resources of a stream are the halves of one thing
+/// ([`companions`]), told by type and ids alone.
+pub fn are_halves(a: (u32, [u32; 4]), b: (u32, [u32; 4])) -> bool {
+    match (a.0, b.0) {
+        (TYPE_MESH, TYPE_MESHVOLATILE) | (TYPE_MESHVOLATILE, TYPE_MESH) => a.1 == b.1.map(|i| !i),
+        (TYPE_TG4H, TYPE_TG4D) | (TYPE_TG4D, TYPE_TG4H) => a.1[2..] == b.1[2..],
+        _ => false,
+    }
+}
+
 /// Clones resources of a stream under new ids.
 ///
 /// Companions are cloned with them (see [`companions`]). Every clone gets a
@@ -685,6 +695,29 @@ impl Target {
             Target::Texture(h) => format!("texture {}", hex(h)),
         }
     }
+}
+
+/// Whether [`references`] knows references of resources of this type.
+pub fn has_references(type_id: u32) -> bool {
+    matches!(
+        type_id,
+        TYPE_MESH | TYPE_MATERIAL | TYPE_METAMODEL | TYPE_SIMGROUP
+    )
+}
+
+/// What [`references`] of other resources name the resource `key` with the
+/// data `data` by.
+pub fn names_of(key: &crate::workspace::ResourceKey, data: &[u8]) -> Vec<Target> {
+    let mut names = Vec::new();
+    if key.ids != [0; 4] {
+        names.push(Target::Guid(key.ids));
+    }
+    match key.type_id {
+        TYPE_TG4H | TYPE_TG4D => names.push(Target::Texture(key.ids[3])),
+        TYPE_MATERIAL => names.extend(read_u32(data, 8).ok().map(Target::Material)),
+        _ => {}
+    }
+    names
 }
 
 /// The references of one resource.

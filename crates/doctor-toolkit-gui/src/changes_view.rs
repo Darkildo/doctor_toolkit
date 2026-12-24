@@ -336,7 +336,7 @@ impl ChangesWindow {
                         key.stream.clone(),
                         key.type_name(),
                         format!("{:08x}", key.name_id()),
-                        format!("{} -> {}", change.original.size, change.payload.size),
+                        format!("{} -> {}", change.original.size, change.new_size()),
                         change.label.clone(),
                     ];
                     for cell in cells {

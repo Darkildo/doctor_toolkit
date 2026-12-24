@@ -413,6 +413,18 @@ fn try_launch(
     ) {
         doctor_toolkit::report::log(&note);
     }
+    if let Some(taken) = doctor_toolkit::save::snapshot::before_launch(
+        game,
+        &method,
+        &config.saves,
+        staged,
+        "Open Mod Manager",
+    ) {
+        doctor_toolkit::report::log(&doctor_toolkit::save::snapshot::launch_line(&taken));
+        if let Err(error) = taken {
+            notes.push(trf("saves.not_copied", &[("error", &error)]));
+        }
+    }
     // Graphics last (stage 59): with LAA the mirror links everything put
     // into the game folder above.
     let vulkan = dxvk.as_ref().map(|_| play::dxvk::vulkan32());

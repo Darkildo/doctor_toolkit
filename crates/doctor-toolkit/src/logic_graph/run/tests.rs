@@ -62,6 +62,7 @@ impl Builder {
             }],
             chunks: HashMap::new(),
             variables: Vec::new(),
+            entries: HashMap::new(),
         }
     }
 
@@ -849,4 +850,30 @@ fn a_used_up_trigger_does_not_come_back() {
     }
     run.run(Until::Idle, 1000);
     assert_eq!(names(&run).iter().filter(|m| *m == "entered").count(), 1);
+}
+
+/// Objects name a variable by the hash of its dictionary entry, which is not
+/// the hash of its name: `var:NAME=N` and the start value reach them.
+#[test]
+fn a_dictionary_entry_is_the_variable_of_its_name() {
+    let mut l = Builder::new();
+    l.add(
+        "VariableSwitch",
+        &[
+            ("VariableSwitch", 0, V::S("ask")),
+            ("VariableSwitch", 1, V::I(0x77d0_0001)),
+            ("VariableSwitch", 5, V::I(1)),
+            ("VariableSwitch", 6, V::S("was_done")),
+        ],
+    );
+    let mut input = l.input();
+    input.variables = vec![("dq_done".into(), 1)];
+    input.entries = HashMap::from([(0x77d0_0001, string_id("dq_done"))]);
+    let mut run = Run::new(input, RunOptions::default());
+    run.schedule(0.0, Input::Message("ask".into()));
+    run.run(Until::Idle, 100);
+    assert_eq!(
+        sent(&run),
+        [(0.0, "ask".to_owned()), (0.0, "was_done".to_owned())]
+    );
 }

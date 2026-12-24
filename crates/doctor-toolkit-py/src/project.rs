@@ -203,6 +203,7 @@ impl Project {
         self.project.root().to_owned()
     }
 
+    /// The name of the project, as `project.toml` has it.
     #[getter]
     fn name(&self) -> String {
         self.project.config.project.name.clone()
@@ -445,6 +446,112 @@ impl Project {
         dict.set_item("resources", report.resources)?;
         dict.set_item("added", report.added)?;
         dict.set_item("file_size", report.file_size)?;
+        Ok(dict)
+    }
+
+    /// Checks whether the project can be released as a mod: its sources
+    /// against the workspace, the edits, the manifest, the files and, with
+    /// `trial`, an installation into a temporary copy of the game (in `dir`).
+    /// The report is that of `Workspace.release_check`.
+    #[pyo3(signature = (preview = None, trial = true, dir = None))]
+    fn release_check<'py>(
+        &self,
+        py: Python<'py>,
+        preview: Option<Vec<u8>>,
+        trial: bool,
+        dir: Option<PathBuf>,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        use doctor_toolkit::release::{self, Params, Source};
+        let ws = self.workspace(py)?;
+        let preview = preview
+            .map(doctor_toolkit::mods::Preview::from_image)
+            .transpose()
+            .py()?;
+        let params = Params {
+            preview,
+            trial,
+            dir,
+        };
+        let (project, game) = (&self.project, &self.game);
+        let report = py
+            .detach(|| {
+                let source = Source::Project { project, ws: &ws };
+                release::check(game, source, &params, &mut crate::mods::silent)
+            })
+            .py()?;
+        util::to_python(py, &report)
+    }
+
+    /// The mods the project is made on, or `None`: a dict `exclusive`, `mod`
+    /// (dicts `id`, `version`, `built_on`, `sha256`).
+    #[getter]
+    fn base<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let config = lib::config::ProjectConfig::read(self.project.root()).py()?;
+        config
+            .base
+            .as_ref()
+            .map(|base| util::to_python(py, base))
+            .transpose()
+    }
+
+    /// Takes the base from the mods the game holds and writes it into
+    /// `project.toml`. Returns the ids of enabled mods that are left out
+    /// because they are not written into the game.
+    fn record_base(&mut self, py: Python<'_>) -> PyResult<Vec<String>> {
+        let (root, game) = (self.project.root().to_owned(), &self.game);
+        let (project, left_out) = py
+            .detach(|| {
+                let recorded = lib::config::ProjectConfig::record_base(&root, game)?;
+                doctor_toolkit::Result::Ok((lib::Project::open(&root)?, recorded.not_written))
+            })
+            .py()?;
+        self.project = project;
+        Ok(left_out)
+    }
+
+    /// How the mods of the game differ from the base, in words; empty when
+    /// the game holds it.
+    fn check_base(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        let (root, game) = (self.project.root(), &self.game);
+        py.detach(|| {
+            let differences = lib::config::ProjectConfig::read(root)?.check_base(game)?;
+            Ok(differences.iter().map(|d| d.describe()).collect())
+        })
+        .py()
+    }
+
+    /// Brings the mods of the game to the base: switches them, orders them
+    /// and writes them into the game. A dict `set` (the set of the mod
+    /// manager with the arrangement before, or `None`), `written`,
+    /// `warnings`.
+    #[pyo3(signature = (force = false, ignore_compatibility = false))]
+    fn bring_base<'py>(
+        &self,
+        py: Python<'py>,
+        force: bool,
+        ignore_compatibility: bool,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        use doctor_toolkit::mods::{ModManager, manager::ModApplyOptions};
+        let config = lib::config::ProjectConfig::read(self.project.root()).py()?;
+        let base = config
+            .base
+            .as_ref()
+            .ok_or_else(|| invalid("the project names no base: `record_base` takes it"))?;
+        let (game, name) = (&self.game, &config.project.name);
+        let options = ModApplyOptions {
+            force,
+            ignore_compatibility,
+        };
+        let brought = py
+            .detach(|| {
+                let mut mods = ModManager::open(game)?;
+                base.bring(game, &mut mods, name, options, &mut |_| {})
+            })
+            .py()?;
+        let dict = PyDict::new(py);
+        dict.set_item("set", &brought.set)?;
+        dict.set_item("written", &brought.report.written)?;
+        dict.set_item("warnings", &brought.report.warnings)?;
         Ok(dict)
     }
 

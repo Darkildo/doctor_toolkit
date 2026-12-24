@@ -69,6 +69,7 @@ mod logic;
 mod logic_tests;
 mod menu;
 mod model_import;
+pub(crate) mod model_options;
 mod mods;
 mod outliner;
 mod palette;
@@ -77,6 +78,7 @@ mod place_file;
 mod place_file_tests;
 mod play;
 mod project;
+mod release;
 mod resource_ops;
 mod save_view;
 mod scripts;
@@ -1256,6 +1258,7 @@ impl eframe::App for BrowserApp {
         self.resource_preset();
         self.checks_preset();
         self.poll_findings(ui.ctx());
+        self.poll_release(ui.ctx());
         self.poll_knowledge(ui.ctx());
         self.poll_resource_requests(ui.ctx());
         for action in self.nav.poll() {
@@ -1595,7 +1598,7 @@ mod tests {
             app.mods.write_lock().is_some(),
             "the Mods window is locked too"
         );
-        app.restore_originals();
+        app.restore_originals(Default::default());
         assert_eq!(
             std::fs::read(dir.join("gf2/a.str")).unwrap(),
             b"3slo stream"
@@ -1606,7 +1609,7 @@ mod tests {
         frame(&ctx, &mut app, Vec::new());
         assert!(app.enabled(Command::Play));
         assert!(app.mods.write_lock().is_none());
-        app.restore_originals();
+        app.restore_originals(Default::default());
         assert_eq!(
             std::fs::read(dir.join("gf2/a.str")).unwrap(),
             b"3slo original"

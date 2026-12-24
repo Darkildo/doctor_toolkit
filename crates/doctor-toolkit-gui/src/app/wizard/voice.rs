@@ -168,6 +168,37 @@ impl Voice {
         }
     }
 
+    /// Fills in what a line of a dialogue needs; says whether the speaker is
+    /// known. The new recording takes the place of the lines the event has:
+    /// the conversation says one thing.
+    pub fn asked(&mut self, request: crate::views::VoiceRequest) -> bool {
+        self.chosen = request
+            .speaker
+            .and_then(|key| self.speakers.iter().position(|s| s.key == key));
+        self.name = Self::name_for(&request.event);
+        self.event = request.event;
+        for (code, text) in &mut self.subtitles {
+            let asked = (request.subtitles.iter()).find(|(c, _)| c.eq_ignore_ascii_case(code));
+            if let Some((_, words)) = asked {
+                text.clone_from(words);
+            }
+        }
+        self.only = true;
+        self.chosen.is_some()
+    }
+
+    /// A line name out of an event name; not the name the silent line of a
+    /// new conversation has.
+    fn name_for(event: &str) -> String {
+        let base: String = event
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        let base = base.trim_matches('_');
+        format!("{base}_rec")
+    }
+
     fn speaker(&self) -> Option<&Speaker> {
         self.chosen.and_then(|i| self.speakers.get(i))
     }

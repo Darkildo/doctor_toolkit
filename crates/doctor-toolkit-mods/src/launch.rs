@@ -5,8 +5,8 @@
 //! and the mod manager's "Launch settings" change the same values, and the
 //! game starts the same from both.
 //!
-//! The mod manager writes only the keys `dxvk` and `graphics` of that table
-//! and keeps the rest of the file; the editor takes them from the file when
+//! The mod manager writes only the keys `dxvk`, `graphics` and `saves` of
+//! that table and keeps the rest of the file; the editor takes them from the file when
 //! it opens its Play options, starts the game and saves its settings, so
 //! neither program puts back an old value of the other.
 
@@ -17,6 +17,7 @@ use egui::RichText;
 
 use doctor_toolkit::play::render::GraphicsOptions;
 use doctor_toolkit::play::{self, LaunchMethod, LaunchPlan, PlayConfig};
+use doctor_toolkit::save::snapshot::SnapshotOptions;
 
 use crate::i18n::{tr, trf};
 
@@ -28,6 +29,8 @@ pub const SETTINGS_FILE: &str = "settings.toml";
 pub struct Shared {
     pub dxvk: bool,
     pub graphics: GraphicsOptions,
+    /// The copies of the player's saves before a launch with mods.
+    pub saves: SnapshotOptions,
 }
 
 impl Shared {
@@ -35,14 +38,18 @@ impl Shared {
         Self {
             dxvk: config.dxvk,
             graphics: config.graphics.clone(),
+            saves: config.saves.clone(),
         }
     }
 
     /// Puts these values into `config`; returns whether it changed.
     pub fn put_into(&self, config: &mut PlayConfig) -> bool {
-        let changed = config.dxvk != self.dxvk || config.graphics != self.graphics;
+        let changed = config.dxvk != self.dxvk
+            || config.graphics != self.graphics
+            || config.saves != self.saves;
         config.dxvk = self.dxvk;
         config.graphics = self.graphics.clone();
+        config.saves = self.saves.clone();
         changed
     }
 }
@@ -127,6 +134,14 @@ pub fn save_shared(config: &Path, root: &Path, shared: &Shared) -> std::io::Resu
         play.insert(
             "graphics".into(),
             toml::Value::try_from(&shared.graphics).map_err(std::io::Error::other)?,
+        );
+    }
+    if shared.saves.is_default() {
+        play.remove("saves");
+    } else {
+        play.insert(
+            "saves".into(),
+            toml::Value::try_from(&shared.saves).map_err(std::io::Error::other)?,
         );
     }
     let text = toml::to_string_pretty(&table).map_err(std::io::Error::other)?;
@@ -305,6 +320,7 @@ pub struct LaunchWindow {
     looking: Option<Receiver<(LaunchMethod, DxvkCheck)>>,
     method: Option<LaunchMethod>,
     dxvk: Option<DxvkCheck>,
+    saves: crate::saves::SavesPanel,
 }
 
 impl LaunchWindow {
@@ -327,6 +343,7 @@ impl LaunchWindow {
         self.method = None;
         self.dxvk = None;
         self.shared = Shared::of(&play);
+        self.saves = crate::saves::SavesPanel::default();
         self.play = play;
         self.root = Some(root.to_path_buf());
         self.open = true;
@@ -391,6 +408,8 @@ impl LaunchWindow {
                     self.shared.dxvk,
                 );
                 ui.separator();
+                self.saves.ui(ui, &root, method, &mut self.shared.saves);
+                ui.separator();
                 ui.add(egui::Label::new(RichText::new(tr("launch.when")).weak().small()).wrap());
             });
         if !open {
@@ -429,6 +448,10 @@ mod tests {
                 fps: 60,
                 ..GraphicsOptions::default()
             },
+            saves: SnapshotOptions {
+                keep: 3,
+                ..SnapshotOptions::default()
+            },
         };
         save_shared(dir.path(), root, &shared).unwrap();
         assert_eq!(load_shared(dir.path(), root), Some(shared.clone()));
@@ -442,7 +465,7 @@ mod tests {
         save_shared(dir.path(), root, &Shared::default()).unwrap();
         let text = std::fs::read_to_string(dir.path().join(SETTINGS_FILE)).unwrap();
         assert!(
-            !text.contains("graphics") && !text.contains("dxvk"),
+            !text.contains("graphics") && !text.contains("dxvk") && !text.contains("saves"),
             "{text}"
         );
         assert!(load(dir.path(), root).apply_before);
@@ -455,7 +478,7 @@ mod tests {
         assert_eq!(load_shared(dir.path(), root), None);
         let shared = Shared {
             dxvk: true,
-            graphics: GraphicsOptions::default(),
+            ..Shared::default()
         };
         save_shared(dir.path(), root, &shared).unwrap();
         assert_eq!(load_shared(dir.path(), root), Some(shared));

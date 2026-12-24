@@ -386,4 +386,124 @@ pub(super) mod folded {
             );
         }
     }
+
+    /// The same two authors settled by a patch in which the first wins every
+    /// dispute: every zone then has all the operations of the first, what
+    /// both added, and the same contents whichever of the two is loaded
+    /// first when the patch is made. The originals come back byte for byte.
+    #[test]
+    fn a_patch_settles_two_mods_on_copies_of_real_zones() {
+        use doctor_toolkit::mods::reconcile::Choices;
+        use doctor_toolkit::resource::delta;
+
+        let Some(dir) = game_dir() else { return };
+        let real = GameInstance::open(&dir).unwrap();
+        let zones = zones(&real, 24);
+        let mut files: Vec<&str> = zones.iter().map(|z| z.rel_path.as_str()).collect();
+        files.extend(real.tocs().iter().map(|t| t.rel_path.as_str()));
+        files.push("godfather2.exe");
+        let shadow = shadow_game(&dir, &files);
+        let game = GameInstance::open(shadow.path()).unwrap();
+        let temp = tempfile::tempdir().unwrap();
+        let (a, _, done_a) = author_mod(&game, &zones, temp.path(), "alpha", 0x51ED_270B);
+        let (b, _, done_b) = author_mod(&game, &zones, temp.path(), "beta", 0x2545_F491);
+        let mut mods = ModManager::open(&game).unwrap();
+        for path in [&a, &b] {
+            mods.install_file(&game, path, true).unwrap();
+        }
+        let now = |zone: &Zone| {
+            let stream = StreamFile::open(shadow.path().join(&zone.rel_path)).unwrap();
+            stream.resource_data(zone.index).unwrap()
+        };
+        let type_id = Kind::SimGroup.type_id();
+        // What the first author did, taken from the mod alone.
+        mods.set_enabled("beta", false).unwrap();
+        mods.apply(&game, ModApplyOptions::default()).unwrap();
+        let alone: Vec<_> = zones
+            .iter()
+            .map(|zone| {
+                let steps = delta::operations(type_id, &zone.data, &now(zone)).unwrap();
+                steps.expect("a SimGroup has operations")
+            })
+            .collect();
+        mods.set_enabled("beta", true).unwrap();
+
+        let mut before: Option<Vec<Vec<u8>>> = None;
+        for first in ["alpha", "beta"] {
+            mods.move_mod(first, 0).unwrap();
+            let found = mods.disputes(&game, "alpha", "beta").unwrap();
+            assert!(!found.is_empty());
+            let choices = Choices {
+                prefer: Some("alpha".into()),
+                ..Choices::default()
+            };
+            let info = mods.patch_info("alpha", "beta");
+            let (done, report) = mods
+                .install_patch(&game, "alpha", "beta", &choices, &info)
+                .unwrap();
+            let issues = mods.check(&game).unwrap();
+            assert!(
+                issues.iter().all(|i| i.problem.is_notice()),
+                "{:?}",
+                issues.iter().find(|i| !i.problem.is_notice())
+            );
+            for conflict in mods.conflicts(&game, true).unwrap() {
+                let has = |id: &str| conflict.mods.iter().any(|m| m == id);
+                // With alpha loaded last its side is there without a patch.
+                if first == "alpha" && has("alpha") && has("beta") {
+                    assert!(
+                        conflict.patch || conflict.settled_by.as_deref() == Some(&report.id),
+                        "{conflict:?}"
+                    );
+                }
+            }
+            mods.apply(&game, ModApplyOptions::default()).unwrap();
+            let written: Vec<Vec<u8>> = zones.iter().map(now).collect();
+            for (n, zone) in zones.iter().enumerate() {
+                // What alpha sets and removes, done once more, changes
+                // nothing; the objects it adds are looked for below.
+                let mut ops = alone[n].take_apart();
+                ops.retain(|op| !op.adds());
+                let again = delta::Delta::of_operations(Kind::SimGroup, &ops).unwrap();
+                let kept = again.apply(&written[n]).unwrap().data;
+                let steps = delta::operations(type_id, &written[n], &kept).unwrap();
+                assert!(steps.unwrap().is_empty(), "{}", zone.stream);
+                let group = SimGroup::parse(&written[n]).unwrap();
+                for guid in done_a[n].added.iter().chain(&done_b[n].added) {
+                    let there = group.objects.iter().any(|o| o.guid == *guid);
+                    assert!(there, "{}: {guid}", zone.stream);
+                }
+            }
+            if let Some(before) = &before {
+                for ((zone, one), two) in zones.iter().zip(before).zip(&written) {
+                    // But for the order of the objects the two add.
+                    let sorted = |data: &[u8]| {
+                        let mut view = simgroup_view(&SimGroup::parse(data).unwrap());
+                        view.sort_by_key(|o| format!("{o:?}"));
+                        view
+                    };
+                    assert!(sorted(one) == sorted(two), "{}", zone.stream);
+                }
+            }
+            // Most patches are operations: they replace nothing of others.
+            let (deltas, all) = (
+                done.manifest.deltas().count(),
+                done.manifest.resources.len(),
+            );
+            assert!(deltas * 4 >= all * 3, "{deltas} deltas of {all}");
+            before = Some(written);
+            eprintln!(
+                "{first} first: {} disputes, {} merged, {} resources in the patch, {} deltas",
+                found.places.len(),
+                found.merged.len(),
+                all,
+                deltas
+            );
+            mods.uninstall(&report.id).unwrap();
+        }
+        mods.unapply(&game, false).unwrap();
+        for zone in &zones {
+            assert_eq!(now(zone), zone.data, "{}", zone.stream);
+        }
+    }
 }

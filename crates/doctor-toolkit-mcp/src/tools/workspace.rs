@@ -48,8 +48,9 @@ pub fn workspace_status(kit: &Toolkit, p: WorkspaceStatusParams) -> ToolResult<O
                 "state": state_name(state),
                 "label": change.map(|c| c.label.as_str()),
                 "added": change.is_some_and(|c| c.is_added()),
+                "removed": change.is_some_and(|c| c.removed),
                 "original_bytes": change.map(|c| c.original.size),
-                "new_bytes": change.map(|c| c.payload.size),
+                "new_bytes": change.map(|c| c.new_size()),
             })
         })
         .collect();
@@ -214,6 +215,7 @@ pub fn workspace_diff(kit: &Toolkit, p: WorkspaceDiffParams) -> ToolResult<Outpu
             "key": e.key.to_string(),
             "label": e.label,
             "added": e.added,
+            "removed": e.removed,
             "original_bytes": e.original_size,
             "new_bytes": e.new_size,
             "detail": detail_lines(&ws, &e.key)

@@ -45,6 +45,8 @@ pub struct PlayState {
     /// The Mods window imports the old toolkit's patches once it is ready.
     import_old_queued: bool,
     pub(super) options_open: bool,
+    /// The copies of the player's saves in the Play options.
+    saves: doctor_toolkit_mods::saves::SavesPanel,
     /// The open Play options took DXVK and the graphics from the settings
     /// file (Open Mod Manager shares them).
     options_synced: bool,
@@ -156,6 +158,7 @@ impl PlayState {
             tasks: Vec::new(),
             import_old_queued: false,
             options_open: false,
+            saves: Default::default(),
             options_synced: false,
             game_view: crate::game_view::GameView::default(),
             restart: false,
@@ -753,6 +756,25 @@ impl BrowserApp {
         for note in doctor_toolkit::crash::prepare(&game, "doctor-toolkit-gui", source, true) {
             self.notify(Level::Info, trf("graphics.note", &[("note", &note)]));
         }
+        match doctor_toolkit::save::snapshot::before_launch(
+            &game,
+            &method,
+            &config.saves,
+            overlay.is_some(),
+            source,
+        ) {
+            None => {}
+            Some(Ok(s)) => self.notify(
+                Level::Info,
+                trf("saves.copied", &[("count", &s.file_count().to_string())]),
+            ),
+            Some(Err(error)) => {
+                self.notify(
+                    Level::Warning,
+                    trf("saves.not_copied", &[("error", &error)]),
+                );
+            }
+        }
         // Graphics last (stage 59): with LAA the mirror links everything put
         // into the game folder above.
         let vulkan = dxvk.as_ref().map(|_| {
@@ -1045,6 +1067,7 @@ impl BrowserApp {
         self.crash_poll(false);
         let mut crash_note = None;
         let mut crash_watch = self.play.crash.take();
+        let mut saves = std::mem::take(&mut self.play.saves);
         let installs = self.installs();
         let check = {
             let method = match &config.method {
@@ -1147,6 +1170,8 @@ impl BrowserApp {
                     watch.ui(ui);
                 }
                 ui.separator();
+                saves.ui(ui, game.root(), &method, &mut config.saves);
+                ui.separator();
                 ui.label(tr("play.command"));
                 match play::plan(&method, game.root()) {
                     Ok(mut plan) => {
@@ -1178,6 +1203,7 @@ impl BrowserApp {
                 ui.label(RichText::new(tr("play.safety")).weak().small());
             });
         self.play.crash = crash_watch;
+        self.play.saves = saves;
         if let Some(note) = crash_note {
             self.notify(Level::Info, note);
         }

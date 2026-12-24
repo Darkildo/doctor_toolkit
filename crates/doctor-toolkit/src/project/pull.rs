@@ -449,11 +449,27 @@ impl Project {
                 ));
             }
         }
-        let wanted: Vec<EntryStatus> = status
+        let mut wanted: Vec<EntryStatus> = status
             .entries
             .into_iter()
             .filter(|e| e.state == EntryState::OutOfSync)
             .collect();
+        // Of a removed resource the workspace has no data: the file keeps
+        // what its author wrote.
+        wanted.retain(|entry| {
+            let removed = self.locate_entry(&entry.id).and_then(|(folder, index)| {
+                let keys = &self.folders[folder].manifest.resources[index].keys;
+                keys.iter()
+                    .find(|k| ws.change(k).is_some_and(|c| c.removed))
+            });
+            if let Some(key) = removed {
+                report.notes.push(format!(
+                    "{}: {key} is removed in the workspace; the file is left as it is",
+                    entry.id
+                ));
+            }
+            removed.is_none()
+        });
         let maps = index
             .filter(|_| wanted.iter().any(|e| e.kind == Kind::Model))
             .map(AssetMaps::new);
@@ -482,6 +498,14 @@ impl Project {
         for change in ws.changes().filter(|c| !covered.contains(&c.key)) {
             if change.is_added() {
                 additions.resources.push(change.key.clone());
+                continue;
+            }
+            if change.removed {
+                report.notes.push(format!(
+                    "{} is removed: the workspace keeps that, the sources of the project do not \
+                     say it, so a project made from the sources alone has the resource again",
+                    change.key
+                ));
                 continue;
             }
             let place = game.find_stream(&change.key.stream).and_then(|s| {

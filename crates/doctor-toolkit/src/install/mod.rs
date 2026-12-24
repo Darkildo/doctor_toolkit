@@ -803,6 +803,25 @@ fn windows_steam_dirs() -> Vec<PathBuf> {
     out
 }
 
+/// The `Documents` folder of the user on Windows: the one the registry
+/// names, else the usual place.
+pub(crate) fn windows_documents() -> Vec<PathBuf> {
+    let home = std::env::var("USERPROFILE").unwrap_or_default();
+    let mut out: Vec<PathBuf> = reg_query_values(
+        r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
+    )
+    .into_iter()
+    .filter(|(_, name, _)| name.eq_ignore_ascii_case("Personal"))
+    .map(|(_, _, value)| PathBuf::from(value.replace("%USERPROFILE%", &home)))
+    .collect();
+    if !home.is_empty() {
+        out.push(PathBuf::from(home).join("Documents"));
+    }
+    out.retain(|d| d.is_dir());
+    out.dedup();
+    out
+}
+
 fn search_windows(finder: &mut Finder) {
     for root in [
         r"HKLM\SOFTWARE\WOW6432Node\EA Games",

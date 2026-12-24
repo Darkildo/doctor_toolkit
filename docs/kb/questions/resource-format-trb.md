@@ -1,24 +1,21 @@
 ---
 type: question
-status: unknown
-confidence: data
+status: known
+confidence: bench
 editions: ["1.0.789.0"]
-stages: [72, 98]
-sources: ["docs/formats/resource-types.md §8"]
+stages: [72, 85, 98]
+sources: ["docs/formats/trb.md", "crates/doctor-toolkit/src/resource/trb.rs", "docs/analysis/game-bench.md §71"]
 tags: [question, resource-type, format]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
-# Формат ресурса `trb` не разобран
+# Формат ресурса `trb`
 
-Тип `trb`: параметры заведений (`dv_gr`, `dv_cn`), один ресурс, 3 744 байта. Разбора в тулките нет.
+Разобран: таблица стратегической игры — семьи, точки рэкета, прочие заведения, криминальные кольца, 57 общих чисел. Описание — [trb.md](../../formats/trb.md), чтение и побайтная запись — `resource::trb`.
 
-## Следующий шаг
-
-Выгрузить ресурсы (`doctor-toolkit dump <игра> --type trb`), описать раскладку и найти загрузчик в exe.
-
-Запланировано: [Этап 98: Неопознанные типы ресурсов](../research/stage-98.md).
+Не названы: веса решений семей (`+0x04`…`+0x38` строки семьи), большая часть общих чисел, поле `+0x04` точки рэкета (0…2), хэш `+0x48` кольца. Тулкит хранит их без изменений.
 
 ## Связанное
 
 - [Тип ресурса `trb`](../resources/trb.md)
-- [docs/formats/resource-types.md](../../formats/resource-types.md) §8
+- [Экономика](../systems/economy.md)
+- [Семьи и война семей](../systems/families.md)

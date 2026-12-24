@@ -405,7 +405,7 @@ impl Moves {
     /// or `None` to leave the place empty (for the renames to fill).
     pub(super) fn stage(
         &mut self,
-        write: &mut GameWrite<'_>,
+        write: &mut GameWrite,
         rel: &str,
         overlay: Option<&[u8]>,
     ) -> Result<()> {

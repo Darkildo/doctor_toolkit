@@ -12,12 +12,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use doctor_toolkit::level::edit::GroupAt;
-use doctor_toolkit::level::walk::build::Area;
 use doctor_toolkit::level::walk::physics::BodySize;
-use doctor_toolkit::level::walk::{REACH, Scene, SceneOptions, ground_point};
-use doctor_toolkit::level::{RowMatrix, TYPE_SIMGROUP, many, refs};
+use doctor_toolkit::level::walk::{self, GroundMove, REACH, Scene, ground_point};
+use doctor_toolkit::level::{RowMatrix, many, refs};
 use doctor_toolkit::resource::simgroup::Guid;
-use doctor_toolkit::resource::simgroup_edit::Transform;
+use doctor_toolkit::resource::simgroup_edit::Placing;
 use doctor_toolkit::workspace::Workspace;
 
 use super::create::last_label;
@@ -26,11 +25,6 @@ use super::edit::{
 };
 use super::{Output, object_id};
 use crate::state::{ToolError, ToolResult, Toolkit, fail};
-
-/// Streams a collision world may be built from at once.
-const MAX_STREAMS: usize = 60;
-/// Collision farther than this from the place of interest is left out.
-const AREA: f32 = 300.0;
 
 // ------------------------------------------------------------ parameters
 
@@ -83,48 +77,6 @@ pub struct WalkRouteParams {
 
 // ------------------------------------------------------------ the world
 
-/// Streams with SimGroups named by `texts`: exact names or prefixes.
-fn zone_streams(kit: &Toolkit, texts: &[String]) -> ToolResult<Vec<usize>> {
-    let mut out: Vec<usize> = Vec::new();
-    for text in texts {
-        let want = text.trim().replace('\\', "/").to_ascii_lowercase();
-        let want = want.trim_end_matches(".str").trim_end_matches('/');
-        if want.is_empty() || want.contains("..") {
-            return fail(format!("`{text}` is not a stream or a prefix of streams"));
-        }
-        let exact = kit.game.find_stream(want);
-        let before = out.len();
-        for e in &kit.resources().entries {
-            if e.header.type_id != TYPE_SIMGROUP {
-                continue;
-            }
-            let s = e.stream as usize;
-            let matches = match exact {
-                Some(x) => s == x,
-                None => kit.game.streams()[s]
-                    .stream_name()
-                    .to_ascii_lowercase()
-                    .starts_with(&format!("{want}/")),
-            };
-            if matches && !out.contains(&s) {
-                out.push(s);
-            }
-        }
-        if out.len() == before && exact.is_none() {
-            return fail(format!(
-                "no stream with SimGroups at `{text}`; list_streams lists streams"
-            ));
-        }
-    }
-    if out.len() > MAX_STREAMS {
-        return fail(format!(
-            "{} streams: narrow the zones to at most {MAX_STREAMS}",
-            out.len()
-        ));
-    }
-    Ok(out)
-}
-
 fn load_scene(
     kit: &Toolkit,
     ws: Option<&Workspace>,
@@ -132,23 +84,20 @@ fn load_scene(
     centre: [f32; 3],
     reach: f32,
 ) -> ToolResult<Scene> {
-    if streams.is_empty() {
-        return fail("no zone to take the collision from: name the streams whose collision counts");
-    }
     let game: &Arc<_> = &kit.game;
-    Ok(Scene::load(
+    Ok(Scene::around(
         game,
         kit.resources(),
         ws,
         streams,
-        &SceneOptions {
-            ground: true,
-            area: Some(Area {
-                centre,
-                radius: AREA + reach,
-            }),
-        },
+        centre,
+        reach,
     )?)
+}
+
+/// Streams with SimGroups named by `texts`: exact names or prefixes.
+fn zone_streams(kit: &Toolkit, texts: &[String]) -> ToolResult<Vec<usize>> {
+    Ok(walk::zone_streams(&kit.game, kit.resources(), texts)?)
 }
 
 /// The object of a level as the tools name it, with its class.
@@ -186,30 +135,18 @@ pub fn ground(kit: &Toolkit, p: GroundParams) -> ToolResult<Output> {
     match (p.point, p.ray_origin, p.ray_direction) {
         (Some(point), None, None) => {
             let scene = load_scene(kit, ws.as_ref(), &streams, point, 0.0)?;
-            let below = scene
-                .world
-                .below([point[0], point[1] + 0.05, point[2]], 2000.0);
-            let (toi, owner, from_above) = match below {
-                Some((toi, owner)) => (toi - 0.05, owner, false),
-                None => match scene
-                    .world
-                    .below([point[0], point[1] + 1000.0, point[2]], 2000.0)
-                {
-                    Some((toi, owner)) => (toi - 1000.0, owner, true),
-                    None => {
-                        return Ok(Output::Json(json!({
-                            "ground": null,
-                            "note": "no collision below or above the point in these zones",
-                            "world": scene_stats(&scene),
-                        })));
-                    }
-                },
+            let Some(under) = scene.under(point) else {
+                return Ok(Output::Json(json!({
+                    "ground": null,
+                    "note": "no collision below or above the point in these zones",
+                    "world": scene_stats(&scene),
+                })));
             };
             Ok(Output::Json(json!({
-                "ground": [point[0], point[1] - toi, point[2]],
-                "height_above_ground": toi,
-                "point_is_below_the_ground": from_above,
-                "on": owner.map(|o| owner_json(kit, &scene, o.layer, o.object)),
+                "ground": under.ground,
+                "height_above_ground": under.height,
+                "point_is_below_the_ground": under.from_above,
+                "on": under.owner.map(|o| owner_json(kit, &scene, o.layer, o.object)),
                 "world": scene_stats(&scene),
             })))
         }
@@ -390,6 +327,12 @@ pub fn move_objects(kit: &Toolkit, p: MoveObjectParams) -> ToolResult<Output> {
     if p.position.is_some() && texts.len() > 1 {
         return fail("`position` puts one object: move several with `offset`");
     }
+    let placing = Placing {
+        position: p.position,
+        offset: p.offset,
+        rotation: p.rotation,
+        scale: p.scale,
+    };
     let mut access = kit.write_workspace(&format!("move_object: {}", texts.join(", ")))?;
     let ws = &mut access.ws;
     // Every object and its new matrix, before anything is recorded.
@@ -400,26 +343,7 @@ pub fn move_objects(kit: &Toolkit, p: MoveObjectParams) -> ToolResult<Output> {
         let current = g
             .placement(o)
             .map_err(|e| ToolError(format!("{text}: {e}")))?;
-        let mut m = current;
-        if p.rotation.is_some() || p.scale.is_some() {
-            let mut t = Transform::from_matrix(&current);
-            if let Some(r) = p.rotation {
-                t.rotation = r;
-            }
-            if let Some(s) = p.scale {
-                t.scale = s;
-            }
-            m = t.to_matrix();
-            m[3] = current[3];
-        }
-        if let Some(pos) = p.position {
-            m[3][..3].copy_from_slice(&pos);
-        }
-        if let Some(d) = p.offset {
-            for (i, v) in d.iter().enumerate() {
-                m[3][i] += v;
-            }
-        }
+        let m = placing.of(&current);
         if planned.iter().any(|(a, b, _, _)| *a == at && *b == o) {
             return fail(format!("{text} is named twice"));
         }
@@ -430,31 +354,25 @@ pub fn move_objects(kit: &Toolkit, p: MoveObjectParams) -> ToolResult<Output> {
     if on_ground {
         let groups: Vec<GroupAt> = planned.iter().map(|(at, ..)| at.clone()).collect();
         let streams = object_streams(kit, &groups, &p.zones)?;
-        let mut centre = [0.0f32; 3];
-        for (_, _, _, m) in &planned {
-            for k in 0..3 {
-                centre[k] += m[3][k] / planned.len() as f32;
-            }
-        }
-        let reach = planned
+        let targets: Vec<[f32; 3]> = planned
             .iter()
-            .map(|(_, _, _, m)| {
-                ((m[3][0] - centre[0]).powi(2) + (m[3][2] - centre[2]).powi(2)).sqrt()
-            })
-            .fold(0.0f32, f32::max);
+            .map(|(_, _, _, m)| [m[3][0], m[3][1], m[3][2]])
+            .collect();
+        let (centre, reach) = walk::middle(&targets);
         let scene = load_scene(kit, Some(ws), &streams, centre, reach)?;
         world = scene_stats(&scene);
-        for (i, (at, o, current, m)) in planned.iter_mut().enumerate() {
-            let in_level = match at {
-                GroupAt::Game(l) => scene.object(*l, *o),
-                GroupAt::Added(_) => None,
-            };
-            let origin = [current[3][0], current[3][1], current[3][2]];
-            let target = [m[3][0], m[3][1], m[3][2]];
-            match scene.drop_height(in_level, origin, target) {
-                Some(dy) => m[3][1] += dy,
-                None => no_ground.push(texts[i].clone()),
-            }
+        let mut moves: Vec<GroundMove> = planned
+            .iter()
+            .map(|(at, o, current, m)| match at {
+                GroupAt::Game(l) => (Some((*l, *o)), *current, *m),
+                GroupAt::Added(_) => (None, *current, *m),
+            })
+            .collect();
+        for i in scene.put_on_ground(&mut moves) {
+            no_ground.push(texts[i].clone());
+        }
+        for (planned, moved) in planned.iter_mut().zip(moves) {
+            planned.3 = moved.2;
         }
         if no_ground.len() == planned.len() {
             return fail(format!(

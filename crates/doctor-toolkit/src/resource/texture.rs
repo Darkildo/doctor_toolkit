@@ -2,7 +2,9 @@
 
 use crate::container::ustream::StreamLayout;
 use crate::hash::sdbm;
-use crate::resource::{dds, pixels, tg4::Tg4Header};
+use crate::resource::picture::{self, PictureKind, Purpose};
+use crate::resource::tg4::{self, Kind, Tg4Header};
+use crate::resource::{dds, pixels};
 use crate::{Error, Result};
 
 /// Type id of texture headers.
@@ -126,14 +128,78 @@ impl Texture {
     }
 }
 
+/// Builds a replacement for `original` from a picture file of any format the
+/// toolkit reads ([`crate::resource::picture`]). A DDS file keeps its format
+/// and mip levels where the game has them ([`from_dds`]); other pictures are
+/// packed in the format of `original` with a full mip chain. `purpose` gives
+/// the texture another format of the game: what it is to be used for.
+pub fn from_file(original: &Tg4Header, file: &[u8], purpose: Option<Purpose>) -> Result<Texture> {
+    from_file_with_mips(original, file, purpose, None)
+}
+
+/// Like [`from_file`]; pictures that are not DDS get at most `max_mips`
+/// levels (`None`: a full chain).
+pub fn from_file_with_mips(
+    original: &Tg4Header,
+    file: &[u8],
+    purpose: Option<Purpose>,
+    max_mips: Option<usize>,
+) -> Result<Texture> {
+    let is_dds = PictureKind::of(file) == Some(PictureKind::Dds);
+    let Some(purpose) = purpose else {
+        if is_dds {
+            return from_dds(original, file);
+        }
+        flat_only(original)?;
+        let (width, height, rgba) = picture::decode(file)?;
+        return from_rgba(original, width, height, rgba, max_mips);
+    };
+    let wanted = with_format(original, &purpose.format());
+    if is_dds {
+        // A file in the wanted format keeps its blocks.
+        let texture = from_dds(&wanted, file)?;
+        if texture.header.format() == purpose.format() || original.kind() != Kind::Flat {
+            return Ok(texture);
+        }
+    }
+    flat_only(original)?;
+    let (width, height, rgba) = picture::decode(file)?;
+    from_rgba(&wanted, width, height, rgba, max_mips)
+}
+
+/// `header` with another pixel format.
+pub fn with_format(header: &Tg4Header, format: &tg4::Format) -> Tg4Header {
+    let mut header = header.clone();
+    header.set_param(
+        tg4::PARAM_FORMAT,
+        tg4::ParamValue::Str(format.name().to_owned()),
+    );
+    header
+}
+
+fn flat_only(original: &Tg4Header) -> Result<()> {
+    if original.kind() == Kind::Flat {
+        return Ok(());
+    }
+    Err(Error::InvalidArgument(format!(
+        "texture `{}` is a cube or volume texture; import a DDS file instead",
+        original.name
+    )))
+}
+
 /// Builds a replacement for `original` from a DDS file.
 ///
 /// Name, hash, package and the other parameters are kept. Size, surface count
 /// and data change. The format must belong to the same family as a DDS can
 /// express it: `DXT1` keeps `DXT1c` or `DXT1a`, `DXT5` keeps `DXT5` or
 /// `DXT5_NM`. The shape (flat, cube, volume) must not change.
+///
+/// What the game cannot take as it is gets packed again in the format of
+/// `original`: compressions it does not know (BC7, BC2, BC4) level by level,
+/// and flat textures with sides that are not powers of two at the nearest
+/// such size ([`fitted_size`]).
 pub fn from_dds(original: &Tg4Header, dds_file: &[u8]) -> Result<Texture> {
-    use crate::resource::tg4::{Format, Kind, PARAM_DATA_SIZE, PARAM_FORMAT, ParamValue};
+    use crate::resource::tg4::{Format, PARAM_DATA_SIZE, PARAM_FORMAT, ParamValue};
 
     let image = dds::read(dds_file)?;
     if image.kind != original.kind() {
@@ -143,6 +209,14 @@ pub fn from_dds(original: &Tg4Header, dds_file: &[u8]) -> Result<Texture> {
             original.kind(),
             image.kind
         )));
+    }
+    let size = (usize::from(image.width), usize::from(image.height));
+    if image.kind == Kind::Flat && fitted_size(original, size.0, size.1) != size {
+        let (width, height, rgba) = dds::rgba(dds_file)?;
+        return from_rgba(original, width, height, rgba, None);
+    }
+    if image.recoded {
+        return repacked(original, &image);
     }
     let original_format = original.format();
     let format = match (&image.format, &original_format) {
@@ -169,6 +243,35 @@ pub fn from_dds(original: &Tg4Header, dds_file: &[u8]) -> Result<Texture> {
     })
 }
 
+/// The unpacked surfaces of a DDS file in the format of `original`.
+fn repacked(original: &Tg4Header, image: &dds::DdsImage<'_>) -> Result<Texture> {
+    use crate::resource::tg4::{Format, PARAM_DATA_SIZE, ParamValue};
+
+    let format = original.format();
+    let mut data = Vec::new();
+    let mut rest = &image.data[..];
+    for _ in 0..image.layer_count {
+        for mip in 0..image.mip_count {
+            let w = (usize::from(image.width) >> mip).max(1);
+            let h = (usize::from(image.height) >> mip).max(1);
+            let (surface, next) = rest.split_at(w * h * 4);
+            let rgba = pixels::decode(&Format::Rgba8, w, h, surface)?;
+            data.extend(pixels::encode(&format, w, h, &rgba)?);
+            rest = next;
+        }
+    }
+    let mut header = original.clone();
+    (header.width, header.height) = (image.width, image.height);
+    header.surface_count = match image.kind {
+        Kind::Flat => image.mip_count,
+        Kind::Cube | Kind::Volume => image.layer_count,
+    } as u8;
+    header.data_size = data.len() as u32;
+    header.set_param(PARAM_DATA_SIZE, ParamValue::Int(header.data_size));
+    debug_assert_eq!(header.expected_data_size()?, data.len());
+    Ok(Texture { header, data })
+}
+
 /// Builds a replacement for a flat texture from a PNG image.
 ///
 /// The image is encoded in the original format with a full mip chain.
@@ -185,14 +288,7 @@ pub fn from_png_with_mips(
     png_file: &[u8],
     max_mips: Option<usize>,
 ) -> Result<Texture> {
-    use crate::resource::tg4::Kind;
-
-    if original.kind() != Kind::Flat {
-        return Err(Error::InvalidArgument(format!(
-            "texture `{}` is a cube or volume texture; import a DDS file instead",
-            original.name
-        )));
-    }
+    flat_only(original)?;
     let (width, height, rgba) = pixels::decode_png(png_file)?;
     from_rgba(original, width, height, rgba, max_mips)
 }
@@ -228,7 +324,7 @@ pub fn from_rgba(
     rgba: Vec<u8>,
     max_mips: Option<usize>,
 ) -> Result<Texture> {
-    use crate::resource::tg4::{Kind, PARAM_DATA_SIZE, ParamValue};
+    use crate::resource::tg4::{PARAM_DATA_SIZE, ParamValue};
 
     if original.kind() != Kind::Flat {
         return Err(Error::InvalidArgument(format!(
@@ -329,6 +425,28 @@ mod tests {
             Tg4Header::parse(&texture.header.to_bytes().unwrap()).unwrap(),
             texture.header
         );
+    }
+
+    /// A size and a compression the game cannot take: the picture is made
+    /// again with its mip levels, in the format of the texture or of the
+    /// purpose.
+    #[test]
+    fn other_sizes_and_purposes_are_coded_again() {
+        let original = header("DXT1c", 64, 64, 7);
+        let odd = header("RGBA8", 48, 20, 1);
+        let file = dds::write(&odd, &[200u8; 48 * 20 * 4]).unwrap();
+        let texture = from_file(&original, &file, None).unwrap();
+        let h = &texture.header;
+        assert!(h.width.is_power_of_two() && h.height.is_power_of_two());
+        assert_eq!(h.mip_count() as u32, 1 + h.width.max(h.height).ilog2());
+        assert_eq!(texture.data.len(), h.expected_data_size().unwrap());
+        let png = pixels::encode_png(32, 32, &[128u8; 32 * 32 * 4]).unwrap();
+        for purpose in Purpose::ALL {
+            let texture = from_file(&original, &png, Some(purpose)).unwrap();
+            assert_eq!(texture.header.format(), purpose.format(), "{purpose:?}");
+            assert_eq!(texture.header.name, original.name);
+            assert_eq!(texture.header.mip_count(), 6);
+        }
     }
 
     #[test]

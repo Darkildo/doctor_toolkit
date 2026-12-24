@@ -10,6 +10,7 @@
 
 pub mod authoring;
 pub mod bridge;
+pub mod characters;
 pub mod game;
 #[cfg(windows)]
 mod job;

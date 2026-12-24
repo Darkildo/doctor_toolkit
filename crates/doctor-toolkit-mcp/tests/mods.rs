@@ -376,3 +376,81 @@ async fn the_workspace_is_installed_a_mod_is_exported_and_sets_are_kept() {
     .await;
     assert_eq!(game_files(&f.game), before, "the game files are untouched");
 }
+
+#[tokio::test]
+async fn two_mods_are_compared_and_settled_by_a_patch() {
+    use doctor_toolkit::mods::{ModInfo, build_from_workspace};
+
+    let f = fixture();
+    let game = GameInstance::open(&f.game).unwrap();
+    let level = game.find_stream(LEVEL).unwrap();
+    const MESH: usize = 3;
+    let files: Vec<PathBuf> = [("one", 0x11u8), ("two", 0x22)]
+        .into_iter()
+        .map(|(id, value)| {
+            let mut ws = Workspace::create(f.files.join(id), &game).unwrap();
+            let mut data = game
+                .open_stream(level)
+                .unwrap()
+                .resource_data(MESH)
+                .unwrap()
+                .to_vec();
+            data[0x20] = value;
+            ws.set_resource(&game, level, MESH, data, "Edit").unwrap();
+            let out = f.files.join(format!("{id}.zip"));
+            let info = ModInfo {
+                id: id.into(),
+                name: id.into(),
+                version: "1.0.0".into(),
+                ..ModInfo::default()
+            };
+            build_from_workspace(&ws, &info, None, None, &out).unwrap();
+            out
+        })
+        .collect();
+    let before = game_files(&f.game);
+    let mut c = start(&f);
+    c.initialize().await;
+    c.json(
+        "mods_manage",
+        json!({ "action": "install", "files": files }),
+    )
+    .await;
+    let (error_text, error) = c.call("mods", json!({ "action": "compare" })).await;
+    assert!(error && error_text.contains("ids"), "{error_text}");
+    let ids = json!(["one", "two"]);
+    let seen = c
+        .json("mods", json!({ "action": "compare", "ids": ids }))
+        .await;
+    let field = &seen["resources"][0]["fields"][0];
+    assert_eq!(field["state"], "differ", "{seen}");
+    assert!(text(&field["first"]).starts_with("11 "), "{seen}");
+    assert!(text(&field["second"]).starts_with("22 "), "{seen}");
+    let found = c
+        .json("mods", json!({ "action": "disputes", "ids": ids }))
+        .await;
+    let place = text(&found["places"][0]["place"]).to_owned();
+    let (error_text, error) = c
+        .call("mods_manage", json!({ "action": "reconcile", "ids": ids }))
+        .await;
+    assert!(error && error_text.contains(&place), "{error_text}");
+    let done = c
+        .json(
+            "mods_manage",
+            json!({
+                "action": "reconcile", "ids": ids, "take": { place.clone(): "one" },
+                "mod": { "name": "Peace", "id": "peace" },
+            }),
+        )
+        .await;
+    assert_eq!(done["done"]["installed"]["id"], "peace", "{done}");
+    assert_eq!(done["done"]["settled"][0]["side"], "one", "{done}");
+    let conflicts = c.json("mods", json!({ "action": "conflicts" })).await;
+    // The patch replaces the resource: it wins on purpose.
+    assert_eq!(conflicts["conflicts"][0]["winner"], "peace", "{conflicts}");
+    assert_eq!(conflicts["conflicts"][0]["patch"], true, "{conflicts}");
+    let check = c.json("mods", json!({ "action": "check" })).await;
+    assert_eq!(check["ok"], true, "{check}");
+    drop(c);
+    assert_eq!(game_files(&f.game), before, "the game is not touched");
+}

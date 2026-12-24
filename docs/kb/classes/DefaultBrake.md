@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Класс `DefaultBrake`
 
@@ -15,7 +15,16 @@ updated: 2026-11-16
 - Хэш класса: `0x1464034a` — SDBM имени `DefaultBrake` в нижнем регистре.
 - Объектов этого класса в схеме графа логики нет: это пакет атрибутов базового класса или компонента.
 - Пакет этого класса есть у объектов классов (1): [AICarBehavior](AICarBehavior.md).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Тормоза машины: пакет заполняет hkpVehicleDefaultBrake.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x00548458`.
+- Обновление: не разобрано: описаны только чтение и смысл атрибутов
+- Когда срабатывает: Не срабатывает: это данные объекта.
 
 ## Атрибуты
 
@@ -23,12 +32,27 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | float | — | — | — | — | 7 |
-| 1 | float | — | — | — | — | 7 |
-| 2 | float | — | — | — | — | 7 |
-| 3 | float | — | — | — | — | 7 |
-| 4 | float | — | — | — | — | 7 |
-| 6 | int | — | — | — | — | 7 |
+| 0 | float | параметр | `front_brake_torque` | — | имя: exe | 7 |
+| 1 | float | параметр | `rear_brake_torque` | — | имя: exe | 7 |
+| 2 | float | параметр | `front_block_pedal` | — | имя: exe | 7 |
+| 3 | float | параметр | `rear_block_pedal` | — | имя: exe | 7 |
+| 4 | float | параметр | `block_time` | `Seconds` | имя: exe, смысл: exe | 7 |
+| 5 | — | параметр | `front_handbrake` | — | имя: exe | — |
+| 6 | int | параметр | `rear_handbrake` | `Bool` | имя: exe, смысл: exe | 7 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `front_brake_torque` | float | — | Наибольший тормозной момент передних колёс (Н·м). Поле maxBreakingTorque класса hkpVehicleDefaultBrake (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548458` | exe |
+| 1 | `rear_brake_torque` | float | — | Наибольший тормозной момент задних колёс (Н·м). Поле maxBreakingTorque класса hkpVehicleDefaultBrake (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548458` | exe |
+| 2 | `front_block_pedal` | float | — | С какого нажатия педали (0…1) передние колёса могут заблокироваться. Поле minPedalInputToBlock класса hkpVehicleDefaultBrake (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548458` | exe |
+| 3 | `rear_block_pedal` | float | — | С какого нажатия педали (0…1) задние колёса могут заблокироваться. Поле minPedalInputToBlock класса hkpVehicleDefaultBrake (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548458` | exe |
+| 4 | `block_time` | float, секунды | — | Сколько держать педаль до блокировки (с). Поле wheelsMinTimeToBlock класса hkpVehicleDefaultBrake (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548458` | exe |
+| 5 | `front_handbrake` | bool | — | Ручной тормоз действует на передние колёса. Поле isConnectedToHandbrake класса hkpVehicleDefaultBrake (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548458` | exe |
+| 6 | `rear_handbrake` | bool | — | Ручной тормоз действует на задние колёса. Поле isConnectedToHandbrake класса hkpVehicleDefaultBrake (Havok Vehicle); имя поля — из описаний классов Havok в godfather2.exe. | `0x00548458` | exe |
 
 ## Подробнее
 

@@ -13,6 +13,7 @@ use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, RichText};
 
 use super::BrowserApp;
+use super::model_options::{ModelOptions, collision_combo, object_lines};
 use crate::model_view::ModelPreview;
 
 /// State of the import window.
@@ -28,9 +29,8 @@ pub(crate) struct ModelImport {
     /// The stream a new model set goes into (of the game or new); the
     /// stream of the target when empty.
     into: String,
-    /// New collision built from the imported geometry: `mesh`, `hull`,
-    /// `box`; none when empty.
-    collision: String,
+    /// Objects, size, collision and materials of the file.
+    options: ModelOptions,
     /// Which states of a metamodel get the model
     /// ([`StateChoice`](doctor_toolkit::import::states::StateChoice)): empty
     /// for the usual ones, `intact`, `all` or a state's name.
@@ -238,20 +238,10 @@ impl BrowserApp {
             .filter(|s| !s.trim().is_empty())
             .map(|s| s.trim().parse::<usize>())
             .collect();
-        let options = model::ImportOptions {
+        let mut options = model::ImportOptions {
             new_name: (state.as_new && !state.new_name.trim().is_empty())
                 .then(|| state.new_name.trim().to_owned()),
             retarget: retarget.unwrap_or_default(),
-            format: None,
-            collision: match doctor_toolkit::zone_ops::parse_collision(Some(&state.collision)) {
-                Ok(kind) => kind,
-                Err(error) => {
-                    self.model_import.plan = Some(Err(error.to_string()));
-                    return;
-                }
-            },
-            this_stream_only: false,
-            keep_copies: Vec::new(),
             states: match self.model_import.states.parse() {
                 Ok(states) => states,
                 Err(error) => {
@@ -259,6 +249,7 @@ impl BrowserApp {
                     return;
                 }
             },
+            ..Default::default()
         };
         let into =
             (state.as_new && !state.into.trim().is_empty()).then(|| state.into.trim().to_owned());
@@ -274,6 +265,12 @@ impl BrowserApp {
             .map_err(|e| e.to_string())
             .and_then(|gltf| {
                 let ws = self.workspace.as_ref().ok_or(tr("import.no_workspace"))?;
+                let slots = ws
+                    .current_data(&game, stream, resource)
+                    .and_then(|data| doctor_toolkit::import::objects::slots_of(&data))
+                    .unwrap_or_default();
+                self.model_import.options.read(&gltf, slots);
+                self.model_import.options.fill(&mut options)?;
                 let assets = self.assets.as_mut().expect("created above");
                 let mut plan =
                     model::plan(&game, ws, &index, assets, stream, resource, &gltf, &options)
@@ -389,27 +386,8 @@ impl BrowserApp {
                 }
                 ui.horizontal(|ui| {
                     ui.label(tr("import.collision"));
-                    let label = |kind: &str| match kind {
-                        "mesh" => tr("import.collision_mesh"),
-                        "hull" => tr("import.collision_hull"),
-                        "box" => tr("import.collision_box"),
-                        _ => tr("import.collision_none"),
-                    };
-                    egui::ComboBox::from_id_salt("model_import_collision")
-                        .selected_text(label(&state.collision))
-                        .show_ui(ui, |ui| {
-                            for kind in ["", "mesh", "hull", "box"] {
-                                replan |= ui
-                                    .selectable_value(
-                                        &mut state.collision,
-                                        kind.to_owned(),
-                                        label(kind),
-                                    )
-                                    .changed();
-                            }
-                        })
-                        .response
-                        .on_hover_text(tr("import.collision_hint"));
+                    replan |=
+                        collision_combo(ui, "model_import_collision", &mut state.options.collision);
                 });
                 // The states of the last plan; a mesh and most metamodels
                 // have no choice.
@@ -440,6 +418,16 @@ impl BrowserApp {
                             .response
                             .on_hover_text(tr("import.states_hint"));
                     });
+                }
+                let sizes = match &state.plan {
+                    Some(Ok(plan)) => plan.summary.sizes,
+                    _ => None,
+                };
+                if state.plan.is_some() {
+                    egui::ScrollArea::vertical()
+                        .id_salt("model import options")
+                        .max_height(260.0)
+                        .show(ui, |ui| replan |= state.options.ui(ui, sizes.as_ref()));
                 }
                 ui.separator();
                 match &state.plan {
@@ -556,6 +544,9 @@ pub(super) fn summary(ui: &mut egui::Ui, plan: &model::ImportPlan) {
                 ui.end_row();
             }
         });
+    for line in object_lines(plan) {
+        ui.label(line);
+    }
     egui::CollapsingHeader::new(trf(
         "import.resources",
         &[

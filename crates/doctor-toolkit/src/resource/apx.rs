@@ -232,8 +232,8 @@ impl AptFile {
         Ok(())
     }
 
-    /// Replaces embedded texture `index` with an image file: PNG (encoded in
-    /// the texture's format) or DDS. Name, hash, parameters and the number
+    /// Replaces embedded texture `index` with an image file: DDS, or another
+    /// picture (encoded in the texture's format). Name, hash, parameters and the number
     /// of mip levels are kept (the game crashes at start when an embedded
     /// texture gains mip levels). Returns the new texture.
     pub fn import_texture(&mut self, index: usize, image: &[u8], is_png: bool) -> Result<Texture> {
@@ -241,11 +241,12 @@ impl AptFile {
             Error::InvalidArgument(format!("the apx file has no embedded texture {index}"))
         })?;
         let mips = original.header.mip_count();
-        let texture = if is_png {
-            crate::resource::texture::from_png_with_mips(&original.header, image, Some(mips))?
-        } else {
-            crate::resource::texture::from_dds(&original.header, image)?
-        };
+        let texture = crate::resource::texture::from_file_with_mips(
+            &original.header,
+            image,
+            None,
+            Some(mips),
+        )?;
         if texture.header.mip_count() != mips {
             return Err(Error::InvalidArgument(format!(
                 "embedded texture {} has {mips} mip level(s), the {} {}; \

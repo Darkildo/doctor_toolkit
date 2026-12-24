@@ -32,7 +32,8 @@
 //! data, instead of the whole resource ([`crate::resource::delta`]). The mod
 //! manager folds the deltas of the enabled mods onto what the game has
 //! ([`fold`]), so two mods that add objects to one SimGroup both work, and
-//! a mod made on top of another survives its update.
+//! a mod made on top of another survives its update. Version 7 has them for
+//! variable dictionaries too.
 //!
 //! ```text
 //! example.zip
@@ -57,6 +58,7 @@
 //! together with other mods by installing the workspace as a mod
 //! ([`manager::ModManager::install_workspace`]).
 
+pub mod compare;
 pub mod fold;
 pub mod info;
 pub mod integrity;
@@ -65,6 +67,7 @@ pub mod manager;
 pub mod native;
 pub mod order;
 pub mod package;
+pub mod reconcile;
 pub mod version;
 pub mod vpat;
 
@@ -94,8 +97,8 @@ pub const FORMAT: &str = "doctor-toolkit-mod";
 /// streams, 3 dependencies, editions and rules of the load order, 4 files of
 /// the `.viv` archives (voice lines and other streamed sounds) and child
 /// streams that load with their parent, 5 executable code (`native`), 6
-/// resources stored as deltas.
-pub const FORMAT_VERSION: u32 = 6;
+/// resources stored as deltas, 7 deltas of variable dictionaries.
+pub const FORMAT_VERSION: u32 = 7;
 /// The first format version that can add resources and streams.
 pub const ADDING_VERSION: u32 = 2;
 /// The first format version with relations: dependencies, editions, load order.
@@ -113,6 +116,15 @@ pub const NATIVE_VERSION: u32 = 5;
 /// not know and would write the delta document into the game as if it were
 /// the resource. A version they refuse makes them say "update" instead.
 pub const DELTA_VERSION: u32 = 6;
+/// The first format version with deltas of variable dictionaries
+/// ([`delta::Kind::Variables`]). A manager that reads up to version 6
+/// refuses the kind it does not know, but without saying what to do; the
+/// version makes it say "update".
+pub const VARIABLES_VERSION: u32 = 7;
+/// First format version that can remove a resource of the game
+/// ([`ModResource::removed`]). It came with [`VARIABLES_VERSION`]; a program
+/// of the versions before does not read such a resource at all.
+pub const REMOVING_VERSION: u32 = 7;
 /// Name of the manifest inside a mod.
 pub const MANIFEST_NAME: &str = "mod.json";
 /// Directory of the payloads inside a mod.
@@ -374,6 +386,11 @@ pub struct ModResource {
     /// Set when the payload is a delta (format version 6): the mod manager
     /// applies it to the data the resource has below this mod.
     pub delta: Option<ModDelta>,
+    /// The mod takes the resource out of the game (format version 7). There
+    /// is no payload then: [`Self::payload`] is empty data and is neither in
+    /// `mod.json` nor in the package. [`Self::original`] is the data the mod
+    /// removes, which the mod manager checks as that of a replaced resource.
+    pub removed: bool,
 }
 
 impl ModResource {
@@ -397,11 +414,12 @@ pub struct ModDelta {
 }
 
 /// [`ModResource`] as `mod.json` has it: `original` may be absent, but only
-/// of a delta.
+/// of a delta, and `payload` is absent of a removed resource and only there.
 #[derive(Serialize, Deserialize)]
 struct ResourceForm {
     key: ResourceKey,
-    payload: Blob,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    payload: Option<Blob>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     original: Option<Blob>,
     #[serde(default, skip_serializing_if = "StorageChoice::is_keep")]
@@ -412,6 +430,8 @@ struct ResourceForm {
     added: Option<Added>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     delta: Option<ModDelta>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    removed: bool,
 }
 
 impl TryFrom<ResourceForm> for ModResource {
@@ -423,14 +443,21 @@ impl TryFrom<ResourceForm> for ModResource {
             (None, Some(_)) => Blob::of(&[]),
             (None, None) => return Err("missing field `original`".into()),
         };
+        let payload = match (form.payload, form.removed) {
+            (Some(payload), false) => payload,
+            (None, true) => Blob::of(&[]),
+            (None, false) => return Err("missing field `payload`".into()),
+            (Some(_), true) => return Err("a removed resource has no `payload`".into()),
+        };
         Ok(Self {
             key: form.key,
-            payload: form.payload,
+            payload,
             original,
             storage: form.storage,
             label: form.label,
             added: form.added,
             delta: form.delta,
+            removed: form.removed,
         })
     }
 }
@@ -441,12 +468,13 @@ impl From<ModResource> for ResourceForm {
         let unsaid = resource.delta.is_some() && resource.original == Blob::of(&[]);
         Self {
             key: resource.key,
-            payload: resource.payload,
+            payload: (!resource.removed).then_some(resource.payload),
             original: (!unsaid).then_some(resource.original),
             storage: resource.storage,
             label: resource.label,
             added: resource.added,
             delta: resource.delta,
+            removed: resource.removed,
         }
     }
 }
@@ -706,9 +734,18 @@ impl ModManifest {
     /// stream disabled without a word), 5 when it has executable code (the
     /// managers of versions 3 and 4 would install it without the code), 6
     /// when a resource is a delta (the managers of versions 3 to 5 would
-    /// write the delta document into the game as the resource).
+    /// write the delta document into the game as the resource), 7 when a
+    /// delta is one of a variable dictionary or a resource is removed.
     pub fn required_version(&self) -> u32 {
-        if self.resources.iter().any(ModResource::is_delta) {
+        let variables = |r: &ModResource| {
+            r.delta
+                .is_some_and(|delta| delta.kind == delta::Kind::Variables)
+        };
+        if self.resources.iter().any(|r| r.removed) {
+            REMOVING_VERSION
+        } else if self.resources.iter().any(variables) {
+            VARIABLES_VERSION
+        } else if self.resources.iter().any(ModResource::is_delta) {
             DELTA_VERSION
         } else if self.native.is_some() {
             NATIVE_VERSION
@@ -1030,6 +1067,20 @@ impl ModManifest {
                 }
             }
             check_text("label", &resource.label, MAX_NAME, true)?;
+            if resource.removed {
+                if self.format_version < REMOVING_VERSION {
+                    return bad(format!(
+                        "{key}: format version {} cannot remove resources (`removed`); version \
+                         {REMOVING_VERSION} is needed",
+                        self.format_version
+                    ));
+                }
+                if resource.is_added() || resource.is_delta() {
+                    return bad(format!(
+                        "{key}: a removed resource is neither added nor a delta"
+                    ));
+                }
+            }
             if let Some(delta) = &resource.delta {
                 self.validate_delta(resource, delta)?;
             }
@@ -1076,6 +1127,13 @@ impl ModManifest {
             return bad(format!(
                 "format version {} cannot hold a resource as a delta (`delta`); version \
                  {DELTA_VERSION} is needed",
+                self.format_version
+            ));
+        }
+        if self.format_version < VARIABLES_VERSION && delta.kind == delta::Kind::Variables {
+            return bad(format!(
+                "format version {} cannot hold a delta of a variable dictionary; version \
+                 {VARIABLES_VERSION} is needed",
                 self.format_version
             ));
         }
@@ -1277,9 +1335,15 @@ impl ModManifest {
         self.resources.iter().filter(|r| r.is_added())
     }
 
-    /// Resources the mod replaces.
+    /// Resources of the game the mod changes: replaced, changed by a delta,
+    /// or removed.
     pub fn replaced(&self) -> impl Iterator<Item = &ModResource> {
         self.resources.iter().filter(|r| !r.is_added())
+    }
+
+    /// Resources of the game the mod removes (format version 7).
+    pub fn removed(&self) -> impl Iterator<Item = &ModResource> {
+        self.resources.iter().filter(|r| r.removed)
     }
 
     /// Resources the mod changes by a delta (format version 6).
@@ -1297,6 +1361,7 @@ impl ModManifest {
         let mut seen = HashSet::new();
         self.resources
             .iter()
+            .filter(|r| !r.removed)
             .map(|r| &r.payload)
             .chain(self.files.iter().map(|f| &f.payload))
             .chain(
@@ -1360,6 +1425,11 @@ fn stored_size(data: &[u8]) -> u64 {
 /// only grow. The sizes are compared as they are stored because a document
 /// is text: written as operations, an object takes two to three times its
 /// bytes in the group, and about as many once both are deflated.
+///
+/// The sizes are not compared for a variable dictionary. One of the game
+/// holds four variables on average, so the document of one new variable is
+/// as large as the resource, and a whole dictionary takes the variables of
+/// every other mod out of the game, with the progress they keep in saves.
 pub fn delta_for(
     type_id: u32,
     base: &[u8],
@@ -1367,8 +1437,9 @@ pub fn delta_for(
 ) -> std::result::Result<Vec<u8>, KeptWhole> {
     match delta::exact(type_id, base, mine) {
         Ok(Some(document)) => {
+            let small = type_id == delta::Kind::Variables.type_id();
             let (delta, resource) = (stored_size(&document), stored_size(mine));
-            match delta < resource {
+            match small || delta < resource {
                 true => Ok(document),
                 false => Err(KeptWhole::NotSmaller { delta, resource }),
             }
@@ -1419,15 +1490,20 @@ pub fn mod_from_workspace(
         }
         let mut resource = ModResource {
             key: c.key.clone(),
-            payload: c.payload.clone(),
+            payload: match c.removed {
+                true => Blob::of(&[]),
+                false => c.payload.clone(),
+            },
             original: made_on.unwrap_or(&c.original).clone(),
             storage: c.storage,
             label: c.label.chars().take(MAX_NAME).collect(),
             added: c.added.clone(),
             delta: None,
+            removed: c.removed,
         };
         if let Some(kind) = delta::kind_of(c.key.type_id)
             && c.added.is_none()
+            && !c.removed
             && !info.whole_resources
         {
             // What the change was made on: the data of a dependency, else
@@ -1574,7 +1650,10 @@ pub fn suggested_dependencies(
         {
             found.push(*index);
         }
-        if let Some((planned, index)) = plan.changes.get(&change.key) {
+        // What another mod removes the change brings back: it needs nothing
+        // of that mod.
+        let planned = plan.changes.get(&change.key);
+        if let Some((planned, index)) = planned.filter(|(c, _)| !c.removed) {
             // Every mod whose delta is in the data, or the one mod that
             // gives it whole.
             let mods = match plan.folded.get(&change.key) {
@@ -1661,9 +1740,9 @@ pub fn game_without_mod(
     })?;
     let mut originals = manager.originals(game);
     for key in keys {
-        let data = match plan.changes.contains_key(key) {
-            true => Some(manager.planned_data(&plan, key)?),
-            false => originals.data(key)?,
+        let data = match plan.changes.get(key) {
+            Some((change, _)) if !change.removed => Some(manager.planned_data(&plan, key)?),
+            _ => originals.data(key)?,
         };
         if let Some(data) = data {
             out.insert(key.clone(), data);
@@ -1740,7 +1819,8 @@ pub fn add_made_on(
         .changes()
         .filter(|c| c.added.is_none() && keys.is_none_or(|keys| keys.contains(&c.key)))
     {
-        let Some((planned, _)) = plan.changes.get(&change.key) else {
+        let planned = plan.changes.get(&change.key);
+        let Some((planned, _)) = planned.filter(|(c, _)| !c.removed) else {
             continue;
         };
         // The data itself, for a resource whose change can be a delta: the
@@ -1799,6 +1879,8 @@ pub struct BuildReport {
     pub resources: usize,
     /// Added resources among them.
     pub added: usize,
+    /// Resources of the game among them that the mod removes.
+    pub removed: usize,
     /// New streams.
     pub new_streams: usize,
     /// Bytes of distinct payload data.
@@ -1918,6 +2000,7 @@ pub fn build_from_workspace(
         format_version: manifest.format_version,
         resources: manifest.resources.len(),
         added: manifest.added().count(),
+        removed: manifest.removed().count(),
         new_streams: manifest.streams.len(),
         payload_bytes: manifest.payload_bytes(),
         file_size,
@@ -1925,6 +2008,7 @@ pub fn build_from_workspace(
         deltas: manifest.deltas().count(),
         delta_kinds: manifest
             .replaced()
+            .filter(|r| !r.removed)
             .filter(|r| delta::kind_of(r.key.type_id).is_some())
             .count(),
         notes,
@@ -2118,22 +2202,34 @@ pub fn ensure_mods_not_in_game(game: &GameInstance) -> Result<()> {
     )))
 }
 
-/// Refuses while the game's default workspace has changes in the game files.
-/// Called before the mod manager writes into the game.
+/// Refuses while a workspace — the game's own, or one in any other folder
+/// that wrote into this game — has changes in the game files. Called before
+/// the mod manager writes into the game.
 pub fn ensure_workspace_not_in_game(game: &GameInstance) -> Result<()> {
-    let dir = Workspace::default_dir(game.root());
-    let record = Deployment::load(&dir.join("applied.json"))?;
-    let held = record.held_streams(game)?;
-    if held.is_empty() {
+    let mine = manager::applied_path(game.root());
+    let others = crate::workspace::ledger::others_holding(game, &mine)?;
+    let Some((owner, held)) = others.first() else {
         return Ok(());
-    }
+    };
+    let own = owner.dir == Path::new(crate::workspace::DEFAULT_DIR);
     Err(Error::mod_error(format!(
-        "the editor's workspace has its changes in {} stream(s) of the game ({}). The \
-         workspace and the mod manager cannot both write into the game: put the originals \
-         back first (`doctor-toolkit workspace revert --game`, or Revert game in the \
-         editor's Changes window), or install the workspace as a mod",
+        "{} has its changes in {} stream(s) of the game ({}). The workspace and the mod \
+         manager cannot both write into the game: put the originals back first \
+         (`doctor-toolkit workspace revert --game`{}, or {}), or install the workspace as a \
+         mod",
+        owner.describe(),
         held.len(),
-        list_some(&held)
+        list_some(held),
+        if own {
+            ""
+        } else {
+            " with `--dir` of that workspace"
+        },
+        if own {
+            "Revert game in the editor's Changes window"
+        } else {
+            "Restore originals, also when its folder is gone"
+        },
     )))
 }
 
@@ -2141,28 +2237,36 @@ pub fn ensure_workspace_not_in_game(game: &GameInstance) -> Result<()> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteOwner {
     ModManager,
-    /// The game's default workspace of the editor.
+    /// A workspace: the game's own of the editor, or one in another folder.
     Workspace,
 }
 
 /// Writes into the game that did not finish (see
-/// [`Deployment::interrupted`]), of the mod manager and of the game's
-/// default workspace: the owner and the streams. "Restore originals" of the
-/// owner ([`manager::ModManager::unapply`], [`Workspace::unapply`]) or the
-/// editor's restore from the backups puts the originals back.
+/// [`Deployment::interrupted`]), of the mod manager and of every workspace
+/// that wrote into it: the owner and the streams. The next write undoes
+/// them, and so does "Restore originals".
 pub fn interrupted_writes(game: &GameInstance) -> Result<Vec<(WriteOwner, Vec<String>)>> {
-    let mut out = Vec::new();
-    for (owner, path) in [
-        (WriteOwner::ModManager, manager::applied_path(game.root())),
-        (
-            WriteOwner::Workspace,
-            Workspace::default_dir(game.root()).join("applied.json"),
-        ),
-    ] {
-        let streams = Deployment::load(&path)?.interrupted(game)?;
+    use crate::workspace::ledger::{WriterKind, owners};
+    let mut out: Vec<(WriteOwner, Vec<String>)> = Vec::new();
+    let mut problems = Vec::new();
+    for owner in owners(game.root(), &mut problems) {
+        let streams = owner.record.interrupted(game)?;
         if !streams.is_empty() {
-            out.push((owner, streams));
+            let kind = match owner.id.kind {
+                WriterKind::Mods => WriteOwner::ModManager,
+                WriterKind::Workspace => WriteOwner::Workspace,
+            };
+            out.push((kind, streams));
         }
+    }
+    if let Some(problem) = problems.into_iter().next() {
+        return Err(Error::InvalidArgument(problem));
+    }
+    if out.is_empty()
+        && let Some(paths) = crate::game::write::unfinished(game.root())
+    {
+        // By an owner that is not in the list yet, or a direct write.
+        out.push((WriteOwner::Workspace, paths));
     }
     Ok(out)
 }
@@ -2176,5 +2280,11 @@ pub(crate) fn list_some(items: &[String]) -> String {
     text
 }
 
+#[cfg(test)]
+mod reconcile_tests;
+#[cfg(test)]
+mod removal_tests;
+#[cfg(test)]
+mod safety_tests;
 #[cfg(test)]
 mod tests;

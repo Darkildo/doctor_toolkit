@@ -33,6 +33,13 @@ doctor-toolkit models "$GAME" gf2/globalfolder/characters/allcharacters -o model
 (File → Import → glTF 2.0) и любом просмотрщике glTF. `--no-textures` —
 только геометрия.
 
+Целый объект — все его меши, целый и разрушенный, под именами
+`имя@состояние`, готовый к возврату через `model-import`:
+
+```sh
+doctor-toolkit models "$GAME" gf2/cuba/local/vic/high/venue_127 -o out --model metamodel:c06e926c
+```
+
 Деревья и пальмы (`treemodel`) этого же потока выгружаются той же командой
 под именем своей папки и id (`palm_08_60be5e28.glb`): ствол, ветви и листва
 с текстурой и альфа-маской; листья, которые игра поворачивает к камере,

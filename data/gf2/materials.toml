@@ -1,0 +1,1045 @@
+# Materials of the game by colour shader and transparency: what a material made
+# from scratch has to carry.
+#
+# Taken from the 9999 different materials of the PC version (every `material`
+# resource with its own name hash). For one choice of the five pass shaders the
+# game has exactly one list of parameters, in one order; the test
+# `corpus_material_table_matches_the_game` holds this file against the game.
+#
+#   shader         shader of the colour pass
+#   transparency   opaque; cutout (alpha test: flag 1 and alpha-testing depth
+#                  passes); blend (the pixels behind show through)
+#   count          materials of the game with this shader and transparency
+#   passes         shaders of the shadow, depth, colour, low-detail depth and
+#                  low-detail colour passes; `-` for none, eight digits for a
+#                  shader whose name is not known (its CRC-32)
+#   flags          the word at 0x14, of the most common variant
+#   vertex_format  format and render flags of the mesh records that use it
+#   records        kinds of these records, most common first
+#   params         `pass name = values`, the most common ones (tints and
+#                  highlights: white where the game has it), or `pass name : use format [srgb] default`
+#                  for a texture. `use` says which picture goes there: base,
+#                  normal, gloss, detail, detail_normal,
+#                  detail_gloss, mask, environment, other. The
+#                  default is a built-in texture (normal: flat, specular: black,
+#                  color: white, environment: the cube map of the place).
+#
+# The channels of the maps are described in docs/analysis/renderer.md, 10.7.
+
+[[material]]
+shader = "gf_building_detail"
+transparency = "opaque"
+count = 4009
+passes = "264add01 DeferredNormals gf_building_detail DeferredNormalsFastLowLOD gf_building_detail_LowRes"
+flags = 0
+vertex_format = 1
+render_flags = 0x0
+records = ["static", "rigid", "skinned"]
+params = [
+  "1 g_materialNormalMap : normal DXT5_NM normal",
+  "1 g_materialNormalMapScale = 1",
+  "1 g_materialSpecMap : gloss DXT1c specular",
+  "2 g_BaseSampler : base DXT1c srgb color",
+  "2 g_BaseTintColor = 1 1 1 1",
+  "2 g_DetailSampler : detail DXT1c srgb color",
+  "2 g_DetailTintColor = 1 1 1 1",
+  "2 g_DetailUVScaleAndOffset = 1 1 1 1",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_MaskRangeScale = 1",
+  "2 g_MaskSampler : mask DXT1c color",
+  "2 g_MaskUVScaleAndOffset = 1 1 1 1",
+  "2 g_SpecNormMapParams = 0 0 1",
+  "4 g_BaseSampler : base DXT1c srgb color",
+  "4 g_BaseTintColor = 1 1 1 1",
+  "4 g_DetailSampler : detail DXT1c srgb color",
+  "4 g_DetailTintColor = 1 1 1 1",
+  "4 g_DetailUVScaleAndOffset = 1 1 1 1",
+  "4 g_MaskRangeScale = 1",
+  "4 g_MaskSampler : mask DXT1c color",
+  "4 g_MaskUVScaleAndOffset = 1 1 1 1",
+]
+
+[[material]]
+shader = "gf_char_tint_mask_basic"
+transparency = "opaque"
+count = 1969
+passes = "shadowsskinned DepthDetailUVScaleOffsetPS gf_char_tint_mask_basic DeferredNormalsFast gf_char_tint_mask_lowquality"
+flags = 0
+vertex_format = 4
+render_flags = 0x0
+records = ["skinned", "rigid", "static"]
+params = [
+  "1 g_DetailNormalMapSampler : detail_normal DXT5_NM normal",
+  "1 g_NormalMapSampler : normal DXT5_NM normal",
+  "1 g_NormalUVScaleOffset = 17 17 0 0",
+  "1 g_SpecParams = 0.2 0 0 0.4",
+  "2 g_BaseSampler : base DXT1c color",
+  "2 g_DetailGlossMapSampler : detail_gloss DXT1c color",
+  "2 g_DetailMaskControls = 0 0 0",
+  "2 g_DetailMaskSampler : mask DXT1c color",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_NormalSpecUVScaleOffset = 17 17 0 0",
+  "2 g_SpecColorAndScale = 1 1 1 1",
+  "2 g_TintColor0 = 1 1 1 1",
+  "2 g_TintColor1 = 1 1 1 1",
+  "2 g_TintColor2 = 1 1 1 1",
+  "4 g_BaseSampler : base DXT1c color",
+  "4 g_DetailMaskControls = 0 0 0",
+  "4 g_DetailMaskSampler : mask DXT1c color",
+  "4 g_GlossMapSampler : gloss DXT1c specular",
+  "4 g_TintColor0 = 1 1 1 1",
+  "4 g_TintColor1 = 1 1 1 1",
+  "4 g_TintColor2 = 1 1 1 1",
+]
+
+[[material]]
+shader = "gf_building"
+transparency = "opaque"
+count = 1100
+passes = "264add01 DeferredNormals gf_building DeferredNormalsFastLowLOD gf_basic_tint_reflect_LowRes"
+flags = 0
+vertex_format = 1
+render_flags = 0x0
+records = ["static", "rigid", "skinned"]
+params = [
+  "1 g_materialNormalMap : normal DXT5_NM normal",
+  "1 g_materialNormalMapScale = 1",
+  "1 g_materialSpecMap : gloss DXT1c specular",
+  "2 g_BaseSampler : base DXT1c srgb color",
+  "2 g_BaseTintColor = 1 1 1 1",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_SpecMapRange = 1",
+  "4 g_BaseSampler : base DXT1c srgb color",
+  "4 g_BaseTintColor = 1 1 1 1",
+]
+
+[[material]]
+shader = "gf_basic"
+transparency = "opaque"
+count = 557
+passes = "264add01 DepthSpecExpLowResPS gf_basic DeferredNormalsFastLowLOD gf_basic_LowRes"
+flags = 0
+vertex_format = 2
+render_flags = 0x0
+records = ["static", "rigid", "skinned"]
+params = [
+  "1 g_SpecParams = 1 0 0 0",
+  "2 g_BaseSampler : base DXT1c srgb color",
+  "2 g_SpecularScale = 0",
+  "4 g_BaseSampler : base DXT1c srgb color",
+]
+
+[[material]]
+shader = "gf_char_tint_mask_detail"
+transparency = "opaque"
+count = 517
+passes = "shadowsskinned DepthDetailUVScaleOffsetPS gf_char_tint_mask_detail DeferredNormalsFast gf_char_tint_mask_detail_lowres"
+flags = 0
+vertex_format = 4
+render_flags = 0x0
+records = ["skinned", "static"]
+params = [
+  "1 g_DetailNormalMapSampler : detail_normal DXT5_NM normal",
+  "1 g_NormalMapSampler : normal DXT5_NM normal",
+  "1 g_NormalUVScaleOffset = 17 17 0 0",
+  "1 g_SpecParams = 0.2 0 0 0.4",
+  "2 g_BaseSampler : base DXT1c color",
+  "2 g_DetailGlossMapSampler : detail_gloss DXT1c color",
+  "2 g_DetailMapSampler : detail DXT1c srgb color",
+  "2 g_DetailMaskControls = 1 1 1",
+  "2 g_DetailMaskSampler : mask DXT1c color",
+  "2 g_DetailMaskUVScaleOffset = 1 1 0 0",
+  "2 g_DetailTintColor = 1 1 1 1",
+  "2 g_DetailUVScaleOffset = 1 1 0 0",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_NormalSpecUVScaleOffset = 17 17 0 0",
+  "2 g_SpecColorAndScale = 1 1 1 1",
+  "2 g_TintColor0 = 1 1 1 1",
+  "2 g_TintColor1 = 1 1 1 1",
+  "2 g_TintColor2 = 1 1 1 1",
+  "4 g_BaseSampler : base DXT1c color",
+  "4 g_DetailMapSampler : detail DXT1c srgb color",
+  "4 g_DetailMaskControls = 1 1 1",
+  "4 g_DetailMaskSampler : mask DXT1c color",
+  "4 g_DetailMaskUVScaleOffset = 1 1 0 0",
+  "4 g_DetailTintColor = 1 1 1 1",
+  "4 g_DetailUVScaleOffset = 1 1 0 0",
+  "4 g_GlossMapSampler : gloss DXT1c specular",
+  "4 g_TintColor0 = 1 1 1 1",
+  "4 g_TintColor1 = 1 1 1 1",
+  "4 g_TintColor2 = 1 1 1 1",
+]
+
+[[material]]
+shader = "gf_char_face_detail"
+transparency = "opaque"
+count = 267
+passes = "shadowsskinned gf_char_face_detail_wrinkle_depth gf_char_face_detail DeferredNormalsFast gf_char_face_detail_LowRes"
+flags = 0
+vertex_format = 4
+render_flags = 0x0
+records = ["skinned"]
+params = [
+  "1 g_DetailMaskSampler : mask DXT1c color",
+  "1 g_DetailMaskUVScaleOffset = 1 2 0 0.201",
+  "1 g_DetailNormalMapSampler : detail_normal DXT5_NM normal",
+  "1 g_NormalMapSampler : normal DXT5_NM normal",
+  "1 g_NormalUVScaleOffset = 1 2 0 0.201",
+  "1 g_SpecParams = 0.25 0 0 1",
+  "1 g_WrinkleNormalMapSampler : other DXT5_NM normal",
+  "1 g_WrinkleZoneMapSampler : mask DXT5 color",
+  "2 g_BaseSampler : base DXT1c srgb color",
+  "2 g_ColorSpecUVScaleOffset = 1 2 0 0.201",
+  "2 g_DetailGlossMapSampler : detail_gloss DXT1c color",
+  "2 g_DetailMapSampler : detail DXT1c srgb color",
+  "2 g_DetailMaskSampler : mask DXT1c color",
+  "2 g_DetailMaskUVScaleOffset = 1 2 0 0.201",
+  "2 g_DetailTintColor = 0.196078 0.0784314 0 1",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_SkinTintColor = 1 1 1 1",
+  "2 g_SpecColorAndScale = 1 1 1 0.2",
+  "4 g_BaseSampler : base DXT1c srgb color",
+  "4 g_ColorSpecUVScaleOffset = 1 2 0 0.201",
+  "4 g_DetailGlossMapSampler : detail_gloss DXT1c color",
+  "4 g_DetailMapSampler : detail DXT1c srgb color",
+  "4 g_DetailMaskSampler : mask DXT1c color",
+  "4 g_DetailMaskUVScaleOffset = 1 2 0 0.201",
+  "4 g_DetailTintColor = 0.196078 0.0784314 0 1",
+  "4 g_GlossMapSampler : gloss DXT1c specular",
+  "4 g_SkinTintColor = 1 1 1 1",
+]
+
+[[material]]
+shader = "gf_char_face"
+transparency = "opaque"
+count = 240
+passes = "shadowsskinned gf_char_face_wrinkle_depth gf_char_face DeferredNormalsFast gf_char_skin_LowRes"
+flags = 0
+vertex_format = 4
+render_flags = 0x0
+records = ["skinned", "static", "rigid"]
+params = [
+  "1 g_SpecParams = 0.25 0 0 0",
+  "1 g_WrinkleNormalMapSampler : other DXT5_NM normal",
+  "1 g_WrinkleZoneMapSampler : mask DXT5 color",
+  "1 g_materialNormalMap : normal DXT5_NM normal",
+  "2 g_BaseSampler : base DXT1c srgb color",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_SkinTintColor = 1 1 1 1",
+  "2 g_SpecColorAndScale = 1 1 1 0.2",
+  "4 g_BaseSampler : base DXT1c srgb color",
+  "4 g_GlossMapSampler : gloss DXT1c specular",
+  "4 g_SkinTintColor = 1 1 1 1",
+]
+
+[[material]]
+shader = "gf_vehicles_tint"
+transparency = "opaque"
+count = 156
+passes = "shadowsskinned gf_vehicles_DepthPS gf_vehicles_tint DeferredNormalsFast gf_vehicles_tint_LowRes"
+flags = 0
+vertex_format = 4
+render_flags = 0x0
+records = ["rigid", "skinned"]
+params = [
+  "1 g_DetailMaskSampler : mask DXT1c color",
+  "1 g_GlossMapSampler : gloss DXT1c specular",
+  "1 g_NormalMapSampler : normal DXT5_NM normal",
+  "1 g_SpecParams = 3 0 0 0.75",
+  "1 g_materialNormalMapScale = 1",
+  "2 g_BaseSampler : base DXT1c color",
+  "2 g_DetailMaskSampler : mask DXT1c color",
+  "2 g_DetailSampler : detail DXT1c srgb color",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_NormalMapSampler : normal DXT5_NM normal",
+  "2 g_ReflectionScale = 0.1",
+  "2 g_SpecColorAndScale = 0.968627 0.968627 0.94902 5",
+  "2 g_SpecParams = 3 0 0 0.75",
+  "2 g_TintColor0 = 1 1 1 1",
+  "2 g_TintColor1 = 1 1 1 1",
+  "2 g_TintColor2 = 1 1 1 1",
+  "2 kEnvironmentMapSampler : environment DXT1c srgb environment",
+  "4 g_BaseSampler : base DXT1c color",
+  "4 g_TintColor0 = 1 1 1 1",
+  "4 g_TintColor1 = 1 1 1 1",
+  "4 g_TintColor2 = 1 1 1 1",
+]
+
+[[material]]
+shader = "gf_normal_spec_reflect"
+transparency = "opaque"
+count = 155
+passes = "264add01 DepthSpecExpNxy12PS gf_normal_spec_reflect DeferredNormalsFast gf_basic_LowRes"
+flags = 0
+vertex_format = 1
+render_flags = 0x0
+records = ["static", "rigid", "skinned"]
+params = [
+  "1 g_GlossMapSampler : gloss DXT1c specular",
+  "1 g_NormalMapSampler : normal DXT5_NM normal",
+  "1 g_SpecParams = 1 0 0 0",
+  "1 g_materialNormalMapScale = 1",
+  "2 g_BaseSampler : base DXT1c srgb color",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_ReflectionScale = 0.015",
+  "2 g_SpecColorAndScale = 1 1 1 1",
+  "2 kEnvironmentMapSampler : environment DXT1c srgb environment",
+  "4 g_BaseSampler : base DXT1c srgb color",
+]
+
+[[material]]
+shader = "WindowGlow"
+transparency = "opaque"
+count = 127
+passes = "264add01 DeferredNormalsFast WindowGlow DeferredNormalsFast WindowGlowLowRes"
+flags = 0
+vertex_format = 5
+render_flags = 0x0
+records = ["static", "rigid"]
+params = [
+  "2 ReflectionRange = 0.1 0.03",
+  "2 g_FrontMap : base DXT5 srgb color",
+  "2 g_SpecScale = 0.1",
+  "2 kEnvironmentMapSampler : environment DXT1c srgb environment",
+  "2 m_LightColor = 0.709804 0.690196 0.54902 1",
+  "4 g_FrontMap : base DXT5 srgb color",
+  "4 m_LightColor = 0.709804 0.690196 0.54902 1",
+]
+
+[[material]]
+shader = "UVanimationStep"
+transparency = "opaque"
+count = 120
+passes = "264add01 DeferredNormalsFast UVanimationStep DeferredNormalsFast UVanimationStep"
+flags = 0
+vertex_format = 2
+render_flags = 0x0
+records = ["static", "rigid"]
+params = [
+  "4 g_BaseSampler : base DXT1c srgb color",
+  "4 g_TintColor = 1 1 1 1",
+  "4 g_UVStepParams = 0 0",
+]
+
+[[material]]
+shader = "gf_basic"
+transparency = "cutout"
+count = 106
+passes = "876dfaac DepthAlphaTestSpecExpLowResPS gf_basic DepthAlphaTestSpecExpLowResPS gf_basic_LowRes"
+flags = 1
+vertex_format = 2
+render_flags = 0x0
+records = ["static", "skinned", "rigid"]
+params = [
+  "0 kAlphaTextureSampler : base DXT5 srgb color",
+  "3 g_BaseSampler : base DXT5 srgb color",
+  "3 g_SpecParams = 1 0 0 0",
+  "2 g_BaseSampler : base DXT5 srgb color",
+  "2 g_SpecularScale = 0",
+  "4 g_BaseSampler : base DXT5 srgb color",
+]
+
+[[material]]
+shader = "gf_char_hair_aniso_tint"
+transparency = "blend"
+count = 98
+passes = "shadowsskinned DeferredNormalsFast gf_char_hair_aniso_tint DeferredNormalsFast gf_char_hair_tint_LowRes"
+flags = 0
+vertex_format = 4
+render_flags = 0x18
+records = ["skinned", "rigid", "static"]
+params = [
+  "2 g_BaseSampler : base DXT1c color",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_NormalMapSampler : normal DXT5_NM normal",
+  "2 g_SpecColorAndScale = 1 1 1 0.3",
+  "2 g_TintColor0 = 0.2 0.192157 0.14902 1",
+  "2 g_TintColor1 = 0 0 0 1",
+  "2 g_TintColor2 = 0.317647 0.231373 0.156863 1",
+  "2 hair1SpecMulShiftPowColorDodge = 0.12 0 30 1",
+  "2 hair2SpecMulShiftPowShiftMapMul = 1 -0.27 80 0.6",
+  "4 g_BaseSampler : base DXT1c color",
+  "4 g_GlossMapSampler : gloss DXT1c specular",
+  "4 g_TintColor0 = 0.2 0.192157 0.14902 1",
+  "4 g_TintColor1 = 0 0 0 1",
+  "4 g_TintColor2 = 0.317647 0.231373 0.156863 1",
+]
+
+[[material]]
+shader = "gf_basic_tint_reflect"
+transparency = "opaque"
+count = 71
+passes = "264add01 DepthSpecExpLowResPS gf_basic_tint_reflect DeferredNormalsFastLowLOD gf_basic_tint_reflect_LowRes"
+flags = 0
+vertex_format = 2
+render_flags = 0x0
+records = ["static", "rigid", "skinned"]
+params = [
+  "1 g_SpecParams = 1 0 0 0",
+  "2 g_BaseSampler : base DXT1c srgb color",
+  "2 g_BaseTintColor = 1 1 1 1",
+  "2 g_ReflectionScale = 0.05",
+  "2 g_SpecColorAndScale = 1 1 1 1",
+  "2 kEnvironmentMapSampler : environment DXT1c srgb environment",
+  "4 g_BaseSampler : base DXT1c srgb color",
+  "4 g_BaseTintColor = 1 1 1 1",
+]
+
+[[material]]
+shader = "gf_vehicles"
+transparency = "opaque"
+count = 65
+passes = "shadowsskinned gf_vehicles_DepthPS gf_vehicles DeferredNormalsFast gf_vehicles_LowRes"
+flags = 0
+vertex_format = 4
+render_flags = 0x0
+records = ["rigid", "static", "skinned"]
+params = [
+  "1 g_DetailMaskSampler : mask DXT1c color",
+  "1 g_GlossMapSampler : gloss DXT1c specular",
+  "1 g_NormalMapSampler : normal DXT5_NM normal",
+  "1 g_SpecParams = 2 0 0 0.75",
+  "1 g_materialNormalMapScale = 1",
+  "2 g_BaseSampler : base DXT1c srgb color",
+  "2 g_DetailMaskSampler : mask DXT1c color",
+  "2 g_DetailSampler : detail DXT1c srgb color",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_NormalMapSampler : normal DXT5_NM normal",
+  "2 g_ReflectionScale = 0.25",
+  "2 g_SpecColorAndScale = 0.968627 0.968627 0.94902 3",
+  "2 g_SpecParams = 2 0 0 0.75",
+  "2 kEnvironmentMapSampler : environment DXT1c environment",
+  "4 g_BaseSampler : base DXT1c srgb color",
+]
+
+[[material]]
+shader = "gf_char_tint_mask_lowres"
+transparency = "opaque"
+count = 50
+passes = "shadowsskinned DepthSpecExpMedResPS gf_char_tint_mask_lowres DeferredNormalsFast gf_char_tint_mask_lowquality"
+flags = 0
+vertex_format = 4
+render_flags = 0x0
+records = ["rigid", "skinned"]
+params = [
+  "1 g_NormalMapSampler : normal DXT5_NM normal",
+  "1 g_SpecParams = 1 0 0 0",
+  "2 g_BaseSampler : base DXT1c color",
+  "2 g_DetailMaskControls = 0 0 0",
+  "2 g_DetailMaskSampler : mask DXT1c srgb color",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_SpecColorAndScale = 1 1 1 1",
+  "2 g_TintColor0 = 1 1 1 1",
+  "2 g_TintColor1 = 1 1 1 1",
+  "2 g_TintColor2 = 1 1 1 1",
+  "4 g_BaseSampler : base DXT1c color",
+  "4 g_DetailMaskControls = 0 0 0",
+  "4 g_DetailMaskSampler : mask DXT1c srgb color",
+  "4 g_GlossMapSampler : gloss DXT1c specular",
+  "4 g_TintColor0 = 1 1 1 1",
+  "4 g_TintColor1 = 1 1 1 1",
+  "4 g_TintColor2 = 1 1 1 1",
+]
+
+[[material]]
+shader = "gf_normal_spec_bleed"
+transparency = "opaque"
+count = 48
+passes = "264add01 DeferredNormals gf_normal_spec_bleed DeferredNormalsFast gf_normal_spec_bleed"
+flags = 0
+vertex_format = 1
+render_flags = 0x0
+records = ["static", "rigid"]
+params = [
+  "1 g_materialNormalMap : normal DXT5_NM normal",
+  "1 g_materialNormalMapScale = 1",
+  "1 g_materialSpecMap : gloss DXT1c specular",
+  "4 g_BaseSampler : base DXT5 srgb color",
+  "4 g_BleedIntensity = 1.5 0 0 0",
+  "4 g_BuildingTintColor = 1 1 1 1",
+  "4 g_BuildingTintColorShadow = 1 1 1 1",
+  "4 g_GlossMapSampler : gloss DXT1c specular",
+  "4 g_SpecColorAndScale = 1 1 1 1",
+]
+
+[[material]]
+shader = "WindowGlass"
+transparency = "blend"
+count = 48
+passes = "- - WindowGlass - WindowGlass"
+flags = 32
+vertex_format = 5
+render_flags = 0x8
+records = ["static", "skinned", "rigid"]
+params = [
+  "4 ReflectionRange = 0.01 0.05",
+  "4 g_FrontMap : base DXT1a srgb color",
+  "4 kEnvironmentMapSampler : environment DXT1c srgb environment",
+]
+
+[[material]]
+shader = "WindowParallax"
+transparency = "opaque"
+count = 42
+passes = "264add01 DeferredNormalsFast WindowParallax DeferredNormalsFast WindowParallax"
+flags = 0
+vertex_format = 4
+render_flags = 0x0
+records = ["static", "rigid"]
+params = [
+  "4 g_BackMap : other DXT1c srgb color",
+  "4 g_FrontMap : base DXT5 srgb color",
+  "4 g_SpecScale = 0.1",
+  "4 kEnvironmentMapSampler : environment DXT1c srgb environment",
+  "4 m_LightColor = 0.752941 0.752941 0.752941 0.63",
+  "4 m_ParallaxParams = 1 0.5 0.3",
+  "4 m_UVremap = 0.4 0.46 0.3 0.22",
+]
+
+[[material]]
+shader = "gf_char_skin"
+transparency = "opaque"
+count = 35
+passes = "shadowsskinned DepthSpecExpMedResPS gf_char_skin DeferredNormalsFast gf_char_skin_LowRes"
+flags = 0
+vertex_format = 4
+render_flags = 0x0
+records = ["skinned", "static"]
+params = [
+  "1 g_NormalMapSampler : normal DXT5_NM normal",
+  "1 g_SpecParams = 0.25 0 0 0",
+  "2 g_BaseSampler : base DXT1c srgb color",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_SkinTintColor = 1 1 1 1",
+  "2 g_SpecColorAndScale = 0.2 0.2 0.2 1",
+  "4 g_BaseSampler : base DXT1c srgb color",
+  "4 g_GlossMapSampler : gloss DXT1c specular",
+  "4 g_SkinTintColor = 1 1 1 1",
+]
+
+[[material]]
+shader = "gf_pano"
+transparency = "opaque"
+count = 33
+passes = "- DeferredNormalsFast gf_pano DeferredNormalsFast gf_pano"
+flags = 0
+vertex_format = 4
+render_flags = 0x8000
+records = ["static"]
+params = [
+  "4 g_BaseSampler : base DXT1a srgb color",
+  "4 g_BaseTintColor = 0.742326 0.628936 0.57434 1",
+  "4 g_DayGlowColor = 0.545098 0.592157 0.596078 0.16",
+  "4 g_DayNightFogScale = 1 1",
+  "4 g_DetailMapSampler : detail DXT1c color",
+  "4 g_DetailMaskSampler : mask DXT1c color",
+  "4 g_DetailMaskUVScaleOffset = 1 1 0 0",
+  "4 g_NightGlowColor = 1 1 1 1",
+]
+
+[[material]]
+shader = "gf_normal_spec"
+transparency = "cutout"
+count = 24
+passes = "876dfaac DepthAlphaTestSpecExpPS gf_normal_spec DepthAlphaTestSpecExpPS gf_basic_LowRes"
+flags = 1
+vertex_format = 1
+render_flags = 0x0
+records = ["static", "rigid", "skinned"]
+params = [
+  "0 kAlphaTextureSampler : base DXT5 srgb color",
+  "3 g_BaseSampler : base DXT5 srgb color",
+  "3 g_GlossMapSampler : gloss DXT5 srgb specular",
+  "3 g_NormalMapSampler : normal DXT5_NM normal",
+  "3 g_SpecParams = 1 0 0 0",
+  "3 g_materialNormalMapScale = 1",
+  "2 g_BaseSampler : base DXT5 srgb color",
+  "2 g_GlossMapSampler : gloss DXT5 srgb specular",
+  "2 g_SpecColorAndScale = 1 1 1 1",
+  "4 g_BaseSampler : base DXT5 srgb color",
+]
+
+[[material]]
+shader = "gf_normal_spec"
+transparency = "opaque"
+count = 21
+passes = "264add01 DepthSpecExpPS gf_normal_spec DeferredNormalsFast gf_basic_LowRes"
+flags = 0
+vertex_format = 1
+render_flags = 0x0
+records = ["rigid", "static", "skinned"]
+params = [
+  "1 g_GlossMapSampler : gloss DXT1c specular",
+  "1 g_NormalMapSampler : normal DXT5_NM normal",
+  "1 g_SpecParams = 1 0 0 0",
+  "1 g_materialNormalMapScale = 1",
+  "2 g_BaseSampler : base DXT1c srgb color",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_SpecColorAndScale = 1 1 1 1",
+  "4 g_BaseSampler : base DXT1c srgb color",
+]
+
+[[material]]
+shader = "gf_char_glass"
+transparency = "blend"
+count = 18
+passes = "- DeferredNormalsFast gf_char_glass DeferredNormalsFast gf_char_glass_LowRes"
+flags = 0
+vertex_format = 4
+render_flags = 0x0
+records = ["rigid"]
+params = [
+  "2 g_BaseSampler : base DXT1c srgb color",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_NormalMapSampler : normal DXT5_NM normal",
+  "2 g_ReflectionParams = 0.03 0.01",
+  "2 kEnvironmentMapSampler : environment DXT1c srgb environment",
+  "4 g_BaseSampler : base DXT1c srgb color",
+  "4 g_GlossMapSampler : gloss DXT1c specular",
+]
+
+[[material]]
+shader = "TreeNonRotatingLeaf"
+transparency = "cutout"
+count = 17
+passes = "10348147 TreeNonRotatingLeafDepth TreeNonRotatingLeaf TreeNonRotatingLeafDepth TreeNonRotatingLeaf"
+flags = 1
+records = []
+params = [
+  "0 sampColor : base DXT5 srgb color",
+  "3 sampColor : base DXT5 srgb color",
+  "4 g_BaseTintColor = 1 1 1 1",
+  "4 sampColor : base DXT5 srgb color",
+]
+
+[[material]]
+shader = "TreeTrunk"
+transparency = "opaque"
+count = 16
+passes = "7dc8c2c3 TreeTrunkDepth TreeTrunk TreeTrunkDepth TreeTrunk"
+flags = 0
+records = []
+params = [
+  "3 sampColor : base DXT1c srgb color",
+  "4 g_BaseTintColor = 1 1 1 1",
+  "4 sampColor : base DXT1c srgb color",
+]
+
+[[material]]
+shader = "gf_char_eye"
+transparency = "opaque"
+count = 14
+passes = "shadowsskinned gf_char_eye_depth gf_char_eye DeferredNormalsFast gf_char_eye_LowRes"
+flags = 0
+vertex_format = 4
+render_flags = 0x0
+records = ["skinned", "rigid", "static"]
+params = [
+  "1 g_EyeUVRotationOverride = 0.04 0.2 0",
+  "1 g_materialNormalMap : normal DXT5_NM normal",
+  "1 g_materialNormalMapScale = 1",
+  "1 g_materialSpecMap : gloss DXT1c specular",
+  "2 g_BaseSampler : base DXT5 srgb color",
+  "2 g_EyeTintColor = 0.188235 0.2 0.090196 0",
+  "2 g_EyeUVRotationOverride = 0.04 0.2 0",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_SpecColorAndScale = 1 1 1 0.2",
+  "4 g_BaseSampler : base DXT5 srgb color",
+  "4 g_EyeTintColor = 0.188235 0.2 0.090196 0",
+]
+
+[[material]]
+shader = "UVanimationScroll"
+transparency = "opaque"
+count = 13
+passes = "264add01 DeferredNormalsFast UVanimationScroll DeferredNormalsFast UVanimationScroll"
+flags = 0
+vertex_format = 2
+render_flags = 0x0
+records = ["static"]
+params = [
+  "4 g_BaseSampler : base DXT1c srgb color",
+  "4 g_TintColor = 1 1 1 1",
+  "4 g_UVScrollParams = 1 1",
+]
+
+[[material]]
+shader = "TreeRotatingLeaf"
+transparency = "cutout"
+count = 12
+passes = "24f36538 TreeRotatingLeafDepth TreeRotatingLeaf TreeRotatingLeafDepth TreeRotatingLeaf"
+flags = 1
+records = []
+params = [
+  "0 sampColor : base DXT5 srgb color",
+  "3 sampColor : base DXT5 srgb color",
+  "4 g_BaseTintColor = 1 1 1 1",
+  "4 sampColor : base DXT5 srgb color",
+]
+
+[[material]]
+shader = "gf_char_skin_detail"
+transparency = "opaque"
+count = 10
+passes = "shadowsskinned DepthDetailUVScaleOffsetPS gf_char_skin_detail DeferredNormalsFast gf_char_skin_detail_LowRes"
+flags = 0
+records = []
+params = [
+  "1 g_DetailNormalMapSampler : detail_normal DXT1c srgb normal",
+  "1 g_NormalMapSampler : normal DXT5_NM normal",
+  "1 g_NormalUVScaleOffset = 1 1 0 0",
+  "1 g_SpecParams = 0.4 0 0 0",
+  "2 g_BaseSampler : base DXT1c srgb color",
+  "2 g_DetailGlossMapSampler : detail_gloss DXT1c color",
+  "2 g_DetailMapSampler : detail DXT1c srgb color",
+  "2 g_DetailMaskSampler : mask DXT1c color",
+  "2 g_DetailTintColor = 0.003922 0.003922 0.003922 1",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_NormalSpecUVScaleOffset = 1 1 0 0",
+  "2 g_SkinTintColor = 1 1 1 1",
+  "2 g_SpecColorAndScale = 1 1 1 0.2",
+  "4 g_BaseSampler : base DXT1c srgb color",
+  "4 g_DetailGlossMapSampler : detail_gloss DXT1c color",
+  "4 g_DetailMapSampler : detail DXT1c srgb color",
+  "4 g_DetailMaskSampler : mask DXT1c color",
+  "4 g_DetailTintColor = 0.003922 0.003922 0.003922 1",
+  "4 g_GlossMapSampler : gloss DXT1c specular",
+  "4 g_NormalSpecUVScaleOffset = 1 1 0 0",
+  "4 g_SkinTintColor = 1 1 1 1",
+]
+
+[[material]]
+shader = "gf_building"
+transparency = "cutout"
+count = 8
+passes = "876dfaac DeferredNormalsAlpha gf_building DeferredNormalsAlpha gf_basic_tint_reflect_LowRes"
+flags = 1
+vertex_format = 1
+render_flags = 0x0
+records = ["static", "skinned"]
+params = [
+  "0 kAlphaTextureSampler : base DXT1c srgb color",
+  "3 g_materialBaseMap : base DXT1c srgb color",
+  "3 g_materialNormalMap : normal DXT5_NM normal",
+  "3 g_materialNormalMapScale = 1",
+  "3 g_materialSpecMap : gloss DXT1c specular",
+  "2 g_BaseSampler : base DXT1c srgb color",
+  "2 g_BaseTintColor = 1 1 1 1",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_SpecMapRange = 0",
+  "4 g_BaseSampler : base DXT1c srgb color",
+  "4 g_BaseTintColor = 1 1 1 1",
+]
+
+[[material]]
+shader = "gf_road"
+transparency = "opaque"
+count = 8
+passes = "264add01 gf_building_detail_depth gf_road DeferredNormalsFast gf_building_detail_LowRes"
+flags = 0
+vertex_format = 1
+render_flags = 0x0
+records = ["static"]
+params = [
+  "1 g_DetailUVScaleAndOffset = 1 1 1 1",
+  "1 g_MaskRangeScale = 1",
+  "1 g_MaskUVScaleAndOffset = 0.2 0.2 1 1",
+  "1 g_materialNormalMap : normal DXT5_NM normal",
+  "1 g_materialNormalMapDetail : detail_normal DXT5_NM normal",
+  "1 g_materialNormalMapMask : mask DXT1c color",
+  "2 g_BaseSampler : base DXT1c srgb color",
+  "2 g_BaseTintColor = 1 1 1 1",
+  "2 g_DetailSampler : detail DXT1c srgb color",
+  "2 g_DetailTintColor = 0.607843 0.596078 0.568627 1",
+  "2 g_DetailUVScaleAndOffset = 1 1 1 1",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_MaskRangeScale = 1",
+  "2 g_MaskSampler : mask DXT1c color",
+  "2 g_MaskUVScaleAndOffset = 0.2 0.2 1 1",
+  "2 g_SheenDetailUVScaleAndOffset = 1 1 1 1",
+  "2 g_SpecNormMapParams = 0 0.25 2.5",
+  "2 g_breakUpMap : other DXT1c color",
+  "2 g_fresnelAndCameraEyeFudge = 5 0",
+  "2 g_sheenTweakVals = 25 125 1",
+  "4 g_BaseSampler : base DXT1c srgb color",
+  "4 g_BaseTintColor = 1 1 1 1",
+  "4 g_DetailSampler : detail DXT1c srgb color",
+  "4 g_DetailTintColor = 0.607843 0.596078 0.568627 1",
+  "4 g_DetailUVScaleAndOffset = 1 1 1 1",
+  "4 g_MaskRangeScale = 1",
+  "4 g_MaskSampler : mask DXT1c color",
+  "4 g_MaskUVScaleAndOffset = 0.2 0.2 1 1",
+]
+
+[[material]]
+shader = "MiniMap"
+transparency = "opaque"
+count = 4
+passes = "- - MiniMap - MiniMap"
+flags = 0
+vertex_format = 5
+render_flags = 0x0
+records = ["static"]
+params = [
+  "4 g_Sampler : base DXT1c color",
+]
+
+[[material]]
+shader = "gf_pano"
+transparency = "cutout"
+count = 4
+passes = "- DeferredNormalsFastAlpha gf_pano DeferredNormalsFastAlpha gf_pano"
+flags = 1
+vertex_format = 4
+render_flags = 0x8000
+records = ["static"]
+params = [
+  "3 g_materialBaseMap : base DXT5 srgb color",
+  "4 g_BaseSampler : base DXT5 srgb color",
+  "4 g_BaseTintColor = 1 1 1 1",
+  "4 g_DayGlowColor = 1 1 1 1",
+  "4 g_DayNightFogScale = 1 1",
+  "4 g_DetailMapSampler : detail DXT1c srgb color",
+  "4 g_DetailMaskSampler : mask DXT1c srgb color",
+  "4 g_DetailMaskUVScaleOffset = 1 1 0 0",
+  "4 g_NightGlowColor = 1 1 1 1",
+]
+
+[[material]]
+shader = "gf_vehicles_glass"
+transparency = "blend"
+count = 3
+passes = "264add01 - gf_vehicles_glass DeferredNormalsFast WindowGlassLightingLowRes"
+flags = 0
+vertex_format = 4
+render_flags = 0x8
+records = ["rigid"]
+params = [
+  "2 ReflectionRange = 0.1 0.8",
+  "2 g_FrontMap : base DXT5 srgb color",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_NormalMapSampler : normal DXT5_NM normal",
+  "2 kEnvironmentMapSampler : environment DXT1c srgb environment",
+  "4 g_FrontMap : base DXT5 srgb color",
+]
+
+[[material]]
+shader = "WaterOceanHiRes"
+transparency = "opaque"
+count = 3
+passes = "- WaterOceanHiResDepth WaterOceanHiRes WaterOceanLoResDepth WaterOceanLoRes"
+flags = 0
+vertex_format = 9
+render_flags = 0x0
+records = ["static"]
+params = [
+  "1 WaveAttractorX_Z_WaveDirectionTreshold_Scale = 0 0 0 0",
+  "1 fft_map_freq = 0.085",
+  "1 fft_map_freq_low = 0.5",
+  "1 gNoRepeatIntensity_NoRepeatNoise_NoiseScale = 2.82 1.08 0.089 0",
+  "1 gerstnerWave_amplitude = 0.4",
+  "1 gerstnerWave_frequency = 100",
+  "1 gerstnerWave_phase_const = 1.5",
+  "1 gerstnerWave_steepness = 1.1",
+  "1 normalFactor = 0.004",
+  "1 roughness = 5",
+  "1 sampNoise : other DXT5 color",
+  "1 sampPCA : other DXT5 color",
+  "1 specScale = 0",
+  "1 uvOffset = 0 0",
+  "1 uvScale = 1 1",
+  "1 waveDistance = 24",
+  "2 WaterColor = 0.23 0.19 0.17 1",
+  "2 WaveAttractorX_Z_WaveDirectionTreshold_Scale = 0 0 0 0",
+  "2 fft_map_freq = 0.085",
+  "2 fft_map_freq_low = 0.5",
+  "2 gFoamParams = 0.02 1 0.35 0.17",
+  "2 gFoamTintParams = 0.3 0.3 0.3 10",
+  "2 gNoRepeatIntensity_NoRepeatNoise_NoiseScale = 2.82 1.08 0.089 0",
+  "2 g_WaterReflectionParams = 10 1 0.11 25",
+  "2 gerstnerWave_amplitude = 0.4",
+  "2 gerstnerWave_frequency = 100",
+  "2 gerstnerWave_phase_const = 1.5",
+  "2 gerstnerWave_steepness = 1.1",
+  "2 kEnvironmentMapSampler : environment DXT1c srgb environment",
+  "2 normalFactor = 0.004",
+  "2 roughness = 5",
+  "2 sampColor : base DXT1c srgb color",
+  "2 sampNoise : other DXT5 color",
+  "2 sampPCA : other DXT5 color",
+  "2 uvOffset = 0 0",
+  "2 uvScale = 1 1",
+  "2 waveDistance = 24",
+  "3 WaveAttractorX_Z_WaveDirectionTreshold_Scale = 0 0 0 0",
+  "3 fft_map_freq = 0.085",
+  "3 fft_map_freq_low = 0.5",
+  "3 gerstnerWave_amplitude = 0.4",
+  "3 gerstnerWave_frequency = 100",
+  "3 gerstnerWave_phase_const = 1.5",
+  "3 gerstnerWave_steepness = 1.1",
+  "3 normalFactor = 0.004",
+  "3 roughness = 5",
+  "3 sampNoise : other DXT5 color",
+  "3 sampPCA : other DXT5 color",
+  "3 specScale = 0",
+  "3 uvOffset = 0 0",
+  "3 uvScale = 1 1",
+  "3 waveDistance = 24",
+  "4 WaterColor = 0.23 0.19 0.17 1",
+  "4 WaveAttractorX_Z_WaveDirectionTreshold_Scale = 0 0 0 0",
+  "4 fft_map_freq = 0.085",
+  "4 fft_map_freq_low = 0.5",
+  "4 gFoamParams = 0.02 1 0.35 0.17",
+  "4 gFoamTintParams = 0.3 0.3 0.3 10",
+  "4 gNoRepeatIntensity_NoRepeatNoise_NoiseScale = 2.82 1.08 0.089 0",
+  "4 g_WaterReflectionParams = 10 1 0.11 25",
+  "4 gerstnerWave_amplitude = 0.4",
+  "4 gerstnerWave_frequency = 100",
+  "4 gerstnerWave_phase_const = 1.5",
+  "4 gerstnerWave_steepness = 1.1",
+  "4 kEnvironmentMapSampler : environment DXT1c srgb environment",
+  "4 normalFactor = 0.004",
+  "4 roughness = 5",
+  "4 sampColor : base DXT1c srgb color",
+  "4 sampNoise : other DXT5 color",
+  "4 sampPCA : other DXT5 color",
+  "4 uvOffset = 0 0",
+  "4 uvScale = 1 1",
+  "4 waveDistance = 24",
+]
+
+[[material]]
+shader = "sky_dome"
+transparency = "opaque"
+count = 1
+passes = "- - sky_dome - sky_dome"
+flags = 0
+vertex_format = 1
+render_flags = 0x20
+records = ["static"]
+params = [
+  "4 g_StarControl = 0.96 7.65",
+  "4 g_StarMap : other DXT1c color",
+  "4 g_StarModulation : other DXT1c color",
+]
+
+[[material]]
+shader = "gf_overlay_vertex_ao"
+transparency = "opaque"
+count = 1
+passes = "264add01 - gf_overlay_vertex_ao - gf_overlay_vertex_ao"
+flags = 0
+vertex_format = 1
+render_flags = 0x0
+records = ["static", "rigid", "skinned"]
+params = [
+  "4 g_VertexAOParams = 0 1",
+]
+
+[[material]]
+shader = "gf_normal_spec_reflect"
+transparency = "cutout"
+count = 1
+passes = "876dfaac DepthAlphaTestSpecExpNxy12PS gf_normal_spec_reflect DepthAlphaTestSpecExpNxy12PS gf_basic_LowRes"
+flags = 1
+vertex_format = 1
+render_flags = 0x0
+records = ["static"]
+params = [
+  "0 kAlphaTextureSampler : base DXT5 srgb color",
+  "3 g_BaseSampler : base DXT5 srgb color",
+  "3 g_GlossMapSampler : gloss DXT1c specular",
+  "3 g_NormalMapSampler : normal DXT1c srgb normal",
+  "3 g_SpecParams = 1 0 0 0",
+  "3 g_materialNormalMapScale = 1",
+  "2 g_BaseSampler : base DXT5 srgb color",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_ReflectionScale = 0.15",
+  "2 g_SpecColorAndScale = 0.847059 0.984314 0.996078 1",
+  "2 kEnvironmentMapSampler : environment DXT1c srgb environment",
+  "4 g_BaseSampler : base DXT5 srgb color",
+]
+
+[[material]]
+shader = "sky_clouds"
+transparency = "opaque"
+count = 1
+passes = "- - sky_clouds - sky_clouds"
+flags = 32
+records = ["static"]
+params = [
+  "4 alphaLayer0 : other DXT1c color",
+  "4 alphaLayer1 : other DXT1c color",
+  "4 alphaLayer2 : other DXT1c color",
+  "4 alphaLayer3 : other DXT1c color",
+  "4 cloudLayer0 : other DXT1c color",
+  "4 cloudLayer1 : other DXT1c color",
+  "4 cloudLayer2 : other DXT1c color",
+  "4 cloudLayer3 : other DXT1c color",
+]
+
+[[material]]
+shader = "gf_char_tint_mask_basic"
+transparency = "cutout"
+count = 1
+passes = "76293f54 DepthAlphaTestDetailUVScaleOffsetPS gf_char_tint_mask_basic DepthAlphaTestDetailUVScaleOffsetPS gf_char_tint_mask_lowquality"
+flags = 1
+vertex_format = 4
+render_flags = 0x18
+records = ["skinned"]
+params = [
+  "3 g_BaseSampler : base DXT1c color",
+  "3 g_DetailNormalMapSampler : detail_normal DXT5_NM normal",
+  "3 g_NormalMapSampler : normal DXT5_NM normal",
+  "3 g_NormalUVScaleOffset = 27 27 0 0",
+  "3 g_SpecParams = 1 0 0 1",
+  "2 g_BaseSampler : base DXT1c color",
+  "2 g_DetailGlossMapSampler : detail_gloss DXT1c color",
+  "2 g_DetailMaskControls = 0 0 0",
+  "2 g_DetailMaskSampler : mask DXT1c srgb color",
+  "2 g_GlossMapSampler : gloss DXT1c specular",
+  "2 g_NormalSpecUVScaleOffset = 27 27 0 0",
+  "2 g_SpecColorAndScale = 0.501961 0.501961 0.501961 1",
+  "2 g_TintColor0 = 1 1 1 1",
+  "2 g_TintColor1 = 0.415686 0.415686 0.415686 1",
+  "2 g_TintColor2 = 0.301961 0.305882 0.278431 1",
+  "4 g_BaseSampler : base DXT1c color",
+  "4 g_DetailMaskControls = 0 0 0",
+  "4 g_DetailMaskSampler : mask DXT1c srgb color",
+  "4 g_GlossMapSampler : gloss DXT1c specular",
+  "4 g_TintColor0 = 1 1 1 1",
+  "4 g_TintColor1 = 0.415686 0.415686 0.415686 1",
+  "4 g_TintColor2 = 0.301961 0.305882 0.278431 1",
+]
+
+[[material]]
+shader = "gf_char_hair_aniso"
+transparency = "blend"
+count = 1
+passes = "shadowsskinned - gf_char_hair_aniso - gf_char_hair_aniso"
+flags = 0
+vertex_format = 4
+render_flags = 0x18
+records = ["skinned"]
+params = [
+  "4 g_BaseSampler : base A8 srgb color",
+  "4 g_GlossMapSampler : gloss A8 specular",
+  "4 g_NormalMapSampler : normal DXT1c srgb normal",
+  "4 g_SpecColorAndScale = 1 1 1 1",
+  "4 hair1SpecMulShiftPowColorDodge = 0.3 0.2 95 0.5",
+  "4 hair2SpecMulShiftPowShiftMapMul = 1 -0.1 75 0.65",
+]
+
+[[material]]
+shader = "TreeNonRotatingLeaf"
+transparency = "opaque"
+count = 1
+passes = "10348147 TreeNonRotatingLeafDepth TreeNonRotatingLeaf TreeNonRotatingLeafDepth TreeNonRotatingLeaf"
+flags = 0
+records = []
+params = [
+  "0 sampColor : base DXT1c srgb color",
+  "3 sampColor : base DXT1c srgb color",
+  "4 g_BaseTintColor = 0.752941 0.752941 0.752941 1",
+  "4 sampColor : base DXT1c srgb color",
+]

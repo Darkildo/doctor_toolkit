@@ -12,7 +12,7 @@ use crate::game::{BACKUP_DIR, FAIL_WRITE_AFTER, SET_ASIDE_DIR, STOP_WRITE_AFTER}
 use crate::toc::Toc;
 
 const MOVIE: &str = "movies/common/mainmenu.vp6";
-const CREATED: &str = "gf2/doctor/props";
+pub(crate) const CREATED: &str = "gf2/doctor/props";
 
 fn apply(ws: &mut Workspace, game: &GameInstance) -> Result<ApplyReport> {
     ws.apply(game, ApplyOptions::default())
@@ -34,9 +34,9 @@ fn entry_key() -> FileKey {
     FileKey::archive_entry("audiostreams\\a\\one.exa.snu")
 }
 
-/// Records a change of every kind: a resource, a created stream, a movie
+/// Records a change of every kind: a resource, one removed, a created stream, a movie
 /// and an archive entry.
-fn record_all(ws: &mut Workspace, game: &GameInstance, text: &str) {
+pub(crate) fn record_all(ws: &mut Workspace, game: &GameInstance, text: &str) {
     let level = stream(game, LEVEL);
     ws.set_string_table(game, level, STRINGS, &sample_table(["Longer text", text]))
         .unwrap();
@@ -44,6 +44,8 @@ fn record_all(ws: &mut Workspace, game: &GameInstance, text: &str) {
         ws.add_stream(game, new_stream(CREATED, true)).unwrap();
         let added = new_resource(CREATED, b"mesh", 0xBB, &[5; 1000]);
         ws.add_resources(game, "Add", &[added]).unwrap();
+        let gone = key(game, LEVEL, MESH);
+        ws.remove_resources(game, "Remove", &[gone]).unwrap();
     }
     ws.set_file(game, &movie_key(), text.into(), "Movie")
         .unwrap();

@@ -558,11 +558,7 @@ pub fn import(
                 &model::ImportOptions {
                     new_name: options.new_name.clone(),
                     retarget: options.retarget.clone(),
-                    format: None,
-                    collision: None,
-                    this_stream_only: false,
-                    keep_copies: Vec::new(),
-                    states: Default::default(),
+                    ..Default::default()
                 },
             )?;
             let s = &plan.summary;

@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-24
 ---
 # Класс `Base`
 
@@ -14,7 +14,7 @@ updated: 2026-11-16
 
 - Хэш класса: `0xffd2e5b1` — SDBM имени `Base` в нижнем регистре.
 - Объектов этого класса в схеме графа логики нет: это пакет атрибутов базового класса или компонента.
-- Пакет этого класса есть у объектов классов (223): [0x06362e72](class-06362e72.md), [0x1afdd13b](class-1afdd13b.md), [0x8431ed65](class-8431ed65.md), [0xcffc631f](class-cffc631f.md), [ActionableCameraInfo](ActionableCameraInfo.md), [AddPlayerFamilyMember](AddPlayerFamilyMember.md), [AICarBehavior](AICarBehavior.md), [AmbientAudioConfiguration](AmbientAudioConfiguration.md), [AmbientAudioForcedSelection](AmbientAudioForcedSelection.md), [AmbientAudioSelection](AmbientAudioSelection.md), [AndEventGate](AndEventGate.md), [Animated](Animated.md), и ещё 211.
+- Пакет этого класса есть у объектов классов (223): [0x06362e72](class-06362e72.md), [0x8431ed65](class-8431ed65.md), [ActionableCameraInfo](ActionableCameraInfo.md), [AddPlayerFamilyMember](AddPlayerFamilyMember.md), [AICarBehavior](AICarBehavior.md), [AmbientAudioConfiguration](AmbientAudioConfiguration.md), [AmbientAudioForcedSelection](AmbientAudioForcedSelection.md), [AmbientAudioSelection](AmbientAudioSelection.md), [AndEventGate](AndEventGate.md), [Animated](Animated.md), [AnimateLight](AnimateLight.md), [AutoSave](AutoSave.md), и ещё 211.
 - Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
 
 ## Поведение

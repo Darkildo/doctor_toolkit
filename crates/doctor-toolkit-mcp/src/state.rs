@@ -351,37 +351,8 @@ impl Toolkit {
     /// GUIDs of every SimGroup object of the game files, so that new
     /// objects get GUIDs of their own (read once).
     pub fn object_guids(&self) -> &std::collections::HashSet<Guid> {
-        self.guids.get_or_init(|| {
-            let simgroup = doctor_toolkit::level::TYPE_SIMGROUP;
-            let mut by_stream: HashMap<usize, Vec<usize>> = HashMap::new();
-            for e in self
-                .resources()
-                .entries
-                .iter()
-                .filter(|e| e.header.type_id == simgroup)
-            {
-                by_stream
-                    .entry(e.stream as usize)
-                    .or_default()
-                    .push(e.resource as usize);
-            }
-            let mut out = std::collections::HashSet::new();
-            for (s, resources) in by_stream {
-                let Ok(stream) = self.game.open_stream(s) else {
-                    continue;
-                };
-                for r in resources {
-                    if let Some(g) = stream
-                        .resource_data(r)
-                        .ok()
-                        .and_then(|d| doctor_toolkit::resource::simgroup::SimGroup::parse(&d).ok())
-                    {
-                        out.extend(g.objects.into_iter().map(|o| o.guid));
-                    }
-                }
-            }
-            out
-        })
+        self.guids
+            .get_or_init(|| doctor_toolkit::level::edit::game_guids(&self.game, self.resources()))
     }
 
     /// Stops the game started by `play` (when the client goes away).

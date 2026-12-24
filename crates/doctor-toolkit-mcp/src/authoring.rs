@@ -34,6 +34,29 @@ impl Server {
     }
 
     #[tool(
+        description = "Check the missions made by mission_create (or one of your own, by the start of \
+                       its messages): whether every goal can be done, the mission ends and fails, \
+                       texts and markers are there, and what a save loaded in the middle does. \
+                       Plays the logic without the game. Findings say what is not verified in the \
+                       running game. Without missions the answer is an example description.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn mission_check(
+        &self,
+        params: Parameters<tools::mission::MissionCheckParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("mission_check", move |k| {
+            tools::mission::mission_check(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
         description = "Run the logic of a scope without the game: the objects of a mission, a stream \
                        or a SimGroup on the model of the game's classes — messages, variables, \
                        timers, Lua scripts. `events` are the inputs (load, send:MSG, enter:OBJ, \
@@ -135,6 +158,27 @@ impl Server {
     ) -> Result<CallToolResult, ErrorData> {
         self.run("project_new", move |k| {
             tools::files::project_new(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "The venues of the strategy game (businesses and rackets): income per day, \
+                       guards, crime ring, owner at the start, neighbours. set_venue_economy \
+                       changes them.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn venue_economy(
+        &self,
+        params: Parameters<tools::economy::VenueEconomyParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("venue_economy", move |k| {
+            tools::economy::venue_economy(k, params.0)
         })
         .await
     }
@@ -268,6 +312,28 @@ impl Server {
 #[tool_router(router = authoring_edit_router, vis = "pub(crate)")]
 impl Server {
     #[tool(
+        description = "Change the income, guards, crime ring or owner of a venue (`venue_economy` \
+                       lists them), let a new venue take part in the strategy game (`like`), or \
+                       take one out (`remove`). One undoable operation. A save keeps the income \
+                       and guards of the venues: new numbers show in a new game.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn set_venue_economy(
+        &self,
+        params: Parameters<tools::economy::SetVenueEconomyParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("set_venue_economy", move |k| {
+            tools::economy::set_venue_economy(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
         description = "Change game parameters of the curated list (`tunables` lists them): a \
                        `value` for every object of the parameter, or `multiply` to scale each \
                        object's own value. Every copy of the attribute changes in one undoable \
@@ -285,6 +351,29 @@ impl Server {
     ) -> Result<CallToolResult, ErrorData> {
         self.run("set_tunables", move |k| {
             tools::wizards::set_tunables(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Make a mission from a description: goals (come to a place, own a business, a \
+                       message is sent), texts by language, start, reward, failure, repeat. The \
+                       objects, strings and the saved variable are one undoable operation; \
+                       `dry_run` only checks and lists. Characters and dialogues are referred to \
+                       by GUID and stream, not made.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn mission_create(
+        &self,
+        params: Parameters<tools::mission::MissionCreateParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("mission_create", move |k| {
+            tools::mission::mission_create(k, params.0)
         })
         .await
     }
@@ -437,6 +526,29 @@ impl Server {
     ) -> Result<CallToolResult, ErrorData> {
         self.run("revert", move |k| tools::files::revert(k, params.0))
             .await
+    }
+
+    #[tool(
+        description = "Take resources of the game out of it: `apply` then writes their streams \
+                       without them, and a mod built of the workspace removes them for its \
+                       players. Answers with warnings about what still names them. One undoable \
+                       operation with its diff; a resource the workspace itself added is just \
+                       dropped.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn remove_resources(
+        &self,
+        params: Parameters<tools::files::RemoveResourcesParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("remove_resources", move |k| {
+            tools::files::remove_resources(k, params.0)
+        })
+        .await
     }
 
     #[tool(
@@ -654,9 +766,10 @@ impl Server {
 impl Server {
     #[tool(
         description = "Put back the original of every game file the toolkit changed (from its \
-                       backups): the game is as before any apply, also files written outside the \
-                       workspace. The edits stay in the workspace, pending. Refused while the game \
-                       runs.",
+                       backups), whoever wrote it: this workspace, others, the mods and their \
+                       code, single commands. The edits stay in the workspace, pending, the mods \
+                       stay installed. What cannot be put back is in `not_restored`. Refused while \
+                       the game runs.",
         annotations(
             read_only_hint = false,
             destructive_hint = true,

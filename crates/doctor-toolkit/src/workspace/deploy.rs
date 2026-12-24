@@ -20,19 +20,22 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
 use super::files::{FilePlan, FileSet, PreparedFile};
+use super::ledger::{WriterId, WriterKind};
 use super::{
     Added, ApplyReport, Blob, Change, ChangeState, FileStamp, GameLock, NewStream, ResourceKey,
-    StorageChoice, StreamAction, StreamState, StreamStatus, read_json, write_json,
+    StorageChoice, StreamAction, StreamState, StreamStatus, json_text, read_json, write_json,
 };
 use crate::container::ustream::{
     self, Insertion, Replacement, ResourceHeader, Storage, StreamLayout,
 };
-use crate::game::{GameInstance, GameWrite};
+use crate::create::companions;
+use crate::game::write::Records;
+use crate::game::{GameInstance, GameWrite, WriteDone};
 use crate::toc::{self, Toc};
 use crate::{Error, Result};
 
@@ -57,6 +60,9 @@ pub struct Recipe {
     pub storage: StorageChoice,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub added: Option<Added>,
+    /// The resource is left out of the stream.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub removed: bool,
 }
 
 impl Recipe {
@@ -64,6 +70,7 @@ impl Recipe {
         Self {
             storage: change.storage,
             added: change.added.clone(),
+            removed: change.removed,
         }
     }
 }
@@ -98,6 +105,27 @@ pub struct DeployStatus {
     pub changes: Vec<(ResourceKey, ChangeState)>,
     /// Resources the game still has changed although the set no longer changes them.
     pub pending_reverts: Vec<ResourceKey>,
+}
+
+/// Files an owner writes together with its streams that are not game data
+/// (the code of mods); see [`Deployment::sync_with_companion`].
+pub(crate) trait Companion {
+    /// Adds the files to the operation.
+    fn stage(&mut self, write: &mut GameWrite, report: &mut ApplyReport) -> Result<()>;
+
+    /// The files with the record of them, which change with the operation,
+    /// and their contents while it is under way (`None`: as they are).
+    fn records(&self) -> Result<Vec<(PathBuf, Option<Vec<u8>>)>>;
+
+    /// Whether `rel_path` is one of its files: it tells about them itself.
+    fn has(&self, rel_path: &str) -> bool;
+
+    /// The files are in place: the new contents of the records.
+    fn finish(
+        &mut self,
+        done: &WriteDone,
+        report: &mut ApplyReport,
+    ) -> Result<Vec<(PathBuf, Option<Vec<u8>>)>>;
 }
 
 /// How far [`Deployment::sync_with_progress`] is: `done` of `total`
@@ -487,8 +515,40 @@ impl Deployment {
         files: Option<FileSet<'_>>,
         progress: &mut dyn FnMut(SyncProgress<'_>),
     ) -> Result<ApplyReport> {
-        let _lock = GameLock::acquire(game.root())?;
+        self.sync_with_companion(
+            record_path,
+            game,
+            names,
+            force,
+            new_streams,
+            desired,
+            payload,
+            files,
+            None,
+            progress,
+        )
+    }
+
+    /// Like [`Self::sync_all`], with the other files of the owner (the code
+    /// of mods) in the same operation: `companion` stages them and says what
+    /// its own record is afterwards.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn sync_with_companion(
+        &mut self,
+        record_path: &Path,
+        game: &GameInstance,
+        names: &BTreeSet<String>,
+        force: bool,
+        new_streams: &BTreeMap<String, NewStream>,
+        desired: impl Fn(&str) -> Vec<Change>,
+        payload: impl Fn(&Change) -> Result<Vec<u8>>,
+        files: Option<FileSet<'_>>,
+        mut companion: Option<&mut dyn Companion>,
+        progress: &mut dyn FnMut(SyncProgress<'_>),
+    ) -> Result<ApplyReport> {
+        let lock = GameLock::acquire(game.root())?;
         *self = Self::load(record_path)?;
+        let writer = WriterId::of_record(game.root(), record_path);
         let tocs = TocView::for_records(game, self);
         let mut plan = Vec::new();
         let mut conflicts = Vec::new();
@@ -528,13 +588,11 @@ impl Deployment {
             conflicts.append(&mut files.conflicts);
         }
         if !conflicts.is_empty() {
-            return Err(Error::mod_error(format!(
-                "changed by another program: {}. Nothing is written. Repeat with force to \
-                 overwrite (the files as they are now are kept in {}), or put back the game's \
-                 originals with Restore originals",
-                conflicts.join(", "),
-                crate::game::SET_ASIDE_DIR
-            )));
+            return Err(super::originals::conflict_error(
+                game,
+                record_path,
+                &conflicts,
+            ));
         }
         // Tables of contents that list a created stream, before or after.
         let mut stream_tocs: BTreeSet<String> = BTreeSet::new();
@@ -565,22 +623,25 @@ impl Deployment {
         if !restoring {
             // Again under the lock: the other owner may have written since
             // the caller looked.
-            if same_place(
-                record_path,
-                &crate::mods::manager::applied_path(game.root()),
-            ) {
-                crate::mods::ensure_workspace_not_in_game(game)?;
-            } else {
-                crate::mods::ensure_mods_not_in_game(game)?;
+            match writer.kind {
+                WriterKind::Mods => crate::mods::ensure_workspace_not_in_game(game)?,
+                WriterKind::Workspace => crate::mods::ensure_mods_not_in_game(game)?,
             }
         }
         game.sweep_leftovers();
-        let mut report = ApplyReport::default();
+        let mut report = ApplyReport {
+            warnings: lock.notes().to_vec(),
+            ..Default::default()
+        };
         let total = plan.iter().filter(|(_, _, _, write)| *write).count();
         let mut done = 0;
         // Everything that can fail happens before the first game file
         // changes: each new file is built and staged next to its target.
         let mut write = game.begin_write()?;
+        write.written_by(match writer.kind {
+            WriterKind::Mods => "mods",
+            WriterKind::Workspace => "workspace",
+        });
         let mut prepared = Vec::with_capacity(plan.len());
         let mut sizes: Vec<(String, u64)> = Vec::new();
         let mut recipes = self.recipes.clone();
@@ -664,8 +725,14 @@ impl Deployment {
             _ => Vec::new(),
         };
 
-        // Note the files about to be written, so an interruption is recognised.
+        if let Some(companion) = &mut companion {
+            companion.stage(&mut write, &mut report)?;
+        }
+
+        // Note the files about to be written, so an interruption is
+        // recognised by programs that know no journal of the write too.
         let before = self.clone();
+        let mut in_flight = None;
         if !write.is_empty() {
             for p in &prepared {
                 if let Some(record) = &p.in_flight {
@@ -677,60 +744,71 @@ impl Deployment {
                     self.files.insert(p.rel.clone(), record.clone());
                 }
             }
-            if let Err(error) = self.save(record_path) {
-                *self = before;
-                return Err(error);
+            in_flight = Some(json_text(record_path, self)?);
+        }
+        write.record(record_path, in_flight);
+        if let Some(companion) = &companion {
+            for (path, in_flight) in companion.records()? {
+                write.record(&path, in_flight);
             }
         }
-        let written = match write.commit() {
+        // The files, the record of them and the list in the game folder
+        // change together, or nothing does.
+        let result = write.commit_with(|done| {
+            for p in prepared {
+                match p.after {
+                    Some(mut record) => {
+                        record.written = record.written.placed_at(&game.root().join(&record.path));
+                        self.streams.insert(p.name.clone(), record);
+                    }
+                    None => {
+                        self.streams.remove(&p.name);
+                    }
+                }
+                if let Some(action) = p.action {
+                    report.streams.push((p.name, action));
+                }
+            }
+            self.recipes = recipes;
+            for PreparedFile {
+                rel, after, action, ..
+            } in prepared_files
+            {
+                match after {
+                    Some(mut record) => {
+                        record.written = record.written.placed_at(&game.root().join(&rel));
+                        self.files.insert(rel.clone(), record);
+                    }
+                    None => {
+                        self.files.remove(&rel);
+                    }
+                }
+                report.streams.push((rel, action));
+            }
+            let mut records = Records {
+                files: vec![(record_path.to_owned(), Some(json_text(record_path, self)?))],
+                writers: vec![(writer, self.clone())],
+                ..Default::default()
+            };
+            if let Some(companion) = &mut companion {
+                records.files.extend(companion.finish(done, &mut report)?);
+            }
+            Ok(records)
+        });
+        let written = match result {
             Ok(written) => written,
             Err(failure) => {
-                if !failure.unchanged {
-                    return Err(failure.error);
+                if failure.unchanged {
+                    *self = before;
+                } else {
+                    *self = Self::load(record_path).unwrap_or(before);
                 }
-                *self = before;
-                return Err(match self.save(record_path) {
-                    Ok(()) => failure.error,
-                    // Harmless: the files are what they were before.
-                    Err(again) => Error::mod_error(format!(
-                        "{}; the record of the game files is not written either: {again}",
-                        failure.error
-                    )),
-                });
+                return Err(failure.error);
             }
         };
-        for p in prepared {
-            match p.after {
-                Some(mut record) => {
-                    record.written = record.written.placed_at(&game.root().join(&record.path));
-                    self.streams.insert(p.name.clone(), record);
-                }
-                None => {
-                    self.streams.remove(&p.name);
-                }
-            }
-            if let Some(action) = p.action {
-                report.streams.push((p.name, action));
-            }
-        }
-        self.recipes = recipes;
-        for PreparedFile {
-            rel, after, action, ..
-        } in prepared_files
-        {
-            match after {
-                Some(mut record) => {
-                    record.written = record.written.placed_at(&game.root().join(&rel));
-                    self.files.insert(rel.clone(), record);
-                }
-                None => {
-                    self.files.remove(&rel);
-                }
-            }
-            report.streams.push((rel, action));
-        }
-        self.save(record_path)?;
-        report.written.splice(0..0, written.written);
+        let mut files = written.written;
+        files.retain(|rel| !companion.as_ref().is_some_and(|c| c.has(rel)));
+        report.written.splice(0..0, files);
         report.backed_up.extend(written.backed_up);
         progress(SyncProgress {
             done: total,
@@ -767,7 +845,7 @@ impl Deployment {
         &self,
         game: &GameInstance,
         name: &str,
-        write: &mut GameWrite<'_>,
+        write: &mut GameWrite,
         sizes: &mut Vec<(String, u64)>,
         report: &mut ApplyReport,
     ) -> Result<Prepared> {
@@ -809,7 +887,7 @@ impl Deployment {
         wanted: &[Change],
         payload: &impl Fn(&Change) -> Result<Vec<u8>>,
         restoring: bool,
-        write: &mut GameWrite<'_>,
+        write: &mut GameWrite,
         sizes: &mut Vec<(String, u64)>,
         report: &mut ApplyReport,
     ) -> Result<Prepared> {
@@ -852,6 +930,7 @@ impl Deployment {
             let original_layout = StreamLayout::parse(&original)?;
             let mut payloads = Vec::with_capacity(wanted.len());
             let mut additions = Vec::new();
+            let mut removals = Vec::new();
             for change in wanted {
                 if let Some(added) = &change.added {
                     if change.key.find_in(&original_layout).is_some() {
@@ -892,9 +971,31 @@ impl Deployment {
                         change.key
                     ));
                 }
+                if change.removed {
+                    removals.push(index);
+                    continue;
+                }
                 let storage = change.storage.resolve(original_layout.is_compressed(index));
                 payloads.push((index, payload(change)?, storage));
             }
+            // A mod may take one half of a mesh or a texture and another
+            // mod change the other: a `meshvolatile` without its mesh
+            // crashes the game when it loads the stream.
+            let mut halves = Vec::new();
+            for &index in &removals {
+                for half in companions(&original_layout, index) {
+                    if half != index && !removals.contains(&half) {
+                        halves.push(half);
+                        report.warnings.push(format!(
+                            "{}: taken out with {}, the other half of it",
+                            ResourceKey::new(name, &original_layout.resources[half].header),
+                            ResourceKey::new(name, &original_layout.resources[index].header),
+                        ));
+                    }
+                }
+            }
+            payloads.retain(|(index, _, _)| !halves.contains(index));
+            removals.extend(halves);
             additions.sort_by_key(|a| (a.0, a.1));
             let replacements: Vec<Replacement> = payloads
                 .iter()
@@ -913,7 +1014,9 @@ impl Deployment {
                     storage: *storage,
                 })
                 .collect();
-            if game.resource_patches() {
+            // A patch can replace and add resources only: a stream that loses
+            // one is staged as a file of its own.
+            if game.resource_patches() && removals.is_empty() {
                 // A staged copy for the live module (stage 100): only the
                 // changed resources, the module composes the stream.
                 // The module composes from the stream the game has at this
@@ -947,8 +1050,13 @@ impl Deployment {
                 )?;
                 (patch, StreamAction::Rebuilt(wanted.len()), Some(data_size))
             } else {
-                let rebuilt =
-                    ustream::rebuild_with(&original, &original_layout, &replacements, &insertions)?;
+                let rebuilt = ustream::rebuild_without(
+                    &original,
+                    &original_layout,
+                    &replacements,
+                    &insertions,
+                    &removals,
+                )?;
                 let data_size = StreamLayout::parse(&rebuilt)?.total_data_size();
                 (
                     rebuilt,
@@ -963,6 +1071,9 @@ impl Deployment {
         let target_stamp = FileStamp::of_data(&target);
         write.replace(file, &target)?;
         drop(target);
+        if wanted.is_empty() {
+            write.is_original(&file.rel_path);
+        }
 
         let previous = self.streams.get(name).cloned();
         let in_flight = AppliedStream {
@@ -1006,7 +1117,7 @@ impl Deployment {
         keep: bool,
         wanted: &[Change],
         payload: &impl Fn(&Change) -> Result<Vec<u8>>,
-        write: &mut GameWrite<'_>,
+        write: &mut GameWrite,
     ) -> Result<Prepared> {
         let rel_path = stream.rel_path();
         let path = game.root().join(&rel_path);
@@ -1143,7 +1254,7 @@ impl Deployment {
 }
 
 /// Whether two paths of files, there or not, are the same file.
-fn same_place(a: &Path, b: &Path) -> bool {
+pub(super) fn same_place(a: &Path, b: &Path) -> bool {
     let place = |path: &Path| {
         let dir = path.parent().and_then(|dir| fs::canonicalize(dir).ok());
         dir.map(|dir| dir.join(path.file_name().unwrap_or_default()))
@@ -1269,7 +1380,7 @@ fn prepare_tocs(
     (stream_tocs, own_entries): (&BTreeSet<String>, &BTreeSet<String>),
     records: &BTreeMap<String, AppliedStream>,
     restoring: bool,
-    write: &mut GameWrite<'_>,
+    write: &mut GameWrite,
     report: &mut ApplyReport,
 ) -> Result<()> {
     let mut sizes32 = Vec::with_capacity(sizes.len());
@@ -1358,6 +1469,9 @@ fn prepare_tocs(
         let bytes = table.to_bytes()?;
         if bytes != current_bytes {
             write.replace(toc_file, &bytes)?;
+            if fs::read(game.backup_path(toc_file)).is_ok_and(|backup| backup == bytes) {
+                write.is_original(&toc_file.rel_path);
+            }
         }
     }
     Ok(())

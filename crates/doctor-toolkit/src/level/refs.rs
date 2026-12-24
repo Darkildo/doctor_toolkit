@@ -106,7 +106,7 @@ pub fn references_to(
     };
     let edited: HashMap<&ResourceKey, &crate::workspace::Change> = ws
         .changes()
-        .filter(|c| c.key.type_id == TYPE_SIMGROUP)
+        .filter(|c| c.key.type_id == TYPE_SIMGROUP && !c.removed)
         .map(|c| (&c.key, c))
         .collect();
     let of_game: Vec<Vec<Reference>> = game

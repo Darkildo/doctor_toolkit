@@ -319,6 +319,7 @@ fn manifest_for(game: &GameInstance, data: &[u8]) -> ModManifest {
         label: String::new(),
         added: None,
         delta: None,
+        removed: false,
     });
     manifest
 }
@@ -863,8 +864,10 @@ fn mods_that_do_not_fit_are_refused() {
     ws.set_resources(&game, "other", stream(&game, LEVEL), &[edit(MESH, mesh(8))])
         .unwrap();
     ws.apply(&game, ApplyOptions::default()).unwrap();
-    // Forget the backup, as a tool without backups would leave the game.
+    // Forget the backup and who wrote, as a tool without them would leave
+    // the game.
     fs::remove_dir_all(dir.path().join("_doctor_toolkit/backups")).unwrap();
+    fs::remove_file(dir.path().join(crate::workspace::ledger::LEDGER_FILE)).unwrap();
 
     let issues = mods.check(&game).unwrap();
     assert_eq!(issues.len(), 1);

@@ -9,6 +9,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use egui::{Color32, RichText};
 
+use doctor_toolkit::restore::Changed;
 use doctor_toolkit_mods::i18n::{language_choice, tr, trf};
 
 use super::commands::{COMMANDS, Menu, Scope};
@@ -231,6 +232,9 @@ pub struct Windows {
     pub shortcuts: bool,
     /// Restore originals waits for confirmation.
     pub confirm_restore: bool,
+    /// Files another program changed, left by Restore originals: the person
+    /// is asked which are the originals.
+    pub changed_files: Vec<String>,
 }
 
 /// `DOCTOR_TOOLKIT_GUI_SHELL=<window>[,…]`: opens shell windows for screenshots;
@@ -420,6 +424,7 @@ impl BrowserApp {
             "check" => {
                 self.check_edits();
             }
+            "release" => self.release_check(),
             "refs" => {
                 self.check_refs_at(&value);
             }
@@ -1259,6 +1264,21 @@ impl BrowserApp {
     }
 
     fn confirm_restore_window(&mut self, ctx: &egui::Context) {
+        if !self.windows.changed_files.is_empty() {
+            let files = &self.windows.changed_files;
+            let mut answer = None;
+            egui::Modal::new(egui::Id::unique("changed-files")).show(ctx, |ui| {
+                ui.set_max_width(440.0);
+                answer = doctor_toolkit_mods::restored::ask_changed(ui, files, true);
+            });
+            if let Some(answer) = answer {
+                self.windows.changed_files.clear();
+                if answer != Changed::Leave {
+                    self.restore_originals(answer);
+                }
+            }
+            return;
+        }
         if !self.windows.confirm_restore {
             return;
         }
@@ -1271,7 +1291,7 @@ impl BrowserApp {
             ui.horizontal(|ui| {
                 if ui.button(tr("restore.confirm")).clicked() {
                     close = true;
-                    self.restore_originals();
+                    self.restore_originals(Changed::Leave);
                 }
                 if ui.button(tr("dialog.cancel")).clicked() {
                     close = true;

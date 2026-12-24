@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/engine"]
 tags: [index]
-updated: 2026-11-20
+updated: 2026-12-24
 ---
 # Движок: подсистемы
 
@@ -34,7 +34,7 @@ updated: 2026-11-20
 | [Доставка одному слушателю и очередь задержки](message-delivery.md) | known | exe | 78 |
 | [Как менеджер модов ставит код мода](native-mod-install.md) | known | bench | 81 |
 | [Платформа нативных модов (`doctor_platform.asi`)](native-mods.md) | partial | bench | 80, 81, 115, 116, 117, 118 |
-| [Навигационный граф и укрытия](navigation-graph.md) | partial | data | 72, 39, 40, 42, 45 |
+| [Навигационный граф и укрытия](navigation-graph.md) | partial | data | 72, 39, 40, 42, 45, 89 |
 | [Физика: Havok и коллизии](physics.md) | partial | data | 72, 18, 37, 47, 60 |
 | [Рендер](render.md) | partial | exe | 72, 35, 58, 59, 66, 69, 70, 101 |
 | [Образ ресурса после загрузки: что остаётся в памяти](resource-images.md) | partial | bench | 100 |

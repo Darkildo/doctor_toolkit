@@ -63,10 +63,28 @@ pub fn mesh_references(metamodel: &[u8]) -> Result<Vec<[u32; 4]>> {
         .collect())
 }
 
-/// All triangle parts of a glTF model (node transforms applied).
+/// All triangle parts of a file with collision (node transforms applied).
+/// Several objects are the convex pieces of [`CollisionKind::Parts`]; one is
+/// cut into pieces.
 pub fn mesh_from_gltf(model: &GltfModel) -> CollisionMesh {
+    let all: Vec<usize> = (0..model.parts.len()).collect();
+    let mut mesh = mesh_from_parts(model, &all);
+    if mesh.pieces.len() < 2 {
+        mesh.pieces.clear();
+    }
+    mesh
+}
+
+/// The parts of a model file with these numbers, an object of the file as a
+/// piece of its own ([`CollisionMesh::pieces`]).
+pub fn mesh_from_parts(model: &GltfModel, parts: &[usize]) -> CollisionMesh {
     let mut mesh = CollisionMesh::default();
-    for part in &model.parts {
+    let mut last: Option<&str> = None;
+    for part in parts.iter().filter_map(|&p| model.parts.get(p)) {
+        if last != Some(part.object.as_str()) {
+            mesh.pieces.push(mesh.triangles.len());
+            last = Some(&part.object);
+        }
         mesh.append(&part.geometry.positions, &part.geometry.triangles);
     }
     mesh
@@ -113,12 +131,29 @@ pub fn attach(
     if old.iter().any(|r| !keep.contains(r)) {
         old.retain(|r| !keep.contains(r));
     }
-    if old.is_empty() {
-        return Err(Error::InvalidArgument(
-            "the metamodel has no collision part (CollisionHavok4Part); \
-             only metamodels with one can get new collision"
-                .into(),
-        ));
+    attach_to(metamodel, mesh, kind, material, used, seed, &old)
+}
+
+pub(crate) fn no_collision_part() -> Error {
+    Error::InvalidArgument(
+        "the metamodel has no collision part (CollisionHavok4Part); \
+         only metamodels with one can get new collision"
+            .into(),
+    )
+}
+
+/// [`attach`] for the collision references `refs` of the metamodel only.
+pub fn attach_to(
+    metamodel: &[u8],
+    mesh: &CollisionMesh,
+    kind: CollisionKind,
+    material: EaMaterial,
+    used: &mut UsedIds,
+    seed: &str,
+    refs: &[[u32; 4]],
+) -> Result<NewCollision> {
+    if refs.is_empty() {
+        return Err(no_collision_part());
     }
     let name = MetaModel::parse(metamodel)
         .ok()
@@ -129,7 +164,7 @@ pub fn attach(
     let resource = NewResource::new(TYPE_HKX, ids, bytes, Storage::RefPack)?;
     let mut data = metamodel.to_vec();
     let remap = Remap {
-        guids: old.iter().map(|g| (*g, ids)).collect(),
+        guids: refs.iter().map(|g| (*g, ids)).collect(),
         names: Default::default(),
     };
     let references = crate::create::rewrite_references(TYPE_METAMODEL, &mut data, &remap)?;
@@ -149,9 +184,20 @@ pub fn current_material(
     stream: usize,
     metamodel: &[u8],
 ) -> EaMaterial {
-    let Ok(refs) = collision_references(metamodel) else {
-        return DEFAULT_MATERIAL;
-    };
+    match collision_references(metamodel) {
+        Ok(refs) => material_of(game, ws, stream, &refs),
+        Err(_) => DEFAULT_MATERIAL,
+    }
+}
+
+/// The first EA material of the collision resources `refs` of a stream, or
+/// the default material.
+pub fn material_of(
+    game: &GameInstance,
+    ws: &Workspace,
+    stream: usize,
+    refs: &[[u32; 4]],
+) -> EaMaterial {
     let Ok(file) = game.open_stream(stream) else {
         return DEFAULT_MATERIAL;
     };
@@ -272,11 +318,7 @@ pub fn plan(
     };
     let label = format!(
         "New {} collision {:08x} for metamodel {:08x} in {name}",
-        match kind {
-            CollisionKind::Mesh => "mesh",
-            CollisionKind::Hull => "hull",
-            CollisionKind::Box => "box",
-        },
+        kind.name(),
         new.resource.header.ids[3],
         header.ids[3]
     );

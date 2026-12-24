@@ -17,8 +17,8 @@ use doctor_toolkit::level::navgraph::{GraphRef, save_graph};
 use doctor_toolkit::level::refs;
 use doctor_toolkit::resource::graph::{Graph, Neighbourhood, TYPE_GRAPH};
 use doctor_toolkit::resource::names::sim_classes;
-use doctor_toolkit::resource::simgroup::{Guid, Kind, SimGroup, Value as SimValue};
-use doctor_toolkit::resource::simgroup_edit::{self, Transform, describe};
+use doctor_toolkit::resource::simgroup::{Guid, SimGroup};
+use doctor_toolkit::resource::simgroup_edit::{Placing, describe};
 use doctor_toolkit::script::{self, deploy, graph::ScriptGraph};
 use doctor_toolkit::text::{self, NewString, TableRef};
 use doctor_toolkit::workspace::{ResourceKey, Workspace};
@@ -35,7 +35,7 @@ pub struct SetAttributeParams {
     /// `logic_graph` print it.
     pub object: String,
     /// Attributes to set: `"Class.attribute": "value"`. Class and attribute
-    /// by name (`TriggerBase.4`, `CSystemCommands.CMD_SetName`) or as
+    /// by name (`TriggerBase.4`, `ZoneStreamEnable.CMD_SetName`) or as
     /// hexadecimal class hash and attribute index (`b390b11a.2`). Values as
     /// text: numbers, `0x…` hashes or names hashed by the attribute's kind,
     /// strings, `x,y,z` vectors. An empty value resets the attribute to its
@@ -435,28 +435,6 @@ fn parse_hex(text: &str) -> ToolResult<u32> {
         .map_err(|_| ToolError(format!("`{t}` is not a hexadecimal id")))
 }
 
-/// Parses `text` for an attribute of `kind`; an unknown kind follows the
-/// stored scalar value.
-fn parse_value(
-    kind: Option<Kind>,
-    current: Option<&SimValue>,
-    text: &str,
-) -> ToolResult<Option<SimValue>> {
-    let kind = kind.or(match current {
-        Some(SimValue::Int(_)) => Some(Kind::Int),
-        Some(SimValue::Float(_)) => Some(Kind::Float),
-        Some(SimValue::Hash(_)) => Some(Kind::Hash),
-        _ => None,
-    });
-    match kind {
-        Some(kind) => Ok(simgroup_edit::parse_value(kind, text)?),
-        None if text.is_empty() => Ok(None),
-        None => {
-            fail("the kind of this attribute is not known, so its value cannot be read from text")
-        }
-    }
-}
-
 /// Problems of an edited SimGroup the game may crash on, unless forced.
 fn check_models(
     kit: &Toolkit,
@@ -511,69 +489,13 @@ pub fn set_attribute(kit: &Toolkit, p: SetAttributeParams) -> ToolResult<Output>
     if o >= g.objects.len() {
         return fail(format!("the SimGroup has {} object(s)", g.objects.len()));
     }
-    let schema = doctor_toolkit::resource::simgroup::Schema::gf2();
     let mut changes = Vec::new();
     for (target, text) in &p.values {
-        // read the object again for every value: a write can give it a copy of
-        // a shared packet and move the packets of the group, and the indices of
-        // the object taken before it would point at other packets
-        let object = g.objects[o].clone();
-        let (class, attr) = target
-            .split_once('.')
-            .ok_or_else(|| ToolError(format!("`{target}`: Class.attribute expected")))?;
-        let slot = object
-            .packets
-            .iter()
-            .position(|&i| {
-                let packet = &g.packets[i];
-                packet
-                    .class_name
-                    .is_some_and(|n| n.eq_ignore_ascii_case(class))
-                    || parse_hex(class).is_ok_and(|h| h == packet.class.0)
-            })
-            .ok_or_else(|| {
-                let classes: Vec<String> = object
-                    .packets
-                    .iter()
-                    .map(|&i| {
-                        let packet = &g.packets[i];
-                        packet
-                            .class_name
-                            .map_or_else(|| hex(packet.class.0), str::to_owned)
-                    })
-                    .collect();
-                ToolError(format!(
-                    "the object has no packet of class `{class}`; its packets: {}",
-                    classes.join(", ")
-                ))
-            })?;
-        let packet = &g.packets[object.packets[slot]];
-        let class_hash = packet.class.0;
-        let index = match attr.parse::<u16>() {
-            Ok(index) => index,
-            Err(_) => (0..packet.attr_count)
-                .find(|&i| {
-                    schema
-                        .get(class_hash, i)
-                        .and_then(|info| info.name)
-                        .is_some_and(|n| n.eq_ignore_ascii_case(attr))
-                })
-                .ok_or_else(|| {
-                    ToolError(format!("class `{class}` has no attribute named `{attr}`"))
-                })?,
-        };
-        let current = packet
-            .attrs
-            .iter()
-            .find(|a| a.index == index)
-            .map(|a| a.value.clone());
-        let value = parse_value(g.attr_kind(class_hash, index), current.as_ref(), text)
-            .map_err(|e| ToolError(format!("`{target}`: {}", e.0)))?;
-        if g.set_attr(o, slot, index, value.clone())? {
+        if let Some((old, new)) = g.set_attr_text(o, target, text)? {
             changes.push(json!({
                 "attribute": target,
-                "old": describe(current.as_ref()),
-                "new": describe(value.as_ref()),
+                "old": describe(old.as_ref()),
+                "new": describe(new.as_ref()),
             }));
         }
     }
@@ -632,26 +554,13 @@ pub fn move_object(kit: &Toolkit, p: MoveObjectParams) -> ToolResult<Output> {
     let (at, o) = object(kit, ws, &object_name)?;
     let g = group(kit, ws, &at)?;
     let current = g.placement(o)?;
-    let mut m = current;
-    if p.rotation.is_some() || p.scale.is_some() {
-        let mut t = Transform::from_matrix(&current);
-        if let Some(r) = p.rotation {
-            t.rotation = r;
-        }
-        if let Some(s) = p.scale {
-            t.scale = s;
-        }
-        m = t.to_matrix();
-        m[3] = current[3];
+    let m = Placing {
+        position: p.position,
+        offset: p.offset,
+        rotation: p.rotation,
+        scale: p.scale,
     }
-    if let Some(pos) = p.position {
-        m[3][..3].copy_from_slice(&pos);
-    }
-    if let Some(d) = p.offset {
-        for (i, v) in d.iter().enumerate() {
-            m[3][i] += v;
-        }
-    }
+    .of(&current);
     let since = ws.head();
     level_edit::set_transform_at(&kit.game, ws, &at, o, m)?;
     let label = ws

@@ -22,7 +22,8 @@ use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::game::{GameFile, GameInstance};
-use crate::workspace::{Deployment, FileStamp, Workspace};
+use crate::workspace::FileStamp;
+use crate::workspace::ledger::{self, WriterKind};
 use crate::{Error, Result};
 
 /// Directory of the old closed toolkit inside the game directory.
@@ -242,20 +243,38 @@ pub fn save_reference(
 /// originals the workspace and the mod manager rebuild from. Game files are
 /// not touched. Returns the relative paths adopted.
 pub fn adopt_old_backups(game: &GameInstance) -> Result<Vec<String>> {
-    let mut adopted = Vec::new();
-    for file in game.streams().iter().chain(game.tocs()) {
-        let old = old_backup_path(game, file);
-        let ours = game.backup_path(file);
-        if !old.is_file() || ours.exists() {
-            continue;
-        }
-        if let Some(parent) = ours.parent() {
-            fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
-        }
-        crate::atomic::copy(&old, &ours)?;
-        adopted.push(file.rel_path.clone());
+    let old = |file: &&GameFile| {
+        old_backup_path(game, file).is_file() && !game.backup_path(file).exists()
+    };
+    let files = game.streams().iter().chain(game.tocs());
+    let files: Vec<&GameFile> = files.filter(old).collect();
+    if files.is_empty() {
+        return Ok(Vec::new());
     }
-    Ok(adopted)
+    let mut write = game.begin_write()?;
+    let backup = |file: &GameFile| format!("{}/{}", crate::game::BACKUP_DIR, file.rel_path);
+    for file in &files {
+        write.copy_from(&backup(file), &old_backup_path(game, file))?;
+    }
+    write
+        .commit_with(|_| {
+            // As they are now they are the old toolkit's: not files that
+            // somebody changed after the backup.
+            let mut records = crate::game::write::Records::default();
+            for file in &files {
+                let stamp = FileStamp::of_file_cached(&file.path)?;
+                if !stamp.same_contents(&FileStamp::of_file_cached(&old_backup_path(game, file))?) {
+                    let found = crate::workspace::ledger::LedgerFile {
+                        written: stamp,
+                        by: "old toolkit".to_owned(),
+                    };
+                    records.found.push((file.rel_path.clone(), found));
+                }
+            }
+            Ok(records)
+        })
+        .map_err(|failure| failure.error)?;
+    Ok(files.iter().map(|f| f.rel_path.clone()).collect())
 }
 
 /// Who changed a game file, or whether it is original.
@@ -347,10 +366,15 @@ pub fn check(
 ) -> Result<IntegrityReport> {
     let root = game.root();
     let reference = Reference::load(root)?;
-    let mods = Deployment::load(&super::manager::applied_path(root))?;
-    let workspace = Deployment::load(&Workspace::default_dir(root).join("applied.json"))?;
-    let mods_held = mods.held_streams(game)?;
-    let workspace_held = workspace.held_streams(game)?;
+    // Every workspace that wrote into the game, whatever folder it is in.
+    let (mut mods_held, mut workspace_held) = (Vec::new(), Vec::new());
+    for owner in ledger::owners(root, &mut Vec::new()) {
+        let held = owner.record.held_streams(game)?;
+        match owner.id.kind {
+            WriterKind::Mods => mods_held.extend(held),
+            WriterKind::Workspace => workspace_held.extend(held),
+        }
+    }
 
     let files: Vec<(&GameFile, bool)> = game
         .streams()

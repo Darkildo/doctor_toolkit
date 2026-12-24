@@ -22,26 +22,30 @@
 
 ## 5.2 Текстуры
 
-В редакторе: выберите текстуру → **Import…** → файл DDS или PNG. Новая
+В редакторе: выберите текстуру → **Import…** → картинка (PNG, DDS, TGA, WebP, BMP, JPEG). Новая
 текстура показывается рядом с оригиналом.
 
 ```sh
 doctor-toolkit texture-import "$GAME" gf2/frontend buttons buttons.png
 doctor-toolkit texture-import "$GAME" gf2/frontend buttons buttons.png --all-copies
+doctor-toolkit texture-import "$GAME" ПОТОК ТЕКСТУРА glass.tga --purpose alpha
 ```
 
 `--all-copies` заменяет текстуру во всех потоках, где лежат её копии (у
 модели текстуры повторены в потоках, которые её показывают), одной
 операцией — то же делает мастер Retexture (глава 15).
 
-- **PNG** кодируется в формат оригинала (DXT1, DXT5, нормали DXT5_NM…) с
+- `--purpose` выбирает формат по назначению вместо формата оригинала: `color`,
+  `cutout` (дыры), `alpha` (полупрозрачность), `normal`, `mask` (блики и маски).
+- **PNG, TGA, WebP, BMP, JPEG** кодируются в формат оригинала (DXT1, DXT5, нормали DXT5_NM…) с
   полной цепочкой mip-уровней. Размер может отличаться от оригинала (не
-  больше 4096×4096); берите стороны — степени двойки, как у текстур игры.
+  больше 4096×4096); стороны не из степени двойки приводятся к ней.
   Кубические и объёмные текстуры импортируются только из DDS.
 - **DDS** берётся как есть: формат из того же семейства (DXT1 → DXT1, DXT5 →
   DXT5) или любой поддерживаемый (DXT1, DXT5, L8, A8, L8A8, RGBA8). Форма
-  (обычная, кубическая, объёмная) должна совпадать. DDS с заголовком DX10 не
-  поддерживаются — сохраняйте как «legacy DXT1/DXT5».
+  (обычная, кубическая, объёмная) должна совпадать. Заголовок DX10
+  понимается; сжатия, которых игра не знает (BC2, BC4, BC7), перекодируются,
+  BC6H отклоняется.
 
 ## 5.3 Тексты
 
@@ -113,6 +117,25 @@ doctor-toolkit model-import "$GAME" gf2/globalfolder/characters/allcharacters fr
 новый набор, не трогая исходную. Подробности и ограничения —
 `docs/model-import.md`.
 
+**Целый, разрушенный, дальний.** Объект файла с именем `pump@destroyed`
+заменит разрушенную модель, `pump@lod1` — дальнюю, `UCX_pump` станет
+коллизией; чего в файле нет, остаётся как было. Экспорт metamodel (`models
+--model metamodel:…`) пишет эти имена сам. В окне то же выбирается в списке
+**Objects of the file**. Ниже — **Size, axes and origin**: размеры новой модели
+и модели игры друг на друге, ось «вверх», масштаб, точка опоры.
+
+**Материал с нуля.** Обычно материал копируется с заменяемой модели и получает
+цвет и нормали файла. В разделе **Materials** (или `--material auto`) можно
+взять шейдер игры: редактор показывает его карты и параметры, а карты файла
+сам кладёт туда, где их смысл известен. Чего игра не умеет (затенение,
+свечение у обычных шейдеров), план называет. `doctor-toolkit shaders` печатает
+таблицу шейдеров.
+
+```sh
+doctor-toolkit model-import "$GAME" gf2/cuba/local/vic/high/venue_127 metamodel:c06e926c pump.glb \
+    --collision parts --material auto
+```
+
 **Своя модель на уровне.** Откройте редактор уровня, загрузите зону и
 перетащите файл модели из файлового менеджера туда, где она должна стоять
 (или Level → **Place a model from a file…**). В окне проверьте имя, выберите
@@ -159,8 +182,10 @@ doctor-toolkit anim import "$GAME" gf2/globals_global:bnk:c0e2841d wave.glb --cl
 | История | панель Changes | `workspace log "$GAME"` |
 | Отменить, вернуть | Ctrl+Z, Ctrl+Shift+Z, Edit → Undo/Redo | `workspace undo`, `workspace redo` |
 | Проверить правки до записи | Tools → **Check edits**: находки в панели **Findings** | `check-edits "$GAME"` |
+| Можно ли выпускать мод | Tools → **Release check** (раздел [6.3](06-mods-authors.md)) | `release-check "$GAME"` |
 | Записать в игру | **Apply to game**, Tools → Apply changes to game | `workspace apply "$GAME"` |
 | Убрать правку | **Revert this change** | `workspace revert "$GAME" КЛЮЧ` |
+| Удалить ресурс игры | меню ресурса → **Remove from the game** | `workspace remove "$GAME" КЛЮЧ` |
 | Вернуть оригиналы в игру, сохранив правки | **Revert game** | `workspace revert "$GAME" --game` |
 
 Состояния правки: *pending* — ещё не в игре, *applied* — в игре, *conflict* —
@@ -219,7 +244,8 @@ doctor-toolkit material "$GAME" ПОТОК МАТЕРИАЛ --set g_TintColor0=0
 
 **Коллизия.** Меню **Asset** ресурса `metamodel` (на панели вкладки, в
 контекстном меню вкладки и в Details) → **Build collision** → сетка
-треугольников, выпуклая оболочка или ящик: новая коллизия Havok строится
+треугольников, упрощённая сетка, выпуклые части, выпуклая оболочка или ящик:
+новая коллизия Havok строится
 из собственного меша metamodel, а её части коллизии перенацеливаются на
 новый `hkx`. То же меню есть у самой коллизии `hkx` — редактор находит
 metamodel потока, которой она принадлежит. Metamodel без части

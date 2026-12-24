@@ -1125,3 +1125,67 @@ fn spawn_flags_are_a_set_operation() {
         );
     }
 }
+
+// ------------------------------------------------------------- variables
+
+#[test]
+fn variables_are_added_set_and_removed_byte_for_byte() {
+    use crate::resource::variabledictionary::{VERSION, Variable, VariableDictionary};
+    let variable = |name: &str, hash, kind, value| Variable {
+        name: name.into(),
+        hash: Hash32(hash),
+        kind,
+        value,
+        name_offset: 0,
+    };
+    let mut dict = VariableDictionary {
+        version: VERSION,
+        variables: vec![
+            variable("timer", 0x10, 0, 0),
+            variable("bridge", 0x20, 1, 0),
+            variable("gone", 0x30, 1, 1),
+        ],
+    };
+    let base = dict.encode();
+    dict = VariableDictionary::parse(&base).unwrap();
+    dict.variables.remove(2);
+    dict.variables[1].value = 1;
+    // The names are kept in the order the author added them in.
+    for (name, hash, at) in [("zeta", 0x25, 1000), ("alpha", 0x01, 1001)] {
+        let mut new = variable(name, hash, 1, 0);
+        new.name_offset = at;
+        dict.variables.push(new);
+    }
+    dict.variables.sort_by_key(|v| v.hash.0);
+    let mine = dict.encode();
+    let type_id = Kind::Variables.type_id();
+    let delta = exact_delta(type_id, &base, &mine);
+    assert_eq!(
+        delta_text(&delta),
+        concat!(
+            r#"{"format":1,"kind":"variabledictionary","ops":["#,
+            r#"{"op":"remove","hash":"00000030","name":"gone"},"#,
+            r#"{"op":"set","hash":"00000020","name":"bridge","field":"value","old":0,"value":1},"#,
+            r#"{"op":"add","hash":"00000025","name":"zeta","kind":1,"value":0},"#,
+            r#"{"op":"add","hash":"00000001","name":"alpha","kind":1,"value":0}]}"#,
+        )
+    );
+    // On a dictionary without them, what has no target is told.
+    let other = VariableDictionary {
+        version: VERSION,
+        variables: vec![variable("timer", 0x10, 0, 0)],
+    }
+    .encode();
+    let applied = delta.apply(&other).unwrap();
+    assert_eq!((applied.applied, applied.skipped.len()), (2, 2));
+    assert_eq!(
+        applied.skipped[1].target,
+        "variable bridge (00000020), value"
+    );
+    // A renamed variable is no operation, and a damaged one no panic.
+    dict.variables[0].name = "renamed".into();
+    let renamed = dict.encode();
+    assert!(exact(type_id, &mine, &renamed).unwrap().is_none());
+    let junk = br#"{"format":1,"kind":"variabledictionary","ops":[{"op":"add","hash":"00000005","name":"a\u0000b","kind":1,"value":0}]}"#;
+    assert!(apply_resource(type_id, junk, &base).is_err());
+}

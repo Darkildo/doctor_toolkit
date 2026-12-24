@@ -31,7 +31,7 @@ updated: 2026-11-16
 
 - [Полиция и закон](../systems/police.md) — вопрос: [параметры полиции](../questions/police-parameters.md).
 - [ИИ: бой, укрытия, навигация](../systems/ai.md) — вопросы: [параметры ИИ](../questions/ai-constants.md), [укрытия](../questions/covernodetable-meaning.md), [поиск пути](../questions/pathfinding-on-navigation-graph.md).
-- [Транспорт и трафик](../systems/vehicles.md) — вопросы: [физика машин](../questions/vehicle-physics-packets.md), [граф для новой суши](../questions/vehicle-graph-for-new-land.md).
+- [Транспорт и трафик](../systems/vehicles.md) — вопросы: [физика машин](../questions/vehicle-physics-packets.md), [граф для новой суши](../questions/vehicle-graph-for-new-land.md), [новая машина](../questions/new-vehicle.md).
 - [Персонажи](../systems/characters.md) — сборка из частей, внешность.
 
 ## Чего здесь пока нет

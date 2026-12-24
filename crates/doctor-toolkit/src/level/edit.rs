@@ -212,6 +212,34 @@ pub fn new_guid(
     })
 }
 
+/// GUIDs of the objects of every SimGroup of the game files: what `taken` of
+/// the functions that make objects asks, so that new GUIDs are unique. A
+/// stream or SimGroup that cannot be read is left out.
+pub fn game_guids(game: &GameInstance, index: &ResourceIndex) -> std::collections::HashSet<Guid> {
+    use rayon::prelude::*;
+    let mut by_stream: std::collections::HashMap<usize, Vec<usize>> = Default::default();
+    for e in &index.entries {
+        if e.header.type_id == TYPE_SIMGROUP {
+            by_stream
+                .entry(e.stream as usize)
+                .or_default()
+                .push(e.resource as usize);
+        }
+    }
+    by_stream
+        .par_iter()
+        .flat_map_iter(|(&s, resources)| {
+            let stream = game.open_stream(s).ok();
+            resources
+                .iter()
+                .filter_map(|&r| stream.as_ref()?.resource_data(r).ok())
+                .filter_map(|d| SimGroup::parse(&d).ok())
+                .flat_map(|g| g.objects.into_iter().map(|o| o.guid))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// Duplicates object `object` (sharing its packets) and moves the copy by
 /// `offset`. Returns the index and GUID of the copy.
 pub fn duplicate(

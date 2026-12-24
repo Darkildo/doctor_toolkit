@@ -4,9 +4,9 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 35, 84]
-sources: ["docs/analysis/live-link.md §12.3", "docs/formats/geometry.md §5", "docs/analysis/resource-placement.md §5.5"]
+sources: ["docs/analysis/live-link.md §12.3", "docs/formats/geometry.md §5", "docs/analysis/resource-placement.md §5.5", "docs/analysis/game-bench.md §75"]
 tags: [exe, meshes, render]
-updated: 2026-11-20
+updated: 2026-12-25
 ---
 # Модели: загрузчик мешей и буферы
 
@@ -17,6 +17,7 @@ updated: 2026-11-20
 | `0x01223458` | данные: загрузчик мешей (указатель) | live-link.md §12.3 |
 | `0x00E31B00` | данные: таблица методов загрузчика мешей | live-link.md §12.3 |
 | `0x0045A560` | загрузчик мешей: загрузка | live-link.md §12.3 |
+| `0x0045A5BE` | в нём же: `meshvolatile` ищет свой `mesh` (`0x004211E0`, id — инверсия) и пишет в `+0x9C`, не проверяя, нашёлся ли он; `mesh` удалён, а `meshvolatile` остался — игра падает при загрузке уровня | game-bench.md §75 |
 | `0x0045A820` | загрузчик мешей: выгрузка | live-link.md §12.3 |
 | `0x0045A2B0` | создание буферов меша и привязка материалов записей отрисовки по хэшу имени ([таблица материалов](material-table.md)); материала нет — запись не рисуется | live-link.md §12.3; resource-placement.md §5.5 |
 | `0x0060B620`, `0x0060B3B0` | вершинные буферы (`CreateVertexBuffer`, `+0x68`) | live-link.md §12.3 |

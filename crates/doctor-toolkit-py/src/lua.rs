@@ -65,14 +65,18 @@ fn lua_listing(data: &[u8]) -> PyResult<String> {
     Ok(opcodes::listing(&Chunk::parse(data).py()?.main))
 }
 
-/// Compiles a visual script graph (its JSON text, `docs/scripts.md`).
+/// Compiles a visual script graph (its JSON text or the same as a dict,
+/// `docs/scripts.md`).
 ///
 /// Returns `source` (Lua 5.0), `chunk` (bytes for the game, or `None` when
 /// there are errors) and `diagnostics`: dicts with `severity`, `node`,
 /// `pin` and `message`.
 #[pyfunction]
-fn script_compile<'py>(py: Python<'py>, graph_json: &str) -> PyResult<Bound<'py, PyDict>> {
-    let graph = doctor_toolkit::script::ScriptGraph::from_json(graph_json).py()?;
+fn script_compile<'py>(
+    py: Python<'py>,
+    graph_json: &Bound<'_, PyAny>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let graph = crate::util::script_graph(graph_json)?;
     let c = py.detach(|| doctor_toolkit::script::compile(&graph));
     let out = PyDict::new(py);
     out.set_item("source", &c.source)?;

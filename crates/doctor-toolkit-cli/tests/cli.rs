@@ -297,6 +297,45 @@ fn play_applies_runs_a_fake_game_and_reverts() {
     );
 }
 
+/// `restore`: the original comes back; a file another program changed since
+/// is left and told, until the person says which one is the original.
+#[test]
+fn restore_asks_about_files_another_program_changed() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("game");
+    let logs = dir.path().join("logs");
+    game(&root);
+    let zone = root.join("gf2/zone.str");
+    let original = std::fs::read(&zone).unwrap();
+    record_an_edit(&root, dir.path(), &logs);
+    let r = root.to_str().unwrap();
+    let run_ok = |args: &[&str]| {
+        let (ok, text) = mods_run(args, &logs);
+        assert!(ok, "{args:?}: {text}");
+        text
+    };
+    run_ok(&["workspace", "apply", r]);
+    let written = std::fs::read(&zone).unwrap();
+    assert_ne!(written, original);
+    let text = run_ok(&["restore", r]);
+    assert!(text.contains("restored gf2/zone.str"), "{text}");
+    assert_eq!(std::fs::read(&zone).unwrap(), original);
+
+    run_ok(&["workspace", "apply", r]);
+    let mut theirs = original.clone();
+    *theirs.last_mut().unwrap() ^= 1;
+    std::fs::write(&zone, &theirs).unwrap();
+    let text = run_ok(&["restore", r]);
+    assert!(text.contains("not restored: gf2/zone.str"), "{text}");
+    assert!(text.contains("--accept-changed"), "{text}");
+    assert_eq!(std::fs::read(&zone).unwrap(), theirs);
+    let text = run_ok(&["restore", r, "--accept-changed"]);
+    assert!(text.contains("taken as the original"), "{text}");
+    assert_eq!(std::fs::read(&zone).unwrap(), theirs);
+    let text = run_ok(&["restore", r]);
+    assert!(!text.contains("not restored"), "{text}");
+}
+
 /// `play --stream`: the game reads its options from cmd.txt, which is there
 /// while it runs and gone after it exits.
 #[cfg(unix)]
@@ -654,6 +693,52 @@ fn mods_with_deltas_build_merge_and_tell_their_conflicts() {
     );
     let (ok, text) = mods_run(&["mods", "status", r], &logs);
     assert!(ok && text.contains("the game is up to date"), "{text}");
+
+    // The two field by field, and a patch that takes the side of the first.
+    let (ok, text) = mods_run(&["mods", "compare", r, "a", "b"], &logs);
+    assert!(
+        ok && text.contains("differ 1, same 0") && text.contains("a: 5") && text.contains("b: 7"),
+        "{text}"
+    );
+    let (ok, text) = mods_run(&["mods", "compare", r, "a", "b", "--json"], &logs);
+    let seen: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert!(ok && seen[0]["fields"][0]["state"] == "differ", "{text}");
+    let (ok, text) = mods_run(&["mods", "reconcile", r, "a", "b"], &logs);
+    assert!(ok && text.contains("#object "), "{text}");
+    let place = text.lines().next().unwrap().to_owned();
+    let patch = dir.path().join("patch.zip");
+    let out = patch.to_str().unwrap();
+    let (ok, text) = mods_run(&["mods", "reconcile", r, "a", "b", "-o", out], &logs);
+    assert!(!ok && text.contains("have no side yet"), "{text}");
+    let take = format!("{place}=a");
+    let (ok, text) = mods_run(
+        &["mods", "reconcile", r, "a", "b", "--take", &take, "-o", out],
+        &logs,
+    );
+    assert!(ok && patch.is_file(), "{text}");
+    let (ok, text) = mods_run(
+        &[
+            "mods",
+            "reconcile",
+            r,
+            "a",
+            "b",
+            "--prefer",
+            "a",
+            "--install",
+        ],
+        &logs,
+    );
+    assert!(ok && text.contains("installed patch-a-b"), "{text}");
+    let (ok, text) = mods_run(&["mods", "conflicts", r], &logs);
+    assert!(ok && text.contains("(settled by patch-a-b)"), "{text}");
+    let (ok, text) = mods_run(&["mods", "apply", r], &logs);
+    assert!(ok, "{text}");
+    let written = group();
+    assert_eq!(
+        written.attr(&written.objects[0], CLASS_ENTITY, 3),
+        Some(&Value::Int(5))
+    );
 }
 
 #[test]

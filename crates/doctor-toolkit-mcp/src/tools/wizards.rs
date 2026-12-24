@@ -164,6 +164,7 @@ pub fn tunables(kit: &Toolkit, p: TunablesParams) -> ToolResult<Output> {
             "resource": t.resource.to_string(),
             "class": t.class_name(),
             "attribute": t.attribute,
+            "place": t.place(),
             "kind": format!("{:?}", t.kind).to_lowercase(),
             "min": t.min,
             "max": t.max,
@@ -192,13 +193,13 @@ pub fn tunables(kit: &Toolkit, p: TunablesParams) -> ToolResult<Output> {
         .collect();
     let offset = p.offset.unwrap_or(0);
     let limit = clamp(p.limit, 60, 300);
-    let rows: Vec<Value> = listed
+    let page: Vec<&tunables::Tunable> = listed.iter().copied().skip(offset).take(limit).collect();
+    let rows: Vec<Value> = page
         .iter()
-        .skip(offset)
-        .take(limit)
-        .map(|t| {
+        .zip(tunables::read_all(&kit.game, ws.as_ref(), &page))
+        .map(|(t, reading)| {
             // A resource the game does not have (another edition) is said, not fatal.
-            let values = match t.read(&kit.game, ws.as_ref()) {
+            let values = match reading {
                 Ok(reading) => json!({
                     "values": reading
                         .distinct()

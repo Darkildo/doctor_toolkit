@@ -5,8 +5,9 @@
 Usage:
     doctor-toolkit logic-export --type simgroup -o <export_dir> <game_dir>
     doctor-toolkit search --limit 0 --keys <game_dir> type:metamodel stream:vehicles > <vehicles.txt>
-    tunables.py build  <export_dir> <vehicles.txt> > data/gf2/tunables.toml
-    tunables.py check  <export_dir> data/gf2/tunables.toml
+    doctor-toolkit dump --type trb -o <dump_dir> <game_dir>      # and --type score
+    tunables.py build  <export_dir> <vehicles.txt> <dump_dir> > data/gf2/tunables.toml
+    tunables.py check  <export_dir> data/gf2/tunables.toml [<dump_dir>]
     tunables.py survey <export_dir>
 
 The input is the JSON that `logic-export` writes for every SimGroup: objects
@@ -25,6 +26,10 @@ objects), the name an `Item` or `UpgradeData` object carries in its attribute
 configuration a law `Family` points to (`Family` 7 -> `ChaseConfigList` ->
 four `ChaseConfig`).
 
+Incomes, guards and crime rings are fields of the `trb` table, prices are
+variables of the `score` document (docs/formats/trb.md, docs/formats/score.md);
+both are read from the dumps in <dump_dir>.
+
 `check` reads the TOML back and verifies that every entry resolves: the
 resource exists, every object exists in it, has a packet of the class, and the
 attribute holds a value of the entry's kind. It prints the current values and
@@ -36,6 +41,7 @@ import collections
 import json
 import os
 import re
+import struct
 import sys
 
 STREAM = "gf2/globals_global"
@@ -62,6 +68,50 @@ def load_groups(root):
                 d = json.load(open(os.path.join(dp, fn)))
                 groups[d["stream"] + ":simgroup:" + d["id"]] = d
     return groups
+
+
+TRB_KEY = STREAM + ":trb:391d7b47"
+SCORE_KEYS = [STREAM + ":score:84b33acd", "gf2/frontend:score:84b33acd"]
+TRB_ROWS = {"family": 0x5C, "racket": 0x34, "front": 0x30, "ring": 0x54}
+
+
+def sdbm(text):
+    h = 0
+    for c in text.lower().encode():
+        h = (c + (h << 6) + (h << 16) - h) & 0xFFFFFFFF
+    return h
+
+
+class Tables:
+    """The `trb` table and the `score` document from a dump directory."""
+
+    def __init__(self, root):
+        found = {}
+        for dp, _, fns in os.walk(root):
+            for fn in fns:
+                if fn.endswith(".bin") and "globals_global" in dp:
+                    found[fn.split("_")[1]] = open(os.path.join(dp, fn), "rb").read()
+        self.trb, self.score = found["trb"], found["score"]
+
+    def rows(self, section):
+        """(id, offset of the row) of a section."""
+        i = list(TRB_ROWS).index(section)
+        n, at = (struct.unpack_from("<I", self.trb, base + 4 * i)[0] for base in (0x10, 0x20))
+        size = TRB_ROWS[section]
+        return [(struct.unpack_from("<I", self.trb, at + size * k)[0], at + size * k) for k in range(n)]
+
+    def field(self, section, name, attr, kind):
+        wanted = sdbm(name) if section == "family" else int(name)
+        at = dict(self.rows(section))[wanted]
+        return struct.unpack_from("<f" if kind == "float" else "<i", self.trb, at + attr)[0]
+
+    def variable(self, name):
+        n, at = struct.unpack_from("<I", self.score, 8)[0], struct.unpack_from("<I", self.score, 0x18)[0]
+        for i in range(n):
+            h, _, v = struct.unpack_from("<IIf", self.score, at + 20 * i)
+            if h == sdbm(name):
+                return v
+        return None
 
 
 def cname(x):
@@ -167,8 +217,163 @@ CAR_GROUPS = [
     ("police_wagons", "Police wagons and army trucks", ["police_wagon", "truck_heavy_02_military"]),
 ]
 
+# Physics of the vehicle templates: (id part, label, packet, attribute, min, max,
+# description). The packets fill the Havok vehicle of the car (class_behavior.toml).
+CAR_PHYSICS = [
+    ("mass", "mass", "DefaultChassis", 0, 100.0, 50000.0,
+     "Mass of the body in kg: 750 sports cars, 1500 sedans, muscle, family and police cars, 2500 vans and pickups, "
+     "4500 heavy trucks. Measured in the game: twice the mass takes 1.9 times as long to 50 mph, the top speed stays."),
+    ("engine_torque", "engine torque", "DefaultEngine", 4, 1.0, 10000.0,
+     "Highest torque of the engine (maxTorque of the Havok engine): 175-200 sedans (300 sedan60_03), 250 sports cars, "
+     "300 family and police cars, 400 muscle cars. Measured in the game: twice the torque reaches 50 mph in 4.6 s instead of 6.7, the top speed stays."),
+    ("gearing", "main gear ratio", "DefaultTransmission", 3, 0.5, 50.0,
+     "Ratio of the main gear (primaryTransmissionRatio of the Havok transmission): it sets the top speed, "
+     "76 mph for 7 and 38 mph for 14 (measured in the game); 5.9 sports cars, 7 sedans, 10 heavy trucks."),
+]
 
-def spec(g, models):
+
+# Who carries cash: (id part, family of Sentient 2 or None, name, NPC 21, NPC 22, model pattern).
+NPC_CASH = [
+    ("carmine", "rosato_carmine", "Carmine Rosato's soldiers", 25, 85, None),
+    ("tony", "rosato_tony", "Tony Rosato's soldiers", 25, 100, None),
+    ("granados", "granados", "Granados soldiers", 25, 115, None),
+    ("mangano", "mangano", "Mangano soldiers", 25, 125, None),
+    ("almeida", "almeida", "Almeida soldiers", 40, 150, None),
+    ("police", None, "police officers", 5, 10, r"(miami|nyc|cuban)_(police|seargent|swat)"),
+]
+
+# Names on screen (strings building_name_NNN) of the venues of the trb table.
+VENUE_NAMES = {
+    115: "Sweet Life Bakery", 114: "La Maison Rouge", 133: "Emilio's Packing Company", 135: "Lansky's Deli",
+    134: "Bertolli Thrift Company", 112: "SaniCo Dump and Disposal", 111: "SaniCo Truck Depot",
+    113: "SaniCo Hauling Depot", 110: "SaniCo Incineration", 106: "ABF Ltd. Construction Site",
+    108: "Astoria Construction Site", 109: "S&L Construction Site", 118: "Corazon de Oro", 119: "The Aristocrat",
+    116: "Luscious Entertainment", 117: "Foreplay Pictures", 104: "Basso Oil Fill & Go", 103: "Basso Oil Express",
+    102: "Basso Oil Depot", 101: "Basso Oil Refinery", 125: "Global Storage", 126: "Global Towing",
+    128: "Global Imports", 127: "Global Crushers", 141: "Battaglia Cement Depot", 142: "Battaglia Masonry",
+    139: "Battaglia Cement Factory", 140: "Battaglia Quarry", 130: "Ausiello's Bar and Grill",
+    129: "Jersey's Sports Bar", 131: "Casino Imperial", 132: "Casino Havana", 15: "Richie's Tavern",
+    16: "The Empire Room", 1: "Berry's Pawnbrokers", 2: "Elite Diner", 3: "Active Electronics",
+    7: "Appliance King", 4: "Las Palmas", 6: "Corman Drive-in Theater", 19: "Villa Costa Verde", 20: "Juan Sizzlio's",
+}
+# Crime rings: number, id part, name on screen (strings strat_monopoly_NN).
+RINGS = [
+    (1, "gun_running", "Gun Running"), (2, "construction", "Construction"), (3, "drugs", "Drugs"),
+    (4, "prostitution", "Prostitution"), (10, "adult_entertainment", "Adult Entertainment"),
+    (6, "chop_shops", "Chop Shops"), (7, "diamond_smuggling", "Diamond Smuggling"),
+    (9, "arms_smuggling", "Arms Smuggling"), (5, "gambling", "Gambling"),
+]
+RIVALS = [("rosato_carmine", "Carmine Rosato"), ("rosato_tony", "Tony Rosato"), ("granados", "Granados"),
+          ("mangano", "Mangano"), ("almeida", "Almeida")]
+WEAPONS = ["PISTOL", "MAGNUM", "AUTOMATIC", "SHOTGUN", "RIFLE"]
+WEAPON_NAMES = ["Pistol", "Magnum", "Tommy gun", "Shotgun", "Rifle"]
+
+
+def economy_tables(g, tables, out):
+    """Entries of the trb table and the score document."""
+    def trb(id, label, description, section, attr, kind, objs, names, lo, hi, category="economy"):
+        for o in objs:
+            tables.field(section, o, attr, kind)
+        out.append(dict(source="trb", id=id, category=category, label=label, description=description, section=section,
+                        attr=attr, kind=kind, objs=[str(o) for o in objs], names=names, min=lo, max=hi))
+
+    def score(id, label, description, variables, names, lo, hi, kind="int"):
+        for v in variables:
+            assert tables.variable(v) is not None, v
+        out.append(dict(source="score", id=id, category="economy", label=label, description=description, kind=kind,
+                        objs=variables, names=names, min=lo, max=hi))
+
+    rackets = [i for i, _ in tables.rows("racket")]
+    fronts = [i for i, _ in tables.rows("front")]
+    assert set(rackets + fronts) == set(VENUE_NAMES)
+    # Its type in bricknmortarres is 6: the game reads rows of types 0 and 1 only (0x006B6110).
+    fronts.remove(19)
+    names = lambda ids: ["%s (%d)" % (VENUE_NAMES[i], i) for i in ids]
+    saves = "A save keeps the income of every venue, so the new number shows in a new game; in an old one it needs a " \
+            "ChangePersistentBuildingSettings object with operation 4."
+    trb("economy.rackets.income", "All rackets: income", "Money per day of each of the 32 rackets; multiply it to keep the "
+        "differences. " + saves, "racket", 0x08, "int", rackets, names(rackets), 0, 1000000)
+    trb("economy.fronts.income", "All businesses: income", "Money per day of each of the nine businesses that belong to no "
+        "crime ring; multiply it to keep the differences. " + saves, "front", 0x04, "int", fronts, names(fronts), 0, 1000000)
+    for i in rackets + fronts:
+        section, attr = ("racket", 0x08) if i in rackets else ("front", 0x04)
+        now = tables.field(section, i, attr, "int")
+        trb("economy.venue_%03d.income" % i, "%s: income" % VENUE_NAMES[i],
+            "Money per day of venue %d, %s (%d). %s" % (i, VENUE_NAMES[i], now, saves),
+            section, attr, "int", [i], names([i]), 0, 1000000)
+    trb("economy.fronts.racket_share", "Businesses: share of the racket income", "What a business adds to its own income: this "
+        "part of the income of all rackets of its owner (0.05).", "front", 0x10, "float", fronts, names(fronts), 0.0, 10.0)
+    trb("economy.rackets.max_guards", "All rackets: most guards", "Most guards a racket can have (10 to 30). Whether a "
+        "building has posts for more than the game gives it is not known. New game only: a save keeps it.",
+        "racket", 0x1C, "int", rackets, names(rackets), 0, 60)
+    trb("economy.fronts.max_guards", "All businesses: most guards", "Most guards a business can have (6 to 12). Whether a "
+        "building has posts for more than the game gives it is not known. New game only: a save keeps it.",
+        "front", 0x18, "int", fronts, names(fronts), 0, 60)
+    trb("economy.guards.hire_cost", "Your guards: price", "Price of hiring one guard for a venue of the player's family (100); "
+        "the Cheaper Guards bonus multiplies it.", "family", 0x54, "float", ["corleone"], ["Corleone"], 0.0, 100000.0)
+    trb("economy.guards.upkeep", "Your guards: upkeep", "Money a guard of the player's family costs per day (100); the Cheaper "
+        "Guards bonus multiplies it.", "family", 0x58, "float", ["corleone"], ["Corleone"], 0.0, 100000.0)
+    fams, labels = [f for f, _ in RIVALS], [l for _, l in RIVALS]
+    trb("economy.rival_guards.hire_cost", "Rival guards: price", "What a rival family pays to hire a guard (65 to 100). Read "
+        "from the code of the game (0x008C0B10), not tried in the game.", "family", 0x54, "float", fams, labels, 0.0, 100000.0)
+    trb("economy.rival_guards.upkeep", "Rival guards: upkeep", "What a rival family pays per day for a guard (65 to 100). Read "
+        "from the code of the game (0x008C2F80), not tried in the game.", "family", 0x58, "float", fams, labels, 0.0, 100000.0)
+    for n, slug, name in RINGS:
+        now = tables.field("ring", n, 0x24, "float")
+        trb("economy.rings.%s.income_bonus" % slug, "%s ring: extra income" % name,
+            "Extra income of the closed %s ring: this times the income of its rackets is added on top (%g; only the Drugs ring "
+            "has one in the game, its Double Crime Ring Income bonus). Tried in the game with "
+            "the Prostitution ring." % (name, now), "ring", 0x24, "float", [n], [name], 0.0, 100.0)
+    trb("economy.rings.adult_entertainment.guard_cost", "Cheaper Guards: price of guards", "Multiplier of the price and the "
+        "upkeep of guards given by the closed Adult Entertainment ring (0.65). Read from the code of the game (0x008C2F80), "
+        "not tried in the game.", "ring", 0x34, "float", [10], ["Adult Entertainment"], 0.0, 10.0)
+
+    upgrades = [(val(o, "UpgradeData", 0), val(o, "UpgradeData", 6)) for o in g.of_class("UpgradeData")]
+    text = "A new price reaches old saves too: the toolkit makes the variable constant, and a save does not bring " \
+           "back the value of a constant."
+    known = {"%08x" % sdbm(v): v for v in UPGRADE_COSTS}
+    for name, variable in upgrades:
+        if not variable:
+            continue
+        var = known[variable]
+        slug = re.sub(r"[^a-z0-9]+", "_", name.lower())
+        slug = slug.replace("_level_", "_").replace("specialization", "spec")
+        score("economy.price.%s" % slug, "%s: price" % name.replace("Level", "level"),
+              "Price of the %s skill (%d). %s" % (name.replace("Level", "level"), tables.variable(var), text),
+              [var], [name], 0, 1000000)
+    for lvl in (1, 2, 3, 4):
+        vs = ["WEAPON_%s_LEVEL_%02d_PRICE" % (w, lvl) for w in WEAPONS]
+        score("economy.price.weapon_licence_%d" % lvl, "Weapon licence level %d: price" % lvl,
+              "Price of the level %d licence of each kind of weapon (%d). Read from the code of the game (0x0092AFF0), not tried "
+              "in the game. %s" % (lvl, tables.variable(vs[0]), text), vs, WEAPON_NAMES, 0, 1000000)
+    score("economy.price.police_bribe", "Bribe to a policeman: price", "Price of a bribe (250). Read from the code of the game "
+          "(0x0072F370), not tried in the game. " + text, ["POLICE_BRIBE_AMOUNT_COST"], ["Bribe"], 0, 1000000)
+    vs = ["POI_%02d_PURCHASE_FAVOR_COST" % i for i in range(1, 13)]
+    score("economy.price.favours", "Favours of the city's people: price", "Price variables of the twelve paid favours "
+          "(POI_NN_PURCHASE_FAVOR_COST, 2000). Named by the game; where they are read was not checked. " + text,
+          vs, ["Favour %d" % i for i in range(1, 13)], 0, 1000000)
+    score("economy.loss.arrest", "Money lost on arrest", "Money the player loses when he is arrested (250), but not more than "
+          "the share of his money given by \"Money lost: largest share\". Read from the code of the game (0x007E7780), not tried "
+          "in the game.", ["PLAYER_ARRESTED_MONEY_LOSS"], ["Arrest"], 0, 1000000)
+    score("economy.loss.death", "Money lost on death", "Money the player loses when he dies (500): by the hand of gangsters, of "
+          "the law and otherwise. Read from the code of the game (0x007E7780), not tried in the game.",
+          ["PLAYER_DEATH_GANGSTER_MONEY_LOSS", "PLAYER_DEATH_LAW_MONEY_LOSS", "PLAYER_DEATH_MONEY_LOSS"],
+          ["Gangsters", "Law", "Other"], 0, 1000000)
+    score("economy.loss.share", "Money lost: largest share", "The largest part of his money the player loses on arrest or death "
+          "(0.5). Read from the code of the game (0x007E7780), not tried in the game.", ["PLAYER_MONEY_LOSS_FRACTION"],
+          ["Share"], 0.0, 1.0, "float")
+
+
+UPGRADE_COSTS = ["SCORE_UPGRADE_COST_" + v for v in (
+    "HEALTH_REGEN_LEVEL_1", "HEALTH_REGEN_LEVEL_2", "QUICK_HEAL", "HEART_LEVEL_1", "HEART_LEVEL_2", "HEART_LEVEL_3",
+    "HEAVY_HITTER_LEVEL_1", "HEAVY_HITTER_LEVEL_2", "VICE_GRIP", "NECK_SNAP", "COMBAT_REFLEXES_LEVEL_1",
+    "COMBAT_REFLEXES_LEVEL_2", "JAIL_BREAK", "HANDGUN_SPEC_LEVEL_1", "HANDGUN_SPEC_LEVEL_2", "HANDGUN_SPEC_LEVEL_3",
+    "HEAVY_SPEC_LEVEL_1", "HEAVY_SPEC_LEVEL_2", "HEAVY_SPEC_LEVEL_3", "MARKSMAN_LEVEL_1", "EXTORTION_LEVEL_1",
+    "DANGEROUS_APPEARANCE_LEVEL_1", "SPECIALTY_FOCUS_LEVEL_1", "SPECIALTY_FOCUS_LEVEL_2", "READY_WEAPON_LEVEL_1",
+    "RIFLE_SPEC_LEVEL_1", "RIFLE_SPEC_LEVEL_2", "RIFLE_SPEC_LEVEL_3", "HEART_LEVEL_4")]
+
+
+def spec(g, models, tables):
     """The curated list: dicts with the TOML fields and `objs` (list of objects)."""
     out = []
 
@@ -269,21 +474,40 @@ def spec(g, models):
 
     # --- economy ---
     rlc = g.named("UpgradeData", "UpgradeData", 0, "Reduced Law Costs")
-    add("economy.reduced_law_costs.multiplier_a", "economy", "Reduced Law Costs: cost multiplier A",
-        "First of two cost multipliers of the Reduced Law Costs crime-ring bonus (0.5), probably the price of bribes; "
-        "which law cost each one scales is not known.",
+    add("economy.reduced_law_costs.multiplier_a", "economy", "Reduced Law Costs: price of bribes",
+        "Multiplier of the price of a bribe given by the Reduced Law Costs upgrade (0.5). Read from the code of the "
+        "game (0x009AD1A0 -> 0x0072F370), not tried in the game.",
         "UpgradeData", 19, "float", rlc, 0.0, 10.0)
-    add("economy.reduced_law_costs.multiplier_b", "economy", "Reduced Law Costs: cost multiplier B",
-        "Second cost multiplier of the Reduced Law Costs crime-ring bonus (0.5), probably another law cost; "
-        "which one is not known.",
+    add("economy.reduced_law_costs.multiplier_b", "economy", "Reduced Law Costs: money lost on arrest and death",
+        "Multiplier of the money the player loses when he is arrested or dies, given by the Reduced Law Costs upgrade "
+        "bonus (0.5). Read from the code of the game (0x009AD1A0 -> 0x007E7780), not tried in the game.",
         "UpgradeData", 20, "float", rlc, 0.0, 10.0)
     banks = g.of_class("Bank")
-    add("economy.banks.cash_a", "economy", "Banks: cash value A",
-        "Money amount of the four Bank objects (10000), probably the larger of two cash amounts of a bank job; not verified.",
+    add("economy.banks.cash_a", "economy", "Banks: most cash in the vault",
+        "Money in the vault of the four banks: what they start with and the most they refill to (10000). Read from the "
+        "code of the game (0x006AC060, 0x006AC420), not tried in the game.",
         "Bank", 0, "int", banks, 0, 10000000)
-    add("economy.banks.cash_b", "economy", "Banks: cash value B",
-        "Second money amount of the four Bank objects (5000), probably the smaller cash amount of a bank job; not verified.",
+    add("economy.banks.cash_b", "economy", "Banks: refill of the vault",
+        "Money the vault of a bank gets back, times three on every refill, up to the most it holds (5000). Read from the "
+        "code of the game (0x006AC420), not tried in the game.",
         "Bank", 1, "int", banks, 0, 10000000)
+    for fid, fam, lab, lo, hi, pat in NPC_CASH:
+        objs = [o for o in g.of_class("CommonNPC")
+                if (val(o, "NPC", 21), val(o, "NPC", 22)) == (lo, hi) and val(o, "NPC", 19)
+                and (val(o, "Sentient", 2) == "%08x" % sdbm(fam) if fam else
+                     re.match(pat, val(o, "PartedAnimated", 2) or ""))]
+        assert len(objs) >= 30, (fid, len(objs))
+        chance = val(objs[0], "NPC", 20)
+        where = ("Read from the code of the game (0x00735980, 0x0072CDA0): when the NPC dies it drops cash with the given "
+                 "chance, a random amount between the two bounds; %d templates. Tried in the game on Carmine's men." % len(objs))
+        add("economy.npc_cash.%s.min" % fid, "economy", "Cash on %s: least" % lab,
+            "Smallest amount dropped by %s (%d). %s" % (lab, lo, where), "NPC", 21, "int", objs, 0, 1000000)
+        add("economy.npc_cash.%s.max" % fid, "economy", "Cash on %s: most" % lab,
+            "Largest amount dropped by %s (%d). %s" % (lab, hi, where), "NPC", 22, "int", objs, 0, 1000000)
+        add("economy.npc_cash.%s.chance" % fid, "economy", "Cash on %s: chance" % lab,
+            "Chance from 0 to 1 that %s drop cash (%g). %s" % (lab, round(chance, 2), where),
+            "NPC", 20, "float", objs, 0.0, 1.0)
+    economy_tables(g, tables, out)
 
     # --- police ---
     for lvl, v in ((2, 75.0), (3, 150.0), (4, 225.0)):
@@ -310,6 +534,8 @@ def spec(g, models):
             "Initial health of the %s vehicle templates (CMD_SetInitialHealth on StandardDamageComponent); models %s."
             % (lab.lower(), ", ".join(ms)),
             "StandardDamageComponent", 0, "float", objs, 1.0, 10000000.0)
+        for key, what, cls, attr, lo, hi, text in CAR_PHYSICS:
+            add("vehicles.%s.%s" % (vid, key), "vehicles", "%s: %s" % (lab, what), text, cls, attr, "float", objs, lo, hi)
     for vid, lab, ms in [("family_cars", "Family (thug) cars", ["thug60"]),
                          ("armored_family_cars", "Armored family cars", ["thug60_armored"])]:
         add("vehicles.%s.damage_factor" % vid, "vehicles", "%s: damage factor" % lab,
@@ -324,6 +550,18 @@ def spec(g, models):
             "Family attribute 8, probably a strength or difficulty multiplier: 1.0 for most families, rising along the story "
             "(Carmine 1.0, Tony 1.05, Granados 1.1, Mangano 1.2, Almeida 1.4).",
             "Family", 8, "float", g.named("Family", "Family", 1, fam), 0.0, 10.0)
+    fams, labels = [f for f, _ in RIVALS], [l for _, l in RIVALS]
+    for slug, attr, lab, desc in [
+        ("turn_max", 0x40, "longest wait between moves", "Longest time between two moves of a rival family on the map, seconds (600 to 1200)"),
+        ("turn_min", 0x44, "shortest wait between moves", "Shortest time between two moves of a rival family on the map, seconds (45 to 150)"),
+        ("response", 0x48, "wait before striking back", "Time before a rival family answers an attack, seconds (600 to 1200)"),
+    ]:
+        for f in fams:
+            tables.field("family", f, attr, "float")
+        out.append(dict(source="trb", id="world.rivals.%s" % slug, category="world", label="Rival families: %s" % lab,
+                        description=desc + ". Read from the code of the game (0x008BE980), not tried in the game. A save "
+                        "keeps the numbers: for a new game.", section="family", attr=attr, kind="float", objs=fams,
+                        names=labels, min=1.0, max=100000.0))
     return out
 
 
@@ -333,11 +571,11 @@ def fmt_value(v, kind):
     return str(int(v))
 
 
-def build(root, models_path):
+def build(root, models_path, dump):
     groups = load_groups(root)
     g = Group(groups[KEY])
     models = vehicle_models(models_path)
-    entries = spec(g, models)
+    entries = spec(g, models, Tables(dump))
     ids = [e["id"] for e in entries]
     assert len(ids) == len(set(ids)), "duplicate ids"
     print("# Curated game parameters for the \"Change game parameters\" wizard.")
@@ -350,6 +588,18 @@ def build(root, models_path):
         print("category = %s" % json.dumps(e["category"]))
         print("label = %s" % json.dumps(e["label"]))
         print("description = %s" % json.dumps(e["description"]))
+        if "source" in e:
+            print("source = %s" % json.dumps(e["source"]))
+            print("resource = %s" % json.dumps(TRB_KEY if e["source"] == "trb" else SCORE_KEYS[0]))
+            if e["source"] == "trb":
+                print("section = %s" % json.dumps(e["section"]))
+                print("attribute = %d" % e["attr"])
+            else:
+                print("copies = %s" % json.dumps(SCORE_KEYS[1:]))
+            print("objects = %s" % json.dumps(e["objs"]))
+            print("object_names = %s" % json.dumps(e["names"]))
+            print_kind(e)
+            continue
         print('source = "simgroup"')
         print("resource = %s" % json.dumps(KEY))
         print("class = %s" % json.dumps(e["cls"]))
@@ -366,11 +616,15 @@ def build(root, models_path):
             for k in range(0, len(guids), 3):
                 print("  %s," % ", ".join(json.dumps(x) for x in guids[k:k + 3]))
             print("]")
-        print("kind = %s" % json.dumps(e["kind"]))
-        if e["min"] is not None:
-            print("min = %s" % fmt_value(e["min"], e["kind"]))
-        if e["max"] is not None:
-            print("max = %s" % fmt_value(e["max"], e["kind"]))
+        print_kind(e)
+
+
+def print_kind(e):
+    print("kind = %s" % json.dumps(e["kind"]))
+    if e["min"] is not None:
+        print("min = %s" % fmt_value(e["min"], e["kind"]))
+    if e["max"] is not None:
+        print("max = %s" % fmt_value(e["max"], e["kind"]))
 
 
 def obj_label(o):
@@ -381,11 +635,12 @@ def obj_label(o):
     return cname(o)
 
 
-def check(root, toml_path):
+def check(root, toml_path, dump=None):
     import tomllib
     doc = tomllib.load(open(toml_path, "rb"))
     assert doc.get("version") == 1
     groups = load_groups(root)
+    tables = Tables(dump) if dump else None
     everywhere = collections.defaultdict(set)
     for key, d in groups.items():
         for o in d["objects"]:
@@ -402,7 +657,17 @@ def check(root, toml_path):
         if t["category"] not in ("weapons", "economy", "health", "police", "vehicles", "player", "crew", "world"):
             problems.append("unknown category")
         if t["source"] != "simgroup":
-            problems.append("only simgroup entries are checked here")
+            if tables is None:
+                continue
+            if t["source"] == "trb":
+                values = [tables.field(t["section"], o, t["attribute"], t["kind"]) for o in t["objects"]]
+            else:
+                values = [tables.variable(o) for o in t["objects"]]
+            if any(v is None or not t["min"] <= v <= t["max"] for v in values):
+                problems.append("bad value")
+            bad += bool(problems)
+            print("%-4s %-46s %s %s" % ("FAIL" if problems else "ok", t["id"], values[:8], problems))
+            continue
         d = groups.get(t["resource"])
         if d is None:
             print("FAIL %s: no resource %s" % (t["id"], t["resource"]))
@@ -506,10 +771,10 @@ def survey(root):
 
 
 def main(argv):
-    if len(argv) >= 2 and argv[0] == "build":
-        build(argv[1], argv[2] if len(argv) > 2 else None)
-    elif len(argv) == 3 and argv[0] == "check":
-        sys.exit(0 if check(argv[1], argv[2]) else 1)
+    if len(argv) == 4 and argv[0] == "build":
+        build(argv[1], argv[2], argv[3])
+    elif len(argv) in (3, 4) and argv[0] == "check":
+        sys.exit(0 if check(*argv[1:]) else 1)
     elif len(argv) == 2 and argv[0] == "survey":
         survey(argv[1])
     else:

@@ -1,0 +1,340 @@
+{
+  "looks": [
+    {
+      "item": {
+        "blender": 2,
+        "name": "doctor",
+        "swaps": [
+          {
+            "from": "98199de4",
+            "to": "d42000a0"
+          },
+          {
+            "from": "bfa85575",
+            "to": "f1879c17"
+          },
+          {
+            "from": "c1d763ce",
+            "to": "d51280c4"
+          },
+          {
+            "from": "8af67c45",
+            "to": "6ebdd942"
+          },
+          {
+            "from": "ac276517",
+            "to": "f8f0b2d1"
+          },
+          {
+            "from": "490b888e",
+            "to": "88635b4c"
+          },
+          {
+            "from": "5159a7c1",
+            "to": "5140ab27"
+          },
+          {
+            "from": "c327f7f9",
+            "to": "c21bb220"
+          },
+          {
+            "from": "a71a3496",
+            "to": "fd98014d"
+          }
+        ]
+      },
+      "preset": "corleonerecruit_0003_v1",
+      "sets": [
+        "mobface",
+        "corleonerecruit_0003_v1"
+      ]
+    }
+  ],
+  "objects": [
+    {
+      "attrs": {
+        "0cc8c337.0": "3",
+        "4c8a721a.0": "1",
+        "5e2170fa.0": "2",
+        "5e44b539.0": "45",
+        "5e44b539.1": "120",
+        "5e44b539.10": "3.5",
+        "5e44b539.11": "3.5",
+        "5e44b539.12": "6",
+        "5e44b539.13": "6",
+        "5e44b539.14": "45",
+        "5e44b539.15": "120",
+        "5e44b539.16": "180",
+        "5e44b539.17": "3.5",
+        "5e44b539.18": "3.5",
+        "5e44b539.19": "6",
+        "5e44b539.2": "180",
+        "5e44b539.20": "6",
+        "5e44b539.21": "45",
+        "5e44b539.22": "360",
+        "5e44b539.23": "360",
+        "5e44b539.24": "3.5",
+        "5e44b539.25": "3.5",
+        "5e44b539.26": "6",
+        "5e44b539.27": "100",
+        "5e44b539.3": "3.5",
+        "5e44b539.4": "3.5",
+        "5e44b539.5": "6",
+        "5e44b539.6": "6",
+        "5e44b539.7": "45",
+        "5e44b539.8": "120",
+        "5e44b539.9": "180",
+        "Animated.2": "7970b1b27970b1b27970b1b27970b1b2",
+        "Animated.3": "1d84e2c01d84e2c01d84e2c01d84e2c0",
+        "Animated.4": "a301c9537450558d4752414e44515549",
+        "CSystemCommands.2": "1",
+        "CSystemCommands.3": "1",
+        "ChatterComponent.0": "d28d5249d28d5249d28d5249d28d5249",
+        "ChatterComponent.1": "d4a5c3cdd4a5c3cdd4a5c3cdd4a5c3cd",
+        "ChatterComponent.2": "a5084b20a5084b20a5084b20a5084b20",
+        "ChatterComponent.4": "0.98",
+        "ChatterComponent.5": "0.98",
+        "ChatterComponent.6": "36bcbecb",
+        "CommonNPC.0": "02aec758e0c2b96641545a3032373358",
+        "CommonNPC.1": "4db4c758f598dcb841545a3032373358",
+        "CommonNPC.2": "8843c930deced76e44554d4f4e543737",
+        "Entity.1": "99cdf03f99cdf03f99cdf03f99cdf03f",
+        "NPC.1": "2",
+        "NPC.10": "0.5",
+        "NPC.11": "1",
+        "NPC.12": "1",
+        "NPC.13": "52b4c758ec79cb8541545a3032373358",
+        "NPC.14": "4db4c758f598dcb841545a3032373358",
+        "NPC.16": "bec91babbec91babbec91babbec91bab",
+        "NPC.18": "46e0e01c",
+        "NPC.19": "d9aec7584892627241545a3032373358",
+        "NPC.2": "\"NPC_CRW_DCREW\"",
+        "NPC.20": "0.5",
+        "NPC.21": "5",
+        "NPC.22": "10",
+        "NPC.23": "d7aec75838d199bf41545a3032373358",
+        "NPC.24": "0.1",
+        "NPC.25": "1000",
+        "NPC.26": "2000",
+        "NPC.29": "\"iMsgRecruitedNPC\"",
+        "NPC.3": "10",
+        "NPC.33": "\"iMsgRecruitmentF2FStarted\"",
+        "NPC.34": "\"iMsgRecruitmentF2FEnded\"",
+        "NPC.35": "0.5",
+        "NPC.36": "1",
+        "NPC.37": "4.5",
+        "NPC.38": "1",
+        "NPC.39": "1",
+        "NPC.4": "100",
+        "NPC.5": "\"gf2\\\\globalfolder\\\\dlg\\\\08ba5969\"",
+        "NPC.52": "3",
+        "NPC.53": "\"rewards_recover\"",
+        "NPC.55": "6da9c83089249cc944554d4f4e543737",
+        "NPC.56": "5",
+        "NPC.57": "5",
+        "NPC.58": "5",
+        "NPC.6": "4",
+        "NPCCrewComponent.0": "329",
+        "NPCCrewComponent.1": "100",
+        "NPCFollowComponent.1": "4",
+        "NPCFollowComponent.2": "2.8",
+        "NPCFollowComponent.3": "4",
+        "NPCFollowComponent.4": "10",
+        "NPCFollowComponent.5": "10",
+        "NPCFollowComponent.6": "90",
+        "NPCFollowComponent.7": "30",
+        "NPCFollowComponent.8": "2.25",
+        "NPCFollowComponent.9": "180",
+        "NPCGuardComponent.1": "15",
+        "NPCGuardComponent.2": "-1",
+        "NPCPatrolComponent.2": "0.5",
+        "PartedAnimated.0": "\"corleonerecruit_0003_v1\"",
+        "PartedAnimated.1": "\"doctor\"",
+        "PartedAnimated.2": "\"corleonerecruit_0003_v1\"",
+        "PressureComponent.0": "5359c858ed62ef0541545a3032373358",
+        "PressureComponent.2": "15",
+        "PressureComponent.3": "55",
+        "Sentient.1": "1",
+        "Sentient.10": "1.3",
+        "Sentient.11": "0.25",
+        "Sentient.12": "1",
+        "Sentient.13": "0.5",
+        "Sentient.14": "0.2",
+        "Sentient.15": "10",
+        "Sentient.16": "45",
+        "Sentient.17": "1.5",
+        "Sentient.18": "110",
+        "Sentient.19": "0.5",
+        "Sentient.2": "0637b907",
+        "Sentient.20": "5",
+        "Sentient.21": "10",
+        "Sentient.23": "200",
+        "Sentient.24": "300",
+        "Sentient.25": "400",
+        "Sentient.26": "50",
+        "Sentient.27": "100",
+        "Sentient.28": "3375",
+        "Sentient.3": "1",
+        "Sentient.31": "200",
+        "Sentient.32": "200",
+        "Sentient.33": "550",
+        "Sentient.34": "2.25",
+        "Sentient.35": "30",
+        "Sentient.36": "1",
+        "Sentient.37": "1",
+        "Sentient.38": "1",
+        "Sentient.39": "0.75",
+        "Sentient.4": "d9d4ebead9d4ebead9d4ebead9d4ebea",
+        "Sentient.40": "0.55",
+        "Sentient.41": "0.42000002",
+        "Sentient.42": "0.5",
+        "Sentient.43": "1.5",
+        "Sentient.44": "-45",
+        "Sentient.45": "0.5",
+        "Sentient.46": "90",
+        "Sentient.5": "fdda17b7fdda17b7fdda17b7fdda17b7",
+        "Sentient.58": "cf672436",
+        "Sentient.6": "1.88",
+        "Sentient.60": "3881ac40",
+        "Sentient.61": "75",
+        "Sentient.62": "10",
+        "Sentient.63": "3b2c0b113b2c0b113b2c0b113b2c0b11",
+        "Sentient.64": "0.3",
+        "Sentient.65": "3",
+        "Sentient.67": "500",
+        "Sentient.68": "0.15",
+        "Sentient.69": "0.3",
+        "Sentient.7": "0.38",
+        "Sentient.70": "0.049999997",
+        "Sentient.71": "4",
+        "Sentient.73": "300",
+        "Sentient.74": "10",
+        "Sentient.75": "5",
+        "Sentient.76": "10",
+        "Sentient.77": "20000",
+        "Sentient.78": "4",
+        "Sentient.79": "20",
+        "Sentient.8": "1.88",
+        "Sentient.80": "40",
+        "Sentient.81": "25",
+        "Sentient.82": "1",
+        "Sentient.83": "2",
+        "Sentient.9": "0.38",
+        "StandardDamageComponent.0": "3500",
+        "StandardDamageComponent.2": "-1",
+        "StandardDamageComponent.3": "3",
+        "WitnessComponent.3": "2",
+        "e851e4f3.0": "1",
+        "e851e4f3.1": "4",
+        "e851e4f3.10": "1.5",
+        "e851e4f3.4": "0.66",
+        "e851e4f3.5": "1.5",
+        "e851e4f3.6": "45",
+        "e851e4f3.7": "1",
+        "e851e4f3.8": "1.5",
+        "e851e4f3.9": "1.5"
+      },
+      "class": "CommonNPC",
+      "flags": [
+        11,
+        0
+      ],
+      "links": [],
+      "stream": "gf2/globals_global"
+    },
+    {
+      "attrs": {
+        "Base.0": "1",
+        "SimNpc.0": "11",
+        "SimNpc.1": "<CommonNPC>",
+        "SimNpc.2": "2",
+        "SimNpc.3": "1",
+        "SimNpc.4": "2",
+        "SimNpc.6": "36aabaa1"
+      },
+      "class": "SimNpc",
+      "flags": [
+        11,
+        1
+      ],
+      "links": [],
+      "stream": "gf2/globals_global"
+    },
+    {
+      "attrs": {
+        "AddPlayerFamilyMember.0": "\"dcrew_join\"",
+        "AddPlayerFamilyMember.1": "<SimNpc>",
+        "AddPlayerFamilyMember.2": "3",
+        "AddPlayerFamilyMember.3": "72",
+        "Base.0": "1"
+      },
+      "class": "AddPlayerFamilyMember",
+      "flags": [
+        3,
+        1
+      ],
+      "links": [],
+      "stream": "gf2/globals_global"
+    },
+    {
+      "attrs": {
+        "Base.0": "1",
+        "NPCRequester.0": "16",
+        "SpecificNpcRequester.0": "\"dcrew_spawn\"",
+        "SpecificNpcRequester.1": "<SimNpc>"
+      },
+      "class": "SpecificNpcRequester",
+      "flags": [
+        3,
+        1
+      ],
+      "links": [],
+      "stream": "gf2/queens"
+    },
+    {
+      "attrs": {
+        "Base.0": "1",
+        "CSystemCommands.1": "at [-508.0, 6.63, -246.0]",
+        "CSystemCommands.2": "1",
+        "CSystemCommands.3": "1",
+        "SpawnPoint.0": "<SpecificNpcRequester>",
+        "SpawnPoint.6": "\"dcrew_spawned\""
+      },
+      "class": "SpawnPoint",
+      "flags": [
+        3,
+        1
+      ],
+      "links": [],
+      "stream": "gf2/queens"
+    },
+    {
+      "attrs": {
+        "Base.0": "1",
+        "TriggerAuto.0": "\"dcrew_spawn\"",
+        "TriggerAuto.1": "10"
+      },
+      "class": "TriggerAuto",
+      "flags": [
+        3,
+        1
+      ],
+      "links": [],
+      "stream": "gf2/queens"
+    }
+  ],
+  "texts": {
+    "46e0e01c": [
+      "gf2/text/856c146c: Sal Dottore",
+      "gf2/text/ad8bf024: Sal Dottore",
+      "gf2/text/d70e6b6c: Sal Dottore",
+      "gf2/text/dd7d7050: Sal Dottore"
+    ],
+    "489d5a11": [
+      "gf2/text/856c146c: Sal patched up half of Queens before he joined the family. A made man of the doctor_toolkit example.",
+      "gf2/text/ad8bf024: Sal patched up half of Queens before he joined the family. A made man of the doctor_toolkit example.",
+      "gf2/text/d70e6b6c: Sal patched up half of Queens before he joined the family. A made man of the doctor_toolkit example.",
+      "gf2/text/dd7d7050: Sal patched up half of Queens before he joined the family. A made man of the doctor_toolkit example."
+    ]
+  }
+}
