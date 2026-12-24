@@ -5,9 +5,9 @@
 //! Executable code of mods (stage 81): the tools show its state and what a
 //! mod would put into the game, and they install mods that carry code, but
 //! no tool answers the question about it. The answer is the player's, given
-//! in the window of the mod manager or with `doctor-toolkit mods native`,
-//! and it is for the files the player was shown: a mod installed here with
-//! other code waits for a new answer, as it does everywhere.
+//! in the window of the mod manager or with `doctor-toolkit mods native`;
+//! a mod whose code differs from what the player agreed to is not installed
+//! through the server at all ([`refuse_changed_code`]).
 
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -319,9 +319,9 @@ fn native_state(mods: &ModManager, id: Option<&str>) -> ToolResult<Value> {
         "name": question.name,
         "version": question.version,
         "author": question.author,
+        // The answer before was about a mod by this author under the same id.
+        "author_before": question.author_before,
         "required": question.required,
-        // The answer before was for other files of this mod.
-        "changed_since_the_answer": question.changed,
         "answer": consent_word(native::consent(mods, id)?),
         "state": code_states(mods).get(id),
         "would_install": question.modules.iter().map(file).collect::<Vec<_>>(),
@@ -455,6 +455,25 @@ fn install_json(r: &InstallReport) -> Value {
     })
 }
 
+/// Refuses to install a mod `id` whose modules (`sha256`) are not the ones
+/// the player agreed to: the answer holds for later versions of a mod, so
+/// an update through the server would run code nobody was shown.
+fn refuse_changed_code<'a>(
+    mods: &ModManager,
+    id: &str,
+    sha256: impl IntoIterator<Item = &'a str>,
+) -> ToolResult<()> {
+    if native::replaces_agreed_code(mods, id, sha256)? {
+        return fail(format!(
+            "mod `{id}` is installed and the player agreed to its executable code; this file \
+             carries other code. The answer of the player holds for later versions of a mod, \
+             so an update with new code is for the player to install: in Open Mod Manager, or \
+             `doctor-toolkit mods install GAME FILE`"
+        ));
+    }
+    Ok(())
+}
+
 /// The state of the code of an installed mod, for the answer of an install.
 fn code_after_install(mods: &ModManager, id: &str) -> Value {
     if mods.get(id).is_none_or(|m| m.manifest.native.is_none()) {
@@ -484,6 +503,14 @@ pub fn mods_manage(kit: &Toolkit, p: ModsManageParams) -> ToolResult<Output> {
                 );
             }
             let planned = super::build::plan_mod(kit, &ws, info)?;
+            if let Some(code) = &planned.info.relations.native {
+                let hashes: Vec<String> = code
+                    .modules
+                    .iter()
+                    .map(|(_, data)| doctor_toolkit::workspace::Blob::of(data).sha256)
+                    .collect();
+                refuse_changed_code(&mods, &planned.info.id, hashes.iter().map(String::as_str))?;
+            }
             let r =
                 mods.install_workspace(&kit.game, &ws, &planned.info, planned.keys.as_deref())?;
             json!({
@@ -548,6 +575,16 @@ pub fn mods_manage(kit: &Toolkit, p: ModsManageParams) -> ToolResult<Output> {
             let mut out = Vec::new();
             for file in &p.files {
                 let done = input_file(file).and_then(|path| {
+                    // Code other than the player agreed to is not for the server to install.
+                    if let Ok(archive) = ModArchive::open(&path)
+                        && let Some(code) = &archive.manifest().native
+                    {
+                        refuse_changed_code(
+                            &mods,
+                            &archive.manifest().id,
+                            code.modules.iter().map(|m| m.payload.sha256.as_str()),
+                        )?;
+                    }
                     Ok(mods.install_file(&kit.game, &path, !p.disabled.unwrap_or(false))?)
                 });
                 let r = match done {

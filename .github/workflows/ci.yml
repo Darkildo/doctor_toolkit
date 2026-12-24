@@ -178,7 +178,7 @@ jobs:
       # Without `-D warnings`: code and tests for Linux alone leave imports and
       # constants without a use here. What clippy takes for an error fails.
       - run: cargo clippy --locked --workspace --exclude doctor-toolkit-py --all-targets
-      - run: cargo test --locked --workspace --exclude doctor-toolkit-py
+      - run: cargo test --locked --workspace --exclude doctor-toolkit-py --no-fail-fast
       - name: Python bindings
         run: |
           python -m pip install "maturin>=1.9.4,<2" pytest

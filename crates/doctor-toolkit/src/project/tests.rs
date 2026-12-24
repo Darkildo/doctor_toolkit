@@ -772,7 +772,7 @@ fn a_document_project_has_its_own_workspace_and_no_sources() {
     assert!(!text.contains("path"), "{text}");
     assert_eq!(
         project.game_path(),
-        Some(std::fs::canonicalize(&game_dir).unwrap())
+        Some(super::paths::real_path(&game_dir))
     );
     let ignored = std::fs::read_to_string(root.join(".gitignore")).unwrap();
     assert!(ignored.contains("/.doctor/local.toml") && ignored.contains("/workspace/staged/"));
@@ -818,7 +818,7 @@ fn a_document_project_has_its_own_workspace_and_no_sources() {
     project.set_game_path(dir.path()).unwrap();
     assert_eq!(
         Project::open(&root).unwrap().game_path(),
-        Some(std::fs::canonicalize(dir.path()).unwrap())
+        Some(super::paths::real_path(dir.path()))
     );
 }
 

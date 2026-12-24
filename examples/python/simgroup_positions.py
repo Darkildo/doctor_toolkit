@@ -27,7 +27,8 @@ def main() -> int:
     wanted = args.cls.lower()
     game = dt.Game(args.game)
     streams = [s for s in game.streams if args.stream is None or args.stream in s]
-    writer = csv.writer(sys.stdout) if args.csv else None
+    # The console and a file opened as text add the \r of Windows themselves.
+    writer = csv.writer(sys.stdout, lineterminator="\n") if args.csv else None
     if writer:
         writer.writerow(["stream", "resource", "name", "guid", "x", "y", "z", "model"])
     found = 0

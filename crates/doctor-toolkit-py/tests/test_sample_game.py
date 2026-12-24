@@ -172,7 +172,7 @@ def test_unparsed_types_and_errors(sample, tmp_path):
     assert issubclass(dt.FormatError, dt.DoctorToolkitError)
     assert issubclass(dt.ModError, dt.DoctorToolkitError)
     assert issubclass(dt.IoError, dt.DoctorToolkitError)
-    with pytest.raises(dt.IoError, match="No such file"):
+    with pytest.raises(dt.IoError, match="doctor-toolkit-game"):
         dt.Game("/nonexistent/doctor-toolkit-game")
     (tmp_path / "empty").mkdir()
     with pytest.raises(dt.InvalidArgumentError, match="not a game directory"):

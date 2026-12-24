@@ -12,11 +12,21 @@ fn fake_game(dir: &Path) {
     fs::write(dir.join("gf2/frontend.toc"), b"toc").unwrap();
 }
 
+/// Writes a program that is started right away. Another process writes it: a
+/// file this one has open for writing is inherited by whatever another test
+/// starts at that moment, and is "text file busy" until that program runs.
 #[cfg(unix)]
 fn script(path: &Path, body: &str) {
-    use std::os::unix::fs::PermissionsExt;
-    fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    let written = std::process::Command::new("sh")
+        .args([
+            "-c",
+            "printf '%s' \"$2\" > \"$1\" && chmod 755 \"$1\"",
+            "sh",
+        ])
+        .arg(path)
+        .arg(format!("#!/bin/sh\n{body}\n"))
+        .status();
+    assert!(written.unwrap().success());
 }
 
 /// Polls without scanning the processes of the machine: only the launched
@@ -122,12 +132,10 @@ fn plans_name_the_launchers() {
         root,
     )
     .unwrap();
-    assert!(
-        heroic
-            .args
-            .iter()
-            .any(|a| a.to_string_lossy() == "heroic://launch?appName=gf%202&runner=sideload")
-    );
+    // On Windows the address goes through `cmd`, which ends at a plain `&`.
+    let and = if cfg!(windows) { "^&" } else { "&" };
+    let address = format!("heroic://launch?appName=gf%202{and}runner=sideload");
+    assert!(heroic.args.iter().any(|a| *a == *address));
     let bottles = plan(
         &LaunchMethod::Bottles {
             bottle: "B".into(),
@@ -319,7 +327,11 @@ fn a_dummy_game_process_is_seen() {
     // A native process named godfather2.exe, and one whose program is a
     // Windows path, as under Wine.
     let native = dir.path().join("godfather2.exe");
-    fs::copy(sleep, &native).unwrap();
+    // Copied by another process: see `script`.
+    let copied = std::process::Command::new("cp")
+        .args([Path::new(sleep), &native])
+        .status();
+    assert!(copied.unwrap().success());
     let mut first = std::process::Command::new(&native)
         .arg("30")
         .spawn()
@@ -330,14 +342,16 @@ fn a_dummy_game_process_is_seen() {
         .spawn()
         .unwrap();
     std::thread::sleep(Duration::from_millis(200));
-    let found = game_processes();
+    // By name: the variable of `game_processes` may hide a real game here.
+    let running = || processes_named(&["godfather2.exe"]);
+    let found = running();
     let _ = first.kill();
     let _ = second.kill();
     let _ = first.wait();
     let _ = second.wait();
     assert!(found.contains(&first.id()), "{found:?}");
     assert!(found.contains(&second.id()), "{found:?}");
-    assert!(!game_processes().contains(&first.id()));
+    assert!(!running().contains(&first.id()));
 }
 
 #[test]

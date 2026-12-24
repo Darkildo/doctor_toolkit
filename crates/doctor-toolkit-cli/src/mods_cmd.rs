@@ -790,16 +790,10 @@ fn ask_about_code(game: &GameInstance, mods: &ModManager, id: &str) -> Result<()
     let Some(question) = native::question(mods, mods.native_host(), id)? else {
         return Ok(());
     };
-    match native::consent(mods, id)? {
-        native::Consent::Unasked => {}
-        native::Consent::Code => {
-            out!("  the executable code of {id} is the one you agreed to before");
-            return Ok(());
-        }
-        native::Consent::DataOnly => {
-            out!("  the executable code of {id} is the one you chose to go without");
-            return Ok(());
-        }
+    // An answer given before holds, also for other code: the report of the
+    // installation has said which of the two it is.
+    if native::consent(mods, id)? != native::Consent::Unasked {
+        return Ok(());
     }
     for line in question.lines() {
         out!("  {line}");
@@ -887,7 +881,7 @@ fn native_command(
             match native::consent(&mods, id)? {
                 native::Consent::Code => "the code is agreed to",
                 native::Consent::DataOnly => "only the data of the mod is used",
-                native::Consent::Unasked => "none for these files yet: --allow or --data-only",
+                native::Consent::Unasked => "none yet: --allow or --data-only",
             }
         );
         return Ok(());
