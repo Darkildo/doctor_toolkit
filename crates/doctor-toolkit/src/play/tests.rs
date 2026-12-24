@@ -122,12 +122,10 @@ fn plans_name_the_launchers() {
         root,
     )
     .unwrap();
-    assert!(
-        heroic
-            .args
-            .iter()
-            .any(|a| a.to_string_lossy() == "heroic://launch?appName=gf%202&runner=sideload")
-    );
+    // On Windows the address goes through `cmd`, which ends at a plain `&`.
+    let and = if cfg!(windows) { "^&" } else { "&" };
+    let address = format!("heroic://launch?appName=gf%202{and}runner=sideload");
+    assert!(heroic.args.iter().any(|a| *a == *address));
     let bottles = plan(
         &LaunchMethod::Bottles {
             bottle: "B".into(),
