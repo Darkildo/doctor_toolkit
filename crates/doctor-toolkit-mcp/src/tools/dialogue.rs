@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use doctor_toolkit::dialogue::create::{self, Script, Start};
-use doctor_toolkit::dialogue::edit::{self, TreeEdit, Voices};
+use doctor_toolkit::dialogue::edit::{self, TreeEdit, VoiceKeys};
 use doctor_toolkit::dialogue::{self, Catalog, DialogueRef, read, run, variables};
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::workspace::Workspace;
@@ -53,9 +53,10 @@ pub struct DialogueEditParams {
     /// the name given with `as`.
     pub changes: Vec<TreeEdit>,
     /// The chatter sets that get new words of `player` and `npc`, as resource
-    /// keys; found from who starts the dialogue when not given.
+    /// keys, one or several of them; when not given the voices of all who
+    /// start the dialogue (`voices` of `dialogue_read`).
     #[serde(default)]
-    pub voices: BTreeMap<create::Who, String>,
+    pub voices: BTreeMap<create::Who, VoiceKeys>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -109,9 +110,15 @@ pub fn dialogue_read(kit: &Toolkit, p: DialogueReadParams) -> ToolResult<Output>
                 .map(|(_, t)| t),
             language,
         };
+        let usages = catalog.usages_of(&d);
         let mut out = json!({
             "dialogue": d.name,
-            "started_by": catalog.usages_of(&d).iter().take(20).map(|u| json!({
+            "voices": {
+                "player": catalog.speaking(game, usages, 1),
+                "npc": catalog.speaking(game, usages, 2),
+            },
+            "unrecorded": catalog.unrecorded(usages, &tree),
+            "started_by": usages.iter().take(20).map(|u| json!({
                 "object": u.object,
                 "class": u.class,
                 "attribute": u.attribute,
@@ -151,15 +158,7 @@ pub fn dialogue_new(kit: &Toolkit, p: DialogueNewParams) -> ToolResult<Output> {
 }
 
 pub fn dialogue_edit(kit: &Toolkit, p: DialogueEditParams) -> ToolResult<Output> {
-    let mut voices = Voices::new();
-    for (who, key) in &p.voices {
-        voices.insert(
-            who.speaker(),
-            key.trim()
-                .parse()
-                .map_err(|e| ToolError(format!("`voices`: {e}")))?,
-        );
-    }
+    let voices = edit::voices_of(&p.voices).map_err(|e| ToolError(format!("`voices`: {e}")))?;
     let mut access = kit.write_workspace(&format!("dialogue_edit: {}", p.dialogue))?;
     let ws = &mut access.ws;
     let since = ws.head();

@@ -288,6 +288,18 @@ pub fn read(bytes: &[u8], base: Option<&Path>) -> Result<Scene> {
             .map(|n| n.mesh().is_none() && n.camera().is_none())
             .collect()
     };
+    for node in &order {
+        let i = node.index();
+        if let (true, Some(name)) = (
+            node.mesh().is_none() && node.camera().is_none() && !skin_ibms.contains_key(&i),
+            node.name(),
+        ) {
+            let at = math::translation_of(&world(i));
+            if at.iter().all(|v| v.is_finite()) {
+                model.points.push((name.to_owned(), at));
+            }
+        }
+    }
     // Joints in hierarchy order, so that parents come first.
     for node in &order {
         if !is_joint[node.index()] {
@@ -394,6 +406,9 @@ pub fn read(bytes: &[u8], base: Option<&Path>) -> Result<Scene> {
             ) {
                 Ok(Some((geometry, mut warnings))) => {
                     model.warnings.append(&mut warnings);
+                    model
+                        .part_nodes
+                        .push(node.name().unwrap_or_default().to_owned());
                     model.parts.push(GltfPart {
                         name,
                         object: object.clone(),

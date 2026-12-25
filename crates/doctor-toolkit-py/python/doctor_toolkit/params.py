@@ -27,6 +27,76 @@ class AllowVariant(_AllowVariantRequired, total=False):
     slot: Union[str, None]
 
 
+# The point of the file's model that becomes the origin of the object.
+# 'file': The origin of the file.
+# 'base': The middle of the bottom.
+# 'center': The middle.
+# 'model': The middle of the bottom goes where the game's model has it.
+Pivot = Literal['file', 'base', 'center', 'model']
+
+
+# The axis of the file that points up; the game's is Y.
+UpAxis = Literal['y', 'z']
+
+
+# See the module documentation. The default changes nothing.
+class Placement(TypedDict, total=False):
+    pivot: "Pivot"
+    # Size of the model against the file: 0.01 for a file in centimetres.
+    scale: float
+    # Turn about the vertical, in degrees, counterclockwise from above.
+    turn: float
+    # The axis of the file that is up.
+    up: "UpAxis"
+
+
+class _CarPlaceRequired(TypedDict):
+    # `[x, y, z]`, Y up: the point of the ground under its middle.
+    position: List[float]
+    # The stream whose SimGroup gets the car: it is there while the stream is loaded
+    # (`gf2/queens` for all of New York, or the zone of the place).
+    stream: str
+
+
+# Where a car stands.
+class CarPlace(_CarPlaceRequired, total=False):
+    # Index of the SimGroup in the stream [default: the first one].
+    group: Union[int, None]
+    # Turn about the vertical axis, degrees: 0 looks along +Z, 90 along +X.
+    heading: float
+
+
+class _CarSpecRequired(TypedDict):
+    # The car of the game it is made after: its name (`sedan50_01`, see `bases`) or the
+    # GUID of its template.
+    base: str
+    # Short name: small Latin letters, digits and `_`. The stream, the database and the
+    # parts are named after it.
+    id: str
+
+
+# A new car.
+class CarSpec(_CarSpecRequired, total=False):
+    # Parts of the base that stay as they are, by their names (`interior`, `wheels` for
+    # all four).
+    keep: List[str]
+    # Mass in kilograms [default: that of the base].
+    mass: Union[float, None]
+    # Axes, scale and origin of the file's model.
+    placement: "Placement"
+    # Cars that stand in the world.
+    places: List["CarPlace"]
+    # Places of bones and points that the file does not give, by name: `BP_seat_FL`,
+    # `JO_door_FL`, `[x, y, z]` in metres of the model.
+    points: Dict[str, List[float]]
+    # Levels or parts of them in whose traffic it drives: `gf2/cuba`,
+    # `gf2/miami/local/amber`.
+    traffic: List[str]
+    # Cells it takes in each list of cars; the game picks a cell at random, so more cells
+    # mean more of these cars [default: 1].
+    traffic_cells: Union[int, None]
+
+
 # A new item of an appearance preset: the materials of `first`, every second one taken
 # from `second`.
 class Mix(TypedDict):
@@ -45,8 +115,7 @@ class Look(TypedDict, total=False):
     # A new item mixed from two items of the preset.
     mix: Union["Mix", None]
     # Slot → variant, clothes and heads of the parts database. The character gets a set of
-    # his own; not for a crew member: the game's menus dress him by the set, and whether
-    # they take a new one was not checked.
+    # his own.
     parts: Dict[str, str]
 
 
@@ -129,6 +198,19 @@ class RoleEnemy(_RoleEnemyRequired, total=False):
     attack: bool
 
 
+class _PortraitRequired(TypedDict):
+    # A picture file (an absolute path): PNG, DDS, TGA, WebP, BMP or JPEG. It is shown 256
+    # by 332: a picture of other proportions is cut.
+    image: str
+
+
+# The picture of a crew member in the family tree and on the crew panel.
+class Portrait(_PortraitRequired, total=False):
+    # Another one for the small square on the crew panel [default: the face cut from
+    # `image`].
+    icon: Union[str, None]
+
+
 class _RoleCrewRequired(TypedDict):
     kind: Literal['crew']
     # Of `demolition`, `arsonist`, `safe_cracker`, `engineer`, `medic`, `bruiser`.
@@ -144,6 +226,8 @@ class RoleCrew(_RoleCrewRequired, total=False):
     join_after: Union[float, None]
     # Weapon licence he comes with: 1 Basic, 2 Advanced, 3 Expert.
     licence: int
+    # Picture of his own for the menus [default: the portrait of the base].
+    portrait: Union["Portrait", None]
     # Rank he gets by the message `<id>_join`: 3 soldier, 4 capo, 5 underboss.
     rank: int
 
@@ -204,6 +288,10 @@ class Speech(TypedDict, total=False):
     audio: Union[str, None]
     # A speech event by name (`F2F_ENJOY_FLIGHT`) or hash.
     event: Union[str, None]
+    # Recordings of voices of their own, when several characters with different voices say
+    # the line: by the chatter set (its key or id) or the name of a character; the other
+    # voices get `audio`.
+    recordings: Dict[str, str]
     # New words: a voice line with this subtitle is made.
     say: Union["Texts", None]
 
@@ -374,10 +462,26 @@ class DialogueEditPrune(TypedDict):
     do: Literal['prune']
 
 
+class _DialogueEditRecordRequired(TypedDict):
+    do: Literal['record']
+    node: "NodeName"
+
+
+# Gives the voices of a line that is there their recordings. The tree stays as it is.
+class DialogueEditRecord(_DialogueEditRecordRequired, total=False):
+    # For every voice that has no recording of the line yet.
+    audio: Union[str, None]
+    # By the chatter set (its key or id) or the name of a character: what the voice said
+    # for the speech event before is replaced.
+    recordings: Dict[str, str]
+    # The subtitle; that of the line as it is when not given.
+    say: Union["Texts", None]
+
+
 # One change of a tree. `on` is the branch a new node is put on: it goes on to where the
 # branch led. Without `on` a node is added that nothing leads to yet and that leads to the
 # end.
-DialogueEdit = Union["DialogueEditLine", "DialogueEditChoice", "DialogueEditOption", "DialogueEditCondition", "DialogueEditSet", "DialogueEditFlag", "DialogueEditLink", "DialogueEditRemove", "DialogueEditRemoveOption", "DialogueEditMoveOption", "DialogueEditPrune"]
+DialogueEdit = Union["DialogueEditLine", "DialogueEditChoice", "DialogueEditOption", "DialogueEditCondition", "DialogueEditSet", "DialogueEditFlag", "DialogueEditLink", "DialogueEditRemove", "DialogueEditRemoveOption", "DialogueEditMoveOption", "DialogueEditPrune", "DialogueEditRecord"]
 
 
 class _VariableValueRequired(TypedDict):
@@ -405,6 +509,8 @@ class ScriptNode(TypedDict, total=False):
     next: Union[str, None]
     # Up to four answers: left, right, bottom, top.
     options: List["OptionText"]
+    # Recordings of voices of their own, as `Speech::recordings`.
+    recordings: Dict[str, str]
     # 1, 2 or 3: after this step the character sends the message its settings name for the
     # result (1 is the success).
     result: Union[int, None]
@@ -444,11 +550,15 @@ class DialogueStart(TypedDict, total=False):
     started: Union[str, None]
 
 
+# The keys of one chatter set or of several, as they are written.
+VoiceKeys = Union[str, List[str]]
+
+
 # Chatter sets (`gf2/globals_global:chv:18c7062e`) new words of `player` and `npc` are
 # recorded into, when they are not found from who starts the dialogue.
 class DialogueScriptVoices(TypedDict, total=False):
-    npc: str
-    player: str
+    npc: "VoiceKeys"
+    player: "VoiceKeys"
 
 
 class _DialogueScriptRequired(TypedDict):
@@ -693,29 +803,6 @@ class NewPart(_NewPartRequired, total=False):
     variant: Union[str, None]
 
 
-# The point of the file's model that becomes the origin of the object.
-# 'file': The origin of the file.
-# 'base': The middle of the bottom.
-# 'center': The middle.
-# 'model': The middle of the bottom goes where the game's model has it.
-Pivot = Literal['file', 'base', 'center', 'model']
-
-
-# The axis of the file that points up; the game's is Y.
-UpAxis = Literal['y', 'z']
-
-
-# See the module documentation. The default changes nothing.
-class Placement(TypedDict, total=False):
-    pivot: "Pivot"
-    # Size of the model against the file: 0.01 for a file in centimetres.
-    scale: float
-    # Turn about the vertical, in degrees, counterclockwise from above.
-    turn: float
-    # The axis of the file that is up.
-    up: "UpAxis"
-
-
 # New settings of a venue; `None` keeps what is there.
 class VenueEconomy(TypedDict, total=False):
     # Guards the venue gets at the start and when it changes hands.
@@ -736,6 +823,7 @@ class VenueEconomy(TypedDict, total=False):
 
 __all__ = [
     "AllowVariant",
+    "CarSpec",
     "CharacterSpec",
     "DialogueEdit",
     "DialogueScript",

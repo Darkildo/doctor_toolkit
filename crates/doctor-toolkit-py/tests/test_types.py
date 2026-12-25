@@ -34,6 +34,8 @@ def stub_parameters(function):
         (arg.arg, KINDS["kwonlyargs"], default)
         for arg, default in zip(a.kwonlyargs, a.kw_defaults)
     ]
+    if a.kwarg:
+        rows.append((a.kwarg.arg, inspect.Parameter.VAR_KEYWORD, None))
     return rows
 
 

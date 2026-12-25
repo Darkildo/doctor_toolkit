@@ -100,6 +100,19 @@ undo` отменяет, `script-remove` убирает. Граф сохраня�
 пространством (`_doctor_toolkit/workspace/scripts/hello.json`) и попадает в
 мод вместе с правками.
 
+## Скрипт без узлов
+
+То же самое текстом на Lua: мастер [15.14](15-wizards.md) или
+
+```sh
+$T lua-script "$GAME" gf2/globals_global mine mine.lua --start-message audio_init_delay
+$T lua-check mine.lua --game "$GAME"
+$T script-run mine.lua send:doctor_ping wait:2
+```
+
+Без файла `lua-script` начинает скрипт с заготовки. Повторная команда с тем же
+именем меняет текст.
+
 ## Что учесть
 
 - Ошибки скриптов игра не показывает. С живой связью (§11.7) они видны в

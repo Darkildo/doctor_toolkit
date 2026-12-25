@@ -36,15 +36,17 @@ pub mod variables;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use rayon::prelude::*;
 use serde::Serialize;
 
-use crate::container::big::{BigArchive, normalize_name};
+use crate::container::big::{BigArchive, BigEntry, find_archives, normalize_name};
 use crate::game::{GameInstance, IndexEntry, ResourceIndex, StreamFile};
 use crate::hash::{sdbm, string_id};
+use crate::resource::audio::Sample;
 use crate::resource::chv::{ChatterLine, ChatterSet, TYPE_CHV};
 use crate::resource::dlg::{
     self, CHOICE_SLOTS, Dialogue, KIND_CHOICE, KIND_LINE, LINE_ANIM_LISTENER, LINE_ANIM_SPEAKER,
@@ -102,6 +104,127 @@ pub struct SpeechLine {
     /// Archive entries of the file, the first voice first
     /// (`audiostreams\b3_xxx_0\d_mob3_xxx_0001806.exa.snu`, then `\es\`).
     pub entries: Vec<String>,
+    /// The recording is the silence of a new line ([`edit::silence`]).
+    pub silent: bool,
+}
+
+/// A voice that says the lines of a dialogue: a chatter set, and whose.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Speaking {
+    /// Id of the chatter set.
+    #[serde(serialize_with = "hex_id")]
+    pub id: u32,
+    /// Its place in the game.
+    #[serde(serialize_with = "as_text")]
+    pub voice: ResourceKey,
+    /// Who speaks with it, each once.
+    pub who: Vec<String>,
+}
+
+impl Speaking {
+    /// Whether `name` means this voice: its key, its id (8 hex digits) or one
+    /// who speaks with it.
+    pub fn is_named(&self, name: &str) -> bool {
+        let name = name.trim();
+        name.eq_ignore_ascii_case(&self.voice.to_string())
+            || name.eq_ignore_ascii_case(&format!("{:08x}", self.id))
+            || self.who.iter().any(|w| w.eq_ignore_ascii_case(name))
+    }
+
+    /// For people: who speaks, and the id of the chatter set.
+    pub fn title(&self) -> String {
+        voice_title(self.id, &self.who)
+    }
+}
+
+fn voice_title(id: u32, who: &[String]) -> String {
+    let more = if who.len() > 2 { ", …" } else { "" };
+    match who.is_empty() {
+        true => format!("{id:08x}"),
+        false => format!("{}{more} ({id:08x})", who[..who.len().min(2)].join(", ")),
+    }
+}
+
+/// Voices named in a message, no more than a line of them.
+fn voice_list<'a>(voices: impl IntoIterator<Item = &'a (u32, Vec<String>)>) -> String {
+    let all: Vec<String> = voices
+        .into_iter()
+        .map(|(id, who)| voice_title(*id, who))
+        .collect();
+    let shown = all.len().min(12);
+    let more = match all.len() - shown {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    format!("{}{more}", all[..shown].join(", "))
+}
+
+fn hex_id<S: serde::Serializer>(id: &u32, s: S) -> std::result::Result<S::Ok, S::Error> {
+    s.collect_str(&format_args!("{id:08x}"))
+}
+
+fn as_text<S: serde::Serializer>(
+    v: &impl std::fmt::Display,
+    s: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    s.collect_str(v)
+}
+
+/// What a voice has for a line of a dialogue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Recording {
+    Recorded,
+    /// The silence a new line gets until it is recorded.
+    Silence,
+    /// Its line names a file the archives do not have.
+    NoFile,
+    /// It does not have the speech event.
+    NoLine,
+}
+
+impl Recording {
+    /// For people, after the name of a voice.
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Recorded => "recorded",
+            Self::Silence => "silent until it is recorded",
+            Self::NoFile => "its recording is not in the archives",
+            Self::NoLine => "does not have this line",
+        }
+    }
+}
+
+/// A voice and what it has for one line.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct VoiceState {
+    /// Id of the chatter set.
+    #[serde(serialize_with = "hex_id")]
+    pub voice: u32,
+    /// Who speaks with it, each once.
+    pub who: Vec<String>,
+    pub recording: Recording,
+}
+
+impl VoiceState {
+    pub fn title(&self) -> String {
+        voice_title(self.voice, &self.who)
+    }
+}
+
+/// A line of a dialogue and everyone who says it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LineVoices {
+    pub node: usize,
+    pub event: String,
+    /// 1 the player, 2 the NPC.
+    pub speaker: u32,
+    pub voices: Vec<VoiceState>,
+}
+
+/// The id a character names his chatter set by.
+fn chatter_id(ids: &[u32; 4]) -> u32 {
+    ids[3]
 }
 
 /// A SimGroup attribute that names a dialogue.
@@ -135,7 +258,12 @@ pub struct Usage {
 #[derive(Debug, Clone, Serialize)]
 pub struct Character {
     pub guid: Guid,
+    /// The name of his looks (`corleonerecruit_0003_v1`): several people may
+    /// share it.
     pub name: String,
+    /// His own name (`NPC_CRW_0006`), as `npc list` has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub designer_name: Option<String>,
     pub stream: usize,
     pub resource: usize,
     pub object: usize,
@@ -183,33 +311,86 @@ pub struct Catalog {
     stamp: u64,
 }
 
-/// The archives of the game.
+/// The archives of the game folder: the game's own ones, and the archive
+/// `apply` wrote for a mod, which the game opens before them.
 struct Archives {
     list: Vec<BigArchive>,
-    /// Normalised entry name → (archive, entry).
+    /// Normalised entry name → (archive, entry) in the game's own archives.
     entries: HashMap<String, (usize, usize)>,
+    /// The same of the archive of an applied mod.
+    written: HashMap<String, (usize, usize)>,
     /// Entries by file name.
     by_file: HashMap<String, Vec<String>>,
+    /// The files as they were read ([`archive_files`]).
+    files: Vec<ArchiveFile>,
+}
+
+/// An archive file, its size and when it was written: another set of them
+/// means that a mod was applied or taken away.
+type ArchiveFile = (PathBuf, u64, Option<SystemTime>);
+
+fn archive_files(root: &Path) -> Vec<ArchiveFile> {
+    find_archives(root)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| {
+            let meta = std::fs::metadata(&p).ok();
+            let size = meta.as_ref().map_or(0, |m| m.len());
+            (p, size, meta.and_then(|m| m.modified().ok()))
+        })
+        .collect()
 }
 
 impl Archives {
     fn open(game: &GameInstance) -> Result<Self> {
+        let files = archive_files(game.root());
         let mut out = Self {
             list: Vec::new(),
             entries: HashMap::new(),
+            written: HashMap::new(),
             by_file: HashMap::new(),
+            files,
         };
-        for path in files::original_archives(game.root())? {
+        let own = files::original_archives(game.root())?;
+        let mods = find_archives(game.root())?
+            .into_iter()
+            .filter(|p| !own.contains(p));
+        for (path, of_game) in own
+            .iter()
+            .map(|p| (p.clone(), true))
+            .chain(mods.map(|p| (p, false)))
+        {
             let archive = BigArchive::open(&path)?;
             let a = out.list.len();
             for (e, entry) in archive.entries.iter().enumerate() {
                 let name = normalize_name(&entry.name);
-                out.entries.entry(name.clone()).or_insert((a, e));
+                let map = if of_game {
+                    &mut out.entries
+                } else {
+                    &mut out.written
+                };
+                map.entry(name.clone()).or_insert((a, e));
                 out.by_file.entry(base(&name)).or_default().push(name);
             }
             out.list.push(archive);
         }
         Ok(out)
+    }
+
+    /// Where the game folder has `entry`. The changes of a workspace are over
+    /// the game's own files, as everywhere (`Workspace::current_file`);
+    /// without one the applied mod counts first, as in the game.
+    fn find(&self, entry: &str, ws: Option<&Workspace>) -> Result<(&BigArchive, &BigEntry)> {
+        let name = normalize_name(entry);
+        let (first, second) = match ws {
+            Some(_) => (&self.entries, &self.written),
+            None => (&self.written, &self.entries),
+        };
+        let &(a, e) = first
+            .get(&name)
+            .or_else(|| second.get(&name))
+            .ok_or_else(|| Error::InvalidArgument(format!("no archive entry {entry}")))?;
+        Ok((&self.list[a], &self.list[a].entries[e]))
     }
 }
 
@@ -219,11 +400,14 @@ fn base(entry: &str) -> String {
 }
 
 /// What of a workspace the catalog reads: a number that changes with it.
-fn stamp(game: &GameInstance, ws: Option<&Workspace>) -> u64 {
+fn stamp(game: &GameInstance, ws: Option<&Workspace>, archives: &Archives) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut h = DefaultHasher::new();
     game.root().hash(&mut h);
     game.streams().len().hash(&mut h);
+    archive_files(game.root()).hash(&mut h);
+    // What counts first in an applied mod's archive: see `Archives::find`.
+    (ws.is_some() && !archives.written.is_empty()).hash(&mut h);
     if let Some(ws) = ws {
         for c in ws.changes().filter(|c| WANTED.contains(&c.key.type_id)) {
             c.key.to_string().hash(&mut h);
@@ -300,8 +484,11 @@ fn scan_stream(game: &GameInstance, ws: Option<&Workspace>, s: usize) -> Result<
                 name: name.clone(),
             }),
             TYPE_CHV => {
-                out.chatter
-                    .push(((s, r), res.header.ids[3], ChatterSet::parse(&data)?));
+                out.chatter.push((
+                    (s, r),
+                    chatter_id(&res.header.ids),
+                    ChatterSet::parse(&data)?,
+                ));
             }
             TYPE_GET => {
                 let table = SpeechEventTable::parse(&data)?;
@@ -388,6 +575,10 @@ fn usages_of(data: &[u8], stream: usize, resource: usize, out: &mut Scan) -> Res
                 out.characters.push(Character {
                     guid: object.guid,
                     name: display_name(&group, object),
+                    designer_name: match group.attr(object, crate::npc::class::NPC, 2) {
+                        Some(Value::String(name)) if !name.is_empty() => Some(name.clone()),
+                        _ => None,
+                    },
                     stream,
                     resource,
                     object: index,
@@ -466,7 +657,7 @@ impl Catalog {
 
     /// Whether the workspace changed anything the catalog reads.
     pub fn is_current(&self, game: &GameInstance, ws: Option<&Workspace>) -> bool {
-        self.stamp == stamp(game, ws)
+        self.stamp == stamp(game, ws, &self.archives)
     }
 
     /// The catalog of the same game with the workspace as it is now: only
@@ -481,6 +672,9 @@ impl Catalog {
         old: Option<&Self>,
         progress: &(dyn Fn(usize, usize) + Sync),
     ) -> Result<Self> {
+        // Other archives: a mod was applied or taken away, and with it the
+        // streams of the game are others as well.
+        let old = old.filter(|o| o.archives.files == archive_files(game.root()));
         let total = game.streams().len();
         let changed: HashSet<String> = ws
             .iter()
@@ -566,6 +760,7 @@ impl Catalog {
                         line: line.clone(),
                         file,
                         entries,
+                        silent: false,
                     });
                 }
             }
@@ -592,10 +787,35 @@ impl Catalog {
             scans,
             changed,
             files: added.into_values().flatten().collect(),
-            stamp: stamp(game, ws),
+            stamp: stamp(game, ws, &archives),
         };
         catalog.subtitles = catalog.read_dialogue_subtitles(game, ws, old);
+        catalog.find_silence(game, ws);
         Ok(catalog)
+    }
+
+    /// Marks the lines that are silent until they are recorded. Only files
+    /// with a name [`edit`] gives are listened to: the game has no such line.
+    fn find_silence(&mut self, game: &GameInstance, ws: Option<&Workspace>) {
+        let mut files: HashMap<String, bool> = HashMap::new();
+        for line in self.speech.values().flatten() {
+            let made = |f: &String| f.starts_with(&format!("d_{}", edit::NAME_PREFIX));
+            if line.file.as_ref().is_some_and(made) {
+                files.extend(line.entries.first().map(|e| (e.clone(), false)));
+            }
+        }
+        for (entry, silent) in &mut files {
+            *silent = self
+                .read_entry(game, ws, entry)
+                .and_then(|data| Sample::parse_snu(&data)?.decode())
+                .is_ok_and(|pcm| pcm.iter().all(|&s| s == 0));
+        }
+        for line in self.speech.values_mut().flatten() {
+            line.silent = line
+                .entries
+                .first()
+                .is_some_and(|e| files.get(e) == Some(&true));
+        }
     }
 
     /// English subtitles of every speech file the dialogues of the game play.
@@ -624,6 +844,7 @@ impl Catalog {
                 // Read before, and not changed by a workspace then or now.
                 if let Some(text) = old.and_then(|o| o.subtitles.get(entry))
                     && self.archives.entries.contains_key(entry)
+                    && !self.archives.written.contains_key(entry)
                     && ws.is_none_or(|ws| ws.file_change(&FileKey::archive_entry(entry)).is_none())
                     && !old.is_some_and(|o| o.files.contains(entry))
                 {
@@ -637,14 +858,8 @@ impl Catalog {
     }
 
     /// The beginning of an archive entry of the game, enough for its metadata.
-    fn read_head(&self, entry: &str) -> Result<Vec<u8>> {
-        let &(a, e) = self
-            .archives
-            .entries
-            .get(&normalize_name(entry))
-            .ok_or_else(|| Error::InvalidArgument(format!("no archive entry {entry}")))?;
-        let archive = &self.archives.list[a];
-        let item = &archive.entries[e];
+    fn read_head(&self, entry: &str, ws: Option<&Workspace>) -> Result<Vec<u8>> {
+        let (archive, item) = self.archives.find(entry, ws)?;
         let mut file =
             std::fs::File::open(&archive.path).map_err(|x| Error::io(&archive.path, x))?;
         let read = |file: &mut std::fs::File, len: u64| -> Result<Vec<u8>> {
@@ -680,13 +895,8 @@ impl Catalog {
         {
             return ws.current_file(game, &key);
         }
-        let &(a, e) = self
-            .archives
-            .entries
-            .get(key.name())
-            .ok_or_else(|| Error::InvalidArgument(format!("no archive entry {entry}")))?;
-        let archive = &self.archives.list[a];
-        archive.read(&archive.entries[e])
+        let (archive, item) = self.archives.find(entry, ws)?;
+        archive.read(item)
     }
 
     /// The subtitle table of a speech file as the workspace has it.
@@ -699,7 +909,7 @@ impl Catalog {
         let key = FileKey::archive_entry(entry);
         let data = match ws.filter(|ws| ws.file_change(&key).is_some()) {
             Some(ws) => ws.current_file(game, &key)?,
-            None => self.read_head(entry)?,
+            None => self.read_head(entry, ws)?,
         };
         speech::subtitles(&data)
     }
@@ -785,12 +995,132 @@ impl Catalog {
         ))
     }
 
+    /// The voices that say the lines of `speaker` (1 the player, 2 the NPC)
+    /// in a dialogue `usages` start: of every character the chatter set the
+    /// game asks first.
+    pub fn speaking(&self, game: &GameInstance, usages: &[Usage], speaker: u32) -> Vec<Speaking> {
+        self.keyed(game, self.speakers(usages, speaker, &|_| false))
+    }
+
+    /// The chatter sets [`Self::speaking`] is about, and whose they are; one
+    /// that `prefer` wants goes before the first one of the character.
+    fn speakers(
+        &self,
+        usages: &[Usage],
+        speaker: u32,
+        prefer: &dyn Fn(u32) -> bool,
+    ) -> Vec<(u32, Vec<String>)> {
+        if speaker == 1 {
+            let known = self.voices.contains_key(&PLAYER_VOICE);
+            return Vec::from_iter(known.then(|| (PLAYER_VOICE, Vec::new())));
+        }
+        let mut found: Vec<(u32, Vec<String>)> = Vec::new();
+        for u in usages {
+            let ids: Vec<u32> = self
+                .voices_of(u)
+                .into_iter()
+                .filter(|id| self.voices.contains_key(id))
+                .collect();
+            let Some(&id) = ids.iter().find(|id| prefer(**id)).or(ids.first()) else {
+                continue;
+            };
+            let who = self
+                .character_of(u)
+                .map_or(&u.object, |c| c.designer_name.as_ref().unwrap_or(&c.name))
+                .clone();
+            match found.iter_mut().find(|(known, _)| *known == id) {
+                Some((_, list)) if !list.contains(&who) => list.push(who),
+                Some(_) => {}
+                None => found.push((id, vec![who])),
+            }
+        }
+        found
+    }
+
+    fn keyed(&self, game: &GameInstance, found: Vec<(u32, Vec<String>)>) -> Vec<Speaking> {
+        found
+            .into_iter()
+            .filter_map(|(id, who)| {
+                let voice = self.voice_key(game, id)?;
+                Some(Speaking { id, voice, who })
+            })
+            .collect()
+    }
+
+    /// What the voice with the chatter set `id` has for a speech event.
+    pub fn recording(&self, id: u32, event: u32) -> Recording {
+        let places = self.voices.get(&id).map_or(&[][..], |v| &v.places);
+        let mut found = Recording::NoLine;
+        for line in self.lines(event) {
+            if !places.contains(&line.chv) {
+                continue;
+            }
+            match (line.entries.is_empty(), line.silent) {
+                (false, false) => return Recording::Recorded,
+                (false, true) => found = Recording::Silence,
+                (true, _) if found == Recording::NoLine => found = Recording::NoFile,
+                _ => {}
+            }
+        }
+        found
+    }
+
+    /// The chatter set each character says `event` from, else his first.
+    fn with_event(&self, usages: &[Usage], speaker: u32, event: u32) -> Vec<(u32, Vec<String>)> {
+        self.speakers(usages, speaker, &|id| {
+            self.recording(id, event) != Recording::NoLine
+        })
+    }
+
+    /// The voices of `speaker` and what each has for a speech event: the
+    /// game takes it from any chatter set of the character.
+    pub fn recordings(&self, usages: &[Usage], speaker: u32, event: u32) -> Vec<VoiceState> {
+        self.with_event(usages, speaker, event)
+            .into_iter()
+            .map(|(id, who)| VoiceState {
+                recording: self.recording(id, event),
+                voice: id,
+                who,
+            })
+            .collect()
+    }
+
+    /// The lines of a dialogue some voice has no recording of, and which
+    /// voices those are.
+    pub fn unrecorded(&self, usages: &[Usage], tree: &Dialogue) -> Vec<LineVoices> {
+        self.line_voices(usages, tree)
+            .into_iter()
+            .filter_map(|mut line| {
+                line.voices.retain(|v| v.recording != Recording::Recorded);
+                (!line.voices.is_empty()).then_some(line)
+            })
+            .collect()
+    }
+
+    /// The lines of a dialogue and what every voice has for each.
+    pub fn line_voices(&self, usages: &[Usage], tree: &Dialogue) -> Vec<LineVoices> {
+        tree.nodes
+            .iter()
+            .enumerate()
+            .filter(|(_, n)| n.kind == KIND_LINE)
+            .filter_map(|(node, n)| {
+                let (speaker, event) = (n.word(LINE_SPEAKER)?, n.word(LINE_EVENT)?);
+                Some(LineVoices {
+                    node,
+                    event: self.event_name(event),
+                    speaker,
+                    voices: self.recordings(usages, speaker, event),
+                })
+            })
+            .collect()
+    }
+
     /// What `speaker` of a dialogue `usages` start says for an event: an
     /// event no chatter set has, one without a record, a line without a file.
     /// Whether the speaker has the event is not certain: missions give
     /// characters sets of their own (322 lines of the game have their event only in such a set).
     pub fn sound(&self, usages: &[Usage], speaker: u32, event: u32) -> check::Sound {
-        use check::Sound::{Heard, Silent, Unsure};
+        use check::Sound::{Heard, Placeholder, Silent, Unsure};
         let name = self.event_name(event);
         let lines = self.lines(event);
         if lines.is_empty() {
@@ -820,31 +1150,43 @@ impl Catalog {
                      where a mission gives him another set"
                 ));
             }
-            return Heard;
+            return match self.recording(PLAYER_VOICE, event) {
+                Recording::Silence => Placeholder(format!(
+                    "the speech event {name} is silent until it is recorded"
+                )),
+                _ => Heard,
+            };
         }
-        let mut silent: Vec<&str> = usages
-            .iter()
-            .filter(|u| {
-                let voices = self.voices_of(u);
-                !voices.is_empty() && !voices.iter().any(has)
-            })
-            .map(|u| u.object.as_str())
-            .collect();
-        silent.dedup();
-        if silent.is_empty() {
-            return Heard;
+        let voices = self.with_event(usages, speaker, event);
+        let that = |wanted: Recording| -> Vec<&(u32, Vec<String>)> {
+            voices
+                .iter()
+                .filter(|(id, _)| self.recording(*id, event) == wanted)
+                .collect()
+        };
+        let without = that(Recording::NoLine);
+        if !without.is_empty() {
+            return Unsure(format!(
+                "no chatter set of {} has the speech event {name}: it is said only where the \
+                 game gives another set",
+                voice_list(without)
+            ));
         }
-        let shown = silent
-            .iter()
-            .take(3)
-            .copied()
-            .collect::<Vec<_>>()
-            .join(", ");
-        let more = if silent.len() > 3 { ", …" } else { "" };
-        Unsure(format!(
-            "no chatter set of {shown}{more} has the speech event {name}: it is said only where \
-             the game gives another set"
-        ))
+        let no_file = that(Recording::NoFile);
+        if !no_file.is_empty() {
+            return Silent(format!(
+                "the speech event {name} has no recording in the archives for {}",
+                voice_list(no_file)
+            ));
+        }
+        let silence = that(Recording::Silence);
+        if !silence.is_empty() {
+            return Placeholder(format!(
+                "the speech event {name} is silent until it is recorded for {}",
+                voice_list(silence)
+            ));
+        }
+        Heard
     }
 
     /// Checks a dialogue with the texts and recordings of the game.

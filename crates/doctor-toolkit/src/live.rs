@@ -13,6 +13,8 @@
 //!   workspace as SimGroup records (stage 47);
 //! - [`profile`]: the profile of the game measured by the module (stage
 //!   58) as text and JSON;
+//! - [`show`]: the changes of a workspace put into the running game
+//!   without a restart of the level (protocol 10);
 //! - [`names`]: names, classes and streams of SimGroup objects by GUID and
 //!   names of messages by hash, from the SimGroups of the game and its
 //!   workspace (stage 49: the journal and every object).
@@ -42,6 +44,7 @@ pub mod fake;
 pub mod loader;
 pub mod names;
 pub mod profile;
+pub mod show;
 pub mod view;
 
 /// The live link in the options of Play (`settings.toml`, `play.live`).
@@ -502,6 +505,49 @@ impl Client {
     pub fn loaded_resource(&mut self, ids: [u32; 4]) -> LinkResult<Option<proto::Loaded>> {
         match self.request(&Request::Resource { ids })? {
             Response::Resource(l) => Ok(l),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// Whether the module can show edited resources in the running game
+    /// (protocol 10, [`show`]).
+    pub fn has_show(&self) -> bool {
+        self.version >= show::SINCE
+    }
+
+    /// Puts an edited resource in place of the loaded one. Answers when the
+    /// game has it: a slow frame may take its time.
+    pub fn show(&mut self, item: proto::show::ShowItem) -> LinkResult<Done> {
+        let before = self.stream.read_timeout().ok().flatten();
+        self.set_timeout(Duration::from_secs(30));
+        let answer = self.request(&Request::Show(item));
+        let _ = self.stream.set_read_timeout(before);
+        match answer? {
+            Response::Done(d) => Ok(d),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// The edits of [`Self::show`] that stand in the game.
+    pub fn shown(&mut self) -> LinkResult<proto::show::Shown> {
+        match self.request(&Request::Shown)? {
+            Response::Shown(s) => Ok(s),
+            other => Err(unexpected(other)),
+        }
+    }
+
+    /// Which of `versions` (length of the image, digest) of the SimGroup of
+    /// `stream` the game has loaded; `None`: the stream has none in the game.
+    pub fn group(
+        &mut self,
+        stream: &str,
+        versions: Vec<(u32, u64)>,
+    ) -> LinkResult<Option<proto::show::GroupState>> {
+        match self.request(&Request::Group {
+            stream: stream.to_owned(),
+            versions,
+        })? {
+            Response::Group(g) => Ok(g),
             other => Err(unexpected(other)),
         }
     }

@@ -722,8 +722,9 @@ pub fn play(args: &PlayArgs) -> Result<()> {
         let log = std::fs::read_to_string(game.root().join(doctor_toolkit::live::LAST_LOG))
             .unwrap_or_default();
         out!(
-            "removed the staged files; the game opened {} of the {total} redirected file(s), its folder was not written",
-            doctor_toolkit::live::redirected_in_log(&log)
+            "removed the staged files; the game opened {} of the {total} redirected file(s), {}",
+            doctor_toolkit::live::redirected_in_log(&log),
+            overlay::folder_line(&game)
         );
         if patched > 0 {
             let (composed, failed) = doctor_toolkit::live::composed_in_log(&log);

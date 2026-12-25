@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result, bail};
 use clap::Args;
 
-use doctor_toolkit::dialogue::{self, Catalog, Report, read};
+use doctor_toolkit::dialogue::{self, Catalog, DialogueRef, Recording, Report, read};
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::resource::dlg::Dialogue;
 use doctor_toolkit::resource::lh2::StringTable;
@@ -123,6 +123,10 @@ pub struct ShowArgs {
     /// where they lead
     #[arg(long, conflicts_with = "json")]
     read: bool,
+    /// Print who says each line and which of the voices have no recording
+    /// of it
+    #[arg(long, conflicts_with = "read")]
+    voices: bool,
     /// Language of option texts (and of the lines with `--read`)
     #[arg(long, default_value = "en")]
     lang: String,
@@ -153,6 +157,9 @@ pub fn show(args: ShowArgs) -> Result<()> {
             read::text(&read::read(&texts, &d, &parsed)).trim_end()
         );
         return Ok(());
+    }
+    if args.voices {
+        return voices(&catalog, &d, &parsed, args.json);
     }
     let report = Report::of(&catalog, &d, &parsed, strings.as_ref());
     if args.json {
@@ -203,6 +210,31 @@ pub fn show(args: ShowArgs) -> Result<()> {
             );
         }
     }
+    Ok(())
+}
+
+fn voices(catalog: &Catalog, d: &DialogueRef, tree: &Dialogue, json: bool) -> Result<()> {
+    let lines = catalog.line_voices(catalog.usages_of(d), tree);
+    if json {
+        out!("{}", serde_json::to_string_pretty(&lines)?);
+        return Ok(());
+    }
+    let mut left = 0;
+    for line in &lines {
+        out!("#{:<3} {}", line.node, line.event);
+        if line.voices.is_empty() {
+            out!("       it is not known who says it");
+        }
+        for v in &line.voices {
+            let who = match line.speaker {
+                1 => format!("the player ({:08x})", v.voice),
+                _ => v.title(),
+            };
+            out!("       {who}: {}", v.recording.title());
+            left += usize::from(v.recording != Recording::Recorded);
+        }
+    }
+    out!("{} line(s), {left} without a recording", lines.len());
     Ok(())
 }
 

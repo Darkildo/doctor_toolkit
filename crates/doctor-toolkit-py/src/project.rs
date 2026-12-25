@@ -154,9 +154,11 @@ impl Project {
                 .collect();
             additions.resources.retain(|k| chosen.contains(&k.stream));
             additions.streams.clear();
+            additions.removed.retain(|k| chosen.contains(&k.stream));
         }
         if !types.is_empty() {
             additions.resources.retain(|k| types.contains(&k.type_id));
+            additions.removed.retain(|k| types.contains(&k.type_id));
         }
         if selection.is_empty() && additions.is_empty() {
             return Err(invalid("nothing to put into the project"));
@@ -172,6 +174,7 @@ impl Project {
                 models: model_format.to_owned(),
                 shared,
                 deltas: true,
+                script_texts: false,
             },
         };
         let idx = index.as_ref().map(|i| i.game_index());
@@ -245,7 +248,7 @@ impl Project {
 
     /// The state of each entry against the last build and the workspace:
     /// dicts `id`, `state` (`unchanged`, `built`, `modified`, `out of
-    /// sync`, `conflict`, `missing`, `view changed`, `removed`), `kind`,
+    /// sync`, `conflict`, `missing`, `view changed`, `removed`, `not built`), `kind`,
     /// `type`, `name`, `patch`.
     fn status<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyDict>> {
         let ws = self.workspace(py)?;
@@ -284,6 +287,15 @@ impl Project {
                 .removed_streams
                 .iter()
                 .map(|(_, s)| s.clone())
+                .collect::<Vec<_>>(),
+        )?;
+        // Resources of the game taken out of their streams (key, state).
+        dict.set_item(
+            "removals",
+            status
+                .removals
+                .iter()
+                .map(|r| (r.key.to_string(), r.state.label()))
                 .collect::<Vec<_>>(),
         )?;
         dict.set_item("warnings", &status.warnings)?;

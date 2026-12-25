@@ -412,6 +412,11 @@ pub fn project_new(kit: &Toolkit, p: ProjectNewParams) -> ToolResult<Output> {
     })))
 }
 
+/// The removals of resources of the game a pull wrote into the manifests.
+fn removals(list: &[doctor_toolkit::project::RemovalStatus]) -> Vec<String> {
+    list.iter().map(|r| r.pulled_text()).collect()
+}
+
 pub fn project_pull(kit: &Toolkit, p: ProjectPullParams) -> ToolResult<Output> {
     let Some(dir) = &kit.project_dir else {
         return fail("the server was started without --project; there is no project to pull into");
@@ -429,6 +434,7 @@ pub fn project_pull(kit: &Toolkit, p: ProjectPullParams) -> ToolResult<Output> {
             "added": report.added,
             "pulled": report.pulled,
             "removed": report.removed,
+            "removals": removals(&report.removals),
             "streams": report.streams,
             "files": report.files,
             "bytes": report.bytes,
@@ -443,11 +449,13 @@ pub fn project_pull(kit: &Toolkit, p: ProjectPullParams) -> ToolResult<Output> {
             take_workspace: p.take_workspace.unwrap_or(false),
         },
     )?;
-    let nothing = report.pulled.is_empty() && report.removed.is_empty();
+    let nothing =
+        report.pulled.is_empty() && report.removed.is_empty() && report.removals.is_empty();
     Ok(Output::Json(json!({
         "project": dir,
         "pulled": report.pulled,
         "removed": report.removed,
+        "removals": removals(&report.removals),
         "conflicts": report.conflicts,
         "errors": report.errors,
         "notes": report.notes,

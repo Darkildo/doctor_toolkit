@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use doctor_toolkit::level::{Level, LodRange, RowMatrix, compose};
 
-use super::loader;
+use super::loader::Part;
 use crate::render::math::{self, Aabb, Mat4, Vec3};
 use crate::render::{Instance, MaterialData, MeshData, MeshKey, Scene, Vertex};
 
@@ -198,7 +198,7 @@ pub fn scene_lights(lights: &[WorldLight], night: f32) -> Vec<crate::render::Poi
 /// Every drawable item of the level; meshes not found are left out.
 pub fn build_items(
     level: &Level,
-    versions: &loader::Versions,
+    key: impl Fn(Part) -> MeshKey,
 ) -> (Vec<Item>, HashMap<ObjRef, Vec<usize>>) {
     let mut items = Vec::new();
     let mut by_object: HashMap<ObjRef, Vec<usize>> = HashMap::new();
@@ -230,7 +230,7 @@ pub fn build_items(
                     push(
                         Item {
                             kind: ItemKind::Mesh,
-                            mesh: versions.mesh_key(mesh.id),
+                            mesh: key(Part::Mesh(mesh.id)),
                             local: piece.matrix,
                             world: flatten(&compose(&piece.matrix, &transform)),
                             object: Some(r),
@@ -248,7 +248,7 @@ pub fn build_items(
                     let item = match found {
                         Some(_) => Item {
                             kind: ItemKind::Tree,
-                            mesh: loader::tree_key(tree.resource),
+                            mesh: key(Part::Tree(tree.resource)),
                             local: tree.matrix,
                             world: flatten(&compose(&tree.matrix, &transform)),
                             object: Some(r),

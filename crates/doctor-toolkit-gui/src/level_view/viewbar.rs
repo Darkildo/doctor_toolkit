@@ -287,6 +287,7 @@ impl LevelView {
         {
             self.set_markers(!markers);
         }
+        self.side_button(ui);
     }
 
     /// Whether the editor's markers are drawn: spawn points, triggers and
@@ -325,6 +326,13 @@ impl LevelView {
             .on_hover_text(tr("level.collision_hint"));
         ui.checkbox(&mut self.nav.visible, tr("view.navigation"))
             .on_hover_text(tr("view.navigation_hint"));
+        if ui
+            .checkbox(&mut self.show_before, tr("view.show_before"))
+            .on_hover_text(tr("view.show_before_hint"))
+            .changed()
+        {
+            self.refill = true;
+        }
         ui.separator();
         ui.checkbox(&mut self.bar.grid, tr("view.grid"));
         ui.checkbox(&mut self.bar.stats, tr("view.stats"))
@@ -402,6 +410,10 @@ impl LevelView {
             ));
             egui::Popup::menu(&button).show(|ui| match kind {
                 0 => {
+                    changed |= ui
+                        .checkbox(&mut snap.ground, tr("toolbar.snap_ground"))
+                        .on_hover_text(tr("toolbar.snap_ground_hint"))
+                        .changed();
                     for step in SNAP_STEPS {
                         changed |= ui
                             .selectable_value(

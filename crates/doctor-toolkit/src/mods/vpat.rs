@@ -489,6 +489,7 @@ impl VpatPatch {
             url: None,
             relations: Default::default(),
             whole_resources: true,
+            script_texts: false,
         };
         let mut manifest = ModManifest::new(
             &info,

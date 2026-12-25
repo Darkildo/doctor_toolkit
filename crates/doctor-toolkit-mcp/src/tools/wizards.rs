@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use doctor_toolkit::outfit::{self, AllowVariant, NewPart};
-use doctor_toolkit::resource::video::import::read_audio_file;
+use doctor_toolkit::sound_import::{SoundOptions, Source};
 use doctor_toolkit::tunables::{self, SetTunable};
 use doctor_toolkit::voice::{self, NewVoiceLine};
 use doctor_toolkit::workspace::{ResourceKey, Workspace};
@@ -61,7 +61,7 @@ pub struct VoiceAddParams {
     /// The chatter set (`chv`) of the speaker, as a resource key
     /// (`speech` with `show: "speakers"` lists them).
     pub speaker: String,
-    /// The recording (an absolute path): WAV, or any format ffmpeg reads;
+    /// The recording (an absolute path): WAV, FLAC, Ogg, MP3 or any format ffmpeg reads;
     /// converted to the format of the speaker's lines (mono, 32 kHz).
     pub file: String,
     /// Speech event the line belongs to (`F2F_ENJOY_FLIGHT`); a new name
@@ -88,6 +88,9 @@ pub struct VoiceAddParams {
     /// without it `other_copies` of the result names them.
     #[serde(default)]
     pub all_copies: Option<bool>,
+    /// Part and loudness of the recording.
+    #[serde(flatten)]
+    pub sound: SoundOptions,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -263,10 +266,10 @@ pub fn voice_add(kit: &Toolkit, p: VoiceAddParams) -> ToolResult<Output> {
             "`speaker`: {e}; give the key of a chatter set (`speech` with `show: \"speakers\"`)"
         ))
     })?;
-    let pcm = read_audio_file(&path)
-        .map_err(|e| ToolError(format!("cannot read {}: {e}", path.display())))?;
+    let source = Source::read(&path, &p.sound)?;
     let line = NewVoiceLine {
         chv,
+        also: Vec::new(),
         event: p.event.trim().to_owned(),
         name: p.name.trim().to_owned(),
         subtitles: p.subtitles.into_iter().collect(),
@@ -274,12 +277,13 @@ pub fn voice_add(kit: &Toolkit, p: VoiceAddParams) -> ToolResult<Output> {
         only: p.only.unwrap_or(false),
         category: p.category,
         every_copy: p.all_copies.unwrap_or(false),
+        sound: p.sound,
     };
     let mut access = kit.write_workspace(&format!("voice_add: {}", line.name))?;
     let ws = &mut access.ws;
     let since = ws.head();
     let label = format!("New voice line {} ({})", line.name, line.event);
-    let report = voice::add_line(&kit.game, ws, &pcm, &line, &label)?;
+    let report = voice::add_line(&kit.game, ws, &source, &line, &label)?;
     finish(ws, since, &label, serde_json::to_value(&report)?)
 }
 

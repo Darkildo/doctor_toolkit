@@ -6,10 +6,10 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use super::{class, find_character, global_groups, guid, look, string, word};
-use crate::character::{Character, MeshLocator, WorkspaceAssets};
+use crate::character::{Character, MeshLocator, ShownMeshes};
 use crate::game::{GameInstance, ResourceIndex};
 use crate::level::edit::{self, GroupAt};
-use crate::level::{Location, TYPE_SIMGROUP};
+use crate::level::{Location, Overrides, Side, TYPE_SIMGROUP};
 use crate::resource::lh2::StringTable;
 use crate::resource::simgroup::{Guid, SimGroup};
 use crate::workspace::Workspace;
@@ -29,7 +29,8 @@ pub enum Status {
 /// One thing looked at.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CheckItem {
-    /// `look`, `animation`, `name`, `stream`, `ground`, `conversation`.
+    /// `look`, `animation`, `name`, `stream`, `ground`, `conversation`,
+    /// `talk` (something at the place keeps the player from talking to him).
     pub what: &'static str,
     pub status: Status,
     pub text: String,
@@ -49,8 +50,6 @@ pub struct Checked {
 /// A spawn point of the character.
 struct Spot {
     stream: String,
-    /// The ground under it is looked for only with the collision reader.
-    #[cfg_attr(not(feature = "walk"), allow(dead_code))]
     position: [f32; 3],
     /// Message the requester waits for.
     request: Option<String>,
@@ -84,8 +83,10 @@ pub fn check(
                 .item
                 .as_deref()
                 .filter(|i| !a.items().iter().any(|n| n.eq_ignore_ascii_case(i)));
-            let meshes = MeshLocator::new(index);
-            let extra = WorkspaceAssets::of(ws).meshes;
+            let shown = Overrides::of(game, Some(ws), Side::Edited, &[], None, |_| None);
+            let meshes = MeshLocator::new(index).without(&shown);
+            let ids = a.db.parts.iter().flat_map(|p| p.mesh_ids());
+            let extra = ShownMeshes::of(game, &meshes, &shown, a.location.0, ids).models;
             let loaded = Character::load_with(
                 game,
                 &meshes,
@@ -195,7 +196,11 @@ pub fn check(
         }
         let (status, text) = ground(game, index, ws, spot);
         say("ground", status, text);
-        conversation(game, ws, g, npc, spot, &mut say)?;
+        if conversation(game, ws, g, npc, spot, &mut say)? {
+            for o in super::obstacles(game, index, ws, &spot.stream, spot.position)? {
+                say("talk", Status::Problem, o.text());
+            }
+        }
     }
     Ok(Checked {
         designer_name: string(g, o, class::NPC, 2).unwrap_or("").to_owned(),
@@ -355,10 +360,105 @@ fn ground(
     ws: &Workspace,
     spot: &Spot,
 ) -> (Status, String) {
+    match ground_height(game, index, ws, &spot.stream, spot.position, &|_| false) {
+        Err(why) => (Status::NotChecked, why),
+        Ok(None) => (
+            Status::Problem,
+            "there is no ground under the place: he hangs in the air".into(),
+        ),
+        Ok(Some(height)) => match spot.position[1] - height {
+            d if (-BELOW..=ABOVE).contains(&d) => (
+                Status::Ok,
+                format!("he stands on the ground ({:.2} m from the point)", d.abs()),
+            ),
+            d if d > 0.0 => (
+                Status::Problem,
+                format!("the ground is {d:.2} m below the place: put him at height {height:.2}"),
+            ),
+            _ => (
+                Status::Problem,
+                format!("the place is under the ground: put him at height {height:.2}"),
+            ),
+        },
+    }
+}
+
+/// `game` with the streams the workspace makes, and their index: new land is
+/// ground too. None when `game` has them already or there are none.
+#[cfg(feature = "walk")]
+fn with_new_land(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &Workspace,
+) -> std::result::Result<Option<(Arc<GameInstance>, ResourceIndex)>, String> {
+    if game.has_staged() || ws.new_streams().next().is_none() {
+        return Ok(None);
+    }
+    let staged = ws
+        .stage(game)
+        .map_err(|e| format!("the new streams cannot be read: {e}"))?;
+    let index = staged.staged_index(index);
+    Ok(Some((Arc::new(staged), index)))
+}
+
+/// Height of the ground at `at`, a place of the level of `stream`: under the
+/// point, else above it within 50 m; none when there is no ground. The land
+/// of new streams counts, but for those of `but` (a building is not its own
+/// ground). The error says why nobody can tell.
+#[cfg(feature = "walk")]
+pub(crate) fn ground_height(
+    game: &Arc<GameInstance>,
+    index: &ResourceIndex,
+    ws: &Workspace,
+    stream: &str,
+    at: [f32; 3],
+    but: &dyn Fn(&str) -> bool,
+) -> std::result::Result<Option<f32>, String> {
+    let staged = with_new_land(game, index, ws)?;
+    let (game, index) = staged.as_ref().map_or((game, index), |(g, i)| (g, i));
+    let mut zones = super::talk::near_zones(game, index, ws, stream, at);
+    zones.retain(|&s| !but(&game.streams()[s].stream_name()));
+    ground_of(game, index, ws, &zones, at)
+}
+
+/// Height of the ground of the city's own zones of `level` at a point: not of
+/// the stream `but`, nor of streams the workspace makes.
+#[cfg(feature = "walk")]
+pub(crate) fn city_ground(
+    game: &Arc<GameInstance>,
+    index: &ResourceIndex,
+    ws: &Workspace,
+    level: &str,
+    at: [f32; 3],
+    but: &str,
+) -> std::result::Result<Option<f32>, String> {
+    let mut zones = super::talk::near_zones(game, index, ws, level, at);
+    zones.retain(|&s| !game.is_staged(s) && game.streams()[s].stream_name() != but);
+    ground_of(game, index, ws, &zones, at)
+}
+
+#[cfg(not(feature = "walk"))]
+pub(crate) fn city_ground(
+    _: &Arc<GameInstance>,
+    _: &ResourceIndex,
+    _: &Workspace,
+    _: &str,
+    _: [f32; 3],
+    _: &str,
+) -> std::result::Result<Option<f32>, String> {
+    Err("the ground is checked in the editor and by the MCP server".into())
+}
+
+#[cfg(feature = "walk")]
+fn ground_of(
+    game: &Arc<GameInstance>,
+    index: &ResourceIndex,
+    ws: &Workspace,
+    zones: &[usize],
+    at: [f32; 3],
+) -> std::result::Result<Option<f32>, String> {
     use crate::level::walk::build::Area;
     use crate::level::walk::{Scene, SceneOptions};
-    let zones = near_zones(game, index, ws, spot);
-    let at = spot.position;
     let options = SceneOptions {
         ground: true,
         area: Some(Area {
@@ -366,53 +466,33 @@ fn ground(
             radius: 30.0,
         }),
     };
-    let scene = match Scene::load(game, index, Some(ws), &zones, &options) {
-        Ok(scene) => scene,
-        Err(e) => {
-            return (
-                Status::NotChecked,
-                format!("the ground cannot be read: {e}"),
-            );
-        }
+    let scene = Scene::load(game, index, Some(ws), zones, &options)
+        .map_err(|e| format!("the ground cannot be read: {e}"))?;
+    let below = |up: f32, reach: f32| {
+        scene
+            .world
+            .below([at[0], at[1] + up, at[2]], reach)
+            .map(|(d, _)| at[1] + up - d)
     };
-    // Under the feet, else under a point as high as he is.
-    let below = scene
-        .world
-        .below([at[0], at[1] + BELOW, at[2]], 2000.0)
-        .map(|(d, _)| d - BELOW);
-    match below {
-        Some(d) if d <= ABOVE => (
-            Status::Ok,
-            format!("he stands on the ground ({:.2} m from the point)", d.abs()),
-        ),
-        Some(d) => (
-            Status::Problem,
-            format!(
-                "the ground is {d:.2} m below the place: put him at height {:.2}",
-                at[1] - d
-            ),
-        ),
-        None => {
-            let above = scene.world.below([at[0], at[1] + 50.0, at[2]], 50.0);
-            match above {
-                Some((d, _)) => (
-                    Status::Problem,
-                    format!(
-                        "the place is under the ground: put him at height {:.2}",
-                        at[1] + 50.0 - d
-                    ),
-                ),
-                None if zones.is_empty() || scene.stats.built == 0 => (
-                    Status::NotChecked,
-                    "no zone with collision is known at the place".into(),
-                ),
-                None => (
-                    Status::Problem,
-                    "there is no ground under the place: he hangs in the air".into(),
-                ),
-            }
+    match below(BELOW, 2000.0).or_else(|| below(50.0, 50.0)) {
+        Some(height) => Ok(Some(height)),
+        None if zones.is_empty() || scene.stats.built == 0 => {
+            Err("no zone with collision is known at the place".into())
         }
+        None => Ok(None),
     }
+}
+
+#[cfg(not(feature = "walk"))]
+pub(crate) fn ground_height(
+    _: &Arc<GameInstance>,
+    _: &ResourceIndex,
+    _: &Workspace,
+    _: &str,
+    _: [f32; 3],
+    _: &dyn Fn(&str) -> bool,
+) -> std::result::Result<Option<f32>, String> {
+    Err("the ground is checked in the editor and by the MCP server".into())
 }
 
 #[cfg(not(feature = "walk"))]
@@ -423,57 +503,8 @@ fn ground(_: &Arc<GameInstance>, _: &ResourceIndex, _: &Workspace, _: &Spot) -> 
     )
 }
 
-/// The stream of the place and the zones of its level whose cell of the
-/// world grid holds the point or is near it.
-#[cfg(feature = "walk")]
-fn near_zones(
-    game: &GameInstance,
-    index: &ResourceIndex,
-    ws: &Workspace,
-    spot: &Spot,
-) -> Vec<usize> {
-    use crate::level::world_grid;
-    const NEAR: f32 = 15.0;
-    const MOST: usize = 40;
-    let has_group = |s: usize| {
-        index
-            .entries
-            .iter()
-            .any(|e| e.stream as usize == s && e.header.type_id == TYPE_SIMGROUP)
-    };
-    let mut out: Vec<usize> = game
-        .find_stream(&spot.stream)
-        .filter(|&s| has_group(s))
-        .into_iter()
-        .collect();
-    let level: Vec<&str> = spot.stream.split('/').take(2).collect();
-    let level = level.join("/");
-    let Ok(grids) = world_grid::level_grids(game, ws, &level) else {
-        return out;
-    };
-    let by_hash = world_grid::stream_names(game, ws).unwrap_or_default();
-    for cell in grids.iter().flat_map(|g| &g.grid.cells) {
-        let inside = (0..3).step_by(2).all(|k| {
-            spot.position[k] >= cell.box_min[k] - NEAR && spot.position[k] <= cell.box_max[k] + NEAR
-        });
-        if !inside {
-            continue;
-        }
-        let Some(stream) = by_hash
-            .get(&cell.stream_hash.0)
-            .and_then(|n| game.find_stream(n))
-        else {
-            continue;
-        };
-        if out.len() < MOST && !out.contains(&stream) && has_group(stream) {
-            out.push(stream);
-        }
-    }
-    out
-}
-
 /// The dialogue stream he speaks with: that of the settings that listen to
-/// his spawn point, else that of the template.
+/// his spawn point, else that of the template. Whether the player is to talk to him.
 fn conversation(
     game: &GameInstance,
     ws: &Workspace,
@@ -481,8 +512,10 @@ fn conversation(
     npc: usize,
     spot: &Spot,
     say: &mut impl FnMut(&'static str, Status, String),
-) -> Result<()> {
+) -> Result<bool> {
     let mut path = None;
+    // One who sells is to be talked to whatever he says.
+    let mut sells = false;
     if let (Some(stream), Some(appeared)) = (game.find_stream(&spot.stream), &spot.appeared) {
         let file = game.open_stream(stream)?;
         for (resource, e) in file.layout().resources.iter().enumerate() {
@@ -490,23 +523,21 @@ fn conversation(
                 continue;
             }
             let g = edit::current_group(game, ws, Location { stream, resource })?;
-            path = path.or_else(|| {
-                g.objects
-                    .iter()
-                    .filter(|o| {
-                        o.class == class::SETTINGS
-                            && string(&g, o, class::SETTINGS, 0)
-                                .is_some_and(|m| m.eq_ignore_ascii_case(appeared))
-                    })
-                    .find_map(|o| string(&g, o, class::SETTINGS, 27).map(str::to_owned))
-            });
+            for o in g.objects.iter().filter(|o| {
+                o.class == class::SETTINGS
+                    && string(&g, o, class::SETTINGS, 0)
+                        .is_some_and(|m| m.eq_ignore_ascii_case(appeared))
+            }) {
+                sells |= string(&g, o, class::SETTINGS, 3).is_some();
+                path = path.or_else(|| string(&g, o, class::SETTINGS, 27).map(str::to_owned));
+            }
         }
     }
     let own = path.is_some();
     let path =
         path.or_else(|| string(globals, &globals.objects[npc], class::NPC, 5).map(str::to_owned));
     let Some(path) = path else {
-        return Ok(());
+        return Ok(sells);
     };
     let name = normalize_stream(&path);
     let there = game.find_stream(&name).is_some() || ws.new_stream(&name).is_some();
@@ -520,5 +551,5 @@ fn conversation(
             format!("no stream {name} ({whose})"),
         );
     }
-    Ok(())
+    Ok(true)
 }

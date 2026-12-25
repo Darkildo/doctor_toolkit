@@ -33,6 +33,8 @@ pub struct RelationsForm {
     /// Every resource whole: no deltas (format version 6), for the mod
     /// managers before that version (`ModInfo::whole_resources`).
     pub whole_resources: bool,
+    /// The texts of the Lua scripts go into the mod (`ModInfo::script_texts`).
+    pub script_texts: bool,
 }
 
 /// `id condition` lines.
@@ -220,6 +222,11 @@ impl RelationsForm {
                 ui.checkbox(&mut self.whole_resources, tr("mods.field_whole_resources"))
                     .on_hover_text(tr("mods.field_deltas_hint"));
                 ui.end_row();
+                ui.label(tr("mods.field_scripts"))
+                    .on_hover_text(tr("mods.field_script_texts_hint"));
+                ui.checkbox(&mut self.script_texts, tr("mods.field_script_texts"))
+                    .on_hover_text(tr("mods.field_script_texts_hint"));
+                ui.end_row();
             });
     }
 }
@@ -275,6 +282,7 @@ impl BuildForm {
             url: Some(self.url.trim().to_owned()).filter(|u| !u.is_empty()),
             relations: self.relations.relations(),
             whole_resources: self.relations.whole_resources,
+            script_texts: self.relations.script_texts,
         }
     }
 

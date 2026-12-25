@@ -19,7 +19,8 @@ use doctor_toolkit::resource::graph::{Graph, Neighbourhood, TYPE_GRAPH};
 use doctor_toolkit::resource::names::sim_classes;
 use doctor_toolkit::resource::simgroup::{Guid, SimGroup};
 use doctor_toolkit::resource::simgroup_edit::{Placing, describe};
-use doctor_toolkit::script::{self, deploy, graph::ScriptGraph};
+use doctor_toolkit::script::graph::{ScriptGraph, StartSettings};
+use doctor_toolkit::script::{self, deploy, source};
 use doctor_toolkit::text::{self, NewString, TableRef};
 use doctor_toolkit::workspace::{ResourceKey, Workspace};
 
@@ -41,6 +42,10 @@ pub struct SetAttributeParams {
     /// strings, `x,y,z` vectors. An empty value resets the attribute to its
     /// default.
     pub values: BTreeMap<String, String>,
+    /// More objects of the same class that get the same values, in one
+    /// undoable operation (they keep their places).
+    #[serde(default)]
+    pub also: Vec<String>,
     /// Show another model: a metamodel id in hexadecimal.
     #[serde(default)]
     pub model: Option<String>,
@@ -96,6 +101,11 @@ pub struct DuplicateObjectParams {
     /// Move the copy by `[dx, dy, dz]`.
     #[serde(default)]
     pub offset: Option<[f32; 3]>,
+    /// Put the copies into this SimGroup (of any level) instead of the
+    /// objects' own: `<stream>#<resource>` or the key of an added one. A
+    /// model the game does not find from there is cloned into its stream.
+    #[serde(default)]
+    pub to: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -197,6 +207,20 @@ pub struct EditScriptParams {
     /// replaced.
     #[serde(default)]
     pub graph: Option<Value>,
+    /// Instead: a script as Lua 5.0 source, with `name`. A new name makes a
+    /// `lua` resource and the object that starts it; the script of the
+    /// stream that has the name, one of the game included, gets this text.
+    /// The text is kept with its comments (resource_json shows it).
+    #[serde(default)]
+    pub lua: Option<String>,
+    /// With `lua`: the name of the script (`hello` or `hello.lua`).
+    #[serde(default)]
+    pub name: Option<String>,
+    /// With `lua`: when the script runs, as `start` of a graph: `on_load`,
+    /// `message`, `stop_message` (default: when the level loads; a script
+    /// that is there keeps its own).
+    #[serde(default)]
+    pub start: Option<Value>,
     /// Instead: take the script of this name out of the stream.
     #[serde(default)]
     pub remove: Option<String>,
@@ -522,13 +546,27 @@ pub fn set_attribute(kit: &Toolkit, p: SetAttributeParams) -> ToolResult<Output>
         group_label(kit, &at)
     );
     let since = ws.head();
-    level_edit::set_group(&kit.game, ws, &at, &g, &label)?;
-    finish(
-        ws,
-        since,
-        &label,
-        json!({ "object": p.object, "changes": changes }),
-    )
+    let mut result = json!({ "object": p.object, "changes": changes });
+    if p.also.is_empty() {
+        level_edit::set_group(&kit.game, ws, &at, &g, &label)?;
+    } else {
+        let mut others = Vec::new();
+        for text in &p.also {
+            others.push(object(kit, ws, text)?);
+        }
+        let changed = doctor_toolkit::level::many::set_attrs_of_many(
+            &kit.game,
+            kit.resources(),
+            ws,
+            &(at, o),
+            &g,
+            &others,
+            &label,
+            !p.force.unwrap_or(false),
+        )?;
+        result["also_changed"] = json!(changed);
+    }
+    finish(ws, since, &label, result)
 }
 
 pub fn move_object(kit: &Toolkit, p: MoveObjectParams) -> ToolResult<Output> {
@@ -581,7 +619,7 @@ pub fn move_object(kit: &Toolkit, p: MoveObjectParams) -> ToolResult<Output> {
 }
 
 pub fn duplicate_object(kit: &Toolkit, p: DuplicateObjectParams) -> ToolResult<Output> {
-    if !p.objects.is_empty() {
+    if !p.objects.is_empty() || p.to.is_some() {
         return super::scene::duplicate_objects(kit, p);
     }
     let Some(object_name) = p.object.clone() else {
@@ -900,11 +938,66 @@ fn level_stream(kit: &Toolkit, name: &str) -> ToolResult<usize> {
     kit.stream(&n)
 }
 
+/// A script written as text ([`EditScriptParams::lua`]).
+fn write_script(
+    kit: &Toolkit,
+    stream: usize,
+    stream_name: &str,
+    name: &str,
+    start: Option<&Value>,
+    text: &str,
+) -> ToolResult<Output> {
+    let start: Option<StartSettings> = start
+        .map(|v| serde_json::from_value(v.clone()))
+        .transpose()
+        .map_err(|e| ToolError(format!("`start` is not the start of a script: {e}")))?;
+    let mut access = kit.write_workspace(&format!("edit_script: {name} in {stream_name}"))?;
+    let ws = &mut access.ws;
+    let since = ws.head();
+    let writing = source::Writing {
+        stream,
+        name,
+        start: start.as_ref(),
+        text: text.as_bytes(),
+    };
+    let done = source::write(&kit.game, kit.resources(), ws, &writing)?;
+    let label = match ws.operations()[since..].last() {
+        Some(op) => op.label.clone(),
+        None => format!("{} has this text already", done.file),
+    };
+    let unknown: Vec<String> = done.unknown.iter().map(ToString::to_string).collect();
+    finish(
+        ws,
+        since,
+        &label,
+        json!({
+            "script": done.file,
+            "stream": done.key.stream,
+            "resource": done.key.to_string(),
+            "created": done.created,
+            "updated": !done.created && done.changed,
+            "unknown_names": unknown,
+            "notes": done.notes,
+        }),
+    )
+}
+
 pub fn edit_script(kit: &Toolkit, p: EditScriptParams) -> ToolResult<Output> {
     let stream = level_stream(kit, &p.stream)?;
+    if let Some(text) = &p.lua {
+        if p.graph.is_some() || p.remove.is_some() {
+            return fail("give one of `graph`, `lua` or `remove`");
+        }
+        let Some(name) = &p.name else {
+            return fail("give the script a `name`");
+        };
+        return write_script(kit, stream, &p.stream, name, p.start.as_ref(), text);
+    }
     match (p.graph, p.remove) {
         (Some(_), Some(_)) => fail("give `graph` or `remove`, not both"),
-        (None, None) => fail("give `graph` (to add or replace a script) or `remove` (its name)"),
+        (None, None) => {
+            fail("give `graph` or `lua` (to add or replace a script) or `remove` (its name)")
+        }
         (None, Some(name)) => {
             let name = if name.to_ascii_lowercase().ends_with(".lua") {
                 name

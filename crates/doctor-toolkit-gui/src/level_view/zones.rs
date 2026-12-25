@@ -158,17 +158,15 @@ impl LevelView {
             .small(),
         )
         .on_hover_text(&self.info);
-        if !self.failed.is_empty() {
+        let failed = &self.parts.failed;
+        if let Some(first) = failed.first() {
             ui.label(
                 RichText::new(trf(
                     "level.meshes_failed",
                     &[
-                        (
-                            "meshes",
-                            &trn("count.meshes", self.failed.len() as u64, &[]),
-                        ),
-                        ("first", &format!("{:08x}", self.failed[0].id)),
-                        ("error", &self.failed[0].error),
+                        ("meshes", &trn("count.meshes", failed.len() as u64, &[])),
+                        ("first", &format!("{:08x}", first.part.id())),
+                        ("error", &first.error),
                     ],
                 ))
                 .color(Color32::from_rgb(230, 120, 80))

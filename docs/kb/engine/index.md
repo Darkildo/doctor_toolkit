@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/engine"]
 tags: [index]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 # Движок: подсистемы
 
@@ -41,7 +41,7 @@ updated: 2026-12-24
 | [Объектная модель: SimGroup, классы, GUID](simgroup-objects.md) | partial | exe | 72, 27, 34, 39, 47, 49, 84 |
 | [Потоки `.str` и их загрузка](stream-loading.md) | partial | exe | 72, 5, 24, 32, 39, 45, 46, 48, 84, 100 |
 | [Время суток, свет и погода](time-of-day.md) | partial | bench | 72, 48, 58, 59, 66, 70 |
-| [Интерфейс: APX (Apt), шрифты, строки](ui-apt.md) | partial | data | 72, 18, 40, 58, 114 |
+| [Интерфейс: APX (Apt), шрифты, строки](ui-apt.md) | partial | exe | 72, 18, 40, 58, 114, 94 |
 | [Видео: ролики `.vp6`](video.md) | known | exe | 72, 31 |
 | [Зоны мира и их подгрузка](zones.md) | known | bench | 72, 5, 24, 45, 48, 58, 60, 63, 84 |
 

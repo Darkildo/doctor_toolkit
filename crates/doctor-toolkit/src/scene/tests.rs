@@ -118,6 +118,7 @@ pub(crate) fn sample() -> Scene {
         clips: vec![clip],
         warnings: Vec::new(),
         joints_without_bind: Vec::new(),
+        ..Default::default()
     }
 }
 

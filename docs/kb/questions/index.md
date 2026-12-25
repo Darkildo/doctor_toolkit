@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/questions"]
 tags: [index]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 # Открытые вопросы
 
@@ -14,16 +14,16 @@ updated: 2026-12-24
 
 Каждая заметка — один вопрос, на который пока нет ответа, со следующим шагом. Вопрос, на который ответ найден, получает статус `known`, `partial` или `hypothesis` и остаётся в списке.
 
-Заметок: 137 (`known` — 35, `partial` — 38, `hypothesis` — 9, `unknown` — 55).
+Заметок: 137 (`known` — 41, `partial` — 39, `hypothesis` — 8, `unknown` — 49).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
 | [Параметры ИИ: `GlobalAIValueTuner`, `NPCCombatConstants`, `TargetingWeights`](ai-constants.md) | unknown | data | 72, 88 |
 | [Граф анимации: данные ребёнка узла 8 и включение части узла 9](anim-graph-node-8-and-9.md) | unknown | exe | 72, 93 |
-| [Свой пункт в меню паузы (APT)](apt-menu-entry.md) | unknown | data | 114 |
+| [Свой пункт в меню паузы (APT)](apt-menu-entry.md) | known | exe | 114, 94 |
 | [Типы `Bool` и `Money` у атрибутов — догадки](attr-bool-and-money-types.md) | partial | exe | 73, 79 |
 | [Имена атрибутов и классов SimGroup не восстановлены](attribute-and-class-names.md) | partial | exe | 72, 79 |
-| [Ссылки на звук в атрибутах: id не найдены среди ресурсов](audio-reference-ids.md) | unknown | data | 73, 83 |
+| [Ссылки на звук в атрибутах: как GUID находит звук](audio-reference-ids.md) | known | exe | 73, 83 |
 | [Когда срабатывает автосохранение и кто шлёт сообщение объектам AutoSave](autosave-trigger.md) | unknown | data | 76, 77 |
 | [Предел палитры костей меша](bone-palette-limit.md) | unknown | data | 72, 96 |
 | [Имена типов зданий (`Building` 1)](building-type-names.md) | partial | exe | 73, 79, 85 |
@@ -33,9 +33,9 @@ updated: 2026-12-24
 | [Падение `0x6E756F7B` при входе в старт Миссии 3](crash-6e756f7b.md) | known | bench | 72, 63, 77, 99 |
 | [Почему у нового человека чести был портрет по умолчанию](crew-portrait-of-new-member.md) | known | bench | 82 |
 | [Что задают атрибуты 2 и 3 `CSystemCommands`](csystemcommands-attrs-2-3.md) | known | exe | 72, 79 |
-| [Кто запускает дорожку `aud_*` ролика; поля `underscoreSpecialEvents`; миксы `igc_*.mix`](cutscene-audio-tracks.md) | unknown | data | 72, 83, 97 |
+| [Кто запускает дорожку `aud_*` ролика; поля `underscoreSpecialEvents`; миксы `igc_*.mix`](cutscene-audio-tracks.md) | partial | exe | 72, 83, 97 |
 | [Слова `0x5C`–`0x68` команды `0x205` и хэш блока `0x08` роликов](cutscene-command-205-words.md) | unknown | data | 72, 97 |
-| [Режимы затемнения и состояния эффектов 1, 3, 4 роликов](cutscene-fade-modes.md) | unknown | data | 72, 97 |
+| [Режимы затемнения и состояния эффектов 1, 3, 4 роликов](cutscene-fade-modes.md) | partial | exe | 72, 97 |
 | [Какое состояние интерьера и какие зоны заданий игра держит во время ролика](cutscene-interior-state.md) | unknown | data | 72, 97 |
 | [Анимация реквизита в роликах (кости вне `puppet`)](cutscene-prop-animation.md) | unknown | data | 72, 93, 97 |
 | [Классы, где сообщение было выведено по данным («12 классов хэшируют имя не в читателе»)](deferred-message-hash-classes.md) | known | exe | 72, 78, 79 |
@@ -43,7 +43,7 @@ updated: 2026-12-24
 | [Названия «переменных» условий диалогов и слов 1–4 выбора](dialogue-condition-variables.md) | partial | exe | 72, 75 |
 | [Какой `chv` говорит реплику диалога](dialogue-which-chv-speaks.md) | partial | exe | 72, 83 |
 | [Точки останова и счётчики не видят доставку одному слушателю](direct-delivery-breakpoints.md) | unknown | exe | 78 |
-| [Модель большой карты «Взгляда дона»](dons-view-map-model.md) | partial | data | 72, 94, 84 |
+| [Модель большой карты «Взгляда дона»](dons-view-map-model.md) | known | bench | 72, 94, 84 |
 | [Инстансинг одинакового реквизита](draw-instancing.md) | unknown | bench | 101 |
 | [Окупается ли объединение вызовов отрисовки на Direct3D 9 драйвера](draw-merge-on-native-d3d9.md) | unknown | bench | 101 |
 | [Почему DXVK не выделил буфер в первом кадре потока рендера](dxvk-buffer-allocation-failure.md) | hypothesis | bench | 101 |
@@ -91,10 +91,10 @@ updated: 2026-12-24
 | [Класс-сущность мира из DLL](native-entity-classes.md) | unknown | exe | 80 |
 | [Как игроку доверять автору кода мода](native-mod-author-trust.md) | unknown | guess | 81 |
 | [Код модов и загрузчик тулкита на Windows](native-mods-on-windows.md) | unknown | guess | 81 |
-| [Новая категория звука и правка микса в игре не проверены](new-audio-category-in-game.md) | hypothesis | exe | 83 |
+| [Новая категория звука и правка микса в игре](new-audio-category-in-game.md) | known | bench | 83 |
 | [Новые события речи: своя запись `chv` и `smb`](new-speech-events.md) | known | bench | 72, 83 |
 | [Что нужно для полностью новой машины](new-vehicle.md) | partial | bench | 89 |
-| [Новое заведение: что можно данными, а что только кодом](new-venue-by-hand.md) | partial | bench | 85 |
+| [Новое заведение: что можно данными, а что только кодом](new-venue-by-hand.md) | known | bench | 85 |
 | [Сообщения, которые посылают не SimGroup: Lua, ролики, `score`](non-simgroup-message-senders.md) | partial | exe | 72, 73, 28, 29, 78 |
 | [Кто ставит теги скрытия частей у NPC](npc-hide-tags.md) | hypothesis | guess | 72, 96 |
 | [Деньги с убитых NPC: атрибуты `NPC` 19–22](npc-money-drop.md) | known | bench | 72, 85 |
@@ -135,15 +135,15 @@ updated: 2026-12-24
 | [Смысл параметров записи `smb` и полей записи `get`](speech-bank-and-event-fields.md) | partial | exe | 83 |
 | [Хранилище состояния объектов: что попадает в сохранение](state-store-records.md) | partial | exe | 79 |
 | [Что осталось открытым в сюжете и заданиях](story-open-items.md) | partial | exe | 77 |
-| [GUID потоков кадров роликов и банков диалогов не найдены](stream-guid-cutscenes-dialogue-banks.md) | partial | data | 72, 84 |
+| [GUID потоков кадров роликов и банков диалогов](stream-guid-cutscenes-dialogue-banks.md) | partial | exe | 72, 84 |
 | [Смысл u16 со значением 3 в заголовке потока](stream-header-u16-3.md) | unknown | data | 72, 84 |
 | [Вес зоны в бюджете сетки после подмены ресурсов другого размера](stream-weight-after-substitution.md) | partial | bench | 100, 84 |
 | [`treemodel`: последнее поле вершин листьев и сборка новых деревьев](treemodel-open.md) | partial | data | 72, 96 |
 | [Как игра выбирает размер ячеек сетки треугольников и использует ли сетку](triangle-grid-cell-size.md) | hypothesis | guess | 72, 96 |
-| [Как часто физика сообщает триггеру о касании](trigger-touch-frequency.md) | unknown | exe | 79 |
+| [Как часто физика сообщает триггеру о касании](trigger-touch-frequency.md) | partial | exe | 79 |
 | [Атрибут 2 (`flags`) `TriggerAuto`](triggerauto-flags.md) | known | exe | 72, 79 |
 | [Смысл атрибутов 6 и 8–10 `TriggerBase`](triggerbase-attrs-6-8-10.md) | partial | exe | 72, 27, 79 |
-| [Какой атрибут задаёт флаг привязки `TrinityGameSequence` (+0x118, бит 2)](trinitygamesequence-attach-flag.md) | unknown | exe | 72, 97 |
+| [Какой атрибут задаёт флаг привязки `TrinityGameSequence` (+0x118, бит 2)](trinitygamesequence-attach-flag.md) | known | exe | 72, 97 |
 | [Точный центр UBYTE4N у нормалей и касательных](ubyte4n-centre.md) | unknown | data | 72, 96 |
 | [Ссылки между ресурсами, которые индекс не извлекает](unextracted-references.md) | known | data | 72 |
 | [Чем выдать навык `UpgradeData` в одиночной игре](upgrade-grant-single-player.md) | unknown | exe | 75 |

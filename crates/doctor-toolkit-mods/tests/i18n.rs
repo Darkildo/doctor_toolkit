@@ -125,6 +125,7 @@ fn texts_are_not_empty_and_russian_is_russian() {
 /// Keys whose Russian text is the English one on purpose: names of formats,
 /// programs and libraries, units.
 const KEPT_IN_ENGLISH: &[&str] = &[
+    "sound_form.report_loudness",
     "prefs.renderer_wgpu",
     "prefs.renderer_glow",
     "play.dll_overrides",

@@ -1,11 +1,14 @@
-//! Missions, characters and conversations.
+//! Missions, characters, cars and conversations.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::sync::Arc;
 
+use doctor_toolkit::car::{self, CarSpec};
 use doctor_toolkit::dialogue::create::{self, Script, Start, Who};
-use doctor_toolkit::dialogue::edit::{self, TreeEdit, Voices};
+use doctor_toolkit::dialogue::edit::{self, TreeEdit, VoiceKeys};
 use doctor_toolkit::dialogue::{self, Catalog, DialogueRef, read, run, variables};
+use doctor_toolkit::game::GameAssets;
 use doctor_toolkit::mission::{self, MissionSpec, check::Severity};
 use doctor_toolkit::npc::{self, CharacterSpec};
 use doctor_toolkit::workspace::ResourceKey;
@@ -201,6 +204,67 @@ impl Workspace {
         to_python(py, &checked)
     }
 
+    /// The cars a new one can be made after: dicts `name`, `guid`, `stream`,
+    /// `parts`, … With `traffic` (a level, `gf2/cuba`) the lists of cars its
+    /// districts use instead.
+    #[pyo3(signature = (traffic = None))]
+    fn cars<'py>(&self, py: Python<'py>, traffic: Option<String>) -> PyResult<Bound<'py, PyAny>> {
+        let rows = self.view(py, |ctx, ws| match &traffic {
+            None => json_of(&car::bases(&ctx.game, ws)?),
+            Some(level) => {
+                let mut lists = car::traffic_lists(&ctx.game, ws, std::slice::from_ref(level))?;
+                lists.retain(|l| !l.districts.is_empty());
+                json_of(&lists)
+            }
+        })?;
+        to_python(py, &rows)
+    }
+
+    /// Makes a car from the model file `path` (an object for each part) and
+    /// its description, a dict `CarSpec`: its stream, template, skeleton,
+    /// collision, places in traffic and in the world. One undoable operation
+    /// unless `dry_run`; returns a dict of what was made.
+    #[pyo3(signature = (path, car, *, dry_run = false))]
+    fn create_car<'py>(
+        &mut self,
+        py: Python<'py>,
+        path: PathBuf,
+        car: &Bound<'_, PyAny>,
+        dry_run: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let spec: CarSpec = structure(car, "car")?;
+        let made = if dry_run {
+            self.view(py, |ctx, ws| {
+                let scene = doctor_toolkit::scene::read_file(&path)?;
+                let mut assets = GameAssets::new(ctx.game.clone(), &ctx.index);
+                car::plan(&ctx.game, &ctx.index, ws, &mut assets, &scene, &spec).map(|p| p.report)
+            })?
+        } else {
+            self.run(py, &format!("New car {}", spec.id), |ctx, ws| {
+                let scene = doctor_toolkit::scene::read_file(&path)?;
+                let mut assets = GameAssets::new(ctx.game.clone(), &ctx.index);
+                let taken = ctx.taken();
+                car::create::create(
+                    &ctx.game,
+                    &ctx.index,
+                    ws,
+                    &mut assets,
+                    &scene,
+                    &spec,
+                    &taken,
+                )
+            })?
+        };
+        to_python(py, &made)
+    }
+
+    /// Checks a car (name or GUID of its template): its stream, bones, the
+    /// places of the wheels, size, collision, references. A dict.
+    fn check_car<'py>(&self, py: Python<'py>, car: &str) -> PyResult<Bound<'py, PyAny>> {
+        let checked = self.view(py, |ctx, ws| car::check(&ctx.game, ws, car))?;
+        to_python(py, &checked)
+    }
+
     /// The names of the conversations, those of the workspace included.
     #[getter]
     fn dialogues(&self, py: Python<'_>) -> PyResult<Vec<String>> {
@@ -253,6 +317,7 @@ impl Workspace {
                 })
                 .collect();
             let parts = read::read(&texts, &d, &tree);
+            let usages = catalog.usages_of(&d);
             Ok(json!({
                 "dialogue": d.name,
                 "started_by": started_by,
@@ -260,6 +325,11 @@ impl Workspace {
                 "nodes": parts,
                 "tree": tree,
                 "issues": catalog.check(&d, &tree, &languages),
+                "voices": {
+                    "player": catalog.speaking(game, usages, 1),
+                    "npc": catalog.speaking(game, usages, 2),
+                },
+                "unrecorded": catalog.unrecorded(usages, &tree),
                 "variables": variables::used(&tree),
             }))
         })?;
@@ -308,26 +378,21 @@ impl Workspace {
     /// Changes the tree of a conversation: `changes` is a list of dicts
     /// `DialogueEdit`, made in order as one undoable operation; the numbers
     /// of nodes are those before the changes. `voices` gives the chatter sets
-    /// (keys) that get new words of `player` and `npc`, else found from who
-    /// starts it. Returns a dict of what was recorded.
-    #[pyo3(signature = (dialogue, changes, voices = BTreeMap::new()))]
+    /// (a key or a list of keys) that get new words of `player` and `npc`,
+    /// else the voices of all who start it. Returns a dict of what was
+    /// recorded.
+    #[pyo3(signature = (dialogue, changes, voices = None))]
     fn edit_dialogue<'py>(
         &mut self,
         py: Python<'py>,
         dialogue: &str,
         changes: &Bound<'_, PyAny>,
-        voices: BTreeMap<String, String>,
+        voices: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let changes: Vec<TreeEdit> = structure(changes, "changes")?;
+        let voices: BTreeMap<Who, VoiceKeys> = structure_or_default(voices, "voices")?;
         let done = self.run(py, "Edit a dialogue", |ctx, ws| {
-            let voices = voices
-                .iter()
-                .map(|(who, key)| {
-                    let who: Who = serde_json::from_value(Value::String(who.clone()))
-                        .map_err(|e| bad(format!("voices: {e}")))?;
-                    Ok((who.speaker(), key.parse::<ResourceKey>()?))
-                })
-                .collect::<Result<Voices>>()?;
+            let voices = edit::voices_of(&voices)?;
             let catalog = catalog(ctx, ws)?;
             let d = dialogue_of(&catalog, dialogue)?;
             edit::apply(&ctx.game, ws, &catalog, &d, &changes, &voices)

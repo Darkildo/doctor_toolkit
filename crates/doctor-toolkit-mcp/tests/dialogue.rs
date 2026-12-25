@@ -125,3 +125,77 @@ async fn a_conversation_is_read_made_changed_and_played() {
     }
     assert_eq!(snapshot(game.path()), before);
 }
+
+/// Every voice of a shared dialogue is named; a line gets a recording for
+/// one of them and later for the rest.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_voices_of_a_shared_dialogue() {
+    let game = tempfile::tempdir().unwrap();
+    testing::write_game(game.path()).unwrap();
+    mini::write_shared_dialogue(game.path()).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let wav = dir.path().join("line.wav");
+    let samples = testing::tone(0.5, 32_000).samples;
+    std::fs::write(
+        &wav,
+        doctor_toolkit::resource::audio::wav(&samples, 1, 32_000),
+    )
+    .unwrap();
+    let mut c = start(game.path(), &dir.path().join("ws"), true);
+    c.initialize().await;
+    let read = c
+        .json("dialogue_read", json!({ "dialogue": "00c0ffee" }))
+        .await;
+    let voices = read["voices"]["npc"].as_array().unwrap().clone();
+    assert_eq!(voices.len(), 2, "{read}");
+    assert_eq!(voices[1]["who"], json!([mini::RECRUIT]));
+    assert_eq!(read["unrecorded"][0]["voices"][0]["recording"], "no_line");
+
+    let line = json!({ "do": "line", "on": { "node": "start" }, "speaker": 2, "as": "new",
+        "speech": { "say": "Hi.", "recordings": { mini::RECRUIT: wav } } });
+    let done = c
+        .json(
+            "dialogue_edit",
+            json!({ "dialogue": "00c0ffee", "changes": [line] }),
+        )
+        .await;
+    let got = done["done"]["voices"].as_array().unwrap();
+    assert_eq!(got.len(), 2, "{done}");
+    let node = done["done"]["nodes"]["new"].clone();
+    let state = async |c: &mut Client| {
+        let read = c
+            .json("dialogue_read", json!({ "dialogue": "00c0ffee" }))
+            .await;
+        let lines = read["unrecorded"].as_array().unwrap();
+        let line = lines.iter().find(|l| l["node"] == node);
+        line.map(|l| l["voices"].clone())
+    };
+    let left = state(&mut c).await.unwrap();
+    assert_eq!(left.as_array().unwrap().len(), 1);
+    assert_eq!(left[0]["recording"], "silence");
+    let rest = json!({ "do": "record", "node": node, "audio": wav });
+    c.json(
+        "dialogue_edit",
+        json!({ "dialogue": "00c0ffee", "changes": [rest] }),
+    )
+    .await;
+    assert_eq!(state(&mut c).await, None);
+
+    // One chatter set or a list of them.
+    let keys: Vec<_> = voices.iter().map(|v| v["voice"].clone()).collect();
+    for given in [keys[0].clone(), json!(keys)] {
+        let line = json!({ "do": "line", "on": { "node": "start" }, "speaker": 2,
+            "speech": { "say": "Again.", "audio": wav } });
+        let done = c
+            .json(
+                "dialogue_edit",
+                json!({ "dialogue": "00c0ffee", "changes": [line], "voices": { "npc": given } }),
+            )
+            .await;
+        let count = given.as_array().map_or(1, Vec::len);
+        assert_eq!(done["done"]["voices"].as_array().unwrap().len(), count);
+        // Who was left out is told.
+        let issues = done["done"]["issues"].to_string();
+        assert_eq!(issues.contains(mini::RECRUIT), count == 1, "{issues}");
+    }
+}

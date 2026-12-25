@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use doctor_toolkit::resource::chv::{ChatterSet, TYPE_CHV, event_hash};
 use doctor_toolkit::resource::smb::{SpeechBank, TYPE_SMB};
 use doctor_toolkit::resource::speech::LANGUAGES;
-use doctor_toolkit::resource::video::import::read_audio_file;
+use doctor_toolkit::sound_import::Source;
 use doctor_toolkit::voice::{self, NewVoiceLine};
 use doctor_toolkit::workspace::ResourceKey;
 use doctor_toolkit_mods::i18n::{tr, trf};
@@ -17,9 +17,8 @@ use egui::RichText;
 use super::{Start, Task, Tx};
 use crate::app::BrowserApp;
 use crate::nav::Location;
+use crate::sound_form::{Shown, SoundForm};
 
-/// Sound files the file dialog offers; anything else goes through ffmpeg.
-const SOUND_EXTENSIONS: &[&str] = &["wav", "flac", "ogg", "mp3", "m4a", "aiff"];
 /// Events shown at most in the list of the speaker's events.
 const SHOWN_EVENTS: usize = 200;
 
@@ -62,6 +61,8 @@ pub(crate) struct Voice {
     pub subtitles: Vec<(String, String)>,
     pub weight: f32,
     pub only: bool,
+    /// Its part, loudness and fades.
+    pub sound: SoundForm,
     pub message: Option<String>,
 }
 
@@ -148,6 +149,7 @@ impl Voice {
                 .collect(),
             weight: 1.0,
             only: false,
+            sound: SoundForm::default(),
             message,
         }
     }
@@ -216,6 +218,7 @@ impl Voice {
         let speaker = self.speaker().ok_or(tr("wizard.voice.need_speaker"))?;
         Ok(NewVoiceLine {
             chv: speaker.key.clone(),
+            also: Vec::new(),
             event: self.event.trim().to_owned(),
             name: self.name.trim().to_owned(),
             subtitles: self
@@ -228,6 +231,7 @@ impl Voice {
             only: self.only,
             category: None,
             every_copy: true,
+            sound: self.sound.options(Shown::default())?,
         })
     }
 
@@ -264,7 +268,10 @@ impl Voice {
                 ui.add(egui::TextEdit::singleline(&mut self.file).desired_width(360.0));
                 if ui.button(tr("wizard.voice.browse")).clicked()
                     && let Some(path) = rfd::FileDialog::new()
-                        .add_filter(tr("wizard.voice.files_filter"), SOUND_EXTENSIONS)
+                        .add_filter(
+                            tr("wizard.voice.files_filter"),
+                            crate::sound_form::EXTENSIONS,
+                        )
                         .pick_file()
                 {
                     self.file = path.display().to_string();
@@ -306,6 +313,9 @@ impl Voice {
             ui.end_row();
         });
         ui.checkbox(&mut self.only, tr("wizard.voice.only"));
+        ui.collapsing(tr("sound_form.title"), |ui| {
+            self.sound.ui(ui, "voice", Shown::default());
+        });
         ui.label(RichText::new(tr("wizard.voice.subtitle_hint")).weak());
         ui.separator();
         // The speaker's events: a click takes the name.
@@ -366,6 +376,7 @@ impl Task for Voice {
         }
         voice::check_event(self.event.trim()).map_err(|e| e.to_string())?;
         voice::check_name(self.name.trim()).map_err(|e| e.to_string())?;
+        self.sound.options(Shown::default())?;
         Ok(())
     }
 
@@ -404,12 +415,12 @@ impl Task for Voice {
         let line = self.line()?;
         let game = app.game.clone().ok_or(tr("edits.no_game"))?;
         let path = PathBuf::from(self.file.trim());
-        let pcm = read_audio_file(&path).map_err(|e| e.to_string())?;
+        let source = Source::read(&path, &line.sound).map_err(|e| e.to_string())?;
         let label = trf(
             "wizard.voice.label",
             &[("name", &line.name), ("event", &line.event)],
         );
-        voice::add_line(&game, app.workspace_mut()?, &pcm, &line, &label)
+        voice::add_line(&game, app.workspace_mut()?, &source, &line, &label)
             .map_err(|e| e.to_string())?;
         Ok(label)
     }

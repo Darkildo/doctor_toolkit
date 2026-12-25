@@ -11,7 +11,7 @@ use doctor_toolkit::import::placement::Placement;
 use doctor_toolkit::outfit::{self, AllowVariant, NewPart};
 use doctor_toolkit::resource::partsdb::PartsDb;
 use doctor_toolkit::resource::picture::Purpose;
-use doctor_toolkit::resource::video::import::read_audio_file;
+use doctor_toolkit::sound_import::{SoundOptions, Source};
 use doctor_toolkit::text::{self, NewString};
 use doctor_toolkit::voice::{self, NewVoiceLine};
 use doctor_toolkit::workspace::{FileKey, ResourceKey};
@@ -345,9 +345,11 @@ impl Workspace {
         all_copies: bool,
     ) -> PyResult<Bound<'py, PyAny>> {
         let report = self.run(py, "New voice line", |ctx, ws| {
-            let pcm = read_audio_file(&path)?;
+            let options = SoundOptions::default();
+            let source = Source::read(&path, &options)?;
             let line = NewVoiceLine {
                 chv: speaker.trim().parse()?,
+                also: Vec::new(),
                 event: event.trim().to_owned(),
                 name: name.trim().to_owned(),
                 subtitles: subtitles.into_iter().collect(),
@@ -355,9 +357,10 @@ impl Workspace {
                 only,
                 category,
                 every_copy: all_copies,
+                sound: options,
             };
             let label = format!("New voice line {} ({})", line.name, line.event);
-            voice::add_line(&ctx.game, ws, &pcm, &line, &label)
+            voice::add_line(&ctx.game, ws, &source, &line, &label)
         })?;
         to_python(py, &report)
     }

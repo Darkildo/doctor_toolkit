@@ -17,6 +17,10 @@ fn game() -> (tempfile::TempDir, GameInstance, Catalog) {
     (dir, game, catalog)
 }
 
+fn codes(issues: &[check::Issue]) -> Vec<&str> {
+    issues.iter().map(|i| i.code).collect()
+}
+
 fn edits(json: serde_json::Value) -> Vec<TreeEdit> {
     serde_json::from_value(json).unwrap()
 }
@@ -342,7 +346,9 @@ fn an_edit_records_the_tree_the_texts_and_the_voice_at_once() {
             .iter()
             .all(|(_, t)| lookup(t, &done.strings[0]).as_deref() == Some("A joke?"))
     );
-    assert_eq!(after.check(&d, &tree, &languages), []);
+    let left = after.check(&d, &tree, &languages);
+    assert_eq!(codes(&left), ["not_recorded"], "{left:?}");
+    assert_eq!(left[0].level, check::Level::Note);
     // The game's own checks of a workspace agree.
     let index = game.build_index(|_| {}).0;
     let report = crate::validate::validate(&game, &index, &ws, &Default::default()).unwrap();
@@ -364,6 +370,191 @@ fn an_edit_records_the_tree_the_texts_and_the_voice_at_once() {
     assert!(undone.lines(event).is_empty());
     assert_eq!(undone.subtitles, catalog.subtitles);
     assert_eq!(ws.file_changes().count(), 0);
+}
+
+/// With the mod written into the game its new line is in the archive `apply`
+/// made: the check finds the recording there, with the workspace and without.
+#[test]
+fn the_recordings_of_an_applied_mod_are_found() {
+    let (dir, game, catalog) = game();
+    let mut ws = Workspace::for_game(&game, None).unwrap();
+    let d = catalog.find("00c0ffee").unwrap().clone();
+    let list = edits(serde_json::json!([
+        {"do": "line", "on": null, "speaker": 2, "speech": {"say": "A joke."}, "as": "joke"},
+        {"do": "option", "choice": 3, "text": "A joke?", "to": "joke"},
+    ]));
+    let done = apply(&game, &mut ws, &catalog, &d, &list, &Voices::new()).unwrap();
+    ws.apply(&game, crate::workspace::ApplyOptions::default())
+        .unwrap();
+    assert!(!catalog.is_current(&game, None), "the archives changed");
+
+    let game = GameInstance::open(dir.path()).unwrap();
+    let fresh = Catalog::build(&game, &|_, _| {}).unwrap();
+    for (catalog, ws) in [
+        (fresh, None),
+        (catalog.updated(&game, None).unwrap(), None),
+        (catalog.updated(&game, Some(&ws)).unwrap(), Some(&ws)),
+    ] {
+        let tree = load(&game, ws, &d).unwrap();
+        let event = tree.nodes[done.nodes["joke"]]
+            .word(dlg::LINE_EVENT)
+            .unwrap();
+        let entry = &catalog.lines(event)[0].entries[0];
+        assert_eq!(catalog.subtitles[entry], "A joke.");
+        assert!(!catalog.read_entry(&game, ws, entry).unwrap().is_empty());
+        let languages = language_strings(&game, ws, &catalog.languages);
+        // Found, and silent: nobody recorded it.
+        let left = catalog.check(&d, &tree, &languages);
+        assert_eq!(codes(&left), ["not_recorded"], "{left:?}");
+    }
+}
+
+fn wav(path: &std::path::Path, seconds: f64) {
+    let pcm = testing::tone(seconds, 32_000);
+    let data = crate::resource::audio::wav(&pcm.samples, 1, 32_000);
+    std::fs::write(path, data).unwrap();
+}
+
+/// A line of a dialogue two characters share goes to the voices of both: one
+/// recording for all, or one for each.
+#[test]
+fn a_shared_line_is_said_by_every_voice() {
+    let dir = tempfile::tempdir().unwrap();
+    testing::write_game(dir.path()).unwrap();
+    mini::write_shared_dialogue(dir.path()).unwrap();
+    let game = GameInstance::open(dir.path()).unwrap();
+    let catalog = Catalog::build(&game, &|_, _| {}).unwrap();
+    let d = catalog.find("00c0ffee").unwrap().clone();
+    let usages = catalog.usages_of(&d).to_vec();
+    let voices = catalog.speaking(&game, &usages, 2);
+    let ids: Vec<u32> = voices.iter().map(|v| v.id).collect();
+    assert_eq!(ids, [mini::NPC_VOICE, mini::RECRUIT_VOICE]);
+    assert_eq!(voices[1].who, [mini::RECRUIT]);
+    let of = |catalog: &Catalog, event: u32| -> Vec<Recording> {
+        let list = catalog.recordings(&usages, 2, event);
+        list.iter().map(|v| v.recording).collect()
+    };
+    // The recruit has no line for the greeting: the check names him.
+    let hello = string_id(mini::EVENT);
+    assert_eq!(
+        of(&catalog, hello),
+        [Recording::Recorded, Recording::NoLine]
+    );
+    let languages = language_strings(&game, None, &catalog.languages);
+    let tree = load(&game, None, &d).unwrap();
+    let issues = catalog.check(&d, &tree, &languages);
+    assert!(
+        issues
+            .iter()
+            .any(|i| i.text.contains(mini::RECRUIT) && i.level != check::Level::Error),
+        "{issues:?}"
+    );
+
+    let (one, two) = (dir.path().join("one.wav"), dir.path().join("two.wav"));
+    wav(&one, 0.5);
+    wav(&two, 1.0);
+    let line = |speech: serde_json::Value| {
+        edits(serde_json::json!([
+            {"do": "line", "on": {"node": "start"}, "speaker": 2, "speech": speech, "as": "new"},
+        ]))
+    };
+    // One for all: one file, two chatter sets. The same words in a file of
+    // his own for the recruit: two files. Nothing: silence for both.
+    let cases = [
+        (serde_json::json!({"say": "Hi.", "audio": one}), 1, 0),
+        (
+            serde_json::json!({"say": "Hi.", "audio": one, "recordings": {mini::RECRUIT: two}}),
+            2,
+            0,
+        ),
+        (
+            serde_json::json!({"say": "Hi.", "recordings": {"71000002": two}}),
+            2,
+            1,
+        ),
+        (serde_json::json!({"say": "Hi."}), 1, 2),
+    ];
+    for (k, (speech, files, silent)) in cases.into_iter().enumerate() {
+        let at = dir.path().join(format!("ws{k}"));
+        let mut ws = Workspace::for_game(&game, Some(&at)).unwrap();
+        let done = apply(&game, &mut ws, &catalog, &d, &line(speech), &Voices::new()).unwrap();
+        assert_eq!(done.lines.len(), files, "{done:?}");
+        assert_eq!(done.voices.len(), 2);
+        assert_eq!(ws.file_changes().count(), files);
+        assert!(
+            !done
+                .issues
+                .iter()
+                .any(|i| i.text.contains(&done.voices[0].event))
+        );
+        let now = catalog.updated(&game, Some(&ws)).unwrap();
+        let event = string_id(&done.voices[0].event);
+        let states = of(&now, event);
+        let count = states.iter().filter(|r| **r == Recording::Silence).count();
+        assert_eq!(count, silent, "{states:?}");
+        assert!(!states.contains(&Recording::NoLine) && !states.contains(&Recording::NoFile));
+        let tree = load(&game, Some(&ws), &d).unwrap();
+        let lines = now.line_voices(&usages, &tree);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.event == done.voices[0].event && l.voices.len() == 2)
+        );
+        assert_eq!(ws.operations().len(), 1);
+    }
+
+    // The silent line is recorded afterwards: his own for one, then the rest.
+    let mut ws = Workspace::for_game(&game, Some(&dir.path().join("ws3"))).unwrap();
+    let mut now = catalog.updated(&game, Some(&ws)).unwrap();
+    let tree = load(&game, Some(&ws), &d).unwrap();
+    let node = (0..tree.nodes.len())
+        .find(|&i| {
+            tree.nodes[i]
+                .word(dlg::LINE_EVENT)
+                .is_some_and(|e| e != hello)
+        })
+        .unwrap();
+    let event = tree.nodes[node].word(dlg::LINE_EVENT).unwrap();
+    for (change, expected) in [
+        (
+            serde_json::json!({"recordings": {mini::RECRUIT: two}}),
+            [Recording::Silence, Recording::Recorded],
+        ),
+        (serde_json::json!({"audio": one}), [Recording::Recorded; 2]),
+    ] {
+        let mut change = change;
+        change["do"] = "record".into();
+        change["node"] = node.into();
+        let list = edits(serde_json::json!([change]));
+        let done = apply(&game, &mut ws, &now, &d, &list, &Voices::new()).unwrap();
+        assert_eq!(done.voices.len(), 1, "the other voice stays as it is");
+        now = now.updated(&game, Some(&ws)).unwrap();
+        assert_eq!(of(&now, event), expected);
+        assert_eq!(load(&game, Some(&ws), &d).unwrap(), tree);
+        let said = now.recordings(&usages, 2, event);
+        assert_eq!(said.len(), 2);
+    }
+    for line in now.lines(event) {
+        assert_eq!(now.subtitles[&line.entries[0]], "Hi.", "the words stay");
+    }
+    // Both have it now: a common recording has nobody to go to; an unknown
+    // name says who there is.
+    let head = ws.head();
+    for (change, text) in [
+        (serde_json::json!({"audio": one}), "every voice"),
+        (
+            serde_json::json!({"recordings": {"nobody": one}}),
+            mini::RECRUIT,
+        ),
+    ] {
+        let mut change = change;
+        change["do"] = "record".into();
+        change["node"] = node.into();
+        let list = edits(serde_json::json!([change]));
+        let error = apply(&game, &mut ws, &now, &d, &list, &Voices::new()).unwrap_err();
+        assert!(error.to_string().contains(text), "{error}");
+    }
+    assert_eq!(ws.head(), head);
 }
 
 /// Two projects make the same edit: their texts and events have their own
@@ -454,7 +645,9 @@ fn a_new_dialogue_is_made_whole() {
     );
     assert_eq!(tree.nodes.last().unwrap().kind, KIND_END);
     let languages = language_strings(&staged, Some(&ws), &all.languages);
-    assert_eq!(all.check(d, &tree, &languages), []);
+    // Two new lines wait for their recordings, one of each speaker.
+    let left = all.check(d, &tree, &languages);
+    assert_eq!(codes(&left), ["not_recorded"; 2], "{left:?}");
     // It is known who starts it, and with whose voice.
     let users = all.usages_of(d);
     assert_eq!(users.len(), 1);

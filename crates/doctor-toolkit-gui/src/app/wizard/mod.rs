@@ -26,18 +26,35 @@
 //! - `texts`: string tables;
 //! - `place`: a new object in a level;
 //! - `voice`: a new voice line made from a recording;
+//! - `sound`: a recording that plays at a place of a level;
 //! - `dialogue`: a new conversation, or a character for one;
 //! - `mission`: a new mission from its goals, texts, reward and failure;
+//! - `venue`: a new venue made after one of the game;
+//! - `district`: new land for a city with roads and people;
 //! - `zone`: a new zone (a stream, a SimGroup and a cell of the world grid);
 //! - `character`: a new character made after one of the game;
+//! - `car`: a new car with its own model;
+//! - `lua_script`: a Lua script written as text;
+//! - `cutscene`: a new in-engine cut-scene from its shots and sound;
+//! - `screens`: an item of the pause menu, an element of the HUD, a screen;
 //! - `package`: a mod package from the workspace.
 
+mod car;
+#[cfg(test)]
+mod car_tests;
 mod character;
 #[cfg(test)]
 mod character_tests;
+mod cutscene;
+#[cfg(test)]
+mod cutscene_tests;
 mod dialogue;
 #[cfg(test)]
 mod dialogue_tests;
+mod district;
+mod lua_script;
+#[cfg(test)]
+mod lua_script_tests;
 mod mission;
 #[cfg(test)]
 mod mission_tests;
@@ -47,11 +64,19 @@ mod package;
 mod params;
 mod place;
 mod retexture;
+mod screens;
+#[cfg(test)]
+mod screens_tests;
+mod sound;
 #[cfg(test)]
 mod tests;
 mod texts;
+mod venue;
 mod venue_economy;
+#[cfg(test)]
+mod venue_tests;
 mod voice;
+mod world_place;
 mod zone;
 #[cfg(test)]
 mod zone_tests;
@@ -67,6 +92,8 @@ use super::dock::{DockOp, Pane};
 use super::{BrowserApp, Command, Level};
 use crate::nav::Location;
 
+pub(super) use cutscene::finding_text as cutscene_finding;
+
 /// The tasks a wizard can do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -78,15 +105,22 @@ pub enum Kind {
     Texts,
     PlaceObject,
     VoiceLine,
+    LevelSound,
     Dialogue,
     NewZone,
     NewMission,
     Character,
+    NewCar,
+    LuaScript,
+    Venue,
+    District,
+    NewCutscene,
+    Screens,
     PackageMod,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 12] = [
+    pub const ALL: [Kind; 19] = [
         Kind::Retexture,
         Kind::ReplaceModel,
         Kind::Outfit,
@@ -94,10 +128,17 @@ impl Kind {
         Kind::Texts,
         Kind::PlaceObject,
         Kind::VoiceLine,
+        Kind::LevelSound,
         Kind::Dialogue,
         Kind::NewZone,
         Kind::NewMission,
         Kind::Character,
+        Kind::NewCar,
+        Kind::LuaScript,
+        Kind::Venue,
+        Kind::District,
+        Kind::NewCutscene,
+        Kind::Screens,
         Kind::PackageMod,
     ];
 
@@ -110,10 +151,17 @@ impl Kind {
             Self::Texts => "texts",
             Self::PlaceObject => "place",
             Self::VoiceLine => "voice",
+            Self::LevelSound => "sound",
             Self::Dialogue => "dialogue",
             Self::NewZone => "zone",
             Self::NewMission => "mission",
             Self::Character => "character",
+            Self::NewCar => "car",
+            Self::LuaScript => "script",
+            Self::Venue => "venue",
+            Self::District => "district",
+            Self::NewCutscene => "cutscene",
+            Self::Screens => "screens",
             Self::PackageMod => "package",
         }
     }
@@ -131,10 +179,17 @@ impl Kind {
             Self::Texts => "wizard.texts.title",
             Self::PlaceObject => "wizard.place.title",
             Self::VoiceLine => "wizard.voice.title",
+            Self::LevelSound => "wizard.sound.title",
             Self::Dialogue => "wizard.dialogue.title",
             Self::NewZone => "wizard.zone.title",
             Self::NewMission => "wizard.mission.title",
             Self::Character => "wizard.character.title",
+            Self::NewCar => "wizard.car.title",
+            Self::LuaScript => "wizard.script.title",
+            Self::Venue => "wizard.venue.title",
+            Self::District => "wizard.district.title",
+            Self::NewCutscene => "wizard.cutscene.title",
+            Self::Screens => "wizard.screens.title",
             Self::PackageMod => "wizard.package.title",
         })
     }
@@ -148,10 +203,17 @@ impl Kind {
             Self::Texts => "wizard.texts.blurb",
             Self::PlaceObject => "wizard.place.blurb",
             Self::VoiceLine => "wizard.voice.blurb",
+            Self::LevelSound => "wizard.sound.blurb",
             Self::Dialogue => "wizard.dialogue.blurb",
             Self::NewZone => "wizard.zone.blurb",
             Self::NewMission => "wizard.mission.blurb",
             Self::Character => "wizard.character.blurb",
+            Self::NewCar => "wizard.car.blurb",
+            Self::LuaScript => "wizard.script.blurb",
+            Self::Venue => "wizard.venue.blurb",
+            Self::District => "wizard.district.blurb",
+            Self::NewCutscene => "wizard.cutscene.blurb",
+            Self::Screens => "wizard.screens.blurb",
             Self::PackageMod => "wizard.package.blurb",
         })
     }
@@ -166,10 +228,17 @@ impl Kind {
             Self::Texts => Command::WizardTexts,
             Self::PlaceObject => Command::WizardPlace,
             Self::VoiceLine => Command::WizardVoice,
+            Self::LevelSound => Command::WizardSound,
             Self::Dialogue => Command::WizardDialogue,
             Self::NewZone => Command::WizardZone,
             Self::NewMission => Command::WizardMission,
             Self::Character => Command::WizardCharacter,
+            Self::NewCar => Command::WizardCar,
+            Self::LuaScript => Command::WizardScript,
+            Self::Venue => Command::WizardVenue,
+            Self::District => Command::WizardDistrict,
+            Self::NewCutscene => Command::WizardCutscene,
+            Self::Screens => Command::WizardScreens,
             Self::PackageMod => Command::WizardPackage,
         }
     }
@@ -245,10 +314,17 @@ pub(super) enum State {
     Texts(Box<texts::Texts>),
     Place(Box<place::Place>),
     Voice(Box<voice::Voice>),
+    Sound(Box<sound::Sound>),
     Dialogue(Box<dialogue::Dialogue>),
     Zone(Box<zone::NewZone>),
     Mission(Box<mission::NewMission>),
     Character(Box<character::Character>),
+    Car(Box<car::Car>),
+    Script(Box<lua_script::LuaScript>),
+    Venue(Box<venue::NewVenue>),
+    District(Box<district::NewDistrict>),
+    Cutscene(Box<cutscene::NewCutscene>),
+    Screens(Box<screens::Screens>),
     Package(Box<package::Package>),
 }
 
@@ -262,10 +338,17 @@ impl State {
             Self::Texts(t) => t.as_mut(),
             Self::Place(t) => t.as_mut(),
             Self::Voice(t) => t.as_mut(),
+            Self::Sound(t) => t.as_mut(),
             Self::Dialogue(t) => t.as_mut(),
             Self::Zone(t) => t.as_mut(),
             Self::Mission(t) => t.as_mut(),
             Self::Character(t) => t.as_mut(),
+            Self::Car(t) => t.as_mut(),
+            Self::Script(t) => t.as_mut(),
+            Self::Venue(t) => t.as_mut(),
+            Self::District(t) => t.as_mut(),
+            Self::Cutscene(t) => t.as_mut(),
+            Self::Screens(t) => t.as_mut(),
             Self::Package(t) => t.as_mut(),
         }
     }
@@ -279,10 +362,17 @@ impl State {
             Self::Texts(t) => t.as_ref(),
             Self::Place(t) => t.as_ref(),
             Self::Voice(t) => t.as_ref(),
+            Self::Sound(t) => t.as_ref(),
             Self::Dialogue(t) => t.as_ref(),
             Self::Zone(t) => t.as_ref(),
             Self::Mission(t) => t.as_ref(),
             Self::Character(t) => t.as_ref(),
+            Self::Car(t) => t.as_ref(),
+            Self::Script(t) => t.as_ref(),
+            Self::Venue(t) => t.as_ref(),
+            Self::District(t) => t.as_ref(),
+            Self::Cutscene(t) => t.as_ref(),
+            Self::Screens(t) => t.as_ref(),
             Self::Package(t) => t.as_ref(),
         }
     }
@@ -325,7 +415,7 @@ pub(crate) struct Wizards {
     /// The operations recorded in the level views of wizards, by the view.
     level_ops: HashMap<u64, Vec<u64>>,
     /// `DOCTOR_TOOLKIT_GUI_WIZARD` was used.
-    preset_used: bool,
+    pub(super) preset_used: bool,
 }
 
 impl Wizards {
@@ -410,10 +500,17 @@ impl BrowserApp {
             Kind::Texts => State::Texts(Box::new(texts::Texts::new(self, start))),
             Kind::PlaceObject => State::Place(Box::new(place::Place::new(self, start))),
             Kind::VoiceLine => State::Voice(Box::new(voice::Voice::new(self, start))),
+            Kind::LevelSound => State::Sound(Box::new(sound::Sound::new(self, start))),
             Kind::Dialogue => State::Dialogue(Box::new(dialogue::Dialogue::new(self, start))),
             Kind::NewZone => State::Zone(Box::new(zone::NewZone::new(self, start))),
             Kind::NewMission => State::Mission(Box::new(mission::NewMission::new(self, start))),
             Kind::Character => State::Character(Box::new(character::Character::new(self, start))),
+            Kind::NewCar => State::Car(Box::new(car::Car::new(self, start))),
+            Kind::LuaScript => State::Script(Box::new(lua_script::LuaScript::new(self, start))),
+            Kind::Venue => State::Venue(Box::new(venue::NewVenue::new(self, start))),
+            Kind::District => State::District(Box::new(district::NewDistrict::new(self, start))),
+            Kind::NewCutscene => State::Cutscene(Box::new(cutscene::NewCutscene::new(self, start))),
+            Kind::Screens => State::Screens(Box::new(screens::Screens::new(self, start))),
             Kind::PackageMod => State::Package(Box::new(package::Package::new(self, start))),
         };
         Wizard {
@@ -832,7 +929,27 @@ impl BrowserApp {
             m.done_ui(ui, self);
             ui.add_space(8.0);
         }
+        if let State::Sound(s) = &w.state {
+            s.done_ui(ui);
+            ui.add_space(8.0);
+        }
+        if let State::Cutscene(c) = &mut w.state {
+            c.done_ui(ui, self);
+            ui.add_space(8.0);
+        }
         if let State::Character(c) = &mut w.state {
+            c.done_ui(ui);
+            ui.add_space(8.0);
+        }
+        if let State::Venue(v) = &mut w.state {
+            v.done_ui(ui);
+            ui.add_space(8.0);
+        }
+        if let State::District(d) = &mut w.state {
+            d.done_ui(ui);
+            ui.add_space(8.0);
+        }
+        if let State::Car(c) = &mut w.state {
             c.done_ui(ui);
             ui.add_space(8.0);
         }
@@ -955,10 +1072,17 @@ impl BrowserApp {
                 State::Texts(t) => t.preset(key, value, self),
                 State::Place(t) => t.preset(key, value, self),
                 State::Voice(t) => t.preset(key, value, self),
+                State::Sound(t) => t.preset(key, value),
                 State::Dialogue(t) => t.preset(key, value, self),
                 State::Zone(t) => t.preset(key, value, self),
                 State::Mission(t) => t.preset(key, value, self),
                 State::Character(t) => t.preset(key, value, self),
+                State::Car(t) => t.preset(key, value, self),
+                State::Script(t) => t.preset(key, value, self),
+                State::Venue(t) => t.preset(key, value, self),
+                State::District(t) => t.preset(key, value, self),
+                State::Cutscene(t) => t.preset(key, value, self),
+                State::Screens(t) => t.preset(key, value, self),
                 State::Package(t) => t.preset(key, value, self),
             }
         }

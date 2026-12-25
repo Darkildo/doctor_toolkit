@@ -122,9 +122,9 @@ fn a_standing_character_is_made_step_by_step() {
     // The place: a point and the stream he appears with.
     stays(app, &mut w);
     let c = of(&mut w);
-    c.set_position([4.5, 1.0, 6.5], app);
+    c.place.set_position([4.5, 1.0, 6.5], app);
     stays(app, &mut w);
-    of(&mut w).stream = mini::YARD.into();
+    of(&mut w).place.stream = mini::YARD.into();
     next(app, &mut w);
     let lines = w.state.task_ref().summary(app).join("\n");
     for part in ["sal", "Sal", "fancy", "500", mini::YARD] {
@@ -217,4 +217,21 @@ fn a_crew_member_and_a_trader_by_presets() {
     let made = of(&mut w).made.clone().unwrap();
     assert_eq!(made.anchors.outcomes, ["gus_buy_a", "gus_buy_b"]);
     assert_eq!(app.workspace.as_ref().unwrap().head(), 2);
+
+    // Next to a locked armoured car nobody can be talked to: told at the
+    // step of the place, for one who has something to say.
+    let game = app.game.clone().unwrap();
+    let ws = app.workspace.as_mut().unwrap();
+    mini::park_car(&game, ws, "van", true, false, [9.0, 1.0, 6.5]).unwrap();
+    let c = of(&mut w);
+    c.look_around(app);
+    assert_eq!(c.place.warnings.len(), 1);
+    assert!(
+        c.place.warnings[0].contains("`van`"),
+        "{:?}",
+        c.place.warnings
+    );
+    c.role = RoleKind::Passerby;
+    c.look_around(app);
+    assert!(c.place.warnings.is_empty());
 }

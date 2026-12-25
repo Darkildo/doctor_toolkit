@@ -228,8 +228,10 @@ fn allow_everywhere(db: &mut PartsDb, preset: usize, item: usize) {
     }
 }
 
-/// Changes the database of `a` for `look` of character `id`; a crew member
-/// (`crew`) keeps the set of his base.
+/// Changes the database of `a` for `look` of character `id`. Clothes of his
+/// own (`parts`) need a set of his own. A crew member (`crew`) with other
+/// materials alone keeps the set of his base, and the item with them is
+/// allowed in every set of the preset.
 pub(super) fn change(a: &mut Appearance, look: &Look, id: &str, crew: bool) -> Result<Made> {
     let mut made = Made {
         set: None,
@@ -275,7 +277,7 @@ pub(super) fn change(a: &mut Appearance, look: &Look, id: &str, crew: bool) -> R
         return Ok(made);
     }
     made.changed = true;
-    if !crew {
+    if !crew || !look.parts.is_empty() {
         let name = format!("{}_{id}", a.db.sets[a.set].name);
         if a.db.set_index(&name).is_some() {
             return Err(Error::InvalidArgument(format!(

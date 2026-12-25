@@ -809,3 +809,57 @@ fn profile_of_the_game() {
     assert!(!o.status.success());
     assert!(stderr(&o).contains("protocol 6"), "{}", stderr(&o));
 }
+
+#[test]
+fn changes_shown_in_the_running_game() {
+    use doctor_toolkit::game::GameInstance;
+    use doctor_toolkit::testing::{self, LEVEL, TEX_DATA, TEXTURE_HASH};
+    use doctor_toolkit::workspace::Workspace;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("game");
+    testing::write_game(&root).unwrap();
+    let instance = GameInstance::open(&root).unwrap();
+    let level = instance.find_stream(LEVEL).unwrap();
+    let mut ws = Workspace::create(Workspace::default_dir(&root), &instance).unwrap();
+    let mut pixels = ws.current_data(&instance, level, TEX_DATA).unwrap();
+    pixels[0] ^= 1;
+    ws.set_resource(&instance, level, TEX_DATA, pixels, "Repaint")
+        .unwrap();
+
+    let logs = dir.path().join("logs");
+    let show = |game: &FakeGame, extra: &[&str]| {
+        let port = game.port.to_string();
+        let mut args = vec!["live", "show", "--port", &port, "--token", "tok"];
+        args.extend_from_slice(extra);
+        run(&args, &logs)
+    };
+    let root = root.to_str().unwrap();
+    let game = fake(true);
+    {
+        let mut w = game.world.lock().unwrap();
+        w.streams = vec!["gf2\\level.str".into()];
+        w.textures = vec![(TEXTURE_HASH, 8)];
+    }
+    // The changes come from a workspace, and showing them needs --yes.
+    let o = show(&game, &["--yes"]);
+    assert!(!o.status.success() && stderr(&o).contains("--game"));
+    let o = show(&game, &["--game", root]);
+    assert!(!o.status.success() && stderr(&o).contains("--yes"));
+    assert!(game.world.lock().unwrap().loaded.shown.is_empty());
+
+    let o = show(&game, &["--game", root, "--yes"]);
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stdout(&o).contains("1 in the game"), "{}", stdout(&o));
+    assert_eq!(game.world.lock().unwrap().loaded.shown.len(), 1);
+    let o = show(&game, &["--game", root, "--yes", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(v["items"][0]["state"], "already", "{v}");
+
+    // Without the permission to write nothing changes.
+    let closed = fake(false);
+    let o = show(&closed, &["--game", root, "--yes"]);
+    assert!(!o.status.success(), "{}", stdout(&o));
+    assert!(stderr(&o).contains("writes are off"), "{}", stderr(&o));
+    assert!(closed.world.lock().unwrap().loaded.shown.is_empty());
+}

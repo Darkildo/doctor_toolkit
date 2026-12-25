@@ -25,7 +25,7 @@ const PROPS: &str = "gf2/town/props";
 const PROPS_MODEL: usize = 3;
 
 /// The miniature game with its town and [`PROPS`] in `dir/game`.
-fn town(dir: &Path) -> GameInstance {
+pub(super) fn town(dir: &Path) -> GameInstance {
     use crate::container::ustream::{
         FileHeader, ResourceHeader, Storage, StreamLayout, StreamWriter,
     };
@@ -90,7 +90,7 @@ fn town(dir: &Path) -> GameInstance {
     GameInstance::open(&root).unwrap()
 }
 
-fn document(game: &GameInstance, root: &Path) -> Project {
+pub(super) fn document(game: &GameInstance, root: &Path) -> Project {
     let new = NewDocument {
         name: "Yard Mod".into(),
         ..Default::default()

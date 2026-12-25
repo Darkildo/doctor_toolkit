@@ -372,3 +372,48 @@ fn transform_of_several_objects_is_one_operation() {
     let level = &f.app.levels[&id];
     assert_eq!(level.object(r(2)).unwrap().transform.unwrap()[3][0], 20.0);
 }
+
+/// Ctrl+C and Ctrl+V: the text of one level tab is pasted into the level
+/// (this one or another) as one operation, and the copies are selected.
+#[test]
+fn copied_objects_are_pasted_where_the_view_looks() {
+    use crate::level_view::LevelAction;
+    let mut f = fixture("paste");
+    let id = f.id;
+    let level = f.app.levels.get_mut(&id).unwrap();
+    level.set_selection(Some(r(0)), [r(0), r(2)].into());
+    let ctx = egui::Context::default();
+    let input = egui::RawInput::default;
+    let mut copied = ctx.run_ui(input(), |ui| level.copy_objects(ui.ctx()));
+    copied.textures_delta.clear();
+    let text = copied
+        .platform_output
+        .commands
+        .iter()
+        .find_map(|c| match c {
+            egui::OutputCommand::CopyText(text) => Some(text.clone()),
+            _ => None,
+        })
+        .expect("the objects are in the clipboard");
+    // An edit in between: the objects are found by their GUIDs.
+    let action = LevelAction::Remove {
+        group: f.group,
+        object: 1,
+    };
+    f.app.level_action(id, action);
+    let before = f.app.workspace.as_ref().unwrap().head();
+    let level = f.app.levels.get_mut(&id).unwrap();
+    assert!(level.paste_objects("some text", None).is_none());
+    let mut action = level.paste_objects(&text, None).expect("objects");
+    let LevelAction::Paste { at, .. } = &mut action else {
+        panic!("a paste");
+    };
+    *at = [100.0, 5.0, 0.0];
+    f.app.level_action(id, action);
+    assert_eq!(f.app.workspace.as_ref().unwrap().head(), before + 1);
+    let level = &f.app.levels[&id];
+    let x = |o| level.object(r(o)).unwrap().transform.unwrap()[3];
+    assert_eq!((x(2)[0], x(3)[0]), (90.0, 110.0));
+    assert_eq!(x(2)[1], 5.0);
+    assert_eq!(level.selection(), [r(2), r(3)].into());
+}

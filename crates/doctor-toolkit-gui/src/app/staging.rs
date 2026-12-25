@@ -149,6 +149,7 @@ impl BrowserApp {
         let moved = |s: usize| old.is_staged(s) || game.is_staged(s) || s >= game.streams().len();
         self.files.retain(|s| !moved(s));
         self.assets = None;
+        self.sides = None;
         self.type_summary = index.type_summary();
         crate::cutscene_view::preview::share_game(game.clone(), index.clone());
         self.nav

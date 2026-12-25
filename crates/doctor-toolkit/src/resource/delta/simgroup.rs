@@ -37,7 +37,7 @@ use std::collections::HashMap;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use super::{Applied, FORMAT, Float, Hex, Kind, Report, check_head};
+use super::{Applied, FORMAT_1, Float, Hex, Kind, Report, check_head};
 use crate::resource::names::sim_classes;
 use crate::resource::simgroup::{
     ATTR_LOAD_MATRIX, ATTR_SET_MODEL, Attr, CLASS_ENTITY, CLASS_SYSTEM_COMMANDS, Guid, Hash32,
@@ -46,6 +46,11 @@ use crate::resource::simgroup::{
 use crate::resource::simgroup_edit::{ATTR_SPAWN_FLAGS, compare_by_guid, describe};
 use crate::workspace::store::sha256_hex;
 use crate::{Error, Result};
+
+/// Class of the lists of cars the traffic of a district is made of. Every
+/// attribute is a cell with a car, and the game takes one of the filled cells
+/// at random (docs/kb/exe/traffic.md).
+const CAR_LIST: u32 = crate::hash::sdbm(b"whiteboxcarlist");
 
 /// A delta of a SimGroup.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -428,7 +433,7 @@ pub fn diff(base: &[u8], mine: &[u8]) -> Result<Option<SimGroupDelta>> {
         return Ok(None);
     };
     let mut delta = SimGroupDelta {
-        format: FORMAT,
+        format: FORMAT_1,
         kind: Kind::SimGroup,
         ops,
         layout: None,
@@ -627,7 +632,9 @@ fn find(group: &SimGroup, guid: &Guid) -> Option<usize> {
 /// An operation on an object that is not in the group, or on a class the
 /// object does not have, is skipped and listed. A new object whose GUID is
 /// taken is an error. An attribute that held neither the value the author
-/// changed nor the new one is set all the same and listed as a conflict.
+/// changed nor the new one is set all the same and listed as a conflict. A
+/// new car in a list of traffic whose cell another mod took goes to another
+/// cell: the cells have no meaning of their own, the game takes any of them.
 pub fn apply(delta: &SimGroupDelta, base: &[u8]) -> Result<Applied> {
     delta.validate()?;
     let mut group = SimGroup::parse(base)?;
@@ -647,14 +654,27 @@ pub fn apply(delta: &SimGroupDelta, base: &[u8]) -> Result<Applied> {
                 attribute,
                 old,
                 new,
-            } => set(
-                &mut group,
-                &mut report,
-                (i, object),
-                *attribute,
-                old.as_ref(),
-                new.as_ref(),
-            ),
+            } => {
+                let attribute = match shared_cell(&group, delta, object, *attribute, op) {
+                    Cell::Asked => *attribute,
+                    Cell::Other(index) => AttrRef {
+                        index,
+                        ..*attribute
+                    },
+                    Cell::Enough => {
+                        report.applied();
+                        continue;
+                    }
+                };
+                set(
+                    &mut group,
+                    &mut report,
+                    (i, object),
+                    attribute,
+                    old.as_ref(),
+                    new.as_ref(),
+                );
+            }
             Op::Transform {
                 object,
                 old,
@@ -711,6 +731,82 @@ pub fn apply(delta: &SimGroupDelta, base: &[u8]) -> Result<Applied> {
         data = laid.encode();
     }
     Ok(report.finish(data))
+}
+
+/// Where a car goes in a list of the cars of a district.
+enum Cell {
+    /// The cell the author gave it, whatever is there.
+    Asked,
+    Other(u16),
+    /// The list is full and the car is in it as often as the one that is in
+    /// its place.
+    Enough,
+}
+
+/// The cell for `op`, that sets one attribute of `object`. Two mods with a
+/// new car each take the same free cells of the same lists, and the car of the
+/// first would be nowhere: the second takes other free cells, and shares the
+/// list with it when there are none.
+fn shared_cell(
+    group: &SimGroup,
+    delta: &SimGroupDelta,
+    object: &Guid,
+    attribute: AttrRef,
+    op: &Op,
+) -> Cell {
+    let empty = |v: &Option<DeltaValue>| match v {
+        None => true,
+        Some(DeltaValue::Guid(g)) => g.is_nil(),
+        Some(_) => false,
+    };
+    let Op::Set {
+        old,
+        new: Some(DeltaValue::Guid(car)),
+        ..
+    } = op
+    else {
+        return Cell::Asked;
+    };
+    if attribute.class != CAR_LIST || !empty(old) || car.is_nil() {
+        return Cell::Asked;
+    }
+    let packet = find(group, object).and_then(|at| {
+        let slot = group.slot_of(at, attribute.class).ok()?;
+        Some(&group.packets[group.objects[at].packets[slot]])
+    });
+    let Some(packet) = packet else {
+        return Cell::Asked;
+    };
+    let mut cells = vec![Guid::default(); usize::from(packet.attr_count)];
+    for a in &packet.attrs {
+        if let (Value::Guid(g), Some(cell)) = (&a.value, cells.get_mut(usize::from(a.index))) {
+            *cell = *g;
+        }
+    }
+    let Some(there) = cells.get(usize::from(attribute.index)).copied() else {
+        return Cell::Asked;
+    };
+    if there.is_nil() || there == *car {
+        return Cell::Asked;
+    }
+    // Not the cells the other operations of this delta set.
+    let set_later = |index: u16| {
+        delta.ops.iter().any(|other| {
+            matches!(other, Op::Set { object: o, attribute: a, .. }
+                if o == object && a.class == attribute.class && a.index == index)
+        })
+    };
+    if let Some(free) =
+        (0..packet.attr_count).find(|&i| cells[usize::from(i)].is_nil() && !set_later(i))
+    {
+        return Cell::Other(free);
+    }
+    let count = |g: &Guid| cells.iter().filter(|c| *c == g).count();
+    if count(car) > 0 && count(car) >= count(&there) {
+        Cell::Enough
+    } else {
+        Cell::Asked
+    }
 }
 
 /// Sets one attribute for [`apply`], with its notes.

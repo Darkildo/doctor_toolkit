@@ -32,6 +32,24 @@ pub trait AssetSource {
     fn texture_version(&mut self, _hash: u32) -> u32 {
         0
     }
+    /// The same for the material `hash`.
+    fn material_version(&mut self, _hash: u32) -> u32 {
+        0
+    }
+    /// The streams of the game files that hold a copy of the material
+    /// (`material`) or texture (`tg4h`) `hash`; the copy of the first one is
+    /// what [`Self::material`] and [`Self::texture`] give.
+    fn streams_of(&mut self, _type_id: u32, _hash: u32) -> Vec<usize> {
+        Vec::new()
+    }
+    /// The copy of the material in one of [`Self::streams_of`].
+    fn material_in(&mut self, hash: u32, _stream: usize) -> Option<Material> {
+        self.material(hash)
+    }
+    /// The copy of the texture in one of [`Self::streams_of`].
+    fn texture_in(&mut self, hash: u32, _stream: usize) -> Option<Texture> {
+        self.texture(hash)
+    }
     /// A skeleton matching a mesh bone table `(bone name hash, skeleton index)`.
     fn skeleton(&mut self, _bones: &[(u32, u32)]) -> Option<Skeleton> {
         None

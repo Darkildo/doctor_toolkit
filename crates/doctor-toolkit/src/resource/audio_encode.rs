@@ -175,6 +175,8 @@ pub enum LoopChoice {
     None,
     /// The whole recording.
     Whole,
+    /// The loop the file itself marks.
+    File,
     /// From this second to the end; the part before is heard once. Only
     /// streamed sounds have such loops.
     From(f64),
@@ -188,6 +190,7 @@ impl std::str::FromStr for LoopChoice {
             "like" => Ok(Self::Like),
             "none" | "no" => Ok(Self::None),
             "whole" | "all" => Ok(Self::Whole),
+            "file" => Ok(Self::File),
             other => other
                 .parse()
                 .ok()
@@ -195,8 +198,9 @@ impl std::str::FromStr for LoopChoice {
                 .map(Self::From)
                 .ok_or_else(|| {
                     format!(
-                        "`{text}`: give `none`, `whole` or the second the loop starts at \
-                         (`like`: loop the whole sound when the old one loops)"
+                        "`{text}`: give `none`, `whole`, `file` (the loop the file marks) or the \
+                         second the loop starts at (`like`: loop the whole sound when the old one \
+                         loops)"
                     )
                 }),
         }
@@ -210,6 +214,11 @@ impl LoopChoice {
             Self::Like => return Ok(old.loop_start.map(|_| 0)),
             Self::None => return Ok(None),
             Self::Whole => return Ok(Some(0)),
+            Self::File => {
+                return Err(Error::InvalidArgument(
+                    "samples without their file have no marked loop".into(),
+                ));
+            }
             Self::From(seconds) => (seconds * f64::from(old.sample_rate)).round(),
         };
         if start >= frames as f64 {
@@ -302,14 +311,46 @@ pub fn build_sns(pcm: &Pcm, spec: &SampleSpec) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// A complete sample: SNR header followed by its SNS blocks (the layout of
-/// `sbk` banks).
+/// A complete sample of an `sbk` bank: the SNR header and one block without
+/// the end flag, as all 2187 samples of the game's common bank have. Of
+/// several blocks the game plays only the first.
 pub fn build_inline(pcm: &Pcm, spec: &SampleSpec) -> Result<Vec<u8>> {
     let n = check(pcm, spec)?;
-    let header = header_for(spec, n);
+    let data = encode_xas(&pcm.samples, spec.channels as usize);
+    bank_sample(&header_for(spec, n), &[&data])
+}
+
+fn bank_sample(header: &SnrHeader, frames: &[&[u8]]) -> Result<Vec<u8>> {
+    let size = 8 + frames.iter().map(|f| f.len()).sum::<usize>();
+    if size > 0xFF_FFFF {
+        return Err(Error::InvalidArgument(
+            "the sound is too long for a bank (16 MB): make it a streamed sound".into(),
+        ));
+    }
     let mut out = header.to_bytes();
-    out.extend_from_slice(&build_sns(pcm, spec)?);
+    out.extend_from_slice(&(size as u32).to_be_bytes());
+    out.extend_from_slice(&header.sample_count.to_be_bytes());
+    for part in frames {
+        out.extend_from_slice(part);
+    }
     Ok(out)
+}
+
+/// A sample of a bank that toolkits up to 1.4.2 wrote in several blocks, put
+/// into one; `None` when it is as the game wants it.
+pub fn joined_sample(sample: &[u8]) -> Option<Vec<u8>> {
+    let old = Sample::parse_inline(sample, 0).ok()?;
+    if old.blocks.len() < 2 {
+        return None;
+    }
+    let frame = XAS_FRAME * old.header.channels as usize;
+    let whole = |b: &audio::SnsBlock<'_>| b.data.len() == b.samples as usize / XAS_SAMPLES * frame;
+    let (_, first) = old.blocks.split_last()?;
+    if !first.iter().all(whole) {
+        return None;
+    }
+    let parts: Vec<&[u8]> = old.blocks.iter().map(|b| b.data).collect();
+    bank_sample(&old.header, &parts).ok()
 }
 
 fn header_for(spec: &SampleSpec, n: usize) -> SnrHeader {
@@ -534,7 +575,12 @@ pub fn replace_sbk_sound(bank: &[u8], position: usize, sample: &[u8]) -> Result<
         if i == position {
             out.extend_from_slice(sample);
         } else {
-            out.extend_from_slice(&bank[sounds[i].sample.range.clone()]);
+            // A sound an older toolkit put there is put right on the way.
+            let old = &bank[sounds[i].sample.range.clone()];
+            match joined_sample(old) {
+                Some(joined) => out.extend_from_slice(&joined),
+                None => out.extend_from_slice(old),
+            }
         }
     }
     // Trailing bytes after the last sample (padding) are kept as padding.
@@ -661,10 +707,19 @@ mod tests {
         let decoded = sample.decode().unwrap();
         assert_eq!(decoded.len(), 10000);
         assert!(quality(&pcm.samples, &decoded).snr_db > 25.0);
-        // Blocks: 13 frames, then 14.
-        assert_eq!(sample.blocks[0].samples, 13 * 128);
-        assert_eq!(sample.blocks[0].data.len(), 1976);
-        assert!(sample.blocks.last().unwrap().last);
+        // One block without the end flag, as in the game's banks.
+        assert_eq!(sample.blocks.len(), 1);
+        assert_eq!(sample.blocks[0].samples, 5000);
+        assert!(!sample.blocks[0].last);
+        assert_eq!(joined_sample(&data), None);
+        // What toolkits wrote before: blocks of 13 and 14 frames.
+        let mut split = sample.header.to_bytes();
+        split.extend_from_slice(&build_sns(&pcm, &spec).unwrap());
+        let old = Sample::parse_inline(&split, 0).unwrap();
+        assert_eq!(old.blocks[0].samples, 13 * 128);
+        assert_eq!(old.blocks[0].data.len(), 1976);
+        assert!(old.blocks.last().unwrap().last);
+        assert_eq!(joined_sample(&split), Some(data));
     }
 
     #[test]

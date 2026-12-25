@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/research"]
 tags: [index]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 # Этапы исследований
 
@@ -14,7 +14,7 @@ updated: 2026-12-24
 
 Этапы исследования движка и игры: запланированные (`planned`) и выполненные.
 
-Заметок: 31 (`known` — 15, `partial` — 4, `planned` — 12).
+Заметок: 31 (`known` — 15, `partial` — 5, `planned` — 11).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -43,7 +43,7 @@ updated: 2026-12-24
 | [Этап 91: Взаимодействия](stage-91.md) | planned | guess | 91 |
 | [Этап 92: Карта менеджеров игры](stage-92.md) | planned | guess | 92 |
 | [Этап 93: Новые клипы анимаций](stage-93.md) | planned | guess | 93 |
-| [Этап 94: Интерфейс](stage-94.md) | planned | guess | 94 |
+| [Этап 94: Интерфейс](stage-94.md) | partial | bench | 94 |
 | [Этап 95: Эффекты](stage-95.md) | planned | guess | 95 |
 | [Этап 96: Персонажи, модели, физика](stage-96.md) | planned | guess | 96 |
 | [Этап 97: Ролики](stage-97.md) | planned | guess | 97 |

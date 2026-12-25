@@ -289,6 +289,9 @@ pub fn find_executable(root: &Path) -> Option<PathBuf> {
 /// The command that starts the game in `root` with `method`
 /// ([`LaunchMethod::Auto`] must be resolved first, see [`auto_method`]).
 pub fn plan(method: &LaunchMethod, root: &Path) -> Result<LaunchPlan> {
+    // The launcher starts in the game folder, where a relative path to the
+    // game would name something else.
+    let root = &std::path::absolute(root).map_err(|e| Error::io(root, e))?;
     let exe = find_executable(root).ok_or_else(|| Error::NotAGame {
         path: root.to_path_buf(),
     })?;

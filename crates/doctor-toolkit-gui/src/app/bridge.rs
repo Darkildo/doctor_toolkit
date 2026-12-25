@@ -32,7 +32,7 @@ pub(super) struct BridgeState {
     started: bool,
     ask: Option<Ask>,
     /// The workspace is lent: another program writes it now.
-    lent: bool,
+    pub(super) lent: bool,
 }
 
 impl BrowserApp {
@@ -204,6 +204,7 @@ impl BrowserApp {
                 for logic in self.logics.values_mut() {
                     logic.refresh();
                 }
+                self.reload_cine();
                 let label = self
                     .workspace
                     .as_ref()

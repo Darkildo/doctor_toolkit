@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
 tags: [index, simgroup]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 # Классы SimGroup
 
@@ -268,7 +268,7 @@ updated: 2026-12-24
 | [TriggerHurt](TriggerHurt.md) | `0xf26bb307` | trigger | 4 |
 | [TriggerMultiplayer](TriggerMultiplayer.md) | `0xcbc8f142` | trigger | 1 |
 | [TriggerRandom](TriggerRandom.md) | `0x62ebe09b` | trigger | 25 |
-| [TrinityGameSequence](TrinityGameSequence.md) | `0x30431d5e` | cinematic | 8 |
+| [TrinityGameSequence](TrinityGameSequence.md) | `0x30431d5e` | cinematic | 17 |
 | [UIFanfare](UIFanfare.md) | `0x026f98ed` | ui | 2 |
 | [UIHudMiniMapMarker](UIHudMiniMapMarker.md) | `0xfe6cfa1c` | ui | 30 |
 | [UIHudMiniMapParams](UIHudMiniMapParams.md) | `0x3c0d84c8` | ui | 11 |

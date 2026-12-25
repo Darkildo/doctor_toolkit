@@ -1,12 +1,13 @@
-//! VP6 encoder: key frames and inter frames built from "no vector, previous
-//! frame" macroblocks (the previous picture plus a coded residual), with
-//! range-coded coefficients and per-frame probability updates. No motion
-//! search: slow or static pictures compress well, fast motion costs bits but
-//! keeps the chosen quality.
+//! VP6 encoder: key frames and inter frames predicted from the previous
+//! picture with one motion vector a macroblock ([`super::motion`]), with
+//! range-coded coefficients and per-frame probability updates. The golden
+//! frame and four vectors a macroblock are not used.
 
 use super::Picture;
 use super::dct;
+use super::mc;
 use super::model::{DcState, Model, Ref, dcct_prob};
+use super::motion::{self, Choice, Grid};
 use super::rac::{RangeEncoder, bit_cost, tree_path};
 use super::tables::*;
 
@@ -48,6 +49,8 @@ pub struct Encoder {
     mb_width: usize,
     mb_height: usize,
     recon: Option<Picture>,
+    /// How the macroblocks of the last frame were made.
+    choices: Vec<Choice>,
     since_key: u32,
 }
 
@@ -237,6 +240,7 @@ impl Encoder {
             mb_width: width.div_ceil(16),
             mb_height: height.div_ceil(16),
             recon: None,
+            choices: Vec::new(),
             since_key: 0,
         }
     }
@@ -275,7 +279,18 @@ impl Encoder {
             _ => Picture::new(src.width, src.height),
         };
         let prev = if key { None } else { self.recon.clone() };
-        let r = if key { Ref::Current } else { Ref::Previous };
+        let grid = Grid {
+            cols: self.mb_width,
+            rows: self.mb_height,
+        };
+        let choices = match &prev {
+            Some(prev) => {
+                self.model.derive_mb_types();
+                let step = AC_DEQUANT[q];
+                motion::plan(src, prev, grid, &self.model, &self.choices, step)
+            }
+            None => Vec::new(),
+        };
         let permute: [usize; 64] = std::array::from_fn(|i| {
             let z = ZIGZAG[i] as usize;
             (z >> 3) | (z & 7) << 3
@@ -289,15 +304,45 @@ impl Encoder {
         for row in 0..self.mb_height {
             dcs.start_row();
             for col in 0..self.mb_width {
+                let choice = choices.get(row * self.mb_width + col).copied();
+                let choice = choice.filter(|c| c.kind != motion::INTRA);
+                let intra = choice.is_none();
+                let r = if intra { Ref::Current } else { Ref::Previous };
                 for b in 0..6 {
                     let (plane, offset, stride) = src.block_at(row, col, b);
+                    // `recon` starts as the picture before: what has no
+                    // vector is there already.
+                    if let (Some(choice), Some(prev)) = (choice, &prev)
+                        && choice.kind != motion::NO_VECTOR
+                    {
+                        let size = if b < 4 { 16 } else { 8 };
+                        let (dx, dy) = if b < 4 {
+                            ((b & 1) * 8, (b >> 1) * 8)
+                        } else {
+                            (0, 0)
+                        };
+                        mc::predict(
+                            &mut recon.planes[plane],
+                            offset,
+                            stride,
+                            &prev.planes[plane],
+                            stride,
+                            prev.planes[plane].len() / stride,
+                            col * size + dx,
+                            row * size + dy,
+                            choice.mv,
+                            b < 4,
+                            &motion::FILTERS,
+                        );
+                    }
                     let mut px = [0i32; 64];
                     for y in 0..8 {
                         for x in 0..8 {
                             let s = src.planes[plane][offset + y * stride + x] as i32;
-                            px[y * 8 + x] = match &prev {
-                                Some(p) => s - p.planes[plane][offset + y * stride + x] as i32,
-                                None => s - 128,
+                            px[y * 8 + x] = if intra {
+                                s - 128
+                            } else {
+                                s - recon.planes[plane][offset + y * stride + x] as i32
                             };
                         }
                     }
@@ -333,7 +378,7 @@ impl Encoder {
                         block[permute[index_to_pos[k] as usize]] = (v * dq_ac) as i16;
                     }
                     let dst = &mut recon.planes[plane];
-                    if key {
+                    if intra {
                         dct::idct(dst, offset, stride, &block, false);
                     } else if idct_selector[end.min(63)] > 1 {
                         dct::idct(dst, offset, stride, &block, true);
@@ -354,32 +399,11 @@ impl Encoder {
         }
         c.put(false); // range-coded coefficients, not Huffman
         if !key {
-            for _ in 0..3 {
-                c.put_prob(174, false);
-                c.put_prob(254, false);
-            }
-            self.model.derive_mb_types();
-            for comp in 0..2 {
-                c.put_prob(SIG_DCT_PCT[comp][0], false);
-                c.put_prob(SIG_DCT_PCT[comp][1], false);
-            }
-            for comp in 0..2 {
-                for node in 0..7 {
-                    c.put_prob(PDV_PCT[comp][node], false);
-                }
-            }
-            for comp in 0..2 {
-                for node in 0..8 {
-                    c.put_prob(FDV_PCT[comp][node], false);
-                }
-            }
+            motion::write_models(&choices, &mut self.model, &mut c);
         }
         self.write_coeff_models(&mut c, &ev, key);
         if !key {
-            let p = self.model.mb_type[1][0][0];
-            for _ in 0..self.mb_width * self.mb_height {
-                c.put_prob(p, true);
-            }
+            motion::write_choices(&choices, &self.model, &mut c);
         }
         let part1 = c.finish();
 
@@ -409,6 +433,7 @@ impl Encoder {
         out.extend_from_slice(&part1);
         out.extend_from_slice(&part2);
         self.recon = Some(recon);
+        self.choices = choices;
         out
     }
 

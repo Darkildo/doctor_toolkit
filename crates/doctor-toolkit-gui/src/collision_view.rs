@@ -4,6 +4,7 @@
 
 use doctor_toolkit::game::StreamFile;
 use doctor_toolkit::import::collision::{collision_references, mesh_references};
+use doctor_toolkit::level::Overrides;
 use doctor_toolkit::resource::hkx::geometry::{TriangleMesh, physics_mesh};
 use doctor_toolkit::resource::hkx::physics::{Physics, Shape, ShapeKind};
 use doctor_toolkit::resource::hkx::{Packfile, TYPE_HKX};
@@ -67,16 +68,33 @@ impl Wire {
 }
 
 /// The collision a mesh of `stream` has through a metamodel of the same
-/// stream that shows it: `None` when no metamodel there has collision.
-pub fn for_mesh(stream: &StreamFile, mesh: usize) -> Option<Result<Wire, String>> {
+/// stream that shows it, as `shown` has them (`at` is the index of the
+/// stream): `None` when no metamodel there has collision.
+pub fn for_mesh_shown(
+    stream: &StreamFile,
+    mesh: usize,
+    shown: &Overrides,
+    at: usize,
+) -> Option<Result<Wire, String>> {
     let layout = stream.layout();
+    let read = |index: usize| -> doctor_toolkit::Result<Vec<u8>> {
+        let header = &layout.resources[index].header;
+        let edit = shown.get(header.type_id, header.ids[3], at);
+        match edit.and_then(|e| e.data()) {
+            Some(data) => Ok(data.to_vec()),
+            None => stream.resource_data(index),
+        }
+    };
+    let there = |header: &doctor_toolkit::container::ustream::ResourceHeader| {
+        !shown.is_removed(header.type_id, header.ids[3], at)
+    };
     let ids = layout.resources.get(mesh)?.header.ids;
     let metamodel_type = doctor_toolkit::hash::sdbm(b"metamodel");
     for (i, r) in layout.resources.iter().enumerate() {
-        if r.header.type_id != metamodel_type {
+        if r.header.type_id != metamodel_type || !there(&r.header) {
             continue;
         }
-        let Ok(data) = stream.resource_data(i) else {
+        let Ok(data) = read(i) else {
             continue;
         };
         if !mesh_references(&data).is_ok_and(|m| m.contains(&ids)) {
@@ -87,11 +105,9 @@ pub fn for_mesh(stream: &StreamFile, mesh: usize) -> Option<Result<Wire, String>
         };
         // The first collision is the one of the initial state.
         let Some(first) = refs.first() else { continue };
-        let Some(h) = layout
-            .resources
-            .iter()
-            .position(|x| x.header.type_id == TYPE_HKX && x.header.ids == *first)
-        else {
+        let Some(h) = layout.resources.iter().position(|x| {
+            x.header.type_id == TYPE_HKX && x.header.ids == *first && there(&x.header)
+        }) else {
             return Some(Err(trf(
                 "collision.other_stream",
                 &[
@@ -101,8 +117,7 @@ pub fn for_mesh(stream: &StreamFile, mesh: usize) -> Option<Result<Wire, String>
             )));
         };
         return Some(
-            stream
-                .resource_data(h)
+            read(h)
                 .map_err(|e| e.to_string())
                 .and_then(|d| Physics::parse(&d).map_err(|e| e.to_string()))
                 .map(|p| Wire::new(&physics_mesh(&p))),

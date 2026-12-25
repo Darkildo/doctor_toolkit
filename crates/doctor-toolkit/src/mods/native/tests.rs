@@ -32,6 +32,7 @@ pub(in crate::mods) fn info(id: &str, version: &str, code: NativeBuild) -> ModIn
             ..Relations::none()
         },
         whole_resources: false,
+        script_texts: false,
     }
 }
 
@@ -301,6 +302,10 @@ fn code_waits_for_the_answer_and_leaves_with_the_mod() {
             .any(|w| w.contains("waits for your consent"))
     );
     assert!(!scripts.exists());
+    assert_eq!(
+        crate::play::overlay::folder_line(&game),
+        "the files of the game were not written"
+    );
     assert!(!root.join(LOADER_FILE).exists());
     assert_eq!(
         state(&mods, "code"),
@@ -367,6 +372,10 @@ fn code_waits_for_the_answer_and_leaves_with_the_mod() {
     );
     assert_eq!(fs::read(root.join(LOADER_FILE)).unwrap(), dll("loader"));
     assert_eq!(state(&mods, "code"), NativeState::Installed);
+    // What is said after a launch that staged the data: the code is there.
+    let line = crate::play::overlay::folder_line(&game);
+    assert!(line.starts_with("the files of the game were not written; the code"));
+    assert!(line.contains("scripts/a.asi, scripts/b.asi"), "{line}");
     // Applying again writes nothing.
     let again = apply(&mut mods, &game);
     assert!(

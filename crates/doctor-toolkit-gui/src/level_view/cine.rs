@@ -261,7 +261,7 @@ impl Layer {
             m.map(f32::to_bits).hash(&mut h);
         }
         match &self.characters {
-            Some(Ok(l)) => l.actor_count().hash(&mut h),
+            Some(Ok(l)) => l.revision().hash(&mut h),
             Some(Err(_)) => 1.hash(&mut h),
             None => 0.hash(&mut h),
         }

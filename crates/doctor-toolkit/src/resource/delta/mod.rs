@@ -4,7 +4,7 @@
 //! A mod that replaces a whole SimGroup carries a copy of everything in it,
 //! and the copy goes stale as soon as the game or a mod below changes the
 //! group. A delta carries only what the author did — "add these objects, set
-//! these attributes" — and is applied to whatever the player has. Five
+//! these attributes" — and is applied to whatever the player has. These
 //! resource types have elements with stable addresses:
 //!
 //! | Type | Address | Operations |
@@ -14,6 +14,8 @@
 //! | `partsdb` | names of parts, variants and sets | add a part, add a variant, allow a variant |
 //! | `wgi` | stream GUID | add and remove a cell of the world grid |
 //! | `variabledictionary` | hash of the record | add and remove a variable, set its kind and value |
+//! | `apx` | names of textures, texts and frames | replace a picture, point a reference at another text, add a name or a picture to clips of portraits, edit the movie |
+//! | `bricknmortarres`, `trb`, `get`, `chv`, `smb`, `score` | table and id of the record ([`records`]) | add and remove a record, set one of its fields |
 //!
 //! # The exactness rule
 //!
@@ -38,9 +40,11 @@
 //! the structures and the lists in the order of the operations, so the same
 //! delta always has the same bytes.
 
+pub mod apx;
 pub mod elements;
 pub mod lh2;
 pub mod partsdb;
+pub mod records;
 pub mod simgroup;
 pub mod variables;
 pub mod wgi;
@@ -52,13 +56,20 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::hash::sdbm;
 use crate::{Error, Result};
 
-/// Version of the delta documents this library writes and reads.
-pub const FORMAT: u32 = 1;
+/// The latest version of the delta documents this library reads. A document
+/// is written in the lowest version that has all its operations
+/// ([`Delta::format`]): an older program refuses a later one and says that it
+/// has to be updated.
+pub const FORMAT: u32 = 2;
+/// The first version; version 2 added operations on the presets and sets of
+/// a parts database ([`partsdb::Op::is_of_format_2`]).
+pub const FORMAT_1: u32 = 1;
 
 const TYPE_SIMGROUP: u32 = sdbm(b"simgroup");
 const TYPE_LH2: u32 = sdbm(b"lh2");
 const TYPE_PARTSDB: u32 = sdbm(b"partsdb");
 const TYPE_WGI: u32 = crate::resource::wgi::TYPE_WGI;
+const TYPE_APX: u32 = sdbm(b"apx");
 const TYPE_VARIABLES: u32 = crate::resource::logic::TYPE_VARIABLE_DICTIONARY;
 
 /// The resource types that have deltas.
@@ -71,16 +82,39 @@ pub enum Kind {
     Wgi,
     #[serde(rename = "variabledictionary")]
     Variables,
+    Apx,
+    /// Venues of a city.
+    #[serde(rename = "bricknmortarres")]
+    Venues,
+    /// Settings of the strategy game.
+    #[serde(rename = "trb")]
+    Strategy,
+    #[serde(rename = "get")]
+    SpeechEvents,
+    /// Lines of the speech events of a character.
+    #[serde(rename = "chv")]
+    Chatter,
+    #[serde(rename = "smb")]
+    SpeechBank,
+    /// The score document: prices, rewards.
+    Score,
 }
 
 impl Kind {
     /// Every kind.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 12] = [
         Self::SimGroup,
         Self::Lh2,
         Self::PartsDb,
         Self::Wgi,
         Self::Variables,
+        Self::Apx,
+        Self::Venues,
+        Self::Strategy,
+        Self::SpeechEvents,
+        Self::Chatter,
+        Self::SpeechBank,
+        Self::Score,
     ];
 
     /// The tag of the kind in a document, also the tag of the resource type.
@@ -91,7 +125,22 @@ impl Kind {
             Self::PartsDb => "partsdb",
             Self::Wgi => "wgi",
             Self::Variables => "variabledictionary",
+            Self::Apx => "apx",
+            Self::Venues => "bricknmortarres",
+            Self::Strategy => "trb",
+            Self::SpeechEvents => "get",
+            Self::Chatter => "chv",
+            Self::SpeechBank => "smb",
+            Self::Score => "score",
         }
+    }
+
+    /// Whether there are one or a few resources of the kind that the mods of
+    /// a whole subject all change: story variables, the interface. Such a
+    /// resource goes into a mod as a delta even when the delta is not
+    /// smaller: a whole one would take away what every other mod adds.
+    pub fn is_shared(self) -> bool {
+        !matches!(self, Self::SimGroup | Self::Lh2 | Self::PartsDb | Self::Wgi)
     }
 
     /// Type id of the resources of this kind.
@@ -102,6 +151,13 @@ impl Kind {
             Self::PartsDb => TYPE_PARTSDB,
             Self::Wgi => TYPE_WGI,
             Self::Variables => TYPE_VARIABLES,
+            Self::Apx => TYPE_APX,
+            Self::Venues
+            | Self::Strategy
+            | Self::SpeechEvents
+            | Self::Chatter
+            | Self::SpeechBank
+            | Self::Score => sdbm(self.name().as_bytes()),
         }
     }
 }
@@ -212,6 +268,9 @@ pub enum Delta {
     PartsDb(partsdb::PartsDelta),
     Wgi(wgi::GridDelta),
     Variables(variables::VariablesDelta),
+    Apx(apx::ApxDelta),
+    /// Of the kinds that are tables of records.
+    Records(records::RecordsDelta),
 }
 
 /// The fields every delta document starts with.
@@ -240,9 +299,27 @@ impl Delta {
                 Self::SimGroup(delta)
             }
             Kind::Lh2 => Self::Lh2(serde_json::from_slice(bytes).map_err(bad)?),
-            Kind::PartsDb => Self::PartsDb(serde_json::from_slice(bytes).map_err(bad)?),
+            Kind::PartsDb => {
+                let delta: partsdb::PartsDelta = serde_json::from_slice(bytes).map_err(bad)?;
+                delta.validate()?;
+                Self::PartsDb(delta)
+            }
             Kind::Wgi => Self::Wgi(serde_json::from_slice(bytes).map_err(bad)?),
             Kind::Variables => Self::Variables(serde_json::from_slice(bytes).map_err(bad)?),
+            Kind::Apx => {
+                let delta: apx::ApxDelta = serde_json::from_slice(bytes).map_err(bad)?;
+                delta.validate()?;
+                Self::Apx(delta)
+            }
+            Kind::Venues
+            | Kind::Strategy
+            | Kind::SpeechEvents
+            | Kind::Chatter
+            | Kind::SpeechBank
+            | Kind::Score => {
+                let delta: records::RecordsDelta = serde_json::from_slice(bytes).map_err(bad)?;
+                Self::Records(delta.with_short_numbers())
+            }
         })
     }
 
@@ -255,8 +332,23 @@ impl Delta {
             Self::PartsDb(d) => serde_json::to_vec(d),
             Self::Wgi(d) => serde_json::to_vec(d),
             Self::Variables(d) => serde_json::to_vec(d),
+            Self::Apx(d) => serde_json::to_vec(d),
+            Self::Records(d) => serde_json::to_vec(d),
         };
         written.expect("a delta has no maps with other keys than strings and no failing values")
+    }
+
+    /// The version of the document.
+    pub fn format(&self) -> u32 {
+        match self {
+            Self::SimGroup(d) => d.format,
+            Self::Lh2(d) => d.format,
+            Self::PartsDb(d) => d.format,
+            Self::Wgi(d) => d.format,
+            Self::Variables(d) => d.format,
+            Self::Apx(d) => d.format,
+            Self::Records(d) => d.format,
+        }
     }
 
     pub fn kind(&self) -> Kind {
@@ -266,6 +358,8 @@ impl Delta {
             Self::PartsDb(_) => Kind::PartsDb,
             Self::Wgi(_) => Kind::Wgi,
             Self::Variables(_) => Kind::Variables,
+            Self::Apx(_) => Kind::Apx,
+            Self::Records(d) => d.kind,
         }
     }
 
@@ -277,6 +371,8 @@ impl Delta {
             Self::PartsDb(d) => d.ops.len(),
             Self::Wgi(d) => d.ops.len(),
             Self::Variables(d) => d.ops.len(),
+            Self::Apx(d) => d.ops.len(),
+            Self::Records(d) => d.ops.len(),
         }
     }
 
@@ -296,6 +392,18 @@ impl Delta {
             Self::PartsDb(d) => d.ops.iter().map(partsdb::Op::target).collect(),
             Self::Wgi(d) => d.ops.iter().map(wgi::Op::target).collect(),
             Self::Variables(d) => d.ops.iter().map(variables::Op::target).collect(),
+            Self::Apx(d) => d.ops.iter().map(apx::Op::target).collect(),
+            Self::Records(d) => d.ops.iter().map(records::Op::target).collect(),
+        }
+    }
+
+    /// For each operation everything it addresses, its target first: one of
+    /// an interface file gives names to several things that belong together
+    /// ([`apx::Op::names`]).
+    pub fn names(&self) -> Vec<Vec<String>> {
+        match self {
+            Self::Apx(d) => d.ops.iter().map(apx::Op::names).collect(),
+            _ => self.targets().into_iter().map(|t| vec![t]).collect(),
         }
     }
 
@@ -307,6 +415,8 @@ impl Delta {
             Self::PartsDb(d) => partsdb::apply(d, base),
             Self::Wgi(d) => wgi::apply(d, base),
             Self::Variables(d) => variables::apply(d, base),
+            Self::Apx(d) => apx::apply(d, base),
+            Self::Records(d) => records::apply(d, base),
         }
     }
 }
@@ -323,6 +433,8 @@ pub fn diff_resource(type_id: u32, base: &[u8], mine: &[u8]) -> Result<Option<De
         Some(Kind::PartsDb) => partsdb::diff(base, mine)?.map(Delta::PartsDb),
         Some(Kind::Wgi) => wgi::diff(base, mine)?.map(Delta::Wgi),
         Some(Kind::Variables) => variables::diff(base, mine)?.map(Delta::Variables),
+        Some(Kind::Apx) => apx::diff(base, mine)?.map(Delta::Apx),
+        Some(kind) => records::diff(kind, base, mine)?.map(Delta::Records),
     })
 }
 
@@ -339,7 +451,7 @@ pub fn operations(type_id: u32, base: &[u8], mine: &[u8]) -> Result<Option<Delta
     Ok(match kind_of(type_id) {
         Some(Kind::SimGroup) => simgroup::operations(base, mine)?.map(|ops| {
             Delta::SimGroup(simgroup::SimGroupDelta {
-                format: FORMAT,
+                format: FORMAT_1,
                 kind: Kind::SimGroup,
                 ops,
                 layout: None,
@@ -562,8 +674,8 @@ mod tests {
     #[test]
     fn documents_of_other_formats_and_kinds_are_refused() {
         assert!(matches!(
-            Delta::parse(br#"{"format":2,"kind":"lh2","ops":[]}"#),
-            Err(Error::UnsupportedVersion { version: 2, .. })
+            Delta::parse(br#"{"format":3,"kind":"lh2","ops":[]}"#),
+            Err(Error::UnsupportedVersion { version: 3, .. })
         ));
         assert!(Delta::parse(br#"{"format":0,"kind":"lh2","ops":[]}"#).is_err());
         assert!(Delta::parse(br#"{"format":1,"kind":"mesh","ops":[]}"#).is_err());

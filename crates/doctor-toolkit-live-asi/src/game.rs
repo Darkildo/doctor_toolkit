@@ -37,7 +37,7 @@ impl Snapshot {
     }
 }
 
-fn in_text(p: u32) -> bool {
+pub(crate) fn in_text(p: u32) -> bool {
     (TEXT_START..TEXT_END).contains(&p)
 }
 

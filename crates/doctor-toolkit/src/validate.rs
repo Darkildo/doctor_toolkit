@@ -31,25 +31,32 @@ use crate::resource::chv::{ChatterSet, TYPE_CHV};
 use crate::resource::dlg::{Dialogue, TYPE_DLG};
 use crate::resource::graph::{Graph, TYPE_GRAPH};
 use crate::resource::lh2::StringTable;
+use crate::resource::lua::{Chunk, TYPE_LUA};
 use crate::resource::metamodel::MetaModel;
 use crate::resource::simgroup::SimGroup;
 use crate::resource::trinity::{SeqMaster, TYPE_TRINITY_SEQ_MASTER};
+use crate::screens::check::Problem;
+use crate::screens::render::Library;
+use crate::script::check::{self as script_check, Globals};
 use crate::text::{FontCoverage, TYPE_LH2};
 use crate::workspace::store::Blob;
 use crate::workspace::{ChangeState, ResourceKey, StreamState, Workspace};
 
 /// What the check does, in words (part of the report).
-pub const CHECKS: [&str; 11] = [
+pub const CHECKS: [&str; 14] = [
     "every changed resource is read by its parser (SimGroup, string table, navigation graph, metamodel, Lua, dialogue, cut-scene shot)",
     "SimGroup objects can show their models (the game crashes otherwise)",
     "navigation graphs: what the file cannot hold or the game cannot use",
     "dialogues: animation groups that are not there, conversations without a way out, choices without options (errors); nodes never reached, speech events of no chatter set, labels of no string table, variables the game does not know (warnings)",
-    "characters of new texts no font of the game draws, keys past the end of a cut-scene shot, attributes that name a removed object, in every stream (warnings)",
+    "cut-scenes made or changed: actors without a model or a clip, shots without a camera, subtitles missing in a language (errors); clips and sounds that do not fit the shots, a skip that tells nobody (warnings)",
+    "characters of new texts no font of the game draws, music an edited script names that is no streamed sound, sounds of a bank the game would cut short, keys past the end of a cut-scene shot, functions scripts call that the game does not have, attributes that name a removed object, in every stream (warnings)",
+    "interface files: movies, pictures, clips and characters that are not there, variables of the game no screen has (errors); frames that are not there, letters the font does not draw, texts longer than their fields, strings no table has (warnings)",
     "references an edit adds resolve in the stream or the streams loaded with it (its prerequisites and the streams their SimGroup data loads); for one that does not, where the game has it and the streams a copy is needed in",
     "the materials of a mesh in a stream the workspace changes come before the mesh when only that stream holds them (the game binds materials when the mesh loads)",
     "copies of a changed resource (a material: the same name hash; else the same type and ids) left with other data in other streams (warnings: the game takes the copy it loads first)",
     "conflicts with the game files, streams changed outside the workspace",
     "messages of changed SimGroups: a new name with the hash of a game message (error), heard but never sent and sent but never heard (warnings)",
+    "new venues: a number two cities share (error), the building, the settings, the host to intimidate, the name in every language, the marker of Don's View, the interior (warnings)",
     "the project: entries to build, missing files",
 ];
 
@@ -93,6 +100,8 @@ pub enum Check {
     Removed,
     /// Messages of the logic.
     Messages,
+    /// A new venue that is not complete.
+    Venues,
 }
 
 /// One finding: what is wrong (`what`) and where.
@@ -237,8 +246,8 @@ fn check_data(
                 problems.push(unreadable(&e));
             }
         }
-        t if t == crate::hash::sdbm(b"lua") => {
-            if let Err(e) = crate::resource::lua::Chunk::parse(data) {
+        TYPE_LUA => {
+            if let Err(e) = Chunk::parse(data) {
                 problems.push(unreadable(&e));
             }
         }
@@ -328,6 +337,8 @@ pub fn validate(
     let parents = game.stream_parents().unwrap_or_default();
     let mut unresolved: Vec<(ResourceKey, Target)> = Vec::new();
     let mut names = Names::new(game, index, ws);
+    // What the scripts of the game and of the workspace set, read once.
+    let mut script_globals: Option<Globals> = None;
     let mut checked = 0usize;
     for change in ws.changes() {
         let key = &change.key;
@@ -348,8 +359,33 @@ pub fn validate(
         for problem in check_data(game, index, ws, key, &data, original.as_deref()) {
             errors.push(Finding::key(key, problem).from(Check::Data));
         }
+        for problem in names.screens(key, &data, original.as_deref()) {
+            let (list, check) = match problem.error {
+                true => (&mut errors, Check::Data),
+                false => (&mut warnings, Check::Names),
+            };
+            list.push(Finding::key(key, problem.what).from(check));
+        }
         for warning in names.warnings(key, &data, original.as_deref()) {
             warnings.push(Finding::key(key, warning).from(Check::Names));
+        }
+        if key.type_id == TYPE_LUA
+            && let Ok(chunk) = Chunk::parse(&data)
+        {
+            let others = match &mut script_globals {
+                Some(known) => known,
+                None => script_globals.insert(Globals::of_game(game, Some(ws), None)?),
+            };
+            let had = original
+                .as_deref()
+                .and_then(|o| Chunk::parse(o).ok())
+                .map(|o| script_check::unknown(&o, others))
+                .unwrap_or_default();
+            let found = script_check::new_ones(script_check::unknown(&chunk, others), &had);
+            for unknown in found.iter().filter(|u| u.stops()) {
+                let what = format!("{unknown}: a script that gets there stops");
+                warnings.push(Finding::key(key, what).from(Check::Names));
+            }
         }
         // References resolve in the stream or a stream loaded with it: its
         // prerequisites (a stream the workspace creates is loaded after its
@@ -373,6 +409,7 @@ pub fn validate(
             .filter(|o| !o.is_empty())
             .and_then(|o| create::references(key.type_id, o).ok())
             .unwrap_or_default();
+        let mut models: Option<Vec<(u32, String)>> = None;
         for t in targets.into_iter().filter(|t| !had.contains(t)) {
             let by_workspace = scope
                 .iter()
@@ -385,6 +422,25 @@ pub fn validate(
             if by_workspace || by_game || by_engine {
                 continue;
             }
+            // A car names the stream with its model, and that is loaded with
+            // the car.
+            if key.type_id == TYPE_SIMGROUP
+                && let Target::Guid(ids) = &t
+            {
+                let models = models.get_or_insert_with(|| {
+                    crate::car::model_streams(game, ws, &data).unwrap_or_default()
+                });
+                let with_car = models.iter().any(|(id, stream)| {
+                    *id == ids[3]
+                        && (added.get(stream).is_some_and(|p| p.provides(&t))
+                            || game
+                                .find_stream(stream)
+                                .is_some_and(|s| checker.provides(s, &t).unwrap_or(true)))
+                });
+                if with_car {
+                    continue;
+                }
+            }
             unresolved.push((key.clone(), t));
         }
     }
@@ -392,10 +448,32 @@ pub fn validate(
     let from = |check| move |f: Finding| f.from(check);
     let order = order_findings(game, ws, &mut checker, &parents, &added, filter.as_deref())?;
     errors.extend(order.into_iter().map(from(Check::Order)));
+    for (stream, what) in crate::car::check::problems(game, ws)? {
+        if filter.as_deref().is_none_or(|f| stream.contains(f)) {
+            errors.push(Finding::stream(&stream, what).from(Check::Data));
+        }
+    }
     let copies = copy_findings(game, index, ws, filter.as_deref())?;
     warnings.extend(copies.into_iter().map(from(Check::Copies)));
     let removed = removed_findings(game, ws, filter.as_deref())?;
     warnings.extend(removed.into_iter().map(from(Check::Removed)));
+    if filter.is_none() {
+        for (stream, fatal, what) in crate::level::new_venue::findings(game, index, ws)? {
+            let item = Finding::stream(&stream, what).from(Check::Venues);
+            if fatal {
+                errors.push(item);
+            } else {
+                warnings.push(item);
+            }
+        }
+    }
+    let scenes = cutscene_findings(game, index, ws, filter.as_deref())?;
+    for (error, finding) in scenes {
+        match error {
+            true => errors.push(finding.from(Check::Data)),
+            false => warnings.push(finding.from(Check::Names)),
+        }
+    }
     let mut project_notes = Vec::new();
     if let Some(dir) = &params.project
         && let Ok(project) = Project::open(dir)
@@ -471,6 +549,64 @@ pub fn validate(
     })
 }
 
+/// What is wrong with the cut-scenes the workspace makes or changes and was
+/// not wrong in the game: whether it is an error, and the finding.
+fn cutscene_findings(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &Workspace,
+    filter: Option<&str>,
+) -> Result<Vec<(bool, Finding)>> {
+    use crate::cutscene::check::{self, Severity};
+    use crate::cutscene::{Cutscene, Source};
+    let languages = check::languages(game, index);
+    // `game` may not have the streams the workspace makes.
+    let missing = ws
+        .new_streams()
+        .any(|s| game.find_stream(&s.name).is_none());
+    let staged = if missing { Some(ws.stage(game)?) } else { None };
+    let game = staged.as_ref().unwrap_or(game);
+    let streams = check::changed(game, ws)?;
+    if streams.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    for name in streams {
+        if filter.is_some_and(|f| !name.to_ascii_lowercase().contains(f)) {
+            continue;
+        }
+        let Some(stream) = game.find_stream(&name) else {
+            continue;
+        };
+        let look = |ws: Option<&Workspace>| -> Result<Vec<check::Finding>> {
+            let source = Source::new(game, ws);
+            check::check(&source, &languages, &Cutscene::load(&source, stream, None)?)
+        };
+        let had = match ws.new_stream(&name) {
+            Some(_) => Vec::new(),
+            None => look(None).unwrap_or_default(),
+        };
+        match look(Some(ws)) {
+            Ok(found) => {
+                for f in found.into_iter().filter(|f| !had.contains(f)) {
+                    let shot = f.shot.map(|s| format!("{s}: ")).unwrap_or_default();
+                    let finding = Finding::stream(&name, format!("{shot}{}", f.text));
+                    match f.severity {
+                        Severity::Error => out.push((true, finding)),
+                        Severity::Warning => out.push((false, finding)),
+                        Severity::Note => {}
+                    }
+                }
+            }
+            Err(e) => {
+                let what = format!("the cut-scene cannot be read: {e}");
+                out.push((true, Finding::stream(&name, what)));
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// What the checks of texts, dialogues and cut-scenes look names up in, read
 /// from the game when the first of them needs it.
 struct Names<'a> {
@@ -478,6 +614,8 @@ struct Names<'a> {
     index: &'a ResourceIndex,
     ws: &'a Workspace,
     fonts: Option<FontCoverage>,
+    /// Movies, fonts and strings the interface files are checked with.
+    interface: Option<Library>,
     /// Speech events of the chatter sets and entries of the string tables,
     /// by hash.
     speech: Option<(HashSet<u32>, HashSet<u32>)>,
@@ -490,8 +628,19 @@ impl<'a> Names<'a> {
             index,
             ws,
             fonts: None,
+            interface: None,
             speech: None,
         }
+    }
+
+    /// What is wrong with a changed interface file.
+    fn screens(&mut self, key: &ResourceKey, data: &[u8], original: Option<&[u8]>) -> Vec<Problem> {
+        if key.type_id != crate::text::TYPE_APX {
+            return Vec::new();
+        }
+        let (game, ws, index) = (self.game, self.ws, self.index);
+        let lib = (self.interface).get_or_insert_with(|| Library::new(game, ws, index, None));
+        crate::screens::check::of_data(lib, &key.stream, data, original)
     }
 
     /// Every resource of type `type_id` as the workspace has it.
@@ -561,6 +710,39 @@ impl<'a> Names<'a> {
                     )],
                     _ => Vec::new(),
                 }
+            }
+            crate::resource::audio::TYPE_SBK => {
+                let Ok(bank) = crate::resource::sbk::SoundBank::parse(data) else {
+                    return Vec::new();
+                };
+                let split = |s: &&crate::resource::sbk::BankSample| {
+                    crate::resource::audio_encode::joined_sample(&s.bytes).is_some()
+                };
+                match bank.samples.iter().filter(split).count() {
+                    0 => Vec::new(),
+                    n => vec![format!(
+                        "{n} sound(s) of the bank were written by an older toolkit in several \
+                         parts: the game plays only the first 0.1 s of each. Any edit of this bank \
+                         puts them right"
+                    )],
+                }
+            }
+            crate::resource::lua::TYPE_LUA => {
+                let mut new = crate::music::new_names(data, original);
+                if new.is_empty() {
+                    return Vec::new();
+                }
+                if let Ok(banks) = crate::stream_bank::StreamBanks::load(self.game, self.ws) {
+                    new.retain(|n| banks.by_name(n).is_none());
+                }
+                new.iter()
+                    .map(|n| {
+                        format!(
+                            "the script plays `{n}`, and no bank of streamed sounds has it: there \
+                             will be silence"
+                        )
+                    })
+                    .collect()
             }
             _ => Vec::new(),
         }

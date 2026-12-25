@@ -12,7 +12,7 @@ use doctor_toolkit::cutscene::cast::Cast;
 use doctor_toolkit::cutscene::gltf::{ExportOptions, export as export_gltf};
 use doctor_toolkit::cutscene::ops::{self, ActorEdit, CameraEdit, CommandEdit};
 use doctor_toolkit::cutscene::{Cutscene, Source};
-use doctor_toolkit::game::GameAssets;
+use doctor_toolkit::game::{GameAssets, GameInstance};
 use doctor_toolkit::workspace::Workspace;
 
 use super::Output;
@@ -153,6 +153,8 @@ fn shot_json(view: &ops::ShotView) -> ToolResult<Value> {
 
 pub fn cutscenes(kit: &Toolkit, p: CutscenesParams) -> ToolResult<Output> {
     let ws = kit.workspace_unless(p.original.unwrap_or(false))?;
+    let staged = kit.with_new_streams(ws.as_ref())?;
+    let kit = staged.as_deref().unwrap_or(kit);
     let source = Source::new(&kit.game, ws.as_ref());
     let Some(stream) = p.stream.as_deref() else {
         if p.shot.is_some() || p.time.is_some() {
@@ -244,12 +246,14 @@ pub fn cutscenes(kit: &Toolkit, p: CutscenesParams) -> ToolResult<Output> {
 fn record(
     kit: &Toolkit,
     what: String,
-    edit: impl FnOnce(&mut Workspace) -> doctor_toolkit::Result<ops::ShotEdit>,
+    edit: impl FnOnce(&GameInstance, &mut Workspace) -> doctor_toolkit::Result<ops::ShotEdit>,
 ) -> ToolResult<Output> {
     let mut access = kit.write_workspace(&what)?;
     let ws = &mut access.ws;
+    let staged = kit.with_new_streams(Some(ws))?;
+    let game = &staged.as_deref().unwrap_or(kit).game;
     let since = ws.head();
-    let done = edit(ws)?;
+    let done = edit(game, ws)?;
     let label = done.label.clone();
     finish(ws, since, &label, serde_json::to_value(&done)?)
 }
@@ -265,8 +269,8 @@ pub fn cutscene_camera(kit: &Toolkit, p: CutsceneCameraParams) -> ToolResult<Out
         turn: p.turn,
         delete_key: p.delete_key.unwrap_or(false),
     };
-    record(kit, format!("cutscene_camera: {}", p.shot), |ws| {
-        ops::camera(&kit.game, ws, &p.stream, &p.shot, &edit)
+    record(kit, format!("cutscene_camera: {}", p.shot), |game, ws| {
+        ops::camera(game, ws, &p.stream, &p.shot, &edit)
     })
 }
 
@@ -281,8 +285,8 @@ pub fn cutscene_actor(kit: &Toolkit, p: CutsceneActorParams) -> ToolResult<Outpu
         clip: p.clip,
         delete_key: p.delete_key.unwrap_or(false),
     };
-    record(kit, format!("cutscene_actor: {}", p.shot), |ws| {
-        ops::actor(&kit.game, ws, &p.stream, &p.shot, &edit)
+    record(kit, format!("cutscene_actor: {}", p.shot), |game, ws| {
+        ops::actor(game, ws, &p.stream, &p.shot, &edit)
     })
 }
 
@@ -292,8 +296,8 @@ pub fn cutscene_command(kit: &Toolkit, p: CutsceneCommandParams) -> ToolResult<O
         time: p.time,
         fields: p.fields,
     };
-    record(kit, format!("cutscene_command: {}", p.shot), |ws| {
-        ops::command(&kit.game, ws, &p.stream, &p.shot, &edit)
+    record(kit, format!("cutscene_command: {}", p.shot), |game, ws| {
+        ops::command(game, ws, &p.stream, &p.shot, &edit)
     })
 }
 

@@ -66,6 +66,6 @@ impl LevelSource {
 
     /// Whether the collision `id` comes from the workspace (edited or new).
     pub fn collision_overridden(&self, id: u32) -> bool {
-        self.overrides.by_id.contains_key(&(TYPE_HKX, id))
+        self.collision_version(id) != 0
     }
 }

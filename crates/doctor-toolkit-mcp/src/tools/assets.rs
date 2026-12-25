@@ -172,7 +172,7 @@ pub struct SetAnimationGraphParams {
 // ------------------------------------------------------------ helpers
 
 /// The workspace for reading: the saved one, or an empty one in memory.
-fn read_workspace(kit: &Toolkit, original: bool) -> ToolResult<Workspace> {
+pub(super) fn read_workspace(kit: &Toolkit, original: bool) -> ToolResult<Workspace> {
     match kit.workspace_unless(original)? {
         Some(ws) => Ok(ws),
         None => Ok(Workspace::for_game(&kit.game, Some(&kit.workspace_dir))?),
@@ -183,7 +183,7 @@ fn stream_name(kit: &Toolkit, stream: usize) -> String {
     kit.game.streams()[stream].stream_name()
 }
 
-fn paged(
+pub(super) fn paged(
     rows: Vec<Value>,
     offset: Option<usize>,
     limit: Option<usize>,

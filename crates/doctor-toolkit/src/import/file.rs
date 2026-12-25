@@ -221,22 +221,15 @@ pub fn import_file(
                     lua::Chunk::parse(&bytes)?;
                     bytes
                 } else {
-                    let old = lua::Chunk::parse(&data)?;
-                    let name = old.main.source.clone().unwrap_or_default();
-                    let chunk = lua::compile(&bytes, &name, old.number_size).map_err(|e| {
-                        Error::InvalidArgument(format!(
-                            "{}:{}: {}",
-                            path.display(),
-                            e.line,
-                            e.message
-                        ))
-                    })?;
-                    notes.push(format!(
-                        "{} function(s), {} instruction(s)",
-                        chunk.main.function_count(),
-                        chunk.main.instruction_count()
-                    ));
-                    chunk.to_bytes()
+                    let saved = crate::script::source::save(game, ws, target, &bytes, &label)
+                        .map_err(|e| match e {
+                            Error::InvalidArgument(m) => {
+                                Error::InvalidArgument(format!("{}: {m}", path.display()))
+                            }
+                            e => e,
+                        })?;
+                    notes.extend(saved.notes());
+                    return Ok(done(saved.changed, notes));
                 }
             }
             dlg::TYPE_DLG => {

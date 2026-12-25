@@ -95,6 +95,7 @@ fn crew(specialties: &[&str]) -> Role {
             text: "A made man.".into(),
             translations: BTreeMap::new(),
         }),
+        portrait: None,
         join_after: Some(2.0),
     })
 }
@@ -211,6 +212,87 @@ fn a_crew_member_gets_the_mixed_look_in_every_set_of_the_preset() {
 }
 
 #[test]
+fn a_crew_member_has_a_portrait_and_clothes_of_his_own() {
+    use crate::resource::apx::AptFile;
+    let mut m = mini();
+    let dir = tempfile::tempdir().unwrap();
+    let image = dir.path().join("face.png");
+    let rgba = [200u8, 0, 0, 255].repeat(64 * 64);
+    let png = crate::resource::pixels::encode_png(64, 64, &rgba).unwrap();
+    std::fs::write(&image, png).unwrap();
+    let files = |m: &Mini| -> Vec<AptFile> {
+        let apx = |e: &&crate::game::IndexEntry| e.header.type_id == crate::hash::sdbm(b"apx");
+        let entries = m.index.entries.iter().filter(apx);
+        entries
+            .map(|e| (e.stream as usize, e.resource as usize))
+            .map(|(s, r)| AptFile::parse(&m.ws.current_data(&m.game, s, r).unwrap()).unwrap())
+            .collect()
+    };
+    let label = format!("p{}", crate::hash::string_id("name_npc_crw_sal"));
+
+    // Without a picture: that of the base.
+    let mut man = spec(crew(&["medic"]), 0);
+    let made = m.create(&man).unwrap();
+    assert!(made.notes.iter().any(|n| n.contains("NPC_CRW_0001")));
+    for file in files(&m) {
+        assert_eq!(file.picture_texture(&label).unwrap(), Some(0));
+    }
+    m.ws.undo().unwrap();
+
+    man.look.parts.insert("head".into(), "bald".into());
+    man.look
+        .materials
+        .insert("00000001".into(), "00000002".into());
+    if let Role::Crew(crew) = &mut man.role {
+        crew.portrait = Some(Portrait {
+            image: dir.path().join("none.png"),
+            icon: None,
+        });
+    }
+    let error = m.create(&man).unwrap_err().to_string();
+    assert!(error.contains("none.png"), "{error}");
+    assert_eq!(m.ws.changes().count(), 0);
+    if let Role::Crew(crew) = &mut man.role {
+        crew.portrait.as_mut().unwrap().image = image;
+    }
+    man.look.materials.clear();
+    let made = m.create(&man).unwrap();
+    assert!(
+        made.notes.iter().any(|n| n.contains("3 clip(s)")),
+        "{:?}",
+        made.notes
+    );
+    let sizes: Vec<_> = files(&m)
+        .iter()
+        .map(|file| {
+            let shown = file.picture_texture(&label).unwrap().unwrap();
+            let t = file.textures().unwrap().swap_remove(shown);
+            // From the middle: the small one is a disc.
+            let (width, height, rgba) = t.rgba(0).unwrap();
+            let middle = (height / 2 * width + width / 2) * 4;
+            let pixel = &rgba[middle..middle + 4];
+            assert!(pixel[0].abs_diff(200) < 9 && pixel[1..] == [0, 0, 255]);
+            (t.header.width, t.header.height)
+        })
+        .collect();
+    assert_eq!(sizes, [(256, 512), (64, 64)]);
+    // Clothes of his own: a set of his own, in the preset of the base.
+    let g = m.globals();
+    let npc = object(&g, &made, "CommonNPC");
+    assert_eq!(string(&g, npc, class::PARTED, 2), Some("guy_sal"));
+    let db = m.db();
+    let set = &db.sets[db.set_index("guy_sal").unwrap()];
+    let head = db.slot_index("head").unwrap();
+    let bald = db.variant_index("bald").unwrap();
+    assert!(
+        set.choices
+            .iter()
+            .any(|c| c.slot == head && c.variants == [bald])
+    );
+    assert_eq!(set.presets, db.sets[0].presets);
+}
+
+#[test]
 fn a_trader_sells_by_the_outcomes_of_his_conversation() {
     let mut m = mini();
     let goods = [("weapon_pistol_level_01", 300), ("health_pack", 200)];
@@ -256,6 +338,55 @@ fn a_trader_sells_by_the_outcomes_of_his_conversation() {
     }
     assert_eq!(word(&y, gives[1], class::GIVE, 3), Some(5));
     assert_eq!(word(&y, gives[3], class::GIVE, 3), Some(4));
+}
+
+/// Next to a locked armoured car the game offers no talk: the wizard's notes
+/// and the check say so, for one who has something to say.
+#[test]
+fn a_locked_armoured_car_keeps_the_player_from_talking() {
+    let mut m = mini();
+    let trader = spec(
+        Role::Trader {
+            pose: None,
+            goods: vec![Goods {
+                item: "health_pack".into(),
+                price: 200,
+            }],
+        },
+        2,
+    );
+    let place = trader.place.clone().unwrap();
+    let near = |m: &mut Mini, armoured: bool, drive: bool, by: f32| {
+        let [x, y, z] = place.position;
+        testing::park_car(&m.game, &mut m.ws, "van", armoured, drive, [x + by, y, z]).unwrap();
+    };
+    for (armoured, drive, by, told) in [
+        (true, false, 4.8, Some("cannot be talked to")),
+        (true, false, 8.0, Some("far side only")),
+        (true, false, 9.0, None),
+        (true, true, 4.8, None),
+        (false, true, 4.8, None),
+        (false, false, 4.8, None),
+    ] {
+        near(&mut m, armoured, drive, by);
+        let made = m.create(&trader).unwrap();
+        let note = made.notes.iter().find(|n| n.contains("armoured car"));
+        match told {
+            Some(text) => assert!(note.unwrap().contains(text), "{by}: {note:?}"),
+            None => assert_eq!(note, None, "{armoured} {drive} {by}"),
+        }
+        let checked = check(&m.game, &m.index, &m.ws, &made.designer_name, &[]).unwrap();
+        let talk = checked.items.iter().find(|i| i.what == "talk");
+        assert_eq!(talk.is_some(), told.is_some(), "{checked:?}");
+        assert!(talk.is_none_or(|i| i.status == Status::Problem));
+        m.ws.undo().unwrap();
+        m.ws.undo().unwrap();
+        assert_eq!(m.ws.head(), 0);
+    }
+    // A passer-by has nothing to say.
+    near(&mut m, true, false, 4.8);
+    let made = m.create(&spec(Role::Passerby {}, 2)).unwrap();
+    assert!(!made.notes.iter().any(|n| n.contains("armoured car")));
 }
 
 #[test]

@@ -11,6 +11,7 @@ use doctor_toolkit::resource::sbk::{SoundBank, cmd};
 use doctor_toolkit::sound_edit::{self, SbkEdit, SoundAdd};
 use doctor_toolkit::workspace::{ResourceKey, Workspace};
 
+use crate::sound_options::{SoundArgs, print_notes};
 use crate::workspace_cmd::{self, EditMode};
 
 #[derive(Args)]
@@ -84,7 +85,8 @@ pub struct AddArgs {
     pub game_dir: PathBuf,
     /// The bank, as a resource key (`gf2/frontend:sbk:6d4bafbd`)
     pub key: String,
-    /// Sounds to add: WAV, or any format ffmpeg reads
+    /// Sounds to add: WAV, FLAC, Ogg Vorbis, MP3, AIFF, or any format ffmpeg
+    /// reads
     #[arg(required = true)]
     pub inputs: Vec<PathBuf>,
     /// Add the sounds as new variations of this emitter (`.emx` name,
@@ -104,6 +106,12 @@ pub struct AddArgs {
     /// Channels of the new sounds [default: that of the emitter's first sound]
     #[arg(long)]
     pub channels: Option<u8>,
+    /// `none`, `whole` or `file` (the loop the file marks, when it is the
+    /// whole sound) [default: looped when the emitter's first sound is]
+    #[arg(long = "loop", value_name = "none|whole|file")]
+    pub looped: Option<String>,
+    #[command(flatten)]
+    pub sound: SoundArgs,
     #[command(flatten)]
     pub mode: EditMode,
 }
@@ -271,8 +279,9 @@ pub fn add(args: &AddArgs) -> Result<()> {
             emitter: args.emitter.clone(),
             new: args.new.clone(),
             like: args.like.clone(),
-            rate: args.rate,
-            channels: args.channels,
+            sound: args
+                .sound
+                .options(args.looped.as_deref(), args.rate, args.channels),
         },
     )?;
     for s in &done.sounds {
@@ -283,6 +292,7 @@ pub fn add(args: &AddArgs) -> Result<()> {
             s.channels,
             s.seconds
         );
+        print_notes(&s.notes);
     }
     out!("{}", done.operation);
     workspace_cmd::finish_edit(&game, &mut ws, &args.mode, vec![done.stream])

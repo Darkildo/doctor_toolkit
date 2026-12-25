@@ -15,7 +15,7 @@ use std::rc::Rc;
 
 use super::ast::is_identifier;
 use super::ast::{BinOp, Block, CallExpr, Expr, FuncExpr, Line, Stat, TableExpr, TableItem, UnOp};
-use crate::resource::lua::chunk::{Constant, Proto};
+use crate::resource::lua::chunk::{Constant, LocVar, Proto};
 use crate::resource::lua::opcodes::{FIELDS_PER_FLUSH, MAXSTACK, Op, ins};
 
 pub type Res<T> = Result<T, String>;
@@ -64,6 +64,11 @@ struct State {
     assign: Vec<(Expr, Expr)>,
     /// Smallest line of the instructions of the statement in progress.
     line: u32,
+    /// Conditions of `c and nil or value` whose value is still to come, with
+    /// the register it goes to.
+    dead: Vec<(u32, Expr)>,
+    /// The code is a part of a value, not statements.
+    value: bool,
 }
 
 impl State {
@@ -73,6 +78,22 @@ impl State {
             stats: Vec::new(),
             assign: Vec::new(),
             line: u32::MAX,
+            dead: Vec::new(),
+            value: false,
+        }
+    }
+
+    /// `c and nil or value` with the condition that waits for the value of
+    /// register `reg` (`None`: of any).
+    fn revive(&mut self, reg: Option<u32>, value: Expr) -> Expr {
+        let waits = |(r, _): &(u32, Expr)| reg.is_none_or(|reg| *r == reg);
+        match self.dead.iter().rposition(waits) {
+            Some(at) => {
+                let (_, cond) = self.dead.remove(at);
+                let none = Expr::Bin(BinOp::And, Box::new(cond), Box::new(Expr::Nil));
+                Expr::Bin(BinOp::Or, Box::new(none), Box::new(value))
+            }
+            None => value,
         }
     }
 
@@ -81,7 +102,7 @@ impl State {
     }
 
     fn idle(&self) -> bool {
-        !self.pending() && self.assign.is_empty()
+        !self.pending() && self.assign.is_empty() && self.dead.is_empty()
     }
 
     /// Takes the only thing there is: an assignment to one variable.
@@ -154,6 +175,15 @@ enum Plan {
 }
 
 impl Plan {
+    /// The plan negates an atom that `of` names.
+    fn has_negated(&self, of: &dyn Fn(usize) -> bool) -> bool {
+        match self {
+            Self::Atom(k, positive) => !positive && of(*k),
+            Self::Both(_, l, r) => l.has_negated(of) || r.has_negated(of),
+            Self::Constant(..) | Self::Tail => false,
+        }
+    }
+
     fn expr(&self, atoms: &[Atom], tail: Option<&Expr>) -> Option<Expr> {
         Some(match self {
             Self::Atom(k, positive) => {
@@ -216,11 +246,14 @@ enum Exit {
     True,
     False,
     At(usize),
+    /// Both are in the same place.
+    Either,
 }
 
 pub struct FnDec<'a> {
     p: &'a Proto,
     float: bool,
+    dead_values: bool,
     loc_reg: Vec<u32>,
     implicit: Vec<bool>,
     /// First pc after the code of the body (the final `RETURN`).
@@ -237,7 +270,9 @@ fn op(i: u32) -> Option<Op> {
 }
 
 impl<'a> FnDec<'a> {
-    pub fn new(p: &'a Proto, float: bool) -> Res<Self> {
+    /// `dead_values`: an `if` without a body is read as the condition of
+    /// `c and nil or value`.
+    pub fn new(p: &'a Proto, float: bool, dead_values: bool) -> Res<Self> {
         if p.code.is_empty() {
             return Err("function without code".into());
         }
@@ -296,6 +331,7 @@ impl<'a> FnDec<'a> {
         Ok(Self {
             p,
             float,
+            dead_values,
             loc_reg,
             implicit,
             end,
@@ -454,7 +490,8 @@ impl<'a> FnDec<'a> {
             return Ok(Expr::Name(self.p.locals[k].name.clone()));
         }
         let pend = self.take(st, reg, pc)?;
-        self.finish_value(pend, pc)
+        let value = self.finish_value(pend, pc)?;
+        Ok(st.revive(Some(reg), value))
     }
 
     /// Reads the value of a store, which may be a result of a multi-value call
@@ -513,6 +550,11 @@ impl<'a> FnDec<'a> {
     }
 
     fn store(&self, st: &mut State, target: Expr, value: Expr, pc: usize) -> Res<()> {
+        // A value computed right into a variable.
+        let value = match st.pending() {
+            false => st.revive(None, value),
+            true => value,
+        };
         st.assign.push((target, value));
         if !st.pending() {
             self.flush_assign(st, pc);
@@ -553,7 +595,10 @@ impl<'a> FnDec<'a> {
             match pend.kind {
                 Kind::MultiHead => out.push(pend.expr),
                 Kind::MultiPart => out.push(Expr::Nil.multi_part()),
-                _ => out.push(self.finish_value(pend, pc)?),
+                _ => {
+                    let value = self.finish_value(pend, pc)?;
+                    out.push(st.revive(Some(r), value));
+                }
             }
         }
         Ok(collapse_multi(out))
@@ -836,7 +881,8 @@ impl<'a> FnDec<'a> {
                 let func = match known {
                     Some(f) => f?,
                     None => {
-                        let f = FnDec::new(proto, self.float).and_then(|d| d.function());
+                        let f = FnDec::new(proto, self.float, self.dead_values)
+                            .and_then(|d| d.function());
                         self.closures.borrow_mut().insert(index, f.clone());
                         f?
                     }
@@ -963,8 +1009,10 @@ impl<'a> FnDec<'a> {
                 let r = self.rk(st, c, pc)?;
                 let l = self.rk(st, b, pc)?;
                 let swapped = match (b >= MAXSTACK, c >= MAXSTACK) {
-                    (true, false) => true,
-                    (false, true) => false,
+                    // `0 < f(x)` and `f(x) > 0` are the same instruction; the
+                    // order of the constants tells which was written.
+                    (true, false) => !self.first_named(b - MAXSTACK, &r, pc),
+                    (false, true) => self.first_named(c - MAXSTACK, &l, pc),
                     (true, true) => b > c,
                     (false, false) => b > c && self.active_local(b, pc).is_none(),
                 };
@@ -991,6 +1039,68 @@ impl<'a> FnDec<'a> {
             line: self.span_line(start, pc),
             constant: false,
         })
+    }
+
+    /// The constant `k` was named in the source before the constants of `e`.
+    /// The compiler numbers constants as it meets them, so the new one of `e`
+    /// that follows has the next number. Where nothing tells, `k` comes last.
+    fn first_named(&self, k: u32, e: &Expr, pc: usize) -> bool {
+        let mut named = Vec::new();
+        self.constants_of(e, pc, &mut named);
+        let has = |k: u32| named.contains(&Some(k));
+        has(k + 1) && !(has(k) && k.checked_sub(1).is_some_and(has))
+    }
+
+    /// The numbers of the constants the code of `e` uses.
+    fn constants_of(&self, e: &Expr, pc: usize, out: &mut Vec<Option<u32>>) {
+        let number = |c: &Constant| {
+            let at = self.p.constants.iter().position(|x| x == c);
+            at.map(|at| at as u32)
+        };
+        let string = |s: &Vec<u8>| number(&Constant::String(s.clone()));
+        match e {
+            Expr::Number(n) => {
+                out.push(number(&Constant::Number(*n)));
+                // The compiler numbers the `1` of `-1` too before it folds it.
+                if *n < 0.0 {
+                    out.push(number(&Constant::Number(-*n)));
+                }
+            }
+            Expr::String(s) => out.push(string(s)),
+            Expr::Name(s) => {
+                let local = |v: &LocVar| {
+                    v.name == *s && (v.start_pc as usize..v.end_pc as usize).contains(&pc)
+                };
+                if !self.p.locals.iter().any(local) && !self.p.upvalue_names.contains(s) {
+                    out.push(string(s));
+                }
+            }
+            Expr::Bin(op, l, r) => {
+                // Only an operand that may be a constant names `nil`.
+                if !matches!(op, BinOp::And | BinOp::Or | BinOp::Concat)
+                    && (matches!(**l, Expr::Nil) || matches!(**r, Expr::Nil))
+                {
+                    out.push(number(&Constant::Nil));
+                }
+                self.constants_of(l, pc, out);
+                self.constants_of(r, pc, out);
+            }
+            Expr::Index(l, r) => {
+                self.constants_of(l, pc, out);
+                self.constants_of(r, pc, out);
+            }
+            Expr::Un(_, e) | Expr::Paren(e) | Expr::At(_, e) => self.constants_of(e, pc, out),
+            Expr::Call(c) => {
+                self.constants_of(&c.func, pc, out);
+                if let Some(m) = &c.method {
+                    out.push(string(m));
+                }
+                for arg in &c.args {
+                    self.constants_of(arg, pc, out);
+                }
+            }
+            _ => {}
+        }
     }
 
     /// The unconditional jump at `pc` as an atom ([`Atom::constant`]).
@@ -1108,9 +1218,10 @@ impl<'a> FnDec<'a> {
             let a = &g.atoms[lo];
             let fall_to = (g.fall)(lo + 1);
             let jump_to = (g.class)(a);
-            let jumps_when_true = if fall_to == t && jump_to == f {
+            let leads = |to: Exit| jump_to == to || jump_to == Exit::Either;
+            let jumps_when_true = if fall_to == t && leads(f) {
                 false
-            } else if fall_to == f && jump_to == t {
+            } else if fall_to == f && leads(t) {
                 true
             } else {
                 return None;
@@ -1214,7 +1325,10 @@ impl<'a> FnDec<'a> {
             self.regions.borrow_mut().insert(pc, r.clone());
             r
         });
-        let region = region.as_ref().as_ref().map_err(String::clone)?;
+        let region = match region.as_ref() {
+            Ok(region) => region,
+            Err(e) => return self.dead_condition(st, pc).ok_or_else(|| e.clone()),
+        };
         let mut work = st.clone();
         let mut atoms = region.atoms.clone();
         atoms[0].cond = self.atom(&mut work, pc, pc)?.cond;
@@ -1226,6 +1340,54 @@ impl<'a> FnDec<'a> {
         st.line = st.line.min(region.line);
         self.write(st, region.reg, region.end - 1, simplify(expr), Kind::Value)?;
         Ok(region.end)
+    }
+
+    /// The condition of `c and nil or value` that starts with the test at
+    /// `pc`: every jump leads to the value, which is always what comes out.
+    /// As a statement the same code is an `if` without a body.
+    fn dead_condition(&self, st: &mut State, pc: usize) -> Option<usize> {
+        let mut work = st.clone();
+        let first = self.atom(&mut work, pc, pc).ok()?;
+        if first.target > self.end || first.target < pc + 2 {
+            return None;
+        }
+        if work.idle() && !work.value && !self.dead_values {
+            return None;
+        }
+        let mut atoms = vec![first];
+        if atoms[0].target > pc + 2 {
+            atoms.extend(self.scan_atoms(pc + 2, atoms[0].target, false));
+        }
+        let n = (1..=atoms.len()).find(|&n| {
+            let after = atoms[n - 1].test + 2;
+            atoms[n - 1].target == after && atoms[..n].iter().all(|a| a.target <= after)
+        })?;
+        atoms.truncate(n);
+        let after = atoms[n - 1].test + 2;
+        let fall = |k: usize| match atoms.get(k) {
+            Some(a) => Exit::At(a.start),
+            None => Exit::True,
+        };
+        let class = |a: &Atom| match a.target == after {
+            true => Exit::Either,
+            false => Exit::At(a.target),
+        };
+        let g = Graph {
+            atoms: &atoms,
+            fall: &fall,
+            class: &class,
+            known: RefCell::default(),
+        };
+        let cond = self
+            .build(&g, 0, n, Exit::True, Exit::False, false)?
+            .expr(&atoms, None)?;
+        // The value goes to the first register that is free.
+        let free =
+            |r: &u32| work.regs[*r as usize].is_none() && self.active_local(*r, after).is_none();
+        let reg = (0..self.p.max_stack as u32).rev().take_while(free).last()?;
+        work.dead.push((reg, simplify(cond)));
+        *st = work;
+        Some(after)
     }
 
     /// The first test of a region without its operands.
@@ -1299,7 +1461,10 @@ impl<'a> FnDec<'a> {
         let mut atoms = vec![self.bare_atom(pc)?];
         let mut at = pc + 2;
         let mut tail = None;
-        let mut sub = State::new(self.p.max_stack as usize);
+        let mut sub = State {
+            value: true,
+            ..State::new(self.p.max_stack as usize)
+        };
         let mut sub_start = at;
         // A last value computed right into a variable: its name and the value.
         let mut stored = None;
@@ -1448,6 +1613,12 @@ impl<'a> FnDec<'a> {
             .build(&g, 0, n, Exit::True, Exit::False, tail.is_some())
             .ok_or("cannot rebuild the boolean expression")?;
         drop(g);
+        // The operand itself is the value there, not its negation: the jumps
+        // are those of an `if`.
+        let negated = |k: usize| atoms[k].target == end && carries(&atoms[k]);
+        if plan.has_negated(&negated) {
+            return Err("a value from a negated condition".into());
+        }
         Ok(Region {
             end,
             reg,
@@ -1525,7 +1696,10 @@ impl<'a> FnDec<'a> {
             values.push(match pend.kind {
                 Kind::MultiHead => pend.expr,
                 Kind::MultiPart => Expr::Nil.multi_part(),
-                _ => self.finish_value(pend, pc)?,
+                _ => {
+                    let value = self.finish_value(pend, pc)?;
+                    st.revive(Some(r), value)
+                }
             });
         }
         // More expressions than names (`local a = 1, 2`): the extra values
@@ -1895,7 +2069,7 @@ impl<'a> FnDec<'a> {
         ctx: Ctx,
     ) -> Res<usize> {
         let first = self.atom(st, pc, stmt_start)?;
-        if st.pending() || !st.assign.is_empty() {
+        if !st.idle() {
             return Err(format!(
                 "pc {}: comparison inside an unsupported expression",
                 pc + 1
@@ -2042,7 +2216,8 @@ fn negate(e: Expr) -> Expr {
         Expr::At(line, e) => Expr::At(line, Box::new(negate(*e))),
         Expr::Bin(BinOp::Eq, l, r) => Expr::Bin(BinOp::Ne, l, r),
         Expr::Bin(BinOp::Ne, l, r) => Expr::Bin(BinOp::Eq, l, r),
-        Expr::Un(UnOp::Not, inner) if !inner.is_multi_part() => *inner,
+        // Of `not x` too: a condition drops one `not` itself, so one in the
+        // code means that the source has another (`not not x`).
         e => Expr::Un(UnOp::Not, Box::new(e)),
     }
 }

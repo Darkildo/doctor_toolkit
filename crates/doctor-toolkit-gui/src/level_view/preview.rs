@@ -43,7 +43,7 @@ impl LevelView {
             if mesh.found.is_none() {
                 continue;
             }
-            let key = self.versions.mesh_key(mesh.id);
+            let key = self.parts.key(loader::Part::Mesh(mesh.id));
             let Some(data) = renderer.mesh_data(key) else {
                 continue;
             };
@@ -58,7 +58,7 @@ impl LevelView {
             if level.trees[slot].found.is_none() {
                 continue;
             }
-            let key = loader::tree_key(tree.resource);
+            let key = self.parts.key(loader::Part::Tree(tree.resource));
             let Some(data) = renderer.mesh_data(key) else {
                 continue;
             };

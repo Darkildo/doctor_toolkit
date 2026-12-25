@@ -2,6 +2,7 @@
 //! views show the workspace version, and the Changes panel applies them.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use doctor_toolkit::resource::lh2::StringTable;
 use doctor_toolkit::resource::texture::TexturePair;
@@ -56,6 +57,7 @@ impl BrowserApp {
         let Some(dir) = self.workspace_dir() else {
             return;
         };
+        self.ws_seen = Workspace::stamp(&dir);
         if Workspace::exists(&dir) {
             match WorkspaceLock::acquire(&dir, LOCK_HOLDER) {
                 Ok(lock) => self.ws_lock = Some(lock),
@@ -74,6 +76,46 @@ impl BrowserApp {
                     trf("edits.cannot_open_workspace", &[("error", &error)]),
                 ),
             }
+        }
+    }
+
+    /// Follows a workspace the editor does not hold: one another program
+    /// has just made, or writes. Its edits come into the views as those of
+    /// the editor do.
+    pub(super) fn follow_workspace(&mut self, ctx: &egui::Context) {
+        const EVERY: Duration = Duration::from_secs(1);
+        if self.ws_lock.is_some() || self.bridge.lent {
+            return;
+        }
+        let Some(dir) = self.workspace_dir() else {
+            return;
+        };
+        ctx.request_repaint_after(EVERY);
+        if self.ws_looked.is_some_and(|at| at.elapsed() < EVERY) {
+            return;
+        }
+        self.ws_looked = Some(Instant::now());
+        let stamp = Workspace::stamp(&dir);
+        if stamp.is_none() || stamp == self.ws_seen {
+            return;
+        }
+        if WorkspaceLock::acquire(&dir, LOCK_HOLDER).is_ok() {
+            self.load_workspace();
+        } else {
+            // The other program is still at it: its edits are shown, the
+            // first edit here takes the lock.
+            let Ok(ws) = Workspace::open_read_only(&dir) else {
+                return;
+            };
+            self.ws_seen = stamp;
+            self.workspace = Some(ws);
+        }
+        self.check_stale();
+        self.refresh_views(None);
+        self.reload_cine();
+        if let Some(label) = self.workspace.as_ref().and_then(|ws| ws.undo_label()) {
+            let label = label.to_owned();
+            self.notify(Level::Info, trf("bridge.recorded", &[("label", &label)]));
         }
     }
 
@@ -181,6 +223,7 @@ impl BrowserApp {
     pub(super) fn view_action(&mut self, loc: Location, action: ViewAction) {
         match action {
             ViewAction::SaveData { data, label } => self.save_resource(loc, data, &label),
+            ViewAction::SaveScript { text, label } => self.save_script(loc, text, label),
             ViewAction::SaveStrings(table) => self.save_string_table(loc, &table),
             ViewAction::AddString {
                 name,
@@ -229,6 +272,12 @@ impl BrowserApp {
             }
             ViewAction::Unlink(key) => self.unlink_external(&key),
             ViewAction::OpenInLevel => self.cine_open = Some(loc),
+            ViewAction::ImportSound { number } => {
+                if let Some(key) = self.key_of(loc) {
+                    let target = format!("{key}#{number}");
+                    self.open_sound_import(super::sound_tools::Target::Sound(target));
+                }
+            }
             ViewAction::OpenSound { page, mix } => self.open_sound_page(page, mix),
             ViewAction::RecordVoice(request) => self.record_voice(request),
             ViewAction::StartWizard(task) => {
@@ -241,6 +290,18 @@ impl BrowserApp {
                 }
             }
         }
+    }
+
+    /// Records the text of a script with its bytecode.
+    fn save_script(&mut self, loc: Location, text: String, label: String) {
+        let name = label.clone();
+        let run: crate::views::WorkspaceEdit = Box::new(move |game, ws| {
+            let target =
+                doctor_toolkit::import::file::FileTarget::game(game, loc.stream, loc.resource)?;
+            doctor_toolkit::script::source::save(game, ws, &target, text.as_bytes(), &name)
+                .map(|_| ())
+        });
+        self.apply_view_edit(&label, run);
     }
 
     /// Runs an edit a view prepared on the workspace.
@@ -532,7 +593,7 @@ impl BrowserApp {
             ),
         };
         self.refresh_status();
-        self.files_changed();
+        self.files_replaced(true);
         self.notify(level, message);
     }
 
@@ -556,7 +617,7 @@ impl BrowserApp {
             ),
         };
         self.refresh_status();
-        self.files_changed();
+        self.files_replaced(true);
         self.notify(level, message);
     }
 

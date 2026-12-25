@@ -90,9 +90,7 @@ fn corpus_workspace_objects_take_part() {
     m[3][1] += 40.0;
     edited.set_transform(copy, m).unwrap();
     let mut overrides = Overrides::default();
-    overrides
-        .groups
-        .insert(group.location, Arc::new(edited.encode()));
+    overrides.insert_group(group.location, edited.encode());
     let level = load_with(&game, &lookup, &streams, overrides);
     let own = own_objects(&level);
     assert_eq!(own.len(), 1, "{own:?}");

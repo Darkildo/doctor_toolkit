@@ -233,6 +233,27 @@ fn a_fake_game_runs_and_exits() {
     );
 }
 
+/// The launcher starts in the game folder: a path to the game relative to
+/// the folder of the caller names nothing there.
+#[cfg(unix)]
+#[test]
+fn a_relative_path_to_the_game_runs_a_command() {
+    let here = std::env::current_dir().unwrap();
+    let dir = tempfile::tempdir_in(&here).unwrap();
+    let root = dir.path().join("game");
+    fake_game(&root);
+    script(&root.join("fake-game.sh"), "test -f \"$1\" && sleep 0.5");
+    let relative = root.strip_prefix(&here).unwrap();
+    let method = LaunchMethod::Command {
+        command: "{dir}/fake-game.sh {exe}".into(),
+    };
+    let relative = plan(&method, relative).unwrap();
+    assert_eq!(relative, plan(&method, &root).unwrap());
+    let mut session = Session::start(&relative).unwrap();
+    let states = run_to_end(&mut session);
+    assert_eq!(states.last(), Some(&SessionState::Exited), "{states:?}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_failing_launcher_is_reported() {

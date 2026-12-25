@@ -158,6 +158,28 @@ fn role_name(role: TextureRole) -> String {
     format!("{role:?}").to_ascii_lowercase()
 }
 
+/// Tells apart how `materials` look with the edits of `assets`: 0 when
+/// neither they nor their textures are edited. Materials are part of the
+/// uploaded mesh, so the key of a mesh needs it.
+pub fn look(materials: impl IntoIterator<Item = u32>, assets: &mut dyn AssetSource) -> u64 {
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    let mut edited = false;
+    let mut add = |hash: u32, version: u32| {
+        if version != 0 {
+            edited = true;
+            (hash, version).hash(&mut hasher);
+        }
+    };
+    let materials: std::collections::BTreeSet<u32> = materials.into_iter().collect();
+    for hash in materials {
+        add(hash, assets.material_version(hash));
+        for (_, texture, _) in assets.material(hash).iter().flat_map(|m| m.textures()) {
+            add(texture, assets.texture_version(texture));
+        }
+    }
+    if edited { hasher.finish().max(1) } else { 0 }
+}
+
 /// Uploads texture `hash` unless it is there (from the first mip level not
 /// wider than `limit`, when given); returns its key when present.
 fn upload(

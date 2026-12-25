@@ -1,5 +1,6 @@
 //! New roads for traffic: a vehicle graph in a stream, linked with the
-//! graphs beside it ([`crate::resource::graph::road`]).
+//! graphs beside it, and places for parked cars
+//! ([`crate::resource::graph::road`]).
 
 use std::collections::BTreeMap;
 
@@ -20,7 +21,11 @@ pub const MAX_CONNECTION: f32 = 120.0;
 /// What [`add_roads`] recorded.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AddedRoads {
+    /// The graph of the roads; that of the first parking place when the
+    /// plan has no roads.
     pub key: ResourceKey,
+    /// The graphs of the parking places.
+    pub parking: Vec<ResourceKey>,
     pub nodes: usize,
     pub links: usize,
     /// Every connection: node of the new graph, the other graph, its node
@@ -46,21 +51,48 @@ pub fn add_roads(
     plan: &RoadPlan,
 ) -> Result<AddedRoads> {
     let stream = zone_ops::any_stream(game, ws, stream)?;
-    let seed = identity::seed(
-        ws,
-        &format!("{stream}:roads:{:?}", plan.roads.first().map(|r| &r.points)),
-    );
-    let ids = ws
-        .used_ids(index)
-        .new_ids(IdForm::Guid, TYPE_GRAPH, &[0; 4], &seed);
-    let mut graph = plan.build(Guid(guid_bytes(&ids)))?;
-
-    let mut others: BTreeMap<(usize, usize), (ResourceKey, Graph)> = BTreeMap::new();
-    let mut connections = Vec::new();
-    for c in &plan.connect {
-        connections.push(connect(game, ws, &mut graph, &mut others, c)?);
+    let mut used = ws.used_ids(index);
+    let defaults = create::type_defaults(TYPE_GRAPH);
+    let mut header = |what: &str, at: &dyn std::fmt::Debug| {
+        let seed = identity::seed(ws, &format!("{stream}:{what}:{at:?}"));
+        ResourceHeader {
+            mem_policy: defaults.mem_policy,
+            alignment: defaults.alignment,
+            type_id: TYPE_GRAPH,
+            ids: used.new_ids(IdForm::Guid, TYPE_GRAPH, &[0; 4], &seed),
+            data_size: 0,
+        }
+    };
+    if plan.roads.is_empty() && plan.parking.is_empty() {
+        return Err(bad("the plan has neither roads nor parking places"));
     }
-    for g in std::iter::once(&graph).chain(others.values().map(|(_, g)| g)) {
+    if plan.roads.is_empty() && !plan.connect.is_empty() {
+        return Err(bad("the plan connects roads and has none"));
+    }
+    let mut own: Vec<(ResourceHeader, Graph)> = Vec::new();
+    if !plan.roads.is_empty() {
+        let header = header("roads", &plan.roads.first().map(|r| &r.points));
+        own.push((header, plan.build(Guid(guid_bytes(&header.ids)))?));
+    }
+    for (n, place) in plan.parking.iter().enumerate() {
+        if plan.parking[..n].contains(place) {
+            return Err(bad(format!(
+                "the parking place at {:?} is given twice",
+                place.position
+            )));
+        }
+        let header = header("parking", place);
+        own.push((header, place.build(Guid(guid_bytes(&header.ids)))?));
+    }
+
+    let (connections, others) = link(
+        game,
+        ws,
+        &mut own[0].1,
+        &plan.connect,
+        graph_flags::VEHICULAR,
+    )?;
+    for (_, g) in &own[1..] {
         if let Some(problem) = g.problems().first() {
             return Err(bad(format!(
                 "the graph {} cannot be used: {problem}",
@@ -68,25 +100,11 @@ pub fn add_roads(
             )));
         }
     }
-
-    let mut edits: BTreeMap<usize, Vec<ResourceEdit>> = BTreeMap::new();
-    for ((s, r), (_, g)) in &others {
-        edits.entry(*s).or_default().push(ResourceEdit {
-            index: *r,
-            data: g.to_bytes()?,
-            storage: StorageChoice::Keep,
-        });
-    }
-    let edits: Vec<_> = edits.into_iter().collect();
-    let defaults = create::type_defaults(TYPE_GRAPH);
-    let header = ResourceHeader {
-        mem_policy: defaults.mem_policy,
-        alignment: defaults.alignment,
-        type_id: TYPE_GRAPH,
-        ids,
-        data_size: 0,
-    };
-    let key = ResourceKey::new(&stream, &header);
+    let edits = edits_of(&others)?;
+    let keys: Vec<ResourceKey> = own
+        .iter()
+        .map(|(header, _)| ResourceKey::new(&stream, header))
+        .collect();
     let mut streams = vec![stream.clone()];
     for (s, _) in &edits {
         let name = game.streams()[*s].stream_name();
@@ -94,46 +112,108 @@ pub fn add_roads(
             streams.push(name);
         }
     }
-    let label = format!(
-        "Add roads {key}: {} node(s), {} connection(s)",
-        graph.nodes.len(),
+    let (nodes, links) = own.iter().fold((0, 0), |(n, l), (_, g)| {
+        (n + g.nodes.len(), l + g.link_count())
+    });
+    let mut label = format!(
+        "Add roads {}: {nodes} node(s), {} connection(s)",
+        keys[0],
         connections.len()
     );
-    ws.change_resources(
-        game,
-        &label,
-        &edits,
-        &[NewResourceEdit {
-            stream,
-            header,
-            data: graph.to_bytes()?,
-            storage: StorageChoice::Raw,
-            before: None,
-        }],
-    )?;
+    if !plan.parking.is_empty() {
+        label += &format!(", {} parking place(s)", plan.parking.len());
+    }
+    let new = own
+        .iter()
+        .map(|(header, graph)| {
+            Ok(NewResourceEdit {
+                stream: stream.clone(),
+                header: *header,
+                data: graph.to_bytes()?,
+                storage: StorageChoice::Raw,
+                before: None,
+            })
+        })
+        .collect::<Result<Vec<_>>>()?;
+    ws.change_resources(game, &label, &edits, &new)?;
     Ok(AddedRoads {
-        key,
-        nodes: graph.nodes.len(),
-        links: graph.link_count(),
+        key: keys[0].clone(),
+        parking: keys[usize::from(!plan.roads.is_empty())..].to_vec(),
+        nodes,
+        links,
         connections,
         streams,
     })
 }
 
-/// Links `graph` and the graph of `c` both ways. `others` keeps the graphs
-/// changed so far.
-fn connect(
+/// The graphs of other streams a new one was linked with, by stream and
+/// resource.
+pub(super) type Others = BTreeMap<(usize, usize), (ResourceKey, Graph)>;
+/// A connection made: [`AddedRoads::connections`].
+type Connected = (u16, ResourceKey, u16, f32);
+
+/// Links `graph` both ways with the graphs of `connect`, which must have the
+/// type `kind` ([`graph_flags`]). Nothing is recorded: [`record`] does that.
+pub(super) fn link(
     game: &GameInstance,
     ws: &Workspace,
     graph: &mut Graph,
-    others: &mut BTreeMap<(usize, usize), (ResourceKey, Graph)>,
+    connect: &[Connection],
+    kind: u16,
+) -> Result<(Vec<Connected>, Others)> {
+    let mut others = Others::new();
+    let mut made = Vec::new();
+    for c in connect {
+        made.push(connect_one(game, ws, graph, &mut others, c, kind)?);
+    }
+    for g in std::iter::once(&*graph).chain(others.values().map(|(_, g)| g)) {
+        if let Some(problem) = g.problems().first() {
+            return Err(bad(format!(
+                "the graph {} cannot be used: {problem}",
+                g.guid
+            )));
+        }
+    }
+    Ok((made, others))
+}
+
+fn edits_of(others: &Others) -> Result<Vec<(usize, Vec<ResourceEdit>)>> {
+    let mut edits: BTreeMap<usize, Vec<ResourceEdit>> = BTreeMap::new();
+    for ((s, r), (_, g)) in others {
+        edits.entry(*s).or_default().push(ResourceEdit {
+            index: *r,
+            data: g.to_bytes()?,
+            storage: StorageChoice::Keep,
+        });
+    }
+    Ok(edits.into_iter().collect())
+}
+
+/// Records the graphs [`link`] changed.
+pub(super) fn record(game: &GameInstance, ws: &mut Workspace, others: &Others) -> Result<()> {
+    if !others.is_empty() {
+        ws.change_resources(game, "Connect graphs", &edits_of(others)?, &[])?;
+    }
+    Ok(())
+}
+
+/// Links `graph` and the graph of `c` both ways. `others` keeps the graphs
+/// changed so far.
+fn connect_one(
+    game: &GameInstance,
+    ws: &Workspace,
+    graph: &mut Graph,
+    others: &mut Others,
     c: &Connection,
-) -> Result<(u16, ResourceKey, u16, f32)> {
+    kind: u16,
+) -> Result<Connected> {
     let (key, found) = open_graph(game, ws, &c.graph)?;
-    if found.graph.flags & graph_flags::VEHICULAR == 0 {
-        return Err(bad(format!(
-            "{key} is not a vehicle graph: roads meet only graphs of cars"
-        )));
+    if found.graph.flags & kind == 0 {
+        return Err(bad(if kind == graph_flags::VEHICULAR {
+            format!("{key} is not a vehicle graph: roads meet only graphs of cars")
+        } else {
+            format!("{key} is not a graph of passers-by: pavements meet only those")
+        }));
     }
     let (_, other) = others
         .entry((found.stream, found.resource))
@@ -239,6 +319,38 @@ mod tests {
         assert_eq!(new.neighbours, [back.graph.guid]);
         assert_eq!(back.graph.neighbours, [new.guid]);
         assert_eq!(back.graph.nodes[2].neighbour_links[0].node, 1);
+
+        // Parking places are graphs of their own; the plan may have no roads.
+        let lot: RoadPlan = serde_json::from_value(serde_json::json!({
+            "parking": [
+                { "position": [5, 0, 5] },
+                { "position": [8, 0, 5], "heading": 180 },
+            ],
+        }))
+        .unwrap();
+        let parked = add_roads(&game, &index, &mut ws, testing::LEVEL, &lot).unwrap();
+        assert_eq!(
+            (parked.parking.len(), parked.nodes, parked.links),
+            (2, 4, 2)
+        );
+        let place = Graph::parse(&ws.data(&parked.parking[1]).unwrap().unwrap()).unwrap();
+        assert_eq!(place.flags, graph_flags::VEHICULAR_PARKING);
+        assert!(place.nodes[1].position[2] < place.nodes[0].position[2]);
+        ws.undo().unwrap();
+        assert!(ws.data(&parked.parking[0]).unwrap().is_none());
+        assert!(
+            add_roads(
+                &game,
+                &index,
+                &mut ws,
+                testing::LEVEL,
+                &RoadPlan {
+                    parking: vec![lot.parking[0]; 2],
+                    ..lot.clone()
+                }
+            )
+            .is_err()
+        );
 
         // One undo takes both back.
         ws.undo().unwrap();

@@ -472,6 +472,7 @@ impl ModsPanel {
             .map(|(id, condition)| format!("{id} {condition}"))
             .collect::<Vec<_>>()
             .join("\n");
+        form.relations.script_texts = info.script_texts;
         form.dependencies_named = dependencies_named;
     }
 

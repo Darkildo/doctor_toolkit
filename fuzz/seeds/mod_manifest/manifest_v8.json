@@ -1,0 +1,72 @@
+{
+  "format": "doctor-toolkit-mod",
+  "format_version": 8,
+  "id": "fuzz-seed-8",
+  "name": "Fuzz seed of format 8",
+  "version": "1.0.0",
+  "author": "fuzz",
+  "description": "Deltas of the speech events and of a parts database with a set, and a removed resource",
+  "game": {
+    "profile": "The Godfather II (PC)"
+  },
+  "requires_manager": ">=1.0.0",
+  "depends": {
+    "base": "^1.2"
+  },
+  "resources": [
+    {
+      "key": "gf2/globals_global:get:c5e74cf0",
+      "payload": {
+        "sha256": "05cab224e78a0871780dccc256ada4b7baf9089003f28334d4ac1d8116dcb257",
+        "size": 34
+      },
+      "original": {
+        "sha256": "1136e8cf83c904fc13a46e912fd92f662f54ade417080d502088065da68c5750",
+        "size": 4096
+      },
+      "delta": {
+        "kind": "get",
+        "format": 1
+      }
+    },
+    {
+      "key": "gf2/globals_global:partsdb:00000003",
+      "payload": {
+        "sha256": "cd55e2eeb0f673018c965c41dfd61ed55bdbe91169c53c44496cc798cd0cad20",
+        "size": 391
+      },
+      "original": {
+        "sha256": "1136e8cf83c904fc13a46e912fd92f662f54ade417080d502088065da68c5750",
+        "size": 4096
+      },
+      "delta": {
+        "kind": "partsdb",
+        "format": 2
+      }
+    },
+    {
+      "key": "gf2/globals:variabledictionary:00000002",
+      "payload": {
+        "sha256": "baa5a0964d3320fbc0c6a922140453c8513ea24ab8fd0577034804a967248096",
+        "size": 96
+      },
+      "original": {
+        "sha256": "1136e8cf83c904fc13a46e912fd92f662f54ade417080d502088065da68c5750",
+        "size": 4096
+      },
+      "delta": {
+        "kind": "variabledictionary",
+        "format": 1
+      }
+    },
+    {
+      "key": "gf2/cuba:mesh:00003333",
+      "original": {
+        "sha256": "b3a8e0e1f9ab1bfe3a36f231f676f78bb30a519d2b21e6c530c0eee8ebb4a5d0",
+        "size": 300
+      },
+      "label": "Remove a mesh",
+      "removed": true
+    }
+  ]
+}

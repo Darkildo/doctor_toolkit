@@ -126,7 +126,9 @@ fn load(source: &mut ViewSource<'_>) -> Option<Box<dyn ResourceViewer>> {
         toggle: false,
         open_in_level: false,
     };
+    view.preview.shown = source.sides.edited.clone();
     view.preview.world = Arc::new(std::sync::Mutex::new(world::World::new(world::Edits::of(
+        source.game,
         source.workspace,
     ))));
     if let Ok(c) = &view.cutscene
@@ -959,10 +961,12 @@ impl ResourceViewer for CutsceneView {
         if let Ok(state) = state.downcast::<State>() {
             self.timeline = state.timeline;
             self.preview.shared = state.shared;
+            self.preview.follow_edits();
             self.preview.shot_camera = state.shot_camera;
             self.preview.characters = state.characters;
             self.preview.orbit = state.orbit;
-            // The world loaded stays: an edit of a shot does not move zones.
+            // The world loaded stays, with what the workspace shows now.
+            world::follow_edits(&state.world, &self.preview.world);
             self.preview.world = state.world;
             self.preview.hour = state.hour;
             self.preview_share = state.preview_share;

@@ -569,20 +569,9 @@ pub fn rewrite_references(type_id: u32, data: &mut [u8], remap: &Remap) -> Resul
         TYPE_METAMODEL => {
             for at in metamodel_ref_offsets(data)? {
                 // u32 hash, u32 id, u32 type id, 4 × u32 ids, u32 0
-                let ids = [
-                    read_u32(data, at + 12)?,
-                    read_u32(data, at + 16)?,
-                    read_u32(data, at + 20)?,
-                    read_u32(data, at + 24)?,
-                ];
+                let ids = metamodel_ref_ids(data, at)?;
                 if let Some(new) = remap.guids.get(&ids) {
-                    let id = read_u32(data, at + 4)?;
-                    if id == ids[0] {
-                        write_u32(data, at + 4, new[0]);
-                    }
-                    for (k, word) in new.iter().enumerate() {
-                        write_u32(data, at + 12 + 4 * k, *word);
-                    }
+                    put_metamodel_ref(data, at, ids, new)?;
                     changed += 1;
                 }
             }
@@ -641,6 +630,41 @@ fn material_texture_offsets(data: &[u8]) -> Result<Vec<usize>> {
 }
 
 /// Offsets of the resource entries (table T0) of a metamodel.
+/// The references of a metamodel in the order of their table: type and `ids`.
+pub(crate) fn metamodel_references(data: &[u8]) -> Result<Vec<(u32, [u32; 4])>> {
+    metamodel_ref_offsets(data)?
+        .into_iter()
+        .map(|at| Ok((read_u32(data, at + 8)?, metamodel_ref_ids(data, at)?)))
+        .collect()
+}
+
+/// Points the reference at `place` of the table at `new`.
+pub(crate) fn set_metamodel_reference(data: &mut [u8], place: usize, new: &[u32; 4]) -> Result<()> {
+    let at = *metamodel_ref_offsets(data)?
+        .get(place)
+        .ok_or_else(|| Error::InvalidArgument(format!("no reference {place} in the metamodel")))?;
+    let old = metamodel_ref_ids(data, at)?;
+    put_metamodel_ref(data, at, old, new)
+}
+
+fn metamodel_ref_ids(data: &[u8], at: usize) -> Result<[u32; 4]> {
+    let mut ids = [0; 4];
+    for (k, id) in ids.iter_mut().enumerate() {
+        *id = read_u32(data, at + 12 + 4 * k)?;
+    }
+    Ok(ids)
+}
+
+fn put_metamodel_ref(data: &mut [u8], at: usize, old: [u32; 4], new: &[u32; 4]) -> Result<()> {
+    if read_u32(data, at + 4)? == old[0] {
+        write_u32(data, at + 4, new[0]);
+    }
+    for (k, word) in new.iter().enumerate() {
+        write_u32(data, at + 12 + 4 * k, *word);
+    }
+    Ok(())
+}
+
 fn metamodel_ref_offsets(data: &[u8]) -> Result<Vec<usize>> {
     if read_u32(data, 0)? != crate::resource::metamodel::MAGIC {
         return Err(Error::BadMagic {

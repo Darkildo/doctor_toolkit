@@ -4,7 +4,8 @@
 # with the C header and the Rust crate (crates/doctor-toolkit-sdk), the
 # drawing over the frame (crates/doctor-toolkit-overlay, with its two fonts of
 # crates/doctor-toolkit-mods/fonts and their licences), the example in Rust
-# and in C (examples/native-class), its description and LICENSE, laid out as in
+# and in C (examples/native-class), the module that skips cut-scenes
+# (examples/skip-cutscene), its description and LICENSE, laid out as in
 # the repository, plus a .sha256 file next to it.
 #
 # Usage: tools/package-sdk.sh
@@ -19,6 +20,7 @@ name="doctor_toolkit-sdk-$version"
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 git ls-files -z -- crates/doctor-toolkit-sdk crates/doctor-toolkit-overlay examples/native-class \
+    examples/skip-cutscene \
     crates/doctor-toolkit-mods/fonts/Oswald-Medium.ttf crates/doctor-toolkit-mods/fonts/Podkova-ExtraBold.ttf \
     crates/doctor-toolkit-mods/fonts/OFL-Oswald.txt crates/doctor-toolkit-mods/fonts/OFL-Podkova.txt \
     docs/analysis/asi-platform.md LICENSE rust-toolchain.toml |
@@ -31,7 +33,7 @@ git ls-files -z -- crates/doctor-toolkit-sdk crates/doctor-toolkit-overlay examp
 {
     echo '[workspace]'
     echo 'members = ["crates/doctor-toolkit-sdk", "crates/doctor-toolkit-overlay"]'
-    echo 'exclude = ["examples/native-class"]'
+    echo 'exclude = ["examples/native-class", "examples/skip-cutscene"]'
     echo 'resolver = "3"'
     echo
     sed -n '/^\[workspace.package\]/,/^$/p' Cargo.toml
@@ -49,6 +51,7 @@ frame and input.
   crates/doctor-toolkit-sdk                       the same for Rust
   crates/doctor-toolkit-overlay                   text and rectangles over the frame
   examples/native-class                           a mod in Rust and one in C
+  examples/skip-cutscene                          a small one: Space skips a cut-scene
   docs/analysis/asi-platform.md                   how it works (in Russian)
 
 Build the example (Linux, or any system with bash and MinGW):

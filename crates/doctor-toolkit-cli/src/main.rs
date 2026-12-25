@@ -4,19 +4,23 @@
 mod output;
 
 mod anim_cmd;
+mod car_cmd;
 mod class_cmd;
 mod collision_cmd;
 mod crash_cmd;
 mod create_cmd;
 mod cutscene_cmd;
+mod cutscene_make_cmd;
 mod dialogue_cmd;
 mod dialogue_edit_cmd;
+mod district_cmd;
 mod edit_cmd;
 mod graph_cmd;
 mod kb_cmd;
 mod level_cmd;
 mod live_cmd;
 mod live_object_cmd;
+mod live_show_cmd;
 mod live_state_cmd;
 mod logic_cmd;
 mod logic_graph_cmd;
@@ -27,7 +31,9 @@ mod mcp_cmd;
 mod mission_cmd;
 mod model_cmd;
 mod mods_cmd;
+mod music_cmd;
 mod nav_cmd;
+mod new_venue_cmd;
 mod npc_cmd;
 mod partsdb_cmd;
 mod play_cmd;
@@ -38,8 +44,10 @@ mod render_cmd;
 mod save_cmd;
 mod saves_cmd;
 mod sbk_cmd;
+mod screens_cmd;
 mod script_cmd;
 mod sound_cmd;
+mod sound_options;
 mod text_cmd;
 mod tunables_cmd;
 mod types_cmd;
@@ -140,11 +148,24 @@ enum Command {
     /// made after one of the game, change its owner, type or position
     #[command(subcommand)]
     Venue(venue_cmd::VenueCommand),
+    /// New land for a city: ground with collision, roads for cars, pavements
+    /// for people, a zone of the world grid
+    #[command(subcommand)]
+    District(district_cmd::DistrictCommand),
 
     /// New characters: a passer-by, a trader, an armed enemy, a made man of
     /// the crew, made after a character of the game
     #[command(subcommand)]
     Npc(npc_cmd::NpcCommand),
+
+    /// New cars with a model of their own, made after a car of the game: in
+    /// the traffic of a district or at a point
+    #[command(subcommand)]
+    Car(car_cmd::CarCommand),
+    /// Menus, screens and the HUD: show and draw interface files, edit them,
+    /// add items of the pause menu, elements of the HUD, screens
+    #[command(subcommand)]
+    Screens(screens_cmd::ScreensCommand),
 
     /// Check that metamodel, simgroup, mesh and material references of streams resolve
     ///
@@ -568,6 +589,16 @@ enum Command {
     /// the source name of the original.
     LuaImport(lua_cmd::Import),
 
+    /// Write a script as text into a level: a new one with the object that runs
+    /// it, or the text of the one that has its name there (recorded in the workspace)
+    ///
+    /// The text is kept with its comments and names and opens again as it was
+    /// written. Names the game does not have are told with their line.
+    LuaScript(lua_cmd::Script),
+
+    /// Find what Lua sources call and the game does not have, with the lines
+    LuaCheck(lua_cmd::Check),
+
     /// List the nodes of visual scripts: kinds, pins and settings
     ScriptNodes(script_cmd::Nodes),
 
@@ -655,7 +686,7 @@ enum Command {
     /// The original is backed up first; `restore` puts it back.
     VideoImport(video_cmd::ImportArgs),
 
-    /// Encode a sound (WAV or anything ffmpeg reads) as EA-XAS: `.snu` or `.snr`
+    /// Encode a sound (WAV, FLAC, Ogg, MP3, …) as EA-XAS: `.snu` or `.snr`
     SoundEncode(sound_cmd::EncodeArgs),
 
     /// Replace a sound of an `sbk` bank or a streamed sound of the `.viv`
@@ -690,6 +721,24 @@ enum Command {
     /// speaker's chatter set (`chv`) and, for a new event, its record in the
     /// event table (`get`) (recorded in the workspace)
     VoiceAdd(voice_cmd::AddArgs),
+
+    /// Write a table (CSV) of the voice lines of the game with their texts
+    /// and lengths, to fill in for a dub or a translation
+    VoiceTable(voice_cmd::TableArgs),
+
+    /// Put a table of voice lines (`voice-table`) and the recordings of a
+    /// folder into the workspace as one operation, and report what is missing
+    VoiceImport(voice_cmd::TableImportArgs),
+
+    /// Add a sound to a level in one operation: the recording, its sound and
+    /// the object that plays it at a place, in a zone or on a message
+    /// (recorded in the workspace)
+    LevelSound(music_cmd::LevelSoundArgs),
+
+    /// Music and radio: list what the scripts of the game play, replace a
+    /// recording, add one to a list or take it out, add a radio station
+    /// (recorded in the workspace)
+    Music(music_cmd::MusicArgs),
 
     /// List the speech banks (`smb`) or find their entries: sound id, file,
     /// mix category, archive path
@@ -730,7 +779,8 @@ enum Command {
     GraphEdit(graph_cmd::EditArgs),
 
     /// Add roads for traffic: a new vehicle graph from the lines of the roads,
-    /// linked with the vehicle graphs beside it (recorded in the workspace)
+    /// linked with the vehicle graphs beside it, and places for parked cars
+    /// (recorded in the workspace)
     GraphRoads(graph_cmd::RoadsArgs),
 
     /// List the face-to-face dialogues (`dlg`) and who starts them, or search them
@@ -1124,7 +1174,10 @@ fn run(command: Command) -> Result<()> {
         Command::RemoveStream(args) => create_cmd::remove_stream(args),
         Command::WorldGrid(command) => create_cmd::world_grid(command),
         Command::Venue(command) => venue_cmd::venue(command),
+        Command::District(command) => district_cmd::district(command),
         Command::Npc(command) => npc_cmd::npc(command),
+        Command::Car(command) => car_cmd::car(command),
+        Command::Screens(command) => screens_cmd::screens(command),
         Command::CheckRefs(args) => create_cmd::check_refs(args),
         Command::CheckEdits(args) => create_cmd::check_edits(args),
         Command::ReleaseCheck(args) => release_cmd::run(args),
@@ -1142,6 +1195,8 @@ fn run(command: Command) -> Result<()> {
         Command::LuaCompile(args) => lua_cmd::compile(&args),
         Command::LuaList { input } => lua_cmd::list(&input),
         Command::LuaImport(args) => lua_cmd::import(&args),
+        Command::LuaScript(args) => lua_cmd::script(&args),
+        Command::LuaCheck(args) => lua_cmd::check(&args),
         Command::ScriptNodes(args) => script_cmd::nodes(&args),
         Command::ScriptCompile(args) => script_cmd::compile(&args),
         Command::ScriptRun(args) => script_cmd::run(&args),
@@ -1165,6 +1220,10 @@ fn run(command: Command) -> Result<()> {
         Command::SbkEdit(args) => sbk_cmd::edit(&args),
         Command::SoundAdd(args) => sbk_cmd::add(&args),
         Command::VoiceAdd(args) => voice_cmd::add(&args),
+        Command::VoiceTable(args) => voice_cmd::table(&args),
+        Command::VoiceImport(args) => voice_cmd::table_import(&args),
+        Command::LevelSound(args) => music_cmd::level_sound(&args),
+        Command::Music(args) => music_cmd::music(&args),
         Command::SpeechBank(args) => voice_cmd::bank(&args),
         Command::SpeechEvents(args) => voice_cmd::events(&args),
         Command::AudioConfig(args) => voice_cmd::config(&args),

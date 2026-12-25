@@ -172,6 +172,24 @@ impl Tob {
         Some((tob, range))
     }
 
+    /// `snu`, a sound without metadata, with this subtitle table in the place
+    /// the sound tracks of the game's cut-scenes have theirs.
+    pub fn attach_to_snu(&self, snu: &[u8]) -> Result<Vec<u8>> {
+        let blocks = io::read_u32(snu, 8, Endian::Little)? as usize;
+        if blocks != 0x20 || snu.len() < blocks {
+            return Err(Error::InvalidArgument(
+                "the sound already carries metadata".into(),
+            ));
+        }
+        let mut out = snu[..blocks].to_vec();
+        out.extend_from_slice(&self.to_bytes());
+        out.resize(out.len().next_multiple_of(16), 0);
+        let at = out.len() as u32;
+        out[8..12].copy_from_slice(&at.to_le_bytes());
+        out.extend_from_slice(&snu[blocks..]);
+        Ok(out)
+    }
+
     /// `snu` with its subtitle table replaced by this one. A table of another
     /// size moves the sound data (kept on a 16-byte boundary) and updates the
     /// offset at 0x08.

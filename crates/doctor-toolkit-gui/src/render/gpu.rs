@@ -1342,7 +1342,7 @@ impl SceneRenderer {
 
     /// Where a mesh lives in the shared buffers.
     #[cfg(test)]
-    fn mesh_slot(&self, key: MeshKey) -> Option<Slot> {
+    pub(crate) fn mesh_slot(&self, key: MeshKey) -> Option<Slot> {
         self.meshes.get(&key)?.slot
     }
 
@@ -1386,6 +1386,27 @@ impl SceneRenderer {
             }
             slot
         };
+        let (parts, table) = self.gpu_parts(&data);
+        let bounds = data.bounds();
+        self.meshes.insert(
+            key,
+            GpuMesh {
+                data,
+                bounds,
+                slot,
+                parts,
+                edges: None,
+                normals: None,
+                last_used: self.frame,
+                table,
+            },
+        );
+        self.evict();
+    }
+
+    /// The parts of a mesh with their materials, and their place in the
+    /// part table of the game look.
+    fn gpu_parts(&mut self, data: &MeshData) -> (Vec<GpuPart>, Option<(u32, usize)>) {
         let parts: Vec<GpuPart> = data
             .parts
             .iter()
@@ -1427,25 +1448,56 @@ impl SceneRenderer {
                 blend: part.material.blended(),
             })
             .collect();
-        let bounds = data.bounds();
         let table = self.game.as_mut().map(|game| {
             let slots: Vec<u32> = parts.iter().map(|p| p.material.slot).collect();
             (game.bindless.add_parts(&slots), slots.len())
         });
-        self.meshes.insert(
-            key,
-            GpuMesh {
-                data,
-                bounds,
-                slot,
-                parts,
-                edges: None,
-                normals: None,
-                last_used: self.frame,
-                table,
-            },
-        );
-        self.evict();
+        (parts, table)
+    }
+
+    /// Gives an uploaded mesh other textures and the key `new`: its geometry
+    /// stays where it is, only its materials are made again. The version
+    /// `old` is gone then, unless another view shows it too. `false`: there
+    /// is no mesh `old`. Upload the textures first.
+    pub fn retexture(
+        &mut self,
+        old: MeshKey,
+        new: MeshKey,
+        textures: &HashMap<TextureKey, TextureKey>,
+    ) -> bool {
+        if old == new {
+            return self.meshes.contains_key(&old);
+        }
+        let views = self
+            .claims
+            .iter()
+            .filter_map(Weak::upgrade)
+            .filter(|c| MeshClaim(c.clone()).keys().contains(&old))
+            .count();
+        if views > 1 {
+            let Some(mesh) = self.meshes.get(&old) else {
+                return false;
+            };
+            let mut data = (*mesh.data).clone();
+            data.retexture(textures);
+            self.upload_mesh(new, Arc::new(data));
+            return true;
+        }
+        let Some(mut mesh) = self.meshes.remove(&old) else {
+            return false;
+        };
+        Arc::make_mut(&mut mesh.data).retexture(textures);
+        let (parts, table) = self.gpu_parts(&mesh.data);
+        if let (Some(game), Some((start, len))) = (&mut self.game, mesh.table) {
+            game.bindless.free_parts(start, len);
+        }
+        mesh.parts = parts;
+        mesh.table = table;
+        mesh.last_used = self.frame;
+        if let Some(stale) = self.meshes.insert(new, mesh) {
+            self.drop_mesh(stale);
+        }
+        true
     }
 
     /// A new version of a mesh with the same shape (vertex and index
@@ -3187,6 +3239,38 @@ mod tests {
         let (w, _, p) = renderer.read_pixels(&viewport).unwrap();
         let at = (24 * w as usize + 32) * 4;
         [p[at], p[at + 1], p[at + 2]]
+    }
+
+    /// Another texture on a mesh: the picture is that of a mesh uploaded
+    /// with it, the geometry stays where it is; a version another view
+    /// shows is not taken from it.
+    #[test]
+    fn a_mesh_gets_another_texture_in_place() {
+        let Some(context) = GpuContext::headless() else {
+            eprintln!("no wgpu adapter; GPU test skipped");
+            return;
+        };
+        let mut renderer = SceneRenderer::new(context);
+        renderer.upload_texture(1, &solid([250, 20, 20]));
+        renderer.upload_texture(2, &solid([20, 20, 250]));
+        renderer.upload_mesh(10, textured(1));
+        renderer.upload_mesh(11, textured(2));
+        let (red, blue) = (centre(&mut renderer, 10), centre(&mut renderer, 11));
+        assert_ne!(red, blue);
+        let slot = renderer.mesh_slot(10);
+        let other = HashMap::from([(1, 2)]);
+        assert!(renderer.retexture(10, 12, &other));
+        assert!(!renderer.has_mesh(10), "it became the other version");
+        assert_eq!(renderer.mesh_slot(12), slot);
+        assert_eq!(centre(&mut renderer, 12), blue);
+        assert!(!renderer.retexture(10, 13, &other), "there is no such mesh");
+
+        let (one, two) = (renderer.claim(), renderer.claim());
+        one.set([12]);
+        two.set([12]);
+        assert!(renderer.retexture(12, 14, &HashMap::from([(2, 1)])));
+        assert_eq!(centre(&mut renderer, 12), blue);
+        assert_eq!(centre(&mut renderer, 14), red);
     }
 
     /// A batch of a level (its textures first, then its meshes) in a

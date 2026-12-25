@@ -539,14 +539,35 @@ attrs = [
 [packet.55645e11]
 hash = "55645e11"
 attrs = [
-  { i = 9, pin = "asset", conf = "data", kind = "guid" },
-  { i = 10, pin = "asset", conf = "data", kind = "guid" },
+  { i = 1, pin = "param", name = "wheel_bone_fl", name_conf = "exe", kind = "string" },
+  { i = 2, pin = "param", name = "wheel_bone_fr", name_conf = "exe", kind = "string" },
+  { i = 3, pin = "param", name = "wheel_bone_kl", name_conf = "exe", kind = "string" },
+  { i = 4, pin = "param", name = "wheel_bone_kr", name_conf = "exe", kind = "string" },
+  { i = 5, pin = "param", name = "skid_effect_delay", name_conf = "exe", kind = "float" },
+  { i = 6, pin = "param", name = "skid_start", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "skid_full", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "param", name = "rear_effect_threshold", name_conf = "exe", kind = "float" },
+  { i = 9, pin = "asset", conf = "data", name = "skid_effect", name_conf = "exe", kind = "guid" },
+  { i = 10, pin = "asset", conf = "data", name = "rear_skid_effect", name_conf = "exe", kind = "guid" },
 ]
 
 [packet.7c32d73b]
 hash = "7c32d73b"
 attrs = [
   { i = 6, pin = "asset", conf = "data", kind = "guid" },
+]
+
+[packet.7f1d424f]
+hash = "7f1d424f"
+attrs = [
+  { i = 0, pin = "param", name = "suspension_top_fl", name_conf = "exe", kind = "vec3" },
+  { i = 1, pin = "param", name = "suspension_top_fr", name_conf = "exe", kind = "vec3" },
+  { i = 2, pin = "param", name = "suspension_top_kl", name_conf = "exe", kind = "vec3" },
+  { i = 3, pin = "param", name = "suspension_top_kr", name_conf = "exe", kind = "vec3" },
+  { i = 4, pin = "param", name = "suspension_bottom_fl", name_conf = "exe", kind = "vec3" },
+  { i = 5, pin = "param", name = "suspension_bottom_fr", name_conf = "exe", kind = "vec3" },
+  { i = 6, pin = "param", name = "suspension_bottom_kl", name_conf = "exe", kind = "vec3" },
+  { i = 7, pin = "param", name = "suspension_bottom_kr", name_conf = "exe", kind = "vec3" },
 ]
 
 [packet.AddPlayerFamilyMember]
@@ -2391,10 +2412,23 @@ attrs = [
 [packet.TrinityGameSequence]
 hash = "30431d5e"
 attrs = [
-  { i = 0, pin = "in", conf = "exe", name = "play", name_conf = "data", kind = "string" },
-  { i = 1, pin = "out", conf = "exe", name = "on_end", name_conf = "data", kind = "string" },
-  { i = 6, pin = "out", conf = "exe", name = "on_end_2", name_conf = "guess", kind = "string" },
-  { i = 7, pin = "asset", conf = "data", name = "sequence", name_conf = "data", kind = "guid" },
+  { i = 0, pin = "in", conf = "exe", name = "play", name_conf = "exe", kind = "string" },
+  { i = 1, pin = "out", conf = "exe", name = "on_end", name_conf = "exe", kind = "string" },
+  { i = 2, pin = "out", conf = "exe", name = "on_start", name_conf = "exe" },
+  { i = 3, pin = "in", conf = "exe", name = "prepare", name_conf = "exe" },
+  { i = 4, pin = "in", conf = "exe", name = "release_sound", name_conf = "exe" },
+  { i = 5, pin = "in", conf = "exe", name = "stop_unused", name_conf = "exe" },
+  { i = 6, pin = "out", conf = "exe", name = "on_skipped", name_conf = "exe", kind = "string" },
+  { i = 7, pin = "asset", conf = "data", name = "sound", name_conf = "exe", kind = "guid" },
+  { i = 8, pin = "param", name = "next_sequence", name_conf = "exe" },
+  { i = 9, pin = "param", name = "next_stream", name_conf = "exe" },
+  { i = 10, pin = "param", name = "sequence_name", name_conf = "exe" },
+  { i = 11, pin = "param", name = "in_world", name_conf = "exe", kind = "int" },
+  { i = 12, pin = "param", name = "anchored", name_conf = "exe", kind = "int" },
+  { i = 13, pin = "param", name = "keep_sound", name_conf = "guess" },
+  { i = 14, pin = "param", name = "play_on_load", name_conf = "exe" },
+  { i = 15, pin = "param", name = "stay_faded", name_conf = "exe", kind = "int" },
+  { i = 16, pin = "param", name = "no_skip", name_conf = "exe", kind = "int" },
 ]
 
 [packet.UIFanfare]
@@ -2629,6 +2663,25 @@ attrs = [
 [packet.WhiteboxCar]
 hash = "a5975eb2"
 attrs = [
+  { i = 12, pin = "param", name = "body_circle_front", name_conf = "exe", kind = "vec3" },
+  { i = 13, pin = "param", name = "body_circle_middle", name_conf = "exe", kind = "vec3" },
+  { i = 14, pin = "param", name = "body_circle_rear", name_conf = "exe", kind = "vec3" },
+  { i = 15, pin = "param", name = "place_0", name_conf = "exe", kind = "vec3" },
+  { i = 16, pin = "param", name = "place_1", name_conf = "exe", kind = "vec3" },
+  { i = 17, pin = "param", name = "place_2", name_conf = "exe", kind = "vec3" },
+  { i = 18, pin = "param", name = "place_3", name_conf = "exe", kind = "vec3" },
+  { i = 19, pin = "param", name = "place_4", name_conf = "exe", kind = "vec3" },
+  { i = 20, pin = "param", name = "place_5", name_conf = "exe", kind = "vec3" },
+  { i = 21, pin = "param", name = "place_6", name_conf = "exe", kind = "vec3" },
+  { i = 22, pin = "param", name = "place_7", name_conf = "exe", kind = "vec3" },
+  { i = 23, pin = "param", name = "place_0_range", name_conf = "exe", kind = "vec3" },
+  { i = 24, pin = "param", name = "place_1_range", name_conf = "exe", kind = "vec3" },
+  { i = 25, pin = "param", name = "place_2_range", name_conf = "exe", kind = "vec3" },
+  { i = 26, pin = "param", name = "place_3_range", name_conf = "exe", kind = "vec3" },
+  { i = 27, pin = "param", name = "place_4_range", name_conf = "exe", kind = "vec3" },
+  { i = 28, pin = "param", name = "place_5_range", name_conf = "exe", kind = "vec3" },
+  { i = 29, pin = "param", name = "place_6_range", name_conf = "exe", kind = "vec3" },
+  { i = 30, pin = "param", name = "place_7_range", name_conf = "exe", kind = "vec3" },
   { i = 37, pin = "asset", conf = "data", kind = "guid" },
   { i = 38, pin = "asset", conf = "data", kind = "guid" },
   { i = 39, pin = "asset", conf = "data", kind = "guid" },
@@ -2645,6 +2698,7 @@ attrs = [
   { i = 67, pin = "link", conf = "data", kind = "guid" },
   { i = 68, pin = "link", conf = "data", kind = "guid" },
   { i = 71, pin = "asset", conf = "data", kind = "guid" },
+  { i = 85, pin = "param", name = "parts_set", name_conf = "exe", kind = "string" },
 ]
 
 [packet.WhiteboxCarList]
@@ -2711,6 +2765,16 @@ attrs = [
   { i = 2, pin = "param", conf = "exe", name = "score_event", name_conf = "guess", kind = "string" },
 ]
 
+[packet.beb24ad4]
+hash = "beb24ad4"
+attrs = [
+  { i = 0, pin = "param", name = "soft_contacts", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "param", name = "tau_level", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "unused", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "max_acceleration_level", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "max_acceleration_steep", name_conf = "exe", kind = "float" },
+]
+
 [packet.c640736f]
 hash = "c640736f"
 attrs = [
@@ -2748,5 +2812,21 @@ attrs = [
   { i = 51, pin = "link", conf = "data", kind = "guid" },
   { i = 53, pin = "link", conf = "data", kind = "guid" },
   { i = 55, pin = "link", conf = "data", kind = "guid" },
+]
+
+[packet.df0a26e8]
+hash = "df0a26e8"
+attrs = [
+  { i = 0, pin = "param", name = "scale_own_mass", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "param", name = "mass_against_layer_8", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "mass_against_layer_5", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "use_wall_friction", name_conf = "exe", kind = "int" },
+  { i = 4, pin = "param", name = "wall_friction", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "use_ground_friction", name_conf = "exe", kind = "int" },
+  { i = 6, pin = "param", name = "ground_friction", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "limit_velocity", name_conf = "exe", kind = "int" },
+  { i = 8, pin = "param", name = "min_velocity_x", name_conf = "exe", kind = "float" },
+  { i = 9, pin = "param", name = "min_velocity_y", name_conf = "exe", kind = "float" },
+  { i = 10, pin = "param", name = "min_velocity_z", name_conf = "exe", kind = "float" },
 ]
 

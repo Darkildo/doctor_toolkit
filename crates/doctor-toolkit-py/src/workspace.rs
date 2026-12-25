@@ -808,55 +808,37 @@ impl Workspace {
         Ok(())
     }
 
-    /// Replaces a sound with an audio file (WAV, or any format ffmpeg reads),
-    /// converted to the channels, rate and loop of the old sound. `target` is
-    /// a bank sound `<sbk key>#<sound>` or a streamed sound of the `.viv`
-    /// archives (`audiostreams\...exa.snu`). Returns the new duration in seconds.
-    fn import_sound(&mut self, py: Python<'_>, target: &str, path: PathBuf) -> PyResult<f64> {
-        use doctor_toolkit::resource::audio::{Sample, parse_sbk};
-        use doctor_toolkit::resource::audio_encode::{
-            encode_like, encode_snu_like, replace_sbk_sound,
-        };
+    /// Replaces a sound with an audio file (WAV, FLAC, Ogg Vorbis, MP3, AIFF,
+    /// or any format ffmpeg reads), converted to the channels, rate and loop
+    /// of the old sound. `target` is a bank sound `<sbk key>#<sound>` or a
+    /// streamed sound of the `.viv` archives (`audiostreams\...exa.snu`).
+    /// `options` are those of the `import_sound` tool: `start`, `end`,
+    /// `trim_silence`, `gain`, `normalize`, `fade_in`, `fade_out`, `loop`,
+    /// `loop_end`, `crossfade`, `pairs`, `pair_files`, `rate`, `channels`.
+    /// Returns the new duration in seconds.
+    #[pyo3(signature = (target, path, **options))]
+    fn import_sound(
+        &mut self,
+        py: Python<'_>,
+        target: &str,
+        path: PathBuf,
+        options: Option<&Bound<'_, PyDict>>,
+    ) -> PyResult<f64> {
+        use doctor_toolkit::sound_import::{SoundOptions, Source, import_sound};
         let _lock = self.lock()?;
-        let pcm = py
-            .detach(|| doctor_toolkit::resource::video::import::read_audio_file(&path))
-            .py()?;
-        if let Some((key, sound)) = target.rsplit_once('#') {
-            let key = util::parse_key(key)?;
-            let sound: u32 = sound
-                .parse()
-                .map_err(|_| PyValueError::new_err("the sound number after `#`"))?;
-            let bank = self.current(py, &key)?;
-            let sounds = parse_sbk(&bank).py()?;
-            let position = sounds
-                .iter()
-                .position(|s| s.index == sound)
-                .ok_or_else(|| PyKeyError::new_err(format!("{key} has no sound {sound}")))?;
-            let old = sounds[position].sample.header;
-            let (fitted, sample) = py.detach(|| encode_like(&pcm, &old)).py()?;
-            let new_bank = replace_sbk_sound(&bank, position, &sample).py()?;
-            let seconds = fitted.frames() as f64 / old.sample_rate as f64;
-            let label = format!("Import sound {sound} of {} ({seconds:.2} s)", key.stream);
-            let stream = key.stream.clone();
-            self.record(
-                py,
-                &label,
-                &stream,
-                vec![(key, new_bank, StorageChoice::Keep)],
-            )?;
-            Ok(seconds)
-        } else {
-            let key = ws::FileKey::archive_entry(target);
-            let (game, workspace) = (&self.game, &mut self.ws);
-            py.detach(|| {
-                let original = workspace.current_file(game, &key)?;
-                let data = encode_snu_like(&pcm, &original)?;
-                let header = Sample::parse_snu(&data)?.header;
-                workspace.set_file(game, &key, data, &format!("Import sound {}", key.name()))?;
-                Ok(header.sample_count as f64 / header.sample_rate as f64)
-            })
-            .py()
-        }
+        let options: SoundOptions = match options {
+            Some(options) => {
+                pythonize::depythonize(options).map_err(|e| PyValueError::new_err(e.to_string()))?
+            }
+            None => SoundOptions::default(),
+        };
+        let (game, workspace) = (&self.game, &mut self.ws);
+        py.detach(|| {
+            let source = Source::read(&path, &options)?;
+            let done = import_sound(game, workspace, target, &source, &options)?;
+            Ok(done.sound.seconds)
+        })
+        .py()
     }
 
     /// Removes the changes of files outside the streams (`viv:…`, `file:…`).

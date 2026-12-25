@@ -285,7 +285,57 @@ doctor-toolkit cutscene render "$GAME" $F --shot igc01_s03 -o s03.vp6    # ви�
 Текст субтитра (глава 4, мастер «Править тексты») в мод идёт одной строкой.
 
 Те же действия есть у ИИ-помощника (глава 22): `cutscenes`,
-`cutscene_camera`, `cutscene_actor`, `cutscene_command`, `edit_subtitle`.
+`cutscene_camera`, `cutscene_actor`, `cutscene_command`, `edit_subtitle`,
+`cutscene_create`, `cutscene_change`, `cutscene_check`.
+
+## 15.4a Новая сцена и её состав
+
+Новую сцену делает мастер **New cutscene** (раздел 15) или описание:
+
+```sh
+doctor-toolkit cutscene example > scene.json              # один кадр; --full — всего понемногу
+doctor-toolkit cutscene create "$GAME" scene.json         # одна операция рабочего пространства
+doctor-toolkit cutscene check "$GAME" gf2/doctor/doctor_scene
+doctor-toolkit cutscene change "$GAME" gf2/doctor/doctor_scene changes.json
+```
+
+То же можно сделать с роликом самой игры. Новые кадры, клипы и звук такого
+ролика тулкит покажет и проверит после **Apply**: до этого он читает потоки
+игры как есть. Как игра играет свой ролик с добавленным кадром, на стенде не
+проверялось.
+
+В окне то же делает меню **Shots** шкалы времени, когда сцена открыта в виде
+уровня: новый кадр с камерой из вида, переставить, убрать, длина; добавить
+актёра перед камерой вида и убрать его; сообщение или затемнение в моменте
+указателя, убрать выбранную команду; **Changes from a file…** — любой список
+правок из таблицы ниже. **Check** проверяет сцену.
+
+`cutscene change` меняет состав сцены — новой или сцены игры — списком
+правок; весь список — одна операция:
+
+| `do` | Поля | Что делает |
+|---|---|---|
+| `add_shot` | `shot` (как в описании), `at` | добавить кадр; без `at` — в конец |
+| `remove_shot` | `shot` | убрать кадр |
+| `move_shot` | `shot`, `to` (место с нуля) | переставить кадр |
+| `length` | `shot`, `seconds` | длина кадра |
+| `add_actor` | `shot`, `actor` | добавить актёра |
+| `remove_actor` | `shot`, `actor` | убрать актёра и его команды |
+| `clip` | `shot`, `actor`, `clip` | дать актёру клип игры или файла |
+| `add_command` | `shot`, `command` (`time`, `do`) | добавить команду |
+| `remove_command` | `shot`, `command` (номер из `cutscene show`) | убрать команду |
+| `sound` | `sound` | новый звук и субтитры вместо прежних |
+| `messages` | `play`, `ended`, `skipped`, `can_skip` | сообщения начала, конца и пропуска; можно ли пропустить |
+
+```json
+[
+  {"do": "move_shot", "shot": "s02", "to": 0},
+  {"do": "remove_actor", "shot": "s01", "actor": "man"}
+]
+```
+
+`cutscene check` проверяет сцену без игры; те же ошибки новых сцен
+показывает `validate`.
 
 ## 15.5 Экспорт в glTF
 

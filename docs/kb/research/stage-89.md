@@ -22,7 +22,9 @@ updated: 2026-12-24
 - Физика: атрибуты двигателя, коробки, массы, тормозов, руля, подвески, аэродинамики и колёс названы по коду ([exe](../exe/vehicle-physics.md)); масса, момент, главная передача и обороты [измерены в езде](../experiments/vehicle-physics-drive.md); 30 новых параметров в мастере.
 - Трафик: менеджеры, районы, списки моделей, свойства рёбер ([exe](../exe/traffic.md)); объяснено, почему правка `TrafficManager` [ничего не давала](../experiments/traffic-density-no-effect.md).
 - Граф дорог для новой суши: `graph-roads`, MCP `graph_roads`, кнопка в редакторе; [машины едут по нему в игре](../experiments/new-land-traffic.md).
-- Не сделано: полностью новая машина ([что нужно](../questions/new-vehicle.md)), парковки на новой суше (граф типа `0x10` инструмент не делает), полиция и погоня на новых дорогах, `ZoneWorld` и `ZoneRenderLOD.1`.
+- Полностью новая машина со своей моделью: `car create`, мастер «New car»; [ездит в игре](../experiments/new-car-own-model.md).
+- Места для припаркованных машин: `graph-roads`, список `parking`; [проверено в Нью-Йорке](../questions/vehicle-graph-for-new-land.md).
+- Не сделано: полиция и погоня на новых дорогах, `ZoneWorld` и `ZoneRenderLOD.1`.
 
 ## Вопросы этапа
 

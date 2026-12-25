@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, audio]
-updated: 2026-11-16
+updated: 2026-12-25
 ---
 # Класс `PlaySound`
 
@@ -38,7 +38,6 @@ updated: 2026-11-16
 
 Что не выяснено:
 
-- Запуск голоса 0x005E4950 и как в него попадает GUID звука (+0x6C) не прочитаны.
 - Что значит поле +0xC0 (пишется в голос +0x5C; у привязанного звука берётся методом +0x58 сущности) — не установлено.
 - Читатель 0x0043AD90 пакета CSystemCommands (атрибут 1, матрица → +0x80) прочитан только как вызов.
 

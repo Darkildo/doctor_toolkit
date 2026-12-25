@@ -308,6 +308,12 @@ pub fn project_status(kit: &Toolkit, p: ProjectStatusParams) -> ToolResult<Outpu
             "built": s.built,
         })).collect::<Vec<_>>(),
         "removed_streams": status.removed_streams.iter().map(|(_, s)| s).collect::<Vec<_>>(),
+        // Resources of the game taken out of their streams.
+        "removals": status.removals.iter().map(|r| json!({
+            "resource": r.key.to_string(),
+            "manifest": r.manifest(),
+            "state": r.state.label(),
+        })).collect::<Vec<_>>(),
         "unknown_files": status.unknown_files.iter().take(limit).collect::<Vec<_>>(),
         "warnings": status.warnings.iter().chain(project.game_warnings(&kit.game).iter()).chain(stale.iter()).collect::<Vec<_>>(),
     })))

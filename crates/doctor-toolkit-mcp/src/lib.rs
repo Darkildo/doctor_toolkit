@@ -10,13 +10,16 @@
 
 pub mod authoring;
 pub mod bridge;
+pub mod cars;
 pub mod characters;
 pub mod game;
+pub mod interface;
 #[cfg(windows)]
 mod job;
 pub mod output;
 pub mod resources;
 pub mod server;
+pub mod sounds;
 pub mod state;
 pub mod tools;
 

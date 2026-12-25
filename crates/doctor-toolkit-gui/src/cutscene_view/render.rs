@@ -97,6 +97,8 @@ impl Job {
         preview.hour = self.hour;
         preview.shot_camera = true;
         if self.characters {
+            let (game, _) = super::preview::open_game(&self.root)?;
+            preview.shown = self.edits.models(&game);
             preview.load();
             if let Some(e) = preview.load_error() {
                 return Err(e);
@@ -259,7 +261,7 @@ fn command_line(args: &[String]) -> Result<String, String> {
     println!("adapter: {}", context.adapter_summary());
     let job = Job {
         root: game.root().to_path_buf(),
-        edits: Edits::of(ws.as_ref()),
+        edits: Edits::of(&game, ws.as_ref()),
         cutscene: Arc::new(cutscene),
         audio,
         from,

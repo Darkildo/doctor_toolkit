@@ -167,21 +167,8 @@ impl SoundBankView {
             #[cfg(feature = "audio")]
             Some(SoundAction::Stop) => self.playing = None,
             Some(SoundAction::Import(row)) => {
-                let index = self.rows[row].index;
-                if let Some(path) = rfd::FileDialog::new()
-                    .set_title(trf("sound.replace_title", &[("index", &index)]))
-                    .add_filter(
-                        tr("sound.filter"),
-                        &["wav", "wave", "mp3", "ogg", "flac", "aif", "aiff"],
-                    )
-                    .add_filter(tr("resource.all_files"), &["*"])
-                    .pick_file()
-                {
-                    match self.import(row, &path) {
-                        Ok(action) => return Some(action),
-                        Err(error) => *status = trf("sound.cannot_import", &[("error", &error)]),
-                    }
-                }
+                let number = self.rows[row].index;
+                return Some(ResourceAction::ImportSound { number });
             }
             Some(SoundAction::Save(row)) => {
                 let index = self.rows[row].index;
@@ -209,37 +196,12 @@ impl SoundBankView {
     }
 }
 
-impl SoundBankView {
-    /// The bank with sound `row` replaced by an audio file, converted to the
-    /// sound's channels and rate. The bank is the workspace version, so
-    /// earlier pending edits of the same bank are kept.
-    fn import(&self, row: usize, path: &std::path::Path) -> Result<ResourceAction, String> {
-        use doctor_toolkit::resource::audio_encode::{encode_like, replace_sbk_sound};
-        let pcm = doctor_toolkit::resource::video::import::read_audio_file(path)
-            .map_err(|e| e.to_string())?;
-        let sounds = parse_sbk(&self.data).map_err(|e| e.to_string())?;
-        let sound = sounds.get(row).ok_or("no such sound")?;
-        let old = sound.sample.header;
-        let (fitted, sample) = encode_like(&pcm, &old).map_err(|e| e.to_string())?;
-        let data = replace_sbk_sound(&self.data, row, &sample).map_err(|e| e.to_string())?;
-        let seconds = fitted.frames() as f64 / old.sample_rate as f64;
-        Ok(ResourceAction::Save {
-            data,
-            label: trf(
-                "sound.import_label",
-                &[
-                    ("index", &sound.index),
-                    ("seconds", &format!("{seconds:.2}")),
-                ],
-            ),
-        })
-    }
-}
-
 /// What the user asked a resource view to do.
 pub enum ResourceAction {
     /// Record new data for the resource.
     Save { data: Vec<u8>, label: String },
+    /// Ask for a recording for this sound of the bank.
+    ImportSound { number: u32 },
 }
 
 enum SoundAction {
@@ -471,6 +433,9 @@ impl crate::views::ResourceViewer for ResourceView {
         ResourceView::show(self, ui, cx.status).map(|action| match action {
             ResourceAction::Save { data, label } => {
                 crate::views::ViewAction::SaveData { data, label }
+            }
+            ResourceAction::ImportSound { number } => {
+                crate::views::ViewAction::ImportSound { number }
             }
         })
     }

@@ -232,7 +232,9 @@ impl Sim {
     /// Advances game time, firing timers in order.
     pub fn advance(&mut self, seconds: f64) -> Result<()> {
         let end = self.state.borrow().time + seconds.max(0.0);
-        for _ in 0..1_000_000 {
+        let mut fired = 0u32;
+        loop {
+            self.vm.check_time().map_err(lua_error)?;
             let next = {
                 let s = self.state.borrow();
                 s.timers
@@ -246,6 +248,12 @@ impl Sim {
             let Some((due, i)) = next else {
                 break;
             };
+            fired += 1;
+            if fired > MAX_FIRED {
+                return Err(Error::InvalidArgument(format!(
+                    "the timers of the script fired {MAX_FIRED} times in {seconds} s: wait less"
+                )));
+            }
             let callback = {
                 let mut s = self.state.borrow_mut();
                 s.time = due;
@@ -427,6 +435,12 @@ fn lua_error(e: LuaError) -> Error {
     Error::InvalidArgument(format!("Lua error: {e}"))
 }
 
+/// Timers one wait fires before the run stops.
+const MAX_FIRED: u32 = 1_000_000;
+/// What a line of the log counts as, in instructions of the script: it takes
+/// more memory than an instruction takes time.
+const LOG_STEPS: usize = 20;
+
 /// Relays a message passes one after another before the run stops.
 const MAX_RELAYS: usize = 32;
 
@@ -496,6 +510,7 @@ fn position(x: f64, y: f64, z: f64) -> Value {
 fn install(vm: &mut Vm, state: &Rc<RefCell<SimState>>) {
     let st = state.clone();
     vm.register("loadfile", move |vm, args| {
+        vm.charge(LOG_STEPS)?;
         let file = text(vm, &arg(&args, 0));
         let time = st.borrow().time;
         st.borrow_mut().log.push(SimEvent::Probe { time, file });
@@ -542,6 +557,7 @@ fn install(vm: &mut Vm, state: &Rc<RefCell<SimState>>) {
     // Messages.
     let st = state.clone();
     vm.register("SendMessage", move |vm, args| {
+        vm.charge(LOG_STEPS)?;
         let message = text(vm, &arg(&args, 0));
         let data = args.get(2).map(|d| text(vm, d));
         let time = st.borrow().time;
@@ -558,6 +574,7 @@ fn install(vm: &mut Vm, state: &Rc<RefCell<SimState>>) {
     });
     let st = state.clone();
     vm.register("SendMessageEx", move |vm, args| {
+        vm.charge(LOG_STEPS)?;
         let message = text(vm, &arg(&args, 0));
         let time = st.borrow().time;
         st.borrow_mut().log.push(SimEvent::Message {
@@ -906,6 +923,7 @@ fn install(vm: &mut Vm, state: &Rc<RefCell<SimState>>) {
     for name in ["PlayEmx", "PlayEarsAudioStream"] {
         let st = state.clone();
         vm.register(name, move |vm, args| {
+            vm.charge(LOG_STEPS)?;
             log_call(vm, &st, name, &args);
             let n = st.borrow().log.len();
             Ok(vec![Value::Number(n as f64)])
@@ -914,6 +932,7 @@ fn install(vm: &mut Vm, state: &Rc<RefCell<SimState>>) {
     for &name in LOGGED {
         let st = state.clone();
         vm.register(name, move |vm, args| {
+            vm.charge(LOG_STEPS)?;
             log_call(vm, &st, name, &args);
             // On foot, as the mock's player always is (game-bench.md §35).
             Ok(match name {

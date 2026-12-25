@@ -148,7 +148,7 @@ fn c_name(name: &str) -> Vec<u8> {
 /// (what `UnloadStream` and `0x00813C10` do). The game knows the names
 /// without `.str` (`gf2\cuba\local`); the list of loaded streams shows them
 /// with it.
-fn lookup(manager: u32, name: &str) -> (u32, u32) {
+pub(crate) fn lookup(manager: u32, name: &str) -> (u32, u32) {
     let mut m = Mem::default();
     for candidate in [name.to_owned(), format!("{name}.str")] {
         let c = c_name(&candidate);

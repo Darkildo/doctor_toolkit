@@ -48,7 +48,7 @@ if [[ -z $collect ]]; then
     mkdir -p "$WINEPREFIX"
 fi
 
-manifests=(crates/doctor-toolkit-loader/Cargo.toml examples/native-class/Cargo.toml)
+manifests=(crates/doctor-toolkit-loader/Cargo.toml examples/native-class/Cargo.toml examples/skip-cutscene/Cargo.toml)
 for module in "${modules[@]}"; do
     manifests+=("crates/doctor-toolkit-$module-asi/Cargo.toml")
 done

@@ -4,9 +4,9 @@ status: known
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 16, 34, 74, 80]
-sources: ["docs/formats/mission-logic.md §2.1", "docs/formats/mission-logic.md §3", "docs/analysis/live-link.md §5", "docs/analysis/live-link.md §11.2", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/edition.rs", "docs/analysis/lua-api.md §1", "docs/analysis/lua-api.md §8", "docs/analysis/lua-api.md §9", "docs/analysis/asi-platform.md §3"]
+sources: ["docs/formats/mission-logic.md §2.1", "docs/formats/mission-logic.md §3", "docs/analysis/live-link.md §5", "docs/analysis/live-link.md §11.2", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/edition.rs", "docs/analysis/lua-api.md §1", "docs/analysis/lua-api.md §8", "docs/analysis/lua-api.md §9", "docs/analysis/asi-platform.md §3", "docs/analysis/live-link.md §18.2"]
 tags: [exe, lua, scripts]
-updated: 2026-11-16
+updated: 2026-12-25
 ---
 # Lua 5.0 в exe: состояние, загрузка и вызов
 
@@ -49,7 +49,7 @@ updated: 2026-11-16
 | `0x00625C20`, `0x00625C40`, `0x00625DF0`, `0x00625E10`, `0x00625F40` | `lua_pushnil`, `lua_pushnumber`, `lua_pushboolean`, `lua_pushlightuserdata`, `lua_newtable` | lua-api.md §1 |
 | `0x00627BD0`, `0x00627C90`, `0x00627E50`, `0x00638A40` | `luaL_error`, `luaL_newmetatable`, проверка userdata по имени метатаблицы, `lua_newuserdata` | lua-api.md §1 |
 | `0x00633D60`, `0x00633CB0`, `0x006362D0` | `luaV_settable`, `luaV_gettable`, `luaD_call` | lua-api.md §1 |
-| `0x00480AF0`, `0x00480D40`, `0x00480A00` | `LuaAudioScript`: чтение атрибутов, обработчик стартового и стопового сообщений, деструктор (зовёт `shutdown`) | lua-api.md §9 |
+| `0x00480AF0`, `0x00480D40`, `0x00480A00` | `LuaAudioScript`: чтение атрибутов, обработчик стартового (`+0x54`) и стопового (`+0x5C`) сообщений, деструктор (зовёт `shutdown`); `+0x80` — состояние Lua, 0 — пока скрипт не запускали; `+0x84` — имя скрипта: `RegisterFunction` ставит его, только если этого скрипта ещё нет в `gFunctionRegistry`, без имени `startup` и `shutdown` не зовутся | lua-api.md §9; live-link.md §18.2 |
 | `0x00468E10` | `RegisterScriptName`: имя скрипта в объект `+0x84` | lua-api.md §9 |
 | `0x0110AA98`, `0x0110A6F0`, `0x011289F8` | данные: три встроенных текста Lua (`debug_print`; `RegisterFunction` и `CallLuaFunction`; обвязка `MessageReceiver`) | lua-api.md §9 |
 | `0x004CB170` | обёртка загрузки чанка в состояние `+0x1C`: ни вызовов, ни ссылок | lua-api.md §8 |

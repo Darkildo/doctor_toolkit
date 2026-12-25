@@ -13,7 +13,7 @@ use doctor_toolkit::navigation::GameIndex;
 use doctor_toolkit::navigation::index::default_cache_file;
 use doctor_toolkit::project::{
     self, BaseDifference, BuildOptions, EntryState, NewProject, Project, ProjectConfig,
-    ProjectStatus, PullOptions,
+    ProjectStatus, PullOptions, RemovalState,
 };
 use doctor_toolkit::workspace::{ApplyOptions, Owner, Workspace, WorkspaceLock};
 
@@ -454,6 +454,9 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             for id in &report.removed {
                 out!("{id}: removed (the workspace no longer has it)");
             }
+            for removal in &report.removals {
+                out!("{}", removal.pulled_text());
+            }
             for note in &report.notes {
                 out!("  note: {note}");
             }
@@ -464,7 +467,7 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             if left > 0 {
                 bail!("{left} entr(y/ies) are not taken from the workspace");
             }
-            if report.pulled.is_empty() && report.removed.is_empty() {
+            if report.pulled.is_empty() && report.removed.is_empty() && report.removals.is_empty() {
                 out!("no entry is out of sync with the workspace");
             }
             Ok(())
@@ -762,6 +765,9 @@ fn print_sources(project: &Project, report: &project::SourcesReport, started: In
     for id in &report.removed {
         out!("{id}: removed (the workspace no longer has it)");
     }
+    for removal in &report.removals {
+        out!("{}", removal.pulled_text());
+    }
     for stream in &report.streams {
         out!("stream {stream}: described (a stream the project creates)");
     }
@@ -935,6 +941,17 @@ fn print_status(project: &Project, status: &ProjectStatus, all: bool) {
     }
     for (dir, stream) in &status.removed_streams {
         out!("  {:<12} {:<10} {dir} ({stream})", "removed", "stream");
+    }
+    for removal in &status.removals {
+        if all || removal.state != RemovalState::Same {
+            out!(
+                "  {:<12} {:<10} {} removes {}",
+                removal.state.label(),
+                "removal",
+                removal.manifest(),
+                removal.key
+            );
+        }
     }
     for file in &status.unknown_files {
         out!("  {:<12} {:<10} {file}", "not built", "unknown");

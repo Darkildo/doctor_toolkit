@@ -50,6 +50,7 @@ impl ModAbout<'_> {
             url: self.url,
             relations,
             whole_resources: !self.deltas,
+            script_texts: false,
         };
         Ok((info, notes))
     }

@@ -16,10 +16,8 @@ use crate::container::big::{BigArchive, find_archives, is_tool_entry, normalize_
 use crate::game::GameInstance;
 use crate::resource::auc::AudioConfig;
 use crate::resource::audio::Sample;
-use crate::resource::audio_encode::{LoopChoice, encode_snu_like_with};
 use crate::resource::mix::Mix;
 use crate::resource::speech;
-use crate::resource::video::input::Pcm;
 use crate::sound_edit;
 use crate::workspace::{FILES, FileKey, Workspace};
 use crate::{Error, Result};
@@ -125,39 +123,6 @@ pub fn archive_sound_data(
         Some(ws) => ws.current_file(game, &key),
         None => crate::workspace::files::original_data(game.root(), &key),
     }
-}
-
-/// Replaces the streamed sound or speech file `name` of the archives with
-/// `pcm`, converted to the channels and sample rate of the sound it
-/// replaces and looped as a whole when that one loops; the subtitles of a
-/// speech file stay. Returns the new sound.
-pub fn replace_archive_sound(
-    game: &GameInstance,
-    ws: &mut Workspace,
-    name: &str,
-    pcm: &Pcm,
-) -> Result<SoundInfo> {
-    replace_archive_sound_with(game, ws, name, pcm, LoopChoice::Like)
-}
-
-/// [`replace_archive_sound`] with a loop of the caller's choice.
-pub fn replace_archive_sound_with(
-    game: &GameInstance,
-    ws: &mut Workspace,
-    name: &str,
-    pcm: &Pcm,
-    looped: LoopChoice,
-) -> Result<SoundInfo> {
-    if pcm.frames() == 0 {
-        return Err(Error::InvalidArgument("the sound is empty".into()));
-    }
-    let key = FileKey::archive_entry(name.trim());
-    let original = ws.current_file(game, &key)?;
-    let data = encode_snu_like_with(pcm, &original, looped)?;
-    let info = sound_info(&data)?;
-    let label = format!("Import sound {}", key.name());
-    ws.set_file(game, &key, data, &label)?;
-    Ok(info)
 }
 
 /// Sets the subtitle of the speech file `name` in the given languages
@@ -324,6 +289,7 @@ mod tests {
     use super::*;
     use crate::hash::string_id;
     use crate::resource::mix::LEVEL_TIMES;
+    use crate::sound_import::{SoundOptions, Source, import_sound};
     use crate::testing as mini;
     use crate::voice;
 
@@ -361,10 +327,13 @@ mod tests {
 
         // A longer sound at another rate: converted, the subtitles stay.
         let tone = mini::tone(1.0, 44_100);
-        let new = replace_archive_sound(&game, &mut ws, mini::SPEECH_ENTRY, &tone).unwrap();
-        assert_eq!((new.channels, new.sample_rate), (1, 32_000));
-        assert!((new.seconds - 1.0).abs() < 0.01);
-        assert_eq!(new.subtitles.as_ref(), Some(&texts));
+        let tone = Source::of_pcm(tone);
+        let options = SoundOptions::default();
+        let new = import_sound(&game, &mut ws, mini::SPEECH_ENTRY, &tone, &options).unwrap();
+        assert_eq!((new.sound.channels, new.sound.sample_rate), (1, 32_000));
+        assert!((new.sound.seconds - 1.0).abs() < 0.01);
+        let data = archive_sound_data(&game, Some(&ws), mini::SPEECH_ENTRY).unwrap();
+        assert_eq!(sound_info(&data).unwrap().subtitles.as_ref(), Some(&texts));
         // The subtitle in two languages, one operation.
         set_subtitles(
             &game,
@@ -388,7 +357,7 @@ mod tests {
         assert!(set_subtitles(&game, &mut ws, mini::SPEECH_ENTRY, &xx).is_err());
         let en = [("en".to_owned(), "?".to_owned())];
         assert!(set_subtitles(&game, &mut ws, mini::MUSIC_ENTRY, &en).is_err());
-        assert!(replace_archive_sound(&game, &mut ws, "no\\such.snu", &tone).is_err());
+        assert!(import_sound(&game, &mut ws, "no\\such.snu", &tone, &options).is_err());
         assert_eq!(ws.operations().len(), 2);
     }
 

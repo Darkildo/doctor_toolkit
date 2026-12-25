@@ -5,7 +5,7 @@
 use doctor_toolkit::game::{GameInstance, ResourceIndex};
 use doctor_toolkit::level::Location;
 use doctor_toolkit::level::edit;
-use doctor_toolkit::resource::simgroup::Guid;
+use doctor_toolkit::resource::simgroup::{Guid, SimGroup};
 use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 
@@ -20,6 +20,19 @@ type Recorded = (String, Vec<(Location, usize)>);
 impl BrowserApp {
     /// Records an edit of level tab `tab` in the workspace.
     pub(super) fn level_action(&mut self, tab: u64, action: LevelAction) {
+        // What is on the screen is not what the edit would be made on.
+        if action.is_edit()
+            && self
+                .levels
+                .get(&tab)
+                .is_some_and(|l| l.side() == doctor_toolkit::level::Side::Game)
+        {
+            self.notify(
+                super::Level::Warning,
+                tr("view.as_game_no_edits").to_owned(),
+            );
+            return;
+        }
         match action {
             LevelAction::StartWizard { task, model } => {
                 if let Some(kind) = super::wizard::Kind::from_slug(task) {
@@ -54,6 +67,10 @@ impl BrowserApp {
                     outline.reveal_selection();
                 }
                 self.dock_ops.push(DockOp::ShowPanel(Pane::Outliner));
+                return;
+            }
+            LevelAction::OpenResource { group } if group.is_added() => {
+                self.notify(super::Level::Info, tr("level.group_not_in_file").to_owned());
                 return;
             }
             LevelAction::OpenResource { group } => {
@@ -516,6 +533,17 @@ fn record(
                 })
                 .map_err(|e| e.to_string())
         }
+        LevelAction::Save { group, data, label } if group.is_added() => SimGroup::parse(&data)
+            .and_then(|g| edit::set_group(game, ws, &group.into(), &g, &label))
+            .map(|changed| {
+                let text = if changed {
+                    trf("logic.recorded", &[("what", &label)])
+                } else {
+                    tr("logic.no_change").to_owned()
+                };
+                (text, Vec::new())
+            })
+            .map_err(|e| e.to_string()),
         LevelAction::Save { group, data, label } => {
             doctor_toolkit::level::compat::check_resource_data(
                 game,
@@ -560,6 +588,52 @@ fn record(
                 return Err(e);
             }
             Ok((label, vec![(group, copy)]))
+        }
+        LevelAction::SaveMany {
+            group,
+            object,
+            data,
+            label,
+            others,
+        } => {
+            let label = trn(
+                "level.saved_many",
+                others.len() as u64 + 1,
+                &[("what", &label)],
+            );
+            let others: Vec<_> = others.into_iter().map(|(at, o)| (at.into(), o)).collect();
+            SimGroup::parse(&data)
+                .and_then(|after| {
+                    doctor_toolkit::level::many::set_attrs_of_many(
+                        game,
+                        index,
+                        ws,
+                        &(group.into(), object),
+                        &after,
+                        &others,
+                        &label,
+                        true,
+                    )
+                })
+                .map_err(|e| e.to_string())?;
+            Ok((trf("logic.recorded", &[("what", &label)]), Vec::new()))
+        }
+        LevelAction::Paste { objects, to, at } => {
+            let (found, base) = crate::level_view::clipboard::find(game, ws, &objects)?;
+            let offset = base.map_or([0.0; 3], |b| std::array::from_fn(|i| at[i] - b[i]));
+            let made = doctor_toolkit::level::many::copy_to(
+                game,
+                index,
+                ws,
+                &found,
+                &to.into(),
+                offset,
+                is_taken,
+            )
+            .map_err(|e| e.to_string())?;
+            let text = trn("level.pasted", made.objects.len() as u64, &[]);
+            let select = made.objects.iter().map(|(o, _)| (to, *o)).collect();
+            Ok((text, select))
         }
         LevelAction::Many { actions, .. } => {
             let select = record_many(game, index, ws, actions, is_taken)?;

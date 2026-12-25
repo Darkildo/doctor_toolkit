@@ -45,6 +45,7 @@ pub mod originals;
 pub mod rebase;
 pub mod remove;
 pub mod restore;
+pub mod sources;
 pub mod stage;
 pub mod store;
 
@@ -72,6 +73,7 @@ pub use key::ResourceKey;
 pub use lock::{GameLock, LockHolder, WorkspaceLock};
 pub use matching::Reverted;
 pub use rebase::{Given, RebaseOutcome, RebaseReport, RebaseRequest, Rebased, Stale};
+pub use sources::{NewSource, Source, SourceEdit, SourceText, SourcedChange};
 pub use store::{Blob, FileStamp, PayloadStore};
 
 /// Value of the `format` field of `manifest.json`.
@@ -86,6 +88,12 @@ pub const VERSION: u32 = 2;
 /// one, so it must refuse the workspace. Without removals a workspace is
 /// written as [`VERSION`].
 pub const REMOVING_VERSION: u32 = 3;
+/// Version of a workspace that keeps the texts resources were compiled from
+/// ([`Manifest::sources`]), or can undo or redo that. A program that reads
+/// up to version 3 would drop the texts — the comments and the names in
+/// them — when it saves, so it must refuse the workspace. Without texts a
+/// workspace is written as before.
+pub const SOURCES_VERSION: u32 = 4;
 /// Default location of the workspace, relative to the game directory.
 pub const DEFAULT_DIR: &str = "_doctor_toolkit/workspace";
 
@@ -381,6 +389,9 @@ pub struct Manifest {
     /// Replaced files outside the streams (archive entries, movies), sorted by key.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<FileChange>,
+    /// The texts resources were compiled from ([`sources`]), sorted by key.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<SourceText>,
 }
 
 /// One undoable step: one or more resources changed together.
@@ -398,6 +409,9 @@ pub struct Operation {
     /// Files outside the streams changed by the operation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub file_edits: Vec<FileEdit>,
+    /// Texts of resources changed by the operation.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_edits: Vec<SourceEdit>,
 }
 
 /// The change of one resource made by an operation. `None` means the resource
@@ -614,6 +628,7 @@ pub struct Workspace {
     state: BTreeMap<ResourceKey, Change>,
     new_streams: BTreeMap<String, NewStream>,
     files: BTreeMap<FileKey, FileChange>,
+    sources: BTreeMap<ResourceKey, SourceText>,
     log: Log,
     applied: Deployment,
     store: PayloadStore,
@@ -639,6 +654,7 @@ struct Memory {
     state: BTreeMap<ResourceKey, Change>,
     new_streams: BTreeMap<String, NewStream>,
     files: BTreeMap<FileKey, FileChange>,
+    sources: BTreeMap<ResourceKey, SourceText>,
     log: Log,
     replaced: Option<Replaced>,
 }
@@ -671,6 +687,13 @@ impl Workspace {
         dir.join(MANIFEST_FILE).is_file()
     }
 
+    /// Tells the states of the workspace on disk apart without reading it
+    /// (every edit writes the manifest anew); `None` without a workspace.
+    pub fn stamp(dir: &Path) -> Option<(std::time::SystemTime, u64)> {
+        let meta = fs::metadata(dir.join(MANIFEST_FILE)).ok()?;
+        Some((meta.modified().ok()?, meta.len()))
+    }
+
     /// Creates an empty workspace for `game` in `dir`.
     pub fn create(dir: impl Into<PathBuf>, game: &GameInstance) -> Result<Self> {
         let mut workspace = Self::unsaved(dir.into(), game)?;
@@ -699,11 +722,13 @@ impl Workspace {
                 resources: Vec::new(),
                 streams: Vec::new(),
                 files: Vec::new(),
+                sources: Vec::new(),
             },
             dir,
             state: BTreeMap::new(),
             new_streams: BTreeMap::new(),
             files: BTreeMap::new(),
+            sources: BTreeMap::new(),
             log: Log {
                 head: 0,
                 next_seq: 1,
@@ -765,7 +790,7 @@ impl Workspace {
                 dir.join(MANIFEST_FILE).display()
             )));
         }
-        if manifest.version > REMOVING_VERSION {
+        if manifest.version > SOURCES_VERSION {
             return Err(Error::UnsupportedVersion {
                 what: "workspace",
                 version: manifest.version,
@@ -793,6 +818,11 @@ impl Workspace {
             .iter()
             .map(|f| (f.key.clone(), f.clone()))
             .collect();
+        let sources = manifest
+            .sources
+            .iter()
+            .map(|s| (s.key.clone(), s.clone()))
+            .collect();
         // Older versions are read as they are and saved in the current version.
         manifest.version = VERSION;
         // A project's workspace written before stage 107, or by a program
@@ -807,6 +837,7 @@ impl Workspace {
             state,
             new_streams,
             files,
+            sources,
             log,
             applied,
             saved: true,
@@ -912,6 +943,7 @@ impl Workspace {
                         &mut self.state,
                         &mut self.new_streams,
                         &mut self.files,
+                        &mut self.sources,
                         op,
                         true,
                     );
@@ -923,6 +955,7 @@ impl Workspace {
                         &mut self.state,
                         &mut self.new_streams,
                         &mut self.files,
+                        &mut self.sources,
                         op,
                         false,
                     );
@@ -1143,6 +1176,22 @@ impl Workspace {
         additions: &[NewResourceEdit],
         added: &[(ResourceKey, Option<Vec<u8>>)],
     ) -> Result<Option<u64>> {
+        let planned = self.plan_changes(game, label, edits, additions, added)?;
+        if planned.is_empty() {
+            return Ok(None);
+        }
+        self.commit(label, planned, Vec::new()).map(Some)
+    }
+
+    /// The edits of [`Self::change_resources_and_added`].
+    fn plan_changes(
+        &mut self,
+        game: &GameInstance,
+        label: &str,
+        edits: &[(usize, Vec<ResourceEdit>)],
+        additions: &[NewResourceEdit],
+        added: &[(ResourceKey, Option<Vec<u8>>)],
+    ) -> Result<Vec<Edit>> {
         let mut planned = Vec::new();
         for (stream_index, list) in edits {
             planned.extend(self.plan_set(game, label, *stream_index, list)?);
@@ -1186,10 +1235,7 @@ impl Workspace {
                 edit.key
             )));
         }
-        if planned.is_empty() {
-            return Ok(None);
-        }
-        self.commit(label, planned, Vec::new()).map(Some)
+        Ok(planned)
     }
 
     fn plan_set(
@@ -1421,6 +1467,20 @@ impl Workspace {
         label: &str,
         resources: &[AddedResourceEdit],
     ) -> Result<Option<u64>> {
+        let planned = self.plan_put(game, label, resources)?;
+        if planned.is_empty() {
+            return Ok(None);
+        }
+        self.commit(label, planned, Vec::new()).map(Some)
+    }
+
+    /// The edits of [`Self::put_added_resources`].
+    fn plan_put(
+        &mut self,
+        game: &GameInstance,
+        label: &str,
+        resources: &[AddedResourceEdit],
+    ) -> Result<Vec<Edit>> {
         let mut planned = Vec::new();
         let mut seen = HashSet::new();
         let mut layouts: BTreeMap<String, Option<StreamLayout>> = BTreeMap::new();
@@ -1466,10 +1526,7 @@ impl Workspace {
                 after: Some(after),
             });
         }
-        if planned.is_empty() {
-            return Ok(None);
-        }
-        self.commit(label, planned, Vec::new()).map(Some)
+        Ok(planned)
     }
 
     /// Records a new stream as [`Self::add_stream`] does, or gives a stream
@@ -1726,6 +1783,28 @@ impl Workspace {
         })
     }
 
+    /// The resources of the game files this workspace wrote, with whether it
+    /// added them: the files hold its data, not the original.
+    pub(crate) fn written_resources(&self) -> impl Iterator<Item = (&ResourceKey, bool)> {
+        self.applied
+            .streams
+            .values()
+            .flat_map(|record| record.resources.keys())
+            .map(|key| {
+                let recipe = self.applied.recipes.get(key);
+                (key, recipe.is_some_and(|r| r.added.is_some()))
+            })
+    }
+
+    /// The streams this workspace created in the game folder.
+    pub(crate) fn written_new_streams(&self) -> impl Iterator<Item = &str> {
+        self.applied
+            .streams
+            .iter()
+            .filter(|(_, record)| record.new_stream.is_some())
+            .map(|(name, _)| name.as_str())
+    }
+
     /// Records new data for one resource as one undoable operation labelled
     /// `label`, keeping its storage. Returns whether anything changed.
     pub fn set_resource(
@@ -1770,12 +1849,14 @@ impl Workspace {
             .is_some())
     }
 
-    /// Removes the changes of `keys` from the workspace as one undoable
-    /// operation. The game is not touched until [`Self::apply`].
+    /// Removes the changes of `keys` and the texts kept for them from the
+    /// workspace as one undoable operation. The game is not touched until [`Self::apply`].
     /// Returns whether anything changed.
     pub fn revert(&mut self, keys: &[ResourceKey], label: &str) -> Result<bool> {
         let mut edits = Vec::new();
+        let mut texts = Vec::new();
         for key in keys.iter().collect::<BTreeSet<_>>() {
+            texts.extend(self.sources.get(key).map(forgotten));
             if let Some(change) = self.state.get(key) {
                 edits.push(Edit {
                     key: key.clone(),
@@ -1784,10 +1865,10 @@ impl Workspace {
                 });
             }
         }
-        if edits.is_empty() {
+        if edits.is_empty() && texts.is_empty() {
             return Ok(false);
         }
-        self.commit(label, edits, Vec::new())?;
+        self.commit_all(label, edits, Vec::new(), Vec::new(), texts)?;
         Ok(true)
     }
 
@@ -1821,10 +1902,12 @@ impl Workspace {
                 after: None,
             })
             .collect();
-        if edits.is_empty() && stream_edits.is_empty() && file_edits.is_empty() {
+        let texts: Vec<SourceEdit> = self.sources.values().map(forgotten).collect();
+        if edits.is_empty() && stream_edits.is_empty() && file_edits.is_empty() && texts.is_empty()
+        {
             return Ok(false);
         }
-        self.commit_all("Revert all changes", edits, stream_edits, file_edits)?;
+        self.commit_all("Revert all changes", edits, stream_edits, file_edits, texts)?;
         Ok(true)
     }
 
@@ -1848,6 +1931,7 @@ impl Workspace {
             &mut self.state,
             &mut self.new_streams,
             &mut self.files,
+            &mut self.sources,
             &self.log.operations[self.log.head],
             false,
         );
@@ -1860,7 +1944,14 @@ impl Workspace {
         };
         self.check_not_changed_on_disk()?;
         self.recording(|ws| {
-            apply_edits(&mut ws.state, &mut ws.new_streams, &mut ws.files, &op, true);
+            apply_edits(
+                &mut ws.state,
+                &mut ws.new_streams,
+                &mut ws.files,
+                &mut ws.sources,
+                &op,
+                true,
+            );
             ws.log.head += 1;
             ws.save()
         })?;
@@ -1884,6 +1975,7 @@ impl Workspace {
             state: self.state.clone(),
             new_streams: self.new_streams.clone(),
             files: self.files.clone(),
+            sources: self.sources.clone(),
             log: self.log.clone(),
             replaced: self.replaced.clone(),
         }
@@ -1894,6 +1986,7 @@ impl Workspace {
         self.state = before.state;
         self.new_streams = before.new_streams;
         self.files = before.files;
+        self.sources = before.sources;
         self.log = before.log;
         self.replaced = before.replaced;
         // When this fails too, the next change does it.
@@ -1944,11 +2037,13 @@ impl Workspace {
         let mut edits: Vec<Edit> = Vec::new();
         let mut stream_edits: Vec<StreamEdit> = Vec::new();
         let mut file_edits: Vec<FileEdit> = Vec::new();
+        let mut source_edits: Vec<SourceEdit> = Vec::new();
         // Where each key's edit is, so that thousands of operations join in
         // linear time.
         let mut at: HashMap<&ResourceKey, usize> = HashMap::new();
         let mut stream_at: HashMap<&str, usize> = HashMap::new();
         let mut file_at: HashMap<&FileKey, usize> = HashMap::new();
+        let mut source_at: HashMap<&ResourceKey, usize> = HashMap::new();
         for op in ops {
             for edit in &op.edits {
                 match at.get(&edit.key) {
@@ -1978,6 +2073,16 @@ impl Workspace {
                 }
             }
         }
+        for edit in ops.iter().flat_map(|op| &op.source_edits) {
+            match source_at.get(&edit.key) {
+                Some(&i) => source_edits[i].after = edit.after.clone(),
+                None => {
+                    source_at.insert(&edit.key, source_edits.len());
+                    source_edits.push(edit.clone());
+                }
+            }
+        }
+        source_edits.retain(|e| e.before != e.after);
         // What ends where it started is no edit.
         let same_change = |a: &Option<Change>, b: &Option<Change>| match (a, b) {
             (None, None) => true,
@@ -2030,7 +2135,11 @@ impl Workspace {
             }
         }
         self.log.operations.truncate(since);
-        let result = if edits.is_empty() && stream_edits.is_empty() && file_edits.is_empty() {
+        let result = if edits.is_empty()
+            && stream_edits.is_empty()
+            && file_edits.is_empty()
+            && source_edits.is_empty()
+        {
             // Nothing was done: what could be redone before can be again.
             self.log.head = since;
             let redo = self.replaced_at(since);
@@ -2046,6 +2155,7 @@ impl Workspace {
                 edits,
                 stream_edits,
                 file_edits,
+                source_edits,
             });
             self.log.head = self.log.operations.len();
             Some(seq)
@@ -2154,7 +2264,7 @@ impl Workspace {
         edits: Vec<Edit>,
         stream_edits: Vec<StreamEdit>,
     ) -> Result<u64> {
-        self.commit_all(label, edits, stream_edits, Vec::new())
+        self.commit_all(label, edits, stream_edits, Vec::new(), Vec::new())
     }
 
     fn commit_all(
@@ -2163,6 +2273,7 @@ impl Workspace {
         edits: Vec<Edit>,
         stream_edits: Vec<StreamEdit>,
         file_edits: Vec<FileEdit>,
+        source_edits: Vec<SourceEdit>,
     ) -> Result<u64> {
         if self.saved {
             self.check_not_changed_on_disk()?;
@@ -2171,7 +2282,8 @@ impl Workspace {
         }
         let replaced = |ws: &Self| Some(ws.replaced.as_ref()?.operations.first()?.seq);
         let before = replaced(self);
-        let seq = self.recording(|ws| ws.record(label, edits, stream_edits, file_edits))?;
+        let seq =
+            self.recording(|ws| ws.record(label, edits, stream_edits, file_edits, source_edits))?;
         if before.is_some() && before != replaced(self) {
             self.tidy();
         }
@@ -2184,7 +2296,21 @@ impl Workspace {
         edits: Vec<Edit>,
         stream_edits: Vec<StreamEdit>,
         file_edits: Vec<FileEdit>,
+        mut source_edits: Vec<SourceEdit>,
     ) -> Result<u64> {
+        // The text of a resource that is no more goes with it.
+        for edit in &edits {
+            let gone = match (&edit.before, &edit.after) {
+                (_, Some(after)) => after.removed,
+                (before, None) => before.as_ref().is_some_and(Change::is_added),
+            };
+            if gone
+                && let Some(text) = self.sources.get(&edit.key)
+                && !source_edits.iter().any(|e| e.key == edit.key)
+            {
+                source_edits.push(forgotten(text));
+            }
+        }
         let head = self.log.head;
         let undone = self.log.operations.split_off(head);
         if !undone.is_empty() {
@@ -2206,11 +2332,13 @@ impl Workspace {
             edits,
             stream_edits,
             file_edits,
+            source_edits,
         };
         apply_edits(
             &mut self.state,
             &mut self.new_streams,
             &mut self.files,
+            &mut self.sources,
             &op,
             true,
         );
@@ -2250,6 +2378,10 @@ impl Workspace {
                 let changes = edit.before.iter().chain(&edit.after);
                 keep.extend(changes.map(|c| c.payload.sha256.as_str()));
             }
+            for edit in &op.source_edits {
+                let texts = edit.before.iter().chain(&edit.after);
+                keep.extend(texts.map(|s| s.text.sha256.as_str()));
+            }
         }
         self.store.retain(&keep)
     }
@@ -2266,9 +2398,13 @@ impl Workspace {
         let file_edits = self.log.operations.iter().flat_map(|op| &op.file_edits);
         let logged_files = file_edits.flat_map(|edit| edit.before.iter().chain(&edit.after));
         let files = self.files.values().chain(logged_files).map(|c| &c.payload);
+        let source_edits = self.log.operations.iter().flat_map(|op| &op.source_edits);
+        let logged_texts = source_edits.flat_map(|edit| edit.before.iter().chain(&edit.after));
+        let texts = self.sources.values().chain(logged_texts).map(|s| &s.text);
         let mut seen = HashSet::new();
         changes
             .chain(files)
+            .chain(texts)
             .filter(|blob| seen.insert(blob.sha256.as_str()))
             .collect()
     }
@@ -2304,8 +2440,18 @@ impl Workspace {
             .values()
             .chain(logged.flat_map(|e| e.before.iter().chain(&e.after)))
             .any(|c| c.removed);
+        let texts = !self.sources.is_empty()
+            || self
+                .log
+                .operations
+                .iter()
+                .any(|op| !op.source_edits.is_empty());
         let manifest = Manifest {
-            version: if removes { REMOVING_VERSION } else { VERSION },
+            version: match (texts, removes) {
+                (true, _) => SOURCES_VERSION,
+                (false, true) => REMOVING_VERSION,
+                (false, false) => VERSION,
+            },
             revision: self.manifest.revision + 1,
             log_seq: self
                 .log
@@ -2315,6 +2461,7 @@ impl Workspace {
             resources: self.state.values().cloned().collect(),
             streams: self.new_streams.values().cloned().collect(),
             files: self.files.values().cloned().collect(),
+            sources: self.sources.values().cloned().collect(),
             ..self.manifest.clone()
         };
         let log = stage_json(&self.dir.join(LOG_FILE), &self.log)?;
@@ -2469,30 +2616,53 @@ impl Workspace {
         data: Vec<u8>,
         label: &str,
     ) -> Result<u64> {
-        let original = match self.files.get(key) {
-            Some(change) => change.original.clone(),
-            None => Blob::of(&files::original_data(game.root(), key)?),
-        };
-        let after = if Blob::of(&data) == original {
-            None
-        } else {
-            Some(FileChange {
-                key: key.clone(),
-                payload: self.store.put(&data)?,
-                original,
-                label: label.to_owned(),
-            })
-        };
-        let edit = FileEdit {
-            key: key.clone(),
-            before: self.files.get(key).cloned(),
-            after,
-        };
-        if edit.is_same_data() {
+        self.set_files(game, [Ok((key.clone(), data))], label)
+    }
+
+    /// [`Self::set_file`] for many files as one undoable operation. They are
+    /// taken one after another, so that not all of them have to be in memory;
+    /// an error records nothing.
+    pub fn set_files(
+        &mut self,
+        game: &GameInstance,
+        files: impl IntoIterator<Item = Result<(FileKey, Vec<u8>)>>,
+        label: &str,
+    ) -> Result<u64> {
+        let mut edits: Vec<FileEdit> = Vec::new();
+        let mut keys = HashSet::new();
+        for file in files {
+            let (key, data) = file?;
+            if !keys.insert(key.clone()) {
+                return Err(Error::InvalidArgument(format!("{key} is given twice")));
+            }
+            let original = match self.files.get(&key) {
+                Some(change) => change.original.clone(),
+                None => Blob::of(&files::original_data(game.root(), &key)?),
+            };
+            let after = if Blob::of(&data) == original {
+                None
+            } else {
+                Some(FileChange {
+                    key: key.clone(),
+                    payload: self.store.put(&data)?,
+                    original,
+                    label: label.to_owned(),
+                })
+            };
+            let edit = FileEdit {
+                before: self.files.get(&key).cloned(),
+                key,
+                after,
+            };
+            if !edit.is_same_data() {
+                edits.push(edit);
+            }
+        }
+        if edits.is_empty() {
             let last = self.log.head.checked_sub(1);
             return Ok(last.map_or(0, |i| self.log.operations[i].seq));
         }
-        self.commit_all(label, Vec::new(), Vec::new(), vec![edit])
+        self.commit_all(label, Vec::new(), Vec::new(), edits, Vec::new())
     }
 
     /// Records changed resources of several streams and **new** entries of
@@ -2549,7 +2719,7 @@ impl Workspace {
         if planned.is_empty() && file_edits.is_empty() {
             return Ok(None);
         }
-        self.commit_all(label, planned, Vec::new(), file_edits)
+        self.commit_all(label, planned, Vec::new(), file_edits, Vec::new())
             .map(Some)
     }
 
@@ -2569,7 +2739,7 @@ impl Workspace {
         if edits.is_empty() {
             return Ok(false);
         }
-        self.commit_all(label, Vec::new(), Vec::new(), edits)?;
+        self.commit_all(label, Vec::new(), Vec::new(), edits, Vec::new())?;
         Ok(true)
     }
 
@@ -2701,14 +2871,31 @@ impl Workspace {
     }
 }
 
+/// The edit that drops a text.
+fn forgotten(text: &SourceText) -> SourceEdit {
+    SourceEdit {
+        key: text.key.clone(),
+        before: Some(text.clone()),
+        after: None,
+    }
+}
+
 /// Applies the edits of `op` to `state`: forward (redo) or backward (undo).
 fn apply_edits(
     state: &mut BTreeMap<ResourceKey, Change>,
     streams: &mut BTreeMap<String, NewStream>,
     files: &mut BTreeMap<FileKey, FileChange>,
+    sources: &mut BTreeMap<ResourceKey, SourceText>,
     op: &Operation,
     forward: bool,
 ) {
+    for edit in &op.source_edits {
+        let value = if forward { &edit.after } else { &edit.before };
+        match value {
+            Some(text) => sources.insert(edit.key.clone(), text.clone()),
+            None => sources.remove(&edit.key),
+        };
+    }
     for edit in &op.file_edits {
         let value = if forward { &edit.after } else { &edit.before };
         match value {

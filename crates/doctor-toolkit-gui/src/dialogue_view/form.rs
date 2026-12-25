@@ -1,6 +1,7 @@
 //! The window that asks what a new node says: words in every language, a
 //! speech event of the game, options, a variable.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use doctor_toolkit::dialogue::edit::{
@@ -8,7 +9,7 @@ use doctor_toolkit::dialogue::edit::{
 };
 use doctor_toolkit::dialogue::variables;
 use doctor_toolkit::resource::dlg::PLAYER_OPTIONS;
-use doctor_toolkit_mods::i18n::{tr, trf};
+use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::Color32;
 
 use super::{DialogueView, Edit, variable_combo};
@@ -124,7 +125,10 @@ pub(super) struct Form {
     pub text: TextField,
     pub event: String,
     pub audio: String,
-    /// Chatter set that gets the new words; empty: found.
+    /// Recordings of voices of their own, by the id of the chatter set.
+    pub recordings: BTreeMap<u32, String>,
+    /// Chatter set that gets the new words, asked for when it is not known
+    /// who speaks; empty: the voices of all who start the dialogue.
     pub voice: String,
     pub options: Vec<TextField>,
     pub timed: bool,
@@ -147,6 +151,7 @@ impl Form {
             text: TextField::default(),
             event: String::new(),
             audio: String::new(),
+            recordings: BTreeMap::new(),
             voice: String::new(),
             options: vec![TextField::default(); 2],
             timed: false,
@@ -184,6 +189,12 @@ impl Form {
                         audio: Some(self.audio.trim())
                             .filter(|a| !a.is_empty())
                             .map(PathBuf::from),
+                        recordings: self
+                            .recordings
+                            .iter()
+                            .filter(|(_, path)| !path.trim().is_empty())
+                            .map(|(id, path)| (format!("{id:08x}"), path.trim().into()))
+                            .collect(),
                         ..Default::default()
                     }
                 } else {
@@ -265,7 +276,7 @@ impl Form {
         let mut out = Voices::new();
         if !self.voice.trim().is_empty() {
             let key = self.voice.trim().parse().map_err(|e| format!("{e}"))?;
-            out.insert(self.speaker, key);
+            out.insert(self.speaker, vec![key]);
         }
         Ok(out)
     }
@@ -387,24 +398,39 @@ impl Form {
             return;
         }
         self.text.ui(ui, "line", languages);
+        let voices = &view.voices[usize::from(self.speaker != 1)];
+        self.recordings
+            .retain(|id, _| voices.iter().any(|v| v.id == *id));
         ui.horizontal(|ui| {
             ui.label(tr("dialogue.recording"));
-            ui.add(
-                egui::TextEdit::singleline(&mut self.audio)
-                    .desired_width(300.0)
-                    .hint_text(tr("dialogue.recording_none")),
-            );
-            if ui.button(tr("wizard.voice.browse")).clicked()
-                && let Some(path) = rfd::FileDialog::new()
-                    .add_filter(tr("sound.filter"), &["wav", "wave", "mp3", "ogg", "flac"])
-                    .pick_file()
-            {
-                self.audio = path.display().to_string();
-            }
+            path_field(ui, &mut self.audio, tr("dialogue.recording_none"));
         });
-        // Several voices start it, or none: the user says whose it is.
-        let voices = &view.voices[usize::from(self.speaker != 1)];
-        if voices.len() != 1 {
+        if voices.len() > 1 {
+            ui.label(trn("dialogue.voices_count", voices.len() as u64, &[]))
+                .on_hover_text(tr("dialogue.voices_form_hint"));
+            let common = self.audio.trim().to_owned();
+            egui::ScrollArea::vertical()
+                .id_salt("voices of the form")
+                .max_height(180.0)
+                .show(ui, |ui| {
+                    egui::Grid::new("voices of the form")
+                        .striped(true)
+                        .show(ui, |ui| {
+                            for v in voices {
+                                ui.label(v.title()).on_hover_text(v.who.join(", "));
+                                let path = self.recordings.entry(v.id).or_default();
+                                let hint = match common.as_str() {
+                                    "" => tr("dialogue.recording_none"),
+                                    path => path,
+                                };
+                                ui.horizontal(|ui| path_field(ui, path, hint));
+                                ui.end_row();
+                            }
+                        });
+                });
+        }
+        // Nobody known starts it: the user says whose voice it is.
+        if voices.is_empty() {
             ui.horizontal(|ui| {
                 ui.label(tr("dialogue.voice"));
                 ui.add(
@@ -413,22 +439,22 @@ impl Form {
                         .hint_text("gf2/globals_global:chv:…"),
                 )
                 .on_hover_text(tr("dialogue.voice_hint"));
-                if !voices.is_empty() {
-                    egui::ComboBox::from_id_salt("voice of the line")
-                        .selected_text(tr("dialogue.voice_pick"))
-                        .show_ui(ui, |ui| {
-                            for (who, key) in voices {
-                                if ui
-                                    .selectable_label(false, format!("{who}: {key}"))
-                                    .clicked()
-                                {
-                                    self.voice = key.to_string();
-                                }
-                            }
-                        });
-                }
             });
         }
+    }
+}
+
+/// A field for the path of a recording, with a button that picks it.
+fn path_field(ui: &mut egui::Ui, path: &mut String, hint: &str) {
+    ui.add(
+        egui::TextEdit::singleline(path)
+            .desired_width(300.0)
+            .hint_text(hint),
+    );
+    if ui.button(tr("wizard.voice.browse")).clicked()
+        && let Some(picked) = super::pick_recording()
+    {
+        *path = picked.display().to_string();
     }
 }
 

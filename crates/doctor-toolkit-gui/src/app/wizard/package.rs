@@ -136,6 +136,7 @@ impl Package {
         let mut info = self.info.clone();
         info.relations = self.relations.relations();
         info.whole_resources = self.relations.whole_resources;
+        info.script_texts = self.relations.script_texts;
         let mut added = Vec::new();
         if let (Some(game), Some(ws)) = (&app.disk_game(), &app.workspace) {
             let keys = self.keys();
@@ -198,6 +199,7 @@ impl Package {
                 let mut info = self.info.clone();
                 info.relations = self.relations.relations();
                 info.whole_resources = self.relations.whole_resources;
+                info.script_texts = self.relations.script_texts;
                 info
             }
         };

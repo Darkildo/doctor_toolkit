@@ -10,6 +10,7 @@ pub mod encode;
 pub mod huffman;
 pub mod mc;
 pub mod model;
+mod motion;
 pub mod rac;
 pub mod tables;
 
@@ -348,6 +349,54 @@ mod tests {
             assert!(psnr > 30.0, "frame {t}: PSNR {psnr}");
         }
         assert_eq!(keys, 3);
+    }
+
+    #[test]
+    fn a_moving_picture_costs_little() {
+        let (w, h) = (128, 96);
+        // A texture without repeats, moving by (3, 2) pixels a frame, with a
+        // still patch in it.
+        let level = |x: usize, y: usize| {
+            let v = (x / 3 * 73 + y / 3 * 151 + x / 3 * (y / 3) * 7) % 160;
+            (40 + v) as u8
+        };
+        let picture = |t: usize| {
+            let mut p = Picture::new(w, h);
+            for y in 0..h {
+                for x in 0..w {
+                    let still = (32..64).contains(&x) && (32..64).contains(&y);
+                    let t = if still { 0 } else { t };
+                    p.planes[0][y * w + x] = level(x + 3 * t, y + 2 * t);
+                }
+            }
+            p.planes[1].fill(110);
+            p.planes[2].fill(140);
+            p
+        };
+        let cfg = EncoderConfig {
+            quantizer: 45,
+            keyframe_interval: 100,
+            scene_cut: 255,
+        };
+        let mut enc = Encoder::new(w, h, cfg);
+        let mut dec = Decoder::new();
+        let key = enc.encode(&picture(0)).data;
+        dec.decode(&key).unwrap();
+        for t in 1..6 {
+            let src = picture(t);
+            let frame = enc.encode(&src);
+            let decoded = dec.decode(&frame.data).unwrap();
+            assert_eq!(decoded, enc.reconstruction().unwrap(), "frame {t}");
+            assert!(decoded.psnr_y(&src) > 30.0, "frame {t}");
+            assert!(
+                frame.data.len() * 3 < key.len(),
+                "frame {t}: {} bytes, the key frame {}",
+                frame.data.len(),
+                key.len()
+            );
+            let types = dec.stats().mb_types;
+            assert!(types[2] + types[3] + types[4] > 20, "{types:?}");
+        }
     }
 
     #[test]

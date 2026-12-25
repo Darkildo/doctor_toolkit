@@ -28,7 +28,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Applied, Delta, FORMAT, Kind, Report, check_head, checked};
+use super::{Applied, Delta, FORMAT_1, Kind, Report, check_head, checked};
 use crate::hash::string_id;
 use crate::resource::simgroup::Hash32;
 use crate::resource::variabledictionary::{Variable, VariableDictionary};
@@ -161,7 +161,7 @@ pub fn diff(base: &[u8], mine: &[u8]) -> Result<Option<VariablesDelta>> {
         value: v.value,
     }));
     let delta = VariablesDelta {
-        format: FORMAT,
+        format: FORMAT_1,
         kind: Kind::Variables,
         ops,
     };

@@ -292,7 +292,9 @@ fn version_6_manifests_round_trip_and_older_managers_refuse_them() {
     assert!(error.contains("version 6 is needed"), "{error}");
     let error = refused(&|m| m.resources[0].delta.as_mut().unwrap().kind = Kind::Lh2);
     assert!(error.contains("a lh2 delta does not fit"), "{error}");
-    let error = refused(&|m| m.resources[0].delta.as_mut().unwrap().format = 2);
+    let error = refused(&|m| {
+        m.resources[0].delta.as_mut().unwrap().format = crate::resource::delta::FORMAT + 1;
+    });
     assert!(error.contains("Update Open Mod Manager"), "{error}");
     let error = refused(&|m| {
         m.resources[0].added = Some(crate::workspace::Added {

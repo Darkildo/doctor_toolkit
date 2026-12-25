@@ -15,6 +15,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::resource::names::mem_policies;
+use crate::workspace::key::normalize_stream;
 use crate::workspace::{Added, NewStream, ResourceKey, StorageChoice};
 use crate::zone_ops::StreamLoad;
 use crate::{Error, Result};
@@ -25,6 +26,11 @@ use super::config::FORMAT;
 /// stream. A program older than stage 112 would take such a folder for
 /// resources of the game; it refuses this format instead.
 pub const FORMAT_ADDED: u32 = 2;
+
+/// `format` of a manifest that removes resources of the game. An older
+/// program would build the rest and leave them in the game without a word;
+/// it refuses this format instead.
+pub const FORMAT_REMOVED: u32 = 3;
 
 /// Manifest file of a stream folder.
 pub const STREAM_MANIFEST: &str = "stream.toml";
@@ -340,6 +346,11 @@ pub struct SourceManifest {
     /// Stream of a stream folder; absent in `shared.toml`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream: Option<String>,
+    /// Resources of the game the project takes out of the stream
+    /// ([`super::RemovalStatus`]). Files of entries that make them are kept
+    /// and not built.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub removed: Vec<ResourceKey>,
     /// Set when the game does not have the stream: the project creates it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub new: Option<NewStreamSource>,
@@ -352,6 +363,7 @@ impl SourceManifest {
         Self {
             format: FORMAT,
             stream,
+            removed: Vec::new(),
             new: None,
             resources: Vec::new(),
         }
@@ -361,7 +373,9 @@ impl SourceManifest {
     /// that holds them, so that a project without added resources stays
     /// readable by the programs that read it before.
     fn format_needed(&self) -> u32 {
-        if self.new.is_some() || self.resources.iter().any(|e| !e.added.is_empty()) {
+        if !self.removed.is_empty() {
+            FORMAT_REMOVED
+        } else if self.new.is_some() || self.resources.iter().any(|e| !e.added.is_empty()) {
             FORMAT_ADDED
         } else {
             FORMAT
@@ -372,11 +386,22 @@ impl SourceManifest {
         let text = std::fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
         let manifest: Self = toml::from_str(&text)
             .map_err(|e| Error::InvalidArgument(format!("{}: {e}", path.display())))?;
-        if manifest.format > FORMAT_ADDED {
+        if manifest.format > FORMAT_REMOVED {
             return Err(Error::InvalidArgument(format!(
-                "{} has format {}; this tool reads up to {FORMAT_ADDED}",
+                "{} has format {}; this tool reads up to {FORMAT_REMOVED}",
                 path.display(),
                 manifest.format
+            )));
+        }
+        let stream = manifest.stream.as_deref().map(normalize_stream);
+        if let Some(stray) = manifest
+            .removed
+            .iter()
+            .find(|k| Some(&k.stream) != stream.as_ref())
+        {
+            return Err(Error::InvalidArgument(format!(
+                "{}: `removed` names {stray}, which is not of the stream of this folder",
+                path.display()
             )));
         }
         for entry in &manifest.resources {

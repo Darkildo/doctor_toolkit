@@ -49,6 +49,7 @@ pub mod patch;
 pub(crate) mod paths;
 pub mod pull;
 pub mod rebase;
+mod removed;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -73,6 +74,7 @@ pub use manifest::{AddedSource, Entry, Kind, NewStreamSource, SourceManifest};
 pub use patch::SimGroupPatch;
 pub use pull::{PullOptions, PullReport, SourcesReport};
 pub use rebase::stale_warning;
+pub use removed::{RemovalState, RemovalStatus};
 
 /// Folder of the stream folders.
 pub const SOURCE_DIR: &str = "src";
@@ -128,6 +130,9 @@ pub enum EntryState {
     /// (The game cannot lose a resource of its own: there a missing file is
     /// [`Self::Missing`], an error.)
     Removed,
+    /// The resource is removed from the game's stream (`removed` of its
+    /// manifest, or in the workspace): the files are kept and not built.
+    Withheld,
 }
 
 impl EntryState {
@@ -141,6 +146,7 @@ impl EntryState {
             Self::Missing(_) => "missing",
             Self::ViewChanged => "view changed",
             Self::Removed => "removed",
+            Self::Withheld => "not built",
         }
     }
 }
@@ -197,6 +203,8 @@ pub struct ProjectStatus {
     /// stream) which the workspace still creates: a build removes them with
     /// their resources.
     pub removed_streams: Vec<(String, String)>,
+    /// Resources of the game that the manifests or the workspace remove.
+    pub removals: Vec<RemovalStatus>,
     /// Files in the source folders that no entry has (they are not built).
     pub unknown_files: Vec<String>,
     /// Another game version, missing dependencies, patches without a source.
@@ -216,6 +224,11 @@ impl ProjectStatus {
         self.entries.iter().filter(|e| e.needs_build()).count()
             + self.new_streams.iter().filter(|s| !s.built).count()
             + self.removed_streams.len()
+            + self
+                .removals
+                .iter()
+                .filter(|r| r.state.needs_build())
+                .count()
     }
 }
 
@@ -404,7 +417,15 @@ impl Project {
         let gone = status.removed_streams.iter().map(|(dir, _)| {
             format!("{dir}: the folder is gone, the workspace still has the stream")
         });
-        Ok(entries.chain(streams).chain(gone).collect())
+        let removals = status.removals.iter().filter_map(|r| {
+            let why = match r.state {
+                RemovalState::ToRemove => "the removal is not built",
+                RemovalState::ToRestore => "it is no longer removed, and that is not built",
+                _ => return None,
+            };
+            Some(format!("{}: {}: {why}", r.manifest(), r.key))
+        });
+        Ok(entries.chain(streams).chain(gone).chain(removals).collect())
     }
 
     /// [`Self::status`] without writing anything: the build cache that
@@ -418,6 +439,8 @@ impl Project {
         let mut status = ProjectStatus::default();
         let mut known: BTreeSet<String> = BTreeSet::new();
         let mut patches: BTreeSet<String> = BTreeSet::new();
+        let gone = self.gone(ws);
+        status.removals = self.removals(ws, cache);
         for folder in &self.folders {
             let manifest_name = if folder.dir == SHARED_DIR {
                 manifest::SHARED_MANIFEST
@@ -439,6 +462,10 @@ impl Project {
                         }
                     }
                 }
+                let whole = entry;
+                let left = entry.without(&gone);
+                let withheld = left.is_none();
+                let entry = left.as_ref().unwrap_or(whole);
                 let patch = self.existing_patch(&folder.dir, entry);
                 if let Some(p) = Self::patch_path(&folder.dir, entry) {
                     patches.insert(p);
@@ -461,14 +488,29 @@ impl Project {
                 let removed = missing.is_some()
                     && entry.is_added()
                     && !self.root.join(&folder.dir).join(&entry.files[0]).exists();
-                let built = cache.entries.get(&id);
-                let params = cache::params(entry, patch.is_some(), &self.config.project.id);
+                let mut built = cache.entries.get(&id).cloned();
+                let project = &self.config.project.id;
+                let mut params = cache::params(entry, patch.is_some(), project);
+                if let Some(built) = &mut built
+                    && entry.keys.len() < whole.keys.len()
+                {
+                    // Built before the resource was removed: the rest is as
+                    // it was.
+                    built
+                        .outputs
+                        .retain(|k, _| k.parse().map_or(true, |k| !gone.contains(&k)));
+                    if built.params == cache::params(whole, patch.is_some(), project) {
+                        params = built.params.clone();
+                    }
+                }
+                let built = built.as_ref();
                 let edited = entry.kind != Kind::View
                     && match built {
                         Some(built) => built.edited_in(ws),
                         None => edited_since_export(ws, entry),
                     };
                 let state = match (&missing, &inputs) {
+                    _ if withheld => EntryState::Withheld,
                     (Some(_), _) if removed && edited => EntryState::Conflict,
                     (Some(_), _) if removed => EntryState::Removed,
                     (Some(file), _) => EntryState::Missing(file.clone()),
@@ -648,12 +690,7 @@ impl Project {
         if options.verify {
             cache.forget_files();
         }
-        let status = self.status_with(ws, &mut cache)?;
-        let mut report = BuildReport {
-            warnings: status.warnings.clone(),
-            ..BuildReport::default()
-        };
-        report.warnings.extend(self.game_warnings(game));
+        let mut report = BuildReport::default();
         let wanted = |id: &str| {
             options.only.is_empty()
                 || options
@@ -661,6 +698,19 @@ impl Project {
                     .iter()
                     .any(|o| id.starts_with(o.trim_end_matches('/')))
         };
+        if !options.dry_run {
+            // Nothing is recorded when the cache could not be written.
+            paths::inside(
+                &self.root,
+                &format!("{}/{}", cache::TOOL_DIR, cache::CACHE_FILE),
+            )?;
+        }
+        let since = ws.head();
+        // First: an entry of a resource that is back is built again.
+        let returned = self.build_removals(game, ws, &mut cache, options, wanted, &mut report)?;
+        let status = self.status_with(ws, &mut cache)?;
+        report.warnings.extend(status.warnings.iter().cloned());
+        report.warnings.extend(self.game_warnings(game));
         let streams: Vec<&NewStreamStatus> = status
             .new_streams
             .iter()
@@ -681,6 +731,7 @@ impl Project {
                     "{}: {file} is missing; restore it (removing resources is not supported)",
                     entry.id
                 )),
+                EntryState::Withheld => {}
                 EntryState::ViewChanged => report.warnings.push(format!(
                     "{}: changed, but it is a view for reading only; edit the raw file of the resource",
                     entry.id
@@ -719,7 +770,7 @@ impl Project {
                 changed: Vec::new(),
                 notes: vec![note.to_owned()],
             };
-            report.built = streams
+            let entries = streams
                 .iter()
                 .map(|s| {
                     stream(
@@ -737,23 +788,18 @@ impl Project {
                     changed: Vec::new(),
                     notes: vec![e.state.label().to_owned()],
                 }))
-                .collect();
+                .collect::<Vec<_>>();
+            report.built.extend(entries);
             let _ = cache.write(&self.root);
             return Ok(report);
         }
-        // Nothing is recorded when the cache could not be written.
-        paths::inside(
-            &self.root,
-            &format!("{}/{}", cache::TOOL_DIR, cache::CACHE_FILE),
-        )?;
         // The rules for Git, also in a project made before they were written.
         if let Err(error) = document::ensure_gitattributes(&self.root) {
             report
                 .warnings
                 .push(format!(".gitattributes is not written: {error}"));
         }
-        let since = ws.head();
-        let mut touched: BTreeSet<ResourceKey> = BTreeSet::new();
+        let mut touched: BTreeSet<ResourceKey> = returned.into_iter().collect();
         // Streams first: their resources are added to them.
         for (dir, stream) in removed_streams {
             let gone: Vec<ResourceKey> = ws
@@ -830,10 +876,14 @@ impl Project {
             .flat_map(|(_, e, _)| e.keys.iter())
             .collect();
         let mut removed: Vec<String> = Vec::new();
+        let gone = self.gone(ws);
         for status_entry in work {
             let (entry, dir) = self
                 .entry(&status_entry.id)
                 .expect("the status lists entries of the project");
+            let entry = &entry
+                .without(&gone)
+                .expect("an entry without resources is not built");
             let before = ws.head();
             let Some(inputs) = status_entry.inputs.clone() else {
                 // Its file is gone.
@@ -998,6 +1048,9 @@ impl Project {
                     .filter_map(|k| ResourceKey::from_str(k).ok()),
             );
         }
+        for folder in &self.folders {
+            keys.extend(folder.manifest.removed.iter().cloned());
+        }
         keys.into_iter()
             .filter(|k| ws.change(k).is_some())
             .collect()
@@ -1022,6 +1075,7 @@ impl Project {
                 ..Default::default()
             },
             whole_resources: !self.config.build.deltas,
+            script_texts: self.config.build.script_texts,
         }
     }
 
@@ -1201,6 +1255,8 @@ fn collect_files(dir: &Path, rel: &str, out: &mut Vec<String>) -> Result<()> {
 
 #[cfg(test)]
 mod added_tests;
+#[cfg(test)]
+mod removed_tests;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]

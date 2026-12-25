@@ -127,7 +127,7 @@ impl CollisionMesh {
         Ok(())
     }
 
-    pub(super) fn bounds(&self) -> ([f32; 3], [f32; 3]) {
+    pub fn bounds(&self) -> ([f32; 3], [f32; 3]) {
         let mut lo = [f32::MAX; 3];
         let mut hi = [f32::MIN; 3];
         for p in &self.positions {

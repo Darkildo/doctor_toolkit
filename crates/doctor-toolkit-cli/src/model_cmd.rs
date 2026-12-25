@@ -144,6 +144,7 @@ pub fn model_import(args: ModelImport) -> Result<()> {
                 pivot: args.pivot,
             },
             materials: args.materials.clone(),
+            collision_material: None,
         },
     )?;
     if let Some(to) = &args.to {

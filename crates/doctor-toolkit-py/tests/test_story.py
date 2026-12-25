@@ -116,7 +116,16 @@ def test_dialogue(dialogues):
     )
     assert done["issues"] == [] and len(ws.history) == 2
     assert ws.play_dialogue("doctor_guard", ["bottom", "left"])["variables"]["0x23"] == 1
-    assert "Nobody." in ws.read_dialogue("doctor_guard")["conversation"]
+    read = ws.read_dialogue("doctor_guard")
+    assert "Nobody." in read["conversation"]
+    # One voice, given by its key or in a list; its new lines are silent yet.
+    assert {v["recording"] for n in read["unrecorded"] for v in n["voices"]} == {"silence"}
+    voice = ws.read_dialogue("00c0ffee")["voices"]["npc"][0]["voice"]
+    line = {"do": "line", "on": {"node": "start"}, "speaker": 2, "speech": {"say": "Hey."}}
+    for keys in (voice, [voice]):
+        done = ws.edit_dialogue("doctor_guard", [line], voices={"npc": keys})
+        assert [v["voice"] for v in done["voices"]] == [voice]
+        ws.undo()
     given = ws.start_dialogue("doctor_guard", {"group": key, "object": int(number)})
     assert given.endswith(f":{number}")
     with pytest.raises(dt.InvalidArgumentError, match="no dialogue"):
@@ -140,3 +149,26 @@ def test_story_on_the_real_game(corpus, tmp_path):
     assert len(ws.characters()) > 100
     first = next(c for c in ws.characters() if c["kind"] == "citizen")
     assert ws.appearance(first["designer_name"])["slots"]
+
+
+@pytest.mark.skipif(corpus_dir() is None, reason="needs EARS_GF2_DIR")
+def test_a_car_on_the_real_game(corpus, tmp_path):
+    ws = corpus.workspace(tmp_path / "ws")
+    assert any(c["name"] == "sedan50_01" for c in ws.cars())
+    corners = [(x, y, z) for x in (-0.9, 0.9) for y in (0.4, 1.5) for z in (-2.2, 2.2)]
+    sides = [(1, 2, 4, 3), (5, 7, 8, 6), (1, 5, 6, 2), (3, 4, 8, 7), (1, 3, 7, 5), (2, 6, 8, 4)]
+    model = tmp_path / "box.obj"
+    model.write_text(
+        "o body\n"
+        + "".join("v %g %g %g\n" % c for c in corners)
+        + "".join("f %d %d %d %d\n" % s for s in sides)
+    )
+    car = {"id": "py_box", "base": "sedan50_01", "keep": ["wheels"]}
+    ws.create_car(model, car, dry_run=True)
+    assert len(ws.history) == 0
+    ws.create_car(model, car)
+    assert ws.check_car("py_box")["ok"]
+    assert len(ws.history) == 1
+    ws.undo()
+    with pytest.raises(dt.DoctorToolkitError):
+        ws.check_car("py_box")

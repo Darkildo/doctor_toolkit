@@ -14,14 +14,14 @@ mod play;
 mod talk;
 
 use std::any::Any;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use doctor_toolkit::dialogue::check::{Issue, Level};
 use doctor_toolkit::dialogue::edit::{self, Editor, TreeEdit, Voices};
 use doctor_toolkit::dialogue::{
-    self, Catalog, DialogueRef, Hit, SpeechLine, check, read, variables,
+    self, Catalog, DialogueRef, Hit, Recording, Speaking, SpeechLine, check, read, variables,
 };
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::resource::chv::event_hash;
@@ -32,7 +32,7 @@ use doctor_toolkit::resource::dlg::{
 };
 use doctor_toolkit::resource::lh2::StringTable;
 use doctor_toolkit::resource::speech;
-use doctor_toolkit::workspace::{FileKey, ResourceKey, Workspace};
+use doctor_toolkit::workspace::{FileKey, Workspace};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, RichText};
 
@@ -247,7 +247,7 @@ pub struct DialogueView {
     /// The open form of a new node.
     form: Option<form::Form>,
     /// The chatter sets of the player and of the characters.
-    voices: [Vec<(String, ResourceKey)>; 2],
+    voices: [Vec<Speaking>; 2],
     /// What [`Catalog::check`] says about the dialogue as edited.
     issues: Vec<Issue>,
     /// The nodes the conversation can get to.
@@ -320,7 +320,7 @@ fn load(source: &mut ViewSource<'_>) -> Option<Box<dyn ResourceViewer>> {
             }
         }
     }
-    let voices = [1, 2].map(|speaker| voices_of(&catalog, source.game, &dref, speaker));
+    let voices = [1, 2].map(|speaker| catalog.speaking(source.game, usages, speaker));
     let mut view = DialogueView {
         catalog,
         dref,
@@ -357,34 +357,27 @@ fn load(source: &mut ViewSource<'_>) -> Option<Box<dyn ResourceViewer>> {
     Some(Box::new(view))
 }
 
-/// The chatter sets `speaker` of the dialogue talks with: who, and the key
-/// of the set the game asks first.
-fn voices_of(
-    catalog: &Catalog,
-    game: &GameInstance,
-    dref: &DialogueRef,
-    speaker: u32,
-) -> Vec<(String, ResourceKey)> {
-    if speaker == 1 {
-        let own = catalog.voice_key(game, dialogue::PLAYER_VOICE);
-        return own
-            .map(|k| (tr("dialogue.player").to_owned(), k))
-            .into_iter()
-            .collect();
+/// Whose voice it is: the title of the core has no name of the player.
+fn voice_name(speaker: u32, title: &str) -> String {
+    match speaker {
+        1 => format!("{} ({title})", tr("dialogue.player")),
+        _ => title.to_owned(),
     }
-    let mut out: Vec<(String, ResourceKey)> = Vec::new();
-    for u in catalog.usages_of(dref) {
-        let key = catalog
-            .voices_of(u)
-            .into_iter()
-            .find_map(|id| catalog.voice_key(game, id));
-        if let Some(key) = key
-            && !out.iter().any(|(_, k)| *k == key)
-        {
-            out.push((u.object.clone(), key));
-        }
+}
+
+fn recording_key(recording: Recording) -> &'static str {
+    match recording {
+        Recording::Recorded => "dialogue.voice_recorded",
+        Recording::Silence => "dialogue.voice_silence",
+        Recording::NoFile => "dialogue.voice_no_file",
+        Recording::NoLine => "dialogue.voice_no_line",
     }
-    out
+}
+
+fn pick_recording() -> Option<PathBuf> {
+    rfd::FileDialog::new()
+        .add_filter(tr("sound.filter"), &["wav", "wave", "mp3", "ogg", "flac"])
+        .pick_file()
 }
 
 /// State kept across reloads.
@@ -451,7 +444,7 @@ impl DialogueView {
             .copied()
             .or(now.get(self.selected).copied().flatten())
             .unwrap_or(0);
-        if editor.strings.is_empty() && editor.lines.is_empty() {
+        if editor.strings.is_empty() && editor.lines.is_empty() && editor.records.is_empty() {
             self.dialogue = editor.tree;
             self.move_fields(|n, o| Some(((*now.get(n)?)?, o)));
             self.selected = selected;
@@ -1336,9 +1329,7 @@ impl DialogueView {
                     .small_button(tr("dialogue.replace_audio"))
                     .on_hover_text(tr("dialogue.replace_audio_hint"))
                     .clicked()
-                    && let Some(path) = rfd::FileDialog::new()
-                        .add_filter(tr("sound.filter"), &["wav", "wave", "mp3", "ogg", "flac"])
-                        .pick_file()
+                    && let Some(path) = pick_recording()
                 {
                     let catalog = self.catalog.clone();
                     let entry2 = entry.clone();
@@ -1386,6 +1377,7 @@ impl DialogueView {
                 ui.weak(tr("dialogue.no_subtitle"));
             }
         }
+        self.voices_ui(ui, edit);
         self.record_button(ui, edit);
         let total = self.candidates(i).len();
         if total > SHOW_CANDIDATES {
@@ -1395,6 +1387,88 @@ impl DialogueView {
                 &[],
             ));
         }
+    }
+
+    /// Everyone who says the line, what each voice has for it, and the
+    /// recording of one voice or of all that have none.
+    fn voices_ui(&mut self, ui: &mut egui::Ui, edit: &mut Option<Edit>) {
+        let i = self.selected;
+        let node = &self.dialogue.nodes[i];
+        let speaker = node.word(LINE_SPEAKER).unwrap_or(2);
+        let event = node.word(LINE_EVENT).unwrap_or(0);
+        let states = self
+            .catalog
+            .recordings(self.catalog.usages_of(&self.dref), speaker, event);
+        if states.is_empty() {
+            return;
+        }
+        ui.separator();
+        ui.label(RichText::new(trn("dialogue.voices_count", states.len() as u64, &[])).strong())
+            .on_hover_text(tr("dialogue.voices_hint"));
+        // A recording needs the name of the event.
+        let known = self.catalog.event_names.contains_key(&event);
+        let mut change = None;
+        let left = states
+            .iter()
+            .filter(|s| s.recording != Recording::Recorded)
+            .count();
+        if left > 1
+            && ui
+                .add_enabled(known, egui::Button::new(tr("dialogue.record_all")))
+                .on_hover_text(tr("dialogue.record_all_hint"))
+                .clicked()
+        {
+            change = pick_recording().map(|path| (Some(path), BTreeMap::new()));
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("voices of the line")
+            .max_height(180.0)
+            .show(ui, |ui| {
+                egui::Grid::new("voices of the line")
+                    .striped(true)
+                    .show(ui, |ui| {
+                        for s in &states {
+                            ui.label(voice_name(speaker, &s.title()))
+                                .on_hover_text(s.who.join(", "));
+                            let text = tr(recording_key(s.recording));
+                            match s.recording {
+                                Recording::Recorded => ui.label(text),
+                                _ => ui.colored_label(Color32::YELLOW, text),
+                            };
+                            if ui
+                                .add_enabled(known, egui::Button::new(tr("dialogue.record_one")))
+                                .on_hover_text(tr("dialogue.record_one_hint"))
+                                .clicked()
+                            {
+                                let id = format!("{:08x}", s.voice);
+                                change = pick_recording()
+                                    .map(|path| (None, BTreeMap::from([(id, path)])));
+                            }
+                            ui.end_row();
+                        }
+                    });
+            });
+        if let Some((audio, recordings)) = change {
+            self.record(i, audio, recordings, edit);
+        }
+    }
+
+    /// Gives the voices of the line `i` their recordings.
+    fn record(
+        &mut self,
+        i: usize,
+        audio: Option<PathBuf>,
+        recordings: BTreeMap<String, PathBuf>,
+        edit: &mut Option<Edit>,
+    ) {
+        let change = TreeEdit::Record {
+            node: i.into(),
+            audio,
+            recordings,
+            say: None,
+        };
+        let label = trf("dialogue.op_record", &[("node", &i)]);
+        self.change(vec![change], label, edit);
     }
 
     /// Asks for the recording of the line: the wizard of voice lines with the
@@ -1428,7 +1502,7 @@ impl DialogueView {
             .unwrap_or_default();
         *edit = Some(Edit::Ask(ViewAction::RecordVoice(VoiceRequest {
             speaker: match self.voices[usize::from(speaker != 1)].as_slice() {
-                [(_, key)] => Some(key.clone()),
+                [one] => Some(one.voice.clone()),
                 _ => None,
             },
             event: self.catalog.event_name(event),
@@ -1773,9 +1847,11 @@ fn replace_audio(
     entry: &str,
     path: &Path,
 ) -> doctor_toolkit::Result<()> {
-    let pcm = doctor_toolkit::resource::video::import::read_audio_file(path)?;
+    use doctor_toolkit::sound_import::{SoundOptions, Source, like_snu};
+    let options = SoundOptions::default();
+    let source = Source::read(path, &options)?;
     let original = catalog.read_entry(game, Some(ws), entry)?;
-    let data = doctor_toolkit::resource::audio_encode::encode_snu_like(&pcm, &original)?;
+    let (data, _) = like_snu(&original, &source, &options)?;
     let key = FileKey::archive_entry(entry);
     ws.set_file(
         game,
@@ -2194,6 +2270,79 @@ mod tests {
         let now = dialogue::load(&game, Some(&ws), &dref).unwrap();
         let options = dialogue::run::options(&now, choice + 1);
         assert_eq!(options, [0, 1, 2], "the third place");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A new line of a dialogue two characters share: the form lists both
+    /// voices and each gets its own recording; the rest is recorded later.
+    #[test]
+    fn a_shared_line_gets_a_recording_for_every_voice() {
+        use mini::dialogue as talk;
+        let dir = std::env::temp_dir().join(format!("dt-dialogue-voices-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        mini::write_game(&dir).unwrap();
+        talk::write_shared_dialogue(&dir).unwrap();
+        let wav = dir.join("line.wav");
+        let samples = mini::tone(0.5, 32_000).samples;
+        let data = doctor_toolkit::resource::audio::wav(&samples, 1, 32_000);
+        std::fs::write(&wav, data).unwrap();
+        let game = GameInstance::open(&dir).unwrap();
+        let mut ws = Workspace::for_game(&game, None).unwrap();
+        let open = |ws: &Workspace| {
+            let catalog = Arc::new(Catalog::build_with(&game, Some(ws), &|_, _| {}).unwrap());
+            let dref = catalog.find("00c0ffee").unwrap().clone();
+            let tree = dialogue::load(&game, Some(ws), &dref).unwrap();
+            let mut view = view(&game, &catalog, &tree);
+            let usages = catalog.usages_of(&dref);
+            view.voices = [1, 2].map(|s| catalog.speaking(&game, usages, s));
+            view.dref = dref;
+            view.refresh();
+            view
+        };
+        let mut now = open(&ws);
+        assert_eq!(now.voices[1].len(), 2);
+        assert_eq!(now.voices[1][1].who, [talk::RECRUIT]);
+
+        let mut line = form::Form::new(
+            form::What::Line,
+            Some(edit::Place {
+                node: "start".into(),
+                branch: 0,
+            }),
+        );
+        line.text.main = "Hi.".into();
+        line.recordings = BTreeMap::from([
+            (talk::NPC_VOICE, String::new()),
+            (talk::RECRUIT_VOICE, wav.display().to_string()),
+        ]);
+        let change = vec![line.edit().unwrap()];
+        let Ok(Edit::Apply(_, run)) = now.try_change(change, "line".into(), line.voices().unwrap())
+        else {
+            panic!("an edit of the workspace");
+        };
+        run(&game, &mut ws).unwrap();
+        let states = |view: &DialogueView, node: usize| -> Vec<Recording> {
+            let event = view.dialogue.nodes[node].word(LINE_EVENT).unwrap();
+            let usages = view.catalog.usages_of(&view.dref);
+            let list = view.catalog.recordings(usages, 2, event);
+            list.iter().map(|s| s.recording).collect()
+        };
+        let mut now = open(&ws);
+        let node = (0..now.dialogue.nodes.len())
+            .find(|&i| {
+                now.dialogue.nodes[i].kind == KIND_LINE
+                    && states(&now, i) == [Recording::Silence, Recording::Recorded]
+            })
+            .unwrap();
+        let mut edit = None;
+        now.record(node, Some(wav), BTreeMap::new(), &mut edit);
+        let Some(Edit::Apply(_, run)) = edit else {
+            panic!("an edit of the workspace");
+        };
+        run(&game, &mut ws).unwrap();
+        assert_eq!(states(&open(&ws), node), [Recording::Recorded; 2]);
+        assert_eq!(ws.operations().len(), 2);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

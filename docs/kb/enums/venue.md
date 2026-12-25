@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [73]
 sources: ["data/gf2/enums.toml", "data/gf2/attr_types.toml", "research/enum_values.py"]
 tags: [enum, types]
-updated: 2026-11-16
+updated: 2026-12-25
 ---
 # Перечисление `venue`: заведения (здания)
 
@@ -166,6 +166,7 @@ updated: 2026-11-16
 - [NPCRequester](../classes/NPCRequester.md) 0 (data, подходит 399 из 399 значений)
 - [TestBuildingOwnership](../classes/TestBuildingOwnership.md) 0 (data, подходит 213 из 213 значений)
 - [TestBuildingState](../classes/TestBuildingState.md) 0 (data, подходит 57 из 57 значений)
+- [ZoneRenderLOD](../classes/ZoneRenderLOD.md) 1 (data, подходит 514 из 533 значений)
 
 ## Подробнее
 

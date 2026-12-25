@@ -25,6 +25,7 @@ use serde::Serialize;
 use crate::Result;
 use crate::resource::audio::Sample;
 use crate::resource::lua::{self, Chunk, TYPE_LUA};
+use crate::resource::smb::{SpeechBank, TYPE_SMB, stream_path};
 use crate::resource::trinity::Command;
 use crate::resource::video::input::Pcm;
 
@@ -251,6 +252,32 @@ pub fn place(source: &Source<'_>, shots: &[Shot], audio: &mut [AudioTrack]) -> R
         track.placement = placement;
     }
     Ok(())
+}
+
+/// The archive entry of sound `id` (attribute 7 of a `TrinityGameSequence`):
+/// from the speech banks of stream `folder`, then of the globals.
+pub fn track_of(source: &Source<'_>, folder: usize, id: u32) -> Option<String> {
+    let globals = source.game.find_stream(crate::voice::GLOBAL_STREAM);
+    for stream in [Some(folder), globals].into_iter().flatten() {
+        let Ok(file) = source.game.open_stream(stream) else {
+            continue;
+        };
+        for (index, r) in file.layout().resources.iter().enumerate() {
+            if r.header.type_id != TYPE_SMB {
+                continue;
+            }
+            let Ok(data) = source.resource(stream, &file, index) else {
+                continue;
+            };
+            let Ok(bank) = SpeechBank::parse(&data) else {
+                continue;
+            };
+            if let Some(e) = bank.entries.iter().find(|e| e.sound() == id) {
+                return Some(stream_path(&e.file, e.flags, None));
+            }
+        }
+    }
+    None
 }
 
 /// Decodes a streamed sound (`.snu`) to 16-bit PCM.

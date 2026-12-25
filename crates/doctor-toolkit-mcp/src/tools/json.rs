@@ -10,6 +10,7 @@ use doctor_toolkit::resource::{
     anim, auc, chv, dlg, ffn, get, hkx, lh2, logic, lua, material, mix, rcb, sbk, shading, smb,
     tg4, tob, trinity,
 };
+use doctor_toolkit::script::source;
 use doctor_toolkit::workspace::Workspace;
 
 use super::{Output, ResourceJsonParams, clamp, hex, resolve};
@@ -255,7 +256,19 @@ pub fn resource_json(kit: &Toolkit, p: ResourceJsonParams) -> ToolResult<Output>
     let resource = record.resource as usize;
     let ws = kit.workspace_unless(p.original.unwrap_or(false))?;
     let data = kit.data(ws.as_ref(), stream, resource)?;
-    let view = decode(kit, ws.as_ref(), stream, resource, type_id, &data)?;
+    let mut script = None;
+    let view = if type_id == lua::TYPE_LUA {
+        let text = source::text(ws.as_ref(), &index.key(id), &data)?;
+        script = Some(json!({
+            "author_text": text.origin == source::Origin::Kept,
+            "whole": text.is_whole(),
+            "problem": text.problem(),
+            "note": text.note(),
+        }));
+        View::Source(text.text)
+    } else {
+        decode(kit, ws.as_ref(), stream, resource, type_id, &data)?
+    };
     let pointer = p.pointer.clone().unwrap_or_default();
     let (text, kind) = match view {
         View::Json(value) => {
@@ -282,6 +295,7 @@ pub fn resource_json(kit: &Toolkit, p: ResourceJsonParams) -> ToolResult<Output>
         "view": view_name(type_id),
         "format": kind,
         "pointer": if pointer.is_empty() { Value::Null } else { json!(pointer) },
+        "script": script,
         "from_workspace": ws.as_ref().is_some_and(|w| w.change(&index.key(id)).is_some()),
         "total_chars": piece.total,
         "offset": piece.offset,

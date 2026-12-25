@@ -437,6 +437,7 @@ fn copy_params(also: Vec<String>) -> super::copy_zone::ZoneCopy {
         prefix: None,
         also,
         owner: None,
+        follow: Vec::new(),
     }
 }
 

@@ -14,18 +14,21 @@
 //! The conversation and the mission of a character are other work: the
 //! messages and GUIDs they are tied to are in [`Created::anchors`].
 
-mod check;
-mod create;
+pub(crate) mod check;
+pub(crate) mod create;
 mod look;
 mod portrait;
+mod talk;
 #[cfg(test)]
 mod tests;
 
 pub use check::{CheckItem, Checked, Status, check};
 pub use create::{Anchors, Created, MadeObject, create};
 pub use look::{Appearance, appearance, appearance_of};
+pub use talk::{Obstacle, obstacles};
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
@@ -102,9 +105,7 @@ pub struct Look {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub item: Option<String>,
     /// Slot → variant, clothes and heads of the parts database. The
-    /// character gets a set of his own; not for a crew member: the
-    /// game's menus dress him by the set, and whether they take a new one
-    /// was not checked.
+    /// character gets a set of his own.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub parts: BTreeMap<String, String>,
     /// Material → material drawn instead: names or hashes of 8 hexadecimal
@@ -210,10 +211,27 @@ pub struct Crew {
     /// Biography in the family menu.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub biography: Option<Text>,
+    /// Picture of his own for the menus [default: the portrait of the base].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portrait: Option<Portrait>,
     /// Seconds after the start of the game when `<id>_join` is sent by
     /// itself [default: nobody sends it].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub join_after: Option<f32>,
+}
+
+/// The picture of a crew member in the family tree and on the crew panel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Portrait {
+    /// A picture file (an absolute path): PNG, DDS, TGA, WebP, BMP or JPEG.
+    /// It is shown 256 by 332: a picture of other proportions is cut.
+    pub image: PathBuf,
+    /// Another one for the small square on the crew panel [default: the
+    /// face cut from `image`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<PathBuf>,
 }
 
 fn default_rank() -> i32 {
@@ -279,6 +297,16 @@ fn bad(message: impl Into<String>) -> Error {
 impl CharacterSpec {
     /// What is wrong with the description by itself, without the game.
     pub fn validate(&self) -> Result<()> {
+        if self.place.is_none() && !matches!(self.role, Role::Crew(_)) {
+            return Err(bad(
+                "say where he appears (`place`): only a crew member can do without, he joins by a message",
+            ));
+        }
+        self.validate_parts()
+    }
+
+    /// [`Self::validate`] of a character something else puts into the world.
+    fn validate_parts(&self) -> Result<()> {
         let id = &self.id;
         if !text::valid_name(id) || id.len() > MAX_ID || id.bytes().any(|c| c.is_ascii_uppercase())
         {
@@ -310,10 +338,6 @@ impl CharacterSpec {
             if place.message.as_ref().is_some_and(|m| m.trim().is_empty()) {
                 return Err(bad("the message is empty"));
             }
-        } else if !matches!(self.role, Role::Crew(_)) {
-            return Err(bad(
-                "say where he appears (`place`): only a crew member can do without, he joins by a message",
-            ));
         }
         match &self.role {
             Role::Trader { goods, .. } => {
@@ -337,13 +361,6 @@ impl CharacterSpec {
                 if crew.join_after.is_some_and(|d| !d.is_finite() || d < 0.0) {
                     return Err(bad("`join_after` must be 0 or more seconds"));
                 }
-                if !self.look.parts.is_empty() {
-                    return Err(bad(
-                        "a crew member keeps the clothes of the base: the game's menus dress him by the set, \
-                         and whether they take a new one was not checked; choose another item or change \
-                         materials",
-                    ));
-                }
             }
             _ => {}
         }
@@ -357,6 +374,13 @@ impl CharacterSpec {
             ));
         }
         Ok(())
+    }
+
+    /// Whether the player is meant to talk to him: he sells or has a
+    /// conversation of his own.
+    pub fn talks(&self) -> bool {
+        matches!(self.role, Role::Trader { .. })
+            || self.dialogue.as_ref().is_some_and(|d| !d.trim().is_empty())
     }
 
     pub fn crew(&self) -> Option<&Crew> {
@@ -425,6 +449,10 @@ pub(crate) mod class {
         RELAY = b"attributerelay",
         EVENT = b"eventadaptor",
         MONEY = b"moneyadaptor",
+        FUNC_SPAWN = b"funcspawn",
+        CAR = b"aicarbehavior",
+        CAR_BODY = b"whiteboxcar",
+        CAR_DAMAGE = b"vehicledamagecomponent",
     }
 }
 

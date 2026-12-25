@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/experiments"]
 tags: [index]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 # Опыты на стенде
 
@@ -14,7 +14,7 @@ updated: 2026-12-24
 
 Опыты в запущенной игре на стенде: что проверяли и что получилось.
 
-Заметок: 79 (`known` — 52, `partial` — 27).
+Заметок: 81 (`known` — 54, `partial` — 27).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -63,6 +63,7 @@ updated: 2026-12-24
 | [Объекты классов из DLL и новые функции Lua в запущенной игре](native-class-on-bench.md) | known | bench | 80 |
 | [Нативный мод, поставленный менеджером модов](native-mod-in-manager.md) | known | bench | 81 |
 | [Навигационный граф: прохожие идут по сдвинутому узлу](navigation-graph-edit.md) | partial | bench | 72, 45 |
+| [Машина со своей моделью: ездит, бьётся, попадает в трафик](new-car-own-model.md) | known | bench | 89 |
 | [Новая одежда со скиннингом: три исправления импорта](new-clothes-skinning.md) | known | bench | 72, 10, 17, 24 |
 | [Новая коллизия mesh, hull и box останавливает игрока](new-collision-stops-player.md) | known | bench | 72, 18, 24 |
 | [Опыт: новый человек чести одними данными](new-crew-member.md) | known | bench | 82 |
@@ -70,6 +71,7 @@ updated: 2026-12-24
 | [Мод «Новый Нью-Йорк»: десять прогонов на стенде (этап 60)](new-new-york-mod.md) | partial | bench | 72, 60 |
 | [Мод «Новый Нью-Йорк» для игроков: менеджер модов, босс, машины (этап 63)](new-new-york-players.md) | partial | bench | 72, 63 |
 | [Новая строка находится игрой по имени из интерфейса](new-string-by-name.md) | known | bench | 72, 18 |
+| [Новое заведение захвачено запугиванием, новый район живёт](new-venue-and-district.md) | known | bench | 85, 89 |
 | [Новая голосовая реплика с новым событием звучит в игре](new-voice-line.md) | known | bench | 83 |
 | [Новая зона через MCP: стены с коллизией вокруг игрока (этап 57)](new-zone-via-mcp.md) | known | bench | 72, 57 |
 | [Шлюз ввода платформы нативных модов (этап 117)](platform-input-gate.md) | partial | bench | 117 |

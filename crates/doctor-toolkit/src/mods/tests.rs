@@ -25,6 +25,7 @@ fn info(id: &str) -> ModInfo {
         url: Some("https://example.org/mod".to_owned()),
         relations: Default::default(),
         whole_resources: false,
+        script_texts: false,
     }
 }
 

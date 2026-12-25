@@ -4,7 +4,12 @@
 //! level with a world grid and a zone that places a prop with collision
 //! ([`write_town`]).
 
+mod car;
+pub mod cars;
 pub mod dialogue;
+pub mod venue;
+
+pub use car::park_car;
 
 use std::fs;
 use std::path::Path;
@@ -1074,6 +1079,9 @@ pub const CHARACTERS: [&str; 3] = ["NPC_CRW_0001", "NPC_CCR_0001", "NPC_LWD_0001
 /// the items `plain` and `fancy`, and `mobface`, which uses the same preset)
 /// and a SimGroup with the templates [`CHARACTERS`], their `SimNpc` objects,
 /// a level-1 pistol and the items "Cash" and "Health Pack".
+///
+/// The stream also gets the interface files `shared` and `hud` with the
+/// portrait of the first one ([`portraits`]).
 pub fn write_characters(root: &Path) -> Result<()> {
     use crate::logic_graph::LogicSchema;
     use crate::npc::{HEALTH_PACK, class};
@@ -1164,6 +1172,188 @@ pub fn write_characters(root: &Path) -> Result<()> {
     stream.push_resource(
         &header(b"simgroup", [0x63; 4]),
         &group.encode(),
+        Storage::RefPack,
+    )?;
+    let whole: &[_] = &[[0.0, 0.0, 256.0, 332.0]];
+    let halves: &[_] = &[[20.0, 0.0, 40.0, 40.0], [0.0, 0.0, 20.0, 40.0]];
+    for (id, title, places) in [(0x64, "shared", whole), (0x65, "hud", halves)] {
+        stream.push_resource(
+            &header(b"apx", [id; 4]),
+            &portraits(title, places)?.to_bytes()?,
+            Storage::RefPack,
+        )?;
+    }
+    fs::write(&path, stream.finish()).map_err(|e| Error::io(&path, e))?;
+    rewrite_toc(root)
+}
+
+/// The label of the portrait of [`CHARACTERS`]: their names' texts have the
+/// hash 1.
+pub const PORTRAIT: &str = "p1";
+
+/// An interface file with a clip of portraits per place of `places` (left,
+/// top, right, bottom), each with two frames: one without a name, and that of
+/// [`PORTRAIT`]. It has two embedded textures, `1` and `2`, and the text
+/// reference `$menu_start`.
+pub fn portraits(title: &str, places: &[[f32; 4]]) -> Result<crate::resource::apx::AptFile> {
+    use crate::resource::apx::{AptFile, Block};
+    use crate::resource::tg4::{self, Param, ParamValue};
+    const SIGNATURE: u32 = 0x0987_6543;
+    let mut movie = b"Apt Data:6\x1a\0".to_vec();
+    let push = |movie: &mut Vec<u8>, words: &[u32]| -> u32 {
+        movie.resize(movie.len().next_multiple_of(4), 0);
+        let at = movie.len() as u32;
+        movie.extend(words.iter().flat_map(|w| w.to_le_bytes()));
+        at
+    };
+    let name = push(&mut movie, &[]);
+    movie.extend_from_slice(PORTRAIT.as_bytes());
+    movie.push(0);
+    let mut characters = vec![0];
+    let mut geometry = Vec::new();
+    for bounds in places {
+        let id = characters.len() as u32;
+        let [l, t, r, b] = bounds.map(f32::to_bits);
+        characters.push(push(&mut movie, &[1, SIGNATURE, l, t, r, b, id]));
+        let half = 0.5f32.to_bits();
+        let one = 1f32.to_bits();
+        let mut record = vec![id, 0x68, 0x60, half, half, half, one];
+        record.extend([(1.0 / 256f32).to_bits(), 0, 0, one]);
+        record.extend([0, (1.0 / 332f32).to_bits(), 0, one]);
+        record.extend([1, 0, 4, r, b, l, b, r, t, l, t]);
+        geometry.extend(record.iter().flat_map(|w| w.to_le_bytes()));
+        let mut frames = Vec::new();
+        for frame in 0..2u32 {
+            let stop = push(&mut movie, &[7]);
+            let mut items = vec![push(&mut movie, &[1, stop])];
+            if frame == 1 {
+                items.push(push(&mut movie, &[2, name, 0x70000, frame]));
+            }
+            let flags = if frame == 0 { 6 } else { 3 };
+            let tint = u32::MAX;
+            items.push(push(
+                &mut movie,
+                &[
+                    3, flags, 1, id, one, 0, 0, one, 0, 0, tint, 0, 0, 0, tint, 0,
+                ],
+            ));
+            let at = push(&mut movie, &items);
+            frames.extend([items.len() as u32, at]);
+        }
+        let at = push(&mut movie, &frames);
+        characters.push(push(&mut movie, &[5, SIGNATURE, 2, at, 0]));
+    }
+    let frames = push(&mut movie, &[0, 0]);
+    let count = characters.len() as u32;
+    let list = movie.len() as u32 + 60;
+    let root = push(
+        &mut movie,
+        &[
+            9, SIGNATURE, 1, frames, 0, count, list, 640, 480, 83, 0, 0, 0, 0, 0,
+        ],
+    );
+    characters[0] = root;
+    push(&mut movie, &characters);
+    let mut constants = b"Apt constant file\x1a\0\0".to_vec();
+    constants.extend([root, 0, 32].iter().flat_map(|w: &u32| w.to_le_bytes()));
+    constants.extend_from_slice(b"\0$menu_start\0");
+    let package = format!("ui_{title}");
+    let headers: Vec<Tg4Header> = (1..=2)
+        .map(|n: u32| Tg4Header {
+            version: 3,
+            budget_hash: 0x27FF_46B0,
+            package: package.clone(),
+            name_hash: crate::hash::crc32(format!("{package}{n}").as_bytes()),
+            name: n.to_string(),
+            data_size: 64,
+            width: 8,
+            height: 8,
+            padding: 0,
+            surface_count: 1,
+            params: vec![
+                Param {
+                    name_hash: tg4::PARAM_FORMAT,
+                    value: ParamValue::Str("DXT5".into()),
+                },
+                Param {
+                    name_hash: tg4::PARAM_DATA_SIZE,
+                    value: ParamValue::Int(64),
+                },
+            ],
+        })
+        .collect();
+    let block = |tag: &[u8; 4], data: Vec<u8>| Block { tag: *tag, data };
+    let mut title = title.as_bytes().to_vec();
+    title.push(0);
+    let mut file = AptFile {
+        blocks: vec![
+            block(b"titl", title),
+            block(b"apti", movie),
+            block(b"cons", constants),
+            block(b"rubi", geometry),
+            block(b"tx4h", tg4::set_to_bytes(&headers)?),
+            block(b"tx4t", vec![0x11; 64]),
+            block(b"tx4t", vec![0x22; 64]),
+        ],
+    };
+    file.align_blocks();
+    Ok(file)
+}
+
+/// Adds to [`GLOBALS`] (after [`write_characters`] and before
+/// [`write_town`]) what actors of new cut-scenes need: the bank of the moves
+/// people share with the looping clip `idle` of four frames, a speech bank
+/// of one entry, and the rig of [`LEVEL`] as that of every character.
+pub fn write_cast(root: &Path) -> Result<()> {
+    use crate::npc::class;
+    use crate::resource::anim::BoneTrack;
+    use crate::resource::anim_encode::{EncodeOptions, encode_clip};
+    use crate::resource::anim_graph::sample_bank;
+    use crate::resource::anim_image::{Block, ClipImage};
+    use crate::resource::simgroup::{Guid, SimGroup, Value};
+    let frames = 4;
+    let track = BoneTrack {
+        bone: 1,
+        rotations: (0..frames)
+            .map(|f| {
+                let (s, c) = (0.1 * f as f32).sin_cos();
+                [0.0, 0.0, s, c]
+            })
+            .collect(),
+        translations: vec![[0.0, 1.0, 0.0]; frames],
+    };
+    let encoded = encode_clip(&[track], frames, &EncodeOptions::default())?;
+    let mut bank = sample_bank();
+    bank.entries.clear();
+    bank.clips.clear();
+    bank.graph = Block::default();
+    bank.node_count = 0;
+    let record = ClipImage::new_record(sdbm(b"idle"), 0, 0xBEEF, encoded.format);
+    let clip = bank.add_clip(record, &encoded)?;
+    bank.clips[clip].set_looping(true);
+    bank.add_entry("idle", clip, 0)?;
+
+    let path = root.join(format!("{GLOBALS}.str"));
+    let old = fs::read(&path).map_err(|e| Error::io(&path, e))?;
+    let layout = StreamLayout::parse(&old)?;
+    let mut stream = StreamWriter::new(&FileHeader::GF2_PC, Endian::Little);
+    for (index, resource) in layout.resources.iter().enumerate() {
+        let mut data = layout.resource_data(&old, index)?.to_vec();
+        if resource.header.type_id == sdbm(b"simgroup") {
+            let mut group = SimGroup::parse(&data)?;
+            for o in 0..group.objects.len() {
+                if group.objects[o].class == class::COMMON_NPC {
+                    let rig = Value::Guid(Guid(crate::create::guid_bytes(&[8; 4])));
+                    group.set_class_attr(o, sdbm(b"animated"), 2, Some(rig))?;
+                }
+            }
+            data = group.encode();
+        }
+        stream.push_resource(&resource.header, &data, Storage::RefPack)?;
+    }
+    stream.push_resource(
+        &header(b"bnk", [0xC0E2_841D; 4]),
+        &bank.encode()?,
         Storage::RefPack,
     )?;
     fs::write(&path, stream.finish()).map_err(|e| Error::io(&path, e))?;
@@ -1578,6 +1768,169 @@ pub fn write_cutscene_sound_with(root: &Path, sound: &[u8]) -> Result<()> {
 /// [`write_cutscene_sound_with`] the sound data `SOUND DATA`.
 pub fn write_cutscene_sound(root: &Path) -> Result<()> {
     write_cutscene_sound_with(root, b"SOUND DATA")
+}
+
+/// The list of the radio of Miami in [`write_music`].
+pub const RADIO_LIST: &str = "mus_radio_car_content_mia:radioPlaylists[1].day[1]";
+
+/// Adds music to [`GLOBALS`] (after [`write_languages`] and
+/// [`write_extra_streams`]): the script `mus_radio_car_content_mia` with one
+/// station of two songs, the script `mus_underscore_content_mia` with places
+/// where `song_one` may change, a bank of streamed sounds with the songs, a
+/// subtitle table of the movie `fmv01`; and the archive `GODFATH0.viv` with
+/// the songs: four channels of 1 and 2 s.
+pub fn write_music(root: &Path) -> Result<()> {
+    use crate::hash::string_id;
+    use crate::resource::audio_encode::{SampleSpec, build_snu};
+    use crate::resource::smb::{self, SpeechBank, SpeechBankEntry};
+    use crate::resource::tob::{Tob, TobEntry, TobGroup};
+    use crate::resource::video::input::Pcm;
+    let mut files = Vec::new();
+    let mut entries = Vec::new();
+    for (name, seconds) in [("song_one", 1.0), ("song_two", 2.0)] {
+        let mono = tone(seconds, 32_000);
+        let pcm = Pcm {
+            channels: 4,
+            sample_rate: mono.sample_rate,
+            samples: mono.samples.iter().flat_map(|&s| [s; 4]).collect(),
+        };
+        let spec = SampleSpec {
+            channels: 4,
+            sample_rate: 32_000,
+            kind: 1,
+            loop_start: None,
+        };
+        let entry = SpeechBankEntry {
+            tag: smb::ENTRY_TAG,
+            flags: 0x44,
+            id: [string_id(name); 4],
+            reserved: 0,
+            settings: [2.0, 45.0, 0.0, 1.0, 0.0, -1.0],
+            level: 90,
+            category: string_id("MUSIC_RADIO"),
+            category2: 0,
+            duck: 0,
+            file: format!("{name}.exa"),
+            extra: 0,
+            name_hash: smb::name_hash(&format!("{name}.exa")),
+        };
+        files.push((entry.stream_path(None), build_snu(&pcm, &spec, None)?));
+        entries.push(entry);
+    }
+    let archive = crate::container::big::build_archive(&files)?;
+    let path = root.join("GODFATH0.viv");
+    fs::write(&path, archive).map_err(|e| Error::io(&path, e))?;
+    let mut bank = SpeechBank {
+        version: smb::VERSION,
+        entries: Vec::new(),
+    };
+    for entry in entries {
+        bank.insert(entry)?;
+    }
+    let radio = "radioPlaylists = {\n\t{ \"undefined\", day = { { { \"song_one\", 1000 }, \
+                 { \"song_two\", 2000, 0.5 } } }, night = { { { \"song_two\", 2000 } } } }\n}\n";
+    let fights = "cueMarkerList = {\n\tsong_one = { { 0, 250, 500, 1000 }, { 500 } }\n}\n";
+    let script = |name: &str, text: &str| {
+        crate::resource::lua::compile_for_game(
+            text.as_bytes(),
+            format!(r"@x:\assets\{name}.lua").as_bytes(),
+        )
+    };
+    let subtitles = Tob {
+        version: 1,
+        movie_hash: sdbm(b"fmv01"),
+        groups: vec![TobGroup {
+            name_hash: sdbm(b"titles"),
+            name: Some("titles"),
+            entries: vec![TobEntry {
+                string: 2,
+                start_ms: 100,
+                duration_ms: 200,
+            }],
+        }],
+    };
+    let path = root.join(format!("{GLOBALS}.str"));
+    let old = fs::read(&path).map_err(|e| Error::io(&path, e))?;
+    let layout = StreamLayout::parse(&old)?;
+    let mut stream = StreamWriter::new(&FileHeader::GF2_PC, Endian::Little);
+    for (i, r) in layout.resources.iter().enumerate() {
+        stream.push_resource(&r.header, &layout.resource_data(&old, i)?, Storage::Raw)?;
+    }
+    for (tag, id, data) in [
+        (
+            &b"lua"[..],
+            0x71,
+            script("mus_radio_car_content_mia", radio)?,
+        ),
+        (b"lua", 0x72, script("mus_underscore_content_mia", fights)?),
+        (b"smb", 0x73, bank.to_bytes()?),
+        (b"tob", 0x74, subtitles.to_bytes()),
+    ] {
+        stream.push_resource(&header(tag, [id; 4]), &data, Storage::Raw)?;
+    }
+    fs::write(&path, stream.finish()).map_err(|e| Error::io(&path, e))?;
+    rewrite_toc(root)
+}
+
+/// Adds the interface to [`GLOBALS`] (after [`write_extra_streams`]): the
+/// movies `basescreen` (opens the screens `slct` and `hudd`), `hud`, `shared`
+/// (a button) and a SimGroup with one hint (`UIHudTutorial`).
+pub fn write_interface(root: &Path) -> Result<()> {
+    use crate::resource::flash::Flash;
+    use crate::resource::flash::ops::Edit;
+    use crate::resource::simgroup::{Guid, SimGroup};
+    let movie = |title: &str, edits: &str| -> Result<Vec<u8>> {
+        let mut flash = Flash::empty(title, 1)?;
+        let edits: Vec<Edit> = serde_json::from_str(edits)
+            .map_err(|e| Error::InvalidArgument(format!("{title}: {e}")))?;
+        for edit in &edits {
+            flash.apply(edit, &mut |name| {
+                Err(Error::InvalidArgument(format!("no picture {name}")))
+            })?;
+        }
+        flash.to_bytes()
+    };
+    let movies = [
+        movie(
+            "basescreen",
+            r#"[{"op": "script", "code": "var mFileMap = {};\nmFileMap.slct = { mFile: \"selectmenu\", mDepth: 20, mPause: true };\nmFileMap.hudd = { mFile: \"hud\", mDepth: 3, mPause: false };\nfunction ShowScreen(tag) { shown = tag; }\nfunction HideScreen(tag) { shown = \"\"; }\nfunction OpenScreen(tag) { ShowScreen(tag); }\nfunction CloseScreen(tag) { HideScreen(tag); }"}]"#,
+        )?,
+        movie(
+            "hud",
+            r#"[{"op": "clip", "export": "money", "at": {"name": "money", "x": 30, "y": 12}},
+                {"op": "text", "at": {"clip": "money", "name": "value"}, "text": "$yes", "size": [80, 20]},
+                {"op": "script", "code": "function ShowTutorial() { money._visible = true; }\nfunction UpdateMoneyValue(value) { money.value = value; }"}]"#,
+        )?,
+        movie(
+            "shared",
+            r##"[{"op": "clip", "export": "mc_button", "frames": 2},
+                {"op": "box", "at": {"clip": "mc_button"}, "size": [92, 20], "colour": "#C06000"},
+                {"op": "label", "clip": "mc_button", "name": "off"},
+                {"op": "label", "clip": "mc_button", "frame": 2, "name": "on"}]"##,
+        )?,
+    ];
+    let mut group = SimGroup::empty();
+    group.push_object(
+        0x3CA8_2421,
+        Guid(*b"HUDTUTORIALSAMPL"),
+        &[(0x8A15_7691, 1), (0xFFD2_E5B1, 1), (0x3CA8_2421, 5)],
+    )?;
+    let path = root.join(format!("{GLOBALS}.str"));
+    let old = fs::read(&path).map_err(|e| Error::io(&path, e))?;
+    let layout = StreamLayout::parse(&old)?;
+    let mut stream = StreamWriter::new(&FileHeader::GF2_PC, Endian::Little);
+    for (index, resource) in layout.resources.iter().enumerate() {
+        let data = layout.resource_data(&old, index)?;
+        stream.push_resource(&resource.header, &data, Storage::RefPack)?;
+    }
+    for (n, data) in movies.iter().enumerate() {
+        let ids = [0x7100 + n as u32; 4];
+        stream.push_resource(&header(b"apx", ids), data, Storage::RefPack)?;
+    }
+    let ids = [0x72; 4];
+    stream.push_resource(&header(b"simgroup", ids), &group.encode(), Storage::RefPack)?;
+    fs::write(&path, stream.finish()).map_err(|e| Error::io(&path, e))?;
+    rewrite_toc(root)
 }
 
 #[cfg(test)]

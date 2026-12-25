@@ -101,6 +101,29 @@ impl MaterialData {
         )
     }
 
+    /// Samples other textures instead: the keys of `textures` become its
+    /// values.
+    pub fn retexture(&mut self, textures: &HashMap<TextureKey, TextureKey>) {
+        let mut keys = vec![&mut self.texture];
+        if let Some(s) = self.surface.as_deref_mut() {
+            keys.extend([
+                &mut s.normal,
+                &mut s.gloss,
+                &mut s.detail_normal,
+                &mut s.detail_mask,
+                &mut s.detail_gloss,
+                &mut s.detail,
+                &mut s.exponent_map,
+                &mut s.mask,
+            ]);
+        }
+        for key in keys.into_iter().flatten() {
+            if let Some(&new) = textures.get(key) {
+                *key = new;
+            }
+        }
+    }
+
     /// Whether the part is drawn alpha blended after the opaque parts.
     pub fn blended(&self) -> bool {
         self.surface.as_ref().is_some_and(|s| s.blend)
@@ -285,6 +308,13 @@ pub struct MeshData {
 }
 
 impl MeshData {
+    /// The same mesh with other textures ([`MaterialData::retexture`]).
+    pub fn retexture(&mut self, textures: &HashMap<TextureKey, TextureKey>) {
+        for part in &mut self.parts {
+            part.material.retexture(textures);
+        }
+    }
+
     /// Appends a part; `indices` are relative to `vertices`.
     pub fn push_part(
         &mut self,
@@ -474,7 +504,8 @@ pub struct TextureData {
 pub struct Instance {
     pub mesh: MeshKey,
     pub transform: Mat4,
-    /// Multiplied with the surface colour.
+    /// Multiplied with the surface colour. World surfaces lit as in the game
+    /// take it only with an alpha above one.
     pub tint: [f32; 4],
 }
 

@@ -18,6 +18,7 @@ use doctor_toolkit::game::{GameAssets, GameInstance};
 use doctor_toolkit::resource::trinity::SeqMaster;
 use doctor_toolkit::workspace::{FILES, Workspace};
 
+use crate::cutscene_make_cmd;
 use crate::workspace_cmd::{self, EditMode};
 
 /// A cut-scene: the folder stream and optionally one of its shots.
@@ -46,6 +47,31 @@ pub struct ReadMode {
 
 #[derive(Subcommand)]
 pub enum CutsceneCommand {
+    /// Make a cut-scene from a description in JSON (see `cutscene example`)
+    ///
+    /// Makes the stream of the cut-scene, a stream per shot with its actors
+    /// and their clips, the sound track, the subtitles of every language and
+    /// what starts it: one undoable operation of the workspace.
+    Create(cutscene_make_cmd::Create),
+    /// Change what a cut-scene is made of: add, remove and reorder shots, actors, commands; sound, messages
+    ///
+    /// Reads one change or a list of them in JSON, such as
+    /// `{"do": "move_shot", "shot": "scene_s02", "to": 0}`; the kinds are
+    /// `add_shot`, `remove_shot`, `move_shot`, `length`, `add_actor`,
+    /// `remove_actor`, `clip`, `add_command`, `remove_command`, `sound` and
+    /// `messages` (docs/guide/16-cutscenes.md). All of them are one undoable
+    /// operation.
+    Change(cutscene_make_cmd::ChangeArgs),
+    /// Check a cut-scene: models, clips, cameras, the sound and the subtitles of every language
+    ///
+    /// Fails when something cannot play as it is.
+    Check(cutscene_make_cmd::Check),
+    /// Print a description to start from
+    Example {
+        /// With several shots, sound, subtitles and commands
+        #[arg(long)]
+        full: bool,
+    },
     /// List the shots of the game by stream, with the sequences that play them
     List { game_dir: PathBuf },
     /// Print a cut-scene: shots, commands on the time line, actors, sound and subtitles
@@ -262,6 +288,10 @@ pub enum CutsceneCommand {
 
 pub fn run(command: CutsceneCommand) -> Result<()> {
     match command {
+        CutsceneCommand::Create(args) => cutscene_make_cmd::create(&args),
+        CutsceneCommand::Change(args) => cutscene_make_cmd::change(&args),
+        CutsceneCommand::Check(args) => cutscene_make_cmd::check(&args),
+        CutsceneCommand::Example { full } => cutscene_make_cmd::example(full),
         CutsceneCommand::List { game_dir } => list(&game_dir),
         CutsceneCommand::Show {
             target,
@@ -506,6 +536,13 @@ fn workspace(game: &GameInstance, dir: Option<&Path>) -> Result<Option<Workspace
     })
 }
 
+/// The game with the streams the workspace makes, so that a cut-scene made
+/// there is found too.
+fn open(target: &Target) -> Result<GameInstance> {
+    let game = GameInstance::open(&target.game_dir)?;
+    Ok(workspace_cmd::staged(game, target.workspace_dir.as_deref()))
+}
+
 /// Stream index and shot resource index of a target.
 fn locate(game: &GameInstance, target: &Target) -> Result<(usize, Option<usize>)> {
     Ok(ops::locate(game, &target.stream, target.shot.as_deref())?)
@@ -567,7 +604,7 @@ fn list(game_dir: &Path) -> Result<()> {
 }
 
 fn load(target: &Target) -> Result<(GameInstance, Option<Workspace>, Cutscene)> {
-    let game = GameInstance::open(&target.game_dir)?;
+    let game = open(target)?;
     let ws = workspace(&game, target.workspace_dir.as_deref())?;
     let (stream, shot) = locate(&game, target)?;
     let cutscene = Cutscene::load(&Source::new(&game, ws.as_ref()), stream, shot)?;
@@ -725,7 +762,7 @@ fn show(target: &Target, json: bool, time: Option<f32>) -> Result<()> {
 
 /// The one shot a command works on.
 fn one_shot(target: &Target) -> Result<(GameInstance, usize, usize)> {
-    let game = GameInstance::open(&target.game_dir)?;
+    let game = open(target)?;
     let (stream, shot) = locate(&game, target)?;
     let shot = shot.context("give the shot with --shot")?;
     Ok((game, stream, shot))
@@ -761,7 +798,7 @@ fn edit_shot(
     mode: &EditMode,
     edit: impl FnOnce(&GameInstance, &mut Workspace, &str, &str) -> Result<ops::ShotEdit>,
 ) -> Result<()> {
-    let game = GameInstance::open(&target.game_dir)?;
+    let game = open(target)?;
     let shot = target
         .shot
         .as_deref()
@@ -792,7 +829,7 @@ fn retime_subtitle(
     track: Option<&str>,
     mode: &EditMode,
 ) -> Result<()> {
-    let game = GameInstance::open(&target.game_dir)?;
+    let game = open(target)?;
     let mut ws = workspace_cmd::open_for_edit(&game, mode)?;
     let p = SubtitleEdit {
         line,
@@ -821,7 +858,7 @@ fn retime_subtitle(
 }
 
 fn gltf(target: &Target, indices: &[usize], skeletons: bool, output: &Path) -> Result<()> {
-    let game = Arc::new(GameInstance::open(&target.game_dir)?);
+    let game = Arc::new(open(target)?);
     let ws = workspace(&game, target.workspace_dir.as_deref())?;
     let (stream, shot) = locate(&game, target)?;
     let source = Source::new(&game, ws.as_ref());

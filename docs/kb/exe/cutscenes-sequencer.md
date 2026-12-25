@@ -3,10 +3,10 @@ type: exe
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 29, 61]
-sources: ["docs/formats/cutscenes.md §2.1", "docs/formats/cutscenes.md §3", "docs/formats/cutscenes.md §9.1", "crates/doctor-toolkit/src/resource/trinity.rs"]
+stages: [72, 29, 61, 97]
+sources: ["docs/formats/cutscenes.md §2.1", "docs/formats/cutscenes.md §3", "docs/formats/cutscenes.md §4.1", "docs/formats/cutscenes.md §9.1", "crates/doctor-toolkit/src/resource/trinity.rs"]
 tags: [exe, cutscenes, trinity]
-updated: 2026-11-16
+updated: 2026-12-25
 ---
 # Ролики: секвенсор Trinity
 
@@ -24,7 +24,16 @@ updated: 2026-11-16
 | `0x0059BB50` | кривые позиции | cutscenes.md §9.1 |
 | `0x0059BC30` | кривые поворота (порядок y, x, z) | cutscenes.md §3; cutscenes.md §9.1 |
 | `0x00597370` | запуск секвенсора: получает от объекта структуру с матрицей и флагами | cutscenes.md §9.1 |
-| `0x008473D0` | объект ролика, передающий секвенсору матрицу | cutscenes.md §9.1 |
+| `0x008473D0` | запуск ролика объектом; передаёт секвенсору матрицу | cutscenes.md §9.1 |
+| `0x00848170` | читатель атрибутов `TrinityGameSequence` | cutscenes.md §4.1 |
+| `0x00847E80` | его обработчик сообщений | cutscenes.md §4.1 |
+| `0x00846B90` | запрос потока кадра по имени | cutscenes.md §4.1 |
+| `0x00847A50` | загрузка звука ролика (атрибут 7) | cutscenes.md §4.1 |
+| `0x00846790` | чёрная картинка, пока поток первого кадра грузится | cutscenes.md §10.2 |
+| `0x01129948` | данные: указатель на менеджер роликов; `+0x38` — ролик сейчас, `+0x4C` — флаги, `0x100` — пропуск | cutscenes.md §10.3 |
+| `0x012055A1` | данные: 1, пока ролик идёт (отдаёт `0x00842870`) | cutscenes.md §10.3 |
+| `0x00842D20` | покадровое решение о пропуске | cutscenes.md §10.3 |
+| `0x00842940` | просьба о пропуске: ставит флаг; в программе её никто не зовёт | cutscenes.md §10.3 |
 | `0x0044B4E0` | копия матрицы объекта 4×3 → 4×4 | cutscenes.md §9.1 |
 | `0x00599340` | начало кадра секвенсора: матрица привязки слота | cutscenes.md §9.1 |
 

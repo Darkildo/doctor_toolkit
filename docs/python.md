@@ -452,8 +452,16 @@ ws.create_character({"id": "sal", "base": "NPC_LWD_0001", "name": {"text": "Sal"
                      "role": {"kind": "standing"},
                      "place": {"stream": zone, "position": [120, 4, -35]}})
 
+car = {"id": "my_van", "base": "sedan50_01", "traffic": ["gf2/cuba"]}   # CarSpec
+ws.create_car("van.glb", car); ws.check_car("my_van")["ok"]             # образцы — ws.cars()
+
 ws.create_dialogue(script)                         # DialogueScript
 ws.edit_dialogue("doctor_guard", [{"do": "option", "choice": 1, "text": "Кто здесь?", "to": 0}])
+# Кто говорит (voices) и у каких реплик кому-то не хватает записи (unrecorded):
+read = ws.read_dialogue("08ba5969")
+# Запись своей реплики (узел 70): всем одна, одному своя
+ws.edit_dialogue("08ba5969", [{"do": "record", "node": 70, "audio": "all.wav",
+                               "recordings": {"NPC_CRW_0006": "sal.wav"}}])
 ws.play_dialogue("doctor_guard", ["left"])         # без игры, по дереву
 ws.start_dialogue("doctor_guard", {"group": key, "object": 0})
 ```

@@ -4,9 +4,9 @@ status: known
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 58, 35]
-sources: ["docs/analysis/renderer.md §1", "docs/analysis/renderer.md §3", "docs/analysis/live-link.md §2", "docs/analysis/live-link.md §12.2", "docs/analysis/live-link.md §12.3", "crates/doctor-toolkit-live/src/addr.rs"]
+sources: ["docs/analysis/renderer.md §1", "docs/analysis/renderer.md §3", "docs/analysis/live-link.md §2", "docs/analysis/live-link.md §12.2", "docs/analysis/live-link.md §12.3", "crates/doctor-toolkit-live/src/addr.rs", "docs/analysis/live-link.md §18.2"]
 tags: [exe, render, threads, commands]
-updated: 2026-11-16
+updated: 2026-12-25
 ---
 # Поток рендера и буферы команд кадра
 
@@ -22,6 +22,7 @@ updated: 2026-11-16
 | `0x01206878` | данные: список свободных буферов команд | renderer.md §3 |
 | `0x00485280` | отложенные вызовы потока рендера (после буфера кадра) | renderer.md §2; renderer.md §3 |
 | `0x01206880` | данные: буфер команд кадра (указатель); задан только внутри кадра | live-link.md §2; renderer.md §1; crates/doctor-toolkit-live/src/addr.rs |
+| `0x00485C44` | цикл исполнения буфера: слово буфера — указатель на объект команды, его первое слово — функция `(буфер, …)`, которая сама забирает аргументы, сдвигая указатель чтения `+0x18`; пишет главный поток по `+0x14`. Так можно поставить и свою команду | live-link.md §18.2 |
 | `0x0068BAF0` | начало кадра на главном потоке: счётчик кадров += 1, взять свободный буфер, первые команды | renderer.md §3; live-link.md §2; crates/doctor-toolkit-live/src/addr.rs |
 | `0x0040CB40`, `0x0040CBE0` | взять свободный буфер команд | renderer.md §3 |
 | `0x0068BCD0` | конец кадра: последняя команда, буфер в очередь потока рендера, ожидание | renderer.md §3; live-link.md §2 |

@@ -21,7 +21,7 @@ use doctor_toolkit::workspace::{Workspace, WorkspaceLock};
 use doctor_toolkit_mcp::Config;
 use doctor_toolkit_mcp::game::XServer;
 
-const EDIT_TOOLS: [&str; 61] = [
+const EDIT_TOOLS: [&str; 70] = [
     "set_attribute",
     "move_object",
     "duplicate_object",
@@ -60,6 +60,10 @@ const EDIT_TOOLS: [&str; 61] = [
     "voice_add",
     "mission_create",
     "create_character",
+    "create_venue",
+    "create_district",
+    "create_car",
+    "edit_screens",
     "partsdb_add_part",
     "partsdb_allow",
     "set_material",
@@ -71,12 +75,17 @@ const EDIT_TOOLS: [&str; 61] = [
     "remove_zone_cell",
     "sbk_edit",
     "sound_add",
+    "edit_music",
+    "add_level_sound",
+    "voice_import",
     "set_speech_events",
     "set_mix",
     "apx_edit",
     "import_animation",
     "clip_events",
     "set_animation_graph",
+    "cutscene_create",
+    "cutscene_change",
     "cutscene_camera",
     "cutscene_actor",
     "dialogue_new",
@@ -88,9 +97,9 @@ const EDIT_TOOLS: [&str; 61] = [
 ];
 
 /// Tools of a server without flags (reading, the live link, the editor).
-const READ_TOOLS: usize = 54;
+const READ_TOOLS: usize = 63;
 
-const GAME_TOOLS: [&str; 24] = [
+const GAME_TOOLS: [&str; 25] = [
     "saves_manage",
     "apply",
     "unapply",
@@ -115,6 +124,7 @@ const GAME_TOOLS: [&str; 24] = [
     "breakpoints",
     "camera",
     "push_textures",
+    "show_in_game",
 ];
 
 struct Fixture {
@@ -235,6 +245,7 @@ async fn the_flags_turn_the_writing_tools_on() {
                     "unpack",
                     "project_new",
                     "animation_graph",
+                    "voice_table",
                 ]
                 .contains(&name)
             || name == "workspace_diff";
@@ -344,6 +355,14 @@ async fn every_edit_is_one_undoable_operation_and_the_game_is_untouched() {
             }),
             "lua",
         ),
+        (
+            "edit_script",
+            json!({
+                "stream": LEVEL, "name": "typed", "start": { "on_load": false, "message": "go" },
+                "lua": "-- why it is there\nSendMessage('x')\nNoSuchFunction()\n"
+            }),
+            "line 3",
+        ),
     ];
     for (tool, args, expect) in calls {
         let diff_before = c.json("workspace_diff", json!({})).await;
@@ -377,7 +396,7 @@ async fn every_edit_is_one_undoable_operation_and_the_game_is_untouched() {
     }
     // Edits build on each other; the workspace knows each.
     let status = c.json("workspace_status", json!({})).await;
-    assert_eq!(status["recent_operations"].as_array().unwrap().len(), 11);
+    assert_eq!(status["recent_operations"].as_array().unwrap().len(), 12);
     let scripts = c.json("scripts", json!({ "stream": LEVEL })).await;
     assert!(scripts["graphs"]["hello"].is_object(), "{scripts}");
     // Removing the script and a string edit that changes nothing.

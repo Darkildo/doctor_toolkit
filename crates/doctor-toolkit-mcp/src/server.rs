@@ -22,6 +22,7 @@ mod cutscene;
 mod debug;
 mod dialogue;
 mod release;
+mod venue;
 
 /// What the model is told when it connects (every server).
 pub const INSTRUCTIONS: &str = "\
@@ -40,7 +41,9 @@ variabledictionary variables by name) read its state; live_profile measures it f
 export writes a resource as files (model, texture, sound, JSON, ...) and media lists and \
 exports the game's movies and streamed sounds, into the folder given with --output-dir. \
 mods shows the mod manager, integrity checks the game files against their originals. \
-cutscenes lists the in-engine cut-scenes and shows a shot: actors, commands, camera keys. \
+cutscenes lists the in-engine cut-scenes and shows a shot: actors, commands, camera keys; \
+cutscene_check looks one over. \
+screens lists, shows, draws and checks the menus, screens and the HUD. \
 game_log reads the journal of the running game (prints, Lua errors, messages), crash_reports \
 the reports of its crashes, detect_games the copies of the game on this computer. \
 Without the game: logic_run runs the logic of a mission or a SimGroup, mission_check looks a \
@@ -71,17 +74,24 @@ or change other resources; import_file puts an edited export back (strings, logi
 graphs, dialogues, Lua), import_sound, import_video and edit_subtitle change sounds, movies and \
 subtitles, logic_connect wires objects. What the editor's wizards do: set_tunables (game \
 parameters in every copy), partsdb_add_part and partsdb_allow (clothes), set_material (tints), \
-voice_add (a voice line), import_texture with all_copies, mission_create (a mission: goals, \
+voice_add (a voice line), add_level_sound (a sound at a place, in a zone or on a message), \
+edit_music (music and radio: `music` lists them), voice_import (a table of voice lines from \
+voice_table), import_texture with all_copies, mission_create (a mission: goals, \
 texts, reward, failure), create_character (a new character made after one of the game: \
-character_bases, check_character). Sound and animation: sbk_edit, \
+character_bases, check_character), create_car (a new car with its own model: car_bases, \
+check_car), create_venue (a venue made after one of the game: \
+venue_patterns, check_venue), create_district (new land with roads and pavements: \
+check_district). Sound and animation: sbk_edit, \
 sound_add, set_speech_events, set_mix, import_animation, clip_events, set_animation_graph, \
-apx_edit (interface files). move_object, duplicate_object and remove_object take a list of \
+apx_edit (parts of interface files), edit_screens (menus, screens, the HUD: change and add). move_object, duplicate_object and remove_object take a list of \
 `objects`; `on_ground` puts objects on the collision below them. pack records the edited files \
 of an unpacked folder, revert takes changes out, remove_resources takes resources out of the game, rebase moves changes made on older data of \
 the mods below onto what the game gives now, remove_zone_cell a cell of the world grid, \
 project_pull writes the workspace into the project. cutscene_camera, cutscene_actor and cutscene_command \
 edit the shots of in-engine cut-scenes (camera keys and lens, actors, commands on the time \
-line), edit_subtitle with `line` retimes their subtitles. Each call is one operation: undo takes it back, redo \
+line), edit_subtitle with `line` retimes their subtitles; cutscene_create makes a new cut-scene \
+from a description (shots, camera, actors, sound, subtitles, what starts it), cutscene_change \
+adds, removes and moves shots, actors, commands and messages. Each call is one operation: undo takes it back, redo \
 again; every answer has the diff of what changed. project_build builds the mod project into the \
 workspace, mod_build makes a mod file, validate checks the edits. The workspace is written by \
 one program at a time: while the editor has it open, writes are refused with its name.";
@@ -97,7 +107,8 @@ its world and state for checks without playing through (streams one at a time); 
 resume (`step` for one frame) and breakpoints (on a message, printed text, a Lua error) stop \
 the game and let it go — a stopped game answers reads, takes writes only when it stands in a \
 frame, and goes on by itself after the hold limit; camera draws the game from any point (free \
-camera), push_textures sends edited textures into it without a restart; stop ends it \
+camera), show_in_game puts the changes of the workspace into it without loading the level again \
+and says which need that (push_textures: textures alone); stop ends it \
 and takes back what play wrote. mods_manage installs, switches and applies mods of the \
 mod manager. Ask the user before acting in their game.";
 
@@ -132,15 +143,23 @@ impl Server {
             + Self::cutscene_read_router()
             + Self::dialogue_read_router()
             + Self::characters_read_router()
+            + Self::venue_read_router()
+            + Self::cars_read_router()
+            + Self::screens_read_router()
             + Self::debug_read_router()
-            + Self::release_read_router();
+            + Self::release_read_router()
+            + Self::sounds_read_router();
         let edits = Self::edit_router()
             + Self::create_router()
             + Self::import_router()
             + Self::authoring_edit_router()
             + Self::cutscene_edit_router()
             + Self::characters_edit_router()
-            + Self::dialogue_edit_router();
+            + Self::cars_edit_router()
+            + Self::dialogue_edit_router()
+            + Self::venue_edit_router()
+            + Self::sounds_edit_router()
+            + Self::screens_edit_router();
         let game = Self::game_router()
             + Self::authoring_game_router()
             + Self::debug_game_router()
@@ -167,12 +186,20 @@ impl Server {
             + Self::cutscene_read_router()
             + Self::dialogue_read_router()
             + Self::characters_read_router()
+            + Self::venue_read_router()
+            + Self::cars_read_router()
+            + Self::screens_read_router()
             + Self::debug_read_router()
-            + Self::release_read_router();
+            + Self::release_read_router()
+            + Self::sounds_read_router();
         if kit.allow_edits {
             tool_router += Self::edit_router() + Self::create_router() + Self::import_router();
             tool_router += Self::authoring_edit_router() + Self::cutscene_edit_router();
             tool_router += Self::characters_edit_router() + Self::dialogue_edit_router();
+            tool_router += Self::venue_edit_router();
+            tool_router += Self::sounds_edit_router();
+            tool_router += Self::cars_edit_router();
+            tool_router += Self::screens_edit_router();
         }
         if kit.allow_game {
             tool_router +=
@@ -894,7 +921,8 @@ impl Server {
 
     #[tool(
         description = "Copy a SimGroup object in its group (new GUID, shared attribute packets), \
-                       moved by `offset`. Returns the new object id. One undoable operation with \
+                       moved by `offset`; `to` puts the copy into another SimGroup, also of another \
+                       level. Returns the new object id. One undoable operation with \
                        its diff; the game files are not changed.",
         annotations(
             read_only_hint = false,
@@ -997,12 +1025,15 @@ impl Server {
     }
 
     #[tool(
-        description = "Put a visual script (a graph of nodes in JSON, format \
-                       doctor-toolkit-script, see doctor-toolkit://docs/scripts.md) into a level \
-                       stream: compiled to Lua 5.0 and to the game's bytecode, added as a lua \
-                       resource with the LuaAudioScript object that starts it (on load or on a \
-                       message). A graph of the same name is replaced; `remove` takes a script \
-                       out. Compile errors record nothing. One undoable operation with its diff.",
+        description = "Put a script into a level stream: a graph of nodes in JSON (format \
+                       doctor-toolkit-script, see doctor-toolkit://docs/scripts.md) or Lua 5.0 \
+                       source (`lua` with `name`). It is compiled to the game's bytecode and \
+                       added as a lua resource with the LuaAudioScript object that starts it (on \
+                       load or on a message). A script of the same name gets the new graph or \
+                       text; `lua` also edits scripts of the game. The text is kept with its \
+                       comments. Answers with the functions the game does not have, by line. \
+                       `remove` takes a script out. Compile errors record nothing. One undoable \
+                       operation with its diff.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -1060,7 +1091,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Add roads for traffic to the workspace: a new vehicle graph in a stream \
+        description = "Add roads for traffic, and places for parked cars (`parking`), to the workspace: a new vehicle graph in a stream \
                        from the lines of the roads (points on the ground), with lanes, speed and \
                        one-way roads, linked both ways with the vehicle graphs it meets. The \
                        ground needs collision that holds cars. One undoable operation.",
@@ -1553,10 +1584,12 @@ impl Server {
     }
 
     #[tool(
-        description = "Replace a sound with a WAV file (or any format ffmpeg reads), converted to \
-                       the format of the sound it replaces: a sound of a bank (`<sbk key>#<n>`) \
-                       or a streamed sound or speech file of the archives. One undoable \
-                       operation.",
+        description = "Replace a sound with a file (WAV, FLAC, Ogg, MP3, AIFF, or any format \
+                       ffmpeg reads), converted to the format of the sound it replaces: a sound \
+                       of a bank (`<sbk key>#<n>`) or a streamed sound or speech file of the \
+                       archives. Part of the file, loop with an introduction, loudness and pairs \
+                       of channels are options; `notes` of the answer say what the game cannot \
+                       do. One undoable operation.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -1575,10 +1608,11 @@ impl Server {
     }
 
     #[tool(
-        description = "Replace a movie of the game (.vp6) with a new picture (`video`: Y4M, VP6 \
-                       AVI/FLV, or what ffmpeg reads; encoded to VP6) and/or sound track \
-                       (`audio`, or `no_audio`). Encoding takes a while for long movies. One \
-                       undoable operation.",
+        description = "Replace a movie of the game (.vp6): a new video with its sound (`video`: \
+                       Y4M, AVI, a folder of pictures, or what ffmpeg reads; a part of it, \
+                       fitted to the size of the old movie and encoded to VP6), a sound track \
+                       (`audio`, or `no_audio`), subtitles by language (SRT). Encoding takes a \
+                       while for long movies. One undoable operation.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,

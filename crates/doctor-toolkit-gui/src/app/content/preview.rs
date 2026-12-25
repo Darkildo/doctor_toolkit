@@ -26,7 +26,8 @@ use std::time::{Duration, Instant};
 
 use doctor_toolkit::game::GameAssets;
 use doctor_toolkit::game::{GameInstance, ResourceIndex, StreamFile};
-use doctor_toolkit::level::{LevelSource, Lookup, Overrides};
+use doctor_toolkit::level::{LevelSource, Lookup, Overrides, ShownAssets, Side};
+use doctor_toolkit::resource::texture::{TYPE_TG4D, TYPE_TG4H};
 use doctor_toolkit::workspace::{ResourceKey, Workspace};
 
 use super::thumb::{self, GpuSlot, Thumbnail};
@@ -287,16 +288,25 @@ pub fn cache_key(id: &PreviewId, kind: Kind, data: u64, version: u32) -> u64 {
 pub struct PreviewSource {
     pub game: Arc<GameInstance>,
     pub index: Arc<ResourceIndex>,
-    /// Workspace data of models, meshes, collision and textures.
+    /// Workspace data of textures.
     pub ws: HashMap<ResourceKey, Arc<Vec<u8>>>,
     pub overrides: Overrides,
     pub cache: Option<DiskCache>,
+    /// What of the game was read: an edit does not change it.
+    read: Arc<Read>,
+    levels: Mutex<Vec<(usize, Arc<LevelContext>)>>,
+    making: Mutex<()>,
+}
+
+/// What the workers have read of the game, for every version of the
+/// workspace.
+#[derive(Default)]
+struct Read {
     lookup: OnceLock<Arc<Lookup>>,
     parents: OnceLock<Arc<HashMap<String, Vec<String>>>>,
     streams: Mutex<HashMap<usize, Arc<StreamFile>>>,
-    levels: Mutex<Vec<(usize, Arc<LevelContext>)>>,
-    making: Mutex<()>,
-    assets: Mutex<GameAssets>,
+    /// Materials and textures across the game, made on first use.
+    assets: Mutex<Option<GameAssets>>,
 }
 
 /// A stream's scope, for model previews: the meshes of a metamodel are
@@ -311,58 +321,35 @@ impl PreviewSource {
         index: Arc<ResourceIndex>,
         ws: Option<&Workspace>,
         cache: Option<DiskCache>,
+        before: Option<&Self>,
     ) -> Self {
         let mut data = HashMap::new();
-        if let Some(ws) = ws {
-            use doctor_toolkit::hash::sdbm;
-            let wanted = [
-                sdbm(b"metamodel"),
-                sdbm(b"mesh"),
-                sdbm(b"meshvolatile"),
-                sdbm(b"treemodel"),
-                sdbm(b"hkx"),
-                sdbm(b"tg4h"),
-                sdbm(b"tg4d"),
-            ];
-            for change in ws.changes().filter(|c| wanted.contains(&c.key.type_id)) {
-                if let Ok(Some(bytes)) = ws.data(&change.key) {
-                    data.insert(change.key.clone(), Arc::new(bytes));
-                }
-            }
-        }
-        let mut overrides = Overrides::default();
-        for (key, bytes) in &data {
-            if !super::catalog::Category::Model.accepts(key.type_id)
-                && key.type_id != doctor_toolkit::hash::sdbm(b"meshvolatile")
-                && key.type_id != doctor_toolkit::hash::sdbm(b"hkx")
+        for change in ws.iter().flat_map(|ws| ws.changes()) {
+            if [TYPE_TG4H, TYPE_TG4D].contains(&change.key.type_id)
+                && let Some(Ok(Some(bytes))) = ws.map(|ws| ws.data(&change.key))
             {
-                continue;
-            }
-            if let Some(stream) = game.find_stream(&key.stream) {
-                overrides
-                    .by_id
-                    .insert((key.type_id, key.ids[3]), (stream, bytes.clone()));
+                data.insert(change.key.clone(), Arc::new(bytes));
             }
         }
-        let assets = Mutex::new(GameAssets::new(game.clone(), &index));
+        let before =
+            before.filter(|b| Arc::ptr_eq(&b.game, &game) && Arc::ptr_eq(&b.index, &index));
+        let shown = before.map(|b| &b.overrides);
+        let overrides = Overrides::of(&game, ws, Side::Edited, &[], shown, |_| None);
         Self {
             game,
             index,
             ws: data,
             overrides,
             cache,
-            lookup: OnceLock::new(),
-            parents: OnceLock::new(),
-            streams: Mutex::default(),
+            read: before.map_or_else(Arc::default, |b| b.read.clone()),
             levels: Mutex::default(),
             making: Mutex::default(),
-            assets,
         }
     }
 
     /// A stream file, opened once.
     pub fn stream(&self, index: usize) -> Result<Arc<StreamFile>, String> {
-        let mut open = lock(&self.streams);
+        let mut open = lock(&self.read.streams);
         if let Some(s) = open.get(&index) {
             return Ok(s.clone());
         }
@@ -376,8 +363,9 @@ impl PreviewSource {
 
     /// Closes the stream files (before the game files are replaced).
     pub fn close(&self) {
-        lock(&self.streams).clear();
+        lock(&self.read.streams).clear();
         lock(&self.levels).clear();
+        *lock(&self.read.assets) = None;
     }
 
     /// The scope of a stream (made by one worker at a time).
@@ -387,10 +375,12 @@ impl PreviewSource {
             return l.clone();
         }
         let lookup = self
+            .read
             .lookup
             .get_or_init(|| Arc::new(Lookup::new(&self.index)))
             .clone();
         let parents = self
+            .read
             .parents
             .get_or_init(|| Arc::new(self.game.stream_parents().unwrap_or_default()));
         let scope = doctor_toolkit::level::Scope::new(&self.game, parents, &[stream]);
@@ -404,10 +394,13 @@ impl PreviewSource {
         context
     }
 
-    /// Materials and textures across the game, as the model viewer finds
-    /// them (the materials are read on first use).
-    pub fn assets(&self) -> MutexGuard<'_, GameAssets> {
-        lock(&self.assets)
+    /// Calls `f` with the materials and textures of a model of `stream`, as
+    /// the model viewer finds them: the workspace's, then the game's (the
+    /// materials are read on first use).
+    pub fn with_assets<T>(&self, stream: usize, f: impl FnOnce(&mut ShownAssets) -> T) -> T {
+        let mut assets = lock(&self.read.assets);
+        let game = assets.get_or_insert_with(|| GameAssets::new(self.game.clone(), &self.index));
+        f(&mut ShownAssets::new(&self.overrides, game, Some(stream)))
     }
 
     /// The workspace's data of a resource.
@@ -424,17 +417,39 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 struct Done {
     generation: u64,
     id: PreviewId,
-    result: Result<(Thumbnail, bool), String>,
+    result: Result<Made, String>,
+    /// The edits it was made with ([`Previews::edits`]).
+    edits: u64,
     elapsed: Duration,
 }
 
 #[derive(Default)]
 struct Queue {
-    waiting: HashMap<PreviewId, (PreviewJob, Instant)>,
+    waiting: HashMap<PreviewId, Asked>,
     running: HashSet<PreviewId>,
     source: Option<Arc<PreviewSource>>,
     generation: u64,
+    edits: u64,
     closed: bool,
+}
+
+/// A preview to make, when it was asked for last, and the look
+/// ([`thumb::look`]) of the image that is shown meanwhile.
+struct Asked {
+    job: PreviewJob,
+    at: Instant,
+    have: Option<u64>,
+}
+
+/// What a worker made of a request.
+enum Made {
+    New {
+        image: Thumbnail,
+        from_disk: bool,
+        look: u64,
+    },
+    /// The image that is there shows the model as it is now.
+    Same,
 }
 
 struct Shared {
@@ -456,6 +471,10 @@ struct Entry {
     state: State,
     bytes: usize,
     used: u64,
+    /// [`thumb::look`] of the image.
+    look: u64,
+    /// The edits the image was last checked against.
+    edits: u64,
 }
 
 /// The preview service of the editor (one for every Content Browser).
@@ -470,6 +489,8 @@ pub struct Previews {
     wanted: Vec<PreviewJob>,
     bytes: usize,
     frame: u64,
+    /// Counts the changes of what the workspace shows.
+    edits: u64,
     cache_root: Option<PathBuf>,
     pruned: bool,
     pub stats: Stats,
@@ -499,6 +520,7 @@ impl Previews {
             wanted: Vec::new(),
             bytes: 0,
             frame: 0,
+            edits: 0,
             // Tests keep the user's cache as it is.
             cache_root: if cfg!(test) {
                 None
@@ -549,7 +571,20 @@ impl Previews {
                 }
             });
         }
-        let source = Arc::new(PreviewSource::new(game, index, ws, cache));
+        let before = lock(&self.shared.queue).source.clone();
+        let source = Arc::new(PreviewSource::new(
+            game,
+            index,
+            ws,
+            cache,
+            before.as_deref(),
+        ));
+        let same = |b: &Arc<PreviewSource>| {
+            Arc::ptr_eq(&b.game, &source.game) && b.overrides.same(&source.overrides)
+        };
+        if !before.as_ref().is_some_and(same) {
+            self.edits += 1;
+        }
         let mut queue = lock(&self.shared.queue);
         if let Some(old) = &queue.source
             && !Arc::ptr_eq(&old.game, &source.game)
@@ -561,6 +596,7 @@ impl Previews {
             queue = lock(&self.shared.queue);
         }
         queue.source = Some(source);
+        queue.edits = self.edits;
     }
 
     /// Closes the files the workers have open, before the game files are
@@ -595,9 +631,14 @@ impl Previews {
             state: State::Pending,
             bytes: 0,
             used: frame,
+            look: 0,
+            edits: 0,
         });
         entry.used = frame;
-        if matches!(entry.state, State::Pending) {
+        // A model is made anew when a mesh, material or texture on it was
+        // edited; the old image stays until then.
+        let old = job.kind == Kind::Model && entry.edits != self.edits;
+        if old || matches!(entry.state, State::Pending) {
             self.wanted.push(job.clone());
         }
         match &self.entries[&job.id].state {
@@ -660,14 +701,17 @@ impl Previews {
         }
         if !wanted.is_empty() && queue.source.is_some() {
             for job in wanted {
-                let pending = self
-                    .entries
-                    .get(&job.id)
-                    .is_some_and(|e| matches!(e.state, State::Pending));
-                if !pending || queue.running.contains(&job.id) {
+                let Some(entry) = self.entries.get(&job.id) else {
+                    continue;
+                };
+                let pending = matches!(entry.state, State::Pending);
+                let old = job.kind == Kind::Model && entry.edits != self.edits;
+                if !(pending || old) || queue.running.contains(&job.id) {
                     continue;
                 }
-                queue.waiting.insert(job.id.clone(), (job, now));
+                let have = matches!(entry.state, State::Ready { .. }).then_some(entry.look);
+                let asked = Asked { job, at: now, have };
+                queue.waiting.insert(asked.job.id.clone(), asked);
             }
             self.shared.wake.notify_all();
         }
@@ -683,8 +727,14 @@ impl Previews {
         let Some(entry) = self.entries.get_mut(&d.id) else {
             return;
         };
+        entry.edits = d.edits;
         match d.result {
-            Ok((image, from_disk)) => {
+            Ok(Made::Same) => {}
+            Ok(Made::New {
+                image,
+                from_disk,
+                look,
+            }) => {
                 if from_disk {
                     self.stats.from_disk += 1;
                 } else {
@@ -702,6 +752,8 @@ impl Previews {
                 let texture =
                     self.ctx
                         .load_texture(format!("preview {}", d.id.key), color, options);
+                self.bytes -= entry.bytes;
+                entry.look = look;
                 entry.bytes = image.rgba.len() * 4 / 3;
                 self.bytes += entry.bytes;
                 entry.state = State::Ready {
@@ -711,6 +763,7 @@ impl Previews {
             }
             Err(error) => {
                 self.stats.failed += 1;
+                self.bytes -= std::mem::take(&mut entry.bytes);
                 entry.state = State::Failed(error);
             }
         }
@@ -761,7 +814,7 @@ impl Previews {
 
 fn worker(shared: &Shared, tx: &Sender<Done>, ctx: &egui::Context) {
     loop {
-        let (job, source, generation) = {
+        let (Asked { job, have, .. }, source, generation, edits) = {
             let mut queue = lock(&shared.queue);
             loop {
                 if queue.closed {
@@ -770,16 +823,16 @@ fn worker(shared: &Shared, tx: &Sender<Done>, ctx: &egui::Context) {
                 let now = Instant::now();
                 queue
                     .waiting
-                    .retain(|_, (_, at)| now.duration_since(*at) < STALE);
+                    .retain(|_, a| now.duration_since(a.at) < STALE);
                 let newest = queue
                     .waiting
                     .iter()
-                    .max_by_key(|(_, (_, at))| *at)
+                    .max_by_key(|(_, a)| a.at)
                     .map(|(id, _)| id.clone());
                 if let (Some(id), Some(source)) = (newest, queue.source.clone()) {
-                    let (job, _) = queue.waiting.remove(&id).expect("listed");
+                    let asked = queue.waiting.remove(&id).expect("listed");
                     queue.running.insert(id);
-                    break (job, source, queue.generation);
+                    break (asked, source, queue.generation, queue.edits);
                 }
                 queue = shared
                     .wake
@@ -790,11 +843,21 @@ fn worker(shared: &Shared, tx: &Sender<Done>, ctx: &egui::Context) {
         };
         let started = Instant::now();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            make(&source, &job, &shared.gpu)
+            let look = thumb::look(&source, &job);
+            if have == Some(look) {
+                return Ok(Made::Same);
+            }
+            let (image, from_disk) = make_as(&source, &job, &shared.gpu, look)?;
+            Ok(Made::New {
+                image,
+                from_disk,
+                look,
+            })
         }))
         .unwrap_or_else(|_| Err("the preview failed".to_owned()));
         let done = Done {
             generation,
+            edits,
             id: job.id,
             result,
             elapsed: started.elapsed(),
@@ -808,13 +871,23 @@ fn worker(shared: &Shared, tx: &Sender<Done>, ctx: &egui::Context) {
 
 /// The preview of a job: from the disk cache, or made and cached. The
 /// second value tells whether it came from the cache.
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn make(
     source: &PreviewSource,
     job: &PreviewJob,
     gpu: &Mutex<GpuSlot>,
 ) -> Result<(Thumbnail, bool), String> {
+    make_as(source, job, gpu, thumb::look(source, job))
+}
+
+fn make_as(
+    source: &PreviewSource,
+    job: &PreviewJob,
+    gpu: &Mutex<GpuSlot>,
+    look: u64,
+) -> Result<(Thumbnail, bool), String> {
     let started = std::time::Instant::now();
-    let data = thumb::data_hash(source, job)?;
+    let data = thumb::data_hash(source, job, look)?;
     let key = cache_key(&job.id, job.kind, data, RENDER_VERSION);
     if let Some(cache) = &source.cache
         && let Some(image) = cache.get(key)

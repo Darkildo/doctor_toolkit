@@ -69,6 +69,10 @@ pub struct ImportOptions {
     /// point the metamodel at it (needs a metamodel target with a
     /// `CollisionHavok4Part`; see [`crate::import::collision`]).
     pub collision: Option<CollisionKind>,
+    /// EA material of the new collision instead of that of the collision it
+    /// takes the place of (docs/analysis/queens.md §2: which of them carry a
+    /// car).
+    pub collision_material: Option<crate::resource::hkx::physics::EaMaterial>,
     /// Replace the target only in its own stream. By default a replaced
     /// mesh is replaced in every stream that has a copy of it (the same
     /// ids): the game takes a resource from whichever stream loaded it, so
@@ -220,6 +224,14 @@ impl ImportPlan {
             .filter_map(|k| k.parse::<ResourceKey>().ok())
             .map(|k| k.ids[3])
             .collect()
+    }
+
+    /// Id of the metamodel a new set gets.
+    pub fn new_metamodel(&self) -> Option<u32> {
+        self.additions
+            .iter()
+            .find(|a| a.header.type_id == TYPE_METAMODEL)
+            .map(|a| a.header.ids[3])
     }
 
     /// Sets float parameter `param` of the new material with name hash
@@ -1077,6 +1089,7 @@ pub fn plan(
             &mut additions,
             &mut updates,
             &mut summary,
+            false,
         )?;
         base_of.insert(resolved.0, resolved.3);
         materials[slot] = Some((resolved.0, resolved.1, resolved.2));
@@ -1356,6 +1369,17 @@ pub fn plan(
             }
         }
     }
+    // The collision an earlier import gave the model goes with its import.
+    let edits: Vec<(usize, Vec<ResourceEdit>)> = if edits.is_empty() {
+        copy_edits
+    } else {
+        std::iter::once((stream, edits)).chain(copy_edits).collect()
+    };
+    for key in new_collision::left_behind(game, workspace, &edits)? {
+        if updates.iter().all(|(k, _)| *k != key) {
+            updates.push((key, None));
+        }
+    }
     // The weight of the stream: what the world grid counts against the
     // budget of its partition (`docs/formats/wgi.md` §4).
     let weight: u64 = layout
@@ -1370,6 +1394,8 @@ pub fn plan(
         .sum::<u64>()
         + edits
             .iter()
+            .filter(|(s, _)| *s == stream)
+            .flat_map(|(_, list)| list)
             .map(|e| {
                 (e.data.len() as u64)
                     .saturating_sub(u64::from(layout.resources[e.index].header.data_size))
@@ -1429,11 +1455,7 @@ pub fn plan(
         summary,
         mesh: first,
         label,
-        edits: if edits.is_empty() {
-            copy_edits
-        } else {
-            std::iter::once((stream, edits)).chain(copy_edits).collect()
-        },
+        edits,
         additions: new_edits,
         updates,
         context,
@@ -1457,7 +1479,7 @@ fn new_collisions(
     target: &Target,
     model: &GltfModel,
     options: &ImportOptions,
-    mut metamodel: Vec<u8>,
+    metamodel: Vec<u8>,
     used: &mut UsedIds,
     seed: &str,
     summary: &mut ImportSummary,
@@ -1465,6 +1487,11 @@ fn new_collisions(
     if target.collisions.is_empty() {
         return Err(new_collision::no_collision_part());
     }
+    // The jobs name the collision of the game's metamodel: an import before
+    // this one has put its own there.
+    let of_the_game = game.open_stream(stream)?.resource_data(target.resource)?;
+    let before = metamodel;
+    let mut metamodel = new_collision::as_in_the_game(&before, &of_the_game)?;
     let mut shapes = Vec::new();
     for job in &target.collisions {
         let kind = match options.collision {
@@ -1486,11 +1513,20 @@ fn new_collisions(
             &metamodel,
             &mesh,
             kind,
-            new_collision::material_of(game, workspace, stream, &job.refs),
+            options
+                .collision_material
+                .unwrap_or_else(|| new_collision::material_of(game, workspace, stream, &job.refs)),
             used,
             &seed,
             &job.refs,
         )?;
+        if new.references == 0 {
+            return Err(Error::InvalidArgument(
+                "the metamodel in the workspace does not have the collision of the game's any \
+                 more, so new one has no place: revert the metamodel, or import without collision"
+                    .into(),
+            ));
+        }
         metamodel = new.metamodel;
         shapes.push(new.resource);
         match &mut summary.collision {
@@ -1498,6 +1534,7 @@ fn new_collisions(
             Some(_) => summary.more_collision.push(new.summary),
         }
     }
+    let metamodel = new_collision::keep_the_rest(&metamodel, &of_the_game, &before)?;
     Ok((metamodel, shapes))
 }
 
@@ -1975,7 +2012,7 @@ fn new_edit(stream: &str, resource: &NewResource, before: Option<ResourceKey>) -
 }
 
 /// Material hashes of a mesh with the number of records using each, most used first.
-fn material_counts(mesh: &MeshImage) -> Vec<u32> {
+pub(crate) fn material_counts(mesh: &MeshImage) -> Vec<u32> {
     let mut counts: Vec<(u32, usize)> = Vec::new();
     for r in &mesh.records {
         let h = r.u32_at(0x0C);
@@ -2155,7 +2192,8 @@ fn resolve_skeleton(
 /// colour texture and no normal map in the file gets a flat one: the base's
 /// was painted for another surface. A material that has a colour but neither
 /// a picture nor the name of a known material gets a texture of that colour.
-/// Pictures that cannot be read are left out with a warning.
+/// Pictures that cannot be read are left out with a warning. `fresh` never
+/// changes a material an earlier import added: another model needs its own.
 #[allow(clippy::too_many_arguments)]
 fn resolve_material(
     game: &GameInstance,
@@ -2170,6 +2208,7 @@ fn resolve_material(
     additions: &mut Vec<NewResource>,
     updates: &mut Vec<(ResourceKey, Option<Vec<u8>>)>,
     summary: &mut ImportSummary,
+    fresh: bool,
 ) -> Result<(u32, bool, String, u32)> {
     let mut known: Vec<(u32, Material)> = Vec::new();
     // Materials of the target an earlier import added to the workspace:
@@ -2223,7 +2262,7 @@ fn resolve_material(
     // A material of the workspace is the model's own: importing again
     // gives it the new textures under the same ids instead of leaving it
     // (and its textures) in the stream beside one more clone.
-    let own = own.remove(&base_hash);
+    let own = own.remove(&base_hash).filter(|_| !fresh);
     let same_kept = named.is_some() || own.is_some();
     // Images that differ from the base material's textures.
     let mut replace: Vec<(TextureRole, u32, Picture)> = Vec::new();
@@ -2523,6 +2562,94 @@ fn resolve_material(
         format!("{} (new, from {})", gm.name, base.name),
         base_hash,
     ))
+}
+
+/// A material [`Resolver::resolve`] found or made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Resolved {
+    /// Name hash the records of the mesh use.
+    pub hash: u32,
+    /// It is made of the pictures of the file.
+    pub new: bool,
+    /// The material of the game it is, or is cloned from.
+    pub base: u32,
+}
+
+/// The materials of a model file for meshes built outside [`plan`]
+/// ([`crate::car`]): the same choice of a game material by its name, else a
+/// clone of one with the pictures of the file.
+pub(crate) struct Resolver<'a> {
+    game: &'a GameInstance,
+    workspace: &'a Workspace,
+    assets: &'a mut GameAssets,
+    checker: ReferenceChecker<'a>,
+    stream: usize,
+    used: &'a mut UsedIds,
+    seed: String,
+    additions: Vec<NewResource>,
+    updates: Vec<(ResourceKey, Option<Vec<u8>>)>,
+    summary: ImportSummary,
+}
+
+impl<'a> Resolver<'a> {
+    /// For meshes made after those of stream `stream`.
+    pub fn new(
+        game: &'a GameInstance,
+        workspace: &'a Workspace,
+        assets: &'a mut GameAssets,
+        stream: usize,
+        used: &'a mut UsedIds,
+        seed: String,
+    ) -> Result<Self> {
+        Ok(Self {
+            game,
+            workspace,
+            assets,
+            checker: ReferenceChecker::new(game)?,
+            stream,
+            used,
+            seed,
+            additions: Vec::new(),
+            updates: Vec::new(),
+            summary: ImportSummary::default(),
+        })
+    }
+
+    /// The material for number `slot` of the file; `known` are the hashes
+    /// of the materials it may be, the one for a nameless material first.
+    pub fn resolve(
+        &mut self,
+        known: &[u32],
+        material: Option<&crate::import::gltf::GltfMaterial>,
+        slot: usize,
+    ) -> Result<Resolved> {
+        let (hash, new, _, base) = resolve_material(
+            self.game,
+            self.workspace,
+            self.assets,
+            &mut self.checker,
+            self.stream,
+            known,
+            material,
+            self.used,
+            &format!("{}:{slot}", self.seed),
+            &mut self.additions,
+            &mut self.updates,
+            &mut self.summary,
+            true,
+        )?;
+        Ok(Resolved { hash, new, base })
+    }
+
+    /// The name of a material of the game.
+    pub fn name_of(&mut self, hash: u32) -> Option<String> {
+        AssetSource::material(self.assets, hash).map(|m| m.name)
+    }
+
+    /// The new materials and textures, and what to know about them.
+    pub fn finish(self) -> (Vec<NewResource>, Vec<String>) {
+        (self.additions, self.summary.warnings)
+    }
 }
 
 /// Pixels for a new texture.

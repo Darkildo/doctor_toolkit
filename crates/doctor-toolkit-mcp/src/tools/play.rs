@@ -895,7 +895,10 @@ pub fn finish(kit: &Toolkit, mut session: GameSession) -> ToolResult<Value> {
         });
         steps.note(
             "staged files",
-            "removed the files staged for the live module; the game folder was not written",
+            &format!(
+                "removed the files staged for the live module; {}",
+                overlay::folder_line(&kit.game)
+            ),
             result,
         );
     }

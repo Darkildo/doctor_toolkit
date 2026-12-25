@@ -821,12 +821,9 @@ fn parts_edits_round_trip() {
     assert!(delta_text(&delta).ends_with(r#""variant":"hat","only":true}]}"#));
 
     // Anything else keeps the database whole.
-    let changes: [fn(&mut PartsDb); 4] = [
+    let changes: [fn(&mut PartsDb); 3] = [
         |db| db.parts[0].models[1] = Hash32(1),
         |db| db.slots.push("a_glasses".into()),
-        |db| {
-            db.clone_set(0, "db2").unwrap();
-        },
         |db| db.sets[0].choices[1].variants.reverse(),
     ];
     for (n, change) in changes.into_iter().enumerate() {
@@ -835,6 +832,34 @@ fn parts_edits_round_trip() {
             diff_resource(type_id, &base, &mine).unwrap().is_none(),
             "change {n}"
         );
+    }
+}
+
+#[test]
+fn sets_of_two_mods_are_together() {
+    let (type_id, base) = parts();
+    let dressed = |id: &str| {
+        edit_parts(&base, |db| {
+            let set = db.clone_set(0, &format!("db_{id}")).unwrap();
+            assert!(db.allow_variant(set, 1, 1, true).unwrap());
+        })
+    };
+    let [a, b] = ["one", "two"].map(dressed);
+    let delta = exact_delta(type_id, &base, &b);
+    let text = delta_text(&delta);
+    assert!(
+        text.starts_with(r#"{"format":2,"kind":"partsdb","ops":[{"op":"add_set","name":"db_two""#)
+    );
+    // The first program with deltas reads version 1: it must not take this.
+    let old = text.replacen(r#""format":2"#, r#""format":1"#, 1);
+    assert!(Delta::parse(old.as_bytes()).is_err());
+
+    let applied = apply_resource(type_id, &delta.to_bytes(), &a).unwrap();
+    assert!(applied.skipped.is_empty() && applied.conflicts.is_empty());
+    let db = PartsDb::parse(&applied.data).unwrap();
+    for name in ["db_one", "db_two"] {
+        let set = &db.sets[db.set_index(name).unwrap()];
+        assert_eq!(set.choices[1].variants, [1]);
     }
 }
 
@@ -1124,6 +1149,63 @@ fn spawn_flags_are_a_set_operation() {
             delta.ops
         );
     }
+}
+
+/// Two mods put a new car each into the same free cells of a list of traffic:
+/// both cars are in it, whatever the order, and a full list is shared.
+#[test]
+fn cars_of_two_mods_share_the_lists_of_traffic() {
+    let (type_id, base) = yard();
+    let class = crate::hash::sdbm(b"whiteboxcarlist");
+    let game_car = Guid::from_resource_id(7);
+    let base = edit(&base, |group| {
+        let at = group.push_object(class, guid(8), &[(class, 6)]).unwrap();
+        group
+            .set_class_attr(at, class, 1, Some(Value::Guid(game_car)))
+            .unwrap();
+    });
+    let list = |group: &SimGroup| {
+        group
+            .objects
+            .iter()
+            .position(|o| o.guid == guid(8))
+            .unwrap()
+    };
+    let mine = |car: u32, cells: &[u16]| {
+        let changed = edit(&base, |group| {
+            let at = list(group);
+            for &i in cells {
+                let car = Value::Guid(Guid::from_resource_id(car));
+                group.set_class_attr(at, class, i, Some(car)).unwrap();
+            }
+        });
+        exact_delta(type_id, &base, &changed).to_bytes()
+    };
+    let cars = |deltas: [&[u8]; 2]| {
+        let first = apply_resource(type_id, deltas[0], &base).unwrap();
+        let both = apply_resource(type_id, deltas[1], &first.data).unwrap();
+        assert!(both.skipped.is_empty());
+        let group = SimGroup::parse(&both.data).unwrap();
+        let packet = &group.packets[*group.objects[list(&group)].packets.last().unwrap()];
+        let count = |id: u32| {
+            let car = Value::Guid(Guid::from_resource_id(id));
+            packet.attrs.iter().filter(|a| a.value == car).count()
+        };
+        assert_eq!(count(7), 1, "the car of the game stays");
+        (count(100), count(200), both.conflicts.len())
+    };
+    // Cells to spare.
+    let (one, two) = (mine(100, &[0, 2]), mine(200, &[0, 2]));
+    assert_eq!(cars([&one, &two]), (2, 2, 0));
+    assert_eq!(cars([&two, &one]), (2, 2, 0));
+    // No free cell: the second car takes one of the first.
+    let (one, two) = (mine(100, &[0, 2, 3, 4, 5]), mine(200, &[0]));
+    let (first, second, told) = cars([&one, &two]);
+    assert_eq!((first, second, told), (4, 1, 1));
+    // Every cell wanted by both.
+    let two = mine(200, &[0, 2, 3, 4, 5]);
+    let (first, second, _) = cars([&one, &two]);
+    assert_eq!((first, second), (2, 3));
 }
 
 // ------------------------------------------------------------- variables

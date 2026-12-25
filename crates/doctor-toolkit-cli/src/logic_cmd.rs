@@ -133,6 +133,10 @@ pub struct SimGroupSet {
     /// Show another metamodel: its resource id (hexadecimal)
     #[arg(long, value_name = "ID")]
     pub model: Option<String>,
+    /// Give the same values to another object of the class (repeatable): its
+    /// index in the SimGroup, or STREAM#RESOURCE:OBJECT. Its place stays
+    #[arg(long, value_name = "OBJECT")]
+    pub also: Vec<String>,
     /// Make the change even if the object's class cannot show its model (the
     /// game may crash, see docs/levels.md)
     #[arg(long)]
@@ -250,6 +254,9 @@ pub fn simgroup_set(args: &SimGroupSet) -> Result<()> {
         out!("no change");
         return Ok(());
     }
+    if !args.also.is_empty() {
+        return set_also(&game, &mut ws, args, stream, &group);
+    }
     if !args.force {
         let (index, _) = game.build_index(|_| {});
         let problems = doctor_toolkit::level::compat::check_edit(
@@ -272,6 +279,62 @@ pub fn simgroup_set(args: &SimGroupSet) -> Result<()> {
     );
     ws.set_resource(&game, stream, args.resource, group.encode(), &label)?;
     workspace_cmd::finish_edit(&game, &mut ws, &args.mode, vec![args.stream.clone()])
+}
+
+/// `--also`: the change of one object given to others of its class.
+fn set_also(
+    game: &GameInstance,
+    ws: &mut doctor_toolkit::workspace::Workspace,
+    args: &SimGroupSet,
+    stream: usize,
+    after: &SimGroup,
+) -> Result<()> {
+    use doctor_toolkit::level::edit::{GroupAt, group_stream};
+    let own = GroupAt::Game(doctor_toolkit::level::Location {
+        stream,
+        resource: args.resource,
+    });
+    let mut others = Vec::new();
+    for text in &args.also {
+        let number = |t: &str| {
+            t.parse::<usize>()
+                .with_context(|| format!("`{text}`: OBJECT or STREAM#RESOURCE:OBJECT expected"))
+        };
+        others.push(match text.rsplit_once(':') {
+            Some((group, object)) => (
+                doctor_toolkit::zone_ops::parse_group(game, group)?,
+                number(object)?,
+            ),
+            None => (own.clone(), number(text)?),
+        });
+    }
+    let (index, _) = game.build_index(|_| {});
+    let label = format!(
+        "Edit object {} of {}#{} and {} more",
+        args.object,
+        args.stream,
+        args.resource,
+        others.len()
+    );
+    let changed = doctor_toolkit::level::many::set_attrs_of_many(
+        game,
+        &index,
+        ws,
+        &(own, args.object),
+        after,
+        &others,
+        &label,
+        !args.force,
+    )?;
+    out!("the same for {changed} more object(s)");
+    let mut streams = vec![args.stream.clone()];
+    for (at, _) in &others {
+        let name = group_stream(game, ws, at)?;
+        if !streams.contains(&name) {
+            streams.push(name);
+        }
+    }
+    workspace_cmd::finish_edit(game, ws, &args.mode, streams)
 }
 
 /// Arguments of `apx-import`.

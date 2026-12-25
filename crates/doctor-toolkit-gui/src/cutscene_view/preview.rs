@@ -16,7 +16,13 @@ use doctor_toolkit::cutscene::world::{TimeOfDay, matrix_to_world, time_at, to_wo
 use doctor_toolkit::cutscene::{Cutscene, Source, actor_state, camera_state};
 use doctor_toolkit::export::gltf::AssetSource;
 use doctor_toolkit::game::{GameAssets, GameInstance, ResourceIndex};
+use doctor_toolkit::level::{Overrides, ShownAssets};
+use doctor_toolkit::resource::anim::TYPE_BNK;
+use doctor_toolkit::resource::logic::TYPE_PARTSDB;
+use doctor_toolkit::resource::material::TYPE_MATERIAL;
+use doctor_toolkit::resource::mesh::{TYPE_MESH, TYPE_MESH_VOLATILE};
 use doctor_toolkit::resource::rcb::{Mat4, Skeleton, multiply};
+use doctor_toolkit::resource::texture::{TYPE_TG4D, TYPE_TG4H};
 use doctor_toolkit::resource::trinity::Command;
 use doctor_toolkit_mods::i18n::tr;
 use egui::{Color32, Pos2, Rect, Sense, Vec2};
@@ -84,6 +90,8 @@ pub struct Loaded {
     /// of another view of the same cut-scene (the level view and the
     /// preview pose the same actors at other times).
     pub salt: u64,
+    /// Counts the changes of what the workspace shows.
+    edits: u64,
     /// Keeps the meshes of the actors on the GPU whatever other views load.
     claim: Option<MeshClaim>,
 }
@@ -112,9 +120,38 @@ impl Loaded {
         out
     }
 
-    /// Actors made so far (for redraws).
-    pub fn actor_count(&self) -> usize {
-        self.actors.len()
+    /// Actors made so far and the edits they are made with (for redraws).
+    pub fn revision(&self) -> (usize, u64) {
+        (self.actors.len(), self.edits)
+    }
+
+    /// The edits the characters are drawn with.
+    pub fn shown(&self) -> &Overrides {
+        self.cast.shown()
+    }
+
+    /// Draws the characters with these edits: what is loaded goes when one
+    /// of their resources is shown otherwise.
+    pub fn set_shown(&mut self, shown: &Overrides) {
+        let before = self.cast.shown();
+        let same = before.same_streams(shown)
+            && [
+                TYPE_MESH,
+                TYPE_MESH_VOLATILE,
+                TYPE_MATERIAL,
+                TYPE_TG4H,
+                TYPE_TG4D,
+                TYPE_PARTSDB,
+                TYPE_BNK,
+            ]
+            .iter()
+            .all(|t| before.differing(shown, *t).is_empty());
+        if !same {
+            self.edits += 1;
+            self.actors.clear();
+            self.clips.clear();
+            self.cast.set_shown(shown.clone());
+        }
     }
 
     /// Characters of an opened game: the rigs and parts databases of its
@@ -130,6 +167,7 @@ impl Loaded {
             actors: HashMap::new(),
             clips: HashMap::new(),
             salt: 0,
+            edits: 0,
             claim: None,
         }
     }
@@ -148,6 +186,8 @@ pub struct Preview {
     pub shot_camera: bool,
     framed: bool,
     pub shared: Shared,
+    /// What the workspace shows instead of the game's data.
+    pub shown: Overrides,
     /// Draw characters (`false`: markers only).
     pub characters: bool,
     /// The level around the cut-scene.
@@ -253,6 +293,7 @@ impl Preview {
             shot_camera: true,
             framed: false,
             shared: Shared::default(),
+            shown: Overrides::default(),
             characters: true,
             world: SharedWorld::default(),
             hour: None,
@@ -287,7 +328,16 @@ impl Preview {
         let _profile = crate::profile::scope("cut-scene: open the game and its rigs");
         let result = open_game(&self.root).map(|(game, index)| Loaded::new(game, &index));
         *self.shared.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
+        self.follow_edits();
         self.generation += 1;
+    }
+
+    /// The characters loaded are shown with the edits of the workspace.
+    pub fn follow_edits(&mut self) {
+        let mut shared = self.shared.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(Ok(loaded)) = &mut *shared {
+            loaded.set_shown(&self.shown);
+        }
     }
 
     /// Problems found while loading the actors and clips of a shot.
@@ -639,11 +689,11 @@ pub(crate) fn ensure_shot(
                     let mut swaps: Vec<(u32, u32)> =
                         options.swaps.iter().map(|(a, b)| (*a, *b)).collect();
                     swaps.sort_unstable();
-                    let bind_key = key_of(("bind", part.location, swaps));
+                    let bind_key = key_of(("bind", part.location, swaps, loaded.edits));
                     // The actor's own rig: its proportions are the ones the
                     // clip moves the bones to.
                     let skeleton = loaded.assets.rig_skeleton(actor.rig, &part.model.bones);
-                    let posed = key_of(("posed", loaded.salt, shot.resource, a, p));
+                    let posed = key_of(("posed", loaded.salt, loaded.edits, shot.resource, a, p));
                     let mut renderer = gpu.lock();
                     loaded
                         .claim
@@ -652,7 +702,7 @@ pub(crate) fn ensure_shot(
                     match load_with(
                         &part.model,
                         bind_key,
-                        &mut loaded.assets,
+                        &mut ShownAssets::new(loaded.cast.shown(), &mut loaded.assets, shot.stream),
                         &mut renderer,
                         &options,
                     ) {

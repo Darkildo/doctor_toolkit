@@ -1202,3 +1202,9 @@ hash = "108dea4e"
 attrs = [
   { i = 1, type = "ref:WorldGraphMetrics", conf = "data", seen = "28/28" },
 ]
+
+[packet.ZoneRenderLOD]
+hash = "f5d7aeff"
+attrs = [
+  { i = 1, type = "enum:venue", conf = "data", seen = "514/533", source = "the number is that of the stream (venue_NNN) at all 168 objects in streams of one venue; the copies of a venue show it in the game (docs/analysis/game-bench.md §56, §80)" },
+]

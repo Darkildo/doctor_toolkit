@@ -22,7 +22,10 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
-use doctor_toolkit::level::{Catalog, Level, LevelGroup, LevelSource, RowMatrix, Scope};
+use doctor_toolkit::level::{
+    Catalog, Level, LevelGroup, LevelSource, RowMatrix, Scope, TYPE_METAMODEL,
+};
+use doctor_toolkit::resource::hkx::TYPE_HKX;
 use doctor_toolkit::resource::simgroup::{Guid, SimGroup};
 use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::RichText;
@@ -43,8 +46,8 @@ pub struct Built {
     ground_streams: Vec<usize>,
     pub stats: Stats,
     pub elapsed: Duration,
-    /// The level source it was built for (its address).
-    key: usize,
+    /// The state of the level it was built for ([`Walk::state`]).
+    key: u64,
     area: Option<Area>,
 }
 
@@ -130,6 +133,9 @@ pub struct Walk {
     pub revision: u64,
     /// The level changed since the world was built.
     stale: bool,
+    /// Changes with what the collision is built from; an edit of a texture
+    /// does not change it.
+    state: u64,
     /// Why the last build failed: it is not tried again by itself until the
     /// level changes.
     failed: Option<String>,
@@ -159,6 +165,7 @@ impl Default for Walk {
             status: String::new(),
             revision: 0,
             stale: false,
+            state: 0,
             failed: None,
             ctx: None,
         }
@@ -190,7 +197,7 @@ pub fn own_objects(level: &Level) -> Vec<OwnObject> {
     }
     let mut out = Vec::new();
     for (g, group) in level.groups.iter().enumerate() {
-        if !level.source.overrides.groups.contains_key(&group.location) {
+        if !level.source.overrides.is_group_changed(group.location) {
             continue;
         }
         let original = level
@@ -236,6 +243,7 @@ impl Walk {
     /// one is used until then).
     pub fn level_changed(&mut self) {
         self.stale = true;
+        self.state += 1;
         self.failed = None;
     }
 
@@ -244,6 +252,7 @@ impl Walk {
         let keep = (self.noclip, self.ground, self.radius, self.body);
         *self = Self {
             cache: self.cache.clone(),
+            state: self.state + 1,
             ..Self::default()
         };
         (self.noclip, self.ground, self.radius, self.body) = keep;
@@ -254,20 +263,16 @@ impl Walk {
         self.cache.clear();
     }
 
-    /// Whether the collision of `level` is built and current.
-    pub fn ready_for(&self, level: &Level) -> bool {
-        !self.stale
-            && self
-                .built
-                .as_ref()
-                .is_some_and(|b| b.key == Arc::as_ptr(&level.source) as usize)
+    /// Whether the collision of the level is built and current.
+    pub fn is_ready(&self) -> bool {
+        !self.stale && self.built.as_ref().is_some_and(|b| b.key == self.state)
     }
 
     /// Builds the collision of `level` around `centre` when it is not
     /// built (stage 54: End puts objects on the ground). Progress comes
     /// with [`Self::poll_build`].
     pub fn prepare(&mut self, level: &Level, catalog: &Catalog, parents: &Parents, centre: V3) {
-        if !self.ready_for(level) && self.job.is_none() && self.failed.is_none() {
+        if !self.is_ready() && self.job.is_none() && self.failed.is_none() {
             self.start_build(level, catalog, parents, centre);
         }
     }
@@ -301,7 +306,7 @@ impl Walk {
     fn start_build(&mut self, level: &Level, catalog: &Catalog, parents: &Parents, centre: V3) {
         let (tx, rx) = channel();
         let source = level.source.clone();
-        let key = Arc::as_ptr(&source) as usize;
+        let key = self.state;
         let placements = level.collision_placements();
         let ground_streams = if self.ground {
             build::ground_zones(
@@ -316,7 +321,14 @@ impl Walk {
             .built
             .as_ref()
             .filter(|b| b.ground_streams == ground_streams)
-            .and_then(|b| b.ground.clone());
+            .and_then(|b| b.ground.clone())
+            .filter(|g| {
+                let (old, new) = (&g.source.overrides, &source.overrides);
+                old.same_streams(new)
+                    && [TYPE_HKX, TYPE_METAMODEL]
+                        .iter()
+                        .all(|&t| old.differing(new, t).is_empty())
+            });
         let area = (self.radius > 0.0).then_some(Area {
             centre,
             radius: self.radius,
@@ -468,10 +480,7 @@ impl Walk {
         centre: V3,
     ) -> Option<&World> {
         self.poll();
-        let fresh = self
-            .built
-            .as_ref()
-            .is_some_and(|b| b.key == Arc::as_ptr(&level.source) as usize);
+        let fresh = self.built.as_ref().is_some_and(|b| b.key == self.state);
         if (!fresh || self.stale) && self.job.is_none() && self.failed.is_none() {
             self.start_build(level, catalog, parents, centre);
         }
@@ -488,10 +497,7 @@ impl Walk {
     pub fn enter(&mut self, at: V3, level: &Level, catalog: &Catalog, parents: &Parents) {
         self.active = true;
         self.enter_at = Some(at);
-        let fresh = self
-            .built
-            .as_ref()
-            .is_some_and(|b| b.key == Arc::as_ptr(&level.source) as usize);
+        let fresh = self.built.as_ref().is_some_and(|b| b.key == self.state);
         if (!fresh || self.stale) && self.job.is_none() {
             self.start_build(level, catalog, parents, at);
         }
@@ -563,10 +569,7 @@ impl Walk {
         if !self.active {
             return false;
         }
-        let built_for_level = self
-            .built
-            .as_ref()
-            .is_some_and(|b| b.key == Arc::as_ptr(&level.source) as usize);
+        let built_for_level = self.built.as_ref().is_some_and(|b| b.key == self.state);
         let far = self.built.as_ref().and_then(|b| b.area).is_some_and(|a| {
             let d = [
                 self.player.feet[0] - a.centre[0],

@@ -4,6 +4,9 @@
 use std::any::Any;
 
 use doctor_toolkit::resource::lua::{self, Chunk, Comparison, CompileError, TYPE_LUA, opcodes};
+use doctor_toolkit::script::check::{self, Globals, Unknown, Use};
+use doctor_toolkit::script::source::{self, Origin};
+use doctor_toolkit::workspace::{ResourceKey, Workspace};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, RichText, TextStyle};
@@ -22,10 +25,18 @@ struct Script {
     /// The resource as it is recorded.
     data: Vec<u8>,
     chunk: Chunk,
-    /// The source as decompiled from the current data.
-    decompiled: String,
-    /// How the decompiled source compiles compared with the data.
-    round_trip: Comparison,
+    /// The text of the script as it is recorded: the author's when the
+    /// workspace keeps it, else the decompiled one.
+    recorded: String,
+    /// Where that text comes from.
+    origin: Origin,
+    /// A text that is kept, but of other bytecode.
+    of_other: Option<String>,
+    /// Names scripts define, and what the script used of unknown ones.
+    globals: Globals,
+    had_unknown: Vec<Unknown>,
+    /// What `source` uses and the game does not have.
+    unknown: Vec<Unknown>,
     /// The data differs from the game's original (an edit in the workspace).
     edited: bool,
     source: String,
@@ -59,7 +70,13 @@ fn load(source: &mut ViewSource<'_>) -> Option<Box<dyn ResourceViewer>> {
     let original = source
         .edited(source.index)
         .and_then(|_| source.original(source.index));
-    let mut view = ScriptView::from_data(data, original);
+    let kept = source.workspace.zip(source.key(source.index));
+    let stream = source.game.streams()[source.stream_index].stream_name();
+    // The check of names is a help: without the scripts of the game it knows
+    // the functions of the engine alone.
+    let globals =
+        Globals::of_game(source.game, source.workspace, Some(&stream)).unwrap_or_default();
+    let mut view = ScriptView::from_data(data, original, kept, globals);
     // Self-test: `DOCTOR_TOOLKIT_GUI_LUA=<file.lua>` puts that text in the editor.
     if let Some(path) = std::env::var_os("DOCTOR_TOOLKIT_GUI_LUA")
         && let Ok(script) = &mut view.state
@@ -86,17 +103,17 @@ impl ResourceViewer for ScriptView {
     }
 
     fn has_unsaved_edits(&self) -> bool {
-        self.state.as_ref().is_ok_and(|s| s.source != s.decompiled)
+        self.state.as_ref().is_ok_and(|s| s.source != s.recorded)
     }
 
     fn draft(&self) -> Option<Box<dyn Any>> {
         let script = self.state.as_ref().ok()?;
-        if script.source == script.decompiled {
+        if script.source == script.recorded {
             return None;
         }
         let current = script.checked == script.source;
         Some(Box::new(Draft {
-            base: script.decompiled.clone(),
+            base: script.recorded.clone(),
             mine: script.source.clone(),
             compiled: script.check.as_ref().ok().filter(|_| current).cloned(),
             loaded: script.loaded,
@@ -109,10 +126,15 @@ impl ResourceViewer for ScriptView {
             return carried;
         };
         match &mut self.state {
-            // Saved: what is recorded was compiled from this source.
-            Ok(script) if draft.compiled.as_ref() == Some(&script.data) => {}
+            // Saved: this is the text that is recorded.
+            Ok(script) if draft.mine == script.recorded => {}
+            // Or its bytecode is, by a program that keeps no texts.
+            Ok(script)
+                if script.origin != Origin::Kept
+                    && draft.base != script.recorded
+                    && draft.compiled.as_ref() == Some(&script.data) => {}
             Ok(script) => {
-                let (source, conflict) = merge(&draft.base, &draft.mine, &script.decompiled);
+                let (source, conflict) = merge(&draft.base, &draft.mine, &script.recorded);
                 if conflict {
                     carried.conflicts.push(script.chunk.source());
                 }
@@ -156,23 +178,38 @@ impl ResourceViewer for ScriptView {
 }
 
 impl ScriptView {
-    /// A view of `data`; `original` is the game's version when `data` is an edit.
-    fn from_data(data: Result<Vec<u8>, String>, original: Option<Vec<u8>>) -> Self {
+    /// A view of `data`; `original` is the game's version when `data` is an
+    /// edit, `kept` where a text of the script may be.
+    fn from_data(
+        data: Result<Vec<u8>, String>,
+        original: Option<Vec<u8>>,
+        kept: Option<(&Workspace, ResourceKey)>,
+        globals: Globals,
+    ) -> Self {
         let state = data.and_then(|data| {
             let chunk = Chunk::parse(&data).map_err(|e| e.to_string())?;
-            let rt = lua::round_trip(&chunk);
-            let source = rt.text();
-            let check = rt
-                .recompiled
-                .as_ref()
-                .map(Chunk::to_bytes)
-                .map_err(Clone::clone);
+            let text = match &kept {
+                Some((ws, key)) => source::text(Some(ws), key, &data),
+                None => source::decompiled(&data),
+            }
+            .map_err(|e| e.to_string())?;
+            let first = original.as_deref().and_then(|o| Chunk::parse(o).ok());
+            let had_unknown = check::unknown(first.as_ref().unwrap_or(&chunk), &globals);
+            let unknown = check::new_ones(check::unknown(&chunk, &globals), &had_unknown);
+            let source = text.text;
+            let name = chunk.main.source.clone().unwrap_or_default();
+            let check =
+                lua::compile(source.as_bytes(), &name, chunk.number_size).map(|c| c.to_bytes());
             Ok(Script {
                 edited: original.is_some_and(|o| o != data),
                 data,
                 chunk,
-                decompiled: source.clone(),
-                round_trip: rt.comparison,
+                recorded: source.clone(),
+                origin: text.origin,
+                of_other: text.of_other,
+                globals,
+                had_unknown,
+                unknown,
                 checked: source.clone(),
                 source,
                 loaded: false,
@@ -224,20 +261,38 @@ impl ScriptView {
             );
         });
         ui.horizontal_wrapped(|ui| {
-            let (text, colour) = match &script.round_trip {
-                Comparison::Identical => (tr("lua.identical"), Color32::GREEN),
-                Comparison::SameCode => (tr("lua.same_code"), Color32::LIGHT_GREEN),
-                Comparison::Different(_) => (tr("lua.different"), Color32::YELLOW),
+            let (text, colour) = match &script.origin {
+                Origin::Kept => (tr("lua.kept"), Color32::GREEN),
+                Origin::Decompiled(Comparison::Identical) => (tr("lua.identical"), Color32::GREEN),
+                Origin::Decompiled(Comparison::SameCode) => {
+                    (tr("lua.same_code"), Color32::LIGHT_GREEN)
+                }
+                Origin::Decompiled(Comparison::Different(_)) => {
+                    (tr("lua.different"), Color32::YELLOW)
+                }
             };
             ui.colored_label(colour, text);
-            if let Comparison::Different(why) = &script.round_trip {
+            if let Origin::Decompiled(Comparison::Different(why)) = &script.origin {
                 ui.label(RichText::new(why).weak());
             }
             if script.edited {
                 ui.colored_label(crate::changes_view::PENDING, tr("lua.edited"));
             }
         });
-        let unsaved = script.source != script.decompiled;
+        if let Some(kept) = &script.of_other {
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(Color32::YELLOW, tr("lua.of_other"));
+                if ui
+                    .button(tr("lua.take_kept"))
+                    .on_hover_text(tr("lua.take_kept_hint"))
+                    .clicked()
+                {
+                    script.source = kept.clone();
+                    script.loaded = true;
+                }
+            });
+        }
+        let unsaved = script.source != script.recorded;
         ui.horizontal(|ui| {
             let can_save = unsaved && script.check.is_ok() && script.can_replace();
             if ui
@@ -257,7 +312,7 @@ impl ScriptView {
                 .on_hover_text(tr("lua.revert_hint"))
                 .clicked()
             {
-                script.source = script.decompiled.clone();
+                script.source = script.recorded.clone();
                 script.loaded = false;
             }
             if ui.button(tr("lua.export")).clicked() {
@@ -312,6 +367,9 @@ impl ScriptView {
                 Some(e.line)
             }
         };
+        for name in script.unknown.iter().take(MAX_UNKNOWN) {
+            unknown_label(ui, name);
+        }
         ui.separator();
         if script.show_listing {
             let listing = script
@@ -334,11 +392,12 @@ impl ScriptView {
 }
 
 impl Script {
-    /// Records the compiled source; `None` while it does not compile.
+    /// Records the source; `None` while it does not compile.
     fn save(&self) -> Option<ViewAction> {
         let name = lua::file_name(&self.chunk.source()).to_owned();
-        Some(ViewAction::SaveData {
-            data: self.check.as_ref().ok()?.clone(),
+        self.check.as_ref().ok()?;
+        Some(ViewAction::SaveScript {
+            text: self.source.clone(),
             label: trf("lua.edit_label", &[("name", &name)]),
         })
     }
@@ -346,7 +405,7 @@ impl Script {
     /// The text in the editor may replace the script: it is the whole script,
     /// decompiled exactly, or a file of the user's.
     fn can_replace(&self) -> bool {
-        self.loaded || !matches!(self.round_trip, Comparison::Different(_))
+        self.loaded || !matches!(self.origin, Origin::Decompiled(Comparison::Different(_)))
     }
 
     fn refresh_check(&mut self) {
@@ -354,14 +413,37 @@ impl Script {
             return;
         }
         let name = self.chunk.main.source.clone().unwrap_or_default();
-        self.check = lua::compile(self.source.as_bytes(), &name, self.chunk.number_size)
-            .map(|c| c.to_bytes());
+        self.check =
+            lua::compile(self.source.as_bytes(), &name, self.chunk.number_size).map(|chunk| {
+                let found = check::unknown(&chunk, &self.globals);
+                self.unknown = check::new_ones(found, &self.had_unknown);
+                chunk.to_bytes()
+            });
         self.checked = self.source.clone();
     }
 }
 
+/// The most unknown names shown above a text.
+const MAX_UNKNOWN: usize = 6;
+
+/// A name the game does not have, with its line.
+pub(crate) fn unknown_label(ui: &mut egui::Ui, unknown: &Unknown) {
+    let key = match unknown.how {
+        Use::Call => "lua.unknown_call",
+        Use::Index => "lua.unknown_index",
+        Use::Read => "lua.unknown_read",
+    };
+    let text = trf(key, &[("line", &unknown.line), ("name", &unknown.name)]);
+    ui.colored_label(Color32::YELLOW, text);
+}
+
 /// A code editor with line numbers; `error_line` is highlighted.
-fn editor(ui: &mut egui::Ui, source: &mut String, error_line: Option<u32>, scroll_to: Option<u32>) {
+pub(crate) fn editor(
+    ui: &mut egui::Ui,
+    source: &mut String,
+    error_line: Option<u32>,
+    scroll_to: Option<u32>,
+) {
     let font = TextStyle::Monospace.resolve(ui.style());
     let lines = source.lines().count().max(1) + usize::from(source.ends_with('\n'));
     let dark = ui.visuals().dark_mode;
@@ -544,7 +626,8 @@ mod tests {
     #[test]
     fn a_draft_is_kept_and_a_changed_script_is_a_conflict() {
         let compiled = |text: &str| lua::compile_for_game(text.as_bytes(), b"@t.lua").unwrap();
-        let view = |text: &str| ScriptView::from_data(Ok(compiled(text)), None);
+        let view =
+            |text: &str| ScriptView::from_data(Ok(compiled(text)), None, None, Globals::default());
         let mut edited = view("x = 1");
         assert!(edited.draft().is_none());
         edited.state.as_mut().unwrap().source = "x = 2".into();
@@ -563,9 +646,9 @@ mod tests {
     fn an_inexact_script_is_saved_only_from_a_file() {
         let data = lua::compile_for_game(b"x = 1", b"@t.lua").unwrap();
         let inexact = |source: &str| {
-            let mut view = ScriptView::from_data(Ok(data.clone()), None);
+            let mut view = ScriptView::from_data(Ok(data.clone()), None, None, Globals::default());
             let script = view.state.as_mut().unwrap();
-            script.round_trip = Comparison::Different("a test".into());
+            script.origin = Origin::Decompiled(Comparison::Different("a test".into()));
             script.source = source.into();
             view
         };
@@ -574,7 +657,7 @@ mod tests {
         typed.state.as_mut().unwrap().loaded = true;
         assert_eq!(typed.save_draft().unwrap().len(), 1);
         let mut again = inexact("x = 1");
-        again.state.as_mut().unwrap().source = again.state.as_ref().unwrap().decompiled.clone();
+        again.state.as_mut().unwrap().source = again.state.as_ref().unwrap().recorded.clone();
         assert!(again.restore_draft(typed.draft().unwrap()).is_whole());
         assert_eq!(again.save_draft().unwrap().len(), 1);
     }

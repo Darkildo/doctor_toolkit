@@ -204,3 +204,30 @@ fn the_bridge_lends_only_the_workspace_of_the_window() {
     let _ = asked.join();
     let _ = std::fs::remove_file(&socket);
 }
+
+/// Another program (the CLI, a script) writes the workspace while the editor
+/// has none, or does not hold it: its edits are shown without a restart.
+#[test]
+fn edits_of_another_program_come_in_by_themselves() {
+    let at = folders("follow");
+    let (ctx, mut app) = open(&at.game, Some(&at.workspace));
+    app.follow_workspace(&ctx);
+    assert!(app.workspace.is_none());
+
+    let game = GameInstance::open(&at.game).unwrap();
+    let level = game.find_stream(mini::LEVEL).unwrap();
+    let edit = |byte: u8| {
+        // The workspace is written and let go, as by a command.
+        let mut ws = Workspace::for_game(&game, Some(&at.workspace)).unwrap();
+        ws.set_resource(&game, level, mini::TEX_DATA, vec![byte; 8], "outside")
+            .unwrap();
+    };
+    let shown = |app: &BrowserApp| {
+        let ws = app.workspace.as_ref()?;
+        ws.current_data(&game, level, mini::TEX_DATA).ok()
+    };
+    edit(1);
+    app.ws_looked = None;
+    app.follow_workspace(&ctx);
+    assert_eq!(shown(&app), Some(vec![1; 8]));
+}

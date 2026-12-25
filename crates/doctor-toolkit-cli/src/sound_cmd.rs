@@ -1,27 +1,24 @@
 //! Sound import commands: `sound-encode`, `sound-import`, `viv-list`.
 
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use clap::Args;
 
 use doctor_toolkit::container::big::{BigArchive, find_archives, normalize_name};
 use doctor_toolkit::game::GameInstance;
-use doctor_toolkit::resource::audio::{Sample, parse_sbk};
-use doctor_toolkit::resource::audio_encode::{
-    LoopChoice, SampleSpec, build_inline, build_snu, channel_note, encode_like_with, fit_pcm,
-    quality, replace_sbk_sound,
-};
-use doctor_toolkit::resource::video::import::read_audio_file;
-use doctor_toolkit::resource::video::input::Pcm;
-use doctor_toolkit::workspace::{FileKey, ResourceKey};
+use doctor_toolkit::resource::audio::Sample;
+use doctor_toolkit::resource::audio_encode::{SampleSpec, build_inline, build_snu, quality};
+use doctor_toolkit::sound_import::{SoundReport, Source, Target, import_sound, prepare};
 
+use crate::sound_options::{SoundArgs, print_notes};
 use crate::workspace_cmd::{self, EditMode};
 
 #[derive(Args)]
 pub struct EncodeArgs {
-    /// Input sound: WAV, or any format ffmpeg reads (when it is installed)
+    /// Input sound: WAV, FLAC, Ogg Vorbis, MP3, AIFF, or any format ffmpeg
+    /// reads (when it is installed)
     pub input: PathBuf,
     /// Output: `.snu` (streamed, as in the `.viv` archives) or `.snr` (SNR
     /// header with its SNS blocks, as in `sbk` banks)
@@ -38,15 +35,18 @@ pub struct EncodeArgs {
     #[arg(long)]
     pub channels: Option<u8>,
     /// Loop the whole sound; `--loop=SECONDS` loops from that second on (what
-    /// is before is heard once), `--loop=none` plays once
+    /// is before is heard once), `--loop=file` takes the loop the file marks,
+    /// `--loop=none` plays once
     #[arg(
         long = "loop",
-        value_name = "none|whole|SECONDS",
+        value_name = "none|whole|file|SECONDS",
         num_args = 0..=1,
         require_equals = true,
         default_missing_value = "whole"
     )]
-    pub looped: Option<LoopChoice>,
+    pub looped: Option<String>,
+    #[command(flatten)]
+    pub sound: SoundArgs,
 }
 
 #[derive(Args)]
@@ -57,14 +57,24 @@ pub struct ImportArgs {
     /// or a streamed file of the `.viv` archives
     /// (`audiostreams\e_screen\title_screen_01.exa.snu`, `/` works too)
     pub target: String,
-    /// New sound: WAV, or any format ffmpeg reads; converted to the channels
-    /// and sample rate of the sound it replaces
+    /// New sound: WAV, FLAC, Ogg Vorbis, MP3, AIFF, or any format ffmpeg
+    /// reads; converted to the channels and sample rate of the sound it
+    /// replaces
     pub input: PathBuf,
-    /// What loops: `none`, `whole` or the second the loop starts at (streamed
-    /// sounds only; what is before is heard once) [default: the whole sound
-    /// when the old one loops]
-    #[arg(long = "loop", value_name = "none|whole|SECONDS")]
-    pub looped: Option<LoopChoice>,
+    /// What loops: `none`, `whole`, `file` (the loop the file marks) or the
+    /// second the loop starts at (streamed sounds only; what is before is
+    /// heard once) [default: the whole sound, or the marked loop, when the old
+    /// one loops]
+    #[arg(long = "loop", value_name = "none|whole|file|SECONDS")]
+    pub looped: Option<String>,
+    /// Sample rate [default: that of the old sound]
+    #[arg(long)]
+    pub rate: Option<u32>,
+    /// Channels [default: those of the old sound]
+    #[arg(long)]
+    pub channels: Option<u8>,
+    #[command(flatten)]
+    pub sound: SoundArgs,
     #[command(flatten)]
     pub mode: EditMode,
 }
@@ -76,68 +86,96 @@ pub struct VivListArgs {
     pub filter: Option<String>,
 }
 
-fn read_input(path: &Path) -> Result<Pcm> {
-    let pcm = read_audio_file(path).with_context(|| format!("reading {}", path.display()))?;
-    if pcm.frames() == 0 {
-        bail!("{} holds no audio", path.display());
+/// `32000 Hz, 2 channel(s), 12.30 s, looped from 1.50 s, -16.2 LUFS`.
+pub fn describe(report: &SoundReport) -> String {
+    let mut out = format!(
+        "{} Hz, {} channel(s), {:.2} s",
+        report.sample_rate, report.channels, report.seconds
+    );
+    if let Some(old) = report.old_seconds {
+        out.push_str(&format!(" (was {old:.2} s)"));
     }
-    Ok(pcm)
+    match report.loop_start {
+        None => {}
+        Some(0.0) => out.push_str(", looped"),
+        Some(s) => out.push_str(&format!(", looped from {s:.2} s")),
+    }
+    if let Some(l) = report.loudness {
+        out.push_str(&format!(", {l:.1} LUFS"));
+        if let Some(old) = report.old_loudness {
+            out.push_str(&format!(" (was {old:.1})"));
+        }
+    }
+    out
 }
 
 /// `sound-encode`.
 pub fn encode(args: &EncodeArgs) -> Result<()> {
-    let pcm = read_input(&args.input)?;
+    let options = args
+        .sound
+        .options(args.looped.as_deref(), args.rate, args.channels);
+    let source = Source::read(&args.input, &options)?;
     let snr = args
         .output
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("snr"));
-    let (mut spec, template) = match &args.like {
-        Some(path) => {
-            let data = fs::read(path).with_context(|| path.display().to_string())?;
-            let header = Sample::parse_snu(&data)?.header;
-            let spec = SampleSpec {
+    let kind = u8::from(!snr);
+    let template = args
+        .like
+        .as_ref()
+        .map(|path| fs::read(path).with_context(|| path.display().to_string()))
+        .transpose()?;
+    let old = template
+        .as_ref()
+        .map(|data| {
+            let sample = Sample::parse_snu(data)?;
+            let samples = sample.decode()?;
+            anyhow::Ok((sample.header, samples))
+        })
+        .transpose()?;
+    let pcm = &source.file.pcm;
+    let target = match &old {
+        Some((header, samples)) => Target {
+            spec: SampleSpec {
                 kind: if snr { 0 } else { header.kind },
-                ..SampleSpec::like(&header)
-            };
-            (spec, Some(data))
-        }
-        None => {
-            let channels = args.channels.unwrap_or(pcm.channels.min(64) as u8);
-            let spec = SampleSpec {
-                channels,
-                sample_rate: args.rate.unwrap_or(pcm.sample_rate.min(48000)),
-                kind: if snr { 0 } else { 1 },
+                ..SampleSpec::like(header)
+            },
+            old: Some(samples),
+        },
+        None => Target {
+            spec: SampleSpec {
+                // The game plays 1, 2, 4 and 6 channels.
+                channels: match pcm.channels {
+                    1 => 1,
+                    4 => 4,
+                    6 => 6,
+                    _ => 2,
+                },
+                sample_rate: pcm.sample_rate.min(48_000),
+                kind,
                 loop_start: None,
-            };
-            (spec, None)
-        }
+            },
+            old: None,
+        },
     };
-    let fitted = fit_pcm(&pcm, spec.channels, spec.sample_rate);
-    spec.loop_start = args
-        .looped
-        .unwrap_or_default()
-        .start(&spec, fitted.frames())?;
-    if let Some(note) = channel_note(pcm.channels, spec.channels) {
-        eprintln!("note: {note}");
-    }
+    let prepared = prepare(&source, &target, &options)?;
+    print_notes(&prepared.notes);
     let data = if snr {
-        build_inline(&fitted, &spec)?
+        build_inline(&prepared.pcm, &prepared.spec)?
     } else {
-        build_snu(&fitted, &spec, template.as_deref())?
+        build_snu(&prepared.pcm, &prepared.spec, template.as_deref())?
     };
     let decoded = if snr {
         Sample::parse_inline(&data, 0)?.decode()?
     } else {
         Sample::parse_snu(&data)?.decode()?
     };
-    let q = quality(&fitted.samples, &decoded);
+    let q = quality(&prepared.pcm.samples, &decoded);
     fs::write(&args.output, &data)?;
     out!(
-        "{}: {} Hz, {} channel(s), {:.2} s, {} bytes; round trip SNR {:.1} dB",
+        "{}: {}, {} bytes; round trip SNR {:.1} dB",
         args.output.display(),
-        spec.sample_rate,
-        spec.channels,
-        fitted.frames() as f64 / spec.sample_rate as f64,
+        describe(&prepared.report),
         data.len(),
         q.snr_db
     );
@@ -147,78 +185,15 @@ pub fn encode(args: &EncodeArgs) -> Result<()> {
 /// `sound-import`.
 pub fn import(args: &ImportArgs) -> Result<()> {
     let game = GameInstance::open(&args.game_dir)?;
-    let pcm = read_input(&args.input)?;
+    let options = args
+        .sound
+        .options(args.looped.as_deref(), args.rate, args.channels);
+    let source = Source::read(&args.input, &options)?;
     let mut ws = workspace_cmd::open_for_edit(&game, &args.mode)?;
-    if let Some((key, sound)) = args.target.rsplit_once('#') {
-        let key: ResourceKey = key.parse()?;
-        let sound: u32 = sound.parse().context("the sound number after `#`")?;
-        let stream_index = game
-            .find_stream(&key.stream)
-            .with_context(|| format!("no stream {}", key.stream))?;
-        let stream = doctor_toolkit::game::StreamFile::open(&game.streams()[stream_index].path)?;
-        let index = key
-            .find_in(stream.layout())
-            .with_context(|| format!("{key} is not in its stream"))?;
-        let bank = ws.current_data(&game, stream_index, index)?;
-        let sounds = parse_sbk(&bank)?;
-        let Some(position) = sounds.iter().position(|s| s.index == sound) else {
-            bail!(
-                "{key} has no sound {sound} (sounds {})",
-                sounds
-                    .iter()
-                    .map(|s| s.index.to_string())
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            );
-        };
-        let old = sounds[position].sample.header;
-        let (fitted, sample) = encode_like_with(&pcm, &old, args.looped.unwrap_or_default())?;
-        let new_bank = replace_sbk_sound(&bank, position, &sample)?;
-        let label = format!(
-            "Import sound {sound} of {} ({:.2} s)",
-            key.stream,
-            fitted.frames() as f64 / old.sample_rate as f64
-        );
-        ws.set_resource(&game, stream_index, index, new_bank, &label)?;
-        out!(
-            "sound {sound}: {} Hz, {} channel(s), {:.2} s (was {:.2} s)",
-            old.sample_rate,
-            old.channels,
-            fitted.frames() as f64 / old.sample_rate as f64,
-            old.sample_count as f64 / old.sample_rate as f64
-        );
-        workspace_cmd::finish_edit(&game, &mut ws, &args.mode, vec![key.stream.clone()])
-    } else {
-        let key = FileKey::archive_entry(&args.target);
-        let info = doctor_toolkit::sound::replace_archive_sound_with(
-            &game,
-            &mut ws,
-            &args.target,
-            &pcm,
-            args.looped.unwrap_or_default(),
-        )?;
-        out!(
-            "{}: {} Hz, {} channel(s), {:.2} s{}",
-            key.name(),
-            info.sample_rate,
-            info.channels,
-            info.seconds,
-            match info.loop_start {
-                None => String::new(),
-                Some(0.0) => ", looped".to_owned(),
-                Some(s) => format!(", looped from {s:.2} s"),
-            }
-        );
-        if let Some(note) = channel_note(pcm.channels, info.channels) {
-            out!("note: {note}");
-        }
-        workspace_cmd::finish_edit(
-            &game,
-            &mut ws,
-            &args.mode,
-            vec![doctor_toolkit::workspace::FILES.to_owned()],
-        )
-    }
+    let done = import_sound(&game, &mut ws, &args.target, &source, &options)?;
+    out!("{}: {}", done.target, describe(&done.sound));
+    print_notes(&done.notes);
+    workspace_cmd::finish_edit(&game, &mut ws, &args.mode, vec![done.stream])
 }
 
 /// `viv-list`.

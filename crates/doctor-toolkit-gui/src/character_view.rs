@@ -12,22 +12,29 @@
 //! and the shading are on the bar of the tab, and the materials of the
 //! selected part are in the Details panel.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::Arc;
 
-use doctor_toolkit::character::{Character, MeshLocator, parse_selection};
+use doctor_toolkit::character::{Character, MeshLocator, ShownMeshes, parse_selection};
+use doctor_toolkit::export::gltf::AssetSource;
 use doctor_toolkit::game::{GameAssets, GameInstance, ResourceIndex};
+use doctor_toolkit::level::ShownAssets;
 use doctor_toolkit::resource::partsdb::{PartsDb, Selection};
+use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, Pos2, Rect, RichText, Sense, Vec2};
 
-use crate::model_view::{LoadOptions, LoadedModel, load_with, material_panel};
+use crate::model_view::{LoadOptions, LoadedModel, load_with, look, material_panel};
 use crate::render::{
     Gpu, Instance, MeshClaim, MeshKey, OrbitCamera, Pick, Scene, SceneOptions, Viewport, math,
 };
+
+use crate::views::Sides;
 
 const TYPE_PARTSDB: u32 = doctor_toolkit::hash::sdbm(b"partsdb");
 
@@ -41,13 +48,13 @@ pub struct Extra {
     pub textures: Vec<doctor_toolkit::resource::texture::Texture>,
 }
 
-/// The assets of the game with [`Extra`] in front.
+/// The assets the workspace shows with [`Extra`] in front.
 struct Overlay<'a> {
     extra: &'a Extra,
-    game: &'a mut GameAssets,
+    game: ShownAssets<'a>,
 }
 
-impl doctor_toolkit::export::gltf::AssetSource for Overlay<'_> {
+impl AssetSource for Overlay<'_> {
     fn material(&mut self, hash: u32) -> Option<doctor_toolkit::resource::material::Material> {
         self.extra
             .materials
@@ -74,7 +81,31 @@ impl doctor_toolkit::export::gltf::AssetSource for Overlay<'_> {
     }
 
     fn rigs(&mut self) -> &[doctor_toolkit::resource::rcb::Rig] {
-        GameAssets::rigs(self.game)
+        self.game.rigs()
+    }
+
+    fn texture_version(&mut self, hash: u32) -> u32 {
+        let extra = self.extra.textures.iter();
+        match extra.clone().find(|t| t.header.name_hash == hash) {
+            Some(texture) => {
+                let mut h = DefaultHasher::new();
+                texture.data.hash(&mut h);
+                (h.finish() as u32).max(1)
+            }
+            None => self.game.texture_version(hash),
+        }
+    }
+
+    fn material_version(&mut self, hash: u32) -> u32 {
+        let extra = self.extra.materials.iter();
+        match extra.clone().find(|m| m.name_hash == hash) {
+            Some(material) => {
+                let mut h = DefaultHasher::new();
+                format!("{material:?}").hash(&mut h);
+                (h.finish() as u32).max(1)
+            }
+            None => self.game.material_version(hash),
+        }
     }
 }
 
@@ -104,7 +135,7 @@ pub struct CharacterView {
     stream: usize,
     db: PartsDb,
     meshes: Option<MeshLocator>,
-    assets: Option<GameAssets>,
+    assets: Option<Rc<RefCell<GameAssets>>>,
     set: usize,
     selection: Selection,
     lod: usize,
@@ -123,8 +154,9 @@ pub struct CharacterView {
     preview_open: bool,
     /// Meshes and materials not in the game files.
     extra: Extra,
-    /// What the workspace adds was read into `extra`.
-    workspace_read: bool,
+    /// What the workspace shows instead of the game's data; read from
+    /// `workspace_dir` when the view was not given it.
+    shown: Option<Rc<Sides>>,
     /// The folder of the editor's workspace (`None`: it has none yet).
     workspace_dir: Option<PathBuf>,
 }
@@ -144,7 +176,7 @@ impl CharacterView {
             return None;
         }
         let db = PartsDb::parse(data).ok()?;
-        let mut view = Self {
+        Some(Self {
             gpu: gpu.cloned(),
             root: game.root().to_owned(),
             workspace_dir: workspace_dir.map(Path::to_owned),
@@ -170,12 +202,8 @@ impl CharacterView {
             status: String::new(),
             preview_open: true,
             extra: Extra::default(),
-            workspace_read: false,
-        };
-        if let Ok(preset) = std::env::var("DOCTOR_TOOLKIT_GUI_CHARACTER") {
-            view.apply_preset(&preset);
-        }
-        Some(view)
+            shown: None,
+        })
     }
 
     fn apply_preset(&mut self, preset: &str) {
@@ -220,10 +248,11 @@ impl CharacterView {
         Ok(pair)
     }
 
-    fn assets(&mut self) -> &mut GameAssets {
+    fn assets(&mut self) -> Rc<RefCell<GameAssets>> {
         let (game, index) = self.game.clone().expect("opened by rebuild");
         self.assets
-            .get_or_insert_with(|| GameAssets::new(game, &index))
+            .get_or_insert_with(|| Rc::new(RefCell::new(GameAssets::new(game, &index))))
+            .clone()
     }
 
     /// Assembles the current choices and uploads the parts.
@@ -241,19 +270,26 @@ impl CharacterView {
                 return;
             }
         };
-        if self.meshes.is_none() {
-            self.meshes = Some(MeshLocator::new(&index));
+        let shown = self.shown(&game);
+        let shown = &shown.edited;
+        let meshes = self
+            .meshes
+            .get_or_insert_with(|| MeshLocator::new(&index).without(shown));
+        let ids = self.db.parts.iter().flat_map(|p| p.mesh_ids());
+        let mut edited = ShownMeshes::of(&game, meshes, shown, self.stream, ids);
+        for (id, model) in &self.extra.meshes {
+            edited.models.insert(*id, model.clone());
+            edited.versions.insert(*id, 1);
         }
-        self.read_workspace();
         let character = Character::load_with(
             &game,
-            self.meshes.as_ref().expect("built above"),
+            meshes,
             self.stream,
             &self.db,
             self.set,
             &self.selection,
             self.lod,
-            &self.extra.meshes,
+            &edited.models,
         );
         let character = match character {
             Ok(c) => c,
@@ -266,18 +302,25 @@ impl CharacterView {
         let mut bounds = math::Aabb::EMPTY;
         let mut errors = Vec::new();
         let morphs = character.morphs.clone();
+        let game_assets = self.assets();
+        let game_assets = &mut *game_assets.borrow_mut();
         for part in &character.parts {
             let options = LoadOptions {
                 swaps: part.materials.clone(),
                 morphs: morphs.clone(),
             };
-            let key = part_key(part.location, &options);
-            let mut renderer = gpu.lock();
-            self.assets();
             let mut assets = Overlay {
                 extra: &self.extra,
-                game: self.assets.as_mut().expect("made above"),
+                game: ShownAssets::new(shown, game_assets, Some(self.stream)),
             };
+            let drawn = part.model.records.iter().map(|r| {
+                let hash = r.material_hash;
+                options.swaps.get(&hash).copied().unwrap_or(hash)
+            });
+            let version = edited.versions.get(&part.mesh_id).copied().unwrap_or(0);
+            let versions = [version, look(drawn, &mut assets)];
+            let key = part_key(part.location, &options, versions);
+            let mut renderer = gpu.lock();
             match load_with(&part.model, key, &mut assets, &mut renderer, &options) {
                 Ok(model) => {
                     bounds.union(&model.mesh.bounds());
@@ -309,36 +352,26 @@ impl CharacterView {
         }));
     }
 
-    /// Once per view: the meshes, materials and textures the workspace adds
-    /// to streams of the game are drawn as if they were written (those of
-    /// new streams are in the staged game already). What a preview gave
-    /// stays in front.
-    fn read_workspace(&mut self) {
-        if std::mem::replace(&mut self.workspace_read, true) {
-            return;
+    /// The edits of the workspace: a character is drawn as if they were
+    /// written (what is in new streams is in the staged game already).
+    fn shown(&mut self, game: &GameInstance) -> Rc<Sides> {
+        if let Some(shown) = &self.shown {
+            return shown.clone();
         }
-        let Some(dir) = &self.workspace_dir else {
-            return;
-        };
-        if !doctor_toolkit::workspace::Workspace::exists(dir) {
-            return;
-        }
-        let Ok(ws) = doctor_toolkit::workspace::Workspace::open_read_only(dir) else {
-            return;
-        };
-        let added = doctor_toolkit::character::WorkspaceAssets::of(&ws);
-        for (id, model) in added.meshes {
-            self.extra.meshes.entry(id).or_insert(model);
-        }
-        self.extra.materials.extend(added.materials);
-        self.extra.textures.extend(added.textures);
+        let ws = self
+            .workspace_dir
+            .as_ref()
+            .filter(|dir| Workspace::exists(dir))
+            .and_then(|dir| Workspace::open_read_only(dir).ok());
+        let shown = Rc::new(Sides::of(game, ws.as_ref(), &Sides::default()));
+        self.shown = Some(shown.clone());
+        shown
     }
 
     /// Draws `extra` as part of the game (a preview of an import) and
     /// assembles set `set` with variant `variant` in slot `slot`.
     pub fn preview_with(&mut self, extra: Extra, set: usize, slot: usize, variant: usize) {
         self.extra = extra;
-        self.workspace_read = false;
         self.set = set.min(self.db.sets.len().saturating_sub(1));
         self.selection = Selection::default();
         self.selection.variants.insert(slot, variant);
@@ -747,8 +780,17 @@ impl CharacterView {
         };
         let character = loaded.character.clone();
         let format = ModelFormat::from_path(&path).unwrap_or(ModelFormat::Glb);
+        let (Ok((game, _)), assets) = (self.game(), self.assets()) else {
+            return;
+        };
+        let shown = self.shown(&game);
+        let mut assets = assets.borrow_mut();
         let result = character
-            .to_scene(self.assets())
+            .to_scene(&mut ShownAssets::new(
+                &shown.edited,
+                &mut *assets,
+                Some(self.stream),
+            ))
             .and_then(|built| scene::write_file(&built, &path, Some(format)))
             .map_err(|e| e.to_string());
         self.status = match result {
@@ -1034,10 +1076,12 @@ impl CharacterView {
 }
 
 /// Mesh key of a part drawn with `options`: resource location, swaps and morphs.
-fn part_key(location: (usize, usize), options: &LoadOptions) -> MeshKey {
+/// `versions`: of the mesh and of how its materials look.
+fn part_key(location: (usize, usize), options: &LoadOptions, versions: [u64; 2]) -> MeshKey {
     let mut h = DefaultHasher::new();
     "character part".hash(&mut h);
     location.hash(&mut h);
+    versions.hash(&mut h);
     let swaps: BTreeMap<u32, u32> = options.swaps.iter().map(|(a, b)| (*a, *b)).collect();
     swaps.hash(&mut h);
     for (hash, w) in &options.morphs {
@@ -1059,7 +1103,7 @@ fn load_view(
         return None;
     }
     let data = source.data(source.index).ok()?;
-    let view = CharacterView::load(
+    let mut view = CharacterView::load(
         source.game,
         source.stream_index,
         source.type_id,
@@ -1067,6 +1111,10 @@ fn load_view(
         source.gpu,
         source.workspace.map(|ws| ws.dir()),
     )?;
+    view.shown = Some(source.sides.clone());
+    if let Ok(preset) = std::env::var("DOCTOR_TOOLKIT_GUI_CHARACTER") {
+        view.apply_preset(&preset);
+    }
     Some(Box::new(view))
 }
 
@@ -1077,6 +1125,13 @@ struct SavedState {
     lod: usize,
     camera: OrbitCamera,
     assembled: bool,
+    hidden: Vec<bool>,
+    selected: Option<usize>,
+    /// The materials found across the game; an edit does not change them.
+    assets: Option<Rc<RefCell<GameAssets>>>,
+    game: Option<(Arc<GameInstance>, Arc<ResourceIndex>)>,
+    /// [`Sides::files`].
+    files: Option<u64>,
 }
 
 impl crate::views::ResourceViewer for CharacterView {
@@ -1135,6 +1190,11 @@ impl crate::views::ResourceViewer for CharacterView {
             lod: self.lod,
             camera: self.camera,
             assembled: matches!(self.loaded, Some(Ok(_))),
+            hidden: self.hidden.clone(),
+            selected: self.selected,
+            assets: self.assets.clone(),
+            game: self.game.clone(),
+            files: self.shown.as_ref().map(|s| s.files),
         }))
     }
 
@@ -1149,6 +1209,15 @@ impl crate::views::ResourceViewer for CharacterView {
         self.selection = state.selection;
         self.lod = state.lod;
         if state.assembled {
+            if let (Ok((now, _)), Some((game, _))) = (self.game(), &state.game)
+                && Arc::ptr_eq(&now, game)
+                && state.files == self.shown.as_ref().map(|s| s.files)
+            {
+                self.assets = state.assets;
+            }
+            // As many parts as before: the same ones are hidden.
+            self.hidden = state.hidden;
+            self.selected = state.selected;
             self.rebuild();
             self.camera = state.camera;
         }

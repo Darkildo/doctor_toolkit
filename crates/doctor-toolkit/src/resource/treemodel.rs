@@ -216,6 +216,11 @@ pub struct TreeModel {
 }
 
 impl TreeModel {
+    /// Name hashes of the materials of the parts.
+    pub fn materials(&self) -> impl Iterator<Item = u32> + '_ {
+        self.parts.iter().map(|p| p.material_hash)
+    }
+
     pub fn parse(data: &[u8]) -> Result<Self> {
         let le = Endian::Little;
         let u32_at = |o: usize| io::read_u32(data, o, le);

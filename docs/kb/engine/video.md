@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 31]
 sources: ["docs/formats/video.md §1", "docs/formats/video.md §2", "docs/formats/video.md §3", "docs/formats/video.md §6", "docs/formats/video.md §7", "docs/formats/mission-logic.md §5.1", "docs/formats/mission-logic.md §4.1"]
 tags: [video, vp6, movie, ea-xa]
-updated: 2026-11-16
+updated: 2026-12-25
 ---
 # Видео: ролики `.vp6`
 
@@ -21,7 +21,7 @@ updated: 2026-11-16
 - Путь — `movies/%s/%s` (`0x009C7E50`); запуск ролика `0x009C82F0`: третий аргумент 0 — каталог языка озвучки, 1 — языка текста, 2 — `Common`. Главное меню — `mainmenu.vp6` (`0x00936B90`), титры — `credits.vp6` (`0x00925F40`).
 - Что где: `en/load.vp6` — заставки EA и Paramount при запуске, `common/attract.vp6` — фон титульного экрана и демонстрационный режим, `common/mainmenu.vp6` — фон главного меню.
 - Звук EA-XA (ревизия 3): кадры по 28 сэмплов, коэффициенты те же, что у EA-XAS игрового [звука](audio.md); декодер тулкита совпадает с ffmpeg (`adpcm_ea_r3`) побайтно.
-- Субтитры роликов — ресурс `tob` (15): `sdbm` имени ролика, группы `subtitles` и `titles`, записи «хэш строки `lh2`, начало, длительность».
+- Субтитры роликов — ресурс `tob` (15): `sdbm` имени ролика, группы `subtitles` и `titles`, записи «хэш строки `lh2`, начало, длительность». При запуске ролика игра ищет среди загруженных `tob` хэш имени файла (`0x00816820`, `0x008167E0`), показывает `titles`, а `subtitles` — если субтитры включены (`0x00814B10`).
 - Среди классов роликов в SimGroup есть `InGameVideoPlayer` (рядом с `TrinityGameSequence` и `ScriptedSequence`).
 - Проверено в игре: замена `load.vp6`, `attract.vp6`, `mainmenu.vp6` роликами, закодированными тулкитом, и замена звуковой дорожки.
 

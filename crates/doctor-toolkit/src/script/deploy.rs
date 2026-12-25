@@ -21,9 +21,11 @@ use crate::create;
 use crate::game::{GameInstance, ResourceIndex};
 use crate::identity;
 use crate::level::{self, Location, TYPE_SIMGROUP};
-use crate::resource::lua::{Chunk, TYPE_LUA};
+use crate::resource::lua::{self, Chunk, TYPE_LUA};
 use crate::resource::simgroup::{Guid, SimGroup, Value};
-use crate::workspace::{NewResourceEdit, ResourceEdit, ResourceKey, StorageChoice, Workspace};
+use crate::workspace::{
+    NewResourceEdit, NewSource, ResourceEdit, ResourceKey, SourcedChange, StorageChoice, Workspace,
+};
 use crate::{Error, Result};
 
 use super::graph::{ScriptGraph, StartSettings};
@@ -214,7 +216,23 @@ pub fn find(
     }))
 }
 
-/// Scripts the workspace added to a stream (made from graphs).
+/// The scripts of a stream by the file name of their chunk (`aud_utils.lua`),
+/// those of the game included.
+pub fn files(
+    game: &GameInstance,
+    ws: &Workspace,
+    stream: usize,
+) -> Result<Vec<(String, ResourceKey, bool)>> {
+    let scripts = scripts_of(game, ws, stream)?.into_iter();
+    Ok(scripts
+        .filter_map(|(key, data, added)| {
+            let source = chunk_source(&data)?;
+            Some((lua::file_name(&source).to_owned(), key, added))
+        })
+        .collect())
+}
+
+/// Scripts the workspace added to a stream (made from graphs or text).
 pub fn list(game: &GameInstance, ws: &Workspace, stream: usize) -> Result<Vec<Deployed>> {
     let mut out = Vec::new();
     for (key, data, added) in scripts_of(game, ws, stream)? {
@@ -267,7 +285,50 @@ fn set_settings(
     Ok(())
 }
 
-/// Puts a compiled script into the level stream `stream` (it must hold a
+/// A compiled script to put into a level.
+#[derive(Debug, Clone, Copy)]
+pub struct Script<'a> {
+    /// Name of the chunk, `<name>.lua`: the script is found by it.
+    pub chunk_name: &'a str,
+    pub start: &'a StartSettings,
+    pub chunk: &'a [u8],
+    /// The text the chunk was compiled from, kept with it.
+    pub text: Option<&'a str>,
+}
+
+/// Puts a script written as text into the level stream `stream`: a new
+/// `lua` resource and the object that runs it, one undoable operation.
+/// Compile errors have their line. The name must be free in the stream:
+/// the text of a script that is there is changed with
+/// [`super::source::save`].
+pub fn create_from_text(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    stream: usize,
+    name: &str,
+    start: &StartSettings,
+    text: &str,
+) -> Result<Deployment> {
+    super::source::check_name(name)?;
+    let chunk_name = format!("{name}.lua");
+    let chunk = lua::compile_for_game(text.as_bytes(), chunk_name.as_bytes())?;
+    if let Some(there) = find(game, ws, stream, &chunk_name)? {
+        return Err(Error::InvalidArgument(format!(
+            "{} has a script {chunk_name} already ({}): edit it, or take another name",
+            there.stream, there.key
+        )));
+    }
+    let script = Script {
+        chunk_name: &chunk_name,
+        start,
+        chunk: &chunk,
+        text: Some(text),
+    };
+    deploy_script(game, index, ws, stream, &script)
+}
+
+/// Puts the script of a graph into the level stream `stream` (it must hold a
 /// SimGroup), or updates it there. One undoable workspace operation.
 pub fn deploy(
     game: &GameInstance,
@@ -277,7 +338,33 @@ pub fn deploy(
     graph: &ScriptGraph,
     chunk: &[u8],
 ) -> Result<Deployment> {
-    let start = &graph.start;
+    // The Lua the graph gives, with its comments, when it is this chunk's.
+    let compiled = super::compile(graph);
+    let text = (compiled.chunk.as_deref() == Some(chunk)).then_some(compiled.source.as_str());
+    let script = Script {
+        chunk_name: &graph.chunk_name(),
+        start: &graph.start,
+        chunk,
+        text,
+    };
+    deploy_script(game, index, ws, stream, &script)
+}
+
+/// Puts a compiled script into the level stream `stream`, or updates the one
+/// with its chunk name. One undoable workspace operation.
+pub fn deploy_script(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    stream: usize,
+    script: &Script<'_>,
+) -> Result<Deployment> {
+    let Script {
+        chunk_name,
+        start,
+        chunk,
+        text,
+    } = *script;
     if !start.on_load && start.message.as_deref().is_none_or(|m| m.trim().is_empty()) {
         return Err(Error::InvalidArgument(
             "the script would never start: run it on load or give a start message".into(),
@@ -294,13 +381,12 @@ pub fn deploy(
         stream,
         resource: simgroup_of(game, stream)?,
     };
-    let chunk_name = graph.chunk_name();
-    let existing = find(game, ws, stream, &chunk_name)?;
+    let existing = find(game, ws, stream, chunk_name)?;
     if let Some(e) = &existing
         && !e.added
     {
         return Err(Error::InvalidArgument(format!(
-            "{stream_name} already has a script of the game named {chunk_name}: rename the graph"
+            "{stream_name} already has a script of the game named {chunk_name}: take another name"
         )));
     }
     let mut group = level::edit::current_group(game, ws, group_at)?;
@@ -373,7 +459,20 @@ pub fn deploy(
         }
     );
     let changed = ws
-        .change_resources_and_added(game, &label, &edits, &additions, &added)?
+        .change_with_sources(
+            game,
+            &label,
+            &SourcedChange {
+                edits,
+                additions,
+                added,
+                sources: text
+                    .map(|t| NewSource::new(key.clone(), t.as_bytes(), chunk))
+                    .into_iter()
+                    .collect(),
+                ..SourcedChange::default()
+            },
+        )?
         .is_some();
     identity::keep(ws);
     Ok(Deployment {

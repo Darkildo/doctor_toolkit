@@ -153,6 +153,187 @@ fn an_edited_mesh_is_shown_every_time() {
     assert!(near(y.width(), 1.0), "{:?}", y.width());
 }
 
+/// The material of the crate and its texture go into the zone; an edit of
+/// the texture loads one mesh again, not the level, and an undo nothing.
+#[test]
+fn an_edited_texture_loads_only_what_it_is_on() {
+    let Some(gpu) = gpu() else { return };
+    let mut y = Yard::loaded("texture", Some(gpu.clone()));
+    let texture = |y: &Yard| {
+        let item = y.view.items.iter().find(|i| i.mesh != MARKER_KEY).unwrap();
+        let renderer = y.view.gpu.as_ref().unwrap().lock();
+        let mesh = renderer.mesh_data(item.mesh).unwrap();
+        let texture = mesh.parts[0].material.texture;
+        texture.filter(|&t| renderer.has_texture(t))
+    };
+    assert_eq!(texture(&y), None, "no material in scope");
+    let level = y.game.open_stream(y.game.find_stream(mini::LEVEL).unwrap());
+    let level = level.unwrap();
+    let copies: Vec<_> = [mini::TEX_HEADER, mini::TEX_DATA, mini::MATERIAL]
+        .map(|r| doctor_toolkit::workspace::NewResourceEdit {
+            stream: mini::YARD.into(),
+            header: level.layout().resources[r].header,
+            data: level.resource_data(r).unwrap(),
+            storage: Default::default(),
+            before: None,
+        })
+        .into();
+    y.ws.add_resources(&y.game, "a material", &copies).unwrap();
+    y.view.select(Some(ObjRef {
+        group: 0,
+        object: 0,
+    }));
+    y.view.camera.eye = [1.0, 2.0, 3.0];
+    let address = |y: &Yard| y.view.level.as_deref().unwrap() as *const Level;
+    let loaded = address(&y);
+    y.refresh();
+    y.wait();
+    let first = texture(&y).expect("the added texture");
+    let slot = |y: &Yard| {
+        let item = y.view.items.iter().find(|i| i.object.is_some()).unwrap();
+        y.view.gpu.as_ref().unwrap().lock().mesh_slot(item.mesh)
+    };
+    let geometry = slot(&y);
+    assert!(geometry.is_some());
+
+    // Other pixels: the mesh gets the new texture, everything else stays.
+    let pixels = doctor_toolkit::workspace::ResourceKey::new(mini::YARD, &copies[1].header);
+    let recolour = |y: &mut Yard, data: Vec<u8>| {
+        y.ws.change_resources_and_added(
+            &y.game,
+            "pixels",
+            &[],
+            &[],
+            &[(pixels.clone(), Some(data))],
+        )
+        .unwrap();
+    };
+    recolour(&mut y, vec![9; 8]);
+    y.refresh();
+    assert_eq!(
+        texture(&y),
+        Some(first),
+        "the old one until the new is there"
+    );
+    y.wait();
+    let second = texture(&y).expect("the edited texture");
+    assert_ne!(first, second);
+    assert_eq!(slot(&y), geometry, "the geometry was not uploaded again");
+    assert!(y.view.spheres.contains_key(&y.view.items[0].mesh));
+    assert_eq!(address(&y), loaded, "the level was not loaded again");
+    assert_eq!(y.view.camera.eye, [1.0, 2.0, 3.0]);
+    assert!(y.view.filter.selected.is_some());
+
+    // Undo and redo find both versions on the GPU.
+    for wanted in [first, second] {
+        if wanted == first {
+            y.ws.undo().unwrap();
+        } else {
+            y.ws.redo().unwrap();
+        }
+        y.refresh();
+        assert!(y.view.job.is_none(), "nothing to load");
+        assert_eq!(texture(&y), Some(wanted));
+    }
+    // An edit of a resource the level does not show changes nothing.
+    let state = y.view.generation;
+    y.ws.set_resource(
+        &y.game,
+        y.game.find_stream(mini::LEVEL).unwrap(),
+        mini::TEX_DATA,
+        vec![5; 8],
+        "elsewhere",
+    )
+    .unwrap();
+    y.refresh();
+    assert!(y.view.job.is_none());
+    assert_eq!(y.view.generation, state);
+}
+
+/// A removed mesh is not shown; the level as the game has it shows it, with
+/// the same camera and selection, and nothing can be edited there.
+#[test]
+fn the_level_is_shown_with_and_without_the_edits() {
+    let Some(gpu) = gpu() else { return };
+    let mut y = Yard::loaded("sides", Some(gpu));
+    let near = |a: Option<f32>, b: f32| a.is_some_and(|a| (a - b).abs() < 0.01);
+    assert!(!y.view.has_edits());
+    let file = y.game.open_stream(y.group.stream).unwrap();
+    let key = doctor_toolkit::workspace::ResourceKey::new(
+        mini::YARD,
+        &file.layout().resources[mini::YARD_MESH].header,
+    );
+    y.ws.remove_resources(&y.game, "remove", &[key]).unwrap();
+    y.refresh();
+    y.wait();
+    assert_eq!(y.width(), None, "a marker instead of the mesh");
+    assert!(y.view.has_edits());
+    y.view.select(Some(ObjRef {
+        group: 0,
+        object: 0,
+    }));
+    y.view.camera.eye = [1.0, 2.0, 3.0];
+    y.view.show_side(Side::Game);
+    y.wait();
+    assert!(near(y.width(), 1.0), "{:?}", y.width());
+    // An edit made elsewhere meanwhile is not shown on this side.
+    y.ws.undo().unwrap();
+    y.set_mesh(4.0);
+    y.refresh();
+    y.wait();
+    assert!(near(y.width(), 1.0), "{:?}", y.width());
+    y.view.show_side(Side::Edited);
+    y.wait();
+    assert!(near(y.width(), 4.0), "{:?}", y.width());
+    assert_eq!(y.view.camera.eye, [1.0, 2.0, 3.0]);
+    assert!(y.view.filter.selected.is_some());
+}
+
+/// A moved object is drawn where it was too while it is selected.
+#[test]
+fn the_original_of_a_moved_object_is_drawn() {
+    let mut y = Yard::loaded("before", None);
+    let r = ObjRef {
+        group: 0,
+        object: 0,
+    };
+    let ghosts = |y: &mut Yard| {
+        y.view.scene.instances.clear();
+        y.view.add_originals();
+        y.view.scene.instances.clone()
+    };
+    y.view.select(Some(r));
+    assert!(ghosts(&mut y).is_empty());
+    let mut m = y.view.object_transform(r).unwrap();
+    m[3][0] += 5.0;
+    edit::set_transform(&y.game, &mut y.ws, y.group, 0, m).unwrap();
+    y.refresh();
+    let drawn = ghosts(&mut y);
+    assert_eq!(drawn.len(), 1);
+    assert_eq!(drawn[0].transform[12], mini::CRATE_POSITION[0]);
+    y.view.show_before = false;
+    assert!(ghosts(&mut y).is_empty());
+}
+
+/// Undo after Apply shows the original at once, though the file has the
+/// edit until the next Apply.
+#[test]
+fn undo_after_apply_shows_the_original() {
+    let Some(gpu) = gpu() else { return };
+    let mut y = Yard::loaded("applied", Some(gpu));
+    y.set_mesh(3.0);
+    y.view.release_files();
+    y.ws.apply(&y.game, Default::default()).unwrap();
+    y.view.game_files_changed(Some(&y.ws), false);
+    y.wait();
+    let near = |a: Option<f32>, b: f32| a.is_some_and(|a| (a - b).abs() < 0.01);
+    assert!(near(y.width(), 3.0), "{:?}", y.width());
+    while y.ws.undo().unwrap().is_some() {}
+    y.refresh();
+    y.wait();
+    assert!(near(y.width(), 1.0), "{:?}", y.width());
+}
+
 /// Meshes the renderer does not have are loaded again.
 #[test]
 fn a_lost_mesh_is_loaded_again() {
@@ -231,10 +412,10 @@ fn a_reload_keeps_objects_by_guid() {
     let steps = y.ws.head();
     edit::remove(&y.game, &mut y.ws, y.group, 0).unwrap();
     assert_eq!(y.ws.head(), steps + 1);
-    y.view.game_files_changed(Some(&y.ws));
+    y.view.game_files_changed(Some(&y.ws), false);
     // Another edit while the zones load does not leave the view empty.
     y.view.release_files();
-    y.view.game_files_changed(Some(&y.ws));
+    y.view.game_files_changed(Some(&y.ws), false);
     assert!(std::mem::take(&mut y.view.pending_autoload));
     y.load();
     assert_eq!(y.view.level.as_ref().unwrap().groups[0].objects.len(), 3);

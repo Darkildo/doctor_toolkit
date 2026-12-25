@@ -1,0 +1,198 @@
+//! The New venue wizard without a window on the miniature game.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use doctor_toolkit::game::GameInstance;
+use doctor_toolkit::testing as mini;
+use doctor_toolkit::testing::venue::{MIXED_VENUE, VENUE, VENUE_CITY};
+
+use super::*;
+use crate::settings::{Settings, Store};
+
+struct Fixture {
+    dir: PathBuf,
+    ctx: egui::Context,
+    app: BrowserApp,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn fixture(name: &str) -> Fixture {
+    let dir = std::env::temp_dir().join(format!("dt-venue-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    mini::write_game(&dir).unwrap();
+    mini::write_languages(&dir).unwrap();
+    mini::write_extra_streams(&dir).unwrap();
+    mini::write_tunable_globals(&dir).unwrap();
+    mini::write_characters(&dir).unwrap();
+    mini::venue::write_venue(&dir).unwrap();
+    let ctx = egui::Context::default();
+    let cc = eframe::CreationContext::_new_kittest(ctx.clone());
+    let mut app = BrowserApp::new(
+        &cc,
+        None,
+        None,
+        None,
+        Settings::default(),
+        Store { dir: None },
+    );
+    app.notes.log_to_file = false;
+    app.wizards.preset_used = true;
+    let game = Arc::new(GameInstance::open(&dir).unwrap());
+    let (index, errors) = game.build_index(|_| {});
+    assert!(errors.is_empty(), "{errors:?}");
+    app.game = Some(game);
+    app.index = Some(Arc::new(index));
+    Fixture { dir, ctx, app }
+}
+
+fn frame(ctx: &egui::Context, app: &mut BrowserApp) {
+    use eframe::App as _;
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1280.0, 800.0),
+        )),
+        ..Default::default()
+    };
+    let mut eframe_frame = eframe::Frame::_new_kittest();
+    let mut output = ctx.run_ui(input, |ui| app.ui(ui, &mut eframe_frame));
+    output.textures_delta.clear();
+}
+
+fn of(w: &mut Wizard) -> &mut venue::NewVenue {
+    match &mut w.state {
+        State::Venue(v) => v,
+        _ => panic!(),
+    }
+}
+
+fn stays(app: &mut BrowserApp, w: &mut Wizard) -> String {
+    let step = w.step;
+    app.wizard_next(w);
+    assert_eq!(w.step, step);
+    w.error.clone().expect("it says why")
+}
+
+fn next(app: &mut BrowserApp, w: &mut Wizard) {
+    let step = w.step;
+    app.wizard_next(w);
+    assert_eq!((w.step, &w.error), (step + 1, &None));
+}
+
+#[test]
+fn a_venue_is_made_step_by_step() {
+    let mut f = fixture("steps");
+    let app = &mut f.app;
+    let mut w = app.new_wizard(Kind::Venue, &Start::default());
+    assert!(app.workspace.is_none(), "an open wizard writes nothing");
+    of(&mut w).preset("level", VENUE_CITY, app);
+    stays(app, &mut w);
+    of(&mut w).preset("like", &MIXED_VENUE.to_string(), app);
+    assert!(stays(app, &mut w).contains("mixed with the district"));
+    of(&mut w).preset("like", &VENUE.to_string(), app);
+    next(app, &mut w);
+
+    // Name and settings: a venue without a name is refused.
+    stays(app, &mut w);
+    let v = of(&mut w);
+    v.name = "Doctor Garage".into();
+    v.income = Some(700);
+    v.neighbours = "115, 15".into();
+    stays(app, &mut w);
+    of(&mut w).neighbours = "115, 15, x".into();
+    assert!(stays(app, &mut w).contains('x'));
+    of(&mut w).neighbours = "115, 15, 7".into();
+    next(app, &mut w);
+    of(&mut w).host_name = "Vito".into();
+    next(app, &mut w);
+
+    stays(app, &mut w);
+    of(&mut w).preset("at", "110/1/10", app);
+    next(app, &mut w);
+    let lines = w.state.task_ref().summary(app).join("\n");
+    for part in ["Doctor Garage", "Vito", "700", "110.00"] {
+        assert!(lines.contains(part), "{part}: {lines}");
+    }
+    app.wizard_record(&mut w);
+    assert_eq!(w.error, None);
+    assert_eq!(app.workspace.as_ref().unwrap().head(), 1, "one operation");
+    let v = of(&mut w);
+    let made = v.made.as_ref().unwrap();
+    assert_eq!(
+        (made.economy.income, made.economy.neighbours),
+        (700, [115, 15, 7])
+    );
+    let checked = v.checked.as_ref().unwrap();
+    assert!(checked.ok, "{checked:?}");
+
+    // Each step draws, and so does the end.
+    let id = app.new_pane_id();
+    let last = w.step;
+    app.wizards.tabs.insert(id, w);
+    app.dock_ops.push(DockOp::Open(Pane::Wizard {
+        id,
+        kind: Kind::Venue,
+    }));
+    for step in 0..=last {
+        f.app.wizards.tabs.get_mut(&id).unwrap().step = step;
+        frame(&f.ctx, &mut f.app);
+        frame(&f.ctx, &mut f.app);
+        assert!(f.app.wizards.tabs.contains_key(&id), "step {step}");
+    }
+}
+
+/// The miniature game has no city whose ground the land could be made
+/// after: the steps are gone through, and the record says what is missing
+/// and leaves nothing.
+#[test]
+fn a_district_is_drawn_and_checked_before_it_is_made() {
+    let mut f = fixture("district");
+    let app = &mut f.app;
+    let mut w = app.new_wizard(Kind::District, &Start::default());
+    fn of(w: &mut Wizard) -> &mut district::NewDistrict {
+        match &mut w.state {
+            State::District(d) => d,
+            _ => panic!(),
+        }
+    }
+    assert!(stays(app, &mut w).contains("id"));
+    of(&mut w).plan.id = "dock".into();
+    assert!(stays(app, &mut w).contains("land"));
+    // Drawn from the lower right corner to the upper left one.
+    of(&mut w).add_piece([160.0, 60.0], [40.0, 0.0]);
+    let land = &of(&mut w).plan.land;
+    assert_eq!((land[0].min, land[0].max), ([40.0, 0.0], [160.0, 60.0]));
+    next(app, &mut w);
+    of(&mut w).preset("road", "50/30/300/30", app);
+    assert!(stays(app, &mut w).contains("leaves the land"));
+    of(&mut w).plan.roads.clear();
+    of(&mut w).preset("road", "50/30/150/30", app);
+    next(app, &mut w);
+    next(app, &mut w);
+    let lines = w.state.task_ref().summary(app).join("\n");
+    assert!(lines.contains("dock") && lines.contains("120"), "{lines}");
+    app.wizard_record(&mut w);
+    assert!(w.error.as_deref().is_some_and(|e| e.contains("gf2/queens")));
+    assert!(app.workspace.as_ref().is_none_or(|ws| ws.is_empty()));
+
+    let id = app.new_pane_id();
+    let last = w.step;
+    app.wizards.tabs.insert(id, w);
+    app.dock_ops.push(DockOp::Open(Pane::Wizard {
+        id,
+        kind: Kind::District,
+    }));
+    for step in 0..=last {
+        f.app.wizards.tabs.get_mut(&id).unwrap().step = step;
+        frame(&f.ctx, &mut f.app);
+        frame(&f.ctx, &mut f.app);
+        assert!(f.app.wizards.tabs.contains_key(&id), "step {step}");
+    }
+}

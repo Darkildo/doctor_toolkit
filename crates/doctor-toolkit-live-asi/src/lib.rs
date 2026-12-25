@@ -47,6 +47,7 @@ mod journal;
 mod profile;
 mod resources;
 mod server;
+mod show;
 mod state;
 mod win;
 
@@ -203,7 +204,15 @@ fn run_writes() {
         Err(_) => return,
     };
     for job in jobs {
-        finish(job);
+        // Its answer comes from the frame in which the render thread is
+        // through with it.
+        if let Request::Show(item) = &job.request {
+            if job.claim.take() {
+                show::start(item, job.reply);
+            }
+        } else {
+            finish(job);
+        }
     }
 }
 
@@ -272,6 +281,8 @@ fn execute(request: &Request) -> Response {
             logic,
         } => edit::enable(*guid, *enabled, *logic),
         Request::ObjectUndo { guid } => edit::undo(*guid),
+        Request::Shown => show::shown(),
+        Request::Group { stream, versions } => show::group_state(stream, versions),
         _ => Response::error(
             doctor_toolkit_live::ErrorCode::BadRequest,
             "not a main-thread request",
@@ -346,6 +357,7 @@ extern "C" fn frame_hook() -> u32 {
 extern "thiscall" fn update_hook(this: u32) -> u32 {
     let _ = std::panic::catch_unwind(debug::frame_point);
     let _ = std::panic::catch_unwind(run_writes);
+    let _ = std::panic::catch_unwind(show::tick);
     // SAFETY: the method the vtable held before (checked bytes).
     let original: extern "thiscall" fn(u32) -> u32 =
         unsafe { std::mem::transmute(addr::GAME_LOOP_UPDATE as usize) };

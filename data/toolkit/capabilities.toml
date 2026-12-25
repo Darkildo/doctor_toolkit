@@ -144,15 +144,26 @@ edits = [
     "mission_create",
     # New characters.
     "create_character",
+    # New venues and districts.
+    "create_venue",
+    "create_district",
+    # New cars.
+    "create_car",
     # Making conversations.
     "dialogue_new", "dialogue_edit", "dialogue_start",
+    # Sound without other programs.
+    "edit_music", "add_level_sound", "voice_import",
+    # Cut-scenes from a description.
+    "cutscene_create", "cutscene_change",
+    # Stage 94: menus, screens, the HUD.
+    "edit_screens",
 ]
 game = [
     "apply", "unapply", "saves_manage", "play", "stop", "screenshot", "teleport", "send_message", "lua",
     "set_time", "set_money", "set_variable", "stream_load", "stream_unload",
     "move_live_object", "live_object_enable", "live_object_undo", "mods_manage",
     "restore_originals",
-    "pause", "resume", "breakpoints", "camera", "push_textures",
+    "pause", "resume", "breakpoints", "camera", "push_textures", "show_in_game",
 ]
 
 # --- Game: overview, search, navigation -------------------------------------
@@ -664,6 +675,43 @@ input = "form"
 [cap.cli]
 use = ["apx-export", "apx-import"]
 
+[[cap]]
+id = "screens.read"
+area = "models"
+title = "Ролики интерфейса: список, клипы, кадры, тексты, скрипты текстом, картинка кадра, проверка"
+[cap.mcp]
+use = ["screens"]
+[cap.editor]
+at = "вкладка ресурса apx → вид «Ролик»: дерево клипа, картинка кадра, Check"
+input = "form"
+[cap.cli]
+use = ["screens list", "screens show", "screens render", "screens check"]
+
+[[cap]]
+id = "screens.edit"
+area = "models"
+title = "Править ролик интерфейса: добавить клип, текст, картинку, скрипт; переместить, изменить размер; тексты на всех языках"
+[cap.mcp]
+use = ["edit_screens"]
+[cap.editor]
+at = "вкладка ресурса apx → вид «Ролик»: перенос и размер на картинке, поля справа, скрипты кадра снизу"
+input = "form+mouse"
+[cap.cli]
+use = ["screens edit", "screens words", "screens do"]
+
+[[cap]]
+id = "screens.add"
+area = "models"
+title = "Добавить пункт меню паузы, элемент HUD (здоровье, деньги, счётчик мода, выражение) и новый экран, который открывает пункт меню или сообщение"
+[cap.mcp]
+use = ["edit_screens"]
+[cap.editor]
+use = ["cmd.wizard_screens", "wizard.screens"]
+input = "form"
+preset = "WIZARD=screens,what=item|hud|screen,text=,opens=,name=,label=,count=<сообщение>:<число>,tag=,heading=,message=,button=,steps="
+[cap.cli]
+use = ["screens menu-item", "screens hud", "screens new", "screens do"]
+
 # --- Level and zones ---------------------------------------------------------
 
 [[cap]]
@@ -751,11 +799,11 @@ use = ["Workspace.move_objects", "Workspace.set_object"]
 [[cap]]
 id = "level.duplicate"
 area = "level"
-title = "Дублировать объект в его SimGroup"
+title = "Дублировать объект в его SimGroup или скопировать в другую"
 [cap.mcp]
 use = ["duplicate_object"]
 [cap.editor]
-at = "Details → Duplicate; Ctrl+D; Alt+перетаскивание гизмо"
+at = "Details → Duplicate; Ctrl+D; Alt+перетаскивание гизмо; Ctrl+C и Ctrl+V, в том числе в уровень другой вкладки"
 input = "form+key+mouse"
 preset = "LEVEL=…;act=duplicate"
 [cap.cli]
@@ -946,7 +994,7 @@ use = ["Workspace.copy_zone"]
 [[cap]]
 id = "level.navgraph"
 area = "level"
-title = "Править навигационный граф (пути ИИ): узлы, связи, флаги, R-дерево; добавить дороги для трафика"
+title = "Править навигационный граф (пути ИИ): узлы, связи, флаги, R-дерево; добавить дороги для трафика и места припаркованных машин"
 [cap.mcp]
 use = ["graph_edit", "graph_roads"]
 [cap.editor]
@@ -987,17 +1035,58 @@ input = "form+mouse"
 [[cap]]
 id = "level.new-character"
 area = "level"
-title = "Новый персонаж по образцу игры: имя, внешность, роль (прохожий, стоящий, торговец, враг, член команды), место, здоровье, оружие; проверка"
+title = "Новый персонаж по образцу игры: имя, внешность, роль (прохожий, стоящий, торговец, враг, член команды), одежда по частям, портрет члена команды своей картинкой, место, здоровье, оружие; проверка"
 [cap.mcp]
 use = ["character_bases", "create_character", "check_character"]
 [cap.editor]
 use = ["cmd.wizard_character", "wizard.character"]
 input = "form"
-preset = "WIZARD=character,base=,id=,role=,item=,stream=,at="
+preset = "WIZARD=character,base=,id=,role=,item=,portrait=,stream=,at="
 [cap.cli]
 use = ["npc list", "npc look", "npc create", "npc check"]
 [cap.python]
 use = ["Workspace.characters", "Workspace.appearance", "Workspace.create_character", "Workspace.check_character"]
+
+[[cap]]
+id = "level.new-venue"
+area = "level"
+title = "Новое заведение по образцу игры: здание с интерьером и людьми, маркер, название на языках, владелец, доход, охрана, кольцо, соседи, хозяин для запугивания и его разговор; проверка"
+[cap.mcp]
+use = ["venue_patterns", "create_venue", "check_venue"]
+[cap.editor]
+use = ["cmd.wizard_venue", "wizard.venue"]
+input = "form+mouse"
+preset = "WIZARD=venue,level=,like=,name=,income=,owner=,at="
+[cap.cli]
+use = ["venue patterns", "venue create", "venue check"]
+
+[[cap]]
+id = "level.new-district"
+area = "level"
+title = "Новый район: земля с коллизией, дороги с машинами, тротуары и сетка для людей, ячейка мировой сетки; проверка"
+[cap.mcp]
+use = ["create_district", "check_district"]
+[cap.editor]
+use = ["cmd.wizard_district", "wizard.district"]
+input = "mouse+form"
+preset = "WIZARD=district,level=,id=,land=,road=,walk= | plan=<файл>"
+[cap.cli]
+use = ["district create", "district check"]
+
+[[cap]]
+id = "level.new-car"
+area = "level"
+title = "Новая машина по образцу игры и своей модели: части, колёса, двери, сиденья, коллизия, поток, трафик района и место; проверка"
+[cap.mcp]
+use = ["car_bases", "create_car", "check_car"]
+[cap.editor]
+use = ["cmd.wizard_car", "wizard.car"]
+input = "form+mouse"
+preset = "WIZARD=car,base=,id=,file=,traffic=,at=,stream="
+[cap.cli]
+use = ["car list", "car create", "car check"]
+[cap.python]
+use = ["Workspace.cars", "Workspace.create_car", "Workspace.check_car"]
 
 # --- Logic ------------------------------------------------------------------
 
@@ -1115,7 +1204,8 @@ id = "lua.edit"
 area = "scripts"
 title = "Изменить скрипт Lua игры: исходник компилируется в байткод игры"
 [cap.mcp]
-use = ["import_file"]
+use = ["import_file", "edit_script"]
+at = "edit_script: lua и name"
 [cap.editor]
 at = "просмотрщик Lua: редактор текста, Save, Load…"
 input = "form"
@@ -1123,6 +1213,33 @@ input = "form"
 use = ["lua-import", "lua-compile"]
 [cap.python]
 use = ["lua_compile"]
+
+[[cap]]
+id = "lua.new"
+area = "scripts"
+title = "Скрипт Lua текстом: новый вместе с объектом, который его запускает, или текст имеющегося; текст хранится с комментариями"
+[cap.mcp]
+use = ["edit_script"]
+at = "параметры lua, name, start"
+[cap.editor]
+use = ["cmd.wizard_script", "wizard.script"]
+input = "form"
+preset = "WIZARD=script,stream=,name=,message=,stop=,steps="
+[cap.cli]
+use = ["lua-script"]
+
+[[cap]]
+id = "lua.check"
+area = "scripts"
+title = "Найти в скрипте Lua вызовы функций, которых нет в игре, с номером строки"
+[cap.mcp]
+use = ["script_run", "edit_script", "validate"]
+at = "поле unknown_names"
+[cap.editor]
+at = "просмотрщик Lua и мастер скрипта: строки над текстом"
+input = "form"
+[cap.cli]
+use = ["lua-check"]
 
 [[cap]]
 id = "script.deploy"
@@ -1251,12 +1368,12 @@ use = ["Workspace.dialogues", "Workspace.read_dialogue"]
 [[cap]]
 id = "dialogue.edit"
 area = "text"
-title = "Изменить дерево диалога: новые реплики, выборы, ответы, условия, действия и связи; удалить узел; тексты"
+title = "Изменить дерево диалога: новые реплики с записью для каждого голоса, выборы, ответы, условия, действия и связи; удалить узел; тексты"
 [cap.mcp]
 use = ["dialogue_edit", "import_file"]
 at = "dialogue_edit — список изменений; import_file — JSON диалога целиком"
 [cap.editor]
-at = "вкладка диалога: граф (правый щелчок, линии, Delete), Details — говорящий, речь, ответы и их порядок, Record this line…"
+at = "вкладка диалога: граф (правый щелчок, линии, Delete), Details — говорящий, речь, голоса и запись каждого, ответы и их порядок, Record this line…"
 input = "form+mouse"
 preset = "DIALOGUE=mode=graph,select=<узел>,new=line|choice"
 [cap.cli]
@@ -1283,15 +1400,16 @@ use = ["Workspace.create_dialogue", "Workspace.start_dialogue"]
 [[cap]]
 id = "dialogue.check"
 area = "text"
-title = "Проверить диалог: нет выхода, недостижимые узлы, пустые строки, неизвестные переменные, реплики без звука"
+title = "Проверить диалог: нет выхода, недостижимые узлы, пустые строки, неизвестные переменные, реплики без звука и голоса без записи"
 [cap.mcp]
 use = ["dialogue_read", "validate"]
-at = "поле issues ответа dialogue_read"
+at = "поля issues и unrecorded ответа dialogue_read"
 [cap.editor]
 at = "вкладка диалога: список замечаний над видом, значки в графе; Check edits"
 input = "form"
 [cap.cli]
-use = ["dialogue-check", "check-edits"]
+use = ["dialogue-check", "check-edits", "dialogue"]
+at = "dialogue --voices — кто говорит и у кого нет записи"
 [cap.python]
 use = ["Workspace.read_dialogue", "Workspace.create_dialogue", "Workspace.edit_dialogue"]
 at = "findings"
@@ -1349,7 +1467,7 @@ use = ["Workspace.retime_subtitle"]
 [[cap]]
 id = "sound.replace-bank"
 area = "sound"
-title = "Заменить звук банка sbk файлом WAV"
+title = "Заменить звук банка sbk: часть записи, громкость, петля; WAV, FLAC, Ogg, MP3, AIFF"
 [cap.mcp]
 use = ["import_sound"]
 [cap.editor]
@@ -1363,7 +1481,7 @@ use = ["Workspace.import_sound", "Sound.to_snu", "sound_from_snu"]
 [[cap]]
 id = "sound.replace-stream"
 area = "sound"
-title = "Заменить потоковый звук или речь архива .viv"
+title = "Заменить потоковый звук или речь архива .viv: часть, громкость, петля со вступлением, пары каналов"
 [cap.mcp]
 use = ["import_sound"]
 [cap.editor]
@@ -1450,6 +1568,46 @@ at = "окно Sound → Audio configuration (категории, пулы, пр
 input = "form"
 preset = "SOUND=category=<ИМЯ>,parent=<ИМЯ>,apply; SOUND=mix=<имя>,channel=<КАТЕГОРИЯ>,volume=,time=,frequency=,apply"
 
+[[cap]]
+id = "sound.music"
+area = "sound"
+title = "Музыка и радио: списки, замена, добавление и удаление записей, новая станция"
+[cap.mcp]
+use = ["music", "edit_music"]
+[cap.cli]
+use = ["music"]
+[cap.editor]
+use = ["cmd.sounds"]
+at = "окно Sound → Music and radio"
+input = "form"
+preset = "SOUND=page=music,filter=<текст>"
+
+[[cap]]
+id = "sound.level"
+area = "sound"
+title = "Новый звук в уровне одной операцией: запись, звук банка или потока, объект (всегда, по сообщению, в зоне)"
+[cap.mcp]
+use = ["add_level_sound"]
+[cap.cli]
+use = ["level-sound"]
+[cap.editor]
+use = ["wizard.sound", "cmd.wizard_sound"]
+input = "form"
+
+[[cap]]
+id = "sound.voice-table"
+area = "sound"
+title = "Озвучка пачкой: таблица «реплика — файл», отчёт о недостающем"
+[cap.mcp]
+use = ["voice_table", "voice_import"]
+[cap.cli]
+use = ["voice-table", "voice-import"]
+[cap.editor]
+use = ["cmd.sounds"]
+at = "окно Sound → Voices"
+input = "form"
+preset = "SOUND=page=voices,table=<файл>"
+
 # --- Cut-scenes and movies ---------------------------------------------------
 
 [[cap]]
@@ -1471,6 +1629,47 @@ input = "menu+form"
 preset = "CUTSCENE=time,play,preview,…; CINE=time=,characters,through,view="
 [cap.cli]
 use = ["cutscene list", "cutscene show"]
+
+[[cap]]
+id = "cine.new"
+area = "cutscenes"
+title = "Сделать ролик на движке по описанию: кадры, камера с ключами, актёры, команды, звук и субтитры, запуск и сообщение конца"
+[cap.mcp]
+use = ["cutscene_create"]
+at = "описание — параметр cutscene; пример отдаёт cutscene_check без потока"
+[cap.editor]
+use = ["cmd.wizard_cutscene", "wizard.cutscene"]
+at = "мастер New cutscene: сцена, кадры с ключами камеры из вида и актёрами щелчком по уровню, звук; описание открывается и сохраняется файлом JSON"
+input = "menu+form+mouse"
+preset = "WIZARD=cutscene,file=<описание.json>|example[=full][,id=][,zones=],step=4"
+[cap.cli]
+use = ["cutscene create", "cutscene example"]
+
+[[cap]]
+id = "cine.shots"
+area = "cutscenes"
+title = "Состав ролика: добавить, убрать и переставить кадры, добавить и убрать актёра и команду, длина кадра, звук, сообщения"
+[cap.mcp]
+use = ["cutscene_change"]
+[cap.editor]
+use = ["wizard.cutscene"]
+at = "Timeline → Shots ▾: кадры, актёры, команды, файл изменений (звук и сообщения — им); у нового ролика — шаг Shots мастера New cutscene"
+input = "form"
+[cap.cli]
+use = ["cutscene change"]
+
+[[cap]]
+id = "cine.check"
+area = "cutscenes"
+title = "Проверить ролик без игры: клипы, модели актёров, ключи камеры, длина звука, субтитры на всех языках, запуск и конец"
+[cap.mcp]
+use = ["cutscene_check"]
+[cap.editor]
+use = ["wizard.cutscene"]
+at = "последний шаг мастера New cutscene; Timeline → Check"
+input = "form"
+[cap.cli]
+use = ["cutscene check"]
 
 [[cap]]
 id = "cine.camera"
@@ -1531,12 +1730,12 @@ use = ["cutscene render", "cutscene gltf"]
 [[cap]]
 id = "video.replace"
 area = "cutscenes"
-title = "Заменить ролик .vp6: картинка и/или звуковая дорожка"
+title = "Заменить ролик .vp6: видео со звуком, часть, размер, громкость, субтитры"
 [cap.mcp]
 use = ["import_video"]
 [cap.editor]
 use = ["cmd.movies"]
-at = "вкладка Movies → Import video…, Replace audio only…"
+at = "вкладка Movies → Import video…, From pictures…, Replace audio only…, Subtitles"
 input = "menu+form"
 preset = "MOVIES=<ролик> только открывает"
 [cap.cli]
@@ -2417,6 +2616,18 @@ at = "панель Link → Debug → Send edited textures"
 input = "form"
 [cap.cli]
 use = ["live texture"]
+
+[[cap]]
+id = "live.show"
+area = "live"
+title = "Показать изменения рабочего пространства в запущенной игре без новой загрузки уровня: текстуры любого размера, материалы, модели, объекты SimGroup, скрипты Lua, строки; для остальных — почему нужна загрузка"
+[cap.mcp]
+use = ["show_in_game"]
+[cap.editor]
+at = "панель Link → Show in the game"
+input = "form"
+[cap.cli]
+use = ["live show"]
 
 [[cap]]
 id = "live.internals"

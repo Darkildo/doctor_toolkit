@@ -47,6 +47,8 @@ pub enum Sound {
     Heard,
     /// Nothing is heard, and why.
     Silent(String),
+    /// Only silence is heard until the line is recorded.
+    Placeholder(String),
     /// Nothing may be heard: the character is not known to have the event.
     Unsure(String),
 }
@@ -253,6 +255,7 @@ pub fn check(d: &Dialogue, facts: Facts<'_>) -> Vec<Issue> {
                 let (level, code, why) = match facts.sound.map(|f| f(speaker, event)) {
                     Some(Sound::Silent(why)) => (Warning, "no_sound", why),
                     Some(Sound::Unsure(why)) => (Note, "other_voice", why),
+                    Some(Sound::Placeholder(why)) => (Note, "not_recorded", why),
                     _ => continue,
                 };
                 add(

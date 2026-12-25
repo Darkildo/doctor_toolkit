@@ -356,6 +356,7 @@ impl Workspace {
                 prefix,
                 also,
                 owner: owner.map(doctor_toolkit::level::venues::family_hash),
+                follow: Vec::new(),
             };
             copy_zone(&ctx.game, &ctx.index, ws, &copy, &ctx.taken())
         })?;

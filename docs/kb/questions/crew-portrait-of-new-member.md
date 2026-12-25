@@ -4,15 +4,17 @@ status: known
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [82]
-sources: ["docs/analysis/game-bench.md §44", "docs/analysis/crew.md §9", "docs/analysis/new-characters.md §5", "crates/doctor-toolkit/src/npc/portrait.rs"]
+sources: ["docs/analysis/game-bench.md §44", "docs/analysis/game-bench.md §83", "docs/analysis/crew.md §9", "docs/analysis/new-characters.md §5", "crates/doctor-toolkit/src/npc/portrait.rs"]
 tags: [question, crew, portrait, mobface, ui]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 # Почему у нового человека чести был портрет по умолчанию
 
 **Ответ.** Портрет — не персонаж, а кадр клипа в файлах интерфейса: `pf_portraits` в `shared.apx` (`gf2/globals_global`, `gf2/frontend`) и два клипа в `hud.apx`. Метка кадра — `p` и хэш имени человека (`NPC.18`, текст `name_npc_crw_…`) десятичным числом; кадров 81, по одному на рекрута игры. У нового человека имя и хэш новые, кадра с такой меткой нет, и клип показывает голову по умолчанию.
 
 `npc create` добавляет метку нового человека кадру его образца. На стенде у двух новых людей в древе и на панели команды — лица образцов ([new-characters.md](../../analysis/new-characters.md) §5, §7).
+
+Со своей картинкой (`npc create --portrait`) в клипах появляется новый кадр; моды с разными людьми и мод интерфейса складываются — проверено на стенде (§83).
 
 ## Что сбивало
 
@@ -22,9 +24,8 @@ updated: 2026-12-24
 
 ## Что осталось
 
-- Своей картинки у нового человека нет: лицо — образца, одежда на портрете тоже его.
+- Без своей картинки (`portrait`) лицо и одежда на портрете — образца.
 - Как скрипт пишет хэш от 2³¹, со знаком или без, не выяснено: записываются обе метки.
-- `apx` в моде — ресурс целиком: два мода со своими людьми или мод интерфейса спорят за `hud` и `shared`.
 
 ## Связанное
 

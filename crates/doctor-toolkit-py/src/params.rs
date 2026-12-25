@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 
+use doctor_toolkit::car::CarSpec;
 use doctor_toolkit::dialogue::create::{Script, Start};
 use doctor_toolkit::dialogue::edit::TreeEdit;
 use doctor_toolkit::import::placement::Placement;
@@ -193,6 +194,7 @@ fn schemas() -> Vec<(&'static str, Schema)> {
     vec![
         ("AllowVariant", schema_for!(AllowVariant)),
         ("CharacterSpec", schema_for!(CharacterSpec)),
+        ("CarSpec", schema_for!(CarSpec)),
         ("DialogueEdit", schema_for!(TreeEdit)),
         ("DialogueScript", schema_for!(Script)),
         ("DialogueStart", schema_for!(Start)),

@@ -11,11 +11,13 @@ use doctor_toolkit::hash::string_id;
 use doctor_toolkit::resource::auc::AudioConfig;
 use doctor_toolkit::resource::get::SpeechEvent;
 use doctor_toolkit::resource::mix::{LEVEL_TIMES, Mix, TYPE_MIX};
-use doctor_toolkit::resource::video::import::read_audio_file;
 use doctor_toolkit::sound_edit::{self, MixEdit, SetSpeechEvents};
+use doctor_toolkit::sound_import::Source;
 use doctor_toolkit::voice::{self, NewVoiceLine};
+use doctor_toolkit::voice_table::{self, VoiceImportOptions, VoiceReport, VoiceTableOptions};
 use doctor_toolkit::workspace::Workspace;
 
+use crate::sound_options::{SoundArgs, print_notes};
 use crate::workspace_cmd::{self, EditMode};
 
 fn parse_u32(text: &str) -> Result<u32, String> {
@@ -45,7 +47,7 @@ pub struct AddArgs {
     /// lists them)
     #[arg(required_unless_present = "speakers")]
     pub chv: Option<String>,
-    /// The recording: WAV, or any format ffmpeg reads; converted to the
+    /// The recording: WAV, FLAC, Ogg, MP3 or any format ffmpeg reads; converted to the
     /// format of the speaker's lines (mono, 32 kHz)
     #[arg(required_unless_present = "speakers")]
     pub input: Option<PathBuf>,
@@ -81,6 +83,8 @@ pub struct AddArgs {
     #[arg(long, conflicts_with_all = ["chv", "input"])]
     pub speakers: bool,
     #[command(flatten)]
+    pub sound: SoundArgs,
+    #[command(flatten)]
     pub mode: EditMode,
 }
 
@@ -115,9 +119,11 @@ pub fn add(args: &AddArgs) -> Result<()> {
     else {
         bail!("the chatter set, the recording, --event and --name are needed");
     };
-    let pcm = read_audio_file(input).with_context(|| format!("reading {}", input.display()))?;
+    let sound = args.sound.options(None, None, None);
+    let source = Source::read(input, &sound)?;
     let line = NewVoiceLine {
         chv: chv.parse()?,
+        also: Vec::new(),
         event: event.clone(),
         name: name.clone(),
         subtitles: args
@@ -129,10 +135,12 @@ pub fn add(args: &AddArgs) -> Result<()> {
         only: args.only,
         category: args.category.clone(),
         every_copy: args.all_copies,
+        sound,
     };
     let mut ws = workspace_cmd::open_for_edit(&game, &args.mode)?;
     let label = format!("New voice line {name} ({event})");
-    let report = voice::add_line(&game, &mut ws, &pcm, &line, &label)?;
+    let report = voice::add_line(&game, &mut ws, &source, &line, &label)?;
+    print_notes(&report.notes);
     out!(
         "{}: sound {:08x}, {} Hz, {} channel(s), {:.2} s",
         report.entry,
@@ -171,6 +179,167 @@ pub fn add(args: &AddArgs) -> Result<()> {
         );
     }
     workspace_cmd::finish_edit(&game, &mut ws, &args.mode, report.streams)
+}
+
+#[derive(Args)]
+pub struct TableArgs {
+    pub game_dir: PathBuf,
+    /// The table to write (`.csv`)
+    #[arg(short, long)]
+    pub output: PathBuf,
+    /// Only lines whose file name contains this text (`mob3` is a voice)
+    #[arg(long)]
+    pub filter: Option<String>,
+    /// Subtitle columns, e.g. `en,ru` [default: `en`]
+    #[arg(long, value_delimiter = ',', value_name = "LANG")]
+    pub languages: Vec<String>,
+    /// Workspace directory [default: <GAME_DIR>/_doctor_toolkit/workspace]
+    #[arg(long, value_name = "DIR")]
+    pub workspace_dir: Option<PathBuf>,
+}
+
+/// `voice-table`.
+pub fn table(args: &TableArgs) -> Result<()> {
+    let game = GameInstance::open(&args.game_dir)?;
+    let ws = Workspace::for_game(&game, args.workspace_dir.as_deref())?;
+    let text = voice_table::export(
+        &game,
+        &ws,
+        &VoiceTableOptions {
+            filter: args.filter.clone(),
+            languages: args.languages.clone(),
+        },
+    )?;
+    std::fs::write(&args.output, &text)
+        .with_context(|| format!("writing {}", args.output.display()))?;
+    out!(
+        "{}: {} line(s)",
+        args.output.display(),
+        text.lines().count().saturating_sub(1)
+    );
+    Ok(())
+}
+
+#[derive(Args)]
+pub struct TableImportArgs {
+    pub game_dir: PathBuf,
+    /// The table: a CSV with a column `line`, and `file` and (or) columns of
+    /// languages (`en`, `ru`)
+    pub table: PathBuf,
+    /// Folder of the recordings [default: that of the table]; a row without
+    /// a file takes `<line>.wav`, `.flac`, `.ogg` or `.mp3` of it
+    #[arg(long, value_name = "DIR")]
+    pub folder: Option<PathBuf>,
+    /// Only report what the table and the folder have and lack
+    #[arg(long)]
+    pub check: bool,
+    /// Take the good rows although others have mistakes
+    #[arg(long)]
+    pub partial: bool,
+    /// Print the report as JSON
+    #[arg(long)]
+    pub json: bool,
+    #[command(flatten)]
+    pub sound: SoundArgs,
+    #[command(flatten)]
+    pub mode: EditMode,
+}
+
+/// `voice-import`.
+pub fn table_import(args: &TableImportArgs) -> Result<()> {
+    let game = GameInstance::open(&args.game_dir)?;
+    let text = std::fs::read_to_string(&args.table)
+        .with_context(|| format!("reading {}", args.table.display()))?;
+    let dir = match args.table.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.to_owned(),
+        _ => PathBuf::from("."),
+    };
+    let mut ws = if args.check {
+        Workspace::for_game(&game, args.mode.workspace_dir.as_deref())?
+    } else {
+        workspace_cmd::open_for_edit(&game, &args.mode)?
+    };
+    let report = voice_table::import(
+        &game,
+        &mut ws,
+        &text,
+        &dir,
+        &VoiceImportOptions {
+            folder: args.folder.clone(),
+            check: args.check,
+            partial: args.partial,
+            sound: args.sound.options(None, None, None),
+        },
+    )?;
+    if args.json {
+        out!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        print_report(&report);
+    }
+    if args.check {
+        return Ok(());
+    }
+    if report.label.is_none() {
+        if !report.mistakes.is_empty() {
+            bail!(
+                "{} mistake(s) in the table: nothing was changed (--partial takes the good rows)",
+                report.mistakes.len()
+            );
+        }
+        out!("nothing to change");
+        return Ok(());
+    }
+    workspace_cmd::finish_edit(
+        &game,
+        &mut ws,
+        &args.mode,
+        vec![doctor_toolkit::workspace::FILES.to_owned()],
+    )
+}
+
+fn print_report(report: &VoiceReport) {
+    /// Names shown of a list.
+    const SHOWN: usize = 20;
+    out!(
+        "{} row(s): {} recording(s), {} text(s)",
+        report.rows,
+        report.recorded.len(),
+        report.texts.len()
+    );
+    let noted: Vec<String> = report
+        .recorded
+        .iter()
+        .flat_map(|r| r.notes.iter().map(move |n| format!("{}: {n}", r.line)))
+        .collect();
+    let mistakes: Vec<String> = report
+        .mistakes
+        .iter()
+        .map(|m| format!("{}: {}", m.line, m.why))
+        .collect();
+    for (title, list) in [
+        ("mistakes", &mistakes),
+        ("without a recording", &report.without_recording),
+        ("without a text", &report.without_text),
+        (
+            "lines of these voices not in the table",
+            &report.not_in_table,
+        ),
+        ("longer than before", &report.longer),
+        ("files no row takes", &report.unused_files),
+        ("columns not used", &report.ignored_columns),
+        ("notes", &noted),
+    ] {
+        if list.is_empty() {
+            continue;
+        }
+        out!("{title} ({}):", list.len());
+        for item in list.iter().take(SHOWN) {
+            out!("  {item}");
+        }
+        if list.len() > SHOWN {
+            out!("  … and {} more (--json lists all)", list.len() - SHOWN);
+        }
+    }
 }
 
 #[derive(Args)]

@@ -31,6 +31,7 @@ mod browse;
 mod checks;
 #[cfg(test)]
 mod checks_tests;
+mod cine_shots;
 #[cfg(test)]
 mod cine_tests;
 mod cinema;
@@ -54,6 +55,7 @@ mod layouts;
 mod level;
 mod live;
 mod live_debug;
+mod live_show;
 mod live_state;
 #[cfg(test)]
 mod resource_tests;
@@ -84,6 +86,7 @@ mod save_view;
 mod scripts;
 mod shell;
 mod sound;
+mod sound_tools;
 mod staging;
 pub mod theme;
 mod toolbar;
@@ -286,6 +289,9 @@ pub struct BrowserApp {
     preset_error: Option<String>,
     /// Material and texture lookup across the game, built on first use.
     assets: Option<doctor_toolkit::game::GameAssets>,
+    /// What models are drawn with instead of the game's data, for one state
+    /// of the workspace ([`App::others_stamp`]).
+    sides: Option<(u64, std::rc::Rc<crate::views::Sides>)>,
     /// Edits kept on disk; opened with the game, created by the first edit.
     workspace: Option<Workspace>,
     /// The folder of the workspace when it is not the game's own
@@ -307,6 +313,10 @@ pub struct BrowserApp {
     /// The lock of the workspace while the editor has it open: the command
     /// line and the MCP server do not write it meanwhile.
     ws_lock: Option<doctor_toolkit::workspace::WorkspaceLock>,
+    /// The state of the workspace on disk when it was read last, and when
+    /// it was looked at ([`Self::follow_workspace`]).
+    ws_seen: Option<(std::time::SystemTime, u64)>,
+    ws_looked: Option<Instant>,
     /// The bridge with the MCP server (`docs/mcp.md` §6).
     bridge: bridge::BridgeState,
     /// The workspace compared with the game files.
@@ -321,6 +331,7 @@ pub struct BrowserApp {
     save_view: save_view::SaveWindow,
     /// Tools → Sound: archive sounds, speech tables, the mixer (stage 103).
     sound: sound::SoundWindow,
+    sound_import: sound_tools::ImportWindow,
     /// Tools → Crash reports (stage 103).
     crashes: crashes::CrashWindow,
     /// The Movies window (`movies/*.vp6`).
@@ -470,6 +481,7 @@ impl BrowserApp {
             preset_error: None,
             resource_preset: Default::default(),
             assets: None,
+            sides: None,
             workspace: None,
             workspace_at: workspace_preset.clone(),
             workspace_preset,
@@ -478,6 +490,8 @@ impl BrowserApp {
             base: document::BaseBar::default(),
             staging: staging::Staging::default(),
             ws_lock: None,
+            ws_seen: None,
+            ws_looked: None,
             bridge: bridge::BridgeState::default(),
             ws_status: None,
             changes: ChangesWindow::default(),
@@ -486,6 +500,7 @@ impl BrowserApp {
             mods_open: std::env::var_os("DOCTOR_TOOLKIT_GUI_MODS").is_some(),
             save_view: save_view::SaveWindow::from_env(),
             sound: sound::SoundWindow::default(),
+            sound_import: sound_tools::ImportWindow::default(),
             crashes: crashes::CrashWindow::default(),
             movies: crate::video_view::MoviesWindow::new(),
             integrity_queued: false,
@@ -759,6 +774,7 @@ impl BrowserApp {
         self.type_summary = index.type_summary();
         self.nav.open_game(game.clone());
         self.assets = None;
+        self.sides = None;
         crate::cutscene_view::preview::share_game(game.clone(), index.clone());
         // The sets of zones of this game or of its project, and what was
         // loaded last: the first level tab opens with it.
@@ -1254,6 +1270,7 @@ impl eframe::App for BrowserApp {
         self.handle_results(&ctx);
         self.poll_external(&ctx);
         self.poll_bridge(&ctx);
+        self.follow_workspace(&ctx);
         self.wizard_preset();
         self.resource_preset();
         self.checks_preset();
@@ -1326,6 +1343,7 @@ impl eframe::App for BrowserApp {
         self.show_mods(&ctx);
         self.show_save_view(&ctx);
         self.show_sound_window(&ctx);
+        self.show_sound_import(&ctx);
         self.crash_window(&ctx);
         if let Some(game) = self.game.clone()
             && let Some(done) = self.movies.update(&ctx, &game, self.workspace.as_ref())
@@ -1333,6 +1351,7 @@ impl eframe::App for BrowserApp {
             let key = doctor_toolkit::workspace::FileKey::loose(&done.rel_path);
             self.record_file(key, done.data, &done.label);
         }
+        self.movie_subtitles();
         self.show_model_import(&ctx);
         self.show_place_file(&ctx);
         self.show_zone_forms(&ctx);

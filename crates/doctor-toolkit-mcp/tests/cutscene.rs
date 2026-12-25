@@ -280,3 +280,64 @@ async fn a_shot_is_edited_with_the_tools_alone_and_every_edit_is_undone() {
         "the game files are untouched"
     );
 }
+
+/// A cut-scene made from a description, changed and looked over: one
+/// operation a call, the game files stay as they were.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cutscene_is_made_changed_and_looked_over() {
+    let game = tempfile::tempdir().unwrap();
+    let root = game.path();
+    testing::write_game(root).unwrap();
+    testing::write_languages(root).unwrap();
+    testing::write_extra_streams(root).unwrap();
+    testing::write_characters(root).unwrap();
+    testing::write_cast(root).unwrap();
+    testing::write_town(root).unwrap();
+    let before = snapshot(root);
+    let ws = tempfile::tempdir().unwrap();
+    let mut c = start(root, &ws.path().join("ws"), true, None);
+    c.initialize().await;
+
+    let example = c.json("cutscene_check", json!({})).await;
+    assert!(example["example"]["shots"].is_array(), "{example}");
+
+    let shot = json!({
+        "seconds": 3,
+        "camera": [{ "position": [0, 1.7, 5], "look_at": [0, 1, 0] }],
+        "actors": [{ "name": "man", "character": "NPC_CRW_0001", "position": [0, 0, 0] }],
+    });
+    let made = c
+        .json(
+            "cutscene_create",
+            json!({ "cutscene": { "id": "scene", "level": "gf2/town", "shots": [shot] } }),
+        )
+        .await;
+    let stream = "gf2/doctor/scene";
+    assert_eq!(made["done"]["created"]["stream"], stream, "{made}");
+    assert_eq!(made["done"]["created"]["ended"], "scene_ended", "{made}");
+
+    let looked = c.json("cutscene_check", json!({ "stream": stream })).await;
+    assert_eq!(looked["ok"], true, "{looked}");
+    c.json(
+        "cutscene_change",
+        json!({ "stream": stream, "changes": [
+            { "do": "add_shot", "shot": shot },
+            { "do": "add_command", "shot": "scene_s01",
+              "command": { "time": 1, "do": { "message": "scene_hello" } } },
+        ] }),
+    )
+    .await;
+    let scene = c.json("cutscenes", json!({ "stream": stream })).await;
+    assert_eq!(scene["shots"].as_array().unwrap().len(), 2, "{scene}");
+    assert!(near(&scene["seconds"], 6.0), "{scene}");
+
+    let status = c.json("workspace_status", json!({})).await;
+    let operations = status["recent_operations"].as_array().unwrap();
+    assert_eq!(operations.len(), 2, "{status}");
+    for _ in 0..2 {
+        c.json("undo", json!({})).await;
+    }
+    let status = c.json("workspace_status", json!({})).await;
+    assert_eq!(status["counts"]["changes"], 0, "{status}");
+    assert_eq!(snapshot(root), before, "the game files are untouched");
+}

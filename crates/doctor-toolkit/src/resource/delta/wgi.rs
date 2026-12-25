@@ -18,7 +18,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Applied, Delta, FORMAT, Float, Hex, Kind, Report, check_head, checked};
+use super::{Applied, Delta, FORMAT_1, Float, Hex, Kind, Report, check_head, checked};
 use crate::resource::simgroup::{Guid, Hash32};
 use crate::resource::wgi::{Cell, NO_STREAM, WorldGrid};
 use crate::{Error, Result};
@@ -146,7 +146,7 @@ pub fn diff(base: &[u8], mine: &[u8]) -> Result<Option<GridDelta>> {
         });
     }
     let delta = GridDelta {
-        format: FORMAT,
+        format: FORMAT_1,
         kind: Kind::Wgi,
         ops,
     };

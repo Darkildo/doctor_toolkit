@@ -55,6 +55,8 @@ pub struct Snap {
     pub angle: f32,
     /// Step of the scale factor.
     pub scale: f32,
+    /// Objects moved sideways keep their height over the ground.
+    pub ground: bool,
 }
 
 impl Default for Snap {
@@ -64,7 +66,34 @@ impl Default for Snap {
             step: 0.5,
             angle: 15.0,
             scale: 0.25,
+            ground: false,
         }
+    }
+}
+
+/// Whether a drag moves things over the ground, not up and down.
+pub fn moves_sideways(mode: Mode, handle: Handle, axes: &[Vec3; 3]) -> bool {
+    let upright = |axis: usize| axes[axis][1].abs() > 0.7;
+    mode == Mode::Move
+        && match handle {
+            Handle::Axis(axis) => !upright(axis),
+            Handle::Plane(normal) => upright(normal),
+            Handle::Uniform => false,
+        }
+}
+
+/// The height of an object that stood at `start` and is moved over the
+/// ground to `now`: as far over the ground as it was. `last` is its height
+/// before this step: under a roof the floor is the ground, and a slope is
+/// climbed. `below` gives the ground under a point. Without ground on either
+/// side the object keeps the height of the drag.
+pub fn over_ground(start: Vec3, last: f32, now: Vec3, below: &dyn Fn(Vec3) -> Option<f32>) -> f32 {
+    /// How far above the object its ground may be, metres.
+    const CLIMB: f32 = 2.0;
+    let near = |[x, y, z]: Vec3| below([x, y + CLIMB, z]).or_else(|| below([x, y + 1000.0, z]));
+    match (near(start), near([now[0], last, now[2]])) {
+        (Some(was), Some(is)) => is + (start[1] - was),
+        _ => now[1],
     }
 }
 
@@ -601,6 +630,30 @@ pub fn snap(mode: Mode, amount: f32, snap: &Snap) -> f32 {
 mod tests {
     use super::*;
     use doctor_toolkit::level::IDENTITY;
+
+    #[test]
+    fn a_move_over_the_ground_follows_it() {
+        // A slope of 1:2 for x > 0 and a roof 4 m over all of it.
+        let slope = |x: f32| x.max(0.0) * 0.5;
+        let below = |[x, y, _]: Vec3| {
+            let floor = slope(x);
+            [floor + 4.0, floor].into_iter().find(|h| *h <= y)
+        };
+        let start = [-2.0, 0.5, 0.0];
+        let mut last = start[1];
+        for step in 0..=40 {
+            let x = -2.0 + step as f32;
+            last = over_ground(start, last, [x, start[1], 0.0], &below);
+            assert!((last - slope(x) - 0.5).abs() < 1e-4, "{x}: {last}");
+        }
+        // Nothing below: the height of the drag stays.
+        assert_eq!(over_ground(start, 3.0, [9.0, 1.5, 0.0], &|_| None), 1.5);
+        let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+        let sideways = |handle| moves_sideways(Mode::Move, handle, &axes);
+        assert!(sideways(Handle::Axis(0)) && sideways(Handle::Plane(1)));
+        assert!(!sideways(Handle::Axis(1)) && !sideways(Handle::Plane(0)));
+        assert!(!moves_sideways(Mode::Rotate, Handle::Axis(0), &axes));
+    }
 
     #[test]
     fn move_parameter_follows_the_ray() {

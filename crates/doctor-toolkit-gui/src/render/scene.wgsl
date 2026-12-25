@@ -321,6 +321,12 @@ fn vs_mesh(v: VertexIn, inst: InstanceIn) -> VertexOut {
     return out;
 }
 
+// The tint of the instance; an alpha above one is a flag, not an opacity
+// (see `world_fragment`).
+fn instance_tint(v: VertexOut) -> vec4<f32> {
+    return vec4<f32>(v.tint.rgb, min(v.tint.a, 1.0));
+}
+
 fn base_color(v: VertexOut) -> vec4<f32> {
     var color = material.color;
     let texel = sample_base(v.uv);
@@ -330,7 +336,7 @@ fn base_color(v: VertexOut) -> vec4<f32> {
     if ((globals.params.x & FLAG_VERTEX_COLORS) != 0u) {
         color = vec4<f32>(color.rgb * v.color.rgb, color.a);
     }
-    return color * v.tint;
+    return color * instance_tint(v);
 }
 
 fn has(bit: u32) -> bool {
@@ -486,7 +492,7 @@ fn fs_mesh(v: VertexOut, @builtin(front_facing) front: bool) -> @location(0) vec
     let surface = uses_surface();
     if (surface) {
         let s = surface_color(base, gloss, mask_texel);
-        color = vec4<f32>(s.albedo * material.color.rgb, s.alpha * material.color.a) * v.tint;
+        color = vec4<f32>(s.albedo * material.color.rgb, s.alpha * material.color.a) * instance_tint(v);
         if ((globals.params.x & FLAG_VERTEX_COLORS) != 0u) {
             color = vec4<f32>(color.rgb * v.color.rgb, color.a);
         }
@@ -710,6 +716,11 @@ fn world_fragment(
         alpha = 1.0 - material.world.w * ao;
     } else {
         colour = colour + env;
+    }
+    // Only a ghost is marked in the game look: a selected object keeps the
+    // colours of its textures.
+    if v.tint.a > 1.0 {
+        colour = colour * v.tint.rgb;
     }
     return vec4<f32>(game_fog(colour, v.world), alpha);
 }

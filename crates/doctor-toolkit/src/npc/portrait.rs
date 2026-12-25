@@ -1,37 +1,63 @@
 //! The portrait of a made man: a frame of a clip in the interface files.
 //!
 //! The family tree, the notice about a hire and the crew panel draw a made
-//! man as a frame of the clips `pf_portraits` (`shared.apx`) and those of
+//! man as a frame of the clips `pf_portraits` (`shared.apx`) and two of
 //! `hud.apx`: one frame a recruit, with the label `p` and the hash of his
 //! name's text (`NPC.18`) as a decimal number. A new man has a new hash and
-//! so no frame, and the game shows the default head. Here his label is
-//! added to the frame of the recruit he is made after.
-//!
-//! What of the Apt movie is touched (numbers are little-endian, pointers are
-//! offsets in the file):
-//!
-//! ```text
-//! frame record: u32 count, u32 pointer to the array of its items (pointers)
-//! label item:   u32 2, u32 pointer to the name (NUL-terminated), u32 flags, u32 frame
-//! ```
-//!
-//! The new name, item and array go to the end of the file; only the frame
-//! record changes in place.
+//! so no frame, and the game shows the default head. He gets either the
+//! frame of the recruit he is made after ([`share`]) or a frame of his own
+//! ([`own`]). What is written into the files: [`crate::resource::apt`].
 
+use std::path::Path;
+
+use super::{Portrait, bad};
 use crate::game::{GameInstance, ResourceIndex};
 use crate::hash::sdbm;
-use crate::resource::apx::{AptFile, TAG_APT};
+use crate::resource::apt::Picture;
+use crate::resource::apx::AptFile;
+use crate::resource::{picture, pixels};
 use crate::workspace::Workspace;
 use crate::{Error, Result};
 
 const TYPE_APX: u32 = sdbm(b"apx");
-/// The item of a frame that names it.
-const LABEL: u32 = 2;
-/// Kinds of frame items (1 action, 2 label, 3 place, 4 remove, 5 background,
-/// 8 init action).
-const KINDS: std::ops::RangeInclusive<u32> = 1..=8;
-/// Most items of a frame looked at.
-const MAX_ITEMS: u32 = 4096;
+/// Sides of the pictures in the files: the smallest and the largest.
+const SIDES: (usize, usize) = (64, 512);
+
+/// Changes every interface file of the game `change` has something for; it
+/// returns the number of clips it changed.
+fn in_files(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    id: &str,
+    change: impl Fn(&mut AptFile) -> Result<usize>,
+) -> Result<usize> {
+    let mut clips = 0;
+    for e in &index.entries {
+        if e.header.type_id != TYPE_APX {
+            continue;
+        }
+        let (stream, resource) = (e.stream as usize, e.resource as usize);
+        let mut apx = AptFile::parse(&ws.current_data(game, stream, resource)?)?;
+        // A file without a movie the toolkit reads has no portraits.
+        if apx.frame_labels().is_err() {
+            continue;
+        }
+        let count = change(&mut apx)?;
+        if count == 0 {
+            continue;
+        }
+        ws.set_resource(
+            game,
+            stream,
+            resource,
+            apx.to_bytes()?,
+            &format!("Portrait of character {id}"),
+        )?;
+        clips += count;
+    }
+    Ok(clips)
+}
 
 /// Gives the man whose name's text has the hash `new` the frames of the one
 /// with `base` in every interface file of the game. Returns how many clips
@@ -44,32 +70,50 @@ pub(super) fn share(
     new: u32,
     id: &str,
 ) -> Result<usize> {
-    let mut clips = 0;
-    for e in &index.entries {
-        if e.header.type_id != TYPE_APX {
-            continue;
+    in_files(game, index, ws, id, |apx| {
+        let mut frames = 0;
+        for name in labels(new) {
+            frames = apx.add_label(&labels(base)[0], &name)?;
         }
-        let (stream, resource) = (e.stream as usize, e.resource as usize);
-        let mut apx = AptFile::parse(&ws.current_data(game, stream, resource)?)?;
-        let Some(movie) = apx.block(TAG_APT) else {
-            continue;
+        Ok(frames)
+    })
+}
+
+/// Gives him frames with a picture of his own in the clips that have one of
+/// `base`. Returns how many clips got it.
+pub(super) fn own(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    (base, new): (u32, u32),
+    portrait: &Portrait,
+    id: &str,
+) -> Result<usize> {
+    let (face, icon) = portrait.read()?;
+    let beside = &labels(base)[0];
+    in_files(game, index, ws, id, |apx| {
+        let clips = apx.picture_clips(beside)?;
+        let Some(place) = clips.iter().map(|c| c.1).reduce(union) else {
+            return Ok(0);
         };
-        let mut movie = movie.data.clone();
-        let count = add_labels(&mut movie, base, new)?;
-        if count == 0 {
-            continue;
-        }
-        apx.set_apt(movie)?;
-        ws.set_resource(
-            game,
-            stream,
-            resource,
-            apx.to_bytes()?,
-            &format!("Portrait of character {id}"),
-        )?;
-        clips += count;
-    }
-    Ok(clips)
+        let size = [place[2] - place[0], place[3] - place[1]];
+        // The square clips are the small pictures of the crew panel, which
+        // lie on a black disc.
+        let picture = match size[0] >= size[1] {
+            true => icon.as_ref().unwrap_or(&face).fitted(size, Shape::Disc)?,
+            false => face.fitted(size, Shape::Whole)?,
+        };
+        apx.add_picture(beside, &labels(new), &picture)
+    })
+}
+
+fn union(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
+    [
+        a[0].min(b[0]),
+        a[1].min(b[1]),
+        a[2].max(b[2]),
+        a[3].max(b[3]),
+    ]
 }
 
 /// The labels of a hash: the scripts of the interface write `"p" + id`.
@@ -83,192 +127,118 @@ fn labels(hash: u32) -> Vec<String> {
     out
 }
 
-/// Adds the labels of `new` to every frame that has a label of `base`.
-/// Returns the number of these frames.
-fn add_labels(movie: &mut Vec<u8>, base: u32, new: u32) -> Result<usize> {
-    let mut frames = 0;
-    for name in labels(new) {
-        frames = add_label(movie, &labels(base)[0], &name)?;
+/// A picture of a file, as RGBA pixels.
+struct Pixels {
+    width: usize,
+    height: usize,
+    rgba: Vec<u8>,
+}
+
+/// What of a picture is seen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shape {
+    Whole,
+    /// The disc in the middle: the rest is transparent.
+    Disc,
+}
+
+impl Portrait {
+    fn read(&self) -> Result<(Pixels, Option<Pixels>)> {
+        let icon = self.icon.as_deref().map(Pixels::read).transpose()?;
+        Ok((Pixels::read(&self.image)?, icon))
     }
-    Ok(frames)
-}
 
-fn add_label(movie: &mut Vec<u8>, base: &str, new: &str) -> Result<usize> {
-    let frames = labelled_frames(movie, base);
-    let mut name = None;
-    for f in &frames {
-        let name = *name.get_or_insert_with(|| {
-            let at = align(movie);
-            movie.extend_from_slice(new.as_bytes());
-            movie.push(0);
-            at
-        });
-        let mut item = align(movie);
-        for word in [LABEL, offset(name)?, f.flags, f.frame] {
-            movie.extend_from_slice(&word.to_le_bytes());
-        }
-        let mut items = f.items.clone();
-        items.insert(f.position + 1, offset(item)?);
-        item = align(movie);
-        for pointer in &items {
-            movie.extend_from_slice(&pointer.to_le_bytes());
-        }
-        put(movie, f.record, items.len() as u32);
-        put(movie, f.record + 4, offset(item)?);
-    }
-    Ok(frames.len())
-}
-
-/// A frame with the label looked for.
-struct Frame {
-    /// Offset of the frame record.
-    record: usize,
-    items: Vec<u32>,
-    /// Which of the items is the label.
-    position: usize,
-    flags: u32,
-    frame: u32,
-}
-
-/// The frames of `movie` with the label `name`, found from the string back
-/// to the frame record. A place counts only when all of it reads as Apt
-/// items.
-fn labelled_frames(movie: &[u8], name: &str) -> Vec<Frame> {
-    let mut wanted = name.as_bytes().to_vec();
-    wanted.push(0);
-    let mut out: Vec<Frame> = Vec::new();
-    let strings = (1..movie.len().saturating_sub(wanted.len() - 1))
-        .filter(|&at| movie[at - 1] == 0 && movie[at..].starts_with(&wanted));
-    for string in strings {
-        for pointer in references(movie, string) {
-            let Some(item) = pointer.checked_sub(4) else {
-                continue;
-            };
-            if word(movie, item) != Some(LABEL) {
-                continue;
-            }
-            for slot in references(movie, item) {
-                if let Some(frame) = frame_of(movie, item, slot)
-                    && !out.iter().any(|f| f.record == frame.record)
-                {
-                    out.push(frame);
-                }
-            }
-        }
-    }
-    out
-}
-
-/// The frame whose array of items has `item` at `slot`.
-fn frame_of(movie: &[u8], item: usize, slot: usize) -> Option<Frame> {
-    let mut array = slot;
-    // The array starts at the slot or before it; every slot points at an
-    // item.
-    loop {
-        for pointer in references(movie, array) {
-            let Some(record) = pointer.checked_sub(4) else {
-                continue;
-            };
-            let count = word(movie, record)?;
-            let position = (slot - array) / 4;
-            if count > MAX_ITEMS || position >= count as usize {
-                continue;
-            }
-            let items: Option<Vec<u32>> = (0..count as usize)
-                .map(|k| word(movie, array + 4 * k).filter(|&p| is_item(movie, p as usize)))
-                .collect();
-            if let Some(items) = items {
-                return Some(Frame {
-                    record,
-                    items,
-                    position,
-                    flags: word(movie, item + 8)?,
-                    frame: word(movie, item + 12)?,
-                });
-            }
-        }
-        array = array.checked_sub(4)?;
-        if !is_item(movie, word(movie, array)? as usize) {
-            return None;
-        }
+    /// Whether the pictures can be read: what [`super::create()`] refuses,
+    /// before anything is made.
+    pub fn check(&self) -> Result<()> {
+        self.read().map(|_| ())
     }
 }
 
-fn is_item(movie: &[u8], at: usize) -> bool {
-    at != 0 && at.is_multiple_of(4) && word(movie, at).is_some_and(|kind| KINDS.contains(&kind))
-}
+impl Pixels {
+    fn read(path: &Path) -> Result<Self> {
+        let file = std::fs::read(path).map_err(|e| Error::io(path, e))?;
+        let (width, height, rgba) =
+            picture::decode(&file).map_err(|e| bad(format!("{}: {e}", path.display())))?;
+        if width == 0 || height == 0 {
+            return Err(bad(format!("{}: the picture is empty", path.display())));
+        }
+        Ok(Self {
+            width,
+            height,
+            rgba,
+        })
+    }
 
-/// Aligned places that hold the number `value`.
-fn references(movie: &[u8], value: usize) -> Vec<usize> {
-    let value = (value as u32).to_le_bytes();
-    movie
-        .chunks_exact(4)
-        .enumerate()
-        .filter(|(_, c)| **c == value)
-        .map(|(k, _)| 4 * k)
-        .collect()
-}
-
-fn word(movie: &[u8], at: usize) -> Option<u32> {
-    let bytes = movie.get(at..at.checked_add(4)?)?;
-    Some(u32::from_le_bytes(bytes.try_into().ok()?))
-}
-
-fn put(movie: &mut [u8], at: usize, value: u32) {
-    movie[at..at + 4].copy_from_slice(&value.to_le_bytes());
-}
-
-/// Pads the movie to a word; returns its length.
-fn align(movie: &mut Vec<u8>) -> usize {
-    movie.resize(movie.len().next_multiple_of(4), 0);
-    movie.len()
-}
-
-fn offset(at: usize) -> Result<u32> {
-    u32::try_from(at)
-        .map_err(|_| Error::InvalidArgument("the interface movie is larger than 4 GB".into()))
+    /// The part of the picture with the proportions of a place of the size
+    /// `place`, in the pixels of a texture: from the middle, and from above
+    /// the middle when the top and the bottom are cut, where the face is.
+    fn fitted(&self, place: [f32; 2], shape: Shape) -> Result<Picture> {
+        let (width, height) = (self.width as f32, self.height as f32);
+        let scale = (width / place[0]).min(height / place[1]);
+        let side = |of: f32, whole: usize| ((of * scale).round() as usize).clamp(1, whole);
+        let (w, h) = (side(place[0], self.width), side(place[1], self.height));
+        let (left, top) = ((self.width - w) / 2, (self.height - h) / 3);
+        let mut cut = Vec::with_capacity(w * h * 4);
+        for y in top..top + h {
+            let at = (y * self.width + left) * 4;
+            cut.extend_from_slice(&self.rgba[at..at + w * 4]);
+        }
+        let texture = |of: f32| {
+            (of.ceil() as usize)
+                .next_power_of_two()
+                .clamp(SIDES.0, SIDES.1)
+        };
+        let (tw, th) = (texture(place[0]), texture(place[1]));
+        let mut rgba = pixels::resize(w, h, &cut, tw, th);
+        if shape == Shape::Disc {
+            let radius = tw.min(th) as f32 / 2.0;
+            for (i, pixel) in rgba.chunks_exact_mut(4).enumerate() {
+                let x = (i % tw) as f32 + 0.5 - tw as f32 / 2.0;
+                let y = (i / tw) as f32 + 0.5 - th as f32 / 2.0;
+                // One pixel of the edge is half seen.
+                let seen = (radius - x.hypot(y)).clamp(0.0, 1.0);
+                pixel[3] = (f32::from(pixel[3]) * seen).round() as u8;
+            }
+        }
+        Picture::from_rgba(tw as u16, th as u16, &rgba)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// A movie with one frame of three items, the second one a label.
-    fn movie(name: &str) -> Vec<u8> {
-        let mut m = b"Apt Data:6\x1a\0".to_vec();
-        for w in [3, 20, 32, 48, 64] {
-            m.extend_from_slice(&u32::to_le_bytes(w));
-        }
-        // 32: an action, 48: the label, 64: a placed character, 80: the name.
-        for w in [1, 0, 0, 0, LABEL, 80, 0x70000, 6, 3, 3, 1, 59] {
-            m.extend_from_slice(&u32::to_le_bytes(w));
-        }
-        m.extend_from_slice(name.as_bytes());
-        m.push(0);
-        m
+    #[test]
+    fn a_hash_above_two_to_the_31_has_two_labels() {
+        assert_eq!(labels(7), ["p7"]);
+        assert_eq!(labels(4000000001), ["p4000000001", "p-294967295"]);
     }
 
     #[test]
-    fn a_label_is_added_beside_that_of_the_base() {
-        let mut m = movie("p1618106671");
-        let before = m.clone();
-        assert_eq!(add_labels(&mut m, 5, 7).unwrap(), 0);
-        assert_eq!(m, before);
-        assert_eq!(add_labels(&mut m, 1618106671, 4000000001).unwrap(), 1);
-        // Everything but the frame record stays.
-        assert_eq!(m[20..before.len()], before[20..]);
-        let old = labelled_frames(&m, "p1618106671");
-        let new = labelled_frames(&m, "p4000000001");
-        assert_eq!((old.len(), new.len()), (1, 1));
-        assert_eq!((old[0].record, new[0].record), (12, 12));
-        assert_eq!((old[0].position, new[0].position), (1, 3));
-        assert_eq!((new[0].flags, new[0].frame), (0x70000, 6));
-        // Above 2^31 the number is written both ways.
-        assert_eq!(labelled_frames(&m, "p-294967295")[0].position, 2);
-        assert_eq!(new[0].items.len(), 5);
-        // A second man after the same recruit, and one after the new man.
-        assert_eq!(add_labels(&mut m, 1618106671, 8).unwrap(), 1);
-        assert_eq!(add_labels(&mut m, 4000000001, 9).unwrap(), 1);
-        assert_eq!(labelled_frames(&m, "p9")[0].items.len(), 7);
+    fn a_picture_is_cut_to_the_proportions_of_the_place() {
+        // Rows of one colour each: 0, 1, 2 …
+        let (width, height) = (100usize, 200usize);
+        let rgba = (0..height)
+            .flat_map(|y| [y as u8, 0, 0, 255].repeat(width))
+            .collect();
+        let source = Pixels {
+            width,
+            height,
+            rgba,
+        };
+        let square = source.fitted([40.0, 40.0], Shape::Whole).unwrap();
+        assert_eq!((square.width, square.height), (64, 64));
+        let rgba = pixels::decode(&square.format, 64, 64, &square.data).unwrap();
+        // From a third of the hundred rows that go.
+        assert!((30..=38).contains(&rgba[0]), "{}", rgba[0]);
+        assert!((126..=136).contains(&rgba[rgba.len() - 4]));
+        let tall = source.fitted([256.0, 332.0], Shape::Whole).unwrap();
+        assert_eq!((tall.width, tall.height), (256, 512));
+        let disc = source.fitted([40.0, 40.0], Shape::Disc).unwrap();
+        let rgba = pixels::decode(&disc.format, 64, 64, &disc.data).unwrap();
+        let alpha = |x: usize, y: usize| rgba[(y * 64 + x) * 4 + 3];
+        assert_eq!([alpha(0, 0), alpha(63, 63)], [0, 0]);
+        assert_eq!([alpha(32, 32), alpha(32, 3)], [255, 255]);
     }
 }

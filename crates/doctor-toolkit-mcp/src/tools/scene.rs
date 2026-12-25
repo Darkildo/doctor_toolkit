@@ -21,7 +21,8 @@ use doctor_toolkit::workspace::Workspace;
 
 use super::create::last_label;
 use super::edit::{
-    DuplicateObjectParams, MoveObjectParams, RemoveObjectParams, finish, group, object, object_text,
+    DuplicateObjectParams, MoveObjectParams, RemoveObjectParams, finish, group, group_ref, object,
+    object_text,
 };
 use super::{Output, object_id};
 use crate::state::{ToolError, ToolResult, Toolkit, fail};
@@ -425,6 +426,42 @@ pub fn duplicate_objects(kit: &Toolkit, p: DuplicateObjectParams) -> ToolResult<
         objects.push((at, o));
     }
     let since = ws.head();
+    if let Some(to) = &p.to {
+        let to = group_ref(kit, ws, to)?;
+        let made = many::copy_to(
+            &kit.game,
+            kit.resources(),
+            ws,
+            &objects,
+            &to,
+            p.offset.unwrap_or_default(),
+            &|g: &Guid| taken.contains(g),
+        )?;
+        let label = last_label(ws);
+        let rows: Vec<Value> = made
+            .objects
+            .iter()
+            .zip(&texts)
+            .map(|((copy, guid), text)| {
+                json!({
+                    "object": text,
+                    "copy": object_text(kit, &to, *copy),
+                    "guid": guid.to_string(),
+                })
+            })
+            .collect();
+        let models: Vec<Value> = made
+            .models
+            .iter()
+            .map(|(old, new)| json!({ "model": super::hex(*old), "clone": super::hex(*new) }))
+            .collect();
+        let made = json!({
+            "copies": rows,
+            "cloned_models": models,
+            "rewired": made.rewired,
+        });
+        return finish(ws, since, &label, made);
+    }
     let copies = many::duplicate_many(
         &kit.game,
         ws,

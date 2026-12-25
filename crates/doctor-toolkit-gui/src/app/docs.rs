@@ -219,6 +219,17 @@ impl BrowserApp {
             others: self.others_stamp(),
             seen: self.docs_seen,
         };
+        if self
+            .sides
+            .as_ref()
+            .is_none_or(|(at, _)| *at != stamp.others)
+        {
+            let before = self.sides.take().map(|(_, s)| s).unwrap_or_default();
+            let mut sides = views::Sides::of(&game, self.workspace.as_ref(), &before);
+            sides.files = self.files_seen;
+            self.sides = Some((stamp.others, std::rc::Rc::new(sides)));
+        }
+        let sides = self.sides.as_ref().expect("made above").1.clone();
         let mut none = doctor_toolkit::export::gltf::NoAssets;
         let assets: &mut dyn doctor_toolkit::export::gltf::AssetSource = match &mut self.assets {
             Some(assets) => assets,
@@ -232,8 +243,10 @@ impl BrowserApp {
             type_id: header.type_id,
             workspace: self.workspace.as_ref(),
             ws_status: self.ws_status.as_ref(),
+            sides: &sides,
             assets,
             gpu: self.gpu.as_ref(),
+            resources: self.index.as_ref(),
         };
         let data = source.data(loc.resource);
         stamp.own = {
@@ -364,6 +377,14 @@ impl BrowserApp {
     /// Edits that met a change made elsewhere: what they are, and the two
     /// ways out. Shown over the views of the resource.
     pub(super) fn conflict_bar(&mut self, ui: &mut egui::Ui, doc: &mut ResourceDoc) {
+        // The views show the game's data of a resource the edits take out.
+        let removed = (self.workspace.as_ref())
+            .zip(doc.key.as_ref())
+            .and_then(|(ws, key)| ws.change(key))
+            .is_some_and(|c| c.removed);
+        if removed {
+            ui.colored_label(crate::changes_view::CONFLICT, tr("doc.removed"));
+        }
         let Some(conflict) = &doc.conflict else {
             return;
         };
@@ -450,25 +471,31 @@ impl BrowserApp {
             type_id: doc.type_id,
             workspace: self.workspace.as_ref(),
             ws_status: self.ws_status.as_ref(),
+            sides: &Default::default(),
             assets: &mut none,
             gpu: None,
+            resources: None,
         };
         doc.hex = Some(source.data(doc.loc.resource));
     }
 
     /// Loads the opened resources of `stream` (all when `None`) again, e.g.
-    /// after an edit, keeping the state of their views.
+    /// after an edit, keeping the state of their views, and those that show
+    /// resources of other streams as well (the textures of a model).
     pub(super) fn reload_docs(&mut self, stream: Option<usize>) {
         // Pinned Details panels are loaded when they are drawn next.
         self.docs_seen += 1;
-        let matches = |loc: &Location| stream.is_none_or(|s| s == loc.stream);
-        if let Some(doc) = self.details.take_if(|d| matches(&d.loc)) {
+        let matches = |doc: &ResourceDoc| {
+            stream.is_none_or(|s| s == doc.loc.stream)
+                || doc.views.iter().any(|(_, v)| v.depends_on_others())
+        };
+        if let Some(doc) = self.details.take_if(|d| matches(d)) {
             self.details = Some(self.reload_doc(doc));
         }
         let ids: Vec<u64> = self
             .docs
             .iter()
-            .filter(|(_, d)| matches(&d.loc))
+            .filter(|(_, d)| matches(d))
             .map(|(&id, _)| id)
             .collect();
         for id in ids {
@@ -658,8 +685,15 @@ impl BrowserApp {
 
     /// The game files were replaced: open again what the tabs show.
     pub(super) fn files_changed(&mut self) {
+        self.files_replaced(false);
+    }
+
+    /// `own`: the workspace wrote its edits into them, or took them out.
+    pub(super) fn files_replaced(&mut self, own: bool) {
         self.files.resume();
         self.files_seen += 1;
+        // They keep streams open.
+        self.assets = None;
         self.content.files_changed();
         if let Some(game) = self.game.clone() {
             // The index reads the changed streams again.
@@ -694,7 +728,7 @@ impl BrowserApp {
             }
         }
         for level in self.levels.values_mut() {
-            level.game_files_changed(self.workspace.as_ref());
+            level.game_files_changed(self.workspace.as_ref(), own);
         }
         for logic in self.logics.values_mut() {
             logic.files_changed();

@@ -49,6 +49,7 @@ fn build(
         url: None,
         relations: Default::default(),
         whole_resources: false,
+        script_texts: false,
     };
     let path = out.join(format!("{id}.zip"));
     build_from_workspace(&ws, &info, None, None, &path).unwrap();
@@ -100,6 +101,7 @@ fn build_with_code(game: &GameInstance, out: &Path, id: &str, required: bool) ->
             ..Relations::none()
         },
         whole_resources: false,
+        script_texts: false,
     };
     let path = out.join(format!("{id}.zip"));
     build_from_workspace(&ws, &info, None, None, &path).unwrap();

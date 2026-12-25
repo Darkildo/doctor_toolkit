@@ -742,6 +742,56 @@ fn collision_is_built_for_the_state_it_belongs_to() {
     plan.commit(&mut f.ws, &f.game).unwrap();
     let now = references(&f);
     assert!(now[0] != HKX[1] && now[1] != HKX[0] && now[0] != now[1]);
+
+    // Imported again: the collision of the first import goes with it, in
+    // the same operation, and an undo brings it back.
+    let added = |f: &Fixture| -> Vec<u32> {
+        let hkx = |c: &&crate::workspace::Change| {
+            c.is_added() && c.key.type_id == crate::resource::hkx::TYPE_HKX
+        };
+        let mut ids: Vec<u32> = f.ws.changes().filter(hkx).map(|c| c.key.ids[3]).collect();
+        ids.sort_unstable();
+        ids
+    };
+    let sorted = |mut ids: Vec<u32>| {
+        ids.sort_unstable();
+        ids
+    };
+    let first = now;
+    assert_eq!(added(&f), sorted(first.clone()));
+    let head = f.ws.head();
+    let plan = f.plan(METAMODEL, &file, &options).unwrap();
+    plan.commit(&mut f.ws, &f.game).unwrap();
+    let second = references(&f);
+    assert_eq!(f.ws.head(), head + 1);
+    assert!(
+        second.iter().all(|id| !first.contains(id)),
+        "{first:x?} {second:x?}"
+    );
+    assert_eq!(added(&f), sorted(second));
+    f.ws.undo().unwrap();
+    assert_eq!(added(&f), sorted(first.clone()));
+
+    // Only one state again: the collision of the other stays.
+    let plan = f.plan(METAMODEL, &file, &Default::default()).unwrap();
+    plan.commit(&mut f.ws, &f.game).unwrap();
+    let third = references(&f);
+    assert_eq!(third[0], first[0]);
+    assert_ne!(third[1], first[1]);
+    assert_eq!(added(&f), sorted(third.clone()));
+
+    // New collision for the metamodel alone does the same.
+    let mesh = super::collision::mesh_from_metamodel(&f.game, &f.ws, stream, METAMODEL).unwrap();
+    let kind = CollisionKind::Box;
+    super::collision::plan(&f.game, &f.ws, &f.index, stream, METAMODEL, &mesh, kind)
+        .unwrap()
+        .commit(&mut f.ws, &f.game)
+        .unwrap();
+    let last = references(&f);
+    assert!(last.iter().all(|id| !third.contains(id)));
+    let mut last = sorted(last);
+    last.dedup();
+    assert_eq!(added(&f), last);
 }
 
 /// `parts` cuts the model of the file into convex pieces also when it is one

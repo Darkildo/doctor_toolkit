@@ -4,9 +4,9 @@ status: known
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 35, 58]
-sources: ["docs/analysis/live-link.md §12.3", "docs/analysis/live-link.md §16.1", "docs/analysis/renderer.md §6", "docs/analysis/renderer.md §10.7", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/render.rs"]
+sources: ["docs/analysis/live-link.md §12.3", "docs/analysis/live-link.md §16.1", "docs/analysis/renderer.md §6", "docs/analysis/renderer.md §10.7", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/render.rs", "docs/analysis/live-link.md §18.2"]
 tags: [exe, textures, render]
-updated: 2026-11-16
+updated: 2026-12-25
 ---
 # Текстуры: таблица 4096 записей и загрузчик tg4
 
@@ -22,6 +22,7 @@ updated: 2026-11-16
 | `0x00606C80` | создать запись текстуры: номер из `0x00606B50` или заданный, затем `0x00618640`; нет места — `0xFFFFFFFF` | renderer.md §6; live-link.md §12.3 |
 | `0x00606B50` | поиск свободной записи по битовой карте | renderer.md §6 |
 | `0x006065A0` | освободить запись текстуры | renderer.md §6; live-link.md §12.3 |
+| `0x006064B0` | снимает текстуру (номер записи) со всех ступеней Direct3D — перед освобождением | live-link.md §18.2 |
 | `0x00618640` | создание текстуры (`CreateTexture`, `+0x5C`); пул 1 (`MANAGED`) у текстур потоков, 0 (`DEFAULT`) у целей отрисовки | live-link.md §12.3; renderer.md §6 |
 | `0x00611000` | текстура по хэшу имени: карта `*0x012058E0`, узел — объект текстуры (имя `+0x34`, следующий `+0x38`, ручка `+4`) | live-link.md §12.3; crates/doctor-toolkit-live/src/addr.rs |
 | `0x012058E0` | данные: карта текстур по хэшу имени (4096 корзин по `hash & 0xFFF`) | live-link.md §12.3; crates/doctor-toolkit-live/src/addr.rs |
@@ -45,7 +46,11 @@ updated: 2026-11-16
 
 ## Что неизвестно
 
-Как 23 вызывающих `0x00606C80` переносят отказ (`0xFFFFFFFF`, нет свободной записи) — не разобрано. Текстуру другого размера или формата на месте не подменить.
+Как 23 вызывающих `0x00606C80` переносят отказ (`0xFFFFFFFF`, нет свободной записи) — не разобрано.
+
+## Подмена
+
+Текстура другого размера, формата и числа уровней подменяется в запущенной игре: в записи меняется указатель `+0x14` (с размерами и форматом рядом), номер записи остаётся, поэтому никто из пользователей текстуры этого не замечает. Делать это надо в [потоке рендера](render-thread.md).
 
 ## Подробнее
 

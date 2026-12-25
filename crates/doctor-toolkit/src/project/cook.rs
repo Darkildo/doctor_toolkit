@@ -28,7 +28,8 @@ use crate::resource::texture::{self, TexturePair};
 use crate::resource::tg4::Tg4Header;
 use crate::scene;
 use crate::workspace::{
-    AddedResourceEdit, NewResourceEdit, ResourceEdit, ResourceKey, StorageChoice, Workspace,
+    AddedResourceEdit, NewResourceEdit, NewSource, ResourceEdit, ResourceKey, SourcedChange,
+    StorageChoice, Workspace,
 };
 use crate::{Error, Result};
 
@@ -193,6 +194,19 @@ impl<'a> Cook<'a> {
         target: &Target<'_>,
         data: Vec<Vec<u8>>,
     ) -> Result<()> {
+        self.put_with_text(ws, label, target, data, None)
+    }
+
+    /// [`Self::put`], with the text the data of the first key was compiled
+    /// from.
+    fn put_with_text(
+        &self,
+        ws: &mut Workspace,
+        label: &str,
+        target: &Target<'_>,
+        data: Vec<Vec<u8>>,
+        text: Option<&[u8]>,
+    ) -> Result<()> {
         if target.slots.len() != data.len() {
             return Err(Error::InvalidArgument(format!(
                 "{} file(s) for {} resource(s)",
@@ -200,6 +214,17 @@ impl<'a> Cook<'a> {
                 target.slots.len()
             )));
         }
+        let sources = match (text, target.slots.first(), data.first()) {
+            (Some(text), Some((key, _)), Some(data)) => {
+                vec![NewSource::new(key.clone(), text, data)]
+            }
+            // The file says no more than the bytecode: a text of before is
+            // not its text.
+            (None, Some((key, _)), _) if ws.source(key).is_some() => {
+                vec![NewSource::forget(key.clone())]
+            }
+            _ => Vec::new(),
+        };
         let mut edits = Vec::new();
         let mut additions = Vec::new();
         for ((key, slot), data) in target.slots.iter().zip(data) {
@@ -224,15 +249,22 @@ impl<'a> Cook<'a> {
                 }
             }
         }
-        if !edits.is_empty() {
-            let stream = target
-                .stream
-                .ok_or_else(|| Error::InvalidArgument("the stream is not in the game".into()))?;
-            ws.set_resources(self.game, label, stream, &edits)?;
-        }
-        if !additions.is_empty() {
-            ws.put_added_resources(self.game, label, &additions)?;
-        }
+        let edits = match (edits.is_empty(), target.stream) {
+            (true, _) => Vec::new(),
+            (false, Some(stream)) => vec![(stream, edits)],
+            (false, None) => {
+                return Err(Error::InvalidArgument(
+                    "the stream is not in the game".into(),
+                ));
+            }
+        };
+        let change = SourcedChange {
+            edits,
+            put: additions,
+            sources,
+            ..SourcedChange::default()
+        };
+        ws.change_with_sources(self.game, label, &change)?;
         Ok(())
     }
 
@@ -416,7 +448,12 @@ impl<'a> Cook<'a> {
                     let name = chunk.main.source.clone().unwrap_or_default();
                     let compiled = lua::compile(&source, &name, chunk.number_size)
                         .map_err(|e| Error::InvalidArgument(e.to_string()))?;
-                    self.put(ws, &label, t, vec![compiled.to_bytes()])?;
+                    // The text is kept when it says more than the bytecode.
+                    let says_more =
+                        || source != lua::round_trip(&compiled).decompiled.source.as_bytes();
+                    let text = (std::str::from_utf8(&source).is_ok() && says_more())
+                        .then_some(source.as_slice());
+                    self.put_with_text(ws, &label, t, vec![compiled.to_bytes()], text)?;
                 }
             }
             Kind::Model => {

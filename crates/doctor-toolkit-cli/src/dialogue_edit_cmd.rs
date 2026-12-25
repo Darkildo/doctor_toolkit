@@ -9,7 +9,7 @@ use clap::Args;
 
 use doctor_toolkit::dialogue::check::{self, Level};
 use doctor_toolkit::dialogue::create::{self, Script, Start};
-use doctor_toolkit::dialogue::edit::{self, Recorded, TreeEdit, Voices};
+use doctor_toolkit::dialogue::edit::{self, LineVoice, Recorded, TreeEdit, Voices};
 use doctor_toolkit::dialogue::run::{self, Run, State, Step};
 use doctor_toolkit::dialogue::{self, Catalog, DialogueRef, read, variables};
 use doctor_toolkit::game::GameInstance;
@@ -83,7 +83,22 @@ fn print_recorded(done: &Recorded) {
             }
         );
     }
+    print_voices(&done.voices);
     print_issues("", &done.issues);
+}
+
+/// Who says the new lines, when it is more than one voice.
+fn print_voices(voices: &[LineVoice]) {
+    if voices.len() < 2 {
+        return;
+    }
+    for v in voices {
+        let recording = v.audio.as_ref().map_or_else(
+            || "silence".to_owned(),
+            |path| format!("{}", path.display()),
+        );
+        out!("  {} says {}: {recording}", v.title(), v.event);
+    }
 }
 
 /// Prints the issues; returns the number of errors.
@@ -144,7 +159,8 @@ pub struct EditArgs {
     #[arg(long = "do", value_name = "JSON", conflicts_with = "file")]
     changes: Vec<String>,
     /// Chatter set that gets the new words of a speaker, `npc=KEY` or
-    /// `player=KEY` [default: found from who starts the dialogue]
+    /// `player=KEY` (repeatable: several voices say them) [default: the
+    /// voices of all who start the dialogue; `dialogue --voices` lists them]
     #[arg(long, value_name = "WHO=KEY")]
     voice: Vec<String>,
     /// Say what would be wrong with the result and record nothing
@@ -165,7 +181,7 @@ fn voices(list: &[String]) -> Result<Voices> {
             "npc" => 2,
             _ => bail!("`{who}`: player or npc"),
         };
-        out.insert(speaker, key.parse()?);
+        out.entry(speaker).or_default().push(key.parse()?);
     }
     Ok(out)
 }
@@ -201,6 +217,13 @@ pub fn edit(args: EditArgs) -> Result<()> {
                 .edit(change)
                 .with_context(|| format!("change {}", i + 1))?;
         }
+        print_voices(&edit::plan(
+            &game,
+            &catalog,
+            &d,
+            &voices(&args.voice)?,
+            &editor,
+        )?);
         // The new texts are not there: only the tree is checked.
         let issues = check::check(&editor.tree, check::Facts::default());
         let errors = print_issues("", &issues);
