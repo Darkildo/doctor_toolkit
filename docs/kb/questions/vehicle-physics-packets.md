@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 89]
 sources: ["data/gf2/class_behavior.toml", "data/gf2/sim_classes.txt", "docs/analysis/tunables.md §3", "docs/analysis/game-bench.md §72"]
 tags: [question, vehicles, physics]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 # Физика машин: пакеты `DefaultChassis`, `DefaultEngine`, `DefaultTransmission`
 
@@ -20,7 +20,7 @@ updated: 2026-12-24
 
 ## Что осталось
 
-- `WheeledVehicle` 11–25 (второй читатель `0x005447B0`) и пакеты `7f1d424f`, `55645e11` (похоже, места колёс и имена их костей) — не разобраны.
+- `WheeledVehicle` 11–25 (второй читатель `0x005447B0`) — не разобраны. Пакеты `7f1d424f` (места колёс), `55645e11` (кости колёс и эффекты скольжения), `df0a26e8` и `beb24ad4` (контакты) прочитаны: [кто их читает](../exe/vehicle-physics.md).
 - Остальные атрибуты названы по коду, в игре по одному не менялись.
 
 ## Связанное

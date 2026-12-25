@@ -74,6 +74,11 @@
 //! [`Request::Lua`]) are separate requests: the editor asks before it sends
 //! them, and the module refuses them when its configuration says
 //! `writes=0`.
+//!
+//! Version 10 adds "show in the game" ([`crate::show`]): [`Request::Show`]
+//! puts an edited resource where the game keeps the loaded one,
+//! [`Request::Shown`] lists the edits still there and [`Request::Group`]
+//! names the version of a SimGroup the game has loaded.
 
 use std::fmt;
 use std::io::{Read, Write};
@@ -100,7 +105,7 @@ pub use crate::world::{World, WorldFilter, WorldObject};
 /// Magic of every frame.
 pub const MAGIC: [u8; 4] = *b"DTLV";
 /// Version of this protocol: what a client sends first.
-pub const PROTOCOL_VERSION: u16 = 9;
+pub const PROTOCOL_VERSION: u16 = 10;
 /// Oldest version a module still answers.
 pub const OLDEST_PROTOCOL_VERSION: u16 = 1;
 
@@ -474,6 +479,19 @@ pub enum Request {
     /// Version 9: the record of the loaded resource with these four ids in
     /// the game's table of resources (`*0x012053AC`). Reads only.
     Resource { ids: [u32; 4] },
+    /// Version 10, writes: an edited resource for the loaded one
+    /// ([`crate::show`]). The answer comes when the game has it.
+    Show(crate::show::ShowItem),
+    /// Version 10: the edits of [`Request::Show`] that stand in the game.
+    Shown,
+    /// Version 10: which version of the SimGroup of `stream` is loaded:
+    /// its digest over the image of each of `lengths` bytes is compared with
+    /// `digests` ([`crate::show::group_digest`]).
+    Group {
+        stream: String,
+        /// Length of the image and digest of every version to look for.
+        versions: Vec<(u32, u64)>,
+    },
 }
 
 /// Kinds of requests.
@@ -517,6 +535,9 @@ pub mod kind {
     pub const PROFILE: u16 = 37;
     pub const RESOURCES: u16 = 38;
     pub const RESOURCE: u16 = 39;
+    pub const SHOW: u16 = 40;
+    pub const SHOWN: u16 = 41;
+    pub const GROUP: u16 = 42;
 }
 
 impl Request {
@@ -561,6 +582,9 @@ impl Request {
             Self::Profile { .. } => kind::PROFILE,
             Self::Resources => kind::RESOURCES,
             Self::Resource { .. } => kind::RESOURCE,
+            Self::Show(_) => kind::SHOW,
+            Self::Shown => kind::SHOWN,
+            Self::Group { .. } => kind::GROUP,
         }
     }
 
@@ -594,6 +618,7 @@ impl Request {
             | Self::ObjectForget { .. } => 6,
             Self::Profile { .. } => 7,
             Self::Resources | Self::Resource { .. } => 9,
+            Self::Show(_) | Self::Shown | Self::Group { .. } => 10,
             _ => 1,
         }
     }
@@ -615,6 +640,7 @@ impl Request {
                 | Self::ObjectTransform { .. }
                 | Self::ObjectEnable { .. }
                 | Self::ObjectUndo { .. }
+                | Self::Show(_)
         )
     }
 
@@ -730,7 +756,17 @@ impl Request {
             | Self::Mission
             | Self::Files
             | Self::Resources
+            | Self::Shown
             | Self::ObjectEdits => {}
+            Self::Show(item) => crate::show::put_item(&mut w, item),
+            Self::Group { stream, versions } => {
+                w.str(stream);
+                w.u16(versions.len() as u16);
+                for (len, digest) in versions {
+                    w.u32(*len);
+                    w.u64(*digest);
+                }
+            }
             Self::Resource { ids } => {
                 for id in ids {
                     w.u32(*id);
@@ -894,6 +930,20 @@ impl Request {
             },
             kind::FILES => Self::Files,
             kind::RESOURCES => Self::Resources,
+            kind::SHOW => Self::Show(crate::show::get_item(&mut r)?),
+            kind::SHOWN => Self::Shown,
+            kind::GROUP => Self::Group {
+                stream: r.str()?,
+                versions: {
+                    let n = r.u16()? as usize;
+                    if n > crate::show::MAX_GROUP_VERSIONS {
+                        return Err(DecodeError::BadValue("number of versions"));
+                    }
+                    (0..n)
+                        .map(|_| Ok((r.u32()?, r.u64()?)))
+                        .collect::<Result<_, DecodeError>>()?
+                },
+            },
             kind::RESOURCE => Self::Resource {
                 ids: [r.u32()?, r.u32()?, r.u32()?, r.u32()?],
             },
@@ -1158,6 +1208,11 @@ pub enum Response {
     /// Version 9: answer to [`Request::Resource`]; `None` when no loaded
     /// resource has those ids.
     Resource(Option<Loaded>),
+    /// Version 10: answer to [`Request::Shown`].
+    Shown(crate::show::Shown),
+    /// Version 10: answer to [`Request::Group`]; `None`: no SimGroup of that
+    /// stream in the game.
+    Group(Option<crate::show::GroupState>),
     Error(Failure),
 }
 
@@ -1285,6 +1340,8 @@ impl Response {
             Self::Profile(p) => crate::profile::put_profile(&mut w, p),
             Self::Resources(r) => crate::resources::put_resources(&mut w, r),
             Self::Resource(l) => crate::resources::put_loaded(&mut w, l),
+            Self::Shown(s) => crate::show::put_shown(&mut w, s),
+            Self::Group(g) => crate::show::put_group(&mut w, g),
             Self::Error(e) => {
                 w.u16(e.code as u16);
                 w.str(&e.message);
@@ -1365,6 +1422,7 @@ impl Response {
                 | kind::CONTROL
                 | kind::SET_CAMERA
                 | kind::TEXTURE
+                | kind::SHOW
                 | kind::SET_TIME
                 | kind::STREAM_LOAD
                 | kind::STREAM_UNLOAD
@@ -1406,6 +1464,8 @@ impl Response {
                 kind::PROFILE => Self::Profile(Box::new(crate::profile::get_profile(&mut r)?)),
                 kind::RESOURCES => Self::Resources(crate::resources::get_resources(&mut r)?),
                 kind::RESOURCE => Self::Resource(crate::resources::get_loaded(&mut r)?),
+                kind::SHOWN => Self::Shown(crate::show::get_shown(&mut r)?),
+                kind::GROUP => Self::Group(crate::show::get_group(&mut r)?),
                 other => return Err(DecodeError::UnknownKind(other | REPLY)),
             }
         };

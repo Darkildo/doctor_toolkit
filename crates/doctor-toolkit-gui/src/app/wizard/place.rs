@@ -308,7 +308,11 @@ pub(super) fn level_of(state: &super::State) -> Option<u64> {
     match state {
         super::State::Place(p) => Some(p.level),
         super::State::Mission(m) => Some(m.level),
-        super::State::Character(c) => Some(c.level),
+        super::State::Sound(s) => Some(s.level),
+        super::State::Character(c) => Some(c.place.level),
+        super::State::Car(c) => Some(c.place.level),
+        super::State::Venue(v) => Some(v.level),
+        super::State::Cutscene(c) => Some(c.level),
         _ => None,
     }
 }

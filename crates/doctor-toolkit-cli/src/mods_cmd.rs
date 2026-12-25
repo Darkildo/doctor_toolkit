@@ -87,12 +87,17 @@ pub struct MetaArgs {
     #[arg(long = "platform-abi", value_name = "N", requires = "native")]
     platform_abi: Option<u32>,
     /// Keep every resource whole. Without it a changed SimGroup, string
-    /// table, parts database or world grid goes into the mod as a delta —
-    /// the operations that make the change — which merges with other mods
-    /// and needs format version 6; with it any mod manager installs the
-    /// mod, and it replaces what other mods do to the same resources
+    /// table, parts database, world grid, interface file or table of venues,
+    /// speech or prices goes into the mod as a delta — the operations that
+    /// make the change — which merges with other mods and needs format
+    /// version 6 to 8; with it any mod manager installs the mod, and it
+    /// replaces what other mods do to the same resources
     #[arg(long = "no-deltas")]
     no_deltas: bool,
+    /// Put the texts of the Lua scripts into the mod, as they were written:
+    /// others can read them. Without it the mod has the bytecode alone
+    #[arg(long = "script-texts")]
+    script_texts: bool,
 }
 
 /// `ID` or `ID=CONDITION`.
@@ -173,6 +178,7 @@ impl MetaArgs {
             url: self.url.clone(),
             relations,
             whole_resources: self.no_deltas,
+            script_texts: self.script_texts,
         }
     }
 
@@ -579,7 +585,8 @@ pub fn run(command: ModsCommand) -> Result<()> {
                     } else if conflict.patch {
                         " (a patch on top of the others)".to_owned()
                     } else if !conflict.elements.is_empty() {
-                        " (the mods merge; set by both:)".to_owned()
+                        " (the mods merge; it wins what both set, unless a line says otherwise:)"
+                            .to_owned()
                     } else {
                         String::new()
                     }

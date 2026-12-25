@@ -11,11 +11,11 @@
 //!   offscreen target of [`SIZE`]² on a transparent background, then read
 //!   back.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
 
-use doctor_toolkit::level::model::{self, Marker, Piece};
-use doctor_toolkit::level::{IDENTITY, TYPE_METAMODEL, TYPE_TREE};
+use doctor_toolkit::level::model::{self, Marker, MetaModels, Piece};
+use doctor_toolkit::level::{IDENTITY, LevelSource, TYPE_METAMODEL, TYPE_TREE};
 use doctor_toolkit::resource::texture::{self, TYPE_TG4D, TYPE_TG4H, Texture};
 use doctor_toolkit::resource::tg4::{Format, Tg4Header};
 use doctor_toolkit::workspace::ResourceKey;
@@ -78,9 +78,12 @@ impl GpuSlot {
 }
 
 /// The hash of what a preview shows: the stored bytes of the resource (and
-/// of a texture's data), or the workspace's version.
-pub fn data_hash(source: &PreviewSource, job: &PreviewJob) -> Result<u64, String> {
+/// of a texture's data), or the workspace's version, and [`look`].
+pub fn data_hash(source: &PreviewSource, job: &PreviewJob, look: u64) -> Result<u64, String> {
     let mut h = DataHash::default();
+    if look != 0 {
+        h.word(look);
+    }
     if let Some(version) = &job.id.version {
         h.write(version.as_bytes());
         return Ok(h.finish());
@@ -179,8 +182,23 @@ pub fn texture(source: &PreviewSource, job: &PreviewJob) -> Result<Thumbnail, St
 }
 
 /// The meshes of a model at its finest level of detail, and its trees:
-/// a metamodel expanded, or one mesh, or one tree model.
-fn pieces(context: &super::preview::LevelContext, job: &PreviewJob) -> (Vec<Piece>, Vec<Marker>) {
+/// a metamodel expanded (`read` gets every metamodel in it), or one mesh,
+/// or one tree model.
+fn pieces_of(
+    context: &super::preview::LevelContext,
+    job: &PreviewJob,
+    read: impl FnMut(u32),
+) -> (Vec<Piece>, Vec<Marker>) {
+    struct Reading<'a, F>(&'a LevelSource, F);
+    impl<F: FnMut(u32)> MetaModels for Reading<'_, F> {
+        fn metamodel(
+            &mut self,
+            id: u32,
+        ) -> Option<std::sync::Arc<doctor_toolkit::resource::metamodel::MetaModel>> {
+            (self.1)(id);
+            self.0.metamodel(id)
+        }
+    }
     let id = job.id.key.ids[3];
     match job.id.key.type_id {
         TYPE_METAMODEL => {}
@@ -204,7 +222,7 @@ fn pieces(context: &super::preview::LevelContext, job: &PreviewJob) -> (Vec<Piec
             );
         }
     }
-    let desc = model::expand(id, &mut &context.source);
+    let desc = model::expand(id, &mut Reading(&context.source, read));
     let nearest = desc
         .pieces
         .iter()
@@ -218,20 +236,59 @@ fn pieces(context: &super::preview::LevelContext, job: &PreviewJob) -> (Vec<Piec
     (pieces, desc.trees)
 }
 
+/// Tells apart how a model looks with the edits of what it is made of:
+/// nested metamodels, meshes, materials and textures. 0 when the workspace
+/// changes none of them.
+pub fn look(source: &PreviewSource, job: &PreviewJob) -> u64 {
+    if job.kind != Kind::Model || source.overrides.is_empty() {
+        return 0;
+    }
+    let Some(stream) = stream_of(source, job) else {
+        return 0;
+    };
+    let context = source.level(stream);
+    let mut h = DataHash::default();
+    let mut edited = false;
+    let mut add = |version: u64| {
+        h.word(version);
+        edited |= version != 0;
+    };
+    let (pieces, trees) = pieces_of(&context, job, |id| {
+        add(context.source.metamodel_version(id));
+    });
+    let mut materials = BTreeSet::new();
+    for mesh in pieces.iter().map(|p| p.mesh).collect::<BTreeSet<_>>() {
+        add(context.source.mesh_version(mesh));
+        if let Ok(model) = context.source.mesh(mesh) {
+            materials.extend(model.records.iter().map(|r| r.material_hash));
+        }
+    }
+    for tree in trees.iter().map(|t| t.resource).collect::<BTreeSet<_>>() {
+        add(context.source.tree_version(tree));
+        if let Ok(tree) = context.source.tree(tree) {
+            materials.extend(tree.materials());
+        }
+    }
+    add(source.with_assets(stream, |assets| crate::model_view::look(materials, assets)));
+    if edited { h.finish().max(1) } else { 0 }
+}
+
+/// The stream a model is looked up from.
+fn stream_of(source: &PreviewSource, job: &PreviewJob) -> Option<usize> {
+    job.at
+        .map(|l| l.stream)
+        .or_else(|| source.game.find_stream(&job.id.key.stream))
+}
+
 /// The preview of a model (a metamodel, a mesh or a tree model).
 pub fn model(
     source: &PreviewSource,
     job: &PreviewJob,
     gpu: &Mutex<GpuSlot>,
 ) -> Result<Thumbnail, String> {
-    let key = &job.id.key;
-    let stream = job
-        .at
-        .map(|l| l.stream)
-        .or_else(|| source.game.find_stream(&key.stream))
-        .ok_or("the stream is not in the game files")?;
+    let stream = stream_of(source, job).ok_or("the stream is not in the game files")?;
     let context = source.level(stream);
-    let (pieces, trees) = pieces(&context, job);
+    let (pieces, trees) = pieces_of(&context, job, |_| {});
     if pieces.is_empty() && trees.is_empty() {
         return Err("no meshes".to_owned());
     }
@@ -266,33 +323,27 @@ pub fn model(
     let first_key = slot.next_key;
     slot.next_key += (models.len() + tree_models.len()) as u64;
     let renderer = slot.renderer().ok_or("no GPU for previews")?;
-    let mut assets = source.assets();
     let mut keys = HashMap::new();
-    for (i, (id, model)) in models.iter().enumerate() {
-        let key = MESH_TAG | (first_key + i as u64);
-        let options = crate::model_view::LoadOptions::default();
-        match crate::model_view::load_limited(
-            model,
-            key,
-            &mut *assets,
-            renderer,
-            &options,
-            Some(SIZE),
-        ) {
-            Ok(loaded) => {
-                keys.insert(*id, (key, loaded.mesh.bounds()));
-            }
-            Err(error) => failed = Some(error.to_string()),
-        }
-    }
     let mut tree_keys = HashMap::new();
-    for (i, (id, tree)) in tree_models.iter().enumerate() {
-        let key = MESH_TAG | (first_key + (models.len() + i) as u64);
-        let loaded =
-            crate::model_view::load_tree(tree, "", key, &mut *assets, renderer, Some(SIZE));
-        tree_keys.insert(*id, (key, loaded.mesh.bounds()));
-    }
-    drop(assets);
+    source.with_assets(stream, |assets| {
+        for (i, (id, model)) in models.iter().enumerate() {
+            let key = MESH_TAG | (first_key + i as u64);
+            let options = crate::model_view::LoadOptions::default();
+            let loaded =
+                crate::model_view::load_limited(model, key, assets, renderer, &options, Some(SIZE));
+            match loaded {
+                Ok(loaded) => {
+                    keys.insert(*id, (key, loaded.mesh.bounds()));
+                }
+                Err(error) => failed = Some(error.to_string()),
+            }
+        }
+        for (i, (id, tree)) in tree_models.iter().enumerate() {
+            let key = MESH_TAG | (first_key + (models.len() + i) as u64);
+            let loaded = crate::model_view::load_tree(tree, "", key, assets, renderer, Some(SIZE));
+            tree_keys.insert(*id, (key, loaded.mesh.bounds()));
+        }
+    });
     if keys.is_empty() && tree_keys.is_empty() {
         return Err(failed.unwrap_or_else(|| "no meshes".to_owned()));
     }

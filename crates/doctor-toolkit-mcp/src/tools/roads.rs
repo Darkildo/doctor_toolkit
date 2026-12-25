@@ -22,7 +22,12 @@ pub struct GraphRoadsParams {
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 pub struct PlanParam {
+    /// The roads; may be left out when there are parking places.
+    #[serde(default)]
     pub roads: Vec<RoadParam>,
+    /// Places where parked cars may stand.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parking: Vec<ParkingParam>,
     /// Longest link in metres; longer stretches get nodes between (default 20).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spacing: Option<f32>,
@@ -33,6 +38,15 @@ pub struct PlanParam {
     /// that traffic drives over. Without them cars stay on the new roads.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connect: Vec<ConnectionParam>,
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct ParkingParam {
+    /// The point of the ground under the middle of the car, `[x, y, z]`.
+    pub position: [f32; 3],
+    /// Where its front looks, degrees: 0 is +Z, 90 is +X.
+    #[serde(default)]
+    pub heading: f32,
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
@@ -90,6 +104,7 @@ pub fn graph_roads(kit: &Toolkit, p: GraphRoadsParams) -> ToolResult<Output> {
         &label,
         json!({
             "added": added.key.to_string(),
+            "parking": added.parking.iter().map(ToString::to_string).collect::<Vec<_>>(),
             "nodes": added.nodes,
             "links": added.links,
             "connections": added.connections.iter().map(|(own, key, node, length)| json!({

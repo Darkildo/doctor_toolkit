@@ -299,11 +299,100 @@ fn measure(renderer: &mut SceneRenderer, scene: &Scene, mut camera: OrbitCamera,
     );
 }
 
+/// What an edit of one texture costs the level view: the one on the most
+/// meshes and one of the middle, edited and undone. Without versions of
+/// their own for the parts of a level it took the load of the whole level
+/// (`whole`).
+fn edited_textures(
+    renderer: &mut SceneRenderer,
+    level: &mut doctor_toolkit::level::Level,
+    assets: &Arc<doctor_toolkit::level::LevelAssets>,
+    parts: &mut crate::level_view::parts::Parts,
+    whole: Duration,
+) -> Result<(), String> {
+    use crate::level_view::loader::{self, Msg};
+    use doctor_toolkit::resource::texture::{TYPE_TG4D, TYPE_TG4H};
+
+    let mut on: std::collections::BTreeMap<u32, usize> = Default::default();
+    for (_, uses) in parts.have(level, renderer).meshes.values() {
+        for hash in &uses.textures {
+            *on.entry(*hash).or_default() += 1;
+        }
+    }
+    let mut by_use: Vec<(usize, u32)> = on.into_iter().map(|(h, n)| (n, h)).collect();
+    by_use.sort_unstable();
+    let game = level.source.clone();
+    // As the view does: what it shows is not dropped for what comes.
+    let claim = renderer.claim();
+    for (n, hash) in [by_use.last(), by_use.get(by_use.len() / 2)]
+        .into_iter()
+        .flatten()
+    {
+        let (Some(found), Some(texture)) = (game.find(TYPE_TG4H, *hash), game.texture(*hash))
+        else {
+            continue;
+        };
+        let mut data = texture.data;
+        data.iter_mut().for_each(|b| *b = !*b);
+        let bytes = data.len();
+        let mut shown = game.overrides.clone();
+        shown.insert(TYPE_TG4D, *hash, found.stream(), data);
+        for (what, source) in [
+            ("edited", Arc::new(game.with_overrides(shown))),
+            ("undone", game.clone()),
+        ] {
+            let started = Instant::now();
+            level.set_source(source.clone());
+            let mut missing = parts.missing(level, assets, renderer);
+            let retextured = parts.retextured(level, assets, renderer, &mut missing);
+            claim.set(parts.claimed(level));
+            let compared = started.elapsed();
+            let count = missing.len();
+            if count > 0 || !retextured.is_empty() {
+                let have = parts.have(level, renderer);
+                let ctx = egui::Context::default();
+                let job = loader::more(source, assets.clone(), missing, retextured, have, 512, ctx);
+                loop {
+                    match job.rx.recv() {
+                        Ok(Msg::Batch(batch)) => {
+                            for (key, texture) in &batch.textures {
+                                renderer.upload_texture(*key, texture);
+                            }
+                            for new in batch.retextured {
+                                parts.retexture(renderer, new);
+                            }
+                            for new in batch.meshes {
+                                claim.add([new.key]);
+                                parts.loaded(&new);
+                                renderer.upload_mesh(new.key, new.mesh);
+                            }
+                        }
+                        Ok(Msg::Error(error)) => return Err(error),
+                        Ok(Msg::Done { .. }) | Err(_) => break,
+                        Ok(Msg::Level { .. }) => {}
+                    }
+                }
+            }
+            println!(
+                "texture {hash:08x} ({} KB, on {n} meshes) {what}: compared in {:.1} ms, \
+                 {count} meshes loaded, shown after {:.1} ms (the whole level: {:.0} ms)",
+                bytes / 1024,
+                compared.as_secs_f64() * 1000.0,
+                started.elapsed().as_secs_f64() * 1000.0,
+                whole.as_secs_f64() * 1000.0,
+            );
+        }
+    }
+    parts.take_renamed();
+    Ok(())
+}
+
 /// Loads zones like the level view (worker threads, batches uploaded as they
 /// come) and measures frames from above the level and at street level.
 fn level(renderer: &mut SceneRenderer, dir: &Path, zones: &str) -> Result<(), String> {
     use crate::level_view::camera::FlyCamera;
     use crate::level_view::loader::{self, LoadInput, Msg};
+    use crate::level_view::parts;
     use crate::level_view::scene::{self, Filter, ItemKind, MARKER_KEY};
     use doctor_toolkit::level::{Catalog, Lookup, Overrides, Presets, presets};
 
@@ -336,18 +425,25 @@ fn level(renderer: &mut SceneRenderer, dir: &Path, zones: &str) -> Result<(), St
         index,
         overrides: Overrides::default(),
         texture_limit: 512,
+        have: loader::Have::default(),
     };
     let indexed = started.elapsed();
     let started = Instant::now();
     let job = loader::start(input, streams.clone(), egui::Context::default());
+    let mut parts = parts::Parts::default();
+    let mut assets = None;
     let mut level = None;
     let mut read = Duration::ZERO;
     let mut upload = Duration::ZERO;
     loop {
         match job.rx.recv() {
             Ok(Msg::Level {
-                level: l, elapsed, ..
+                level: l,
+                assets: a,
+                elapsed,
             }) => {
+                parts.take_level(&l, &a);
+                assets = Some(a);
                 read = elapsed;
                 renderer.set_mesh_budget(l.meshes.len() + 256);
                 renderer.upload_mesh(MARKER_KEY, Arc::new(scene::marker_mesh()));
@@ -358,8 +454,9 @@ fn level(renderer: &mut SceneRenderer, dir: &Path, zones: &str) -> Result<(), St
                 for (key, texture) in &batch.textures {
                     renderer.upload_texture(*key, texture);
                 }
-                for (_, key, mesh) in batch.meshes {
-                    renderer.upload_mesh(key, mesh);
+                for new in batch.meshes {
+                    parts.loaded(&new);
+                    renderer.upload_mesh(new.key, new.mesh);
                 }
                 upload += t.elapsed();
             }
@@ -389,13 +486,16 @@ fn level(renderer: &mut SceneRenderer, dir: &Path, zones: &str) -> Result<(), St
             Err(_) => return Err("the loader stopped".into()),
         }
     }
-    let level = level.ok_or("no level")?;
+    let mut level = level.ok_or("no level")?;
+    let whole = started.elapsed();
+    let assets = assets.ok_or("no level")?;
+    edited_textures(renderer, &mut level, &assets, &mut parts, whole)?;
     let c = level.coverage();
     println!(
         "objects {}, placed {}, with a model {}, drawn {}; {} mesh instances",
         c.objects, c.placed, c.with_model, c.rendered, c.instances
     );
-    let (items, _) = scene::build_items(&level, &loader::Versions::of(&level));
+    let (items, _) = scene::build_items(&level, |part| parts.key(part));
     let bounds = scene::bounds(&items, &|key| renderer.mesh_data(key).map(|m| m.bounds()));
     let mut overview = FlyCamera::default();
     overview.frame(&bounds);

@@ -1,5 +1,6 @@
-//! Deltas of parts databases: parts and variants added and variants allowed
-//! in sets, everything addressed by name.
+//! Deltas of parts databases: parts, variants, looks (items of presets) and
+//! sets added, and variants and looks allowed in sets, everything addressed by
+//! name.
 //!
 //! ```json
 //! {"format":1,"kind":"partsdb","ops":[
@@ -7,17 +8,28 @@
 //!   {"op":"add_variant","name":"doctor_hat","parts":["doctor_hat"]},
 //!   {"op":"allow","set":"fam_granados","slot":"a_hat","variant":"doctor_hat"}
 //! ]}
+//! {"format":2,"kind":"partsdb","ops":[
+//!   {"op":"add_item","preset":"crew","name":"sal","swaps":[{"from":"0266681f","to":"5d0c7e11","damaged":"00000000"}]},
+//!   {"op":"allow_item","set":"mobface","preset":"crew","item":"sal"},
+//!   {"op":"add_set","name":"guy_sal","choices":[{"slot":"a_hat","variants":["doctor_hat"]}],"groups":["crew"]}
+//! ]}
 //! ```
 //!
+//! The second document is of version 2: a new crew member with a look of his
+//! own adds an item to a preset and allows it in every set that uses the
+//! preset, any other new character with clothes of his own adds a set.
+//!
 //! Indices are not stable between versions of a database (a mod below may
-//! add its own parts), names are. Any other change — a slot, a preset, a
-//! blender, a set or a group added, a part edited — keeps the database
-//! whole.
+//! add its own parts), names are. Any other change — a slot, a blender or a
+//! group added, a part, an item or a set edited — keeps the database whole.
 
 use serde::{Deserialize, Serialize};
 
-use super::{Applied, Delta, FORMAT, Kind, Report, check_head, checked};
-use crate::resource::partsdb::{MODEL_SLOTS, Part, PartsDb, Set};
+use super::{Applied, Delta, FORMAT, FORMAT_1, Kind, Report, check_head, checked};
+use crate::resource::partsdb::{
+    MODEL_SLOTS, MaterialChoice, MaterialSwap, Part, PartMaterials, PartsDb, Preset, PresetChoice,
+    PresetItem, Set, SlotChoice,
+};
 use crate::resource::simgroup::Hash32;
 use crate::{Error, Result};
 
@@ -28,6 +40,44 @@ pub struct PartsDelta {
     pub format: u32,
     pub kind: Kind,
     pub ops: Vec<Op>,
+}
+
+impl PartsDelta {
+    /// Refuses operations of a later version than the document says.
+    pub(super) fn validate(&self) -> Result<()> {
+        match self.ops.iter().position(Op::is_of_format_2) {
+            Some(i) if self.format < 2 => Err(Error::InvalidArgument(format!(
+                "operation {} is of version 2 of the document, which says {}",
+                i + 1,
+                self.format
+            ))),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// The variants a new set picks from in a slot, by name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamedChoice {
+    pub slot: String,
+    pub variants: Vec<String>,
+}
+
+/// The materials a new set picks from for a part, the part by name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamedMaterials {
+    pub part: String,
+    pub materials: Vec<MaterialChoice>,
+}
+
+/// The items of a preset a new set may use, by name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NamedItems {
+    pub preset: String,
+    pub items: Vec<String>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -61,6 +111,35 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "is_false")]
         only: bool,
     },
+    /// Adds a preset without items (version 2).
+    AddPreset { name: String },
+    /// Adds an item to a preset: a look, the materials drawn instead of
+    /// others (version 2).
+    AddItem {
+        preset: String,
+        name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        blender: Option<String>,
+        swaps: Vec<MaterialSwap>,
+    },
+    /// Lets a set use an item of a preset (version 2).
+    AllowItem {
+        set: String,
+        preset: String,
+        item: String,
+    },
+    /// Adds a set, everything in it by name (version 2).
+    AddSet {
+        name: String,
+        choices: Vec<NamedChoice>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        materials: Vec<NamedMaterials>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        presets: Vec<NamedItems>,
+        /// Groups the set is in.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        groups: Vec<String>,
+    },
 }
 
 impl Op {
@@ -72,13 +151,30 @@ impl Op {
             Self::Allow {
                 set, slot, variant, ..
             } => format!("variant `{variant}` in slot `{slot}` of set `{set}`"),
+            Self::AddPreset { name } => format!("preset `{name}`"),
+            Self::AddItem { preset, name, .. } => format!("item `{name}` of preset `{preset}`"),
+            Self::AllowItem { set, preset, item } => {
+                format!("item `{item}` of preset `{preset}` in set `{set}`")
+            }
+            Self::AddSet { name, .. } => format!("set `{name}`"),
         }
+    }
+
+    /// Whether the operation came with version 2 of the document.
+    pub fn is_of_format_2(&self) -> bool {
+        matches!(
+            self,
+            Self::AddPreset { .. }
+                | Self::AddItem { .. }
+                | Self::AllowItem { .. }
+                | Self::AddSet { .. }
+        )
     }
 }
 
 /// The delta that turns `base` into `mine`, or `None` when the change is
-/// more than parts and variants added at the end and variants allowed, or
-/// the delta does not give `mine` back byte for byte.
+/// more than parts, variants, items and sets added at the end and variants
+/// and items allowed, or the delta does not give `mine` back byte for byte.
 pub fn diff(base: &[u8], mine: &[u8]) -> Result<Option<PartsDelta>> {
     let old = PartsDb::parse(base)?;
     let new = PartsDb::parse(mine)?;
@@ -86,7 +182,10 @@ pub fn diff(base: &[u8], mine: &[u8]) -> Result<Option<PartsDelta>> {
         return Ok(None);
     };
     let delta = PartsDelta {
-        format: FORMAT,
+        format: match ops.iter().any(Op::is_of_format_2) {
+            true => FORMAT,
+            false => FORMAT_1,
+        },
         kind: Kind::PartsDb,
         ops,
     };
@@ -97,27 +196,19 @@ pub fn diff(base: &[u8], mine: &[u8]) -> Result<Option<PartsDelta>> {
 }
 
 fn ops_between(old: &PartsDb, new: &PartsDb) -> Option<Vec<Op>> {
-    let same_rest = |a: &Set, b: &Set| {
-        (&a.name, &a.materials, &a.presets) == (&b.name, &b.materials, &b.presets)
-    };
-    if (
-        &old.name,
-        old.kind,
-        &old.slots,
-        &old.presets,
-        &old.blenders,
-        &old.groups,
-    ) != (
-        &new.name,
-        new.kind,
-        &new.slots,
-        &new.presets,
-        &new.blenders,
-        &new.groups,
-    ) || !new.parts.starts_with(&old.parts)
+    let same_rest = |a: &Set, b: &Set| (&a.name, &a.materials) == (&b.name, &b.materials);
+    let grown = |a: &Preset, b: &Preset| a.name == b.name && b.items.starts_with(&a.items);
+    if (&old.name, old.kind, &old.slots, &old.blenders)
+        != (&new.name, new.kind, &new.slots, &new.blenders)
+        || !new.parts.starts_with(&old.parts)
         || !new.variants.starts_with(&old.variants)
-        || old.sets.len() != new.sets.len()
+        || old.presets.len() > new.presets.len()
+        || !(old.presets.iter().zip(&new.presets)).all(|(a, b)| grown(a, b))
+        || old.sets.len() > new.sets.len()
         || !old.sets.iter().zip(&new.sets).all(|(a, b)| same_rest(a, b))
+        || old.groups.len() != new.groups.len()
+        || !(old.groups.iter().zip(&new.groups))
+            .all(|(a, b)| a.name == b.name && b.sets.starts_with(&a.sets))
     {
         return None;
     }
@@ -144,8 +235,53 @@ fn ops_between(old: &PartsDb, new: &PartsDb) -> Option<Vec<Op>> {
                 .collect::<Option<_>>()?,
         });
     }
+    for (k, preset) in new.presets.iter().enumerate() {
+        let before = match old.presets.get(k) {
+            Some(was) => was.items.len(),
+            None => {
+                ops.push(Op::AddPreset {
+                    name: preset.name.clone(),
+                });
+                0
+            }
+        };
+        for item in &preset.items[before..] {
+            ops.push(Op::AddItem {
+                preset: preset.name.clone(),
+                name: item.name.clone(),
+                blender: match item.blender {
+                    Some(b) => Some(new.blenders.get(b)?.name.clone()),
+                    None => None,
+                },
+                swaps: item.swaps.clone(),
+            });
+        }
+    }
+    let item_name = |preset: usize, item: usize| {
+        let preset = new.presets.get(preset)?;
+        Some((preset.name.clone(), preset.items.get(item)?.name.clone()))
+    };
     for (a, b) in old.sets.iter().zip(&new.sets) {
-        if b.choices.len() < a.choices.len() {
+        for (k, choice) in b.presets.iter().enumerate() {
+            let before: &[usize] = match a.presets.get(k) {
+                Some(was) if was.preset != choice.preset => return None,
+                Some(was) => &was.items,
+                None if choice.items.is_empty() => return None,
+                None => &[],
+            };
+            if !choice.items.starts_with(before) {
+                return None;
+            }
+            for &item in &choice.items[before.len()..] {
+                let (preset, item) = item_name(choice.preset, item)?;
+                ops.push(Op::AllowItem {
+                    set: b.name.clone(),
+                    preset,
+                    item,
+                });
+            }
+        }
+        if b.presets.len() < a.presets.len() || b.choices.len() < a.choices.len() {
             return None;
         }
         for (k, choice) in b.choices.iter().enumerate() {
@@ -177,7 +313,104 @@ fn ops_between(old: &PartsDb, new: &PartsDb) -> Option<Vec<Op>> {
             }
         }
     }
+    for (k, set) in new.sets.iter().enumerate().skip(old.sets.len()) {
+        ops.push(added_set(new, k, set)?);
+    }
     Some(ops)
+}
+
+/// The set `set`, number `k` of `db`, as an operation.
+fn added_set(db: &PartsDb, k: usize, set: &Set) -> Option<Op> {
+    let mut choices = Vec::new();
+    for choice in &set.choices {
+        let variants = choice.variants.iter();
+        choices.push(NamedChoice {
+            slot: db.slots.get(choice.slot)?.clone(),
+            variants: variants
+                .map(|&v| db.variants.get(v).map(|v| v.name.clone()))
+                .collect::<Option<_>>()?,
+        });
+    }
+    let mut materials = Vec::new();
+    for m in &set.materials {
+        materials.push(NamedMaterials {
+            part: db.parts.get(m.part)?.name.clone(),
+            materials: m.materials.clone(),
+        });
+    }
+    let mut presets = Vec::new();
+    for choice in &set.presets {
+        let preset = db.presets.get(choice.preset)?;
+        let items = choice.items.iter();
+        presets.push(NamedItems {
+            preset: preset.name.clone(),
+            items: items
+                .map(|&i| preset.items.get(i).map(|i| i.name.clone()))
+                .collect::<Option<_>>()?,
+        });
+    }
+    Some(Op::AddSet {
+        name: set.name.clone(),
+        choices,
+        materials,
+        presets,
+        groups: (db.groups.iter())
+            .filter(|g| g.sets.contains(&k))
+            .map(|g| g.name.clone())
+            .collect(),
+    })
+}
+
+/// The set an [`Op::AddSet`] makes in `db`, or what the database does not
+/// have for it.
+fn set_of(
+    db: &PartsDb,
+    name: &str,
+    choices: &[NamedChoice],
+    materials: &[NamedMaterials],
+    presets: &[NamedItems],
+) -> std::result::Result<Set, String> {
+    let mut set = Set {
+        name: name.to_owned(),
+        choices: Vec::new(),
+        materials: Vec::new(),
+        presets: Vec::new(),
+    };
+    for choice in choices {
+        let slot = (db.slot_index(&choice.slot)).ok_or(format!("slot `{}`", choice.slot))?;
+        let mut variants = Vec::new();
+        for v in &choice.variants {
+            variants.push(db.variant_index(v).ok_or(format!("variant `{v}`"))?);
+        }
+        set.choices.push(SlotChoice { slot, variants });
+    }
+    for m in materials {
+        set.materials.push(PartMaterials {
+            part: db.part_index(&m.part).ok_or(format!("part `{}`", m.part))?,
+            materials: m.materials.clone(),
+        });
+    }
+    for choice in presets {
+        let preset =
+            preset_index(db, &choice.preset).ok_or(format!("preset `{}`", choice.preset))?;
+        let mut items = Vec::new();
+        for i in &choice.items {
+            let item = item_index(&db.presets[preset], i);
+            items.push(item.ok_or(format!("item `{i}` of preset `{}`", choice.preset))?);
+        }
+        set.presets.push(PresetChoice { preset, items });
+    }
+    Ok(set)
+}
+
+fn preset_index(db: &PartsDb, name: &str) -> Option<usize> {
+    let same = |p: &Preset| p.name.eq_ignore_ascii_case(name);
+    db.presets.iter().position(same)
+}
+
+fn item_index(preset: &Preset, name: &str) -> Option<usize> {
+    let same = |i: &PresetItem| i.name.eq_ignore_ascii_case(name);
+    preset.items.iter().position(same)
 }
 
 /// Applies `delta` to the database `base`. An operation that names a slot,
@@ -191,8 +424,11 @@ pub fn apply(delta: &PartsDelta, base: &[u8]) -> Result<Applied> {
             Op::AddPart {
                 name, label, tags, ..
             } => [name, label].into_iter().chain(tags).collect(),
-            Op::AddVariant { name, .. } => vec![name],
-            Op::Allow { .. } => Vec::new(),
+            Op::AddVariant { name, .. }
+            | Op::AddPreset { name }
+            | Op::AddItem { name, .. }
+            | Op::AddSet { name, .. } => vec![name],
+            Op::Allow { .. } | Op::AllowItem { .. } => Vec::new(),
         };
         if names.iter().any(|name| name.contains('\0')) {
             return Err(Error::InvalidArgument(format!(
@@ -282,6 +518,100 @@ pub fn apply(delta: &PartsDelta, base: &[u8]) -> Result<Applied> {
                     (_, _, None) => format!("variant `{variant}`"),
                 };
                 report.skip(i, target, format!("the database has no {missing}"));
+            }
+            // A preset of the same name serves both.
+            Op::AddPreset { name } => {
+                if preset_index(&db, name).is_none() {
+                    db.presets.push(Preset {
+                        name: name.clone(),
+                        items: Vec::new(),
+                    });
+                }
+                report.applied();
+            }
+            Op::AddItem {
+                preset,
+                name,
+                blender,
+                swaps,
+            } => {
+                let Some(p) = preset_index(&db, preset) else {
+                    let why = format!("the database has no preset `{preset}`");
+                    report.skip(i, op.target(), why);
+                    continue;
+                };
+                let blender = match blender {
+                    None => None,
+                    Some(b) => match db.blenders.iter().position(|x| x.name == *b) {
+                        Some(b) => Some(b),
+                        None => {
+                            let why = format!("the database has no blender `{b}`");
+                            report.skip(i, op.target(), why);
+                            continue;
+                        }
+                    },
+                };
+                let item = PresetItem {
+                    name: name.clone(),
+                    blender,
+                    swaps: swaps.clone(),
+                };
+                match item_index(&db.presets[p], name) {
+                    Some(there) if db.presets[p].items[there] == item => {}
+                    Some(_) => return Err(taken("look", name)),
+                    None => db.presets[p].items.push(item),
+                }
+                report.applied();
+            }
+            Op::AllowItem { set, preset, item } => {
+                let missing = match (db.set_index(set), preset_index(&db, preset)) {
+                    (None, _) => format!("set `{set}`"),
+                    (_, None) => format!("preset `{preset}`"),
+                    (Some(s), Some(p)) => match item_index(&db.presets[p], item) {
+                        None => format!("item `{item}` of preset `{preset}`"),
+                        Some(item) => {
+                            let choices = &mut db.sets[s].presets;
+                            match choices.iter_mut().find(|c| c.preset == p) {
+                                Some(c) if c.items.contains(&item) => {}
+                                Some(c) => c.items.push(item),
+                                None => choices.push(PresetChoice {
+                                    preset: p,
+                                    items: vec![item],
+                                }),
+                            }
+                            report.applied();
+                            continue;
+                        }
+                    },
+                };
+                report.skip(i, op.target(), format!("the database has no {missing}"));
+            }
+            Op::AddSet {
+                name,
+                choices,
+                materials,
+                presets,
+                groups,
+            } => {
+                if db.set_index(name).is_some() {
+                    return Err(taken("set", name));
+                }
+                match set_of(&db, name, choices, materials, presets) {
+                    Ok(set) => {
+                        db.sets.push(set);
+                        let new = db.sets.len() - 1;
+                        for group in &mut db.groups {
+                            if groups.contains(&group.name) {
+                                group.sets.push(new);
+                            }
+                        }
+                        report.applied();
+                    }
+                    Err(missing) => {
+                        let why = format!("the database has no {missing}");
+                        report.skip(i, op.target(), why);
+                    }
+                }
             }
         }
     }

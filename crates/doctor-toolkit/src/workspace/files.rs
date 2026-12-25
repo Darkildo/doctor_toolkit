@@ -206,6 +206,28 @@ pub fn overlay_name(game_root: &Path) -> Result<String> {
     Ok(format!("GODFATH0.{}", archive_extension(game_root)?))
 }
 
+/// The file `key` of the archive an applied mod or workspace wrote, which
+/// the game opens before its own; `None` when there is none in it.
+pub fn written_data(game_root: &Path, key: &FileKey) -> Result<Option<Vec<u8>>> {
+    let FileKey::Archive(name) = key else {
+        return Ok(None);
+    };
+    for path in find_archives(game_root)? {
+        if !is_overlay(&path) {
+            continue;
+        }
+        let archive = BigArchive::open(&path)?;
+        let entry = archive
+            .entries
+            .iter()
+            .find(|e| normalize_name(&e.name) == *name);
+        if let Some(entry) = entry {
+            return archive.read(entry).map(Some);
+        }
+    }
+    Ok(None)
+}
+
 /// The unmodified contents of a file: the archive entry from the game's own
 /// archives, or the loose file (its backup when there is one).
 pub fn original_data(game_root: &Path, key: &FileKey) -> Result<Vec<u8>> {

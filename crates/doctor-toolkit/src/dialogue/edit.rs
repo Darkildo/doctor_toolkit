@@ -14,11 +14,11 @@
 //! texts one name; a name is only used when nothing of the game has it.
 
 use std::collections::{BTreeMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{Catalog, DialogueRef, PLAYER_VOICE, Usage, variables};
+use super::{Catalog, DialogueRef, Speaking, Usage, variables};
 use crate::game::GameInstance;
 use crate::hash::string_id;
 use crate::resource::dlg::{
@@ -27,8 +27,9 @@ use crate::resource::dlg::{
     LINE_ANIM_SPEAKER, LINE_EVENT, LINE_SPEAKER, LINE_STATE, LINE_WORDS, NONE, Node,
     OPTION_TIMEOUT, PLAYER_OPTIONS,
 };
-use crate::resource::video::import::read_audio_file;
+use crate::resource::speech;
 use crate::resource::video::input::Pcm;
+use crate::sound_import::{SoundOptions, Source};
 use crate::text::NewString;
 use crate::voice::{NewVoiceLine, SPEECH_RATE, VoiceLineReport};
 use crate::workspace::{ResourceKey, Workspace};
@@ -125,6 +126,11 @@ pub struct Speech {
     /// them when there is none yet.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio: Option<PathBuf>,
+    /// Recordings of voices of their own, when several characters with
+    /// different voices say the line: by the chatter set (its key or id) or
+    /// the name of a character; the other voices get `audio`.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub recordings: BTreeMap<String, PathBuf>,
 }
 
 /// An option of a choice.
@@ -233,6 +239,21 @@ pub enum TreeEdit {
     },
     /// Removes every node the conversation never gets to.
     Prune,
+    /// Gives the voices of a line that is there their recordings. The tree
+    /// stays as it is.
+    Record {
+        node: NodeName,
+        /// For every voice that has no recording of the line yet.
+        #[serde(default)]
+        audio: Option<PathBuf>,
+        /// By the chatter set (its key or id) or the name of a character:
+        /// what the voice said for the speech event before is replaced.
+        #[serde(default)]
+        recordings: BTreeMap<String, PathBuf>,
+        /// The subtitle; that of the line as it is when not given.
+        #[serde(default)]
+        say: Option<Texts>,
+    },
 }
 
 /// A value of a variable: `true`, a number, a real number.
@@ -273,6 +294,18 @@ pub struct WantedLine {
     pub speaker: u32,
     pub say: Texts,
     pub audio: Option<PathBuf>,
+    /// By voice, see [`Speech::recordings`].
+    pub recordings: BTreeMap<String, PathBuf>,
+}
+
+/// Recordings for a line that is there ([`TreeEdit::Record`]).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WantedRecording {
+    pub event: u32,
+    pub speaker: u32,
+    pub say: Option<Texts>,
+    pub audio: Option<PathBuf>,
+    pub recordings: BTreeMap<String, PathBuf>,
 }
 
 /// A tree being edited (see the module documentation).
@@ -287,6 +320,8 @@ pub struct Editor<'a> {
     pub strings: Vec<NewString>,
     /// Voice lines the new line nodes say.
     pub lines: Vec<WantedLine>,
+    /// Recordings for lines that were there before.
+    pub records: Vec<WantedRecording>,
 }
 
 impl<'a> Editor<'a> {
@@ -298,6 +333,7 @@ impl<'a> Editor<'a> {
             fresh,
             strings: Vec::new(),
             lines: Vec::new(),
+            records: Vec::new(),
         }
     }
 
@@ -370,6 +406,12 @@ impl<'a> Editor<'a> {
 
     /// The speech event of a line; new words are noted in [`Self::lines`].
     pub fn event(&mut self, speaker: u32, speech: &Speech) -> Result<u32> {
+        if speech.say.is_none() && (speech.audio.is_some() || !speech.recordings.is_empty()) {
+            return Err(bad(
+                "recordings are for new words (`say`); a speech event that is there gets them \
+                 with the change `record`",
+            ));
+        }
         match (&speech.event, &speech.say) {
             (Some(_), Some(_)) => Err(bad(
                 "a line says a speech event of the game or new words, not both",
@@ -384,6 +426,7 @@ impl<'a> Editor<'a> {
                     speaker,
                     say: say.clone(),
                     audio: speech.audio.clone(),
+                    recordings: speech.recordings.clone(),
                 });
                 Ok(hash)
             }
@@ -576,6 +619,33 @@ impl<'a> Editor<'a> {
                     self.remove(i, None)?;
                 }
             }
+            TreeEdit::Record {
+                node,
+                audio,
+                recordings,
+                say,
+            } => {
+                let at = self.at(node)?;
+                let line = &self.tree.nodes[at];
+                let (KIND_LINE, Some(speaker), Some(event)) =
+                    (line.kind, line.word(LINE_SPEAKER), line.word(LINE_EVENT))
+                else {
+                    return Err(bad(format!("node {at} is not a line")));
+                };
+                if let Some(say) = say {
+                    say.check()?;
+                }
+                if audio.is_none() && recordings.is_empty() {
+                    return Err(bad("no recording is given: `audio` or `recordings`"));
+                }
+                self.records.push(WantedRecording {
+                    event,
+                    speaker,
+                    say: say.clone(),
+                    audio: audio.clone(),
+                    recordings: recordings.clone(),
+                });
+            }
         }
         Ok(())
     }
@@ -743,13 +813,58 @@ pub struct Recorded {
     pub lines: Vec<(String, VoiceLineReport)>,
     /// Lines that got silence as they have no recording yet (event names).
     pub silent: Vec<String>,
+    /// Who says the new lines, and the recording each voice got.
+    pub voices: Vec<LineVoice>,
     /// What [`Catalog::check`] says about the result and did not before.
     pub issues: Vec<super::check::Issue>,
 }
 
-/// The chatter sets new words go to, by speaker; what is not given is found
-/// from who starts the dialogue.
-pub type Voices = BTreeMap<u32, ResourceKey>;
+/// A voice and its recording of a line.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LineVoice {
+    /// The speech event of the line.
+    pub event: String,
+    /// The characters with this voice.
+    pub who: Vec<String>,
+    /// The chatter set.
+    pub voice: String,
+    /// `None`: silence.
+    pub audio: Option<PathBuf>,
+}
+
+/// The chatter sets new words go to, by speaker; for a speaker not given the
+/// voices of all who start the dialogue ([`Catalog::speaking`]).
+pub type Voices = BTreeMap<u32, Vec<ResourceKey>>;
+
+/// The keys of one chatter set or of several, as they are written.
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum VoiceKeys {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl VoiceKeys {
+    pub fn parse(&self) -> Result<Vec<ResourceKey>> {
+        let keys = match self {
+            Self::One(key) => std::slice::from_ref(key),
+            Self::Many(keys) => keys,
+        };
+        keys.iter().map(|k| k.trim().parse()).collect()
+    }
+}
+
+/// [`Voices`] out of what a script or a call names.
+pub fn voices_of(keys: &BTreeMap<super::create::Who, VoiceKeys>) -> Result<Voices> {
+    keys.iter()
+        .map(|(who, keys)| Ok((who.speaker(), keys.parse()?)))
+        .collect()
+}
+
+/// What every line the edit adds is called: strings, speech events and the
+/// files of their recordings.
+pub(super) const NAME_PREFIX: &str = "doctor_dlg_";
 
 /// Edits a dialogue: the tree, its new strings and voice lines, as one
 /// operation of the workspace.
@@ -770,23 +885,31 @@ pub fn apply(
             .edit(edit)
             .map_err(|e| bad(format!("change {}: {e}", i + 1)))?;
     }
-    let (tree, strings, lines) = (
+    let (tree, strings, lines, records) = (
         editor.tree.clone(),
         editor.strings.clone(),
         editor.lines.clone(),
+        editor.records.clone(),
     );
     let mut out = Recorded {
         nodes: editor.named(),
         ..Default::default()
     };
     let usages = catalog.usages_of(dialogue).to_vec();
+    let takes: Vec<String> = records.iter().map(|_| names.next("take")).collect();
     let label = format!("Edit the dialogue {}", short(&dialogue.name));
     crate::level::edit::as_one(
         ws,
         |ws| {
-            super::save(game, ws, dialogue, &tree, &label)?;
+            if tree != before {
+                super::save(game, ws, dialogue, &tree, &label)?;
+            }
             add_texts(game, ws, catalog, &strings, &mut out)?;
-            add_lines(game, ws, catalog, &usages, voices, &lines, &mut out)
+            add_lines(game, ws, catalog, &usages, voices, &lines, &mut out)?;
+            for (record, name) in records.iter().zip(&takes) {
+                add_recordings(game, ws, catalog, &usages, voices, record, name, &mut out)?;
+            }
+            Ok(())
         },
         |_| label.clone(),
     )?;
@@ -812,10 +935,9 @@ pub(super) fn checked(
         super::check::Facts {
             sound: Some(&|speaker, event| {
                 if made.contains(&event) {
-                    super::check::Sound::Heard
-                } else {
-                    catalog.sound(usages, speaker, event)
+                    return done.unsaid(catalog, usages, speaker, event);
                 }
+                catalog.sound(usages, speaker, event)
             }),
             text: Some(&|name| {
                 languages
@@ -846,52 +968,201 @@ pub(super) fn add_texts(
     Ok(())
 }
 
-/// The chatter set `speaker` talks with: the one given, Dominic's for the
-/// player, that of the character for the NPC. A dialogue several characters
-/// with different voices start needs it given.
-pub fn voice_for(
+impl Recorded {
+    /// The sound of a line made just now: the voices that did not get it.
+    /// The silent ones are in [`Self::silent`] and are not told twice.
+    fn unsaid(
+        &self,
+        catalog: &Catalog,
+        usages: &[Usage],
+        speaker: u32,
+        event: u32,
+    ) -> super::check::Sound {
+        let got: Vec<&str> = self
+            .lines
+            .iter()
+            .filter(|(e, _)| string_id(e) == event)
+            .flat_map(|(_, report)| &report.voices)
+            .map(String::as_str)
+            .collect();
+        let left: Vec<(u32, Vec<String>)> = catalog
+            .with_event(usages, speaker, event)
+            .into_iter()
+            .filter(|(id, _)| {
+                catalog.recording(*id, event) == super::Recording::NoLine
+                    && !got.iter().any(|key| {
+                        key.parse()
+                            .is_ok_and(|k: ResourceKey| super::chatter_id(&k.ids) == *id)
+                    })
+            })
+            .collect();
+        if left.is_empty() {
+            return super::check::Sound::Heard;
+        }
+        super::check::Sound::Unsure(format!(
+            "no chatter set of {} got the new line: they say nothing",
+            super::voice_list(&left)
+        ))
+    }
+}
+
+impl LineVoice {
+    pub fn title(&self) -> String {
+        let id = self
+            .voice
+            .parse::<ResourceKey>()
+            .map_or(0, |k| super::chatter_id(&k.ids));
+        super::voice_title(id, &self.who)
+    }
+}
+
+/// The voices new words of `speaker` go to: the chatter sets given, else
+/// Dominic's for the player and for the NPC those of every character that
+/// starts the dialogue.
+fn voices_for(
     game: &GameInstance,
     catalog: &Catalog,
     usages: &[Usage],
     voices: &Voices,
     speaker: u32,
-) -> Result<ResourceKey> {
-    if let Some(key) = voices.get(&speaker) {
-        return Ok(key.clone());
+) -> Result<Vec<Speaking>> {
+    let all = catalog.speaking(game, usages, speaker);
+    if let Some(keys) = voices.get(&speaker).filter(|k| !k.is_empty()) {
+        return Ok(keys
+            .iter()
+            .map(|key| {
+                let id = super::chatter_id(&key.ids);
+                Speaking {
+                    id,
+                    voice: key.clone(),
+                    who: all
+                        .iter()
+                        .find(|s| s.id == id)
+                        .map(|s| s.who.clone())
+                        .unwrap_or_default(),
+                }
+            })
+            .collect());
     }
-    if speaker == 1 {
-        return catalog.voice_key(game, PLAYER_VOICE).ok_or_else(|| {
-            bad("the game does not have the player's chatter set: name the one to use")
-        });
+    if all.is_empty() {
+        return Err(bad(match speaker {
+            1 => "the game does not have the player's chatter set: name the one to use",
+            _ => {
+                "it is not known who speaks: no character with a chatter set starts this dialogue; \
+                 name the chatter set of the NPC"
+            }
+        }));
     }
-    let mut found: Vec<(String, ResourceKey)> = Vec::new();
-    for u in usages {
-        let key = catalog
-            .voices_of(u)
-            .into_iter()
-            .find_map(|id| catalog.voice_key(game, id));
-        if let Some(key) = key
-            && !found.iter().any(|(_, k)| *k == key)
-        {
-            found.push((u.object.clone(), key));
-        }
-    }
-    match found.as_slice() {
-        [(_, key)] => Ok(key.clone()),
-        [] => Err(bad(
-            "it is not known who speaks: no character with a chatter set starts this dialogue; \
-             name the chatter set of the NPC",
-        )),
-        many => Err(bad(format!(
-            "characters with different voices start this dialogue; name the chatter set that gets \
-             the new line: {}",
-            many.iter()
-                .take(6)
-                .map(|(who, key)| format!("{key} ({who})"))
+    Ok(all)
+}
+
+/// The voices by the recording they get: a named one, else `audio`.
+fn by_recording<'a>(
+    voices: &'a [Speaking],
+    audio: Option<&'a Path>,
+    recordings: &'a BTreeMap<String, PathBuf>,
+) -> Result<Vec<(Option<&'a Path>, Vec<&'a Speaking>)>> {
+    let mut given: Vec<Option<&Path>> = vec![None; voices.len()];
+    for (name, path) in recordings {
+        let named: Vec<usize> = (0..voices.len())
+            .filter(|&k| voices[k].is_named(name))
+            .collect();
+        let list = || {
+            voices
+                .iter()
+                .map(Speaking::title)
                 .collect::<Vec<_>>()
                 .join(", ")
-        ))),
+        };
+        match named.as_slice() {
+            [k] if given[*k].is_none() => given[*k] = Some(path),
+            [k] => {
+                return Err(bad(format!(
+                    "the voice {} gets two recordings",
+                    voices[*k].title()
+                )));
+            }
+            [] => {
+                return Err(bad(format!(
+                    "`{name}` is no voice of this line; it is said by {}",
+                    list()
+                )));
+            }
+            _ => {
+                return Err(bad(format!(
+                    "`{name}` speaks with several voices; name the chatter set: {}",
+                    list()
+                )));
+            }
+        }
     }
+    let mut out: Vec<(Option<&Path>, Vec<&Speaking>)> = Vec::new();
+    for (voice, own) in voices.iter().zip(given) {
+        let path = own.or(audio);
+        match out.iter_mut().find(|(p, _)| *p == path) {
+            Some((_, list)) => list.push(voice),
+            None => out.push((path, vec![voice])),
+        }
+    }
+    Ok(out)
+}
+
+/// Makes one recording of a line for the `voices` that share it.
+#[allow(clippy::too_many_arguments)]
+fn record(
+    game: &GameInstance,
+    ws: &mut Workspace,
+    event: &str,
+    name: String,
+    subtitles: &[(String, String)],
+    audio: Option<&Path>,
+    voices: &[&Speaking],
+    out: &mut Recorded,
+) -> Result<()> {
+    let text = subtitles
+        .iter()
+        .find(|(l, _)| l == "en")
+        .or(subtitles.first())
+        .map_or("", |(_, t)| t.as_str());
+    let sound = SoundOptions::default();
+    let source = match audio {
+        Some(path) => Source::read(path, &sound)?,
+        None => Source::of_pcm(silence(text)),
+    };
+    let new = NewVoiceLine {
+        chv: voices[0].voice.clone(),
+        also: voices[1..].iter().map(|s| s.voice.clone()).collect(),
+        event: event.to_owned(),
+        name,
+        subtitles: subtitles.to_vec(),
+        weight: 1.0,
+        only: true,
+        category: None,
+        every_copy: true,
+        sound,
+    };
+    let label = format!("New voice line {event}");
+    let report = crate::voice::add_line(game, ws, &source, &new, &label)?;
+    out.lines.push((event.to_owned(), report));
+    if audio.is_none() && !out.silent.iter().any(|e| e == event) {
+        out.silent.push(event.to_owned());
+    }
+    out.voices.extend(voices.iter().map(|s| LineVoice {
+        event: event.to_owned(),
+        who: s.who.clone(),
+        voice: s.voice.to_string(),
+        audio: audio.map(Path::to_owned),
+    }));
+    Ok(())
+}
+
+/// The subtitles of new words: English is always there.
+fn subtitles(say: &Texts) -> Vec<(String, String)> {
+    let mut list: Vec<(String, String)> = say.each().into_iter().collect();
+    if !list.iter().any(|(l, _)| l == "en") {
+        list.insert(0, ("en".into(), say.main().to_owned()));
+    }
+    list
 }
 
 pub(super) fn add_lines(
@@ -904,33 +1175,190 @@ pub(super) fn add_lines(
     out: &mut Recorded,
 ) -> Result<()> {
     for line in lines {
-        let chv = voice_for(game, catalog, usages, voices, line.speaker)?;
-        let pcm = match &line.audio {
-            Some(path) => read_audio_file(path)?,
-            None => {
-                out.silent.push(line.event.clone());
-                silence(line.say.main())
+        let all = voices_for(game, catalog, usages, voices, line.speaker)?;
+        let texts = subtitles(&line.say);
+        let groups = by_recording(&all, line.audio.as_deref(), &line.recordings)?;
+        for (k, (audio, group)) in groups.iter().enumerate() {
+            let mut name = line.event.to_ascii_lowercase();
+            if k > 0 {
+                name = format!("{name}_{:08x}", group[0].id);
             }
-        };
-        let mut subtitles: Vec<(String, String)> = line.say.each().into_iter().collect();
-        if !subtitles.iter().any(|(l, _)| l == "en") {
-            subtitles.insert(0, ("en".into(), line.say.main().to_owned()));
+            record(game, ws, &line.event, name, &texts, *audio, group, out)?;
         }
-        let new = NewVoiceLine {
-            chv,
-            event: line.event.clone(),
-            name: line.event.to_ascii_lowercase(),
-            subtitles,
-            weight: 1.0,
-            only: true,
-            category: None,
-            every_copy: true,
-        };
-        let label = format!("New voice line {}", line.event);
-        let report = crate::voice::add_line(game, ws, &pcm, &new, &label)?;
-        out.lines.push((line.event.clone(), report));
     }
     Ok(())
+}
+
+/// A recording and the voices that get it.
+type Take<'a> = (&'a Path, Vec<Speaking>);
+
+/// Who gets which recording of a line that is there: the voices named, and
+/// of the others those that are not recorded. `event` is its name.
+fn takes<'a>(
+    game: &GameInstance,
+    catalog: &Catalog,
+    usages: &[Usage],
+    voices: &Voices,
+    wanted: &'a WantedRecording,
+) -> Result<(String, Vec<Take<'a>>)> {
+    let event = catalog
+        .event_names
+        .get(&wanted.event)
+        .cloned()
+        .ok_or_else(|| {
+            bad(format!(
+                "the name of the speech event {:08x} is not known: a new line gets its \
+                 recordings with its words",
+                wanted.event
+            ))
+        })?;
+    let given = voices.get(&wanted.speaker).is_some_and(|k| !k.is_empty());
+    let mut all = Vec::new();
+    if !given {
+        let found = catalog.with_event(usages, wanted.speaker, wanted.event);
+        all = catalog.keyed(game, found);
+    }
+    if all.is_empty() {
+        all = voices_for(game, catalog, usages, voices, wanted.speaker)?;
+    }
+    let mut out = Vec::new();
+    for (own, group) in by_recording(&all, None, &wanted.recordings)? {
+        let recorded =
+            |s: &Speaking| catalog.recording(s.id, wanted.event) == super::Recording::Recorded;
+        let group: Vec<Speaking> = group
+            .into_iter()
+            .filter(|s| own.is_some() || !recorded(s))
+            .cloned()
+            .collect();
+        let named = own.and_then(|p| wanted.recordings.values().find(|q| q.as_path() == p));
+        if let Some(audio) = named.or(wanted.audio.as_ref())
+            && !group.is_empty()
+        {
+            out.push((audio.as_path(), group));
+        }
+    }
+    if out.is_empty() {
+        return Err(bad(format!(
+            "every voice of the speech event {event} has a recording: name the voice whose \
+             recording is to be replaced ({})",
+            all.iter()
+                .map(Speaking::title)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )));
+    }
+    Ok((event, out))
+}
+
+/// Records a line that is there.
+#[allow(clippy::too_many_arguments)]
+fn add_recordings(
+    game: &GameInstance,
+    ws: &mut Workspace,
+    catalog: &Catalog,
+    usages: &[Usage],
+    voices: &Voices,
+    wanted: &WantedRecording,
+    name: &str,
+    out: &mut Recorded,
+) -> Result<()> {
+    let (event, groups) = takes(game, catalog, usages, voices, wanted)?;
+    let texts = match &wanted.say {
+        Some(say) => subtitles(say),
+        None => {
+            let all: Vec<u32> = groups.iter().flat_map(|(_, g)| g).map(|s| s.id).collect();
+            said_now(game, ws, catalog, &all, wanted.event)?
+        }
+    };
+    for (k, (audio, group)) in groups.iter().enumerate() {
+        let name = match k {
+            0 => name.to_owned(),
+            _ => format!("{name}_{:08x}", group[0].id),
+        };
+        let group: Vec<&Speaking> = group.iter().collect();
+        record(game, ws, &event, name, &texts, Some(audio), &group, out)?;
+    }
+    Ok(())
+}
+
+/// Who would say the new lines of an edit, and the recording each voice
+/// would get; nothing is recorded.
+pub fn plan(
+    game: &GameInstance,
+    catalog: &Catalog,
+    dialogue: &DialogueRef,
+    voices: &Voices,
+    editor: &Editor<'_>,
+) -> Result<Vec<LineVoice>> {
+    let usages = catalog.usages_of(dialogue);
+    let mut out = Vec::new();
+    let mut put = |event: &str, audio: Option<&Path>, voice: &Speaking| {
+        out.push(LineVoice {
+            event: event.to_owned(),
+            who: voice.who.clone(),
+            voice: voice.voice.to_string(),
+            audio: audio.map(Path::to_owned),
+        });
+    };
+    for line in &editor.lines {
+        let all = voices_for(game, catalog, usages, voices, line.speaker)?;
+        for (audio, group) in by_recording(&all, line.audio.as_deref(), &line.recordings)? {
+            group.iter().for_each(|s| put(&line.event, audio, s));
+        }
+    }
+    for wanted in &editor.records {
+        let (event, groups) = takes(game, catalog, usages, voices, wanted)?;
+        for (audio, group) in &groups {
+            group.iter().for_each(|s| put(&event, Some(audio), s));
+        }
+    }
+    Ok(out)
+}
+
+/// The subtitles of a speech event as its voices have them now.
+fn said_now(
+    game: &GameInstance,
+    ws: &Workspace,
+    catalog: &Catalog,
+    voices: &[u32],
+    event: u32,
+) -> Result<Vec<(String, String)>> {
+    let own = |l: &&super::SpeechLine| {
+        voices
+            .iter()
+            .filter_map(|id| catalog.voices.get(id))
+            .any(|v| v.places.contains(&l.chv))
+    };
+    let lines = catalog.lines(event);
+    for line in lines
+        .iter()
+        .filter(own)
+        .chain(lines.iter().filter(|l| !own(l)))
+    {
+        let Some(entry) = line.entries.first() else {
+            continue;
+        };
+        let Some(table) = catalog.subtitles_of(game, Some(ws), entry)? else {
+            continue;
+        };
+        let texts: Vec<(String, String)> = speech::LANGUAGES
+            .iter()
+            .filter(|l| !l.eq_ignore_ascii_case("SS"))
+            .filter_map(|l| {
+                let text = table
+                    .strings
+                    .get(speech::language_column(&table, l)?)?
+                    .first()?;
+                (!text.is_empty()).then(|| (l.to_lowercase(), text.clone()))
+            })
+            .collect();
+        if !texts.is_empty() {
+            return Ok(texts);
+        }
+    }
+    Err(bad(
+        "the subtitle of the line is not known: give its words (`say`)",
+    ))
 }
 
 /// Silence as long as it takes to read `text`: 14 letters a second, 1.5 s
@@ -974,7 +1402,7 @@ impl<'a> Names<'a> {
             self.count += 1;
             let text = format!("{}/{kind}{}", self.seed, self.count);
             let sha = crate::workspace::store::sha256_hex(text.as_bytes());
-            let name = format!("doctor_dlg_{}", &sha[..8]);
+            let name = format!("{NAME_PREFIX}{}", &sha[..8]);
             let hash = string_id(&name);
             if !self.catalog.event_names.contains_key(&hash) && !self.strings.contains(&hash) {
                 return name;

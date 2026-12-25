@@ -10,7 +10,7 @@ use clap::{Args, Subcommand, ValueEnum};
 
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::npc::{
-    self, BaseKind, CharacterSpec, Crew, Goods, Look, Mix, Place, Role, Status, Text,
+    self, BaseKind, CharacterSpec, Crew, Goods, Look, Mix, Place, Portrait, Role, Status, Text,
 };
 use doctor_toolkit::resource::simgroup::Guid;
 use doctor_toolkit::workspace::Workspace;
@@ -190,6 +190,14 @@ pub struct NpcCreate {
     /// Biography in one language (repeatable)
     #[arg(long, value_name = "CODE=TEXT", requires = "biography")]
     biography_lang: Vec<String>,
+    /// Picture of a crew member for the menus (PNG, DDS, TGA, WebP, BMP or
+    /// JPEG; shown 256 by 332) [default: the portrait of the base]
+    #[arg(long, value_name = "FILE")]
+    portrait: Option<PathBuf>,
+    /// Another picture for the small square on the crew panel [default: the
+    /// face cut from the portrait]
+    #[arg(long, value_name = "FILE", requires = "portrait")]
+    portrait_icon: Option<PathBuf>,
     /// A crew member joins by himself this many seconds after the start
     #[arg(long, value_name = "SECONDS")]
     join_after: Option<f32>,
@@ -223,7 +231,7 @@ fn pairs(list: &[String]) -> Result<BTreeMap<String, String>> {
     list.iter().map(|t| pair(t)).collect()
 }
 
-fn text(text: Option<&String>, languages: &[String]) -> Result<Option<Text>> {
+pub(crate) fn text(text: Option<&String>, languages: &[String]) -> Result<Option<Text>> {
     text.map(|t| {
         Ok(Text {
             text: t.clone(),
@@ -272,6 +280,10 @@ impl NpcCreate {
                 rank: self.rank,
                 licence: self.licence,
                 biography: text(self.biography.as_ref(), &self.biography_lang)?,
+                portrait: self.portrait.clone().map(|image| Portrait {
+                    image,
+                    icon: self.portrait_icon.clone(),
+                }),
                 join_after: self.join_after,
             }),
         };

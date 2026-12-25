@@ -19,11 +19,18 @@
 //! same folders (`audiostreams\igc06_01\mus_igc06_01.exa.snu`), which the
 //! audio scripts start on messages of the cut-scene ([`sound`]).
 
+pub mod build;
+#[cfg(test)]
+mod build_tests;
 pub mod cast;
+pub mod check;
 pub mod edit;
 pub mod gltf;
 pub mod ops;
+mod pieces;
 pub mod sound;
+pub mod spec;
+mod store;
 pub mod video;
 pub mod world;
 
@@ -31,7 +38,7 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use crate::container::big::BigArchive;
+use crate::container::big::{BigArchive, find_archives};
 use crate::game::{GameInstance, StreamFile};
 use crate::hash::sdbm;
 use crate::resource::anim::{AnimBank, TYPE_BNK};
@@ -44,7 +51,7 @@ use crate::resource::trinity::{
     eval_curves, eval_positions, eval_rotations,
 };
 use crate::text::TYPE_LH2;
-use crate::workspace::{FileKey, ResourceKey, Workspace};
+use crate::workspace::{FileKey, ResourceKey, Workspace, files};
 use crate::{Error, Result};
 
 const TYPE_SIMGROUP: u32 = sdbm(b"simgroup");
@@ -84,11 +91,19 @@ impl<'a> Source<'a> {
         file.resource_data(index)
     }
 
-    /// A file of the `.viv` archives or a loose file.
+    /// A file of the `.viv` archives or a loose file. As for the dialogues,
+    /// the changes of a workspace are over the game's own files; without one
+    /// an applied mod counts first, as in the game.
     pub fn file(&self, key: &FileKey) -> Result<Vec<u8>> {
+        let root = self.game.root();
         match self.workspace {
-            Some(ws) => ws.current_file(self.game, key),
-            None => crate::workspace::files::original_data(self.game.root(), key),
+            Some(ws) => ws
+                .current_file(self.game, key)
+                .or_else(|e| files::written_data(root, key)?.ok_or(e)),
+            None => match files::written_data(root, key)? {
+                Some(data) => Ok(data),
+                None => files::original_data(root, key),
+            },
         }
     }
 }
@@ -104,8 +119,14 @@ pub struct SequenceObject {
     pub start_message: Option<String>,
     /// Attribute 1: the message sent when it ends.
     pub end_message: Option<String>,
-    /// Attribute 6: another message sent at the end.
+    /// Attribute 6: the message sent instead of it when the player skips
+    /// the cut-scene.
     pub next_message: Option<String>,
+    /// Attribute 7: the sound id of its track in the speech banks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sound: Option<u32>,
+    /// Attributes 11 and 16 are not set: the player can skip it.
+    pub can_skip: bool,
     /// Shot resource ids in playing order (the object's links).
     pub shots: Vec<u32>,
     /// The object's matrix (`CSystemCommands.CMD_LoadMatrix`), the anchor
@@ -292,6 +313,18 @@ pub fn sequences_in(source: &Source<'_>, stream: usize) -> Result<Vec<SequenceOb
                 start_message: string_attr(&group, o, CLASS_TRINITY_GAME_SEQUENCE, 0),
                 end_message: string_attr(&group, o, CLASS_TRINITY_GAME_SEQUENCE, 1),
                 next_message: string_attr(&group, o, CLASS_TRINITY_GAME_SEQUENCE, 6),
+                sound: match group.attr(object, CLASS_TRINITY_GAME_SEQUENCE, build::attr::SOUND) {
+                    Some(Value::Guid(g)) => g.resource_id(),
+                    _ => None,
+                },
+                can_skip: [build::attr::IN_WORLD, build::attr::NO_SKIP]
+                    .iter()
+                    .all(|&i| {
+                        !matches!(
+                            group.attr(object, CLASS_TRINITY_GAME_SEQUENCE, i),
+                            Some(Value::Int(v)) if *v != 0
+                        )
+                    }),
                 shots: object
                     .links
                     .iter()
@@ -377,8 +410,23 @@ impl Cutscene {
             .find_map(|s| s.seq.scene_name().map(str::to_lowercase))
             .unwrap_or_else(|| shots[0].seq.source_name().to_lowercase());
         let strings = strings_in(source, stream, &file);
-        let mut audio = find_audio(source, &name, strings.as_ref())?;
+        let mut audio = find_audio(source, &name, &strings)?;
+        // The track the sequence names, wherever its file is: a cut-scene
+        // the workspace made has its own there.
+        let mut own = None;
+        if let Some(id) = sequence.as_ref().and_then(|s| s.sound)
+            && let Some(entry) = sound::track_of(source, stream, id)
+            && !audio.iter().any(|a| a.entry == entry)
+            && let Ok(data) = source.file(&FileKey::archive_entry(&entry))
+        {
+            audio.push(audio_track(&entry, &data, &strings));
+            own = Some(entry);
+        }
         sound::place(source, &shots, &mut audio)?;
+        // It plays instead of the track found by the name of the cut-scene.
+        if let Some(own) = own {
+            audio.retain(|a| a.entry == own || a.placement.message.is_some());
+        }
         Ok(Self {
             stream,
             stream_name,
@@ -510,14 +558,17 @@ fn models_in(
     Ok(out)
 }
 
-/// The string table of the folder stream (subtitles of its cut-scenes).
-fn strings_in(source: &Source<'_>, stream: usize, file: &StreamFile) -> Option<StringTable> {
-    let index = file
-        .layout()
-        .resources
-        .iter()
-        .position(|r| r.header.type_id == TYPE_LH2)?;
-    StringTable::parse(&source.resource(stream, file, index).ok()?).ok()
+/// The string tables of the folder stream (subtitles of its cut-scenes): the
+/// game's has one, new subtitles bring their own.
+pub(super) fn strings_in(
+    source: &Source<'_>,
+    stream: usize,
+    file: &StreamFile,
+) -> Vec<StringTable> {
+    (file.layout().resources.iter().enumerate())
+        .filter(|(_, r)| r.header.type_id == TYPE_LH2)
+        .filter_map(|(i, _)| StringTable::parse(&source.resource(stream, file, i).ok()?).ok())
+        .collect()
 }
 
 /// Streamed sounds of a cut-scene: `audiostreams\<scene>…\*.snu` of the
@@ -525,12 +576,12 @@ fn strings_in(source: &Source<'_>, stream: usize, file: &StreamFile) -> Option<S
 pub fn find_audio(
     source: &Source<'_>,
     scene: &str,
-    strings: Option<&StringTable>,
+    strings: &[StringTable],
 ) -> Result<Vec<AudioTrack>> {
     let scene = scene.to_ascii_lowercase();
     let mut out: Vec<AudioTrack> = Vec::new();
-    let archives =
-        crate::workspace::files::original_archives(source.game.root()).unwrap_or_default();
+    // Those of an applied mod too.
+    let archives = find_archives(source.game.root()).unwrap_or_default();
     for path in archives {
         let Ok(archive) = BigArchive::open(&path) else {
             continue;
@@ -559,7 +610,7 @@ pub fn find_audio(
 }
 
 /// What a streamed sound says about itself.
-pub fn audio_track(entry: &str, snu: &[u8], strings: Option<&StringTable>) -> AudioTrack {
+pub fn audio_track(entry: &str, snu: &[u8], strings: &[StringTable]) -> AudioTrack {
     let duration_ms = snu
         .get(4..8)
         .map_or(0, |b| u32::from_le_bytes(b.try_into().expect("4 bytes")));
@@ -579,12 +630,13 @@ pub fn audio_track(entry: &str, snu: &[u8], strings: Option<&StringTable>) -> Au
 }
 
 /// The lines of a subtitle table with their English text.
-pub fn subtitles(tob: &Tob, strings: Option<&StringTable>) -> Vec<Subtitle> {
+pub fn subtitles(tob: &Tob, strings: &[StringTable]) -> Vec<Subtitle> {
     let mut out = Vec::new();
     for (g, group) in tob.groups.iter().enumerate() {
         for (e, entry) in group.entries.iter().enumerate() {
             let text = strings
-                .and_then(|s| s.texts(entry.string))
+                .iter()
+                .find_map(|s| s.texts(entry.string))
                 .and_then(|t| t.first().map(|s| (*s).to_owned()));
             out.push(Subtitle {
                 group: group

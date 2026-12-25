@@ -675,7 +675,7 @@ fn mods_with_deltas_build_merge_and_tell_their_conflicts() {
     assert!(ok, "{text}");
     let (ok, text) = mods_run(&["mods", "conflicts", r], &logs);
     assert!(
-        ok && text.contains("a, b  -> b wins (the mods merge; set by both:)")
+        ok && text.contains("a, b  -> b wins (the mods merge; it wins what both set")
             && text.contains("Entity.CMD_SetInteriorLit: the value was 5"),
         "{text}"
     );
@@ -1223,6 +1223,59 @@ fn a_new_zone_is_seen_by_the_level_commands_before_apply() {
     let refs = run_ok(&["check-refs", zone]);
     assert!(refs.contains("unresolved reference"), "{refs}");
     assert!(!root.join("gf2/town/doctor.str").exists());
+
+    // One change for both objects, their places stay; taken back whole.
+    let both = run_ok(&[
+        "simgroup-set",
+        zone,
+        "5",
+        "0",
+        "--model",
+        "12345678",
+        "--also",
+        "1",
+        "--force",
+    ]);
+    assert!(both.contains("the same for 1 more object(s)"), "{both}");
+    let objects = run_ok(&["level", "objects", zone]);
+    assert_eq!(objects.matches("12345678").count(), 2, "{objects}");
+    run_ok(&["workspace", "undo"]);
+    let objects = run_ok(&["level", "objects", zone]);
+    assert!(!objects.contains("12345678"), "{objects}");
+
+    // To a SimGroup of another level: the crate comes with its model. The
+    // level shows it before anything is written, and the game's level not.
+    let level = format!("{}#{}", mini::LEVEL, mini::SIMGROUP);
+    let yard = [mini::YARD, yard_group.as_str(), "0"];
+    let copy = run_ok(&[
+        "level",
+        "duplicate",
+        yard[0],
+        yard[1],
+        yard[2],
+        "--to",
+        &level,
+        "--offset",
+        "0,77,0",
+    ]);
+    assert!(
+        copy.contains(&format!("copied to {}", mini::LEVEL)),
+        "{copy}"
+    );
+    assert!(copy.contains("cloned as"), "{copy}");
+    let shown = |args: &[&str]| {
+        let objects = run_ok(&[&["level", "objects", mini::LEVEL], args].concat());
+        objects.contains(" 77.0 ")
+    };
+    assert!(shown(&[]) && !shown(&["--original"]));
+    run_ok(&["workspace", "undo"]);
+    assert!(!shown(&[]));
+    // So does one in a SimGroup added to a stream of the game.
+    let from = format!("{}#{yard_group}", mini::YARD);
+    run_ok(&["add-simgroup", mini::LEVEL, "--copy-of", &from]);
+    let objects = run_ok(&["level", "objects", mini::LEVEL]);
+    assert!(objects.contains("#new"), "{objects}");
+    run_ok(&["workspace", "undo"]);
 
     // Written into the game: the same zone, and the same commands go on.
     run_ok(&["workspace", "apply"]);

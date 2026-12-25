@@ -503,7 +503,9 @@ pub struct ActorEdit {
     pub delete_key: bool,
 }
 
-/// The actor of a shot named by `text`: its name or its GUID.
+/// The actor of a shot named by `text`: its name, its GUID, or the end of its
+/// name after `_` when only one actor has it (`man` of a cut-scene `talk` is
+/// `talk_man`).
 pub fn find_actor(seq: &SeqMaster, text: &str) -> Result<(Guid, String)> {
     let text = text.trim();
     let actors: Vec<(Guid, &str)> = seq
@@ -516,9 +518,14 @@ pub fn find_actor(seq: &SeqMaster, text: &str) -> Result<(Guid, String)> {
         })
         .collect();
     let guid = text.parse::<Guid>().ok();
+    let tail = format!("_{}", text.to_ascii_lowercase());
+    let mut short = (actors.iter())
+        .filter(|(_, name)| !text.is_empty() && name.to_ascii_lowercase().ends_with(&tail));
+    let short = short.next().filter(|_| short.next().is_none());
     actors
         .iter()
         .find(|(g, name)| name.eq_ignore_ascii_case(text) || Some(*g) == guid)
+        .or(short)
         .map(|(g, name)| (*g, (*name).to_owned()))
         .ok_or_else(|| {
             let names: Vec<&str> = actors.iter().map(|(_, n)| *n).collect();
@@ -797,7 +804,7 @@ pub fn retime(
     }
     let key = FileKey::archive_entry(entry.trim());
     let snu = ws.current_file(game, &key)?;
-    let track = audio_track(key.name(), &snu, None);
+    let track = audio_track(key.name(), &snu, &[]);
     if track.tob.is_none() {
         return bad(format!("{} has no subtitle table", key.name()));
     }
@@ -1149,6 +1156,7 @@ mod tests {
             url: None,
             relations: Relations::default(),
             whole_resources: false,
+            script_texts: false,
         };
         let out = dir.path().join("late-line.zip");
         let report = build_from_workspace(&ws, &info, None, None, &out).unwrap();

@@ -11,12 +11,14 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::resource::audio::wav;
-use doctor_toolkit::resource::video::import::{self, AudioSource};
+use doctor_toolkit::resource::video::import::{self, AudioSource, Cut};
+use doctor_toolkit::resource::video::source::Fit;
 use doctor_toolkit::resource::video::{self, BuildOptions, MovieFile, MovieFrames, MovieInfo, vp6};
 use doctor_toolkit::workspace::{Blob, FileKey, Workspace};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::RichText;
 
+use crate::sound_form::{Shown, SoundForm};
 use player::Player;
 
 struct Loaded {
@@ -91,6 +93,12 @@ pub struct MoviesWindow {
     volume: Option<(f32, bool)>,
     quantizer: u8,
     audio: AudioChoice,
+    /// The part and the loudness of an import.
+    form: SoundForm,
+    fit: Fit,
+    /// Language of a subtitle file.
+    language: String,
+    subtitles: Option<SubtitleRequest>,
     job: Option<Job>,
     message: String,
     /// `DOCTOR_TOOLKIT_GUI_MOVIES=<name>[:<frame>][,play][,full]` selects a
@@ -107,10 +115,22 @@ pub struct MovieImport {
     pub message: String,
 }
 
+/// Subtitles to put into the workspace, or to save as a file: the app has
+/// the string tables.
+pub struct SubtitleRequest {
+    pub movie: String,
+    pub language: String,
+    pub file: PathBuf,
+    pub save: bool,
+}
+
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 enum AudioChoice {
+    /// The new video's sound, else the old movie's.
     #[default]
     Keep,
+    /// The old movie's.
+    Old,
     None,
     File,
 }
@@ -134,9 +154,18 @@ impl MoviesWindow {
             autoplay: flags.contains(&"play"),
             full: flags.contains(&"full"),
             quantizer: 52,
+            language: "en".to_owned(),
             pending,
             ..Default::default()
         }
+    }
+
+    pub fn take_subtitles(&mut self) -> Option<SubtitleRequest> {
+        self.subtitles.take()
+    }
+
+    pub fn say(&mut self, message: String) {
+        self.message = message;
     }
 
     /// Waiting for a picture (screenshots wait for it).
@@ -475,9 +504,25 @@ impl MoviesWindow {
                 self.message = self.export_frame(movie);
             }
         });
-        ui.horizontal(|ui| {
+        ui.collapsing(tr("movies.options"), |ui| {
+            ui.horizontal(|ui| {
+                ui.label(tr("movies.fit"))
+                    .on_hover_text(tr("movies.fit_hint"));
+                for (fit, key) in [
+                    (Fit::Bars, "movies.fit_bars"),
+                    (Fit::Fill, "movies.fit_fill"),
+                    (Fit::Stretch, "movies.fit_stretch"),
+                    (Fit::Keep, "movies.fit_keep"),
+                ] {
+                    ui.radio_value(&mut self.fit, fit, tr(key));
+                }
+            });
+            self.form.ui(ui, "movie-import", Shown::default());
+        });
+        ui.horizontal_wrapped(|ui| {
             ui.label(tr("movies.new_audio"));
             ui.radio_value(&mut self.audio, AudioChoice::Keep, tr("movies.audio_keep"));
+            ui.radio_value(&mut self.audio, AudioChoice::Old, tr("movies.audio_old"));
             ui.radio_value(&mut self.audio, AudioChoice::None, tr("movies.audio_drop"));
             ui.radio_value(&mut self.audio, AudioChoice::File, tr("movies.audio_file"));
             ui.add(egui::Slider::new(&mut self.quantizer, 20..=63).text(tr("movies.quality")));
@@ -495,6 +540,16 @@ impl MoviesWindow {
                     self.start_import(ui.ctx(), movie, Some(path));
                 }
                 if ui
+                    .button(tr("movies.import_folder"))
+                    .on_hover_text(tr("movies.import_folder_hint"))
+                    .clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .set_title(tr("movies.import_folder"))
+                        .pick_folder()
+                {
+                    self.start_import(ui.ctx(), movie, Some(path));
+                }
+                if ui
                     .button(tr("movies.replace_audio"))
                     .on_hover_text(tr("movies.replace_audio_hint"))
                     .clicked()
@@ -507,6 +562,35 @@ impl MoviesWindow {
                 ui.spinner();
                 ui.label(tr("movies.encoding"));
             }
+        });
+        ui.horizontal(|ui| {
+            ui.label(tr("movies.subtitles"))
+                .on_hover_text(tr("movies.subtitles_hint"));
+            ui.label(tr("movies.language"));
+            ui.add(egui::TextEdit::singleline(&mut self.language).desired_width(36.0));
+            let ready = !busy && !self.language.trim().is_empty();
+            ui.add_enabled_ui(ready, |ui| {
+                let dialog = || rfd::FileDialog::new().add_filter("SRT, WebVTT", &["srt", "vtt"]);
+                let request = |file: PathBuf, save: bool| SubtitleRequest {
+                    movie: movie.rel_path.clone(),
+                    language: self.language.trim().to_owned(),
+                    file,
+                    save,
+                };
+                let mut made = None;
+                if ui.button(tr("movies.subtitles_import")).clicked() {
+                    made = dialog().pick_file().map(|f| request(f, false));
+                }
+                if ui.button(tr("movies.subtitles_export")).clicked() {
+                    made = dialog()
+                        .set_file_name(format!("{}.{}.srt", file_stem(movie), self.language))
+                        .save_file()
+                        .map(|f| request(f, true));
+                }
+                if made.is_some() {
+                    self.subtitles = made;
+                }
+            });
         });
         if !self.message.is_empty() {
             ui.label(&self.message);
@@ -566,8 +650,26 @@ impl MoviesWindow {
         movie: &MovieFile,
         video_path: Option<PathBuf>,
     ) {
+        let options = match self.form.options(Shown::default()) {
+            Ok(options) => options,
+            Err(e) => {
+                self.message = e;
+                return;
+            }
+        };
+        let cut = Cut {
+            start: options.start,
+            end: options.end,
+            fit: self.fit,
+            to_rate: None,
+            normalize: options.normalize,
+            gain: options.gain,
+            fade_in: options.fade_in,
+            fade_out: options.fade_out,
+        };
         let audio = match self.audio {
             AudioChoice::Keep => AudioSource::Keep,
+            AudioChoice::Old => AudioSource::Old,
             AudioChoice::None => AudioSource::None,
             AudioChoice::File => match rfd::FileDialog::new()
                 .set_title(tr("movies.new_audio_title"))
@@ -593,6 +695,7 @@ impl MoviesWindow {
                         quantizer,
                         ..Default::default()
                     },
+                    cut,
                     ..Default::default()
                 };
                 let imported =

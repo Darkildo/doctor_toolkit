@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 
 use doctor_toolkit::script::graph::{Link, Node, PinRef, PinType, ScriptGraph, Variable};
 use doctor_toolkit::script::library::{self, Category, ParamKind};
-use doctor_toolkit::script::sim::{Sim, SimEvent};
+use doctor_toolkit::script::sim::SimEvent;
+use doctor_toolkit::script::trial::{self, TrialEntry, TrialSource};
 use doctor_toolkit::script::{Compiled, Severity, compile};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, Pos2, RichText};
@@ -1360,63 +1361,23 @@ impl ScriptEditor {
         let Some(chunk) = &self.compiled.chunk else {
             return vec![tr("script.has_errors").to_owned()];
         };
-        let mut sim = Sim::new();
-        let mut out = Vec::new();
-        let name = self.graph.chunk_name();
-        let log = |sim: &mut Sim, out: &mut Vec<String>| {
-            for e in sim.take_log() {
-                out.push(describe(&e));
-            }
-        };
-        if let Err(e) = sim.load(chunk).and_then(|()| sim.start(&name)) {
-            return vec![e.to_string()];
+        // *On start* runs at the first tick of the game.
+        let steps: Vec<String> = std::iter::once("wait:0.001")
+            .chain(self.steps.split_whitespace())
+            .map(str::to_owned)
+            .collect();
+        match trial::run(&TrialSource::Chunk(chunk.clone()), &steps, None) {
+            Ok(report) => report
+                .log
+                .iter()
+                .map(|entry| match entry {
+                    TrialEntry::Event(e) => describe(e),
+                    TrialEntry::Print { .. } => entry.line(),
+                })
+                .chain(report.error)
+                .collect(),
+            Err(e) => vec![e.to_string()],
         }
-        sim.advance(0.001).ok();
-        log(&mut sim, &mut out);
-        for step in self.steps.split_whitespace() {
-            let (what, arg) = step.split_once(':').unwrap_or((step, ""));
-            let r = match what {
-                "send" => sim.send(arg),
-                "wait" => sim.advance(arg.parse().unwrap_or(0.0)),
-                "var" => {
-                    if let Some((n, v)) = arg.split_once('=') {
-                        sim.set_variable(
-                            n,
-                            doctor_toolkit::resource::lua::vm::Value::Number(
-                                v.parse().unwrap_or(0.0),
-                            ),
-                        );
-                    }
-                    Ok(())
-                }
-                "player" => {
-                    let p: Vec<f64> = arg
-                        .split(',')
-                        .filter_map(|s| s.trim().parse().ok())
-                        .collect();
-                    if p.len() == 3 {
-                        sim.state.borrow_mut().player = [p[0], p[1], p[2]];
-                    }
-                    Ok(())
-                }
-                "relay" => {
-                    if let Some((a, b)) = arg.split_once('=') {
-                        sim.state.borrow_mut().relays.push((a.into(), b.into()));
-                    }
-                    Ok(())
-                }
-                "stop" => sim.stop(&name),
-                _ => {
-                    out.push(trf("script.bad_step", &[("step", &step)]));
-                    Ok(())
-                }
-            };
-            if let Err(e) = r {
-                out.push(e.to_string());
-            }
-            log(&mut sim, &mut out);
-        }
-        out
     }
 }
 

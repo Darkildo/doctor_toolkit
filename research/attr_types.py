@@ -76,6 +76,7 @@ MANUAL = {
     ('NPC', 21): ('money', 'exe', '0x00735980: least cash dropped by a killed NPC (25 and 26 are health of the health pack)'),
     ('NPC', 22): ('money', 'exe', '0x00735980: most cash dropped by a killed NPC'),
     ('MoneyAdaptor', 0): ('money', 'exe', 'docs/analysis/handing-out.md §4.1: the sum 0x008A6EE0 gives to AddMoney; may be negative'),
+    ('ZoneRenderLOD', 1): ('enum:venue', 'data', 'the number is that of the stream (venue_NNN) at all 168 objects in streams of one venue; the copies of a venue show it in the game (docs/analysis/game-bench.md §56, §80)'),
     ('AddPlayerFamilyMember', 2): ('enum:crew_rank', 'exe', 'docs/analysis/crew.md §4: the reader 0x0090A1D0 keeps 3..5'),
 }
 

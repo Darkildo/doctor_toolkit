@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 23, 42, 58, 59, 60, 63, 89]
 sources: ["docs/analysis/tunables.md §2 «Машины», §3", "docs/analysis/performance.md §6, §9, §10.7", "docs/analysis/queens.md §2, §7, §8", "docs/formats/navigation-graph.md §4.1, §5", "docs/formats/mission-logic.md §2.3", "data/gf2/sim_classes.txt", "data/gf2/class_behavior.toml", "docs/analysis/game-bench.md §72"]
 tags: [vehicles, traffic, physics, tunables, navigation]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 # Транспорт и трафик
 
@@ -14,7 +14,7 @@ updated: 2026-12-24
 
 ## Что известно
 
-- 50 объектов [AICarBehavior](../classes/AICarBehavior.md) в `globals_global` — шаблоны машин: в каждом пакеты `BaseVehicle`, `VehicleDamageComponent`, `WhiteboxCar`, аудио и пакеты физики (`DefaultEngine`, `DefaultTransmission`, `DefaultBrake`… и безымянный `34f699a5`). Модель — `Entity.CMD_SetModel` → metamodel в потоке `gf2/globalfolder/vehicles/assembly/vehicle_shared/<модель>`.
+- 50 объектов [AICarBehavior](../classes/AICarBehavior.md) в `globals_global` — шаблоны машин: в каждом пакеты `BaseVehicle`, `VehicleDamageComponent`, `WhiteboxCar`, аудио и пакеты физики (`DefaultEngine`, `DefaultTransmission`, `DefaultBrake`… `DefaultChassis` и ещё четыре без имени). Модель — `Entity.CMD_SetModel` → metamodel в потоке `gf2/globalfolder/vehicles/assembly/vehicle_shared/<модель>`.
 - Здоровье (`StandardDamageComponent` 0 = `CMD_SetInitialHealth`): спорткары 12500; седаны, такси, универсал 15000; muscle и полицейские машины 17500; фургоны и `thug60` 20000; `thug60_armored` 22500; пикапы 25000; автозаки (`police_wagon`, `truck_heavy_02_military`) 27500; тяжёлые грузовики 30000.
 - `VehicleDamageComponent` 14 — «насколько сильно машина получает урон» (probably): 0.6 спорткары, 0.55 седаны, 0.5 джип, 0.4 машины семей и фургоны, 0.3 пикапы, 0.2 автозаки, 0.1 бронированная машина семьи и тяжёлые грузовики. Бензовоз `truck_heavy_fuel` — 15000 и 0.1.
 - Машина семьи — `Family` 6 → `thug60`; улучшение `Armored Thug Car` (`UpgradeData` 11) → `thug60_armored`; полицейские машины — `CrimeDefinitions` 15 (см. [полиция](police.md)).
@@ -31,8 +31,8 @@ updated: 2026-12-24
 
 ## Что неизвестно
 
-- Атрибуты `WheeledVehicle` 11–25, `VehicleTrafficManager` 1–2; безымянные пакеты `7f1d424f` и `55645e11`.
-- Полностью новая машина (своя модель) не собрана: [что для неё нужно](../questions/new-vehicle.md).
+- Атрибуты `WheeledVehicle` 11–25, `VehicleTrafficManager` 1–2.
+- Полностью новая машина (своя модель) [работает](../experiments/new-car-own-model.md): [из чего она собрана](../exe/vehicle-model.md), [что не проверено](../questions/new-vehicle.md).
 - Как погоня и полиция выбирают дорогу: известно только, что они берут тот же тип графа и свой запрет на рёбрах.
 
 ## Подробнее

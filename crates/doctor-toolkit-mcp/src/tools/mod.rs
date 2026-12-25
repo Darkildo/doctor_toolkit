@@ -7,10 +7,13 @@
 
 pub mod assets;
 pub mod build;
+pub mod car;
 pub mod create;
 pub mod cutscene;
+pub mod cutscene_make;
 pub mod debug;
 pub mod dialogue;
+pub mod district;
 pub mod economy;
 pub mod edit;
 pub mod export;
@@ -30,8 +33,12 @@ pub mod release;
 pub mod roads;
 pub mod runs;
 pub mod scene;
+pub mod screens;
 pub mod search;
+pub mod show;
+pub mod sounds;
 pub mod types;
+pub mod venue;
 pub mod wizards;
 pub mod workspace;
 

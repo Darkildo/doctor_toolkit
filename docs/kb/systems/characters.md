@@ -4,9 +4,9 @@ status: partial
 confidence: data
 editions: ["1.0.789.0"]
 stages: [72, 17, 24, 45, 65]
-sources: ["docs/formats/characters.md §1–§5, §7, §8", "docs/analysis/game-bench.md §20.2", "docs/analysis/queens.md §4"]
+sources: ["docs/formats/characters.md §1–§5, §7, §8", "docs/analysis/game-bench.md §20.2", "docs/analysis/queens.md §4", "docs/analysis/new-characters.md §8", "docs/analysis/game-bench.md §86"]
 tags: [characters, partsdb, mobface, materials, npc]
-updated: 2026-11-16
+updated: 2026-12-25
 ---
 # Персонажи
 
@@ -24,6 +24,7 @@ updated: 2026-11-16
 - `mobface` — один ресурс в `globals_global` (`FboM`, версия 9): 13 палитр (`mobfaceshirts`, `tintskin`, `tinthair`, `tinteyes`, …), 16 ползунков лица, 11 разделов меню.
 - В SimGroup: `PartedAnimated` атрибут 2 — набор (`lwd_0165_business`, `crosato_0001_main`), 0 и 1 — пресет и элемент; `Animated` 2 — id рига; шаблон NPC — `SimNpc` (атрибут 1 → `CommonNPC`) в `globals_global`.
 - Проверено в игре: новая одежда и цвета на NPC; шляпа `a_hat_fedora` и новая часть `doctor_jacket` на игроке при старте `-stream`.
+- С человеком не заговорить, пока в 7,07 м от игрока стоит закрытая бронированная машина (`FuncSpawn` «monopoly_armor_car_spawn», 19 мест): её действие младше разговора и не имеет подсказки (`0x007E1DD0`, `0x007E0710`); `npc check` называет такое место ([разбор](../../analysis/new-characters.md) §8).
 - Анимации — банки `bnk` скелета человека (2 751 ресурс), см. [анимация](../engine/animation.md).
 
 ## Что неизвестно

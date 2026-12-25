@@ -25,7 +25,8 @@ pub fn write_table(table: &StringTable) -> String {
     out
 }
 
-fn write_row<'a>(out: &mut String, fields: impl Iterator<Item = &'a str>) {
+/// Appends one row to CSV text.
+pub fn write_row<'a>(out: &mut String, fields: impl Iterator<Item = &'a str>) {
     for (i, field) in fields.enumerate() {
         if i > 0 {
             out.push(',');

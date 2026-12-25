@@ -35,93 +35,131 @@ const OVERRIDE_TAG: u64 = 0x0000_8000_0000_0000;
 const TEXTURE_TAG: u64 = 0x4C54_0000_0000_0000;
 const TREE_TAG: u64 = 0x4C52_0000_0000_0000;
 
-/// Hashes of the workspace's data of the edited meshes of a level, by id. A
-/// mesh edited again is another mesh for the renderer: its key says which
-/// version it holds, so that the view sees that the new one is missing.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Versions(HashMap<u32, u64>);
-
-impl Versions {
-    pub fn of(level: &Level) -> Self {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-        let mut out = HashMap::new();
-        for m in &level.meshes {
-            let Some(found) = m.found else { continue };
-            let edits = level.source.mesh_edits(m.id, found);
-            if !edits.is_empty() {
-                let mut hasher = DefaultHasher::new();
-                m.id.hash(&mut hasher);
-                edits.hash(&mut hasher);
-                out.insert(m.id, hasher.finish());
-            }
-        }
-        Self(out)
+/// Renderer key of data `id` of a namespace: a version of the workspace is
+/// other data for the renderer, so its key says which one it holds.
+fn versioned(tag: u64, id: u32, version: u64) -> u64 {
+    if version == 0 {
+        return tag | id as u64;
     }
-
-    /// Renderer key of a level mesh.
-    pub fn mesh_key(&self, id: u32) -> MeshKey {
-        match self.0.get(&id) {
-            // 47 bits of the hash: the tag and the override bit stay.
-            Some(hash) => MESH_TAG | OVERRIDE_TAG | (hash & (OVERRIDE_TAG - 1)),
-            None => MESH_TAG | id as u64,
-        }
-    }
-}
-
-/// Renderer key of a level tree model.
-pub fn tree_key(id: u32) -> MeshKey {
-    TREE_TAG | id as u64
+    // 47 bits of the hash: the tag and the override bit stay.
+    let hash = (version ^ (id as u64)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    tag | OVERRIDE_TAG | ((hash >> 16) & (OVERRIDE_TAG - 1))
 }
 
 /// Something of a level the loader converts: a mesh or a tree model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Part {
-    /// Its id and its key ([`Versions::mesh_key`]).
-    Mesh(u32, MeshKey),
+    Mesh(u32),
     Tree(u32),
 }
 
 impl Part {
-    pub fn key(&self) -> MeshKey {
+    pub fn id(&self) -> u32 {
         match *self {
-            Part::Mesh(_, key) => key,
-            Part::Tree(id) => tree_key(id),
+            Part::Mesh(id) | Part::Tree(id) => id,
         }
     }
 
-    fn id(&self) -> u32 {
-        match *self {
-            Part::Mesh(id, _) | Part::Tree(id) => id,
+    /// Renderer key of the part as `source` has it, when it is drawn with
+    /// the materials and textures `uses`: an edit of any of them is another
+    /// mesh for the renderer, everything else stays as it is.
+    ///
+    /// With the materials alone it is the key of the shape
+    /// ([`Converted::shape`]).
+    pub fn key(&self, source: &LevelSource, assets: &LevelAssets, uses: &Uses) -> MeshKey {
+        let (tag, geometry) = match *self {
+            Part::Mesh(id) => (MESH_TAG, source.mesh_version(id)),
+            Part::Tree(id) => (TREE_TAG, source.tree_version(id)),
+        };
+        let mut version = geometry;
+        let mut add = |kind: u64, id: u32, v: u64| {
+            if v != 0 {
+                version = (version.rotate_left(23) ^ v ^ (kind << 32 | id as u64))
+                    .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                    .max(1);
+            }
+        };
+        for &m in &uses.materials {
+            add(1, m, assets.material_version(source, m));
         }
+        for &t in &uses.textures {
+            add(2, t, source.texture_version(t));
+        }
+        versioned(tag, self.id(), version)
+    }
+
+    /// [`Part::key`] without the versions of the textures.
+    pub fn shape(&self, source: &LevelSource, assets: &LevelAssets, uses: &Uses) -> MeshKey {
+        let materials = Uses {
+            materials: uses.materials.clone(),
+            textures: Vec::new(),
+        };
+        self.key(source, assets, &materials)
     }
 }
 
-/// The meshes and trees of a level that are in the game files.
-pub fn parts(level: &Level, versions: &Versions) -> Vec<Part> {
+/// The materials and textures a part is drawn with, by name hash; known
+/// once it was converted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Uses {
+    pub materials: Vec<u32>,
+    pub textures: Vec<u32>,
+}
+
+/// The meshes and trees of a level that are in the game files or the
+/// workspace.
+pub fn parts(level: &Level) -> impl Iterator<Item = Part> + '_ {
     let meshes = level.meshes.iter().filter(|m| m.found.is_some());
     let trees = level.trees.iter().filter(|m| m.found.is_some());
     meshes
-        .map(|m| Part::Mesh(m.id, versions.mesh_key(m.id)))
+        .map(|m| Part::Mesh(m.id))
         .chain(trees.map(|t| Part::Tree(t.id)))
-        .collect()
 }
 
-pub fn texture_key(hash: u32) -> TextureKey {
-    TEXTURE_TAG | hash as u64
+/// Renderer key of a texture of a level as `source` has it.
+pub fn texture_key(source: &LevelSource, hash: u32) -> TextureKey {
+    versioned(TEXTURE_TAG, hash, source.texture_version(hash))
 }
 
 /// A mesh or tree that cannot be shown, and why.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Failed {
-    pub id: u32,
+    pub part: Part,
     pub key: MeshKey,
     pub error: String,
+}
+
+/// A converted mesh or tree.
+pub struct Converted {
+    pub part: Part,
+    pub key: MeshKey,
+    pub mesh: Arc<MeshData>,
+    pub uses: Uses,
+    /// What the key would be with the game's textures: two versions of one
+    /// shape differ in their textures only.
+    pub shape: MeshKey,
+    /// Renderer keys of `uses.textures`.
+    pub named: Vec<TextureKey>,
+}
+
+/// A part on the GPU that gets other textures and nothing else: its
+/// geometry is neither read nor uploaded again.
+pub struct Retextured {
+    pub part: Part,
+    /// The version on the GPU, and the one it becomes.
+    pub old: MeshKey,
+    pub key: MeshKey,
+    pub uses: Uses,
+    pub named: Vec<TextureKey>,
+    /// Which texture takes the place of which.
+    pub textures: HashMap<TextureKey, TextureKey>,
 }
 
 /// Converted meshes and the textures they need (upload the textures first).
 pub struct Batch {
     pub textures: Vec<(TextureKey, TextureData)>,
-    pub meshes: Vec<(u32, MeshKey, Arc<MeshData>)>,
+    pub meshes: Vec<Converted>,
+    pub retextured: Vec<Retextured>,
     pub failed: Vec<Failed>,
 }
 
@@ -196,6 +234,17 @@ pub struct LoadInput {
     pub overrides: Overrides,
     /// Largest texture side uploaded; bigger textures start at a smaller mip.
     pub texture_limit: u32,
+    /// What the view has on the GPU already.
+    pub have: Have,
+}
+
+/// What does not have to be loaded: it is on the GPU, and the view keeps it
+/// there.
+#[derive(Debug, Clone, Default)]
+pub struct Have {
+    pub textures: HashSet<TextureKey>,
+    /// Meshes with what they are drawn with.
+    pub meshes: HashMap<Part, (MeshKey, Uses)>,
 }
 
 /// Loads the level of `streams` and then its meshes.
@@ -225,8 +274,8 @@ pub fn start(input: LoadInput, streams: Vec<usize>, ctx: egui::Context) -> LoadJ
                 return;
             }
         };
-        let assets = Arc::new(LevelAssets::new(&source, &input.index));
-        let meshes = parts(&level, &Versions::of(&level));
+        let assets = Arc::new(LevelAssets::new(&source));
+        let meshes: Vec<Part> = parts(&level).collect();
         let _ = tx.send(Msg::Level {
             level: Box::new(level),
             assets: assets.clone(),
@@ -237,6 +286,7 @@ pub fn start(input: LoadInput, streams: Vec<usize>, ctx: egui::Context) -> LoadJ
             &source,
             &assets,
             &meshes,
+            &input.have,
             input.texture_limit,
             &tx,
             &ctx,
@@ -249,11 +299,14 @@ pub fn start(input: LoadInput, streams: Vec<usize>, ctx: egui::Context) -> LoadJ
     job
 }
 
-/// Converts more meshes of a loaded level (after an edit added models).
+/// Converts more meshes of a loaded level: those an edit added or changed;
+/// of the `retextured` ones only the textures are read.
 pub fn more(
     source: Arc<LevelSource>,
     assets: Arc<LevelAssets>,
     meshes: Vec<Part>,
+    retextured: Vec<Retextured>,
+    have: Have,
     texture_limit: u32,
     ctx: egui::Context,
 ) -> LoadJob {
@@ -266,10 +319,26 @@ pub fn more(
     };
     let (done, total, cancel) = (job.done.clone(), job.total.clone(), job.cancel.clone());
     std::thread::spawn(move || {
+        if !retextured.is_empty() {
+            let wanted: HashSet<u32> = retextured
+                .iter()
+                .flat_map(|r| r.uses.textures.iter().copied())
+                .collect();
+            let wanted: Vec<u32> = wanted.into_iter().collect();
+            let batch = Batch {
+                textures: read_textures(&source, &assets, &wanted, &have, texture_limit),
+                meshes: Vec::new(),
+                retextured,
+                failed: Vec::new(),
+            };
+            let _ = tx.send(Msg::Batch(batch));
+            ctx.request_repaint();
+        }
         convert(
             &source,
             &assets,
             &meshes,
+            &have,
             texture_limit,
             &tx,
             &ctx,
@@ -282,14 +351,42 @@ pub fn more(
     job
 }
 
-/// A mesh with the texture hashes it uses, or why it failed.
-type Converted = (Part, Result<(MeshData, Vec<u32>), String>);
+/// Renderer keys of the textures of `uses`.
+pub fn named(source: &LevelSource, uses: &Uses) -> Vec<TextureKey> {
+    let key = |&t| texture_key(source, t);
+    uses.textures.iter().map(key).collect()
+}
+
+/// The textures of `wanted` that are not on the GPU yet.
+fn read_textures(
+    source: &LevelSource,
+    assets: &LevelAssets,
+    wanted: &[u32],
+    have: &Have,
+    limit: u32,
+) -> Vec<(TextureKey, TextureData)> {
+    wanted
+        .par_iter()
+        .filter_map(|&hash| {
+            let key = texture_key(source, hash);
+            if have.textures.contains(&key) {
+                return None;
+            }
+            let texture = assets.texture(source, hash)?;
+            Some((key, texture_data(&texture, limit)?))
+        })
+        .collect()
+}
+
+/// A mesh with what it uses, or why it failed.
+type Read = (Part, Result<(MeshData, Uses), String>);
 
 #[allow(clippy::too_many_arguments)]
 fn convert(
     source: &LevelSource,
     assets: &LevelAssets,
     meshes: &[Part],
+    have: &Have,
     texture_limit: u32,
     tx: &Sender<Msg>,
     ctx: &egui::Context,
@@ -298,6 +395,16 @@ fn convert(
     cancel: &AtomicBool,
     started: Instant,
 ) {
+    // A mesh that is drawn as before needs nothing.
+    let meshes: Vec<Part> = meshes
+        .iter()
+        .copied()
+        .filter(|part| {
+            have.meshes
+                .get(part)
+                .is_none_or(|(key, uses)| part.key(source, assets, uses) != *key)
+        })
+        .collect();
     total.store(meshes.len(), Ordering::Relaxed);
     let materials: Mutex<HashMap<u32, Arc<LevelMaterial>>> = Mutex::default();
     let tree_materials: Mutex<HashMap<u32, Option<TreeMaterial>>> = Mutex::default();
@@ -307,11 +414,11 @@ fn convert(
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        let converted: Vec<Converted> = chunk
+        let converted: Vec<Read> = chunk
             .par_iter()
             .map(|&part| {
                 let result = match part {
-                    Part::Mesh(id, _) => source
+                    Part::Mesh(id) => source
                         .mesh(id)
                         .map_err(|e| e.to_string())
                         .and_then(|model| mesh_data(&model, source, assets, &materials)),
@@ -325,35 +432,36 @@ fn convert(
             .collect();
         let mut wanted = Vec::new();
         for (_, r) in &converted {
-            if let Ok((_, textures)) = r {
-                for &t in textures {
+            if let Ok((_, uses)) = r {
+                for &t in &uses.textures {
                     if sent_textures.insert(t) {
                         wanted.push(t);
                     }
                 }
             }
         }
-        let textures: Vec<(TextureKey, TextureData)> = wanted
-            .par_iter()
-            .filter_map(|&hash| {
-                let texture = assets.texture(source, hash)?;
-                Some((texture_key(hash), texture_data(&texture, texture_limit)?))
-            })
-            .collect();
         let mut batch = Batch {
-            textures,
+            textures: read_textures(source, assets, &wanted, have, texture_limit),
             meshes: Vec::new(),
+            retextured: Vec::new(),
             failed: Vec::new(),
         };
         for (part, r) in converted {
             match r {
-                Ok((data, _)) => {
+                Ok((data, uses)) => {
                     triangles += data.triangle_count();
-                    batch.meshes.push((part.id(), part.key(), Arc::new(data)));
+                    batch.meshes.push(Converted {
+                        part,
+                        key: part.key(source, assets, &uses),
+                        shape: part.shape(source, assets, &uses),
+                        named: named(source, &uses),
+                        mesh: Arc::new(data),
+                        uses,
+                    });
                 }
                 Err(error) => batch.failed.push(Failed {
-                    id: part.id(),
-                    key: part.key(),
+                    part,
+                    key: part.key(source, assets, &Uses::default()),
                     error,
                 }),
             }
@@ -399,8 +507,8 @@ impl LevelMaterial {
 }
 
 /// The renderer's surface of a world material.
-fn world_surface(w: &WorldShading) -> Surface {
-    let key = |t: Option<u32>| t.map(texture_key);
+fn world_surface(w: &WorldShading, key: impl Fn(u32) -> TextureKey) -> Surface {
+    let key = |t: Option<u32>| t.map(&key);
     let model = match w.model {
         WorldModel::Basic => SurfaceModel::WorldBasic,
         WorldModel::Building => SurfaceModel::Building,
@@ -509,15 +617,16 @@ fn settle(s: &mut Surface, model: WorldModel) {
 }
 
 /// One part per material as the renderer sees it (draw records that look
-/// the same are merged); returns the texture hashes the parts use.
+/// the same are merged); returns what the parts use.
 fn mesh_data(
     model: &Model,
     source: &LevelSource,
     assets: &LevelAssets,
     materials: &Mutex<HashMap<u32, Arc<LevelMaterial>>>,
-) -> Result<(MeshData, Vec<u32>), String> {
+) -> Result<(MeshData, Uses), String> {
     let mut data = MeshData::default();
-    let mut textures = Vec::new();
+    let mut uses = Uses::default();
+    let texture_key = |hash| texture_key(source, hash);
     let mut groups: Vec<PartGroup> = Vec::new();
     for record in &model.records {
         let vertices = model.vertices(record).map_err(|e| e.to_string())?;
@@ -556,6 +665,9 @@ fn mesh_data(
                 m
             }
         };
+        if !uses.materials.contains(&record.material_hash) {
+            uses.materials.push(record.material_hash);
+        }
         let has_uv = vertices.uv0.is_some();
         let texture = material.diffuse.filter(|_| has_uv);
         // Overlay layers (decals, `*_ov_N`) and sorted glass are blended
@@ -563,7 +675,7 @@ fn mesh_data(
         let layer = record.overlay_id > 0
             || record.render_flags & (RENDER_FLAG_NO_DEPTH | RENDER_FLAG_ALPHA_SORT) != 0;
         let surface = material.world.as_ref().map(|w| {
-            let mut s = world_surface(w);
+            let mut s = world_surface(w, texture_key);
             s.blend |= layer;
             s
         });
@@ -575,8 +687,8 @@ fn mesh_data(
                 .filter(|_| has_uv),
         );
         for t in used {
-            if !textures.contains(&t) {
-                textures.push(t);
+            if !uses.textures.contains(&t) {
+                uses.textures.push(t);
             }
         }
         let material = MaterialData {
@@ -627,18 +739,21 @@ fn mesh_data(
         }
     }
     data.layer_coplanar_parts();
-    Ok((data, textures))
+    Ok((data, uses))
 }
 
-/// A tree model with the texture hashes it uses.
+/// A tree model with what it uses.
 fn tree_data(
     tree: &TreeModel,
     source: &LevelSource,
     assets: &LevelAssets,
     materials: &Mutex<HashMap<u32, Option<TreeMaterial>>>,
-) -> (MeshData, Vec<u32>) {
-    let mut textures = Vec::new();
+) -> (MeshData, Uses) {
+    let mut uses = Uses::default();
     let data = tree_mesh(tree, |hash| {
+        if !uses.materials.contains(&hash) {
+            uses.materials.push(hash);
+        }
         let cached = materials
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -654,16 +769,16 @@ fn tree_data(
         });
         let texture = material.and_then(|m| m.texture);
         if let Some(t) = texture
-            && !textures.contains(&t)
+            && !uses.textures.contains(&t)
         {
-            textures.push(t);
+            uses.textures.push(t);
         }
         tree_part_material(
-            texture.map(texture_key),
+            texture.map(|t| texture_key(source, t)),
             material.map_or([1.0; 4], |m| m.tint),
         )
     });
-    (data, textures)
+    (data, uses)
 }
 
 /// Records drawn alike: material, names of the records, vertices, indices.
@@ -740,14 +855,16 @@ mod tests {
             vec![param("g_FrontMap", ParamValue::Texture(9))],
         );
         let level = LevelMaterial::of(Some(&window));
-        let surface = world_surface(level.world.as_ref().unwrap());
+        let texture_key = |hash| versioned(TEXTURE_TAG, hash, 0);
+        let surface = world_surface(level.world.as_ref().unwrap(), texture_key);
         assert_eq!(surface.model, SurfaceModel::Window);
         assert_eq!(level.diffuse, None, "the simple look keeps no texture");
         assert_eq!(surface.detail, Some(texture_key(9)), "front map");
         assert_eq!(surface.detail_uv, [1.0, 1.0, 0.0, 0.0]);
 
         let overlay = material("gf_overlay_vertex_ao", Vec::new());
-        let surface = world_surface(LevelMaterial::of(Some(&overlay)).world.as_ref().unwrap());
+        let world = LevelMaterial::of(Some(&overlay)).world;
+        let surface = world_surface(world.as_ref().unwrap(), texture_key);
         assert!(surface.blend && surface.model == SurfaceModel::Overlay);
         let trunk = material("treetrunk", Vec::new());
         assert!(LevelMaterial::of(Some(&trunk)).world.is_none());
@@ -755,15 +872,18 @@ mod tests {
 
     #[test]
     fn keys_do_not_collide() {
-        let game = Versions::default();
-        let edited = |hash: u64| Versions(HashMap::from([(5, hash)])).mesh_key(5);
-        assert_ne!(game.mesh_key(5), 5);
-        assert_ne!(game.mesh_key(5), edited(5));
-        assert_ne!(edited(1), edited(2), "another version is another mesh");
-        assert_ne!(texture_key(5), game.mesh_key(5));
-        for key in [game.mesh_key(5), edited(u64::MAX), texture_key(5)] {
-            assert_ne!(tree_key(5), key);
+        let mesh = |version| versioned(MESH_TAG, 5, version);
+        let texture = |version| versioned(TEXTURE_TAG, 5, version);
+        let tree = |version| versioned(TREE_TAG, 5, version);
+        assert_eq!(mesh(0), MESH_TAG | 5);
+        assert_ne!(mesh(0), mesh(5));
+        assert_ne!(mesh(1), mesh(2), "another version is another mesh");
+        assert_ne!(versioned(MESH_TAG, 6, 1), mesh(1), "of another mesh");
+        for version in [0, 1, u64::MAX] {
+            assert_eq!(mesh(version) >> 48, MESH_TAG >> 48);
+            assert_ne!(texture(version), mesh(version));
+            assert_ne!(tree(version), mesh(version));
+            assert_ne!(tree(version), texture(version));
         }
-        assert_eq!(edited(u64::MAX) >> 48, MESH_TAG >> 48);
     }
 }

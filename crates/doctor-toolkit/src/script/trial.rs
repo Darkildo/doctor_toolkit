@@ -7,6 +7,7 @@
 //! reason.
 
 use std::path::Path;
+use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value as Json, json};
@@ -17,6 +18,10 @@ use crate::{Error, Result};
 
 use super::sim::{Sim, SimEvent};
 use super::{ScriptGraph, library};
+
+/// Real time a trial run may take, all steps together: a script that waits
+/// for something in a loop never ends in the game either.
+pub const TIME_LIMIT: Duration = Duration::from_secs(10);
 
 /// What to run.
 #[derive(Debug, Clone)]
@@ -144,6 +149,18 @@ pub struct TrialReport {
     pub time: f64,
     /// The step that failed and why; the log holds what happened before it.
     pub error: Option<String>,
+    /// Source line of the script [`Self::error`] names.
+    pub line: Option<u32>,
+}
+
+/// The line an error of script `name` names: `hello.lua:12: …`.
+pub fn error_line(name: &str, error: &str) -> Option<u32> {
+    let at = error.find(&format!("{name}:"))? + name.len() + 1;
+    let digits: String = error[at..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().ok()
 }
 
 fn drain(sim: &mut Sim, log: &mut Vec<TrialEntry>) {
@@ -206,6 +223,7 @@ pub fn run(
 ) -> Result<TrialReport> {
     let (chunk, name, notes) = source.chunk()?;
     let mut sim = Sim::new();
+    sim.vm.limit_time(TIME_LIMIT);
     if let Some(digits) = number_digits {
         sim.vm.number_digits = digits;
     }
@@ -234,10 +252,11 @@ pub fn run(
     }
     let time = sim.state.borrow().time;
     Ok(TrialReport {
-        script: name,
-        notes,
         log,
         time,
+        line: error.as_deref().and_then(|e| error_line(&name, e)),
+        script: name,
+        notes,
         error,
     })
 }

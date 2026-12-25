@@ -22,13 +22,16 @@
 //!            bytes {u32 id, 3 × u32 0, 4 × f32, 3 × f32, i32 bone or -1}
 //! 0x44  u32  count and 0x48 ptr: u32 ids of referenced containers
 //! 0x4C  u32  count and 0x50 ptr: pose adjustments {i32 id, u32 n, ptr n ×
-//!            {quaternion, 3 × f32, i32 bone}}
+//!            {quaternion, 3 × f32, i32 bone}}: the bones of the rig the
+//!            shared animations are made for less those of this one, in the
+//!            parent's space; the complement of the id has them negated
 //! 0x54  u32  count and 0x58 ptr: skeleton bindings, 0x20 bytes each
 //!            {quaternion, 4 × f32 translation with w = 0}, 16-aligned
 //! 0x5C  ptr  {u32 count, ptr}: blend-shape detail, always empty
 //! 0x60  u32  count and 0x64 ptr: bone attributes, always empty
 //! (names of 0x40…0x64 from the comparison with another EARS editor; every pointer
-//! is in the relocation table exactly when it is not zero; not decoded here)
+//! is in the relocation table exactly when it is not zero; [`locators`] and
+//! [`moved`] read the locators and the adjustments)
 //!
 //! hierarchy: N × {i32 parent (-1 for the root, always < own index),
 //!                 i32 bind index (into the skeleton bindings, or -1), i32 -1,
@@ -370,6 +373,156 @@ pub fn translation(m: &Mat4) -> [f32; 3] {
     [m[12], m[13], m[14]]
 }
 
+/// A named point of a rig: a seat, the place beside a door, a lamp
+/// (header 0x40). The name is known by its hash only.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Locator {
+    /// SDBM hash of the name (`bp_seat_fl`).
+    pub hash: u32,
+    /// In model space, or in that of [`Self::bone`].
+    pub position: [f32; 3],
+    /// The bone it moves with, or -1.
+    pub bone: i32,
+}
+
+const LOCATOR_SIZE: usize = 0x30;
+const ADJUSTMENT_SIZE: usize = 12;
+const ADJUSTED_BONE_SIZE: usize = 0x20;
+
+/// Offsets of the locator records of skeleton `skeleton`.
+fn locator_records(image: &Image<'_>, skeleton: usize) -> Result<Vec<usize>> {
+    let table = image.u32(0x40)? as usize;
+    if table == 0 {
+        return Ok(Vec::new());
+    }
+    let count = image.u32(table + 8 * skeleton)? as usize;
+    let at = image.u32(table + 8 * skeleton + 4)? as usize;
+    image.array(at, count, LOCATOR_SIZE)?;
+    Ok((0..count).map(|k| at + LOCATOR_SIZE * k).collect())
+}
+
+/// The locators of skeleton `skeleton` of an rcb.
+pub fn locators(data: &[u8], skeleton: usize) -> Result<Vec<Locator>> {
+    let image = Image::parse(data, "rcb")?;
+    if skeleton >= image.u32(0x18)? as usize {
+        return Ok(Vec::new());
+    }
+    locator_records(&image, skeleton)?
+        .into_iter()
+        .map(|at| {
+            Ok(Locator {
+                hash: image.u32(at)?,
+                position: [
+                    image.f32(at + 0x20)?,
+                    image.f32(at + 0x24)?,
+                    image.f32(at + 0x28)?,
+                ],
+                bone: image.i32(at + 0x2C)?,
+            })
+        })
+        .collect()
+}
+
+/// The rcb with bones and locators moved: `bones` gives the new position of
+/// a bone in model space, `points` that of a locator in its own space, by
+/// name hash. Every skeleton with such a bone changes; rotations stay. What
+/// is not named keeps its place, the children of a moved bone too.
+///
+/// The pose adjustments (header 0x4C) are the difference between the bones
+/// of the rig the shared animations are made for and the bones of this one,
+/// in the space of the parent: `reference - this` under a positive id,
+/// `this - reference` under its complement. They follow the moved bones, so
+/// the reference stays the same.
+pub fn moved(
+    data: &[u8],
+    bones: &std::collections::HashMap<u32, [f32; 3]>,
+    points: &std::collections::HashMap<u32, [f32; 3]>,
+) -> Result<Vec<u8>> {
+    let rig = Rig::parse(data)?;
+    let image = Image::parse(data, "rcb")?;
+    let mut out = data.to_vec();
+    let put = |out: &mut [u8], at: usize, v: [f32; 3]| {
+        for (k, v) in v.iter().enumerate() {
+            out[at + 4 * k..at + 4 * k + 4].copy_from_slice(&v.to_le_bytes());
+        }
+    };
+    if bones
+        .values()
+        .chain(points.values())
+        .flatten()
+        .any(|v| !v.is_finite())
+    {
+        return Err(crate::Error::InvalidArgument(
+            "a place in a rig is not a finite number".into(),
+        ));
+    }
+    let skeletons_at = image.u32(0x1C)? as usize;
+    // Where each bone of the first skeleton was and is, in its parent.
+    let mut shifts: Vec<[f32; 3]> = Vec::new();
+    for (s, skeleton) in rig.skeletons.iter().enumerate() {
+        let matrices_at = image.u32(skeletons_at + SKELETON_SIZE * s + 16)? as usize;
+        let old = skeleton.bind_globals();
+        let mut new = old.clone();
+        for (i, bone) in skeleton.bones.iter().enumerate() {
+            let Some(p) = bones.get(&bone.hash) else {
+                continue;
+            };
+            new[i][12..15].copy_from_slice(p);
+            let inverse = invert_affine(&new[i]);
+            put(
+                &mut out,
+                matrices_at + MATRIX_SIZE * i + 48,
+                translation(&inverse),
+            );
+        }
+        if s == 0 {
+            let local = |g: &[Mat4], i: usize| -> [f32; 3] {
+                translation(&match skeleton.bones[i].parent {
+                    Some(p) => multiply(&invert_affine(&g[p]), &g[i]),
+                    None => g[i],
+                })
+            };
+            shifts = (0..skeleton.bones.len())
+                .map(|i| {
+                    let (a, b) = (local(&old, i), local(&new, i));
+                    [0, 1, 2].map(|k| b[k] - a[k])
+                })
+                .collect();
+        }
+        for at in locator_records(&image, s)? {
+            if let Some(p) = points.get(&image.u32(at)?) {
+                put(&mut out, at + 0x20, *p);
+            }
+        }
+    }
+    let (count, table) = (image.u32(0x4C)? as usize, image.u32(0x50)? as usize);
+    if count > 0 {
+        image.array(table, count, ADJUSTMENT_SIZE)?;
+    }
+    for k in 0..count {
+        let at = table + ADJUSTMENT_SIZE * k;
+        let sign = if image.i32(at)? >= 0 { -1.0 } else { 1.0 };
+        let (n, list) = (image.u32(at + 4)? as usize, image.u32(at + 8)? as usize);
+        image.array(list, n, ADJUSTED_BONE_SIZE)?;
+        for i in 0..n {
+            let entry = list + ADJUSTED_BONE_SIZE * i;
+            let bone = usize::try_from(image.i32(entry + 0x1C)?).ok();
+            let Some(shift) = bone.and_then(|b| shifts.get(b)) else {
+                continue;
+            };
+            if *shift != [0.0; 3] {
+                let mut v = [0.0; 3];
+                for (a, v) in v.iter_mut().enumerate() {
+                    *v = image.f32(entry + 0x10 + 4 * a)? + sign * shift[a];
+                }
+                put(&mut out, entry + 0x10, v);
+            }
+        }
+    }
+    Rig::parse(&out)?;
+    Ok(out)
+}
+
 #[cfg(any(test, feature = "testing"))]
 /// Builds an rcb with one skeleton of two bones: root at the origin and a
 /// child at (0, 1, 0) rotated 90° about Z.
@@ -434,12 +587,178 @@ pub(crate) fn sample_rig() -> Vec<u8> {
     d
 }
 
+#[cfg(any(test, feature = "testing"))]
+/// Builds an rcb with one skeleton without rotations: `bones` are `(name,
+/// parent, place in model space)`, `points` are locators `(name, place)`,
+/// `adjusted` the pose adjustments `(bone, offset)`, written under an id and
+/// negated under its complement.
+pub(crate) fn sample_rig_of(
+    bones: &[(&str, Option<usize>, [f32; 3])],
+    points: &[(&str, [f32; 3])],
+    adjusted: &[(usize, [f32; 3])],
+) -> Vec<u8> {
+    let mut d = vec![0u8; 0x68];
+    let mut relocs: Vec<u32> = Vec::new();
+    fn push(d: &mut Vec<u8>, bytes: &[u8]) -> u32 {
+        d.resize(d.len().next_multiple_of(16), 0);
+        let at = d.len() as u32;
+        d.extend_from_slice(bytes);
+        at
+    }
+    let put = |d: &mut Vec<u8>, at: u32, v: u32| {
+        d[at as usize..at as usize + 4].copy_from_slice(&v.to_le_bytes());
+    };
+    let mut link = |d: &mut Vec<u8>, at: u32, to: u32| {
+        put(d, at, to);
+        relocs.push(at);
+    };
+    let words = |v: &[u32]| -> Vec<u8> { v.iter().flat_map(|w| w.to_le_bytes()).collect() };
+    let n = bones.len() as u32;
+    for (at, v) in [(4, 25), (8, 0x1234), (0x18, 1), (0x38, 1f32.to_bits())] {
+        put(&mut d, at, v);
+    }
+    let skeleton = push(&mut d, &words(&[sdbm(b"this_lod1"), 0, n, 0, 0, 0]));
+    link(&mut d, 0x1C, skeleton);
+    let name = push(&mut d, b"skel\0\0");
+    link(&mut d, skeleton + 4, name);
+    let hierarchy: Vec<u32> = bones
+        .iter()
+        .flat_map(|(_, parent, _)| [parent.map_or(u32::MAX, |p| p as u32), u32::MAX, u32::MAX, 1])
+        .collect();
+    let at = push(&mut d, &words(&hierarchy));
+    link(&mut d, skeleton + 12, at);
+    let matrices: Vec<u32> = bones
+        .iter()
+        .flat_map(|(_, _, p)| {
+            [
+                1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, -p[0], -p[1], -p[2],
+                1.0f32,
+            ]
+        })
+        .map(f32::to_bits)
+        .collect();
+    let at = push(&mut d, &words(&matrices));
+    link(&mut d, skeleton + 16, at);
+    let mut lookup: Vec<[u32; 5]> = (0..n)
+        .map(|i| [crate::hash::string_id(bones[i as usize].0), 0, 0, 0, i])
+        .collect();
+    lookup.sort_unstable();
+    let at = push(&mut d, &words(&lookup.concat()));
+    link(&mut d, skeleton + 20, at);
+    // Locators: a table with one line for each skeleton.
+    let mut records = Vec::new();
+    for (name, p) in points {
+        let mut r = [0u32; 12];
+        r[0] = crate::hash::string_id(name);
+        r[7] = 1f32.to_bits();
+        for k in 0..3 {
+            r[8 + k] = p[k].to_bits();
+        }
+        r[11] = u32::MAX;
+        records.extend(r);
+    }
+    if !points.is_empty() {
+        let list = push(&mut d, &words(&records));
+        let table = push(&mut d, &words(&[points.len() as u32, 0]));
+        link(&mut d, table + 4, list);
+        link(&mut d, 0x40, table);
+    }
+    if !adjusted.is_empty() {
+        let table = push(&mut d, &[0; 24]);
+        put(&mut d, 0x4C, 2);
+        link(&mut d, 0x50, table);
+        for (k, (id, sign)) in [(0x100u32, 1.0f32), (!0x100, -1.0)].into_iter().enumerate() {
+            let mut entries = Vec::new();
+            for (bone, v) in adjusted {
+                entries.extend([0, 0, 0, 1f32.to_bits()]);
+                entries.extend(v.map(|v| (v * sign).to_bits()));
+                entries.push(*bone as u32);
+            }
+            let list = push(&mut d, &words(&entries));
+            let line = table + 12 * k as u32;
+            put(&mut d, line, id);
+            put(&mut d, line + 4, adjusted.len() as u32);
+            link(&mut d, line + 8, list);
+        }
+    }
+    relocs.sort_unstable_by(|a, b| b.cmp(a));
+    relocs.push(0);
+    let at = push(&mut d, &words(&relocs));
+    put(&mut d, 0, at);
+    d
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     pub(crate) fn sample() -> Vec<u8> {
         super::sample_rig()
+    }
+
+    #[test]
+    fn moved_bones_take_the_adjustments_along() {
+        let data = sample_rig_of(
+            &[
+                ("vehicle", None, [0.0; 3]),
+                ("model", Some(0), [0.0, 1.0, 0.0]),
+                ("jo_wheel_fl", Some(1), [0.5, 0.25, 1.0]),
+                ("jo_hood", Some(1), [0.0, 1.5, 2.0]),
+            ],
+            &[
+                ("bp_seat_fl", [0.5, 0.0, 0.25]),
+                ("bp_seat_fr", [-0.5, 0.0, 0.25]),
+            ],
+            &[(2, [0.25, 0.0, 0.5]), (3, [0.0, 0.5, 0.0])],
+        );
+        let hash = crate::hash::string_id;
+        let bones = [(hash("jo_wheel_fl"), [0.75, 0.5, 1.5])].into();
+        let points = [(hash("bp_seat_fl"), [0.25, 0.0, 0.0])].into();
+        let new = moved(&data, &bones, &points).unwrap();
+        let rig = Rig::parse(&new).unwrap();
+        let globals = rig.skeletons[0].bind_globals();
+        assert_eq!(translation(&globals[2]), [0.75, 0.5, 1.5]);
+        assert_eq!(translation(&globals[3]), [0.0, 1.5, 2.0]);
+        let places: Vec<[f32; 3]> = locators(&new, 0)
+            .unwrap()
+            .iter()
+            .map(|l| l.position)
+            .collect();
+        assert_eq!(places, [[0.25, 0.0, 0.0], [-0.5, 0.0, 0.25]]);
+        // The place the shared animations are made for stays: bone and
+        // adjustment together are what they were.
+        let offsets = |data: &[u8]| -> Vec<[f32; 3]> {
+            let image = Image::parse(data, "rcb").unwrap();
+            let table = image.u32(0x50).unwrap() as usize;
+            (0..2)
+                .flat_map(|k| {
+                    let list = image.u32(table + 12 * k + 8).unwrap() as usize;
+                    (0..2).map(move |i| list + 0x20 * i + 0x10)
+                })
+                .map(|at| [0, 1, 2].map(|a| image.f32(at + 4 * a).unwrap()))
+                .collect()
+        };
+        assert_eq!(
+            offsets(&data),
+            [
+                [0.25, 0.0, 0.5],
+                [0.0, 0.5, 0.0],
+                [-0.25, 0.0, -0.5],
+                [0.0, -0.5, 0.0]
+            ]
+        );
+        assert_eq!(
+            offsets(&new),
+            [
+                [0.0, -0.25, 0.0],
+                [0.0, 0.5, 0.0],
+                [0.0, 0.25, 0.0],
+                [0.0, -0.5, 0.0]
+            ]
+        );
+        // Nothing moved is nothing changed.
+        let none = std::collections::HashMap::new();
+        assert_eq!(moved(&data, &none, &none).unwrap(), data);
     }
 
     /// A one-bone skeleton with the bone at height `y`.

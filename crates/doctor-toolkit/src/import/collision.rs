@@ -21,10 +21,12 @@
 //!   gives the clone its own collision built from its meshes;
 //! - anything else: [`attach`] on metamodel data with a [`CollisionMesh`].
 
+use std::collections::{HashMap, HashSet};
+
 use serde::Serialize;
 
 use crate::container::ustream::Storage;
-use crate::create::{IdForm, NewResource, Remap, TYPE_METAMODEL, UsedIds};
+use crate::create::{self, IdForm, NewResource, Remap, TYPE_METAMODEL, UsedIds};
 use crate::game::{GameInstance, ResourceIndex};
 use crate::import::gltf::GltfModel;
 use crate::resource::hkx::collision::{
@@ -50,6 +52,107 @@ pub fn collision_references(metamodel: &[u8]) -> Result<Vec<[u32; 4]>> {
         }
     }
     Ok(out)
+}
+
+/// The collision an earlier import or clone added to the workspace that the
+/// metamodels in `edits` (stream, resource and new data) leave: they refer
+/// to it now, and nothing in the workspace will. Its ids are the
+/// workspace's own, so nothing of the game refers to it either.
+pub(crate) fn left_behind(
+    game: &GameInstance,
+    ws: &Workspace,
+    edits: &[(usize, Vec<ResourceEdit>)],
+) -> Result<Vec<ResourceKey>> {
+    let mut edited: HashMap<ResourceKey, &[u8]> = HashMap::new();
+    let mut before = HashSet::new();
+    for (stream, list) in edits {
+        let file = game.open_stream(*stream)?;
+        let name = game.streams()[*stream].stream_name();
+        for edit in list {
+            let Some(resource) = file.layout().resources.get(edit.index) else {
+                continue;
+            };
+            if resource.header.type_id != TYPE_METAMODEL {
+                continue;
+            }
+            let old = ws.current_data(game, *stream, edit.index)?;
+            before.extend(collision_references(&old).unwrap_or_default());
+            edited.insert(ResourceKey::new(&name, &resource.header), &edit.data);
+        }
+    }
+    if before.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut used = HashSet::new();
+    for change in ws.changes() {
+        if change.key.type_id != TYPE_METAMODEL || change.removed {
+            continue;
+        }
+        let refs = match edited.get(&change.key) {
+            Some(_) => continue,
+            None => match ws.data(&change.key)? {
+                Some(data) => collision_references(&data),
+                None => continue,
+            },
+        };
+        match refs {
+            Ok(refs) => used.extend(refs),
+            // Whatever it refers to stays.
+            Err(_) => return Ok(Vec::new()),
+        }
+    }
+    for data in edited.values() {
+        used.extend(collision_references(data)?);
+    }
+    Ok(ws
+        .changes()
+        .filter(|c| c.is_added() && c.key.type_id == TYPE_HKX)
+        .map(|c| &c.key)
+        .filter(|k| before.contains(&k.ids) && !used.contains(&k.ids))
+        .cloned()
+        .collect())
+}
+
+/// The collision references of `metamodel` as `game`, the same metamodel in
+/// the files of the game, has them, by their places. The states of a model
+/// are told by the metamodel of the game, whose references an earlier import
+/// has replaced. A metamodel with another number of references was made anew
+/// and stays as it is.
+pub(crate) fn as_in_the_game(metamodel: &[u8], game: &[u8]) -> Result<Vec<u8>> {
+    put_references(metamodel, game, |_, _| true)
+}
+
+/// Takes the references of `metamodel` that are still those of `game` back
+/// from `before`: what an import did not replace stays as it was.
+pub(crate) fn keep_the_rest(metamodel: &[u8], game: &[u8], before: &[u8]) -> Result<Vec<u8>> {
+    let game = create::metamodel_references(game)?;
+    put_references(metamodel, before, |place, ids| {
+        game.get(place).is_some_and(|r| r.1 == ids)
+    })
+}
+
+/// `metamodel` with the collision references of `from` at the same places
+/// where `replace` (the place and the reference there now) says so.
+fn put_references(
+    metamodel: &[u8],
+    from: &[u8],
+    replace: impl Fn(usize, [u32; 4]) -> bool,
+) -> Result<Vec<u8>> {
+    let mut data = metamodel.to_vec();
+    let (now, from) = (
+        create::metamodel_references(metamodel)?,
+        create::metamodel_references(from)?,
+    );
+    if now.len() != from.len() {
+        return Ok(data);
+    }
+    for (place, (old, new)) in now.iter().zip(&from).enumerate() {
+        let shape = |t: u32| matches!(t, TYPE_HKX | TYPE_HKX_REFERENCE);
+        if old != new && shape(old.0) && shape(new.0) && replace(place, old.1) {
+            create::set_metamodel_reference(&mut data, place, &new.1)?;
+        }
+    }
+    Ok(data)
 }
 
 /// GUIDs of the meshes a metamodel shows.
@@ -269,12 +372,15 @@ pub struct CollisionPlan {
     pub hkx: Vec<u8>,
     edits: Vec<(usize, Vec<ResourceEdit>)>,
     additions: Vec<NewResourceEdit>,
+    /// The collision of an earlier import it replaces ([`left_behind`]).
+    replaced: Vec<ResourceKey>,
 }
 
 impl CollisionPlan {
     /// Records the change as one undoable operation.
     pub fn commit(&self, ws: &mut Workspace, game: &GameInstance) -> Result<Option<u64>> {
-        ws.change_resources(game, &self.label, &self.edits, &self.additions)
+        let replaced: Vec<_> = self.replaced.iter().map(|k| (k.clone(), None)).collect();
+        ws.change_resources_and_added(game, &self.label, &self.edits, &self.additions, &replaced)
     }
 }
 
@@ -322,7 +428,16 @@ pub fn plan(
         new.resource.header.ids[3],
         header.ids[3]
     );
+    let edits = vec![(
+        stream,
+        vec![ResourceEdit {
+            index: resource,
+            data: new.metamodel,
+            storage: StorageChoice::Keep,
+        }],
+    )];
     Ok(CollisionPlan {
+        replaced: left_behind(game, ws, &edits)?,
         report: CollisionReport {
             metamodel: metamodel_key.to_string(),
             added: added.to_string(),
@@ -331,14 +446,7 @@ pub fn plan(
         },
         label,
         hkx: new.resource.data.clone(),
-        edits: vec![(
-            stream,
-            vec![ResourceEdit {
-                index: resource,
-                data: new.metamodel,
-                storage: StorageChoice::Keep,
-            }],
-        )],
+        edits,
         additions: vec![NewResourceEdit {
             stream: name,
             header: new.resource.header,

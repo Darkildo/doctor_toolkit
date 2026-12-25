@@ -346,6 +346,10 @@ impl BrowserApp {
             changed |= ui
                 .checkbox(&mut snap.on, tr("toolbar.snap_always"))
                 .changed();
+            changed |= ui
+                .checkbox(&mut snap.ground, tr("toolbar.snap_ground"))
+                .on_hover_text(tr("toolbar.snap_ground_hint"))
+                .changed();
             ui.separator();
             ui.label(RichText::new(tr("toolbar.snap_move")).weak());
             ui.horizontal_wrapped(|ui| {

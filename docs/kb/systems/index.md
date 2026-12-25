@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/systems"]
 tags: [index]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 # Системы игры
 
@@ -21,7 +21,7 @@ updated: 2026-12-24
 | [ИИ: бой, укрытия, навигация](ai.md) | partial | data | 72, 11, 42, 59, 60 |
 | [Персонажи](characters.md) | partial | data | 72, 17, 24, 45, 65 |
 | [Команда игрока (семья)](crew.md) | partial | bench | 72, 73, 23, 48, 63, 82 |
-| [Ролики](cutscenes.md) | known | exe | 72, 29, 24, 31, 61, 62, 65 |
+| [Ролики](cutscenes.md) | known | exe | 72, 29, 24, 31, 61, 62, 65, 97 |
 | [Диалоги F2F и речь](dialogues.md) | partial | exe | 72, 30, 45, 83, 75 |
 | [Экономика: деньги, заведения, награды](economy.md) | partial | bench | 72, 73, 23, 48, 75, 85 |
 | [Семьи и война семей](families.md) | partial | data | 72, 73, 23, 48, 60, 63, 85 |

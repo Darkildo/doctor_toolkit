@@ -43,9 +43,11 @@
 
 use std::any::Any;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use doctor_toolkit::export::gltf::AssetSource;
 use doctor_toolkit::game::{GameInstance, StreamFile};
+use doctor_toolkit::level::{Overrides, Side};
 use doctor_toolkit::resource::lh2::StringTable;
 use doctor_toolkit::resource::texture::TexturePair;
 use doctor_toolkit::workspace::{ResourceKey, Status, Workspace};
@@ -58,6 +60,7 @@ pub const REGISTRY: &[ViewEntry] = &[
     crate::wizard_view::VIEW,
     crate::external_view::VIEW,
     crate::model_view::VIEW,
+    crate::movie_view::VIEW,
     crate::apx_view::VIEW,
     crate::resource_view::VIEW,
     crate::anim_view::VIEW,
@@ -275,6 +278,8 @@ pub struct VoiceRequest {
 pub enum ViewAction {
     /// Record new data for the shown resource.
     SaveData { data: Vec<u8>, label: String },
+    /// Compile a text for the shown script and record both.
+    SaveScript { text: String, label: String },
     /// Record an edited string table for the shown resource.
     SaveStrings(StringTable),
     /// Add a string named `name` to the shown table, or to the tables of
@@ -315,6 +320,8 @@ pub enum ViewAction {
     OpenInTab(Option<&'static str>),
     /// Open the cut-scene of the shown shot in the level view (stage 62).
     OpenInLevel,
+    /// Open the import of a recording for sound `number` of the shown bank.
+    ImportSound { number: u32 },
     /// Open a page of the Sound window (`banks`, `events`, `config`,
     /// `mixes`), with this mix chosen (stage 103).
     OpenSound {
@@ -328,6 +335,7 @@ impl ViewAction {
     pub fn records(&self) -> bool {
         match self {
             Self::SaveData { .. }
+            | Self::SaveScript { .. }
             | Self::SaveStrings(_)
             | Self::AddString { .. }
             | Self::EditStrings(_)
@@ -341,6 +349,7 @@ impl ViewAction {
             | Self::RecordVoice(_)
             | Self::OpenInTab(_)
             | Self::OpenInLevel
+            | Self::ImportSound { .. }
             | Self::OpenSound { .. } => false,
         }
     }
@@ -374,6 +383,29 @@ impl ViewContext<'_> {
     }
 }
 
+/// The resources a model is drawn with, with the edits of the workspace and
+/// without them.
+#[derive(Debug, Clone, Default)]
+pub struct Sides {
+    pub edited: Overrides,
+    pub game: Overrides,
+    /// Counts the times the game files were replaced: what was read from
+    /// them before is old.
+    pub files: u64,
+}
+
+impl Sides {
+    /// `before` gives the data already read for an earlier state.
+    pub fn of(game: &GameInstance, ws: Option<&Workspace>, before: &Self) -> Self {
+        let side = |side, before| Overrides::of(game, ws, side, &[], Some(before), |_| None);
+        Self {
+            edited: side(Side::Edited, &before.edited),
+            game: side(Side::Game, &before.game),
+            files: before.files,
+        }
+    }
+}
+
 /// Where a view loads its resource from: the stream, and the workspace
 /// version of resources the workspace changes.
 pub struct ViewSource<'a> {
@@ -386,10 +418,15 @@ pub struct ViewSource<'a> {
     pub type_id: u32,
     pub workspace: Option<&'a Workspace>,
     pub ws_status: Option<&'a Status>,
+    /// What the workspace shows instead of the game's data, and the game's
+    /// data where the workspace has written its files.
+    pub sides: &'a Rc<Sides>,
     /// Materials and textures across the game, for models.
     pub assets: &'a mut dyn AssetSource,
     /// The 3D renderer; `None` when the window runs on OpenGL.
     pub gpu: Option<&'a Gpu>,
+    /// The index of the resources of the game, when it is ready.
+    pub resources: Option<&'a std::sync::Arc<doctor_toolkit::game::ResourceIndex>>,
 }
 
 impl ViewSource<'_> {

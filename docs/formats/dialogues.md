@@ -417,7 +417,17 @@ doctor-toolkit dialogue-check "$GAME" [guard | --all]            # код 1, е�
 doctor-toolkit dialogue-run "$GAME" guard --answers left,right --set 0x0E=true
 ```
 
-Изменения (`do`): `line`, `choice`, `option`, `condition`, `set`, `flag`,
+Диалог могут вести персонажи с разными голосами. Новая реплика записывается в
+набор речи каждого из них (`Catalog::speaking`: первый набор каждого, кто
+начинает диалог): `speech.audio` — для всех, `speech.recordings` — свои файлы
+по имени персонажа, id или ключу набора; без файла — тишина. Одна запись на
+нескольких — один файл в архиве и строка в каждом наборе. Готовой реплике
+записи даёт изменение `record`: `recordings` заменяет у названных, `audio`
+достаётся тем, у кого записи нет. `--voice npc=КЛЮЧ` (можно повторять)
+ограничивает набор голосов. Кто и что имеет — `dialogue --voices`, поля
+`voices` и `unrecorded` у `dialogue_read`.
+
+Изменения (`do`): `line`, `record`, `choice`, `option`, `condition`, `set`, `flag`,
 `link`, `remove`, `remove_option`, `move_option`, `prune`. Номера узлов — те,
 что были до правки, во всём списке; новые узлы называются именем из `as`;
 `end` и `start` — конец и место перед началом. Имена новых строк и событий —
@@ -429,8 +439,8 @@ doctor-toolkit dialogue-run "$GAME" guard --answers left,right --set 0x0E=true
 `unreachable`, `no_target`, `no_options`, `no_label`, `no_text`,
 `empty_text`, `no_sound`, `unknown_variable`, `unseen_answer` (вариант
 возвращается к выбору без реплики — `docs/analysis/game-bench.md` §74).
-Замечания — то, что делают и
-диалоги игры: `no_timeout`, `other_voice` (в наборах речи персонажа нет
+Замечания: `not_recorded` (новая реплика — тишина, с именами голосов без
+записи) и то, что делают и диалоги игры: `no_timeout`, `other_voice` (в наборах речи персонажа нет
 события: задание может дать ему другой набор — так у 322 реплик игры; ещё у 38 события нет ни
 в одном наборе — `no_sound`).
 

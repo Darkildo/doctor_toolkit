@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use doctor_toolkit::container::big::normalize_name;
 use doctor_toolkit::game::GameAssets;
 use doctor_toolkit::hash::sdbm;
+use doctor_toolkit::level::{Overrides, ShownAssets, Side};
 use doctor_toolkit::resource::audio::{Sample, parse_sbk, wav};
 use doctor_toolkit::resource::graph::{Graph, TYPE_GRAPH};
 use doctor_toolkit::resource::hkx::geometry::physics_mesh;
@@ -24,6 +25,7 @@ use doctor_toolkit::resource::names::type_tags;
 use doctor_toolkit::resource::texture::{TYPE_TG4D, TYPE_TG4H, Texture};
 use doctor_toolkit::resource::{ffn, hkx, lh2, logic, lua, tg4, video};
 use doctor_toolkit::scene::{self, ModelFormat};
+use doctor_toolkit::script::source::{Origin, text as source_text};
 use doctor_toolkit::workspace::{FileKey, ResourceKey, Workspace};
 
 use super::Output;
@@ -223,13 +225,24 @@ fn model(
     Ok(Model::parse(mesh, &volatile)?)
 }
 
+/// What a model is drawn with: the materials and textures of the workspace,
+/// those of the model's stream first, then the game's.
+fn with_edits(kit: &Toolkit, ws: Option<&Workspace>) -> Overrides {
+    Overrides::of(&kit.game, ws, Side::Edited, &[], None, |_| None)
+}
+
 fn write_model(
     kit: &Toolkit,
+    ws: Option<&Workspace>,
+    of: &Source,
     model: &Model,
     base: &str,
     format: ModelFormat,
 ) -> ToolResult<Vec<PathBuf>> {
-    let mut assets = GameAssets::new(kit.game.clone(), kit.resources());
+    let shown = with_edits(kit, ws);
+    let mut game = GameAssets::new(kit.game.clone(), kit.resources());
+    let near = kit.game.find_stream(&of.key.stream);
+    let mut assets = ShownAssets::new(&shown, &mut game, near);
     let built = scene::game::model_scene(model, &mut assets)?;
     let path = kit.output_path(&format!("{base}.{}", format.extension()))?;
     Ok(scene::write_file(&built, &path, Some(format))?)
@@ -308,14 +321,16 @@ pub fn export(kit: &Toolkit, p: ExportParams) -> ToolResult<Output> {
             let format = model_format(f)?;
             let m = model(kit, ws.as_ref(), &src, &src.data, src.key.ids)?;
             notes.push(format!("{}: {} draw record(s)", m.name, m.records.len()));
-            files.extend(write_model(kit, &m, &base, format)?);
+            files.extend(write_model(kit, ws.as_ref(), &src, &m, &base, format)?);
         }
         (TYPE_METAMODEL, f)
             if f != Some("json") && !p.split.unwrap_or(false) && src.at.is_some() =>
         {
             let format = model_format(f)?;
             let (stream, resource) = src.at.expect("checked above");
-            let mut assets = GameAssets::new(kit.game.clone(), kit.resources());
+            let shown = with_edits(kit, ws.as_ref());
+            let mut game = GameAssets::new(kit.game.clone(), kit.resources());
+            let mut assets = ShownAssets::new(&shown, &mut game, Some(stream));
             let built = doctor_toolkit::export::metamodel::metamodel_scene(
                 &kit.game,
                 ws.as_ref(),
@@ -344,7 +359,7 @@ pub fn export(kit: &Toolkit, p: ExportParams) -> ToolResult<Output> {
                 };
                 let m = model(kit, ws.as_ref(), &src, &data, ids)?;
                 let name = format!("{base}_{}", sanitize(&m.name));
-                files.extend(write_model(kit, &m, &name, format)?);
+                files.extend(write_model(kit, ws.as_ref(), &src, &m, &name, format)?);
             }
             if files.is_empty() {
                 return fail(
@@ -353,7 +368,7 @@ pub fn export(kit: &Toolkit, p: ExportParams) -> ToolResult<Output> {
             }
         }
         (TYPE_PARTSDB, Some("glb")) => {
-            use doctor_toolkit::character::{Character, MeshLocator, parse_selection};
+            use doctor_toolkit::character::{Character, MeshLocator, ShownMeshes, parse_selection};
             let db = doctor_toolkit::resource::partsdb::PartsDb::parse(&src.data)?;
             let Some(set) = p.set.as_deref() else {
                 let names: Vec<&str> = db.sets.iter().map(|s| s.name.as_str()).collect();
@@ -369,8 +384,11 @@ pub fn export(kit: &Toolkit, p: ExportParams) -> ToolResult<Output> {
                 .ok_or_else(|| ToolError(format!("no set `{set}` in `{}`", db.name)))?;
             let selection = parse_selection(&db, set, &p.choices)?;
             let near = kit.game.find_stream(&src.key.stream).unwrap_or(0);
-            let meshes = MeshLocator::new(kit.resources());
-            let character = Character::load(
+            let shown = with_edits(kit, ws.as_ref());
+            let meshes = MeshLocator::new(kit.resources()).without(&shown);
+            let ids = db.parts.iter().flat_map(|p| p.mesh_ids());
+            let edited = ShownMeshes::of(&kit.game, &meshes, &shown, near, ids);
+            let character = Character::load_with(
                 &kit.game,
                 &meshes,
                 near,
@@ -378,6 +396,7 @@ pub fn export(kit: &Toolkit, p: ExportParams) -> ToolResult<Output> {
                 set,
                 &selection,
                 p.lod.unwrap_or(0),
+                &edited.models,
             )?;
             for part in &character.parts {
                 notes.push(format!(
@@ -398,7 +417,8 @@ pub fn export(kit: &Toolkit, p: ExportParams) -> ToolResult<Output> {
                     notes.join("; ")
                 ));
             }
-            let mut assets = GameAssets::new(kit.game.clone(), kit.resources());
+            let mut game = GameAssets::new(kit.game.clone(), kit.resources());
+            let mut assets = ShownAssets::new(&shown, &mut game, Some(near));
             files.push(write(kit, &base, "glb", &character.to_glb(&mut assets)?)?);
         }
         (TYPE_APX, None | Some("parts" | "png" | "dds")) => {
@@ -452,10 +472,13 @@ pub fn export(kit: &Toolkit, p: ExportParams) -> ToolResult<Output> {
             ));
         }
         (lua::TYPE_LUA, None | Some("lua")) => {
-            let chunk = lua::Chunk::parse(&src.data)?;
-            let rt = lua::round_trip(&chunk);
-            files.push(write(kit, &base, "lua", rt.text().as_bytes())?);
-            notes.push(match rt.problem() {
+            let script = source_text(ws.as_ref(), &src.key, &src.data)?;
+            files.push(write(kit, &base, "lua", script.text.as_bytes())?);
+            notes.extend(script.note().map(str::to_owned));
+            notes.push(match script.problem() {
+                None if script.origin == Origin::Kept => {
+                    "the text the script was compiled from; import_file compiles it back".into()
+                }
                 None => "decompiled Lua 5.0; import_file compiles it back".into(),
                 Some(why) => format!(
                     "the script cannot be restored to source exactly ({why}): \
@@ -634,9 +657,17 @@ pub fn media(kit: &Toolkit, p: MediaParams) -> ToolResult<Output> {
                     )?);
                 }
             }
+            let of_game = super::assets::read_workspace(kit, p.original.unwrap_or(false))?;
+            let subtitles = doctor_toolkit::movie_subtitles::read(
+                &kit.game,
+                &of_game,
+                kit.resources(),
+                &movie.rel_path,
+            )?;
             Ok(Output::Json(json!({
                 "movie": movie.rel_path,
                 "info": serde_json::to_value(&info)?,
+                "subtitles": subtitles,
                 "files": files,
                 "note": "import_video replaces a movie in the workspace",
             })))

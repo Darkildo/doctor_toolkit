@@ -12,10 +12,10 @@ default-members = ["crates/doctor-toolkit", "crates/doctor-toolkit-cli", "crates
 # developer menu doctor_cheats.asi, PLAN-cheats.md), tools/build-loader.sh (the ASI loader the
 # mod manager installs, docs/mods.md §1.6); the example of a native mod is
 # built by examples/native-class/build.sh.
-exclude = ["fuzz", "crates/doctor-toolkit-live-asi", "crates/doctor-toolkit-render-asi", "crates/doctor-toolkit-crash-asi", "crates/doctor-toolkit-platform-asi", "crates/doctor-toolkit-cheats-asi", "crates/doctor-toolkit-loader", "examples/native-class"]
+exclude = ["fuzz", "crates/doctor-toolkit-live-asi", "crates/doctor-toolkit-render-asi", "crates/doctor-toolkit-crash-asi", "crates/doctor-toolkit-platform-asi", "crates/doctor-toolkit-cheats-asi", "crates/doctor-toolkit-loader", "examples/native-class", "examples/skip-cutscene"]
 
 [workspace.package]
-version = "1.5.0"
+version = "1.6.0"
 edition = "2024"
 rust-version = "1.90"
 license = "GPL-3.0-only"

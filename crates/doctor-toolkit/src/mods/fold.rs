@@ -68,7 +68,7 @@ const INDEX_FORMAT: &str = "doctor-toolkit-folds";
 /// this library writes other bytes for the same data and document (the
 /// writer of a resource changed): the steps remembered by the version
 /// before are then computed anew.
-const ENGINE: u32 = 1;
+const ENGINE: u32 = 2;
 
 /// What applying one delta to one piece of data gave.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -537,6 +537,12 @@ impl FoldCache {
     }
 }
 
+#[cfg(test)]
+mod apx_tests;
+#[cfg(test)]
+mod screens_tests;
+#[cfg(test)]
+mod speech_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 #[cfg(test)]

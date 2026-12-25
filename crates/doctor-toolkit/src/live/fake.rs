@@ -21,6 +21,8 @@
 //! ([`FakeEntity`]). Protocol 7 (stage 58): a profile made up from the
 //! frame count ([`fake_profile`]): a game at about 30 frames a second with
 //! a slow pass now and then, reads of three threads, a few textures.
+//! Protocol 10: textures, materials, scripts and SimGroups it has loaded
+//! ([`FakeLoaded`]) take the edits shown in the game.
 
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -37,6 +39,8 @@ use doctor_toolkit_live::{
     Status, StreamAction, StreamInfo, StreamQueue, StreamRequest, TimeOfDay, Variable, Weather,
     World, WorldObject, read_frame,
 };
+
+use doctor_toolkit_live::show::{GroupState, ShowItem, Shown, ShownItem, ShownKey, group_digest};
 
 use super::Config;
 
@@ -103,6 +107,91 @@ pub struct FakeWorld {
     pub edits: EditJournal,
     /// The frame of the last reset of the profile (protocol 7).
     pub profile_reset: u32,
+    /// What it has loaded and shows edits in (protocol 10).
+    pub loaded: FakeLoaded,
+}
+
+/// Resources of the fake game an edit can be shown in, besides
+/// [`FakeWorld::textures`].
+#[derive(Debug, Clone, Default)]
+pub struct FakeLoaded {
+    /// Name hashes of materials.
+    pub materials: Vec<u32>,
+    /// Ids of scripts.
+    pub scripts: Vec<[u32; 4]>,
+    /// Ids of models.
+    pub meshes: Vec<[u32; 4]>,
+    /// Ids of string tables.
+    pub texts: Vec<[u32; 4]>,
+    /// SimGroups by stream (`gf2\cuba`): the image.
+    pub groups: Vec<(String, Vec<u8>)>,
+    /// The edits put there.
+    pub shown: Vec<ShowItem>,
+}
+
+impl FakeLoaded {
+    fn show(&mut self, item: ShowItem, textures: &[(u32, u64)]) -> Response {
+        let failed = |why: String| Response::error(ErrorCode::Failed, why);
+        let known = match &item {
+            ShowItem::Texture { name, .. } => textures.iter().any(|t| t.0 == *name),
+            ShowItem::Material { .. } => self
+                .materials
+                .iter()
+                .any(|m| item.key() == ShownKey::Material(*m)),
+            ShowItem::Resource { ids, .. } => self.scripts.contains(ids),
+            ShowItem::Group { stream, loaded, .. } => {
+                match self.groups.iter_mut().find(|g| g.0 == *stream) {
+                    None => false,
+                    Some((_, image)) if group_digest(image, 0) != Some(*loaded) => {
+                        return failed(
+                            "the game has another version of this SimGroup loaded".into(),
+                        );
+                    }
+                    Some((_, image)) => {
+                        let ShowItem::Group { data, .. } = &item else {
+                            unreachable!()
+                        };
+                        image.clone_from(data);
+                        true
+                    }
+                }
+            }
+            ShowItem::Strings { ids, .. } => self.texts.contains(ids),
+            ShowItem::Mesh { ids, .. } => self.meshes.contains(ids),
+        };
+        if !known {
+            return failed(format!("{:?} is not loaded", item.key()));
+        }
+        let key = item.key();
+        self.shown.retain(|i| i.key() != key);
+        self.shown.push(item);
+        Response::Done(Done {
+            count: 1,
+            note: "in the fake game".into(),
+        })
+    }
+
+    fn group(&self, stream: &str, versions: &[(u32, u64)]) -> Option<GroupState> {
+        let stream = stream_name(stream);
+        let (_, image) = self.groups.iter().find(|g| g.0 == stream)?;
+        let digest = group_digest(image, 0)?;
+        let shown = self
+            .shown
+            .iter()
+            .any(|i| i.key() == ShownKey::Group(stream.clone()));
+        Some(GroupState {
+            digest: if shown || versions.contains(&(image.len() as u32, digest)) {
+                digest
+            } else {
+                0
+            },
+            objects: image
+                .get(0x18..0x1C)
+                .map_or(0, |b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])),
+            active: true,
+            shown,
+        })
+    }
 }
 
 /// A variable of the fake game: `doctor_fake_flag`, 0 at the start.
@@ -237,6 +326,7 @@ impl Default for FakeWorld {
                 .collect(),
             edits: EditJournal::new(),
             profile_reset: 0,
+            loaded: FakeLoaded::default(),
         }
     }
 }
@@ -986,6 +1076,23 @@ fn answer(request: Request, config: &Config, version: u16, w: &mut FakeWorld) ->
                 })
             }
         },
+        Request::Show(item) => {
+            let textures = w.textures.clone();
+            w.loaded.show(item, &textures)
+        }
+        Request::Shown => Response::Shown(Shown {
+            items: w
+                .loaded
+                .shown
+                .iter()
+                .map(|i| ShownItem {
+                    key: i.key(),
+                    digest: i.digest(),
+                })
+                .collect(),
+            held: 1024 * w.loaded.shown.len() as u64,
+        }),
+        Request::Group { stream, versions } => Response::Group(w.loaded.group(&stream, &versions)),
         Request::World { filter, max } => {
             let mut out = World {
                 streams: vec![(1, "gf2\\cuba.str".into())],

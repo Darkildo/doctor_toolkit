@@ -175,8 +175,9 @@ pub struct Track {
     pub priority: u8,
     pub pad: [u8; 2],
     /// Track flag bits (stereo 0x01, azimuth offset 0x02, hold random pitch
-    /// 0x04, hold random attenuation 0x08, looping voices 0x10, play when
-    /// silent 0x20, no restart 0x40).
+    /// 0x04, hold random attenuation 0x08, looping voices 0x10, end when
+    /// out of hearing 0x20 (without it the sound waits and starts again when
+    /// it can be heard), no restart 0x40).
     pub flags: u32,
     pub distance_factor: f32,
     /// Random pitch spread, 0–1.
@@ -828,6 +829,26 @@ impl SoundBank {
             (None, Some(e)) => format!("{:08x}", e.template_id),
             (None, None) => format!("#{emitter}"),
         }
+    }
+
+    /// The key the game finds emitter `i` by when an object plays it
+    /// ([`crate::level_sound::emitter_guid`]).
+    pub fn emitter_key(&self, i: usize) -> Option<u32> {
+        self.emitter_lookup
+            .iter()
+            .find(|item| item.index as usize == i)
+            .map(|item| item.key)
+    }
+
+    /// The bank with every sample in one block: of the several blocks that
+    /// toolkits up to 1.4.2 wrote the game plays only the first.
+    pub fn joined(mut self) -> Self {
+        for sample in &mut self.samples {
+            if let Some(joined) = super::audio_encode::joined_sample(&sample.bytes) {
+                sample.bytes = joined;
+            }
+        }
+        self
     }
 
     /// Finds an emitter by `.emx` name, hexadecimal hash or `#number`.

@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/exe"]
 tags: [index]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 # Исполняемый файл: функции и адреса
 
@@ -14,19 +14,20 @@ updated: 2026-12-24
 
 Функции и данные `godfather2.exe` по темам. Адреса — виртуальные, издание PC 1.0.789.0.
 
-Заметок: 67 (`known` — 48, `partial` — 19).
+Заметок: 69 (`known` — 48, `partial` — 21).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
 | [Анимации: банки bnk, клипы, декодеры](anim-clips.md) | known | exe | 72, 26 |
 | [Граф анимации: таблицы функций узлов](anim-graph-nodes.md) | partial | exe | 72 |
+| [Интерфейс Apt: адреса](apt-interface.md) | partial | exe | 94 |
 | [Очередь чтения файлов и буфер пути](async-file-io.md) | known | exe | 77 |
 | [Звук: банки sbk и поиск эмиттера](audio-banks.md) | known | exe | 72 |
 | [Камера: менеджер камер, виды, угол обзора](camera-views.md) | known | exe | 72, 35, 58, 59 |
 | [Чтение cmd.txt и разбор слов](cmd-txt-parsing.md) | known | exe | 72, 32, 46 |
 | [Части коллизии Havok у объектов мира](collision-parts.md) | known | exe | 72, 47 |
 | [Перехват падений: фильтр исключений и места модуля](crash-handler.md) | known | bench | 99 |
-| [Ролики: секвенсор Trinity](cutscenes-sequencer.md) | partial | exe | 72, 29, 61 |
+| [Ролики: секвенсор Trinity](cutscenes-sequencer.md) | partial | exe | 72, 29, 61, 97 |
 | [Устройство Direct3D 9: создание, сброс, цели кадра](d3d-device.md) | known | exe | 72, 58, 59, 114 |
 | [Отладочные средства выпущенной сборки](debug-leftovers.md) | known | exe | 72, 32 |
 | [Диалоги: загрузчики dlg и chv, узлы](dialogues.md) | partial | exe | 72, 75 |
@@ -47,7 +48,7 @@ updated: 2026-12-24
 | [Журнал игры: отладочная печать и Lua print](game-journal-print.md) | known | exe | 72, 49 |
 | [Ввод: порт контроллера и карты действий](input-ports.md) | known | exe | 72, 45, 114 |
 | [Выдача предметов, денег и улучшений: реле, подбор, адаптеры](items-and-money.md) | partial | exe | 75 |
-| [Известные падения: адреса](known-crashes.md) | known | bench | 72, 32, 14, 28, 63, 99, 74, 77 |
+| [Известные падения: адреса](known-crashes.md) | known | bench | 72, 32, 14, 28, 63, 99, 74, 77, 89 |
 | [Флаги запуска: места разбора](launch-flags.md) | known | exe | 72, 32 |
 | [Свет, тональная кривая и таблицы цвета: код и данные](lighting-tone-lut.md) | partial | exe | 72, 66, 70 |
 | [Обработчики логических классов SimGroup](logic-class-handlers.md) | partial | exe | 72, 38, 16, 48, 77, 79 |
@@ -79,6 +80,7 @@ updated: 2026-12-24
 | [Текстуры: таблица 4096 записей и загрузчик tg4](texture-table.md) | known | exe | 72, 35, 58 |
 | [Время суток: TimeOfDayManager](time-of-day.md) | known | exe | 72, 48, 58, 59 |
 | [Трафик: менеджеры, районы, рёбра дорог](traffic.md) | partial | exe | 89 |
+| [Из чего собрана машина](vehicle-model.md) | partial | exe | 89 |
 | [Физика машин: кто читает пакеты](vehicle-physics.md) | partial | exe | 89 |
 | [Видео: проигрыватель роликов vp6](video-player.md) | known | exe | 72, 31 |
 | [Вертикальная синхронизация и ограничитель частоты](vsync-limiter.md) | known | exe | 72, 58, 59 |

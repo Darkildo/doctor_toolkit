@@ -60,6 +60,7 @@ pub mod proto;
 pub mod render;
 pub mod resources;
 pub mod settings_file;
+pub mod show;
 pub mod state;
 mod wire;
 pub mod world;

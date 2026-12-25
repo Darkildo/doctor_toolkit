@@ -164,6 +164,8 @@ fn of_finding(level: Level, f: &Finding, givers: &Givers) -> Option<Issue> {
         Check::Copies => Code::CopiesDiffer,
         Check::Removed => Code::MissingObject,
         Check::Messages => Code::Message,
+        Check::Venues if level == Level::Error => Code::BadData,
+        Check::Venues => Code::ContentNote,
     };
     Some(Issue::new(level, code, place, f.what.clone()))
 }

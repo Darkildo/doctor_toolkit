@@ -35,6 +35,28 @@ impl Server {
         })
         .await
     }
+
+    #[tool(
+        description = "Look a cut-scene over: actors without a model or a clip, clips shorter than \
+                       the shot, cameras without keys, the sound against the length of the shots, \
+                       subtitles missing in a language, a skip that tells nobody. Without `stream` \
+                       the answer is an example description for cutscene_create.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn cutscene_check(
+        &self,
+        params: Parameters<tools::cutscene_make::CutsceneCheckParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("cutscene_check", move |k| {
+            tools::cutscene_make::cutscene_check(k, params.0)
+        })
+        .await
+    }
 }
 
 #[tool_router(router = cutscene_edit_router, vis = "pub(super)")]
@@ -108,6 +130,54 @@ impl Server {
     ) -> Result<CallToolResult, ErrorData> {
         self.run("cutscene_command", move |k| {
             tools::cutscene::cutscene_command(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Make a cut-scene on the game's engine from a description: shots with camera \
+                       keys, actors (characters of the game or made with create_character, with \
+                       clips of the game or from a glTF, FBX or USD file), commands (messages, \
+                       fades, time of day), a sound track and subtitles in every language, and \
+                       what starts it (a message, a place, the load of the level). Makes a stream \
+                       of its own; the end and a skip send messages other logic can wait for. One \
+                       undoable operation; cutscene_check without arguments shows an example.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn cutscene_create(
+        &self,
+        params: Parameters<tools::cutscene_make::CutsceneCreateParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("cutscene_create", move |k| {
+            tools::cutscene_make::cutscene_create(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Change what a cut-scene of the game or of the workspace is made of, by a \
+                       list of changes: add_shot, remove_shot, move_shot, length, add_actor, \
+                       remove_actor, clip, add_command, remove_command, sound (track and \
+                       subtitles), messages (what starts it, what the end and a skip send, whether \
+                       it can be skipped). One undoable operation with its diff.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn cutscene_change(
+        &self,
+        params: Parameters<tools::cutscene_make::CutsceneChangeParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("cutscene_change", move |k| {
+            tools::cutscene_make::cutscene_change(k, params.0)
         })
         .await
     }

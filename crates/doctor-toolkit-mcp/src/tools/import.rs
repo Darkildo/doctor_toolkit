@@ -4,19 +4,20 @@
 //! undoable operation of the workspace with its diff; the game files are
 //! not changed before `apply`.
 
+use std::path::{Path, PathBuf};
+
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use doctor_toolkit::import::file::{self, FileOptions, FileTarget};
+use doctor_toolkit::level::edit::as_one;
 use doctor_toolkit::logic_graph::LogicSchema;
 use doctor_toolkit::logic_graph::edit::{self, PinAt};
-use doctor_toolkit::resource::audio::parse_sbk;
-use doctor_toolkit::resource::audio_encode::{
-    LoopChoice, channel_note, encode_like_with, replace_sbk_sound,
-};
-use doctor_toolkit::resource::video::import::{AudioSource, build_from_files, read_audio_file};
+use doctor_toolkit::movie_subtitles;
+use doctor_toolkit::resource::video::import::{AudioSource, Cut, build_from_files};
 use doctor_toolkit::resource::video::{self, vp6::EncoderConfig};
+use doctor_toolkit::sound_import::{self, SoundOptions, Source};
 use doctor_toolkit::workspace::{FileKey, ResourceKey, Workspace};
 
 use super::Output;
@@ -52,34 +53,43 @@ pub struct ImportSoundParams {
     /// archives (`audiostreams\e_screen\title_screen_01.exa.snu`; `media`
     /// with `kind: sounds` lists them).
     pub target: String,
-    /// The new sound (an absolute path): WAV, or any format ffmpeg reads;
-    /// converted to the channels and rate of the sound it replaces.
+    /// The new sound (an absolute path): WAV, FLAC, Ogg Vorbis, MP3, AIFF, or
+    /// any format ffmpeg reads; converted to the channels and rate of the
+    /// sound it replaces.
     pub file: String,
-    /// What loops: `none`, `whole` or the second the loop starts at
-    /// (streamed sounds only; what is before is heard once). Without it the
-    /// whole sound loops when the old one loops.
-    #[serde(default, rename = "loop")]
-    pub looped: Option<String>,
+    #[serde(flatten)]
+    pub sound: SoundOptions,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 pub struct ImportVideoParams {
     /// The movie to replace: `mainmenu`, `movies/en/load.vp6` (`media` lists them).
     pub movie: String,
-    /// New picture (an absolute path): `.y4m` (encoded to VP6), a game
-    /// `.vp6`, `.avi`/`.flv` with VP6, other formats through ffmpeg. Without
+    /// New video (an absolute path) with its sound: `.y4m`, `.avi` (Motion
+    /// JPEG, no compression, VP6), a folder of numbered pictures, a game
+    /// `.vp6`, `.flv` with VP6, other formats (MP4) through ffmpeg. Without
     /// it the picture stays.
     #[serde(default)]
     pub video: Option<String>,
-    /// New sound track (an absolute path): WAV or what ffmpeg reads.
+    /// New sound track (an absolute path): WAV, FLAC, Ogg Vorbis, MP3, AIFF,
+    /// or what ffmpeg reads.
     #[serde(default)]
     pub audio: Option<String>,
     /// Drop the sound track.
     #[serde(default)]
     pub no_audio: Option<bool>,
+    /// Keep the sound of the replaced movie although `video` has its own.
+    #[serde(default)]
+    pub keep_audio: Option<bool>,
     /// VP6 quantizer 0..63 (default 52; higher is better and larger).
     #[serde(default)]
     pub quantizer: Option<u8>,
+    /// New subtitles: language → SRT or WebVTT file (an absolute path). The
+    /// texts of all languages need the same times.
+    #[serde(default)]
+    pub subtitles: std::collections::BTreeMap<String, String>,
+    #[serde(flatten)]
+    pub cut: Cut,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -135,20 +145,6 @@ fn target(kit: &Toolkit, ws: &Workspace, text: &str) -> ToolResult<FileTarget> {
     Ok(FileTarget::game(&kit.game, at.stream, at.resource)?)
 }
 
-fn current(kit: &Toolkit, ws: &Workspace, t: &FileTarget) -> ToolResult<Vec<u8>> {
-    Ok(t.current(&kit.game, ws)?)
-}
-
-fn record(
-    kit: &Toolkit,
-    ws: &mut Workspace,
-    t: &FileTarget,
-    data: Vec<u8>,
-    label: &str,
-) -> ToolResult<()> {
-    Ok(t.record(&kit.game, ws, data, label)?)
-}
-
 /// `import_file`: the reading by type is the library's
 /// ([`doctor_toolkit::import::file::import_file`]), shared with the editor.
 pub fn import_file(kit: &Toolkit, p: ImportFileParams) -> ToolResult<Output> {
@@ -191,82 +187,52 @@ pub fn import_file(kit: &Toolkit, p: ImportFileParams) -> ToolResult<Output> {
 
 pub fn import_sound(kit: &Toolkit, p: ImportSoundParams) -> ToolResult<Output> {
     let path = input_file(&p.file)?;
-    let pcm = read_audio_file(&path)?;
-    if pcm.frames() == 0 {
-        return fail(format!("{} holds no audio", path.display()));
-    }
-    let looped: LoopChoice = match &p.looped {
-        Some(text) => text.parse().map_err(ToolError)?,
-        None => LoopChoice::Like,
-    };
+    let source = Source::read(&path, &p.sound)?;
     let mut access = kit.write_workspace(&format!("import_sound: {}", p.target))?;
     let ws = &mut access.ws;
     let since = ws.head();
-    if let Some((bank, number)) = p.target.trim().rsplit_once('#')
-        && let Ok(number) = number.parse::<u32>()
+    // A bank may also be named as `<stream>#<index>#<number>`.
+    let mut wanted = p.target.trim().to_owned();
+    if let Some((bank, number)) = wanted.rsplit_once('#')
+        && number.parse::<u32>().is_ok()
+        && bank.parse::<ResourceKey>().is_err()
     {
-        let t = target(kit, ws, bank)?;
-        let data = current(kit, ws, &t)?;
-        let sounds = parse_sbk(&data)?;
-        let Some(position) = sounds.iter().position(|s| s.index == number) else {
-            let have: Vec<String> = sounds.iter().map(|s| s.index.to_string()).collect();
-            return fail(format!(
-                "the bank has no sound {number} (sounds {})",
-                have.join(", ")
-            ));
-        };
-        let old = sounds[position].sample.header;
-        let (fitted, sample) = encode_like_with(&pcm, &old, looped)?;
-        let new_bank = replace_sbk_sound(&data, position, &sample)?;
-        let seconds = fitted.frames() as f64 / f64::from(old.sample_rate);
-        let label = format!(
-            "Import sound {number} of {} ({seconds:.2} s)",
-            t.key().stream
-        );
-        record(kit, ws, &t, new_bank, &label)?;
-        return finish(
-            ws,
-            since,
-            &label,
-            json!({
-                "bank": t.key().to_string(),
-                "sound": number,
-                "channels": old.channels,
-                "sample_rate": old.sample_rate,
-                "seconds": seconds,
-                "was_seconds": f64::from(old.sample_count) / f64::from(old.sample_rate),
-            }),
-        );
+        wanted = format!("{}#{number}", target(kit, ws, bank)?.key());
     }
-    let key = FileKey::archive_entry(p.target.trim());
-    let info =
-        doctor_toolkit::sound::replace_archive_sound_with(&kit.game, ws, &p.target, &pcm, looped)?;
-    let label = format!("Import sound {}", key.name());
-    finish(
-        ws,
-        since,
-        &label,
-        json!({
-            "file": key.name(),
-            "channels": info.channels,
-            "sample_rate": info.sample_rate,
-            "seconds": info.seconds,
-            "loop_start": info.loop_start,
-            "note": channel_note(pcm.channels, info.channels),
-        }),
-    )
+    let done = sound_import::import_sound(&kit.game, ws, &wanted, &source, &p.sound)?;
+    let label = done.label.clone();
+    finish(ws, since, &label, serde_json::to_value(&done)?)
 }
 
 pub fn import_video(kit: &Toolkit, p: ImportVideoParams) -> ToolResult<Output> {
-    let video_file = p.video.as_deref().map(input_file).transpose()?;
-    let audio = match (&p.audio, p.no_audio.unwrap_or(false)) {
-        (Some(_), true) => return fail("give `audio` or `no_audio`, not both"),
-        (Some(a), false) => AudioSource::File(input_file(a)?),
-        (None, true) => AudioSource::None,
-        (None, false) => AudioSource::Keep,
+    // A folder is a sequence of pictures.
+    let video_file = match p.video.as_deref().map(str::trim) {
+        Some(v) if Path::new(v).is_dir() => Some(PathBuf::from(v)),
+        Some(v) => Some(input_file(v)?),
+        None => None,
     };
-    if video_file.is_none() && matches!(audio, AudioSource::Keep) {
-        return fail("give `video`, `audio` or `no_audio`");
+    let (none, keep) = (p.no_audio.unwrap_or(false), p.keep_audio.unwrap_or(false));
+    let audio = match (&p.audio, none, keep) {
+        (Some(a), false, false) => AudioSource::File(input_file(a)?),
+        (None, true, false) => AudioSource::None,
+        (None, false, true) => AudioSource::Old,
+        (None, false, false) => AudioSource::Keep,
+        _ => return fail("give one of `audio`, `no_audio` and `keep_audio`"),
+    };
+    let subtitles = movie_subtitles::read_files(
+        p.subtitles
+            .iter()
+            .map(|(l, f)| Ok((l.clone(), input_file(f)?)))
+            .collect::<ToolResult<Vec<_>>>()?,
+    )?;
+    let changes = video_file.is_some()
+        || !matches!(audio, AudioSource::Keep | AudioSource::Old)
+        || p.cut != Cut::default();
+    if !changes && subtitles.is_empty() {
+        return fail(
+            "give `video`, `audio`, `no_audio`, `subtitles`, or what to change of the movie \
+             (`start`, `end`, `normalize`…)",
+        );
     }
     let movie = video::find_movie(kit.game.root(), &p.movie)?;
     let key = FileKey::loose(&movie.rel_path);
@@ -279,13 +245,32 @@ pub fn import_video(kit: &Toolkit, p: ImportVideoParams) -> ToolResult<Output> {
             quantizer: p.quantizer.unwrap_or(52).min(63),
             ..EncoderConfig::default()
         },
+        cut: p.cut,
         progress: None,
     };
+    let since = ws.head();
+    if !changes {
+        let done =
+            movie_subtitles::import(&kit.game, ws, kit.resources(), &movie.rel_path, &subtitles)?;
+        let label = done.label.clone();
+        return finish(ws, since, &label, serde_json::to_value(&done)?);
+    }
     let imported = build_from_files(video_file.as_deref(), &audio, &original, &mut opts)?;
     let info = video::info(&imported.movie)?;
     let label = format!("Import movie {}", movie.rel_path);
-    let since = ws.head();
-    ws.set_file(&kit.game, &key, imported.movie, &label)?;
+    let written = as_one(
+        ws,
+        |ws| {
+            ws.set_file(&kit.game, &key, imported.movie, &label)?;
+            (!subtitles.is_empty())
+                .then(|| {
+                    let index = kit.resources();
+                    movie_subtitles::import(&kit.game, ws, index, &movie.rel_path, &subtitles)
+                })
+                .transpose()
+        },
+        |_| label.clone(),
+    )?;
     finish(
         ws,
         since,
@@ -294,6 +279,7 @@ pub fn import_video(kit: &Toolkit, p: ImportVideoParams) -> ToolResult<Output> {
             "movie": movie.rel_path,
             "info": serde_json::to_value(&info)?,
             "warnings": imported.warnings,
+            "subtitles": written,
         }),
     )
 }

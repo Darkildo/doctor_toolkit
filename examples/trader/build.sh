@@ -17,7 +17,9 @@
 #       Pistol and bullets ($300) / Tommy gun ($1,500) / First aid ($200) /
 #       Nothing today
 #     The three purchases set the dialogue variables 0x23, 0x27 and 0x24: the
-#     woman then sends the three messages her ChangeNPCSettings names;
+#     woman then sends the three messages her ChangeNPCSettings names, when the
+#     conversation is over. So a purchase is followed by her goodbye and the
+#     end: one purchase per conversation, talk to her again for the next;
 #   * for each purchase a "bill": a copy of the Cash item worth nothing, given
 #     to the player by a GiveItemRelay. Its pick-up message carries the player
 #     in its data, which is what a MoneyAdaptor needs to take the money and a

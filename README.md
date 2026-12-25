@@ -43,9 +43,12 @@ original files are never lost.
   trees, cut-scenes with a timeline.
 - **New content without scripts of your own:** wizards make a mission with
   objectives, a reward and a retry, a character (passer-by, trader, enemy or
-  crew member) and a conversation with answers; new models come in with their
-  destroyed state, levels of detail, collision and materials.
-- **Media:** VP6 movie player and encoder, sound banks and streamed sounds,
+  crew member), a conversation with answers, a car from your own model, a
+  venue, a piece of new land with roads, a cut-scene, and items of the pause
+  menu, the HUD and whole screens; new models come in with their destroyed
+  state, levels of detail, collision and materials.
+- **Media:** VP6 movie player and encoder with subtitles from SRT, sound
+  banks, music, radio and speech, import of WAV, FLAC, Ogg, MP3 and AIFF,
   textures to and from DDS and PNG, interface text in every language.
 - **Safe changes:** a workspace with undo, redo and compare; mods as packages
   that players install and remove, with dependencies, editions and a load
@@ -55,7 +58,8 @@ original files are never lost.
   at a point, see it in an editor tab (with DXVK under Wine), and talk to the
   running game through a live link: player, camera, objects, teleport,
   messages, Lua, time of day, money, story variables, loading and unloading
-  streams; breakpoints on messages, pause and step, the logic graph
+  streams; changed textures, models, level objects, scripts and texts shown
+  in the running game without loading the level again; breakpoints on messages, pause and step, the logic graph
   lighting up as messages go. Mods and the workspace can be played without
   writing anything into the game folder: the live module hands the game the
   changed files (`doctor_live.asi` comes with the release).
@@ -99,7 +103,7 @@ documentation of this tool only.
 
 ## Quick start
 
-1. Download `doctor_toolkit-1.5.0-windows-x86_64.zip` from the
+1. Download `doctor_toolkit-1.6.0-windows-x86_64.zip` from the
    [latest release](https://github.com/Darkildo/doctor_toolkit/releases).
    Releases are built for Windows x86_64 only; on Linux and macOS
    [build from source](#building-from-source) (Linux:
@@ -314,7 +318,7 @@ which puts `dist/doctor_toolkit-<version>-linux-x86_64.tar.gz`, then unpack
 it anywhere and run the programs from that folder:
 
 ```sh
-tar xzf doctor_toolkit-1.5.0-linux-x86_64.tar.gz && cd doctor_toolkit-1.5.0-linux-x86_64
+tar xzf doctor_toolkit-1.6.0-linux-x86_64.tar.gz && cd doctor_toolkit-1.6.0-linux-x86_64
 ./doctor-toolkit-gui "/path/to/The Godfather II"     # the editor
 ./open-mod-manager "/path/to/The Godfather II"       # Open Mod Manager, for players
 ./doctor-toolkit --help                              # the command line

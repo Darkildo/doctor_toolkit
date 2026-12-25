@@ -6,6 +6,7 @@
 //! * [`vp6`] — VP6 frame headers, the decoder and an encoder;
 //! * [`frames`] — decoded frames in any order (players, exports);
 //! * [`input`] — Y4M, WAV, AIFF, AVI and FLV readers;
+//! * [`source`] — pictures of a video cut, fitted and brought to a frame rate;
 //! * [`build_movie`] — a complete movie from new video and audio.
 //!
 //! The game plays movies with its `RWMovie` player: an EA-container demuxer
@@ -18,6 +19,7 @@ pub mod eaxa;
 pub mod frames;
 pub mod import;
 pub mod input;
+pub mod source;
 // The VP6 code mirrors the reference decoder's table indexing.
 #[allow(clippy::needless_range_loop)]
 pub mod vp6;
@@ -27,6 +29,7 @@ use serde::Serialize;
 use container::{AudioHeader, Chunk, VideoHeader};
 pub use frames::MovieFrames;
 use input::Pcm;
+use source::FrameSource;
 use vp6::{EncoderConfig, Picture};
 
 use crate::{Error, Result};
@@ -255,6 +258,8 @@ pub fn retime(data: &[u8], rate: (u32, u32)) -> Result<Vec<u8>> {
 pub enum VideoInput<'a> {
     /// Raw 4:2:0 frames (YUV4MPEG2), encoded with the built-in VP6 encoder.
     Y4m(&'a mut dyn std::io::Read),
+    /// Pictures of any source, encoded the same way.
+    Pictures(&'a mut dyn FrameSource),
     /// The VP6 frames of another movie in the game's format, copied as they are.
     Movie(&'a [u8]),
     /// VP6 frames remuxed from AVI or FLV ([`input::read_avi_vp6`], [`input::read_flv_vp6`]).
@@ -274,9 +279,12 @@ pub enum AudioInput {
 /// Settings of [`build_movie`].
 #[derive(Default)]
 pub struct BuildOptions<'p> {
-    /// Frame rate; default: the source's, else 29.97 (982026/32767).
+    /// Frame rate; default: the source's, else 29.97 (982026/32767). Frames
+    /// stay, so another rate changes the speed.
     pub rate: Option<(u32, u32)>,
     pub encoder: EncoderConfig,
+    /// What [`import::build_from_files`] takes of the files.
+    pub cut: import::Cut,
     /// Called with the number of frames done so far.
     pub progress: Option<&'p mut dyn FnMut(usize)>,
 }
@@ -293,27 +301,8 @@ pub fn build_movie(
 ) -> Result<Vec<u8>> {
     let mut frames: Vec<(bool, Vec<u8>)> = Vec::new();
     let (width, height, source_rate) = match video {
-        VideoInput::Y4m(reader) => {
-            let mut r = input::Y4mReader::new(reader)?;
-            let (w, h) = (r.width, r.height);
-            if w > 4080 || h > 4080 {
-                return Err(Error::InvalidArgument(format!(
-                    "picture {w}x{h} is too large"
-                )));
-            }
-            let (cw, ch) = (w.div_ceil(16) * 16, h.div_ceil(16) * 16);
-            let mut enc = vp6::Encoder::new(cw, ch, opts.encoder);
-            while let Some(pic) = r.next_frame()? {
-                // Pad to whole macroblocks below and right, then store bottom-up.
-                let coded = pic.padded(cw, ch).flipped();
-                let f = enc.encode(&coded);
-                frames.push((f.key, f.data));
-                if let Some(p) = opts.progress.as_mut() {
-                    p(frames.len());
-                }
-            }
-            (w as u16, h as u16, r.rate)
-        }
+        VideoInput::Y4m(reader) => encode(&mut input::Y4mReader::new(reader)?, opts, &mut frames)?,
+        VideoInput::Pictures(source) => encode(source, opts, &mut frames)?,
         VideoInput::Movie(data) => {
             let movie = Movie::parse(data)?;
             let h = movie
@@ -360,6 +349,34 @@ pub fn build_movie(
         }
     };
     Ok(mux(width, height, rate, &frames, pcm.as_ref()))
+}
+
+type Encoded = (u16, u16, Option<(u32, u32)>);
+
+/// Encodes every picture of `source`; its size and frame rate.
+fn encode(
+    source: &mut dyn FrameSource,
+    opts: &mut BuildOptions<'_>,
+    frames: &mut Vec<(bool, Vec<u8>)>,
+) -> Result<Encoded> {
+    let (w, h) = source.size();
+    if w > source::MAX_SIDE || h > source::MAX_SIDE {
+        return Err(Error::InvalidArgument(format!(
+            "picture {w}x{h} is too large"
+        )));
+    }
+    let (cw, ch) = (w.div_ceil(16) * 16, h.div_ceil(16) * 16);
+    let mut encoder = vp6::Encoder::new(cw, ch, opts.encoder);
+    while let Some(picture) = source.next()? {
+        // Pad to whole macroblocks below and right, then store bottom-up.
+        let coded = picture.padded(cw, ch).flipped();
+        let f = encoder.encode(&coded);
+        frames.push((f.key, f.data));
+        if let Some(p) = opts.progress.as_mut() {
+            p(frames.len());
+        }
+    }
+    Ok((w as u16, h as u16, source.rate()))
 }
 
 /// Writes frames and audio into the container.
@@ -501,45 +518,12 @@ pub fn to_movie_audio(pcm: &Pcm) -> Pcm {
 
 /// Windowed-sinc resampling of one channel.
 pub fn resample(input: &[i16], from: u32, to: u32) -> Vec<i16> {
+    use crate::resource::audio_dsp;
     if from == to || input.is_empty() || from == 0 {
         return input.to_vec();
     }
-    const TAPS: i64 = 16;
-    let ratio = to as f64 / from as f64;
-    let cutoff = ratio.min(1.0) * 0.95;
-    let out_len = (input.len() as f64 * ratio).round() as usize;
-    let mut out = Vec::with_capacity(out_len);
-    let half = (TAPS as f64 / cutoff).ceil() as i64;
-    for i in 0..out_len {
-        let t = i as f64 / ratio;
-        let center = t.floor() as i64;
-        let mut acc = 0.0f64;
-        let mut wsum = 0.0f64;
-        for k in center - half + 1..=center + half {
-            let x = t - k as f64;
-            let w_window = {
-                let r = x / half as f64;
-                if r.abs() >= 1.0 {
-                    0.0
-                } else {
-                    0.5 + 0.5 * (std::f64::consts::PI * r).cos()
-                }
-            };
-            let arg = std::f64::consts::PI * x * cutoff;
-            let sinc = if arg.abs() < 1e-9 {
-                1.0
-            } else {
-                arg.sin() / arg
-            };
-            let w = sinc * w_window;
-            let s = input[k.clamp(0, input.len() as i64 - 1) as usize] as f64;
-            acc += s * w;
-            wsum += w;
-        }
-        let v = if wsum.abs() > 1e-9 { acc / wsum } else { 0.0 };
-        out.push(v.round().clamp(-32768.0, 32767.0) as i16);
-    }
-    out
+    let planes = audio_dsp::planes_of(input, 1);
+    audio_dsp::interleave(&vec![audio_dsp::resample(&planes[0], from, to)]).0
 }
 
 /// A movie file of the game.

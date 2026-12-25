@@ -18,12 +18,11 @@ use crate::game::{GameInstance, StreamFile};
 use crate::hash::string_id;
 use crate::resource::auc::{AudioConfig, TYPE_AUC};
 use crate::resource::audio::{Sample, TYPE_SBK};
-use crate::resource::audio_encode::encode_like;
 use crate::resource::chv::{ChatterSet, TYPE_CHV};
 use crate::resource::get::SpeechEvent;
 use crate::resource::mix::{LEVEL_TIMES, LEVEL_VOLUME, Mix, MixChannel, TYPE_MIX, stored_name};
 use crate::resource::sbk::{SoundBank, emx_name, name_hash};
-use crate::resource::video::import::read_audio_file;
+use crate::sound_import::{Note, SoundOptions, Source, new_bank_sound};
 use crate::voice;
 use crate::workspace::{ResourceEdit, ResourceKey, StorageChoice, Workspace};
 use crate::{Error, Result};
@@ -89,7 +88,8 @@ fn save_bank(
     if !new.is_empty() {
         return invalid(format!("the edit breaks the bank:\n  {}", new.join("\n  ")));
     }
-    ws.set_resource(game, at.stream, at.resource, bank.to_bytes(), label)?;
+    let data = bank.clone().joined().to_bytes();
+    ws.set_resource(game, at.stream, at.resource, data, label)?;
     Ok(())
 }
 
@@ -169,6 +169,8 @@ pub fn edit_bank(
                 return invalid("falloff must be positive");
             }
             e.falloff = v;
+            // 10 / falloff in all 855 emitters of the common bank.
+            e.track.distance_factor = 10.0 / v;
             changed.push("falloff".into());
         }
         if let Some(v) = edit.priority {
@@ -225,8 +227,8 @@ pub fn edit_bank(
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SoundAdd {
-    /// Sound files (absolute paths): WAV, or any format ffmpeg reads. Each
-    /// becomes one variation.
+    /// Sound files (absolute paths): WAV, FLAC, Ogg, MP3, AIFF, or any
+    /// format ffmpeg reads. Each becomes one variation.
     pub files: Vec<PathBuf>,
     /// Add them as new variations of this emitter (`.emx` name, hexadecimal
     /// hash or `#number`).
@@ -240,12 +242,10 @@ pub struct SoundAdd {
     /// With `new`: copy the parameters of this emitter [default: the first].
     #[serde(default)]
     pub like: Option<String>,
-    /// Sample rate of the new sounds [default: that of the emitter's first sound].
-    #[serde(default)]
-    pub rate: Option<u32>,
-    /// Channels of the new sounds [default: that of the emitter's first sound].
-    #[serde(default)]
-    pub channels: Option<u8>,
+    /// Part, loop, loudness and format of the sounds [default: the format
+    /// and the loop of the emitter's first sound].
+    #[serde(flatten)]
+    pub sound: SoundOptions,
 }
 
 /// One encoded file of [`add_sounds`].
@@ -255,6 +255,8 @@ pub struct EncodedSound {
     pub sample_rate: u32,
     pub channels: u8,
     pub seconds: f64,
+    /// What to know about the sound.
+    pub notes: Vec<Note>,
 }
 
 /// What [`add_sounds`] did.
@@ -298,6 +300,24 @@ pub fn add_sounds(
     if add.files.is_empty() {
         return invalid("give at least one sound file");
     }
+    let sources: Vec<(String, Source)> = add
+        .files
+        .iter()
+        .map(|path| Ok((path.display().to_string(), Source::read(path, &add.sound)?)))
+        .collect::<Result<_>>()?;
+    let sources: Vec<(String, &Source)> = sources.iter().map(|(n, s)| (n.clone(), s)).collect();
+    add_sources(game, ws, key, add, &sources)
+}
+
+/// [`add_sounds`] with recordings that are read already, each with the name
+/// to report it by.
+pub fn add_sources(
+    game: &GameInstance,
+    ws: &mut Workspace,
+    key: &ResourceKey,
+    add: &SoundAdd,
+    sources: &[(String, &Source)],
+) -> Result<AddedSounds> {
     if add.emitter.is_some() == add.new.is_some() {
         return invalid("give either the emitter to add variations to or the name of a new one");
     }
@@ -311,7 +331,7 @@ pub fn add_sounds(
         (None, None) => 0,
     };
     // The format of the emitter's first sound.
-    let mut header = bank
+    let header = bank
         .instrument_of(template)
         .and_then(|ins| bank.instruments[ins].tones.first())
         .and_then(|tone| bank.samples.get(tone.sample as usize))
@@ -320,26 +340,16 @@ pub fn add_sounds(
         .ok_or_else(|| {
             Error::InvalidArgument("the emitter has no sound to take the format from".into())
         })?;
-    if let Some(rate) = add.rate {
-        header.sample_rate = rate;
-    }
-    if let Some(channels) = add.channels {
-        header.channels = channels;
-    }
     let mut encoded = Vec::new();
     let mut sounds = Vec::new();
-    for path in &add.files {
-        let pcm = read_audio_file(path)
-            .map_err(|e| Error::InvalidArgument(format!("reading {}: {e}", path.display())))?;
-        if pcm.frames() == 0 {
-            return invalid(format!("{} holds no audio", path.display()));
-        }
-        let (fitted, data) = encode_like(&pcm, &header)?;
+    for (file, source) in sources {
+        let (data, prepared) = new_bank_sound(&header, source, &add.sound)?;
         sounds.push(EncodedSound {
-            file: path.display().to_string(),
-            sample_rate: header.sample_rate,
-            channels: header.channels,
-            seconds: fitted.frames() as f64 / f64::from(header.sample_rate),
+            file: file.clone(),
+            sample_rate: prepared.report.sample_rate,
+            channels: prepared.report.channels,
+            seconds: prepared.report.seconds,
+            notes: prepared.notes,
         });
         encoded.push(data);
     }
@@ -359,7 +369,7 @@ pub fn add_sounds(
         new_emitter = Some((name.clone(), format!("{hash:08x}")));
         format!(
             "Add sound {name} ({hash:08x}, emitter #{n}, {} variation(s)) to {}",
-            add.files.len(),
+            sources.len(),
             at.key.stream
         )
     } else {
@@ -368,7 +378,7 @@ pub fn add_sounds(
         }
         format!(
             "Add {} variation(s) to sound {} of {}",
-            add.files.len(),
+            sources.len(),
             bank.emitter_label(template),
             at.key.stream
         )
@@ -651,4 +661,55 @@ pub fn edit_mix(game: &GameInstance, ws: &mut Workspace, edit: &MixEdit) -> Resu
     let label = format!("Mix {}: {}", edit.name, edit.category);
     ws.change_resources(game, &label, &edits, &[])?;
     Ok(streams)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::resource::audio_encode::{SampleSpec, build_sns};
+    use crate::testing as mini;
+    use crate::validate::{Params, validate};
+
+    /// The banks of toolkits up to 1.4.2: the check names them, any edit of
+    /// the bank puts them right.
+    #[test]
+    fn a_sound_in_several_blocks_is_named_and_put_right() {
+        let dir = tempfile::tempdir().unwrap();
+        mini::write_game(dir.path()).unwrap();
+        mini::write_sound_stream(dir.path()).unwrap();
+        let game = GameInstance::open(dir.path()).unwrap();
+        let (index, _) = game.build_index(|_| {});
+        let mut ws = Workspace::for_game(&game, None).unwrap();
+        let key: ResourceKey = format!("{}:sbk:00000055", mini::SOUND).parse().unwrap();
+        let mut at = load_bank(&game, &ws, &key).unwrap();
+        let pcm = mini::tone(1.0, 24_000);
+        let spec = SampleSpec {
+            channels: 1,
+            sample_rate: 24_000,
+            kind: 0,
+            loop_start: None,
+        };
+        let whole = crate::resource::audio_encode::build_inline(&pcm, &spec).unwrap();
+        let mut split = Sample::parse_inline(&whole, 0).unwrap().header.to_bytes();
+        split.extend_from_slice(&build_sns(&pcm, &spec).unwrap());
+        at.bank.samples[0].bytes = split;
+        ws.set_resource(&game, at.stream, at.resource, at.bank.to_bytes(), "old")
+            .unwrap();
+        let cut = |ws: &Workspace| {
+            let report = validate(&game, &index, ws, &Params::default()).unwrap();
+            let named = |f: &&crate::validate::Finding| f.what.contains("only the first 0.1 s");
+            report.warnings.iter().filter(named).count()
+        };
+        assert_eq!(cut(&ws), 1);
+        let edit = SbkEdit {
+            emitter: "#0".into(),
+            falloff: Some(40.0),
+            ..SbkEdit::default()
+        };
+        edit_bank(&game, &mut ws, &key, &edit).unwrap();
+        assert_eq!(cut(&ws), 0);
+        let now = load_bank(&game, &ws, &key).unwrap().bank;
+        assert_eq!(now.samples[0].bytes, whole);
+        assert_eq!(now.emitters[0].track.distance_factor, 0.25);
+    }
 }

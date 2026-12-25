@@ -439,7 +439,7 @@ pub enum LiveCommand {
     },
     /// Put the edited textures of the workspace into the running game
     /// without a restart (same size, format and levels; a write: needs
-    /// --yes). Needs --game
+    /// --yes; `live show` sends every kind of change). Needs --game
     Texture {
         /// Only this texture: its name hash (0x…, the last id of its
         /// tg4h/tg4d) [default: every edited texture]
@@ -456,6 +456,12 @@ pub enum LiveCommand {
         #[command(flatten)]
         link: LinkArgs,
     },
+    /// Put the changes of the workspace into the running game without a
+    /// restart of the level: textures of any size, materials, models,
+    /// objects of SimGroups, Lua scripts, texts. Says for every change whether the game has it
+    /// now or needs the level loaded again, and why. The game files are not
+    /// changed (a write: needs --yes). Needs --game
+    Show(crate::live_show_cmd::ShowArgs),
 }
 
 impl LiveCommand {
@@ -615,6 +621,7 @@ pub fn confirm(yes: bool, what: &str) -> Result<()> {
 pub fn run(command: LiveCommand) -> Result<()> {
     use crate::live_state_cmd as st;
     match command {
+        LiveCommand::Show(a) => crate::live_show_cmd::run(a)?,
         LiveCommand::Stream(c) => st::stream(c)?,
         LiveCommand::Time {
             at,

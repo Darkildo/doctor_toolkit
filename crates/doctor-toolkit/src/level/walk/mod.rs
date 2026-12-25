@@ -19,7 +19,6 @@ pub mod build;
 pub mod physics;
 mod zones;
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde::Serialize;
@@ -28,7 +27,7 @@ use crate::game::{GameInstance, ResourceIndex};
 use crate::workspace::Workspace;
 use crate::{Error, Result};
 
-use super::{Catalog, Level, LevelSource, Location, Lookup, Overrides, Scope};
+use super::{Catalog, Level, LevelSource, Location, Lookup, Overrides, Scope, Side};
 use build::{Area, Cache, Layer, Stats};
 use physics::{BodySize, Outcome, Owner, V3, World};
 
@@ -130,46 +129,12 @@ pub struct Scene {
     pub stats: Stats,
 }
 
-/// Edited SimGroups of `groups` and edited or added models, meshes and
-/// collisions of the workspace, keyed as a level looks them up.
+/// What a level with the SimGroups and point tables `groups` shows of the
+/// workspace ([`Overrides::of`]).
 pub fn overrides(game: &GameInstance, ws: Option<&Workspace>, groups: &[Location]) -> Overrides {
-    use crate::workspace::ResourceKey;
-    let mut out = Overrides::default();
-    let Some(ws) = ws else { return out };
-    let types = [
-        super::TYPE_METAMODEL,
-        crate::resource::mesh::TYPE_MESH,
-        crate::resource::mesh::TYPE_MESH_VOLATILE,
-        crate::resource::hkx::TYPE_HKX,
-    ];
-    for change in ws.changes() {
-        let t = change.key.type_id;
-        if !types.contains(&t) {
-            continue;
-        }
-        let Some(stream) = game.find_stream(&change.key.stream) else {
-            continue;
-        };
-        if let Ok(Some(data)) = ws.data(&change.key) {
-            out.by_id
-                .insert((t, change.key.ids[3]), (stream, Arc::new(data)));
-        }
-    }
-    let mut streams: HashMap<usize, Option<Arc<crate::game::StreamFile>>> = HashMap::new();
-    for &g in groups {
-        let file = streams
-            .entry(g.stream)
-            .or_insert_with(|| game.open_stream(g.stream).ok().map(Arc::new));
-        let Some(file) = file else { continue };
-        let Some(resource) = file.layout().resources.get(g.resource) else {
-            continue;
-        };
-        let key = ResourceKey::new(&game.streams()[g.stream].stream_name(), &resource.header);
-        if let Ok(Some(data)) = ws.data(&key) {
-            out.groups.insert(g, Arc::new(data));
-        }
-    }
-    out
+    Overrides::of(game, ws, Side::Edited, groups, None, |s| {
+        game.open_stream(s).ok().map(Arc::new)
+    })
 }
 
 impl Scene {

@@ -233,60 +233,7 @@ impl ModelOptions {
     }
 
     fn placement_ui(&mut self, ui: &mut egui::Ui, sizes: Option<&Sizes>) -> bool {
-        let mut changed = false;
-        let p = &mut self.placement;
-        ui.horizontal_wrapped(|ui| {
-            ui.label(tr("model_options.up"));
-            for (axis, text) in [(UpAxis::Y, "Y"), (UpAxis::Z, "Z")] {
-                changed |= ui.radio_value(&mut p.up, axis, text).changed();
-            }
-            ui.label(tr("model_options.scale"));
-            // Planning is not free: when the number stands, not as it moves.
-            let done = |r: egui::Response| r.drag_stopped() || r.lost_focus();
-            changed |= done(
-                ui.add(
-                    egui::DragValue::new(&mut p.scale)
-                        .speed(0.01)
-                        .range(0.0001..=10_000.0),
-                ),
-            );
-            if let Some(scale) = sizes.and_then(|s| s.suggested_scale)
-                && ui
-                    .button(trf("model_options.use_scale", &[("scale", &scale)]))
-                    .clicked()
-            {
-                p.scale *= scale;
-                changed = true;
-            }
-            ui.label(tr("model_options.turn"));
-            changed |= done(
-                ui.add(
-                    egui::DragValue::new(&mut p.turn)
-                        .suffix("°")
-                        .range(-360.0..=360.0),
-                ),
-            );
-            ui.label(tr("model_options.pivot"));
-            let text = |pivot: Pivot| match pivot {
-                Pivot::File => tr("model_options.pivot_file"),
-                Pivot::Base => tr("model_options.pivot_base"),
-                Pivot::Center => tr("model_options.pivot_center"),
-                Pivot::Model => tr("model_options.pivot_model"),
-            };
-            egui::ComboBox::from_id_salt("model options pivot")
-                .selected_text(text(p.pivot))
-                .show_ui(ui, |ui| {
-                    for pivot in Pivot::ALL {
-                        changed |= ui
-                            .selectable_value(&mut p.pivot, pivot, text(pivot))
-                            .changed();
-                    }
-                });
-        });
-        if let Some(sizes) = sizes {
-            sizes_ui(ui, sizes);
-        }
-        changed
+        placement_ui(ui, &mut self.placement, sizes)
     }
 
     fn materials_ui(&mut self, ui: &mut egui::Ui) -> bool {
@@ -561,6 +508,63 @@ fn draw(
     let origin = at(0.0, 0.0);
     painter.hline(rect.x_range(), origin.y, egui::Stroke::new(0.5, old_color));
     painter.circle_filled(origin, 2.5, Color32::from_rgb(230, 160, 60));
+}
+
+/// Axes, scale, turn and origin of a model file; whether they changed.
+pub(crate) fn placement_ui(ui: &mut egui::Ui, p: &mut Placement, sizes: Option<&Sizes>) -> bool {
+    let mut changed = false;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr("model_options.up"));
+        for (axis, text) in [(UpAxis::Y, "Y"), (UpAxis::Z, "Z")] {
+            changed |= ui.radio_value(&mut p.up, axis, text).changed();
+        }
+        ui.label(tr("model_options.scale"));
+        // Planning is not free: when the number stands, not as it moves.
+        let done = |r: egui::Response| r.drag_stopped() || r.lost_focus();
+        changed |= done(
+            ui.add(
+                egui::DragValue::new(&mut p.scale)
+                    .speed(0.01)
+                    .range(0.0001..=10_000.0),
+            ),
+        );
+        if let Some(scale) = sizes.and_then(|s| s.suggested_scale)
+            && ui
+                .button(trf("model_options.use_scale", &[("scale", &scale)]))
+                .clicked()
+        {
+            p.scale *= scale;
+            changed = true;
+        }
+        ui.label(tr("model_options.turn"));
+        changed |= done(
+            ui.add(
+                egui::DragValue::new(&mut p.turn)
+                    .suffix("°")
+                    .range(-360.0..=360.0),
+            ),
+        );
+        ui.label(tr("model_options.pivot"));
+        let text = |pivot: Pivot| match pivot {
+            Pivot::File => tr("model_options.pivot_file"),
+            Pivot::Base => tr("model_options.pivot_base"),
+            Pivot::Center => tr("model_options.pivot_center"),
+            Pivot::Model => tr("model_options.pivot_model"),
+        };
+        egui::ComboBox::from_id_salt("model options pivot")
+            .selected_text(text(p.pivot))
+            .show_ui(ui, |ui| {
+                for pivot in Pivot::ALL {
+                    changed |= ui
+                        .selectable_value(&mut p.pivot, pivot, text(pivot))
+                        .changed();
+                }
+            });
+    });
+    if let Some(sizes) = sizes {
+        sizes_ui(ui, sizes);
+    }
+    changed
 }
 
 /// What went where, for the lines of a plan.

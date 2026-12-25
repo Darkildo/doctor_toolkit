@@ -16,11 +16,14 @@
 mod load;
 pub mod material_panel;
 mod software;
+#[cfg(test)]
+mod tests;
 
 use std::time::{Duration, Instant};
 
 use doctor_toolkit::export::gltf::AssetSource;
 use doctor_toolkit::game::StreamFile;
+use doctor_toolkit::level::{Overrides, ShownAssets};
 use doctor_toolkit::resource::mesh::{Model, TYPE_MESH};
 use doctor_toolkit::resource::treemodel::{TYPE_TREE, TreeModel};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
@@ -32,7 +35,7 @@ use crate::render::{
 };
 use load::PartInfo;
 
-pub use load::{LoadOptions, LoadedModel, load_limited, load_model, load_tree, load_with};
+pub use load::{LoadOptions, LoadedModel, load_limited, load_model, load_tree, load_with, look};
 
 pub enum ModelPreview {
     Gpu(Box<GpuModelView>),
@@ -40,60 +43,6 @@ pub enum ModelPreview {
 }
 
 impl ModelPreview {
-    /// Loads mesh resource `index`, or returns `None` if it is not a mesh.
-    pub fn load(
-        stream: &StreamFile,
-        index: usize,
-        assets: &mut dyn AssetSource,
-        gpu: Option<&Gpu>,
-    ) -> Option<Self> {
-        if stream.layout().resources[index].header.type_id != TYPE_MESH {
-            return None;
-        }
-        Some(match gpu {
-            Some(gpu) => Self::Gpu(Box::new(GpuModelView::load(stream, index, assets, gpu))),
-            None => Self::Software(software::ModelPreview::load(stream, index, assets)?),
-        })
-    }
-
-    /// Loads tree model resource `index` (`treemodel`); drawn on the GPU only.
-    pub fn load_tree(
-        stream: &StreamFile,
-        index: usize,
-        assets: &mut dyn AssetSource,
-        gpu: &Gpu,
-    ) -> Option<Self> {
-        if stream.layout().resources[index].header.type_id != TYPE_TREE {
-            return None;
-        }
-        let started = Instant::now();
-        let loaded = stream
-            .resource_data(index)
-            .and_then(|data| TreeModel::parse(&data))
-            .map(|tree| {
-                let name = tree
-                    .source_path()
-                    .rsplit(['\\', '/'])
-                    .nth(1)
-                    .unwrap_or("tree");
-                let name = name.to_owned();
-                load::load_tree(
-                    &tree,
-                    &name,
-                    load::mesh_key(stream, index),
-                    assets,
-                    &mut gpu.lock(),
-                    None,
-                )
-            })
-            .map_err(|e| e.to_string());
-        Some(Self::Gpu(Box::new(GpuModelView::new(
-            loaded,
-            started.elapsed(),
-            gpu,
-        ))))
-    }
-
     /// A preview of a model that is not in a stream; `key` must be unique to it.
     pub fn from_model(
         model: &Model,
@@ -143,15 +92,47 @@ struct RenderKey {
     collision: bool,
 }
 
+/// Which version of an edited model is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Compare {
+    /// As the workspace has it.
+    #[default]
+    Edited,
+    /// As the game has it.
+    Game,
+    /// The game's on the left, the workspace's on the right.
+    Both,
+}
+
+/// What a view keeps when its model is loaded again after an edit.
+struct ViewState {
+    camera: OrbitCamera,
+    options: SceneOptions,
+    /// By name: an edit can add or take away parts.
+    hidden: Vec<String>,
+    selected: Option<String>,
+    show_skeleton: bool,
+    show_collision: bool,
+    weight_bone: Option<usize>,
+    compare: Compare,
+}
+
 pub struct GpuModelView {
     gpu: Gpu,
+    /// The model in the (right) picture.
     model: Result<LoadedModel, String>,
+    /// The other version of an edited model: the game's, or the edited one
+    /// while the game's is in the picture.
+    other: Option<Result<LoadedModel, String>>,
+    compare: Compare,
+    /// The picture of the game's version beside the edited one.
+    other_viewport: Viewport,
     load_time: Duration,
     camera: OrbitCamera,
     scene: Scene,
     viewport: Viewport,
     /// Keeps the mesh on the GPU whatever other views load.
-    _claim: MeshClaim,
+    claim: MeshClaim,
     hidden: Vec<bool>,
     show_skeleton: bool,
     /// Collision of the model (through a metamodel of its stream), and whether it is shown.
@@ -173,22 +154,6 @@ pub struct GpuModelView {
 }
 
 impl GpuModelView {
-    pub fn load(
-        stream: &StreamFile,
-        index: usize,
-        assets: &mut dyn AssetSource,
-        gpu: &Gpu,
-    ) -> Self {
-        let started = Instant::now();
-        let model = load_model(stream, index, assets, &mut gpu.lock()).map_err(|e| e.to_string());
-        let mut view = Self::new(model, started.elapsed(), gpu);
-        view.collision = crate::collision_view::for_mesh(stream, index);
-        if let Ok(preset) = std::env::var("DOCTOR_TOOLKIT_GUI_MODEL") {
-            view.show_collision = preset.split(',').any(|o| o.trim() == "collision");
-        }
-        view
-    }
-
     fn new(model: Result<LoadedModel, String>, load_time: Duration, gpu: &Gpu) -> Self {
         let (camera, parts, key) = match &model {
             Ok(model) => (
@@ -203,11 +168,14 @@ impl GpuModelView {
         let mut view = Self {
             gpu: gpu.clone(),
             model,
+            other: None,
+            compare: Compare::Edited,
+            other_viewport: Viewport::new(),
             load_time,
             camera,
             scene: Scene::single(key),
             viewport: Viewport::new(),
-            _claim: claim,
+            claim,
             hidden: vec![false; parts],
             show_skeleton: false,
             collision: None,
@@ -226,6 +194,91 @@ impl GpuModelView {
             view.apply_preset(&preset);
         }
         view
+    }
+
+    /// The game's version of the model, to compare with.
+    fn set_before(&mut self, game: Result<LoadedModel, String>) {
+        let keys = [&self.model, &game].map(|m| m.as_ref().ok().map(|m| m.key));
+        self.claim.set(keys.into_iter().flatten());
+        self.other = Some(game);
+    }
+
+    /// Shows another version; the camera stays.
+    pub fn set_compare(&mut self, compare: Compare) {
+        if self.compare == compare || self.other.is_none() {
+            return;
+        }
+        let game = |c| c == Compare::Game;
+        if game(self.compare) != game(compare) && self.other.is_some() {
+            let (hidden, selected) = self.names();
+            let other = self.other.as_mut().expect("checked");
+            std::mem::swap(&mut self.model, other);
+            let key = self.model.as_ref().map_or(0, |m| m.key);
+            let options = self.scene.options;
+            self.scene = Scene::single(key);
+            self.scene.options = options;
+            self.take_names(&hidden, selected.as_deref());
+            self.last_pick = None;
+        }
+        self.compare = compare;
+        self.last_render = None;
+    }
+
+    /// Whether the model is edited, and which version is shown.
+    #[cfg(test)]
+    pub fn comparison(&self) -> Option<Compare> {
+        self.other.is_some().then_some(self.compare)
+    }
+
+    /// Names of the hidden parts and of the selected one.
+    fn names(&self) -> (Vec<String>, Option<String>) {
+        let Ok(model) = &self.model else {
+            return Default::default();
+        };
+        let hidden = model.parts.iter().zip(&self.hidden);
+        (
+            hidden
+                .filter(|(_, h)| **h)
+                .map(|(p, _)| p.name.clone())
+                .collect(),
+            self.selected_part
+                .and_then(|p| Some(model.parts.get(p as usize)?.name.clone())),
+        )
+    }
+
+    fn take_names(&mut self, hidden: &[String], selected: Option<&str>) {
+        let parts = self.model.as_ref().map_or(&[][..], |m| &m.parts);
+        self.hidden = parts.iter().map(|p| hidden.contains(&p.name)).collect();
+        self.selected_part = selected
+            .and_then(|name| parts.iter().position(|p| p.name == name))
+            .map(|p| p as u32);
+        self.hovered_part = None;
+        self.list_hover = None;
+    }
+
+    fn state(&self) -> ViewState {
+        let (hidden, selected) = self.names();
+        ViewState {
+            camera: self.camera,
+            options: self.scene.options,
+            hidden,
+            selected,
+            show_skeleton: self.show_skeleton,
+            show_collision: self.show_collision,
+            weight_bone: self.weight_bone,
+            compare: self.compare,
+        }
+    }
+
+    fn restore(&mut self, state: ViewState) {
+        self.set_compare(state.compare);
+        self.camera = state.camera;
+        self.scene.options = state.options;
+        self.show_skeleton = state.show_skeleton;
+        self.show_collision = state.show_collision;
+        self.weight_bone = state.weight_bone;
+        self.take_names(&state.hidden, state.selected.as_deref());
+        self.last_render = None;
     }
 
     fn apply_preset(&mut self, preset: &str) {
@@ -344,9 +397,28 @@ impl GpuModelView {
         if reframe {
             self.frame(None);
         }
+        self.compare_ui(ui);
         if theme::icon_button(ui, Icon::Frame, tr("model.frame_hint")) {
             self.frame(self.selected_part);
         }
+    }
+
+    /// "Before / after" of an edited model.
+    fn compare_ui(&mut self, ui: &mut egui::Ui) {
+        if self.other.is_none() {
+            return;
+        }
+        let mut compare = self.compare;
+        ui.separator();
+        for (value, label) in [
+            (Compare::Game, "view.as_game"),
+            (Compare::Both, "model.compare_both"),
+            (Compare::Edited, "view.my_edits"),
+        ] {
+            ui.selectable_value(&mut compare, value, tr(label))
+                .on_hover_text(tr("model.compare_hint"));
+        }
+        self.set_compare(compare);
     }
 
     /// The selected part, for the Details panel.
@@ -541,8 +613,12 @@ impl GpuModelView {
             Ok(model) => (model.key, model.mesh.clone()),
             Err(_) => return,
         };
-        let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        let (full, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
         self.camera.handle_input(ui, &response);
+        // Side by side: the game's version on the left, one camera for both.
+        let both = self.compare == Compare::Both;
+        let (left, right) = full.split_left_right_at_fraction(0.5);
+        let rect = if both { right } else { full };
         if response.hovered() && ui.input(|i| i.key_pressed(egui::Key::F)) {
             self.frame(None);
         }
@@ -584,6 +660,14 @@ impl GpuModelView {
                 self.last_render = None;
             }
             if self.last_render.as_ref() != Some(&key) {
+                if let (true, Some(Ok(other))) = (both, &self.other) {
+                    if !renderer.has_mesh(other.key) {
+                        renderer.upload_mesh(other.key, other.mesh.clone());
+                    }
+                    let mut scene = Scene::single(other.key);
+                    scene.options = self.scene.options;
+                    renderer.render(&mut self.other_viewport, pixels, &scene, &view);
+                }
                 self.scene.overlay_lines = match (&self.collision, self.show_collision) {
                     (Some(Ok(wire)), true) => wire.lines(None),
                     _ => Vec::new(),
@@ -594,7 +678,7 @@ impl GpuModelView {
             }
             // Pick the part under a resting pointer.
             match response.hover_pos() {
-                Some(pos) if !response.dragged() => {
+                Some(pos) if !response.dragged() && rect.contains(pos) => {
                     if self.last_pick != Some(pos) {
                         self.last_pick = Some(pos);
                         let local = (pos - rect.min) * ppp;
@@ -625,6 +709,9 @@ impl GpuModelView {
                 Color32::WHITE,
             );
         }
+        if both {
+            self.other_ui(ui, left, rect);
+        }
         self.hovered_bone = None;
         if self.show_skeleton {
             self.skeleton_overlay(ui, rect, &view, response.hover_pos());
@@ -636,6 +723,50 @@ impl GpuModelView {
             self.frame(self.hovered_part);
         }
         self.viewport_label(ui, rect);
+    }
+
+    /// The game's version beside the edited one, both named.
+    fn other_ui(&self, ui: &egui::Ui, left: Rect, right: Rect) {
+        let painter = ui.painter();
+        let failed = match &self.other {
+            Some(Err(error)) => Some(trf("model.cannot_load", &[("error", error)])),
+            _ => None,
+        };
+        match (failed, self.other_viewport.texture_id()) {
+            (Some(error), _) => {
+                painter.text(
+                    left.center(),
+                    egui::Align2::CENTER_CENTER,
+                    error,
+                    egui::FontId::proportional(13.0),
+                    Color32::LIGHT_RED,
+                );
+            }
+            (None, Some(id)) => {
+                let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                painter.image(id, left, uv, Color32::WHITE);
+            }
+            (None, None) => {}
+        }
+        painter.vline(
+            left.right(),
+            left.y_range(),
+            Stroke::new(2.0, Color32::from_gray(20)),
+        );
+        for (rect, label) in [(left, "view.as_game"), (right, "view.my_edits")] {
+            let font = egui::FontId::proportional(13.0);
+            let galley = painter.layout_no_wrap(tr(label).to_owned(), font, Color32::WHITE);
+            let at = egui::pos2(
+                rect.center().x - galley.size().x / 2.0,
+                rect.bottom() - galley.size().y - 8.0,
+            );
+            painter.rect_filled(
+                Rect::from_min_size(at, galley.size()).expand(4.0),
+                3.0,
+                Color32::from_black_alpha(170),
+            );
+            painter.galley(at, galley, Color32::WHITE);
+        }
     }
 
     /// Bones as lines between joints, the joint under the pointer named.
@@ -943,18 +1074,178 @@ pub const VIEW: crate::views::ViewEntry = crate::views::ViewEntry {
 fn load_view(
     source: &mut crate::views::ViewSource<'_>,
 ) -> Option<Box<dyn crate::views::ResourceViewer>> {
-    if source.type_id == TYPE_TREE {
-        return ModelPreview::load_tree(source.stream, source.index, source.assets, source.gpu?)
-            .map(|v| Box::new(v) as Box<dyn crate::views::ResourceViewer>);
-    }
-    if source.type_id != TYPE_MESH {
+    load(source).map(|v| Box::new(v) as Box<dyn crate::views::ResourceViewer>)
+}
+
+fn load(source: &mut crate::views::ViewSource<'_>) -> Option<ModelPreview> {
+    if source.type_id != TYPE_MESH && (source.type_id != TYPE_TREE || source.gpu.is_none()) {
         return None;
     }
-    if let Some(view) = load_edited(source) {
-        return Some(Box::new(view));
+    let started = Instant::now();
+    let Some(gpu) = source.gpu else {
+        let mut assets = ShownAssets::new(
+            &source.sides.edited,
+            &mut *source.assets,
+            Some(source.stream_index),
+        );
+        let model = read_mesh(
+            source.stream,
+            source.index,
+            source.stream_index,
+            &source.sides.edited,
+        );
+        return Some(match model {
+            Ok(model) => {
+                ModelPreview::Software(software::ModelPreview::from_model(&model, &mut assets))
+            }
+            // Without the renderer the game's data is shown, with its error.
+            Err(_) => ModelPreview::Software(software::ModelPreview::load(
+                source.stream,
+                source.index,
+                source.assets,
+            )?),
+        });
+    };
+    let sides = source.sides;
+    let side = read_side(source, &sides.edited);
+    let key = side.key;
+    let model = side.load(source, &sides.edited, gpu);
+    let mut view = GpuModelView::new(model, started.elapsed(), gpu);
+    view.collision = crate::collision_view::for_mesh_shown(
+        source.stream,
+        source.index,
+        &sides.edited,
+        source.stream_index,
+    );
+    // The model as the game has it, when anything on it is edited.
+    let id = source.stream.layout().resources[source.index].header.ids[3];
+    let added = sides
+        .game
+        .is_removed(source.type_id, id, source.stream_index);
+    if !added && !sides.edited.same(&sides.game) {
+        let side = read_side(source, &sides.game);
+        if side.key != key {
+            view.set_before(side.load(source, &sides.game, gpu));
+        }
     }
-    ModelPreview::load(source.stream, source.index, source.assets, source.gpu)
-        .map(|v| Box::new(v) as Box<dyn crate::views::ResourceViewer>)
+    if let Ok(preset) = std::env::var("DOCTOR_TOOLKIT_GUI_MODEL") {
+        for item in preset.split(',').map(str::trim) {
+            match item {
+                "collision" => view.show_collision = true,
+                "game" => view.set_compare(Compare::Game),
+                "both" => view.set_compare(Compare::Both),
+                _ => {}
+            }
+        }
+    }
+    Some(ModelPreview::Gpu(Box::new(view)))
+}
+
+/// A resource of a stream as `shown` has it.
+fn shown_data(
+    stream: &StreamFile,
+    index: usize,
+    stream_index: usize,
+    shown: &Overrides,
+) -> doctor_toolkit::Result<Vec<u8>> {
+    let header = &stream.layout().resources[index].header;
+    match shown.get(header.type_id, header.ids[3], stream_index) {
+        Some(edit) => edit.data().map(|d| d.to_vec()).ok_or_else(|| {
+            doctor_toolkit::Error::InvalidArgument(
+                "the edited data is not in the workspace any more".into(),
+            )
+        }),
+        None => stream.resource_data(index),
+    }
+}
+
+fn read_mesh(
+    stream: &StreamFile,
+    index: usize,
+    stream_index: usize,
+    shown: &Overrides,
+) -> doctor_toolkit::Result<Model> {
+    let mesh = shown_data(stream, index, stream_index, shown)?;
+    let volatile = match doctor_toolkit::resource::mesh::volatile_for(stream.layout(), index) {
+        Some(v) => shown_data(stream, v, stream_index, shown)?,
+        None => Vec::new(),
+    };
+    Model::parse(&mesh, &volatile)
+}
+
+enum Parsed {
+    Mesh(Model),
+    Tree(TreeModel),
+}
+
+/// The mesh or tree as one side of the workspace has it.
+struct ReadSide {
+    /// The renderer keeps meshes by key, and materials are part of the
+    /// uploaded mesh: every version of any of them has its own.
+    key: MeshKey,
+    parsed: Result<Parsed, String>,
+}
+
+fn read_side(source: &mut crate::views::ViewSource<'_>, shown: &Overrides) -> ReadSide {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let (stream, index, at) = (source.stream, source.index, source.stream_index);
+    let game_key = load::mesh_key(stream, index);
+    let volatile = doctor_toolkit::resource::mesh::volatile_for(stream.layout(), index);
+    let mut versions = Vec::new();
+    for i in [Some(index), volatile].into_iter().flatten() {
+        let header = &stream.layout().resources[i].header;
+        let edit = shown.get(header.type_id, header.ids[3], at);
+        versions.push(edit.map_or(0, |e| e.version()));
+    }
+    let parsed = if source.type_id == TYPE_TREE {
+        shown_data(stream, index, at, shown)
+            .and_then(|data| TreeModel::parse(&data))
+            .map(Parsed::Tree)
+    } else {
+        read_mesh(stream, index, at, shown).map(Parsed::Mesh)
+    };
+    let materials: Vec<u32> = match &parsed {
+        Ok(Parsed::Mesh(model)) => model.records.iter().map(|r| r.material_hash).collect(),
+        Ok(Parsed::Tree(tree)) => tree.materials().collect(),
+        Err(_) => Vec::new(),
+    };
+    let mut assets = ShownAssets::new(shown, &mut *source.assets, Some(at));
+    versions.push(load::look(materials, &mut assets));
+    let mut hasher = DefaultHasher::new();
+    (game_key, &versions).hash(&mut hasher);
+    ReadSide {
+        key: match versions.iter().all(|v| *v == 0) {
+            true => game_key,
+            false => hasher.finish(),
+        },
+        parsed: parsed.map_err(|e| e.to_string()),
+    }
+}
+
+impl ReadSide {
+    /// Uploads it with its materials and textures.
+    fn load(
+        self,
+        source: &mut crate::views::ViewSource<'_>,
+        shown: &Overrides,
+        gpu: &Gpu,
+    ) -> Result<LoadedModel, String> {
+        let mut assets = ShownAssets::new(shown, &mut *source.assets, Some(source.stream_index));
+        let renderer = &mut gpu.lock();
+        match &self.parsed {
+            Ok(Parsed::Mesh(model)) => {
+                load::load_parsed(model, self.key, &mut assets, renderer).map_err(|e| e.to_string())
+            }
+            Ok(Parsed::Tree(tree)) => {
+                let path = tree.source_path();
+                let name = path.rsplit(['\\', '/']).nth(1).unwrap_or("tree").to_owned();
+                let model = load::load_tree(tree, &name, self.key, &mut assets, renderer, None);
+                Ok(model)
+            }
+            Err(error) => Err(error.clone()),
+        }
+    }
 }
 
 impl crate::views::ResourceViewer for ModelPreview {
@@ -968,6 +1259,19 @@ impl crate::views::ResourceViewer for ModelPreview {
             _ => ModelPreview::show(self, ui),
         }
         None
+    }
+
+    fn state(&self) -> Option<Box<dyn std::any::Any>> {
+        match self {
+            Self::Gpu(view) => Some(Box::new(view.state())),
+            Self::Software(_) => None,
+        }
+    }
+
+    fn restore(&mut self, state: Box<dyn std::any::Any>) {
+        if let (Self::Gpu(view), Ok(state)) = (self, state.downcast::<ViewState>()) {
+            view.restore(*state);
+        }
     }
 
     fn tab_body(&self) -> crate::views::TabBody {
@@ -1013,77 +1317,4 @@ impl crate::views::ResourceViewer for ModelPreview {
     fn keys(&self) -> &'static [(&'static str, &'static str)] {
         KEYS
     }
-}
-
-/// The mesh as the workspace has it, with the workspace's materials and
-/// textures: an imported model shows before it is written into the game.
-/// `None` when the workspace changes nothing a model is drawn with (the
-/// game's data is shown then).
-fn load_edited(source: &mut crate::views::ViewSource<'_>) -> Option<ModelPreview> {
-    use std::hash::{Hash, Hasher};
-
-    let workspace = source.workspace?;
-    let index = source.index;
-    let volatile = doctor_toolkit::resource::mesh::volatile_for(source.stream.layout(), index);
-    let edited =
-        source.edited(index).is_some() || volatile.is_some_and(|v| source.edited(v).is_some());
-    let started = Instant::now();
-    let data = source.data(index);
-    let volatile_data = match volatile {
-        Some(v) => source.data(v),
-        None => Ok(Vec::new()),
-    };
-    let mut assets = doctor_toolkit::workspace::EditedAssets::new(workspace, &mut *source.assets);
-    if !edited && assets.is_empty() {
-        return None;
-    }
-    let model = data
-        .and_then(|mesh| Ok((mesh, volatile_data?)))
-        .and_then(|(mesh, volatile)| {
-            // The renderer keeps meshes by key: this version has its own.
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            load::mesh_key(source.stream, index).hash(&mut hasher);
-            mesh.hash(&mut hasher);
-            volatile.hash(&mut hasher);
-            Model::parse(&mesh, &volatile)
-                .map(|model| (model, hasher.finish()))
-                .map_err(|e| e.to_string())
-        });
-    Some(match (model, source.gpu) {
-        (Ok((model, mut key)), Some(gpu)) => {
-            // Materials are part of the uploaded mesh: a changed material
-            // or texture of the workspace makes another one.
-            let mut hasher = std::collections::hash_map::DefaultHasher::new();
-            key.hash(&mut hasher);
-            for record in &model.records {
-                if let Some(material) = assets.material(record.material_hash) {
-                    material.name.hash(&mut hasher);
-                    for (_, texture, param) in material.textures() {
-                        param.name.hash(&mut hasher);
-                        texture.hash(&mut hasher);
-                        assets.texture_version(texture).hash(&mut hasher);
-                    }
-                }
-            }
-            key = hasher.finish();
-            let loaded = load::load_parsed(&model, key, &mut assets, &mut gpu.lock())
-                .map_err(|e| e.to_string());
-            let mut view = GpuModelView::new(loaded, started.elapsed(), gpu);
-            view.collision = crate::collision_view::for_mesh(source.stream, index);
-            if let Ok(preset) = std::env::var("DOCTOR_TOOLKIT_GUI_MODEL") {
-                view.show_collision = preset.split(',').any(|o| o.trim() == "collision");
-            }
-            ModelPreview::Gpu(Box::new(view))
-        }
-        (Ok((model, _)), None) => {
-            ModelPreview::Software(software::ModelPreview::from_model(&model, &mut assets))
-        }
-        (Err(error), Some(gpu)) => ModelPreview::Gpu(Box::new(GpuModelView::new(
-            Err(error),
-            started.elapsed(),
-            gpu,
-        ))),
-        // Without the renderer the game's data is shown, with its error.
-        (Err(_), None) => return None,
-    })
 }

@@ -8,8 +8,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use doctor_toolkit::logic_graph::run::{RunSpec, What};
+use doctor_toolkit::resource::lua;
 use doctor_toolkit::save::{self, SaveFile, view};
 use doctor_toolkit::script::ScriptGraph;
+use doctor_toolkit::script::source;
 use doctor_toolkit::script::trial::{self, TrialSource};
 
 use super::{Output, clamp};
@@ -181,6 +183,23 @@ fn refuse_network(kit: &Toolkit, path: &str) -> ToolResult<()> {
     Ok(())
 }
 
+/// What the script uses and the game does not have, with the lines.
+fn unknown_names(kit: &Toolkit, source: &TrialSource) -> ToolResult<Vec<String>> {
+    let chunk = match source {
+        TrialSource::Lua { source, name } => {
+            lua::compile(source, name.as_bytes(), lua::GAME_NUMBER_SIZE).ok()
+        }
+        TrialSource::Chunk(data) => lua::Chunk::parse(data).ok(),
+        TrialSource::Graph(_) => None,
+    };
+    let Some(chunk) = chunk else {
+        return Ok(Vec::new());
+    };
+    let ws = kit.workspace_unless(false)?;
+    let found = source::unknown_names(&kit.game, ws.as_ref(), None, &chunk, None)?;
+    Ok(found.iter().map(ToString::to_string).collect())
+}
+
 pub fn script_run(kit: &Toolkit, p: ScriptRunParams) -> ToolResult<Output> {
     if let Some(file) = &p.file {
         refuse_network(kit, file)?;
@@ -197,6 +216,7 @@ pub fn script_run(kit: &Toolkit, p: ScriptRunParams) -> ToolResult<Output> {
         (None, None, Some(file)) => TrialSource::read(&super::create::input_file(&file)?)?,
         _ => return fail("give one of `graph`, `lua` or `file`"),
     };
+    let unknown = unknown_names(kit, &source)?;
     let report = trial::run(&source, &p.steps, None)?;
     let offset = p.offset.unwrap_or(0);
     let limit = clamp(p.limit, 200, 2000);
@@ -219,6 +239,8 @@ pub fn script_run(kit: &Toolkit, p: ScriptRunParams) -> ToolResult<Output> {
         "compiler_notes": report.notes,
         "time": report.time,
         "error": report.error,
+        "error_line": report.line,
+        "unknown_names": unknown,
         "log_total": report.log.len(),
         "offset": offset,
         "log": page,

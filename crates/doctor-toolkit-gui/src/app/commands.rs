@@ -115,10 +115,17 @@ pub enum Command {
     WizardTexts,
     WizardPlace,
     WizardVoice,
+    WizardSound,
     WizardDialogue,
     WizardZone,
     WizardMission,
     WizardCharacter,
+    WizardCar,
+    WizardScript,
+    WizardVenue,
+    WizardDistrict,
+    WizardCutscene,
+    WizardScreens,
     WizardPackage,
     // Help
     UserGuide,
@@ -684,6 +691,13 @@ pub const COMMANDS: &[Spec] = &[
         Global,
     ),
     spec(
+        C::WizardSound,
+        "cmd.wizard_sound",
+        Menu::Wizards,
+        &[],
+        Global,
+    ),
+    spec(
         C::WizardDialogue,
         "cmd.wizard_dialogue",
         Menu::Wizards,
@@ -701,6 +715,42 @@ pub const COMMANDS: &[Spec] = &[
     spec(
         C::WizardCharacter,
         "cmd.wizard_character",
+        Menu::Wizards,
+        &[],
+        Global,
+    ),
+    spec(C::WizardCar, "cmd.wizard_car", Menu::Wizards, &[], Global),
+    spec(
+        C::WizardScript,
+        "cmd.wizard_script",
+        Menu::Wizards,
+        &[],
+        Global,
+    ),
+    spec(
+        C::WizardVenue,
+        "cmd.wizard_venue",
+        Menu::Wizards,
+        &[],
+        Global,
+    ),
+    spec(
+        C::WizardDistrict,
+        "cmd.wizard_district",
+        Menu::Wizards,
+        &[],
+        Global,
+    ),
+    spec(
+        C::WizardCutscene,
+        "cmd.wizard_cutscene",
+        Menu::Wizards,
+        &[],
+        Global,
+    ),
+    spec(
+        C::WizardScreens,
+        "cmd.wizard_screens",
         Menu::Wizards,
         &[],
         Global,
@@ -859,10 +909,17 @@ impl BrowserApp {
             | C::WizardTexts
             | C::WizardPlace
             | C::WizardVoice
+            | C::WizardSound
             | C::WizardDialogue
             | C::WizardZone
             | C::WizardMission
             | C::WizardCharacter
+            | C::WizardCar
+            | C::WizardScript
+            | C::WizardVenue
+            | C::WizardDistrict
+            | C::WizardCutscene
+            | C::WizardScreens
             | C::NewStream
             | C::NewSimGroup
             | C::ZoneCell
@@ -1141,10 +1198,17 @@ impl BrowserApp {
             | C::WizardTexts
             | C::WizardPlace
             | C::WizardVoice
+            | C::WizardSound
             | C::WizardDialogue
             | C::WizardZone
             | C::WizardMission
             | C::WizardCharacter
+            | C::WizardCar
+            | C::WizardScript
+            | C::WizardVenue
+            | C::WizardDistrict
+            | C::WizardCutscene
+            | C::WizardScreens
             | C::WizardPackage => {
                 if let Some(kind) = super::wizard::Kind::ALL
                     .into_iter()
@@ -1396,10 +1460,17 @@ mod tests {
             C::WizardTexts,
             C::WizardPlace,
             C::WizardVoice,
+            C::WizardSound,
             C::WizardDialogue,
             C::WizardZone,
             C::WizardMission,
             C::WizardCharacter,
+            C::WizardCar,
+            C::WizardScript,
+            C::WizardVenue,
+            C::WizardDistrict,
+            C::WizardCutscene,
+            C::WizardScreens,
             C::WizardPackage,
             C::UserGuide,
             C::KnowledgeBase,

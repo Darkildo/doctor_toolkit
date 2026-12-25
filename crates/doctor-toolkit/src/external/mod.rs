@@ -394,17 +394,17 @@ pub fn export(
             Ok((text + "\n").into_bytes())
         }
         Format::Lua => {
-            let chunk = Chunk::parse(&data(target.resource)?)?;
-            let rt = lua::round_trip(&chunk);
+            let data = data(target.resource)?;
+            let script = crate::script::source::text(ws, &target.key, &data)?;
             // An edit of a source that is not the script would lose code.
-            if let Some(why) = rt.problem() {
+            if let Some(why) = script.problem() {
                 return Err(Error::InvalidArgument(format!(
                     "the script {} cannot be restored to source exactly ({why}); \
                      write its source anew and import that file",
-                    lua::file_name(&chunk.source())
+                    lua::file_name(&Chunk::parse(&data)?.source())
                 )));
             }
-            Ok(rt.decompiled.source.into_bytes())
+            Ok(script.text.into_bytes())
         }
         Format::Glb => {
             let (m, v) = model_mesh(game, target)?;
@@ -523,23 +523,16 @@ pub fn import(
         Format::Lua => {
             let data = ws.current_data(game, target.stream, target.resource)?;
             let chunk = Chunk::parse(&data)?;
-            let name = chunk.main.source.clone().unwrap_or_default();
-            let compiled = lua::compile(bytes, &name, chunk.number_size)?;
             let file = lua::file_name(&chunk.source()).to_owned();
-            notes.push(format!(
-                "{} function(s), {} instruction(s)",
-                compiled.main.function_count(),
-                compiled.main.instruction_count()
-            ));
             let label = format!("Edit script {file}");
             let before = ws.head();
-            ws.set_resource(
-                game,
-                target.stream,
-                target.resource,
-                compiled.to_bytes(),
-                &label,
-            )?;
+            let place = crate::import::file::FileTarget::Game {
+                stream: target.stream,
+                resource: target.resource,
+                key: target.key.clone(),
+            };
+            let saved = crate::script::source::save(game, ws, &place, bytes, &label)?;
+            notes.extend(saved.notes());
             (label, last_seq(ws, before))
         }
         Format::Glb => {

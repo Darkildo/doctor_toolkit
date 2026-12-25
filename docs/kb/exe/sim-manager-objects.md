@@ -4,9 +4,9 @@ status: known
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 34, 49]
-sources: ["docs/analysis/live-link.md §4", "docs/analysis/live-link.md §11.5", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/edition.rs", "crates/doctor-toolkit-live-asi/src/game.rs"]
+sources: ["docs/analysis/live-link.md §4", "docs/analysis/live-link.md §11.5", "crates/doctor-toolkit-live/src/addr.rs", "crates/doctor-toolkit-live/src/edition.rs", "crates/doctor-toolkit-live-asi/src/game.rs", "docs/analysis/live-link.md §18.2"]
 tags: [exe, simgroup, objects]
-updated: 2026-11-16
+updated: 2026-12-25
 ---
 # SimManager: объекты, группы, приведение класса
 
@@ -20,6 +20,10 @@ updated: 2026-11-16
 | `0x004467C0` | SimManager: регистрация объекта (группа `+0x1C`, GUID `+0x20`, таблица `+0x48`); ставит флаг `0x20000000` в `+0x14` | live-link.md §4; crates/doctor-toolkit-live/src/addr.rs; crates/doctor-toolkit-live/src/edition.rs |
 | `0x00445FF0` | SimManager: объект по GUID | live-link.md §4; crates/doctor-toolkit-live/src/edition.rs |
 | `0x00446E30` | создание объекта из записи SimGroup | live-link.md §11.5 |
+| `+0x90`, `+0x98`, `+0xA0`, `+0xA8` SimManager | списки групп: создаются, убираются, живые, выключенные | live-link.md §18.2 |
+| `0x004470C0` | убрать объекты групп списка `+0x98` (аргумент — SimManager, в стеке) | live-link.md §18.2 |
+| `0x00446F80` | создать объект записи (запись в `ESI`; SimManager, номер потока и флаг в стеке) | live-link.md §18.2 |
+| `0x0120E93C` | данные: хэш сообщения, которое объекты группы получают после создания | live-link.md §18.2 |
 | `0x00446E9D` | место, где группа объекта берётся из загружаемого потока `*(StreamManager+0x84)+0x1C` | live-link.md §11.5; crates/doctor-toolkit-live/src/addr.rs |
 | `0x0046D450` | `Entity::As` — виртуальный `+0x10` `bool As(хэш, void** out)` | live-link.md §4; crates/doctor-toolkit-live/src/edition.rs |
 | `0x007DCCD0` | `As` класса `PlayerTeleportRelay` | live-link.md §4; crates/doctor-toolkit-live/src/addr.rs |

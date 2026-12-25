@@ -630,3 +630,140 @@ pub const WINDOWED_LIMITER: u32 = 0x0120_575A;
 /// Width and height of the back buffer (`u16`, read by `0x00607999`).
 pub const BACK_BUFFER_WIDTH: u32 = 0x0120_58B8;
 pub const BACK_BUFFER_HEIGHT: u32 = 0x0120_58BC;
+
+// --- "Show in the game" (protocol 10) ------------------------------------------
+
+/// `IDirect3DDevice9*`.
+pub const D3D_DEVICE: u32 = 0x0120_5750;
+/// The general allocator of the engine: vtable `+0` allocate `(size, {2,
+/// alignment, 0})`, `+4` free `(pointer, size)`, both `thiscall`.
+pub const GAME_ALLOCATOR: u32 = 0x0120_5868;
+/// A command buffer: write cursor `+0x14`, read cursor `+0x18`. The render
+/// thread takes a pointer from it, calls the function that pointer points
+/// to as `cdecl (buffer, pointer + 4)` (`0x00485C44`), and the function
+/// takes its arguments at the read cursor.
+pub const COMMANDS_WRITE: u32 = 0x14;
+pub const COMMANDS_READ: u32 = 0x18;
+/// The Direct3D texture of an entry of [`TEXTURE_TABLE`].
+pub const TEXTURE_D3D: u32 = 0x14;
+/// Table of Direct3D formats by the index of an entry's `+8`.
+pub const TEXTURE_FORMATS: u32 = 0x00F1_5860;
+/// `Unbind(handle, 1)` (`cdecl`): the samplers and targets that hold the
+/// texture let go of it (`0x006065F0`, before the game frees one).
+pub const TEXTURE_UNBIND: u32 = 0x0060_64B0;
+
+/// Materials by name hash: 8192 buckets by `hash & 0x1FFF`; a node: `+0`
+/// references, `+8` the material, `+0xC` the hash, `+0x10` the next.
+pub const MATERIAL_TABLE: u32 = 0x0120_54AC;
+pub const MATERIAL_NODE_OBJECT: u32 = 0x08;
+pub const MATERIAL_NODE_HASH: u32 = 0x0C;
+pub const MATERIAL_NODE_NEXT: u32 = 0x10;
+/// Builds a material from the resource in `EDI`, the object in `EAX`: a
+/// header of 0x60 bytes, its parameters (0x20 bytes each: name hash `+0`,
+/// kind `+0xC`, value or its address `+0x10`; kind 6 a texture handle) and
+/// their values in one block of [`GAME_ALLOCATOR`].
+pub const MATERIAL_BUILD: u32 = 0x0049_D4B0;
+/// Lets go of the textures of a material's parameters (`cdecl`).
+pub const MATERIAL_DROP: u32 = 0x0049_D7A0;
+/// Header of a material: count of parameters, their address.
+pub const MATERIAL_SIZE: u32 = 0x60;
+pub const MATERIAL_PARAM_COUNT: u32 = 0x48;
+pub const MATERIAL_PARAMS: u32 = 0x4C;
+
+/// Lists of SimGroups in the SimManager, head and tail each: objects being
+/// made, being taken out, all made, switched off (`0x00447500`,
+/// `0x004470C0`).
+pub const SIM_GROUPS_MAKING: u32 = 0x90;
+pub const SIM_GROUPS_REMOVING: u32 = 0x98;
+pub const SIM_GROUPS_ALIVE: u32 = 0xA0;
+pub const SIM_GROUPS_OFF: u32 = 0xA8;
+/// Stream number whose objects are being made (`0x0044769B`).
+pub const SIM_STREAM_NOW: u32 = 0x44;
+/// While `iMsgPostSpawnInitialize` goes to new objects: 1 (byte), then the
+/// stream number (`0x00445B05`).
+pub const SIM_WAKING: u32 = 0x3C;
+/// Hash of `iMsgPostSpawnInitialize` (`0x00445B0E`).
+pub const POST_SPAWN_HASH: u32 = 0x0120_E93C;
+/// A group is the image of its `simgroup` resource (`0x00448140`): next
+/// `+0`, previous `+4`, hash, count of objects, count made, address of the
+/// table of object records, stream number.
+pub const GROUP_HASH: u32 = 0x10;
+pub const GROUP_COUNT: u32 = 0x18;
+pub const GROUP_MADE: u32 = 0x1C;
+pub const GROUP_TABLE: u32 = 0x28;
+pub const GROUP_STREAM: u32 = 0x2C;
+/// First object made from an object record (the next at `+0x10` of the
+/// object, `0x004467C0`).
+pub const RECORD_OBJECTS: u32 = 0x14;
+/// Takes the objects of every group in [`SIM_GROUPS_REMOVING`] out of the
+/// game and moves the groups to [`SIM_GROUPS_OFF`]: `stdcall (SimManager)`.
+pub const GROUPS_REMOVE: u32 = 0x0044_70C0;
+/// Makes the object of the record in `ESI`: `stdcall (SimManager, stream
+/// number, flag)`.
+pub const GROUP_MAKE_OBJECT: u32 = 0x0044_6F80;
+/// Object of a loaded `lua` resource (`+0x14` of its record): its bytes and
+/// their count, read at every run (`0x004CB0C0`).
+pub const SCRIPT_DATA: u32 = 0x08;
+pub const SCRIPT_SIZE: u32 = 0x0C;
+/// The object a handler made of a resource, in its record; its allocator.
+pub const RESOURCE_OBJECT: u32 = 0x14;
+pub const RESOURCE_ALLOCATOR: u32 = 0x10;
+/// Pointer to the manager of texts: the loaded string tables `+0x30`,
+/// their count `+0x34`; the last loaded one is asked first (`0x006039D0`).
+/// A table: `+4` its image, `+0xC` the bytes of the resource.
+pub const TEXT_MANAGER: u32 = 0x0122_34A4;
+pub const TEXT_TABLES: u32 = 0x30;
+pub const TEXT_TABLES_COUNT: u32 = 0x34;
+pub const TEXT_TABLE_IMAGE: u32 = 0x04;
+pub const TEXT_TABLE_DATA: u32 = 0x0C;
+/// The image of a string table (`lh2`, relocated by `0x00605C20`): count of
+/// texts, of languages, address of the sorted hashes, address of the texts'
+/// addresses in the language in use.
+pub const TEXT_COUNT: u32 = 0x10;
+pub const TEXT_LANGUAGES: u32 = 0x14;
+pub const TEXT_HASHES: u32 = 0x18;
+pub const TEXT_ADDRESSES: u32 = 0x1C;
+/// The image of a loaded `mesh` is the model itself (`+0x14` of the record
+/// of its resource). Makes its pointers addresses, creates its buffers and
+/// takes the materials of its draw records: the image in `ESI`, `+0xC` its
+/// size, `+0x9C` the bytes of its `meshvolatile`.
+pub const MESH_OPEN: u32 = 0x0045_A2B0;
+/// Lets the render thread release the buffers of the mesh in `ESI`.
+pub const MESH_DROP_BUFFERS: u32 = 0x0045_A7C0;
+/// What the render thread keeps by the handles of the game thread
+/// (live-link.md §12.2): a pointer to the object with the map at `+8`; in
+/// the map the buckets are at `+4`, their number at `+8`, a node is the
+/// handle, the object, the next node. Only the render thread changes it.
+pub const RENDER_OBJECTS: u32 = 0x0122_3398;
+/// Table of the object there that draws a copy of a mesh of its own (made by
+/// `0x0049CE30`, taken down by `0x0049CDF0`), and the place of the copy.
+pub const COPY_PART_VTABLE: u32 = 0x00E3_5238;
+pub const COPY_PART_MESH: u32 = 0xA0;
+/// In such a part: bit 0 — it is drawn.
+pub const COPY_PART_FLAGS: u32 = 0xB2;
+/// The object of the render thread a part belongs to, in the records of the
+/// copy; in the object: its parts, their number, bit 1 — its records stand
+/// in the draw lists.
+pub const RECORD_OBJECT: u32 = 0x5C;
+pub const RENDER_OBJECT_PARTS: u32 = 0x8C;
+pub const RENDER_OBJECT_PART_COUNT: u32 = 0x90;
+pub const RENDER_OBJECT_FLAGS: u32 = 0xAC;
+/// The draw lists: a pointer to the object with their address at `+4`.
+/// `stdcall(lists, mesh)` takes the records of a mesh out of them.
+pub const DRAW_LISTS: u32 = 0x0122_33A8;
+pub const DRAW_LISTS_REMOVE: u32 = 0x0042_D2C0;
+/// Puts a part (`ESI`) of an object (`EDI`) into them, `ret 4`: the bounds
+/// of the object, which `0x0049FEB0` writes (`EDX` the object, `ECX` where).
+pub const DRAW_LISTS_ADD: u32 = 0x0049_EF30;
+pub const RENDER_OBJECT_BOUNDS: u32 = 0x0049_FEB0;
+/// The handler of messages of an object that runs a script
+/// (`LuaAudioScript`): start message (`+0x18` of the listener), stop message
+/// (`+0x20`).
+pub const SCRIPT_HANDLER: u32 = 0x0048_0D40;
+/// Runs the script of the object in `ESI`, then its `startup`.
+pub const SCRIPT_START: u32 = 0x0048_0D90;
+/// The Lua state in such an object: `0` until its script was started.
+pub const SCRIPT_STATE: u32 = 0x80;
+/// The name of the script in such an object, as `RegisterScriptName` set it.
+pub const SCRIPT_NAME: u32 = 0x84;
+pub const SCRIPT_NAME_SIZE: usize = 0x40;

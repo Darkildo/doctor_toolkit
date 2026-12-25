@@ -280,6 +280,25 @@ fn commands_over_the_shared_operations() {
         tried.contains("print hello") && tried.contains("send Go"),
         "{tried}"
     );
+    // Names the game does not have, with the line.
+    assert!(ok(&["lua-check", script.to_str().unwrap()]).contains("every name is known"));
+    let typo = dir.path().join("typo.lua");
+    std::fs::write(&typo, "-- a comment\nSendMesage(\"Go\")\n").unwrap();
+    let found = refused(&["lua-check", typo.to_str().unwrap()]);
+    assert!(found.contains("a script that gets there stops"), "{found}");
+    // A new script as text, then another text for it.
+    let write = |file: &Path| {
+        let file = file.to_str().unwrap();
+        ok(&["lua-script", g, LEVEL, "typed", file, "--workspace-dir", w])
+    };
+    assert!(write(&script).contains("made typed.lua"));
+    let again = write(&typo);
+    assert!(
+        again.contains("edited typed.lua") && again.contains("line 2"),
+        "{again}"
+    );
+    assert!(write(&typo).contains("no change"));
+    refused(&["lua-script", g, LEVEL, "typed", "--workspace-dir", w]);
     let broken = dir.path().join("broken.lua");
     std::fs::write(&broken, "error(\"boom\")\n").unwrap();
     assert!(refused(&["script-run", broken.to_str().unwrap()]).contains("boom"));
@@ -459,4 +478,75 @@ fn characters_are_listed_made_and_checked() {
     assert!(ok && checked.contains("Sal"), "{checked}");
     let (ok, bad) = run_in(&["npc", "check", g, "NPC_NOBODY"]);
     assert!(!ok && bad.contains("NPC_NOBODY"), "{bad}");
+}
+
+/// `car`: what a car can be made after, making one from options and from a
+/// file, checking it.
+#[test]
+fn cars_are_listed_made_and_checked() {
+    use doctor_toolkit::testing::cars;
+    let dir = tempfile::tempdir().unwrap();
+    let game = dir.path().join("game");
+    std::fs::create_dir_all(&game).unwrap();
+    testing::write_game(&game).unwrap();
+    testing::write_languages(&game).unwrap();
+    testing::write_extra_streams(&game).unwrap();
+    testing::write_town(&game).unwrap();
+    cars::write_cars(&game).unwrap();
+    let file = dir.path().join("van.glb");
+    std::fs::write(&file, cars::car_glb()).unwrap();
+    let logs = dir.path().join("logs");
+    let ws = dir.path().join("ws");
+    let (g, w, f) = (
+        game.to_str().unwrap(),
+        ws.to_str().unwrap(),
+        file.to_str().unwrap(),
+    );
+    let run_in = |args: &[&str]| {
+        let mut all = args.to_vec();
+        all.extend(["--workspace-dir", w]);
+        run(&all, &logs)
+    };
+    let (ok, list) = run_in(&["car", "list", g]);
+    assert!(ok && list.contains(cars::CAR), "{list}");
+    let (ok, list) = run_in(&["car", "list", g, "--traffic", "gf2/town"]);
+    assert!(ok && list.contains(cars::DISTRICT), "{list}");
+
+    let options = [
+        "car",
+        "create",
+        g,
+        f,
+        "--id",
+        "van",
+        "--base",
+        cars::CAR,
+        "--mass",
+        "1200",
+        "--place",
+        "4,0,6,90",
+        "--stream",
+        testing::YARD,
+        "--traffic",
+        "gf2/town",
+    ];
+    let with = |more: &'static str| {
+        let mut all = options.to_vec();
+        all.push(more);
+        all
+    };
+    let (ok, plan) = run_in(&with("--dry-run"));
+    assert!(ok && plan.contains("wheel_rl"), "{plan}");
+    let (ok, spec) = run_in(&with("--print-spec"));
+    assert!(ok, "{spec}");
+    assert!(!ws.exists(), "neither makes anything");
+    let spec_file = dir.path().join("van.json");
+    std::fs::write(&spec_file, &spec).unwrap();
+    let (ok, made) = run_in(&["car", "create", g, f, "--spec", spec_file.to_str().unwrap()]);
+    assert!(ok && made.contains("stands in"), "{made}");
+    assert!(made.contains("drives in"), "{made}");
+    let (ok, checked) = run_in(&["car", "check", g, "van"]);
+    assert!(ok && checked.contains("4 wheels"), "{checked}");
+    let (ok, again) = run_in(&options);
+    assert!(!ok && again.contains("already a car"), "{again}");
 }

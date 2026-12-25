@@ -16,7 +16,7 @@ use doctor_toolkit::project::{self, CreateOptions};
 use doctor_toolkit::testing::{self, LEVEL, SIMGROUP, TEXT};
 use doctor_toolkit::workspace::Workspace;
 
-const TOOLS: [&str; 54] = [
+const TOOLS: [&str; 63] = [
     "game_info",
     "list_streams",
     "search",
@@ -70,8 +70,17 @@ const TOOLS: [&str; 54] = [
     "release_check",
     "saves",
     "mission_check",
+    "cutscene_check",
     "character_bases",
     "check_character",
+    "venue_patterns",
+    "check_venue",
+    "check_district",
+    "music",
+    "voice_table",
+    "car_bases",
+    "check_car",
+    "screens",
 ];
 
 struct Fixture {
@@ -164,6 +173,7 @@ async fn the_handshake_lists_read_only_tools_and_resources() {
             "unpack",
             "project_new",
             "animation_graph",
+            "voice_table",
         ]
         .contains(&t["name"].as_str().unwrap());
         assert_eq!(t["annotations"]["readOnlyHint"], !shows, "{t}");

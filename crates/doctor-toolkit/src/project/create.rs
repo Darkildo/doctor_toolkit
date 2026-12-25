@@ -37,7 +37,7 @@ use crate::resource::trinity::{SeqMaster, TYPE_TRINITY_SEQ_MASTER};
 use crate::resource::{logic, logic_import};
 use crate::scene::{self, ModelFormat};
 use crate::workspace::store::sha256_hex;
-use crate::workspace::{Change, EditedAssets, ResourceKey, Workspace};
+use crate::workspace::{Change, EditedAssets, ResourceKey, Source, Workspace};
 use crate::{Error, Result};
 
 use super::cache::{self, BuildCache, Built};
@@ -91,15 +91,18 @@ pub struct CreateReport {
 pub struct Additions {
     pub resources: Vec<ResourceKey>,
     pub streams: Vec<String>,
+    /// Resources of the game the workspace removes: `removed` of the
+    /// manifests of their streams.
+    pub removed: Vec<ResourceKey>,
 }
 
 impl Additions {
     pub fn is_empty(&self) -> bool {
-        self.resources.is_empty() && self.streams.is_empty()
+        self.resources.is_empty() && self.streams.is_empty() && self.removed.is_empty()
     }
 }
 
-/// Every resource a workspace adds and every stream it creates: with
+/// Every resource a workspace adds or removes and every stream it creates: with
 /// [`workspace_selection`], all of its changes of streams.
 pub fn workspace_additions(ws: &Workspace) -> Additions {
     Additions {
@@ -109,6 +112,7 @@ pub fn workspace_additions(ws: &Workspace) -> Additions {
             .map(|c| c.key.clone())
             .collect(),
         streams: ws.new_streams().map(|s| s.name.clone()).collect(),
+        removed: ws.removed(),
     }
 }
 
@@ -528,7 +532,9 @@ pub fn create_with(
         .as_bytes(),
     )?;
     cache.write(root)?;
-    Ok((Project::open(root)?, report))
+    let mut project = Project::open(root)?;
+    project.describe_removals(&additions.removed)?;
+    Ok((project, report))
 }
 
 /// Records in `cache` that the entries of `manifest` (of folder `folder`)
@@ -1484,6 +1490,15 @@ impl Writer<'_> {
                 Converted::new(Kind::Document, one("json", pretty(&value)?))
             }
             Kind::Script => {
+                // The author's own text, when the workspace keeps it for
+                // this bytecode.
+                if let Source::Of(text) = self.ws.source_for(&source.key(main), &data[0])? {
+                    let converted = Converted::new(Kind::Script, one("lua", text.into_bytes()));
+                    return Ok(match is_added {
+                        true => converted.with_base(data[0].clone()),
+                        false => converted,
+                    });
+                }
                 let chunk = Chunk::parse(&data[0])?;
                 let round = lua::round_trip(&chunk);
                 // Only a script whose source compiles back byte for byte
@@ -1743,11 +1758,13 @@ pub fn create_from(
             .collect();
         additions.resources.retain(|k| chosen.contains(&k.stream));
         additions.streams.clear();
+        additions.removed.retain(|k| chosen.contains(&k.stream));
     }
     if !type_ids.is_empty() {
         additions
             .resources
             .retain(|k| type_ids.contains(&k.type_id));
+        additions.removed.retain(|k| type_ids.contains(&k.type_id));
     }
     if selection.is_empty() && additions.is_empty() {
         return Err(Error::InvalidArgument(
@@ -1770,6 +1787,7 @@ pub fn create_from(
                 shared: !new.no_shared,
                 workspace: workspace_dir,
                 deltas: true,
+                script_texts: false,
             },
         },
         &additions,

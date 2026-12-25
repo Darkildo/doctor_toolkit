@@ -52,10 +52,16 @@ const NOT_EXACT: &str = "!! doctor_toolkit could not restore this script exactly
 /// Decompiles a chunk to Lua source. Nothing checks that the source is the same
 /// script: see [`round_trip`].
 pub fn decompile(chunk: &Chunk) -> Decompiled {
+    decompile_as(chunk, false)
+}
+
+/// Decompiles a chunk; `dead_values` is how to read a condition that decides
+/// nothing: as an `if` without a body, or as the start of `c and nil or value`.
+fn decompile_as(chunk: &Chunk, dead_values: bool) -> Decompiled {
     let float = chunk.number_size == 4;
     let mut errors = Vec::new();
     let mut printer = ast::Printer::new(float);
-    match build::FnDec::new(&chunk.main, float).and_then(|d| d.function()) {
+    match build::FnDec::new(&chunk.main, float, dead_values).and_then(|d| d.function()) {
         Ok(f) => printer.chunk(&f.body),
         Err(e) => errors.push(format!("main function: {e}")),
     }
@@ -172,7 +178,19 @@ impl RoundTrip {
 /// Decompiles `chunk`, compiles the source with the same chunk name and number
 /// size, and compares the result with the original.
 pub fn round_trip(chunk: &Chunk) -> RoundTrip {
-    let decompiled = decompile(chunk);
+    let first = round_trip_as(chunk, false);
+    if first.problem().is_none() {
+        return first;
+    }
+    let second = round_trip_as(chunk, true);
+    match second.problem() {
+        None => second,
+        Some(_) => first,
+    }
+}
+
+fn round_trip_as(chunk: &Chunk, dead_values: bool) -> RoundTrip {
+    let decompiled = decompile_as(chunk, dead_values);
     let name = chunk.main.source.clone().unwrap_or_default();
     let recompiled = compile(decompiled.source.as_bytes(), &name, chunk.number_size);
     let comparison = match &recompiled {
@@ -193,6 +211,45 @@ mod tests {
 
     fn trip(source: &str) -> RoundTrip {
         round_trip(&compile(source.as_bytes(), b"@mod.lua", 4).expect("compiles"))
+    }
+
+    #[test]
+    fn constants_on_the_left_of_a_comparison_stay_there() {
+        for source in [
+            "if 0 < x then f() end",
+            "if x > 0 then f() end",
+            "if 1 <= x.y then f(1) end",
+            "if x.y >= 1 then f(1) end",
+            "local a = 0 < x and x < 10",
+            "while \"a\" < f() do g(\"a\") end",
+            "x = f(1) / a <= 1 or y",
+            "x = f(-1) <= 1",
+            "x = f(nil, c) * b > 0.5 or b == nil",
+            "local x x = f() if x > 0 then y.x = 1 end",
+            "while x > 0 do x = y.z end",
+        ] {
+            assert_exact(source);
+        }
+    }
+
+    #[test]
+    fn a_double_not_is_kept() {
+        assert_exact("if not not x then f() end");
+        assert_exact("local a = not not x");
+        assert_exact("while not not x and y do f() end");
+    }
+
+    #[test]
+    fn a_condition_that_decides_nothing_is_kept() {
+        for source in [
+            "local a = b and nil or c",
+            "x = b and false or c",
+            "f(1, b == 2 and nil or c.d)",
+            "return b and nil or c()",
+            "if b then end\nf(c)",
+        ] {
+            assert_exact(source);
+        }
     }
 
     fn assert_exact(source: &str) {

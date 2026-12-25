@@ -6002,7 +6002,6 @@ summary = "Играет звук по сообщению в точке объе�
 update = "есть, только при привязке: после привязки к сущности подписывается на iMsgRunningTick и каждый тик переносит звук в её положение (0x0047D3C0)"
 fires = "Сообщений не шлёт."
 open = [
-  "Запуск голоса 0x005E4950 и как в него попадает GUID звука (+0x6C) не прочитаны.",
   "Что значит поле +0xC0 (пишется в голос +0x5C; у привязанного звука берётся методом +0x58 сущности) — не установлено.",
   "Читатель 0x0043AD90 пакета CSystemCommands (атрибут 1, матрица → +0x80) прочитан только как вызов.",
 ]
@@ -8216,3 +8215,755 @@ kind = "float"
 does = "В непогоду: как VehicleTrafficManager 2."
 addr = "0x0078D211"
 conf = "guess"
+
+[class.TrinityGameSequence]
+status = "partial"
+reader = "0x00848170"
+handler = "0x00847E80"
+summary = "Ролик на движке: ссылки объекта на trinity_seq_master — кадры по порядку. Играет по сообщению атрибута 0 или сразу после загрузки (атрибут 14), в конце шлёт сообщение атрибута 1, а если ролик пропустили и атрибут 6 задан — атрибута 6. Поток каждого кадра запрашивается по имени: <папочный поток>/<имя кадра> (0x00846B90)."
+update = "по покадровому сообщению обработчик ждёт, пока готовы звук и поток первого кадра, и запускает ролик (0x00847E80)"
+fires = "Начало ролика — атрибут 2, конец — атрибут 1, конец пропущенного — атрибут 6 (0x00846300; пустой — не шлётся ничего, и атрибут 1 тоже)."
+open = [
+  "Конструктор не прочитан.",
+  "Функция 0x00599A50, которую зовёт сообщение атрибута 5, только возвращает состояние: задумывалась ли остановка ролика, по этой сборке не видно.",
+  "Флаг пропуска менеджера роликов (бит 0x100 слова +0x4C) ставит только 0x00842940, а её в программе никто не зовёт: кнопки пропуска в PC-версии нет.",
+]
+
+[[class.TrinityGameSequence.on]]
+msg = "attr:TrinityGameSequence:0"
+does = "Запуск ролика (0x008473D0). Если поток первого кадра ещё не загружен, картинка сразу уходит в чёрное (0x00846790), а возвращает её только команда затемнения самого кадра: поэтому первые кадры игры начинаются парой «в чёрное за 0 с, из чёрного за 0,5–2 с»."
+sends = ["attr:TrinityGameSequence:2"]
+addr = "0x00847E80"
+conf = "exe"
+
+[[class.TrinityGameSequence.on]]
+msg = "attr:TrinityGameSequence:3"
+does = "Подготовка: загрузка звука атрибута 7 (0x00847A50), если он ещё не заказан, и запрос потока первого кадра (0x00846B90)."
+sends = []
+addr = "0x00847E80"
+conf = "exe"
+
+[[class.TrinityGameSequence.on]]
+msg = "attr:TrinityGameSequence:4"
+does = "Звук отпускается (0x00846250)."
+sends = []
+addr = "0x00847E80"
+conf = "exe"
+
+[[class.TrinityGameSequence.on]]
+msg = "attr:TrinityGameSequence:5"
+does = "Зовёт 0x00599A50, которая ничего не меняет."
+sends = []
+addr = "0x00847E80"
+conf = "exe"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 0
+name = "play"
+kind = "msg_in"
+field = "+0x64"
+does = "Сообщение, по которому ролик играет."
+addr = "0x00848170"
+conf = "exe"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 1
+name = "on_end"
+kind = "msg_out"
+field = "+0x74"
+does = "Сообщение в конце ролика."
+addr = "0x00848170"
+conf = "exe"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 2
+name = "on_start"
+kind = "msg_out"
+field = "+0x84"
+does = "Сообщение в начале ролика."
+addr = "0x00848170"
+conf = "exe"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 3
+name = "prepare"
+kind = "msg_in"
+field = "+0x54"
+does = "Сообщение, по которому заранее грузятся звук и поток первого кадра."
+addr = "0x00848170"
+conf = "exe"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 4
+name = "release_sound"
+kind = "msg_in"
+field = "+0x5C"
+does = "Сообщение, по которому звук отпускается."
+addr = "0x00848170"
+conf = "exe"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 5
+name = "stop_unused"
+kind = "msg_in"
+field = "+0x6C"
+does = "Сообщение читается, но его обработка ничего не меняет."
+addr = "0x00848170"
+conf = "exe"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 6
+name = "on_skipped"
+kind = "msg_out"
+field = "+0x7C"
+does = "Сообщение вместо атрибута 1, если ролик пропустили; пустое — не шлётся ничего (0x00846300)."
+addr = "0x00848170"
+conf = "exe"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 7
+name = "sound"
+kind = "guid"
+field = "+0x134"
+does = "Id звука ролика в банке речи (не ресурс); не 0 — бит 0x80 слова +0x118. Субтитры берутся у этого звука."
+addr = "0x00848170"
+conf = "exe"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 8
+name = "next_sequence"
+kind = "guid"
+field = "+0x8C"
+does = "GUID следующего ролика."
+addr = "0x00848170"
+conf = "exe"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 9
+name = "next_stream"
+kind = "guid"
+field = "+0x9C"
+does = "GUID потока следующего ролика."
+addr = "0x00848170"
+conf = "exe"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 10
+name = "sequence_name"
+kind = "string"
+field = "+0x11C"
+does = "Имя последовательности: ищется среди загруженных (0x00596F50); нет — кадры берутся из ссылок объекта."
+addr = "0x00848170"
+conf = "exe"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 11
+name = "in_world"
+kind = "bool"
+field = "+0x118"
+does = "Бит 1: ролик идёт в мире — без режима ролика, управление остаётся у игрока."
+addr = "0x00848170"
+conf = "exe"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 12
+name = "anchored"
+kind = "bool"
+field = "+0x118"
+does = "Бит 2: ключи отсчитываются от матрицы объекта, а не от начала координат уровня."
+addr = "0x00848170"
+conf = "exe"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 13
+name = "keep_sound"
+kind = "bool"
+field = "+0x118"
+does = "Бит 3: по-видимому, звук не отпускается в конце."
+addr = "0x00848170"
+conf = "guess"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 14
+name = "play_on_load"
+kind = "bool"
+field = "+0x118"
+does = "Бит 4: ролик играет, как только объект прочитан."
+addr = "0x00848170"
+conf = "exe"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 15
+name = "stay_faded"
+kind = "bool"
+field = "+0x150"
+does = "Бит 1: в конце картинка сама из затемнения не возвращается, это делает логика уровня."
+addr = "0x00848170"
+conf = "exe"
+
+[[class.TrinityGameSequence.attr]]
+packet = "TrinityGameSequence"
+i = 16
+name = "no_skip"
+kind = "bool"
+field = "+0x150"
+does = "Бит 3: ролик нельзя пропустить."
+addr = "0x00848170"
+conf = "exe"
+
+[class.7f1d424f]
+status = "partial"
+reader = "0x0055C3B0"
+summary = "Места колёс машины: восемь точек, по две на колесо. Читатели 0x0055C3B0 (верхние) и 0x0055C5B0 (нижние), 0x00546CB0 складывает из пары точку крепления, направление и длину подвески."
+update = "нет: точки читаются один раз, при создании машины"
+fires = "Не срабатывает: это данные объекта."
+open = [
+  "Имя класса.",
+  "У машин игры верхняя точка на высоте 4/3, а нижняя — 2/3 радиуса колеса; обязательно ли это, не проверено.",
+]
+
+[[class.7f1d424f.attr]]
+packet = "7f1d424f"
+i = 0
+name = "suspension_top_fl"
+kind = "vec3"
+does = "Верхняя точка подвески колеса FL (левое переднее) в осях машины (м): отсюда игра опускает луч колеса."
+addr = "0x0055C3B0"
+conf = "exe"
+
+[[class.7f1d424f.attr]]
+packet = "7f1d424f"
+i = 1
+name = "suspension_top_fr"
+kind = "vec3"
+does = "Верхняя точка подвески колеса FR (правое переднее) в осях машины (м): отсюда игра опускает луч колеса."
+addr = "0x0055C3B0"
+conf = "exe"
+
+[[class.7f1d424f.attr]]
+packet = "7f1d424f"
+i = 2
+name = "suspension_top_kl"
+kind = "vec3"
+does = "Верхняя точка подвески колеса KL (левое заднее) в осях машины (м): отсюда игра опускает луч колеса."
+addr = "0x0055C3B0"
+conf = "exe"
+
+[[class.7f1d424f.attr]]
+packet = "7f1d424f"
+i = 3
+name = "suspension_top_kr"
+kind = "vec3"
+does = "Верхняя точка подвески колеса KR (правое заднее) в осях машины (м): отсюда игра опускает луч колеса."
+addr = "0x0055C3B0"
+conf = "exe"
+
+[[class.7f1d424f.attr]]
+packet = "7f1d424f"
+i = 4
+name = "suspension_bottom_fl"
+kind = "vec3"
+does = "Нижняя точка подвески колеса FL (левое переднее). Направление подвески — от верхней точки к нижней, её длина — расстояние между ними."
+addr = "0x0055C5B0"
+conf = "exe"
+
+[[class.7f1d424f.attr]]
+packet = "7f1d424f"
+i = 5
+name = "suspension_bottom_fr"
+kind = "vec3"
+does = "Нижняя точка подвески колеса FR (правое переднее). Направление подвески — от верхней точки к нижней, её длина — расстояние между ними."
+addr = "0x0055C5B0"
+conf = "exe"
+
+[[class.7f1d424f.attr]]
+packet = "7f1d424f"
+i = 6
+name = "suspension_bottom_kl"
+kind = "vec3"
+does = "Нижняя точка подвески колеса KL (левое заднее). Направление подвески — от верхней точки к нижней, её длина — расстояние между ними."
+addr = "0x0055C5B0"
+conf = "exe"
+
+[[class.7f1d424f.attr]]
+packet = "7f1d424f"
+i = 7
+name = "suspension_bottom_kr"
+kind = "vec3"
+does = "Нижняя точка подвески колеса KR (правое заднее). Направление подвески — от верхней точки к нижней, её длина — расстояние между ними."
+addr = "0x0055C5B0"
+conf = "exe"
+
+[class.55645e11]
+status = "partial"
+reader = "0x0055B540"
+summary = "Имена костей колёс и эффекты скольжения."
+update = "0x0055BE50 каждый кадр для каждого колеса: ждёт, пока скольжение продержится атрибут 5, затем ведёт эффект с силой по атрибутам 6 и 7"
+fires = "Не срабатывает: это данные объекта."
+open = [
+  "Имя класса.",
+  "Какое именно поле колеса Havok взято за скольжение (запись колеса +0xA8).",
+]
+
+[[class.55645e11.attr]]
+packet = "55645e11"
+i = 1
+name = "wheel_bone_fl"
+kind = "string"
+does = "Имя кости колеса FL (левое переднее): по ней игра крутит и двигает колесо."
+addr = "0x0055B540"
+conf = "exe"
+
+[[class.55645e11.attr]]
+packet = "55645e11"
+i = 2
+name = "wheel_bone_fr"
+kind = "string"
+does = "Имя кости колеса FR (правое переднее): по ней игра крутит и двигает колесо."
+addr = "0x0055B540"
+conf = "exe"
+
+[[class.55645e11.attr]]
+packet = "55645e11"
+i = 3
+name = "wheel_bone_kl"
+kind = "string"
+does = "Имя кости колеса KL (левое заднее): по ней игра крутит и двигает колесо."
+addr = "0x0055B540"
+conf = "exe"
+
+[[class.55645e11.attr]]
+packet = "55645e11"
+i = 4
+name = "wheel_bone_kr"
+kind = "string"
+does = "Имя кости колеса KR (правое заднее): по ней игра крутит и двигает колесо."
+addr = "0x0055B540"
+conf = "exe"
+
+[[class.55645e11.attr]]
+packet = "55645e11"
+i = 5
+name = "skid_effect_delay"
+kind = "float"
+does = "Сколько колесо должно скользить, прежде чем начнётся эффект скольжения."
+addr = "0x0055BE50"
+unit = "seconds"
+conf = "exe"
+
+[[class.55645e11.attr]]
+packet = "55645e11"
+i = 6
+name = "skid_start"
+kind = "float"
+does = "Скольжение колеса, с которого начинается эффект."
+addr = "0x0055BE50"
+conf = "exe"
+
+[[class.55645e11.attr]]
+packet = "55645e11"
+i = 7
+name = "skid_full"
+kind = "float"
+does = "Скольжение, при котором эффект в полную силу: сила = (скольжение − атрибут 6) / (атрибут 7 − атрибут 6), от 0 до 1."
+addr = "0x0055BE50"
+conf = "exe"
+
+[[class.55645e11.attr]]
+packet = "55645e11"
+i = 8
+name = "rear_effect_threshold"
+kind = "float"
+does = "Сила, выше которой у задних колёс включается второй эффект (атрибут 10)."
+addr = "0x0055BE50"
+conf = "exe"
+
+[[class.55645e11.attr]]
+packet = "55645e11"
+i = 9
+name = "skid_effect"
+kind = "guid"
+does = "Эффект (vfx) скольжения у каждого колеса, между двумя точками по ширине колеса."
+addr = "0x0055BE50"
+conf = "exe"
+
+[[class.55645e11.attr]]
+packet = "55645e11"
+i = 10
+name = "rear_skid_effect"
+kind = "guid"
+does = "Второй эффект (vfx) скольжения, только у задних колёс."
+addr = "0x0055BE50"
+conf = "exe"
+
+[class.df0a26e8]
+status = "partial"
+reader = "0x0055A2E0"
+summary = "Как тело отвечает на контакты: трение о стены и землю, предел скорости, доля массы в ударах. Есть у машин и дверей."
+update = "0x0055A540 — вызов Havok на каждый новый контакт тела; таблица методов 0x00E3A038"
+fires = "Не срабатывает: это данные объекта."
+open = [
+  "Имя класса.",
+  "Что за тела в слоях коллизии 5 и 8.",
+]
+
+[[class.df0a26e8.attr]]
+packet = "df0a26e8"
+i = 0
+name = "scale_own_mass"
+kind = "bool"
+does = "Менять ли долю массы в ударе о подвижное тело (атрибуты 1 и 2)."
+addr = "0x0055A540"
+conf = "exe"
+
+[[class.df0a26e8.attr]]
+packet = "df0a26e8"
+i = 1
+name = "mass_against_layer_8"
+kind = "float"
+does = "Удар о тело слоя коллизии 8: своя обратная масса в контакте делится на это число — машина для него во столько раз тяжелее."
+addr = "0x0055A540"
+conf = "exe"
+
+[[class.df0a26e8.attr]]
+packet = "df0a26e8"
+i = 2
+name = "mass_against_layer_5"
+kind = "float"
+does = "То же для тела слоя 5."
+addr = "0x0055A540"
+conf = "exe"
+
+[[class.df0a26e8.attr]]
+packet = "df0a26e8"
+i = 3
+name = "use_wall_friction"
+kind = "bool"
+does = "Брать ли атрибут 4."
+addr = "0x0055A540"
+conf = "exe"
+
+[[class.df0a26e8.attr]]
+packet = "df0a26e8"
+i = 4
+name = "wall_friction"
+kind = "float"
+does = "Трение о неподвижное тело, когда поверхность круче 60° (|нормаль.y| не больше 0.5)."
+addr = "0x0055A540"
+conf = "exe"
+
+[[class.df0a26e8.attr]]
+packet = "df0a26e8"
+i = 5
+name = "use_ground_friction"
+kind = "bool"
+does = "Брать ли атрибут 6."
+addr = "0x0055A540"
+conf = "exe"
+
+[[class.df0a26e8.attr]]
+packet = "df0a26e8"
+i = 6
+name = "ground_friction"
+kind = "float"
+does = "Трение о неподвижное тело на более пологой поверхности."
+addr = "0x0055A540"
+conf = "exe"
+
+[[class.df0a26e8.attr]]
+packet = "df0a26e8"
+i = 7
+name = "limit_velocity"
+kind = "bool"
+does = "Ограничивать ли скорость тела при ударе о неподвижное (атрибуты 8–10)."
+addr = "0x0055A540"
+conf = "exe"
+
+[[class.df0a26e8.attr]]
+packet = "df0a26e8"
+i = 8
+name = "min_velocity_x"
+kind = "float"
+does = "Наименьшая скорость по X (м/с)."
+addr = "0x0055A540"
+conf = "exe"
+
+[[class.df0a26e8.attr]]
+packet = "df0a26e8"
+i = 9
+name = "min_velocity_y"
+kind = "float"
+does = "Наименьшая скорость по Y: быстрее этого машина после удара о землю вниз не движется (в файлах −5)."
+addr = "0x0055A540"
+conf = "exe"
+
+[[class.df0a26e8.attr]]
+packet = "df0a26e8"
+i = 10
+name = "min_velocity_z"
+kind = "float"
+does = "Наименьшая скорость по Z."
+addr = "0x0055A540"
+conf = "exe"
+
+[class.beb24ad4]
+status = "partial"
+reader = "0x00857B60"
+summary = "Мягкие контакты машины с неподвижными телами: удар о землю и стены гасится, а не отбрасывает. Класс — наследник класса пакета 0xdf0a26e8 (конструктор 0x00857AA0)."
+update = "0x00857C30 — вызов Havok на каждый новый контакт; таблица методов 0x00D751FC"
+fires = "Не срабатывает: это данные объекта."
+open = [
+  "Имя класса.",
+]
+
+[[class.beb24ad4.attr]]
+packet = "beb24ad4"
+i = 0
+name = "soft_contacts"
+kind = "bool"
+does = "Включить мягкие контакты с неподвижными телами."
+addr = "0x00857C30"
+conf = "exe"
+
+[[class.beb24ad4.attr]]
+packet = "beb24ad4"
+i = 1
+name = "tau_level"
+kind = "float"
+does = "Жёсткость контакта (tau) на горизонтальной поверхности; к отвесной переходит в значение конструктора."
+addr = "0x00857C30"
+conf = "exe"
+
+[[class.beb24ad4.attr]]
+packet = "beb24ad4"
+i = 2
+name = "unused"
+kind = "float"
+does = "Пишется в то же поле +0x40, что и атрибут 3, и затирается им: ни на что не влияет."
+addr = "0x00857B60"
+conf = "exe"
+
+[[class.beb24ad4.attr]]
+packet = "beb24ad4"
+i = 3
+name = "max_acceleration_level"
+kind = "float"
+does = "Предел ускорения, которым контакт выталкивает тело, на горизонтальной поверхности."
+addr = "0x00857C30"
+conf = "exe"
+
+[[class.beb24ad4.attr]]
+packet = "beb24ad4"
+i = 4
+name = "max_acceleration_steep"
+kind = "float"
+does = "То же на отвесной поверхности; между ними — по наклону."
+addr = "0x00857C30"
+conf = "exe"
+
+[class.WhiteboxCar]
+status = "partial"
+reader = "0x00879D90"
+summary = "Собранная из частей машина: места людей, контур, набор частей."
+update = "не разобрано: описаны только эти атрибуты"
+fires = "Не срабатывает: это данные объекта."
+open = [
+  "Остальные атрибуты (31–84).",
+  "Для чего восемь мест у машины (15–22).",
+]
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 12
+name = "body_circle_front"
+kind = "vec3"
+does = "Круг, которым игра закрывает перед машины: x, z в осях машины и радиус. Три круга — контур машины сверху; игра ищет на нём ближайшую точку."
+addr = "0x00874A10"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 13
+name = "body_circle_middle"
+kind = "vec3"
+does = "Круг, которым игра закрывает середину машины: x, z в осях машины и радиус. Три круга — контур машины сверху; игра ищет на нём ближайшую точку."
+addr = "0x00874A10"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 14
+name = "body_circle_rear"
+kind = "vec3"
+does = "Круг, которым игра закрывает зад машины: x, z в осях машины и радиус. Три круга — контур машины сверху; игра ищет на нём ближайшую точку."
+addr = "0x00874A10"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 15
+name = "place_0"
+kind = "vec3"
+does = "Место 1 у машины: x, z в осях машины и поворот (градусы). Дальность и угол — атрибут 23, вид — 31. Для чего места, не прочитано; похоже на укрытия за машиной."
+addr = "0x00876540"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 16
+name = "place_1"
+kind = "vec3"
+does = "Место 2 у машины: x, z в осях машины и поворот (градусы). Дальность и угол — атрибут 24, вид — 32. Для чего места, не прочитано; похоже на укрытия за машиной."
+addr = "0x00876540"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 17
+name = "place_2"
+kind = "vec3"
+does = "Место 3 у машины: x, z в осях машины и поворот (градусы). Дальность и угол — атрибут 25, вид — 33. Для чего места, не прочитано; похоже на укрытия за машиной."
+addr = "0x00876540"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 18
+name = "place_3"
+kind = "vec3"
+does = "Место 4 у машины: x, z в осях машины и поворот (градусы). Дальность и угол — атрибут 26, вид — 34. Для чего места, не прочитано; похоже на укрытия за машиной."
+addr = "0x00876540"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 19
+name = "place_4"
+kind = "vec3"
+does = "Место 5 у машины: x, z в осях машины и поворот (градусы). Дальность и угол — атрибут 27, вид — 35. Для чего места, не прочитано; похоже на укрытия за машиной."
+addr = "0x00876540"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 20
+name = "place_5"
+kind = "vec3"
+does = "Место 6 у машины: x, z в осях машины и поворот (градусы). Дальность и угол — атрибут 28, вид — 36. Для чего места, не прочитано; похоже на укрытия за машиной."
+addr = "0x00876540"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 21
+name = "place_6"
+kind = "vec3"
+does = "Место 7 у машины: x, z в осях машины и поворот (градусы). Дальность и угол — атрибут 29, вид — 37. Для чего места, не прочитано; похоже на укрытия за машиной."
+addr = "0x00876540"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 22
+name = "place_7"
+kind = "vec3"
+does = "Место 8 у машины: x, z в осях машины и поворот (градусы). Дальность и угол — атрибут 30, вид — 38. Для чего места, не прочитано; похоже на укрытия за машиной."
+addr = "0x00876540"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 23
+name = "place_0_range"
+kind = "vec3"
+does = "Место 1: ближняя и дальняя граница (м) и угол (градусы)."
+addr = "0x00876540"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 24
+name = "place_1_range"
+kind = "vec3"
+does = "Место 2: ближняя и дальняя граница (м) и угол (градусы)."
+addr = "0x00876540"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 25
+name = "place_2_range"
+kind = "vec3"
+does = "Место 3: ближняя и дальняя граница (м) и угол (градусы)."
+addr = "0x00876540"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 26
+name = "place_3_range"
+kind = "vec3"
+does = "Место 4: ближняя и дальняя граница (м) и угол (градусы)."
+addr = "0x00876540"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 27
+name = "place_4_range"
+kind = "vec3"
+does = "Место 5: ближняя и дальняя граница (м) и угол (градусы)."
+addr = "0x00876540"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 28
+name = "place_5_range"
+kind = "vec3"
+does = "Место 6: ближняя и дальняя граница (м) и угол (градусы)."
+addr = "0x00876540"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 29
+name = "place_6_range"
+kind = "vec3"
+does = "Место 7: ближняя и дальняя граница (м) и угол (градусы)."
+addr = "0x00876540"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 30
+name = "place_7_range"
+kind = "vec3"
+does = "Место 8: ближняя и дальняя граница (м) и угол (градусы)."
+addr = "0x00876540"
+conf = "exe"
+
+[[class.WhiteboxCar.attr]]
+packet = "WhiteboxCar"
+i = 85
+name = "parts_set"
+kind = "string"
+does = "Имя набора частей в `partsdb` потока машины: из каких частей она собрана."
+addr = "0x00879D90"
+conf = "exe"

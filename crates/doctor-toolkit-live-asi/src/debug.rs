@@ -462,7 +462,7 @@ pub struct TextureEntry {
 }
 
 /// The handle of the texture named `name` (`0x00611000`, read not called).
-fn texture_handle(m: &mut Mem, name: u32) -> Option<u32> {
+pub(crate) fn texture_handle(m: &mut Mem, name: u32) -> Option<u32> {
     if name == 0 {
         return None;
     }
@@ -479,7 +479,7 @@ fn texture_handle(m: &mut Mem, name: u32) -> Option<u32> {
     None
 }
 
-fn texture_entry(m: &mut Mem, handle: u32) -> Option<TextureEntry> {
+pub(crate) fn texture_entry(m: &mut Mem, handle: u32) -> Option<TextureEntry> {
     if handle >= 0x1000 {
         return None;
     }
@@ -500,7 +500,7 @@ fn texture_entry(m: &mut Mem, handle: u32) -> Option<TextureEntry> {
 }
 
 /// Whether the game's texture loader has an upload of `handle` in flight.
-fn texture_loading(m: &mut Mem, handle: u32) -> bool {
+pub(crate) fn texture_loading(m: &mut Mem, handle: u32) -> bool {
     let Some(loader) = m.ptr(TEXTURE_LOADER) else {
         return true;
     };

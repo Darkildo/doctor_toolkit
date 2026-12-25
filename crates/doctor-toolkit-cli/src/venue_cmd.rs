@@ -12,6 +12,7 @@ use doctor_toolkit::level::venues::{self, NewVenue, VenueChange};
 use doctor_toolkit::resource::bricknmortar::Venue;
 use doctor_toolkit::workspace::Workspace;
 
+use crate::new_venue_cmd::{self, VenueCheck, VenueCreate, VenuePatterns};
 use crate::workspace_cmd::{self, EditMode};
 
 #[derive(Subcommand)]
@@ -44,6 +45,20 @@ pub enum VenueCommand {
     /// A save keeps the income and the guards of every venue of the game;
     /// new numbers show in a new game.
     Economy(VenueEconomyArgs),
+    /// The venues of a city a new one can be made after (`venue create`)
+    Patterns(VenuePatterns),
+    /// Make a new venue after one of the same city: the building with its
+    /// interior and people, the name, the income, a host to intimidate, the
+    /// marker of Don's View (recorded in the workspace, one undoable
+    /// operation)
+    ///
+    /// The building is moved, not turned: choose a pattern whose door looks
+    /// where it should. `venue check` tells whether everything is there and
+    /// stands on the ground.
+    Create(Box<VenueCreate>),
+    /// Is a venue complete: its record, settings, building, host, name,
+    /// marker, interior, doors, the ground at its entrance
+    Check(VenueCheck),
 }
 
 #[derive(Args)]
@@ -156,6 +171,9 @@ pub fn venue(command: VenueCommand) -> Result<()> {
         VenueCommand::Set(args) => set(args),
         VenueCommand::Remove(args) => remove(args),
         VenueCommand::Economy(args) => economy(args),
+        VenueCommand::Patterns(args) => new_venue_cmd::patterns(&args),
+        VenueCommand::Create(args) => new_venue_cmd::create(&args),
+        VenueCommand::Check(args) => new_venue_cmd::check(&args),
     }
 }
 

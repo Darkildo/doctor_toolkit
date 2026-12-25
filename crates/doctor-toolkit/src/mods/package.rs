@@ -36,6 +36,8 @@ pub struct ModArchive {
     /// Entry index of every payload, by SHA-256.
     payloads: HashMap<String, usize>,
     preview: Option<usize>,
+    /// Entry index of every Lua text the manifest names, by file.
+    texts: HashMap<String, usize>,
     warnings: Vec<String>,
 }
 
@@ -135,8 +137,11 @@ impl ModArchive {
 
         let mut preview = None;
         let mut warnings = Vec::new();
+        let mut texts = HashMap::new();
         for (name, index) in others {
-            if manifest.preview.as_deref() == Some(name.as_str()) {
+            if manifest.script_texts.iter().any(|t| t.file == name) {
+                texts.insert(name, index);
+            } else if manifest.preview.as_deref() == Some(name.as_str()) {
                 preview = Some(index);
             } else {
                 warnings.push(format!("ignored unknown entry {}", name.escape_debug()));
@@ -148,6 +153,12 @@ impl ModArchive {
             return Err(Error::mod_error(format!(
                 "mod.json names the preview {name}, which is not in the package"
             )));
+        }
+        // A text does nothing in the game: a mod without one still installs.
+        for text in &manifest.script_texts {
+            if !texts.contains_key(&text.file) {
+                warnings.push(format!("the text {} is missing", text.file));
+            }
         }
         for blob in manifest.payloads() {
             let index = *payloads
@@ -182,6 +193,7 @@ impl ModArchive {
             manifest,
             payloads,
             preview,
+            texts,
             warnings,
         })
     }
@@ -205,6 +217,24 @@ impl ModArchive {
             return Ok(None);
         };
         read_entry(&mut self.archive, index, None, MAX_PREVIEW_SIZE).map(Some)
+    }
+
+    /// The Lua text `text` of the mod, checked; `None` when the package
+    /// lacks the file.
+    pub fn read_text(&mut self, text: &super::ModText) -> Result<Option<Vec<u8>>> {
+        let Some(&index) = self.texts.get(&text.file) else {
+            return Ok(None);
+        };
+        let limit = crate::workspace::sources::MAX_SOURCE as u64;
+        let data = read_entry(&mut self.archive, index, Some(text.text.size), limit)?;
+        if sha256_hex(&data) != text.text.sha256 {
+            return Err(Error::mod_error(format!(
+                "{}: {} is damaged (its contents do not match the hash)",
+                self.path.display(),
+                text.file
+            )));
+        }
+        Ok(Some(data))
     }
 
     /// Reads the payload `blob` and checks its size and hash.
@@ -260,6 +290,9 @@ impl ModArchive {
                 super::native::check_module(&data)
                     .map_err(|why| Error::mod_error(format!("native module `{file}`: {why}")))?;
             }
+        }
+        for text in self.manifest.script_texts.clone() {
+            self.read_text(&text)?;
         }
         Ok(())
     }
@@ -403,6 +436,24 @@ pub fn write_package(
             let entry = format!("{PAYLOAD_DIR}/{}", blob.sha256);
             zip.start_file(entry, options.large_file(blob.size >= u32::MAX as u64))
                 .map_err(to_io)?;
+            zip.write_all(&data)?;
+        }
+        for text in &manifest.script_texts {
+            let data = match payload(&text.text) {
+                Ok(data) if Blob::of(&data) == text.text => data,
+                Ok(_) => {
+                    failure = Some(Error::mod_error(format!(
+                        "{} does not match its hash",
+                        text.file
+                    )));
+                    return Err(std::io::Error::other("text mismatch"));
+                }
+                Err(error) => {
+                    failure = Some(error);
+                    return Err(std::io::Error::other("text unavailable"));
+                }
+            };
+            zip.start_file(text.file.as_str(), options).map_err(to_io)?;
             zip.write_all(&data)?;
         }
         zip.finish().map_err(to_io)?;

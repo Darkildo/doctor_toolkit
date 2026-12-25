@@ -101,11 +101,16 @@ pub struct ModBuildParams {
     #[serde(default)]
     pub native_plain: Option<bool>,
     /// `false` keeps every resource whole. By default a changed SimGroup,
-    /// string table, parts database or world grid goes into the mod as a
-    /// delta — the operations that make the change — which the mod manager
-    /// merges with what other mods do to the same resource; such a mod is
-    /// of format version 6, which older mod managers refuse.
+    /// string table, parts database, world grid, interface file or table of
+    /// venues, speech or prices goes into the mod as a delta — the
+    /// operations that make the change — which the mod manager merges with
+    /// what other mods do to the same resource; such a mod is of format
+    /// version 6 to 8, which older mod managers refuse.
     pub deltas: Option<bool>,
+    /// Put the texts of the Lua scripts into the mod as their author wrote
+    /// them, for others to read (default: the project's own `script_texts`,
+    /// else false: the mod has the bytecode alone).
+    pub script_texts: Option<bool>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -334,6 +339,9 @@ pub(crate) fn plan_mod(
             Some(deltas) => !deltas,
             None => base.as_ref().is_some_and(|b| b.whole_resources),
         },
+        script_texts: p
+            .script_texts
+            .unwrap_or_else(|| base.as_ref().is_some_and(|b| b.script_texts)),
     };
     let mut info = info;
     let preview = match &p.preview {

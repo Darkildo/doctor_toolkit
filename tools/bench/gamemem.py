@@ -15,6 +15,9 @@ SOCKET OP [ARGS...]`, one per connection) are:
     read ADDRESS...     the matrices at these addresses, "address x y z
                         fx fy fz uy" (fx fy fz: the third row, the forward
                         axis; uy: y of the second row, 1 for an upright one)
+    words LO HI         aligned words with a value in LO..HI (hexadecimal;
+                        who points into these addresses), "address value"
+    bytes ADDRESS SIZE  bytes of the game (hexadecimal ADDRESS), as hexadecimal
 
 `gamemem.py pick BEFORE AFTER` compares a scan with a read of the same
 addresses after the bench walked forward and prints the matrices that moved:
@@ -127,6 +130,20 @@ def scan(pid, centre, radius):
     return found
 
 
+def words(pid, low, high):
+    """Aligned words whose value lies in LOW..HIGH."""
+    found = []
+    chunk = 16 << 20
+    with open(f"/proc/{pid}/mem", "rb", buffering=0) as mem:
+        for start, end in regions(pid):
+            for addr in range(start, end, chunk):
+                data = read(mem, addr, min(chunk, end - addr))
+                f = np.frombuffer(data[: len(data) // 4 * 4], dtype="<u4")
+                for i in np.nonzero((f >= low) & (f < high))[0]:
+                    found.append((addr + int(i) * 4, int(f[i])))
+    return found
+
+
 def read_matrices(pid, addrs):
     out = []
     with open(f"/proc/{pid}/mem", "rb", buffering=0) as mem:
@@ -146,6 +163,12 @@ def handle(pid, request):
         centre = [float(v) for v in request[1].split(",")]
         radius = float(request[2]) if len(request) > 2 else 30.0
         return "".join(f"{a:#x} {x:.3f} {y:.3f} {z:.3f} {uy:.4f}\n" for a, x, y, z, uy in scan(pid, centre, radius))
+    if op == "bytes":
+        with open(f"/proc/{pid}/mem", "rb", buffering=0) as mem:
+            return read(mem, int(request[1], 16), int(request[2])).hex() + "\n"
+    if op == "words":
+        low, high = (int(v, 16) for v in request[1:3])
+        return "".join(f"{a:x} {v:x}\n" for a, v in words(pid, low, high))
     if op == "read":
         lines = []
         for a, m in read_matrices(pid, [int(v, 0) for v in request[1:]]):

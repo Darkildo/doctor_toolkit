@@ -7,11 +7,15 @@ use std::process::{Command, Stdio};
 use anyhow::{Context, Result, bail};
 use clap::Args;
 
+use doctor_toolkit::game::GameInstance;
+use doctor_toolkit::movie_subtitles;
 use doctor_toolkit::resource::audio::wav;
-use doctor_toolkit::resource::video::import::{self, AudioSource};
+use doctor_toolkit::resource::video::import::{self, AudioSource, Cut};
+use doctor_toolkit::resource::video::source::Fit;
 use doctor_toolkit::resource::video::{
     self, BuildOptions, Movie, MovieFrames, input, vp6::EncoderConfig,
 };
+use doctor_toolkit::workspace::Workspace;
 
 #[derive(Args)]
 pub struct InfoArgs {
@@ -50,6 +54,9 @@ pub struct ExportArgs {
     /// Convert the whole movie with ffmpeg (if installed) to this file, e.g. `movie.mp4`
     #[arg(long)]
     pub ffmpeg: Option<PathBuf>,
+    /// Write the subtitles as an SRT file for each language (needs `--game`)
+    #[arg(long, requires = "game")]
+    pub subtitles: bool,
 }
 
 #[derive(Args)]
@@ -58,19 +65,49 @@ pub struct ImportArgs {
     pub game_dir: PathBuf,
     /// Movie to replace: `mainmenu`, `common/mainmenu.vp6`, `movies/en/load.vp6`
     pub movie: String,
-    /// New video: `.y4m` (encoded to VP6), another game movie `.vp6` (frames
-    /// copied), `.avi` with VP6, `.flv` with VP6; anything else is converted to
-    /// Y4M with ffmpeg when it is installed
+    /// New video: `.y4m`, `.avi` (Motion JPEG, no compression, VP6), a folder
+    /// of numbered pictures (PNG, JPEG, BMP, TGA, WebP), another game movie
+    /// `.vp6`, `.flv` with VP6; anything else (MP4, MKV) is converted with
+    /// ffmpeg when it is installed. Its sound comes along
     #[arg(long)]
     pub video: Option<PathBuf>,
-    /// New audio: `.wav` (any rate, converted to 48 kHz stereo EA-XA); other
-    /// formats through ffmpeg
+    /// New audio: WAV, FLAC, Ogg Vorbis, MP3, AIFF of any rate (converted to
+    /// 48 kHz stereo EA-XA); other formats through ffmpeg
     #[arg(long, conflicts_with = "no_audio")]
     pub audio: Option<PathBuf>,
     /// Drop the audio track
     #[arg(long)]
     pub no_audio: bool,
-    /// Frame rate: `30`, `29.97` or `30000/1001` (default: the source's)
+    /// Keep the audio of the replaced movie although the new video has its own
+    #[arg(long, conflicts_with_all = ["audio", "no_audio"])]
+    pub keep_audio: bool,
+    /// Take the video from this second
+    #[arg(long, value_name = "SECONDS")]
+    pub start: Option<f64>,
+    /// Up to this second
+    #[arg(long, value_name = "SECONDS")]
+    pub end: Option<f64>,
+    /// A picture of another size than the replaced movie: `bars` (all of it),
+    /// `fill` (cut what sticks out), `stretch`, `keep` (leave its size)
+    #[arg(long, default_value = "bars", value_name = "bars|fill|stretch|keep")]
+    pub fit: Fit,
+    /// Frames per second of the result; the speed stays
+    #[arg(long, value_name = "FPS")]
+    pub to_fps: Option<f64>,
+    /// Loudness of the sound: `peak` or a number of LUFS
+    #[arg(long, allow_hyphen_values = true, value_name = "peak|LUFS")]
+    pub normalize: Option<String>,
+    /// Gain of the sound, dB
+    #[arg(long, allow_hyphen_values = true, value_name = "DB")]
+    pub gain: Option<f64>,
+    /// Fade the sound in, seconds
+    #[arg(long, value_name = "SECONDS")]
+    pub fade_in: Option<f64>,
+    /// Fade the sound out, seconds
+    #[arg(long, value_name = "SECONDS")]
+    pub fade_out: Option<f64>,
+    /// Frame rate written into the movie: `30`, `29.97` or `30000/1001`
+    /// (default: the source's); it changes the speed
     #[arg(long)]
     pub fps: Option<String>,
     /// VP6 quantizer 0..63, higher is better quality and larger (game: 60)
@@ -79,6 +116,10 @@ pub struct ImportArgs {
     /// Key frame at least every N frames
     #[arg(long, default_value_t = 30)]
     pub keyframe_interval: u32,
+    /// New subtitles, SRT or WebVTT, for each language: `en=file.srt`. The
+    /// first file sets the times; languages without a file show its text
+    #[arg(long, value_name = "LANGUAGE=FILE", conflicts_with = "output")]
+    pub subtitles: Vec<String>,
     /// Write the new movie to this file instead of the game
     #[arg(short, long)]
     pub output: Option<PathBuf>,
@@ -258,8 +299,29 @@ pub fn export(args: &ExportArgs) -> Result<()> {
         out!("{}", target.display());
         did = true;
     }
+    if let (true, Some(dir)) = (args.subtitles, &args.game) {
+        let (game, index) = crate::level_cmd::open_index_with(dir, None)?;
+        let ws = Workspace::for_game(&game, None)?;
+        let lines = movie_subtitles::read(&game, &ws, &index, &args.movie)?;
+        let mut languages: Vec<&String> = lines.iter().flat_map(|l| l.texts.keys()).collect();
+        languages.sort();
+        languages.dedup();
+        for language in &languages {
+            let out = args.output.join(format!("{stem}.{language}.srt"));
+            let text = movie_subtitles::to_srt(&movie_subtitles::of_language(&lines, language));
+            fs::write(&out, text)?;
+            out!("{}", out.display());
+        }
+        if languages.is_empty() {
+            out!("no subtitles");
+        }
+        did = true;
+    }
     if !did {
-        bail!("nothing to export: use --audio, --frame, --key-frames, --decode or --ffmpeg");
+        bail!(
+            "nothing to export: use --audio, --subtitles, --frame, --key-frames, --decode or \
+             --ffmpeg"
+        );
     }
     Ok(())
 }
@@ -337,22 +399,63 @@ fn parse_fps(s: &str) -> Result<(u32, u32)> {
         .trim()
         .parse()
         .with_context(|| format!("bad frame rate {s}"))?;
-    if !(0.5..=240.0).contains(&f) {
-        bail!("bad frame rate {s}");
+    import::rate_of(f).with_context(|| format!("bad frame rate {s}"))
+}
+
+/// Nothing but the subtitles changes.
+fn only_subtitles(args: &ImportArgs) -> bool {
+    !args.subtitles.is_empty()
+        && args.video.is_none()
+        && args.audio.is_none()
+        && !args.no_audio
+        && args.fps.is_none()
+        && args.to_fps.is_none()
+        && args.start.is_none()
+        && args.end.is_none()
+        && args.normalize.is_none()
+        && args.gain.is_none()
+        && args.fade_in.is_none()
+        && args.fade_out.is_none()
+}
+
+/// Records the subtitles and returns the streams they change.
+fn import_subtitles(
+    game: &GameInstance,
+    ws: &mut Workspace,
+    movie: &str,
+    files: &[(String, Vec<movie_subtitles::TimedText>)],
+    args: &ImportArgs,
+) -> Result<Vec<String>> {
+    let (_, index) =
+        crate::level_cmd::open_index_with(&args.game_dir, args.mode.workspace_dir.as_deref())?;
+    let done = movie_subtitles::import(game, ws, &index, movie, files)?;
+    for w in &done.warnings {
+        eprintln!("warning: {w}");
     }
-    if (f - 29.97).abs() < 0.005 {
-        return Ok(video::container::NTSC_RATE);
-    }
-    if f.fract() == 0.0 {
-        return Ok((f as u32, 1));
-    }
-    Ok(((f * 1000.0).round() as u32, 1000))
+    out!("{}: {} subtitles", done.movie, done.lines);
+    Ok(done.streams)
 }
 
 pub fn import(args: &ImportArgs) -> Result<()> {
+    let subtitles = args
+        .subtitles
+        .iter()
+        .map(|s| {
+            let (language, path) = s
+                .split_once('=')
+                .with_context(|| format!("`{s}`: give LANGUAGE=FILE, `en=movie.srt`"))?;
+            Ok((language.trim().to_owned(), PathBuf::from(path)))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let subtitles = movie_subtitles::read_files(subtitles)?;
     let target = video::find_movie(&args.game_dir, &args.movie)?;
     let key = doctor_toolkit::workspace::FileKey::loose(&target.rel_path);
     let game = doctor_toolkit::game::GameInstance::open(&args.game_dir)?;
+    if only_subtitles(args) {
+        let mut ws = crate::workspace_cmd::open_for_edit(&game, &args.mode)?;
+        let streams = import_subtitles(&game, &mut ws, &target.rel_path, &subtitles, args)?;
+        return crate::workspace_cmd::finish_edit(&game, &mut ws, &args.mode, streams);
+    }
     let mut ws = (args.output.is_none())
         .then(|| crate::workspace_cmd::open_for_edit(&game, &args.mode))
         .transpose()?;
@@ -365,6 +468,8 @@ pub fn import(args: &ImportArgs) -> Result<()> {
         AudioSource::None
     } else if let Some(a) = &args.audio {
         AudioSource::File(a.clone())
+    } else if args.keep_audio {
+        AudioSource::Old
     } else {
         AudioSource::Keep
     };
@@ -382,6 +487,16 @@ pub fn import(args: &ImportArgs) -> Result<()> {
             quantizer: args.quantizer.min(63),
             keyframe_interval: args.keyframe_interval.max(1),
             ..EncoderConfig::default()
+        },
+        cut: Cut {
+            start: args.start,
+            end: args.end,
+            fit: args.fit,
+            to_rate: args.to_fps,
+            normalize: args.normalize.clone(),
+            gain: args.gain,
+            fade_in: args.fade_in,
+            fade_out: args.fade_out,
         },
         progress: Some(&mut progress),
     };
@@ -421,19 +536,26 @@ pub fn import(args: &ImportArgs) -> Result<()> {
         }
         None => {
             let ws = ws.as_mut().expect("opened without --output");
-            ws.set_file(
-                &game,
-                &key,
-                movie,
-                &format!("Import movie {}", target.rel_path),
-            )?;
+            let label = format!("Import movie {}", target.rel_path);
+            let mut streams = vec![doctor_toolkit::workspace::FILES.to_owned()];
+            let since = ws.head();
+            ws.set_file(&game, &key, movie, &label)?;
+            if !subtitles.is_empty() {
+                match import_subtitles(&game, ws, &target.rel_path, &subtitles, args) {
+                    Ok(more) => streams.extend(more),
+                    Err(e) => {
+                        if ws.head() > since {
+                            ws.rollback(since)?;
+                        }
+                        return Err(e);
+                    }
+                }
+                if ws.head() > since + 1 {
+                    ws.squash(since, &label)?;
+                }
+            }
             out!("{key}: recorded");
-            crate::workspace_cmd::finish_edit(
-                &game,
-                ws,
-                &args.mode,
-                vec![doctor_toolkit::workspace::FILES.to_owned()],
-            )?;
+            crate::workspace_cmd::finish_edit(&game, ws, &args.mode, streams)?;
         }
     }
     Ok(())

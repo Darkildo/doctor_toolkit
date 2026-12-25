@@ -315,9 +315,7 @@ fn levels_load_groups_and_honour_overrides() {
     let guid = crate::resource::simgroup_edit::new_object_guid("t", |_| false);
     edited.duplicate_object(0, guid).unwrap();
     let mut overrides = Overrides::default();
-    overrides
-        .groups
-        .insert(group.location, Arc::new(edited.encode()));
+    overrides.insert_group(group.location, edited.encode());
     let source = Arc::new(LevelSource::new(game, lookup, overrides, scope));
     let mut level = Level::load(source, &[level_stream]).unwrap();
     assert_eq!(level.groups[0].objects.len(), 2);
@@ -465,12 +463,8 @@ fn objects_are_duplicated_removed_and_added_in_the_workspace() {
     // The level shows the clone through the overrides of the workspace.
     let data = ws.data(&cloned.cloned[0]).unwrap().unwrap();
     let mut overrides = Overrides::default();
-    overrides
-        .by_id
-        .insert((TYPE_METAMODEL, new_id), (zone, Arc::new(data)));
-    overrides
-        .groups
-        .insert(group, Arc::new(ws.current_data(&game, zone, 1).unwrap()));
+    overrides.insert(TYPE_METAMODEL, new_id, zone, data);
+    overrides.insert_group(group, ws.current_data(&game, zone, 1).unwrap());
     let game = Arc::new(game);
     let lookup = Arc::new(Lookup::new(&index));
     let scope = Scope::new(&game, &game.stream_parents().unwrap(), &[zone]);
@@ -1190,6 +1184,7 @@ fn a_zone_is_copied_somewhere_else() {
             prefix: Some("copy_".into()),
             also: Vec::new(),
             owner: None,
+            follow: Vec::new(),
         },
         &|_: &Guid| false,
     )

@@ -33,7 +33,8 @@
 //! manager folds the deltas of the enabled mods onto what the game has
 //! ([`fold`]), so two mods that add objects to one SimGroup both work, and
 //! a mod made on top of another survives its update. Version 7 has them for
-//! variable dictionaries too.
+//! variable dictionaries too, version 8 for interface files, looks and sets of
+//! a parts database, and tables of venues, speech and prices.
 //!
 //! ```text
 //! example.zip
@@ -97,8 +98,10 @@ pub const FORMAT: &str = "doctor-toolkit-mod";
 /// streams, 3 dependencies, editions and rules of the load order, 4 files of
 /// the `.viv` archives (voice lines and other streamed sounds) and child
 /// streams that load with their parent, 5 executable code (`native`), 6
-/// resources stored as deltas, 7 deltas of variable dictionaries.
-pub const FORMAT_VERSION: u32 = 7;
+/// resources stored as deltas, 7 deltas of variable dictionaries and removed
+/// resources, 8 deltas of interface files and other resources many mods
+/// change.
+pub const FORMAT_VERSION: u32 = 8;
 /// The first format version that can add resources and streams.
 pub const ADDING_VERSION: u32 = 2;
 /// The first format version with relations: dependencies, editions, load order.
@@ -116,15 +119,20 @@ pub const NATIVE_VERSION: u32 = 5;
 /// not know and would write the delta document into the game as if it were
 /// the resource. A version they refuse makes them say "update" instead.
 pub const DELTA_VERSION: u32 = 6;
-/// The first format version with deltas of variable dictionaries
-/// ([`delta::Kind::Variables`]). A manager that reads up to version 6
-/// refuses the kind it does not know, but without saying what to do; the
-/// version makes it say "update".
+/// The first format version with deltas of variable dictionaries. A manager that reads up to
+/// version 6 refuses a kind it does not know, but without saying what to do;
+/// the version makes it say "update".
 pub const VARIABLES_VERSION: u32 = 7;
 /// First format version that can remove a resource of the game
 /// ([`ModResource::removed`]). It came with [`VARIABLES_VERSION`]; a program
 /// of the versions before does not read such a resource at all.
 pub const REMOVING_VERSION: u32 = 7;
+/// The first format version with deltas of interface files, venues, the
+/// strategy game, speech and prices, and with looks and sets in the delta of
+/// a parts database (version 2 of that document). The managers of version 7
+/// (doctor_toolkit 1.5.0) do not know them; the version makes them say
+/// "update". See [`ModDelta::required_version`].
+pub const SHARED_VERSION: u32 = 8;
 /// Name of the manifest inside a mod.
 pub const MANIFEST_NAME: &str = "mod.json";
 /// Directory of the payloads inside a mod.
@@ -236,6 +244,22 @@ pub struct ModManifest {
     /// `scripts` folder of the game.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native: Option<ModNative>,
+    /// Lua texts of the mod's scripts, for those who want to read them: the
+    /// author asked for it ([`ModInfo::script_texts`]). They do nothing in
+    /// the game, so any format version may carry them; older managers skip
+    /// the field and the files.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub script_texts: Vec<ModText>,
+}
+
+/// The Lua text of one script of a mod.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModText {
+    /// The script.
+    pub key: ResourceKey,
+    /// The file in the package: `scripts/<stream>/<name>_<id>.lua`.
+    pub file: String,
+    pub text: Blob,
 }
 
 /// A mod another one does not work with: the versions concerned and why.
@@ -413,6 +437,30 @@ pub struct ModDelta {
     pub format: u32,
 }
 
+impl ModDelta {
+    /// The first format version of a mod that can hold this delta: the
+    /// managers of the versions before do not know its kind or its document.
+    pub fn required_version(&self) -> u32 {
+        use delta::Kind;
+        match self.kind {
+            Kind::SimGroup | Kind::Lh2 | Kind::PartsDb | Kind::Wgi | Kind::Variables
+                if self.format > delta::FORMAT_1 =>
+            {
+                SHARED_VERSION
+            }
+            Kind::SimGroup | Kind::Lh2 | Kind::PartsDb | Kind::Wgi => DELTA_VERSION,
+            Kind::Variables => VARIABLES_VERSION,
+            Kind::Apx
+            | Kind::Venues
+            | Kind::Strategy
+            | Kind::SpeechEvents
+            | Kind::Chatter
+            | Kind::SpeechBank
+            | Kind::Score => SHARED_VERSION,
+        }
+    }
+}
+
 /// [`ModResource`] as `mod.json` has it: `original` may be absent, but only
 /// of a delta, and `payload` is absent of a removed resource and only there.
 #[derive(Serialize, Deserialize)]
@@ -494,6 +542,8 @@ pub struct ModInfo {
     /// the mod managers before that version can install the mod. Such a
     /// mod replaces what other mods do to the same resources.
     pub whole_resources: bool,
+    /// Puts the Lua texts the workspace keeps into the mod.
+    pub script_texts: bool,
 }
 
 /// What a mod being built says about other mods and the game (format
@@ -568,6 +618,9 @@ pub struct BuiltMod {
     /// what an update added and puts back what it removed. A rebase of the
     /// workspace makes the two the same ([`Workspace::rebase`], stage 111).
     pub stale: Vec<ResourceKey>,
+    /// Scripts whose text was asked for and is not in the mod: the workspace
+    /// keeps none of their bytecode.
+    pub without_text: Vec<ResourceKey>,
 }
 
 /// Why a resource of a kind that has deltas is in a mod whole
@@ -723,6 +776,7 @@ impl ModManifest {
             messages: Vec::new(),
             files: Vec::new(),
             native: None,
+            script_texts: Vec::new(),
         }
     }
 
@@ -735,18 +789,17 @@ impl ModManifest {
     /// managers of versions 3 and 4 would install it without the code), 6
     /// when a resource is a delta (the managers of versions 3 to 5 would
     /// write the delta document into the game as the resource), 7 when a
-    /// delta is one of a variable dictionary or a resource is removed.
+    /// delta is one of a variable dictionary or a resource is removed, 8
+    /// when a delta is one of a later kind or document
+    /// ([`ModDelta::required_version`]).
     pub fn required_version(&self) -> u32 {
-        let variables = |r: &ModResource| {
-            r.delta
-                .is_some_and(|delta| delta.kind == delta::Kind::Variables)
+        let of_resource = |r: &ModResource| match (&r.delta, r.removed) {
+            (Some(delta), _) => Some(delta.required_version()),
+            (None, true) => Some(REMOVING_VERSION),
+            (None, false) => None,
         };
-        if self.resources.iter().any(|r| r.removed) {
-            REMOVING_VERSION
-        } else if self.resources.iter().any(variables) {
-            VARIABLES_VERSION
-        } else if self.resources.iter().any(ModResource::is_delta) {
-            DELTA_VERSION
+        if let Some(version) = self.resources.iter().filter_map(of_resource).max() {
+            version
         } else if self.native.is_some() {
             NATIVE_VERSION
         } else if !self.files.is_empty() || self.streams.iter().any(|s| s.auto_load) {
@@ -1111,6 +1164,24 @@ impl ModManifest {
         for module in self.native.iter().flat_map(|n| &n.modules) {
             total = total.saturating_add(module.payload.size);
         }
+        if self.script_texts.len() > self.resources.len() {
+            return bad("more texts of scripts than resources".into());
+        }
+        let mut files = HashSet::new();
+        for text in &self.script_texts {
+            if !is_text_file(&text.file) || !files.insert(&text.file) {
+                return bad(format!(
+                    "bad name of the text of a script `{}`",
+                    text.file.escape_debug()
+                ));
+            }
+            if !is_sha256(&text.text.sha256)
+                || text.text.size > crate::workspace::sources::MAX_SOURCE as u64
+            {
+                return bad(format!("{}: bad size or hash of the text", text.file));
+            }
+            total = total.saturating_add(text.text.size);
+        }
         if total > MAX_TOTAL_SIZE {
             return bad(format!(
                 "the payloads add up to {total} bytes; at most {MAX_TOTAL_SIZE} are allowed"
@@ -1130,13 +1201,6 @@ impl ModManifest {
                 self.format_version
             ));
         }
-        if self.format_version < VARIABLES_VERSION && delta.kind == delta::Kind::Variables {
-            return bad(format!(
-                "format version {} cannot hold a delta of a variable dictionary; version \
-                 {VARIABLES_VERSION} is needed",
-                self.format_version
-            ));
-        }
         if delta::kind_of(key.type_id) != Some(delta.kind) {
             return bad(format!(
                 "a {} delta does not fit a resource of this type",
@@ -1149,6 +1213,13 @@ impl ModManifest {
                  Manager (doctor_toolkit) to install the mod",
                 delta.format,
                 delta::FORMAT
+            ));
+        }
+        let needed = delta.required_version();
+        if self.format_version < needed {
+            return bad(format!(
+                "format version {} cannot hold a {} delta of format {}; version {needed} is needed",
+                self.format_version, delta.kind, delta.format
             ));
         }
         if resource.added.is_some() {
@@ -1437,9 +1508,9 @@ pub fn delta_for(
 ) -> std::result::Result<Vec<u8>, KeptWhole> {
     match delta::exact(type_id, base, mine) {
         Ok(Some(document)) => {
-            let small = type_id == delta::Kind::Variables.type_id();
+            let merged = delta::kind_of(type_id).is_some_and(delta::Kind::is_shared);
             let (delta, resource) = (stored_size(&document), stored_size(mine));
-            match small || delta < resource {
+            match merged || delta < resource {
                 true => Ok(document),
                 false => Err(KeptWhole::NotSmaller { delta, resource }),
             }
@@ -1523,7 +1594,7 @@ pub fn mod_from_workspace(
                     resource.original = Blob::of(&base);
                     resource.delta = Some(ModDelta {
                         kind,
-                        format: delta::FORMAT,
+                        format: delta::Delta::parse(&document)?.format(),
                     });
                     deltas.insert(resource.payload.sha256.clone(), document);
                 }
@@ -1579,6 +1650,21 @@ pub fn mod_from_workspace(
         keys.is_none_or(|keys| keys.contains(key))
     })
     .custom;
+    let mut without_text = Vec::new();
+    if info.script_texts {
+        let scripts =
+            selected().filter(|c| c.key.type_id == crate::resource::lua::TYPE_LUA && !c.removed);
+        for c in scripts {
+            match ws.source(&c.key).filter(|s| s.compiled == c.payload.sha256) {
+                Some(source) => manifest.script_texts.push(ModText {
+                    key: c.key.clone(),
+                    file: text_file(&c.key, &ws.store().get(&c.payload)?),
+                    text: source.text.clone(),
+                }),
+                None => without_text.push(c.key.clone()),
+            }
+        }
+    }
     manifest.format_version = manifest.required_version();
     manifest.validate()?;
     Ok(BuiltMod {
@@ -1586,7 +1672,58 @@ pub fn mod_from_workspace(
         deltas,
         kept_whole,
         stale,
+        without_text,
     })
+}
+
+/// Folder of the Lua texts in a package.
+pub const TEXT_DIR: &str = "scripts";
+/// Longest path of a text in a package.
+const MAX_TEXT_FILE: usize = 256;
+
+/// The file of the text of script `key` with the bytecode `data`.
+fn text_file(key: &ResourceKey, data: &[u8]) -> String {
+    use crate::resource::lua::{LuaChunk, file_name};
+    let source = LuaChunk::parse(data).map(|c| c.source).unwrap_or_default();
+    let name: String = file_name(&source)
+        .trim_end_matches(".lua")
+        .chars()
+        .map(|c| match c.is_ascii_alphanumeric() {
+            true => c,
+            false => '_',
+        })
+        .take(64)
+        .collect();
+    let stream: String = key
+        .stream
+        .chars()
+        .map(|c| match c.is_ascii_alphanumeric() || c == '/' {
+            true => c,
+            false => '_',
+        })
+        .take(120)
+        .collect();
+    format!(
+        "{TEXT_DIR}/{}/{name}_{:08x}.lua",
+        stream.trim_matches('/'),
+        key.ids[3]
+    )
+}
+
+/// Whether `file` is a plain path of a Lua text in a package.
+fn is_text_file(file: &str) -> bool {
+    file.len() <= MAX_TEXT_FILE
+        && file.ends_with(".lua")
+        && file.strip_prefix(TEXT_DIR).is_some_and(|rest| {
+            rest.starts_with('/')
+                && rest[1..].split('/').all(|part| {
+                    !part.is_empty()
+                        && !part.starts_with('.')
+                        && part
+                            .bytes()
+                            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'.')
+                })
+        })
 }
 
 /// What a mod built from a workspace needs of the mods the mod manager has
@@ -1913,6 +2050,16 @@ pub(crate) fn read_delta(resource: &ModResource, data: &[u8]) -> Result<delta::D
     let document = delta::Delta::parse(data)
         .map_err(|e| Error::mod_error(format!("{key}: the delta of the mod does not read: {e}")))?;
     match &resource.delta {
+        // `mod.json` decides which managers take the mod: a document newer
+        // than it says would reach one that cannot read it.
+        Some(named) if named.kind == document.kind() && document.format() > named.format => {
+            Err(Error::mod_error(format!(
+                "{key}: the {} delta is of format {}, and mod.json says {}",
+                named.kind,
+                document.format(),
+                named.format
+            )))
+        }
         Some(named) if named.kind == document.kind() => Ok(document),
         _ => Err(Error::mod_error(format!(
             "{key}: the payload is a {} delta, which is not what mod.json says",
@@ -1996,6 +2143,12 @@ pub fn build_from_workspace(
     let mut notes: Vec<String> = built.stale_note().into_iter().collect();
     notes.extend(whole_sound_notes(ws, manifest));
     notes.extend(built.delta_notes());
+    notes.extend(built.without_text.iter().map(|key| {
+        format!(
+            "{key}: the workspace keeps no text of this script as it is now; the mod has only \
+             its bytecode"
+        )
+    }));
     Ok(BuildReport {
         format_version: manifest.format_version,
         resources: manifest.resources.len(),

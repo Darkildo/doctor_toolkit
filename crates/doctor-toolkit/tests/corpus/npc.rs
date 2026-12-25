@@ -374,3 +374,24 @@ fn a_new_trader_gets_a_conversation() {
         made.anchors.template
     );
 }
+
+/// The place of game-bench.md §86 where a trader could not be talked to, and
+/// the one where he could.
+#[test]
+fn the_armoured_car_of_queens_is_found() {
+    let Some((game, index, dir)) = open() else {
+        return;
+    };
+    let ws = Workspace::for_game(&game, Some(&dir.path().join("cars"))).unwrap();
+    let near = |position: [f32; 3]| {
+        doctor_toolkit::npc::obstacles(&game, &index, &ws, "gf2/queens", position).unwrap()
+    };
+    let bad = near([-505.0, 6.66, -250.0]);
+    assert_eq!(bad.len(), 1, "{bad:?}");
+    assert_eq!(bad[0].stream, "gf2/queens/local/genna/medium/zone15");
+    assert!(
+        bad[0].everywhere() && (bad[0].distance - 4.82).abs() < 0.05,
+        "{bad:?}"
+    );
+    assert_eq!(near([-511.0, 6.63, -263.0]), []);
+}

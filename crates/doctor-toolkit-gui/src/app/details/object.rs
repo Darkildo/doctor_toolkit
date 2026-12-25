@@ -42,6 +42,8 @@ pub struct ObjectState {
     candidates: Option<(u64, usize, Vec<Candidate>)>,
     /// The last problem (a refused model, a wrong value).
     problem: String,
+    /// An attribute is given to every selected object of the class.
+    for_all: bool,
 }
 
 /// The transform being edited: of the object shown, and of the other
@@ -153,7 +155,7 @@ fn object_ui(
             "level.object_place",
             &[
                 ("stream", &stream_name),
-                ("resource", &location.resource),
+                ("resource", &place_number(&location)),
                 ("object", &r.object),
             ],
         ))
@@ -777,7 +779,7 @@ fn candidates(
         }
     }
     if let Some(l) = level.level() {
-        for &(t, id) in l.source.overrides.by_id.keys() {
+        for (t, id) in l.source.overrides.changed() {
             if t == TYPE_METAMODEL && seen.insert(id) {
                 let label = format!("{id:08x} {}", tr("details.workspace_model"));
                 out.push(Candidate {
@@ -892,7 +894,7 @@ fn add_ui(
                     let name = game.streams()[g.location.stream].stream_name();
                     (
                         g.location,
-                        format!("{name}#{} ({})", g.location.resource, g.objects.len()),
+                        format!("{name}#{} ({})", place_number(&g.location), g.objects.len()),
                     )
                 })
                 .collect()
@@ -1257,6 +1259,22 @@ fn advanced_ui(
             }
         });
     ui.label(RichText::new(tr("details.attributes")).strong());
+    // The other selected objects of the class.
+    let class = o.class;
+    let mut peers: Vec<(Location, usize)> = Vec::new();
+    for other in level.selection() {
+        if other != r
+            && level.object(other).is_some_and(|x| x.class == class)
+            && let Some(at) = level.location_of(other)
+        {
+            peers.push(at);
+        }
+    }
+    if !peers.is_empty() {
+        let text = trn("details.for_all", peers.len() as u64 + 1, &[]);
+        ui.checkbox(&mut state.for_all, text)
+            .on_hover_text(tr("details.for_all_hint"));
+    }
     let revision = level.group_revision(r.group);
     let fresh = state
         .logic
@@ -1272,6 +1290,15 @@ fn advanced_ui(
     };
     let (jump, action) = view.object_attributes(ui, r.object);
     match action {
+        Some(LogicAction::Save { data, label }) if state.for_all && !peers.is_empty() => {
+            out.push(LevelAction::SaveMany {
+                group: location,
+                object: r.object,
+                data,
+                label,
+                others: peers,
+            })
+        }
         Some(LogicAction::Save { data, label }) => out.push(LevelAction::Save {
             group: location,
             data,
@@ -1289,5 +1316,14 @@ fn advanced_ui(
             object: other,
         };
         level.set_selection(Some(other), [other].into());
+    }
+}
+
+/// The number of a SimGroup in its stream; one the workspace adds has none
+/// in the game files yet.
+fn place_number(at: &doctor_toolkit::level::Location) -> String {
+    match at.is_added() {
+        true => tr("level.new_group").to_owned(),
+        false => at.resource.to_string(),
     }
 }

@@ -4,9 +4,9 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 40, 41, 45, 16, 83]
-sources: ["docs/formats/audio.md §1", "docs/formats/audio.md §3", "docs/formats/audio.md §4", "docs/formats/audio.md §9", "docs/formats/audio.md §12", "docs/formats/mission-logic.md §2.3", "docs/formats/mission-logic.md §5.2", "docs/formats/resource-types.md §8", "docs/analysis/launch-flags.md §4", "docs/analysis/performance.md §3", "godfather2.exe 0x0068BD30", "docs/formats/audio.md §13", "docs/formats/audio.md §14", "docs/formats/audio.md §15"]
+sources: ["docs/formats/audio.md §1", "docs/formats/audio.md §3", "docs/formats/audio.md §4", "docs/formats/audio.md §9", "docs/formats/audio.md §12", "docs/formats/mission-logic.md §2.3", "docs/formats/mission-logic.md §5.2", "docs/formats/resource-types.md §8", "docs/analysis/launch-flags.md §4", "docs/analysis/performance.md §3", "godfather2.exe 0x0068BD30", "docs/formats/audio.md §13", "docs/formats/audio.md §14", "docs/formats/audio.md §15", "docs/formats/audio.md §17", "docs/formats/audio.md §19"]
 tags: [audio, sbk, viv, emx, speech]
-updated: 2026-11-16
+updated: 2026-12-25
 ---
 # Звук
 
@@ -26,14 +26,17 @@ updated: 2026-11-16
 - Потоковый звук: запись `smb` находится по 128-битному id двоичным поиском (`0x00455F50`), путь файла строится из имени (`0x004A8580`). Новая голосовая реплика проверена в игре — [опыт](../experiments/new-voice-line.md).
 - Прочие ресурсы звука: `grt` (наборы звуков реакций NPC). Ссылки `emx` в metamodel (`Door.CMD_Set*Audio`) — тип `0x32293930`, ресурсов такого типа в потоках нет.
 - Lua управляет: эмиттерами (`PlayEmx`, `StopEmx`, `SetEmxVolume`…), потоками музыки (`PlayStream`, `PrimeStream`, `StopStream`…), микшером (`ApplyMix`, `RemoveMix`), эффектами. Скрипты запускают объекты `LuaAudioScript`; параметры музыки «по накалу» (насилие, прицеливание) — объекты `*Tweaker` в `globals_global`.
+- Объекты уровня называют звук банка GUID-ом, который игра сворачивает в ключ таблицы банка (`0x005E4950` → `0x005F0600`) — [как GUID находит звук](../questions/audio-reference-ids.md); потоковый — id записи `smb`.
+- Музыку и радио выбирают скрипты Lua `gf2/globals_global`: таблицы `mus_*_content_*` — списки записей и их длин по станциям, времени суток, зданиям и боям; число станций радио — длина таблицы (`docs/formats/audio.md` §19).
+- Файлы с 4 и 6 каналами — стереопары, между которыми переходят скрипты; у песен радио вторая пара — «маленький динамик» (§16.1).
 - Звук роликов `.vp6` — другой кодек, EA-XA (см. [видео](video.md)). Поток звука движка — `RWAudioCore Dac`.
-- Проверено в игре: замена и новые вариации, новый эмиттер в банке на 855 звуков, замена потокового звука через накладной архив.
+- Сэмпл банка — один блок: из нескольких игра играет первый (`docs/formats/audio.md` §2).
+- Проверено в игре: новая категория и её громкость в миксе ([подробнее](../questions/new-audio-category-in-game.md)), новые звуки уровня, песня и станция радио (`docs/analysis/game-bench.md` §81), замена и новые вариации, новый эмиттер в банке на 855 звуков, замена потокового звука через накладной архив.
 
 ## Что неизвестно
 
 - Смысл части полей записей `smb` и `get` — [вопрос](../questions/speech-bank-and-event-fields.md); уровни канала `mix` названы по данным — [вопрос](../questions/resource-format-mix.md).
-- Ссылки на эмиттеры по ключу lookup (свёртка GUID ассета) — `emx` дверей в metamodel — не проверены; ключ по имени не вычисляется.
-- Формат `grt` не разобран. [Новая категория звука и правка микса](../questions/new-audio-category-in-game.md) в игре не проверены.
+- Формат `grt` не разобран.
 - Проверку версии 206 в PC-сборке найти не удалось.
 
 ## Подробнее

@@ -132,7 +132,7 @@ impl Shared {
 }
 
 /// The place of an operation of one side that meets operations of the
-/// other: the shorter address of the two, which is the whole element.
+/// other: the shortest address of all, which is the whole element.
 fn disputed_target<'a>(op: &'a Operation, others: &'a [Operation]) -> Option<&'a str> {
     let met: Vec<&Operation> = others.iter().filter(|o| o.meets(op)).collect();
     let same = matches!(met.as_slice(), [other] if other.same_result(op));
@@ -142,7 +142,7 @@ fn disputed_target<'a>(op: &'a Operation, others: &'a [Operation]) -> Option<&'a
     met.iter()
         .map(|o| o.target.as_str())
         .chain([op.target.as_str()])
-        .min_by_key(|t| t.len())
+        .min_by_key(|t| (t.len(), *t))
 }
 
 impl ModManager {
@@ -561,7 +561,7 @@ impl ModManager {
                 resource.payload = Blob::of(&data);
                 resource.delta = Some(ModDelta {
                     kind: document.kind(),
-                    format: delta::FORMAT,
+                    format: document.format(),
                 });
                 return Ok(Some((resource, Some(data))));
             }
@@ -585,6 +585,9 @@ impl ModManager {
         notes.push(order_note(key, pair));
         match wanted {
             Given::Data(data) => {
+                if matches!(shared.way, Way::Elements { .. }) {
+                    notes.push(whole_note(key));
+                }
                 resource.payload = Blob::of(data);
                 Ok(Some((resource, Some(data.clone()))))
             }
@@ -601,6 +604,14 @@ fn order_note(key: &ResourceKey, pair: [&str; 2]) -> String {
         "{key}: the patch is made for `{}` loaded after `{}`; make it again when their order \
          changes",
         pair[1], pair[0]
+    )
+}
+
+/// Said of a resource that mods merge in, when the patch has it whole.
+fn whole_note(key: &ResourceKey) -> String {
+    format!(
+        "{key}: the patch has the whole resource, so it hides what other mods above it change \
+         there; put those mods below the patch"
     )
 }
 

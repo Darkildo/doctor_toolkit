@@ -4,9 +4,10 @@
 
 use std::collections::HashMap;
 
-use crate::character::{Character, MeshLocator, parse_selection};
+use crate::character::{Character, MeshLocator, ShownMeshes, parse_selection};
 use crate::game::{GameInstance, ResourceIndex};
 use crate::hash::sdbm;
+use crate::level::Overrides;
 use crate::resource::anim::{AnimBank, BoneTrack, FRAME_RATE, bone_set, find_skeleton};
 use crate::resource::partsdb::PartsDb;
 use crate::resource::rcb::{Mat4, Rig, Skeleton, multiply};
@@ -111,6 +112,8 @@ pub fn trs(t: [f32; 3], q: [f32; 4]) -> Mat4 {
 /// Finds the characters and clips of actors; caches parsed databases and banks.
 pub struct Cast {
     meshes: MeshLocator,
+    /// What the workspace shows instead of the game's data.
+    shown: Overrides,
     /// Parts databases by lower-case name: `(stream, resource)`.
     databases: HashMap<String, (usize, usize)>,
     parsed: HashMap<(usize, usize), PartsDb>,
@@ -146,10 +149,32 @@ impl Cast {
         }
         Self {
             meshes: MeshLocator::new(index),
+            shown: Overrides::default(),
             databases,
             parsed: HashMap::new(),
             rigs,
             banks: HashMap::new(),
+        }
+    }
+
+    /// Characters and clips are read with the edits `shown` from now on.
+    pub fn set_shown(&mut self, shown: Overrides) {
+        self.parsed.clear();
+        self.banks.clear();
+        self.shown = shown;
+    }
+
+    pub fn shown(&self) -> &Overrides {
+        &self.shown
+    }
+
+    /// A resource with the edits.
+    fn data(&self, file: &crate::game::StreamFile, at: (usize, usize)) -> Result<Vec<u8>> {
+        let header = file.layout().resources.get(at.1).map(|r| r.header);
+        let edit = header.and_then(|h| self.shown.get(h.type_id, h.ids[3], at.0));
+        match edit.and_then(|e| e.data()) {
+            Some(data) => Ok(data.to_vec()),
+            None => file.resource_data(at.1),
         }
     }
 
@@ -159,9 +184,9 @@ impl Cast {
             .databases
             .get(&name.to_ascii_lowercase())
             .ok_or_else(|| Error::InvalidArgument(format!("no parts database `{name}`")))?;
-        if let std::collections::hash_map::Entry::Vacant(e) = self.parsed.entry(location) {
-            let data = game.open_stream(location.0)?.resource_data(location.1)?;
-            e.insert(PartsDb::parse(&data)?);
+        if !self.parsed.contains_key(&location) {
+            let data = self.data(&game.open_stream(location.0)?, location)?;
+            self.parsed.insert(location, PartsDb::parse(&data)?);
         }
         Ok(location)
     }
@@ -195,7 +220,9 @@ impl Cast {
                 Ok(s) => s,
                 Err(e) => return Some(Err(e)),
             };
-        Some(Character::load(
+        let ids = db.parts.iter().flat_map(|p| p.mesh_ids());
+        let edited = ShownMeshes::of(game, &self.meshes, &self.shown, location.0, ids);
+        Some(Character::load_with(
             game,
             &self.meshes,
             location.0,
@@ -203,6 +230,7 @@ impl Cast {
             set,
             &selection,
             0,
+            &edited.models,
         ))
     }
 
@@ -218,11 +246,14 @@ impl Cast {
             .stream
             .ok_or_else(|| Error::InvalidArgument(format!("no stream {}", shot.stream_name)))?;
         let key = (stream, info.bank);
-        if let std::collections::hash_map::Entry::Vacant(e) = self.banks.entry(key) {
+        if !self.banks.contains_key(&key) {
             let file = source.game.open_stream(stream)?;
-            let data = source.resource(stream, &file, info.bank)?;
+            let data = match source.workspace {
+                Some(_) => source.resource(stream, &file, info.bank)?,
+                None => self.data(&file, key)?,
+            };
             let bank = AnimBank::parse(&data)?;
-            e.insert((data, bank));
+            self.banks.insert(key, (data, bank));
         }
         let (data, bank) = &self.banks[&key];
         let clip = &bank.clips[info.clip];

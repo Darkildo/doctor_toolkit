@@ -119,11 +119,16 @@ pub struct BuildSettings {
     #[serde(default = "default_true")]
     pub shared: bool,
     /// The mod of the project stores a changed SimGroup, string table,
-    /// parts database or world grid as a delta (mod format 6), which merges
-    /// with other mods; `false` keeps every resource whole, for the mod
+    /// parts database, world grid or another shared resource as a delta (mod
+    /// format 6 to 8), which merges with other mods; `false` keeps every resource whole, for the mod
     /// managers before that format. Written only when `false`.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub deltas: bool,
+    /// The mod of the project carries the Lua texts of its scripts, for
+    /// those who want to read them; without it only the bytecode goes in.
+    /// Written only when `true`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub script_texts: bool,
 }
 
 fn is_true(value: &bool) -> bool {
@@ -150,6 +155,7 @@ impl Default for BuildSettings {
             models: default_models(),
             shared: true,
             deltas: true,
+            script_texts: false,
         }
     }
 }

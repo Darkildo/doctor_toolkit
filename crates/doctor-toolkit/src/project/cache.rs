@@ -52,7 +52,12 @@ pub struct Built {
     /// cache written before it was recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub storage: Option<BTreeMap<String, StorageChoice>>,
-    /// SHA-256 of the data earlier builds and pulls of this project left in
+    /// SHA-256 of the texts the workspace kept for the keys of `outputs`
+    /// ([`crate::workspace::sources`]): an edit of comments changes no data.
+    /// `None` in a cache written before it was recorded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub texts: Option<BTreeMap<String, String>>,
+    /// SHA-256 of the data and the texts earlier builds and pulls of this project left in
     /// the workspace for the entry, the newest last: data the project made
     /// itself is no edit of somebody else when an undo brings it back.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -72,7 +77,11 @@ impl Built {
     ) -> Self {
         let mut outputs = Outputs::new();
         let mut storage = BTreeMap::new();
+        let mut texts = BTreeMap::new();
         for key in keys {
+            if let Some(source) = ws.source(key) {
+                texts.insert(key.to_string(), source.text.sha256.clone());
+            }
             let change = ws.change(key);
             outputs.insert(key.to_string(), change.map(|c| c.payload.sha256.clone()));
             if let Some(change) = change.filter(|c| !c.storage.is_keep()) {
@@ -83,6 +92,7 @@ impl Built {
             .iter()
             .flat_map(|b| b.made.iter().chain(b.outputs.values().flatten()))
             .chain(outputs.values().flatten())
+            .chain(texts.values())
             .cloned()
             .collect();
         // The newest place of each.
@@ -96,6 +106,7 @@ impl Built {
             outputs,
             params,
             storage: Some(storage),
+            texts: Some(texts),
             made,
         }
     }
@@ -113,6 +124,12 @@ impl Built {
                 && !self.made.contains(sha)
             {
                 self.made.push(sha.clone());
+            }
+            if let Some(texts) = &mut self.texts {
+                texts.remove(text);
+                if let Some(source) = ws.source(&key) {
+                    texts.insert(text.clone(), source.text.sha256.clone());
+                }
             }
             if let Some(storage) = &mut self.storage {
                 storage.remove(text);
@@ -136,6 +153,11 @@ impl Built {
                 if change.map(|c| &c.payload.sha256) != sha.as_ref() {
                     return true;
                 }
+                if let Some(texts) = &self.texts
+                    && ws.source(&key).map(|s| &s.text.sha256) != texts.get(*text)
+                {
+                    return true;
+                }
                 match (&self.storage, change) {
                     (Some(storage), Some(change)) => {
                         storage.get(*text).copied().unwrap_or_default() != change.storage
@@ -152,7 +174,14 @@ impl Built {
     /// entry left there. A change that is gone (undone, reverted) is none.
     pub fn edited_in(&self, ws: &Workspace) -> bool {
         self.changed_in(ws).iter().any(|text| {
-            let change = text.parse().ok().and_then(|key| ws.change(&key));
+            let key = text.parse::<ResourceKey>().ok();
+            // A text written since: the author's comments at least.
+            let written = key.as_ref().and_then(|key| ws.source(key));
+            if self.texts.is_some() && written.is_some_and(|s| !self.made.contains(&s.text.sha256))
+            {
+                return true;
+            }
+            let change = key.and_then(|key| ws.change(&key));
             change.is_some_and(|change| {
                 !self.made.contains(&change.payload.sha256)
                     // A cache written before `made`: by the name of the operation.
@@ -235,6 +264,10 @@ pub struct BuildCache {
     /// workspace. A folder that is gone names a stream to remove.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub streams: BTreeMap<String, BuiltStream>,
+    /// Resources of the game the last build or pull left removed by the
+    /// manifests: a line that is gone names one to bring back.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub removed: BTreeSet<ResourceKey>,
 }
 
 impl BuildCache {

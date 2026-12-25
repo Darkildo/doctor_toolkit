@@ -7,7 +7,12 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 
 use doctor_toolkit::game::GameInstance;
+use doctor_toolkit::import::file::FileTarget;
 use doctor_toolkit::resource::lua::{self, Chunk, Comparison, GAME_NUMBER_SIZE, TYPE_LUA, opcodes};
+use doctor_toolkit::script::check::{self, Globals};
+use doctor_toolkit::script::graph::StartSettings;
+use doctor_toolkit::script::source;
+use doctor_toolkit::workspace::Workspace;
 
 use crate::workspace_cmd::{self, EditMode};
 
@@ -50,8 +55,50 @@ pub struct Import {
     pub mode: EditMode,
 }
 
+#[derive(Args)]
+pub struct Script {
+    pub game_dir: PathBuf,
+    /// Level stream, e.g. `gf2/globals_global` (always loaded in the game) or
+    /// a zone or mission stream
+    pub stream: String,
+    /// Name of the script: letters, digits and `_`
+    pub name: String,
+    /// Lua source [default for a new script: a template that starts and stops]
+    pub text: Option<PathBuf>,
+    /// Start when the level loads [default for a new script without --start-message]
+    #[arg(long)]
+    pub on_load: bool,
+    /// Start when this message is sent
+    #[arg(long)]
+    pub start_message: Option<String>,
+    /// Stop when this message is sent
+    #[arg(long)]
+    pub stop_message: Option<String>,
+    #[command(flatten)]
+    pub mode: EditMode,
+}
+
+#[derive(Args)]
+pub struct Check {
+    /// Lua 5.0 source files
+    #[arg(required = true)]
+    pub scripts: Vec<PathBuf>,
+    /// The game: what its scripts and those of the workspace define is known too
+    #[arg(long, value_name = "DIR")]
+    pub game: Option<PathBuf>,
+    /// The level stream the scripts are for
+    #[arg(long, requires = "game")]
+    pub stream: Option<String>,
+    /// Workspace directory [default: <GAME>/_doctor_toolkit/workspace]
+    #[arg(long, value_name = "DIR", requires = "game")]
+    pub workspace_dir: Option<PathBuf>,
+    /// Print what was found as JSON
+    #[arg(long)]
+    pub json: bool,
+}
+
 /// A `lua` resource of the game.
-struct Script {
+struct GameScript {
     stream: usize,
     stream_name: String,
     index: usize,
@@ -60,13 +107,13 @@ struct Script {
     data: Vec<u8>,
 }
 
-impl Script {
+impl GameScript {
     fn file_name(&self) -> String {
         lua::file_name(&self.chunk.source()).to_owned()
     }
 }
 
-fn scripts(game: &GameInstance) -> Result<Vec<Script>> {
+fn scripts(game: &GameInstance) -> Result<Vec<GameScript>> {
     let mut out = Vec::new();
     for (stream, file) in game.streams().iter().enumerate() {
         let opened = game.open_stream(stream)?;
@@ -79,7 +126,7 @@ fn scripts(game: &GameInstance) -> Result<Vec<Script>> {
                 .with_context(|| format!("{} resource {index}", file.rel_path))?;
             let chunk = Chunk::parse(&data)
                 .with_context(|| format!("{} resource {index}", file.rel_path))?;
-            out.push(Script {
+            out.push(GameScript {
                 stream,
                 stream_name: file.rel_path.trim_end_matches(".str").to_owned(),
                 index,
@@ -221,12 +268,11 @@ pub fn import(args: &Import) -> Result<()> {
                     || format!("{:08x}", s.id).eq_ignore_ascii_case(wanted.trim_start_matches("0x"))
             })
             .with_context(|| format!("no script `{wanted}` in the game"))?;
-        let source = fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+        let text = fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
         let chunk_name = script.chunk.main.source.clone().unwrap_or_default();
-        let compiled = lua::compile(&source, &chunk_name, script.chunk.number_size)
+        let compiled = lua::compile(&text, &chunk_name, script.chunk.number_size)
             .map_err(|e| anyhow::anyhow!("{}:{}: {}", path.display(), e.line, e.message))?;
-        let bytes = compiled.to_bytes();
-        let note = if bytes == script.data {
+        let note = if compiled.to_bytes() == script.data {
             "same as the original"
         } else {
             match lua::compare(&script.chunk, &compiled) {
@@ -235,7 +281,17 @@ pub fn import(args: &Import) -> Result<()> {
             }
         };
         let label = format!("Import {} ({})", script.file_name(), script.stream_name);
-        let changed = ws.set_resource(&game, script.stream, script.index, bytes, &label)?;
+        let target = FileTarget::game(&game, script.stream, script.index)?;
+        let saved = source::save(&game, &mut ws, &target, &text, &label)?;
+        let changed = saved.changed;
+        for note in saved.notes().iter().skip(1) {
+            eprintln!("{}: {note}", path.display());
+        }
+        let had = Some(&script.chunk);
+        let stream = Some(script.stream);
+        for name in source::unknown_names(&game, Some(&ws), stream, &compiled, had)? {
+            eprintln!("{}: {name}", path.display());
+        }
         out!(
             "{} -> {} resource {} ({}): {}{}",
             path.display(),
@@ -257,4 +313,113 @@ pub fn import(args: &Import) -> Result<()> {
         return Ok(());
     }
     workspace_cmd::finish_edit(&game, &mut ws, &args.mode, touched)
+}
+
+fn stream_of(game: &GameInstance, name: &str) -> Result<usize> {
+    let n = doctor_toolkit::workspace::key::normalize_stream(name);
+    game.find_stream(&n)
+        .with_context(|| format!("stream `{name}` not found in {}", game.root().display()))
+}
+
+/// `lua-script`
+pub fn script(args: &Script) -> Result<()> {
+    let game = GameInstance::open(&args.game_dir)?;
+    let stream = stream_of(&game, &args.stream)?;
+    let mut ws = workspace_cmd::open_for_edit(&game, &args.mode)?;
+    let start =
+        (args.on_load || args.start_message.is_some() || args.stop_message.is_some()).then(|| {
+            StartSettings {
+                on_load: args.on_load || args.start_message.is_none(),
+                message: args.start_message.clone(),
+                stop_message: args.stop_message.clone(),
+            }
+        });
+    let text = match &args.text {
+        Some(path) => fs::read(path).with_context(|| format!("cannot read {}", path.display()))?,
+        None => {
+            let file = format!("{}.lua", args.name);
+            let files = doctor_toolkit::script::deploy::files(&game, &ws, stream)?;
+            if files.iter().any(|(n, ..)| n.eq_ignore_ascii_case(&file)) {
+                bail!(
+                    "{} has a script {file} already: give the file with its text",
+                    args.stream
+                );
+            }
+            source::template(&args.name).into_bytes()
+        }
+    };
+    let (index, _) = game.build_index(|_| {});
+    let writing = source::Writing {
+        stream,
+        name: &args.name,
+        start: start.as_ref(),
+        text: &text,
+    };
+    let done = source::write(&game, &index, &mut ws, &writing)?;
+    out!(
+        "{} {} in {}: resource {}{}",
+        if done.created { "made" } else { "edited" },
+        done.file,
+        args.stream,
+        done.key,
+        if done.changed { "" } else { " (no change)" }
+    );
+    for note in &done.notes {
+        out!("{note}");
+    }
+    for name in &done.unknown {
+        eprintln!("{}: {name}", done.file);
+    }
+    if !done.changed {
+        return Ok(());
+    }
+    workspace_cmd::finish_edit(&game, &mut ws, &args.mode, vec![done.key.stream.clone()])
+}
+
+/// `lua-check`
+pub fn check(args: &Check) -> Result<()> {
+    let mut globals = Globals::default();
+    if let Some(dir) = &args.game {
+        let game = GameInstance::open(dir)?;
+        let stream = args
+            .stream
+            .as_deref()
+            .map(|s| stream_of(&game, s))
+            .transpose()?;
+        let stream = stream.map(|s| game.streams()[s].stream_name());
+        let ws = Workspace::for_game(&game, args.workspace_dir.as_deref())?;
+        globals = Globals::of_game(&game, Some(&ws), stream.as_deref())?;
+    }
+    let mut chunks = Vec::new();
+    for path in &args.scripts {
+        let text = fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let chunk = lua::compile(&text, name.as_bytes(), GAME_NUMBER_SIZE)
+            .map_err(|e| anyhow::anyhow!("{}:{}: {}", path.display(), e.line, e.message))?;
+        // The files know one another.
+        globals.add(&chunk);
+        chunks.push((path, chunk));
+    }
+    let mut stops = 0;
+    let mut found = Vec::new();
+    for (path, chunk) in &chunks {
+        for name in check::unknown(chunk, &globals) {
+            stops += usize::from(name.stops());
+            if !args.json {
+                out!("{}: {name}", path.display());
+            }
+            found.push(serde_json::json!({ "file": path, "found": name }));
+        }
+    }
+    if args.json {
+        out!("{}", serde_json::to_string_pretty(&found)?);
+    } else if found.is_empty() {
+        out!("{} script(s): every name is known", chunks.len());
+    }
+    if stops > 0 {
+        bail!(
+            "{stops} place(s) call or index what the game does not have; a script that gets there stops"
+        );
+    }
+    Ok(())
 }

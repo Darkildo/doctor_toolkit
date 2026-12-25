@@ -14,14 +14,14 @@
 
 ## Числа
 
-Возможностей в таблице: **167**.
+Возможностей в таблице: **182**.
 
 | Поверхность | Полностью | Частично | Нет | Намеренно нет |
 |---|---|---|---|---|
-| MCP | 145 | 5 | 3 | 14 |
-| Редактор | 156 | 0 | 3 | 8 |
-| CLI | 149 | 5 | 13 | 0 |
-| Python | 108 | 3 | 56 | 0 |
+| MCP | 160 | 5 | 3 | 14 |
+| Редактор | 171 | 0 | 3 | 8 |
+| CLI | 164 | 5 | 13 | 0 |
+| Python | 109 | 3 | 70 | 0 |
 
 - Есть в MCP, нет в редакторе: **0**.
 - Есть в редакторе, нет в MCP: **0**.
@@ -79,6 +79,9 @@
 | Перекрасить модель: заменить текстуру во всех потоках, где лежат её копии | `import_texture`ᴱ; параметр all_copies: все копии текстуры одной операцией | «Retexture a model». Без рук: `WIZARD=retexture,set=,image=,only=N (текстура — только номером строки)` | `texture-import`; флаг --all-copies | `Workspace.retexture` |
 | Изменить параметры материала: оттенки g_TintColor и другие | `set_material`ᴱ, `import_model`ᴱ; set_material — материал игры или добавленный рабочим пространством; material_params у import_model — оттенки новых материалов импорта | редактор ресурса material (вкладка и Details): числа и цвета полями, текстуры хешем, Apply — одна операция; «Edit material…» в панели материала просмотрщика модели и персонажа; оттенки нового материала — в мастере New outfit. Без рук: `RESOURCE=param=<имя>=<n>/<n>/…,param=<имя>=tex:<хеш>; WIZARD=outfit,…,tint=<0..2>:<r>/<g>/<b>` | `material` | `Workspace.set_material`; параметры и текстуры во всех копиях; список — Resource.parse |
 | Интерфейс Flash (apx): заменить вложенную текстуру, ролик .apt, таблицу .const | `export`, `apx_edit`ᴱ; export пишет ролик .apt, таблицу .const и вложенные текстуры; apx_edit кладёт изменённую часть обратно | просмотрщик apx: Export, Import | `apx-export`, `apx-import` | — |
+| Ролики интерфейса: список, клипы, кадры, тексты, скрипты текстом, картинка кадра, проверка | `screens` | вкладка ресурса apx → вид «Ролик»: дерево клипа, картинка кадра, Check | `screens list`, `screens show`, `screens render`, `screens check` | — |
+| Править ролик интерфейса: добавить клип, текст, картинку, скрипт; переместить, изменить размер; тексты на всех языках | `edit_screens`ᴱ | вкладка ресурса apx → вид «Ролик»: перенос и размер на картинке, поля справа, скрипты кадра снизу | `screens edit`, `screens words`, `screens do` | — |
+| Добавить пункт меню паузы, элемент HUD (здоровье, деньги, счётчик мода, выражение) и новый экран, который открывает пункт меню или сообщение | `edit_screens`ᴱ | «Screens and HUD». Без рук: `WIZARD=screens,what=item\|hud\|screen,text=,opens=,name=,label=,count=<сообщение>:<число>,tag=,heading=,message=,button=,steps=` | `screens menu-item`, `screens hud`, `screens new`, `screens do` | — |
 
 ### Уровень и зоны
 
@@ -89,7 +92,7 @@
 | Список размещённых объектов: класс, имя, GUID, позиция, модель | `level_objects` | «Outliner panel». Без рук: `LEVEL=…;select=G:O` | `level objects` | `Workspace.objects`, `Workspace.object` |
 | 3D-вид уровня: камера, слои показа, выбор объекта щелчком и рамкой | `level_objects`, `editor_show_object`; смысловой эквивалент: объекты у точки (near, radius) и показ объекта в открытом окне — **частично**: картинки вида нет: агент не видит, как зона выглядит до запуска игры | вкладка уровня; панель Zones → Show; меню Level. Без рук: `LEVEL=…;eye=;look=;yaw=;pitch=;fov=;top;grid;stats;collision;…` | — | — |
 | Переместить, повернуть, масштабировать объект уровня | `move_object`ᴱ | «Select», «Move», «Rotate», «Scale», «Local axes», «Snap always»; гизмо в виде; Details → Transform → Location, Rotation, Scale. Без рук: `LEVEL=…;select=G:O;act=move:dx,dy,dz \| act=turn:град (нет масштаба и абсолютной позиции)` | `simgroup-set` | `Workspace.move_objects`, `Workspace.set_object` |
-| Дублировать объект в его SimGroup | `duplicate_object`ᴱ | Details → Duplicate; Ctrl+D; Alt+перетаскивание гизмо. Без рук: `LEVEL=…;act=duplicate` | `level duplicate` | `Workspace.duplicate_objects` |
+| Дублировать объект в его SimGroup или скопировать в другую | `duplicate_object`ᴱ | Details → Duplicate; Ctrl+D; Alt+перетаскивание гизмо; Ctrl+C и Ctrl+V, в том числе в уровень другой вкладки. Без рук: `LEVEL=…;act=duplicate` | `level duplicate` | `Workspace.duplicate_objects` |
 | Удалить объект из SimGroup | `remove_object`ᴱ | Details → Remove; клавиша Delete. Без рук: `LEVEL=…;act=remove` | `level remove` | `Workspace.remove_objects`, `Workspace.references` |
 | Добавить объект по образцу: с моделью образца, другой моделью или её клоном со своей коллизией | `add_object`ᴱ | «Place an object in a level»; Details → Add object (Metamodel id, Clone it, Own collision, Add to — SimGroup другой загруженной зоны, в том числе новой); перетаскивание модели из Content Browser в вид. Без рук: `LEVEL=…;act=add:<id>[:clone][:collision][:into=<зона>][:at=X/Y/Z]; WIZARD=place,model=,zones=` | `level add` | `Workspace.add_object` |
 | Поставить модель из файла на уровень одним действием: новый набор в потоке зоны, своя коллизия, объект на земле | `import_model`ᴱ, `add_object`ᴱ; двумя вызовами: import_model с name, stream и collision, затем add_object с id новой модели — **частично**: образец и поток называет агент, импорт и объект — две операции | «Place a model from a file»; файл модели, брошенный из файлового менеджера в вид уровня; меню Level и Add → Place a model from a file…; окно: имя, образец (Like), коллизия, размер текстур, план и просмотр. Без рук: `LEVEL=…;act=file:<файл>[:at=X/Y/Z][:name=][:collision=mesh\|hull\|box\|none][:limit=<px>]` | `model-import`, `level add` — **частично**: двумя командами: model-import --new --to --collision, затем level add --model; образец и поток называются руками | `Workspace.place_model`; placement — масштаб, оси, поворот, точка опоры |
@@ -102,10 +105,13 @@
 | Мировая сетка уровня: показать ячейки, убрать ячейку потока | `zone_cells`, `remove_zone_cell`ᴱ | «World grid cell»; форма World grid cell → List the cells: ячейки уровня с кнопкой Remove у каждой. Без рук: `ZONE=remove-cell:level=,stream= (список — только в окне)` | `world-grid info`, `world-grid remove` | `Workspace.grid_cells`, `Workspace.remove_grid_cell` |
 | Заведения города (bricknmortarres): список, новое заведение по образцу, владелец, тип, место | — | — | `venue list`, `venue add`, `venue set`, `venue remove` | `Workspace.venues`, `Workspace.add_venue`, `Workspace.set_venue`, `Workspace.remove_venue` |
 | Копия места игры на новом месте: потоки заведения с интерьером и оболочкой, свои клоны ресурсов, сдвиг, новый номер заведения с записью, ячейки мировой сетки | — | — | `level copy-zone` | `Workspace.copy_zone` |
-| Править навигационный граф (пути ИИ): узлы, связи, флаги, R-дерево; добавить дороги для трафика | `graph_edit`ᴱ, `graph_roads`ᴱ | панель Zones → Navigation graphs: Pick nodes, Add node in front, Connect selected object, панель узла (тип графа, Rebuild R-tree), Roads from a file…; перетаскивание узла. Без рук: `LEVEL=…;nav=G:N;act=nav-rtree \| act=nav-flags:<hex> \| act=nav-roads:<файл> (узлы и связи — только мышью и полями)` | `graph-edit`, `graph-roads`, `graph-info`, `graph-export`, `graph-import` | `navigation_graph`, `navigation_graph_bytes` |
+| Править навигационный граф (пути ИИ): узлы, связи, флаги, R-дерево; добавить дороги для трафика и места припаркованных машин | `graph_edit`ᴱ, `graph_roads`ᴱ | панель Zones → Navigation graphs: Pick nodes, Add node in front, Connect selected object, панель узла (тип графа, Rebuild R-tree), Roads from a file…; перетаскивание узла. Без рук: `LEVEL=…;nav=G:N;act=nav-rtree \| act=nav-flags:<hex> \| act=nav-roads:<файл> (узлы и связи — только мышью и полями)` | `graph-edit`, `graph-roads`, `graph-info`, `graph-export`, `graph-import` | `navigation_graph`, `navigation_graph_bytes` |
 | Пройти по уровню и проверить маршрут из A в B по коллизии | `walk_route`; смысловой эквивалент: проверка прямого маршрута из A в B той же физикой, что у панели Walk; свободной ходьбы с клавиатуры нет | панель Zones → Walk: Walk from the camera, A here, B here, Walk from A to B, список Problems. Без рук: `LEVEL=…;walk;route=ax,ay,az,bx,by,bz` | — | `Workspace.walk_route` — **частично**: проверка маршрута; самой прогулки нет |
 | Создать точку появления в месте камеры и запустить игру в ней | `play`ᴳ; параметр position (нужен --allow-edits) | панель Zones → Play from here → Make a point here and play; контекстное меню вида | — | — |
-| Новый персонаж по образцу игры: имя, внешность, роль (прохожий, стоящий, торговец, враг, член команды), место, здоровье, оружие; проверка | `character_bases`, `create_character`ᴱ, `check_character` | «New character». Без рук: `WIZARD=character,base=,id=,role=,item=,stream=,at=` | `npc list`, `npc look`, `npc create`, `npc check` | `Workspace.characters`, `Workspace.appearance`, `Workspace.create_character`, `Workspace.check_character` |
+| Новый персонаж по образцу игры: имя, внешность, роль (прохожий, стоящий, торговец, враг, член команды), одежда по частям, портрет члена команды своей картинкой, место, здоровье, оружие; проверка | `character_bases`, `create_character`ᴱ, `check_character` | «New character». Без рук: `WIZARD=character,base=,id=,role=,item=,portrait=,stream=,at=` | `npc list`, `npc look`, `npc create`, `npc check` | `Workspace.characters`, `Workspace.appearance`, `Workspace.create_character`, `Workspace.check_character` |
+| Новое заведение по образцу игры: здание с интерьером и людьми, маркер, название на языках, владелец, доход, охрана, кольцо, соседи, хозяин для запугивания и его разговор; проверка | `venue_patterns`, `create_venue`ᴱ, `check_venue` | «New venue». Без рук: `WIZARD=venue,level=,like=,name=,income=,owner=,at=` | `venue patterns`, `venue create`, `venue check` | — |
+| Новый район: земля с коллизией, дороги с машинами, тротуары и сетка для людей, ячейка мировой сетки; проверка | `create_district`ᴱ, `check_district` | «New district». Без рук: `WIZARD=district,level=,id=,land=,road=,walk= \| plan=<файл>` | `district create`, `district check` | — |
+| Новая машина по образцу игры и своей модели: части, колёса, двери, сиденья, коллизия, поток, трафик района и место; проверка | `car_bases`, `create_car`ᴱ, `check_car` | «New car». Без рук: `WIZARD=car,base=,id=,file=,traffic=,at=,stream=` | `car list`, `car create`, `car check` | `Workspace.cars`, `Workspace.create_car`, `Workspace.check_car` |
 
 ### Логика
 
@@ -123,7 +129,9 @@
 | Возможность | MCP | Редактор | CLI | Python |
 |---|---|---|---|---|
 | Прочитать скрипт Lua игры: декомпиляция, листинг байткода | `resource_json`, `export` | просмотрщик Lua. Без рук: `LUA=…` | `lua-decompile`, `lua-export`, `lua-list` | `lua_decompile`, `lua_listing` |
-| Изменить скрипт Lua игры: исходник компилируется в байткод игры | `import_file`ᴱ | просмотрщик Lua: редактор текста, Save, Load… | `lua-import`, `lua-compile` | `lua_compile` |
+| Изменить скрипт Lua игры: исходник компилируется в байткод игры | `import_file`ᴱ, `edit_script`ᴱ; edit_script: lua и name | просмотрщик Lua: редактор текста, Save, Load… | `lua-import`, `lua-compile` | `lua_compile` |
+| Скрипт Lua текстом: новый вместе с объектом, который его запускает, или текст имеющегося; текст хранится с комментариями | `edit_script`ᴱ; параметры lua, name, start | «Write a Lua script». Без рук: `WIZARD=script,stream=,name=,message=,stop=,steps=` | `lua-script` | — |
+| Найти в скрипте Lua вызовы функций, которых нет в игре, с номером строки | `script_run`, `edit_script`ᴱ, `validate`ᴱ; поле unknown_names | просмотрщик Lua и мастер скрипта: строки над текстом | `lua-check` | — |
 | Визуальный скрипт: создать, изменить, поставить в уровень, убрать | `edit_script`ᴱ | «Script editor»; редактор скриптов: палитра узлов, провода, Deploy, Remove. Без рук: `SCRIPT=<graph.json> открывает граф, но не ставит` | `script-deploy`, `script-remove`, `script-compile` | `script_compile`, `Workspace.deploy_script`, `Workspace.remove_script` |
 | Визуальные скрипты уровня и виды их узлов | `scripts`ᴱ; параметр node_kinds; формат графа — ресурс doctor-toolkit://docs/scripts.md | «Script editor»; File → Open, палитра узлов | `script-list`, `script-nodes` | `Workspace.scripts`, `script_nodes` |
 | Прогнать визуальный скрипт или файл Lua на макете игры | `script_run` | редактор скриптов → пробный прогон | `script-run` | `script_trial` |
@@ -137,9 +145,9 @@
 | Добавить новую строку в таблицы языков с переводами | `add_string`ᴱ | просмотрщик таблицы строк → Add string (имя, текст, every language, «+ text of one language» — текст отдельного языка по коду); Add string в редакторе диалога. Без рук: `RESOURCE=add_string=<имя>:<текст>[,tr=<код языка>:<текст>…]` | `text-add` | `Workspace.add_string` |
 | Ссылки $name ролика интерфейса на строки: показать, перенаправить | `resource_json`, `apx_edit`ᴱ; ссылки $name — в resource_json ролика; перенаправление — text_refs у apx_edit | просмотрщик apx → Text references $name: список ссылок с хешем и числом, поле другой строки, Point. Без рук: `RESOURCE=apx=<старое имя>:<новое имя>` | `apx-text-refs` | — |
 | Диалоги: список, поиск, дерево реплик с речью и текстами, разговор целиком текстом | `dialogue_read`, `resource_json`, `search` | вкладка диалога (dlg): виды Graph, Conversation, Nodes. Без рук: `DIALOGUE=mode=graph\|text\|list,select=<узел>,lang=<код>,search=<текст>` | `dialogues`, `dialogue`, `dialogue-export` | `Workspace.dialogues`, `Workspace.read_dialogue` |
-| Изменить дерево диалога: новые реплики, выборы, ответы, условия, действия и связи; удалить узел; тексты | `dialogue_edit`ᴱ, `import_file`ᴱ; dialogue_edit — список изменений; import_file — JSON диалога целиком | вкладка диалога: граф (правый щелчок, линии, Delete), Details — говорящий, речь, ответы и их порядок, Record this line…. Без рук: `DIALOGUE=mode=graph,select=<узел>,new=line\|choice` | `dialogue-edit`, `dialogue-import` | `Workspace.edit_dialogue` |
+| Изменить дерево диалога: новые реплики с записью для каждого голоса, выборы, ответы, условия, действия и связи; удалить узел; тексты | `dialogue_edit`ᴱ, `import_file`ᴱ; dialogue_edit — список изменений; import_file — JSON диалога целиком | вкладка диалога: граф (правый щелчок, линии, Delete), Details — говорящий, речь, голоса и запись каждого, ответы и их порядок, Record this line…. Без рук: `DIALOGUE=mode=graph,select=<узел>,new=line\|choice` | `dialogue-edit`, `dialogue-import` | `Workspace.edit_dialogue` |
 | Новый диалог с нуля: поток, дерево, строки на всех языках, реплики, кто и когда его начинает | `dialogue_new`ᴱ, `dialogue_start`ᴱ | «New conversation»; мастер New conversation; вкладка диалога → Give it to a character…. Без рук: `WIZARD=dialogue,name=,say=,answer1=,reply1=,answer2=,reply2=,npc=,message=\|always[,result=][,step=3]` | `dialogue-new`, `dialogue-start` | `Workspace.create_dialogue`, `Workspace.start_dialogue` |
-| Проверить диалог: нет выхода, недостижимые узлы, пустые строки, неизвестные переменные, реплики без звука | `dialogue_read`, `validate`ᴱ; поле issues ответа dialogue_read | вкладка диалога: список замечаний над видом, значки в графе; Check edits | `dialogue-check`, `check-edits` | `Workspace.read_dialogue`, `Workspace.create_dialogue`, `Workspace.edit_dialogue`; findings |
+| Проверить диалог: нет выхода, недостижимые узлы, пустые строки, неизвестные переменные, реплики без звука и голоса без записи | `dialogue_read`, `validate`ᴱ; поля issues и unrecorded ответа dialogue_read | вкладка диалога: список замечаний над видом, значки в графе; Check edits | `dialogue-check`, `check-edits`, `dialogue`; dialogue --voices — кто говорит и у кого нет записи | `Workspace.read_dialogue`, `Workspace.create_dialogue`, `Workspace.edit_dialogue`; findings |
 | Прогнать разговор без игры: ответы, значения переменных | `dialogue_read`; параметры answers и variables | вкладка диалога: вид Try it. Без рук: `DIALOGUE=mode=play,answers=left+right` | `dialogue-run` | `Workspace.play_dialogue` |
 | Изменить текст субтитров речевого файла архива по языкам | `edit_subtitle`ᴱ | «Sound: archives, speech, mixer»; окно Sound → Archives → звук → субтитры по языкам → Apply subtitles; вкладка диалога → субтитр реплики. Без рук: `SOUND=select=<файл>,subtitle=<язык>:<текст>,apply` | `subtitle` | `Workspace.set_subtitles` |
 | Изменить начало и длину субтитра | `edit_subtitle`ᴱ; параметры line, start_ms, duration_ms; строки и дорожки показывает cutscenes | вкладка ролика → дорожка Subtitles: Start, Length, Apply; перетаскивание по шкале времени. Без рук: `CUTSCENE=select=sub:N только выбирает` | `cutscene subtitle` | `Workspace.retime_subtitle` |
@@ -148,24 +156,30 @@
 
 | Возможность | MCP | Редактор | CLI | Python |
 |---|---|---|---|---|
-| Заменить звук банка sbk файлом WAV | `import_sound`ᴱ | вкладка банка sbk → Samples → Import… у строки | `sound-import`, `sound-encode` | `Workspace.import_sound`, `Sound.to_snu`, `sound_from_snu` |
-| Заменить потоковый звук или речь архива .viv | `import_sound`ᴱ | «Sound: archives, speech, mixer»; окно Sound → Archives → звук → Replace…; вкладка диалога → Replace audio… у реплики. Без рук: `SOUND=select=<файл>,replace=<звуковой файл>` | `sound-import` | `Workspace.import_sound`, `Workspace.set_file` |
+| Заменить звук банка sbk: часть записи, громкость, петля; WAV, FLAC, Ogg, MP3, AIFF | `import_sound`ᴱ | вкладка банка sbk → Samples → Import… у строки | `sound-import`, `sound-encode` | `Workspace.import_sound`, `Sound.to_snu`, `sound_from_snu` |
+| Заменить потоковый звук или речь архива .viv: часть, громкость, петля со вступлением, пары каналов | `import_sound`ᴱ | «Sound: archives, speech, mixer»; окно Sound → Archives → звук → Replace…; вкладка диалога → Replace audio… у реплики. Без рук: `SOUND=select=<файл>,replace=<звуковой файл>` | `sound-import` | `Workspace.import_sound`, `Workspace.set_file` |
 | Потоковые звуки и речь архивов .viv: список, сведения, экспорт в WAV | `media` | «Sound: archives, speech, mixer»; окно Sound → Archives: список с фильтром, сведения, Play, Export WAV…; Export WAV у реплики во вкладке диалога. Без рук: `SOUND=filter=<текст>,select=<файл>,export=<file.wav>` | `viv-list`, `audio` | `Game.archive_entries`, `Game.archive_sound` |
 | Банк звуков: параметры звука, новые вариации и эмиттеры | `resource_json`, `sbk_edit`ᴱ, `sound_add`ᴱ | вкладка банка sbk → Structure: громкость, высота, спад, приоритет, Add sound…, New emitter, Save | `sbk-info`, `sbk-edit`, `sound-add` | `sound_bank` |
 | Новая реплика из записи: звук, запись речевого банка, строка набора говорящего, событие | `voice_add`ᴱ, `speech`; speech с show: speakers перечисляет говорящих | «New voice line». Без рук: `WIZARD=voice,chv=,file=,event=,name=,subtitle=,only` | `voice-add` | `Workspace.add_voice_line` |
 | Речевые банки и таблица событий речи: показать, добавить запись, изменить паузу и приоритет | `speech`, `set_speech_events`ᴱ | «Sound: archives, speech, mixer»; окно Sound → Speech banks (записи банков, фильтр) и Speech events (Set / add the record: пауза, приоритет, флаги, ранг); вид ресурсов smb и get с кнопкой Open in the Sound window. Без рук: `SOUND=page=banks,filter=<текст>; SOUND=event=<ИМЯ>,cooldown=,priority=,flags=,rank=,apply` | `speech-bank`, `speech-events` | — |
 | Аудиоконфигурация и снимки микшера: категории, громкость, фильтр | `mix`, `set_mix`ᴱ | «Sound: archives, speech, mixer»; окно Sound → Audio configuration (категории, пулы, приглушения; новая категория) и Mixes (громкость, время, частота канала, новый канал); вид ресурсов auc и mix с кнопкой Open in the Sound window. Без рук: `SOUND=category=<ИМЯ>,parent=<ИМЯ>,apply; SOUND=mix=<имя>,channel=<КАТЕГОРИЯ>,volume=,time=,frequency=,apply` | `audio-config`, `mix` | — |
+| Музыка и радио: списки, замена, добавление и удаление записей, новая станция | `music`, `edit_music`ᴱ | «Sound: archives, speech, mixer»; окно Sound → Music and radio. Без рук: `SOUND=page=music,filter=<текст>` | `music` | — |
+| Новый звук в уровне одной операцией: запись, звук банка или потока, объект (всегда, по сообщению, в зоне) | `add_level_sound`ᴱ | мастер «Sound in a level», «Sound in a level» | `level-sound` | — |
+| Озвучка пачкой: таблица «реплика — файл», отчёт о недостающем | `voice_table`, `voice_import`ᴱ | «Sound: archives, speech, mixer»; окно Sound → Voices. Без рук: `SOUND=page=voices,table=<файл>` | `voice-table`, `voice-import` | — |
 
 ### Ролики и видео
 
 | Возможность | MCP | Редактор | CLI | Python |
 |---|---|---|---|---|
 | Ролики на движке: список кадров, шкала времени, актёры, звук, субтитры; предпросмотр | `cutscenes`, `resource_json`, `search` — **частично**: список роликов, кадр, шкала времени, актёры, звук и субтитры есть; предпросмотра (картинки кадра) нет | «Timeline panel», «Cut-scene Preview panel», «Cut-scene: play or pause»; вкладка ролика; Open in the level view. Без рук: `CUTSCENE=time,play,preview,…; CINE=time=,characters,through,view=` | `cutscene list`, `cutscene show` | — |
+| Сделать ролик на движке по описанию: кадры, камера с ключами, актёры, команды, звук и субтитры, запуск и сообщение конца | `cutscene_create`ᴱ; описание — параметр cutscene; пример отдаёт cutscene_check без потока | «New cut-scene»; мастер New cutscene: сцена, кадры с ключами камеры из вида и актёрами щелчком по уровню, звук; описание открывается и сохраняется файлом JSON. Без рук: `WIZARD=cutscene,file=<описание.json>\|example[=full][,id=][,zones=],step=4` | `cutscene create`, `cutscene example` | — |
+| Состав ролика: добавить, убрать и переставить кадры, добавить и убрать актёра и команду, длина кадра, звук, сообщения | `cutscene_change`ᴱ | мастер «New cut-scene»; Timeline → Shots ▾: кадры, актёры, команды, файл изменений (звук и сообщения — им); у нового ролика — шаг Shots мастера New cutscene | `cutscene change` | — |
+| Проверить ролик без игры: клипы, модели актёров, ключи камеры, длина звука, субтитры на всех языках, запуск и конец | `cutscene_check` | мастер «New cut-scene»; последний шаг мастера New cutscene; Timeline → Check | `cutscene check` | — |
 | Камера кадра: позиция, поворот, фокусное расстояние, ключи | `cutscene_camera`ᴱ, `cutscenes` | «Cut-scene: camera key from the view»; Details → Transform и Lens полями; Delete key, < Key, Key >; гизмо на камере | `cutscene export`, `cutscene import`, `cutscene camera` | — |
 | Актёр в кадре: позиция, поворот, клип анимации | `cutscene_actor`ᴱ | Details выбранного актёра полями; гизмо на актёре | `cutscene clip`, `cutscene export`, `cutscene import`, `cutscene actor` | — |
 | Команды кадра на шкале времени: текст на экране, время суток, сообщение, тени, масштаб времени | `cutscene_command`ᴱ, `import_file`ᴱ | вкладка ролика → инспектор команды: Kind, Text, Seconds, ключи кривой, Apply; сдвиг перетаскиванием. Без рук: `CUTSCENE=select=… только выбирает` | `cutscene move`, `cutscene export`, `cutscene import`, `cutscene command` | — |
 | Вывести ролик: видео через камеры кадров, glTF с камерой и актёрами | `export` — **частично**: glTF кадра с камерой и актёрами есть (format glb); вывода в видео нет | Details → Export video: Size, Frames/s, Save as… | `cutscene render`, `cutscene gltf` | — |
-| Заменить ролик .vp6: картинка и/или звуковая дорожка | `import_video`ᴱ | «Movies»; вкладка Movies → Import video…, Replace audio only…. Без рук: `MOVIES=<ролик> только открывает` | `video-import` | — |
+| Заменить ролик .vp6: видео со звуком, часть, размер, громкость, субтитры | `import_video`ᴱ | «Movies»; вкладка Movies → Import video…, From pictures…, Replace audio only…, Subtitles. Без рук: `MOVIES=<ролик> только открывает` | `video-import` | — |
 | Ролики .vp6: список, сведения, кадры в PNG, звук в WAV | `media` | «Movies»; проигрыватель, Export audio (WAV)…, Export frame (PNG)… | `video-info`, `video-export` | — |
 
 ### Персонажи, анимации, параметры игры
@@ -252,6 +266,7 @@
 | Отладка вживую: пауза, шаг, точки останова на сообщении, печати и ошибке Lua; логика и скрипты вживую | `pause`ᴳ, `resume`ᴳ, `breakpoints`ᴳ | панель Link → Debug: Pause, Continue, Step, Add breakpoint; вкладка логики → Live; редактор скриптов: Stop the game at this node. Без рук: `LOGIC=…;live` | `live pause`, `live continue`, `live break` | — |
 | Журнал игры: печать, ошибки Lua со стеком, сообщения шины | `game_log` | панель Link → Game journal; вкладка логики → Live, Save… | `live log` | — |
 | Отправить изменённые текстуры рабочего пространства в запущенную игру без перезапуска | `push_textures`ᴳ | панель Link → Debug → Send edited textures | `live texture` | — |
+| Показать изменения рабочего пространства в запущенной игре без новой загрузки уровня: текстуры любого размера, материалы, модели, объекты SimGroup, скрипты Lua, строки; для остальных — почему нужна загрузка | `show_in_game`ᴳ | панель Link → Show in the game | `live show` | — |
 | Диагностика связи: файлы и ресурсы, которые модуль отдаёт игре, сверка ресурсов в памяти, чтение памяти | **намеренно нет**: диагностика самого модуля связи для разработчиков тулкита; состояние игры агенту дают live_status и live_profile | **намеренно нет**: то же: диагностика модуля, не работа с игрой | `live files`, `live resources`, `live resource`, `live resource-check`, `live peek` | — |
 
 ### Проверки, сохранения, диагностика
@@ -347,7 +362,7 @@
 
 ## Что редактор делает без рук
 
-Предустановки `DOCTOR_TOOLKIT_GUI_…` ([оболочка](shell.md)) есть у 85 возможностей редактора из 156; остальным нужен человек. Правки записывают только `LEVEL …;act=` и `WIZARD=…,step=N`, прочие открывают и показывают.
+Предустановки `DOCTOR_TOOLKIT_GUI_…` ([оболочка](shell.md)) есть у 93 возможностей редактора из 171; остальным нужен человек. Правки записывают только `LEVEL …;act=` и `WIZARD=…,step=N`, прочие открывают и показывают.
 
 - **Список ресурсов потока** (`game.stream-resources`): `SELECT=N выбирает ресурс по номеру (по id или имени — нет)`.
 - **Поиск по всей игре: имя, шаблон, хеш, ключ, тип, поток, текст строк** (`game.search`): `SEARCH=<запрос>; SHELL=palette=<текст>; CONTENT=<место>`.
@@ -367,12 +382,13 @@
 - **Посмотреть модель, коллизию, скелет в 3D** (`model.view`): `MODEL=…`.
 - **Перекрасить модель: заменить текстуру во всех потоках, где лежат её копии** (`texture.retexture`): `WIZARD=retexture,set=,image=,only=N (текстура — только номером строки)`.
 - **Изменить параметры материала: оттенки g_TintColor и другие** (`material.params`): `RESOURCE=param=<имя>=<n>/<n>/…,param=<имя>=tex:<хеш>; WIZARD=outfit,…,tint=<0..2>:<r>/<g>/<b>`.
+- **Добавить пункт меню паузы, элемент HUD (здоровье, деньги, счётчик мода, выражение) и новый экран, который открывает пункт меню или сообщение** (`screens.add`): `WIZARD=screens,what=item|hud|screen,text=,opens=,name=,label=,count=<сообщение>:<число>,tag=,heading=,message=,button=,steps=`.
 - **Зоны уровня: список, что покажет 3D-вид** (`level.zones`): `LEVEL=<зона>[+<зона>]`.
 - **Пресеты зон по мировой сетке (уровень в ближней детализации, район, задания, контрольные точки) и сохранённые наборы зон** (`level.presets`): `LEVEL=preset:<id>[+set:<имя>…] | LEVEL=last`.
 - **Список размещённых объектов: класс, имя, GUID, позиция, модель** (`level.objects`): `LEVEL=…;select=G:O`.
 - **3D-вид уровня: камера, слои показа, выбор объекта щелчком и рамкой** (`level.view`): `LEVEL=…;eye=;look=;yaw=;pitch=;fov=;top;grid;stats;collision;…`.
 - **Переместить, повернуть, масштабировать объект уровня** (`level.transform`): `LEVEL=…;select=G:O;act=move:dx,dy,dz | act=turn:град (нет масштаба и абсолютной позиции)`.
-- **Дублировать объект в его SimGroup** (`level.duplicate`): `LEVEL=…;act=duplicate`.
+- **Дублировать объект в его SimGroup или скопировать в другую** (`level.duplicate`): `LEVEL=…;act=duplicate`.
 - **Удалить объект из SimGroup** (`level.remove`): `LEVEL=…;act=remove`.
 - **Добавить объект по образцу: с моделью образца, другой моделью или её клоном со своей коллизией** (`level.add`): `LEVEL=…;act=add:<id>[:clone][:collision][:into=<зона>][:at=X/Y/Z]; WIZARD=place,model=,zones=`.
 - **Поставить модель из файла на уровень одним действием: новый набор в потоке зоны, своя коллизия, объект на земле** (`level.place-file`): `LEVEL=…;act=file:<файл>[:at=X/Y/Z][:name=][:collision=mesh|hull|box|none][:limit=<px>]`.
@@ -380,31 +396,38 @@
 - **Добавить в поток новую SimGroup: пустую или с копиями объектов другой** (`level.simgroup-new`): `ZONE=simgroup:stream=[,copy=<поток>#<ресурс>][,objects=0+1]`.
 - **Добавить поток в мировую сетку уровня (wgi): игра грузит его у игрока** (`level.grid-add`): `ZONE=cell:level=,stream=,min=X/Y/Z,max=X/Y/Z[,lod=][,name=][,on_enable]`.
 - **Мировая сетка уровня: показать ячейки, убрать ячейку потока** (`level.grid-info`): `ZONE=remove-cell:level=,stream= (список — только в окне)`.
-- **Править навигационный граф (пути ИИ): узлы, связи, флаги, R-дерево; добавить дороги для трафика** (`level.navgraph`): `LEVEL=…;nav=G:N;act=nav-rtree | act=nav-flags:<hex> | act=nav-roads:<файл> (узлы и связи — только мышью и полями)`.
+- **Править навигационный граф (пути ИИ): узлы, связи, флаги, R-дерево; добавить дороги для трафика и места припаркованных машин** (`level.navgraph`): `LEVEL=…;nav=G:N;act=nav-rtree | act=nav-flags:<hex> | act=nav-roads:<файл> (узлы и связи — только мышью и полями)`.
 - **Пройти по уровню и проверить маршрут из A в B по коллизии** (`level.walk`): `LEVEL=…;walk;route=ax,ay,az,bx,by,bz`.
-- **Новый персонаж по образцу игры: имя, внешность, роль (прохожий, стоящий, торговец, враг, член команды), место, здоровье, оружие; проверка** (`level.new-character`): `WIZARD=character,base=,id=,role=,item=,stream=,at=`.
+- **Новый персонаж по образцу игры: имя, внешность, роль (прохожий, стоящий, торговец, враг, член команды), одежда по частям, портрет члена команды своей картинкой, место, здоровье, оружие; проверка** (`level.new-character`): `WIZARD=character,base=,id=,role=,item=,portrait=,stream=,at=`.
+- **Новое заведение по образцу игры: здание с интерьером и людьми, маркер, название на языках, владелец, доход, охрана, кольцо, соседи, хозяин для запугивания и его разговор; проверка** (`level.new-venue`): `WIZARD=venue,level=,like=,name=,income=,owner=,at=`.
+- **Новый район: земля с коллизией, дороги с машинами, тротуары и сетка для людей, ячейка мировой сетки; проверка** (`level.new-district`): `WIZARD=district,level=,id=,land=,road=,walk= | plan=<файл>`.
+- **Новая машина по образцу игры и своей модели: части, колёса, двери, сиденья, коллизия, поток, трафик района и место; проверка** (`level.new-car`): `WIZARD=car,base=,id=,file=,traffic=,at=,stream=`.
 - **Граф логики: объекты, пины, сообщения, кто шлёт и кто слышит; миссии** (`logic.graph`): `LOGIC=<область>;find;show`.
 - **Сделать миссию по описанию: цели, тексты на языках игры, начало, награда, провал, повтор** (`logic.mission-new`): `WIZARD=mission,file=<описание.json>|example[=full][,id=][,name=][,stream=][,zones=],step=5`.
 - **Прогнать логику миссии без игры: сообщения, переменные, таймеры, Lua** (`logic.run`): `LOGIC=…;run=<события>;until=<с>`.
 - **Прочитать скрипт Lua игры: декомпиляция, листинг байткода** (`lua.read`): `LUA=…`.
+- **Скрипт Lua текстом: новый вместе с объектом, который его запускает, или текст имеющегося; текст хранится с комментариями** (`lua.new`): `WIZARD=script,stream=,name=,message=,stop=,steps=`.
 - **Визуальный скрипт: создать, изменить, поставить в уровень, убрать** (`script.deploy`): `SCRIPT=<graph.json> открывает граф, но не ставит`.
 - **Изменить текст строки** (`text.edit`): `WIZARD=texts,table=,find=,replace=,replace_all[,everywhere]; RESOURCE=[language=<код>,]string=<имя или 0xхеш>:<текст> (запятая в значении — \, или значение строкой JSON)`.
 - **Добавить новую строку в таблицы языков с переводами** (`text.add`): `RESOURCE=add_string=<имя>:<текст>[,tr=<код языка>:<текст>…]`.
 - **Ссылки $name ролика интерфейса на строки: показать, перенаправить** (`text.apx-refs`): `RESOURCE=apx=<старое имя>:<новое имя>`.
 - **Диалоги: список, поиск, дерево реплик с речью и текстами, разговор целиком текстом** (`dialogue.read`): `DIALOGUE=mode=graph|text|list,select=<узел>,lang=<код>,search=<текст>`.
-- **Изменить дерево диалога: новые реплики, выборы, ответы, условия, действия и связи; удалить узел; тексты** (`dialogue.edit`): `DIALOGUE=mode=graph,select=<узел>,new=line|choice`.
+- **Изменить дерево диалога: новые реплики с записью для каждого голоса, выборы, ответы, условия, действия и связи; удалить узел; тексты** (`dialogue.edit`): `DIALOGUE=mode=graph,select=<узел>,new=line|choice`.
 - **Новый диалог с нуля: поток, дерево, строки на всех языках, реплики, кто и когда его начинает** (`dialogue.new`): `WIZARD=dialogue,name=,say=,answer1=,reply1=,answer2=,reply2=,npc=,message=|always[,result=][,step=3]`.
 - **Прогнать разговор без игры: ответы, значения переменных** (`dialogue.run`): `DIALOGUE=mode=play,answers=left+right`.
 - **Изменить текст субтитров речевого файла архива по языкам** (`subtitle.text`): `SOUND=select=<файл>,subtitle=<язык>:<текст>,apply`.
 - **Изменить начало и длину субтитра** (`subtitle.timing`): `CUTSCENE=select=sub:N только выбирает`.
-- **Заменить потоковый звук или речь архива .viv** (`sound.replace-stream`): `SOUND=select=<файл>,replace=<звуковой файл>`.
+- **Заменить потоковый звук или речь архива .viv: часть, громкость, петля со вступлением, пары каналов** (`sound.replace-stream`): `SOUND=select=<файл>,replace=<звуковой файл>`.
 - **Потоковые звуки и речь архивов .viv: список, сведения, экспорт в WAV** (`sound.archives`): `SOUND=filter=<текст>,select=<файл>,export=<file.wav>`.
 - **Новая реплика из записи: звук, запись речевого банка, строка набора говорящего, событие** (`sound.voice-line`): `WIZARD=voice,chv=,file=,event=,name=,subtitle=,only`.
 - **Речевые банки и таблица событий речи: показать, добавить запись, изменить паузу и приоритет** (`sound.speech-tables`): `SOUND=page=banks,filter=<текст>; SOUND=event=<ИМЯ>,cooldown=,priority=,flags=,rank=,apply`.
 - **Аудиоконфигурация и снимки микшера: категории, громкость, фильтр** (`sound.mix`): `SOUND=category=<ИМЯ>,parent=<ИМЯ>,apply; SOUND=mix=<имя>,channel=<КАТЕГОРИЯ>,volume=,time=,frequency=,apply`.
+- **Музыка и радио: списки, замена, добавление и удаление записей, новая станция** (`sound.music`): `SOUND=page=music,filter=<текст>`.
+- **Озвучка пачкой: таблица «реплика — файл», отчёт о недостающем** (`sound.voice-table`): `SOUND=page=voices,table=<файл>`.
 - **Ролики на движке: список кадров, шкала времени, актёры, звук, субтитры; предпросмотр** (`cine.read`): `CUTSCENE=time,play,preview,…; CINE=time=,characters,through,view=`.
+- **Сделать ролик на движке по описанию: кадры, камера с ключами, актёры, команды, звук и субтитры, запуск и сообщение конца** (`cine.new`): `WIZARD=cutscene,file=<описание.json>|example[=full][,id=][,zones=],step=4`.
 - **Команды кадра на шкале времени: текст на экране, время суток, сообщение, тени, масштаб времени** (`cine.commands`): `CUTSCENE=select=… только выбирает`.
-- **Заменить ролик .vp6: картинка и/или звуковая дорожка** (`video.replace`): `MOVIES=<ролик> только открывает`.
+- **Заменить ролик .vp6: видео со звуком, часть, размер, громкость, субтитры** (`video.replace`): `MOVIES=<ролик> только открывает`.
 - **База частей персонажей: группы, наборы, слоты, варианты, части** (`char.partsdb`): `CHARACTER=set,lod,choose,select`.
 - **Новая часть одежды: модель, материалы с оттенками, часть и вариант, разрешить в наборах** (`char.outfit`): `WIZARD=outfit,slot=,set=,template=<часть-образец>,file=,lod=<файл второго уровня детализации>,name=,tint=<0..2>:<r>/<g>/<b>,tags=,only`.
 - **Банки анимаций: клипы, события, граф узлов; экспорт клипов** (`anim.read`): `ANIM=clip,frame,graph,node`.

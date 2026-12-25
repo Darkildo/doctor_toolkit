@@ -1,0 +1,131 @@
+//! Routers of the tools about new venues ([`crate::tools::venue`]) and new
+//! districts ([`crate::tools::district`]).
+
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::CallToolResult;
+use rmcp::{ErrorData, tool, tool_router};
+
+use doctor_toolkit::level::new_district::DistrictPlan;
+use doctor_toolkit::level::new_venue::VenuePlan;
+
+use super::Server;
+use crate::tools;
+
+#[tool_router(router = venue_read_router, vis = "pub(super)")]
+impl Server {
+    #[tool(
+        description = "The venues of a city a new one can be made after: number, name, crime \
+                       ring, income, the point in front of the door. `all` lists the others \
+                       too, with the reason.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn venue_patterns(
+        &self,
+        params: Parameters<tools::venue::VenuePatternsParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("venue_patterns", move |k| {
+            tools::venue::venue_patterns(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Check a venue without the game: its record, income and owner, the \
+                       building, the host that can be intimidated, the name in every language, \
+                       the marker of Don's View, the interior, the doors, the ground at the entrance. Each \
+                       item is ok, problem or not_checked with the reason.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn check_venue(
+        &self,
+        params: Parameters<tools::venue::CheckVenueParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("check_venue", move |k| {
+            tools::venue::check_venue(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Check a new district without the game: a cell of the world grid loads \
+                       it, its land has the collision cars and people need, its graphs are \
+                       sound and lie on it, no land of the city is there already.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn check_district(
+        &self,
+        params: Parameters<tools::district::CheckDistrictParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("check_district", move |k| {
+            tools::district::check_district(k, params.0)
+        })
+        .await
+    }
+}
+
+#[tool_router(router = venue_edit_router, vis = "pub(super)")]
+impl Server {
+    #[tool(
+        description = "Make a new venue after one of the same city (`venue_patterns`): the \
+                       building with collision, interior and people at `entrance`, name in the \
+                       languages of the game, owner, income, guards, crime ring, neighbours, a \
+                       host to intimidate with a name and words of his own, the marker of Don's \
+                       View. The building is moved, not turned. One undoable operation; \
+                       check_venue looks at the result.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_venue(
+        &self,
+        params: Parameters<VenuePlan>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("create_venue", move |k| {
+            tools::venue::create_venue(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Make new land for a city: flat pieces `land` (or a `model` file) with \
+                       collision, `roads` drawn on it with traffic, pavements and `walks` for \
+                       passers-by, a net for people who find their own way, a cell of the world \
+                       grid that loads it. Heights are those of the land: points of roads and \
+                       walks are [x, z]. Choose a place with no land (the sea); `connect` joins \
+                       its roads and pavements with graphs of the city. One undoable operation; \
+                       check_district looks at the result.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_district(
+        &self,
+        params: Parameters<DistrictPlan>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("create_district", move |k| {
+            tools::district::create_district(k, params.0)
+        })
+        .await
+    }
+}

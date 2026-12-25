@@ -122,71 +122,16 @@ impl Pcm {
     }
 }
 
-/// Reads a RIFF WAVE file with 8-, 16-, 24- or 32-bit integer or 32-bit float samples.
+/// Reads a RIFF WAVE file ([`crate::resource::audio_input`] tells more
+/// about it: the format, the loop).
 pub fn read_wav(data: &[u8]) -> Result<Pcm> {
     let bad = |why: &str| Error::malformed("WAV", 0, why.to_owned());
-    if data.len() < 12 || &data[..4] != b"RIFF" || &data[8..12] != b"WAVE" {
+    if data.len() < 12 || &data[8..12] != b"WAVE" {
         return Err(bad("not a RIFF WAVE file"));
     }
-    let mut at = 12;
-    let mut fmt = None;
-    while at + 8 <= data.len() {
-        let id = &data[at..at + 4];
-        let size = u32::from_le_bytes(data[at + 4..at + 8].try_into().unwrap()) as usize;
-        let body = data
-            .get(at + 8..(at + 8 + size).min(data.len()))
-            .unwrap_or(&[]);
-        if id == b"fmt " && body.len() >= 16 {
-            let mut tag = u16::from_le_bytes([body[0], body[1]]);
-            let channels = u16::from_le_bytes([body[2], body[3]]);
-            let rate = u32::from_le_bytes(body[4..8].try_into().unwrap());
-            let bits = u16::from_le_bytes([body[14], body[15]]);
-            if tag == 0xFFFE && body.len() >= 26 {
-                tag = u16::from_le_bytes([body[24], body[25]]);
-            }
-            fmt = Some((tag, channels, rate, bits));
-        } else if id == b"data" {
-            let (tag, channels, rate, bits) = fmt.ok_or_else(|| bad("data before fmt"))?;
-            if channels == 0 || rate == 0 {
-                return Err(bad("bad format"));
-            }
-            let samples: Vec<i16> = match (tag, bits) {
-                (1, 8) => body.iter().map(|&b| ((b as i16) - 128) << 8).collect(),
-                (1, 16) => body
-                    .chunks_exact(2)
-                    .map(|c| i16::from_le_bytes([c[0], c[1]]))
-                    .collect(),
-                (1, 24) => body
-                    .chunks_exact(3)
-                    .map(|c| i16::from_le_bytes([c[1], c[2]]))
-                    .collect(),
-                (1, 32) => body
-                    .chunks_exact(4)
-                    .map(|c| i16::from_le_bytes([c[2], c[3]]))
-                    .collect(),
-                (3, 32) => body
-                    .chunks_exact(4)
-                    .map(|c| {
-                        let f = f32::from_le_bytes([c[0], c[1], c[2], c[3]]);
-                        (f * 32767.0).round().clamp(-32768.0, 32767.0) as i16
-                    })
-                    .collect(),
-                _ => {
-                    return Err(Error::InvalidArgument(format!(
-                        "WAV format {tag} with {bits} bits is not supported"
-                    )));
-                }
-            };
-            let whole = samples.len() / channels as usize * channels as usize;
-            return Ok(Pcm {
-                channels,
-                sample_rate: rate,
-                samples: samples[..whole].to_vec(),
-            });
-        }
-        at += 8 + size + (size & 1);
-    }
-    Err(bad("no data chunk"))
+    crate::resource::audio_input::decode(data)?
+        .map(|sound| sound.pcm)
+        .ok_or_else(|| bad("not a RIFF WAVE file"))
 }
 
 /// Reads an uncompressed AIFF file (16-bit big-endian PCM), such as

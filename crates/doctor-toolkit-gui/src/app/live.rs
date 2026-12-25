@@ -98,6 +98,10 @@ pub(super) struct Shared {
     pub(super) profile_ok: bool,
     /// What "Measure" last read, as text (stage 103).
     pub(super) profile: Option<String>,
+    /// The module shows changes in the running game (protocol 10).
+    pub(super) show_ok: bool,
+    /// What the last "Show in the game" did.
+    pub(super) show_report: Option<live::show::Report>,
 }
 
 /// Events the panel keeps.
@@ -119,6 +123,8 @@ pub(super) enum Cmd {
     Camera(Option<CameraView>),
     /// Edited textures of the workspace into the game (a write).
     Textures(Vec<live::HotTexture>),
+    /// Every change of the workspace into the game (a write).
+    Show(super::live_show::ShowJob),
     /// Stage 48: read the world and the state of the game; the variables
     /// asked for by hash.
     State(Vec<u32>),
@@ -161,6 +167,7 @@ impl Cmd {
                 | Self::Lua(_)
                 | Self::Camera(Some(_))
                 | Self::Textures(_)
+                | Self::Show(_)
                 | Self::SetTime(_)
                 | Self::SetMoney(_)
                 | Self::SetVariable(..)
@@ -358,6 +365,12 @@ fn run(client: &mut Client, cmd: Cmd, s: &Mutex<Shared>) -> Result<String, live:
             }
             trf("debug.textures_done", &[("count", &done)])
         }
+        Cmd::Show(job) => {
+            let report = super::live_show::run(client, &job)?;
+            let text = super::live_show::summary(&report);
+            shared(s).show_report = Some(report);
+            text
+        }
         Cmd::State(vars) => {
             let read = super::live_state::read(client, vars)?;
             shared(s).world_state = read;
@@ -517,6 +530,8 @@ fn worker(
                     sh.state_ok = c.has_state();
                     sh.edits_ok = c.has_edits();
                     sh.profile_ok = c.has_profile();
+                    sh.show_ok = c.has_show();
+                    sh.show_report = None;
                     sh.error = None;
                     client = Some(c);
                     next = 0;
@@ -1296,6 +1311,7 @@ impl BrowserApp {
                 self.play.live.confirm = Some(Cmd::Lua(self.play.live.lua.clone()));
             }
         });
+        self.live_show_section(ui, writes && !busy);
         self.live_textures_button(ui, writes && !busy);
         if !lua_out.is_empty() {
             ui.label(RichText::new(lua_out.join("\n")).monospace().small());
@@ -1350,6 +1366,7 @@ impl BrowserApp {
                 &[("position", &vec3_text(c.pose.position))],
             ),
             Cmd::Textures(list) => trf("debug.confirm_textures", &[("count", &list.len())]),
+            Cmd::Show(job) => trf("show.confirm", &[("count", &job.changes)]),
             Cmd::SetTime(c) => super::live_state::confirm_time(c),
             Cmd::SetMoney(c) => match c {
                 proto::MoneyChange::Add(v) => trf("world.confirm_add_money", &[("amount", v)]),

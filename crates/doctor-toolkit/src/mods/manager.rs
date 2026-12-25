@@ -303,7 +303,8 @@ pub enum Problem {
     DeltaRefused { error: String },
     /// Operations of the delta were left out because what they change is
     /// not there: a mod below removed the object, or the game is another
-    /// edition. The other `applied` operations are written. Only said.
+    /// edition; or because a mod below has a thing of that name in the
+    /// interface. The other `applied` operations are written. Only said.
     OperationsSkipped {
         /// Each as `<what it addresses>: <why>`.
         skipped: Vec<String>,
@@ -464,8 +465,7 @@ impl CompatIssue {
                  the one that has added the same"
             ),
             Problem::OperationsSkipped { skipped, applied } => format!(
-                "{} of its {} change(s) are left out because what they change is not there; \
-                 the rest is written: {}",
+                "{} of its {} change(s) are left out, the rest is written: {}",
                 skipped.len(),
                 skipped.len() + applied,
                 list_some(skipped)
@@ -1959,7 +1959,7 @@ impl ModManager {
                 continue;
             }
             let document = self.mods[*index].store().get(&resource.payload)?;
-            for target in super::read_delta(resource, &document)?.targets() {
+            for target in (super::read_delta(resource, &document)?.names().into_iter()).flatten() {
                 set_by.insert(target, *index);
             }
         }
@@ -2172,7 +2172,7 @@ impl ModManager {
             }
             let settles = conflict.elements.is_empty() || !resource.is_delta() || {
                 let document = self.mods[*index].store().get(&resource.payload)?;
-                let targets = super::read_delta(resource, &document)?.targets();
+                let targets = super::read_delta(resource, &document)?.names().concat();
                 conflict.elements.iter().all(|element| {
                     // The element itself, or a part of it (a variable that
                     // is there: its value).

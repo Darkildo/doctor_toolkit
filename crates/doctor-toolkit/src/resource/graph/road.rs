@@ -129,7 +129,12 @@ impl Road {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RoadPlan {
+    #[serde(default)]
     pub roads: Vec<Road>,
+    /// Places where parked cars may stand: a graph of its own for each, as
+    /// in the game.
+    #[serde(default)]
+    pub parking: Vec<ParkingPlace>,
     /// Longest link; longer stretches get nodes between. The links of the
     /// game are 5 to 30 m long (median 14 m).
     #[serde(default = "default_spacing")]
@@ -143,9 +148,56 @@ pub struct RoadPlan {
     pub connect: Vec<Connection>,
 }
 
+/// A place for a parked car.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ParkingPlace {
+    /// The point of the ground under the middle of the car, `[x, y, z]`.
+    pub position: [f32; 3],
+    /// Where its front looks, degrees: 0 is +Z, 90 is +X.
+    #[serde(default)]
+    pub heading: f32,
+}
+
+/// The parking graphs of the game: two nodes, the link between them (one
+/// way) is the direction of the car (`0x0083AAC0`).
+mod parked {
+    /// Length of the link, metres.
+    pub const LENGTH: f32 = 0.77;
+    /// Height of the nodes above the ground.
+    pub const LIFT: f32 = 0.25;
+    pub const RADIUS: f32 = 0.12;
+}
+
+impl ParkingPlace {
+    /// Its graph.
+    pub fn build(&self, guid: Guid) -> Result<Graph> {
+        if !self.heading.is_finite() {
+            return Err(bad("the heading of a parking place is not a number"));
+        }
+        let [x, y, z] = self.position;
+        let (sin, cos) = self.heading.to_radians().sin_cos();
+        let half = parked::LENGTH / 2.0;
+        let mut graph = Graph::new(guid, graph_flags::VEHICULAR_PARKING);
+        graph.precomputed_paths = None;
+        for side in [-half, half] {
+            let k = push_node(
+                &mut graph,
+                [x + sin * side, y + parked::LIFT, z + cos * side],
+            )?;
+            graph.nodes[k as usize].radius = parked::RADIUS;
+        }
+        join(&mut graph, 0, 1, None)?;
+        graph.rebuild_rtree();
+        graph.precomputed_paths = super::compute_paths(&graph);
+        Ok(graph)
+    }
+}
+
 /// A link, both ways, between a point of the new roads and a node of
 /// another vehicle graph.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Connection {
     /// The nearest node of the new roads.
@@ -317,6 +369,17 @@ impl Graph {
 }
 
 impl RoadPlan {
+    /// A plan of these roads with the usual distances and no connections.
+    pub fn of(roads: Vec<Road>) -> Self {
+        Self {
+            roads,
+            spacing: default_spacing(),
+            merge: default_merge(),
+            connect: Vec::new(),
+            parking: Vec::new(),
+        }
+    }
+
     /// The vehicle graph of the roads.
     pub fn build(&self, guid: Guid) -> Result<Graph> {
         if self.roads.is_empty() {
@@ -443,6 +506,7 @@ mod tests {
     fn plan(roads: Vec<Road>) -> RoadPlan {
         RoadPlan {
             roads,
+            parking: Vec::new(),
             spacing: default_spacing(),
             merge: default_merge(),
             connect: Vec::new(),
@@ -485,6 +549,21 @@ mod tests {
                 .values
                 .contains(&PropertyValue::Float(15.0))
         );
+    }
+
+    #[test]
+    fn a_parking_place_is_one_link_along_the_car() {
+        let place = ParkingPlace {
+            position: [10.0, 2.0, 5.0],
+            heading: 90.0,
+        };
+        let graph = place.build(Guid([7; 16])).unwrap();
+        assert_eq!(graph.flags, graph_flags::VEHICULAR_PARKING);
+        assert_eq!((graph.nodes.len(), graph.link_count()), (2, 1));
+        let (a, b) = (graph.nodes[0].position, graph.nodes[1].position);
+        assert!(b[0] > a[0] && (b[2] - a[2]).abs() < 1e-5, "{a:?} {b:?}");
+        assert!(graph.problems().is_empty(), "{:?}", graph.problems());
+        assert_eq!(Graph::parse(&graph.to_bytes().unwrap()).unwrap(), graph);
     }
 
     #[test]

@@ -284,3 +284,79 @@ fn the_seed_of_version_7_reads() {
         (1, 1)
     );
 }
+
+/// The seed of version 8: a later kind, a later document, and what older
+/// versions had.
+#[test]
+fn the_seed_of_version_8_reads_and_older_managers_say_update() {
+    let seed = include_bytes!("../../../../fuzz/seeds/mod_manifest/manifest_v8.json");
+    let manifest = ModManifest::parse(seed).unwrap();
+    assert_eq!(manifest.format_version, SHARED_VERSION);
+    assert_eq!(manifest.required_version(), SHARED_VERSION);
+    let error = ModManifest::parse_up_to(seed, REMOVING_VERSION).unwrap_err();
+    let error = error.to_string();
+    assert!(error.contains("format version 8"), "{error}");
+    assert!(error.contains("Update Open Mod Manager"), "{error}");
+}
+
+/// Every delta names the first version whose managers read it, and a
+/// manifest is written in the lowest version that holds all it has.
+#[test]
+fn a_mod_is_of_version_8_only_with_a_delta_of_version_8() {
+    use crate::resource::delta::{FORMAT, FORMAT_1, Kind};
+    let seed = include_bytes!("../../../../fuzz/seeds/mod_manifest/manifest_v7.json");
+    let seven = ModManifest::parse(seed).unwrap();
+    let with = |kind: Kind, format: u32, removal: bool| {
+        let mut manifest = seven.clone();
+        if !removal {
+            manifest.resources.truncate(1);
+        }
+        manifest.resources[0].key.type_id = kind.type_id();
+        manifest.resources[0].delta = Some(ModDelta { kind, format });
+        manifest
+    };
+    for kind in Kind::ALL {
+        for format in FORMAT_1..=FORMAT {
+            let needed = match kind {
+                _ if format > 1 => 8,
+                Kind::SimGroup | Kind::Lh2 | Kind::PartsDb | Kind::Wgi => 6,
+                Kind::Variables => 7,
+                _ => 8,
+            };
+            let mut manifest = with(kind, format, false);
+            assert_eq!(manifest.required_version(), needed, "{kind} {format}");
+            let with_removal = with(kind, format, true).required_version();
+            assert_eq!(
+                with_removal,
+                needed.max(REMOVING_VERSION),
+                "{kind} {format}"
+            );
+            manifest.format_version = needed;
+            manifest.validate().unwrap();
+            manifest.format_version = needed - 1;
+            let error = manifest.validate().unwrap_err().to_string();
+            assert!(
+                error.contains(&format!("version {needed} is needed")),
+                "{error}"
+            );
+        }
+    }
+}
+
+/// A document newer than `mod.json` says would pass a manager by its
+/// version and fail there: it is refused where the mod is read.
+#[test]
+fn a_delta_document_newer_than_the_manifest_says_is_refused() {
+    use crate::resource::delta::Kind;
+    let seed = include_bytes!("../../../../fuzz/seeds/mod_manifest/manifest_v7.json");
+    let mut resource = ModManifest::parse(seed).unwrap().resources.remove(0);
+    let document = include_bytes!("../../../../fuzz/seeds/delta/partsdb_2.json");
+    let kind = Kind::PartsDb;
+    resource.delta = Some(ModDelta { kind, format: 2 });
+    super::read_delta(&resource, document).unwrap();
+    resource.delta = Some(ModDelta { kind, format: 1 });
+    let error = super::read_delta(&resource, document)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("mod.json says 1"), "{error}");
+}

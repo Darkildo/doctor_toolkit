@@ -250,7 +250,7 @@ fn texture_previews_are_cached_and_follow_the_workspace() {
     let index = app.index.clone().unwrap();
     let cache = DiskCache::new(&root, preview::RENDER_VERSION);
     let gpu = std::sync::Mutex::default();
-    let source = PreviewSource::new(game.clone(), index.clone(), None, Some(cache.clone()));
+    let source = PreviewSource::new(game.clone(), index.clone(), None, Some(cache.clone()), None);
     let job = texture_job(app, None);
     // A miss makes the image, a hit reads it back.
     let (first, from_disk) = preview::make(&source, &job, &gpu).unwrap();
@@ -273,7 +273,13 @@ fn texture_previews_are_cached_and_follow_the_workspace() {
     )
     .unwrap();
     let marks = catalog::Marks::of(app.workspace.as_ref());
-    let source = PreviewSource::new(game, index, app.workspace.as_ref(), Some(cache));
+    let source = PreviewSource::new(
+        game,
+        index,
+        app.workspace.as_ref(),
+        Some(cache),
+        Some(&source),
+    );
     let header = job.id.key.clone();
     let (mark, version) = marks
         .by_key
@@ -408,9 +414,11 @@ fn a_model_dropped_into_the_level_stands_on_the_ground_and_is_undone() {
     // collision with its top at y = 2.
     let model = 0x4d4d_4d4d;
     let mut overrides = doctor_toolkit::level::Overrides::default();
-    overrides.by_id.insert(
-        (doctor_toolkit::level::TYPE_METAMODEL, model),
-        (stream, Arc::new(Vec::new())),
+    overrides.insert(
+        doctor_toolkit::level::TYPE_METAMODEL,
+        model,
+        stream,
+        Vec::new(),
     );
     let mut view = crate::level_view::LevelView::with_level_for_test(
         game.clone(),
@@ -513,7 +521,7 @@ fn previews_of_a_large_stream() {
     let cache_dir = std::env::temp_dir().join(format!("dt-preview-bench-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&cache_dir);
     let cache = DiskCache::new(&cache_dir, preview::RENDER_VERSION);
-    let source = PreviewSource::new(game.clone(), index, None, Some(cache));
+    let source = PreviewSource::new(game.clone(), index, None, Some(cache), None);
     let gpu = std::sync::Mutex::new(thumb::GpuSlot::new(None, true));
     let jobs: Vec<PreviewJob> = file
         .layout()

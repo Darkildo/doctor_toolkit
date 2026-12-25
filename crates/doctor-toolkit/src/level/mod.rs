@@ -20,9 +20,12 @@ pub mod compat;
 pub mod copy_zone;
 pub mod economy;
 pub mod edit;
+pub mod edits;
 pub mod many;
 pub mod model;
 pub mod navgraph;
+pub mod new_district;
+pub mod new_venue;
 pub mod objects;
 pub mod place;
 pub mod presets;
@@ -43,11 +46,13 @@ use crate::resource::hkx::TYPE_HKX;
 use crate::resource::metamodel::MetaModel;
 use crate::resource::points::{Point, PointTable, TYPE_POINTS};
 use crate::resource::simgroup::{CLASS_SYSTEM_COMMANDS, Guid, SimGroup};
+use crate::resource::texture::{TYPE_TG4D, TYPE_TG4H, Texture, pair_of};
 use crate::{Error, Result};
 
 pub use assets::LevelAssets;
 pub use catalog::{Catalog, Zone};
 pub use collision::PlacedCollision;
+pub use edits::{Edit, EditData, Overrides, Shown, ShownAssets, Side};
 pub use model::{
     IDENTITY, Light, LightKind, LodRange, Marker, ModelDesc, Piece, RowMatrix, TYPE_MESH,
     TYPE_METAMODEL, TYPE_TREE, compose,
@@ -60,7 +65,7 @@ pub const TYPE_SIMGROUP: u32 = crate::hash::sdbm(b"simgroup");
 pub const TYPE_MESH_VOLATILE: u32 = crate::hash::sdbm(b"meshvolatile");
 
 /// Where a resource lives in the game files.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Location {
     pub stream: usize,
     pub resource: usize,
@@ -84,7 +89,7 @@ impl Lookup {
                 stream: e.stream as usize,
                 resource: e.resource as usize,
             };
-            if [TYPE_MESH, TYPE_METAMODEL, TYPE_TREE, TYPE_HKX].contains(&t) {
+            if [TYPE_MESH, TYPE_METAMODEL, TYPE_TREE, TYPE_HKX, TYPE_TG4H].contains(&t) {
                 lookup
                     .by_id
                     .entry((t, e.header.ids[3]))
@@ -118,20 +123,8 @@ impl Lookup {
     }
 }
 
-const TYPE_MATERIAL: u32 = crate::hash::sdbm(b"material");
-
-/// Data of a resource with the stream it is in.
-pub type StreamData = (usize, Arc<Vec<u8>>);
-
-/// Data of edited or added resources that replaces the game files.
-#[derive(Debug, Clone, Default)]
-pub struct Overrides {
-    /// Resources referenced by id (`metamodel`, `mesh`, `meshvolatile`),
-    /// keyed by type and last id: the stream they are in and their data.
-    pub by_id: HashMap<(u32, u32), StreamData>,
-    /// SimGroups (their ids are zero): keyed by location.
-    pub groups: HashMap<Location, Arc<Vec<u8>>>,
-}
+/// Type id of `material`.
+pub const TYPE_MATERIAL: u32 = crate::hash::sdbm(b"material");
 
 /// The streams a level reads from, nearest first.
 #[derive(Debug, Clone, Default)]
@@ -195,8 +188,17 @@ pub struct LevelSource {
     pub lookup: Arc<Lookup>,
     pub overrides: Overrides,
     pub scope: Scope,
-    open: Mutex<HashMap<usize, Arc<StreamFile>>>,
+    /// Shared with the sources made of this one ([`Self::with_overrides`]).
+    open: Arc<Mutex<HashMap<usize, Arc<StreamFile>>>>,
     metamodels: Mutex<HashMap<u32, Option<Arc<MetaModel>>>>,
+}
+
+/// Combines two versions into one that is not 0.
+pub(crate) fn mix(a: u64, b: u64) -> u64 {
+    (a.rotate_left(23) ^ b)
+        .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        .rotate_left(31)
+        .max(1)
 }
 
 /// Where a referenced resource was found.
@@ -235,8 +237,33 @@ impl LevelSource {
             lookup,
             overrides,
             scope,
-            open: Mutex::default(),
+            open: Arc::default(),
             metamodels: Mutex::default(),
+        }
+    }
+
+    /// The same source with other edits: the streams opened so far and the
+    /// models read that did not change are kept.
+    pub fn with_overrides(&self, overrides: Overrides) -> Self {
+        let mut metamodels = self
+            .metamodels
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if overrides.same_streams(&self.overrides) {
+            for id in overrides.differing(&self.overrides, TYPE_METAMODEL) {
+                metamodels.remove(&id);
+            }
+        } else {
+            metamodels.clear();
+        }
+        Self {
+            game: self.game.clone(),
+            lookup: self.lookup.clone(),
+            overrides,
+            scope: self.scope.clone(),
+            open: self.open.clone(),
+            metamodels: Mutex::new(metamodels),
         }
     }
 
@@ -263,43 +290,176 @@ impl LevelSource {
         self.open.lock().unwrap_or_else(|e| e.into_inner()).clear();
     }
 
-    /// Finds a resource by type and id: overrides in scope, game streams in
-    /// scope, overrides anywhere, game streams anywhere.
+    /// Finds a resource by type and id: the copy of the nearest stream in
+    /// scope, else an edited one anywhere, else a game stream anywhere.
     pub fn find(&self, type_id: u32, id: u32) -> Option<Found> {
-        let over = self
-            .overrides
-            .by_id
-            .get(&(type_id, id))
-            .map(|(s, _)| Found::Override(*s, self.scope.contains(*s)));
-        if let Some(found) = over
-            && found.in_scope()
-        {
-            return Some(found);
+        self.find_among(type_id, id, self.lookup.locations(type_id, id))
+    }
+
+    /// [`Self::find`] with the copies `locations` of the game.
+    pub(super) fn find_among(
+        &self,
+        type_id: u32,
+        id: u32,
+        locations: &[Location],
+    ) -> Option<Found> {
+        let game = |l: Location| Found::Game(l, self.scope.contains(l.stream));
+        if !self.overrides.touches(type_id, id) {
+            return self.scope.pick(locations).map(|(l, _)| game(l));
         }
-        let game = self
-            .scope
-            .pick(self.lookup.locations(type_id, id))
-            .map(|(l, s)| Found::Game(l, s));
-        match game {
-            Some(found) if found.in_scope() => Some(found),
-            other => over.or(other),
-        }
+        let edited = self.overrides.copies(type_id, id);
+        let over = |s: usize| Found::Override(s, self.scope.contains(s));
+        let left: Vec<Location> = locations
+            .iter()
+            .copied()
+            .filter(|l| {
+                !self.overrides.is_removed(type_id, id, l.stream)
+                    && !edited.iter().any(|(s, _)| *s == l.stream)
+            })
+            .collect();
+        edited
+            .iter()
+            .map(|(s, _)| over(*s))
+            .chain(left.iter().map(|l| game(*l)))
+            .filter(Found::in_scope)
+            .min_by_key(|f| self.scope.rank(f.stream()))
+            .or_else(|| edited.first().map(|(s, _)| over(*s)))
+            .or_else(|| left.first().map(|l| game(*l)))
     }
 
     /// Data of a resource by type and id (see [`Self::find`]).
     pub fn data(&self, type_id: u32, id: u32) -> Option<(Found, Vec<u8>)> {
         let found = self.find(type_id, id)?;
-        let data = match found {
-            Found::Override(..) => self.overrides.by_id[&(type_id, id)].1.to_vec(),
-            Found::Game(l, _) => self.stream(l.stream).ok()?.resource_data(l.resource).ok()?,
+        Some((found, self.data_at(type_id, id, found)?))
+    }
+
+    /// Data of the resource [`Self::find`] found at `found`.
+    pub(super) fn data_at(&self, type_id: u32, id: u32, found: Found) -> Option<Vec<u8>> {
+        match found {
+            Found::Override(stream, _) => self
+                .overrides
+                .get(type_id, id, stream)?
+                .data()
+                .map(|d| d.to_vec()),
+            Found::Game(l, _) => self.stream(l.stream).ok()?.resource_data(l.resource).ok(),
+        }
+    }
+
+    /// Tells the data of a resource from that of another state of the
+    /// workspace: 0 when no edit concerns it.
+    fn version_at(&self, type_id: u32, id: u32, found: Option<Found>) -> u64 {
+        self.version_among(type_id, id, self.lookup.locations(type_id, id), found)
+    }
+
+    /// [`Self::version_at`] with the copies `locations` of the game.
+    pub(super) fn version_among(
+        &self,
+        type_id: u32,
+        id: u32,
+        locations: &[Location],
+        found: Option<Found>,
+    ) -> u64 {
+        if !self.overrides.touches(type_id, id) {
+            return 0;
+        }
+        match found {
+            None => mix(1, type_id as u64),
+            Some(Found::Game(l, _)) => {
+                // The game's copy it would show without edits.
+                let usual = self.scope.pick(locations);
+                match usual {
+                    Some((usual, _)) if usual == l => 0,
+                    _ => mix(2, l.stream as u64),
+                }
+            }
+            Some(Found::Override(stream, _)) => self
+                .overrides
+                .get(type_id, id, stream)
+                .map_or(0, |e| e.version()),
+        }
+    }
+
+    /// Tells the data of the mesh `id` (with its `meshvolatile`) from that
+    /// of another state of the workspace: 0 when it is the game's.
+    pub fn mesh_version(&self, id: u32) -> u64 {
+        let found = self.find(TYPE_MESH, id);
+        let mesh = self.version_at(TYPE_MESH, id, found);
+        match found.and_then(|f| self.volatile_override(id, f)) {
+            Some(volatile) => mix(mesh, volatile.version()),
+            None => mesh,
+        }
+    }
+
+    /// The same for the metamodel `id` (without what is nested in it).
+    pub fn metamodel_version(&self, id: u32) -> u64 {
+        self.version_at(TYPE_METAMODEL, id, self.find(TYPE_METAMODEL, id))
+    }
+
+    /// The same for the tree model `id`.
+    pub fn tree_version(&self, id: u32) -> u64 {
+        self.version_at(TYPE_TREE, id, self.find(TYPE_TREE, id))
+    }
+
+    /// The same for the collision packfile `id`.
+    pub fn collision_version(&self, id: u32) -> u64 {
+        self.version_at(TYPE_HKX, id, self.find(TYPE_HKX, id))
+    }
+
+    /// The same for the texture with name hash `hash`.
+    pub fn texture_version(&self, hash: u32) -> u64 {
+        let found = self.find(TYPE_TG4H, hash);
+        let header = self.version_at(TYPE_TG4H, hash, found);
+        let pixels = found.and_then(|f| self.overrides.get(TYPE_TG4D, hash, f.stream()));
+        match pixels {
+            Some(pixels) => mix(header, pixels.version()),
+            None => header,
+        }
+    }
+
+    /// The texture with name hash `hash`: its header and pixels, each of
+    /// them the workspace's when it changes it.
+    pub fn texture(&self, hash: u32) -> Option<Texture> {
+        let found = self.find(TYPE_TG4H, hash)?;
+        let stream = found.stream();
+        let header = self.overrides.get(TYPE_TG4H, hash, stream);
+        let pixels = self.overrides.get(TYPE_TG4D, hash, stream);
+        let game = || {
+            let at = self
+                .lookup
+                .locations(TYPE_TG4H, hash)
+                .iter()
+                .find(|l| l.stream == stream)?;
+            let file = self.stream(stream).ok()?;
+            let pair = pair_of(file.layout(), at.resource)?;
+            Some((file, pair))
         };
-        Some((found, data))
+        if header.is_none() && pixels.is_none() {
+            let (file, pair) = game()?;
+            return Texture::load(file.data(), file.layout(), pair).ok();
+        }
+        let header = match header {
+            Some(edit) => edit.data()?,
+            None => {
+                let (file, pair) = game()?;
+                Arc::new(file.resource_data(pair.header).ok()?)
+            }
+        };
+        let pixels = match pixels {
+            Some(edit) => edit.data()?.to_vec(),
+            None => {
+                let (file, pair) = game()?;
+                file.resource_data(pair.data).ok()?
+            }
+        };
+        Texture::from_data(&header, pixels).ok()
     }
 
     /// Data of a resource of a stream, with the SimGroup overrides.
     pub fn resource_data(&self, location: Location) -> Result<Vec<u8>> {
-        if let Some(data) = self.overrides.groups.get(&location) {
-            return Ok(data.to_vec());
+        if let Some(edit) = self.overrides.group(location) {
+            return edit.data().map(|d| d.to_vec()).ok_or_else(|| {
+                Error::InvalidArgument("the edited data is not in the workspace any more".into())
+            });
         }
         self.stream(location.stream)?
             .resource_data(location.resource)
@@ -332,7 +492,7 @@ impl LevelSource {
             .data(TYPE_MESH, id)
             .ok_or_else(|| Error::InvalidArgument(format!("mesh {id:08x} not found")))?;
         let volatile = match self.volatile_override(id, found) {
-            Some(data) => Some(data.to_vec()),
+            Some(edit) => edit.data().map(|d| d.to_vec()),
             // The workspace changed only one of the pair: the other is the
             // game's.
             None => {
@@ -360,24 +520,8 @@ impl LevelSource {
     }
 
     /// The `meshvolatile` data of the workspace for the mesh found at `found`.
-    fn volatile_override(&self, id: u32, found: Found) -> Option<&Arc<Vec<u8>>> {
-        self.overrides
-            .by_id
-            .get(&(TYPE_MESH_VOLATILE, !id))
-            .filter(|(stream, _)| *stream == found.stream())
-            .map(|(_, data)| data)
-    }
-
-    /// The data of the workspace [`Self::mesh`] reads for the mesh found at
-    /// `found` (its `mesh` and `meshvolatile`); empty when it is the game's.
-    pub fn mesh_edits(&self, id: u32, found: Found) -> Vec<&Arc<Vec<u8>>> {
-        let mesh = match found {
-            Found::Override(..) => self.overrides.by_id.get(&(TYPE_MESH, id)).map(|(_, d)| d),
-            Found::Game(..) => None,
-        };
-        mesh.into_iter()
-            .chain(self.volatile_override(id, found))
-            .collect()
+    fn volatile_override(&self, id: u32, found: Found) -> Option<&Edit> {
+        self.overrides.get(TYPE_MESH_VOLATILE, !id, found.stream())
     }
 
     /// The tree model with id `id`.
@@ -465,11 +609,34 @@ impl LevelGroup {
     }
 }
 
+impl LevelGroup {
+    /// The SimGroup at `location` as `source` has it. One the workspace
+    /// removes keeps its place without objects: it comes back with an undo.
+    fn read(source: &LevelSource, location: Location) -> Result<Self> {
+        let mut group = SimGroup::parse(&source.resource_data(location)?)?;
+        if source.overrides.is_group_removed(location) {
+            group.objects.clear();
+        }
+        Ok(Self::new(location, group))
+    }
+}
+
 /// A point table of the level.
 #[derive(Debug, Clone)]
 pub struct LevelPoints {
     pub location: Location,
     pub points: Vec<Point>,
+}
+
+impl LevelPoints {
+    fn read(source: &LevelSource, location: Location) -> Result<Self> {
+        let points = if source.overrides.is_group_removed(location) {
+            Vec::new()
+        } else {
+            PointTable::parse(&source.resource_data(location)?)?.points
+        };
+        Ok(Self { location, points })
+    }
 }
 
 /// How a model was resolved.
@@ -540,26 +707,16 @@ impl Level {
     pub fn load(source: Arc<LevelSource>, streams: &[usize]) -> Result<Self> {
         let locations: Vec<(u32, Location)> = streams
             .iter()
-            .flat_map(|&s| {
-                let groups = source.lookup.in_stream(s, TYPE_SIMGROUP).map(move |r| {
-                    (
-                        TYPE_SIMGROUP,
-                        Location {
-                            stream: s,
-                            resource: r,
-                        },
-                    )
+            .flat_map(|&s| [(TYPE_SIMGROUP, s), (TYPE_POINTS, s)])
+            .flat_map(|(t, s)| {
+                let source = &source;
+                let in_file = source.lookup.in_stream(s, t).map(move |resource| Location {
+                    stream: s,
+                    resource,
                 });
-                let points = source.lookup.in_stream(s, TYPE_POINTS).map(move |r| {
-                    (
-                        TYPE_POINTS,
-                        Location {
-                            stream: s,
-                            resource: r,
-                        },
-                    )
-                });
-                groups.chain(points).collect::<Vec<_>>()
+                in_file
+                    .chain(source.overrides.added_groups(s, t))
+                    .map(move |at| (t, at))
             })
             .collect();
         enum Read {
@@ -569,14 +726,10 @@ impl Level {
         let read: Vec<Read> = locations
             .par_iter()
             .map(|&(t, location)| {
-                let data = source.resource_data(location)?;
                 Ok(if t == TYPE_SIMGROUP {
-                    Read::Group(LevelGroup::new(location, SimGroup::parse(&data)?))
+                    Read::Group(LevelGroup::read(&source, location)?)
                 } else {
-                    Read::Points(LevelPoints {
-                        location,
-                        points: PointTable::parse(&data)?.points,
-                    })
+                    Read::Points(LevelPoints::read(&source, location)?)
                 })
             })
             .collect::<Result<_>>()?;
@@ -647,15 +800,8 @@ impl Level {
     /// the workspace. Models and meshes are found again; the SimGroups are
     /// left to [`Self::set_group`].
     pub fn set_source(&mut self, source: Arc<LevelSource>) {
-        let edits = |s: &LevelSource| -> HashMap<u32, StreamData> {
-            s.overrides
-                .by_id
-                .iter()
-                .filter(|((t, _), _)| *t == TYPE_METAMODEL)
-                .map(|((_, id), data)| (*id, data.clone()))
-                .collect()
-        };
-        let models = edits(&self.source) != edits(&source);
+        let (old, new) = (&self.source.overrides, &source.overrides);
+        let models = !old.same_streams(new) || !old.differing(new, TYPE_METAMODEL).is_empty();
         self.source = source;
         if models {
             // A model may be built of others: all of them are expanded again.
@@ -687,6 +833,71 @@ impl Level {
             .ok_or_else(|| Error::InvalidArgument(format!("no group {group}")))?;
         *g = LevelGroup::new(g.location, SimGroup::parse(data)?);
         self.resolve_models();
+        Ok(())
+    }
+
+    /// Reads the SimGroups and point tables the workspace added to streams of
+    /// the game since the level was loaded; whether there are any.
+    pub fn read_added(&mut self) -> Result<bool> {
+        let source = &self.source;
+        let places = |t| {
+            let of = move |&s: &usize| source.overrides.added_groups(s, t);
+            self.streams.iter().flat_map(of)
+        };
+        let new = |at: &Location| self.groups.iter().all(|g| g.location != *at);
+        let groups = places(TYPE_SIMGROUP)
+            .filter(new)
+            .map(|at| LevelGroup::read(source, at))
+            .collect::<Result<Vec<_>>>()?;
+        let new = |at: &Location| self.points.iter().all(|p| p.location != *at);
+        let points = places(TYPE_POINTS)
+            .filter(new)
+            .map(|at| LevelPoints::read(source, at))
+            .collect::<Result<Vec<_>>>()?;
+        let any = !groups.is_empty() || !points.is_empty();
+        self.groups.extend(groups);
+        self.points.extend(points);
+        self.resolve_models();
+        Ok(any)
+    }
+
+    /// Whether what the workspace added at `at` is not there any more (its
+    /// edit was undone): it keeps its place, empty.
+    fn is_gone(&self, at: Location) -> bool {
+        at.is_added() && self.source.overrides.group(at).is_none()
+    }
+
+    /// Reads the SimGroup `group` again from the source.
+    pub fn reload_group(&mut self, group: usize) -> Result<()> {
+        let at = self.groups.get(group).map(|g| g.location);
+        let gone = at.is_some_and(|at| self.is_gone(at));
+        let g = self
+            .groups
+            .get_mut(group)
+            .ok_or_else(|| Error::InvalidArgument(format!("no group {group}")))?;
+        if gone {
+            g.group.objects.clear();
+            g.objects.clear();
+            return Ok(());
+        }
+        *g = LevelGroup::read(&self.source, g.location)?;
+        self.resolve_models();
+        Ok(())
+    }
+
+    /// Reads the point table `table` again from the source.
+    pub fn reload_points(&mut self, table: usize) -> Result<()> {
+        let at = self.points.get(table).map(|p| p.location);
+        let gone = at.is_some_and(|at| self.is_gone(at));
+        let p = self
+            .points
+            .get_mut(table)
+            .ok_or_else(|| Error::InvalidArgument(format!("no point table {table}")))?;
+        if gone {
+            p.points.clear();
+            return Ok(());
+        }
+        *p = LevelPoints::read(&self.source, p.location)?;
         Ok(())
     }
 
@@ -757,5 +968,7 @@ impl Level {
 
 #[cfg(test)]
 mod edit_tests;
+#[cfg(test)]
+mod edits_tests;
 #[cfg(test)]
 mod tests;

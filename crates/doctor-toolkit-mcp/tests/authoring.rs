@@ -1401,6 +1401,41 @@ async fn several_objects_are_edited_in_one_operation() {
         assert!(error, "{text}");
     }
     assert_eq!(head(), before, "a refused call records nothing");
+    // One value for the manager and its copy; another class is refused.
+    let b = copies["done"]["copies"][1]["copy"].clone();
+    let values = json!({ "MultiManager.3": "Spawn_All" });
+    let set = c
+        .json(
+            "set_attribute",
+            json!({ "object": id(1), "values": values, "also": [b] }),
+        )
+        .await;
+    assert_eq!(set["done"]["also_changed"], 1, "{set}");
+    assert_eq!(head(), before + 1);
+    c.json("undo", json!({})).await;
+    let (text, error) = c
+        .call(
+            "set_attribute",
+            json!({ "object": id(1), "values": values, "also": [id(0)] }),
+        )
+        .await;
+    assert!(error && text.contains("another class"), "{text}");
+    assert_eq!(head(), before);
+    // Both into a named SimGroup, together.
+    let pasted = c
+        .json(
+            "duplicate_object",
+            json!({ "objects": [id(0), id(1)], "to": group, "offset": [0.0, 9.0, 0.0] }),
+        )
+        .await;
+    assert_eq!(
+        pasted["done"]["copies"].as_array().unwrap().len(),
+        2,
+        "{pasted}"
+    );
+    assert_eq!(pasted["done"]["cloned_models"], json!([]), "{pasted}");
+    assert_eq!(head(), before + 1);
+    c.json("undo", json!({})).await;
     // The two copies go at once, numbered as before the call.
     let count = |v: &Value| v["total"].as_u64().unwrap();
     let all = c.json("level_objects", json!({ "stream": LEVEL })).await;

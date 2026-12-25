@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use crate::export::gltf::{AssetSource, SceneModel};
 use crate::game::{GameInstance, ResourceIndex};
 use crate::hash::sdbm;
+use crate::level::Overrides;
 use crate::resource::mesh::{self, Model};
 use crate::resource::partsdb::{Assembly, PartsDb, Selection};
 use crate::{Error, Result};
@@ -36,6 +37,15 @@ impl MeshLocator {
         Self { by_id }
     }
 
+    /// Without the copies `shown` has removed.
+    pub fn without(mut self, shown: &Overrides) -> Self {
+        self.by_id.retain(|&id, copies| {
+            copies.retain(|(stream, _)| !shown.is_removed(TYPE_MESH, id, *stream));
+            !copies.is_empty()
+        });
+        self
+    }
+
     /// `(stream, resource)` of mesh `id`: in `near` if it is there, else the first one.
     pub fn find(&self, id: u32, near: usize) -> Option<(usize, usize)> {
         let list = self.by_id.get(&id)?;
@@ -43,6 +53,86 @@ impl MeshLocator {
             .find(|l| l.0 == near)
             .or_else(|| list.first())
             .copied()
+    }
+}
+
+/// Meshes as a workspace shows them, where they are not the game's.
+#[derive(Debug, Clone, Default)]
+pub struct ShownMeshes {
+    /// By id; [`Character::load_with`] takes them.
+    pub models: HashMap<u32, Model>,
+    /// Tells the versions of a mesh apart.
+    pub versions: HashMap<u32, u64>,
+}
+
+impl ShownMeshes {
+    /// The edited ones of the meshes `ids`. `meshes` finds the game's copies
+    /// (those not removed, see [`MeshLocator::without`]); the one in stream
+    /// `near` goes first, as in [`MeshLocator::find`]. A mesh that does not
+    /// parse is left out.
+    pub fn of(
+        game: &GameInstance,
+        meshes: &MeshLocator,
+        shown: &Overrides,
+        near: usize,
+        ids: impl IntoIterator<Item = u32>,
+    ) -> Self {
+        let mut out = Self::default();
+        for id in ids {
+            if out.models.contains_key(&id) {
+                continue;
+            }
+            let volatile_id = !id;
+            let edits = |stream| {
+                (
+                    shown.get(TYPE_MESH, id, stream),
+                    shown.get(mesh::TYPE_MESH_VOLATILE, volatile_id, stream),
+                )
+            };
+            let added = || {
+                let copies = shown.copies(TYPE_MESH, id);
+                copies.iter().find(|(_, e)| e.is_change()).map(|(s, _)| *s)
+            };
+            let location = meshes.find(id, near);
+            let stream = if edits(near).0.is_some() {
+                near
+            } else if let Some(stream) = location.map(|l| l.0).or_else(added) {
+                stream
+            } else {
+                continue;
+            };
+            let (own, volatile) = edits(stream);
+            if own.is_none() && volatile.is_none() {
+                continue;
+            }
+            let read = || -> Option<Model> {
+                // The half that is not edited is the game's.
+                let mut halves = [own, volatile].map(|e| e.and_then(|e| e.data()));
+                if halves.iter().any(Option::is_none)
+                    && let Some((s, r)) = location.filter(|l| l.0 == stream)
+                {
+                    let file = game.open_stream(s).ok()?;
+                    let at = [Some(r), mesh::volatile_for(file.layout(), r)];
+                    for (half, at) in halves.iter_mut().zip(at) {
+                        if let (None, Some(at)) = (&half, at) {
+                            *half = Some(std::sync::Arc::new(file.resource_data(at).ok()?));
+                        }
+                    }
+                }
+                let [own, volatile] = halves;
+                let volatile = volatile.unwrap_or_default();
+                Model::parse(&own?, &volatile).ok()
+            };
+            if let Some(model) = read() {
+                let version = [own, volatile]
+                    .into_iter()
+                    .flatten()
+                    .fold(0, |v, e| crate::level::mix(v, e.version()));
+                out.models.insert(id, model);
+                out.versions.insert(id, version);
+            }
+        }
+        out
     }
 }
 
@@ -308,6 +398,7 @@ impl WorkspaceAssets {
 mod tests {
     use super::*;
     use crate::container::ustream::ResourceHeader;
+    use crate::level::Side;
     use crate::testing as mini;
     use crate::workspace::{NewResourceEdit, StorageChoice, Workspace};
 
@@ -354,6 +445,15 @@ mod tests {
             additions.push(add(header(b"meshvolatile", [!id; 4]), volatile));
         }
         ws.add_resources(&game, "A hat", &additions).unwrap();
+        // As the views read it, whichever stream asks.
+        let index = game.build_index(|_| {}).0;
+        let shown = Overrides::of(&game, Some(&ws), Side::Edited, &[], None, |_| None);
+        let meshes = MeshLocator::new(&index).without(&shown);
+        for near in 0..game.streams().len() {
+            let got = ShownMeshes::of(&game, &meshes, &shown, near, [id, 1]);
+            assert_eq!(got.models.keys().copied().collect::<Vec<_>>(), [id]);
+            assert_ne!(got.versions[&id], 0);
+        }
         let added = WorkspaceAssets::of(&ws);
         assert_eq!(added.meshes.keys().copied().collect::<Vec<_>>(), [id]);
         assert_eq!(added.materials.len(), 1);

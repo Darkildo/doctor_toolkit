@@ -20,6 +20,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use super::chunk::{Chunk, Constant, Proto};
 use super::opcodes::{FIELDS_PER_FLUSH, MAXSTACK, Op, ins};
@@ -551,6 +552,19 @@ impl fmt::Display for LuaError {
 
 impl std::error::Error for LuaError {}
 
+/// `e` with the place where it happened, unless a function it came through
+/// gave one: the message then starts with the file and the line.
+fn located(mut e: LuaError, line: Option<u32>, source: &str) -> LuaError {
+    if e.line.is_none() {
+        e.line = line;
+        if let (Some(l), Value::Str(s)) = (line, &e.value) {
+            let file = source.rsplit(['\\', '/']).next().unwrap_or("");
+            e.value = Value::str(&format!("{file}:{l}: {}", String::from_utf8_lossy(s)));
+        }
+    }
+    e
+}
+
 /// The virtual machine: one global table, one value stack.
 pub struct Vm {
     stack: Vec<Value>,
@@ -580,6 +594,9 @@ pub struct Vm {
     pub steps: u64,
     /// Fail with a fatal error after this many instructions.
     pub step_limit: u64,
+    /// Fail with a fatal error after this moment, and the time that was
+    /// given ([`Self::limit_time`]).
+    deadline: Option<(Instant, Duration)>,
     /// When to look at the memory next, and what there was before this VM.
     memory_check: u64,
     memory_before: usize,
@@ -617,6 +634,7 @@ impl Vm {
             float: true,
             steps: 0,
             step_limit: 10_000_000,
+            deadline: None,
             memory_check: 0,
             memory_before: live_bytes(),
             printed: Vec::new(),
@@ -666,6 +684,22 @@ impl Vm {
         ))
     }
 
+    /// Stops everything the VM runs from now on after `time`.
+    pub fn limit_time(&mut self, time: Duration) {
+        self.deadline = Instant::now().checked_add(time).map(|end| (end, time));
+    }
+
+    /// Fails when the time given by [`Self::limit_time`] is over.
+    pub fn check_time(&self) -> Result<(), LuaError> {
+        match self.deadline {
+            Some((end, time)) if Instant::now() >= end => Err(LuaError::fatal(format!(
+                "time limit reached: the script ran for {} s",
+                time.as_secs_f64()
+            ))),
+            _ => Ok(()),
+        }
+    }
+
     /// Counts work done outside instructions.
     pub fn charge(&mut self, steps: usize) -> Result<(), LuaError> {
         self.steps = self.steps.saturating_add(steps as u64);
@@ -690,9 +724,12 @@ impl Vm {
     fn check_memory(&mut self) -> Result<(), LuaError> {
         self.memory_check = self.steps + 256;
         if live_bytes().saturating_sub(self.memory_before) > MAX_MEMORY {
-            return Err(LuaError::fatal("not enough memory"));
+            return Err(LuaError::fatal(format!(
+                "not enough memory: the tables and functions of the script take more than {} MB",
+                MAX_MEMORY >> 20
+            )));
         }
-        Ok(())
+        self.check_time()
     }
 
     /// Calls a function value.
@@ -1079,11 +1116,15 @@ impl Vm {
             let line = p.line_info.get(pc).copied();
             pc += 1;
             self.steps += 1;
-            if self.steps > self.step_limit {
-                return Err(LuaError::fatal("instruction limit reached"));
-            }
-            if self.steps >= self.memory_check {
-                self.check_memory()?;
+            let limit = if self.steps > self.step_limit {
+                Err(LuaError::fatal("instruction limit reached"))
+            } else if self.steps >= self.memory_check {
+                self.check_memory()
+            } else {
+                Ok(())
+            };
+            if let Err(e) = limit {
+                return Err(located(e, line, &c.source));
             }
             match self.step(c, p, base, i, &mut pc, &mut top) {
                 Ok(Some(ret)) => return Ok(ret),
@@ -1091,22 +1132,7 @@ impl Vm {
                 Err(e) if self.yielding.is_some() => {
                     return Err(self.unwind(c, base, pc - 1, top, i, e));
                 }
-                Err(mut e) => {
-                    if e.line.is_none() {
-                        e.line = line;
-                        if let (Some(l), Value::Str(s)) = (line, &e.value)
-                            && !e.fatal
-                        {
-                            let text = format!(
-                                "{}:{l}: {}",
-                                c.source.rsplit(['\\', '/']).next().unwrap_or(""),
-                                String::from_utf8_lossy(s)
-                            );
-                            e.value = Value::str(&text);
-                        }
-                    }
-                    return Err(e);
-                }
+                Err(e) => return Err(located(e, line, &c.source)),
             }
         }
     }

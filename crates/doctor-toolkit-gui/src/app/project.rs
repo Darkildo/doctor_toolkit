@@ -14,7 +14,7 @@ use doctor_toolkit::navigation::unpack;
 use doctor_toolkit::project::config::BuildSettings;
 use doctor_toolkit::project::{
     self, BuildOptions, CreateOptions, EntryState, EntryStatus, Kind, Project, ProjectStatus,
-    PullOptions,
+    PullOptions, RemovalState,
 };
 use doctor_toolkit::workspace::ResourceKey;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
@@ -62,7 +62,7 @@ impl ProjectPanel {
 /// Colour of a state.
 fn state_color(state: &EntryState) -> Color32 {
     match state {
-        EntryState::Unchanged => Color32::GRAY,
+        EntryState::Unchanged | EntryState::Withheld => Color32::GRAY,
         EntryState::Built => Color32::from_rgb(80, 170, 90),
         EntryState::Modified => Color32::from_rgb(220, 160, 40),
         EntryState::OutOfSync => Color32::from_rgb(90, 140, 230),
@@ -83,6 +83,7 @@ fn state_text(state: &EntryState) -> &'static str {
         EntryState::Missing(_) => tr("project.state_missing"),
         EntryState::ViewChanged => tr("project.state_view_changed"),
         EntryState::Removed => tr("project.state_removed"),
+        EntryState::Withheld => tr("project.state_withheld"),
     }
 }
 
@@ -248,6 +249,7 @@ impl BrowserApp {
                 .collect();
             additions.resources.retain(|k| chosen.contains(&k.stream));
             additions.streams.clear();
+            additions.removed.retain(|k| chosen.contains(&k.stream));
         }
         let name = dir
             .file_name()
@@ -750,6 +752,20 @@ impl BrowserApp {
             ui.label(
                 RichText::new(trf("project.stream_removed", &[("stream", stream)]))
                     .color(state_color(&EntryState::Removed)),
+            );
+        }
+        // Resources of the game the sources or the workspace take out.
+        for removal in &status.removals {
+            let key = match removal.state {
+                RemovalState::Same => continue,
+                RemovalState::ToRemove => "project.removal_to_build",
+                RemovalState::ToRestore => "project.return_to_build",
+                RemovalState::RemovedInWorkspace => "project.removal_to_pull",
+                RemovalState::RestoredInWorkspace => "project.return_to_pull",
+            };
+            ui.label(
+                RichText::new(trf(key, &[("resource", &removal.key)]))
+                    .color(state_color(&EntryState::Modified)),
             );
         }
         for warning in &status.warnings {

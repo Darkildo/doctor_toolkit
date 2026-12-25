@@ -50,6 +50,8 @@
 pub mod camera;
 pub use camera::Projection;
 pub mod cine;
+pub mod clipboard;
+mod compare;
 pub mod drop;
 mod gizmo;
 pub use gizmo::{
@@ -66,6 +68,7 @@ pub use live::{LiveEdit, ObjectAction};
 pub mod loader;
 mod marks;
 pub mod nav;
+pub mod parts;
 pub mod place_file;
 pub(crate) mod point;
 mod presets;
@@ -88,21 +91,25 @@ use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use doctor_toolkit::game::{GameInstance, ResourceIndex};
+use doctor_toolkit::game::{GameInstance, ResourceIndex, StreamFile};
 use doctor_toolkit::level::edit::ModelChoice;
 use doctor_toolkit::level::{
     Catalog, Coverage, Found, Level, LevelAssets, LevelSource, Location, Lookup, Overrides,
-    Presets, RowMatrix, TYPE_METAMODEL, TYPE_SIMGROUP,
+    Presets, RowMatrix, Side, TYPE_MATERIAL, TYPE_MESH, TYPE_MESH_VOLATILE, TYPE_METAMODEL,
+    TYPE_SIMGROUP, TYPE_TREE,
 };
 use doctor_toolkit::project::EditorCamera;
+use doctor_toolkit::resource::hkx::TYPE_HKX;
 use doctor_toolkit::resource::logic::TYPE_SIMGROUP as LOGIC_SIMGROUP;
+use doctor_toolkit::resource::points::TYPE_POINTS;
 use doctor_toolkit::resource::simgroup::{Guid, SimGroup};
+use doctor_toolkit::resource::texture::{TYPE_TG4D, TYPE_TG4H};
 use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, Pos2, Rect, RichText, Sense, Vec2};
 
 use crate::logic_view::LogicView;
-use crate::render::{Gpu, MeshClaim, MeshData, MeshKey, RenderStats, Scene, View, Viewport, math};
+use crate::render::{Gpu, MeshClaim, MeshData, RenderStats, Scene, View, Viewport, math};
 use camera::FlyCamera;
 use loader::{Batch, LoadInput, LoadJob, Msg};
 use scene::{Filter, Item, LodMode, MARKER_KEY};
@@ -147,14 +154,6 @@ struct Kept {
     selection: Vec<ObjectName>,
     hidden: KeptSet,
     locked: KeptSet,
-}
-
-/// Keys of everything a level draws.
-fn claimed(level: &Level, versions: &loader::Versions) -> impl Iterator<Item = MeshKey> {
-    loader::parts(level, versions)
-        .into_iter()
-        .map(|p| p.key())
-        .chain([MARKER_KEY])
 }
 
 /// An edit the app records in the workspace.
@@ -208,6 +207,22 @@ pub enum LevelAction {
         group: Location,
         data: Vec<u8>,
         label: String,
+    },
+    /// As [`Self::Save`] of one object, and what changed is given to the
+    /// `others`, objects of its class.
+    SaveMany {
+        group: Location,
+        object: usize,
+        data: Vec<u8>,
+        label: String,
+        others: Vec<(Location, usize)>,
+    },
+    /// Copies of the objects of the clipboard (of this level or another) in
+    /// the SimGroup `to`, standing at `at`.
+    Paste {
+        objects: Vec<clipboard::Copied>,
+        to: Location,
+        at: [f32; 3],
     },
     /// Start a wizard (`retexture`, `place`) for a metamodel of the level.
     StartWizard {
@@ -422,17 +437,12 @@ pub struct LevelView {
     status: String,
     load_started: Option<Instant>,
     pending: VecDeque<Batch>,
-    uploaded: HashSet<u64>,
-    failed: Vec<loader::Failed>,
-    /// Which data the edited meshes have (their keys name it).
-    versions: loader::Versions,
+    /// Which version of the meshes and trees is on the GPU.
+    parts: parts::Parts,
     /// Keeps the meshes of the level on the GPU whatever other views load.
     claim: Option<MeshClaim>,
     /// Look for meshes that are not on the GPU yet once nothing loads.
     check_missing: bool,
-    /// Meshes asked for since something changed: one that still is not there
-    /// after its load is not asked for again and again.
-    asked: HashSet<MeshKey>,
     items: Vec<Item>,
     /// Lights of the objects (game look, stage 70).
     lights: Vec<scene::WorldLight>,
@@ -486,6 +496,12 @@ pub struct LevelView {
     revision: u64,
     /// Objects the workspace added or changed.
     marks: HashMap<ObjRef, Mark>,
+    /// The level with the edits of the workspace and without them.
+    sides: Sides,
+    /// Which of them is shown.
+    side: Side,
+    /// Draw where the selected objects are in the game when they were moved.
+    show_before: bool,
     /// The game's version of edited SimGroups, by group (`None`: unreadable).
     originals: HashMap<usize, Option<Arc<SimGroup>>>,
     /// A transform shown while Details drags a value, not recorded yet.
@@ -586,12 +602,9 @@ impl LevelView {
             status: String::new(),
             load_started: None,
             pending: VecDeque::new(),
-            uploaded: HashSet::new(),
-            versions: loader::Versions::default(),
+            parts: parts::Parts::default(),
             claim: None,
             check_missing: false,
-            asked: HashSet::new(),
-            failed: Vec::new(),
             items: Vec::new(),
             lights: Vec::new(),
             by_object: HashMap::new(),
@@ -627,6 +640,9 @@ impl LevelView {
             locked: ObjectSet::default(),
             revision: 0,
             marks: HashMap::new(),
+            sides: Sides::default(),
+            side: Side::Edited,
+            show_before: true,
             originals: HashMap::new(),
             preview: Vec::new(),
             model_preview: preview::ModelPreview::default(),
@@ -726,6 +742,11 @@ impl LevelView {
                 "rotate" => self.gizmo = gizmo::Mode::Rotate,
                 "finest" => self.filter.lod = LodMode::Finest,
                 "points" => self.filter.points = true,
+                "side" => {
+                    if value == "game" {
+                        self.side = Side::Game;
+                    }
+                }
                 "collision" => self.show_collision = true,
                 "nav" => {
                     self.nav.visible = true;
@@ -788,6 +809,7 @@ impl LevelView {
             index,
             overrides: Overrides::default(),
             texture_limit: TEXTURE_LIMIT,
+            have: loader::Have::default(),
         });
         if let Some(zones) = self.autoload.take() {
             let found = doctor_toolkit::level::presets::resolve(
@@ -817,6 +839,16 @@ impl LevelView {
     // ------------------------------------------------------------ loading
 
     fn start_load(&mut self, ctx: &egui::Context, ws: Option<&Workspace>) {
+        self.parts.clear();
+        self.spheres.clear();
+        if let Some(claim) = &self.claim {
+            claim.set([]);
+        }
+        self.start_load_with(ctx, ws, loader::Have::default());
+    }
+
+    /// Loads the chosen zones except for what `have` tells is on the GPU.
+    fn start_load_with(&mut self, ctx: &egui::Context, ws: Option<&Workspace>, have: loader::Have) {
         if self.index_stale {
             self.reindex();
         }
@@ -826,7 +858,12 @@ impl LevelView {
             return;
         }
         let mut input = input.clone();
-        input.overrides = overrides(&input.game, ws, &self.chosen_locations(&input));
+        let locations = self.chosen_locations(&input);
+        self.sides = Sides::of(&input.game, ws, &locations, &self.sides, |s| {
+            input.game.open_stream(s).ok().map(Arc::new)
+        });
+        input.overrides = self.sides.get(self.side).clone();
+        input.have = have;
         self.level = None;
         self.items.clear();
         self.lights.clear();
@@ -834,15 +871,8 @@ impl LevelView {
         self.scene.instances.clear();
         self.visible.clear();
         self.pending.clear();
-        self.uploaded.clear();
-        self.spheres.clear();
-        self.failed.clear();
         self.collisions.clear();
         self.check_missing = false;
-        self.asked.clear();
-        if let Some(claim) = &self.claim {
-            claim.set([]);
-        }
         self.clear_selection();
         self.filter.hidden.clear();
         self.locked.clear();
@@ -864,7 +894,8 @@ impl LevelView {
         ));
     }
 
-    /// SimGroups of the chosen zones (for the workspace overrides).
+    /// SimGroups and point tables of the chosen zones (for the workspace
+    /// overrides).
     fn chosen_locations(&self, input: &LoadInput) -> Vec<Location> {
         self.chosen
             .iter()
@@ -872,6 +903,7 @@ impl LevelView {
                 input
                     .lookup
                     .in_stream(s, TYPE_SIMGROUP)
+                    .chain(input.lookup.in_stream(s, TYPE_POINTS))
                     .map(move |r| Location {
                         stream: s,
                         resource: r,
@@ -916,7 +948,6 @@ impl LevelView {
                         ],
                     );
                     self.group_generation = vec![0; level.groups.len()];
-                    self.versions = loader::Versions::of(&level);
                     self.level = Some(level);
                     self.walk.level_changed();
                     self.assets = Some(assets);
@@ -944,7 +975,7 @@ impl LevelView {
                         let mut renderer = gpu.lock();
                         let claim = self.claim.get_or_insert_with(|| renderer.claim());
                         if let Some(level) = &self.level {
-                            claim.set(claimed(level, &self.versions));
+                            claim.set(self.parts.claimed(level).chain([MARKER_KEY]));
                         }
                         renderer.trim();
                         let marker = scene::marker_mesh();
@@ -1012,35 +1043,54 @@ impl LevelView {
         let (Some(level), Some(assets), Some(gpu)) = (&self.level, &self.assets, &self.gpu) else {
             return;
         };
-        // First of all, so that a mesh does not go as soon as it comes.
-        if let Some(claim) = &self.claim {
-            claim.set(claimed(level, &self.versions));
-        }
-        let parts = loader::parts(level, &self.versions);
-        self.failed
-            .retain(|f| parts.iter().any(|p| p.key() == f.key));
         let mut renderer = gpu.lock();
-        let missing: Vec<loader::Part> = parts
-            .into_iter()
-            .filter(|p| {
-                let key = p.key();
-                !(self.uploaded.contains(&key) && renderer.has_mesh(key))
-                    && self.failed.iter().all(|f| f.key != key)
-                    && self.asked.insert(key)
-            })
-            .collect();
-        drop(renderer);
-        if !missing.is_empty() {
+        let mut missing = self.parts.missing(level, assets, &mut renderer);
+        let retextured = self
+            .parts
+            .retextured(level, assets, &mut renderer, &mut missing);
+        if let Some(claim) = &self.claim {
+            claim.set(self.parts.claimed(level).chain([MARKER_KEY]));
+        }
+        if !missing.is_empty() || !retextured.is_empty() {
+            let mut have = self.parts.have(level, &mut renderer);
+            // These are asked for because they are not as they were.
+            have.meshes.clear();
             // The camera stays: this is not a load of the zones.
             self.camera_moved = true;
             self.job = Some(loader::more(
                 level.source.clone(),
                 assets.clone(),
                 missing,
+                retextured,
+                have,
                 TEXTURE_LIMIT,
                 self.ctx.clone(),
             ));
         }
+        drop(renderer);
+        self.rename_items();
+    }
+
+    /// Gives the items of the scene the versions of their meshes that came
+    /// since the last call.
+    fn rename_items(&mut self) {
+        let renamed = self.parts.take_renamed();
+        if renamed.is_empty() {
+            return;
+        }
+        // A part with other textures only is as large as before.
+        for (old, new) in &renamed {
+            if let Some(&sphere) = self.spheres.get(old) {
+                self.spheres.entry(*new).or_insert(sphere);
+            }
+        }
+        for item in &mut self.items {
+            if let Some(&key) = renamed.get(&item.mesh) {
+                item.mesh = key;
+            }
+        }
+        self.refill = true;
+        self.generation += 1;
     }
 
     /// Uploads converted meshes for a bounded time per frame.
@@ -1059,24 +1109,44 @@ impl LevelView {
             for (key, texture) in &batch.textures {
                 renderer.upload_texture(*key, texture);
             }
-            for (_, key, mesh) in batch.meshes {
-                let bounds = mesh.bounds();
-                self.spheres.insert(key, (bounds.center(), bounds.radius()));
-                renderer.upload_mesh(key, mesh);
-                self.uploaded.insert(key);
+            for new in batch.meshes {
+                let bounds = new.mesh.bounds();
+                self.spheres
+                    .insert(new.key, (bounds.center(), bounds.radius()));
+                // First of all, so that it does not go as soon as it comes.
+                if let Some(claim) = &self.claim {
+                    claim.add([new.key]);
+                }
+                self.parts.loaded(&new);
+                renderer.upload_mesh(new.key, new.mesh);
+            }
+            for new in batch.retextured {
+                if let Some(claim) = &self.claim {
+                    claim.add([new.key]);
+                }
+                if !self.parts.retexture(&mut renderer, new) {
+                    self.check_missing = true;
+                }
             }
             self.refill = true;
-            self.failed.extend(batch.failed);
+            for failed in batch.failed {
+                self.parts.failed(failed);
+            }
             self.generation += 1;
             if started.elapsed() > UPLOAD_BUDGET {
                 break;
             }
         }
+        drop(renderer);
+        self.rename_items();
     }
 
     fn rebuild_items(&mut self) {
         let Some(level) = &self.level else { return };
-        let (items, by_object) = scene::build_items(level, &self.versions);
+        if let Some(assets) = &self.assets {
+            self.parts.take_level(level, assets);
+        }
+        let (items, by_object) = scene::build_items(level, |part| self.parts.key(part));
         self.lights = scene::build_lights(level);
         let mut classes: HashMap<u32, (String, usize)> = HashMap::new();
         for g in &level.groups {
@@ -1115,15 +1185,30 @@ impl LevelView {
         let Some(level) = &self.level else { return };
         self.marks.clear();
         for (g, group) in level.groups.iter().enumerate() {
-            if !level.source.overrides.groups.contains_key(&group.location) {
+            if !level.source.overrides.is_group_changed(group.location) {
                 continue;
             }
             let original = self
                 .originals
                 .entry(g)
                 .or_insert_with(|| {
-                    let stream = level.source.stream(group.location.stream).ok()?;
-                    let data = stream.resource_data(group.location.resource).ok()?;
+                    if group.location.is_added() {
+                        // The game has none of its objects.
+                        let mut none = group.group.clone();
+                        none.objects.clear();
+                        return Some(Arc::new(none));
+                    }
+                    // After Apply the file has the edit: the original is
+                    // what the workspace gives for the game.
+                    let data = match self.sides.game.group(group.location) {
+                        Some(original) => original.data()?.to_vec(),
+                        None => level
+                            .source
+                            .stream(group.location.stream)
+                            .ok()?
+                            .resource_data(group.location.resource)
+                            .ok()?,
+                    };
                     SimGroup::parse(&data).ok().map(Arc::new)
                 })
                 .clone();
@@ -1472,43 +1557,93 @@ impl LevelView {
         if let Some(input) = &self.input {
             self.nav.reload(&input.game, ws);
         }
+        let (Some(level), Some(input)) = (&self.level, &self.input) else {
+            return;
+        };
+        let before = level.source.clone();
+        let locations: Vec<Location> = level
+            .groups
+            .iter()
+            .map(|g| g.location)
+            .chain(level.points.iter().map(|p| p.location))
+            .collect();
+        let same_game = Arc::ptr_eq(&before.game, &input.game);
+        self.sides = Sides::of(&input.game, ws, &locations, &self.sides, |s| {
+            if same_game {
+                before.stream(s).ok()
+            } else {
+                input.game.open_stream(s).ok().map(Arc::new)
+            }
+        });
+        self.show_edits(select);
+    }
+
+    /// Shows [`Self::sides`] as they are now, reading only what differs from
+    /// what is shown.
+    fn show_edits(&mut self, select: Option<(Location, usize)>) {
         let (Some(level), Some(input)) = (&mut self.level, &self.input) else {
             return;
         };
-        let locations: Vec<Location> = level.groups.iter().map(|g| g.location).collect();
-        let overrides = overrides(&input.game, ws, &locations);
-        let source = Arc::new(LevelSource::new(
-            input.game.clone(),
-            input.lookup.clone(),
-            overrides,
-            level.source.scope.clone(),
-        ));
         let before = level.source.clone();
-        // Models, meshes and collisions of the workspace.
-        let mut changed = before.overrides.by_id != source.overrides.by_id;
+        let same_game = Arc::ptr_eq(&before.game, &input.game);
+        let overrides = self.sides.get(self.side).clone();
+        let source = Arc::new(if same_game {
+            before.with_overrides(overrides)
+        } else {
+            LevelSource::new(
+                input.game.clone(),
+                input.lookup.clone(),
+                overrides,
+                before.scope.clone(),
+            )
+        });
+        let (old, new) = (&before.overrides, &source.overrides);
+        let streams = !same_game || !old.same_streams(new);
+        let differ =
+            |types: &[u32]| streams || types.iter().any(|&t| !old.differing(new, t).is_empty());
+        // What the objects are made of, what they collide with, how they
+        // look: each is read again only when it changed.
+        let mut changed = differ(&[TYPE_METAMODEL, TYPE_MESH, TYPE_MESH_VOLATILE, TYPE_TREE]);
+        let mut collision = differ(&[TYPE_METAMODEL, TYPE_HKX]);
+        let look = changed || differ(&[TYPE_MATERIAL, TYPE_TG4H, TYPE_TG4D]);
         if changed {
             level.set_source(source.clone());
-            self.versions = loader::Versions::of(level);
-            self.collisions.clear();
         } else {
             level.source = source.clone();
         }
-        for (g, location) in locations.iter().enumerate() {
-            // Only the SimGroups whose data in the workspace changed: a level
-            // of a whole city has hundreds of them.
-            if before.overrides.groups.get(location) == source.overrides.groups.get(location) {
+        if collision {
+            self.collisions.clear();
+        }
+        match level.read_added() {
+            Ok(added) => {
+                changed |= added;
+                collision |= added;
+                self.group_generation.resize(level.groups.len(), 0);
+            }
+            Err(error) => {
+                self.status = trf("level.cannot_read_group", &[("error", &error)]);
+            }
+        }
+        for p in 0..level.points.len() {
+            if old.same_group(new, level.points[p].location) {
                 continue;
             }
-            let data = match source.resource_data(*location) {
-                Ok(data) => data,
+            match level.reload_points(p) {
+                Ok(()) => changed = true,
                 Err(error) => {
                     self.status = trf("level.cannot_read_group", &[("error", &error)]);
-                    continue;
                 }
-            };
-            if data != level.groups[g].group.encode() {
+            }
+        }
+        for g in 0..level.groups.len() {
+            // Only the SimGroups whose data in the workspace changed: a level
+            // of a whole city has hundreds of them.
+            if old.same_group(new, level.groups[g].location) {
+                continue;
+            }
+            {
                 let before: Vec<Guid> = level.groups[g].objects.iter().map(|o| o.guid).collect();
-                if let Err(error) = level.set_group(g, &data) {
+                if let Err(error) = level.reload_group(g) {
                     self.status = trf("level.cannot_read_group", &[("error", &error)]);
                     continue;
                 }
@@ -1538,21 +1673,24 @@ impl LevelView {
                 self.filter.selected = self.filter.selected.and_then(moved);
                 self.group_generation[g] += 1;
                 changed = true;
+                collision = true;
             }
         }
+        if collision {
+            self.walk.level_changed();
+        }
+        if changed || look {
+            // Meshes of new models and new versions of edited ones.
+            self.parts.ask_again();
+            self.check_missing = true;
+        }
         if !changed && select.is_none() {
+            self.load_missing();
             return;
         }
         self.coverage = level.coverage();
-        if let Some(claim) = &self.claim {
-            claim.set(claimed(level, &self.versions));
-        }
-        // Meshes of new models and new versions of edited ones.
-        self.asked.clear();
-        self.check_missing = true;
         self.load_missing();
         self.rebuild_items();
-        self.walk.level_changed();
         self.drag = None;
         if let Some((location, object)) = select
             && let Some(group) = self
@@ -1616,7 +1754,7 @@ impl LevelView {
         if self.job.take().is_some() {
             // What was loading is not lost: the zones or the meshes left.
             self.pending_autoload |= self.level.is_none();
-            self.asked.clear();
+            self.parts.ask_again();
             self.check_missing = true;
         }
         if let Some(level) = &self.level {
@@ -1725,7 +1863,9 @@ impl LevelView {
 
     /// The game files changed (apply, revert, restore, mods): index them
     /// again and reload the loaded zones, keeping the camera.
-    pub fn game_files_changed(&mut self, ws: Option<&Workspace>) {
+    /// `own`: by the workspace writing its edits or taking them out, which
+    /// the view shows already; nothing goes to the GPU again.
+    pub fn game_files_changed(&mut self, ws: Option<&Workspace>, own: bool) {
         if self.level.is_none() {
             // Nothing loaded: index again when zones are loaded next (those
             // that were loading start over).
@@ -1736,12 +1876,19 @@ impl LevelView {
         // Before the index is read again: that forgets the level.
         let loaded = self.level.as_ref().map(|l| l.streams.clone());
         let kept = self.kept();
+        let have = match (&self.level, &self.gpu) {
+            (Some(level), Some(gpu)) if own => Some(self.parts.have(level, &mut gpu.lock())),
+            _ => None,
+        };
         self.reindex();
         self.walk.forget_cache();
         if let Some(streams) = loaded {
             self.chosen = streams.into_iter().collect();
             let ctx = self.ctx.clone();
-            self.start_load(&ctx, ws);
+            match have {
+                Some(have) => self.start_load_with(&ctx, ws, have),
+                None => self.start_load(&ctx, ws),
+            }
             self.keep_view = kept;
         }
     }
@@ -1784,6 +1931,12 @@ impl LevelView {
         };
         if reload {
             let kept = self.kept().or_else(|| self.keep_view.take());
+            // The meshes of the game stay on the GPU: only what is new in
+            // the staged streams is loaded.
+            let have = match (&self.level, &self.gpu) {
+                (Some(level), Some(gpu)) => self.parts.have(level, &mut gpu.lock()),
+                _ => loader::Have::default(),
+            };
             let autoload = self.autoload.take();
             let shown = again(shown);
             self.open_game(game, index);
@@ -1791,7 +1944,7 @@ impl LevelView {
             self.walk.forget_cache();
             self.chosen = shown;
             let ctx = self.ctx.clone();
-            self.start_load(&ctx, ws);
+            self.start_load_with(&ctx, ws, have);
             self.keep_view = kept;
             return;
         }
@@ -1807,6 +1960,7 @@ impl LevelView {
             index,
             overrides: Overrides::default(),
             texture_limit: TEXTURE_LIMIT,
+            have: loader::Have::default(),
         });
         self.chosen = chosen;
         self.index_stale = false;
@@ -2571,6 +2725,25 @@ impl LevelView {
         ui.ctx().request_repaint();
     }
 
+    /// The collision for moves over the ground: built when such a move
+    /// starts and it is not there.
+    fn prepare_ground(&mut self) {
+        let Some(drag) = &self.drag else { return };
+        if !self.snap.ground || drag.objects.is_empty() || self.walk.is_ready() {
+            return;
+        }
+        let (Some(level), Some(input)) = (&self.level, &self.input) else {
+            return;
+        };
+        self.walk
+            .prepare(level, &self.catalog, &input.parents, drag.pivot);
+        self.walk.poll_build();
+        if self.walk.building() {
+            self.show_note(tr("view.ground_building").to_owned());
+            self.ctx.request_repaint_after(Duration::from_millis(100));
+        }
+    }
+
     fn scene_ui(&mut self, ui: &mut egui::Ui) -> Option<LevelAction> {
         if self.level.is_none() {
             let mut zones = false;
@@ -2678,6 +2851,7 @@ impl LevelView {
         }
         let released = response.drag_stopped() || !ui.input(|i| i.pointer.primary_down());
         let mut moved = false;
+        self.prepare_ground();
         if let Some(drag) = &mut self.drag {
             // Ctrl snaps, or drags freely while snapping is on.
             let snap = (ui.input(|i| i.modifiers.ctrl) != self.snap.on).then_some(&self.snap);
@@ -2702,11 +2876,32 @@ impl LevelView {
                 );
                 if change != drag.change {
                     drag.change = change;
+                    let last = std::mem::take(&mut drag.current);
                     drag.current = drag
                         .objects
                         .iter()
                         .map(|(_, m)| change.map_or(*m, |c| gizmo::apply_change(&c, m, drag.pivot)))
                         .collect();
+                    if self.snap.ground
+                        && self.walk.is_ready()
+                        && gizmo::moves_sideways(drag.mode, drag.handle, &drag.axes)
+                    {
+                        // The dragged objects are no ground for each other.
+                        let dragged: HashSet<(usize, usize)> = drag
+                            .objects
+                            .iter()
+                            .map(|(r, _)| (r.group, r.object))
+                            .collect();
+                        let pass = |o: (usize, usize)| dragged.contains(&o);
+                        let below = |p| self.walk.ground_below(p, &pass);
+                        let place = |m: &RowMatrix| [m[3][0], m[3][1], m[3][2]];
+                        for (((_, start), last), now) in
+                            drag.objects.iter().zip(&last).zip(&mut drag.current)
+                        {
+                            now[3][1] =
+                                gizmo::over_ground(place(start), last[3][1], place(now), &below);
+                        }
+                    }
                     if let Some((item, start, current)) = &mut drag.cine {
                         *current =
                             change.map_or(*start, |c| gizmo::apply_change(&c, start, drag.pivot));
@@ -2919,6 +3114,7 @@ impl LevelView {
             self.visible = scene::fill(&mut self.scene, &self.items, eye, &self.filter, &|key| {
                 spheres.get(&key).copied()
             });
+            self.add_originals();
             self.add_ghosts();
             self.base_instances = self.scene.instances.len();
             self.generation += 1;
@@ -3028,6 +3224,7 @@ impl LevelView {
             action = Some(a);
         }
         self.bar_ui(ui, rect);
+        self.side_notice(ui, rect);
         if let Some(a) = self.cine.as_mut().and_then(|l| l.bar_ui(ui, rect)) {
             action = Some(LevelAction::Cutscene(self.fill_cine_action(a)));
         }
@@ -3135,6 +3332,35 @@ pub fn parse_hours(value: &str) -> Option<f32> {
     .filter(|h: &f32| h.is_finite())
 }
 
-pub fn overrides(game: &GameInstance, ws: Option<&Workspace>, groups: &[Location]) -> Overrides {
-    doctor_toolkit::level::walk::overrides(game, ws, groups)
+/// What a level shows of the workspace, and what the game has without it.
+#[derive(Default)]
+struct Sides {
+    edited: Overrides,
+    game: Overrides,
+}
+
+impl Sides {
+    /// Both sides of a level with the SimGroups and point tables `groups`;
+    /// what `before` read already is kept.
+    fn of(
+        game: &GameInstance,
+        ws: Option<&Workspace>,
+        groups: &[Location],
+        before: &Self,
+        mut open: impl FnMut(usize) -> Option<Arc<StreamFile>>,
+    ) -> Self {
+        let mut side =
+            |side, before| Overrides::of(game, ws, side, groups, Some(before), &mut open);
+        Self {
+            edited: side(Side::Edited, &before.edited),
+            game: side(Side::Game, &before.game),
+        }
+    }
+
+    fn get(&self, side: Side) -> &Overrides {
+        match side {
+            Side::Edited => &self.edited,
+            Side::Game => &self.game,
+        }
+    }
 }

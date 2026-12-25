@@ -12,6 +12,7 @@ from typing import Any, Iterator, Mapping, Optional, Sequence, Tuple, Union
 
 from .params import (
     AllowVariant,
+    CarSpec,
     CharacterSpec,
     DialogueEdit,
     DialogueScript,
@@ -673,8 +674,13 @@ class Workspace:
         """Current contents of a file outside the streams (change or original)."""
     def set_file(self, key: str, data: bytes, label: Optional[str] = None) -> None:
         """Records new contents of a file outside the streams (one operation)."""
-    def import_sound(self, target: str, path: str | os.PathLike[str]) -> float:
-        """Replaces `<sbk key>#<sound>` or a `.viv` entry with an audio file; returns seconds."""
+    def import_sound(self, target: str, path: str | os.PathLike[str], **options: Any) -> float:
+        """Replaces `<sbk key>#<sound>` or a `.viv` entry with an audio file; returns seconds.
+
+        Options: `start`, `end`, `trim_silence`, `gain`, `normalize`, `fade_in`, `fade_out`,
+        `loop` (`**{"loop": "whole"}`), `loop_end`, `crossfade`, `pairs`, `pair_files`, `rate`,
+        `channels`.
+        """
     def revert_files(self, keys: Sequence[str]) -> bool: ...
     def revert(self, keys: Sequence[str]) -> bool: ...
     def revert_all(self) -> bool: ...
@@ -969,10 +975,18 @@ class Workspace:
         """What a character wears and can wear."""
     def create_character(self, character: CharacterSpec) -> dict[str, Any]: ...
     def check_character(self, character: str, streams: Sequence[str] = ...) -> dict[str, Any]: ...
+    def cars(self, traffic: Optional[str] = None) -> list[dict[str, Any]]:
+        """The cars a new one can be made after, or the lists of cars of the districts."""
+    def create_car(
+        self, path: StrPath, car: CarSpec, *, dry_run: bool = False
+    ) -> dict[str, Any]:
+        """Makes a car from a model file with an object for each part."""
+    def check_car(self, car: str) -> dict[str, Any]: ...
     @property
     def dialogues(self) -> list[str]: ...
     def read_dialogue(self, dialogue: str, language: str = "en") -> dict[str, Any]:
-        """A conversation: `conversation` (text), `nodes`, `tree`, `issues`, `started_by`, …"""
+        """A conversation: `conversation` (text), `nodes`, `tree`, `issues`, `started_by`,
+        `voices` (who speaks), `unrecorded` (lines some voice has no recording of), …"""
     def play_dialogue(
         self,
         dialogue: str,
@@ -982,8 +996,13 @@ class Workspace:
         """Plays a conversation by its tree alone."""
     def create_dialogue(self, script: DialogueScript) -> dict[str, Any]: ...
     def edit_dialogue(
-        self, dialogue: str, changes: Sequence[DialogueEdit], voices: Mapping[str, str] = ...
-    ) -> dict[str, Any]: ...
+        self,
+        dialogue: str,
+        changes: Sequence[DialogueEdit],
+        voices: Optional[Mapping[str, Union[str, Sequence[str]]]] = None,
+    ) -> dict[str, Any]:
+        """Changes the tree of a conversation; `voices` are the chatter sets that
+        get new words of `player` and `npc` (all who start it by default)."""
     def start_dialogue(self, dialogue: str, start: Optional[DialogueStart] = None) -> str:
         """Gives a conversation to a character or an object; returns the object that starts it."""
 

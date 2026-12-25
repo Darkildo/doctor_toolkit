@@ -796,6 +796,44 @@ impl SimGroup {
         Ok(true)
     }
 
+    /// Replaces the links of `object` (the resources it needs, in order).
+    pub fn set_links(&mut self, object: usize, links: &[Guid]) -> Result<bool> {
+        let o = self
+            .objects
+            .get(object)
+            .ok_or_else(|| Error::InvalidArgument(format!("no object {object}")))?;
+        if o.links == links {
+            return Ok(false);
+        }
+        let refs = links.iter().map(|l| self.intern_aux(&l.0)).collect();
+        let o = &mut self.objects[object];
+        o.links = links.to_vec();
+        o.link_refs = refs;
+        self.relayout = true;
+        Ok(true)
+    }
+
+    /// Adds a link (a resource the object needs) after the others.
+    pub fn add_link(&mut self, object: usize, guid: Guid) -> Result<()> {
+        let count = self
+            .objects
+            .get(object)
+            .ok_or_else(|| Error::InvalidArgument(format!("no object {object}")))?
+            .links
+            .len();
+        // The file has one byte for the count.
+        if count >= u8::MAX as usize {
+            return Err(Error::InvalidArgument(format!(
+                "object {object} has {count} links: no room for one more"
+            )));
+        }
+        let at = self.intern_aux(&guid.0);
+        let o = &mut self.objects[object];
+        o.links.push(guid);
+        o.link_refs.push(at);
+        Ok(())
+    }
+
     /// Slot of the packet of `class` in `object`.
     pub fn slot_of(&self, object: usize, class: u32) -> Result<usize> {
         let o = self

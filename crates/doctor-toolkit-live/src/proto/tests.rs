@@ -1,4 +1,5 @@
 use super::*;
+use crate::show::{GroupState, ObjectOp, ShowItem, Shown, ShownItem, ShownKey};
 
 fn requests() -> Vec<Request> {
     vec![
@@ -163,6 +164,43 @@ fn requests() -> Vec<Request> {
             reset: true,
             memory: true,
             sample_ms: 2_500,
+        },
+        Request::Show(ShowItem::Texture {
+            name: 0x1234_5678,
+            width: 512,
+            height: 256,
+            levels: 10,
+            format: 33,
+            data: vec![1, 2, 3],
+        }),
+        Request::Show(ShowItem::Material { data: vec![5; 80] }),
+        Request::Show(ShowItem::Group {
+            stream: "gf2/cuba/local".into(),
+            loaded: 0xAA55,
+            data: vec![9; 200],
+            objects: vec![
+                ([1; 16], ObjectOp::Remake),
+                ([2; 16], ObjectOp::Add),
+                ([3; 16], ObjectOp::Remove),
+            ],
+        }),
+        Request::Show(ShowItem::Resource {
+            ids: [1, 2, 3, 4],
+            data: b"print(1)".to_vec(),
+        }),
+        Request::Show(ShowItem::Strings {
+            ids: [4, 3, 2, 1],
+            entries: vec![(7, 0, b"Hello".to_vec()), (8, 1, Vec::new())],
+        }),
+        Request::Show(ShowItem::Mesh {
+            ids: [9; 4],
+            data: vec![1; 300],
+            volatile: Vec::new(),
+        }),
+        Request::Shown,
+        Request::Group {
+            stream: "gf2/cuba/local".into(),
+            versions: vec![(1024, 0xAA), (2048, 0xBB)],
         },
     ]
 }
@@ -506,6 +544,40 @@ fn responses() -> Vec<(u16, Response)> {
                 }],
             }),
         ),
+        (
+            kind::SHOWN,
+            Response::Shown(Shown {
+                items: [
+                    ShownKey::Texture(1),
+                    ShownKey::Material(2),
+                    ShownKey::Group("gf2/cuba/local".into()),
+                    ShownKey::Resource([1, 2, 3, 4]),
+                    ShownKey::Strings([5; 4]),
+                    ShownKey::Mesh([6; 4]),
+                ]
+                .into_iter()
+                .map(|key| ShownItem { key, digest: 77 })
+                .collect(),
+                held: 1 << 33,
+            }),
+        ),
+        (kind::GROUP, Response::Group(None)),
+        (
+            kind::GROUP,
+            Response::Group(Some(GroupState {
+                digest: 0xFEED,
+                objects: 12,
+                active: true,
+                shown: false,
+            })),
+        ),
+        (
+            kind::SHOW,
+            Response::Done(Done {
+                count: 1,
+                note: "in the game".into(),
+            }),
+        ),
         (kind::RESOURCE, Response::Resource(None)),
         (
             kind::RESOURCE,
@@ -784,7 +856,8 @@ fn writes_are_marked() {
             false, false, false, false, false, false, false, true, true, true, true, true, false,
             false, false, false, false, false, false, false, false, true, true, true, false, true,
             true, false, true, true, false, false, true, true, false, false, false, false, true,
-            false, false, false, false, true, true, true, true, false, false, false, false
+            false, false, false, false, true, true, true, true, false, false, false, false, true,
+            true, true, true, true, true, false, false,
         ]
     );
 }
@@ -794,7 +867,7 @@ fn header_layout_is_fixed() {
     let bytes = Request::Status.to_frame(0x0102_0304);
     assert_eq!(
         bytes,
-        [b'D', b'T', b'L', b'V', 9, 0, 2, 0, 4, 3, 2, 1, 0, 0, 0, 0]
+        [b'D', b'T', b'L', b'V', 10, 0, 2, 0, 4, 3, 2, 1, 0, 0, 0, 0]
     );
     // A client of stage 34 sends version 1, and gets its answer in it.
     let old = Request::Status.to_frame_of(1, 0x0102_0304);
@@ -817,8 +890,8 @@ fn header_layout_is_fixed() {
 
 #[test]
 fn versions_and_their_requests() {
-    assert!((1..=9).all(supported));
-    assert!(!supported(0) && !supported(10));
+    assert!((1..=10).all(supported));
+    assert!(!supported(0) && !supported(11));
     assert_eq!(OLDEST_PROTOCOL_VERSION, 1);
     for r in requests() {
         let since = match r {
@@ -848,6 +921,7 @@ fn versions_and_their_requests() {
             | Request::ObjectEdits
             | Request::ObjectForget { .. } => 6,
             Request::Profile { .. } => 7,
+            Request::Show(_) | Request::Shown | Request::Group { .. } => 10,
             Request::Resources | Request::Resource { .. } => 9,
             _ => 1,
         };

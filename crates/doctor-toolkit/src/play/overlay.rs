@@ -256,6 +256,24 @@ pub fn remove_stale(root: &Path) -> Result<bool> {
     Ok(found)
 }
 
+/// What to say of the game folder after a launch that staged the changes
+/// outside it: its own files were not written, but the code of the mods the
+/// player agreed to is in it, and stays.
+pub fn folder_line(game: &GameInstance) -> String {
+    const OWN: &str = "the files of the game were not written";
+    let written = crate::mods::ModManager::open(game)
+        .and_then(|manager| crate::mods::native::written(&manager))
+        .unwrap_or_default();
+    if written.is_empty() {
+        return OWN.into();
+    }
+    let files: Vec<String> = written.into_iter().map(|(file, _)| file).collect();
+    format!(
+        "{OWN}; the code of the mods stays in the game folder: {}",
+        files.join(", ")
+    )
+}
+
 /// The folder of the staged copy of the game in `root`:
 /// `<cache dir>/doctor-toolkit/overlay-<crc32 of the path>` (the cache dir
 /// as for the navigation index: `$DOCTOR_TOOLKIT_CACHE_DIR`,

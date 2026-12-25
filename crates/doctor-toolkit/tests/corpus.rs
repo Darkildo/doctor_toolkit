@@ -17,12 +17,18 @@ use doctor_toolkit::game::{GameInstance, StreamFile};
 use doctor_toolkit::resource::names::type_tags;
 use doctor_toolkit::toc::Toc;
 
+#[path = "corpus/cars.rs"]
+mod cars;
 #[path = "corpus/copies.rs"]
 mod copies;
 #[path = "corpus/crew.rs"]
 mod crew;
+#[path = "corpus/cutscene_create.rs"]
+mod cutscene_create;
 #[path = "corpus/delta.rs"]
 mod delta;
+#[path = "corpus/district.rs"]
+mod district;
 #[path = "corpus/lua_api.rs"]
 mod lua_api;
 #[path = "corpus/material_copies.rs"]
@@ -51,6 +57,8 @@ mod shadow_meshes;
 mod story;
 #[path = "corpus/types.rs"]
 mod types;
+#[path = "corpus/venue.rs"]
+mod venue;
 #[path = "corpus/whole_game.rs"]
 mod whole_game;
 
@@ -2578,7 +2586,7 @@ fn every_world_material_of_the_cities_finds_its_textures() {
             scope,
         ));
         let level = Level::load(source.clone(), &streams).unwrap();
-        let assets = LevelAssets::new(&source, &index);
+        let assets = LevelAssets::new(&source);
         let hashes: HashSet<u32> = level
             .meshes
             .par_iter()
@@ -3344,7 +3352,10 @@ fn a_new_dialogue_in_the_game_is_like_its_own() {
     let d = all.find("doctor_corpus").unwrap().clone();
     let tree = dialogue::load(&staged, Some(&ws), &d).unwrap();
     let languages = dialogue::language_strings(&staged, Some(&ws), &all.languages);
-    assert_eq!(all.check(&d, &tree, &languages), []);
+    // Its lines were given without sound files: told, and nothing else.
+    let issues = all.check(&d, &tree, &languages);
+    let codes: Vec<&str> = issues.iter().map(|i| i.code).collect();
+    assert_eq!(codes, ["not_recorded"; 2], "{issues:?}");
     assert!(tree.is_numbered());
     assert_eq!(all.usages_of(&d).len(), 1);
     // Every clip of it is in a bank of its stream, as in the dialogue the

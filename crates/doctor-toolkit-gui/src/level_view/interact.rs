@@ -239,7 +239,21 @@ impl LevelView {
                 digits: [Key::Num1, Key::Num2, Key::Num3].map(plain),
             }
         });
+        let (copy, paste) = ui.input(|i| {
+            let copy = i.events.iter().any(|e| matches!(e, egui::Event::Copy));
+            let paste = i.events.iter().find_map(|e| match e {
+                egui::Event::Paste(text) => Some(text.clone()),
+                _ => None,
+            });
+            (copy, paste)
+        });
         let mut action = None;
+        if copy {
+            self.copy_objects(ui.ctx());
+        }
+        if let Some(text) = paste {
+            action = self.paste_objects(&text, response.hover_pos());
+        }
         if keys.focus {
             self.focus_selection();
         }
@@ -470,7 +484,7 @@ impl LevelView {
         }
         let ready = {
             let (level, input) = (self.level.as_deref()?, self.input.as_ref()?);
-            if !self.walk.ready_for(level) {
+            if !self.walk.is_ready() {
                 let mut bounds = math::Aabb::EMPTY;
                 for (_, m) in &objects {
                     bounds.add_point([m[3][0], m[3][1], m[3][2]]);
@@ -479,7 +493,7 @@ impl LevelView {
                     .prepare(level, &self.catalog, &input.parents, bounds.center());
                 self.walk.poll_build();
             }
-            self.walk.ready_for(level)
+            self.walk.is_ready()
         };
         if !ready {
             if self.walk.building() {

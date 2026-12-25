@@ -144,7 +144,7 @@ fn s(text: impl Into<String>) -> Value {
 
 /// `CSystemCommands` of a placed object: the matrix and the two flags every
 /// placed object of the game has.
-fn placed(position: [f32; 3], heading: f32) -> Vec<(u32, u16, Value)> {
+pub(crate) fn placed(position: [f32; 3], heading: f32) -> Vec<(u32, u16, Value)> {
     let matrix = Transform {
         position,
         rotation: [0.0, heading, 0.0],
@@ -159,7 +159,7 @@ fn placed(position: [f32; 3], heading: f32) -> Vec<(u32, u16, Value)> {
 }
 
 /// The SimGroup `place` names: of the game, or one the workspace added.
-fn group_at(game: &GameInstance, ws: &Workspace, place: &Place) -> Result<GroupAt> {
+pub(crate) fn group_at(game: &GameInstance, ws: &Workspace, place: &Place) -> Result<GroupAt> {
     let name = normalize_stream(&place.stream);
     if name == GLOBALS {
         return Err(bad(format!(
@@ -208,7 +208,7 @@ fn designer_name(base: &str, id: &str) -> String {
 
 /// The text `name` with the translations the game has a place for; `notes`
 /// gets those it has none for (a game without that language).
-fn new_string(
+pub(crate) fn new_string(
     name: String,
     text: &Text,
     languages: &[String],
@@ -236,7 +236,7 @@ fn new_string(
 }
 
 /// The dialogue stream as the game's data writes it (`gf2\globalfolder\…`).
-fn dialogue_path(game: &GameInstance, ws: &Workspace, text: &str) -> Result<String> {
+pub(crate) fn dialogue_path(game: &GameInstance, ws: &Workspace, text: &str) -> Result<String> {
     let name = normalize_stream(text);
     if game.find_stream(&name).is_none() && ws.new_stream(&name).is_none() {
         return Err(bad(format!(
@@ -262,6 +262,19 @@ pub fn create(
         |ws| make(game, index, ws, spec, taken),
         |made| format!("Create character {} ({})", made.id, spec.role.slug()),
     )
+}
+
+/// [`create`] of a character without a place, which what calls him puts into
+/// the world: the host of a venue ([`crate::level::new_venue`]).
+pub(crate) fn create_unplaced(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    spec: &CharacterSpec,
+    taken: &dyn Fn(&Guid) -> bool,
+) -> Result<Created> {
+    spec.validate_parts()?;
+    make(game, index, ws, spec, taken)
 }
 
 fn make(
@@ -323,6 +336,14 @@ fn make(
         crew_base(&base_name, crew_word)?;
         if crew.biography.is_none() {
             notes.push("He has no biography: the family menu shows an empty one.".to_owned());
+        }
+        if spec.name.is_none() && crew.portrait.is_some() {
+            return Err(bad(
+                "a portrait needs a name of his own: the game finds it by the text of the name",
+            ));
+        }
+        if let Some(portrait) = &crew.portrait {
+            portrait.check()?;
         }
         if spec.name.is_none() && crew.biography.is_some() {
             return Err(bad(
@@ -467,17 +488,24 @@ fn make(
         ..Default::default()
     };
     if let Some(crew) = spec.crew() {
-        anchors.join = Some(join(ws, &mut globals, &mut objects, crew, sim_guid)?);
+        let message = join(ws, &mut globals, &mut objects, crew, sim_guid)?;
+        notes.push(format!(
+            "The family takes him while one of its places of his rank is empty (four soldiers, two \
+             capos, one underboss); otherwise `{message}` does nothing."
+        ));
+        anchors.join = Some(message);
         if spec.name.is_some() {
             let hash = string_id(&text_name);
-            let shared = match base_text {
-                Some(base) => portrait::share(game, index, ws, base, hash, id)?,
-                None => 0,
+            let clips = match (base_text, &crew.portrait) {
+                (Some(base), None) => portrait::share(game, index, ws, base, hash, id)?,
+                (Some(base), Some(own)) => portrait::own(game, index, ws, (base, hash), own, id)?,
+                (None, _) => 0,
             };
-            notes.push(if shared == 0 {
-                "The game has no portrait of the base: the menus show the default head.".to_owned()
-            } else {
-                format!("His portrait in the menus is that of {base_name}.")
+            notes.push(match (clips, &crew.portrait) {
+                (0, _) => "The game has no portrait of the base: the menus show the default head."
+                    .to_owned(),
+                (_, None) => format!("His portrait in the menus is that of {base_name}."),
+                (n, Some(_)) => format!("His own portrait is in {n} clip(s) of the interface."),
             });
         }
     }
@@ -511,8 +539,17 @@ fn make(
             w.sell(id, &goods, from, *cash)?;
             notes.push(
                 "He sells by the messages of the outcomes of his conversation; the conversation itself \
-                 is made separately (`dialogue`)."
+                 is made separately (`dialogue`). They are sent when it is over: let every purchase \
+                 set its result, say a line and end, one purchase per conversation."
                     .to_owned(),
+            );
+        }
+        if spec.talks() {
+            let stream = world.stream.clone();
+            notes.extend(
+                super::obstacles(game, index, ws, &stream, place.position)?
+                    .iter()
+                    .map(super::Obstacle::text),
             );
         }
         world.record(game, ws, id)?;

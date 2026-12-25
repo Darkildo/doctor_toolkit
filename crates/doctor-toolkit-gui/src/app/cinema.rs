@@ -19,6 +19,7 @@ use std::sync::mpsc::Receiver;
 use doctor_toolkit::cutscene::edit;
 use doctor_toolkit::cutscene::world::is_identity;
 use doctor_toolkit::cutscene::{Cutscene, Source, camera_state};
+use doctor_toolkit::level::{Overrides, Side};
 use doctor_toolkit::resource::trinity::{Guid, SeqMaster};
 use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::RichText;
@@ -60,6 +61,8 @@ pub struct Cinema {
     /// Video export: its settings and the render running.
     pub export: ExportSettings,
     exporting: Option<Exporting>,
+    /// The Shots menu and the check.
+    pub shots: super::cine_shots::ShotsMenu,
 }
 
 /// What Export video writes.
@@ -211,6 +214,7 @@ impl BrowserApp {
             export: ExportSettings::default(),
             exporting: None,
             preview_characters: false,
+            shots: Default::default(),
         });
         // The Timeline panel: shown, or the Cinematics layout.
         let has_timeline = self
@@ -321,6 +325,7 @@ impl BrowserApp {
 
     /// Reads the cut-scene again after an edit, an undo or a redo.
     pub(super) fn reload_cine(&mut self) {
+        self.cine_follow();
         let Some(game) = self.game.clone() else {
             return;
         };
@@ -339,6 +344,13 @@ impl BrowserApp {
         cine.cutscene = cutscene.clone();
         cine.draft = None;
         if let Some(p) = &mut cine.preview {
+            let edits = world::Edits::of(&game, self.workspace.as_ref());
+            p.shown = edits.models(&game);
+            p.follow_edits();
+            p.world
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .set_edits(edits);
             p.invalidate();
         }
         if let Some(layer) = cine
@@ -347,6 +359,16 @@ impl BrowserApp {
             .and_then(|l| l.cine.as_mut())
         {
             layer.cutscene = cutscene;
+            if let Some(Ok(loaded)) = &mut layer.characters {
+                loaded.set_shown(&Overrides::of(
+                    &game,
+                    self.workspace.as_ref(),
+                    Side::Edited,
+                    &[],
+                    Some(loaded.shown()),
+                    |_| None,
+                ));
+            }
         }
     }
 
@@ -464,8 +486,10 @@ impl BrowserApp {
         };
         if let Some(layer) = self.levels.get_mut(&id).and_then(|l| l.cine.as_mut()) {
             let _profile = crate::profile::scope("cut-scene: rigs and parts databases");
-            let mut loaded = crate::cutscene_view::preview::Loaded::new(game, &index);
+            let mut loaded = crate::cutscene_view::preview::Loaded::new(game.clone(), &index);
             loaded.salt = 1;
+            let ws = self.workspace.as_ref();
+            loaded.set_shown(&Overrides::of(&game, ws, Side::Edited, &[], None, |_| None));
             layer.characters = Some(Ok(loaded));
             layer.want_characters = false;
         }
@@ -605,7 +629,7 @@ impl BrowserApp {
     }
 
     /// A world matrix in the space of the keys of the shot at the play head.
-    fn cine_local(&self, world: &[f32; 16]) -> [f32; 16] {
+    pub(super) fn cine_local(&self, world: &[f32; 16]) -> [f32; 16] {
         let Some(cine) = &self.cine else {
             return *world;
         };
@@ -729,6 +753,7 @@ impl BrowserApp {
         let cutscene = cine.cutscene.clone();
         let mut action = None;
         let mut export = None;
+        let mut ask = None;
         ui.horizontal_wrapped(|ui| {
             ui.strong(trf("cutscene.title", &[("name", &cutscene.name)]));
             let label = if cine.playing {
@@ -783,7 +808,12 @@ impl BrowserApp {
             cine.sound.controls(ui);
             ui.separator();
             export = export_ui(ui, cine);
+            ui.separator();
+            let at = cutscene.shot_at(cine.timeline.playhead);
+            let (time, selected) = (cine.timeline.playhead, cine.timeline.selected);
+            ask = cine.shots.ui(ui, &cutscene, at, time, selected);
         });
+        cine.shots.findings_ui(ui);
         let before = cine.timeline.playhead;
         if cine.playing {
             // Keep the play head in view.
@@ -819,6 +849,9 @@ impl BrowserApp {
         if let Some(path) = export {
             self.start_export(path, ui.ctx());
         }
+        if let Some(ask) = ask {
+            self.cine_ask(ask);
+        }
     }
 
     /// The Cut-scene Preview panel: the picture of the shot camera at the
@@ -828,7 +861,11 @@ impl BrowserApp {
             return;
         };
         let gpu = self.gpu.clone();
-        let edits = world::Edits::of(self.workspace.as_ref());
+        let edits = self
+            .cine
+            .as_ref()
+            .is_some_and(|c| c.preview.is_none())
+            .then(|| world::Edits::of(&game, self.workspace.as_ref()));
         let Some(cine) = &mut self.cine else {
             ui.add_space(8.0);
             ui.vertical_centered(|ui| {
@@ -838,6 +875,8 @@ impl BrowserApp {
         };
         let preview = cine.preview.get_or_insert_with(|| {
             let mut p = Preview::new(game.root().to_owned(), gpu);
+            let edits = edits.unwrap_or_default();
+            p.shown = edits.models(&game);
             p.world = Arc::new(std::sync::Mutex::new(world::World::new(edits)));
             p
         });
@@ -1219,7 +1258,7 @@ impl BrowserApp {
         let (vp6, mp4, png_dir) = outputs(&path);
         let job = Job {
             root: game.root().to_path_buf(),
-            edits: world::Edits::of(self.workspace.as_ref()),
+            edits: world::Edits::of(&game, self.workspace.as_ref()),
             cutscene,
             audio,
             from,

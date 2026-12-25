@@ -1,5 +1,5 @@
 //! Tools → Sound: the sound of the game that lives outside the sound banks
-//! (stage 103). Five pages over [`doctor_toolkit::sound`]:
+//! (stage 103). Seven pages over [`doctor_toolkit::sound`]:
 //!
 //! - **Archives** — the streamed sounds and speech files of the `.viv`
 //!   archives: list, listen, export to WAV, replace with a sound file, the
@@ -11,11 +11,14 @@
 //! - **Audio configuration** — the mix categories, bank pools and ducks of
 //!   `auc`: add a category;
 //! - **Mixes** — the mixer snapshots `mix`: volume, low-pass frequency and
-//!   times of a category, a channel for a category the mix lacks.
+//!   times of a category, a channel for a category the mix lacks;
+//! - **Music** — the lists of music and radio of the scripts: replace a
+//!   recording, add one, add a station (`super::sound_tools`);
+//! - **Voice table** — voice lines by a CSV table, for a dub.
 //!
 //! Every edit is one undoable operation of the workspace, the same as the
-//! commands `sound-import`, `subtitle`, `speech-events`, `audio-config` and
-//! `mix` record.
+//! commands `sound-import`, `subtitle`, `speech-events`, `audio-config`,
+//! `mix`, `music` and `voice-import` record.
 //!
 //! `DOCTOR_TOOLKIT_GUI_SOUND=<item>[,…]` drives the window without input
 //! (see [`BrowserApp::run_sound_preset`]).
@@ -26,16 +29,18 @@ use std::path::{Path, PathBuf};
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::resource::auc::AudioConfig;
 use doctor_toolkit::resource::audio::Sample;
-use doctor_toolkit::resource::audio_encode::channel_note;
 use doctor_toolkit::resource::get::SpeechEventTable;
 use doctor_toolkit::resource::mix::{LEVEL_TIMES, Mix};
 use doctor_toolkit::resource::smb::SpeechBank;
 use doctor_toolkit::sound::{self, ArchiveSound, EventEdit, MixEdit, SoundInfo};
+use doctor_toolkit::sound_import::{SoundOptions, Source, import_sound};
 use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::RichText;
 
+use super::sound_tools::{MusicAction, MusicPage, Target, VoicesAction, VoicesPage};
 use super::{BrowserApp, Level};
+use crate::sound_form::note_text;
 
 /// A page of the window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -46,15 +51,19 @@ pub(crate) enum Page {
     Events,
     Config,
     Mixes,
+    Music,
+    Voices,
 }
 
 impl Page {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 7] = [
         Self::Archives,
         Self::Banks,
         Self::Events,
         Self::Config,
         Self::Mixes,
+        Self::Music,
+        Self::Voices,
     ];
 
     fn key(self) -> &'static str {
@@ -64,6 +73,8 @@ impl Page {
             Self::Events => "sounds.page_events",
             Self::Config => "sounds.page_config",
             Self::Mixes => "sounds.page_mixes",
+            Self::Music => "sounds.page_music",
+            Self::Voices => "sounds.page_voices",
         }
     }
 
@@ -74,6 +85,8 @@ impl Page {
             "events" => Self::Events,
             "config" => Self::Config,
             "mixes" => Self::Mixes,
+            "music" => Self::Music,
+            "voices" => Self::Voices,
             _ => return None,
         })
     }
@@ -102,6 +115,10 @@ pub(crate) enum SoundAction {
     SetMix {
         category: String,
     },
+    /// A button of the page with the music.
+    Music(MusicAction),
+    /// A button of the page with the table of voice lines.
+    Voices(VoicesAction),
 }
 
 /// The archive entry shown on the right of the Archives page.
@@ -165,7 +182,7 @@ pub(crate) struct SoundWindow {
     /// The workspace as the cached data saw it: its folder, the place in
     /// its history ([`BrowserApp::history_place`]) and the operations.
     seen: Option<(PathBuf, (usize, u64), usize)>,
-    error: Option<String>,
+    pub(super) error: Option<String>,
 
     entries: Option<Vec<ArchiveSound>>,
     filter: String,
@@ -198,8 +215,11 @@ pub(crate) struct SoundWindow {
     channels: HashMap<u32, ChannelForm>,
     new_channel: String,
 
+    pub(super) music: MusicPage,
+    pub(super) voices: VoicesPage,
+
     /// `DOCTOR_TOOLKIT_GUI_SOUND` was used.
-    preset_used: bool,
+    pub(super) preset_used: bool,
 }
 
 /// A temporary workspace for reading when the editor has none yet.
@@ -253,6 +273,7 @@ impl SoundWindow {
         self.events = None;
         self.configs = None;
         self.mixes = None;
+        self.music.library = None;
     }
 
     /// Another game or workspace is opened: the sounds and the forms filled
@@ -396,6 +417,15 @@ impl SoundWindow {
                     self.channels.clear();
                 }
             }
+            Page::Music => {
+                if self.music.library.is_none() {
+                    let ws = read_ws(game, ws, dir, &mut temp)?;
+                    let library =
+                        doctor_toolkit::music::library(game, ws).map_err(|e| e.to_string())?;
+                    self.music.library = Some(library);
+                }
+            }
+            Page::Voices => {}
         }
         Ok(())
     }
@@ -561,6 +591,16 @@ impl SoundWindow {
             Page::Events => self.events_ui(ui, &mut actions),
             Page::Config => self.config_ui(ui, &mut actions),
             Page::Mixes => self.mixes_ui(ui, &mut actions),
+            Page::Music => {
+                let mut asked = Vec::new();
+                self.music.ui(ui, &mut asked);
+                actions.extend(asked.into_iter().map(SoundAction::Music));
+            }
+            Page::Voices => {
+                let mut asked = Vec::new();
+                self.voices.ui(ui, &mut asked);
+                actions.extend(asked.into_iter().map(SoundAction::Voices));
+            }
         }
         actions
     }
@@ -1203,21 +1243,20 @@ impl BrowserApp {
                     .as_ref()
                     .map(|s| s.name.clone())
                     .ok_or_else(selected)?;
-                let path = match path {
-                    Some(path) => path,
+                match path {
+                    Some(path) => self.replace_archive_sound(&game, &name, &path).map(Some),
                     None => {
-                        let mut dialog = rfd::FileDialog::new()
-                            .set_title(trf("sounds.replace_title", &[("name", &name)]));
-                        if let Some(dir) = &self.settings.export_dirs.import {
-                            dialog = dialog.set_directory(dir);
-                        }
-                        match dialog.pick_file() {
-                            Some(path) => path,
-                            None => return Ok(None),
-                        }
+                        self.open_sound_import(Target::Sound(name));
+                        Ok(None)
                     }
-                };
-                self.replace_archive_sound(&game, &name, &path).map(Some)
+                }
+            }
+            SoundAction::Music(action) => self.music_action(action),
+            SoundAction::Voices(action) => {
+                let mut page = std::mem::take(&mut self.sound.voices);
+                let done = self.voices_action(&mut page, &action);
+                self.sound.voices = page;
+                done
             }
             SoundAction::Subtitles => {
                 let s = self.sound.selected.as_ref().ok_or_else(selected)?;
@@ -1322,22 +1361,22 @@ impl BrowserApp {
         if let Some(dir) = path.parent() {
             self.settings.export_dirs.import = Some(dir.to_owned());
         }
-        let pcm = doctor_toolkit::resource::video::import::read_audio_file(path)
-            .map_err(|e| format!("{}: {e}", path.display()))?;
+        let options = SoundOptions::default();
+        let source = Source::read(path, &options).map_err(|e| e.to_string())?;
         let ws = self.workspace_mut()?;
-        let info = sound::replace_archive_sound(game, ws, name, &pcm).map_err(|e| e.to_string())?;
+        let done = import_sound(game, ws, name, &source, &options).map_err(|e| e.to_string())?;
         self.after_edit(None);
         let mut text = trf(
             "sounds.replaced",
             &[
                 ("name", &name),
-                ("seconds", &format!("{:.2}", info.seconds)),
-                ("rate", &info.sample_rate),
+                ("seconds", &format!("{:.2}", done.sound.seconds)),
+                ("rate", &done.sound.sample_rate),
             ],
         );
-        if channel_note(pcm.channels, info.channels).is_some() {
+        for note in &done.notes {
             text.push(' ');
-            text.push_str(&trf("sounds.pairs", &[("channels", &info.channels)]));
+            text.push_str(&note_text(note));
         }
         Ok(text)
     }
@@ -1358,16 +1397,18 @@ impl BrowserApp {
     /// wizard presets), done in order; the first one that fails stops the
     /// run.
     ///
-    /// - `page=archives|banks|events|config|mixes`, `filter=<text>` (of the
+    /// - `page=archives|banks|events|config|mixes|music|voices`, `filter=<text>` (of the
     ///   page);
     /// - archives: `select=<entry>`, `export=<file.wav>`,
     ///   `replace=<sound file>`, `subtitle=<language>:<text>` (several;
-    ///   recorded together by the next `apply`);
+    ///   recorded together by the next `apply`), `import=<sound file>` (opens
+    ///   the window with the options);
     /// - events: `event=<NAME>[+<NAME>]`, `cooldown=`, `priority=`,
     ///   `flags=`, `rank=`, then `apply`;
     /// - configuration: `category=<NAME>`, `parent=<NAME>`, then `apply`;
     /// - mixes: `mix=<name>`, `channel=<CATEGORY>`, `volume=`, `time=`,
-    ///   `frequency=`, then `apply`.
+    ///   `frequency=`, then `apply`;
+    /// - voices: `table=<file.csv>`, then `apply`.
     pub(crate) fn run_sound_preset(&mut self, spec: &str) {
         let Some(game) = self.game.clone() else {
             return;
@@ -1410,6 +1451,22 @@ impl BrowserApp {
                 }
                 "export" => self.sound_action(SoundAction::Export(Some(value.into()))),
                 "replace" => self.sound_action(SoundAction::Replace(Some(value.into()))),
+                "import" => match s.selected.as_ref().map(|s| s.name.clone()) {
+                    Some(name) => {
+                        self.open_sound_import(Target::Sound(name));
+                        self.sound_import.set_file(value);
+                        true
+                    }
+                    None => {
+                        self.preset_failed("DOCTOR_TOOLKIT_GUI_SOUND: import needs `select=`");
+                        false
+                    }
+                },
+                "table" => {
+                    s.page = Page::Voices;
+                    s.voices.set(value.into());
+                    true
+                }
                 "subtitle" => {
                     let (language, text) = value.split_once(':').unwrap_or((&value, ""));
                     let slot = s.selected.as_mut().and_then(|sel| {
@@ -1514,6 +1571,9 @@ impl BrowserApp {
                         Page::Mixes => Some(SoundAction::SetMix {
                             category: channel.clone(),
                         }),
+                        Page::Voices => {
+                            Some(SoundAction::Voices(VoicesAction::Import { check: false }))
+                        }
                         _ => None,
                     };
                     subtitles = false;

@@ -463,5 +463,8 @@ pub fn roads(args: &RoadsArgs) -> Result<()> {
     for (own, key, node, length) in &added.connections {
         out!("  node {own} ↔ node {node} of {key}, {length:.1} m");
     }
+    if !added.parking.is_empty() {
+        out!("  {} parking place(s)", added.parking.len());
+    }
     workspace_cmd::finish_edit(&game, &mut ws, &args.mode, added.streams)
 }

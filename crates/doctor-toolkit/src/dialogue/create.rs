@@ -19,8 +19,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::edit::{
-    Editor, Names, NodeName, OptionText, Recorded, Speech, Texts, ValueText, Voices, add_lines,
-    add_texts, checked, choice_payload, line_payload,
+    Editor, Names, NodeName, OptionText, Recorded, Speech, Texts, ValueText, VoiceKeys, add_lines,
+    add_texts, checked, choice_payload, line_payload, voices_of,
 };
 use super::{Catalog, Usage, variables};
 use crate::container::ustream::ResourceHeader;
@@ -66,7 +66,7 @@ pub struct Script {
     /// `player` and `npc` are recorded into, when they are not found from who
     /// starts the dialogue.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub voices: BTreeMap<Who, String>,
+    pub voices: BTreeMap<Who, VoiceKeys>,
     /// What starts the conversation; it can also be set later.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start: Option<Start>,
@@ -111,6 +111,9 @@ pub struct ScriptNode {
     /// A sound file with them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio: Option<std::path::PathBuf>,
+    /// Recordings of voices of their own, as [`Speech::recordings`].
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub recordings: BTreeMap<String, std::path::PathBuf>,
     /// A speech event of the game instead of new words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub event: Option<String>,
@@ -358,6 +361,7 @@ pub fn build(
                 event: n.event.clone(),
                 say: n.say.clone(),
                 audio: n.audio.clone(),
+                recordings: n.recordings.clone(),
             };
             let event = editor.event(who.speaker(), &speech)?;
             nodes.push(Node {
@@ -469,10 +473,7 @@ pub fn create(
     let from = catalog
         .find(clips)
         .ok_or_else(|| bad(format!("no dialogue `{clips}` to take the animations from")))?;
-    let mut voices = Voices::new();
-    for (who, key) in &script.voices {
-        voices.insert(who.speaker(), key.parse()?);
-    }
+    let voices = voices_of(&script.voices)?;
     let mut names = Names::new(game, ws, catalog, &stream);
     let mut fresh = |kind: &str| names.next(kind);
     let mut editor = Editor::new(super::load(game, Some(ws), from)?, &mut fresh);

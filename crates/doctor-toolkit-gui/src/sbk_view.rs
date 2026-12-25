@@ -61,7 +61,7 @@ impl Structure {
         let Draft { base, mine } = draft;
         let mut carried = Carried::default();
         // Just saved.
-        if mine.to_bytes() == data {
+        if mine.clone().joined().to_bytes() == data {
             return carried;
         }
         let now = &self.bank;
@@ -176,17 +176,17 @@ impl Structure {
 
     /// Encodes audio files in the format of an emitter's first sound.
     fn encode(&self, emitter: usize, paths: &[std::path::PathBuf]) -> Result<Vec<Vec<u8>>, String> {
-        use doctor_toolkit::resource::audio_encode::encode_like;
+        use doctor_toolkit::sound_import::{SoundOptions, Source, new_bank_sound};
         let header = self
             .first_header(emitter)
             .ok_or_else(|| tr("sbk.no_format").to_owned())?;
         paths
             .iter()
             .map(|path| {
-                let pcm = doctor_toolkit::resource::video::import::read_audio_file(path)
-                    .map_err(|e| format!("{}: {e}", path.display()))?;
-                encode_like(&pcm, &header)
-                    .map(|(_, data)| data)
+                let options = SoundOptions::default();
+                Source::read(path, &options)
+                    .and_then(|source| new_bank_sound(&header, &source, &options))
+                    .map(|(data, _)| data)
                     .map_err(|e| e.to_string())
             })
             .collect()
@@ -195,10 +195,7 @@ impl Structure {
     fn pick_sounds() -> Option<Vec<std::path::PathBuf>> {
         rfd::FileDialog::new()
             .set_title(tr("sbk.add_title"))
-            .add_filter(
-                tr("sound.filter"),
-                &["wav", "wave", "mp3", "ogg", "flac", "aif", "aiff"],
-            )
+            .add_filter(tr("sound.filter"), crate::sound_form::EXTENSIONS)
             .add_filter(tr("resource.all_files"), &["*"])
             .pick_files()
     }
@@ -215,7 +212,7 @@ impl Structure {
 
     fn save(&self, label: String) -> StructureAction {
         StructureAction::Save {
-            data: self.draft.to_bytes(),
+            data: self.draft.clone().joined().to_bytes(),
             label,
         }
     }
@@ -365,11 +362,15 @@ impl Structure {
                 ui.add(egui::Slider::new(&mut e.track.attn_range, 0.0..=1.0));
                 ui.end_row();
                 ui.label(tr("sbk.falloff"));
-                ui.add(
+                let falloff = ui.add(
                     egui::DragValue::new(&mut e.falloff)
                         .range(0.01..=10000.0)
                         .speed(0.5),
                 );
+                if falloff.changed() {
+                    // As in every emitter of the game.
+                    e.track.distance_factor = 10.0 / e.falloff;
+                }
                 ui.end_row();
                 ui.label(tr("sbk.priority"));
                 ui.add(egui::DragValue::new(&mut e.priority));

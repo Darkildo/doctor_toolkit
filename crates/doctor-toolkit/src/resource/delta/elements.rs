@@ -4,7 +4,7 @@
 
 use serde_json::Value;
 
-use super::{Delta, FORMAT, Kind};
+use super::{Delta, FORMAT, FORMAT_1, Kind};
 use crate::{Error, Result};
 
 /// The longest value [`Operation::value_text`] gives, in characters.
@@ -15,6 +15,8 @@ const MAX_TEXT: usize = 200;
 pub struct Operation {
     /// What it addresses ([`Delta::targets`]).
     pub target: String,
+    /// Everything it addresses, the target first ([`Delta::names`]).
+    names: Vec<String>,
     json: Value,
 }
 
@@ -39,6 +41,13 @@ impl Operation {
             let mut json = op.json.clone();
             if let Some(fields) = json.as_object_mut() {
                 fields.remove("old");
+                // The numbers and names edits of a movie got in the file of
+                // the author.
+                if let Some(Value::Array(edits)) = fields.get_mut("edits") {
+                    fields_of_edits(edits);
+                    fields.remove("names");
+                    fields.remove("beside");
+                }
             }
             json
         };
@@ -48,13 +57,16 @@ impl Operation {
     /// Whether the elements of the two have to do with each other: one
     /// element, or an element and a part of it.
     pub fn meets(&self, other: &Self) -> bool {
+        // The names of a movie are those of its scripts, which do not tell
+        // capital letters from small ones.
+        let fold = self.tag() == "edits" && other.tag() == "edits";
+        let same = |a: &str, b: &str| a == b || (fold && a.eq_ignore_ascii_case(b));
         let part = |whole: &str, part: &str| {
-            part.strip_prefix(whole)
-                .is_some_and(|rest| rest.starts_with(", "))
+            let rest = part.get(whole.len()..);
+            rest.is_some_and(|r| r.starts_with(", ")) && same(&part[..whole.len()], whole)
         };
-        self.target == other.target
-            || part(&self.target, &other.target)
-            || part(&other.target, &self.target)
+        (self.names.iter())
+            .any(|a| (other.names.iter()).any(|b| same(a, b) || part(a, b) || part(b, a)))
     }
 
     /// What it gives the element, for people.
@@ -67,10 +79,16 @@ impl Operation {
             },
             "transform" => text(&self.json["matrix"]),
             "model" => self.json.get("model").map_or_else(default, text),
+            "edits" => edits_text(&self.json["edits"]),
             _ => {
                 let mut fields = self.json.clone();
                 if let Some(fields) = fields.as_object_mut() {
                     fields.remove("op");
+                    // Pixels say nothing to people; their number does.
+                    fields.remove("header");
+                    if let Some(Value::String(data)) = fields.get_mut("data") {
+                        *data = format!("{} bytes", data.len() / 2);
+                    }
                 }
                 match self.adds() {
                     true => format!("added: {}", text(&fields)),
@@ -85,6 +103,44 @@ impl Operation {
     pub fn old_text(&self) -> Option<String> {
         self.json.get("old").map(text)
     }
+}
+
+/// Leaves of the steps of an operation `edits` what they do.
+fn fields_of_edits(edits: &mut [Value]) {
+    for step in edits.iter_mut().filter_map(Value::as_object_mut) {
+        for field in ["made", "old", "base"] {
+            step.remove(field);
+        }
+    }
+}
+
+/// What edits of a movie do, for people: each by its kind, one with the most
+/// telling of its values.
+fn edits_text(edits: &Value) -> String {
+    let edits: Vec<&Value> = (edits.as_array().into_iter().flatten())
+        .map(|step| &step["edit"])
+        .collect();
+    let of = |edit: &Value| -> String {
+        let kind = edit["op"].as_str().unwrap_or("edit").replace('_', " ");
+        let value = match edit["op"].as_str() {
+            // What stands last is what the script was written for.
+            Some("script" | "replace_script") => {
+                let code = edit["code"].as_str().unwrap_or_default().trim();
+                let last = code.lines().last().unwrap_or_default();
+                format!("`{}`", last.trim())
+            }
+            _ => {
+                let mut fields = edit.clone();
+                if let Some(fields) = fields.as_object_mut() {
+                    fields.remove("op");
+                    fields.remove("image");
+                }
+                fields.to_string()
+            }
+        };
+        format!("{kind} {value}")
+    };
+    shorten(edits.iter().map(|e| of(e)).collect::<Vec<_>>().join("; "))
 }
 
 fn default() -> String {
@@ -121,19 +177,31 @@ impl Delta {
             Value::Array(ops) => ops,
             _ => Vec::new(),
         };
-        self.targets()
+        self.names()
             .into_iter()
             .zip(ops)
-            .map(|(target, json)| Operation { target, json })
+            .map(|(names, json)| Operation {
+                target: names.first().cloned().unwrap_or_default(),
+                names,
+                json,
+            })
             .collect()
     }
 
     /// The delta of `operations`, taken from deltas of the kind `kind`.
     pub fn of_operations(kind: Kind, operations: &[Operation]) -> Result<Self> {
         let ops: Vec<&Value> = operations.iter().map(|o| &o.json).collect();
-        let document = serde_json::json!({ "format": FORMAT, "kind": kind, "ops": ops });
-        let bytes = serde_json::to_vec(&document)
-            .map_err(|e| Error::InvalidArgument(format!("delta document: {e}")))?;
-        Self::parse(&bytes)
+        // The lowest version that has the operations.
+        let mut read = Err(Error::InvalidArgument("no version of a delta".into()));
+        for format in FORMAT_1..=FORMAT {
+            let document = serde_json::json!({ "format": format, "kind": kind, "ops": ops });
+            let bytes = serde_json::to_vec(&document)
+                .map_err(|e| Error::InvalidArgument(format!("delta document: {e}")))?;
+            read = Self::parse(&bytes);
+            if read.is_ok() {
+                break;
+            }
+        }
+        read
     }
 }

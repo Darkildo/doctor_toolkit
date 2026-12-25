@@ -50,6 +50,7 @@ fn build(
         url: None,
         relations: Default::default(),
         whole_resources: false,
+        script_texts: false,
     };
     let path = out.join(format!("{id}.zip"));
     build_from_workspace(&ws, &info, None, None, &path).unwrap();
@@ -181,6 +182,7 @@ fn an_update_shows_the_picture_of_the_new_version() {
         url: None,
         relations: Default::default(),
         whole_resources: false,
+        script_texts: false,
     };
     let png = doctor_toolkit::resource::pixels::encode_png(2, 1, &[255; 8]).unwrap();
     let preview = doctor_toolkit::mods::Preview::from_image(png).unwrap();
@@ -725,6 +727,7 @@ fn build_with_code(game: &GameInstance, out: &Path, id: &str, required: bool) ->
             ..Relations::none()
         },
         whole_resources: false,
+        script_texts: false,
     };
     let path = out.join(format!("{id}.zip"));
     build_from_workspace(&ws, &info, None, None, &path).unwrap();

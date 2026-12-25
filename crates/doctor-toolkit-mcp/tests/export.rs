@@ -97,3 +97,35 @@ async fn resources_are_exported_into_the_output_folder() {
     assert_eq!(movies["total"], 0, "{movies}");
     assert!(!game.path().join("_doctor_toolkit").exists());
 }
+
+/// A model is exported as the workspace has it: with the edited texture,
+/// and with the game's when `original` is asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_is_exported_with_the_edited_texture() {
+    use doctor_toolkit::game::GameInstance;
+    use doctor_toolkit::workspace::Workspace;
+    let dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    testing::write_game(dir.path()).unwrap();
+    let game = GameInstance::open(dir.path()).unwrap();
+    let level = game.find_stream(LEVEL).unwrap();
+    let mut ws = Workspace::for_game(&game, Some(&dir.path().join("no-workspace"))).unwrap();
+    ws.set_resource(&game, level, testing::TEX_DATA, vec![0x5A; 8], "texture")
+        .unwrap();
+    drop(ws);
+    let mut c = start(dir.path(), Some(out.path()));
+    c.initialize().await;
+    let mut data = Vec::new();
+    // One name for all, read before the next is written: only the look differs.
+    for original in [false, true, true] {
+        let answer = c
+            .json(
+                "export",
+                json!({ "resource": format!("{LEVEL}#3"), "name": "quad", "original": original }),
+            )
+            .await;
+        data.push(std::fs::read(&files(&answer)[0]).unwrap());
+    }
+    assert_ne!(data[0], data[1]);
+    assert_eq!(data[1], data[2]);
+}

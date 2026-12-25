@@ -1,6 +1,6 @@
 //! The tools of live debugging and what goes with it (stage 104):
 //! `game_log`, `crash_reports` and `detect_games` read; `pause`, `resume`,
-//! `breakpoints`, `camera` and `push_textures` act in the running game
+//! `breakpoints`, `camera`, `push_textures` and `show_in_game` act in the running game
 //! (`--allow-game`).
 
 use rmcp::handler::server::wrapper::Parameters;
@@ -182,6 +182,30 @@ impl Server {
     ) -> Result<CallToolResult, ErrorData> {
         self.run("push_textures", move |k| {
             tools::debug::push_textures(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Show the changes of the workspace in the running game without loading the \
+                       level again: textures of any size, materials, models, objects of SimGroups (the \
+                       changed ones are taken out and made again), Lua scripts, texts. Says for \
+                       every change whether the game has it now or needs `apply` and a load of \
+                       the level, and why. Changes undone in the workspace are taken back. The \
+                       game files are not changed.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn show_in_game(
+        &self,
+        params: Parameters<tools::show::ShowInGameParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("show_in_game", move |k| {
+            tools::show::show_in_game(k, params.0)
         })
         .await
     }

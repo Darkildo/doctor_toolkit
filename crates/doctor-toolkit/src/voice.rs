@@ -25,7 +25,7 @@ use serde::Serialize;
 use crate::game::{GameInstance, StreamFile};
 use crate::hash::string_id;
 use crate::resource::audio::Sample;
-use crate::resource::audio_encode::{SampleSpec, build_snu, fit_pcm};
+use crate::resource::audio_encode::{SampleSpec, build_snu};
 use crate::resource::chv::{ChatterSet, TYPE_CHV, event_hash};
 use crate::resource::get::{SpeechEvent, SpeechEventTable, TYPE_GET};
 use crate::resource::smb::{
@@ -33,7 +33,7 @@ use crate::resource::smb::{
     stream_path,
 };
 use crate::resource::speech;
-use crate::resource::video::input::Pcm;
+use crate::sound_import::{Note, SoundOptions, Source, Target, prepare};
 use crate::workspace::{FileKey, ResourceEdit, ResourceKey, StorageChoice, Workspace};
 use crate::{Error, Result};
 
@@ -49,6 +49,9 @@ pub const MAX_NAME: usize = 33;
 pub struct NewVoiceLine {
     /// The chatter set (`chv`) of the speaker.
     pub chv: ResourceKey,
+    /// Chatter sets of others who say the same line with this recording: one
+    /// file and one entry of the speech bank serve them all.
+    pub also: Vec<ResourceKey>,
     /// Speech event name (`F2F_ENJOY_FLIGHT`, or a new one).
     pub event: String,
     /// Line name: lower-case letters, digits and `_`
@@ -67,6 +70,8 @@ pub struct NewVoiceLine {
     /// Also change the copies of the chatter set in other streams: the game
     /// uses the one of the stream it has loaded.
     pub every_copy: bool,
+    /// Part, loudness and rate of the recording.
+    pub sound: SoundOptions,
 }
 
 /// What [`add_line`] did.
@@ -80,6 +85,8 @@ pub struct VoiceLineReport {
     pub entry: String,
     /// The speech bank that got the entry.
     pub bank: String,
+    /// The chatter sets that got the line.
+    pub voices: Vec<String>,
     /// The file the playback settings were taken from, if any.
     pub model: Option<String>,
     /// The event is new in the chatter set.
@@ -93,6 +100,8 @@ pub struct VoiceLineReport {
     pub streams: Vec<String>,
     /// Streams with a copy of the chatter set that did not get the line.
     pub other_copies: Vec<String>,
+    /// What to know about the recording.
+    pub notes: Vec<Note>,
 }
 
 /// Checks a line name, see [`NewVoiceLine::name`].
@@ -156,23 +165,39 @@ pub fn locate(game: &GameInstance, types: &[u32]) -> Vec<(u32, usize, usize)> {
     found
 }
 
-/// The other places of the chatter set `key`: many speakers are in the streams
-/// of several missions.
-fn copies(game: &GameInstance, key: &ResourceKey, but: At) -> Vec<At> {
+/// [`locate`] without the resources the workspace removes.
+pub fn locate_kept(game: &GameInstance, ws: &Workspace, types: &[u32]) -> Vec<(u32, usize, usize)> {
+    let mut found = locate(game, types);
+    for key in ws.removed() {
+        if types.contains(&key.type_id)
+            && let Some(s) = game.find_stream(&key.stream)
+            && let Ok(file) = game.open_stream(s)
+            && let Some(r) = key.find_in(file.layout())
+        {
+            found.retain(|f| (f.1, f.2) != (s, r));
+        }
+    }
+    found
+}
+
+/// The other places of the chatter sets `keys`: many speakers are in the
+/// streams of several missions.
+fn copies(game: &GameInstance, keys: &[&ResourceKey], but: &[At]) -> Vec<At> {
     let mut opened: Option<(usize, StreamFile)> = None;
     locate(game, &[TYPE_CHV])
         .into_iter()
         .map(|(_, s, r)| (s, r))
-        .filter(|at| *at != but)
+        .filter(|at| !but.contains(at))
         .filter(|&(s, r)| {
             if opened.as_ref().is_none_or(|(o, _)| *o != s) {
                 opened = StreamFile::open(&game.streams()[s].path)
                     .ok()
                     .map(|f| (s, f));
             }
-            opened
-                .as_ref()
-                .is_some_and(|(_, f)| f.layout().resources[r].header.ids == key.ids)
+            opened.as_ref().is_some_and(|(_, f)| {
+                let ids = f.layout().resources[r].header.ids;
+                keys.iter().any(|key| ids == key.ids)
+            })
         })
         .collect()
 }
@@ -190,7 +215,7 @@ fn resolve(game: &GameInstance, key: &ResourceKey) -> Result<At> {
 
 /// The speech banks of the game as the workspace has them.
 pub fn banks(game: &GameInstance, ws: &Workspace) -> Result<Vec<(At, SpeechBank)>> {
-    locate(game, &[TYPE_SMB])
+    locate_kept(game, ws, &[TYPE_SMB])
         .into_iter()
         .map(|(_, s, r)| Ok(((s, r), SpeechBank::parse(&ws.current_data(game, s, r)?)?)))
         .collect()
@@ -208,12 +233,12 @@ pub fn event_table(game: &GameInstance, ws: &Workspace) -> Result<(At, SpeechEve
     ))
 }
 
-/// Adds a voice line made from `pcm`: see the module documentation. One
+/// Adds a voice line made from `source`: see the module documentation. One
 /// undoable operation labelled `label`.
 pub fn add_line(
     game: &GameInstance,
     ws: &mut Workspace,
-    pcm: &Pcm,
+    source: &Source,
     line: &NewVoiceLine,
     label: &str,
 ) -> Result<VoiceLineReport> {
@@ -222,17 +247,24 @@ pub fn add_line(
     if !(line.weight > 0.0 && line.weight.is_finite()) {
         return Err(Error::InvalidArgument("the weight must be positive".into()));
     }
-    if pcm.frames() == 0 {
-        return Err(Error::InvalidArgument("the sound is empty".into()));
+    // Every speaker once: the places of a chatter set have the same ids.
+    let mut keys: Vec<&ResourceKey> = Vec::new();
+    for key in std::iter::once(&line.chv).chain(&line.also) {
+        if key.type_id != TYPE_CHV {
+            return Err(Error::InvalidArgument(format!(
+                "{key} is not a chatter set (chv)"
+            )));
+        }
+        if !keys.iter().any(|k| k.ids == key.ids) {
+            keys.push(key);
+        }
     }
-    if line.chv.type_id != TYPE_CHV {
-        return Err(Error::InvalidArgument(format!(
-            "{} is not a chatter set (chv)",
-            line.chv
-        )));
+    let mut sets = Vec::new();
+    for key in &keys {
+        let at = resolve(game, key)?;
+        let set = ChatterSet::parse(&ws.current_data(game, at.0, at.1)?)?;
+        sets.push((at, set));
     }
-    let chv_at = resolve(game, &line.chv)?;
-    let mut set = ChatterSet::parse(&ws.current_data(game, chv_at.0, chv_at.1)?)?;
     let mut banks = banks(game, ws)?;
     if banks.is_empty() {
         return Err(Error::InvalidArgument("the game has no speech bank".into()));
@@ -250,28 +282,33 @@ pub fn add_line(
 
     // The model: a line the speaker already has, of this event if it can be.
     let hash = event_hash(&line.event);
-    let model_id = set
-        .event(hash)
-        .and_then(|e| e.lines.first())
-        .or_else(|| set.events.iter().find_map(|e| e.lines.first()))
-        .map(|l| l.sounds);
-    let model = model_id.and_then(|id| {
+    let models: Vec<(usize, SpeechBankEntry)> = sets
+        .iter()
+        .filter_map(|(_, set)| {
+            let id = set
+                .event(hash)
+                .and_then(|e| e.lines.first())
+                .or_else(|| set.events.iter().find_map(|e| e.lines.first()))
+                .map(|l| l.sounds)?;
+            banks
+                .iter()
+                .enumerate()
+                .find_map(|(b, (_, bank))| bank.find(&id).map(|e| (b, e.clone())))
+        })
+        .collect();
+    // Speakers with banks of their own streams share the one that is always
+    // loaded.
+    let shared = models.first().map(|m| m.0).filter(|&b| {
+        sets.len() == 1 || models.len() == sets.len() && models.iter().all(|m| m.0 == b)
+    });
+    let bank_index = shared.unwrap_or_else(|| {
+        let global = game.find_stream(GLOBAL_STREAM);
         banks
             .iter()
-            .enumerate()
-            .find_map(|(b, (_, bank))| bank.find(&id).map(|e| (b, e.clone())))
+            .position(|((s, _), _)| Some(*s) == global)
+            .unwrap_or(0)
     });
-    let (bank_index, model) = match model {
-        Some((b, entry)) => (b, Some(entry)),
-        None => {
-            let global = game.find_stream(GLOBAL_STREAM);
-            let b = banks
-                .iter()
-                .position(|((s, _), _)| Some(*s) == global)
-                .unwrap_or(0);
-            (b, None)
-        }
-    };
+    let model = models.into_iter().next().map(|(_, entry)| entry);
 
     // An id no bank uses.
     let mut sound = string_id(&file).max(1);
@@ -286,21 +323,28 @@ pub fn add_line(
 
     // The sound, in the format of the model line.
     let model_path = model.as_ref().map(|m| m.stream_path(None));
-    let model_header = model_path.as_ref().and_then(|path| {
+    // `normalize: like` makes the line as loud as the model's.
+    let model_sound = model_path.as_ref().and_then(|path| {
         let data = ws.current_file(game, &FileKey::archive_entry(path)).ok()?;
-        Sample::parse_snu(&data).ok().map(|s| s.header)
+        let sample = Sample::parse_snu(&data).ok()?;
+        Some((sample.header, sample.decode().ok()?))
     });
-    let (channels, sample_rate) =
-        model_header.map_or((1, SPEECH_RATE), |h| (h.channels, h.sample_rate));
-    let spec = SampleSpec {
-        channels,
-        sample_rate,
-        kind: 1,
-        loop_start: None,
+    let (channels, sample_rate) = model_sound
+        .as_ref()
+        .map_or((1, SPEECH_RATE), |(h, _)| (h.channels, h.sample_rate));
+    let target = Target {
+        spec: SampleSpec {
+            channels,
+            sample_rate,
+            kind: 1,
+            loop_start: None,
+        },
+        old: model_sound.as_ref().map(|(_, old)| old.as_slice()),
     };
-    let fitted = fit_pcm(pcm, channels, sample_rate);
+    let prepared = prepare(source, &target, &line.sound)?;
     let table = speech::new_table(&line.name, &line.subtitles)?;
-    let snu = speech::attach_subtitles(&build_snu(&fitted, &spec, None)?, &table)?;
+    let snu = build_snu(&prepared.pcm, &prepared.spec, None)?;
+    let snu = speech::attach_subtitles(&snu, &table)?;
 
     // The bank entry.
     let category = match &line.category {
@@ -368,8 +412,12 @@ pub fn add_line(
             None => Ok(new_event),
         }
     };
-    let new_event = add_to(&mut set)?;
-    let others = copies(game, &line.chv, chv_at);
+    let mut new_event = false;
+    for (_, set) in &mut sets {
+        new_event |= add_to(set)?;
+    }
+    let places: Vec<At> = sets.iter().map(|(at, _)| *at).collect();
+    let others = copies(game, &keys, &places);
     let mut copied = Vec::new();
     if line.every_copy {
         for &at in &others {
@@ -398,7 +446,9 @@ pub fn add_line(
             None => edits.push((at.0, vec![edit])),
         }
     };
-    push(chv_at, set.to_bytes()?);
+    for (at, set) in &sets {
+        push(*at, set.to_bytes()?);
+    }
     for (at, data) in copied {
         push(at, data);
     }
@@ -422,12 +472,13 @@ pub fn add_line(
         file,
         entry: entry_path,
         bank: game.streams()[bank_at.0].stream_name(),
+        voices: keys.iter().map(|k| k.to_string()).collect(),
         model: model.map(|m| m.file),
         new_event,
         new_record,
-        seconds: fitted.frames() as f64 / sample_rate as f64,
-        sample_rate,
-        channels,
+        seconds: prepared.report.seconds,
+        sample_rate: prepared.report.sample_rate,
+        channels: prepared.report.channels,
         streams,
         other_copies: if line.every_copy {
             Vec::new()
@@ -437,6 +488,7 @@ pub fn add_line(
                 .map(|&(s, _)| game.streams()[s].stream_name())
                 .collect()
         },
+        notes: prepared.notes,
     })
 }
 
@@ -447,6 +499,7 @@ mod tests {
     use super::*;
     use crate::container::big::BigArchive;
     use crate::container::ustream::{FileHeader, Storage, StreamLayout, StreamWriter};
+    use crate::resource::video::input::Pcm;
     use crate::workspace::ApplyOptions;
     use crate::workspace::tests::{LEVEL, TEXT, fake_game_with_files, header, stream, toc_bytes};
 
@@ -518,19 +571,20 @@ mod tests {
         (dir, game, [count, count + 1, count + 2])
     }
 
-    fn tone(seconds: f64, rate: u32) -> Pcm {
+    fn tone(seconds: f64, rate: u32) -> Source {
         let n = (seconds * rate as f64) as usize;
-        Pcm {
+        Source::of_pcm(Pcm {
             channels: 1,
             sample_rate: rate,
             samples: (0..n)
                 .map(|i| ((i as f64 * 0.3).sin() * 12_000.0) as i16)
                 .collect(),
-        }
+        })
     }
 
     fn line(event: &str, name: &str) -> NewVoiceLine {
         NewVoiceLine {
+            also: Vec::new(),
             chv: ResourceKey {
                 stream: LEVEL.to_owned(),
                 type_id: TYPE_CHV,
@@ -543,6 +597,7 @@ mod tests {
             only: false,
             category: None,
             every_copy: false,
+            sound: SoundOptions::default(),
         }
     }
 

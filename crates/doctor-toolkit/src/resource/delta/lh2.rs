@@ -15,7 +15,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Applied, Delta, FORMAT, Kind, Report, check_head, checked};
+use super::{Applied, Delta, FORMAT_1, Kind, Report, check_head, checked};
 use crate::resource::lh2::StringTable;
 use crate::resource::simgroup::Hash32;
 use crate::{Error, Result};
@@ -112,7 +112,7 @@ pub fn diff(base: &[u8], mine: &[u8]) -> Result<Option<StringsDelta>> {
     }
     sets.append(&mut adds);
     let delta = StringsDelta {
-        format: FORMAT,
+        format: FORMAT_1,
         kind: Kind::Lh2,
         ops: sets,
     };

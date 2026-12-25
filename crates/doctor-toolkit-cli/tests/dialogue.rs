@@ -165,3 +165,74 @@ fn a_conversation_is_made_edited_checked_and_played() {
     let (fine, text) = run(&["dialogue", g, "doctor_guard", "--read"], &logs);
     assert!(fine && text.contains("Who are you?"), "{text}");
 }
+
+/// A dialogue two characters share: the commands name both voices, take a
+/// recording for each and tell who has none.
+#[test]
+fn every_voice_of_a_shared_dialogue_is_shown_and_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let game = dir.path().join("game");
+    std::fs::create_dir_all(&game).unwrap();
+    testing::write_game(&game).unwrap();
+    mini::write_shared_dialogue(&game).unwrap();
+    let logs = dir.path().join("logs");
+    let g = game.to_str().unwrap();
+    let ok = |args: &[&str]| {
+        let (ok, text) = run(args, &logs);
+        assert!(ok, "{args:?}: {text}");
+        text
+    };
+    let wav = dir.path().join("line.wav");
+    let samples = testing::tone(0.5, 32_000).samples;
+    std::fs::write(
+        &wav,
+        doctor_toolkit::resource::audio::wav(&samples, 1, 32_000),
+    )
+    .unwrap();
+
+    let before = ok(&["dialogue", g, "00c0ffee", "--voices"]);
+    assert!(
+        before.contains(&format!("{} (71000002): does not have", mini::RECRUIT)),
+        "{before}"
+    );
+    let change = |speech: serde_json::Value| {
+        serde_json::json!({"do": "line", "on": { "node": "start" }, "speaker": 2, "speech": speech})
+            .to_string()
+    };
+    let one = change(serde_json::json!({"say": "Hi.", "recordings": {mini::RECRUIT: wav}}));
+    let edit = ["dialogue-edit", g, "00c0ffee", "--do", &one];
+    let plan = ok(&[&edit[..], &["--check"]].concat());
+    assert!(
+        plan.contains("silence") && plan.contains("line.wav"),
+        "{plan}"
+    );
+    let done = ok(&edit);
+    assert!(done.contains(mini::RECRUIT), "{done}");
+    let states = ok(&["dialogue", g, "00c0ffee", "--voices"]);
+    assert!(
+        states.contains("(71000001): silent") && states.contains("(71000002): recorded"),
+        "{states}"
+    );
+    let checked = ok(&["dialogue-check", g]);
+    assert!(
+        checked.contains("silent until it is recorded for"),
+        "{checked}"
+    );
+
+    // The other voice gets its recording later.
+    let json = ok(&["dialogue", g, "00c0ffee", "--voices", "--json"]);
+    let lines: serde_json::Value = serde_json::from_str(&json[json.find('[').unwrap()..])
+        .or_else(|_| serde_json::from_str(json.split("reading").next().unwrap()))
+        .unwrap();
+    let node = lines
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["voices"][0]["recording"] == "silence")
+        .unwrap()["node"]
+        .clone();
+    let rest = serde_json::json!({"do": "record", "node": node, "audio": wav}).to_string();
+    ok(&["dialogue-edit", g, "00c0ffee", "--do", &rest]);
+    let checked = ok(&["dialogue-check", g]);
+    assert!(!checked.contains("silent until"), "{checked}");
+}

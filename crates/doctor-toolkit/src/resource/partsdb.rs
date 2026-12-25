@@ -639,6 +639,17 @@ impl PartsDb {
             .position(|s| s.name.eq_ignore_ascii_case(name))
     }
 
+    /// The set `name`, or the first set of the group `name`: a car names
+    /// either, and the game takes any set of a group.
+    pub fn set_or_group(&self, name: &str) -> Option<usize> {
+        self.set_index(name).or_else(|| {
+            self.groups
+                .iter()
+                .find(|g| g.name.eq_ignore_ascii_case(name))
+                .and_then(|g| g.sets.first().copied())
+        })
+    }
+
     /// Adds a part; returns its index.
     pub fn add_part(&mut self, part: Part) -> Result<usize> {
         if part.slot.is_some_and(|s| s >= self.slots.len()) {

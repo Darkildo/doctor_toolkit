@@ -17,7 +17,7 @@ fn node(kind: &str) -> Node {
 
 /// A game with `gf2/globals_global` (a SimGroup with a `LuaAudioScript`
 /// template) and `gf2/zone` (a SimGroup with one object).
-fn script_game() -> (tempfile::TempDir, GameInstance) {
+pub(super) fn script_game() -> (tempfile::TempDir, GameInstance) {
     let sample = crate::resource::simgroup::tests::sample();
     let mut template = SimGroup::parse(&sample).unwrap();
     template.packets.push(Packet {

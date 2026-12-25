@@ -788,6 +788,7 @@ pub fn import_model(kit: &Toolkit, p: ImportModelParams) -> ToolResult<Output> {
                 .collect::<doctor_toolkit::Result<_>>()?,
             placement: p.placement.unwrap_or_default(),
             materials: p.materials.clone(),
+            collision_material: None,
         },
     )?;
     if let Some(into) = &into {

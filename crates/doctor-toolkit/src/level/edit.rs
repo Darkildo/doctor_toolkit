@@ -34,7 +34,10 @@ use crate::resource::metamodel::MetaModel;
 
 /// A SimGroup as the workspace has it.
 pub fn current_group(game: &GameInstance, ws: &Workspace, group: Location) -> Result<SimGroup> {
-    let data = ws.current_data(game, group.stream, group.resource)?;
+    let data = match group.added_key(game, ws) {
+        Some(key) => ws.data(&key)?.unwrap_or_default(),
+        None => ws.current_data(game, group.stream, group.resource)?,
+    };
     SimGroup::parse(&data)
 }
 
@@ -53,9 +56,20 @@ impl From<Location> for GroupAt {
     }
 }
 
+/// A level gives a SimGroup the workspace added a place of its own
+/// ([`Location::of_added`]): the edit is made on its key.
+fn resolved(game: &GameInstance, ws: &Workspace, at: &GroupAt) -> GroupAt {
+    match at {
+        GroupAt::Game(group) => group
+            .added_key(game, ws)
+            .map_or_else(|| at.clone(), GroupAt::Added),
+        GroupAt::Added(_) => at.clone(),
+    }
+}
+
 /// A SimGroup at `at` as the workspace has it.
 pub fn current_group_at(game: &GameInstance, ws: &Workspace, at: &GroupAt) -> Result<SimGroup> {
-    match at {
+    match &resolved(game, ws, at) {
         GroupAt::Game(group) => current_group(game, ws, *group),
         GroupAt::Added(key) => {
             let data = ws
@@ -68,7 +82,7 @@ pub fn current_group_at(game: &GameInstance, ws: &Workspace, at: &GroupAt) -> Re
 
 /// The stream name of the SimGroup at `at`, checked to be a SimGroup.
 pub fn group_stream(game: &GameInstance, ws: &Workspace, at: &GroupAt) -> Result<String> {
-    match at {
+    match &resolved(game, ws, at) {
         GroupAt::Game(group) => check_group(game, *group),
         GroupAt::Added(key) => {
             if key.type_id != TYPE_SIMGROUP {
@@ -116,7 +130,7 @@ pub fn set_group(
     data: &SimGroup,
     label: &str,
 ) -> Result<bool> {
-    let changed = match group {
+    let changed = match &resolved(game, ws, group) {
         GroupAt::Game(at) => ws.set_resource(game, at.stream, at.resource, data.encode(), label)?,
         GroupAt::Added(key) => ws
             .change_resources_and_added(
@@ -607,6 +621,43 @@ pub fn clone_model_with_collision(
     Ok((new_id, keys))
 }
 
+/// GUID attributes and links of `objects` that name a key of `map` name its
+/// value: copies made together point at each other, not at the originals.
+/// Returns how many changed.
+pub(super) fn rewire(
+    g: &mut SimGroup,
+    objects: &[usize],
+    map: &std::collections::HashMap<Guid, Guid>,
+) -> Result<usize> {
+    use crate::resource::simgroup::Value;
+    let mut rewired = 0;
+    for &o in objects {
+        let mut sets = Vec::new();
+        for (slot, &p) in g.objects[o].packets.iter().enumerate() {
+            for a in &g.packets[p].attrs {
+                if let Value::Guid(old) = a.value
+                    && let Some(new) = map.get(&old)
+                {
+                    sets.push((slot, a.index, *new));
+                }
+            }
+        }
+        for (slot, attr, new) in sets {
+            rewired += usize::from(g.set_attr(o, slot, attr, Some(Value::Guid(new)))?);
+        }
+        let links: Vec<(usize, Guid)> = g.objects[o]
+            .links
+            .iter()
+            .enumerate()
+            .filter_map(|(i, l)| map.get(l).map(|n| (i, *n)))
+            .collect();
+        for (i, new) in links {
+            rewired += usize::from(g.set_link(o, i, new)?);
+        }
+    }
+    Ok(rewired)
+}
+
 /// What [`add_group`] made.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewGroup {
@@ -634,7 +685,6 @@ pub fn add_group(
     copy: Option<(&GroupAt, Option<&[usize]>)>,
     taken: &dyn Fn(&Guid) -> bool,
 ) -> Result<NewGroup> {
-    use crate::resource::simgroup::Value;
     let stream = crate::workspace::key::normalize_stream(stream);
     if game.find_stream(&stream).is_none() && ws.new_stream(&stream).is_none() {
         return Err(Error::InvalidArgument(format!(
@@ -683,35 +733,8 @@ pub fn add_group(
             g.copy_object_from(&source, o, new)?;
             guids.push((old, new));
         }
-        let map: std::collections::HashMap<Guid, Guid> = guids.iter().copied().collect();
-        for o in 0..g.objects.len() {
-            let mut sets = Vec::new();
-            for (slot, &p) in g.objects[o].packets.iter().enumerate() {
-                for a in &g.packets[p].attrs {
-                    if let Value::Guid(old) = a.value
-                        && let Some(new) = map.get(&old)
-                    {
-                        sets.push((slot, a.index, *new));
-                    }
-                }
-            }
-            for (slot, attr, new) in sets {
-                if g.set_attr(o, slot, attr, Some(Value::Guid(new)))? {
-                    rewired += 1;
-                }
-            }
-            let links: Vec<(usize, Guid)> = g.objects[o]
-                .links
-                .iter()
-                .enumerate()
-                .filter_map(|(i, l)| map.get(l).map(|n| (i, *n)))
-                .collect();
-            for (i, new) in links {
-                if g.set_link(o, i, new)? {
-                    rewired += 1;
-                }
-            }
-        }
+        let copies: Vec<usize> = (0..g.objects.len()).collect();
+        rewired = rewire(&mut g, &copies, &guids.iter().copied().collect())?;
     }
     let defaults = create::type_defaults(TYPE_SIMGROUP);
     let header = crate::container::ustream::ResourceHeader {
@@ -766,6 +789,7 @@ pub fn add_empty_at(
     let layout = schema.layout(class).ok_or_else(|| {
         Error::InvalidArgument(format!("the schema has no layout of class {class:08x}"))
     })?;
+    let at = &resolved(game, ws, at);
     let name = group_stream(game, ws, at)?;
     let mut g = current_group_at(game, ws, at)?;
     let seed = format!("{}/logic{}", group_seed(&name, at), g.objects.len());

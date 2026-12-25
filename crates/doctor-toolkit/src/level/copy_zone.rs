@@ -73,6 +73,10 @@ pub struct ZoneCopy {
     /// Owner of the new venue (sdbm of the family name) [default: that of
     /// the original].
     pub owner: Option<u32>,
+    /// Objects outside of the copy that have one already (original, copy):
+    /// what is copied names the copy, as the requester of a venue's host the
+    /// new host ([`super::new_venue`]).
+    pub follow: Vec<(Guid, Guid)>,
 }
 
 /// What [`copy_zone`] made.
@@ -132,6 +136,38 @@ fn message_attrs(g: &SimGroup) -> Vec<(usize, usize, u16, String, bool)> {
         }
     }
     out
+}
+
+/// Attributes of a `Building` with the messages of its venue: taken over
+/// (`strat_venue_110_takeover`), reinforcements (`110_backup`), owned by the
+/// player (`strat_110_player_owned`), lights out (`110_lights_out`).
+const BUILDING_MESSAGES: [u16; 4] = [23, 24, 25, 31];
+
+fn building_messages(g: &SimGroup) -> Vec<String> {
+    let building = crate::hash::sdbm(b"building");
+    g.objects
+        .iter()
+        .filter(|o| o.class == building)
+        .flat_map(|o| BUILDING_MESSAGES.map(|i| g.attr(o, building, i)))
+        .filter_map(|v| match v {
+            Some(Value::String(s)) if !s.is_empty() => Some(s.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Names of the interior cell of the venue's stream `from` for the original
+/// and the copy: the last part of the name of the stream, `venue_026` or
+/// `business_007` (some streams are named otherwise than their cell).
+fn venue_cell(from: &str, old: i32, new: i32) -> Option<(String, String)> {
+    let last = from.rsplit('/').next()?;
+    let at = last.find("venue").or_else(|| last.find("business"))?;
+    let digits = at + last[at..].find(|c: char| c.is_ascii_digit())?;
+    let end = last[digits..]
+        .find(|c: char| !c.is_ascii_digit())
+        .map_or(last.len(), |n| digits + n);
+    (last[digits..end].parse() == Ok(old))
+        .then(|| (last.to_owned(), format!("venue_{new:03}{}", &last[end..])))
 }
 
 /// A copy of the objects of `source` with new GUIDs, which `map` takes
@@ -237,12 +273,12 @@ fn parse_object(text: &str) -> Result<(String, usize, usize)> {
     ))
 }
 
-/// The resources of `stream` a model needs, the model first: what its
+/// The resources of `stream` a model (or a material) needs, itself first: what its
 /// references reach inside the stream (meshes, collision, nested models,
 /// materials, textures). What the stream does not have stays shared.
 ///
 /// `data_of` gives the data of a resource as the workspace has it.
-fn model_closure(
+pub(super) fn model_closure(
     stream: &StreamFile,
     model: u32,
     data_of: &dyn Fn(usize) -> Result<Vec<u8>>,
@@ -378,13 +414,6 @@ fn record_copy(
     }
     let to = normalize_stream(p.to.trim());
     let mut cells: Vec<CellSpec> = Vec::new();
-    // the name of the interior cell of a venue (`venue_026`), for the copy
-    let venue_cell = p.venue.map(|(old, new)| {
-        (
-            crate::hash::sdbm(format!("venue_{old:03}").as_bytes()),
-            format!("venue_{new:03}"),
-        )
-    });
     let mut report = ZoneCopied {
         stream: to.clone(),
         ..Default::default()
@@ -401,7 +430,7 @@ fn record_copy(
     // Copied objects (original, copy) of every group: objects of one stream
     // name objects of another (the `SpawnPoint.0` of an interior, people of
     // its zone).
-    let mut copies: HashMap<Guid, Guid> = HashMap::new();
+    let mut copies: HashMap<Guid, Guid> = p.follow.iter().copied().collect();
 
     for (i, from) in p.from.iter().enumerate() {
         let from = normalize_stream(from.trim());
@@ -416,6 +445,10 @@ fn record_copy(
         };
         let target_hash = make_stream(game, ws, &target, &p.parent)?;
         let hash = world_grid::stream_hash(game, ws, &from)?;
+        let target_guid = match ws.new_stream(&target) {
+            Some(new) => Guid(create::parse_guid(&new.guid)?),
+            None => return Err(bad(format!("the stream {target} was not made"))),
+        };
         let mut spec = CellSpec {
             stream: target.clone(),
             kind: wgi::KIND_WORLD,
@@ -428,6 +461,9 @@ fn record_copy(
         for grid in world_grid::level_grids(game, ws, &p.level)? {
             if let Some(cell) = grid.grid.find_cell(hash) {
                 let c = &grid.grid.cells[cell];
+                // Objects name streams by GUID too: the front door of a venue
+                // (Door, attribute 23) stays shut until its interior is loaded.
+                copies.insert(c.guid, target_guid);
                 let lo: [f32; 3] = std::array::from_fn(|a| c.box_min[a] + p.offset[a]);
                 let hi: [f32; 3] = std::array::from_fn(|a| c.box_max[a] + p.offset[a]);
                 boxes.push((lo, hi));
@@ -436,10 +472,11 @@ fn record_copy(
                 spec.lod = c.lod_mask;
                 spec.grid = Some(grid.resource);
                 spec.bounds = Some((lo, hi));
-                spec.name = match &venue_cell {
-                    Some((old, new)) if c.name_hash.0 == *old => Some(new.clone()),
-                    _ => None,
-                };
+                spec.name = p
+                    .venue
+                    .and_then(|(old, new)| venue_cell(&from, old, new))
+                    .filter(|(old, _)| crate::hash::sdbm(old.as_bytes()) == c.name_hash.0)
+                    .map(|(_, new)| new);
                 if c.name_hash.0 != 0 && spec.name.is_none() {
                     // a name the copy cannot carry: loaded by distance instead
                     spec.kind = wgi::KIND_WORLD;
@@ -636,7 +673,13 @@ fn record_copy(
             }
         }
     }
-    let inner: BTreeSet<String> = sent.intersection(&heard).cloned().collect();
+    let mut inner: BTreeSet<String> = sent.intersection(&heard).cloned().collect();
+    if p.venue.is_some() {
+        // What a Building says is about its own venue: the original's names
+        // would tell the rest of the game about the original (the globals
+        // reset its guards by `strat_110_player_owned`).
+        inner.extend(groups.iter().flat_map(|(_, g)| building_messages(g)));
+    }
     if let Some(prefix) = &p.prefix {
         report.messages = inner
             .iter()

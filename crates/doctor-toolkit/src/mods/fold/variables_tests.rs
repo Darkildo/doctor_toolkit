@@ -201,7 +201,10 @@ fn a_mod_with_variables_is_version_7_and_older_managers_say_update() {
     let archive = ModArchive::open(&path).unwrap();
     let manifest = archive.manifest().clone();
     assert_eq!(manifest.resources[0].delta.unwrap().kind, Kind::Variables);
+    // The managers of version 7 go on taking it.
+    assert_eq!(manifest.format_version, VARIABLES_VERSION);
     let json = manifest.to_json().unwrap();
+    ModManifest::parse_up_to(&json, VARIABLES_VERSION).unwrap();
     assert!(String::from_utf8_lossy(&json).contains(r#""kind": "variabledictionary""#));
     let error = ModManifest::parse_up_to(&json, 6).unwrap_err().to_string();
     assert!(error.contains("Update Open Mod Manager"), "{error}");

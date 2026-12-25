@@ -884,8 +884,9 @@ pub fn ancestors(parents: &HashMap<String, Vec<String>>, name: &str) -> Vec<Stri
 /// first material lookup reads every material of the game once.
 pub struct GameAssets {
     game: std::sync::Arc<GameInstance>,
-    textures: HashMap<u32, (usize, usize)>,
-    materials: Option<HashMap<u32, (usize, usize)>>,
+    /// Every copy as `(stream, resource)`, in the order of the streams.
+    textures: HashMap<u32, Vec<(usize, usize)>>,
+    materials: Option<HashMap<u32, Vec<(usize, usize)>>>,
     /// `rcb` resources as `(stream, resource)`, parsed on first use.
     rig_locations: Vec<(usize, usize)>,
     rigs: Option<Vec<crate::resource::rcb::Rig>>,
@@ -896,12 +897,15 @@ const TYPE_MATERIAL: u32 = crate::hash::sdbm(b"material");
 
 impl GameAssets {
     pub fn new(game: std::sync::Arc<GameInstance>, index: &ResourceIndex) -> Self {
-        let mut textures = HashMap::new();
+        let mut textures: HashMap<u32, Vec<(usize, usize)>> = HashMap::new();
         let mut rig_locations = Vec::new();
         for entry in &index.entries {
             let location = (entry.stream as usize, entry.resource as usize);
             if entry.header.type_id == crate::resource::texture::TYPE_TG4H {
-                textures.entry(entry.header.ids[3]).or_insert(location);
+                textures
+                    .entry(entry.header.ids[3])
+                    .or_default()
+                    .push(location);
             } else if entry.header.type_id == crate::resource::rcb::TYPE_RCB {
                 rig_locations.push(location);
             }
@@ -926,12 +930,29 @@ impl GameAssets {
 
     /// `(stream, resource)` of the material whose name hash is `hash`.
     pub fn material_location(&mut self, hash: u32) -> Option<(usize, usize)> {
-        self.material_map().get(&hash).copied()
+        self.material_map().get(&hash)?.first().copied()
     }
 
     /// `(stream, resource)` of the header (`tg4h`) of the texture `hash`.
     pub fn texture_location(&self, hash: u32) -> Option<(usize, usize)> {
-        self.textures.get(&hash).copied()
+        self.textures.get(&hash)?.first().copied()
+    }
+
+    fn read_material(
+        &mut self,
+        (s, r): (usize, usize),
+    ) -> Option<crate::resource::material::Material> {
+        let data = self.stream(s)?.resource_data(r).ok()?;
+        crate::resource::material::Material::parse(&data).ok()
+    }
+
+    fn read_texture(
+        &mut self,
+        (s, r): (usize, usize),
+    ) -> Option<crate::resource::texture::Texture> {
+        let stream = self.stream(s)?;
+        let pair = crate::resource::texture::pair_of(stream.layout(), r)?;
+        crate::resource::texture::Texture::load(stream.data(), stream.layout(), pair).ok()
     }
 
     /// Every rig of the game, parsed on first use.
@@ -957,7 +978,7 @@ impl GameAssets {
         self.rigs.as_deref().unwrap_or_default()
     }
 
-    fn material_map(&mut self) -> &HashMap<u32, (usize, usize)> {
+    fn material_map(&mut self) -> &HashMap<u32, Vec<(usize, usize)>> {
         let game = &self.game;
         self.materials.get_or_insert_with(|| {
             let found: Vec<(u32, usize, usize)> = (0..game.streams().len())
@@ -978,9 +999,9 @@ impl GameAssets {
                         .collect::<Vec<_>>()
                 })
                 .collect();
-            let mut map = HashMap::new();
+            let mut map: HashMap<u32, Vec<(usize, usize)>> = HashMap::new();
             for (hash, s, r) in found {
-                map.entry(hash).or_insert((s, r));
+                map.entry(hash).or_default().push((s, r));
             }
             map
         })
@@ -993,16 +1014,45 @@ impl crate::export::gltf::AssetSource for GameAssets {
     }
 
     fn material(&mut self, hash: u32) -> Option<crate::resource::material::Material> {
-        let &(s, r) = self.material_map().get(&hash)?;
-        let data = self.stream(s)?.resource_data(r).ok()?;
-        crate::resource::material::Material::parse(&data).ok()
+        let at = self.material_location(hash)?;
+        self.read_material(at)
     }
 
     fn texture(&mut self, hash: u32) -> Option<crate::resource::texture::Texture> {
-        let &(s, r) = self.textures.get(&hash)?;
-        let stream = self.stream(s)?;
-        let pair = crate::resource::texture::pair_of(stream.layout(), r)?;
-        crate::resource::texture::Texture::load(stream.data(), stream.layout(), pair).ok()
+        let at = self.texture_location(hash)?;
+        self.read_texture(at)
+    }
+
+    fn streams_of(&mut self, type_id: u32, hash: u32) -> Vec<usize> {
+        let copies = match type_id {
+            TYPE_MATERIAL => self.material_map().get(&hash),
+            crate::resource::texture::TYPE_TG4H => self.textures.get(&hash),
+            _ => None,
+        };
+        copies.map_or_else(Vec::new, |c| c.iter().map(|(s, _)| *s).collect())
+    }
+
+    fn material_in(
+        &mut self,
+        hash: u32,
+        stream: usize,
+    ) -> Option<crate::resource::material::Material> {
+        let copies = self.material_map().get(&hash)?;
+        let at = *copies.iter().find(|(s, _)| *s == stream)?;
+        self.read_material(at)
+    }
+
+    fn texture_in(
+        &mut self,
+        hash: u32,
+        stream: usize,
+    ) -> Option<crate::resource::texture::Texture> {
+        let at = *self
+            .textures
+            .get(&hash)?
+            .iter()
+            .find(|(s, _)| *s == stream)?;
+        self.read_texture(at)
     }
 
     fn skeleton(&mut self, bones: &[(u32, u32)]) -> Option<crate::resource::rcb::Skeleton> {

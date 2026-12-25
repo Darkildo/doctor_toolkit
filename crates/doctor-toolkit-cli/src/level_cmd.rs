@@ -18,7 +18,7 @@ use doctor_toolkit::level::{
 use doctor_toolkit::resource::hkx::collision::CollisionKind;
 use doctor_toolkit::resource::simgroup::Guid;
 
-use crate::workspace_cmd::{self, EditMode};
+use crate::workspace_cmd::{self, EditMode, ReadMode};
 
 #[derive(Subcommand)]
 pub enum LevelCommand {
@@ -63,6 +63,8 @@ pub enum LevelCommand {
         /// Print JSON
         #[arg(long)]
         json: bool,
+        #[command(flatten)]
+        read: ReadMode,
     },
     /// List the placed objects of zones with their models and meshes
     Objects {
@@ -77,6 +79,8 @@ pub enum LevelCommand {
         /// Radius for `--near` in metres
         #[arg(long, default_value_t = 30.0)]
         radius: f32,
+        #[command(flatten)]
+        read: ReadMode,
     },
     /// Duplicate an object of a SimGroup (the copy shares its attribute packets)
     Duplicate {
@@ -85,6 +89,10 @@ pub enum LevelCommand {
         /// Move the copy by `X,Y,Z`
         #[arg(long, value_name = "X,Y,Z", allow_hyphen_values = true)]
         offset: Option<String>,
+        /// Put the copy into this SimGroup (of any level) instead of the
+        /// object's own; a model the game does not find from there is cloned
+        #[arg(long, value_name = "STREAM#RESOURCE")]
+        to: Option<String>,
         #[command(flatten)]
         mode: EditMode,
     },
@@ -205,13 +213,15 @@ pub fn run(command: LevelCommand) -> Result<()> {
             each,
             levels,
             json,
-        } => info(&game_dir, &zones, each, levels, json),
+            read,
+        } => info(&game_dir, &zones, each, levels, json, &read),
         LevelCommand::Objects {
             game_dir,
             zones,
             filter,
             near,
             radius,
+            read,
         } => {
             let near = near.as_deref().map(parse_floats).transpose()?;
             objects(
@@ -219,17 +229,42 @@ pub fn run(command: LevelCommand) -> Result<()> {
                 &zones,
                 filter.as_deref(),
                 near.map(|p| (p, radius)),
+                &read,
             )
         }
         LevelCommand::Duplicate {
             object,
             offset,
+            to,
             mode,
         } => {
             let offset = offset.as_deref().map(parse_floats).transpose()?;
             let (game, index, group) = open_group(&object, &mode)?;
             let mut ws = workspace_cmd::open_for_edit(&game, &mode)?;
             let taken = all_guids(&game, &index);
+            if let Some(to) = to {
+                let to = doctor_toolkit::zone_ops::parse_group(&game, &to)?;
+                let made = doctor_toolkit::level::many::copy_to(
+                    &game,
+                    &index,
+                    &mut ws,
+                    &[(group.into(), object.object)],
+                    &to,
+                    offset.unwrap_or_default(),
+                    &|g: &Guid| taken.contains(g),
+                )?;
+                let stream = edit::group_stream(&game, &ws, &to)?;
+                for (copy, guid) in &made.objects {
+                    out!(
+                        "object {} copied to {stream} as {copy} ({guid})",
+                        object.object
+                    );
+                }
+                for (model, clone) in &made.models {
+                    out!("model {model:08x} cloned as {clone:08x}");
+                }
+                return workspace_cmd::finish_edit(&game, &mut ws, &mode, vec![stream]);
+            }
             let (copy, guid) = edit::duplicate(
                 &game,
                 &mut ws,
@@ -283,6 +318,7 @@ pub fn run(command: LevelCommand) -> Result<()> {
                     owner: owner
                         .as_deref()
                         .map(doctor_toolkit::level::venues::family_hash),
+                    follow: Vec::new(),
                 },
                 &|g: &Guid| taken.contains(g),
             )?;
@@ -580,9 +616,10 @@ fn info(
     each: bool,
     levels: bool,
     json: bool,
+    read: &ReadMode,
 ) -> Result<()> {
     let started = Instant::now();
-    let (game, index) = open_index(game_dir)?;
+    let (game, index, ws) = read.open_index(game_dir)?;
     let game = Arc::new(game);
     let catalog = Catalog::new(&game, &index);
     let lookup = Arc::new(Lookup::new(&index));
@@ -623,7 +660,7 @@ fn info(
         let source = Arc::new(LevelSource::new(
             game.clone(),
             lookup.clone(),
-            Overrides::default(),
+            Overrides::of_level(&game, ws.as_ref(), &lookup, &streams),
             scope,
         ));
         let level = Level::load(source, &streams)?;
@@ -718,8 +755,9 @@ fn objects(
     zones: &[String],
     filter: Option<&str>,
     near: Option<([f32; 3], f32)>,
+    read: &ReadMode,
 ) -> Result<()> {
-    let (game, index) = open_index(game_dir)?;
+    let (game, index, ws) = read.open_index(game_dir)?;
     let game = Arc::new(game);
     let catalog = Catalog::new(&game, &index);
     let mut streams = Vec::new();
@@ -728,12 +766,9 @@ fn objects(
     }
     let parents = game.stream_parents()?;
     let scope = Scope::new(&game, &parents, &streams);
-    let source = Arc::new(LevelSource::new(
-        game.clone(),
-        Arc::new(Lookup::new(&index)),
-        Overrides::default(),
-        scope,
-    ));
+    let lookup = Arc::new(Lookup::new(&index));
+    let shown = Overrides::of_level(&game, ws.as_ref(), &lookup, &streams);
+    let source = Arc::new(LevelSource::new(game.clone(), lookup, shown, scope));
     let level = Level::load(source.clone(), &streams)?;
     let filter = filter.map(str::to_lowercase);
     let mut names: std::collections::HashMap<u32, String> = Default::default();
@@ -773,9 +808,14 @@ fn objects(
                 Some(_) => "origin".to_owned(),
                 None => "-".to_owned(),
             };
+            // One the workspace adds has no number in the stream file.
+            let place = match group.location.is_added() {
+                true => "new".to_owned(),
+                false => group.location.resource.to_string(),
+            };
             let mut line = format!(
-                "{g}:{} {stream} #{} {class} {:?} at {at}",
-                o.index, group.location.resource, o.name
+                "{g}:{} {stream} #{place} {class} {:?} at {at}",
+                o.index, o.name
             );
             if near.is_some() {
                 line += &format!(" ({distance:.1} m)");

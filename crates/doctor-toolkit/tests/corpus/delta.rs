@@ -847,3 +847,231 @@ fn variable_dictionary_deltas_of_two_mods_fold_in_either_order() {
         assert_eq!(count, 26);
     }
 }
+
+/// Two mods over one resource: their deltas are exact, and both orders hold
+/// what both do, without a note. Returns the two results.
+fn two_mods(
+    type_id: u32,
+    data: &[u8],
+    make: impl Fn(u32) -> Result<Vec<u8>, String>,
+) -> Result<[Vec<u8>; 2], String> {
+    let delta =
+        |n: u32| exact_checked(type_id, data, &make(n)?)?.ok_or_else(|| "not a delta".to_owned());
+    let (one, two) = (delta(1)?, delta(2)?);
+    let fold = |deltas: [&[u8]; 2]| -> Result<Vec<u8>, String> {
+        let mut now = data.to_vec();
+        for delta in deltas {
+            let applied = delta::apply_resource(type_id, delta, &now).map_err(|e| e.to_string())?;
+            if !applied.skipped.is_empty() || !applied.conflicts.is_empty() {
+                return Err(format!("{:?} {:?}", applied.skipped, applied.conflicts));
+            }
+            now = applied.data;
+        }
+        Ok(now)
+    };
+    Ok([fold([&one, &two])?, fold([&two, &one])?])
+}
+
+/// Every interface file: another picture and another text of one mod, a
+/// name and a portrait of each where the file has portraits.
+#[test]
+fn interface_deltas_of_two_mods_fold_in_either_order() {
+    use doctor_toolkit::resource::apt::Picture;
+    use doctor_toolkit::resource::apx::AptFile;
+
+    let type_id = Kind::Apx.type_id();
+    let (portraits, pictures, texts) = (
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+        AtomicUsize::new(0),
+    );
+    let count = check_every("apx", |data| {
+        let e = |e: doctor_toolkit::Error| e.to_string();
+        let file = AptFile::parse(data).map_err(e)?;
+        let labels = file.frame_labels().map_err(e)?;
+        let person = labels
+            .iter()
+            .find(|l| l.name.len() > 6 && l.name[1..].parse::<u32>().is_ok())
+            .map(|l| l.name.clone());
+        let textures = file.textures().map_err(e)?;
+        // A name of a letter or two may be other data that looks like one.
+        let mut names = file.text_references().into_iter().map(|r| r.2);
+        let text = names.find(|name| name.len() > 3);
+        let make = |n: u32| -> Result<Vec<u8>, String> {
+            let mut mine = file.clone();
+            if n == 1 && !textures.is_empty() {
+                let mut texture = textures[0].clone();
+                texture.data.iter_mut().for_each(|b| *b = !*b);
+                mine.set_texture(0, &texture).map_err(e)?;
+            }
+            if let Some(text) = text.as_ref().filter(|_| n == 2) {
+                // In place: a name of the same length.
+                mine.retarget_text(text, &"Q".repeat(text.len()))
+                    .map_err(e)?;
+            }
+            if let Some(person) = &person {
+                mine.add_label(person, &format!("p77{n}")).map_err(e)?;
+                let rgba = [n as u8 * 60, 0, 0, 255].repeat(64 * 64);
+                let picture = Picture::from_rgba(64, 64, &rgba).map_err(e)?;
+                mine.add_picture(person, &[format!("p88{n}")], &picture)
+                    .map_err(e)?;
+            }
+            mine.to_bytes().map_err(e)
+        };
+        for folded in two_mods(type_id, data, make)? {
+            let now = AptFile::parse(&folded).map_err(e)?;
+            let shown = now.textures().map_err(e)?;
+            if let (Some(old), Some(new)) = (textures.first(), shown.first())
+                && old.data == new.data
+            {
+                return Err("the picture of the first mod is lost".into());
+            }
+            if let Some(person) = &person {
+                let base = now.picture_texture(person).map_err(e)?;
+                for n in [1, 2] {
+                    let same = now.picture_texture(&format!("p77{n}")).map_err(e)?;
+                    let own = now.picture_texture(&format!("p88{n}")).map_err(e)?;
+                    let Some(own) = own.filter(|_| same == base) else {
+                        return Err(format!("the portraits of mod {n} are lost"));
+                    };
+                    let (.., rgba) = shown[own].rgba(0).map_err(e)?;
+                    if rgba[0].abs_diff(n as u8 * 60) > 8 {
+                        return Err(format!("the portrait of mod {n} is another one"));
+                    }
+                }
+            }
+        }
+        pictures.fetch_add(usize::from(!textures.is_empty()), Ordering::Relaxed);
+        texts.fetch_add(usize::from(text.is_some()), Ordering::Relaxed);
+        portraits.fetch_add(usize::from(person.is_some()), Ordering::Relaxed);
+        Ok(())
+    });
+    if count > 0 {
+        let portraits = portraits.into_inner();
+        eprintln!("apx: {count}, with pictures {pictures:?}, texts {texts:?}, people {portraits}");
+        assert_eq!((count, portraits), (97, 3));
+    }
+}
+
+/// Every table of records: each mod sets a field and adds a record.
+#[test]
+fn record_deltas_of_two_mods_fold_in_either_order() {
+    use doctor_toolkit::resource::bricknmortar::VenueTable;
+    use doctor_toolkit::resource::chv::ChatterSet;
+    use doctor_toolkit::resource::get::{SpeechEvent, SpeechEventTable};
+    use doctor_toolkit::resource::score::ScoreDocument;
+    use doctor_toolkit::resource::smb::SpeechBank;
+    use doctor_toolkit::resource::trb::TrbTable;
+
+    let e = |e: doctor_toolkit::Error| e.to_string();
+    let venues = check_every("bricknmortarres", |data| {
+        let table = VenueTable::parse(data).map_err(e)?;
+        let [a, b] = two_mods(Kind::Venues.type_id(), data, |n| {
+            let mut mine = table.clone();
+            // Some tables have one venue: the second mod only adds.
+            if let Some(venue) = mine.venues.get_mut(n as usize - 1) {
+                venue.owner = n;
+            }
+            let mut new = mine.venues[0].clone();
+            new.id = 900 + n as i32;
+            mine.venues.push(new);
+            mine.to_bytes().map_err(e)
+        })?
+        .map(|d| VenueTable::parse(&d).unwrap());
+        if a.venues.len() != table.venues.len() + 2
+            || a.venues.iter().any(|v| !b.venues.contains(v))
+        {
+            return Err("the two orders give other venues".into());
+        }
+        Ok(())
+    });
+    let strategy = check_every("trb", |data| {
+        let table = TrbTable::parse(data).map_err(e)?;
+        let rackets = table.venues();
+        let [a, b] = two_mods(Kind::Strategy.type_id(), data, |n| {
+            let mut mine = table.clone();
+            let mut venue = rackets[n as usize].clone();
+            venue.income += 1;
+            mine.put_venue(&venue);
+            venue.id = 900 + n as i32;
+            venue.ring = rackets[0].ring;
+            mine.put_venue(&venue);
+            mine.recount_rings();
+            mine.to_bytes().map_err(e)
+        })?
+        .map(|d| TrbTable::parse(&d).unwrap());
+        let mut counted = a.clone();
+        counted.recount_rings();
+        if a.rings != b.rings || counted != a || a.venues().len() != rackets.len() + 2 {
+            return Err("the two orders give other rings".into());
+        }
+        Ok(())
+    });
+    let events = check_every("get", |data| {
+        let table = SpeechEventTable::parse(data).map_err(e)?;
+        let [a, b] = two_mods(Kind::SpeechEvents.type_id(), data, |n| {
+            let mut mine = table.clone();
+            mine.events[n as usize].cooldown += 1.0;
+            mine.insert(SpeechEvent::new(&format!("DOCTOR_{n}")));
+            mine.to_bytes().map_err(e)
+        })?;
+        (a == b).then_some(()).ok_or("the two orders differ".into())
+    });
+    let chatter = check_every("chv", |data| {
+        let set = ChatterSet::parse(data).map_err(e)?;
+        let [a, b] = two_mods(Kind::Chatter.type_id(), data, |n| {
+            let mut mine = set.clone();
+            let first = mine.events[0].name.clone();
+            for event in [&first, &format!("DOCTOR_{n}")] {
+                mine.add_line(event, 0xD0C0_0000 + n, 5, 0.7).map_err(e)?;
+            }
+            mine.to_bytes().map_err(e)
+        })?
+        .map(|d| ChatterSet::parse(&d).unwrap());
+        // The events are in hash order: a new one may come before the first.
+        let was = &set.events[0];
+        for folded in [&a, &b] {
+            if folded.events.len() != set.events.len() + 2 {
+                return Err("an event of a mod is lost".into());
+            }
+            let now = folded.events.iter().find(|e| e.hash == was.hash);
+            let sounds: Vec<u32> =
+                now.map_or(vec![], |e| e.lines.iter().map(|l| l.sound()).collect());
+            let new = [0xD0C0_0001, 0xD0C0_0002];
+            if sounds.len() != was.lines.len() + 2 || new.iter().any(|s| !sounds.contains(s)) {
+                return Err(format!("the lines of {} are {sounds:x?}", was.name));
+            }
+            if folded.validate() != set.validate() {
+                return Err(format!("{:?}", folded.validate()));
+            }
+        }
+        Ok(())
+    });
+    let banks = check_every("smb", |data| {
+        let bank = SpeechBank::parse(data).map_err(e)?;
+        let [a, b] = two_mods(Kind::SpeechBank.type_id(), data, |n| {
+            let mut mine = bank.clone();
+            let mut entry = mine.entries[0].clone();
+            entry.id = [0xD0C0_0000 + n; 4];
+            mine.insert(entry).map_err(e)?;
+            mine.to_bytes().map_err(e)
+        })?;
+        (a == b).then_some(()).ok_or("the two orders differ".into())
+    });
+    let score = check_every("score", |data| {
+        let document = ScoreDocument::parse(data).map_err(e)?;
+        let [a, b] = two_mods(Kind::Score.type_id(), data, |n| {
+            let mut mine = document.clone();
+            let value = mine.variable(n as usize).unwrap().value;
+            mine.set_value(n as usize, value + 1.5).map_err(e)?;
+            Ok(mine.to_bytes())
+        })?;
+        (a == b).then_some(()).ok_or("the two orders differ".into())
+    });
+    if venues > 0 {
+        assert_eq!(
+            [venues, strategy, events, chatter, banks, score],
+            [8, 1, 1, 259, 59, 2]
+        );
+    }
+}

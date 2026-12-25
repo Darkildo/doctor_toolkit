@@ -1,9 +1,9 @@
 //! `mod.json` manifests, with the conditions on versions of format 3 and
-//! the resources stored as deltas of format 6.
+//! the resources stored as deltas of formats 6 to 8.
 #![no_main]
 
 use doctor_toolkit::mods::version::{Condition, parse_version};
-use doctor_toolkit::mods::{DELTA_VERSION, ModManifest};
+use doctor_toolkit::mods::{DELTA_VERSION, ModManifest, SHARED_VERSION};
 use doctor_toolkit::resource::delta;
 use libfuzzer_sys::fuzz_target;
 
@@ -25,11 +25,13 @@ fuzz_target!(|data: &[u8]| {
         assert_eq!(delta::kind_of(resource.key.type_id), Some(named.kind));
         assert!((1..=delta::FORMAT).contains(&named.format));
         assert!(!resource.is_added());
+        assert!(named.required_version() <= manifest.format_version);
     }
     if manifest.deltas().next().is_some() {
-        assert_eq!(manifest.required_version(), DELTA_VERSION);
-        assert!(ModManifest::parse_up_to(data, DELTA_VERSION - 1).is_err());
-        assert!(ModManifest::parse_up_to(&json, DELTA_VERSION - 1).is_err());
+        let needed = manifest.required_version();
+        assert!((DELTA_VERSION..=SHARED_VERSION).contains(&needed));
+        assert!(ModManifest::parse_up_to(data, needed - 1).is_err());
+        assert!(ModManifest::parse_up_to(&json, needed - 1).is_err());
     }
     if manifest.format_version >= 3 {
         let version = parse_version(&manifest.version).expect("a checked version");

@@ -22,11 +22,10 @@ use doctor_toolkit::cutscene::world::{
     path_points,
 };
 use doctor_toolkit::game::GameInstance;
-use doctor_toolkit::level::{Location, Lookup, Overrides, TYPE_MESH, TYPE_METAMODEL};
-use doctor_toolkit::resource::hkx::TYPE_HKX;
-use doctor_toolkit::workspace::{ResourceKey, Workspace};
+use doctor_toolkit::level::{LevelAssets, Location, Lookup, Overrides, Shown, Side, TYPE_SIMGROUP};
+use doctor_toolkit::workspace::Workspace;
 
-use crate::level_view::loader::{self, Batch, LoadInput, LoadJob, Msg};
+use crate::level_view::loader::{self, Batch, Have, LoadInput, LoadJob, Msg, Part, Uses};
 use crate::level_view::scene::{self, Filter, Item, ItemKind, LodMode, MeshSphere};
 use crate::render::math::{self, Mat4, Vec3};
 use crate::render::{Environment, Gpu, MeshClaim, MeshData, MeshKey, Scene, View};
@@ -105,57 +104,32 @@ enum Phase {
     Ready,
 }
 
-/// Workspace changes the world shows before they are applied: data of
-/// edited metamodels, meshes, collision and SimGroups.
+/// What the world shows of the workspace before it is applied, taken along
+/// to the planning thread.
 #[derive(Clone, Default)]
-pub struct Edits(Vec<(ResourceKey, Arc<Vec<u8>>)>);
+pub struct Edits(Shown);
 
 impl Edits {
-    pub fn of(ws: Option<&Workspace>) -> Self {
-        let Some(ws) = ws else {
-            return Self::default();
-        };
-        let wanted = [
-            TYPE_METAMODEL,
-            TYPE_MESH,
-            doctor_toolkit::level::TYPE_MESH_VOLATILE,
-            TYPE_HKX,
-            doctor_toolkit::level::TYPE_SIMGROUP,
-        ];
-        Self(
-            ws.changes()
-                .filter(|c| wanted.contains(&c.key.type_id))
-                .filter_map(|c| Some((c.key.clone(), Arc::new(ws.data(&c.key).ok()??))))
-                .collect(),
-        )
+    pub fn of(game: &GameInstance, ws: Option<&Workspace>) -> Self {
+        Self(Shown::of(game, ws, Side::Edited, None))
+    }
+
+    /// What characters are drawn with.
+    pub fn models(&self, game: &GameInstance) -> Overrides {
+        self.0.overrides(game, &[], |_| None)
     }
 
     /// The overrides of a level, as the level view makes them.
-    fn overrides(&self, game: &GameInstance) -> Overrides {
-        let mut out = Overrides::default();
-        for (key, data) in &self.0 {
-            let Some(stream) = game.find_stream(&key.stream) else {
-                continue;
-            };
-            if key.type_id != doctor_toolkit::level::TYPE_SIMGROUP {
-                out.by_id
-                    .insert((key.type_id, key.ids[3]), (stream, data.clone()));
-                continue;
-            }
-            let Ok(file) = game.open_stream(stream) else {
-                continue;
-            };
-            if let Some(resource) = file
-                .layout()
-                .resources
-                .iter()
-                .position(|r| r.header.type_id == key.type_id && r.header.ids == key.ids)
-            {
-                out.groups
-                    .insert(Location { stream, resource }, data.clone());
-            }
-        }
-        out
+    fn overrides(&self, game: &GameInstance, lookup: &Lookup) -> Overrides {
+        let groups: Vec<Location> = (0..game.streams().len())
+            .flat_map(|stream| {
+                lookup
+                    .in_stream(stream, TYPE_SIMGROUP)
+                    .map(move |resource| Location { stream, resource })
+            })
+            .collect();
+        self.0
+            .overrides(game, &groups, |s| game.open_stream(s).ok().map(Arc::new))
     }
 }
 
@@ -165,6 +139,9 @@ pub struct World {
     pub enabled: bool,
     phase: Phase,
     edits: Edits,
+    /// The edits of a later state of the workspace, taken up when the world
+    /// is drawn next.
+    next_edits: Option<Edits>,
     /// Every candidate zone of the cut-scene.
     pub boxes: Arc<Vec<ZoneBox>>,
     /// Distance from the path to each candidate, by stream.
@@ -181,6 +158,10 @@ pub struct World {
     /// World items (zones), and the mesh items of props by actor GUID.
     items: Vec<Item>,
     props: HashMap<[u8; 16], Vec<(MeshKey, Mat4)>>,
+    /// The renderer keys the items have, by mesh.
+    keys: HashMap<Part, MeshKey>,
+    /// The meshes converted, with what they are drawn with.
+    have: HashMap<Part, (MeshKey, Uses)>,
     pending: VecDeque<Batch>,
     /// Converted meshes, uploaded again if the renderer dropped them.
     meshes: HashMap<MeshKey, Arc<MeshData>>,
@@ -206,6 +187,7 @@ impl Default for World {
             enabled: true,
             phase: Phase::Idle,
             edits: Edits::default(),
+            next_edits: None,
             boxes: Arc::default(),
             distances: HashMap::new(),
             auto: BTreeSet::new(),
@@ -216,6 +198,8 @@ impl Default for World {
             mission_time: None,
             items: Vec::new(),
             props: HashMap::new(),
+            keys: HashMap::new(),
+            have: HashMap::new(),
             pending: VecDeque::new(),
             meshes: HashMap::new(),
             spheres: HashMap::new(),
@@ -230,7 +214,28 @@ impl Default for World {
     }
 }
 
+/// The world `kept` takes the edits of `new`, which was made for the state
+/// of the workspace now.
+pub fn follow_edits(kept: &SharedWorld, new: &SharedWorld) {
+    if Arc::ptr_eq(kept, new) {
+        return;
+    }
+    let edits = new.lock().unwrap_or_else(|e| e.into_inner()).edits.clone();
+    kept.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .set_edits(edits);
+}
+
 impl World {
+    /// Shows a later state of the workspace when it is drawn next.
+    pub fn set_edits(&mut self, edits: Edits) {
+        if self.is_idle() {
+            self.edits = edits;
+        } else {
+            self.next_edits = Some(edits);
+        }
+    }
+
     pub fn new(edits: Edits) -> Self {
         Self {
             edits,
@@ -288,11 +293,11 @@ impl World {
         self.load(input, ctx);
     }
 
-    fn load(&mut self, input: LoadInput, ctx: &egui::Context) {
+    fn load(&mut self, mut input: LoadInput, ctx: &egui::Context) {
+        input.have.meshes = self.have.clone();
         let mut streams: Vec<usize> = self.chosen.iter().copied().collect();
         streams.extend(&self.shot_streams);
-        self.items.clear();
-        self.props.clear();
+        // What is drawn stays until the level is read.
         self.pending.clear();
         self.progress = None;
         self.loaded = self.chosen.clone();
@@ -303,10 +308,31 @@ impl World {
         self.phase = Phase::Loading(loader::start(input, streams, ctx.clone()), Running::new());
     }
 
+    /// Shows the world as `edits` have it: only what differs is converted.
+    fn follow(&mut self, ctx: &egui::Context) {
+        if self.is_loading() {
+            return;
+        }
+        let Some(edits) = self.next_edits.take() else {
+            return;
+        };
+        self.edits = edits;
+        let Some(mut input) = self.input.clone() else {
+            return;
+        };
+        let shown = self.edits.overrides(&input.game, &input.lookup);
+        if !shown.same_all(&input.overrides) {
+            input.overrides = shown;
+            self.input = Some(input.clone());
+            self.load(input, ctx);
+        }
+    }
+
     /// Takes the results of the worker threads; returns whether the picture
     /// can change.
     pub fn poll(&mut self, ctx: &egui::Context) -> bool {
         let mut changed = false;
+        self.follow(ctx);
         match &self.phase {
             Phase::Planning(rx, _) => match rx.try_recv() {
                 Ok(PlanMsg::Plan(plan)) => {
@@ -345,9 +371,13 @@ impl World {
                 }
                 for msg in messages {
                     match msg {
-                        Msg::Level { level, elapsed, .. } => {
+                        Msg::Level {
+                            level,
+                            assets,
+                            elapsed,
+                        } => {
                             self.timings.push(("level", elapsed));
-                            self.take_level(&level);
+                            self.take_level(&level, &assets);
                             changed = true;
                         }
                         Msg::Batch(batch) => self.pending.push_back(batch),
@@ -385,8 +415,25 @@ impl World {
     }
 
     /// World items and prop items of a loaded level.
-    fn take_level(&mut self, level: &doctor_toolkit::level::Level) {
-        let (items, _) = scene::build_items(level, &loader::Versions::of(level));
+    fn take_level(&mut self, level: &doctor_toolkit::level::Level, assets: &LevelAssets) {
+        self.items.clear();
+        self.props.clear();
+        let old = std::mem::take(&mut self.keys);
+        self.keys = loader::parts(level)
+            .map(|p| {
+                let none = Uses::default();
+                let uses = self.have.get(&p).map_or(&none, |(_, uses)| uses);
+                let key = p.key(&level.source, assets, uses);
+                // An edited one is drawn as it was until it is converted.
+                let drawn = |k: &MeshKey| self.meshes.contains_key(k);
+                match old.get(&p).filter(|k| !drawn(&key) && drawn(k)) {
+                    Some(&before) => (p, before),
+                    None => (p, key),
+                }
+            })
+            .collect();
+        let (items, _) =
+            scene::build_items(level, |p| self.keys.get(&p).copied().unwrap_or_default());
         let shot_groups: Vec<bool> = level
             .groups
             .iter()
@@ -426,7 +473,25 @@ impl World {
             for (key, texture) in &batch.textures {
                 renderer.upload_texture(*key, texture);
             }
-            for (_, key, mesh) in batch.meshes {
+            for loader::Converted {
+                part,
+                key,
+                mesh,
+                uses,
+                ..
+            } in batch.meshes
+            {
+                self.have.insert(part, (key, uses));
+                // Drawn with an edited material or texture: its key says so.
+                if let Some(old) = self.keys.insert(part, key).filter(|old| *old != key) {
+                    let props = self.props.values_mut().flatten().map(|p| &mut p.0);
+                    self.items
+                        .iter_mut()
+                        .map(|i| &mut i.mesh)
+                        .chain(props)
+                        .filter(|k| **k == old)
+                        .for_each(|k| *k = key);
+                }
                 let bounds = mesh.bounds();
                 self.spheres.insert(key, (bounds.center(), bounds.radius()));
                 claim.add([key]);
@@ -593,13 +658,15 @@ fn plan(
         .collect();
     let mission_time = mission_time(&game, &folder).ok().flatten();
     let parents = game.stream_parents().unwrap_or_default();
+    let lookup = Arc::new(Lookup::new(&index));
     let input = LoadInput {
-        lookup: Arc::new(Lookup::new(&index)),
+        overrides: edits.overrides(&game, &lookup),
+        lookup,
         parents: Arc::new(parents),
-        overrides: edits.overrides(&game),
         game,
         index,
         texture_limit: TEXTURE_LIMIT,
+        have: Have::default(),
     };
     Ok(Plan {
         input,

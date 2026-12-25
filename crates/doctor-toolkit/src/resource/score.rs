@@ -171,11 +171,20 @@ impl ScoreDocument {
         if old.value.to_bits() == value.to_bits() {
             return Ok(false);
         }
+        self.put_value(index, value, true);
+        Ok(true)
+    }
+
+    /// Writes the value of variable `index` (one of [`Self::len`]) and
+    /// whether it is constant.
+    pub(crate) fn put_value(&mut self, index: usize, value: f32, constant: bool) {
         let at = self.variables + index * VARIABLE_SIZE;
-        let flags = self.word(at + 4) | CONSTANT;
+        let flags = match constant {
+            true => self.word(at + 4) | CONSTANT,
+            false => self.word(at + 4) & !CONSTANT,
+        };
         self.data[at + 4..at + 8].copy_from_slice(&flags.to_le_bytes());
         self.data[at + 8..at + 12].copy_from_slice(&value.to_bits().to_le_bytes());
-        Ok(true)
     }
 }
 

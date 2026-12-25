@@ -4,22 +4,23 @@
 //! as one operation and [`npc::check`] looks at the result.
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use doctor_toolkit::game::{GameInstance, ResourceIndex};
 use doctor_toolkit::hash::sdbm;
 use doctor_toolkit::npc::{
     self, Appearance, Base, BaseKind, CharacterSpec, Checked, Created, Crew, Goods, Look, Mix,
-    POSES, Place, Role, SPECIALTIES, Status, Text,
+    POSES, Place, Portrait, Role, SPECIALTIES, Status, Text,
 };
 use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::{Color32, RichText};
 
 use super::outfit::preview_width;
+use super::world_place::{WorldPlace, how};
 use super::{Start, Task, Tx};
 use crate::app::BrowserApp;
 use crate::character_view::CharacterView;
-use crate::level_view::{LevelView, Spot};
 
 const TYPE_PARTSDB: u32 = sdbm(b"partsdb");
 /// Distance of the camera that looks at the chosen place, metres.
@@ -94,7 +95,7 @@ pub(crate) enum When {
 }
 
 /// The rows of a map of names, in the order they were added.
-type Rows = Vec<(String, String)>;
+pub(super) type Rows = Vec<(String, String)>;
 
 pub(crate) struct Character {
     pub role: RoleKind,
@@ -109,6 +110,9 @@ pub(crate) struct Character {
     pub names: Rows,
     pub biography: String,
     pub biographies: Rows,
+    /// Files of his own portrait and of the small square one.
+    pub portrait: Option<PathBuf>,
+    pub icon: Option<PathBuf>,
     /// What the base wears, and why it cannot be shown.
     appearance: Option<Appearance>,
     pub item: Option<String>,
@@ -129,22 +133,13 @@ pub(crate) struct Character {
     pub join_after: Option<f32>,
     /// A crew member may appear nowhere: he joins by a message.
     pub nowhere: bool,
-    pub position: Option<[f32; 3]>,
-    pub heading: f32,
-    /// Stream whose objects put him into the world.
-    pub stream: String,
+    /// Where he appears.
+    pub place: WorldPlace,
     pub when: When,
     pub delay: f32,
     pub message: String,
-    /// Id of the level view of the wizard (in `BrowserApp::levels`).
-    pub level: u64,
-    /// Zones to load in it (preset).
-    zones: Vec<String>,
-    /// The next click in the view gives the place.
-    pointing: bool,
-    /// The middle of the view was asked for while the collision is built.
-    waiting: bool,
-    note: Option<String>,
+    /// The place and the stream the warnings of the place were looked for.
+    looked: Option<([f32; 3], String)>,
     preview: Option<CharacterView>,
     /// The look the preview shows.
     shown: Option<(String, Look)>,
@@ -153,7 +148,7 @@ pub(crate) struct Character {
     pub checked: Option<Checked>,
 }
 
-fn text(text: &str, rows: &Rows) -> Option<Text> {
+pub(super) fn text(text: &str, rows: &Rows) -> Option<Text> {
     let text = text.trim();
     (!text.is_empty()).then(|| Text {
         text: text.to_owned(),
@@ -167,7 +162,7 @@ fn text(text: &str, rows: &Rows) -> Option<Text> {
 
 /// Runs `read` with the game, its index and the workspace as the editor has
 /// it (one that is not saved when there is none).
-fn reading<T>(
+pub(super) fn reading<T>(
     app: &BrowserApp,
     read: impl FnOnce(&GameInstance, &ResourceIndex, &Workspace) -> doctor_toolkit::Result<T>,
 ) -> Result<T, String> {
@@ -182,19 +177,13 @@ fn reading<T>(
 
 impl Character {
     pub fn new(app: &mut BrowserApp, _start: &Start) -> Self {
-        let level = app.new_pane_id();
+        let place = WorldPlace::new(app, SPOT_DISTANCE);
         let language = doctor_toolkit_mods::i18n::language();
         let (bases, error) = match reading(app, |g, i, ws| npc::bases(g, i, ws, language)) {
             Ok(bases) => (bases, None),
             Err(e) => (Vec::new(), Some(e)),
         };
-        let languages = reading(app, |g, i, _| npc::languages(g, i)).unwrap_or_default();
-        let rows: Rows = languages
-            .into_iter()
-            // The columns of notes for the translators.
-            .filter(|c| c != "SS" && c != "LL")
-            .map(|code| (code, String::new()))
-            .collect();
+        let rows = language_rows(app);
         Self {
             role: RoleKind::Passerby,
             bases,
@@ -206,6 +195,8 @@ impl Character {
             names: rows.clone(),
             biography: String::new(),
             biographies: rows,
+            portrait: None,
+            icon: None,
             appearance: None,
             item: None,
             parts: BTreeMap::new(),
@@ -222,17 +213,11 @@ impl Character {
             licence: 1,
             join_after: None,
             nowhere: false,
-            position: None,
-            heading: 0.0,
-            stream: String::new(),
+            place,
             when: When::Loaded,
             delay: 5.0,
             message: String::new(),
-            level,
-            zones: Vec::new(),
-            pointing: false,
-            waiting: false,
-            note: None,
+            looked: None,
             preview: None,
             shown: None,
             error,
@@ -244,7 +229,7 @@ impl Character {
     /// `role=`, `base=`, `id=`, `name=`, `name-<code>=`, `item=`,
     /// `part=<slot>:<variant>`, `mix=<name>:<item>+<item>`, `health=`,
     /// `weapon=`, `dialogue=`, `pose=`, `goods=<item>:<price>+…`, `attack`,
-    /// `specialties=a+b`, `biography=`, `at=<x>/<y>/<z>`, `heading=`,
+    /// `specialties=a+b`, `biography=`, `portrait=`, `at=<x>/<y>/<z>`, `heading=`,
     /// `stream=`, `delay=`, `message=`, `zones=a+b`, `nowhere`.
     pub fn preset(&mut self, key: &str, value: &str, app: &mut BrowserApp) {
         let number = || value.parse::<f32>().ok();
@@ -303,12 +288,7 @@ impl Character {
                     .collect();
             }
             "biography" => self.biography = value.to_owned(),
-            "at" => {
-                let p: Vec<f32> = value.split('/').filter_map(|v| v.parse().ok()).collect();
-                self.position = <[f32; 3]>::try_from(p).ok();
-            }
-            "heading" => self.heading = number().unwrap_or(0.0),
-            "stream" => self.stream = value.to_owned(),
+            "portrait" => self.portrait = Some(value.into()),
             "delay" => {
                 self.when = When::Delay;
                 self.delay = number().unwrap_or(0.0);
@@ -317,7 +297,9 @@ impl Character {
                 self.when = When::Message;
                 self.message = value.to_owned();
             }
-            "zones" => self.zones = value.split('+').map(str::to_owned).collect(),
+            "at" | "heading" | "stream" | "zones" => {
+                self.place.preset(key, value);
+            }
             "nowhere" => self.nowhere = true,
             _ => {
                 if let Some(code) = key.strip_prefix("name-")
@@ -404,6 +386,10 @@ impl Character {
                 rank: self.rank,
                 licence: self.licence,
                 biography: text(&self.biography, &self.biographies),
+                portrait: self.portrait.clone().map(|image| Portrait {
+                    image,
+                    icon: self.icon.clone(),
+                }),
                 join_after: self.join_after,
             }),
         };
@@ -418,14 +404,18 @@ impl Character {
             name: text(&self.name, &self.names),
             look: self.look(),
             role,
-            place: self.position.filter(|_| !nowhere).map(|position| Place {
-                stream: self.stream.clone(),
-                group: None,
-                position,
-                heading: self.heading,
-                delay: (self.when == When::Delay).then_some(self.delay),
-                message: (self.when == When::Message).then(|| self.message.trim().to_owned()),
-            }),
+            place: self
+                .place
+                .position
+                .filter(|_| !nowhere)
+                .map(|position| Place {
+                    stream: self.place.stream.clone(),
+                    group: None,
+                    position,
+                    heading: self.place.heading,
+                    delay: (self.when == When::Delay).then_some(self.delay),
+                    message: (self.when == When::Message).then(|| self.message.trim().to_owned()),
+                }),
             health: self.health,
             weapon: self.weapon.clone(),
             dialogue: (!dialogue.is_empty()).then(|| dialogue.to_owned()),
@@ -557,36 +547,32 @@ impl Character {
             });
             self.item = (item != worn).then_some(item);
         }
-        if self.role == RoleKind::Crew {
-            ui.label(RichText::new(tr("wizard.character.crew_clothes")).weak());
-        } else {
-            ui.label(tr("wizard.character.parts"));
-            egui::Grid::new("character-parts")
-                .num_columns(2)
-                .show(ui, |ui| {
-                    for (k, worn) in a.worn() {
-                        let slot = &a.db.slots[k];
-                        let usual = worn.join(", ");
-                        let mut variant = self.parts.get(slot).cloned();
-                        ui.label(slot);
-                        egui::ComboBox::from_id_salt(("part", k))
-                            .width(280.0)
-                            .selected_text(variant.as_deref().unwrap_or(&usual))
-                            .show_ui(ui, |ui| {
-                                let base = trf("wizard.character.part_base", &[("part", &usual)]);
-                                ui.selectable_value(&mut variant, None, base);
-                                for name in a.variants(k) {
-                                    ui.selectable_value(&mut variant, Some(name.to_owned()), name);
-                                }
-                            });
-                        ui.end_row();
-                        match variant {
-                            Some(v) => self.parts.insert(slot.clone(), v),
-                            None => self.parts.remove(slot),
-                        };
-                    }
-                });
-        }
+        ui.label(tr("wizard.character.parts"));
+        egui::Grid::new("character-parts")
+            .num_columns(2)
+            .show(ui, |ui| {
+                for (k, worn) in a.worn() {
+                    let slot = &a.db.slots[k];
+                    let usual = worn.join(", ");
+                    let mut variant = self.parts.get(slot).cloned();
+                    ui.label(slot);
+                    egui::ComboBox::from_id_salt(("part", k))
+                        .width(280.0)
+                        .selected_text(variant.as_deref().unwrap_or(&usual))
+                        .show_ui(ui, |ui| {
+                            let base = trf("wizard.character.part_base", &[("part", &usual)]);
+                            ui.selectable_value(&mut variant, None, base);
+                            for name in a.variants(k) {
+                                ui.selectable_value(&mut variant, Some(name.to_owned()), name);
+                            }
+                        });
+                    ui.end_row();
+                    match variant {
+                        Some(v) => self.parts.insert(slot.clone(), v),
+                        None => self.parts.remove(slot),
+                    };
+                }
+            });
         egui::CollapsingHeader::new(tr("wizard.character.materials"))
             .id_salt("character-materials")
             .show(ui, |ui| {
@@ -820,6 +806,11 @@ impl Character {
                 .desired_width(520.0),
         );
         languages_ui(ui, "character-biographies", &mut self.biographies);
+        picture_ui(ui, "portrait", &mut self.portrait);
+        match self.portrait {
+            Some(_) => picture_ui(ui, "icon", &mut self.icon),
+            None => self.icon = None,
+        }
         ui.horizontal(|ui| {
             let mut own = self.join_after.is_some();
             if ui
@@ -845,167 +836,62 @@ impl Character {
             ));
             return;
         }
-        self.prepare_level(app, ui.ctx());
-        ui.label(RichText::new(tr("wizard.character.place_how")).weak());
-        let mut look = false;
-        ui.horizontal_wrapped(|ui| {
-            ui.toggle_value(&mut self.pointing, tr("wizard.character.point"))
-                .on_hover_text(tr("wizard.character.point_hint"));
-            self.waiting |= ui.button(tr("wizard.character.middle")).clicked();
-            let mut position = self.position.unwrap_or_default();
-            let mut changed = false;
-            for (axis, value) in ["x ", "y ", "z "].into_iter().zip(&mut position) {
-                changed |= ui
-                    .add(egui::DragValue::new(value).prefix(axis).speed(0.05))
-                    .changed();
-            }
-            if changed {
-                self.set_position(position, app);
-            }
-            ui.label(tr("wizard.character.heading"));
-            ui.add(
-                egui::DragValue::new(&mut self.heading)
-                    .range(-360.0..=360.0)
-                    .suffix("°"),
-            );
-            look = ui
-                .add_enabled(
-                    self.position.is_some(),
-                    egui::Button::new(tr("wizard.character.show_place")),
-                )
-                .clicked();
-        });
-        ui.horizontal_wrapped(|ui| {
-            self.stream_ui(ui, app);
+        how(ui, "wizard.character.place_how");
+        // Not while a coordinate is dragged: it reads the zones around.
+        if !ui.input(|i| i.pointer.any_down()) {
+            self.look_around(app);
+        }
+        let name = self.name.trim().to_owned();
+        let Self {
+            place,
+            when,
+            delay,
+            message,
+            ..
+        } = self;
+        place.ui(ui, app, &name, |ui| {
             ui.separator();
             ui.label(tr("wizard.character.when"));
-            for (when, key) in [
+            for (choice, key) in [
                 (When::Loaded, "wizard.character.when_loaded"),
                 (When::Delay, "wizard.character.when_delay"),
                 (When::Message, "wizard.character.when_message"),
             ] {
-                ui.radio_value(&mut self.when, when, tr(key));
+                ui.radio_value(when, choice, tr(key));
             }
-            match self.when {
+            match when {
                 When::Loaded => {}
                 When::Delay => {
-                    ui.add(egui::DragValue::new(&mut self.delay).range(0.0..=3600.0));
+                    ui.add(egui::DragValue::new(delay).range(0.0..=3600.0));
                 }
                 When::Message => {
-                    ui.add(egui::TextEdit::singleline(&mut self.message).desired_width(200.0));
+                    ui.add(egui::TextEdit::singleline(message).desired_width(200.0));
                 }
             }
         });
-        if let Some(note) = &self.note {
-            ui.colored_label(Color32::YELLOW, note);
-        }
-        if look && let (Some(at), Some(level)) = (self.position, app.levels.get_mut(&self.level)) {
-            level.look_at_spot(at, SPOT_DISTANCE);
-        }
-        app.level_with_panels(ui, self.level);
-        self.point(ui, app);
     }
 
-    /// The stream whose objects put him into the world.
-    fn stream_ui(&mut self, ui: &mut egui::Ui, app: &BrowserApp) {
-        ui.label(tr("wizard.character.stream"));
-        let streams = self.streams(app);
-        egui::ComboBox::from_id_salt("character-stream")
-            .width(260.0)
-            .selected_text(self.stream.as_str())
-            .show_ui(ui, |ui| {
-                for name in streams {
-                    ui.selectable_value(&mut self.stream, name.clone(), name);
-                }
-            })
-            .response
-            .on_hover_text(tr("wizard.character.stream_hint"));
-    }
-
-    /// The loaded zones with objects, and the streams above them.
-    pub fn streams(&self, app: &BrowserApp) -> Vec<String> {
-        let (Some(game), Some(level)) = (&app.game, app.levels.get(&self.level)) else {
-            return Vec::new();
-        };
-        let mut out: Vec<String> = Vec::new();
-        for s in level.streams_with_objects() {
-            let name = game.streams()[s].stream_name();
-            let mut above = name.as_str();
-            while let Some((up, _)) = above.rsplit_once('/') {
-                above = up;
-                if game.find_stream(above).is_some() && !out.iter().any(|o| o == above) {
-                    out.push(above.to_owned());
-                }
-            }
-            if !out.contains(&name) {
-                out.push(name);
-            }
+    /// Looks for what keeps the player from talking to one who has something
+    /// to say, when the place is another one.
+    pub fn look_around(&mut self, app: &BrowserApp) {
+        let at = self
+            .place
+            .position
+            .filter(|_| !self.place.stream.is_empty() && self.spec().talks())
+            .map(|p| (p, self.place.stream.clone()));
+        if self.looked == at {
+            return;
         }
-        out.sort();
-        out
-    }
-
-    /// Puts him at `at`; the zone is that of the nearest object unless one
-    /// was chosen among those loaded.
-    pub fn set_position(&mut self, at: [f32; 3], app: &BrowserApp) {
-        self.position = Some(at);
-        if self.stream.is_empty()
-            && let (Some(game), Some(level)) = (&app.game, app.levels.get(&self.level))
-            && let Some(s) = level.zone_near(at)
+        self.place.warnings.clear();
+        if let (Some((position, stream)), Some(game), Some(index), Some(ws)) =
+            (&at, &app.game, &app.index, app.workspace.as_ref())
         {
-            self.stream = game.streams()[s].stream_name();
+            self.place.warnings = match npc::obstacles(game, index, ws, stream, *position) {
+                Ok(list) => list.iter().map(npc::Obstacle::text).collect(),
+                Err(e) => vec![e.to_string()],
+            };
         }
-    }
-
-    /// Takes the place pointed at and draws the mark over the view.
-    fn point(&mut self, ui: &egui::Ui, app: &mut BrowserApp) {
-        let Some(level) = app.levels.get_mut(&self.level) else {
-            return;
-        };
-        let click = ui
-            .input(|i| {
-                i.pointer
-                    .primary_clicked()
-                    .then(|| i.pointer.interact_pos())
-            })
-            .flatten()
-            .filter(|&p| self.pointing && level.in_view(p));
-        if click.is_some() || self.waiting {
-            match level.ground_at(click) {
-                Spot::Ground(at) => {
-                    self.waiting = false;
-                    self.pointing = false;
-                    self.note = None;
-                    self.set_position(at, app);
-                }
-                Spot::Nothing => {
-                    self.waiting = false;
-                    self.note = Some(tr("wizard.character.no_ground").to_owned());
-                }
-                Spot::Building => {
-                    self.note = Some(tr("wizard.character.building").to_owned());
-                    ui.ctx().request_repaint();
-                }
-            }
-        }
-        if let (Some(at), Some(level)) = (self.position, app.levels.get(&self.level)) {
-            level.draw_spot(ui, at, self.heading, self.name.trim());
-        }
-    }
-
-    fn prepare_level(&mut self, app: &mut BrowserApp, ctx: &egui::Context) {
-        if app.levels.contains_key(&self.level) {
-            return;
-        }
-        let mut level = LevelView::new(app.gpu.clone(), ctx);
-        level.forget_preset();
-        if !self.zones.is_empty() {
-            level.load_on_open(std::mem::take(&mut self.zones));
-        }
-        if let (Some(game), Some(index)) = (&app.game, &app.index) {
-            level.open_game(game.clone(), index.clone());
-        }
-        app.levels.insert(self.level, level);
+        self.looked = at;
     }
 
     /// After the record: what was made, how he is tied to a conversation or
@@ -1047,24 +933,71 @@ impl Character {
         if let Some(error) = &self.error {
             ui.colored_label(Color32::YELLOW, error);
         }
-        let Some(checked) = &self.checked else { return };
-        ui.add_space(8.0);
-        ui.label(RichText::new(tr("wizard.character.check")).strong());
-        for item in &checked.items {
-            let line = format!("{}: {}", item.what, item.text);
-            match item.status {
-                Status::Ok => ui.label(format!("✔ {line}")),
-                Status::Problem => {
-                    ui.colored_label(Color32::from_rgb(230, 90, 80), format!("✖ {line}"))
-                }
-                Status::NotChecked => ui.label(RichText::new(format!("? {line}")).weak()),
-            };
+        if let Some(checked) = &self.checked {
+            items_ui(ui, &checked.items);
         }
     }
 }
 
+/// A picture file of a crew member: which one, and buttons to choose another
+/// or none.
+fn picture_ui(ui: &mut egui::Ui, what: &str, file: &mut Option<PathBuf>) {
+    ui.horizontal(|ui| {
+        ui.label(tr(&format!("wizard.character.{what}")));
+        let name = file.as_deref().and_then(|f| f.file_name());
+        let shown = match name {
+            Some(name) => name.to_string_lossy().into_owned(),
+            None => tr(&format!("wizard.character.{what}_base")).to_owned(),
+        };
+        ui.label(RichText::new(shown).weak());
+        if ui
+            .button(tr("wizard.character.choose_picture"))
+            .on_hover_text(tr("wizard.character.portrait_hint"))
+            .clicked()
+        {
+            let dialog = rfd::FileDialog::new().add_filter(
+                tr("wizard.character.portrait"),
+                &["png", "dds", "tga", "webp", "bmp", "jpg", "jpeg"],
+            );
+            if let Some(path) = dialog.pick_file() {
+                *file = Some(path);
+            }
+        }
+        if file.is_some() && ui.small_button("×").clicked() {
+            *file = None;
+        }
+    });
+}
+
+/// What a check found, one line each.
+pub(super) fn items_ui(ui: &mut egui::Ui, items: &[npc::CheckItem]) {
+    ui.add_space(8.0);
+    ui.label(RichText::new(tr("wizard.character.check")).strong());
+    for item in items {
+        let line = format!("{}: {}", item.what, item.text);
+        match item.status {
+            Status::Ok => ui.label(format!("✔ {line}")),
+            Status::Problem => {
+                ui.colored_label(Color32::from_rgb(230, 90, 80), format!("✖ {line}"))
+            }
+            Status::NotChecked => ui.label(RichText::new(format!("? {line}")).weak()),
+        };
+    }
+}
+
+/// An empty text for every language of the game.
+pub(super) fn language_rows(app: &BrowserApp) -> Rows {
+    let languages = reading(app, |g, i, _| npc::languages(g, i)).unwrap_or_default();
+    languages
+        .into_iter()
+        // The columns of notes for the translators.
+        .filter(|c| c != "SS" && c != "LL")
+        .map(|code| (code, String::new()))
+        .collect()
+}
+
 /// One line per language, folded.
-fn languages_ui(ui: &mut egui::Ui, id: &str, rows: &mut Rows) {
+pub(super) fn languages_ui(ui: &mut egui::Ui, id: &str, rows: &mut Rows) {
     egui::CollapsingHeader::new(tr("wizard.character.languages"))
         .id_salt(id)
         .show(ui, |ui| {
@@ -1142,10 +1075,10 @@ impl Task for Character {
             }
             _ => {
                 let nowhere = self.nowhere && self.role == RoleKind::Crew;
-                if !nowhere && self.position.is_none() {
+                if !nowhere && self.place.position.is_none() {
                     return Err(tr("wizard.character.need_place").to_owned());
                 }
-                if !nowhere && self.stream.is_empty() {
+                if !nowhere && self.place.stream.is_empty() {
                     return Err(tr("wizard.character.need_stream").to_owned());
                 }
                 self.spec().validate().map_err(|e| e.to_string())
@@ -1223,6 +1156,11 @@ impl Task for Character {
                 "wizard.character.summary.crew",
                 &[("specialties", &crew.specialties.join(", "))],
             ));
+            let picture = match &crew.portrait {
+                Some(p) => p.image.display().to_string(),
+                None => tr("wizard.character.portrait_base").to_owned(),
+            };
+            out.push(format!("{} {picture}", tr("wizard.character.portrait")));
         }
         match &spec.place {
             Some(p) => {

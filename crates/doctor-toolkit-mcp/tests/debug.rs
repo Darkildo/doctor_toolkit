@@ -49,6 +49,22 @@ fn fixture() -> Fixture {
     }
 }
 
+/// A workspace that edits the pixels of the level's texture; their size.
+fn repaint(f: &Fixture) -> u64 {
+    let game = GameInstance::open(&f.game).unwrap();
+    let level = game.find_stream(LEVEL).unwrap();
+    let mut ws = Workspace::create(&f.workspace, &game).unwrap();
+    let mut pixels = ws.current_data(&game, level, TEX_DATA).unwrap();
+    for b in &mut pixels {
+        *b ^= 0x55;
+    }
+    let size = pixels.len() as u64;
+    ws.set_resource(&game, level, TEX_DATA, pixels, "Repaint")
+        .unwrap();
+    drop(ws);
+    size
+}
+
 fn configured(f: &Fixture, edits: bool, game: bool) -> Config {
     let mut c = config(&f.game);
     c.workspace = Some(f.workspace.clone());
@@ -81,7 +97,14 @@ async fn the_journal_reports_and_copies_of_the_game_are_read_without_flags() {
     for tool in ["game_log", "crash_reports", "detect_games"] {
         assert!(names.contains(&tool), "{tool}");
     }
-    for tool in ["pause", "resume", "breakpoints", "camera", "push_textures"] {
+    for tool in [
+        "pause",
+        "resume",
+        "breakpoints",
+        "camera",
+        "push_textures",
+        "show_in_game",
+    ] {
         assert!(!names.contains(&tool), "{tool} without --allow-game");
     }
 
@@ -241,18 +264,7 @@ async fn the_game_is_paused_stepped_and_stopped_at_breakpoints() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_free_camera_is_set_and_released_and_textures_are_sent() {
     let f = fixture();
-    // A workspace that edits the pixels of the level's texture.
-    let game = GameInstance::open(&f.game).unwrap();
-    let level = game.find_stream(LEVEL).unwrap();
-    let mut ws = Workspace::create(&f.workspace, &game).unwrap();
-    let mut pixels = ws.current_data(&game, level, TEX_DATA).unwrap();
-    for b in &mut pixels {
-        *b ^= 0x55;
-    }
-    let size = pixels.len() as u64;
-    ws.set_resource(&game, level, TEX_DATA, pixels, "Repaint")
-        .unwrap();
-    drop(ws);
+    let size = repaint(&f);
     let mut c = start(&configured(&f, false, true));
     c.initialize().await;
 
@@ -325,6 +337,29 @@ async fn the_free_camera_is_set_and_released_and_textures_are_sent() {
         .call("push_textures", json!({ "name": "0x12345678" }))
         .await;
     assert!(error && error_text.contains("no texture"), "{error_text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn changes_are_shown_in_the_running_game() {
+    let f = fixture();
+    repaint(&f);
+    let mut c = start(&configured(&f, true, true));
+    c.initialize().await;
+    // Nothing of the level is loaded yet.
+    let r = c.json("show_in_game", json!({})).await;
+    assert_eq!(r["in_game"], 0, "{r}");
+    assert_eq!(r["changes"][0]["why"], "not_loaded", "{r}");
+    assert!(text(&r["changes"][0]["reason"]).contains("not loaded"));
+    {
+        let mut w = f.fake.world.lock().unwrap();
+        w.streams.push("gf2\\level.str".into());
+        w.textures.push((TEXTURE_HASH, 8));
+    }
+    let r = c.json("show_in_game", json!({})).await;
+    assert_eq!(r["in_game"], 1, "{r}");
+    assert_eq!(r["changes"][0]["state"], "shown", "{r}");
+    assert_eq!(r["changes"][0]["how"], "in_place", "{r}");
+    assert_eq!(f.fake.world.lock().unwrap().loaded.shown.len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

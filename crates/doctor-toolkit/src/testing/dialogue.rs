@@ -21,6 +21,10 @@ pub const TEXT_RU: &str = "gf2/text/ru00";
 pub const NPC_VOICE: u32 = 0x7100_0001;
 /// The character (`CommonNPC`), object 0 of the last SimGroup of [`GLOBALS`].
 pub const CHARACTER: Guid = Guid(*b"\x01\x02\x03\x04\x05\x06\x07\x08NPC10000");
+/// The second character of [`write_shared_dialogue`]: his name for the
+/// designers and his chatter set, which has no line yet.
+pub const RECRUIT: &str = "Recruit_Rico";
+pub const RECRUIT_VOICE: u32 = 0x7100_0002;
 /// The event both chatter sets have a line for.
 pub const EVENT: &str = "F2F_HELLO";
 /// The strings of the two options.
@@ -117,6 +121,16 @@ pub fn sample_dialogue() -> Dialogue {
 /// Adds [`DIALOGUE`] and what it uses to the game of [`write_game`]. The
 /// globals and the string tables are written anew.
 pub fn write_dialogues(root: &Path) -> Result<()> {
+    write_with(root, false)
+}
+
+/// [`write_dialogues`] with a second character ([`RECRUIT`]) who has the same
+/// dialogue and another voice.
+pub fn write_shared_dialogue(root: &Path) -> Result<()> {
+    write_with(root, true)
+}
+
+fn write_with(root: &Path, shared: bool) -> Result<()> {
     let write = |rel: &str, data: Vec<u8>| -> Result<()> {
         let path = root.join(format!("{rel}.str"));
         if let Some(dir) = path.parent() {
@@ -206,33 +220,47 @@ pub fn write_dialogues(root: &Path) -> Result<()> {
     let layout = schema
         .layout(class)
         .ok_or_else(|| Error::InvalidArgument("no layout of CommonNPC".into()))?;
-    let npc = group.push_object(class, CHARACTER, layout)?;
-    group.set_class_attr(
-        npc,
-        string_id("NPC"),
-        5,
-        Some(Value::String(DIALOGUE.replace('/', "\\"))),
-    )?;
-    let mut voice_id = [0u8; 16];
-    for word in voice_id.chunks_mut(4) {
-        word.copy_from_slice(&NPC_VOICE.to_le_bytes());
+    let mut add = |guid: Guid, voice: u32, name: Option<&str>| -> Result<()> {
+        let npc = group.push_object(class, guid, layout)?;
+        let mut set = |class: &str, attr: u16, value: Value| {
+            group.set_class_attr(npc, string_id(class), attr, Some(value))
+        };
+        if let Some(name) = name {
+            // Of his looks first, as the game writes them, then his own.
+            set("NPC", 0, Value::String("recruit_looks".into()))?;
+            set("NPC", 2, Value::String(name.into()))?;
+        }
+        set("NPC", 5, Value::String(DIALOGUE.replace('/', "\\")))?;
+        let mut voice_id = [0u8; 16];
+        for word in voice_id.chunks_mut(4) {
+            word.copy_from_slice(&voice.to_le_bytes());
+        }
+        set("ChatterComponent", 1, Value::Guid(Guid(voice_id)))?;
+        Ok(())
+    };
+    add(CHARACTER, NPC_VOICE, None)?;
+    if shared {
+        add(
+            Guid(*b"\x11\x12\x13\x14\x15\x16\x17\x18NPC10000"),
+            RECRUIT_VOICE,
+            Some(RECRUIT),
+        )?;
     }
-    group.set_class_attr(
-        npc,
-        string_id("ChatterComponent"),
-        1,
-        Some(Value::Guid(Guid(voice_id))),
-    )?;
-    write(
-        GLOBALS,
-        stream(&[
-            (b"chv", crate::dialogue::PLAYER_VOICE, voice(0x0900_0001)?),
-            (b"chv", NPC_VOICE, voice(0x0900_0002)?),
-            (b"smb", 0x51, bank.to_bytes()?),
-            (b"get", 0x52, events.to_bytes()?),
-            (b"simgroup", 0, group.encode()),
-        ])?,
-    )?;
+    let silent = ChatterSet {
+        version: 3,
+        events: Vec::new(),
+    };
+    let mut globals: Vec<(&[u8], u32, Vec<u8>)> = vec![
+        (b"chv", crate::dialogue::PLAYER_VOICE, voice(0x0900_0001)?),
+        (b"chv", NPC_VOICE, voice(0x0900_0002)?),
+        (b"smb", 0x51, bank.to_bytes()?),
+        (b"get", 0x52, events.to_bytes()?),
+        (b"simgroup", 0, group.encode()),
+    ];
+    if shared {
+        globals.insert(2, (b"chv", RECRUIT_VOICE, silent.to_bytes()?));
+    }
+    write(GLOBALS, stream(&globals)?)?;
     write(
         DIALOGUE,
         stream(&[

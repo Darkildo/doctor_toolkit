@@ -4,9 +4,9 @@ status: partial
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 30, 45, 83, 75]
-sources: ["docs/formats/dialogues.md §1–§6, §8", "docs/formats/mission-logic.md §5.2", "docs/formats/audio.md §4, §9, §15", "docs/analysis/game-bench.md §20.2", "docs/analysis/game-bench.md §34", "docs/analysis/queens.md §4", "docs/analysis/handing-out.md §7", "docs/analysis/game-bench.md §39"]
+sources: ["docs/formats/dialogues.md §1–§6, §8", "docs/formats/mission-logic.md §5.2", "docs/formats/audio.md §4, §9, §15", "docs/analysis/game-bench.md §20.2", "docs/analysis/game-bench.md §34", "docs/analysis/queens.md §4", "docs/analysis/handing-out.md §7", "docs/analysis/game-bench.md §39", "docs/analysis/game-bench.md §86"]
 tags: [dialogues, f2f, speech, dlg, chv, subtitles]
-updated: 2026-11-16
+updated: 2026-12-25
 ---
 # Диалоги F2F и речь
 
@@ -29,9 +29,10 @@ updated: 2026-11-16
 - Выход 3 `ChangeNPCSettings` — конец разговора лицом к лицу с этим NPC (`…_f2f_success`, `…_dialog_done`).
 - Проверено в игре: диалог с Майклом на террасе идёт с субтитрами, правка субтитра `subtitle … --set en=…` видна.
 - Выбор как меню (этап 75): «переменные» — номера запросов к игре; запись `0x23`, `0x27`, `0x24` заставляет собеседника послать сообщения атрибутов 3, 4, 5 его `ChangeNPCSettings` — три исхода разговора для логики уровня. Новый диалог — свой поток с деревом (`dialogue-import --raw`); перед выбором дерево пишет `0x49` и `0x30`. На стенде меню из четырёх своих подписей показано (вариант 0 слева, 1 справа, 2 снизу, 4 сверху) — пример `examples/trader`, [опыт](../experiments/trader-handing-out.md).
+- Диалог часто общий: его говорят персонажи с разными голосами. Новую реплику тулкит пишет в набор каждого — одна запись на всех или своя у каждого (`dialogue --voices`, `dialogue-edit`: `recordings`, `record`); проверка называет голоса без записи.
 - Новый диалог, узлы, варианты и условия делает тулкит: `dialogue-new`, `dialogue-edit`, редактор и инструменты MCP `dialogue_*`; `dialogue-check` ищет тупики, недостижимые узлы, пустые строки и реплики без звука, `dialogue-run` проигрывает разговор без игры.
 - Проверено в игре: новый диалог, сделанный тулкитом с нуля, запускается; добавленный вариант виден и ведёт в свою реплику; новая реплика узла звучит и даёт субтитр; [вариант выбирают](../questions/f2f-choice-input-on-bench.md) стрелки и цифровая клавиатура (`docs/analysis/game-bench.md` §74).
-- Сообщение результата (`0x23`, `0x27`, `0x24`) собеседник шлёт после конца разговора, а не в миг записи. Вариант, который возвращается к тому же выбору без реплики, на экране не виден.
+- Сообщение результата (`0x23`, `0x27`, `0x24`) собеседник шлёт после конца разговора, а не в миг записи. Вариант, который возвращается к тому же выбору без реплики, на экране не виден. Поэтому покупка — это результат, реплика и конец: одна за разговор.
 
 ## Что неизвестно
 

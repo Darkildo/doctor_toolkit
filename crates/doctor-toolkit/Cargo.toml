@@ -25,6 +25,10 @@ jpeg-decoder = { version = "0.3", default-features = false }
 # Pictures of modern tools: WebP, and BC7 blocks of DDS files.
 image-webp = "0.2"
 bcdec_rs = "0.2"
+# Sound files: FLAC (Apache-2.0), Ogg Vorbis and MP3 (MIT or Apache-2.0).
+claxon = "0.4"
+lewton = "0.10"
+nanomp3 = { version = "0.2", default-features = false, features = ["std", "layer12"] }
 flate2 = "1"
 lz4_flex = { version = "0.14", default-features = false, features = ["std", "safe-encode", "safe-decode", "checked-decode"] }
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }

@@ -16,6 +16,7 @@ use crate::{Error, Result};
 
 use super::cache::{self, BuildCache};
 use super::paths::{self, Changes};
+use super::removed::{RemovalStatus, put_removals};
 use super::{
     Additions, Entry, EntryState, EntryStatus, Folder, Kind, NewStreamSource, Project,
     SimGroupPatch, cook, create, document, guid, manifest, manifest_path, plain,
@@ -40,6 +41,9 @@ pub struct PullReport {
     /// Entries removed with their files: the workspace no longer adds the
     /// resource.
     pub removed: Vec<String>,
+    /// Resources of the game whose removal the manifests say now, or no
+    /// longer say: the workspace removed them or has them again.
+    pub removals: Vec<RemovalStatus>,
     /// Entries left alone because their files were changed too, with what
     /// to do.
     pub conflicts: Vec<String>,
@@ -59,6 +63,8 @@ pub struct SourcesReport {
     /// Entries and folders of streams removed: the workspace no longer adds
     /// the resource or creates the stream.
     pub removed: Vec<String>,
+    /// As [`PullReport::removals`].
+    pub removals: Vec<RemovalStatus>,
     /// Streams the workspace creates whose description was written.
     pub streams: Vec<String>,
     pub files: usize,
@@ -83,6 +89,8 @@ struct Prepared {
     pulled: Vec<Pulled>,
     /// Entries to remove: folder, id, files from the root.
     removed: Vec<(usize, String, Vec<String>)>,
+    /// Removals to write into the manifests, or to take out of them.
+    removals: Vec<RemovalStatus>,
     errors: Vec<String>,
     notes: Vec<String>,
 }
@@ -120,7 +128,18 @@ impl Project {
         options: &PullOptions,
     ) -> Result<Vec<String>> {
         let report = self.pull_entries(game, ws, options, true)?;
-        Ok(report.pulled.into_iter().chain(report.removed).collect())
+        let mut manifests: Vec<String> = report
+            .removals
+            .iter()
+            .map(RemovalStatus::manifest)
+            .collect();
+        manifests.dedup();
+        Ok(report
+            .pulled
+            .into_iter()
+            .chain(report.removed)
+            .chain(manifests)
+            .collect())
     }
 
     /// [`Self::pull`] with options: the entries that cannot be written are
@@ -145,14 +164,16 @@ impl Project {
         let status = self.status_with(ws, &mut cache)?;
         let mut report = PullReport::default();
         let mut wanted = Vec::new();
-        for entry in status.entries {
-            let named = options.only.is_empty()
+        let named = |id: &str| {
+            options.only.is_empty()
                 || options
                     .only
                     .iter()
-                    .any(|o| entry.id.starts_with(o.trim_end_matches('/')));
+                    .any(|o| id.starts_with(o.trim_end_matches('/')))
+        };
+        for entry in status.entries {
             match entry.state {
-                _ if !named => {}
+                _ if !named(&entry.id) => {}
                 EntryState::OutOfSync => wanted.push(entry),
                 EntryState::Conflict if options.take_workspace => wanted.push(entry),
                 EntryState::Conflict => report.conflicts.push(format!(
@@ -170,7 +191,9 @@ impl Project {
                 _ => {}
             }
         }
-        let prepared = self.prepare_pull(game, ws, &wanted, None);
+        let mut prepared = self.prepare_pull(game, ws, &wanted, None);
+        prepared.removals = self.removals_to_pull(ws, &cache, named);
+        report.removals = prepared.removals.clone();
         report.errors = prepared.errors.clone();
         report.notes = prepared.notes.clone();
         if strict && !(report.errors.is_empty() && report.conflicts.is_empty()) {
@@ -200,12 +223,16 @@ impl Project {
         mut assets: Option<&mut (dyn AssetSource + '_)>,
     ) -> Prepared {
         let mut all = Prepared::default();
+        let gone = self.gone(ws);
         for status in wanted {
             let (folder, index) = self
                 .locate_entry(&status.id)
                 .expect("the status lists entries of the project");
             let dir = &self.folders[folder].dir;
-            let entry = &self.folders[folder].manifest.resources[index];
+            let whole = &self.folders[folder].manifest.resources[index];
+            let entry = &whole
+                .without(&gone)
+                .expect("an entry without resources is not out of sync");
             // What the project adds and the workspace no longer has.
             if entry.is_added() && entry.keys.iter().all(|k| ws.change(k).is_none()) {
                 let files: Vec<String> = entry.files.iter().map(|f| format!("{dir}/{f}")).collect();
@@ -226,7 +253,7 @@ impl Project {
                         folder,
                         entry: index,
                         id: format!("{dir}/{}", fresh.files[0]),
-                        fresh,
+                        fresh: fresh.with_all_of(whole),
                         built,
                     });
                 }
@@ -359,9 +386,10 @@ impl Project {
             mut changes,
             pulled,
             removed,
+            removals,
             ..
         } = prepared;
-        if pulled.is_empty() && removed.is_empty() {
+        if pulled.is_empty() && removed.is_empty() && removals.is_empty() {
             cache.write(&self.root)?;
             return Ok(Default::default());
         }
@@ -379,8 +407,14 @@ impl Project {
                 .retain(|e| format!("{dir}/{}", e.files[0]) != *id);
             touched.insert(*folder);
         }
-        for folder in touched {
-            let Folder { dir, manifest } = &folders[folder];
+        // By name: a folder made for a removal moves the others.
+        let mut touched: BTreeSet<String> = touched
+            .into_iter()
+            .map(|at: usize| folders[at].dir.clone())
+            .collect();
+        touched.extend(put_removals(&mut folders, &removals, cache));
+        for folder in folders.iter().filter(|f| touched.contains(&f.dir)) {
+            let Folder { dir, manifest } = folder;
             changes.write(manifest_path(dir), manifest.to_text()?.into_bytes());
         }
         changes.commit(&self.root)?;
@@ -449,34 +483,18 @@ impl Project {
                 ));
             }
         }
-        let mut wanted: Vec<EntryStatus> = status
+        let wanted: Vec<EntryStatus> = status
             .entries
             .into_iter()
             .filter(|e| e.state == EntryState::OutOfSync)
             .collect();
-        // Of a removed resource the workspace has no data: the file keeps
-        // what its author wrote.
-        wanted.retain(|entry| {
-            let removed = self.locate_entry(&entry.id).and_then(|(folder, index)| {
-                let keys = &self.folders[folder].manifest.resources[index].keys;
-                keys.iter()
-                    .find(|k| ws.change(k).is_some_and(|c| c.removed))
-            });
-            if let Some(key) = removed {
-                report.notes.push(format!(
-                    "{}: {key} is removed in the workspace; the file is left as it is",
-                    entry.id
-                ));
-            }
-            removed.is_none()
-        });
         let maps = index
             .filter(|_| wanted.iter().any(|e| e.kind == Kind::Model))
             .map(AssetMaps::new);
         let mut assets = index
             .zip(maps.as_ref())
             .map(|(index, maps)| IndexAssets::new(game, index, maps));
-        let prepared = self.prepare_pull(
+        let mut prepared = self.prepare_pull(
             game,
             ws,
             &wanted,
@@ -484,6 +502,8 @@ impl Project {
                 .as_mut()
                 .map(|a| a as &mut dyn crate::export::gltf::AssetSource),
         );
+        prepared.removals = self.removals_to_pull(ws, &cache, |_| true);
+        report.removals = prepared.removals.clone();
         report.notes.extend(prepared.errors.iter().cloned());
         report.notes.extend(prepared.notes.iter().cloned());
         (report.pulled, report.removed) = self.commit_pull(ws, &mut cache, prepared)?;
@@ -500,12 +520,8 @@ impl Project {
                 additions.resources.push(change.key.clone());
                 continue;
             }
+            // Said by the manifest of its stream.
             if change.removed {
-                report.notes.push(format!(
-                    "{} is removed: the workspace keeps that, the sources of the project do not \
-                     say it, so a project made from the sources alone has the resource again",
-                    change.key
-                ));
                 continue;
             }
             let place = game.find_stream(&change.key.stream).and_then(|s| {
