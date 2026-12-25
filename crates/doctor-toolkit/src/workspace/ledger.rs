@@ -150,7 +150,10 @@ impl WriterId {
             WriterKind::Workspace if self.dir == Path::new(super::DEFAULT_DIR) => {
                 "the editor's workspace".to_owned()
             }
-            WriterKind::Workspace => format!("the workspace in {}", self.dir.display()),
+            WriterKind::Workspace => format!(
+                "the workspace in {}",
+                crate::project::paths::plain_path(self.dir.clone()).display()
+            ),
         }
     }
 }
