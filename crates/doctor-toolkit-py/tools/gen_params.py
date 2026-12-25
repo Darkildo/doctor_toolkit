@@ -263,10 +263,14 @@ def generate(schemas):
 
 def native():
     """The compiled module by itself: the package imports what is written here."""
-    folder = PACKAGE / "doctor_toolkit"
-    files = [p for p in folder.glob("_native*") if p.suffix in (".so", ".pyd")]
+    folders = [PACKAGE / "doctor_toolkit"]
+    # An installed wheel: only looked up, not imported.
+    installed = importlib.util.find_spec("doctor_toolkit")
+    if installed is not None:
+        folders += [Path(p) for p in installed.submodule_search_locations or ()]
+    files = [p for f in folders for p in f.glob("_native*") if p.suffix in (".so", ".pyd")]
     if not files:
-        raise SystemExit(f"no built module in {folder}: run maturin develop first")
+        raise SystemExit(f"no built module in {folders[0]}: run maturin develop first")
     spec = importlib.util.spec_from_file_location("_native", files[0])
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
