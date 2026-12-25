@@ -32,6 +32,11 @@ pub const FORMAT_ADDED: u32 = 2;
 /// it refuses this format instead.
 pub const FORMAT_REMOVED: u32 = 3;
 
+/// `format` of a manifest with documents of materials, collision, effects or
+/// cover ([`crate::resource::doc`]). A program older than 1.7 knows no such
+/// document; it refuses this format instead of failing at each file.
+pub const FORMAT_DOCUMENTS: u32 = 4;
+
 /// Manifest file of a stream folder.
 pub const STREAM_MANIFEST: &str = "stream.toml";
 /// Manifest file of the shared folder.
@@ -51,7 +56,8 @@ pub enum Kind {
     /// it was when the project was made, then the patch of `patches/` (SimGroup).
     Logic,
     /// A whole document as JSON: dialogue (`dlg`), speech events (`chv`),
-    /// cut-scene shot (`trinity_seq_master`), navigation graph (`graph`).
+    /// cut-scene shot (`trinity_seq_master`), navigation graph (`graph`), and
+    /// the types of [`crate::resource::doc`] (`material`, ...).
     Document,
     /// A Lua script as source; compiled for the game.
     Script,
@@ -270,8 +276,10 @@ pub struct Entry {
     /// ([`super::cache::digest`]); empty in an entry written by hand.
     #[serde(default)]
     pub exported: String,
-    /// SHA-256 of the resource data the files are applied to (strings and
-    /// logic; the compiled script of an added `lua`), kept in `.doctor/base/`.
+    /// SHA-256 of the resource data the files are applied to (strings,
+    /// logic and documents that do not say everything themselves,
+    /// [`crate::resource::doc::needs_base`]; the compiled script of an added
+    /// `lua`), kept in `.doctor/base/`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
     /// SHA-256 of the data of each key when the files were written, for a
@@ -372,8 +380,13 @@ impl SourceManifest {
     /// The format a manifest with these contents is written in: the lowest
     /// that holds them, so that a project without added resources stays
     /// readable by the programs that read it before.
-    fn format_needed(&self) -> u32 {
-        if !self.removed.is_empty() {
+    pub(super) fn format_needed(&self) -> u32 {
+        let is_new_document = |e: &Entry| {
+            e.kind == Kind::Document && crate::resource::doc::is_supported(e.keys[0].type_id)
+        };
+        if self.resources.iter().any(is_new_document) {
+            FORMAT_DOCUMENTS
+        } else if !self.removed.is_empty() {
             FORMAT_REMOVED
         } else if self.new.is_some() || self.resources.iter().any(|e| !e.added.is_empty()) {
             FORMAT_ADDED
@@ -386,9 +399,9 @@ impl SourceManifest {
         let text = std::fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
         let manifest: Self = toml::from_str(&text)
             .map_err(|e| Error::InvalidArgument(format!("{}: {e}", path.display())))?;
-        if manifest.format > FORMAT_REMOVED {
+        if manifest.format > FORMAT_DOCUMENTS {
             return Err(Error::InvalidArgument(format!(
-                "{} has format {}; this tool reads up to {FORMAT_REMOVED}",
+                "{} has format {}; this tool reads up to {FORMAT_DOCUMENTS}",
                 path.display(),
                 manifest.format
             )));

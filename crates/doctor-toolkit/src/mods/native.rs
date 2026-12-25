@@ -688,7 +688,7 @@ pub struct NativeHost {
 
 /// A file of the toolkit: named by the environment variable `env`, next to
 /// the running program, or in the build directory of this repository.
-fn toolkit_file(env: &str, name: &str) -> Option<PathBuf> {
+pub(crate) fn toolkit_file(env: &str, name: &str) -> Option<PathBuf> {
     if let Some(p) = std::env::var_os(env) {
         let p = PathBuf::from(p);
         return p.is_file().then_some(p);

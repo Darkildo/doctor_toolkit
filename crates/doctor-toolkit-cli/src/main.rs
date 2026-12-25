@@ -4,6 +4,7 @@
 mod output;
 
 mod anim_cmd;
+mod balance_cmd;
 mod car_cmd;
 mod class_cmd;
 mod collision_cmd;
@@ -14,15 +15,18 @@ mod cutscene_make_cmd;
 mod dialogue_cmd;
 mod dialogue_edit_cmd;
 mod district_cmd;
+mod document_cmd;
 mod edit_cmd;
 mod graph_cmd;
 mod kb_cmd;
 mod level_cmd;
 mod live_cmd;
 mod live_object_cmd;
+mod live_record_cmd;
 mod live_show_cmd;
 mod live_state_cmd;
 mod logic_cmd;
+mod logic_debug_cmd;
 mod logic_graph_cmd;
 mod logic_run_cmd;
 mod lua_cmd;
@@ -36,6 +40,7 @@ mod nav_cmd;
 mod new_venue_cmd;
 mod npc_cmd;
 mod partsdb_cmd;
+mod people_cmd;
 mod play_cmd;
 mod project_cmd;
 mod reconcile_cmd;
@@ -417,6 +422,13 @@ enum Command {
     /// the parameters are listed as `--set` takes them.
     Material(material_cmd::MaterialArgs),
 
+    /// Show a resource as a document (material), or change it (recorded in the workspace)
+    ///
+    /// The document names what the resource holds and keeps what is not
+    /// understood as it is; the files of a project (`project new`) are the
+    /// same documents. Without `--set`, `--remove` and `--file` it is shown.
+    Document(document_cmd::DocumentArgs),
+
     /// Export game-logic resources (simgroup, metamodel, variabledictionary, partsdb, graph) as JSON
     ///
     /// Files are written to `<output>/<stream path>/<index>_<type>_<id>.json`.
@@ -451,8 +463,9 @@ enum Command {
     /// Only values that differ from the resource are written: SimGroup
     /// attribute values (a removed attribute becomes the default), object
     /// `position` and `model`, metamodel property and condition values,
-    /// variable values. A parts database is rewritten whole from its file
-    /// (new parts, variants, sets). The changes are recorded in the workspace; `--direct`
+    /// variable values; a variable the dictionary does not have is added.
+    /// Objects are not added (`simgroup-add` does that). A parts database is
+    /// rewritten whole from its file (new parts, variants, sets). The changes are recorded in the workspace; `--direct`
     /// also writes them into the game.
     LogicImport {
         game_dir: PathBuf,
@@ -757,6 +770,9 @@ enum Command {
     /// workspace)
     Mix(voice_cmd::MixArgs),
 
+    /// Tables of the balance: weapons, people, families, venues, prices,
+    /// vehicles. Show, change, compare with another mod, export and import CSV
+    Balance(balance_cmd::BalanceArgs),
     /// Game parameters of the curated list (damage, health, prices, ...):
     /// list them with their values, show one, or change it in every object
     /// that has it with `--set ID=VALUE` or `--multiply ID=FACTOR`
@@ -869,6 +885,43 @@ enum Command {
     /// JSON), stops at a time, a step count or breakpoints, and compares with
     /// a journal of the game (`--compare`). See docs/logic-graph.md §9.
     LogicRun(logic_run_cmd::RunArgs),
+
+    /// How much of a mission's logic the run without the game plays, and why not more
+    ///
+    /// For every class: played, partly played or skipped, with the reason;
+    /// the messages only skipped objects send (the chain may stop there);
+    /// without a scope, a line for every mission. See docs/logic-graph.md §9.7.
+    LogicCoverage(logic_debug_cmd::CoverageArgs),
+
+    /// Compare a trace of the running game (`live record`) with the run of the logic
+    ///
+    /// The run is walked along the trace: what the game code, the player and
+    /// objects outside the logic did is given to it, what its own objects send
+    /// is compared. Prints the first difference, the messages and variables
+    /// only one side has, and what was left out. See docs/logic-graph.md §9.8.
+    LogicCompare(logic_debug_cmd::CompareArgs),
+
+    /// Why a mission stands: what every goal waits for, and what holds that back
+    ///
+    /// From the state after some inputs of a run, at the end of a trace of the
+    /// game, or of the running game (`--live`): a message, a condition, a
+    /// variable, a volume nobody entered, a switched-off or used-up object, a
+    /// stream that is not loaded. See docs/logic-graph.md §9.9.
+    LogicWhy(logic_debug_cmd::WhyArgs),
+
+    /// Do the characters get to their places: navigation graphs and collision
+    ///
+    /// Those sent to a post or a scene point no graph leads to, and those put
+    /// into a wall, into the air or under the ground; with `--from` and `--to`,
+    /// whether a way leads from one place to another. See docs/formats/navigation-graph.md §10.
+    People(people_cmd::PeopleArgs),
+
+    /// A spoken line on one scale: the voice, the texts of the languages, the time to answer
+    ///
+    /// For a speech file, a cut-scene, a movie or a whole dialogue. Tells what
+    /// does not fit: texts too fast to be read, texts past the end of the
+    /// sound, recordings longer than those of the game. See docs/formats/dialogues.md.
+    LineTimes(people_cmd::LineTimesArgs),
 
     /// What the schema of SimGroup pins (messages heard and sent, links) covers
     LogicSchema {
@@ -996,6 +1049,7 @@ impl Command {
             Self::Workspace(command) => matches!(command, W::Apply { .. } | W::Revert { .. }),
             Self::Mods(command) => matches!(command, M::Apply { .. } | M::Unapply { .. }),
             Self::Tunables(args) => args.may_write_game(),
+            Self::Balance(args) => args.may_write_game(),
             Self::Project(command) => command.may_write_game(),
             Self::Mcp(args) => args.allow_game,
             _ => direct,
@@ -1170,6 +1224,7 @@ fn run(command: Command) -> Result<()> {
         Command::TextAdd(args) => text_cmd::text_add(args),
         Command::ApxTextRefs(args) => text_cmd::apx_text_refs(args),
         Command::Material(args) => material_cmd::material(args),
+        Command::Document(args) => document_cmd::document(args),
         Command::CollisionExport(args) => collision_cmd::collision_export(args),
         Command::RemoveStream(args) => create_cmd::remove_stream(args),
         Command::WorldGrid(command) => create_cmd::world_grid(command),
@@ -1229,6 +1284,7 @@ fn run(command: Command) -> Result<()> {
         Command::AudioConfig(args) => voice_cmd::config(&args),
         Command::Mix(args) => voice_cmd::mix(&args),
         Command::Tunables(args) => tunables_cmd::run(&args),
+        Command::Balance(args) => balance_cmd::run(&args),
         Command::GraphInfo(args) => graph_cmd::info(&args),
         Command::GraphExport(args) => graph_cmd::export(&args),
         Command::GraphImport(args) => graph_cmd::import(&args),
@@ -1255,6 +1311,11 @@ fn run(command: Command) -> Result<()> {
         Command::Mission(command) => mission_cmd::run(command),
         Command::LogicMissions(args) => logic_graph_cmd::missions(&args),
         Command::LogicRun(args) => logic_run_cmd::run(&args),
+        Command::LogicCoverage(args) => logic_debug_cmd::coverage(&args),
+        Command::LogicCompare(args) => logic_debug_cmd::compare(&args),
+        Command::LogicWhy(args) => logic_debug_cmd::why(&args),
+        Command::People(args) => people_cmd::people(&args),
+        Command::LineTimes(args) => people_cmd::line_times(&args),
         Command::LogicConnect(args) => logic_graph_cmd::connect(&args),
         Command::LogicSchema { json } => logic_graph_cmd::schema(json),
         Command::Mcp(args) => mcp_cmd::run(args),
@@ -2402,6 +2463,33 @@ fn restore(game_dir: &Path, accept_changed: bool, replace_changed: bool) -> Resu
 #[cfg(test)]
 mod tests {
     use super::texture_name_matches;
+
+    /// The folder of the workspace is `--workspace-dir` for every command,
+    /// whatever else it is called there.
+    #[test]
+    fn the_workspace_folder_has_one_name() {
+        fn look(command: &clap::Command, path: &str, seen: &mut usize) {
+            for arg in command.get_arguments() {
+                let help = arg.get_help().map(ToString::to_string).unwrap_or_default();
+                if arg.get_long().is_none() || !help.starts_with("Workspace directory") {
+                    continue;
+                }
+                let names = arg.get_long_and_visible_aliases().unwrap_or_default();
+                assert!(names.contains(&"workspace-dir"), "{path}: {names:?}");
+                *seen += 1;
+            }
+            for sub in command.get_subcommands() {
+                look(sub, &format!("{path} {}", sub.get_name()), seen);
+            }
+        }
+        let mut seen = 0;
+        look(
+            &<super::Cli as clap::CommandFactory>::command(),
+            "doctor-toolkit",
+            &mut seen,
+        );
+        assert!(seen > 20, "{seen}");
+    }
 
     /// Every command path of `command`, depth first: `level`, `level add`.
     /// Returns the paths with whether each is a group (has subcommands).

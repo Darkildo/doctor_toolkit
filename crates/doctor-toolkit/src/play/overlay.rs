@@ -173,10 +173,14 @@ const NOT_MIRRORED: &[&str] = &[
 /// staged copy ([`links_problem`]).
 pub fn availability(root: &Path) -> std::result::Result<(), String> {
     if crate::live::module_binary().is_none() {
-        return Err("the live module is not built (tools/build-live-module.sh)".into());
+        return Err("doctor_live.asi is not next to the program".into());
     }
-    if crate::live::loader::find(root).is_none() {
-        return Err("no ASI loader (dinput8.dll) in the game folder".into());
+    if !crate::live::loader::available(root) {
+        return Err(
+            "no ASI loader: neither dinput8.dll in the game folder nor doctor_loader.dll next to \
+             the program"
+                .into(),
+        );
     }
     let exe = crate::play::find_executable(root)
         .ok_or_else(|| "no godfather2.exe in the game folder".to_owned())?;

@@ -18,8 +18,8 @@ anyhow.workspace = true
 clap.workspace = true
 rayon.workspace = true
 serde_json = { version = "1", features = ["preserve_order"] }
+tempfile = "3"
 toml = "1"
 
 [dev-dependencies]
 doctor-toolkit = { workspace = true, features = ["testing"] }
-tempfile = "3"

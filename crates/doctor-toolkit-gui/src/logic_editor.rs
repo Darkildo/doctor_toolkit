@@ -27,6 +27,7 @@ use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, Pos2, RichText};
 
+mod debug_mode;
 mod run_mode;
 
 use crate::node_graph::{

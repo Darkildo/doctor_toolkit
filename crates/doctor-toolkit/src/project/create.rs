@@ -25,6 +25,7 @@ use crate::navigation::unpack::{AssetMaps, IndexAssets, Selection};
 use crate::resource::anim::{AnimBank, TYPE_BNK};
 use crate::resource::chv::{ChatterSet, TYPE_CHV};
 use crate::resource::dlg::{Dialogue, TYPE_DLG};
+use crate::resource::doc;
 use crate::resource::graph::{Graph, TYPE_GRAPH};
 use crate::resource::lua::{self, Chunk, Comparison, TYPE_LUA};
 use crate::resource::mesh::{Model, TYPE_MESH, TYPE_MESH_VOLATILE, volatile_for};
@@ -1063,9 +1064,7 @@ fn plan_stream(
             },
             TYPE_LH2 => (Kind::Strings, vec![res]),
             t if logic_import::is_supported(t) => (Kind::Logic, vec![res]),
-            TYPE_DLG | TYPE_CHV | TYPE_TRINITY_SEQ_MASTER | TYPE_GRAPH => {
-                (Kind::Document, vec![res])
-            }
+            t if is_plain_document(t) || doc::is_supported(t) => (Kind::Document, vec![res]),
             TYPE_LUA => (Kind::Script, vec![res]),
             TYPE_BNK => (Kind::Animations, vec![res]),
             _ => (Kind::Raw, vec![res]),
@@ -1419,14 +1418,6 @@ impl Writer<'_> {
             Res::Game(r) => Some(r),
             Res::Added(_) => None,
         };
-        let pretty = |value: &Value| -> Result<Vec<u8>> {
-            let text = serde_json::to_string_pretty(value)
-                .map_err(|e| Error::InvalidArgument(e.to_string()))?;
-            Ok((text + "\n").into_bytes())
-        };
-        let value_of = |v: std::result::Result<Value, serde_json::Error>| {
-            v.map_err(|e| Error::InvalidArgument(e.to_string()))
-        };
         let one = |ext: &str, bytes: Vec<u8>| vec![(format!("{stem}.{ext}"), bytes)];
         Ok(match unit.kind {
             Kind::Texture => {
@@ -1475,19 +1466,14 @@ impl Writer<'_> {
                 Converted::new(Kind::Logic, one("json", bytes)).with_base(data[0].clone())
             }
             Kind::Document => {
-                let value = match header.type_id {
-                    TYPE_DLG => value_of(serde_json::to_value(Dialogue::parse(&data[0])?))?,
-                    TYPE_CHV => value_of(serde_json::to_value(ChatterSet::parse(&data[0])?))?,
-                    TYPE_GRAPH => value_of(serde_json::to_value(Graph::parse(&data[0])?))?,
-                    _ => value_of(serde_json::to_value(SeqMaster::parse(&data[0])?))?,
-                };
-                // Only a document that writes back the same bytes is editable.
-                if document_bytes(header.type_id, &value)? != data[0] {
-                    return Err(Error::InvalidArgument(
-                        "the document does not write back byte for byte".into(),
-                    ));
+                let type_id = header.type_id;
+                let text = document_text(type_id, &data[0])?;
+                let converted = Converted::new(Kind::Document, one("json", text));
+                if doc::needs_base(type_id) {
+                    converted.with_base(data[0].clone())
+                } else {
+                    converted
                 }
-                Converted::new(Kind::Document, one("json", pretty(&value)?))
             }
             Kind::Script => {
                 // The author's own text, when the workspace keeps it for
@@ -1622,9 +1608,64 @@ pub(super) fn raw_ext(type_id: u32) -> &'static str {
     }
 }
 
+fn pretty(value: &Value) -> Result<Vec<u8>> {
+    let text =
+        serde_json::to_string_pretty(value).map_err(|e| Error::InvalidArgument(e.to_string()))?;
+    Ok((text + "\n").into_bytes())
+}
+
+fn value_of(v: std::result::Result<Value, serde_json::Error>) -> Result<Value> {
+    v.map_err(|e| Error::InvalidArgument(e.to_string()))
+}
+
+/// The types whose whole resource is a serde document; the others are of
+/// [`crate::resource::doc`].
+pub(super) fn is_plain_document(type_id: u32) -> bool {
+    matches!(
+        type_id,
+        TYPE_DLG | TYPE_CHV | TYPE_TRINITY_SEQ_MASTER | TYPE_GRAPH
+    )
+}
+
+/// The document of a resource. Only one that writes back the same bytes is
+/// editable; of another the reason is told.
+pub(super) fn document_text(type_id: u32, data: &[u8]) -> Result<Vec<u8>> {
+    if doc::is_supported(type_id) {
+        return doc::to_text(type_id, data);
+    }
+    let value = match type_id {
+        TYPE_DLG => value_of(serde_json::to_value(Dialogue::parse(data)?))?,
+        TYPE_CHV => value_of(serde_json::to_value(ChatterSet::parse(data)?))?,
+        TYPE_GRAPH => value_of(serde_json::to_value(Graph::parse(data)?))?,
+        _ => value_of(serde_json::to_value(SeqMaster::parse(data)?))?,
+    };
+    if document_bytes(type_id, &value)? != data {
+        return Err(Error::InvalidArgument(
+            "the document does not write back byte for byte".into(),
+        ));
+    }
+    pretty(&value)
+}
+
+/// The resource data of the document `text`; `base` as in
+/// [`doc::from_text`].
+pub(super) fn document_data(
+    type_id: u32,
+    text: &[u8],
+    base: Option<&[u8]>,
+    files: &dyn doc::Files,
+) -> Result<Vec<u8>> {
+    if doc::is_supported(type_id) {
+        return doc::from_text(type_id, text, base, files);
+    }
+    let value = serde_json::from_slice(text)
+        .map_err(|e| Error::InvalidArgument(format!("not valid JSON: {e}")))?;
+    document_bytes(type_id, &value)
+}
+
 /// The resource data of a document (`dlg`, `chv`, `trinity_seq_master`,
 /// `graph`).
-pub(super) fn document_bytes(type_id: u32, value: &Value) -> Result<Vec<u8>> {
+fn document_bytes(type_id: u32, value: &Value) -> Result<Vec<u8>> {
     let bad = |e: serde_json::Error| Error::InvalidArgument(format!("not a valid document: {e}"));
     match type_id {
         TYPE_DLG => serde_json::from_value::<Dialogue>(value.clone())

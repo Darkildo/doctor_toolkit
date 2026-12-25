@@ -40,6 +40,7 @@
 pub mod base;
 pub mod cache;
 pub mod config;
+pub mod convert;
 pub mod cook;
 pub mod create;
 pub mod document;
@@ -62,6 +63,7 @@ use crate::{Error, Result};
 pub use base::{Base, BaseDifference, BaseMod, Brought, Recorded};
 pub use cache::BuildCache;
 pub use config::{PROJECT_FILE, ProjectConfig};
+pub use convert::{ConvertReport, SourceForm};
 pub use create::{
     Additions, CreateOptions, CreateReport, NewProject, create, create_from, create_with,
     workspace_additions, workspace_selection,
@@ -869,6 +871,7 @@ impl Project {
             &self.root,
             &self.config.project.id,
             self.entries().flat_map(|(_, e, _)| e.keys.iter()),
+            self.picture_files("", Some(game)),
         );
         let owned: BTreeSet<&ResourceKey> = self
             .entries()
@@ -1255,6 +1258,8 @@ fn collect_files(dir: &Path, rel: &str, out: &mut Vec<String>) -> Result<()> {
 
 #[cfg(test)]
 mod added_tests;
+#[cfg(test)]
+mod documents_tests;
 #[cfg(test)]
 mod removed_tests;
 #[cfg(test)]

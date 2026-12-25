@@ -14,14 +14,14 @@
 
 ## Числа
 
-Возможностей в таблице: **182**.
+Возможностей в таблице: **190**.
 
 | Поверхность | Полностью | Частично | Нет | Намеренно нет |
 |---|---|---|---|---|
-| MCP | 160 | 5 | 3 | 14 |
-| Редактор | 171 | 0 | 3 | 8 |
-| CLI | 164 | 5 | 13 | 0 |
-| Python | 109 | 3 | 70 | 0 |
+| MCP | 168 | 5 | 3 | 14 |
+| Редактор | 179 | 0 | 3 | 8 |
+| CLI | 172 | 5 | 13 | 0 |
+| Python | 112 | 3 | 75 | 0 |
 
 - Есть в MCP, нет в редакторе: **0**.
 - Есть в редакторе, нет в MCP: **0**.
@@ -61,6 +61,7 @@
 | Удалить поток, созданный рабочим пространством, со всем добавленным в него | `remove_stream`ᴱ | Tools → New stream… → список новых потоков → Remove; Content Browser → контекстное меню нового потока → Remove the new stream. Без рук: `ZONE=remove-stream:name=` | `remove-stream` | `Workspace.remove_stream` |
 | Переписать поток или ресурс прямо в папке игры, минуя рабочее пространство | **намеренно нет**: запись мимо рабочего пространства: без истории, отмены и diff. Сервер и окно пишут в игру только через apply | **намеренно нет**: то же: окно пишет в игру только через рабочее пространство | `repack`, `rewrite`, `replace` | — |
 | Править ресурс во внешней программе: каждое сохранение импортируется | **намеренно нет**: следить за сохранениями чужой программы агенту незачем: он сам делает export → правка файла → import_file | полоса Open in external editor над просмотрщиком; вкладка Project → Open in external editor. Без рук: `EXTERNAL=<формат>` | `edit` | — |
+| Материал, коллизия, эффект и укрытия как читаемый документ: показать, изменить значения, добавить и убрать части | `resource_document`, `edit_document`ᴱ | раздел «Document» редактора ресурса (вкладка и Details): значения полями, цвета палитрой, «As text» — текстом; части списков копируются и убираются кнопкой «⋮», меш коллизии — из файла модели; Apply — одна операция | `document` | `Workspace.document`, `Workspace.edit_document` |
 
 ### Модели, текстуры, материалы, коллизия
 
@@ -112,6 +113,7 @@
 | Новое заведение по образцу игры: здание с интерьером и людьми, маркер, название на языках, владелец, доход, охрана, кольцо, соседи, хозяин для запугивания и его разговор; проверка | `venue_patterns`, `create_venue`ᴱ, `check_venue` | «New venue». Без рук: `WIZARD=venue,level=,like=,name=,income=,owner=,at=` | `venue patterns`, `venue create`, `venue check` | — |
 | Новый район: земля с коллизией, дороги с машинами, тротуары и сетка для людей, ячейка мировой сетки; проверка | `create_district`ᴱ, `check_district` | «New district». Без рук: `WIZARD=district,level=,id=,land=,road=,walk= \| plan=<файл>` | `district create`, `district check` | — |
 | Новая машина по образцу игры и своей модели: части, колёса, двери, сиденья, коллизия, поток, трафик района и место; проверка | `car_bases`, `create_car`ᴱ, `check_car` | «New car». Без рук: `WIZARD=car,base=,id=,file=,traffic=,at=,stream=` | `car list`, `car create`, `car check` | `Workspace.cars`, `Workspace.create_car`, `Workspace.check_car` |
+| Доходят ли персонажи: графы навигации и коллизия, путь между двумя местами | `check_people` | панель Zones → Navigation graphs → Do people get there?, Way from the object here | `people` | — |
 
 ### Логика
 
@@ -123,6 +125,9 @@
 | Соединить пин отправителя с пином слушателя или разорвать связь | `logic_connect`ᴱ | граф логики: провод перетаскиванием между пинами; узел из образца правой кнопкой, Delete, Ctrl+D — **только мышью** | `logic-connect` | `Workspace.logic_connect`, `Workspace.logic_disconnect` |
 | Схема пинов SimGroup: какие атрибуты — сообщения и ссылки | ресурс doctor-toolkit://schema/logic_schema.toml | пины узлов графа логики и подсказки значений при правке атрибутов | `logic-schema` | `logic_schema` |
 | Прогнать логику миссии без игры: сообщения, переменные, таймеры, Lua | `logic_run`; журнал страницами; прогон повторяем, следующая страница — тот же вызов с offset | вкладка логики → Run mode: шаг, до времени, входы, точки останова, журнал. Без рук: `LOGIC=…;run=<события>;until=<с>` | `logic-run` | `logic_run` |
+| Сколько миссии воспроизводит прогон без игры: по классам и объектам, с причиной | `logic_coverage` | вкладка логики → Run mode → Coverage; значки на графе | `logic-coverage` | — |
+| Записать трассу сообщений игры и сверить с ней прогон логики | `live_record`, `logic_compare` | вкладка логики → Run mode → Against the game: запись, открытие файла, список и значки на графе | `live record`, `logic-compare` | — |
+| Почему миссия стоит: чего ждёт каждая цель (по прогону, трассе или игре) | `logic_why` | вкладка логики → Run mode → Why it stands | `logic-why` | — |
 
 ### Скрипты: Lua и визуальные
 
@@ -156,6 +161,7 @@
 
 | Возможность | MCP | Редактор | CLI | Python |
 |---|---|---|---|---|
+| Время реплики: голос, тексты языков и время на ответ на одной шкале, правка границ | `line_times`, `edit_subtitle`ᴱ | «Times of a line»; Times… в окнах Sounds, Movies и у реплики диалога. Без рук: `LINE_TIMES=speech\|scene\|movie\|dialogue:<имя>` | `line-times`, `cutscene subtitle` | — |
 | Заменить звук банка sbk: часть записи, громкость, петля; WAV, FLAC, Ogg, MP3, AIFF | `import_sound`ᴱ | вкладка банка sbk → Samples → Import… у строки | `sound-import`, `sound-encode` | `Workspace.import_sound`, `Sound.to_snu`, `sound_from_snu` |
 | Заменить потоковый звук или речь архива .viv: часть, громкость, петля со вступлением, пары каналов | `import_sound`ᴱ | «Sound: archives, speech, mixer»; окно Sound → Archives → звук → Replace…; вкладка диалога → Replace audio… у реплики. Без рук: `SOUND=select=<файл>,replace=<звуковой файл>` | `sound-import` | `Workspace.import_sound`, `Workspace.set_file` |
 | Потоковые звуки и речь архивов .viv: список, сведения, экспорт в WAV | `media` | «Sound: archives, speech, mixer»; окно Sound → Archives: список с фильтром, сведения, Play, Export WAV…; Export WAV у реплики во вкладке диалога. Без рук: `SOUND=filter=<текст>,select=<файл>,export=<file.wav>` | `viv-list`, `audio` | `Game.archive_entries`, `Game.archive_sound` |
@@ -192,6 +198,7 @@
 | Банки анимаций: клипы, события, граф узлов; экспорт клипов | `resource_json`, `export` | вкладка банка bnk: клипы, Graph, Export. Без рук: `ANIM=clip,frame,graph,node` | `anim list`, `anim export`, `anim node-types` | `animation_bank`, `animation_graph`, `animation_glb` |
 | Импортировать клип анимации (заменить или добавить), изменить события клипа и граф узлов | `import_animation`ᴱ, `clip_events`ᴱ, `animation_graph`, `set_animation_graph`ᴱ | вкладка банка bnk: Import clip…, Replace clip, Add clip, петля; Graph: узлы, параметры, Apply. Без рук: `ANIM=import=<файл>,add=<имя>` | `anim import`, `anim events`, `anim graph` | `Workspace.import_animation`, `Workspace.set_clip_events`, `Workspace.set_animation_graph` |
 | Изменить параметры игры из курируемого списка во всех копиях атрибута | `tunables`, `set_tunables`ᴱ | «Change game parameters». Без рук: `WIZARD=params,add=,category=,value=,factor=,find=` | `tunables` | `Workspace.game_params`, `Workspace.set_game_params` |
+| Таблицы баланса: оружие, предметы, лицензии, навыки, люди, команда, семьи, заведения, цены, машины; правка ячейки, столбца и выделения, возврат, CSV, сравнение с другим модом | `balance`, `set_balance`ᴱ | «Balance tables»; вкладка «Таблицы баланса». Без рук: `SHELL=balance=TABLE:FILTER` | `balance list`, `balance show`, `balance set`, `balance revert`, `balance export`, `balance import` | `Workspace.balance`, `Workspace.set_balance`, `Workspace.balance_csv`, `Workspace.import_balance` |
 | Доход, охрана и криминальное кольцо заведения; новое заведение в стратегической игре (таблица trb) | `venue_economy`, `set_venue_economy`ᴱ | мастер «Изменить параметры игры» → «Экономика» → «Заведения стратегической игры». Без рук: `WIZARD=params,category=economy,venue=` | `venue economy` | `Workspace.venue_economy`, `Workspace.set_venue_economy`, `Workspace.remove_venue_economy` |
 
 ### Рабочее пространство и проект
@@ -210,6 +217,7 @@
 | Вернуть игру к оригиналу: всё, что записал тулкит, с перечнем невозвращённого; принять сменившиеся оригиналы | `restore_originals`ᴳ; под --allow-game; отказ при запущенной игре; сменившиеся оригиналы — параметр changed | «Restore originals»; то же — Restore originals в окне Mods и в менеджере модов | `restore`; --accept-changed, --replace-changed — файлы, изменённые другой программой | — |
 | Проект мода: состояние исходных файлов и сборка изменённых в рабочее пространство | `project_status`, `project_build`ᴱ | «Project browser»; вкладка Project → Build, Refresh. Без рук: `PROJECT=<папка>` | `project status`, `project build` | `Project.status`, `Project.build`, `Project.entries` |
 | Создать проект из потоков игры или изменений (с добавленными ресурсами и новыми потоками); записать версию рабочего пространства в файлы проекта; записать исходники всего, что держит рабочее пространство проекта | `project_new`, `project_pull`ᴱ; project_new пишет в папку вывода сервера (--output-dir); project_pull — в проект сервера (--project), с параметром sources — исходники всего рабочего пространства проекта | «Project browser»; вкладка Project → Create, Open, Pull (версия рабочего пространства — в файлы проекта), Write sources (исходники всего рабочего пространства проекта). Без рук: `PROJECT=<папка> и SHELL=pull, SHELL=sources` | `project new`, `project pull`, `project sources` | `Project.create`, `Project.pull`, `Project.sources` |
+| Записи проекта, хранимые сырыми данными, сделать документами и обратно; собираемое не меняется | `project_convert`ᴱ | вкладка Project: кнопка «Raw data to documents» и кнопка «Make a document» («Keep as raw data») у записи | `project convert` | `Project.convert` |
 | Проект как документ: папка со своим рабочим пространством — создать пустой, открыть, закрыть | `project_new`, `project_status`; project_new без streams и from_workspace — пустой проект со своим рабочим пространством; сервер с --project работает с рабочим пространством проекта | «New project», «Open project», «Close project»; меню File: New project…, Open project…, Recent projects, Close project; недавние проекты на Welcome; имя проекта в заголовке окна и строке состояния. Без рук: `OPEN_PROJECT=<папка>` | `project new`, `project status`, `project build`; project new GAME DIR без --stream и --from-workspace — пустой проект; команды project … и ключ --workspace-dir <проект>/workspace работают с его рабочим пространством | `Project.create`, `Project.status`, `Project.build`; Project.create(game, path, empty=True); Project(path) работает с рабочим пространством проекта |
 | Сделать проектом рабочее пространство игры: правки и история переезжают в собственное рабочее пространство нового проекта | **намеренно нет**: сервер работает с рабочим пространством, с которым запущен: перенос из-под работающего сервера оставил бы его без правок. Перенос — командой project new --move-workspace или в редакторе, после чего сервер запускают с --project | «Make a project of the workspace»; меню File: Make a project of the workspace… | `project new`; project new GAME DIR --move-workspace [--no-sources]: перенос и исходники перенесённого | — |
 | База проекта — моды, на которых он сделан: записать из игры, сверить с игрой, привести моды к базе | `project_status`; расхождения базы с модами игры — в warnings — **частично**: записать базу и привести к ней моды инструментом нельзя | «Take the base from the mods in the game», «Bring the mods to the project's base»; меню File: Take the base from the mods in the game, Bring the mods to the project's base; полоса вверху окна — расхождения с кнопками и предложение записать базу; сверка при открытии проекта, Play и Install project into Mods | `project base`; без ключей — база и расхождения; --record, --check (ошибка при расхождении), --apply | `Project.base`, `Project.record_base`, `Project.check_base`, `Project.bring_base` |
@@ -273,7 +281,7 @@
 
 | Возможность | MCP | Редактор | CLI | Python |
 |---|---|---|---|---|
-| Проверить правки перед записью в игру: ресурсы читаются, модели подходят классам, ссылки сходятся, сообщения, конфликты | `validate`ᴱ | «Check edits»; панель Findings; та же проверка перед Apply to game (ошибки держат запись до «Apply anyway») и на шаге Check мастера Package a mod. Без рук: `SHELL=check (ошибки в правках — ненулевой код выхода)` | `check-edits`, `logic-check` | `Workspace.validate`, `logic_check` |
+| Проверить правки перед записью в игру: ресурсы читаются, модели подходят классам, ссылки сходятся, сообщения, конфликты | `validate`ᴱ | «Check edits»; панель Findings; та же проверка перед Apply to game (ошибки держат запись до «Apply anyway») и на шаге Check мастера Package a mod; кнопка «Add what is missing» копирует недостающие ресурсы (в CLI — `check-edits --bring-missing`). Без рук: `SHELL=check (ошибки в правках — ненулевой код выхода)` | `check-edits`, `logic-check` | `Workspace.validate`, `logic_check` |
 | Проверить, можно ли выпускать мод: проект, рабочее пространство или готовый файл; пробная установка на временной копии игры | `release_check` | «Release check»; панель Findings: ошибки, предупреждения, советы — чем грозит и что сделать; кнопка на шаге Check мастера Package a mod; Check a mod file… — готовый ZIP. Без рук: `SHELL=release` | `release-check` | `release_check`, `Workspace.release_check`, `Project.release_check` |
 | Проверить ссылки потоков игры: всё названное лежит в потоке или в загруженном раньше | `check_refs` | Content Browser → меню потока или папки → Check references; находки — в панели Findings. Без рук: `SHELL=refs=<поток или папка>` | `check-refs` | `Workspace.check_refs` |
 | Сверить файлы игры с оригиналами: кто что менял | `integrity` | «Check game files»; окно Mods → More → Check integrity | `integrity` | `Game.integrity` |
@@ -362,7 +370,7 @@
 
 ## Что редактор делает без рук
 
-Предустановки `DOCTOR_TOOLKIT_GUI_…` ([оболочка](shell.md)) есть у 93 возможностей редактора из 171; остальным нужен человек. Правки записывают только `LEVEL …;act=` и `WIZARD=…,step=N`, прочие открывают и показывают.
+Предустановки `DOCTOR_TOOLKIT_GUI_…` ([оболочка](shell.md)) есть у 95 возможностей редактора из 179; остальным нужен человек. Правки записывают только `LEVEL …;act=` и `WIZARD=…,step=N`, прочие открывают и показывают.
 
 - **Список ресурсов потока** (`game.stream-resources`): `SELECT=N выбирает ресурс по номеру (по id или имени — нет)`.
 - **Поиск по всей игре: имя, шаблон, хеш, ключ, тип, поток, текст строк** (`game.search`): `SEARCH=<запрос>; SHELL=palette=<текст>; CONTENT=<место>`.
@@ -405,6 +413,7 @@
 - **Граф логики: объекты, пины, сообщения, кто шлёт и кто слышит; миссии** (`logic.graph`): `LOGIC=<область>;find;show`.
 - **Сделать миссию по описанию: цели, тексты на языках игры, начало, награда, провал, повтор** (`logic.mission-new`): `WIZARD=mission,file=<описание.json>|example[=full][,id=][,name=][,stream=][,zones=],step=5`.
 - **Прогнать логику миссии без игры: сообщения, переменные, таймеры, Lua** (`logic.run`): `LOGIC=…;run=<события>;until=<с>`.
+- **Время реплики: голос, тексты языков и время на ответ на одной шкале, правка границ** (`sound.line_times`): `LINE_TIMES=speech|scene|movie|dialogue:<имя>`.
 - **Прочитать скрипт Lua игры: декомпиляция, листинг байткода** (`lua.read`): `LUA=…`.
 - **Скрипт Lua текстом: новый вместе с объектом, который его запускает, или текст имеющегося; текст хранится с комментариями** (`lua.new`): `WIZARD=script,stream=,name=,message=,stop=,steps=`.
 - **Визуальный скрипт: создать, изменить, поставить в уровень, убрать** (`script.deploy`): `SCRIPT=<graph.json> открывает граф, но не ставит`.
@@ -433,6 +442,7 @@
 - **Банки анимаций: клипы, события, граф узлов; экспорт клипов** (`anim.read`): `ANIM=clip,frame,graph,node`.
 - **Импортировать клип анимации (заменить или добавить), изменить события клипа и граф узлов** (`anim.edit`): `ANIM=import=<файл>,add=<имя>`.
 - **Изменить параметры игры из курируемого списка во всех копиях атрибута** (`params.tunables`): `WIZARD=params,add=,category=,value=,factor=,find=`.
+- **Таблицы баланса: оружие, предметы, лицензии, навыки, люди, команда, семьи, заведения, цены, машины; правка ячейки, столбца и выделения, возврат, CSV, сравнение с другим модом** (`params.balance`): `SHELL=balance=TABLE:FILTER`.
 - **Доход, охрана и криминальное кольцо заведения; новое заведение в стратегической игре (таблица trb)** (`params.venue-economy`): `WIZARD=params,category=economy,venue=`.
 - **Состояние рабочего пространства: изменения, новые потоки, история операций** (`ws.status`): `CHANGES=1; SHELL=drawer=history`.
 - **Проект мода: состояние исходных файлов и сборка изменённых в рабочее пространство** (`project.build`): `PROJECT=<папка>`.

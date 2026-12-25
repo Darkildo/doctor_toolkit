@@ -27,6 +27,22 @@ def test_material(town):
         ws.set_material(TEXTURE, {"g_Color": [1, 1, 1, 1]})
 
 
+def test_document(town):
+    game, keys, _ = town
+    ws = game.workspace()
+    doc = ws.document(keys["material"])
+    at = [p["name"] for p in doc["params"]].index("g_Color")
+    done = ws.edit_document(keys["material"], [(f"params/{at}/value", [0, 1, 0, 1])])
+    assert done["changed"] and len(ws.history) == 1
+    assert ws.document(keys["material"])["params"][at]["value"][1] == 1
+    assert '"g_Color"' in ws.document(keys["material"], text=True)
+    for wrong in ([("nothing/x", 1)], ["params/g_Nothing"]):
+        with pytest.raises(dt.InvalidArgumentError):
+            ws.edit_document(keys["material"], wrong)
+    with pytest.raises(dt.InvalidArgumentError):
+        ws.document(TEXTURE)
+
+
 def test_retexture(town):
     game, _, _ = town
     ws = game.workspace()

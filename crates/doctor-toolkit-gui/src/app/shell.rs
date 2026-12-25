@@ -318,6 +318,7 @@ pub fn apply_shell_preset(app: &mut BrowserApp, spec: &str) {
                     app.open_knowledge();
                 }
             }
+            "balance" => app.balance_preset(value),
             "types" => {
                 // `types=<list>`, `types=message:<text>`, `types=class:<name>`.
                 let k = &mut app.knowledge;

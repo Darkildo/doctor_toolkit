@@ -29,10 +29,14 @@ mod cutscene_create;
 mod delta;
 #[path = "corpus/district.rs"]
 mod district;
+#[path = "corpus/documents.rs"]
+mod documents;
 #[path = "corpus/lua_api.rs"]
 mod lua_api;
 #[path = "corpus/material_copies.rs"]
 mod material_copies;
+#[path = "corpus/missing.rs"]
+mod missing;
 #[path = "corpus/mission.rs"]
 mod mission;
 #[path = "corpus/mod_deltas.rs"]

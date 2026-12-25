@@ -16,7 +16,7 @@ use doctor_toolkit_live::addr::{
 ///
 /// # Safety
 /// `address` is 0 or a word the game keeps.
-unsafe fn word(address: u32) -> u32 {
+pub unsafe fn word(address: u32) -> u32 {
     if address < 0x1_0000 {
         return 0;
     }
@@ -82,6 +82,22 @@ pub fn in_level() -> bool {
     unsafe { word(word(word(LOOP_DISPATCHER) + 4)) == VTABLE_GAME_LOOP }
 }
 
+/// The network of the game (pointer), as the game itself asks whether this is
+/// a network game (`0x008A4380`): a session at `+0xC` or bit 5 of `+0x37C`.
+const NETWORK: u32 = 0x0122_3484;
+const NETWORK_SESSION: u32 = 0xC;
+const NETWORK_FLAGS: u32 = 0x37C;
+const NETWORK_PLAYS: u32 = 1 << 5;
+
+/// Whether this is a network game: the menu changes no rules there.
+pub fn network() -> bool {
+    // SAFETY: the network object of the game and its fields, read only.
+    unsafe {
+        let n = word(NETWORK);
+        n != 0 && (word(n + NETWORK_SESSION) != 0 || word(n + NETWORK_FLAGS) & NETWORK_PLAYS != 0)
+    }
+}
+
 /// The local player (`Player`), as `PlayerTeleportRelay` finds it.
 pub fn player() -> Option<u32> {
     if !in_level() {
@@ -109,7 +125,7 @@ pub fn damage() -> Option<u32> {
     (d != 0).then_some(d)
 }
 
-fn f32_at(address: u32) -> f32 {
+pub fn f32_at(address: u32) -> f32 {
     // SAFETY: a float of an object the caller found.
     f32::from_bits(unsafe { word(address) })
 }
@@ -423,6 +439,67 @@ pub fn set_gun_f32(g: u32, offset: u32, value: f32) {
     unsafe { std::ptr::write_volatile((g + offset) as usize as *mut f32, value) };
 }
 
+/// `GiveItemRelay::Give(this, target)`, thiscall, `RET 4` (`docs/handing-out.md`):
+/// makes an item and puts it into the inventory of the target.
+const GIVE: u32 = 0x0099_E960;
+const GIVE_CODE: [u8; 12] = [
+    0x83, 0xEC, 0x08, 0x56, 0x8B, 0xF1, 0x83, 0xBE, 0x80, 0x00, 0x00, 0x00,
+];
+/// What it reads of the relay: the group of objects the item is made in, the
+/// GUID and the counter the identity of the item comes from, the GUID of the
+/// sample, how many, the flags (bit 2 — also when the player has the kind).
+const RELAY_GROUP: usize = 0x1C / 4;
+const RELAY_GUID: usize = 0x20 / 4;
+const RELAY_ITEM: usize = 0x70 / 4;
+const RELAY_COUNT: usize = 0x80 / 4;
+const RELAY_FLAGS: usize = 0x84 / 4;
+const RELAY_GIVEN: usize = 0x88 / 4;
+const GIVE_ALWAYS: u32 = 4;
+/// The GUID the mod gives as its relay's (its own, in no stream).
+const GIVER: [u8; 16] = *b"doctor-cheats-1\0";
+
+/// Whether the function that gives items is the one this module calls.
+pub fn give_ready() -> bool {
+    code_is(GIVE, &GIVE_CODE)
+}
+
+/// Gives the player the item made from the sample `item` (a `Gun` of
+/// `gf2/globals_global`) as `GiveItemRelay` does. A gun of a kind the player
+/// has replaces a weaker one or brings ammunition.
+pub fn give_item(item: &[u8; 16]) -> bool {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    /// Items given since the start: every one has its own identity.
+    static GIVEN: AtomicU32 = AtomicU32::new(0);
+    if !give_ready() {
+        return false;
+    }
+    let Some(p) = player() else {
+        return false;
+    };
+    let words = |b: &[u8; 16]| {
+        [0, 4, 8, 12].map(|i| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]))
+    };
+    let mut relay = [0u32; 0x90 / 4];
+    // SAFETY: the group of the player's object.
+    relay[RELAY_GROUP] = unsafe { word(p + doctor_toolkit_live::addr::OBJECT_GROUP) };
+    relay[RELAY_GUID..RELAY_GUID + 4].copy_from_slice(&words(&GIVER));
+    relay[RELAY_ITEM..RELAY_ITEM + 4].copy_from_slice(&words(item));
+    relay[RELAY_COUNT] = 1;
+    relay[RELAY_FLAGS] = GIVE_ALWAYS;
+    // The clock of the simulation keeps the identities of two starts apart.
+    // SAFETY: a word of the game's data.
+    relay[RELAY_GIVEN] = unsafe { word(doctor_toolkit_live::addr::SIM_TIME_MS) }
+        .wrapping_mul(16)
+        .wrapping_add(GIVEN.fetch_add(1, Ordering::Relaxed));
+    // SAFETY: the function of the class (checked above) on the main thread;
+    // it reads only the fields set here and adds to the counter; the relay
+    // lives through the call.
+    unsafe {
+        let give: extern "thiscall" fn(*mut u32, u32) -> u32 = std::mem::transmute(GIVE as usize);
+        give(relay.as_mut_ptr(), p) & 0xFF != 0
+    }
+}
+
 /// The player's object handle as `DamageInfo+4` names the one who hit.
 pub fn player_handle() -> Option<u32> {
     player().map(|p| p + 0x48)
@@ -451,7 +528,7 @@ pub fn code_is(address: u32, bytes: &[u8]) -> bool {
 
 /// The player's crew (pointer, `doctor_toolkit_live::addr::CREW`): the
 /// level of the tree `+0x14`, seven places of 0x24 bytes from `+0x18`.
-const CREW: u32 = doctor_toolkit_live::addr::CREW;
+pub const CREW: u32 = doctor_toolkit_live::addr::CREW;
 const CREW_LEVEL: u32 = 0x14;
 const CREW_PLACES: u32 = 0x18;
 const PLACE_SIZE: u32 = 0x24;
@@ -470,7 +547,7 @@ const OPEN_PLACES_CODE: [u8; 8] = [0x8B, 0x41, 0x14, 0x83, 0xC0, 0xFF, 0x83, 0xF
 /// A member: his GUID (`+0x20`, 16 bytes) and the hash of his name's text
 /// (`+0xC4`, the key of the game's string tables; `0x009263E8`).
 const MEMBER_GUID: u32 = 0x20;
-const MEMBER_NAME: u32 = 0xC4;
+pub const MEMBER_NAME: u32 = 0xC4;
 /// Merits and licences (pointer): `+8` entries of 0x2C bytes, `+0xC` their
 /// number; in an entry the member's GUID `+0x18`, the licence `+0x28` (1–4).
 const HONORS: u32 = 0x0112_9908;
@@ -483,10 +560,11 @@ const HONOR_LICENCE: u32 = 0x28;
 /// sorted hashes `+0x18`, the strings `+0x1C` (`0x00605D00`).
 const STRINGS: u32 = 0x0122_34A4;
 /// The escort component (packet `0xE851E4F3`): its index among the
-/// components of an object (`0x0068A980`), its method table; the number of
-/// men the player may take at `+0x34` (attribute 1, 3 by default).
+/// components of an object (`0x0068A980`), the method tables of the general
+/// one and of the player's; the number of men the player may take at `+0x34`
+/// (attribute 1, 3 by default; compared at `0x00980A60`).
 const ESCORT_INDEX: u32 = 0x0113_0FA0;
-const ESCORT_VTABLE: u32 = 0x00D9_31A8;
+const ESCORT_VTABLES: [u32; 2] = [0x00D9_31A8, 0x00D9_3284];
 const ESCORT_COUNT: u32 = 0x34;
 
 /// A place of the player's crew.
@@ -546,11 +624,16 @@ pub fn set_specialties(i: usize, bits: u32) -> bool {
     true
 }
 
+/// Whether the function that opens places is the one this module calls.
+pub fn open_place_ready() -> bool {
+    code_is(OPEN_PLACES, &OPEN_PLACES_CODE)
+}
+
 /// Opens place `i` as the game does: the level of the tree goes up to the
 /// one that opens it (it never goes down and goes into the save), then the
 /// game opens the places of that level.
 pub fn open_place(i: usize) -> bool {
-    if i >= PLACES || !code_is(OPEN_PLACES, &OPEN_PLACES_CODE) {
+    if i >= PLACES || !open_place_ready() {
         return false;
     }
     // SAFETY: the crew of the game and its function that opens the places of
@@ -688,7 +771,7 @@ pub fn escort() -> Option<u32> {
         }
         let slot = *((indices + 0xE + index * 2) as usize as *const u16) as u32;
         let c = word(components + slot * 4);
-        (c != 0 && word(c) == ESCORT_VTABLE).then_some(c)
+        (c != 0 && ESCORT_VTABLES.contains(&word(c))).then_some(c)
     }
 }
 

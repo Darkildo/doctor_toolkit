@@ -11,19 +11,23 @@
 //!
 //! What the platform gives and the mod uses: the frame tick (the menu and
 //! its actions run on the main thread), the overlay, the input gate with
-//! the reserved key; the drawing is `doctor_overlay`. The items of later
-//! stages are shown dimmed, "soon".
+//! the reserved key; the drawing is `doctor_overlay`. An item that
+//! does not work with this copy of the game is dimmed; in a network game the
+//! items that change the rules refuse.
 
 #![cfg_attr(not(all(windows, target_arch = "x86")), allow(dead_code))]
 
 pub mod config;
 pub mod guns;
 pub mod menu;
+pub mod names;
 pub mod one_hit;
 pub mod teleport;
 pub mod text;
 pub mod view;
 
+#[cfg(all(windows, target_arch = "x86"))]
+mod families;
 #[cfg(all(windows, target_arch = "x86"))]
 mod game;
 #[cfg(all(windows, target_arch = "x86"))]

@@ -436,6 +436,10 @@ dt.logic_run(game, "stream:" + zone, events=["load", "wait:5"], workspace=ws)
 ws.game_params("pistol")                           # список с текущими значениями
 ws.set_game_params({"weapons.pistol.damage": 40})
 ws.set_game_params({"weapons.pistol.damage": 1.5}, multiply=True)
+ws.balance("weapons")                              # таблица баланса (docs/balance.md)
+ws.set_balance("weapons", ["damage"], ["pistol_*"], multiply=1.5)
+ws.set_balance("venues", ["income"], revert=True)
+data = ws.balance_csv("weapons", lang="ru")        # байты CSV; import_balance(data) — обратно
 ws.venues("gf2/queens")                            # add_venue, set_venue, remove_venue
 ws.set_venue_economy(115, {"income": 700, "guards": 3})
 ```
@@ -472,6 +476,8 @@ ws.start_dialogue("doctor_guard", {"group": key, "object": 0})
 
 ### 4.9 Ресурсы: материалы, текстуры, коллизии, одежда, строки, речь
 
+`document(key)` и `edit_document(key, [("blocks/0/size", 0.5)])` — материал,
+коллизия, эффект, укрытия документом (1.7, `docs/project.md` §4.2),
 `set_material(key, {"g_TintColor0": [1, 0, 0, 1]})` (все копии материала),
 `retexture(key, image)` (все копии текстуры), `import_texture(…, purpose=…)`,
 `build_collision(key, "simple")`, `parts_database`, `add_outfit_part`,

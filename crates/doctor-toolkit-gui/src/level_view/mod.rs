@@ -65,6 +65,7 @@ pub use interact::ContextItem;
 pub use viewbar::Lighting;
 mod live;
 pub use live::{LiveEdit, ObjectAction};
+pub mod cover;
 pub mod loader;
 mod marks;
 pub mod nav;
@@ -259,6 +260,12 @@ pub enum LevelAction {
         renumbered: Option<Vec<Option<u16>>>,
         label: String,
     },
+    /// Edits of a table of cover points, as one operation.
+    Cover {
+        table: Location,
+        edits: Vec<doctor_toolkit::resource::doc::cover::CoverEdit>,
+        label: String,
+    },
     /// New roads for traffic: a vehicle graph in this stream (stage 89).
     Roads {
         stream: usize,
@@ -270,6 +277,12 @@ pub enum LevelAction {
     },
     /// Show the shell's Zones panel (the view has nothing loaded).
     ShowZones,
+    /// Whether people get to their places, or from one place to another.
+    AskPeople {
+        /// `gf2/queens`.
+        level: String,
+        question: crate::app::people::Question,
+    },
     /// Show the shell's Outliner and the selected object in it.
     ShowInOutliner,
     /// An edit or a command of the cut-scene shown over the level
@@ -323,6 +336,7 @@ struct RenderKey {
     grid: bool,
     collision: Option<(ObjRef, RowMatrix)>,
     nav: u64,
+    cover: u64,
     walk: u64,
     /// The cut-scene over the level ([`cine::Layer::revision`]).
     cine: u64,
@@ -338,6 +352,8 @@ struct Drag {
     current: Vec<RowMatrix>,
     /// A node of a navigation graph instead of objects.
     node: Option<nav::NodeRef>,
+    /// A cover point instead.
+    cover: Option<cover::PointRef>,
     mode: gizmo::Mode,
     handle: gizmo::Handle,
     /// The gizmo's axes when the drag started.
@@ -543,6 +559,7 @@ pub struct LevelView {
     collisions: HashMap<u32, Option<Arc<crate::collision_view::Wire>>>,
     /// Navigation graphs of the loaded zones.
     nav: nav::NavLayer,
+    cover: cover::CoverLayer,
     /// An edit from the navigation panel, returned by the next `ui`.
     nav_action: Option<LevelAction>,
     /// Edits for the next frames (one is returned per frame).
@@ -661,6 +678,7 @@ impl LevelView {
             play_here_at: None,
             collisions: HashMap::new(),
             nav: nav::NavLayer::default(),
+            cover: cover::CoverLayer::default(),
             nav_action: None,
             queue: VecDeque::new(),
             file_drop: None,
@@ -741,7 +759,14 @@ impl LevelView {
                 }
                 "rotate" => self.gizmo = gizmo::Mode::Rotate,
                 "finest" => self.filter.lod = LodMode::Finest,
-                "points" => self.filter.points = true,
+                "points" => {
+                    self.filter.points = true;
+                    if let Some((t, p)) = value.split_once(':')
+                        && let (Ok(table), Ok(point)) = (t.parse(), p.parse())
+                    {
+                        self.cover_select(Some(cover::PointRef { table, point }));
+                    }
+                }
                 "side" => {
                     if value == "game" {
                         self.side = Side::Game;
@@ -2828,6 +2853,7 @@ impl LevelView {
                     current: t.objects.iter().map(|(_, m)| *m).collect(),
                     objects: t.objects.clone(),
                     node: t.node,
+                    cover: t.cover,
                     mode: t.mode,
                     handle,
                     axes: t.axes,
@@ -2835,7 +2861,7 @@ impl LevelView {
                     pivot: t.origin,
                     start,
                     change: None,
-                    copy: alt && t.node.is_none() && t.cine.is_none(),
+                    copy: alt && t.node.is_none() && t.cover.is_none() && t.cine.is_none(),
                     cine: t.cine.map(|(item, m)| (item, m, m)),
                 });
                 self.refill = true;
@@ -2977,7 +3003,10 @@ impl LevelView {
             }
         }
         if moved && let Some(drag) = &self.drag {
-            if let Some(n) = drag.node {
+            if let Some(point) = drag.cover {
+                self.cover.preview = Some((point, drag.origin()));
+                self.cover.generation += 1;
+            } else if let Some(n) = drag.node {
                 self.nav.preview = Some((n, drag.origin()));
                 self.nav.generation += 1;
             } else if !drag.copy {
@@ -3030,7 +3059,18 @@ impl LevelView {
         } else {
             None
         };
-        if let Some(n) = node_click {
+        let cover_click = if clicked && node_click.is_none() && self.hover_handle.is_none() {
+            response
+                .interact_pointer_pos()
+                .and_then(|p| self.cover_pick(&to_screen, [p.x, p.y]))
+        } else {
+            None
+        };
+        if let Some(point) = cover_click {
+            self.select(None);
+            self.nav.select(None);
+            self.cover_select(Some(point));
+        } else if let Some(n) = node_click {
             if shift && self.nav.selected.is_some() {
                 match self.nav.link_to(n) {
                     Some(Ok(a)) => action = Some(a),
@@ -3049,9 +3089,11 @@ impl LevelView {
         {
             // A camera or an actor of the cut-scene.
             self.nav.select(None);
+            self.cover_select(None);
             self.cine_select(Some(item));
         } else if clicked && self.hover_handle.is_none() {
             self.nav.select(None);
+            self.cover_select(None);
             if let Some(layer) = &mut self.cine
                 && layer.selected.take().is_some()
             {
@@ -3132,6 +3174,7 @@ impl LevelView {
             );
         }
         self.scene.overlay_lines.extend(self.nav.lines());
+        self.scene.overlay_lines.extend(self.cover_lines());
         let collision = self
             .filter
             .selected
@@ -3183,6 +3226,7 @@ impl LevelView {
                     grid: self.bar.grid,
                     collision,
                     nav: self.nav.generation,
+                    cover: self.cover.generation,
                     walk: self.walk.revision,
                     cine: cine_revision,
                 };

@@ -112,6 +112,14 @@ impl LevelView {
                     None => {}
                 }
             });
+        egui::CollapsingHeader::new(RichText::new(tr("cover.title")).strong())
+            .id_salt("level-cover")
+            .default_open(self.filter.points)
+            .show(ui, |ui| {
+                if let Some(a) = self.cover_panel(ui) {
+                    self.nav_action = Some(a);
+                }
+            });
         egui::CollapsingHeader::new(RichText::new(tr("navgraph.title")).strong())
             .id_salt("level-navgraph")
             .default_open(self.nav.visible)
@@ -130,8 +138,43 @@ impl LevelView {
                 if self.nav.selected.is_some() && self.filter.selected.is_some() {
                     self.clear_selection();
                 }
+                self.people_buttons(ui, object_at, target);
             });
         load
+    }
+
+    /// Questions about the people of the level: do they get to their places.
+    fn people_buttons(&mut self, ui: &mut egui::Ui, object_at: Option<[f32; 3]>, target: [f32; 3]) {
+        use crate::app::people::Question;
+        let level = self.input.as_ref().and_then(|input| {
+            let first = *self.chosen.iter().next()?;
+            let name = input.game.streams().get(first)?.stream_name();
+            Some(doctor_toolkit::level::reach::check::level_of(&name))
+        });
+        let mut asked = None;
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(level.is_some(), egui::Button::new(tr("people_reach.check")))
+                .on_hover_text(tr("people_reach.check_hint"))
+                .clicked()
+            {
+                asked = Some(Question::All);
+            }
+            if ui
+                .add_enabled(
+                    level.is_some() && object_at.is_some(),
+                    egui::Button::new(tr("people_reach.way_here")),
+                )
+                .on_hover_text(tr("people_reach.way_here_hint"))
+                .clicked()
+                && let Some(from) = object_at
+            {
+                asked = Some(Question::Way { from, to: target });
+            }
+        });
+        if let (Some(question), Some(level)) = (asked, level) {
+            self.nav_action = Some(super::LevelAction::AskPeople { level, question });
+        }
     }
 
     /// What was loaded: zones, objects, models, meshes, problems.

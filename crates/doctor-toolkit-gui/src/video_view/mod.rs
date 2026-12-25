@@ -99,6 +99,8 @@ pub struct MoviesWindow {
     /// Language of a subtitle file.
     language: String,
     subtitles: Option<SubtitleRequest>,
+    /// The movie whose subtitles are to be shown on a scale of time.
+    times: Option<String>,
     job: Option<Job>,
     message: String,
     /// `DOCTOR_TOOLKIT_GUI_MOVIES=<name>[:<frame>][,play][,full]` selects a
@@ -158,6 +160,10 @@ impl MoviesWindow {
             pending,
             ..Default::default()
         }
+    }
+
+    pub fn take_times(&mut self) -> Option<String> {
+        self.times.take()
     }
 
     pub fn take_subtitles(&mut self) -> Option<SubtitleRequest> {
@@ -591,6 +597,13 @@ impl MoviesWindow {
                     self.subtitles = made;
                 }
             });
+            if ui
+                .button(tr("line_times.open"))
+                .on_hover_text(tr("line_times.open_hint"))
+                .clicked()
+            {
+                self.times = Some(movie.rel_path.clone());
+            }
         });
         if !self.message.is_empty() {
             ui.label(&self.message);

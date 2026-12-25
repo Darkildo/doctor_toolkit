@@ -6,6 +6,7 @@ use doctor_toolkit::car::{self, CarSpec};
 use doctor_toolkit::game::{GameAssets, GameInstance};
 use doctor_toolkit::npc::Status;
 use doctor_toolkit::resource::mesh_build::PartGeometry;
+use doctor_toolkit::resource::rcb;
 use doctor_toolkit::scene::{Scene, SceneMaterial, ScenePart};
 use doctor_toolkit::workspace::Workspace;
 
@@ -29,6 +30,49 @@ fn corpus_cars_of_the_game_pass_the_check() {
         }
     }
     assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// The place each bone has in the rig the shared animations of doors are made
+/// for: one for every car, or the doors, the hood and the trunk hang beside it.
+#[derive(Default)]
+struct Reference(std::collections::HashMap<u32, [f32; 3]>);
+
+impl Reference {
+    /// How many bones the rig adjusts.
+    fn agrees(&mut self, name: &str, data: &[u8]) -> usize {
+        let places = rcb::animation_reference(data).unwrap();
+        for &(bone, at) in &places {
+            let known = *self.0.entry(bone).or_insert(at);
+            for k in 0..3 {
+                assert!(
+                    (known[k] - at[k]).abs() < 2e-3,
+                    "{name}, bone {bone:08x}: {at:?} instead of {known:?}"
+                );
+            }
+        }
+        places.len()
+    }
+}
+
+/// The rigs of the cars of the game: the globals hold those and the people's.
+fn reference_of_the_game(game: &GameInstance) -> Reference {
+    let mut reference = Reference::default();
+    let stream = game.find_stream("gf2/globals_global").unwrap();
+    let file = game.open_stream(stream).unwrap();
+    let mut rigs = 0;
+    for (i, r) in file.layout().resources.iter().enumerate() {
+        if r.header.type_id != rcb::TYPE_RCB {
+            continue;
+        }
+        let data = file.resource_data(i).unwrap();
+        let rig = rcb::Rig::parse(&data).unwrap();
+        if rig.skeletons[0].bones[0].hash == doctor_toolkit::hash::string_id("vehicle") {
+            assert!(reference.agrees(&format!("rig {i}"), &data) > 0);
+            rigs += 1;
+        }
+    }
+    assert!(rigs >= 19, "{rigs}");
+    reference
 }
 
 fn block(name: &str, material: usize, low: [f32; 3], high: [f32; 3]) -> ScenePart {
@@ -116,6 +160,7 @@ fn corpus_a_car_is_made_after_every_car_of_the_game() {
         }
     }
     let scene = van();
+    let mut reference = reference_of_the_game(&game);
     for (n, name) in names.iter().enumerate() {
         let spec = CarSpec {
             id: format!("test_{n}"),
@@ -140,6 +185,12 @@ fn corpus_a_car_is_made_after_every_car_of_the_game() {
         );
         let checked = car::check(&game, &ws, &made.id).unwrap();
         assert!(checked.ok, "{name}: {checked:#?}");
+        let rig = ws
+            .changes()
+            .find(|c| c.key.type_id == rcb::TYPE_RCB)
+            .map(|c| c.key.clone())
+            .unwrap();
+        reference.agrees(name, &ws.data(&rig).unwrap().unwrap());
         if n == 0 {
             assert!(!made.traffic.is_empty());
             let report = doctor_toolkit::validate::validate(

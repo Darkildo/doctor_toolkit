@@ -100,6 +100,8 @@ pub(super) struct Target {
     pub objects: Vec<(ObjRef, RowMatrix)>,
     /// A node of a navigation graph instead.
     pub node: Option<nav::NodeRef>,
+    /// A cover point instead.
+    pub cover: Option<super::cover::PointRef>,
     /// A camera or actor of the cut-scene instead, and where it is.
     pub cine: Option<(super::cine::Item, RowMatrix)>,
 }
@@ -141,6 +143,7 @@ impl LevelView {
                 mode: drag.mode,
                 objects: Vec::new(),
                 node: drag.node,
+                cover: drag.cover,
                 cine: None,
             });
         }
@@ -161,6 +164,7 @@ impl LevelView {
                 mode: self.gizmo,
                 objects,
                 node: None,
+                cover: None,
                 cine: None,
             });
         }
@@ -181,7 +185,23 @@ impl LevelView {
                 mode,
                 objects: Vec::new(),
                 node: None,
+                cover: None,
                 cine: Some((item, m)),
+            });
+        }
+        if let (Some(cover), None, true) = (
+            self.cover.selected,
+            self.filter.selected,
+            self.filter.points,
+        ) {
+            return Some(Target {
+                origin: self.cover_position(cover)?,
+                axes: gizmo::WORLD,
+                mode: gizmo::Mode::Move,
+                objects: Vec::new(),
+                node: None,
+                cover: Some(cover),
+                cine: None,
             });
         }
         let node = self
@@ -194,6 +214,7 @@ impl LevelView {
             mode: gizmo::Mode::Move,
             objects: Vec::new(),
             node: Some(node),
+            cover: None,
             cine: None,
         })
     }
@@ -265,6 +286,7 @@ impl LevelView {
             } else {
                 self.clear_selection();
                 self.nav.select(None);
+                self.cover_select(None);
                 self.cine_select(None);
             }
         }
@@ -273,6 +295,9 @@ impl LevelView {
                 Some(item) if self.filter.selected.is_none() => Some(LevelAction::Cutscene(
                     super::cine::CineAction::DeleteKey(item),
                 )),
+                _ if self.filter.selected.is_none() && self.cover.selected.is_some() => {
+                    self.cover_remove()
+                }
                 _ => self.edit_selection(true),
             };
         }
@@ -318,7 +343,10 @@ impl LevelView {
         if let Some(layer) = &mut self.cine {
             layer.dragged = None;
         }
-        if drag.node.is_some() {
+        if drag.cover.is_some() {
+            self.cover.preview = None;
+            self.cover.generation += 1;
+        } else if drag.node.is_some() {
             self.nav.preview = None;
             self.nav.generation += 1;
         } else if !drag.copy {
@@ -344,6 +372,16 @@ impl LevelView {
                     matrix: scene::flatten(&current),
                 })
             });
+        }
+        if let Some(point) = drag.cover {
+            self.cover.preview = None;
+            self.cover.generation += 1;
+            let to = drag.origin();
+            return if to != drag.pivot {
+                self.cover_moved(point, to)
+            } else {
+                None
+            };
         }
         if let Some(n) = drag.node {
             let to = drag.origin();
@@ -425,6 +463,7 @@ impl LevelView {
         }
         let primary = self.filter.selected.filter(|r| set.contains(r));
         self.nav.select(None);
+        self.cover_select(None);
         self.set_selection(primary, set);
     }
 

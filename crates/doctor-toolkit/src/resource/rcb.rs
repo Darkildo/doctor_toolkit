@@ -22,8 +22,8 @@
 //!            bytes {u32 id, 3 × u32 0, 4 × f32, 3 × f32, i32 bone or -1}
 //! 0x44  u32  count and 0x48 ptr: u32 ids of referenced containers
 //! 0x4C  u32  count and 0x50 ptr: pose adjustments {i32 id, u32 n, ptr n ×
-//!            {quaternion, 3 × f32, i32 bone}}: the bones of the rig the
-//!            shared animations are made for less those of this one, in the
+//!            {quaternion, 3 × f32, i32 bone}}: the bones of this rig less
+//!            those of the rig the shared animations are made for, in the
 //!            parent's space; the complement of the id has them negated
 //! 0x54  u32  count and 0x58 ptr: skeleton bindings, 0x20 bytes each
 //!            {quaternion, 4 × f32 translation with w = 0}, 16-aligned
@@ -423,16 +423,50 @@ pub fn locators(data: &[u8], skeleton: usize) -> Result<Vec<Locator>> {
         .collect()
 }
 
+/// The places, in the space of the parent, of the bones of the rig the shared
+/// animations are made for, as the pose adjustments of this rig give them, by
+/// name hash. All cars of the game give the same.
+pub fn animation_reference(data: &[u8]) -> Result<Vec<(u32, [f32; 3])>> {
+    let rig = Rig::parse(data)?;
+    let image = Image::parse(data, "rcb")?;
+    let locals = rig.skeletons[0].bind_locals();
+    let table = image.u32(0x50)? as usize;
+    let mut out = Vec::new();
+    for k in 0..image.u32(0x4C)? as usize {
+        let at = table + ADJUSTMENT_SIZE * k;
+        if image.i32(at)? < 0 {
+            continue;
+        }
+        let (n, list) = (image.u32(at + 4)? as usize, image.u32(at + 8)? as usize);
+        image.array(list, n, ADJUSTED_BONE_SIZE)?;
+        for i in 0..n {
+            let entry = list + ADJUSTED_BONE_SIZE * i;
+            let bone = usize::try_from(image.i32(entry + 0x1C)?).unwrap_or(usize::MAX);
+            let (Some(b), Some(local)) = (rig.skeletons[0].bones.get(bone), locals.get(bone))
+            else {
+                continue;
+            };
+            let mut place = translation(local);
+            for (axis, v) in place.iter_mut().enumerate() {
+                *v -= image.f32(entry + 0x10 + 4 * axis)?;
+            }
+            out.push((b.hash, place));
+        }
+    }
+    Ok(out)
+}
+
 /// The rcb with bones and locators moved: `bones` gives the new position of
 /// a bone in model space, `points` that of a locator in its own space, by
 /// name hash. Every skeleton with such a bone changes; rotations stay. What
 /// is not named keeps its place, the children of a moved bone too.
 ///
 /// The pose adjustments (header 0x4C) are the difference between the bones
-/// of the rig the shared animations are made for and the bones of this one,
-/// in the space of the parent: `reference - this` under a positive id,
-/// `this - reference` under its complement. They follow the moved bones, so
-/// the reference stays the same.
+/// of this rig and those of the rig the shared animations are made for, in
+/// the space of the parent: `this - reference` under a positive id (what
+/// brings a shared animation to this car), `reference - this` under its
+/// complement. The reference is one for all cars of the game; it stays the
+/// same when bones move.
 pub fn moved(
     data: &[u8],
     bones: &std::collections::HashMap<u32, [f32; 3]>,
@@ -501,7 +535,7 @@ pub fn moved(
     }
     for k in 0..count {
         let at = table + ADJUSTMENT_SIZE * k;
-        let sign = if image.i32(at)? >= 0 { -1.0 } else { 1.0 };
+        let sign = if image.i32(at)? >= 0 { 1.0 } else { -1.0 };
         let (n, list) = (image.u32(at + 4)? as usize, image.u32(at + 8)? as usize);
         image.array(list, n, ADJUSTED_BONE_SIZE)?;
         for i in 0..n {
@@ -725,8 +759,8 @@ mod tests {
             .map(|l| l.position)
             .collect();
         assert_eq!(places, [[0.25, 0.0, 0.0], [-0.5, 0.0, 0.25]]);
-        // The place the shared animations are made for stays: bone and
-        // adjustment together are what they were.
+        // The place the shared animations are made for stays: the bone less
+        // its adjustment is what it was.
         let offsets = |data: &[u8]| -> Vec<[f32; 3]> {
             let image = Image::parse(data, "rcb").unwrap();
             let table = image.u32(0x50).unwrap() as usize;
@@ -750,9 +784,9 @@ mod tests {
         assert_eq!(
             offsets(&new),
             [
-                [0.0, -0.25, 0.0],
+                [0.5, 0.25, 1.0],
                 [0.0, 0.5, 0.0],
-                [0.0, 0.25, 0.0],
+                [-0.5, -0.25, -1.0],
                 [0.0, -0.5, 0.0]
             ]
         );

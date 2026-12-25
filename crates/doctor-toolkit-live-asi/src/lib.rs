@@ -283,6 +283,7 @@ fn execute(request: &Request) -> Response {
         Request::ObjectUndo { guid } => edit::undo(*guid),
         Request::Shown => show::shown(),
         Request::Group { stream, versions } => show::group_state(stream, versions),
+        Request::ObjectBytes { guids, offset, len } => game::object_bytes(guids, *offset, *len),
         _ => Response::error(
             doctor_toolkit_live::ErrorCode::BadRequest,
             "not a main-thread request",

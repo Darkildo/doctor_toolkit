@@ -147,7 +147,7 @@ pub fn obstacles(
 
 /// `stream` and the zones of its level whose cell of the world grid holds
 /// the point or is near it.
-pub(super) fn near_zones(
+pub(crate) fn near_zones(
     game: &GameInstance,
     index: &ResourceIndex,
     ws: &Workspace,

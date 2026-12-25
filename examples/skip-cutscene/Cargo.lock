@@ -11,4 +11,4 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-sdk"
-version = "1.6.0"
+version = "1.7.0"

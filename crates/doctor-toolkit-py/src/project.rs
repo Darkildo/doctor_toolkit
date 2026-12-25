@@ -386,6 +386,29 @@ impl Project {
         py.detach(|| project.pull_all(game, &ws, &options)).py()
     }
 
+    /// Writes entries (whose id starts with one of `only`, or all) as
+    /// documents, or as raw data with `to="raw"`. What they build does not
+    /// change. Returns `converted` (pairs of ids: before, now) and `kept`
+    /// (`id: why`).
+    #[pyo3(signature = (only = None, to = "document"))]
+    fn convert<'py>(
+        &mut self,
+        py: Python<'py>,
+        only: Option<Vec<String>>,
+        to: &str,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let form: lib::SourceForm = to.parse().py()?;
+        let only = only.unwrap_or_default();
+        let (project, game) = (&mut self.project, &self.game);
+        let report = py
+            .detach(|| project.convert(Some(game), form, &only))
+            .py()?;
+        let dict = PyDict::new(py);
+        dict.set_item("converted", &report.converted)?;
+        dict.set_item("kept", &report.kept)?;
+        Ok(dict)
+    }
+
     /// Writes sources for everything the project's own workspace holds:
     /// new entries for the changes that have none yet (resources replaced
     /// and added, the streams the workspace creates), the workspace's

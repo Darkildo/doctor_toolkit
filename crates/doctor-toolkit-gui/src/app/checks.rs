@@ -8,8 +8,9 @@
 
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
-use doctor_toolkit::create::ReferenceChecker;
+use doctor_toolkit::create::{ReferenceChecker, Target};
 use doctor_toolkit::game::GameInstance;
+use doctor_toolkit::missing;
 use doctor_toolkit::navigation::search::search;
 use doctor_toolkit::navigation::{HashFn, Query};
 use doctor_toolkit::resource::names::type_tags;
@@ -57,6 +58,9 @@ pub(crate) struct Findings {
     pub(super) release: Option<super::release::Job>,
     /// Apply was held back by errors: the panel offers to apply anyway.
     pub apply_held: bool,
+    /// Findings the panel can do something about: copies of what is missing
+    /// ([`missing::bring`]).
+    missing: Vec<validate::Finding>,
 }
 
 impl Findings {
@@ -114,12 +118,46 @@ fn parse_hash(text: &str) -> Option<u32> {
     }
 }
 
+/// What a finding says in the language of the window, for those the window
+/// can do something about; the rest as the check says it.
+fn words(f: &validate::Finding) -> String {
+    if f.what == validate::OTHER_BUILD {
+        return tr("findings.other_build").to_owned();
+    }
+    let validate::Check::Reference(target) = f.check else {
+        return f.what.clone();
+    };
+    let (kind, id) = match target {
+        Target::Guid(ids) if ids == [ids[0]; 4] => ("findings.resource", format!("{:08x}", ids[0])),
+        Target::Guid(ids) => (
+            "findings.resource",
+            ids.map(|i| format!("{i:08x}")).join("."),
+        ),
+        Target::Material(h) => ("findings.material", format!("{h:08x}")),
+        Target::Texture(h) => ("findings.texture", format!("{h:08x}")),
+    };
+    let what = trf(kind, &[("id", &id)]);
+    if f.holders.is_empty() {
+        return trf("findings.nowhere", &[("what", &what)]);
+    }
+    let some = f.holders.iter().take(3).cloned().collect::<Vec<_>>();
+    trf(
+        "findings.elsewhere",
+        &[
+            ("what", &what),
+            ("holders", &some.join(", ")),
+            ("count", &f.holders.len()),
+            ("stream", &f.copies.join(", ")),
+        ],
+    )
+}
+
 fn rows_of(report: &Report) -> Vec<Finding> {
     let row = |error: bool, f: &validate::Finding| Finding {
         error,
         advice: false,
         place: f.place(),
-        what: f.what.clone(),
+        what: words(f),
         more: None,
         key: f.key.as_deref().and_then(|k| k.parse().ok()),
         at: None,
@@ -185,6 +223,7 @@ impl BrowserApp {
         self.findings.apply_held = false;
         self.findings.job = None;
         self.findings.release = None;
+        self.findings.missing.clear();
         self.findings.title = tr("findings.title_edits").to_owned();
         let report = match self.validate_edits() {
             Ok(Some(report)) => report,
@@ -204,6 +243,12 @@ impl BrowserApp {
             }
         };
         self.findings.rows = rows_of(&report);
+        self.findings.missing = report
+            .errors
+            .iter()
+            .filter(|f| missing::can_bring(f))
+            .cloned()
+            .collect();
         let mut summary = trf(
             "findings.summary_edits",
             &[
@@ -255,6 +300,45 @@ impl BrowserApp {
         }
     }
 
+    /// "Add what is missing" of the Findings panel: copies of what the edits
+    /// name and their streams do not reach, then the check again.
+    pub(crate) fn bring_missing(&mut self) {
+        let findings = std::mem::take(&mut self.findings.missing);
+        let held = self.findings.apply_held;
+        let (Some(game), Some(index)) = (self.game.clone(), self.index.clone()) else {
+            return;
+        };
+        let result = self
+            .workspace_mut()
+            .and_then(|ws| missing::bring(&game, &index, ws, &findings).map_err(|e| e.to_string()));
+        match result {
+            Ok(brought) => {
+                self.after_edit(None);
+                let ok = self.check_edits();
+                self.findings.apply_held = held && !ok;
+                let streams = brought.streams.join(", ");
+                self.notify(
+                    if ok { Level::Info } else { Level::Warning },
+                    trf(
+                        if ok {
+                            "findings.brought_ok"
+                        } else {
+                            "findings.brought"
+                        },
+                        &[("n", &brought.resources), ("streams", &streams)],
+                    ),
+                );
+            }
+            Err(error) => {
+                self.findings.missing = findings;
+                self.notify(
+                    Level::Error,
+                    trf("findings.bring_failed", &[("error", &error)]),
+                );
+            }
+        }
+    }
+
     /// "Check references" of streams of the game (the Content Browser: a
     /// stream or a folder): another thread, the result in the Findings panel.
     pub(crate) fn check_refs(&mut self, streams: Vec<usize>, label: String) {
@@ -263,6 +347,7 @@ impl BrowserApp {
         };
         self.findings.apply_held = false;
         self.findings.release = None;
+        self.findings.missing.clear();
         self.findings.rows.clear();
         self.findings.title = trf("findings.title_refs", &[("what", &label)]);
         self.findings.summary = trf(
@@ -353,6 +438,7 @@ impl BrowserApp {
         let idle = !self.findings.busy();
         let mut again = false;
         let mut apply = false;
+        let mut bring = false;
         let mut open = None;
         ui.horizontal(|ui| {
             let can_check = idle && self.game.is_some();
@@ -364,6 +450,18 @@ impl BrowserApp {
                 again = true;
             }
             self.release_buttons(ui, can_check);
+            if idle
+                && !self.findings.missing.is_empty()
+                && ui
+                    .button(trf(
+                        "findings.bring",
+                        &[("n", &self.findings.missing.len())],
+                    ))
+                    .on_hover_text(tr("findings.bring_hint"))
+                    .clicked()
+            {
+                bring = true;
+            }
             if self.findings.apply_held
                 && ui
                     .button(tr("findings.apply_anyway"))
@@ -424,6 +522,9 @@ impl BrowserApp {
             });
         if again {
             self.check_edits();
+        }
+        if bring {
+            self.bring_missing();
         }
         if apply {
             self.findings.apply_held = false;

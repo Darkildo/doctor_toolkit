@@ -779,6 +779,75 @@ fn models_are_cloned_into_a_new_stream_before_and_after_apply() {
     assert_eq!(layout.resources[3].header.type_id, TYPE_SIMGROUP);
 }
 
+/// A clone takes along what its new stream has no way to: here the collision,
+/// which the metamodel names by its id.
+#[test]
+fn a_cloned_model_brings_the_shared_resources_its_new_area_lacks() {
+    use super::edit;
+    use crate::container::ustream::{FileHeader, StreamLayout, StreamWriter};
+    use crate::workspace::tests::{header, toc_bytes};
+    let mut mm = crate::resource::metamodel::tests::sample();
+    for k in 0..4 {
+        mm[0x10 + 4 * k..0x14 + 4 * k].copy_from_slice(&0x5151u32.to_le_bytes());
+    }
+    let group = crate::resource::simgroup::tests::sample();
+    let write = |resources: &[(&[u8], u32, &[u8])]| {
+        let mut w = StreamWriter::new(&FileHeader::GF2_PC, crate::io::Endian::Little);
+        for (tag, id, data) in resources {
+            w.push_resource(&header(tag, [*id; 4]), data, Storage::RefPack)
+                .unwrap();
+        }
+        w.finish()
+    };
+    let streams = [
+        (
+            "gf2/zone",
+            write(&[
+                (b"hkx", 0xABCD, b"the collision of the model"),
+                (b"metamodel", 0x5151, &mm),
+                (b"simgroup", 0, &group),
+            ]),
+        ),
+        ("gf2/other", write(&[(b"simgroup", 0, &group)])),
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("gf2")).unwrap();
+    std::fs::write(root.join("godfather2.exe"), b"MZ fake").unwrap();
+    for (name, data) in &streams {
+        let size = StreamLayout::parse(data).unwrap().total_data_size();
+        std::fs::write(root.join(format!("{name}.str")), data).unwrap();
+        let table = crate::toc::Toc::parse(&toc_bytes(&[(*name, size)])).unwrap();
+        std::fs::write(root.join(format!("{name}.toc")), table.to_bytes().unwrap()).unwrap();
+    }
+    let game = GameInstance::open(root).unwrap();
+    let index = game.build_index(|_| {}).0;
+    let mut ws =
+        crate::workspace::Workspace::for_game(&game, Some(&dir.path().join("ws"))).unwrap();
+    let at = Location {
+        stream: game.find_stream("gf2/zone").unwrap(),
+        resource: 1,
+    };
+    let collision = |keys: &[crate::workspace::ResourceKey]| {
+        keys.iter()
+            .filter(|k| k.type_id == crate::hash::sdbm(b"hkx"))
+            .count()
+    };
+    // In its own stream it shares the collision.
+    let (_, keys) = edit::clone_model(&game, &index, &mut ws, at, "gf2/zone").unwrap();
+    assert_eq!(collision(&keys), 0);
+    let (_, keys) = edit::clone_model(&game, &index, &mut ws, at, "gf2/other").unwrap();
+    assert_eq!(collision(&keys), 1);
+    assert_eq!(keys[0].ids, [0xABCD; 4]);
+    assert_eq!(
+        ws.data(&keys[0]).unwrap().unwrap(),
+        b"the collision of the model"
+    );
+    // Once is enough for the stream.
+    let (_, keys) = edit::clone_model(&game, &index, &mut ws, at, "gf2/other").unwrap();
+    assert_eq!(collision(&keys), 0);
+}
+
 /// 103-zone-fix: a stream the workspace creates is a zone of the staged
 /// game, with a stream number and resource positions, before anything is
 /// written into the game; edits by location work on it.

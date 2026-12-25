@@ -14,10 +14,11 @@ use doctor_toolkit_live::settings_file;
 use crate::config::{self, Config};
 use crate::guns::{self, Guns};
 use crate::menu::{Effect, Key, Menu, Repeat, What};
+use crate::names;
 use crate::one_hit::OneHit;
 use crate::teleport::{self, Outcome, Teleport};
 use crate::text::{self, Lang, T};
-use crate::{VERSION, game, hooks, view};
+use crate::{VERSION, families, game, hooks, view};
 
 struct State {
     config: Config,
@@ -33,10 +34,13 @@ struct State {
     keep: Keep,
     /// The player's position, for the item Coordinates.
     coords: Option<[f32; 3]>,
-    /// The chosen place of the crew as the menu shows it, and the member
-    /// whose name it holds.
-    place_label: Option<String>,
-    place_name: Option<(u32, Option<String>)>,
+    /// What items show besides their own value: names and states from the
+    /// game, for the page shown.
+    labels: Vec<(What, String)>,
+    /// The page the menu showed at the last tick.
+    page: Option<T>,
+    /// The recruits for the player's tree, found when their page opens.
+    recruits: Vec<(u32, String)>,
     /// `doctor_cheats.cfg` next to the module.
     config_path: Option<PathBuf>,
 }
@@ -57,6 +61,12 @@ struct Keep {
     paused: bool,
     /// The guns the weapon items have changed.
     guns: Guns,
+    /// Rackets on their way to a family (its hash), one a tick: every change
+    /// of an owner makes the game count the rings again.
+    rackets: Option<(u32, Vec<u32>)>,
+    /// Whose men come to help at the compounds, once the player chose, and when
+    /// (ms) it goes into the game again.
+    guards: Option<(families::Guards, u32)>,
 }
 
 /// The ray for the ground under the waypoint goes from this height down to
@@ -251,11 +261,12 @@ fn open_menu(p: &Platform, state: &mut State, open: bool) {
         }
         UNDRAWN.store(0, Ordering::Relaxed);
         state.menu.reset();
+        state.page = None;
         state.status = None;
     }
     state.open = open;
-    // The world stands while the menu is open (a level only).
-    if open && game::in_level() && !state.keep.paused {
+    // The world stands while the menu is open (a level of one's own game).
+    if open && game::in_level() && !game::network() && !state.keep.paused {
         game::pause(true);
         state.keep.paused = true;
     } else if !open && state.keep.paused {
@@ -361,9 +372,146 @@ fn run(state: &mut State, what: What) {
             .get(lang)
             .to_owned(),
         },
+        What::GiveWeapon => match names::GUNS.get(state.menu.choice(What::Weapon)) {
+            _ if game::player().is_none() => T::NotHere.get(lang).to_owned(),
+            Some((guid, name)) if game::give_item(guid) => {
+                format!("{}{}", T::WeaponGiven.get(lang), gun_title(name))
+            }
+            _ => T::NotGiven.get(lang).to_owned(),
+        },
+        What::Replace => replace(state).unwrap_or_else(|t| t.get(lang).to_owned()),
+        What::Owner | What::AllRackets => {
+            businesses(state, what).unwrap_or_else(|t| t.get(lang).to_owned())
+        }
+        What::Hospital | What::Jail | What::Back | What::Kill => {
+            man(state, what).unwrap_or_else(|t| t.get(lang).to_owned())
+        }
+        What::GiveFavour => {
+            let all = families::favours();
+            match (all.get(state.menu.choice(What::Favour)), Platform::get()) {
+                (Some(f), Some(p)) => {
+                    p.send(f.give);
+                    format!("{}{}", T::FavourGiven.get(lang), families::favour_title(f))
+                }
+                _ => T::NoFavour.get(lang).to_owned(),
+            }
+        }
         _ => T::NotYet.get(lang).to_owned(),
     };
     set_status(state, text);
+}
+
+/// The name of a gun from the game's strings.
+fn gun_title(name: &str) -> String {
+    game::game_text(names::sdbm(name)).unwrap_or_else(|| name.to_owned())
+}
+
+/// The family chosen on the page of families, which still plays.
+fn chosen_family(state: &State) -> Result<(usize, u32), T> {
+    let i = state.menu.choice(What::Family);
+    let f = families::family(i).ok_or(T::NoFamily)?;
+    if families::plays(f) {
+        Ok((i, f))
+    } else {
+        Err(T::FamilyGone)
+    }
+}
+
+/// Gives the chosen business, or every racket, to the chosen family.
+fn businesses(state: &mut State, what: What) -> Result<String, T> {
+    let (i, _) = chosen_family(state)?;
+    let hash = names::FAMILIES[i].hash;
+    if what == What::Owner {
+        let venue = families::chosen_venue().ok_or(T::NoVenue)?;
+        return if families::give_venue(venue.number, hash, false) {
+            Ok(format!(
+                "{}{}",
+                T::VenueGiven.get(state.lang),
+                families::venue_name(venue.number)
+            ))
+        } else {
+            Err(T::VenueNotGiven)
+        };
+    }
+    let all: Vec<u32> = families::rackets()
+        .into_iter()
+        .filter(|v| v.owner != hash)
+        .map(|v| v.number)
+        .collect();
+    let text = format!("{}+{}", T::RacketsGiven.get(state.lang), all.len());
+    state.keep.rackets = Some((hash, all));
+    Ok(text)
+}
+
+/// Changes the state of the chosen man.
+fn man(state: &mut State, what: What) -> Result<String, T> {
+    use families::{DEAD, Fate, HOSPITAL_STATE, JAIL_STATE};
+    let (i, f) = chosen_family(state)?;
+    let people = families::people(f);
+    let person = people
+        .get(state.menu.choice(What::Man))
+        .copied()
+        .ok_or(T::NoMan)?;
+    let fate = match what {
+        What::Hospital => Fate::Hospital,
+        What::Jail => Fate::Jail,
+        What::Back => Fate::Back,
+        _ => Fate::Kill,
+    };
+    if person.state == DEAD {
+        return Err(T::ManDead);
+    }
+    if fate == Fate::Back && ![HOSPITAL_STATE, JAIL_STATE].contains(&person.state) {
+        return Err(T::ManWell);
+    }
+    if fate == Fate::Kill && families::own(i) {
+        return Err(T::NotOwnMan);
+    }
+    if fate != Fate::Back && families::in_world(&person) {
+        return Err(T::ManHere);
+    }
+    if fate == Fate::Kill && families::last(f, &person) {
+        return Err(T::LastMan);
+    }
+    if !families::change(f, &person, fate) {
+        return Err(T::NotHere);
+    }
+    let name = game::member_name(person.npc).unwrap_or_else(|| "?".to_owned());
+    Ok(format!("{}{name}", T::ManChanged.get(state.lang)))
+}
+
+/// Puts the chosen recruit into the chosen place of the crew.
+fn replace(state: &mut State) -> Result<String, T> {
+    let i = chosen_place(state);
+    let place = game::place(i).ok_or(T::NotHere)?;
+    if !place.open {
+        return Err(T::PlaceClosed);
+    }
+    let (recruit, name) = state
+        .recruits
+        .get(state.menu.choice(What::Recruit))
+        .cloned()
+        .ok_or(T::NoRecruits)?;
+    if !families::replace(i, recruit) {
+        return Err(T::NotReplaced);
+    }
+    state.recruits = families::recruits();
+    Ok(format!("{}{name}", T::Replaced.get(state.lang)))
+}
+
+/// One racket a tick to the family that gets them all.
+fn give_rackets(keep: &mut Keep, network: bool) {
+    let Some((family, left)) = &mut keep.rackets else {
+        return;
+    };
+    match left.pop() {
+        Some(number) if !network && game::in_level() => {
+            if !families::give_venue(number, *family, true) {
+                note(&format!("doctor_cheats: racket {number} not given"));
+            }
+        }
+        _ => keep.rackets = None,
+    }
 }
 
 /// Writes the settings and, with "Remember the settings" on, the values of
@@ -397,9 +545,12 @@ fn changed(state: &mut State, what: What) {
     }
     if matches!(
         what,
-        What::CrewPlace | What::Specialty(_) | What::CrewLicence | What::CrewEscort
+        What::Specialty(_) | What::CrewLicence | What::CrewEscort
     ) {
         crew_changed(state, what);
+        return;
+    }
+    if family_changed(state, what) {
         return;
     }
     if what == What::Hour {
@@ -421,49 +572,245 @@ fn chosen_place(state: &State) -> usize {
     (state.menu.value(What::CrewPlace).unwrap_or(1.0) as usize).clamp(1, game::PLACES) - 1
 }
 
-/// The Crew page shows what the game has for the chosen place: its rank
-/// and member, his specialties and licence, and the escort of the player.
-fn crew(state: &mut State) {
-    let lang = state.lang;
-    // Nothing is read from the game while the page is not ready.
-    if !state.menu.item(What::CrewPlace).is_some_and(|i| i.ready) {
-        state.place_label = None;
-        return;
+/// The page of the menu shows what the game has now.
+fn show(state: &mut State) {
+    state.labels.clear();
+    let page = state.menu.here().0.title;
+    let entered = state.page != Some(page);
+    state.page = Some(page);
+    match page {
+        T::Weapons => {
+            if let Some((_, name)) = names::GUNS.get(state.menu.choice(What::Weapon)) {
+                state.labels.push((What::Weapon, gun_title(name)));
+            }
+        }
+        T::Crew => crew(state),
+        T::ReplaceMan => {
+            if entered {
+                state.recruits = families::recruits();
+            }
+            state.menu.set_choices(What::Recruit, state.recruits.len());
+            let name = state
+                .recruits
+                .get(state.menu.choice(What::Recruit))
+                .map_or_else(|| "-".to_owned(), |(_, n)| n.clone());
+            state.labels.push((What::Recruit, name));
+        }
+        T::Families | T::Men | T::Turns => family_shown(state, page),
+        T::Favours => {
+            let all = families::favours();
+            state.menu.set_choices(What::Favour, all.len());
+            let text = all.get(state.menu.choice(What::Favour)).map_or_else(
+                || "-".to_owned(),
+                |f| format!("{}: {}", families::favour_title(f), f.count),
+            );
+            state.labels.push((What::Favour, text));
+        }
+        _ => {}
     }
-    let i = chosen_place(state);
-    let Some(place) = game::place(i) else {
-        state.place_label = None;
+}
+
+/// The items that hold a number of the chosen family: the field, and how
+/// many of the game's units the menu's one is (minutes against seconds).
+const NUMBERS: [(What, u32, f32); 6] = [
+    (What::Bullets, families::BULLETS, 1.0),
+    (What::TurnLeast, families::TURN_LEAST, 60.0),
+    (What::TurnMost, families::TURN_MOST, 60.0),
+    (What::Answer, families::ANSWER, 60.0),
+    (What::HospitalTerm, families::HOSPITAL, 60.0),
+    (What::JailTerm, families::JAIL_TERM, 60.0),
+];
+
+/// The pages of the chosen family show what the game has for it.
+fn family_shown(state: &mut State, page: T) {
+    let lang = state.lang;
+    let i = state.menu.choice(What::Family);
+    let guards = guards(state)[i.min(5)];
+    let labels = &mut state.labels;
+    let menu = &mut state.menu;
+    labels.push((What::Family, families::family_title(i)));
+    let enemy = menu.choice(What::Enemy);
+    labels.push((What::Enemy, families::family_title(enemy)));
+    if families::has_compound(i) {
+        menu.set_value(What::Guards, (guards + 1) as f32);
+        labels.push((What::Guards, families::family_title(guards)));
+    } else {
+        labels.push((What::Guards, "-".to_owned()));
+    }
+    let Some(f) = families::family(i) else {
+        for (what, ..) in NUMBERS {
+            labels.push((what, "-".to_owned()));
+        }
+        labels.push((What::Vendetta, "-".to_owned()));
+        labels.push((What::Man, "-".to_owned()));
         return;
     };
-    let rank = match place.rank {
+    for (what, field, unit) in NUMBERS {
+        let v = families::number(f, field) / unit;
+        menu.set_value(what, v);
+        labels.push((what, view::number(v)));
+    }
+    match page {
+        T::Families => {
+            let hash = names::FAMILIES[i].hash;
+            let vendetta = families::vendetta(f, names::FAMILIES[enemy].hash);
+            menu.set_value(What::Vendetta, vendetta.unwrap_or(0.0));
+            labels.push((
+                What::Vendetta,
+                vendetta.map_or_else(|| "-".to_owned(), view::number),
+            ));
+            let venue = families::chosen_venue()
+                .map_or_else(|| "-".to_owned(), |v| families::venue_name(v.number));
+            labels.push((What::Owner, venue));
+            let all = families::rackets();
+            let has = all.iter().filter(|v| v.owner == hash).count();
+            labels.push((What::AllRackets, format!("{has} / {}", all.len())));
+        }
+        T::Men => {
+            let people = families::people(f);
+            menu.set_choices(What::Man, people.len());
+            let k = menu.choice(What::Man);
+            let Some(p) = people.get(k) else {
+                labels.push((What::Man, "-".to_owned()));
+                return;
+            };
+            let name = game::member_name(p.npc).unwrap_or_else(|| "?".to_owned());
+            labels.push((What::Man, format!("{}: {name}", k + 1)));
+            let state = match p.state {
+                3 | 4 => T::AtPost,
+                families::HOSPITAL_STATE => T::InHospital,
+                families::JAIL_STATE => T::InJail,
+                families::DEAD => T::IsDead,
+                _ => T::AtLarge,
+            };
+            let mut text = format!("{}, {}", rank(p.rank, lang), state.get(lang));
+            if matches!(p.state, families::HOSPITAL_STATE | families::JAIL_STATE) {
+                let left = (p.timer / 60.0).max(0.0).ceil();
+                text += &format!(", {}{}", view::number(left), T::Minutes.get(lang));
+            }
+            labels.push((What::ManState, text));
+        }
+        _ => {}
+    }
+}
+
+/// A number of the chosen family changed; `false` — the item is not one.
+fn family_changed(state: &mut State, what: What) -> bool {
+    let Some(value) = state.menu.value(what) else {
+        return false;
+    };
+    let number = NUMBERS.iter().find(|(w, ..)| *w == what);
+    if number.is_none() && ![What::Vendetta, What::Guards].contains(&what) {
+        return false;
+    }
+    let i = state.menu.choice(What::Family);
+    if what == What::Guards {
+        let text = guards_changed(state, i).unwrap_or_else(|t| t.get(state.lang).to_owned());
+        set_status(state, text);
+        return true;
+    }
+    let Some(f) = families::family(i) else {
+        let text = T::NoFamily.get(state.lang).to_owned();
+        set_status(state, text);
+        return true;
+    };
+    if let Some(&(_, field, unit)) = number {
+        let value = value * unit;
+        families::set_number(f, field, value);
+        // The least never above the most.
+        if what == What::TurnLeast && families::number(f, families::TURN_MOST) < value {
+            families::set_number(f, families::TURN_MOST, value);
+        }
+        if what == What::TurnMost && families::number(f, families::TURN_LEAST) > value {
+            families::set_number(f, families::TURN_LEAST, value);
+        }
+    } else {
+        let enemy = names::FAMILIES[state.menu.choice(What::Enemy)].hash;
+        if !families::set_vendetta(f, enemy, value) {
+            let text = T::NoVendetta.get(state.lang).to_owned();
+            set_status(state, text);
+        }
+    }
+    true
+}
+
+/// Other men for the compound of family `i`.
+fn guards_changed(state: &mut State, i: usize) -> Result<String, T> {
+    if !families::has_compound(i) {
+        return Err(T::NoCompound);
+    }
+    let mut guards = guards(state);
+    guards[i] = state.menu.choice(What::Guards);
+    if families::set_guards(&guards) == 0 {
+        return Err(T::NotHere);
+    }
+    state.keep.guards = Some((guards, ms(state)));
+    Ok(format!(
+        "{}{}",
+        T::GuardsLater.get(state.lang),
+        families::family_title(guards[i])
+    ))
+}
+
+/// Whose men come to help at the compounds now.
+fn guards(state: &State) -> families::Guards {
+    state.keep.guards.map_or(families::OWN_GUARDS, |(g, _)| g)
+}
+
+/// A level loaded anew has the filters of the compounds as they were: the
+/// player's choice goes there again, once in this time (ms).
+const GUARDS_EVERY: u32 = 1000;
+
+fn hold_guards(state: &mut State) {
+    let now = ms(state);
+    if let Some((guards, at)) = &mut state.keep.guards
+        && now.wrapping_sub(*at) >= GUARDS_EVERY
+    {
+        *at = now;
+        families::set_guards(if state.menu.network {
+            &families::OWN_GUARDS
+        } else {
+            guards
+        });
+    }
+}
+
+fn rank(rank: u32, lang: Lang) -> &'static str {
+    match rank {
         3 => T::Soldier.get(lang),
         4 => T::Capo.get(lang),
         5 => T::Underboss.get(lang),
         _ => "-",
+    }
+}
+
+/// The Crew page shows what the game has for the chosen place: its rank
+/// and member, his specialties and licence, and the escort of the player.
+fn crew(state: &mut State) {
+    let lang = state.lang;
+    let i = chosen_place(state);
+    let Some(place) = game::place(i) else {
+        state.labels.push((What::CrewPlace, "-".to_owned()));
+        return;
     };
     let who = match place.member {
-        Some(m) => {
-            if state.place_name.as_ref().map(|(k, _)| *k) != Some(m) {
-                state.place_name = Some((m, game::member_name(m)));
-            }
-            state
-                .place_name
-                .as_ref()
-                .and_then(|(_, n)| n.clone())
-                .unwrap_or_else(|| "?".to_owned())
-        }
+        Some(m) => game::member_name(m).unwrap_or_else(|| "?".to_owned()),
         None if place.open => T::PlaceFree.get(lang).to_owned(),
         None => T::PlaceClosed.get(lang).to_owned(),
     };
-    state.place_label = Some(format!("{}: {rank}, {who}", i + 1));
+    state.labels.push((
+        What::CrewPlace,
+        format!("{}: {}, {who}", i + 1, rank(place.rank, lang)),
+    ));
     for bit in SPECIALTIES {
         let on = place.member.is_some() && place.specialties & bit != 0;
         state.menu.set_toggle(What::Specialty(bit), on);
     }
-    if let Some(m) = place.member {
-        state
+    match place.member {
+        Some(m) => state
             .menu
-            .set_value(What::CrewLicence, game::licence(m) as f32);
+            .set_value(What::CrewLicence, game::licence(m) as f32),
+        None => state.labels.push((What::CrewLicence, "-".to_owned())),
     }
     if let Some(c) = game::escort() {
         state
@@ -479,10 +826,6 @@ fn crew_changed(state: &mut State, what: What) {
     let i = chosen_place(state);
     let member = game::place(i).and_then(|p| p.member);
     let text = match what {
-        What::CrewPlace => {
-            state.place_name = None;
-            return;
-        }
         What::Specialty(_) => {
             let bits = SPECIALTIES
                 .iter()
@@ -526,7 +869,7 @@ fn weapons(state: &mut State) {
     let keep = &mut state.keep;
     let gun = game::gun();
     hooks::PLAYER_HANDLE.store(game::player_handle().unwrap_or(0), Ordering::Relaxed);
-    let k = menu.value(What::NpcDamage).unwrap_or(1.0);
+    let k = menu.factor(What::NpcDamage);
     hooks::ENEMY_DAMAGE.store(k.to_bits(), Ordering::Relaxed);
     let no_reload = menu.on(What::NoReload);
     hooks::NO_RELOAD_GUN.store(
@@ -537,19 +880,14 @@ fn weapons(state: &mut State) {
         return;
     };
     // The interval between shots is divided by the rate of fire.
-    let rate = menu.value(What::FireRate).unwrap_or(1.0).max(0.1);
-    let spread = menu.value(What::Spread).unwrap_or(1.0);
+    let rate = menu.factor(What::FireRate).max(0.1);
+    let spread = menu.factor(What::Spread);
     keep.guns.tick(
         g,
         &mut Held(g),
         guns::Wanted {
             infinite_ammo: menu.on(What::InfiniteAmmo),
-            factors: [
-                menu.value(What::Damage).unwrap_or(1.0),
-                1.0 / rate,
-                spread,
-                spread,
-            ],
+            factors: [menu.factor(What::Damage), 1.0 / rate, spread, spread],
             no_recoil: menu.on(What::NoRecoil),
         },
     );
@@ -615,6 +953,11 @@ fn keep(state: &mut State, mode: u32) {
         state.keep.hud = Some(h);
     }
     weapons(state);
+    give_rackets(&mut state.keep, state.menu.network);
+    hold_guards(state);
+    if state.menu.network {
+        state.keep.teleport = None;
+    }
     if let Some(t) = &mut state.keep.teleport {
         let now = state.started.elapsed().as_millis() as u32;
         let say = match t.tick(now, mode == RUNNING, &mut World) {
@@ -649,6 +992,21 @@ unsafe extern "C" fn on_tick(_: *mut c_void, mode: u32) {
     let Some(state) = guard.as_mut() else {
         return;
     };
+    let network = game::network();
+    if network != state.menu.network {
+        state.menu.network = network;
+        log(
+            &p,
+            &format!(
+                "doctor_cheats: network game {network}: the items that change the rules are {}",
+                if network { "off" } else { "back" }
+            ),
+        );
+        if network && state.keep.paused {
+            game::pause(false);
+            state.keep.paused = false;
+        }
+    }
     keep(state, mode);
     let down = opener(&input, &state.config);
     let pressed = down && !state.opener_down;
@@ -675,7 +1033,7 @@ unsafe extern "C" fn on_tick(_: *mut c_void, mode: u32) {
         return;
     }
     state.coords = game::position();
-    crew(state);
+    show(state);
     let now = ms(state);
     let keys = held(&input, state.config.pad);
     for key in state.repeat.feed(&keys, now) {
@@ -689,9 +1047,15 @@ unsafe extern "C" fn on_tick(_: *mut c_void, mode: u32) {
                 let text = T::NotYet.get(state.lang).to_owned();
                 set_status(state, text);
             }
+            Effect::Network => {
+                let text = T::Network.get(state.lang).to_owned();
+                set_status(state, text);
+            }
             Effect::Changed(what) => changed(state, what),
             Effect::Moved | Effect::None => {}
         }
+        // What the next key acts on is what the player sees.
+        show(state);
     }
     if let Some((_, until)) = state.status
         && now.wrapping_sub(until) < u32::MAX / 2
@@ -719,8 +1083,11 @@ unsafe extern "C" fn on_overlay(_: *mut c_void, overlay: *const abi::Overlay) {
     let coords = state.coords;
     let info = |what: What| match what {
         What::Coords => coords.map(view::coords),
-        What::CrewPlace => state.place_label.clone(),
-        _ => None,
+        _ => state
+            .labels
+            .iter()
+            .find(|(w, _)| *w == what)
+            .map(|(_, t)| t.clone()),
     };
     view::draw(&mut frame, &state.menu, state.lang, status, &info);
 }
@@ -778,6 +1145,17 @@ pub unsafe extern "C" fn doctor_mod_init(api: *const Api) -> i32 {
                 menu.set_ready(What::NoReload, no_reload);
                 menu.set_ready(What::NpcDamage, enemy_damage);
                 menu.set_ready(What::Teleport, game::ray_ready());
+                menu.set_ready(What::GiveWeapon, game::give_ready());
+                let ready = families::ready();
+                menu.set_ready(What::Owner, ready.owner);
+                menu.set_ready(What::AllRackets, ready.owner);
+                for what in [What::Hospital, What::Jail, What::Back] {
+                    menu.set_ready(what, ready.men);
+                }
+                menu.set_ready(What::Kill, ready.kill);
+                menu.set_ready(What::Replace, ready.replace);
+                menu.set_ready(What::Guards, ready.guards);
+                menu.set_ready(What::CrewSlot, game::open_place_ready());
                 if config.remember {
                     menu.restore(&config.values);
                     menu.set_toggle(What::Remember, true);
@@ -791,8 +1169,9 @@ pub unsafe extern "C" fn doctor_mod_init(api: *const Api) -> i32 {
             started: Instant::now(),
             keep: Keep::default(),
             coords: None,
-            place_label: None,
-            place_name: None,
+            labels: Vec::new(),
+            page: None,
+            recruits: Vec::new(),
             config_path: dir.as_ref().map(|d| d.join(config::FILE)),
         });
     }

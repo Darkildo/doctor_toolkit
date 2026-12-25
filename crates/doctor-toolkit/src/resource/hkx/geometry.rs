@@ -414,7 +414,7 @@ pub fn bounding_radius(shape: &Shape) -> f32 {
     r + convex_radius(shape)
 }
 
-fn convex_radius(shape: &Shape) -> f32 {
+pub(crate) fn convex_radius(shape: &Shape) -> f32 {
     match &shape.kind {
         ShapeKind::Box { radius, .. }
         | ShapeKind::ConvexVertices { radius, .. }

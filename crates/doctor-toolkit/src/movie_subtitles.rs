@@ -422,6 +422,60 @@ pub fn import(
     )
 }
 
+/// Moves the borders of one subtitle of a movie, every language at once:
+/// one operation, whose label is returned. The lines stay sorted by their
+/// start.
+pub fn retime(
+    game: &GameInstance,
+    ws: &mut Workspace,
+    movie: &str,
+    edit: &crate::cutscene::ops::SubtitleEdit,
+) -> Result<String> {
+    if edit.start_ms.is_none() && edit.duration_ms.is_none() {
+        return invalid("give the new start or length of the line");
+    }
+    let name = movie_name(movie);
+    let Some((place, mut tob)) = find(game, ws, &name)? else {
+        return invalid(format!("the movie `{name}` has no subtitles"));
+    };
+    // The line as `read` numbers them: over all groups of subtitles.
+    let mut at = edit.line;
+    let group = tob
+        .groups
+        .iter_mut()
+        .filter(|g| g.name == Some(GROUP))
+        .find(|g| {
+            let here = at < g.entries.len();
+            if !here {
+                at -= g.entries.len();
+            }
+            here
+        });
+    let Some(group) = group else {
+        return invalid(format!("the movie `{name}` has no subtitle {}", edit.line));
+    };
+    let entry = &mut group.entries[at];
+    entry.start_ms = edit.start_ms.unwrap_or(entry.start_ms);
+    entry.duration_ms = edit.duration_ms.unwrap_or(entry.duration_ms);
+    let label = format!(
+        "Subtitle {} of the movie {name} at {:.3} s for {:.3} s",
+        edit.line,
+        entry.start_ms as f32 / 1000.0,
+        entry.duration_ms as f32 / 1000.0
+    );
+    group.entries.sort_by_key(|e| e.start_ms);
+    let data = tob.to_bytes();
+    match place {
+        Place::Game(s, r) => {
+            ws.set_resource(game, s, r, data, &label)?;
+        }
+        Place::Added(key) => {
+            ws.change_resources_and_added(game, &label, &[], &[], &[(key, Some(data))])?;
+        }
+    }
+    Ok(label)
+}
+
 /// The table of a movie that had none, beside the others.
 fn new_table(
     game: &GameInstance,
@@ -581,6 +635,23 @@ mod tests {
             assert!(!done.new);
             let lines = read(&game, &ws, &index, movie).unwrap();
             assert_eq!(of_language(&lines, "en"), two[0].1);
+            // The borders of the first are moved past the second.
+            let edit = crate::cutscene::ops::SubtitleEdit {
+                line: 0,
+                start_ms: Some(1500),
+                duration_ms: Some(400),
+            };
+            let head = ws.head();
+            retime(&game, &mut ws, movie, &edit).unwrap();
+            assert_eq!(ws.head(), head + 1, "one operation");
+            let lines = read(&game, &ws, &index, movie).unwrap();
+            let first: Vec<_> = (lines.iter())
+                .map(|l| (l.start_ms, l.texts["en"].as_str()))
+                .collect();
+            assert_eq!(first, [(900, "Two"), (1500, "First"), (2000, "Three")]);
+            assert_eq!(lines[1].duration_ms, 400);
+            let none = crate::cutscene::ops::SubtitleEdit { line: 9, ..edit };
+            assert!(retime(&game, &mut ws, movie, &none).is_err());
         }
         let (_, tob) = find(&game, &ws, "fmv01").unwrap().unwrap();
         assert_eq!(tob.groups.len(), 2, "the title stays");

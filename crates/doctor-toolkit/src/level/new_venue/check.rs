@@ -13,6 +13,7 @@ use crate::Result;
 use crate::game::{GameInstance, ResourceIndex};
 use crate::hash::{sdbm, string_id};
 use crate::level::economy::{self, VenueInfo};
+use crate::level::reach::check::LevelPeople;
 use crate::level::venues::all_venue_tables;
 use crate::level::world_grid;
 use crate::npc::{self, CheckItem, Status, class};
@@ -95,6 +96,35 @@ pub fn check(
         };
         found.items.push(CheckItem {
             what: "ground",
+            status,
+            text,
+        });
+        let people = LevelPeople::load(game, index, Some(ws), level)?;
+        let (status, text) = if people.nets.is_empty() {
+            (
+                Status::NotChecked,
+                "the city has no navigation graphs".to_owned(),
+            )
+        } else {
+            match people.place(at).reach {
+                None => (
+                    Status::Ok,
+                    "people can walk to the entrance by the navigation graphs".to_owned(),
+                ),
+                // The point of a fifth of the venues of the game is off the
+                // graphs too (on a roof, behind a fence).
+                Some(r) => (
+                    Status::NotChecked,
+                    format!(
+                        "whether people walk to the entrance is not known: {}; the game has \
+                         venues like that",
+                        r.text()
+                    ),
+                ),
+            }
+        };
+        found.items.push(CheckItem {
+            what: "way",
             status,
             text,
         });

@@ -273,10 +273,10 @@ fn a_broken_file_is_reported_with_its_path_and_the_rest_is_built() {
     let (strings_id, _) = entry_of(p, "lh2", "text");
     std::fs::write(p.root().join(&strings_id), b"{ not json").unwrap();
     let (raw_id, raw) = entry_of(p, "material", "level");
-    let mut bytes = std::fs::read(p.root().join(&raw_id)).unwrap();
-    let last = bytes.len() - 1;
-    bytes[last] ^= 1;
-    std::fs::write(p.root().join(&raw_id), &bytes).unwrap();
+    let text = std::fs::read_to_string(p.root().join(&raw_id)).unwrap();
+    let changed = text.replace("[0.5, 0.25, 1, 1]", "[0.5, 0.75, 1, 1]");
+    assert_ne!(changed, text);
+    std::fs::write(p.root().join(&raw_id), &changed).unwrap();
     // A file the project does not know is listed, not built.
     std::fs::write(p.root().join("src/gf2/level.str/extra.png"), b"x").unwrap();
     let report = p.build(game, &mut ws, &BuildOptions::default()).unwrap();
@@ -288,7 +288,9 @@ fn a_broken_file_is_reported_with_its_path_and_the_rest_is_built() {
     );
     assert!(report.errors[0].contains("JSON"), "{}", report.errors[0]);
     assert_eq!(report.built.len(), 1);
-    assert_eq!(ws.data(&raw.keys[0]).unwrap().unwrap(), bytes);
+    let bytes = ws.data(&raw.keys[0]).unwrap().unwrap();
+    let built = crate::resource::material::Material::parse(&bytes).unwrap();
+    assert_eq!(built.floats("g_Color"), Some(&[0.5, 0.75, 1.0, 1.0][..]));
     let status = p.status(&ws).unwrap();
     assert_eq!(status.unknown_files, ["src/gf2/level.str/extra.png"]);
     // A missing file stops only its entry.

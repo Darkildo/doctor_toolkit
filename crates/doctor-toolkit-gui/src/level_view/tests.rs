@@ -425,3 +425,74 @@ fn a_reload_keeps_objects_by_guid() {
     assert_eq!(guid(&y, y.view.filter.selected.expect("kept")), selected);
     assert_eq!(y.view.camera.eye, [1.0, 2.0, 3.0]);
 }
+
+/// A cover point is picked, shown while it is dragged, moved, copied and
+/// removed.
+#[test]
+fn cover_points_are_edited() {
+    use doctor_toolkit::resource::doc::{NoFiles, cover as core_cover, from_text};
+    use doctor_toolkit::resource::points::TYPE_POINTS;
+    use doctor_toolkit::workspace::{NewResourceEdit, StorageChoice};
+
+    let mut y = Yard::new("cover", None);
+    let doc = br#"{"groups": [{"points": [
+        {"kind": "over", "position": [1, 0, 0], "heading": 90},
+        {"kind": "left", "position": [5, 0, 0], "heading": 0}]}]}"#;
+    let data = from_text(TYPE_POINTS, doc, None, &NoFiles).unwrap();
+    let mut header = y
+        .game
+        .open_stream(y.group.stream)
+        .unwrap()
+        .layout()
+        .resources[0]
+        .header;
+    header.type_id = TYPE_POINTS;
+    header.ids = [0; 4];
+    let table = NewResourceEdit {
+        stream: mini::YARD.into(),
+        header,
+        data,
+        storage: StorageChoice::Keep,
+        before: None,
+    };
+    (y.ws)
+        .change_resources_and_added(&y.game, "cover", &[], &[table], &[])
+        .unwrap();
+    y.load();
+    let points = |y: &Yard| y.view.level.as_ref().unwrap().points[0].points.clone();
+    assert_eq!(points(&y).len(), 2);
+    y.view.filter.points = true;
+    let r = cover::PointRef { table: 0, point: 1 };
+    let near = |p: [f32; 3]| Some([100.0 * p[0], 0.0]);
+    assert_eq!(y.view.cover_pick(&near, [503.0, 0.0]), Some(r));
+    assert_eq!(y.view.cover_pick(&near, [300.0, 0.0]), None);
+    y.view.cover_select(Some(r));
+    let target = y.view.gizmo_target().unwrap();
+    assert_eq!((target.origin, target.cover), ([5.0, 0.0, 0.0], Some(r)));
+    y.view.cover.preview = Some((r, [7.0, 0.0, 0.0]));
+    assert_eq!(y.view.cover_position(r), Some([7.0, 0.0, 0.0]));
+    assert!(!y.view.cover_lines().is_empty());
+    y.view.cover.preview = None;
+
+    let record = |y: &mut Yard, action: Option<LevelAction>| {
+        let Some(LevelAction::Cover {
+            table,
+            edits,
+            label,
+        }) = action
+        else {
+            panic!("an edit of the points");
+        };
+        let key = table.added_key(&y.game, &y.ws).unwrap();
+        let target = doctor_toolkit::import::file::FileTarget::Added(key);
+        assert!(core_cover::change(&y.game, &mut y.ws, &target, &edits, &label).unwrap());
+        y.refresh();
+    };
+    let action = y.view.cover_moved(r, [9.0, 1.0, 0.0]);
+    record(&mut y, action);
+    assert_eq!(points(&y)[1].position, [9.0, 1.0, 0.0]);
+    let action = y.view.cover_remove();
+    record(&mut y, action);
+    assert_eq!(points(&y).len(), 1);
+    assert!(y.view.cover.selected.is_none());
+}

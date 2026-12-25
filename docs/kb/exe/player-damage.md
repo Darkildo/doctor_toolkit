@@ -25,6 +25,7 @@ updated: 2026-11-20
 | `0x009AE9A0` | вызов обратного вызова урона компонента (`+0x34…+0x4B`: объект, функция, …, переходник `+0x48`) | dev-menu-cheat-table.md §2.6 |
 | `0x0079CE60` | `Player::OnDamage(DamageInfo*)`, `thiscall`, `RET 4`: правит урон `+0x2C`, в конце `0x008001E0` | dev-menu-cheat-table.md §2.6 |
 | `0x0079D1E2` | `call 0x008001E0` (`E8 F9 2F 06 00`) в `Player::OnDamage`; перед ним `push esi; mov ecx,ebp` | dev-menu-cheat-table.md §0.1 |
+| `0x00800401` | в нём же: урон пули (вид 2) по жертве из `corleone` умножается на `Family` 8 семьи стрелка (`0x008C7630`) | research/exe_dis.py |
 | `0x008001E0` | `Character::OnDamage(DamageInfo*)`, `thiscall`: только переписывает `+0x2C` и возвращает код; в конце умножает урон на `f32` персонажа `+0x1D68` (кроме видов `0xB`, 1) | dev-menu-cheat-table.md §2.6 |
 | `0x009AE2E0` | снятие модификатора персонажа: по битам набора пишет поля `+0x1D48…+0x1E04` (бит 1 — `+0x1D68`) | dev-menu-cheat-table.md §2.6 |
 

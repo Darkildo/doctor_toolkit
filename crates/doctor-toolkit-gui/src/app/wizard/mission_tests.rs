@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::hash::string_id;
+use doctor_toolkit::level::reach::Reach;
 use doctor_toolkit::mission::check::{Kind as Found, Severity};
 use doctor_toolkit::mission::{Finding, GoalKind, MissionSpec, Reward, Signal, Start as Begin};
 use doctor_toolkit::testing as mini;
@@ -305,6 +306,14 @@ fn findings_have_texts() {
         Found::NoCompletion,
         Found::NotRemembered,
         Found::NoMarker { goal: 7 },
+        Found::GoalOffGraph {
+            goal: 7,
+            reach: Reach::Way { length: 7.0 },
+        },
+        Found::NoWay {
+            object: text("7"),
+            reach: Reach::Way { length: 7.0 },
+        },
         Found::NotPlaced {
             class: text("7"),
             object: text("7"),

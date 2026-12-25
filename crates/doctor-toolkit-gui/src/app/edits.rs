@@ -279,6 +279,9 @@ impl BrowserApp {
                 }
             }
             ViewAction::OpenSound { page, mix } => self.open_sound_page(page, mix),
+            ViewAction::LineTimes(name) => {
+                self.open_line_times(super::line_times::Kind::Dialogue, name);
+            }
             ViewAction::RecordVoice(request) => self.record_voice(request),
             ViewAction::StartWizard(task) => {
                 if let Some(kind) = super::wizard::Kind::from_slug(task) {

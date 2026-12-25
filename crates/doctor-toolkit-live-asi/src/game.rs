@@ -949,6 +949,60 @@ pub(crate) fn class_of_vtable(
     0
 }
 
+/// The same `len` bytes from `offset` of each of `guids` that is in the
+/// game: one walk of the table of groups, reads only.
+pub fn object_bytes(guids: &[Guid], offset: u16, len: u16) -> Response {
+    use doctor_toolkit_live::MAX_OBJECT_BYTES;
+    if u32::from(offset) + u32::from(len) > u32::from(MAX_OBJECT_BYTES) {
+        return Response::error(
+            ErrorCode::BadRequest,
+            format!("only the first {MAX_OBJECT_BYTES} bytes of an object are read"),
+        );
+    }
+    let mut m = Mem::mapped();
+    let Some(sim) = m.ptr(SIM_MANAGER) else {
+        return Response::error(ErrorCode::NotReady, "no SimManager");
+    };
+    let (Some(buckets), Some(count)) = (
+        m.ptr(sim + SIM_CLASS_BUCKETS),
+        m.u32(sim + SIM_CLASS_BUCKET_COUNT),
+    ) else {
+        return Response::error(ErrorCode::NotReady, "no table of groups");
+    };
+    let mut left: std::collections::BTreeSet<Guid> = guids.iter().copied().collect();
+    let mut out = Vec::new();
+    'buckets: for i in 0..count.min(1 << 16) {
+        let mut record = m.u32(buckets + i * 4).unwrap_or(0);
+        let mut records = 0;
+        while record >= 0x1_0000 && records < 1024 {
+            records += 1;
+            let mut object = m.u32(record + 0x10).unwrap_or(0);
+            let mut n = 0;
+            while object >= 0x1_0000 && n < 100_000 {
+                n += 1;
+                let next = m.u32(object + 8).unwrap_or(0);
+                if let Some(guid) = object_guid(&mut m, object)
+                    && left.remove(&guid)
+                {
+                    // A small object may end before a page that is not
+                    // there: what is readable of it is told.
+                    let mut bytes = vec![0; usize::from(len)];
+                    while !bytes.is_empty() && !m.bytes(object + u32::from(offset), &mut bytes) {
+                        bytes.truncate(bytes.len() / 2);
+                    }
+                    out.push((guid, bytes));
+                    if left.is_empty() {
+                        break 'buckets;
+                    }
+                }
+                object = next;
+            }
+            record = m.u32(record + 0x18).unwrap_or(0);
+        }
+    }
+    Response::ObjectBytes(out)
+}
+
 /// Every SimGroup object of the SimManager's table of groups that passes
 /// `filter`: GUID, class (read from the code of the vtable's `As`, never
 /// called: calling `As` of every kind of object hung the game), group and

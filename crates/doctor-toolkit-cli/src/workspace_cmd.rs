@@ -19,7 +19,7 @@ use doctor_toolkit::workspace::{
 pub struct Target {
     pub game_dir: PathBuf,
     /// Workspace directory [default: <GAME_DIR>/_doctor_toolkit/workspace]
-    #[arg(long = "dir", value_name = "DIR")]
+    #[arg(long = "dir", visible_alias = "workspace-dir", value_name = "DIR")]
     pub dir: Option<PathBuf>,
 }
 

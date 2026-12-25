@@ -165,6 +165,24 @@ pub enum ProjectCommand {
         #[arg(long)]
         take_workspace: bool,
     },
+    /// Turn entries kept as raw data into documents to read and edit, or back
+    ///
+    /// Projects made before 1.7 keep materials, collision, effects and cover
+    /// as raw data (`.bin`); as documents (`.json`) they can be read and
+    /// edited. What an entry builds does not change. An entry whose document
+    /// would not give the same bytes back stays as it is, with the reason.
+    Convert {
+        #[command(flatten)]
+        target: Target,
+        /// Only entries whose path starts with this [default: all]
+        only: Vec<String>,
+        /// `document` or `raw`
+        #[arg(long, value_name = "FORM", default_value = "document")]
+        to: project::SourceForm,
+        /// List every converted entry
+        #[arg(long)]
+        all: bool,
+    },
     /// Build a mod (format 2) of the project's changes in the workspace
     Mod {
         #[command(flatten)]
@@ -470,6 +488,31 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             if report.pulled.is_empty() && report.removed.is_empty() && report.removals.is_empty() {
                 out!("no entry is out of sync with the workspace");
             }
+            Ok(())
+        }
+        ProjectCommand::Convert {
+            target,
+            only,
+            to,
+            all,
+        } => {
+            let mut project = Project::open(&target.project)
+                .with_context(|| format!("{} is not a project", target.project.display()))?;
+            let game = project.game(target.game.as_deref())?;
+            let report = project.convert(Some(&game), to, &only)?;
+            if all || report.converted.len() <= 20 {
+                for (from, to) in &report.converted {
+                    out!("{from} -> {to}");
+                }
+            }
+            for kept in &report.kept {
+                out!("kept: {kept}");
+            }
+            out!(
+                "{} entr(y/ies) converted, {} kept as they are",
+                report.converted.len(),
+                report.kept.len()
+            );
             Ok(())
         }
         ProjectCommand::Mod {

@@ -36,7 +36,7 @@ use crate::text::{NewString, valid_name};
 use crate::{Error, Result};
 
 pub use build::{Created, Plan, create, plan};
-pub use check::{Finding, Kind as FindingKind, Report, check, missions};
+pub use check::{Finding, Kind as FindingKind, Report, check, missions, texts};
 
 /// Most goals of one mission: a `MultiManager` that takes them all off the
 /// screen has eight outputs, two of them are used by the timer and the state.

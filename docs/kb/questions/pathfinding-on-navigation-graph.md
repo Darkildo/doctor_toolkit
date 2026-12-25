@@ -1,16 +1,18 @@
 ---
 type: question
-status: unknown
+status: partial
 confidence: data
 editions: ["1.0.789.0"]
 stages: [72, 88]
-sources: ["docs/levels.md §11.7", "docs/formats/navigation-graph.md"]
+sources: ["docs/levels.md §11.7", "docs/analysis/game-bench.md §91.5", "docs/formats/navigation-graph.md §10"]
 tags: [question, ai, navigation]
-updated: 2026-11-16
+updated: 2026-12-25
 ---
 # Поиск пути по навигационному графу
 
-Формат `graph` разобран (узлы, рёбра, таблица путей), но как игра ищет путь по графу, не разобрано; в редакторе поиска пути по графу нет.
+Формат `graph` разобран (узлы, рёбра, таблица путей), но как игра ищет путь по графу, не разобрано.
+
+В тулките поиск пути с выпуска 1.7 есть (`people --from … --to …`, `level::reach`): кратчайший по длине рёбер, с переходами между графами и направлением рёбер. Это своё правило, а не повтор алгоритма игры: оно отвечает, есть ли путь, но не обещает, что персонаж пойдёт именно им.
 
 ## Следующий шаг
 

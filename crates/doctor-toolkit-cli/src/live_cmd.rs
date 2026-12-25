@@ -44,6 +44,18 @@ pub struct LinkArgs {
 }
 
 impl LinkArgs {
+    /// The link to the game in a folder, as `--game` gives it.
+    pub fn of_game(dir: &std::path::Path) -> Self {
+        Self {
+            game: Some(dir.to_path_buf()),
+            port: None,
+            token: None,
+            timeout: 30,
+            json: false,
+            names: false,
+        }
+    }
+
     /// The game folder of `--game`.
     pub fn game_dir(&self) -> Option<&std::path::Path> {
         self.game.as_deref()
@@ -276,6 +288,10 @@ pub enum LiveCommand {
         #[command(flatten)]
         link: LinkArgs,
     },
+    /// Write down what the game does into a file: the messages of its bus
+    /// with their senders, variables, checkpoints, streams. `logic-compare`
+    /// sets it against a run of the logic without the game
+    Record(crate::live_record_cmd::RecordArgs),
     /// Move the player (a write: needs --yes)
     Teleport {
         /// X,Y,Z (Y up)
@@ -922,6 +938,7 @@ pub fn run(command: LiveCommand) -> Result<()> {
                 std::thread::sleep(Duration::from_millis(250));
             }
         }
+        LiveCommand::Record(args) => crate::live_record_cmd::run(&args)?,
         LiveCommand::Teleport {
             position,
             yaw,

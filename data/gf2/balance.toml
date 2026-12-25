@@ -1,0 +1,2873 @@
+# Tables of the game's balance: what `doctor_toolkit::balance` shows and
+# changes. Read docs/balance.md for the form of this file.
+#
+# A row names what it stands for (`objects`, `where`, `family`, `variables`,
+# `each`), a column names a number of it (`at`). `confidence` tells how the
+# meaning is known: `game` (seen in the running game), `code` (read in
+# godfather2.exe 1.0.789.0), `data` (follows from the values and the names of
+# the game), `guess`.
+
+version = 1
+
+[[table]]
+id = "weapons"
+title = { en = "Weapons", ru = "Оружие" }
+about = { en = "Guns of the player and his family, the guns only other people hold, and the set of the multiplayer game. Level 1 guns of the first group are also in the hands of enemies: their damage there is in the columns \"Damage by …\".", ru = "Оружие игрока и его семьи, стволы, которые бывают только у других людей, и набор сетевой игры. Стволы 1-го уровня из первой группы держат и враги: их урон в этих руках — в столбцах «Урон: …»." }
+
+[[table.group]]
+id = "player"
+title = { en = "Player and family", ru = "Игрок и семья" }
+
+[[table.group]]
+id = "npc"
+title = { en = "Only in the hands of others", ru = "Только у других людей" }
+
+[[table.group]]
+id = "multiplayer"
+title = { en = "Multiplayer (assumed)", ru = "Сетевая игра (предположение)" }
+
+[[table.column]]
+id = "damage"
+title = { en = "Damage", ru = "Урон" }
+at = "Gun.6"
+kind = "float"
+unit = { en = "hp", ru = "ед." }
+min = 0.0
+max = 100000.0
+confidence = "game"
+about = { en = "Damage of one bullet, of one pellet for a shotgun, in the hands of the player and his crew. The player has 4500 health. Gun attributes 88, 92 and 96 hold the same number for a gun handed out by weapon and level; they follow this one while they are equal to it.", ru = "Урон одной пули (у дробовика — одной дробины) в руках игрока и его команды. У игрока 4500 здоровья. Атрибуты 88, 92 и 96 держат то же число для ствола, который игра выдаёт по виду и уровню; пока они равны, они меняются вместе с этим." }
+copies = [88, 92, 96]
+
+[[table.column]]
+id = "fire_interval"
+title = { en = "Between shots", ru = "Между выстрелами" }
+at = "Gun.15"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.01
+max = 10.0
+confidence = "code"
+about = { en = "Seconds between shots: lower is faster (0x00701020).", ru = "Секунды между выстрелами: меньше — быстрее (0x00701020)." }
+copies = [89, 93, 97]
+
+[[table.column]]
+id = "clip"
+title = { en = "Magazine", ru = "Магазин" }
+at = "Gun.7"
+kind = "int"
+unit = { en = "rounds", ru = "патр." }
+min = 1
+max = 999
+confidence = "game"
+about = { en = "Rounds in the magazine; the ammunition counter shows it.", ru = "Патронов в магазине; видно на счётчике патронов." }
+copies = [90, 94, 98]
+
+[[table.column]]
+id = "ammo_carried"
+title = { en = "Most ammunition", ru = "Запас, не больше" }
+at = "Gun.8"
+kind = "int"
+unit = { en = "rounds", ru = "патр." }
+min = 1
+max = 9999
+confidence = "game"
+about = { en = "Most ammunition the player can carry for this gun.", ru = "Сколько патронов к этому стволу игрок может носить." }
+copies = [91, 95, 99]
+
+[[table.column]]
+id = "ammo_given"
+title = { en = "Ammunition with the gun", ru = "Патронов со стволом" }
+at = "Gun.9"
+kind = "int"
+unit = { en = "rounds", ru = "патр." }
+min = 0
+max = 9999
+confidence = "code"
+about = { en = "Ammunition the gun comes with when it is given or picked up.", ru = "Сколько патронов даётся вместе со стволом, когда его выдают или подбирают." }
+
+[[table.column]]
+id = "pellets"
+title = { en = "Bullets per shot", ru = "Пуль за выстрел" }
+at = "Gun.25"
+kind = "int"
+min = 1
+max = 50
+confidence = "code"
+about = { en = "How many bullets one shot fires, each with the full damage: 10 for shotguns, 1 for the rest.", ru = "Сколько пуль вылетает за один выстрел, у каждой полный урон: 10 у дробовиков, 1 у остальных." }
+
+[[table.column]]
+id = "spread_wide"
+title = { en = "Spread, first", ru = "Разброс вначале" }
+at = "Gun.17"
+kind = "float"
+min = 0.0
+max = 90.0
+confidence = "code"
+about = { en = "The spread runs from this number to the next one while the player aims. The unit is not known: smaller is more exact.", ru = "Разброс идёт от этого числа к следующему, пока игрок целится. Единица не установлена: меньше — точнее." }
+
+[[table.column]]
+id = "spread_narrow"
+title = { en = "Spread, settled", ru = "Разброс после прицеливания" }
+at = "Gun.18"
+kind = "float"
+min = 0.0
+max = 90.0
+confidence = "code"
+about = { en = "Where the spread ends.", ru = "К какому разбросу приходит прицеливание." }
+
+[[table.column]]
+id = "spread_time"
+title = { en = "Time to settle", ru = "Время сведения" }
+at = "Gun.19"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.01
+max = 30.0
+confidence = "code"
+about = { en = "Seconds the spread takes to go from the first number to the second.", ru = "За сколько секунд разброс проходит от первого числа до второго." }
+
+[[table.column]]
+id = "range_a"
+title = { en = "Distance A", ru = "Дальность A" }
+at = "Gun.4"
+kind = "float"
+unit = { en = "m", ru = "м" }
+min = 0.0
+max = 2000.0
+confidence = "guess"
+about = { en = "A distance the game compares with the distance to the target (0x00701E10); what it changes was not proven.", ru = "Расстояние, с которым игра сравнивает расстояние до цели (0x00701E10); что от него меняется, не доказано." }
+
+[[table.column]]
+id = "range_b"
+title = { en = "Distance B", ru = "Дальность B" }
+at = "Gun.5"
+kind = "float"
+unit = { en = "m", ru = "м" }
+min = 0.0
+max = 5000.0
+confidence = "guess"
+about = { en = "Passed to the shot (0x007032CF): probably how far a bullet flies.", ru = "Передаётся выстрелу (0x007032CF): вероятно, как далеко летит пуля." }
+
+[[table.column]]
+id = "npc_damage_associates"
+title = { en = "Damage by associates", ru = "Урон: подручные" }
+at = "Gun.55"
+kind = "float"
+unit = { en = "hp", ru = "ед." }
+min = 0.0
+max = 100000.0
+confidence = "code"
+about = { en = "Damage of a bullet in the hands of a person of associates and soldiers of rank 0-1 who is not in the player's crew (0x00701580). His family can multiply it: table Families.", ru = "Урон пули в руках подручных (ранг 0–1), если он не из команды игрока (0x00701580). Семья может его умножать: таблица «Семьи»." }
+groups = ["player", "npc"]
+
+[[table.column]]
+id = "npc_damage_soldiers"
+title = { en = "Damage by soldiers", ru = "Урон: солдаты" }
+at = "Gun.62"
+kind = "float"
+unit = { en = "hp", ru = "ед." }
+min = 0.0
+max = 100000.0
+confidence = "code"
+about = { en = "Damage of a bullet in the hands of a person of rank 2-3 who is not in the player's crew (0x00701580). His family can multiply it: table Families.", ru = "Урон пули в руках солдат (ранг 2–3), если он не из команды игрока (0x00701580). Семья может его умножать: таблица «Семьи»." }
+groups = ["player", "npc"]
+
+[[table.column]]
+id = "npc_damage_capos"
+title = { en = "Damage by capos", ru = "Урон: капо" }
+at = "Gun.69"
+kind = "float"
+unit = { en = "hp", ru = "ед." }
+min = 0.0
+max = 100000.0
+confidence = "code"
+about = { en = "Damage of a bullet in the hands of a person of rank 4 who is not in the player's crew (0x00701580). His family can multiply it: table Families.", ru = "Урон пули в руках капо (ранг 4), если он не из команды игрока (0x00701580). Семья может его умножать: таблица «Семьи»." }
+groups = ["player", "npc"]
+
+[[table.column]]
+id = "npc_damage_underboss"
+title = { en = "Damage by an underboss", ru = "Урон: младший босс" }
+at = "Gun.76"
+kind = "float"
+unit = { en = "hp", ru = "ед." }
+min = 0.0
+max = 100000.0
+confidence = "code"
+about = { en = "Damage of a bullet in the hands of a person of rank 5 who is not in the player's crew (0x00701580). His family can multiply it: table Families.", ru = "Урон пули в руках младшего босса (ранг 5), если он не из команды игрока (0x00701580). Семья может его умножать: таблица «Семьи»." }
+groups = ["player", "npc"]
+
+[[table.column]]
+id = "npc_damage_don"
+title = { en = "Damage by a don", ru = "Урон: дон" }
+at = "Gun.83"
+kind = "float"
+unit = { en = "hp", ru = "ед." }
+min = 0.0
+max = 100000.0
+confidence = "code"
+about = { en = "Damage of a bullet in the hands of a person of rank 6-7 who is not in the player's crew (0x00701580). His family can multiply it: table Families.", ru = "Урон пули в руках консильери и дона (ранг 6–7), если он не из команды игрока (0x00701580). Семья может его умножать: таблица «Семьи»." }
+groups = ["player", "npc"]
+
+[[table.column]]
+id = "npc_interval_associates"
+title = { en = "Between shots: associates", ru = "Между выстрелами: подручные" }
+at = "Gun.56"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.01
+max = 10.0
+confidence = "code"
+about = { en = "Seconds between shots in the same hands.", ru = "Секунды между выстрелами в тех же руках." }
+groups = ["player", "npc"]
+
+[[table.column]]
+id = "npc_interval_soldiers"
+title = { en = "Between shots: soldiers", ru = "Между выстрелами: солдаты" }
+at = "Gun.63"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.01
+max = 10.0
+confidence = "code"
+about = { en = "Seconds between shots in the same hands.", ru = "Секунды между выстрелами в тех же руках." }
+groups = ["player", "npc"]
+
+[[table.column]]
+id = "npc_interval_capos"
+title = { en = "Between shots: capos", ru = "Между выстрелами: капо" }
+at = "Gun.70"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.01
+max = 10.0
+confidence = "code"
+about = { en = "Seconds between shots in the same hands.", ru = "Секунды между выстрелами в тех же руках." }
+groups = ["player", "npc"]
+
+[[table.column]]
+id = "npc_interval_underboss"
+title = { en = "Between shots: an underboss", ru = "Между выстрелами: младший босс" }
+at = "Gun.77"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.01
+max = 10.0
+confidence = "code"
+about = { en = "Seconds between shots in the same hands.", ru = "Секунды между выстрелами в тех же руках." }
+groups = ["player", "npc"]
+
+[[table.column]]
+id = "npc_interval_don"
+title = { en = "Between shots: a don", ru = "Между выстрелами: дон" }
+at = "Gun.84"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.01
+max = 10.0
+confidence = "code"
+about = { en = "Seconds between shots in the same hands.", ru = "Секунды между выстрелами в тех же руках." }
+groups = ["player", "npc"]
+
+[[table.row]]
+id = "pistol_1"
+name = { en = "Pistol level 1", ru = "Пистолет, уровень 1" }
+text = "weapon_pistol_level_01"
+group = "player"
+objects = ["d320c8321f543bee535a414b414c3230"]
+
+[[table.row]]
+id = "pistol_2"
+name = { en = "Pistol level 2", ru = "Пистолет, уровень 2" }
+text = "weapon_pistol_level_02"
+group = "player"
+objects = ["f81bc8322ed93150535a414b414c3230"]
+
+[[table.row]]
+id = "pistol_3"
+name = { en = "Pistol level 3", ru = "Пистолет, уровень 3" }
+text = "weapon_pistol_level_03"
+group = "player"
+objects = ["4d0fc858576170eb41545a3032373358"]
+
+[[table.row]]
+id = "pistol_4"
+name = { en = "Pistol level 4", ru = "Пистолет, уровень 4" }
+text = "weapon_pistol_level_04"
+group = "player"
+objects = ["34b4c75858e7753241545a3032373358", "4db4c7586994afb541545a3032373358"]
+
+[[table.row]]
+id = "magnum_1"
+name = { en = "Magnum level 1", ru = "Магнум, уровень 1" }
+text = "weapon_magnum_level_01"
+group = "player"
+objects = ["4db4c758011065b341545a3032373358"]
+
+[[table.row]]
+id = "magnum_2"
+name = { en = "Magnum level 2", ru = "Магнум, уровень 2" }
+text = "weapon_magnum_level_02"
+group = "player"
+objects = ["4db4c758cc8504b741545a3032373358"]
+
+[[table.row]]
+id = "magnum_3"
+name = { en = "Magnum level 3", ru = "Магнум, уровень 3" }
+text = "weapon_magnum_level_03"
+group = "player"
+objects = ["db20c83209b59d6d535a414b414c3230"]
+
+[[table.row]]
+id = "magnum_4"
+name = { en = "Magnum level 4", ru = "Магнум, уровень 4" }
+text = "weapon_magnum_level_04"
+group = "player"
+objects = ["f0e2c8585d71e14f4b41545a36373932", "f1e2c85843aec94f4b41545a36373932"]
+
+[[table.row]]
+id = "automatic_1"
+name = { en = "Tommy gun level 1", ru = "Автомат, уровень 1" }
+text = "weapon_automatic_level_01"
+group = "player"
+objects = ["4db4c75875125aba41545a3032373358"]
+
+[[table.row]]
+id = "automatic_2"
+name = { en = "Tommy gun level 2", ru = "Автомат, уровень 2" }
+text = "weapon_automatic_level_02"
+group = "player"
+objects = ["f61bc8322c8207ab535a414b414c3230"]
+
+[[table.row]]
+id = "automatic_3"
+name = { en = "Tommy gun level 3", ru = "Автомат, уровень 3" }
+text = "weapon_automatic_level_03"
+group = "player"
+objects = ["500fc85828f2021741545a3032373358"]
+
+[[table.row]]
+id = "automatic_4"
+name = { en = "Tommy gun level 4", ru = "Автомат, уровень 4" }
+text = "weapon_automatic_level_04"
+group = "player"
+objects = ["4f0fc858aa69c1c441545a3032373358", "500fc858a27cd11841545a3032373358"]
+
+[[table.row]]
+id = "shotgun_1"
+name = { en = "Shotgun level 1", ru = "Дробовик, уровень 1" }
+text = "weapon_shotgun_level_01"
+group = "player"
+objects = ["4db4c758f598dcb841545a3032373358"]
+
+[[table.row]]
+id = "shotgun_2"
+name = { en = "Shotgun level 2", ru = "Дробовик, уровень 2" }
+text = "weapon_shotgun_level_02"
+group = "player"
+objects = ["4e0fc85822454da141545a3032373358"]
+
+[[table.row]]
+id = "shotgun_3"
+name = { en = "Shotgun level 3", ru = "Дробовик, уровень 3" }
+text = "weapon_shotgun_level_03"
+group = "player"
+objects = ["4d0fc858cf5f73ed41545a3032373358"]
+
+[[table.row]]
+id = "shotgun_4"
+name = { en = "Shotgun level 4", ru = "Дробовик, уровень 4" }
+text = "weapon_shotgun_level_04"
+group = "player"
+objects = ["f0e2c85871c26bc04b41545a36373932", "f1e2c858f4fac9544b41545a36373932"]
+
+[[table.row]]
+id = "rifle_1"
+name = { en = "Rifle level 1", ru = "Винтовка, уровень 1" }
+text = "weapon_rifle_level_01"
+group = "player"
+objects = ["4e0fc858fc83cfa241545a3032373358"]
+
+[[table.row]]
+id = "rifle_2"
+name = { en = "Rifle level 2", ru = "Винтовка, уровень 2" }
+text = "weapon_rifle_level_02"
+group = "player"
+objects = ["500fc858f084f4b241545a3032373358"]
+
+[[table.row]]
+id = "rifle_3"
+name = { en = "Rifle level 3", ru = "Винтовка, уровень 3" }
+text = "weapon_rifle_level_03"
+group = "player"
+objects = ["500fc858f33308b541545a3032373358"]
+
+[[table.row]]
+id = "rifle_4"
+name = { en = "Rifle level 4", ru = "Винтовка, уровень 4" }
+text = "weapon_rifle_level_04"
+group = "player"
+objects = ["f0e2c858079c07904b41545a36373932", "f1e2c858920867484b41545a36373932"]
+
+[[table.row]]
+id = "npc_pistol_1"
+name = { en = "Pistol level 1", ru = "Пистолет, уровень 1" }
+group = "npc"
+objects = ["d320c8327446d153535a414b414c3230"]
+
+[[table.row]]
+id = "npc_pistol_1b"
+name = { en = "Pistol level 1", ru = "Пистолет, уровень 1" }
+group = "npc"
+objects = ["f8d2c8374fb340eb4f4c53454e383432"]
+
+[[table.row]]
+id = "npc_pistol_2"
+name = { en = "Pistol level 2", ru = "Пистолет, уровень 2" }
+group = "npc"
+objects = ["c015c858b253ac1041545a3032373358"]
+
+[[table.row]]
+id = "npc_pistol_2b"
+name = { en = "Pistol level 2", ru = "Пистолет, уровень 2" }
+group = "npc"
+objects = ["1d12c9352b2e8b824252494e4b455232"]
+
+[[table.row]]
+id = "npc_pistol_3"
+name = { en = "Pistol level 3", ru = "Пистолет, уровень 3" }
+group = "npc"
+objects = ["4d0fc8583e80fad341545a3032373358"]
+
+[[table.row]]
+id = "npc_pistol_3b"
+name = { en = "Pistol level 3", ru = "Пистолет, уровень 3" }
+group = "npc"
+objects = ["39f3c832d2c681b7445552414c4c3230"]
+
+[[table.row]]
+id = "npc_magnum_1"
+name = { en = "Magnum level 1", ru = "Магнум, уровень 1" }
+group = "npc"
+objects = ["5af7c858b6bd2fb241545a3032373358"]
+
+[[table.row]]
+id = "npc_magnum_2"
+name = { en = "Magnum level 2", ru = "Магнум, уровень 2" }
+group = "npc"
+objects = ["45b4c7587ce1dbd541545a3032373358"]
+
+[[table.row]]
+id = "npc_magnum_3"
+name = { en = "Magnum level 3", ru = "Магнум, уровень 3" }
+group = "npc"
+objects = ["da20c832acd2fd4b535a414b414c3230"]
+
+[[table.row]]
+id = "npc_automatic_1"
+name = { en = "Tommy gun level 1", ru = "Автомат, уровень 1" }
+group = "npc"
+objects = ["2c02c837fda67a444252494e4b455231"]
+
+[[table.row]]
+id = "npc_automatic_2"
+name = { en = "Tommy gun level 2", ru = "Автомат, уровень 2" }
+group = "npc"
+objects = ["c015c858af14d31941545a3032373358"]
+
+[[table.row]]
+id = "npc_automatic_3"
+name = { en = "Tommy gun level 3", ru = "Автомат, уровень 3" }
+group = "npc"
+objects = ["4f0fc858b66b4bc841545a3032373358"]
+
+[[table.row]]
+id = "npc_shotgun_1"
+name = { en = "Shotgun level 1", ru = "Дробовик, уровень 1" }
+group = "npc"
+objects = ["48b4c7582c252e4b41545a3032373358"]
+
+[[table.row]]
+id = "npc_shotgun_2"
+name = { en = "Shotgun level 2", ru = "Дробовик, уровень 2" }
+group = "npc"
+objects = ["4e0fc85837b3ab6f41545a3032373358"]
+
+[[table.row]]
+id = "npc_shotgun_3"
+name = { en = "Shotgun level 3", ru = "Дробовик, уровень 3" }
+group = "npc"
+objects = ["4d0fc8583573bfcd41545a3032373358"]
+
+[[table.row]]
+id = "npc_rifle_1"
+name = { en = "Rifle level 1", ru = "Винтовка, уровень 1" }
+group = "npc"
+objects = ["ac06c83700d4acb24252494e4b455231"]
+
+[[table.row]]
+id = "npc_rifle_2"
+name = { en = "Rifle level 2", ru = "Винтовка, уровень 2" }
+group = "npc"
+objects = ["500fc858c438c78741545a3032373358"]
+
+[[table.row]]
+id = "npc_rifle_2b"
+name = { en = "Rifle level 2", ru = "Винтовка, уровень 2" }
+group = "npc"
+objects = ["3253c837e7d7063e4252494e4b455231"]
+
+[[table.row]]
+id = "mp_pistol_1"
+name = { en = "Pistol level 1", ru = "Пистолет, уровень 1" }
+group = "multiplayer"
+objects = ["64f7c858ae23c66b41545a3032373358"]
+
+[[table.row]]
+id = "mp_pistol_2"
+name = { en = "Pistol level 2", ru = "Пистолет, уровень 2" }
+group = "multiplayer"
+objects = ["64f7c858ad23c66b41545a3032373358"]
+
+[[table.row]]
+id = "mp_pistol_3"
+name = { en = "Pistol level 3", ru = "Пистолет, уровень 3" }
+group = "multiplayer"
+objects = ["64f7c8580886c86b41545a3032373358"]
+
+[[table.row]]
+id = "mp_pistol_4"
+name = { en = "Pistol level 4", ru = "Пистолет, уровень 4" }
+group = "multiplayer"
+objects = ["64f7c858ac23c66b41545a3032373358"]
+
+[[table.row]]
+id = "mp_magnum_1"
+name = { en = "Magnum level 1", ru = "Магнум, уровень 1" }
+group = "multiplayer"
+objects = ["64f7c8584cdf706541545a3032373358"]
+
+[[table.row]]
+id = "mp_magnum_2"
+name = { en = "Magnum level 2", ru = "Магнум, уровень 2" }
+group = "multiplayer"
+objects = ["64f7c858f07c6e6541545a3032373358"]
+
+[[table.row]]
+id = "mp_magnum_3"
+name = { en = "Magnum level 3", ru = "Магнум, уровень 3" }
+group = "multiplayer"
+objects = ["64f7c858f17c6e6541545a3032373358"]
+
+[[table.row]]
+id = "mp_magnum_4"
+name = { en = "Magnum level 4", ru = "Магнум, уровень 4" }
+group = "multiplayer"
+objects = ["64f7c858f27c6e6541545a3032373358"]
+
+[[table.row]]
+id = "mp_automatic_1"
+name = { en = "Tommy gun level 1", ru = "Автомат, уровень 1" }
+group = "multiplayer"
+objects = ["64f7c85852aedb7b41545a3032373358"]
+
+[[table.row]]
+id = "mp_automatic_2"
+name = { en = "Tommy gun level 2", ru = "Автомат, уровень 2" }
+group = "multiplayer"
+objects = ["64f7c85851aedb7b41545a3032373358"]
+
+[[table.row]]
+id = "mp_automatic_3"
+name = { en = "Tommy gun level 3", ru = "Автомат, уровень 3" }
+group = "multiplayer"
+objects = ["64f7c858f44bd97b41545a3032373358"]
+
+[[table.row]]
+id = "mp_automatic_4"
+name = { en = "Tommy gun level 4", ru = "Автомат, уровень 4" }
+group = "multiplayer"
+objects = ["64f7c85850aedb7b41545a3032373358"]
+
+[[table.row]]
+id = "mp_shotgun_1"
+name = { en = "Shotgun level 1", ru = "Дробовик, уровень 1" }
+group = "multiplayer"
+objects = ["64f7c8589463e67741545a3032373358"]
+
+[[table.row]]
+id = "mp_shotgun_2"
+name = { en = "Shotgun level 2", ru = "Дробовик, уровень 2" }
+group = "multiplayer"
+objects = ["64f7c858dc9ee17741545a3032373358"]
+
+[[table.row]]
+id = "mp_shotgun_3"
+name = { en = "Shotgun level 3", ru = "Дробовик, уровень 3" }
+group = "multiplayer"
+objects = ["64f7c8583801e47741545a3032373358"]
+
+[[table.row]]
+id = "mp_shotgun_4"
+name = { en = "Shotgun level 4", ru = "Дробовик, уровень 4" }
+group = "multiplayer"
+objects = ["64f7c8583901e47741545a3032373358"]
+
+[[table.row]]
+id = "mp_rifle_1"
+name = { en = "Rifle level 1", ru = "Винтовка, уровень 1" }
+group = "multiplayer"
+objects = ["64f7c858185c327341545a3032373358"]
+
+[[table.row]]
+id = "mp_rifle_2"
+name = { en = "Rifle level 2", ru = "Винтовка, уровень 2" }
+group = "multiplayer"
+objects = ["64f7c85875be347341545a3032373358"]
+
+[[table.row]]
+id = "mp_rifle_3"
+name = { en = "Rifle level 3", ru = "Винтовка, уровень 3" }
+group = "multiplayer"
+objects = ["64f7c85874be347341545a3032373358"]
+
+[[table.row]]
+id = "mp_rifle_4"
+name = { en = "Rifle level 4", ru = "Винтовка, уровень 4" }
+group = "multiplayer"
+objects = ["64f7c858195c327341545a3032373358"]
+
+[[table]]
+id = "equipment"
+title = { en = "Explosives and items", ru = "Взрывчатка и предметы" }
+about = { en = "Molotovs, dynamite and bombs, weapons for the hands, money and medicine lying in the world.", ru = "Коктейли Молотова, динамит и бомбы, оружие ближнего боя, деньги и аптечки, лежащие в мире." }
+
+[[table.group]]
+id = "explosive"
+title = { en = "Explosives", ru = "Взрывчатка" }
+
+[[table.group]]
+id = "melee"
+title = { en = "Melee weapons", ru = "Ближний бой" }
+
+[[table.group]]
+id = "pickup"
+title = { en = "Things to pick up", ru = "Подбираемое" }
+
+[[table.column]]
+id = "damage"
+title = { en = "Damage", ru = "Урон" }
+at = "ThrowableItem.7"
+kind = "float"
+unit = { en = "hp", ru = "ед." }
+min = 0.0
+max = 100000.0
+confidence = "code"
+about = { en = "Damage within the inner radius; it falls to nothing at the outer one (0x0070AB40).", ru = "Урон внутри внутреннего радиуса; к внешнему он падает до нуля (0x0070AB40)." }
+groups = ["explosive"]
+
+[[table.column]]
+id = "inner_radius"
+title = { en = "Inner radius", ru = "Внутренний радиус" }
+at = "ThrowableItem.5"
+kind = "float"
+unit = { en = "m", ru = "м" }
+min = 0.0
+max = 50.0
+confidence = "code"
+about = { en = "Full damage up to this distance.", ru = "До этого расстояния урон полный." }
+groups = ["explosive"]
+
+[[table.column]]
+id = "outer_radius"
+title = { en = "Outer radius", ru = "Внешний радиус" }
+at = "ThrowableItem.6"
+kind = "float"
+unit = { en = "m", ru = "м" }
+min = 0.5
+max = 50.0
+confidence = "code"
+about = { en = "No damage beyond this distance.", ru = "Дальше этого расстояния урона нет." }
+groups = ["explosive"]
+
+[[table.column]]
+id = "durability"
+title = { en = "Durability", ru = "Прочность" }
+at = "Item.18"
+kind = "float"
+min = 0.0
+max = 1000000.0
+confidence = "code"
+about = { en = "Runs down with use; at 0 the weapon breaks (0x00707680, 0x00709440).", ru = "Тратится при использовании; на нуле оружие ломается (0x00707680, 0x00709440)." }
+groups = ["melee"]
+
+[[table.column]]
+id = "melee_factor"
+title = { en = "Blow multiplier", ru = "Множитель удара" }
+at = "Item.17"
+kind = "float"
+unit = { en = "×", ru = "×" }
+min = 0.0
+max = 1000.0
+confidence = "guess"
+about = { en = "A multiplier the game takes from the item in the hand, 1 for bare hands (0x00705B20): probably of the damage of a blow.", ru = "Множитель, который игра берёт у предмета в руке, без предмета 1 (0x00705B20): вероятно, урона удара." }
+groups = ["melee"]
+
+[[table.column]]
+id = "amount"
+title = { en = "Amount", ru = "Количество" }
+at = "Item.4"
+kind = "int"
+min = 0
+max = 1000000
+confidence = "data"
+about = { en = "Dollars for money, health for medicine. People drop their own amounts: table Characters.", ru = "Доллары у денег, здоровье у аптечки. У людей свои суммы: таблица «Персонажи»." }
+groups = ["pickup"]
+
+[[table.row]]
+id = "molotov"
+name = { en = "Molotov", ru = "Коктейль Молотова" }
+text = "weapon_explosive_molotov"
+group = "explosive"
+objects = ["bcdec75811bc16124b41545a36373932"]
+
+[[table.row]]
+id = "dynamite"
+name = { en = "Dynamite", ru = "Динамит" }
+text = "weapon_explosive_dynamite"
+group = "explosive"
+objects = ["4f0fc858a0b4861741545a3032373358"]
+
+[[table.row]]
+id = "bomb"
+name = { en = "Bomb", ru = "Бомба" }
+text = "weapon_explosive_bomb"
+group = "explosive"
+objects = ["95f1c7581cf8dec241545a3032373358"]
+
+[[table.row]]
+id = "bomb_weak"
+name = { en = "Bomb (weak)", ru = "Бомба (слабая)" }
+group = "explosive"
+objects = ["721ec9323463b6f052454953444f5246"]
+
+[[table.row]]
+id = "bomb_b"
+name = { en = "Bomb (variant b)", ru = "Бомба (вариант b)" }
+group = "explosive"
+objects = ["ccf8c834a099b4614d4148524f555338"]
+
+[[table.row]]
+id = "bomb_c"
+name = { en = "Bomb (variant c)", ru = "Бомба (вариант c)" }
+group = "explosive"
+objects = ["5ae4c75836ab33704b41545a36373932"]
+
+[[table.row]]
+id = "mp_molotov"
+name = { en = "Molotov, multiplayer (assumed)", ru = "Коктейль Молотова, сетевая игра (предположение)" }
+group = "explosive"
+objects = ["28f8c858482f5e1b41545a3032373358"]
+
+[[table.row]]
+id = "mp_dynamite"
+name = { en = "Dynamite, multiplayer (assumed)", ru = "Динамит, сетевая игра (предположение)" }
+group = "explosive"
+objects = ["28f8c858492f5e1b41545a3032373358"]
+
+[[table.row]]
+id = "mp_bomb"
+name = { en = "Bomb, multiplayer (assumed)", ru = "Бомба, сетевая игра (предположение)" }
+group = "explosive"
+objects = ["28f8c858ebcc5b1b41545a3032373358"]
+
+[[table.row]]
+id = "bat"
+name = { en = "Bat", ru = "Бита" }
+text = "weapon_melee_bat"
+group = "melee"
+objects = ["4a1bc8589f753f6841545a3032373358"]
+
+[[table.row]]
+id = "tireiron"
+name = { en = "Tire iron", ru = "Монтировка" }
+text = "weapon_melee_tireiron"
+group = "melee"
+objects = ["02f9c8587ea2703b41545a3032373358"]
+
+[[table.row]]
+id = "baton"
+name = { en = "Nightstick", ru = "Дубинка" }
+text = "weapon_melee_baton"
+group = "melee"
+objects = ["02f9c8588daee47741545a3032373358", "02f9c8588bae3a6541545a3032373358"]
+
+[[table.row]]
+id = "crowbar"
+name = { en = "Crowbar", ru = "Лом" }
+text = "weapon_melee_crowbar"
+group = "melee"
+objects = ["04f9c858e74943eb41545a3032373358"]
+
+[[table.row]]
+id = "board"
+name = { en = "2x4", ru = "Доска" }
+text = "weapon_melee_2by4"
+group = "melee"
+objects = ["06f9c85891fe3f4441545a3032373358"]
+
+[[table.row]]
+id = "board_flaming"
+name = { en = "Flaming 2x4", ru = "Горящая доска" }
+text = "weapon_melee_2by4_flaming"
+group = "melee"
+objects = ["06f9c858c2f749af41545a3032373358"]
+
+[[table.row]]
+id = "poolcue"
+name = { en = "Pool cue", ru = "Кий" }
+text = "weapon_melee_poolcue"
+group = "melee"
+objects = ["07f9c8584c6ad30e41545a3032373358"]
+
+[[table.row]]
+id = "golfclub"
+name = { en = "Golf club", ru = "Клюшка" }
+text = "weapon_melee_golfclub"
+group = "melee"
+objects = ["07f9c858d269ef3741545a3032373358"]
+
+[[table.row]]
+id = "golfclub_strong"
+name = { en = "Golf club (strong)", ru = "Клюшка (усиленная)" }
+group = "melee"
+objects = ["0b3ac937281a795c4f4c53454e383432"]
+
+[[table.row]]
+id = "cash"
+name = { en = "Money", ru = "Деньги" }
+group = "pickup"
+objects = ["0a7bc858246aab3e41545a3032373358"]
+
+[[table.row]]
+id = "cash_dropped"
+name = { en = "Money from people", ru = "Деньги из людей" }
+group = "pickup"
+objects = ["d9aec7584892627241545a3032373358"]
+
+[[table.row]]
+id = "health_pack"
+name = { en = "Medicine", ru = "Аптечка" }
+group = "pickup"
+objects = ["d7aec75838d199bf41545a3032373358"]
+
+[[table]]
+id = "licences"
+title = { en = "Weapon licences", ru = "Оружейные лицензии" }
+about = { en = "What a licence of each level costs. A new price reaches old saves too. The levels a crew member needs to earn by himself are in the program and not here.", ru = "Сколько стоит лицензия каждого уровня. Новая цена действует и в старых сохранениях. Сколько заслуг нужно члену команды, чтобы получить уровень самому, записано в программе и здесь не меняется." }
+
+[[table.column]]
+id = "level_1"
+title = { en = "Level 1", ru = "Уровень 1" }
+at = "score"
+kind = "int"
+unit = { en = "$", ru = "$" }
+min = 0
+max = 1000000
+confidence = "code"
+about = { en = "Read from the code of the game (0x0092AFF0), not tried in the game.", ru = "Прочитано в коде игры (0x0092AFF0), в игре не проверено." }
+
+[[table.column]]
+id = "level_2"
+title = { en = "Level 2", ru = "Уровень 2" }
+at = "score"
+kind = "int"
+unit = { en = "$", ru = "$" }
+min = 0
+max = 1000000
+confidence = "code"
+about = { en = "Read from the code of the game (0x0092AFF0), not tried in the game.", ru = "Прочитано в коде игры (0x0092AFF0), в игре не проверено." }
+
+[[table.column]]
+id = "level_3"
+title = { en = "Level 3", ru = "Уровень 3" }
+at = "score"
+kind = "int"
+unit = { en = "$", ru = "$" }
+min = 0
+max = 1000000
+confidence = "code"
+about = { en = "Read from the code of the game (0x0092AFF0), not tried in the game.", ru = "Прочитано в коде игры (0x0092AFF0), в игре не проверено." }
+
+[[table.column]]
+id = "level_4"
+title = { en = "Level 4", ru = "Уровень 4" }
+at = "score"
+kind = "int"
+unit = { en = "$", ru = "$" }
+min = 0
+max = 1000000
+confidence = "code"
+about = { en = "Read from the code of the game (0x0092AFF0), not tried in the game.", ru = "Прочитано в коде игры (0x0092AFF0), в игре не проверено." }
+
+[[table.row]]
+id = "pistol"
+name = { en = "Pistol", ru = "Пистолет" }
+variables = { level_1 = "WEAPON_PISTOL_LEVEL_01_PRICE", level_2 = "WEAPON_PISTOL_LEVEL_02_PRICE", level_3 = "WEAPON_PISTOL_LEVEL_03_PRICE", level_4 = "WEAPON_PISTOL_LEVEL_04_PRICE" }
+
+[[table.row]]
+id = "magnum"
+name = { en = "Magnum", ru = "Магнум" }
+variables = { level_1 = "WEAPON_MAGNUM_LEVEL_01_PRICE", level_2 = "WEAPON_MAGNUM_LEVEL_02_PRICE", level_3 = "WEAPON_MAGNUM_LEVEL_03_PRICE", level_4 = "WEAPON_MAGNUM_LEVEL_04_PRICE" }
+
+[[table.row]]
+id = "automatic"
+name = { en = "Tommy gun", ru = "Автомат" }
+variables = { level_1 = "WEAPON_AUTOMATIC_LEVEL_01_PRICE", level_2 = "WEAPON_AUTOMATIC_LEVEL_02_PRICE", level_3 = "WEAPON_AUTOMATIC_LEVEL_03_PRICE", level_4 = "WEAPON_AUTOMATIC_LEVEL_04_PRICE" }
+
+[[table.row]]
+id = "shotgun"
+name = { en = "Shotgun", ru = "Дробовик" }
+variables = { level_1 = "WEAPON_SHOTGUN_LEVEL_01_PRICE", level_2 = "WEAPON_SHOTGUN_LEVEL_02_PRICE", level_3 = "WEAPON_SHOTGUN_LEVEL_03_PRICE", level_4 = "WEAPON_SHOTGUN_LEVEL_04_PRICE" }
+
+[[table.row]]
+id = "rifle"
+name = { en = "Rifle", ru = "Винтовка" }
+variables = { level_1 = "WEAPON_RIFLE_LEVEL_01_PRICE", level_2 = "WEAPON_RIFLE_LEVEL_02_PRICE", level_3 = "WEAPON_RIFLE_LEVEL_03_PRICE", level_4 = "WEAPON_RIFLE_LEVEL_04_PRICE" }
+
+[[table]]
+id = "skills"
+title = { en = "Skills and bonuses", ru = "Навыки и бонусы" }
+about = { en = "Skills the player buys and bonuses crime rings give. \"Effect\" is the number of the skill; the note of the row says what it does.", ru = "Навыки, которые игрок покупает, и бонусы, которые дают криминальные кольца. «Действие» — число навыка; что оно делает, сказано в пояснении к строке." }
+
+[[table.group]]
+id = "skill"
+title = { en = "Skills", ru = "Навыки" }
+
+[[table.group]]
+id = "bonus"
+title = { en = "Bonuses", ru = "Бонусы" }
+
+[[table.column]]
+id = "price"
+title = { en = "Price", ru = "Цена" }
+at = "score"
+kind = "int"
+unit = { en = "$", ru = "$" }
+min = 0
+max = 1000000
+confidence = "game"
+about = { en = "A new price reaches old saves too.", ru = "Новая цена действует и в старых сохранениях." }
+groups = ["skill"]
+
+[[table.column]]
+id = "effect"
+title = { en = "Effect", ru = "Действие" }
+at = "UpgradeData"
+kind = "float"
+min = 0.0
+max = 1000.0
+confidence = "guess"
+about = { en = "See the note of the row.", ru = "Смотрите пояснение к строке." }
+
+[[table.column]]
+id = "effect_2"
+title = { en = "Second effect", ru = "Второе действие" }
+at = "UpgradeData"
+kind = "float"
+min = 0.0
+max = 1000.0
+confidence = "guess"
+about = { en = "See the note of the row.", ru = "Смотрите пояснение к строке." }
+
+[[table.column]]
+id = "molotovs"
+title = { en = "Molotovs carried", ru = "Молотовых с собой" }
+at = "UpgradeData"
+kind = "int"
+min = 0
+max = 99
+confidence = "data"
+about = { en = "How many the player can carry with this bonus; without it 4, 3 and 1.", ru = "Сколько можно носить с этим бонусом; без него 4, 3 и 1." }
+groups = ["bonus"]
+
+[[table.column]]
+id = "dynamite"
+title = { en = "Dynamite carried", ru = "Динамита с собой" }
+at = "UpgradeData"
+kind = "int"
+min = 0
+max = 99
+confidence = "data"
+about = { en = "How many the player can carry with this bonus; without it 4, 3 and 1.", ru = "Сколько можно носить с этим бонусом; без него 4, 3 и 1." }
+groups = ["bonus"]
+
+[[table.column]]
+id = "bombs"
+title = { en = "Bombs carried", ru = "Бомб с собой" }
+at = "UpgradeData"
+kind = "int"
+min = 0
+max = 99
+confidence = "data"
+about = { en = "How many the player can carry with this bonus; without it 4, 3 and 1.", ru = "Сколько можно носить с этим бонусом; без него 4, 3 и 1." }
+groups = ["bonus"]
+
+[[table.row]]
+id = "health_regen_1"
+name = { en = "Health Regen Level 1", ru = "Восстановление здоровья, уровень 1" }
+group = "skill"
+where = ["UpgradeData.0=Health Regen Level 1"]
+variables = { price = "SCORE_UPGRADE_COST_HEALTH_REGEN_LEVEL_1" }
+attributes = { effect = 31 }
+confidence = "game"
+about = { en = "Health comes back this many times faster.", ru = "Здоровье восстанавливается во столько раз быстрее." }
+
+[[table.row]]
+id = "health_regen_2"
+name = { en = "Health Regen Level 2", ru = "Восстановление здоровья, уровень 2" }
+group = "skill"
+where = ["UpgradeData.0=Health Regen Level 2"]
+variables = { price = "SCORE_UPGRADE_COST_HEALTH_REGEN_LEVEL_2" }
+attributes = { effect = 31 }
+confidence = "game"
+about = { en = "Health comes back this many times faster.", ru = "Здоровье восстанавливается во столько раз быстрее." }
+
+[[table.row]]
+id = "quick_heal"
+name = { en = "Quick Heal", ru = "Быстрое лечение" }
+group = "skill"
+where = ["UpgradeData.0=Quick Heal"]
+variables = { price = "SCORE_UPGRADE_COST_QUICK_HEAL" }
+attributes = { effect = 12 }
+confidence = "data"
+about = { en = "Multiplier, probably of the time healing takes.", ru = "Множитель, вероятно, времени лечения." }
+
+[[table.row]]
+id = "heart_1"
+name = { en = "Heart Level 1", ru = "Сердце, уровень 1" }
+group = "skill"
+where = ["UpgradeData.0=Heart Level 1"]
+variables = { price = "SCORE_UPGRADE_COST_HEART_LEVEL_1" }
+attributes = { effect = 35 }
+confidence = "game"
+about = { en = "Seconds the player lives after being downed, for a medic to come.", ru = "Секунды, которые игрок живёт после ранения, пока идёт медик." }
+
+[[table.row]]
+id = "heart_2"
+name = { en = "Heart Level 2", ru = "Сердце, уровень 2" }
+group = "skill"
+where = ["UpgradeData.0=Heart Level 2"]
+variables = { price = "SCORE_UPGRADE_COST_HEART_LEVEL_2" }
+attributes = { effect = 35 }
+confidence = "game"
+about = { en = "Seconds the player lives after being downed, for a medic to come.", ru = "Секунды, которые игрок живёт после ранения, пока идёт медик." }
+
+[[table.row]]
+id = "heart_3"
+name = { en = "Heart Level 3", ru = "Сердце, уровень 3" }
+group = "skill"
+where = ["UpgradeData.0=Heart Level 3"]
+variables = { price = "SCORE_UPGRADE_COST_HEART_LEVEL_3" }
+attributes = { effect = 35 }
+confidence = "game"
+about = { en = "Seconds the player lives after being downed, for a medic to come.", ru = "Секунды, которые игрок живёт после ранения, пока идёт медик." }
+
+[[table.row]]
+id = "heavy_hitter_1"
+name = { en = "Heavy Hitter Level 1", ru = "Тяжёлая рука, уровень 1" }
+group = "skill"
+where = ["UpgradeData.0=Heavy Hitter Level 1"]
+variables = { price = "SCORE_UPGRADE_COST_HEAVY_HITTER_LEVEL_1" }
+attributes = { effect = 32 }
+confidence = "data"
+about = { en = "Multiplier of the damage of blows (the menu: \"Increase damage by n percent\").", ru = "Множитель урона ударов (меню: «Increase damage by n percent»)." }
+
+[[table.row]]
+id = "heavy_hitter_2"
+name = { en = "Heavy Hitter Level 2", ru = "Тяжёлая рука, уровень 2" }
+group = "skill"
+where = ["UpgradeData.0=Heavy Hitter Level 2"]
+variables = { price = "SCORE_UPGRADE_COST_HEAVY_HITTER_LEVEL_2" }
+attributes = { effect = 32 }
+confidence = "data"
+about = { en = "Multiplier of the damage of blows (the menu: \"Increase damage by n percent\").", ru = "Множитель урона ударов (меню: «Increase damage by n percent»)." }
+
+[[table.row]]
+id = "vice_grip"
+name = { en = "Vice Grip", ru = "Мёртвая хватка" }
+group = "skill"
+where = ["UpgradeData.0=Vice Grip"]
+variables = { price = "SCORE_UPGRADE_COST_VICE_GRIP" }
+attributes = { effect = 28 }
+confidence = "guess"
+about = { en = "0.5 in this skill and 1 in the rest; what it multiplies is not known.", ru = "0,5 у этого навыка и 1 у остальных; что умножает, не установлено." }
+
+[[table.row]]
+id = "neck_snap"
+name = { en = "Neck Snap", ru = "Слом шеи" }
+group = "skill"
+where = ["UpgradeData.0=Neck Snap"]
+variables = { price = "SCORE_UPGRADE_COST_NECK_SNAP" }
+
+[[table.row]]
+id = "combat_reflexes_1"
+name = { en = "Combat Reflexes Level 1", ru = "Боевые рефлексы, уровень 1" }
+group = "skill"
+where = ["UpgradeData.0=Combat Reflexes Level 1"]
+variables = { price = "SCORE_UPGRADE_COST_COMBAT_REFLEXES_LEVEL_1" }
+attributes = { effect = 33, effect_2 = 26 }
+confidence = "guess"
+about = { en = "1.25 in both; the menu says \"Decrease damage by n percent\", which of the two it means is not known.", ru = "1,25 в обоих; меню говорит «Decrease damage by n percent», какое из двух это число, не установлено." }
+
+[[table.row]]
+id = "combat_reflexes_2"
+name = { en = "Combat Reflexes Level 2", ru = "Боевые рефлексы, уровень 2" }
+group = "skill"
+where = ["UpgradeData.0=Combat Reflexes Level 2"]
+variables = { price = "SCORE_UPGRADE_COST_COMBAT_REFLEXES_LEVEL_2" }
+attributes = { effect = 33, effect_2 = 26 }
+confidence = "guess"
+about = { en = "1.5 in both; the menu says \"Decrease damage by n percent\", which of the two it means is not known.", ru = "1,5 в обоих; меню говорит «Decrease damage by n percent», какое из двух это число, не установлено." }
+
+[[table.row]]
+id = "jail_break"
+name = { en = "Jail Break", ru = "Залог" }
+group = "skill"
+where = ["UpgradeData.0=Jail Break"]
+variables = { price = "SCORE_UPGRADE_COST_JAIL_BREAK" }
+attributes = { effect = 13 }
+confidence = "data"
+about = { en = "Multiplier of the time in jail (the menu: \"Decrease jail time by n percent\").", ru = "Множитель срока в тюрьме (меню: «Decrease jail time by n percent»)." }
+
+[[table.row]]
+id = "handgun_1"
+name = { en = "Handgun Specialization Level 1", ru = "Точность: пистолеты, уровень 1" }
+group = "skill"
+where = ["UpgradeData.0=Handgun Specialization Level 1"]
+variables = { price = "SCORE_UPGRADE_COST_HANDGUN_SPEC_LEVEL_1" }
+attributes = { effect = 44, effect_2 = 47 }
+confidence = "guess"
+about = { en = "2 and 0.9; the menu says \"Increase accuracy by n percent\".", ru = "2 и 0,9; меню говорит «Increase accuracy by n percent»." }
+
+[[table.row]]
+id = "handgun_2"
+name = { en = "Handgun Specialization Level 2", ru = "Точность: пистолеты, уровень 2" }
+group = "skill"
+where = ["UpgradeData.0=Handgun Specialization Level 2"]
+variables = { price = "SCORE_UPGRADE_COST_HANDGUN_SPEC_LEVEL_2" }
+attributes = { effect = 44, effect_2 = 47 }
+confidence = "guess"
+about = { en = "3 and 0.8; the menu says \"Increase accuracy by n percent\".", ru = "3 и 0,8; меню говорит «Increase accuracy by n percent»." }
+
+[[table.row]]
+id = "handgun_3"
+name = { en = "Handgun Specialization Level 3", ru = "Точность: пистолеты, уровень 3" }
+group = "skill"
+where = ["UpgradeData.0=Handgun Specialization Level 3"]
+variables = { price = "SCORE_UPGRADE_COST_HANDGUN_SPEC_LEVEL_3" }
+attributes = { effect = 44, effect_2 = 47 }
+confidence = "guess"
+about = { en = "5 and 0.7; the menu says \"Increase accuracy by n percent\".", ru = "5 и 0,7; меню говорит «Increase accuracy by n percent»." }
+
+[[table.row]]
+id = "heavy_1"
+name = { en = "Heavy Weapons Specialization Level 1", ru = "Точность: тяжёлое оружие, уровень 1" }
+group = "skill"
+where = ["UpgradeData.0=Heavy Weapons Specialization Level 1"]
+variables = { price = "SCORE_UPGRADE_COST_HEAVY_SPEC_LEVEL_1" }
+attributes = { effect = 51, effect_2 = 54 }
+confidence = "guess"
+about = { en = "2 and 0.925; the menu says \"Increase accuracy by n percent\".", ru = "2 и 0,925; меню говорит «Increase accuracy by n percent»." }
+
+[[table.row]]
+id = "heavy_2"
+name = { en = "Heavy Weapons Specialization Level 2", ru = "Точность: тяжёлое оружие, уровень 2" }
+group = "skill"
+where = ["UpgradeData.0=Heavy Weapons Specialization Level 2"]
+variables = { price = "SCORE_UPGRADE_COST_HEAVY_SPEC_LEVEL_2" }
+attributes = { effect = 51, effect_2 = 54 }
+confidence = "guess"
+about = { en = "3 and 0.85; the menu says \"Increase accuracy by n percent\".", ru = "3 и 0,85; меню говорит «Increase accuracy by n percent»." }
+
+[[table.row]]
+id = "heavy_3"
+name = { en = "Heavy Weapons Specialization Level 3", ru = "Точность: тяжёлое оружие, уровень 3" }
+group = "skill"
+where = ["UpgradeData.0=Heavy Weapons Specialization Level 3"]
+variables = { price = "SCORE_UPGRADE_COST_HEAVY_SPEC_LEVEL_3" }
+attributes = { effect = 51, effect_2 = 54 }
+confidence = "guess"
+about = { en = "5 and 0.75; the menu says \"Increase accuracy by n percent\".", ru = "5 и 0,75; меню говорит «Increase accuracy by n percent»." }
+
+[[table.row]]
+id = "marksman"
+name = { en = "Marksman", ru = "Меткий стрелок" }
+group = "skill"
+where = ["UpgradeData.0=Marksman"]
+variables = { price = "SCORE_UPGRADE_COST_MARKSMAN_LEVEL_1" }
+attributes = { effect = 45, effect_2 = 52 }
+confidence = "guess"
+about = { en = "0.6 and 0.75; what they multiply is not known.", ru = "0,6 и 0,75; что умножают, не установлено." }
+
+[[table.row]]
+id = "extortion"
+name = { en = "Extortion", ru = "Вымогательство" }
+group = "skill"
+where = ["UpgradeData.0=Extortion"]
+variables = { price = "SCORE_UPGRADE_COST_EXTORTION_LEVEL_1" }
+attributes = { effect = 30 }
+confidence = "guess"
+about = { en = "30; what it means is not known.", ru = "30; что значит, не установлено." }
+
+[[table.row]]
+id = "dangerous_appearance"
+name = { en = "Dangerous Appearance Level 1", ru = "Грозный вид" }
+group = "skill"
+where = ["UpgradeData.0=Dangerous Appearance Level 1"]
+variables = { price = "SCORE_UPGRADE_COST_DANGEROUS_APPEARANCE_LEVEL_1" }
+attributes = { effect = 25 }
+confidence = "guess"
+about = { en = "0.5; what it multiplies is not known.", ru = "0,5; что умножает, не установлено." }
+
+[[table.row]]
+id = "specialty_focus_1"
+name = { en = "Specialty Focus Level 1", ru = "Специалисты, уровень 1" }
+group = "skill"
+where = ["UpgradeData.0=Specialty Focus Level 1"]
+variables = { price = "SCORE_UPGRADE_COST_SPECIALTY_FOCUS_LEVEL_1" }
+attributes = { effect = 24 }
+confidence = "data"
+about = { en = "Multiplier of the time a specialist works (the menu: \"Complete specialties n percent faster\").", ru = "Множитель времени работы специалиста (меню: «Complete specialties n percent faster»)." }
+
+[[table.row]]
+id = "specialty_focus_2"
+name = { en = "Specialty Focus Level 2", ru = "Специалисты, уровень 2" }
+group = "skill"
+where = ["UpgradeData.0=Specialty Focus Level 2"]
+variables = { price = "SCORE_UPGRADE_COST_SPECIALTY_FOCUS_LEVEL_2" }
+attributes = { effect = 24 }
+confidence = "data"
+about = { en = "Multiplier of the time a specialist works (the menu: \"Complete specialties n percent faster\").", ru = "Множитель времени работы специалиста (меню: «Complete specialties n percent faster»)." }
+
+[[table.row]]
+id = "ready_weapon"
+name = { en = "Ready Weapon Level 1", ru = "Оружие наготове" }
+group = "skill"
+where = ["UpgradeData.0=Ready Weapon Level 1"]
+variables = { price = "SCORE_UPGRADE_COST_READY_WEAPON_LEVEL_1" }
+attributes = { effect = 36, effect_2 = 37 }
+confidence = "guess"
+about = { en = "1.5; what it multiplies is not known.", ru = "1,5; что умножает, не установлено." }
+
+[[table.row]]
+id = "bullet_proof_vests"
+name = { en = "Bullet Proof Vests", ru = "Бронежилеты" }
+group = "bonus"
+where = ["UpgradeData.0=Bullet Proof Vests"]
+attributes = { effect = 14 }
+confidence = "data"
+about = { en = "Multiplier of the damage taken.", ru = "Множитель получаемого урона." }
+
+[[table.row]]
+id = "armor_piercing"
+name = { en = "Armor Piercing Bullets", ru = "Бронебойные пули" }
+group = "bonus"
+where = ["UpgradeData.0=Armor Piercing Bullets"]
+attributes = { effect = 16 }
+confidence = "data"
+about = { en = "Multiplier of the damage dealt.", ru = "Множитель наносимого урона." }
+
+[[table.row]]
+id = "ammo_holsters"
+name = { en = "Ammo Holsters", ru = "Подсумки" }
+group = "bonus"
+where = ["UpgradeData.0=Ammo Holsters"]
+attributes = { effect = 17 }
+confidence = "data"
+about = { en = "Multiplier of the ammunition carried.", ru = "Множитель запаса патронов." }
+
+[[table.row]]
+id = "brass_knuckles"
+name = { en = "Brass Knuckles", ru = "Кастеты" }
+group = "bonus"
+where = ["UpgradeData.0=Brass Knuckles"]
+attributes = { effect = 18 }
+confidence = "data"
+about = { en = "Multiplier of the damage of blows.", ru = "Множитель урона ударов." }
+
+[[table.row]]
+id = "reduced_law_costs"
+name = { en = "Reduced Law Costs", ru = "Дешёвый закон" }
+group = "bonus"
+where = ["UpgradeData.0=Reduced Law Costs"]
+attributes = { effect = 19, effect_2 = 20 }
+confidence = "code"
+about = { en = "Multiplier of a bribe; the second of the money lost on arrest and death (0x0072F370, 0x007E7780). What gives this bonus to the player was not found.", ru = "Множитель взятки; второй — денег, которые теряются при аресте и гибели (0x0072F370, 0x007E7780). Кто выдаёт этот бонус игроку, не найдено." }
+
+[[table.row]]
+id = "carry_more_explosives"
+name = { en = "Carry More Explosives", ru = "Больше взрывчатки" }
+group = "bonus"
+where = ["UpgradeData.0=Carry More Explosives"]
+attributes = { molotovs = 21, dynamite = 22, bombs = 23 }
+
+[[table]]
+id = "characters"
+title = { en = "Characters", ru = "Персонажи" }
+about = { en = "Health of people and what they leave behind, by family and rank. A row stands for many people: a new value goes to all of them, a multiplier keeps their differences. One by one they are in the table People.", ru = "Здоровье людей и то, что из них выпадает, по семьям и рангам. Строка — много людей: новое значение получают все, множитель сохраняет разницу между ними. По одному они в таблице «Люди»." }
+
+[[table.group]]
+id = "player"
+title = { en = "Player and family", ru = "Игрок и семья" }
+
+[[table.group]]
+id = "families"
+title = { en = "Rival families", ru = "Семьи-соперники" }
+
+[[table.group]]
+id = "law"
+title = { en = "Law and soldiers", ru = "Закон и военные" }
+
+[[table.group]]
+id = "other"
+title = { en = "Everybody else", ru = "Остальные" }
+
+[[table.column]]
+id = "health"
+title = { en = "Health", ru = "Здоровье" }
+at = "StandardDamageComponent.0"
+kind = "float"
+unit = { en = "hp", ru = "ед." }
+min = 1.0
+max = 1000000.0
+confidence = "game"
+about = { en = "Health at the start.", ru = "Здоровье в начале." }
+
+[[table.column]]
+id = "cash_chance"
+title = { en = "Chance of money", ru = "Вероятность денег" }
+at = "NPC.20"
+kind = "float"
+min = 0.0
+max = 1.0
+confidence = "game"
+about = { en = "0 to 1: how often money is left behind.", ru = "От 0 до 1: как часто остаются деньги." }
+
+[[table.column]]
+id = "cash_min"
+title = { en = "Money, least", ru = "Денег, не меньше" }
+at = "NPC.21"
+kind = "int"
+unit = { en = "$", ru = "$" }
+min = 0
+max = 1000000
+confidence = "game"
+about = { en = "Least money left behind.", ru = "Наименьшая сумма." }
+
+[[table.column]]
+id = "cash_max"
+title = { en = "Money, most", ru = "Денег, не больше" }
+at = "NPC.22"
+kind = "int"
+unit = { en = "$", ru = "$" }
+min = 0
+max = 1000000
+confidence = "game"
+about = { en = "Most money left behind.", ru = "Наибольшая сумма." }
+above = "cash_min"
+
+[[table.column]]
+id = "medicine_chance"
+title = { en = "Chance of medicine", ru = "Вероятность аптечки" }
+at = "NPC.24"
+kind = "float"
+min = 0.0
+max = 1.0
+confidence = "code"
+about = { en = "0 to 1: how often medicine is left behind.", ru = "От 0 до 1: как часто остаётся аптечка." }
+
+[[table.column]]
+id = "medicine_min"
+title = { en = "Medicine, least", ru = "Лечит, не меньше" }
+at = "NPC.25"
+kind = "int"
+unit = { en = "hp", ru = "ед." }
+min = 0
+max = 1000000
+confidence = "code"
+about = { en = "Least health it gives back.", ru = "Сколько здоровья возвращает, не меньше." }
+
+[[table.column]]
+id = "medicine_max"
+title = { en = "Medicine, most", ru = "Лечит, не больше" }
+at = "NPC.26"
+kind = "int"
+unit = { en = "hp", ru = "ед." }
+min = 0
+max = 1000000
+confidence = "code"
+about = { en = "Most health it gives back.", ru = "Сколько здоровья возвращает, не больше." }
+above = "medicine_min"
+
+[[table.column]]
+id = "weapon"
+title = { en = "Weapon", ru = "Оружие" }
+at = "CommonNPC.1"
+kind = "text"
+text = "object"
+
+[[table.column]]
+id = "weapon_2"
+title = { en = "Second weapon", ru = "Второе оружие" }
+at = "NPC.14"
+kind = "text"
+text = "object"
+
+[[table.row]]
+id = "player"
+name = { en = "Player", ru = "Игрок" }
+group = "player"
+where = ["Player"]
+
+[[table.row]]
+id = "corleone_associates"
+name = { en = "Corleone: associates", ru = "Корлеоне: подручные" }
+group = "player"
+where = ["Sentient.2=corleone", "Sentient.1=1", "NPC.2!=NPC_CRW_*"]
+
+[[table.row]]
+id = "corleone_soldiers"
+name = { en = "Corleone: soldiers", ru = "Корлеоне: солдаты" }
+group = "player"
+where = ["Sentient.2=corleone", "Sentient.1=3", "NPC.2!=NPC_CRW_*"]
+
+[[table.row]]
+id = "corleone_leaders"
+name = { en = "Corleone: leaders", ru = "Корлеоне: старшие" }
+group = "player"
+where = ["Sentient.2=corleone", "Sentient.1=4|5|6|7", "NPC.2!=NPC_CRW_*"]
+about = { en = "Among them Michael, Fredo, Tom Hagen and Hyman Roth of the story.", ru = "Среди них Майкл, Фредо, Том Хейген и Хайман Рот из сюжета." }
+
+[[table.row]]
+id = "crew"
+name = { en = "Crew recruits", ru = "Рекруты команды" }
+group = "player"
+where = ["NPC.2=NPC_CRW_*"]
+about = { en = "The 81 people the player can hire: table Crew.", ru = "81 человек, которых можно нанять: таблица «Команда»." }
+
+[[table.row]]
+id = "carmine_associates"
+name = { en = "Carmine Rosato: associates", ru = "Кармине Розато: подручные" }
+group = "families"
+where = ["Sentient.2=rosato_carmine", "Sentient.1=1"]
+
+[[table.row]]
+id = "carmine_soldiers"
+name = { en = "Carmine Rosato: soldiers", ru = "Кармине Розато: солдаты" }
+group = "families"
+where = ["Sentient.2=rosato_carmine", "Sentient.1=3"]
+
+[[table.row]]
+id = "carmine_capos"
+name = { en = "Carmine Rosato: capos", ru = "Кармине Розато: капо" }
+group = "families"
+where = ["Sentient.2=rosato_carmine", "Sentient.1=4"]
+
+[[table.row]]
+id = "carmine_don"
+name = { en = "Carmine Rosato: don", ru = "Кармине Розато: дон" }
+group = "families"
+where = ["Sentient.2=rosato_carmine", "Sentient.1=7"]
+
+[[table.row]]
+id = "tony_associates"
+name = { en = "Tony Rosato: associates", ru = "Тони Розато: подручные" }
+group = "families"
+where = ["Sentient.2=rosato_tony", "Sentient.1=1"]
+
+[[table.row]]
+id = "tony_soldiers"
+name = { en = "Tony Rosato: soldiers", ru = "Тони Розато: солдаты" }
+group = "families"
+where = ["Sentient.2=rosato_tony", "Sentient.1=3"]
+
+[[table.row]]
+id = "tony_capos"
+name = { en = "Tony Rosato: capos", ru = "Тони Розато: капо" }
+group = "families"
+where = ["Sentient.2=rosato_tony", "Sentient.1=4"]
+
+[[table.row]]
+id = "tony_don"
+name = { en = "Tony Rosato: don", ru = "Тони Розато: дон" }
+group = "families"
+where = ["Sentient.2=rosato_tony", "Sentient.1=7"]
+
+[[table.row]]
+id = "granados_associates"
+name = { en = "Granados: associates", ru = "Гранадос: подручные" }
+group = "families"
+where = ["Sentient.2=granados", "Sentient.1=1"]
+
+[[table.row]]
+id = "granados_soldiers"
+name = { en = "Granados: soldiers", ru = "Гранадос: солдаты" }
+group = "families"
+where = ["Sentient.2=granados", "Sentient.1=3"]
+
+[[table.row]]
+id = "granados_capos"
+name = { en = "Granados: capos", ru = "Гранадос: капо" }
+group = "families"
+where = ["Sentient.2=granados", "Sentient.1=4"]
+
+[[table.row]]
+id = "granados_underboss"
+name = { en = "Granados: underboss", ru = "Гранадос: младший босс" }
+group = "families"
+where = ["Sentient.2=granados", "Sentient.1=5"]
+
+[[table.row]]
+id = "granados_don"
+name = { en = "Granados: don", ru = "Гранадос: дон" }
+group = "families"
+where = ["Sentient.2=granados", "Sentient.1=7"]
+
+[[table.row]]
+id = "mangano_associates"
+name = { en = "Mangano: associates", ru = "Мангано: подручные" }
+group = "families"
+where = ["Sentient.2=mangano", "Sentient.1=1"]
+
+[[table.row]]
+id = "mangano_soldiers"
+name = { en = "Mangano: soldiers", ru = "Мангано: солдаты" }
+group = "families"
+where = ["Sentient.2=mangano", "Sentient.1=3"]
+
+[[table.row]]
+id = "mangano_capos"
+name = { en = "Mangano: capos", ru = "Мангано: капо" }
+group = "families"
+where = ["Sentient.2=mangano", "Sentient.1=4"]
+
+[[table.row]]
+id = "mangano_underboss"
+name = { en = "Mangano: underboss", ru = "Мангано: младший босс" }
+group = "families"
+where = ["Sentient.2=mangano", "Sentient.1=5"]
+
+[[table.row]]
+id = "mangano_consigliere"
+name = { en = "Mangano: consigliere", ru = "Мангано: консильери" }
+group = "families"
+where = ["Sentient.2=mangano", "Sentient.1=6"]
+
+[[table.row]]
+id = "mangano_don"
+name = { en = "Mangano: don", ru = "Мангано: дон" }
+group = "families"
+where = ["Sentient.2=mangano", "Sentient.1=7"]
+
+[[table.row]]
+id = "almeida_associates"
+name = { en = "Almeida: associates", ru = "Альмейда: подручные" }
+group = "families"
+where = ["Sentient.2=almeida", "Sentient.1=1"]
+
+[[table.row]]
+id = "almeida_soldiers"
+name = { en = "Almeida: soldiers", ru = "Альмейда: солдаты" }
+group = "families"
+where = ["Sentient.2=almeida", "Sentient.1=3"]
+
+[[table.row]]
+id = "almeida_capos"
+name = { en = "Almeida: capos", ru = "Альмейда: капо" }
+group = "families"
+where = ["Sentient.2=almeida", "Sentient.1=4"]
+
+[[table.row]]
+id = "almeida_underboss"
+name = { en = "Almeida: underboss", ru = "Альмейда: младший босс" }
+group = "families"
+where = ["Sentient.2=almeida", "Sentient.1=5"]
+
+[[table.row]]
+id = "almeida_consigliere"
+name = { en = "Almeida: consigliere", ru = "Альмейда: консильери" }
+group = "families"
+where = ["Sentient.2=almeida", "Sentient.1=6"]
+
+[[table.row]]
+id = "almeida_don"
+name = { en = "Almeida: don", ru = "Альмейда: дон" }
+group = "families"
+where = ["Sentient.2=almeida", "Sentient.1=7"]
+
+[[table.row]]
+id = "almeida_m4"
+name = { en = "Almeida of the last mission", ru = "Альмейда последней миссии" }
+group = "families"
+where = ["Sentient.2=almeida_m4"]
+about = { en = "The family almeida_m4 of the game's files; Alejandro Almeida is one of them.", ru = "Семья almeida_m4 в файлах игры; среди них Алехандро Альмейда." }
+
+[[table.row]]
+id = "roth"
+name = { en = "Roth's men", ru = "Люди Рота" }
+group = "other"
+where = ["Sentient.2=roth"]
+
+[[table.row]]
+id = "security"
+name = { en = "Guards", ru = "Охранники" }
+group = "other"
+where = ["Sentient.2=security|security_roth"]
+
+[[table.row]]
+id = "police_miami"
+name = { en = "Police of Miami", ru = "Полиция Майами" }
+group = "law"
+where = ["Sentient.2=miami_law"]
+
+[[table.row]]
+id = "police_queens"
+name = { en = "Police of New York", ru = "Полиция Нью-Йорка" }
+group = "law"
+where = ["Sentient.2=queens_law"]
+
+[[table.row]]
+id = "police_cuba"
+name = { en = "Police of Cuba", ru = "Полиция Кубы" }
+group = "law"
+where = ["Sentient.2=cuban_law"]
+
+[[table.row]]
+id = "police_cuba_fake"
+name = { en = "Cuban police of a mission", ru = "Кубинская полиция из миссии" }
+group = "law"
+where = ["Sentient.2=cuban_fake_police"]
+
+[[table.row]]
+id = "batista"
+name = { en = "Batista's soldiers", ru = "Солдаты Батисты" }
+group = "law"
+where = ["Sentient.2=batista"]
+
+[[table.row]]
+id = "rebels"
+name = { en = "Cuban rebels", ru = "Кубинские повстанцы" }
+group = "law"
+where = ["Sentient.2=cuban_rebel"]
+
+[[table.row]]
+id = "civilians"
+name = { en = "Civilians", ru = "Горожане" }
+group = "other"
+where = ["Sentient.2=innocent|neutral|striker"]
+
+[[table.row]]
+id = "workers"
+name = { en = "Workers of the venues", ru = "Работники заведений" }
+group = "other"
+where = ["Sentient.2=worker|worker_sex|worker_industrial|worker_food|worker_hospitality|worker_racket|worker_whitecollar"]
+
+[[table]]
+id = "people"
+title = { en = "People", ru = "Люди" }
+about = { en = "Every person of the game but the crew recruits, one by one, with the name the game gives him.", ru = "Каждый человек игры, кроме рекрутов команды, по одному, с именем из игры." }
+
+[[table.column]]
+id = "health"
+title = { en = "Health", ru = "Здоровье" }
+at = "StandardDamageComponent.0"
+kind = "float"
+unit = { en = "hp", ru = "ед." }
+min = 1.0
+max = 1000000.0
+confidence = "game"
+about = { en = "Health at the start.", ru = "Здоровье в начале." }
+
+[[table.column]]
+id = "cash_chance"
+title = { en = "Chance of money", ru = "Вероятность денег" }
+at = "NPC.20"
+kind = "float"
+min = 0.0
+max = 1.0
+confidence = "game"
+about = { en = "0 to 1: how often money is left behind.", ru = "От 0 до 1: как часто остаются деньги." }
+
+[[table.column]]
+id = "cash_min"
+title = { en = "Money, least", ru = "Денег, не меньше" }
+at = "NPC.21"
+kind = "int"
+unit = { en = "$", ru = "$" }
+min = 0
+max = 1000000
+confidence = "game"
+about = { en = "Least money left behind.", ru = "Наименьшая сумма." }
+
+[[table.column]]
+id = "cash_max"
+title = { en = "Money, most", ru = "Денег, не больше" }
+at = "NPC.22"
+kind = "int"
+unit = { en = "$", ru = "$" }
+min = 0
+max = 1000000
+confidence = "game"
+about = { en = "Most money left behind.", ru = "Наибольшая сумма." }
+above = "cash_min"
+
+[[table.column]]
+id = "medicine_chance"
+title = { en = "Chance of medicine", ru = "Вероятность аптечки" }
+at = "NPC.24"
+kind = "float"
+min = 0.0
+max = 1.0
+confidence = "code"
+about = { en = "0 to 1: how often medicine is left behind.", ru = "От 0 до 1: как часто остаётся аптечка." }
+
+[[table.column]]
+id = "medicine_min"
+title = { en = "Medicine, least", ru = "Лечит, не меньше" }
+at = "NPC.25"
+kind = "int"
+unit = { en = "hp", ru = "ед." }
+min = 0
+max = 1000000
+confidence = "code"
+about = { en = "Least health it gives back.", ru = "Сколько здоровья возвращает, не меньше." }
+
+[[table.column]]
+id = "medicine_max"
+title = { en = "Medicine, most", ru = "Лечит, не больше" }
+at = "NPC.26"
+kind = "int"
+unit = { en = "hp", ru = "ед." }
+min = 0
+max = 1000000
+confidence = "code"
+about = { en = "Most health it gives back.", ru = "Сколько здоровья возвращает, не больше." }
+above = "medicine_min"
+
+[[table.column]]
+id = "family"
+title = { en = "Family", ru = "Семья" }
+at = "Sentient.2"
+kind = "text"
+text = "family"
+
+[[table.column]]
+id = "rank"
+title = { en = "Rank", ru = "Ранг" }
+at = "Sentient.1"
+kind = "text"
+text = "int"
+
+[[table.column]]
+id = "weapon"
+title = { en = "Weapon", ru = "Оружие" }
+at = "CommonNPC.1"
+kind = "text"
+text = "object"
+
+[[table.column]]
+id = "weapon_2"
+title = { en = "Second weapon", ru = "Второе оружие" }
+at = "NPC.14"
+kind = "text"
+text = "object"
+
+[[table.row]]
+id = "npc"
+each = "NPC.2"
+names = "NPC.18"
+where = ["CommonNPC", "NPC.2!=NPC_CRW_*"]
+
+[[table]]
+id = "crew"
+title = { en = "Crew", ru = "Команда" }
+about = { en = "The 81 people the player can hire. Weapon licences a member earns later and his specialty of a save are in the save.", ru = "81 человек, которых можно нанять. Лицензии, заработанные потом, и специальности уже нанятых хранит сохранение." }
+
+[[table.column]]
+id = "health"
+title = { en = "Health", ru = "Здоровье" }
+at = "StandardDamageComponent.0"
+kind = "float"
+unit = { en = "hp", ru = "ед." }
+min = 1.0
+max = 1000000.0
+confidence = "data"
+about = { en = "Health at the start.", ru = "Здоровье в начале." }
+
+[[table.column]]
+id = "demolitions"
+title = { en = "Demolitions", ru = "Подрывник" }
+at = "NPCCrewComponent.0"
+kind = "bool"
+confidence = "code"
+about = { en = "Has the specialty (docs/analysis/crew.md).", ru = "Владеет специальностью (docs/analysis/crew.md)." }
+mask = 4
+
+[[table.column]]
+id = "arsonist"
+title = { en = "Arsonist", ru = "Поджигатель" }
+at = "NPCCrewComponent.0"
+kind = "bool"
+confidence = "code"
+about = { en = "Has the specialty (docs/analysis/crew.md).", ru = "Владеет специальностью (docs/analysis/crew.md)." }
+mask = 8
+
+[[table.column]]
+id = "safecracker"
+title = { en = "Safecracker", ru = "Медвежатник" }
+at = "NPCCrewComponent.0"
+kind = "bool"
+confidence = "code"
+about = { en = "Has the specialty (docs/analysis/crew.md).", ru = "Владеет специальностью (docs/analysis/crew.md)." }
+mask = 16
+
+[[table.column]]
+id = "engineer"
+title = { en = "Engineer", ru = "Инженер" }
+at = "NPCCrewComponent.0"
+kind = "bool"
+confidence = "code"
+about = { en = "Has the specialty (docs/analysis/crew.md).", ru = "Владеет специальностью (docs/analysis/crew.md)." }
+mask = 32
+
+[[table.column]]
+id = "medic"
+title = { en = "Medic", ru = "Медик" }
+at = "NPCCrewComponent.0"
+kind = "bool"
+confidence = "code"
+about = { en = "Has the specialty (docs/analysis/crew.md).", ru = "Владеет специальностью (docs/analysis/crew.md)." }
+mask = 64
+
+[[table.column]]
+id = "bruiser"
+title = { en = "Bruiser", ru = "Громила" }
+at = "NPCCrewComponent.0"
+kind = "bool"
+confidence = "code"
+about = { en = "Has the specialty (docs/analysis/crew.md).", ru = "Владеет специальностью (docs/analysis/crew.md)." }
+mask = 128
+
+[[table.column]]
+id = "licence_advanced"
+title = { en = "Advanced licence", ru = "Лицензия 2" }
+at = "SimNpc.0"
+kind = "bool"
+confidence = "code"
+about = { en = "Weapon licence of a new recruit: neither is Basic, level 3 wins (0x00790150).", ru = "Оружейная лицензия нового рекрута: без обеих — начальная, 3-я сильнее (0x00790150)." }
+mask = 8
+via = "SimNpc.1"
+
+[[table.column]]
+id = "licence_expert"
+title = { en = "Expert licence", ru = "Лицензия 3" }
+at = "SimNpc.0"
+kind = "bool"
+confidence = "code"
+about = { en = "Weapon licence of a new recruit: neither is Basic, level 3 wins (0x00790150).", ru = "Оружейная лицензия нового рекрута: без обеих — начальная, 3-я сильнее (0x00790150)." }
+mask = 16
+via = "SimNpc.1"
+
+[[table.column]]
+id = "rank"
+title = { en = "Rank", ru = "Ранг" }
+at = "Sentient.1"
+kind = "text"
+text = "int"
+
+[[table.column]]
+id = "weapon"
+title = { en = "Weapon", ru = "Оружие" }
+at = "CommonNPC.1"
+kind = "text"
+text = "object"
+
+[[table.column]]
+id = "weapon_2"
+title = { en = "Second weapon", ru = "Второе оружие" }
+at = "NPC.14"
+kind = "text"
+text = "object"
+
+[[table.row]]
+id = "crew"
+each = "NPC.2"
+names = "NPC.18"
+where = ["CommonNPC", "NPC.2=NPC_CRW_*"]
+
+[[table]]
+id = "families"
+title = { en = "Families", ru = "Семьи" }
+about = { en = "How hard a family hits, how long its people stay out, how often it makes a move and what guards cost it. A save keeps the pauses between moves: they show in a new game.", ru = "Как сильно бьёт семья, надолго ли выбывают её люди, как часто она ходит и сколько стоит ей охрана. Паузы между ходами хранит сохранение: новые видны в новой игре." }
+
+[[table.group]]
+id = "strategy"
+title = { en = "In the strategy game", ru = "В стратегической игре" }
+
+[[table.group]]
+id = "other"
+title = { en = "Others", ru = "Остальные" }
+
+[[table.column]]
+id = "gunfire"
+title = { en = "Gunfire against the player", ru = "Пули против игрока" }
+at = "Family.8"
+kind = "float"
+unit = { en = "×", ru = "×" }
+min = 0.0
+max = 100.0
+confidence = "code"
+about = { en = "Multiplier of the damage of this family's bullets when they hit the player or his people (0x008001E0).", ru = "Множитель урона пуль этой семьи, когда они попадают в игрока или его людей (0x008001E0)." }
+
+[[table.column]]
+id = "hospital"
+title = { en = "In hospital", ru = "В больнице" }
+at = "Family.18"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.0
+max = 100000.0
+confidence = "code"
+about = { en = "How long a wounded made man of the family is out (0x008BF340).", ru = "На сколько выбывает раненый человек чести семьи (0x008BF340)." }
+
+[[table.column]]
+id = "jail"
+title = { en = "In jail", ru = "В тюрьме" }
+at = "Family.19"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.0
+max = 100000.0
+confidence = "code"
+about = { en = "How long an arrested made man is out (0x008BD890).", ru = "На сколько выбывает арестованный человек чести (0x008BD890)." }
+
+[[table.column]]
+id = "post_time_a"
+title = { en = "At a venue A", ru = "При заведении A" }
+at = "Family.20"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.0
+max = 100000.0
+confidence = "guess"
+about = { en = "A timer of a made man posted to a venue (state 3); what it decides is not known.", ru = "Таймер человека чести при заведении (состояние 3); что решает, не установлено." }
+
+[[table.column]]
+id = "post_time_b"
+title = { en = "At a venue B", ru = "При заведении B" }
+at = "Family.21"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.0
+max = 100000.0
+confidence = "guess"
+about = { en = "The second timer of the same state.", ru = "Второй таймер того же состояния." }
+
+[[table.column]]
+id = "turn_max"
+title = { en = "Between moves, most", ru = "Между ходами, не больше" }
+at = "trb.family.0x40"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 1.0
+max = 100000.0
+confidence = "code"
+about = { en = "Longest pause between moves of a rival family.", ru = "Наибольшая пауза между ходами семьи-соперника." }
+above = "turn_min"
+
+[[table.column]]
+id = "turn_min"
+title = { en = "Between moves, least", ru = "Между ходами, не меньше" }
+at = "trb.family.0x44"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 1.0
+max = 100000.0
+confidence = "code"
+about = { en = "Shortest pause between moves.", ru = "Наименьшая пауза между ходами." }
+
+[[table.column]]
+id = "response"
+title = { en = "Before an answer", ru = "До ответа" }
+at = "trb.family.0x48"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.0
+max = 100000.0
+confidence = "code"
+about = { en = "Time before the family answers an attack.", ru = "Время до ответа на нападение." }
+
+[[table.column]]
+id = "guard_pause"
+title = { en = "Between guards", ru = "Между охранниками" }
+at = "trb.family.0x50"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.0
+max = 100000.0
+confidence = "code"
+about = { en = "Pause of the family when it posts guards.", ru = "Пауза семьи при расстановке охраны." }
+
+[[table.column]]
+id = "strength"
+title = { en = "Strength without the player", ru = "Сила без игрока" }
+at = "trb.family.0x4C"
+kind = "float"
+unit = { en = "×", ru = "×" }
+min = 0.0
+max = 100.0
+confidence = "code"
+about = { en = "Strength in fights the game works out itself, without the player (0x008C0BB0). The game takes 1 for Corleone whatever is here.", ru = "Сила в боях, которые игра считает сама, без игрока (0x008C0BB0). Для Корлеоне игра берёт 1, что бы здесь ни стояло." }
+
+[[table.column]]
+id = "guard_price"
+title = { en = "Price of a guard", ru = "Цена охранника" }
+at = "trb.family.0x54"
+kind = "float"
+unit = { en = "$", ru = "$" }
+min = 0.0
+max = 100000.0
+confidence = "game"
+about = { en = "What the family pays for one guard. Tried in the game for Corleone.", ru = "Сколько семья платит за охранника. В игре проверено у Корлеоне." }
+
+[[table.column]]
+id = "guard_upkeep"
+title = { en = "Upkeep of a guard", ru = "Содержание охранника" }
+at = "trb.family.0x58"
+kind = "float"
+unit = { en = "$ a day", ru = "$ в день" }
+min = 0.0
+max = 100000.0
+confidence = "game"
+about = { en = "What one guard costs a day. Tried in the game for Corleone.", ru = "Сколько охранник стоит в день. В игре проверено у Корлеоне." }
+
+[[table.row]]
+id = "corleone"
+name = { en = "Corleone", ru = "Корлеоне" }
+group = "strategy"
+family = "corleone"
+where = ["Family.1=corleone"]
+
+[[table.row]]
+id = "rosato_carmine"
+name = { en = "Carmine Rosato", ru = "Кармине Розато" }
+group = "strategy"
+family = "rosato_carmine"
+where = ["Family.1=rosato_carmine"]
+
+[[table.row]]
+id = "rosato_tony"
+name = { en = "Tony Rosato", ru = "Тони Розато" }
+group = "strategy"
+family = "rosato_tony"
+where = ["Family.1=rosato_tony"]
+
+[[table.row]]
+id = "granados"
+name = { en = "Granados", ru = "Гранадос" }
+group = "strategy"
+family = "granados"
+where = ["Family.1=granados"]
+
+[[table.row]]
+id = "mangano"
+name = { en = "Mangano", ru = "Мангано" }
+group = "strategy"
+family = "mangano"
+where = ["Family.1=mangano"]
+
+[[table.row]]
+id = "almeida"
+name = { en = "Almeida", ru = "Альмейда" }
+group = "strategy"
+family = "almeida"
+where = ["Family.1=almeida"]
+
+[[table.row]]
+id = "almeida_m4"
+name = { en = "Almeida of the last mission", ru = "Альмейда последней миссии" }
+group = "other"
+where = ["Family.1=almeida_m4"]
+
+[[table.row]]
+id = "batista"
+name = { en = "Batista's soldiers", ru = "Солдаты Батисты" }
+group = "other"
+where = ["Family.1=batista"]
+
+[[table.row]]
+id = "cuban_rebel"
+name = { en = "Cuban rebels", ru = "Кубинские повстанцы" }
+group = "other"
+where = ["Family.1=cuban_rebel"]
+
+[[table.row]]
+id = "roth"
+name = { en = "Roth's men", ru = "Люди Рота" }
+group = "other"
+where = ["Family.1=roth"]
+
+[[table.row]]
+id = "miami_law"
+name = { en = "Police of Miami", ru = "Полиция Майами" }
+group = "other"
+where = ["Family.1=miami_law"]
+
+[[table.row]]
+id = "queens_law"
+name = { en = "Police of New York", ru = "Полиция Нью-Йорка" }
+group = "other"
+where = ["Family.1=queens_law"]
+
+[[table.row]]
+id = "cuban_law"
+name = { en = "Police of Cuba", ru = "Полиция Кубы" }
+group = "other"
+where = ["Family.1=cuban_law"]
+
+[[table.row]]
+id = "security"
+name = { en = "Guards", ru = "Охранники" }
+group = "other"
+where = ["Family.1=security"]
+
+[[table]]
+id = "venues"
+title = { en = "Venues", ru = "Заведения" }
+about = { en = "Income and guards of every racket and business. A save keeps them: new numbers show in a new game. The owner and the ring are changed in the venue wizard, which changes the city too.", ru = "Доход и охрана каждой точки рэкета и заведения. Сохранение их хранит: новые числа видны в новой игре. Владельца и кольцо меняет мастер заведений: он меняет и город." }
+
+[[table.group]]
+id = "racket"
+title = { en = "Rackets", ru = "Рэкет" }
+
+[[table.group]]
+id = "front"
+title = { en = "Businesses", ru = "Заведения вне колец" }
+
+[[table.column]]
+id = "income"
+title = { en = "Income", ru = "Доход" }
+at = "trb.venue.income"
+kind = "int"
+unit = { en = "$ a day", ru = "$ в день" }
+min = 0
+max = 1000000
+confidence = "game"
+about = { en = "Money a day.", ru = "Денег в день." }
+
+[[table.column]]
+id = "guards"
+title = { en = "Guards", ru = "Охрана" }
+at = "trb.venue.guards"
+kind = "int"
+min = 0
+max = 60
+confidence = "code"
+about = { en = "Guards at the start and when the venue changes hands.", ru = "Охранников в начале игры и при смене владельца." }
+
+[[table.column]]
+id = "max_guards"
+title = { en = "Guards, most", ru = "Охраны, не больше" }
+at = "trb.venue.max_guards"
+kind = "int"
+min = 0
+max = 60
+confidence = "code"
+about = { en = "Most guards the venue can have. Whether a building has posts for more than the game gives is not known.", ru = "Сколько охраны может быть. Есть ли в здании места для большего числа, чем даёт игра, не проверено." }
+above = "guards"
+
+[[table.column]]
+id = "placed_guards"
+title = { en = "Guards on posts", ru = "Охраны на местах" }
+at = "trb.venue.placed_guards"
+kind = "int"
+min = 0
+max = 60
+confidence = "code"
+about = { en = "How many stand there at the start; when it is less than the guards the owner brings the rest.", ru = "Сколько стоит в начале; если меньше охраны, владелец довозит остальных." }
+below = "max_guards"
+
+[[table.column]]
+id = "racket_share"
+title = { en = "Share of racket income", ru = "Доля дохода рэкета" }
+at = "trb.front.0x10"
+kind = "float"
+min = 0.0
+max = 10.0
+confidence = "game"
+about = { en = "A business adds this part of the income of all rackets of its owner.", ru = "Заведение прибавляет такую долю дохода всего рэкета своего владельца." }
+groups = ["front"]
+
+[[table.column]]
+id = "ring"
+title = { en = "Crime ring", ru = "Кольцо" }
+at = "trb.racket.0x0C"
+kind = "text"
+text = "ring"
+
+[[table.column]]
+id = "owner"
+title = { en = "Owner", ru = "Владелец" }
+at = "trb.venue.owner"
+kind = "text"
+text = "family"
+
+[[table.column]]
+id = "city"
+title = { en = "City", ru = "Город" }
+at = "trb.venue.city"
+kind = "text"
+text = "city"
+
+[[table.row]]
+id = "venue"
+group = "racket"
+each = "trb.racket"
+
+[[table.row]]
+id = "venue"
+group = "front"
+each = "trb.front"
+
+[[table]]
+id = "rings"
+title = { en = "Crime rings", ru = "Криминальные кольца" }
+about = { en = "What a family gets for holding every racket of a ring.", ru = "Что получает семья, у которой все точки кольца." }
+
+[[table.column]]
+id = "venues"
+title = { en = "Rackets needed", ru = "Нужно точек" }
+at = "trb.ring.0x04"
+kind = "text"
+text = "int"
+
+[[table.column]]
+id = "income_bonus"
+title = { en = "Extra income", ru = "Добавка к доходу" }
+at = "trb.ring.0x24"
+kind = "float"
+unit = { en = "×", ru = "×" }
+min = 0.0
+max = 100.0
+confidence = "game"
+about = { en = "This times the income of the ring's rackets is added on top; 2 for Drugs.", ru = "Доход точек кольца, умноженный на это число, прибавляется сверху; у «Наркотиков» 2." }
+
+[[table.column]]
+id = "guard_factor"
+title = { en = "Price of guards", ru = "Цена охраны" }
+at = "trb.ring.0x34"
+kind = "float"
+unit = { en = "×", ru = "×" }
+min = 0.0
+max = 10.0
+confidence = "code"
+about = { en = "Multiplier of the price and the upkeep of guards.", ru = "Множитель цены и содержания охраны." }
+
+[[table.column]]
+id = "guard_pause_factor"
+title = { en = "Pause between guards", ru = "Пауза между охранниками" }
+at = "trb.ring.0x30"
+kind = "float"
+unit = { en = "×", ru = "×" }
+min = 0.0
+max = 10.0
+confidence = "code"
+about = { en = "Multiplier of the pause of the family when it posts guards.", ru = "Множитель паузы семьи при расстановке охраны." }
+
+[[table.column]]
+id = "rebuild"
+title = { en = "Rebuilding", ru = "Восстановление" }
+at = "trb.ring.0x1C"
+kind = "float"
+min = 0.0
+max = 10.0
+confidence = "guess"
+about = { en = "0.5 for Construction, whose bonus is that bombed buildings are rebuilt faster; the rest have 0.", ru = "0,5 у «Строительства», чей бонус — взорванные здания восстанавливаются быстрее; у остальных 0." }
+
+[[table.column]]
+id = "interest"
+title = { en = "Interest of rivals", ru = "Интерес соперников" }
+at = "trb.ring.0x50"
+kind = "float"
+min = 0.0
+max = 1000.0
+confidence = "code"
+about = { en = "Added to the interest of rival families in the rackets of the ring.", ru = "Прибавка к интересу семей-соперников к точкам кольца." }
+
+[[table.row]]
+id = "ring"
+each = "trb.ring"
+
+[[table]]
+id = "prices"
+title = { en = "Prices, losses and pauses", ru = "Цены, потери и паузы" }
+about = { en = "Single numbers that belong to no thing: bribes, favours, money lost on arrest and death. New ones reach old saves too.", ru = "Отдельные числа, у которых нет своей вещи: взятки, услуги, потери при аресте и гибели. Новые действуют и в старых сохранениях." }
+
+[[table.group]]
+id = "price"
+title = { en = "Prices", ru = "Цены" }
+
+[[table.group]]
+id = "loss"
+title = { en = "Losses", ru = "Потери" }
+
+[[table.group]]
+id = "pause"
+title = { en = "Pauses", ru = "Паузы" }
+
+[[table.column]]
+id = "amount"
+title = { en = "Amount", ru = "Сумма" }
+at = "score"
+kind = "int"
+unit = { en = "$", ru = "$" }
+min = 0
+max = 1000000
+confidence = "code"
+groups = ["price", "loss"]
+
+[[table.column]]
+id = "share"
+title = { en = "Share", ru = "Доля" }
+at = "score"
+kind = "float"
+min = 0.0
+max = 1.0
+confidence = "code"
+about = { en = "0 to 1.", ru = "От 0 до 1." }
+groups = ["loss"]
+
+[[table.column]]
+id = "seconds"
+title = { en = "Seconds", ru = "Секунд" }
+at = "trb.globals"
+kind = "float"
+unit = { en = "s", ru = "с" }
+min = 0.0
+max = 100000.0
+confidence = "code"
+groups = ["pause"]
+
+[[table.row]]
+id = "police_bribe"
+name = { en = "Bribe to a policeman", ru = "Взятка полицейскому" }
+group = "price"
+variables = { amount = "POLICE_BRIBE_AMOUNT_COST" }
+
+[[table.row]]
+id = "favour_1"
+name = { en = "Favour of a citizen 1", ru = "Услуга горожанина 1" }
+group = "price"
+variables = { amount = "POI_01_PURCHASE_FAVOR_COST" }
+confidence = "data"
+about = { en = "Named by the game; where it is read was not checked.", ru = "Названо в игре; где читается, не проверено." }
+
+[[table.row]]
+id = "favour_2"
+name = { en = "Favour of a citizen 2", ru = "Услуга горожанина 2" }
+group = "price"
+variables = { amount = "POI_02_PURCHASE_FAVOR_COST" }
+confidence = "data"
+about = { en = "Named by the game; where it is read was not checked.", ru = "Названо в игре; где читается, не проверено." }
+
+[[table.row]]
+id = "favour_3"
+name = { en = "Favour of a citizen 3", ru = "Услуга горожанина 3" }
+group = "price"
+variables = { amount = "POI_03_PURCHASE_FAVOR_COST" }
+confidence = "data"
+about = { en = "Named by the game; where it is read was not checked.", ru = "Названо в игре; где читается, не проверено." }
+
+[[table.row]]
+id = "favour_4"
+name = { en = "Favour of a citizen 4", ru = "Услуга горожанина 4" }
+group = "price"
+variables = { amount = "POI_04_PURCHASE_FAVOR_COST" }
+confidence = "data"
+about = { en = "Named by the game; where it is read was not checked.", ru = "Названо в игре; где читается, не проверено." }
+
+[[table.row]]
+id = "favour_5"
+name = { en = "Favour of a citizen 5", ru = "Услуга горожанина 5" }
+group = "price"
+variables = { amount = "POI_05_PURCHASE_FAVOR_COST" }
+confidence = "data"
+about = { en = "Named by the game; where it is read was not checked.", ru = "Названо в игре; где читается, не проверено." }
+
+[[table.row]]
+id = "favour_6"
+name = { en = "Favour of a citizen 6", ru = "Услуга горожанина 6" }
+group = "price"
+variables = { amount = "POI_06_PURCHASE_FAVOR_COST" }
+confidence = "data"
+about = { en = "Named by the game; where it is read was not checked.", ru = "Названо в игре; где читается, не проверено." }
+
+[[table.row]]
+id = "favour_7"
+name = { en = "Favour of a citizen 7", ru = "Услуга горожанина 7" }
+group = "price"
+variables = { amount = "POI_07_PURCHASE_FAVOR_COST" }
+confidence = "data"
+about = { en = "Named by the game; where it is read was not checked.", ru = "Названо в игре; где читается, не проверено." }
+
+[[table.row]]
+id = "favour_8"
+name = { en = "Favour of a citizen 8", ru = "Услуга горожанина 8" }
+group = "price"
+variables = { amount = "POI_08_PURCHASE_FAVOR_COST" }
+confidence = "data"
+about = { en = "Named by the game; where it is read was not checked.", ru = "Названо в игре; где читается, не проверено." }
+
+[[table.row]]
+id = "favour_9"
+name = { en = "Favour of a citizen 9", ru = "Услуга горожанина 9" }
+group = "price"
+variables = { amount = "POI_09_PURCHASE_FAVOR_COST" }
+confidence = "data"
+about = { en = "Named by the game; where it is read was not checked.", ru = "Названо в игре; где читается, не проверено." }
+
+[[table.row]]
+id = "favour_10"
+name = { en = "Favour of a citizen 10", ru = "Услуга горожанина 10" }
+group = "price"
+variables = { amount = "POI_10_PURCHASE_FAVOR_COST" }
+confidence = "data"
+about = { en = "Named by the game; where it is read was not checked.", ru = "Названо в игре; где читается, не проверено." }
+
+[[table.row]]
+id = "favour_11"
+name = { en = "Favour of a citizen 11", ru = "Услуга горожанина 11" }
+group = "price"
+variables = { amount = "POI_11_PURCHASE_FAVOR_COST" }
+confidence = "data"
+about = { en = "Named by the game; where it is read was not checked.", ru = "Названо в игре; где читается, не проверено." }
+
+[[table.row]]
+id = "favour_12"
+name = { en = "Favour of a citizen 12", ru = "Услуга горожанина 12" }
+group = "price"
+variables = { amount = "POI_12_PURCHASE_FAVOR_COST" }
+confidence = "data"
+about = { en = "Named by the game; where it is read was not checked.", ru = "Названо в игре; где читается, не проверено." }
+
+[[table.row]]
+id = "arrest"
+name = { en = "Arrest", ru = "Арест" }
+group = "loss"
+variables = { amount = "PLAYER_ARRESTED_MONEY_LOSS" }
+
+[[table.row]]
+id = "death_gangster"
+name = { en = "Death by gangsters", ru = "Гибель от рук бандитов" }
+group = "loss"
+variables = { amount = "PLAYER_DEATH_GANGSTER_MONEY_LOSS" }
+
+[[table.row]]
+id = "death_law"
+name = { en = "Death by the law", ru = "Гибель от рук закона" }
+group = "loss"
+variables = { amount = "PLAYER_DEATH_LAW_MONEY_LOSS" }
+
+[[table.row]]
+id = "death_other"
+name = { en = "Other death", ru = "Гибель по другой причине" }
+group = "loss"
+variables = { amount = "PLAYER_DEATH_MONEY_LOSS" }
+
+[[table.row]]
+id = "largest_share"
+name = { en = "Largest part of the money lost", ru = "Наибольшая доля потерянных денег" }
+group = "loss"
+variables = { share = "PLAYER_MONEY_LOSS_FRACTION" }
+
+[[table.row]]
+id = "attack_protection"
+name = { en = "A venue is left alone after an attack", ru = "Заведение не трогают после нападения" }
+group = "pause"
+attributes = { seconds = 188 }
+
+[[table.row]]
+id = "reopen_protection"
+name = { en = "A venue is left alone after it reopens", ru = "Заведение не трогают после открытия" }
+group = "pause"
+attributes = { seconds = 192 }
+
+[[table]]
+id = "vehicles"
+title = { en = "Vehicles", ru = "Машины" }
+about = { en = "Cars and trucks of the game by model. A row holds every template of the model.", ru = "Машины и грузовики игры по моделям. В строке все шаблоны модели." }
+
+[[table.group]]
+id = "civilian"
+title = { en = "City cars", ru = "Городские" }
+
+[[table.group]]
+id = "family"
+title = { en = "Family cars", ru = "Машины семей" }
+
+[[table.group]]
+id = "law"
+title = { en = "Police and army", ru = "Полиция и армия" }
+
+[[table.group]]
+id = "truck"
+title = { en = "Vans and trucks", ru = "Фургоны и грузовики" }
+
+[[table.column]]
+id = "health"
+title = { en = "Health", ru = "Прочность" }
+at = "StandardDamageComponent.0"
+kind = "float"
+unit = { en = "hp", ru = "ед." }
+min = 1.0
+max = 10000000.0
+confidence = "game"
+about = { en = "How much damage the car takes.", ru = "Сколько урона выдерживает машина." }
+
+[[table.column]]
+id = "damage_factor"
+title = { en = "Damage taken", ru = "Получаемый урон" }
+at = "VehicleDamageComponent.14"
+kind = "float"
+unit = { en = "×", ru = "×" }
+min = 0.0
+max = 100.0
+confidence = "data"
+about = { en = "0.55 for a sedan, 0.1 for an armoured car: probably a multiplier of the damage taken.", ru = "0,55 у седана, 0,1 у бронированной: вероятно, множитель получаемого урона." }
+
+[[table.column]]
+id = "mass"
+title = { en = "Mass", ru = "Масса" }
+at = "DefaultChassis.0"
+kind = "float"
+unit = { en = "kg", ru = "кг" }
+min = 100.0
+max = 50000.0
+confidence = "game"
+about = { en = "A heavier car gathers speed longer; the top speed stays.", ru = "Тяжёлая машина дольше разгоняется; наибольшая скорость та же." }
+
+[[table.column]]
+id = "torque"
+title = { en = "Engine torque", ru = "Крутящий момент" }
+at = "DefaultEngine.4"
+kind = "float"
+unit = { en = "N·m", ru = "Н·м" }
+min = 1.0
+max = 10000.0
+confidence = "game"
+about = { en = "More torque: quicker start, the same top speed.", ru = "Больше момент — быстрее разгон, наибольшая скорость та же." }
+
+[[table.column]]
+id = "max_rpm"
+title = { en = "Engine speed, most", ru = "Обороты, не больше" }
+at = "DefaultEngine.3"
+kind = "float"
+unit = { en = "rpm", ru = "об/мин" }
+min = 100.0
+max = 50000.0
+confidence = "code"
+about = { en = "maxRPM of the Havok engine.", ru = "maxRPM двигателя Havok." }
+
+[[table.column]]
+id = "gearing"
+title = { en = "Main gear", ru = "Главная передача" }
+at = "DefaultTransmission.3"
+kind = "float"
+min = 0.5
+max = 50.0
+confidence = "game"
+about = { en = "Smaller is faster: 76 mph for 7, 38 for 14.", ru = "Меньше — быстрее: 76 миль/ч при 7, 38 при 14." }
+
+[[table.column]]
+id = "brake"
+title = { en = "Front brakes", ru = "Передние тормоза" }
+at = "DefaultBrake.0"
+kind = "float"
+min = 0.0
+max = 1000000.0
+confidence = "data"
+about = { en = "maxBreakingTorque of the Havok brakes, front wheels.", ru = "maxBreakingTorque тормозов Havok, передние колёса." }
+
+[[table.column]]
+id = "brake_rear"
+title = { en = "Rear brakes", ru = "Задние тормоза" }
+at = "DefaultBrake.1"
+kind = "float"
+min = 0.0
+max = 1000000.0
+confidence = "data"
+about = { en = "The same, rear wheels.", ru = "То же, задние колёса." }
+
+[[table.row]]
+id = "sedan50_01"
+name = { en = "Sedan of the 50s, 1", ru = "Седан 50-х, 1" }
+group = "civilian"
+where = ["AICarBehavior", "Entity.1=3dcf10ee"]
+
+[[table.row]]
+id = "sedan50_02"
+name = { en = "Sedan of the 50s, 2", ru = "Седан 50-х, 2" }
+group = "civilian"
+where = ["AICarBehavior", "Entity.1=70309c1b"]
+
+[[table.row]]
+id = "sedan60_01"
+name = { en = "Sedan of the 60s, 1", ru = "Седан 60-х, 1" }
+group = "civilian"
+where = ["AICarBehavior", "Entity.1=0b27a755"]
+
+[[table.row]]
+id = "sedan60_02"
+name = { en = "Sedan of the 60s, 2", ru = "Седан 60-х, 2" }
+group = "civilian"
+where = ["AICarBehavior", "Entity.1=bc7e6994"]
+
+[[table.row]]
+id = "sedan60_03"
+name = { en = "Sedan of the 60s, 3", ru = "Седан 60-х, 3" }
+group = "civilian"
+where = ["AICarBehavior", "Entity.1=1810008d"]
+
+[[table.row]]
+id = "wagon60_01"
+name = { en = "Station wagon", ru = "Универсал" }
+group = "civilian"
+where = ["AICarBehavior", "Entity.1=b7ed7f05"]
+
+[[table.row]]
+id = "taxi"
+name = { en = "Taxi", ru = "Такси" }
+group = "civilian"
+where = ["AICarBehavior", "Entity.1=f0cc6266"]
+
+[[table.row]]
+id = "sportscar_01"
+name = { en = "Sports car 1", ru = "Спортивная 1" }
+group = "civilian"
+where = ["AICarBehavior", "Entity.1=47f980c8"]
+
+[[table.row]]
+id = "sportscar_02"
+name = { en = "Sports car 2", ru = "Спортивная 2" }
+group = "civilian"
+where = ["AICarBehavior", "Entity.1=63e48aeb"]
+
+[[table.row]]
+id = "muscle60_01"
+name = { en = "Muscle car 1", ru = "Маслкар 1" }
+group = "civilian"
+where = ["AICarBehavior", "Entity.1=09b80a06"]
+
+[[table.row]]
+id = "muscle60_02"
+name = { en = "Muscle car 2", ru = "Маслкар 2" }
+group = "civilian"
+where = ["AICarBehavior", "Entity.1=75b76101"]
+
+[[table.row]]
+id = "muscle60_03"
+name = { en = "Muscle car 3", ru = "Маслкар 3" }
+group = "civilian"
+where = ["AICarBehavior", "Entity.1=2cd7bc02"]
+
+[[table.row]]
+id = "thug60"
+name = { en = "Family car", ru = "Машина семьи" }
+group = "family"
+where = ["AICarBehavior", "Entity.1=5c5a38f2"]
+
+[[table.row]]
+id = "thug60_armored"
+name = { en = "Armoured family car", ru = "Бронированная машина семьи" }
+group = "family"
+where = ["AICarBehavior", "Entity.1=e433f526"]
+
+[[table.row]]
+id = "police_miami"
+name = { en = "Police car of Miami", ru = "Полиция Майами" }
+group = "law"
+where = ["AICarBehavior", "Entity.1=ed1a7886"]
+
+[[table.row]]
+id = "police_queens"
+name = { en = "Police car of New York", ru = "Полиция Нью-Йорка" }
+group = "law"
+where = ["AICarBehavior", "Entity.1=b49353c8"]
+
+[[table.row]]
+id = "police_wagon"
+name = { en = "Police wagon", ru = "Полицейский фургон" }
+group = "law"
+where = ["AICarBehavior", "Entity.1=3276c7c6"]
+
+[[table.row]]
+id = "jeep60_01"
+name = { en = "Jeep", ru = "Джип" }
+group = "law"
+where = ["AICarBehavior", "Entity.1=78762532"]
+
+[[table.row]]
+id = "truck_heavy_02_military"
+name = { en = "Army truck", ru = "Армейский грузовик" }
+group = "law"
+where = ["AICarBehavior", "Entity.1=d9c428b6"]
+
+[[table.row]]
+id = "van60_01"
+name = { en = "Van 1", ru = "Фургон 1" }
+group = "truck"
+where = ["AICarBehavior", "Entity.1=c23c698d"]
+
+[[table.row]]
+id = "van60_02"
+name = { en = "Van 2", ru = "Фургон 2" }
+group = "truck"
+where = ["AICarBehavior", "Entity.1=73932bcc"]
+
+[[table.row]]
+id = "truck_pickup"
+name = { en = "Pickup", ru = "Пикап" }
+group = "truck"
+where = ["AICarBehavior", "Entity.1=f64ecf57"]
+
+[[table.row]]
+id = "truck_pickup_stepside"
+name = { en = "Stepside pickup", ru = "Пикап с узким кузовом" }
+group = "truck"
+where = ["AICarBehavior", "Entity.1=4c7a2750"]
+
+[[table.row]]
+id = "truck_flatbed"
+name = { en = "Flatbed truck", ru = "Бортовой грузовик" }
+group = "truck"
+where = ["AICarBehavior", "Entity.1=b1bc2f5b"]
+
+[[table.row]]
+id = "truck_heavy_racket"
+name = { en = "Racket truck", ru = "Грузовик рэкета" }
+group = "truck"
+where = ["AICarBehavior", "Entity.1=92098f77"]
+
+[[table.row]]
+id = "truck_heavy_racket_queens"
+name = { en = "Racket truck of New York", ru = "Грузовик рэкета, Нью-Йорк" }
+group = "truck"
+where = ["AICarBehavior", "Entity.1=6cd228da"]
+
+[[table.row]]
+id = "truck_heavy_tow"
+name = { en = "Tow truck", ru = "Эвакуатор" }
+group = "truck"
+where = ["AICarBehavior", "Entity.1=2aa633d9"]
+
+[[table.row]]
+id = "truck_heavy_fuel"
+name = { en = "Fuel truck", ru = "Бензовоз" }
+group = "truck"
+where = ["AICarBehavior", "Entity.1=adae45cb"]
+
+[[table]]
+id = "police"
+title = { en = "Police", ru = "Полиция" }
+about = { en = "How much heat brings each wanted level, by city. The end of a level is the start of the next one: they change together.", ru = "Сколько шума нужно для каждого уровня розыска, по городам. Конец уровня — начало следующего: они меняются вместе." }
+
+[[table.column]]
+id = "heat_from"
+title = { en = "Heat, from", ru = "Шум, от" }
+at = "ChaseConfig.10"
+kind = "float"
+min = 0.0
+max = 100000.0
+confidence = "data"
+about = { en = "Heat the level starts with.", ru = "С какого шума начинается уровень." }
+joins = "heat_to"
+
+[[table.column]]
+id = "heat_to"
+title = { en = "Heat, to", ru = "Шум, до" }
+at = "ChaseConfig.11"
+kind = "float"
+min = 0.0
+max = 100000.0
+confidence = "data"
+about = { en = "Heat the level ends with; for the last one the most there can be.", ru = "Каким шумом уровень кончается; у последнего — наибольший возможный." }
+above = "heat_from"
+
+[[table.row]]
+id = "miami_1"
+name = { en = "Miami: wanted level 1", ru = "Майами: уровень розыска 1" }
+where = ["ChaseConfig.0=miami_law", "ChaseConfig.16=1"]
+
+[[table.row]]
+id = "miami_2"
+name = { en = "Miami: wanted level 2", ru = "Майами: уровень розыска 2" }
+where = ["ChaseConfig.0=miami_law", "ChaseConfig.16=2"]
+previous = "miami_1"
+
+[[table.row]]
+id = "miami_3"
+name = { en = "Miami: wanted level 3", ru = "Майами: уровень розыска 3" }
+where = ["ChaseConfig.0=miami_law", "ChaseConfig.16=3"]
+previous = "miami_2"
+
+[[table.row]]
+id = "miami_4"
+name = { en = "Miami: wanted level 4", ru = "Майами: уровень розыска 4" }
+where = ["ChaseConfig.0=miami_law", "ChaseConfig.16=4"]
+previous = "miami_3"
+
+[[table.row]]
+id = "queens_1"
+name = { en = "New York: wanted level 1", ru = "Нью-Йорк: уровень розыска 1" }
+where = ["ChaseConfig.0=queens_law", "ChaseConfig.16=1"]
+
+[[table.row]]
+id = "queens_2"
+name = { en = "New York: wanted level 2", ru = "Нью-Йорк: уровень розыска 2" }
+where = ["ChaseConfig.0=queens_law", "ChaseConfig.16=2"]
+previous = "queens_1"
+
+[[table.row]]
+id = "queens_3"
+name = { en = "New York: wanted level 3", ru = "Нью-Йорк: уровень розыска 3" }
+where = ["ChaseConfig.0=queens_law", "ChaseConfig.16=3"]
+previous = "queens_2"
+
+[[table.row]]
+id = "queens_4"
+name = { en = "New York: wanted level 4", ru = "Нью-Йорк: уровень розыска 4" }
+where = ["ChaseConfig.0=queens_law", "ChaseConfig.16=4"]
+previous = "queens_3"
+
+[[table.row]]
+id = "cuba_1"
+name = { en = "Cuba: wanted level 1", ru = "Куба: уровень розыска 1" }
+where = ["ChaseConfig.0=cuban_law", "ChaseConfig.16=1"]
+
+[[table.row]]
+id = "cuba_2"
+name = { en = "Cuba: wanted level 2", ru = "Куба: уровень розыска 2" }
+where = ["ChaseConfig.0=cuban_law", "ChaseConfig.16=2"]
+previous = "cuba_1"
+
+[[table.row]]
+id = "cuba_3"
+name = { en = "Cuba: wanted level 3", ru = "Куба: уровень розыска 3" }
+where = ["ChaseConfig.0=cuban_law", "ChaseConfig.16=3"]
+previous = "cuba_2"
+
+[[table.row]]
+id = "cuba_4"
+name = { en = "Cuba: wanted level 4", ru = "Куба: уровень розыска 4" }
+where = ["ChaseConfig.0=cuban_law", "ChaseConfig.16=4"]
+previous = "cuba_3"

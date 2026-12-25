@@ -1577,6 +1577,27 @@ async fn a_mission_is_made_checked_and_undone() {
     assert_eq!(report["playable"], true, "{report}");
     assert_eq!(report["goals"].as_array().unwrap().len(), 2);
 
+    // Nobody is sent anywhere, and the city has no graphs to walk by.
+    let people = c
+        .json("check_people", json!({ "stream": "gf2/queens" }))
+        .await;
+    assert_eq!(people["ok"], true, "{people}");
+    let way = c
+        .json(
+            "check_people",
+            json!({ "stream": "gf2/queens", "from": [0, 0, 0], "to": [50, 0, 0] }),
+        )
+        .await;
+    assert_eq!(way["ok"], false, "{way}");
+    assert!(way["text"].as_str().unwrap().contains("graph"), "{way}");
+    let (text, error) = c
+        .call(
+            "check_people",
+            json!({ "stream": "gf2/queens", "from": [0, 0, 0] }),
+        )
+        .await;
+    assert!(error && text.contains("`to`"), "{text}");
+
     // A dialogue nobody made.
     mission["id"] = json!("talk");
     mission["goals"] = json!([{

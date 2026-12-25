@@ -8,7 +8,9 @@
 //! the workspace as it was. [`Workspace::view`] only reads.
 
 mod assets;
+mod balance;
 mod checks;
+mod documents;
 mod level;
 mod logic;
 mod story;

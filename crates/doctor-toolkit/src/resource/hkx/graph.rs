@@ -294,7 +294,9 @@ impl Graph {
     }
 
     /// Writes the laid-out graph into the data section of `packfile`, with
-    /// class names from its class name section. Every class must be declared there.
+    /// class names from its class name section. A class it does not declare is
+    /// added when the toolkit knows its signature (a shape of another kind
+    /// than the file had).
     pub fn store(&self, packfile: &mut Packfile) -> Result<()> {
         let names_section = packfile
             .section_index("__classnames__")
@@ -302,6 +304,12 @@ impl Graph {
         let data_section = packfile
             .section_index("__data__")
             .ok_or_else(|| Error::malformed("hkx", 0, "no __data__ section"))?;
+        let mut layout = self.layout();
+        super::declare_classes(
+            &mut packfile.bodies[names_section].data,
+            layout.objects.iter().map(|(_, class)| class.as_str()),
+            super::physics::CLASS_NAMES,
+        );
         let names = super::parse_class_names(&packfile.bodies[names_section].data);
         let name_offset = |class: &str| -> Result<u32> {
             names
@@ -312,7 +320,6 @@ impl Graph {
                     Error::InvalidArgument(format!("class {class} is not declared in the packfile"))
                 })
         };
-        let mut layout = self.layout();
         while !layout.data.len().is_multiple_of(16) {
             layout.data.push(0);
         }

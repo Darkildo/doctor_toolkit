@@ -117,6 +117,33 @@ fn text(vm: &Vm, v: &Value) -> String {
 }
 
 /// Functions of the game's API that the mock only logs (and answers with nil).
+/// Functions the mock answers with a stand-in: what a script does with the
+/// answer may differ from the game.
+pub(crate) const ANSWERS: &[&str] = &[
+    "GetStreamStatus",
+    "GetStreamDuration",
+    "GetEnvelopeValue",
+    "GetImpactData",
+    "GetVehicleType",
+    "GetVehicleSpeed",
+    "GetVehicleSpeedDelta",
+    "GetVehicleAcceleration",
+    "GetVehicleSkidEnergy",
+    "GetVehicleHealth",
+    "GetVehicleRainVelocity",
+    "GetChaseVehicleStats",
+    "GetFootPoliceIntensity",
+    "GetCarPoliceIntensity",
+];
+
+/// Functions that give the game something to call the script back with: the
+/// mock never does.
+pub(crate) const CALLBACKS: &[&str] = &[
+    "SetStreamPrimeFunction",
+    "SetEarsAudioStreamStopMessage",
+    "MessageReceiverNew",
+];
+
 const LOGGED: &[&str] = &[
     "PlayEntityEmx",
     "StopEmx",

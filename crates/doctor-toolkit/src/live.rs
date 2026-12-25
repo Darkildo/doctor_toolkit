@@ -13,6 +13,9 @@
 //!   workspace as SimGroup records (stage 47);
 //! - [`profile`]: the profile of the game measured by the module (stage
 //!   58) as text and JSON;
+//! - [`record`]: the messages, variables, checkpoints and streams of the
+//!   running game kept in a file, to compare them with a run of the logic
+//!   without the game;
 //! - [`show`]: the changes of a workspace put into the running game
 //!   without a restart of the level (protocol 10);
 //! - [`names`]: names, classes and streams of SimGroup objects by GUID and
@@ -44,6 +47,7 @@ pub mod fake;
 pub mod loader;
 pub mod names;
 pub mod profile;
+pub mod record;
 pub mod show;
 pub mod view;
 
@@ -552,6 +556,20 @@ impl Client {
         }
     }
 
+    /// `len` bytes from `offset` of each of `guids` that is in the game
+    /// (protocol 11).
+    pub fn object_bytes(
+        &mut self,
+        guids: Vec<proto::Guid>,
+        offset: u16,
+        len: u16,
+    ) -> LinkResult<Vec<(proto::Guid, Vec<u8>)>> {
+        match self.request(&Request::ObjectBytes { guids, offset, len })? {
+            Response::ObjectBytes(b) => Ok(b),
+            other => Err(unexpected(other)),
+        }
+    }
+
     /// The game's clock (`None`: no level).
     pub fn time_of_day(&mut self) -> LinkResult<Option<TimeOfDay>> {
         match self.request(&Request::TimeOfDay)? {
@@ -833,7 +851,12 @@ impl ModuleInstall {
                 target.display()
             )));
         }
-        FILES.install(root, module, &config.to_text())?;
+        // Without a loader the module would lie there unused.
+        loader::install_for_launch(root)?;
+        if let Err(error) = FILES.install(root, module, &config.to_text()) {
+            let _ = loader::restore_stale(root);
+            return Err(error);
+        }
         Ok(Self {
             root: root.to_path_buf(),
             config: config.clone(),
@@ -876,22 +899,47 @@ impl Drop for ModuleInstall {
 pub enum InputFix {
     /// The module is installed for this launch, writes off: the player moves.
     Installed(ModuleInstall),
-    /// No ASI loader in the game folder: the module cannot load and the
-    /// player will not move.
+    /// The player will not move.
+    Missing(InputObstacle),
+}
+
+/// What keeps the module from giving the player his controls.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InputObstacle {
+    /// Neither the game folder nor the toolkit has an ASI loader.
     NoLoader,
-    /// The module is not built (`tools/build-live-module.sh`).
+    /// `doctor_live.asi` is not next to the program (nor built here).
     NoModule,
+    /// Not the executable the module knows (PC 1.0.789.0).
+    Edition,
+}
+
+/// Why the player would not move after a start straight into a level of the
+/// game in `root`, if he would not. Asked before the launch, so that the
+/// person can start another way.
+pub fn input_obstacle(root: &Path) -> Option<InputObstacle> {
+    if module_binary().is_none() {
+        return Some(InputObstacle::NoModule);
+    }
+    if !loader::available(root) {
+        return Some(InputObstacle::NoLoader);
+    }
+    // An executable that cannot be read is told of by the launch itself.
+    let data = std::fs::read(crate::play::find_executable(root)?).ok()?;
+    doctor_toolkit_live::edition::check_file(&data)
+        .is_err()
+        .then_some(InputObstacle::Edition)
 }
 
 /// Installs the module for the player's input of a start straight into a
 /// level, when the live link is off. With the link on its own installation
 /// already fixes the input.
 pub fn install_for_input(root: &Path) -> Result<InputFix> {
-    if loader::find(root).is_none() {
-        return Ok(InputFix::NoLoader);
+    if let Some(obstacle) = input_obstacle(root) {
+        return Ok(InputFix::Missing(obstacle));
     }
     let Some(path) = module_binary() else {
-        return Ok(InputFix::NoModule);
+        return Ok(InputFix::Missing(InputObstacle::NoModule));
     };
     let bytes = std::fs::read(&path).map_err(|e| Error::io(&path, e))?;
     let config = Config {
@@ -917,7 +965,10 @@ pub fn installed(root: &Path) -> bool {
 /// Takes away a module the toolkit installed for an earlier launch (see
 /// [`ModuleInstall`]). Returns whether the game folder changed.
 pub fn restore_stale(root: &Path) -> Result<bool> {
-    FILES.restore(root)
+    // Both are tried: one the game still holds must not keep the other.
+    let files = FILES.restore(root);
+    let loader = loader::restore_stale(root);
+    Ok(files? | loader?)
 }
 
 /// How many redirected files the game opened, by the module's log (it logs

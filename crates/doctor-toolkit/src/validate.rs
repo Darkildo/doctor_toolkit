@@ -25,15 +25,16 @@ use crate::error::Result;
 use crate::game::{GameInstance, ResourceIndex, StreamFile};
 use crate::level::refs;
 use crate::logic_graph::check::{ProblemKind, Severity};
-use crate::navigation::placement;
 use crate::project::{EntryState, Project};
 use crate::resource::chv::{ChatterSet, TYPE_CHV};
 use crate::resource::dlg::{Dialogue, TYPE_DLG};
+use crate::resource::doc;
 use crate::resource::graph::{Graph, TYPE_GRAPH};
 use crate::resource::lh2::StringTable;
 use crate::resource::lua::{Chunk, TYPE_LUA};
 use crate::resource::metamodel::MetaModel;
 use crate::resource::simgroup::SimGroup;
+use crate::resource::texture::TYPE_TG4H;
 use crate::resource::trinity::{SeqMaster, TYPE_TRINITY_SEQ_MASTER};
 use crate::screens::check::Problem;
 use crate::screens::render::Library;
@@ -43,13 +44,13 @@ use crate::workspace::store::Blob;
 use crate::workspace::{ChangeState, ResourceKey, StreamState, Workspace};
 
 /// What the check does, in words (part of the report).
-pub const CHECKS: [&str; 14] = [
-    "every changed resource is read by its parser (SimGroup, string table, navigation graph, metamodel, Lua, dialogue, cut-scene shot)",
+pub const CHECKS: [&str; 16] = [
+    "every changed resource is read by its parser (SimGroup, string table, navigation graph, metamodel, Lua, dialogue, cut-scene shot, material, collision, effect, cover points)",
     "SimGroup objects can show their models (the game crashes otherwise)",
     "navigation graphs: what the file cannot hold or the game cannot use",
     "dialogues: animation groups that are not there, conversations without a way out, choices without options (errors); nodes never reached, speech events of no chatter set, labels of no string table, variables the game does not know (warnings)",
     "cut-scenes made or changed: actors without a model or a clip, shots without a camera, subtitles missing in a language (errors); clips and sounds that do not fit the shots, a skip that tells nobody (warnings)",
-    "characters of new texts no font of the game draws, music an edited script names that is no streamed sound, sounds of a bank the game would cut short, keys past the end of a cut-scene shot, functions scripts call that the game does not have, attributes that name a removed object, in every stream (warnings)",
+    "characters of new texts no font of the game draws, music an edited script names that is no streamed sound, textures and effects an edited effect names that are not there, sounds of a bank the game would cut short, keys past the end of a cut-scene shot, functions scripts call that the game does not have, attributes that name a removed object, in every stream (warnings)",
     "interface files: movies, pictures, clips and characters that are not there, variables of the game no screen has (errors); frames that are not there, letters the font does not draw, texts longer than their fields, strings no table has (warnings)",
     "references an edit adds resolve in the stream or the streams loaded with it (its prerequisites and the streams their SimGroup data loads); for one that does not, where the game has it and the streams a copy is needed in",
     "the materials of a mesh in a stream the workspace changes come before the mesh when only that stream holds them (the game binds materials when the mesh loads)",
@@ -57,6 +58,8 @@ pub const CHECKS: [&str; 14] = [
     "conflicts with the game files, streams changed outside the workspace",
     "messages of changed SimGroups: a new name with the hash of a game message (error), heard but never sent and sent but never heard (warnings)",
     "new venues: a number two cities share (error), the building, the settings, the host to intimidate, the name in every language, the marker of Don's View, the interior (warnings)",
+    "characters: those sent to a post or a scene point have a way there by the navigation graphs, nobody new is put into a wall, under the ground or into the air (warnings)",
+    "voice lines and sounds of cut-scenes that were changed: texts too fast to be read, texts past the end of the sound, recordings longer than those of the game (warnings)",
     "the project: entries to build, missing files",
 ];
 
@@ -102,7 +105,14 @@ pub enum Check {
     Messages,
     /// A new venue that is not complete.
     Venues,
+    /// Characters who do not get to their places.
+    People,
+    /// Texts and sounds that do not fit each other.
+    Times,
 }
+
+/// The executable of the game is not the one the workspace was made with.
+pub const OTHER_BUILD: &str = "the workspace was made for another build of the game";
 
 /// One finding: what is wrong (`what`) and where.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
@@ -126,6 +136,12 @@ pub struct Finding {
     pub groups: Option<Vec<String>>,
     #[serde(skip)]
     pub check: Check,
+    /// [`Check::Reference`]: the streams that have the target, and those a
+    /// copy is needed in ([`crate::missing::bring`]).
+    #[serde(skip)]
+    pub holders: Vec<String>,
+    #[serde(skip)]
+    pub copies: Vec<String>,
 }
 
 impl Finding {
@@ -272,7 +288,11 @@ fn check_data(
                 problems.push(unreadable(&e));
             }
         }
-        _ => {}
+        type_id => {
+            if let Some(why) = doc::problem(type_id, data, original) {
+                problems.push(unreadable(&why));
+            }
+        }
     }
     problems
 }
@@ -289,7 +309,7 @@ pub fn validate(
     let mut warnings: Vec<Finding> = Vec::new();
     if !status.fingerprint_matches {
         warnings.push(Finding {
-            what: "the workspace was made for another build of the game".to_owned(),
+            what: OTHER_BUILD.to_owned(),
             ..Finding::default()
         });
     }
@@ -314,19 +334,7 @@ pub fn validate(
     }
     let filter = params.filter.as_deref().map(str::to_ascii_lowercase);
     // What the workspace adds to each stream also resolves references.
-    let mut added: HashMap<String, Provided> = HashMap::new();
-    for c in ws.changes().filter(|c| c.is_added()) {
-        let data = ws.data(&c.key).ok().flatten();
-        let header = c
-            .added
-            .as_ref()
-            .expect("added")
-            .header(&c.key, c.payload.size);
-        added
-            .entry(c.key.stream.clone())
-            .or_default()
-            .add(&header, data.as_deref());
-    }
+    let added = crate::missing::added_provided(ws);
     let mut checker = ReferenceChecker::new(game)?;
     let game_textures: HashSet<u32> = index
         .entries
@@ -444,7 +452,14 @@ pub fn validate(
             unresolved.push((key.clone(), t));
         }
     }
-    errors.extend(unresolved_findings(game, index, ws, &parents, &unresolved));
+    errors.extend(unresolved_findings(
+        game,
+        index,
+        ws,
+        &added,
+        &parents,
+        &unresolved,
+    ));
     let from = |check| move |f: Finding| f.from(check);
     let order = order_findings(game, ws, &mut checker, &parents, &added, filter.as_deref())?;
     errors.extend(order.into_iter().map(from(Check::Order)));
@@ -467,6 +482,27 @@ pub fn validate(
             }
         }
     }
+    let people = crate::level::reach::check::findings(game, index, ws)?;
+    warnings.extend(
+        people
+            .into_iter()
+            .filter(|(s, _)| filter.as_deref().is_none_or(|f| s.contains(f)))
+            .map(|(s, what)| Finding::stream(&s, what).from(Check::People)),
+    );
+    warnings.extend(
+        crate::line_times::findings(game, ws)
+            .into_iter()
+            .filter(|(file, _)| {
+                (filter.as_deref()).is_none_or(|f| file.to_ascii_lowercase().contains(f))
+            })
+            .map(|(_, what)| {
+                Finding {
+                    what,
+                    ..Finding::default()
+                }
+                .from(Check::Times)
+            }),
+    );
     let scenes = cutscene_findings(game, index, ws, filter.as_deref())?;
     for (error, finding) in scenes {
         match error {
@@ -619,6 +655,8 @@ struct Names<'a> {
     /// Speech events of the chatter sets and entries of the string tables,
     /// by hash.
     speech: Option<(HashSet<u32>, HashSet<u32>)>,
+    /// Names of the textures and the effects, in lower case.
+    pictures: Option<doc::effect::Uses>,
 }
 
 impl<'a> Names<'a> {
@@ -630,6 +668,7 @@ impl<'a> Names<'a> {
             fonts: None,
             interface: None,
             speech: None,
+            pictures: None,
         }
     }
 
@@ -727,6 +766,7 @@ impl<'a> Names<'a> {
                     )],
                 }
             }
+            doc::effect::TYPE_VFX => self.effect(data, original),
             crate::resource::lua::TYPE_LUA => {
                 let mut new = crate::music::new_names(data, original);
                 if new.is_empty() {
@@ -746,6 +786,41 @@ impl<'a> Names<'a> {
             }
             _ => Vec::new(),
         }
+    }
+
+    /// Textures and effects an edited effect names that nothing is called.
+    fn effect(&mut self, data: &[u8], original: Option<&[u8]>) -> Vec<String> {
+        let Ok(new) = doc::effect::uses(data) else {
+            return Vec::new();
+        };
+        let had = original
+            .and_then(|o| doc::effect::uses(o).ok())
+            .unwrap_or_default();
+        if new.textures.is_subset(&had.textures) && new.effects.is_subset(&had.effects) {
+            return Vec::new();
+        }
+        if self.pictures.is_none() {
+            let mut known = doc::effect::Uses::default();
+            self.each(TYPE_TG4H, |data| {
+                if let Ok(header) = crate::resource::tg4::Tg4Header::parse(data) {
+                    known.textures.insert(header.name.to_ascii_lowercase());
+                }
+            });
+            self.each(doc::effect::TYPE_VFX, |data| {
+                known
+                    .effects
+                    .extend(doc::effect::name(data).map(|n| n.to_ascii_lowercase()));
+            });
+            self.pictures = Some(known);
+        }
+        let known = self.pictures.as_ref().expect("just read");
+        let textures = (new.textures.difference(&had.textures))
+            .filter(|n| !known.textures.contains(*n))
+            .map(|n| format!("the effect uses the texture `{n}`, and nothing is called so"));
+        let effects = (new.effects.difference(&had.effects))
+            .filter(|n| !known.effects.contains(*n))
+            .map(|n| format!("the effect starts the effect `{n}`, and there is none"));
+        textures.chain(effects).collect()
     }
 
     fn texts(&mut self, data: &[u8], original: Option<&[u8]>) -> Vec<String> {
@@ -878,12 +953,13 @@ fn some_streams(streams: &[String]) -> String {
 
 /// The findings of references an edit adds that no stream loaded with
 /// their stream satisfies: where the game has the target, and the streams
-/// a copy is needed in — the rule of [`placement::place`]: every stream
+/// a copy is needed in — the rule of [`crate::navigation::placement::place`]: every stream
 /// that refers to it, except one under another such stream.
 fn unresolved_findings(
     game: &GameInstance,
     index: &ResourceIndex,
     ws: &Workspace,
+    added: &HashMap<String, Provided>,
     parents: &HashMap<String, Vec<String>>,
     unresolved: &[(ResourceKey, Target)],
 ) -> Vec<Finding> {
@@ -906,49 +982,11 @@ fn unresolved_findings(
             (u.clone(), a)
         })
         .collect();
-    let materials = users
-        .keys()
-        .any(|t| matches!(t, Target::Material(_)))
-        .then(|| crate::resource::material::game_copies(game));
-    let name = |s: u32| game.streams()[s as usize].stream_name();
+    let mut materials = None;
     let mut out = Vec::new();
     for (t, list) in &users {
-        let mut holders: Vec<String> = match t {
-            Target::Guid(ids) => index
-                .entries
-                .iter()
-                .filter(|e| e.header.ids == *ids && e.header.type_id != TYPE_MESH_VOLATILE)
-                .map(|e| name(e.stream))
-                .collect(),
-            Target::Texture(h) => index
-                .entries
-                .iter()
-                .filter(|e| {
-                    e.header.type_id == crate::resource::texture::TYPE_TG4H && e.header.ids[3] == *h
-                })
-                .map(|e| name(e.stream))
-                .collect(),
-            Target::Material(h) => materials
-                .as_ref()
-                .and_then(|m| m.get(h))
-                .map(|l| l.iter().map(|&(s, _)| name(s as u32)).collect())
-                .unwrap_or_default(),
-        };
-        for c in ws.changes().filter(|c| c.is_added()) {
-            let header = c
-                .added
-                .as_ref()
-                .expect("added")
-                .header(&c.key, c.payload.size);
-            let data = ws.data(&c.key).ok().flatten();
-            let mut provided = Provided::default();
-            provided.add(&header, data.as_deref());
-            if provided.provides(t) {
-                holders.push(c.key.stream.clone());
-            }
-        }
-        holders.dedup();
-        let copies = placement::place_by(list, |u| ancestors[u].as_slice());
+        let holders = crate::missing::holders(game, index, added, &mut materials, t);
+        let copies = crate::missing::copy_streams(list, &ancestors);
         let what = if holders.is_empty() {
             format!(
                 "unresolved reference: {} is in no stream loaded with it, nor in any stream of the game or the workspace",
@@ -963,7 +1001,11 @@ fn unresolved_findings(
             )
         };
         for (key, _) in unresolved.iter().filter(|(_, u)| u == t) {
-            out.push(Finding::key(key, what.clone()).from(Check::Reference(*t)));
+            out.push(Finding {
+                holders: holders.clone(),
+                copies: copies.clone(),
+                ..Finding::key(key, what.clone()).from(Check::Reference(*t))
+            });
         }
     }
     out

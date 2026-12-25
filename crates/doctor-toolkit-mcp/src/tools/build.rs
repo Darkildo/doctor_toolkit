@@ -82,7 +82,7 @@ pub struct ModBuildParams {
     #[serde(default)]
     pub editions: Vec<String>,
     /// Condition on the version of the mod manager; empty for none
-    /// [default: this program's version or newer].
+    /// [default: the first version that reads the mod].
     #[serde(default)]
     pub requires_manager: Option<String>,
     /// Executable code of the mod (format version 5): 32-bit DLLs for the

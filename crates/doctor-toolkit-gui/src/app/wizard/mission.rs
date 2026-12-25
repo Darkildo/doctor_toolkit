@@ -10,7 +10,7 @@
 
 use std::collections::HashSet;
 
-use doctor_toolkit::mission::check::Severity;
+use doctor_toolkit::mission::check::{Kind as Found, Severity};
 use doctor_toolkit::mission::{
     self, CheckpointSpec, Created, Fail, Finding, Goal, GoalKind, MAX_GOALS, MissionSpec,
     PLACE_SIZE, PLAYER_FAMILY, Place, Repeat, Report, Reward, Signal, Start as Begin, Text,
@@ -779,7 +779,12 @@ const ORANGE: Color32 = Color32::from_rgb(230, 160, 70);
 
 /// The text of a finding in the language of the interface.
 pub fn finding_text(f: &Finding) -> String {
-    let (code, parts) = f.kind.parts();
+    let (code, mut parts) = f.kind.parts();
+    if let Found::GoalOffGraph { reach, .. } | Found::NoWay { reach, .. } = &f.kind {
+        for (_, v) in parts.iter_mut().filter(|(k, _)| *k == "why") {
+            *v = crate::app::people::reach_text(reach);
+        }
+    }
     let args: Vec<(&str, &dyn std::fmt::Display)> = parts
         .iter()
         .map(|(k, v)| (*k, v as &dyn std::fmt::Display))

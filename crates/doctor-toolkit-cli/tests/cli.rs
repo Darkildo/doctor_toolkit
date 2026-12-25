@@ -1193,30 +1193,37 @@ fn a_new_zone_is_seen_by_the_level_commands_before_apply() {
     let added = add("0", "40,0,40");
     assert!(added.contains("added object 0"), "{added}");
     assert!(added.contains(&format!("cloned {zone}:hkx:")), "{added}");
-    // The clones went before the SimGroup: it is resource 3 now (mesh, its
-    // collision, metamodel).
+    // The town does not load the material of the crate: it comes along with
+    // its texture.
+    assert!(
+        added.contains(&format!("cloned {zone}:material:")),
+        "{added}"
+    );
+    assert!(added.contains(&format!("cloned {zone}:tg4h:")), "{added}");
+    // The clones went before the SimGroup: it is resource 6 now (texture of
+    // two parts, material, collision, mesh, metamodel).
     let info = run_ok(&["level", "info", zone]);
     assert!(info.contains("objects 1:"), "{info}");
     let objects = run_ok(&["level", "objects", zone]);
     assert!(objects.contains("40.0"), "{objects}");
-    let copy = run_ok(&["level", "duplicate", zone, "3", "0", "--offset", "2,0,0"]);
+    let copy = run_ok(&["level", "duplicate", zone, "6", "0", "--offset", "2,0,0"]);
     assert!(copy.contains("duplicated as 1"), "{copy}");
     // Resources cloned from the yard, and inside the new stream.
     let cloned = run_ok(&["clone-resource", mini::YARD, "--index", "0", "--to", zone]);
     assert!(cloned.contains(&format!("-> {zone}:mesh:")), "{cloned}");
-    run_ok(&["clone-resource", zone, "--index", "0"]);
+    run_ok(&["clone-resource", zone, "--index", "4"]);
     // A second SimGroup with a copy of an object of the first.
     let second = run_ok(&[
         "add-simgroup",
         zone,
         "--copy-of",
-        &format!("{zone}#5"),
+        &format!("{zone}#8"),
         "--object",
         "1",
     ]);
     assert!(second.contains("with 1 object"), "{second}");
     // The logic commands see the new stream too (A04-04).
-    let object = run_ok(&["simgroup-set", zone, "5", "0", "--position", "41,0,40"]);
+    let object = run_ok(&["simgroup-set", zone, "8", "0", "--position", "41,0,40"]);
     assert!(object.contains("position"), "{object}");
     let graph = run_ok(&["logic-graph", &format!("stream:{zone}"), "--all"]);
     assert!(graph.contains("2 SimGroup(s)"), "{graph}");
@@ -1228,7 +1235,7 @@ fn a_new_zone_is_seen_by_the_level_commands_before_apply() {
     let both = run_ok(&[
         "simgroup-set",
         zone,
-        "5",
+        "8",
         "0",
         "--model",
         "12345678",
@@ -1924,4 +1931,28 @@ fn write_the_miniature_game() {
         mini::box_glb([2.0, 2.0, 2.0], mini::MATERIAL_NAME),
     )
     .unwrap();
+}
+
+/// `doctor-toolkit … 2>&1 | head -1`: nobody reads the errors any more. The
+/// command says what it can and ends with its own exit code; it used to
+/// abort on the first line it could not write.
+#[test]
+fn unread_errors_do_not_abort_the_program() {
+    let logs = tempfile::tempdir().unwrap();
+    let (reader, writer) = std::io::pipe().unwrap();
+    drop(reader);
+    let status = Command::new(env!("CARGO_BIN_EXE_doctor-toolkit"))
+        .args(["mods", "list", "no-such-game"])
+        .env("DOCTOR_TOOLKIT_LOG_DIR", logs.path())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(writer)
+        .status()
+        .unwrap();
+    let said = run(
+        &["mods".as_ref(), "list".as_ref(), "no-such-game".as_ref()],
+        logs.path(),
+    );
+    assert!(!said.stderr.is_empty());
+    assert_eq!(status.code(), said.status.code());
 }

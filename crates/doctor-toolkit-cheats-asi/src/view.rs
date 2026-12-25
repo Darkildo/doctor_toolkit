@@ -74,6 +74,21 @@ pub fn wrap(text: &str, max: f32, measure: impl Fn(&str) -> f32) -> Vec<String> 
     lines
 }
 
+/// `text` no wider than `max`: cut, with "…" at its end, when it is.
+pub fn fit(text: &str, max: f32, measure: impl Fn(&str) -> f32) -> String {
+    if measure(text) <= max {
+        return text.to_owned();
+    }
+    let mut cut = text.to_owned();
+    while cut.pop().is_some() {
+        let with = format!("{}…", cut.trim_end());
+        if measure(&with) <= max {
+            return with;
+        }
+    }
+    String::new()
+}
+
 /// Draws the menu; `status` — a line under it (the result of an action).
 pub fn draw(
     f: &mut Frame<'_>,
@@ -150,11 +165,12 @@ pub fn draw(
             f.text(Face::Text, x + pad + lw + 6.0 * s, line, item_px, c, "•");
         }
         let value = match item.kind {
-            _ if !item.ready => {
-                Some((T::Soon.get(lang).to_owned(), if chosen { INK } else { ASH }))
-            }
+            _ if !item.ready => Some((
+                T::Unavailable.get(lang).to_owned(),
+                if chosen { INK } else { ASH },
+            )),
             Kind::Page => Some(("»".to_owned(), if chosen { INK } else { BONE_DIM })),
-            Kind::Action => None,
+            Kind::Action => info(item.what).map(|t| (t, if chosen { INK } else { BONE_DIM })),
             Kind::Toggle(on) => Some((
                 if on { T::On } else { T::Off }.get(lang).to_owned(),
                 match (chosen, on) {
@@ -172,6 +188,9 @@ pub fn draw(
         };
         if let Some((text, color)) = value {
             let px = if item.ready { item_px } else { 18.0 * s };
+            // A long name of the game ends in "…", clear of the label.
+            let room = w - 2.0 * pad - lw - 40.0 * s;
+            let text = fit(&text, room, |t| f.measure(Face::Text, px, t));
             let vw = f.measure(Face::Text, px, &text);
             let vy = line + (item_px - px) * 0.7;
             f.text(Face::Text, x + w - pad - vw, vy, px, color, &text);
@@ -218,6 +237,14 @@ mod tests {
         assert_eq!(wrap("aa bb cc", 100.0, measure), vec!["aa bb cc"]);
         assert_eq!(wrap("longword x", 3.0, measure), vec!["longword", "x"]);
         assert!(wrap("", 3.0, measure).is_empty());
+    }
+
+    #[test]
+    fn long_values_are_cut() {
+        let measure = |t: &str| t.chars().count() as f32;
+        assert_eq!(fit("abc", 3.0, measure), "abc");
+        assert_eq!(fit("Франко Корлеоне", 8.0, measure), "Франко…");
+        assert_eq!(fit("abc", 0.0, measure), "");
     }
 
     #[test]

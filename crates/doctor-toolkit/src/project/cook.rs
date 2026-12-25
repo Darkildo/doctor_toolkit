@@ -34,6 +34,7 @@ use crate::workspace::{
 use crate::{Error, Result};
 
 use super::cache;
+use super::convert::PictureFiles;
 use super::manifest::{AddedSource, Entry, Kind};
 use super::patch::SimGroupPatch;
 
@@ -48,6 +49,9 @@ pub(super) struct Cook<'a> {
     /// model entry replaces the copies of its mesh in other streams, but
     /// not these ([`ImportOptions::keep_copies`]).
     meshes: HashMap<[u32; 4], Vec<ResourceKey>>,
+    /// The textures of the project by their pictures, for the documents
+    /// that name one.
+    pictures: PictureFiles<'a>,
     /// Ids of meshes whose copies outside the project an entry built
     /// already replaced: another entry with those ids (other data, other
     /// streams) builds only its own keys.
@@ -111,6 +115,7 @@ impl<'a> Cook<'a> {
         root: &'a Path,
         project_id: &'a str,
         keys: impl IntoIterator<Item = &'k ResourceKey>,
+        pictures: PictureFiles<'a>,
     ) -> Self {
         let mut meshes: HashMap<[u32; 4], Vec<ResourceKey>> = HashMap::new();
         for key in keys.into_iter().filter(|k| k.type_id == TYPE_MESH) {
@@ -122,6 +127,7 @@ impl<'a> Cook<'a> {
             project_id,
             models: None,
             meshes,
+            pictures,
             copied: HashSet::new(),
         }
     }
@@ -422,8 +428,16 @@ impl<'a> Cook<'a> {
                 }
             }
             Kind::Document => {
+                let type_id = entry.keys[0].type_id;
+                let base = match &entry.base {
+                    Some(_) => Some(self.base(entry)?),
+                    None => None,
+                };
+                self.pictures.dir = dir.to_owned();
+                self.pictures.files.clone_from(&entry.files);
+                let text = read(&entry.files[0])?;
                 let data =
-                    super::create::document_bytes(entry.keys[0].type_id, &json(&entry.files[0])?)?;
+                    super::create::document_data(type_id, &text, base.as_deref(), &self.pictures)?;
                 for t in &targets {
                     self.put(ws, &label, t, vec![data.clone()])?;
                 }

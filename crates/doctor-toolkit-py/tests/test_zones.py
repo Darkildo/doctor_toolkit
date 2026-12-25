@@ -182,7 +182,11 @@ def test_model_into_a_new_stream_of_the_real_game(corpus, tmp_path):
         placed = ws.add_object(group, crate["object"], position=crate["position"], model=model)
     assert ws.export_model(added)[:4] == b"glTF", "a model of a stream not in the game yet"
     assert ws.object(placed["object"])["model"] == model
-    # The materials stay in the stream of the pattern, and the checks say so.
-    missing = ws.check_refs([AREA])
-    assert missing and all("material" in m["what"] for m in missing)
+    # The materials come along; what is left are textures of the engine, which
+    # the original model lacks in the same way, and the checks accept them.
+    assert any(":material:" in k for k in done["shared"])
+    left = {m["what"] for m in ws.check_refs([AREA])}
+    assert left <= {m["what"] for m in ws.check_refs([near])}
+    assert all("texture" in what for what in left)
+    assert ws.validate()["ok"]
     assert ws.undo() == "A yard" and len(ws) == 0

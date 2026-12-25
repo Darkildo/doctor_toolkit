@@ -20,6 +20,7 @@ use crate::Result;
 use crate::game::{GameInstance, ResourceIndex};
 use crate::game_types::message::{self, MessageCatalog};
 use crate::hash::string_id;
+use crate::level::reach::Reach;
 use crate::level::{Location, TYPE_SIMGROUP};
 use crate::logic_graph::run::{
     Input, ManualOut, ManualReaction, Model, Run, RunInput, RunOptions, Switch, Until, What,
@@ -46,7 +47,7 @@ pub enum Severity {
 }
 
 /// What was found.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "code", rename_all = "snake_case")]
 pub enum Kind {
     /// The start does not bring the first goal to the screen.
@@ -59,6 +60,10 @@ pub enum Kind {
     NotRemembered,
     /// The goal has no marker on the map.
     NoMarker { goal: usize },
+    /// The marker of the goal is where nobody walks.
+    GoalOffGraph { goal: usize, reach: Reach },
+    /// A character of the mission does not get to where he is sent.
+    NoWay { object: String, reach: Reach },
     /// The marker or the box stands at the origin of the level.
     NotPlaced { class: String, object: String },
     /// A text is in no string table of a language.
@@ -114,11 +119,13 @@ impl Kind {
             | Self::SaveStuck => Severity::Error,
             Self::NotRemembered
             | Self::NoMarker { .. }
+            | Self::NoWay { .. }
             | Self::LoadReplacesStory
             | Self::NeverSent { .. }
             | Self::StartsAgain => Severity::Warning,
             Self::Between { .. }
             | Self::CannotFail { .. }
+            | Self::GoalOffGraph { .. }
             | Self::SaveRestarts
             | Self::SaveForgets
             | Self::OwnStreamNotVerified => Severity::Note,
@@ -134,6 +141,14 @@ impl Kind {
             Self::NoCompletion => ("no-completion", vec![]),
             Self::NotRemembered => ("not-remembered", vec![]),
             Self::NoMarker { goal } => ("no-marker", one("goal", &goal.to_string())),
+            Self::GoalOffGraph { goal, reach } => (
+                "goal-off-graph",
+                vec![("goal", goal.to_string()), ("why", reach.text())],
+            ),
+            Self::NoWay { object, reach } => (
+                "no-way",
+                vec![("object", object.clone()), ("why", reach.text())],
+            ),
             Self::NotPlaced { class, object } => (
                 "not-placed",
                 vec![("class", class.clone()), ("object", object.clone())],
@@ -192,6 +207,16 @@ impl Kind {
                 "the end does not set the variable of the mission: saves will not know it is done".into()
             }
             Self::NoMarker { goal } => format!("goal {goal} has no marker on the map"),
+            Self::GoalOffGraph { goal, reach } => format!(
+                "no character walks to the marker of goal {goal}: {}; the player gets there if he can climb, jump or drive",
+                reach.text()
+            ),
+            Self::NoWay { object, reach } => {
+                format!(
+                    "the character of {object} does not get to where he is sent: {}",
+                    reach.text()
+                )
+            }
             Self::NotPlaced { class, object } => {
                 format!("{class} {object} stands at the origin of the level: give it a position")
             }
@@ -250,7 +275,7 @@ impl Kind {
 }
 
 /// A finding with its text.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Finding {
     pub severity: Severity,
     #[serde(flatten)]
@@ -647,8 +672,6 @@ impl<'a> Play<'a> {
                     });
                 };
                 match o.class_name() {
-                    // docs/analysis/story.md §3.3.
-                    Some("Checkpoint") => react(get(7), vec![(get(8), 0.0), (get(9), 0.1)]),
                     // The venue changes hands when the engine says so.
                     Some("TestBuildingOwnership")
                         if get(2)
@@ -666,6 +689,7 @@ impl<'a> Play<'a> {
                 chunks: HashMap::new(),
                 variables,
                 entries: entries.iter().map(|(h, n)| (*h, string_id(n))).collect(),
+                around: Vec::new(),
             },
             RunOptions {
                 lua: false,
@@ -975,6 +999,16 @@ pub fn check(
             found.push(Kind::NoMarker { goal: n + 1 });
         }
     }
+    let on_map: Vec<(usize, [f32; 3])> = goals
+        .iter()
+        .enumerate()
+        .filter_map(|(n, (_, show, _, _))| {
+            let (_, at) = markers.iter().find(|(s, _)| s.eq_ignore_ascii_case(show))?;
+            Some((n + 1, *at))
+        })
+        .collect();
+    let streams: BTreeSet<&str> = objects.groups.iter().map(|g| g.stream.as_str()).collect();
+    check_ways(game, index, ws, &on_map, &streams, &mut found)?;
     for m in &objects.outside {
         if !is_sent(&all, m) {
             found.push(Kind::NeverSent { message: m.clone() });
@@ -1040,6 +1074,18 @@ pub fn check(
                     None => run.wait(timer_length(&objects) + WAIT),
                 }
                 stuck |= !run.comes_back(&failing);
+            }
+            // The message may be the death of the player: the engine drops
+            // what waits, whatever the mission has come to by then.
+            if let (Some(m), None) = (&way, &checkpoint) {
+                for back in [0.05, 0.5, 3.0, 5.5, 6.5] {
+                    let mut run = play(false, false)?;
+                    run.begin(&failing, load);
+                    run.give(Input::Message(m.clone()), back);
+                    run.run.forget_delayed();
+                    run.give(Input::Message(RESPAWNED.into()), WAIT);
+                    stuck |= !run.comes_back(&failing);
+                }
             }
             if stuck {
                 found.push(Kind::FailureStuck {
@@ -1217,6 +1263,21 @@ impl Texts {
     }
 }
 
+/// The texts of some strings, in the first language of the game that has
+/// them.
+pub fn texts(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: Option<&Workspace>,
+    ids: &[u32],
+) -> Result<HashMap<u32, String>> {
+    let tables = Texts::read(game, index, ws)?;
+    Ok(ids
+        .iter()
+        .filter_map(|id| Some((*id, tables.first(*id)?)))
+        .collect())
+}
+
 /// Markers by the message that shows them.
 fn check_objects(
     game: &GameInstance,
@@ -1314,6 +1375,38 @@ fn is_sent(all: &[Group], name: &str) -> bool {
                 .any(|(out, m)| *out && string_id(m) == hash)
         })
     })
+}
+
+/// Whether people walk to the goals, and the characters of the mission's
+/// streams to where they are sent.
+fn check_ways(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: Option<&Workspace>,
+    goals: &[(usize, [f32; 3])],
+    streams: &BTreeSet<&str>,
+    found: &mut Vec<Kind>,
+) -> Result<()> {
+    use crate::level::reach::check::{LevelPeople, level_of};
+    let levels: BTreeSet<String> = streams.iter().map(|s| level_of(s)).collect();
+    for level in &levels {
+        let people = LevelPeople::load(game, index, ws, level)?;
+        if people.nets.is_empty() {
+            continue;
+        }
+        // The markers of a mission are in one level.
+        if levels.len() == 1 {
+            for (goal, at) in goals {
+                if let Some(reach) = people.place(*at).reach {
+                    found.push(Kind::GoalOffGraph { goal: *goal, reach });
+                }
+            }
+        }
+        for (object, reach) in people.lost_in(streams) {
+            found.push(Kind::NoWay { object, reach });
+        }
+    }
+    Ok(())
 }
 
 /// Looks over a description before the mission is made: whether the

@@ -451,7 +451,7 @@ impl ModManager {
                 ),
             }));
         }
-        manifest.format_version = manifest.required_version();
+        manifest.set_version(&relations);
         let file_size = package::write_package(out, &manifest, None, |blob| {
             let data = payloads.get(&blob.sha256);
             data.cloned()

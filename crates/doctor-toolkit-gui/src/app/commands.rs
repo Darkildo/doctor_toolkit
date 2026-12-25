@@ -92,6 +92,7 @@ pub enum Command {
     Hashes,
     SaveFile,
     Sounds,
+    LineTimes,
     CrashReports,
     RebuildIndex,
     ApplyToGame,
@@ -130,6 +131,7 @@ pub enum Command {
     // Help
     UserGuide,
     KnowledgeBase,
+    Balance,
     Shortcuts,
     ShowLog,
     About,
@@ -571,6 +573,7 @@ pub const COMMANDS: &[Spec] = &[
         Global,
     ),
     spec(C::Movies, "cmd.movies", Menu::Tools, &[], Global),
+    spec(C::Balance, "cmd.balance", Menu::Tools, &[], Global),
     spec(C::Project, "project.cmd", Menu::Tools, &[], Global),
     group(spec(
         C::Mods,
@@ -591,6 +594,7 @@ pub const COMMANDS: &[Spec] = &[
     spec(C::Hashes, "cmd.hashes", Menu::Tools, &[], Global),
     spec(C::SaveFile, "cmd.save_file", Menu::Tools, &[], Global),
     spec(C::Sounds, "cmd.sounds", Menu::Tools, &[], Global),
+    spec(C::LineTimes, "cmd.line_times", Menu::Tools, &[], Global),
     spec(
         C::CrashReports,
         "cmd.crash_reports",
@@ -897,7 +901,12 @@ impl BrowserApp {
                 .front_level()
                 .and_then(|id| self.levels.get(&id))
                 .is_some_and(|level| level.loaded()),
-            C::Movies | C::CheckEdits | C::ReleaseCheck | C::Sounds | C::CrashReports => game,
+            C::Movies
+            | C::CheckEdits
+            | C::ReleaseCheck
+            | C::Sounds
+            | C::LineTimes
+            | C::CrashReports => game,
             C::Project => true,
             C::RestoreOriginals => game && idle && self.play.running.is_empty(),
             C::Play => game && idle && self.play.running.is_empty() && !self.play.launched(),
@@ -1155,8 +1164,12 @@ impl BrowserApp {
             C::ReleaseCheck => self.release_check(),
             C::Hashes => self.dock_ops.push(DockOp::ShowPanel(Pane::Hashes)),
             C::KnowledgeBase => self.open_knowledge(),
+            C::Balance => self.open_balance(),
             C::SaveFile => self.open_save_file(),
             C::Sounds => self.open_sound_window(),
+            C::LineTimes => {
+                self.open_line_times(super::line_times::Kind::default(), String::new());
+            }
             C::CrashReports => {
                 self.open_crash_reports();
             }
@@ -1439,6 +1452,7 @@ mod tests {
             C::Hashes,
             C::SaveFile,
             C::Sounds,
+            C::LineTimes,
             C::CrashReports,
             C::RebuildIndex,
             C::ApplyToGame,
@@ -1474,6 +1488,7 @@ mod tests {
             C::WizardPackage,
             C::UserGuide,
             C::KnowledgeBase,
+            C::Balance,
             C::Shortcuts,
             C::ShowLog,
             C::About,

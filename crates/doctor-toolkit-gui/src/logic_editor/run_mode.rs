@@ -17,6 +17,7 @@ use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::{Color32, RichText};
 
 use super::LogicEditor;
+use super::debug_mode::{self, Asked, DebugTools, Tab};
 use crate::node_graph::{Badge, Graph, NodeId};
 
 /// Messages sent in the last command.
@@ -25,11 +26,15 @@ const LIVE_COLOR: Color32 = Color32::from_rgb(120, 235, 120);
 const PASSED_COLOR: Color32 = Color32::from_rgb(70, 150, 90);
 /// Black boxes that got a message.
 const UNKNOWN_COLOR: Color32 = Color32::from_rgb(235, 170, 60);
+/// Messages to objects the run plays partly.
+const PARTLY_COLOR: Color32 = Color32::from_rgb(200, 200, 140);
 
 /// State of the run mode.
 pub(super) struct RunMode {
     pub on: bool,
-    run: Option<Run>,
+    pub(super) run: Option<Run>,
+    /// Coverage, goals and the game against the run.
+    pub(super) debug: DebugTools,
     /// Inputs at the start (`load; wait:2; enter:…`).
     start: String,
     /// An input given now.
@@ -58,6 +63,7 @@ impl Default for RunMode {
         Self {
             on: false,
             run: None,
+            debug: DebugTools::default(),
             start: "load".into(),
             now: String::new(),
             until: "60".into(),
@@ -78,6 +84,17 @@ impl Default for RunMode {
     }
 }
 
+impl RunMode {
+    /// Takes a run made elsewhere: along a trace of the game.
+    pub(super) fn set_run(&mut self, run: Run) {
+        self.mark = run.journal().len();
+        self.run = Some(run);
+        self.debug.reset();
+        self.comparison = None;
+        self.status.clear();
+    }
+}
+
 enum Cmd {
     Restart,
     Go(Until),
@@ -88,6 +105,7 @@ enum Cmd {
     Export,
     Compare,
     Select(usize),
+    Debug(Asked),
 }
 
 impl LogicEditor {
@@ -104,6 +122,7 @@ impl LogicEditor {
     /// The scope changed or the workspace did: the run starts again on use.
     pub(super) fn run_reset(&mut self) {
         self.runm.run = None;
+        self.runm.debug.reset();
         self.runm.comparison = None;
         self.runm.mark = 0;
     }
@@ -136,6 +155,7 @@ impl LogicEditor {
                     &[("objects", &r.actors().len()), ("black", &black)],
                 );
                 self.runm.run = Some(r);
+                self.runm.debug.reset();
                 self.runm.mark = 0;
                 self.runm.comparison = None;
                 if self.runm.file.is_empty()
@@ -163,6 +183,8 @@ impl LogicEditor {
         {
             self.run_cmd(Cmd::Go(until), ws);
         }
+        self.debug_poll(ui.ctx(), ws);
+        self.debug_prepare(ws);
         let mut cmd: Option<Cmd> = None;
         let rm = &mut self.runm;
         ui.horizontal_wrapped(|ui| {
@@ -407,6 +429,9 @@ impl LogicEditor {
                                     took: Took::Unknown,
                                     ..
                                 } => text.color(UNKNOWN_COLOR),
+                                What::Deliver {
+                                    took: Took::Partly, ..
+                                } => text.color(PARTLY_COLOR),
                                 What::Warning { .. } => text.color(Color32::YELLOW),
                                 _ if k >= mark => text.color(LIVE_COLOR),
                                 _ => text,
@@ -426,6 +451,13 @@ impl LogicEditor {
                             }
                         }
                     });
+                debug_mode::tabs(&mut cols[1], &mut rm.debug);
+                if rm.debug.tab != Tab::State {
+                    if let Some(asked) = debug_mode::body(&mut cols[1], &mut rm.debug, r) {
+                        cmd = Some(Cmd::Debug(asked));
+                    }
+                    return;
+                }
                 egui::ScrollArea::vertical()
                     .id_salt("run-state")
                     .auto_shrink(false)
@@ -566,11 +598,12 @@ impl LogicEditor {
                 }
             }
             Cmd::Select(i) => self.run_select(i),
+            Cmd::Debug(asked) => self.debug_asked(asked, ws),
         }
         self.rebuild_shown_keep_positions();
     }
 
-    fn run_select(&mut self, actor: usize) {
+    pub(super) fn run_select(&mut self, actor: usize) {
         let Some(a) = self.runm.run.as_ref().and_then(|r| r.actors().get(actor)) else {
             return;
         };
@@ -656,6 +689,7 @@ impl LogicEditor {
                 Breakpoint::Message(_) => None,
             })
             .collect();
+        self.debug_highlight(shown);
         for node in &mut shown.nodes {
             let n = node.id.0 as usize;
             if let Some((count, live, unknown)) = got.get(&n) {

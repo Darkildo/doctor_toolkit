@@ -62,6 +62,9 @@ impl Who {
 pub enum Took {
     /// The class model reacted (or knows it does nothing).
     Known,
+    /// The model reacted, but the object does more in the game than the run
+    /// plays (`why`).
+    Partly,
     /// A black box: the message arrived, the reaction is not known.
     Unknown,
     /// A reaction given by the user.
@@ -89,6 +92,10 @@ pub enum What {
         engine: bool,
         /// Depth of synchronous sends (0 — from a timer or an input).
         depth: u32,
+        /// The entry it follows from: the message (or input) whose handler
+        /// sent it, at once or with a delay.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cause: Option<u64>,
     },
     /// A message will be sent later.
     Schedule {
@@ -103,6 +110,9 @@ pub enum What {
         from: Who,
         took: Took,
         reaction: String,
+        /// Why the run says less than the game does here.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        why: Option<String>,
     },
     /// A game variable changed.
     Variable {
@@ -173,14 +183,17 @@ impl Entry {
                 message,
                 took,
                 reaction,
+                why,
                 ..
             } => {
+                let why = why.as_ref().map(|w| format!(" ({w})")).unwrap_or_default();
                 let mark = match took {
                     Took::Known => "",
+                    Took::Partly => " [partly]",
                     Took::Unknown => " [black box]",
                     Took::Manual => " [manual]",
                 };
-                format!("{t}    {} ← {message}{mark}: {reaction}", to.label)
+                format!("{t}    {} ← {message}{mark}: {reaction}{why}", to.label)
             }
             What::Variable {
                 name,
@@ -205,6 +218,12 @@ pub struct GameMessage {
     pub name: Option<String>,
     /// GUIDs of the receivers (32 hexadecimal digits in memory order).
     pub receivers: Vec<String>,
+    /// GUID of the object that sent it, when the journal says so.
+    pub sender: Option<String>,
+    /// Hash of the message whose handler sent it, when known.
+    pub cause: Option<u32>,
+    /// Given to one listener only.
+    pub direct: bool,
 }
 
 fn parse_hash(v: &serde_json::Value) -> Option<u32> {
@@ -246,6 +265,7 @@ fn message_of(o: &serde_json::Map<String, serde_json::Value>) -> Option<GameMess
     let time = o
         .get("sim_time_ms")
         .and_then(serde_json::Value::as_f64)
+        .or_else(|| o.get("time_ms").and_then(serde_json::Value::as_f64))
         .map(|ms| ms / 1000.0)
         .or_else(|| o.get("time").and_then(serde_json::Value::as_f64));
     let receivers = ["receivers", "to"]
@@ -253,11 +273,25 @@ fn message_of(o: &serde_json::Map<String, serde_json::Value>) -> Option<GameMess
         .find_map(|k| o.get(*k).and_then(|v| v.as_array()))
         .map(|a| a.iter().filter_map(guid_text).collect())
         .unwrap_or_default();
+    let from = o.get("from").and_then(|v| v.as_object());
     Some(GameMessage {
         time,
         hash,
         name,
         receivers,
+        sender: o
+            .get("sender")
+            .or_else(|| from.and_then(|f| f.get("sender").or_else(|| f.get("guid"))))
+            .and_then(guid_text),
+        cause: o
+            .get("cause")
+            .or_else(|| from.and_then(|f| f.get("cause")))
+            .and_then(parse_hash),
+        direct: o
+            .get("direct")
+            .or_else(|| from.and_then(|f| f.get("direct")))
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false),
     })
 }
 

@@ -249,6 +249,15 @@ fn bad_descriptions_are_explained() {
             "a message is a word",
             Box::new(|m| m.start = Start::Signal(signal("two words"))),
         ),
+        // It would start its own offer, over and over.
+        (
+            "uses the message `Dq_Offer` itself",
+            Box::new(|m| {
+                m.id = "dq".into();
+                m.repeat = Repeat::Once;
+                m.start = Start::Signal(signal("Dq_Offer"));
+            }),
+        ),
         // `checkpoint_104_started` and the like are the game's own.
         (
             "is a message of the game",
@@ -333,6 +342,16 @@ fn a_mission_beside_the_story_starts_at_a_place() {
     assert!(report.ok(), "{:#?}", report.findings);
     assert_eq!(codes(&report, Severity::Warning), Vec::<&str>::new());
     assert!(codes(&report, Severity::Note).contains(&"save-forgets"));
+
+    // By a message, and the death of the player fails it: the game drops the
+    // messages that wait when he is back.
+    let mut told = spec.clone();
+    told.id = "told".into();
+    told.start = Start::Signal(signal("dq_go"));
+    told.fail.as_mut().unwrap().signals = vec![signal("player_died")];
+    kit.create(&told).unwrap();
+    let report = kit.check("told");
+    assert_eq!(codes(&report, Severity::Error), Vec::<&str>::new());
 
     // Again and again, when it is asked for.
     let mut again = spec.clone();

@@ -493,9 +493,11 @@ pub fn add_at(
 
 /// Clones the metamodel at `at` into stream `target` with the resources it
 /// refers to in its own stream (meshes and their `meshvolatile`, nested
-/// metamodels and what they refer to); materials, textures and collision stay
-/// shared. The clones hold the data the workspace has. Returns the id of the
-/// clone and the keys of all clones.
+/// metamodels and what they refer to). Materials, textures and collision stay
+/// shared: those no stream loaded with `target` has are copied there, unchanged
+/// and under their own ids, as the game itself shares resources. The clones
+/// hold the data the workspace has. Returns the id of the clone and the keys
+/// of all clones and copies.
 pub fn clone_model(
     game: &GameInstance,
     index: &ResourceIndex,
@@ -595,7 +597,11 @@ pub fn clone_model_with_collision(
     // same stream, else before the first SimGroup.
     let last = clones.iter().filter_map(|c| c.source).max().unwrap_or(0);
     let before = crate::zone_ops::place_for_clones(game, ws, at.stream, target, last)?;
-    let clones: Vec<_> = extra.into_iter().chain(clones).collect();
+    let mut clones: Vec<_> = extra.into_iter().chain(clones).collect();
+    clones.splice(
+        0..0,
+        shared_copies(game, index, ws, at.stream, target, &clones)?,
+    );
     let additions: Vec<NewResourceEdit> = clones
         .iter()
         .map(|c| NewResourceEdit {
@@ -619,6 +625,52 @@ pub fn clone_model_with_collision(
     ws.add_resources(game, &label, &additions)?;
     identity::keep(ws);
     Ok((new_id, keys))
+}
+
+/// Copies of what `clones` refer to and no stream loaded with `target`
+/// provides ([`crate::missing::Search`]): from the streams loaded with
+/// `source`, else from any that has it. What the game holds nowhere
+/// (textures of the engine) is left alone.
+fn shared_copies(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &Workspace,
+    source: usize,
+    target: &str,
+    clones: &[create::NewResource],
+) -> Result<Vec<create::NewResource>> {
+    let mut wanted = Vec::new();
+    let mut given = create::Provided::default();
+    for c in clones {
+        given.add(&c.header, Some(&c.data));
+        wanted.extend(create::references(c.header.type_id, &c.data)?);
+    }
+    let mut search = crate::missing::Search::new(game, ws)?;
+    let near = search.scope(&game.streams()[source].stream_name());
+    let added = crate::missing::added_provided(ws);
+    let mut materials = None;
+    let mut from = |t: &create::Target| {
+        let mut list = near.clone();
+        list.extend(crate::missing::holders(
+            game,
+            index,
+            &added,
+            &mut materials,
+            t,
+        ));
+        list
+    };
+    let copies = search.collect(target, wanted, given, &mut from, None)?;
+    let new = |e: NewResourceEdit| create::NewResource {
+        header: crate::container::ustream::ResourceHeader {
+            data_size: e.data.len() as u32,
+            ..e.header
+        },
+        data: e.data,
+        storage: Storage::RefPack,
+        source: None,
+    };
+    Ok(copies.edits.into_iter().map(new).collect())
 }
 
 /// GUID attributes and links of `objects` that name a key of `map` name its

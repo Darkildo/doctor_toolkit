@@ -54,6 +54,20 @@ def test_project_builds_changed_files_into_the_workspace(sample, tmp_path):
     )
 
 
+def test_project_entries_convert(town, tmp_path):
+    game, _, _ = town
+    project = dt.Project.create(game, tmp_path / "mod", name="Sample Mod")
+    documents = [e["id"] for e in project.entries() if e["kind"] == "document"]
+    assert documents
+    done = project.convert(documents, to="raw")
+    assert len(done["converted"]) == len(documents) and done["kept"] == []
+    assert project.status()["to_build"] == 0
+    assert [new for _, new in project.convert([new for _, new in done["converted"]])[
+        "converted"
+    ]] == documents
+    assert project.status()["to_build"] == 0
+
+
 def test_project_object_guids_come_from_names():
     a = dt.project_object_guid("mod:simgroup:00000004", "lamp")
     assert a == dt.project_object_guid("mod:simgroup:00000004", "lamp")
@@ -87,7 +101,8 @@ def test_an_empty_project_gets_the_sources_of_its_workspace(sample, tmp_path):
     ws = game.workspace(project.root / "workspace")
     ws.set_data(keys["vfx"], b"ember\0")
     report = project.sources()
-    assert len(report["added"]) == 1 and report["notes"] == []
+    # The bytes are no effect: the entry stays raw data, with the reason.
+    assert len(report["added"]) == 1 and len(report["notes"]) == 1
     entry = project.entries()[0]
     assert entry["keys"] == [keys["vfx"]] and entry["kind"] == "raw"
     assert (project.root / entry["files"][0]).read_bytes() == b"ember\0"

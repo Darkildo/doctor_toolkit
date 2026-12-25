@@ -561,8 +561,8 @@ pub struct Relations {
     /// are checked one by one). [`ModGame::made_on_edition`] gives the
     /// edition of the game the mod is made on, for "only this edition".
     pub editions: Vec<String>,
-    /// Condition on the version of the mod manager; `None`: this
-    /// program's version or newer ([`default_requires_manager`]); `Some("")`: none.
+    /// Condition on the version of the mod manager; `None`: the first that
+    /// reads the mod ([`default_requires_manager`]); `Some("")`: none.
     pub requires_manager: Option<String>,
     /// Replaced resources whose change was made on the data of a dependency
     /// rather than on the game's original: that data becomes the
@@ -733,10 +733,17 @@ impl Relations {
     }
 }
 
-/// The condition on the mod manager a built mod gets by default: the version
-/// of this program or newer, the first that reads format version 3.
-pub fn default_requires_manager() -> String {
-    format!(">={}", version::manager_version())
+/// The condition on the mod manager a built mod gets by default: the first
+/// published version that reads its format, so that players need not update
+/// for nothing. A mod with executable code asks for the version of this
+/// program: the code may rely on the modules that came with it.
+pub fn default_requires_manager(format_version: u32, native: bool) -> String {
+    match format_version {
+        _ if native => format!(">={}", version::manager_version()),
+        ..SHARED_VERSION => ">=1.5.0".to_owned(),
+        SHARED_VERSION => ">=1.6.0".to_owned(),
+        _ => format!(">={}", version::manager_version()),
+    }
 }
 
 /// Whether the edition `entry` of a mod's list names the edition `game`
@@ -843,8 +850,19 @@ impl ModManifest {
         self.requires_manager = match &relations.requires_manager {
             Some(text) if text.trim().is_empty() => None,
             Some(text) => Some(text.trim().to_owned()),
-            None => Some(default_requires_manager()),
+            // The least; `set_version` knows what the mod holds.
+            None => Some(default_requires_manager(RELATIONS_VERSION, false)),
         };
+    }
+
+    /// Sets the format version by what the mod holds and, unless `relations`
+    /// name one, the condition on the mod manager.
+    pub(crate) fn set_version(&mut self, relations: &Relations) {
+        self.format_version = self.required_version();
+        if relations.requires_manager.is_none() {
+            let native = self.native.is_some();
+            self.requires_manager = Some(default_requires_manager(self.format_version, native));
+        }
     }
 
     /// Remarks that do not stop the mod: editions this program does not know.
@@ -1665,7 +1683,7 @@ pub fn mod_from_workspace(
             }
         }
     }
-    manifest.format_version = manifest.required_version();
+    manifest.set_version(&info.relations);
     manifest.validate()?;
     Ok(BuiltMod {
         manifest,

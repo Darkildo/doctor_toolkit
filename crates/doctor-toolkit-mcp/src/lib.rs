@@ -9,9 +9,11 @@
 //! The command line starts it as `doctor-toolkit mcp GAME`.
 
 pub mod authoring;
+pub mod balance;
 pub mod bridge;
 pub mod cars;
 pub mod characters;
+mod documents;
 pub mod game;
 pub mod interface;
 #[cfg(windows)]

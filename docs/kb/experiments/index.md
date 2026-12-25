@@ -14,7 +14,7 @@ updated: 2026-12-25
 
 Опыты в запущенной игре на стенде: что проверяли и что получилось.
 
-Заметок: 81 (`known` — 54, `partial` — 27).
+Заметок: 82 (`known` — 54, `partial` — 28).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -34,6 +34,7 @@ updated: 2026-12-25
 | [Что на стенде отложено и не проверено](deferred-and-unverified.md) | partial | bench | 72, 24, 45, 58, 59, 60, 63 |
 | [Destructible с metamodel без состояний роняет игру](destructible-without-states-crash.md) | known | bench | 72, 14, 21 |
 | [Меню разработчика `doctor_cheats` на стенде (этап 119)](dev-menu-cheats-mod.md) | partial | bench | 119 |
+| [Страницы «Команда» и «Семьи» меню `doctor_cheats` на стенде (этапы 121–125)](dev-menu-crew-families.md) | partial | bench | 121, 122, 123, 124, 125 |
 | [Такт на паузе, реестр устройства и шрифты в памяти (этап 114)](dev-menu-infrastructure.md) | partial | bench | 114 |
 | [Страница «Игрок» меню `doctor_cheats` на стенде (этап 120)](dev-menu-player-page.md) | partial | bench | 120 |
 | [Телепорт к метке по лучу физики игры на стенде (этап 120б)](dev-menu-teleport-ground.md) | partial | bench | 120 |

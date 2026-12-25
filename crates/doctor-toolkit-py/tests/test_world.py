@@ -29,6 +29,24 @@ def test_game_params(city):
     assert len(ws.history) == 2
 
 
+def test_balance(city):
+    game, _, _ = city
+    ws = game.workspace()
+    assert {"weapons", "venues", "prices"} <= {t["id"] for t in ws.balance()}
+    rows = {r["id"]: r for r in ws.balance("weapons")}
+    assert rows["pistol_2"]["cells"]["damage"] == 26
+    done = ws.set_balance("weapons", ["damage"], ["pistol_1", "pistol_2"], multiply=2)
+    assert [(d["old"], d["new"]) for d in done] == [("25", "50"), ("26", "52")]
+    assert len(ws.history) == 1
+    data = ws.balance_csv("weapons", lang="ru")
+    assert ws.import_balance(data) == []
+    assert ws.import_balance(data.replace(b";52;", b";60,5;", 1))[0]["new"] == "60.5"
+    with pytest.raises(dt.InvalidArgumentError):
+        ws.set_balance("weapons", ["damage"], value=1, add=1)
+    ws.set_balance("weapons", ["damage"], revert=True)
+    assert not any(r["changed"] for r in ws.balance("weapons"))
+
+
 def test_economy(city):
     game, _, _ = city
     ws = game.workspace()

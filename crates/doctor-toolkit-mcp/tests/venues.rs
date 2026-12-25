@@ -57,10 +57,16 @@ async fn a_venue_is_made_and_checked() {
     let ws = Workspace::open_read_only(&workspace).unwrap();
     assert_eq!(ws.head(), 1, "one operation");
     drop(ws);
-    // The entrance hangs in the air here: the miniature city has no ground.
+    // The entrance hangs in the air here: the miniature city has no ground
+    // and no navigation graphs.
     let id = done["done"]["id"].clone();
     let checked = c.json("check_venue", json!({ "id": id })).await;
     for item in checked["items"].as_array().unwrap() {
+        if item["what"] == "way" {
+            assert_eq!(item["status"], "not_checked", "{checked}");
+            assert_eq!(item["text"], "the city has no navigation graphs");
+            continue;
+        }
         assert!(
             item["what"] == "ground" || item["status"] == "ok",
             "{checked}"

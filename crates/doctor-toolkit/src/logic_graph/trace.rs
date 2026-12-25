@@ -54,6 +54,16 @@ pub struct TraceEvent {
     /// GUID of the sending object (32 hex digits, memory order), when known.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sender: Option<String>,
+    /// Hash of the message whose handler sent this one, when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<u32>,
+    /// Address of the call of the bus in the game's code (a row of
+    /// `data/gf2/bus_sites.tsv`), when known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub site: Option<u32>,
+    /// Given to one listener, past the broadcast.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub direct: bool,
     /// GUIDs of the objects that got it (the game lists at most eight).
     #[serde(default)]
     pub receivers: Vec<String>,
@@ -73,6 +83,18 @@ fn one() -> u32 {
 }
 
 impl TraceEvent {
+    /// Whether it only counts messages the module did not list one by one
+    /// (a message of one of the game's own senders tells where it came from).
+    pub fn tallied(&self) -> bool {
+        self.count > 1
+            || (self.origin == TraceOrigin::Game
+                && self.listeners == 0
+                && self.receivers.is_empty()
+                && self.site.is_none()
+                && self.cause.is_none()
+                && self.sender.is_none())
+    }
+
     /// The message event of the live link's journal (and the counts of
     /// messages over its rate limit, with no receivers); `None` for other
     /// events.
@@ -96,6 +118,9 @@ impl TraceEvent {
                 sender: from
                     .and_then(|f| f.sender)
                     .map(|g| crate::live::proto::guid_hex(&g)),
+                cause: from.map(|f| f.cause).filter(|h| *h != 0),
+                site: from.map(|f| f.site).filter(|a| *a != 0),
+                direct: from.is_some_and(|f| f.direct),
                 receivers: receivers.iter().map(crate::live::proto::guid_hex).collect(),
                 listeners: *listeners,
                 count: 1,
@@ -113,6 +138,9 @@ impl TraceEvent {
                     hash,
                     name: None,
                     sender: None,
+                    cause: None,
+                    site: None,
+                    direct: false,
                     receivers: Vec::new(),
                     listeners: 0,
                     count: n,
@@ -517,6 +545,9 @@ mod tests {
             hash,
             name: None,
             sender: None,
+            cause: None,
+            site: None,
+            direct: false,
             receivers: receivers.iter().map(|s| (*s).to_owned()).collect(),
             listeners: receivers.len() as u32,
             count: 1,

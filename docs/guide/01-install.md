@@ -5,13 +5,15 @@
 С выпуска 1.0.0 релизы собираются только для Windows x86_64:
 `doctor_toolkit-<версия>-windows-x86_64.zip` (редактор `doctor-toolkit-gui.exe`,
 командная строка `doctor-toolkit.exe`, Open Mod Manager `open-mod-manager.exe`,
-README, лицензия, документация, `BUILD-INFO.txt`), отдельный Open Mod Manager
-(`open-mod-manager-<версия>-windows-x86_64.zip`) и модули для ASI-загрузчика
-игры (`doctor_live.asi`, `doctor_render.asi`, `doctor_crash.asi`,
-`doctor_platform.asi`, `doctor_cheats.asi`, `doctor_loader.dll`); у каждого
-файла рядом его SHA-256. Меню разработчика идёт ещё и готовым модом
-`doctor-cheats-<версия>.zip`: поставьте его в Open Mod Manager и разрешите
-его код. Для Blender — `doctor_toolkit_blender-<версия>-windows-x64.zip`
+README, лицензия, документация, `BUILD-INFO.txt`) и отдельный Open Mod Manager
+(`open-mod-manager-<версия>-windows-x86_64.zip`); у каждого файла рядом его
+SHA-256. С 1.7 модули, которые программы ставят в игру (`doctor_live.asi`,
+`doctor_render.asi`, `doctor_crash.asi`, `doctor_platform.asi`,
+`doctor_cheats.asi`), и загрузчик `doctor_loader.dll` лежат в обоих архивах:
+оставьте их рядом с программами. В 1.6.0 и раньше они были отдельными файлами
+выпуска, и без них после старта сразу в уровень игрок не мог ходить. Меню разработчика идёт ещё и готовым модом
+`doctor-cheats-<версия>.zip`: поставьте его в Open Mod Manager (нужен 1.6.0
+или новее) и разрешите его код; что умеет меню — [§7.7](07-mods-players.md#77-меню-разработчика). Для Blender — `doctor_toolkit_blender-<версия>-windows-x64.zip`
 (`docs/blender.md`), для Python — колесо `doctor_toolkit-<версия>-….whl`
 (`docs/python.md`), для авторов модов с кодом —
 `doctor_toolkit-sdk-<версия>.zip`: заголовок C, крейт Rust и пример.
@@ -24,9 +26,9 @@ README, лицензия, документация, `BUILD-INFO.txt`), отде�
 `dist/doctor_toolkit-<версия>-linux-x86_64.tar.gz`, файл с SHA-256 рядом.
 
 ```sh
-sha256sum -c doctor_toolkit-1.6.0-linux-x86_64.tar.gz.sha256
-tar xzf doctor_toolkit-1.6.0-linux-x86_64.tar.gz
-cd doctor_toolkit-1.6.0-linux-x86_64
+sha256sum -c doctor_toolkit-1.7.0-linux-x86_64.tar.gz.sha256
+tar xzf doctor_toolkit-1.7.0-linux-x86_64.tar.gz
+cd doctor_toolkit-1.7.0-linux-x86_64
 ./doctor-toolkit --version
 ./doctor-toolkit-gui
 ```

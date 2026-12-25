@@ -207,7 +207,7 @@ impl RelationsForm {
                     .on_hover_text(tr("mods.field_requires_manager_hint"));
                 ui.add(
                     egui::TextEdit::singleline(&mut self.requires_manager)
-                        .hint_text(mods::default_requires_manager()),
+                        .hint_text(tr("mods.field_requires_manager_auto")),
                 );
                 ui.end_row();
                 ui.label(tr("mods.field_native"))

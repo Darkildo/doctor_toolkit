@@ -16,7 +16,7 @@ updated: 2026-11-16
 ## Открытые вопросы этапа
 
 - [Что меняют остальные атрибуты `UpgradeData`](../questions/upgrade-remaining-skills.md)
-- [`Family` 8 — сила семьи: не проверена в игре](../questions/family-strength.md)
+- [`Family` 8 — урон пуль семьи по игроку](../questions/family-strength.md)
 - [Какой бонус кольца даёт `Reduced Law Costs` и что он умножает](../questions/reduced-law-costs.md)
 
 ## Подробнее

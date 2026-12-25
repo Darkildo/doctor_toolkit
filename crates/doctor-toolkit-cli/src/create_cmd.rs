@@ -137,8 +137,13 @@ pub struct CheckEdits {
     #[arg(long, value_name = "DIR")]
     project: Option<PathBuf>,
     /// Workspace directory [default: <GAME_DIR>/_doctor_toolkit/workspace]
-    #[arg(long, value_name = "DIR")]
+    #[arg(long, visible_alias = "workspace-dir", value_name = "DIR")]
     workspace: Option<PathBuf>,
+    /// Copy what the edits name and their streams do not reach (materials,
+    /// collision, effects) into those streams first, as one operation of
+    /// the workspace
+    #[arg(long)]
+    bring_missing: bool,
     /// Print the report as JSON
     #[arg(long)]
     json: bool,
@@ -354,13 +359,26 @@ pub fn check_edits(args: CheckEdits) -> Result<()> {
         }
         return Ok(());
     }
-    let ws = Workspace::open(&dir)?;
+    let mut ws = Workspace::open(&dir)?;
     let (index, _) = game.build_index(|_| {});
     let params = v::Params {
         filter: args.filter,
         project: args.project,
     };
-    let report = v::validate(&game, &index, &ws, &params)?;
+    let mut report = v::validate(&game, &index, &ws, &params)?;
+    if args.bring_missing {
+        let brought = doctor_toolkit::missing::bring(&game, &index, &mut ws, &report.errors)?;
+        if brought.resources > 0 {
+            if !args.json {
+                out!(
+                    "{} resource(s) copied into {}",
+                    brought.resources,
+                    brought.streams.join(", ")
+                );
+            }
+            report = v::validate(&game, &index, &ws, &params)?;
+        }
+    }
     if args.json {
         out!("{}", serde_json::to_string_pretty(&report)?);
     } else {

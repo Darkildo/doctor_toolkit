@@ -323,7 +323,7 @@ fn label_of(group: &SimGroup, object: &Object) -> String {
 
 /// A stored value as a number; a value stored as a hash (the schema could
 /// not tell its kind) is read as the bits of `kind`.
-fn number(value: Option<&Value>, kind: ValueKind) -> Option<f64> {
+pub(crate) fn number(value: Option<&Value>, kind: ValueKind) -> Option<f64> {
     match value {
         None => Some(0.0),
         Some(Value::Int(v)) => Some(f64::from(*v)),
@@ -357,12 +357,55 @@ impl Document {
         }
     }
 
-    fn encode(&self) -> Result<Vec<u8>> {
+    pub(crate) fn encode(&self) -> Result<Vec<u8>> {
         match self {
             Self::SimGroup(group) => Ok(group.encode()),
             Self::Trb(table) => table.to_bytes(),
             Self::Score(document) => Ok(document.to_bytes()),
         }
+    }
+}
+
+/// Checks a number against a kind and bounds.
+pub fn check_number(
+    kind: ValueKind,
+    min: Option<f64>,
+    max: Option<f64>,
+    value: f64,
+) -> std::result::Result<(), String> {
+    if !value.is_finite() {
+        return Err("not a number".into());
+    }
+    match kind {
+        ValueKind::Int if value.fract() != 0.0 => return Err("must be a whole number".into()),
+        ValueKind::Int if value < f64::from(i32::MIN) || value > f64::from(i32::MAX) => {
+            return Err("out of the range of a 32-bit number".into());
+        }
+        ValueKind::Bool if value != 0.0 && value != 1.0 => return Err("must be 0 or 1".into()),
+        ValueKind::Float if value.abs() > f64::from(f32::MAX) => {
+            return Err("too large".into());
+        }
+        _ => {}
+    }
+    if let Some(min) = min
+        && value < min
+    {
+        return Err(format!("below the minimum {}", format_number(kind, min)));
+    }
+    if let Some(max) = max
+        && value > max
+    {
+        return Err(format!("above the maximum {}", format_number(kind, max)));
+    }
+    Ok(())
+}
+
+/// A number as the user enters it.
+pub fn format_number(kind: ValueKind, value: f64) -> String {
+    match kind {
+        ValueKind::Int | ValueKind::Bool => format!("{}", value as i64),
+        // As the game stores it: the shortest text of the f32.
+        ValueKind::Float => format!("{}", value as f32),
     }
 }
 
@@ -554,31 +597,7 @@ impl Tunable {
 
     /// Checks a value against the kind and the bounds of the tunable.
     pub fn check(&self, value: f64) -> std::result::Result<(), String> {
-        if !value.is_finite() {
-            return Err("not a number".into());
-        }
-        match self.kind {
-            ValueKind::Int if value.fract() != 0.0 => return Err("must be a whole number".into()),
-            ValueKind::Int if value < f64::from(i32::MIN) || value > f64::from(i32::MAX) => {
-                return Err("out of the range of a 32-bit number".into());
-            }
-            ValueKind::Bool if value != 0.0 && value != 1.0 => return Err("must be 0 or 1".into()),
-            ValueKind::Float if value.abs() > f64::from(f32::MAX) => {
-                return Err("too large".into());
-            }
-            _ => {}
-        }
-        if let Some(min) = self.min
-            && value < min
-        {
-            return Err(format!("below the minimum {}", self.format(min)));
-        }
-        if let Some(max) = self.max
-            && value > max
-        {
-            return Err(format!("above the maximum {}", self.format(max)));
-        }
-        Ok(())
+        check_number(self.kind, self.min, self.max, value)
     }
 
     /// Parses a value typed by the user and checks it.
@@ -597,11 +616,7 @@ impl Tunable {
 
     /// A value as the user enters it.
     pub fn format(&self, value: f64) -> String {
-        match self.kind {
-            ValueKind::Int | ValueKind::Bool => format!("{}", value as i64),
-            // As the game stores it: the shortest text of the f32.
-            ValueKind::Float => format!("{}", value as f32),
-        }
+        format_number(self.kind, value)
     }
 
     fn stored(&self, value: f64) -> Value {

@@ -762,8 +762,8 @@ class ModRelations(TypedDict, total=False):
     load_before: List[str]
     # Mods it goes well with: id → condition on the version.
     recommends: Dict[str, str]
-    # Condition on the version of the mod manager: this version or newer when absent, none
-    # when empty.
+    # Condition on the version of the mod manager: the first that reads the mod when
+    # absent, none when empty.
     requires_manager: Union[str, None]
 
 

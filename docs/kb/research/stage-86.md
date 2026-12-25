@@ -16,7 +16,7 @@ updated: 2026-11-16
 ## Открытые вопросы этапа
 
 - [Какой атрибут `Family` 18–21 какой таймер хода](../questions/family-turn-timers.md)
-- [`Family` 8 — сила семьи: не проверена в игре](../questions/family-strength.md)
+- [`Family` 8 — урон пуль семьи по игроку](../questions/family-strength.md)
 
 ## Подробнее
 

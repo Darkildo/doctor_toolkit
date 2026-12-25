@@ -332,8 +332,8 @@ pub fn plan(method: &LaunchMethod, root: &Path) -> Result<LaunchPlan> {
                 plan.env.push(("WINEPREFIX".into(), prefix.clone().into()));
             }
             let overrides = dll_overrides.clone().or_else(|| {
-                root.join("dinput8.dll")
-                    .is_file()
+                // Also for the loader the toolkit puts there for the launch.
+                (root.join("dinput8.dll").is_file() || crate::live::loader::offered(root).is_some())
                     .then(|| "dinput8=n,b".to_owned())
             });
             if let Some(overrides) = overrides.filter(|o| !o.is_empty()) {

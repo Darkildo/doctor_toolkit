@@ -109,6 +109,8 @@ pub struct FakeWorld {
     pub profile_reset: u32,
     /// What it has loaded and shows edits in (protocol 10).
     pub loaded: FakeLoaded,
+    /// Memory of objects (protocol 11).
+    pub memory: std::collections::HashMap<doctor_toolkit_live::Guid, Vec<u8>>,
 }
 
 /// Resources of the fake game an edit can be shown in, besides
@@ -327,6 +329,7 @@ impl Default for FakeWorld {
             edits: EditJournal::new(),
             profile_reset: 0,
             loaded: FakeLoaded::default(),
+            memory: std::collections::HashMap::new(),
         }
     }
 }
@@ -1093,6 +1096,17 @@ fn answer(request: Request, config: &Config, version: u16, w: &mut FakeWorld) ->
             held: 1024 * w.loaded.shown.len() as u64,
         }),
         Request::Group { stream, versions } => Response::Group(w.loaded.group(&stream, &versions)),
+        Request::ObjectBytes { guids, offset, len } => Response::ObjectBytes(
+            guids
+                .into_iter()
+                .filter_map(|g| {
+                    let memory = w.memory.get(&g)?;
+                    let from = usize::from(offset).min(memory.len());
+                    let to = (from + usize::from(len)).min(memory.len());
+                    Some((g, memory[from..to].to_vec()))
+                })
+                .collect(),
+        ),
         Request::World { filter, max } => {
             let mut out = World {
                 streams: vec![(1, "gf2\\cuba.str".into())],

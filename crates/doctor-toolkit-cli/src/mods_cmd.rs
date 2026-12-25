@@ -62,7 +62,7 @@ pub struct MetaArgs {
     #[arg(long = "edition", value_name = "EDITION")]
     editions: Vec<String>,
     /// Versions of the mod manager the mod needs, e.g. ">=0.0.5"; `none`
-    /// for no condition [default: this program's version or newer]
+    /// for no condition [default: the first version that reads the mod]
     #[arg(long = "requires-manager", value_name = "CONDITION")]
     requires_manager: Option<String>,
     /// Executable code of the mod: a 32-bit DLL for the `scripts` folder of
@@ -224,7 +224,7 @@ pub enum ModsCommand {
         #[arg(long)]
         preview: Option<PathBuf>,
         /// Workspace directory [default: <GAME_DIR>/_doctor_toolkit/workspace]
-        #[arg(long = "dir", value_name = "DIR")]
+        #[arg(long = "dir", visible_alias = "workspace-dir", value_name = "DIR")]
         dir: Option<PathBuf>,
         /// Only these changes: resource keys or text that matches part of them [default: all]
         keys: Vec<String>,
@@ -261,7 +261,7 @@ pub enum ModsCommand {
         #[command(flatten)]
         meta: MetaArgs,
         /// Workspace directory [default: <GAME_DIR>/_doctor_toolkit/workspace]
-        #[arg(long = "dir", value_name = "DIR")]
+        #[arg(long = "dir", visible_alias = "workspace-dir", value_name = "DIR")]
         dir: Option<PathBuf>,
     },
     /// Remove installed mods; `apply` then updates the game

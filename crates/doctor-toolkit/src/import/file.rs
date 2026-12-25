@@ -1,7 +1,7 @@
 //! A file into an existing resource, read by the resource's type: the
 //! JSON of the exports (string table, SimGroup, metamodel, variable
-//! dictionary, parts database, navigation graph, dialogue, cut-scene shot),
-//! the source or
+//! dictionary, parts database, navigation graph, dialogue, cut-scene shot,
+//! and the documents of [`crate::resource::doc`]), the source or
 //! the bytecode of a Lua script, or the data as stored (`raw`).
 //!
 //! One function for every surface (the MCP tool `import_file`, the editor's
@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::game::GameInstance;
 use crate::level::navgraph::{GraphRef, import_graph};
 use crate::resource::dlg::{self, Dialogue};
+use crate::resource::doc;
 use crate::resource::graph::{Graph, TYPE_GRAPH};
 use crate::resource::lh2::StringTable;
 use crate::resource::names::type_tags;
@@ -138,6 +139,7 @@ pub fn is_supported(type_id: u32) -> bool {
         || type_id == lua::TYPE_LUA
         || type_id == dlg::TYPE_DLG
         || type_id == TYPE_TRINITY_SEQ_MASTER
+        || doc::is_supported(type_id)
         || logic_import::is_supported(type_id)
 }
 
@@ -250,6 +252,26 @@ pub fn import_file(
                     seq.blocks.iter().map(|b| b.commands.len()).sum::<usize>()
                 ));
                 seq.to_bytes()?
+            }
+            // Material, collision, effect, cover: the document `doc::to_text` gives.
+            t if doc::is_supported(t) => {
+                let text = read(path)?;
+                let changed = doc::ops::change(
+                    game,
+                    ws,
+                    target.clone(),
+                    doc::ops::Change::Text(&text),
+                    true,
+                    Some(&label),
+                )
+                .map_err(|e| Error::InvalidArgument(format!("{}: {e}", path.display())))?;
+                notes.push(format!(
+                    "{} of {} cop(y/ies) of the resource changed",
+                    changed.changed_copies.len(),
+                    changed.copies.len()
+                ));
+                notes.extend(changed.skipped);
+                return Ok(done(changed.changed, notes));
             }
             t if logic_import::is_supported(t) => {
                 let imported = logic_import::apply_json(t, &data, &read_json(path)?)?;

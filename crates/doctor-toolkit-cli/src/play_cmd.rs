@@ -796,7 +796,7 @@ fn join(pids: &[u32]) -> String {
 /// `play --stream` without `--live`: the module only so that the player
 /// can move (`live::install_for_input`).
 fn input_fix(root: &std::path::Path) -> Result<Option<doctor_toolkit::live::ModuleInstall>> {
-    use doctor_toolkit::live::{self, InputFix};
+    use doctor_toolkit::live::{self, InputFix, InputObstacle};
     Ok(match live::install_for_input(root)? {
         InputFix::Installed(install) => {
             out!(
@@ -804,15 +804,17 @@ fn input_fix(root: &std::path::Path) -> Result<Option<doctor_toolkit::live::Modu
             );
             Some(install)
         }
-        InputFix::NoLoader => {
+        InputFix::Missing(why) => {
             out!(
-                "warning: no ASI loader (dinput8.dll) in the game folder: after a start straight into a level the player cannot move (the game gives him no controller); put Ultimate ASI Loader there or start from a save"
-            );
-            None
-        }
-        InputFix::NoModule => {
-            out!(
-                "warning: the live module is not built (tools/build-live-module.sh): after a start straight into a level the player cannot move"
+                "warning: after a start straight into a level the player cannot move (the game gives him no controller): {}; or start with the menus and load a save",
+                match why {
+                    InputObstacle::NoLoader =>
+                        "put doctor_loader.dll of the release next to the program, or an ASI loader into the game folder as dinput8.dll",
+                    InputObstacle::NoModule =>
+                        "put doctor_live.asi of the release next to the program",
+                    InputObstacle::Edition =>
+                        "the module that repairs it knows only the executable of PC 1.0.789.0",
+                }
             );
             None
         }
@@ -831,7 +833,7 @@ fn install_live(
 ) -> Result<doctor_toolkit::live::ModuleInstall> {
     use doctor_toolkit::live;
     let path = live::module_binary()
-        .context("the live module is not built: run tools/build-live-module.sh")?;
+        .context("doctor_live.asi is not next to the program: it comes with the release (tools/build-live-module.sh builds it)")?;
     let bytes = std::fs::read(&path).with_context(|| path.display().to_string())?;
     match live::loader::find(root) {
         Some(l) => out!(
@@ -843,8 +845,11 @@ fn install_live(
                 ""
             }
         ),
+        None if live::loader::offered(root).is_some() => {
+            out!("live: the toolkit's ASI loader is put into the game for this launch")
+        }
         None => bail!(
-            "no ASI loader (dinput8.dll) in the game folder: the game would not load the live module"
+            "no ASI loader: neither dinput8.dll in the game folder nor doctor_loader.dll next to the program; the game would not load the live module"
         ),
     }
     let config = live::Config {

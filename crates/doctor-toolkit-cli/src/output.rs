@@ -5,6 +5,11 @@
 //! they are about to do before they do it, and an exit at that point would
 //! drop the work with exit code 0. A command that only prints and has no end
 //! of its own asks [`closed`].
+//!
+//! The same goes for the messages: `eprintln!` of this program is the one
+//! below. That of the standard library panics when nobody reads the errors
+//! (`… 2>&1 | head -1`), and the program would end in the middle of its work
+//! on a warning.
 
 use std::io::Write as _;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,6 +29,14 @@ macro_rules! out_text {
     ($($arg:tt)*) => { $crate::output::print(format_args!($($arg)*)) };
 }
 
+/// Prints a line to the errors; nobody reading them is no reason to stop.
+macro_rules! eprintln {
+    () => { $crate::output::complain(format_args!("\n")) };
+    ($($arg:tt)*) => {
+        $crate::output::complain(format_args!("{}\n", format_args!($($arg)*)))
+    };
+}
+
 /// Whether nobody reads the output any more.
 pub fn closed() -> bool {
     CLOSED.load(Ordering::Relaxed)
@@ -39,4 +52,9 @@ pub fn print(text: std::fmt::Arguments<'_>) {
             eprintln!("warning: the output cannot be written: {error}");
         }
     }
+}
+
+pub fn complain(text: std::fmt::Arguments<'_>) {
+    // There is nowhere left to say that this cannot be said.
+    let _ = std::io::stderr().write_fmt(text);
 }

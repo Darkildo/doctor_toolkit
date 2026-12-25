@@ -225,6 +225,16 @@ async fn a_shot_is_edited_with_the_tools_alone_and_every_edit_is_undone() {
     assert_eq!(lines[0]["start_ms"], 1000, "sorted by start: {scene}");
     assert_eq!(lines[1]["start_ms"], 1500);
     assert_eq!(lines[1]["duration_ms"], 600);
+    // The same on one scale with the voice.
+    let times = c.json("line_times", json!({ "scene": CUTSCENE })).await;
+    let line = &times["lines"][0];
+    assert_eq!(line["borders"], true, "{times}");
+    assert_eq!(line["bars"][1]["start_ms"], 1500, "{times}");
+    assert!(line["voice"].as_f64().unwrap() > 0.0, "{times}");
+    let (text, error) = c
+        .call("line_times", json!({ "scene": CUTSCENE, "movie": "x" }))
+        .await;
+    assert!(error && text.contains("one of"), "{text}");
     let (text, error) = c
         .call(
             "edit_subtitle",

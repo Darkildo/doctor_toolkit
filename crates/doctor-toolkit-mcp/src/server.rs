@@ -47,9 +47,12 @@ screens lists, shows, draws and checks the menus, screens and the HUD. \
 game_log reads the journal of the running game (prints, Lua errors, messages), crash_reports \
 the reports of its crashes, detect_games the copies of the game on this computer. \
 Without the game: logic_run runs the logic of a mission or a SimGroup, mission_check looks a \
-mission over, script_run tries a \
-script, ground and walk_route answer from the collision of zones (what is under a point, where \
-a ray lands, whether a player walks from A to B); tunables lists game parameters, speech, mix \
+mission over, logic_coverage says how much of a mission logic_run plays, live_record and \
+logic_compare check it against the running game, logic_why says what a mission waits for, \
+check_people whether characters get to their places, line_times whether texts can be read while \
+the voice is heard, script_run tries a script, ground and walk_route answer from the collision of zones (what is under a point, where \
+a ray lands, whether a player walks from A to B); tunables lists game parameters, balance shows them as tables of weapons, people, venues \
+and prices, speech, mix \
 and animation_graph the sound and animation tables, zone_cells the world grid, save_info a \
 save file; unpack and project_new write resources as editable files into the output folder. \
 The resources doctor-toolkit://docs/formats/*.md describe every file format. kb_search and \
@@ -73,7 +76,8 @@ add_object places it; add_resource, clone_resource, import_texture and collision
 or change other resources; import_file puts an edited export back (strings, logic JSON, \
 graphs, dialogues, Lua), import_sound, import_video and edit_subtitle change sounds, movies and \
 subtitles, logic_connect wires objects. What the editor's wizards do: set_tunables (game \
-parameters in every copy), partsdb_add_part and partsdb_allow (clothes), set_material (tints), \
+parameters in every copy), set_balance (cells of the tables of balance), partsdb_add_part and partsdb_allow (clothes), set_material (tints), edit_document (any value of a material; resource_document shows \
+it; project_convert makes such documents of raw entries of the project), \
 voice_add (a voice line), add_level_sound (a sound at a place, in a zone or on a message), \
 edit_music (music and radio: `music` lists them), voice_import (a table of voice lines from \
 voice_table), import_texture with all_copies, mission_create (a mission: goals, \
@@ -145,10 +149,12 @@ impl Server {
             + Self::characters_read_router()
             + Self::venue_read_router()
             + Self::cars_read_router()
+            + Self::documents_read_router()
             + Self::screens_read_router()
             + Self::debug_read_router()
             + Self::release_read_router()
-            + Self::sounds_read_router();
+            + Self::sounds_read_router()
+            + Self::balance_read_router();
         let edits = Self::edit_router()
             + Self::create_router()
             + Self::import_router()
@@ -156,10 +162,12 @@ impl Server {
             + Self::cutscene_edit_router()
             + Self::characters_edit_router()
             + Self::cars_edit_router()
+            + Self::documents_edit_router()
             + Self::dialogue_edit_router()
             + Self::venue_edit_router()
             + Self::sounds_edit_router()
-            + Self::screens_edit_router();
+            + Self::screens_edit_router()
+            + Self::balance_edit_router();
         let game = Self::game_router()
             + Self::authoring_game_router()
             + Self::debug_game_router()
@@ -188,18 +196,21 @@ impl Server {
             + Self::characters_read_router()
             + Self::venue_read_router()
             + Self::cars_read_router()
+            + Self::documents_read_router()
             + Self::screens_read_router()
             + Self::debug_read_router()
             + Self::release_read_router()
-            + Self::sounds_read_router();
+            + Self::sounds_read_router()
+            + Self::balance_read_router();
         if kit.allow_edits {
             tool_router += Self::edit_router() + Self::create_router() + Self::import_router();
             tool_router += Self::authoring_edit_router() + Self::cutscene_edit_router();
             tool_router += Self::characters_edit_router() + Self::dialogue_edit_router();
             tool_router += Self::venue_edit_router();
             tool_router += Self::sounds_edit_router();
-            tool_router += Self::cars_edit_router();
+            tool_router += Self::cars_edit_router() + Self::documents_edit_router();
             tool_router += Self::screens_edit_router();
+            tool_router += Self::balance_edit_router();
         }
         if kit.allow_game {
             tool_router +=
@@ -1636,7 +1647,8 @@ impl Server {
                        `line`, retime a subtitle of a cut-scene's sound track (`start_ms`, \
                        `duration_ms`; cutscenes lists the tracks and lines): the times are in \
                        the header of the sound file, so the whole file becomes the change and \
-                       a mod with it carries the whole sound. One undoable operation.",
+                       a mod with it carries the whole sound. With `movie` and `line` the \
+                       subtitle of a movie is retimed. One undoable operation.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,

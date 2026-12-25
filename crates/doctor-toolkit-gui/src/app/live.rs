@@ -740,6 +740,15 @@ impl LiveState {
     }
 }
 
+/// What to do about a player who would not move, in the words of the window.
+pub(super) fn input_help(why: live::InputObstacle) -> &'static str {
+    match why {
+        live::InputObstacle::NoLoader => tr("live.input_no_loader"),
+        live::InputObstacle::NoModule => tr("live.input_no_module"),
+        live::InputObstacle::Edition => tr("live.input_edition"),
+    }
+}
+
 /// The command of an item of `DOCTOR_TOOLKIT_GUI_LIVE_DO`.
 fn live_do_cmd(item: &str) -> Result<Cmd, String> {
     let (key, value) = item.split_once('=').unwrap_or((item, ""));
@@ -811,7 +820,7 @@ impl BrowserApp {
         if !options.enabled {
             return None;
         }
-        if live::loader::find(root).is_none() {
+        if !live::loader::available(root) {
             self.notify(Level::Warning, tr("live.no_loader").to_owned());
             return None;
         }
@@ -884,12 +893,11 @@ impl BrowserApp {
                 self.notify(Level::Info, tr("live.input_fix_installed").to_owned());
                 Some(install)
             }
-            Ok(live::InputFix::NoLoader) => {
-                self.notify(Level::Warning, tr("live.input_fix_no_loader").to_owned());
-                None
-            }
-            Ok(live::InputFix::NoModule) => {
-                self.notify(Level::Warning, tr("live.input_fix_no_module").to_owned());
+            Ok(live::InputFix::Missing(why)) => {
+                self.notify(
+                    Level::Warning,
+                    format!("{} {}", tr("live.input_missing"), input_help(why)),
+                );
                 None
             }
             Err(error) => {

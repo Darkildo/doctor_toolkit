@@ -54,10 +54,10 @@ confidence = "bench"
 docs = ["docs/formats/dialogues.md §3", "docs/formats/audio.md §15", "docs/formats/resource-types.md §8"]
 
 [type.covernodetable]
-summary = "таблицы точек (укрытия); смысл видов, косинусов и блока связей — гипотеза"
-parse = "чтение точек"
-status = "partial"
-confidence = "data"
+summary = "укрытия: где персонаж встаёт, куда и как далеко стреляет"
+parse = "полный, запись"
+status = "known"
+confidence = "exe"
 docs = ["docs/formats/logic-types.md §4", "docs/levels.md §10"]
 
 [type.dlg]
@@ -313,11 +313,11 @@ confidence = "data"
 docs = ["docs/formats/logic-types.md §1", "docs/analysis/tunables.md §3"]
 
 [type.vfx]
-summary = "описания эффектов частиц: имя, эмиттеры (`flare02`, `ember1`); 10 113 ресурсов"
-parse = "нет"
+summary = "эффекты: частицы, свет, блики, звуки, следы; 10 113 ресурсов"
+parse = "полный по строению, запись; названа часть полей"
 status = "partial"
-confidence = "data"
-docs = ["docs/formats/resource-types.md §8"]
+confidence = "exe"
+docs = ["docs/formats/vfx.md", "docs/formats/resource-types.md §8"]
 
 [type.wgi]
 summary = "мировая сетка уровня: ячейки — потоки, которые игра грузит по положению игрока (центр, коробка, вид, маска LOD, имя для `ZoneStreamEnable`), и таблица остальных потоков уровня с их предпосылками"

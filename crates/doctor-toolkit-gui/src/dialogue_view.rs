@@ -1379,6 +1379,13 @@ impl DialogueView {
         }
         self.voices_ui(ui, edit);
         self.record_button(ui, edit);
+        if ui
+            .button(tr("line_times.open"))
+            .on_hover_text(tr("line_times.open_hint"))
+            .clicked()
+        {
+            *edit = Some(Edit::Ask(ViewAction::LineTimes(self.dref.name.clone())));
+        }
         let total = self.candidates(i).len();
         if total > SHOW_CANDIDATES {
             ui.weak(trn(

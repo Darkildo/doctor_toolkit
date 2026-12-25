@@ -571,6 +571,15 @@ pub(super) fn strings_in(
         .collect()
 }
 
+/// The string tables of the folder stream `stream`, every language of them.
+pub fn string_tables(source: &Source<'_>, stream: usize) -> Vec<StringTable> {
+    source
+        .game
+        .open_stream(stream)
+        .map(|file| strings_in(source, stream, &file))
+        .unwrap_or_default()
+}
+
 /// Streamed sounds of a cut-scene: `audiostreams\<scene>…\*.snu` of the
 /// archives (the first voice, not `audiostreams\es\`).
 pub fn find_audio(

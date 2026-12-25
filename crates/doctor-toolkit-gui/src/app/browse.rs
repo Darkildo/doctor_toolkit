@@ -62,6 +62,7 @@ impl BrowserApp {
             Pane::Findings => self.findings_pane(ui),
             Pane::Hashes => self.hashes_pane(ui),
             Pane::Knowledge => self.knowledge_pane(ui),
+            Pane::Balance => self.balance_pane(ui),
             Pane::Documents => {}
         }
     }

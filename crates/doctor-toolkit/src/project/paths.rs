@@ -8,6 +8,8 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use rayon::prelude::*;
+
 use crate::{Error, Result};
 
 /// Checks that `path` is a path below the folder it is relative to: not
@@ -87,6 +89,9 @@ pub(crate) fn real_path(path: &Path) -> PathBuf {
     plain_path(std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned()))
 }
 
+/// So many files of one operation are written by several threads.
+const TOGETHER: usize = 64;
+
 /// Files of a project to write and to remove, kept in memory until all of
 /// them are known ([`Changes::commit`]): an operation that fails while it
 /// makes them leaves the project as it was.
@@ -94,6 +99,8 @@ pub(crate) fn real_path(path: &Path) -> PathBuf {
 pub(crate) struct Changes {
     /// Path from the project root → its new contents; `None` removes it.
     files: Vec<(String, Option<Vec<u8>>)>,
+    /// Where each path is in `files`.
+    places: std::collections::HashMap<String, usize>,
 }
 
 impl Changes {
@@ -106,9 +113,12 @@ impl Changes {
     }
 
     fn set(&mut self, rel: String, contents: Option<Vec<u8>>) {
-        match self.files.iter_mut().find(|(r, _)| *r == rel) {
-            Some((_, old)) => *old = contents,
-            None => self.files.push((rel, contents)),
+        match self.places.get(&rel) {
+            Some(&at) => self.files[at].1 = contents,
+            None => {
+                self.places.insert(rel.clone(), self.files.len());
+                self.files.push((rel, contents));
+            }
         }
     }
 
@@ -120,18 +130,15 @@ impl Changes {
 
     /// The contents `rel` will have, when they change.
     pub fn contents(&self, rel: &str) -> Option<&[u8]> {
-        self.files
-            .iter()
-            .find(|(r, _)| r == rel)
-            .and_then(|(_, c)| c.as_deref())
+        self.files[*self.places.get(rel)?].1.as_deref()
     }
 
     /// Writes everything into the project in `root`: every new file is
     /// written next to its place first, then all are put in place. When that
     /// fails half way, the files already replaced get their old contents back.
     pub fn commit(self, root: &Path) -> Result<()> {
-        let mut plans = Vec::new();
-        for (rel, contents) in self.files {
+        type Plan = (PathBuf, Option<crate::atomic::Staged>, Option<Vec<u8>>);
+        let plan = |(rel, contents): (String, Option<Vec<u8>>)| -> Result<Plan> {
             let path = inside(root, &rel)?;
             let staged = match contents {
                 Some(bytes) => {
@@ -150,12 +157,26 @@ impl Changes {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
                 Err(e) => return Err(Error::io(&path, e)),
             };
-            plans.push((path, staged, old));
-        }
+            Ok((path, staged, old))
+        };
+        // Many files are flushed to the disk together: one after another
+        // the entries of the whole game would take minutes.
+        let plans: Vec<Plan> = if self.files.len() < TOGETHER {
+            self.files.into_iter().map(plan).collect::<Result<_>>()?
+        } else {
+            self.files
+                .into_par_iter()
+                .map(plan)
+                .collect::<Result<_>>()?
+        };
+        let mut folders = std::collections::BTreeSet::new();
         let mut done: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
         for (path, staged, old) in plans {
             let result = match staged {
-                Some(staged) => staged.commit(),
+                Some(staged) => {
+                    folders.extend(staged.path().parent().map(Path::to_owned));
+                    staged.place()
+                }
                 None if old.is_none() => Ok(()),
                 None => std::fs::remove_file(&path).map_err(|e| Error::io(&path, e)),
             };
@@ -187,6 +208,9 @@ impl Changes {
                 let _ = std::fs::remove_dir(dir);
             }
             done.push((path, old));
+        }
+        for folder in folders {
+            crate::atomic::sync_dir(&folder);
         }
         Ok(())
     }

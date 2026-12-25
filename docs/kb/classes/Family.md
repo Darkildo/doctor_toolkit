@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 73]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-25
 ---
 # Класс `Family`
 
@@ -57,11 +57,11 @@ updated: 2026-11-16
 
 | Параметр | Атрибут | Вид | Подпись |
 |---|---:|---|---|
-| `world.rosato_carmine.strength` | 8 | float | Carmine Rosato family: strength |
-| `world.rosato_tony.strength` | 8 | float | Tony Rosato family: strength |
-| `world.granados.strength` | 8 | float | Granados family: strength |
-| `world.mangano.strength` | 8 | float | Mangano family: strength |
-| `world.almeida.strength` | 8 | float | Almeida family: strength |
+| `world.rosato_carmine.strength` | 8 | float | Carmine Rosato family: gunfire damage to the player |
+| `world.rosato_tony.strength` | 8 | float | Tony Rosato family: gunfire damage to the player |
+| `world.granados.strength` | 8 | float | Granados family: gunfire damage to the player |
+| `world.mangano.strength` | 8 | float | Mangano family: gunfire damage to the player |
+| `world.almeida.strength` | 8 | float | Almeida family: gunfire damage to the player |
 
 ## Подробнее
 
@@ -72,5 +72,12 @@ updated: 2026-11-16
 <!-- kb:manual:begin -->
 ## Заметки
 
-_Пока пусто._
+| Атрибут | Смысл | Код |
+|---:|---|---|
+| 8 | множитель урона пуль этой семьи по игроку и его людям | `0x008C7630`, единственный вызов `0x00800401` в `Character::OnDamage` |
+| 18, 19 | секунд в больнице, в тюрьме для членов семьи | читает разбор атрибутов; смысл — по полям |
+| 20, 21 | секунд при заведении (два случая, какие — не установлено) | то же |
+| 23 | доля (хранится умноженной на 0,01 в `+0x1D4`); чего — не установлено | то же |
+
+Время ходов и силу в боях без игрока семья берёт не отсюда, а из строки [`trb`](../resources/trb.md): [таймеры](../questions/family-turn-timers.md), [сила](../questions/family-strength.md).
 <!-- kb:manual:end -->
