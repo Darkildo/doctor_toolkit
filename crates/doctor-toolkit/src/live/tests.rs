@@ -363,12 +363,14 @@ fn tokens_differ() {
 fn a_start_in_a_level_installs_the_module_for_the_input() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    // Without a loader nothing is written: the module could not load.
-    assert!(matches!(
-        install_for_input(root).unwrap(),
-        InputFix::NoLoader
-    ));
-    assert!(!root.join("scripts").exists());
+    // Without any loader nothing is written: the module could not load.
+    if !loader::available(root) {
+        assert!(matches!(
+            install_for_input(root).unwrap(),
+            InputFix::Missing(_)
+        ));
+        assert!(!root.join("scripts").exists());
+    }
     std::fs::write(root.join("dinput8.dll"), b"xx Ultimate ASI Loader xx").unwrap();
     match install_for_input(root).unwrap() {
         InputFix::Installed(install) => {
@@ -381,8 +383,10 @@ fn a_start_in_a_level_installs_the_module_for_the_input() {
             assert!(!root.join("scripts").exists());
         }
         // The module is not built on this machine.
-        InputFix::NoModule => assert!(module_binary().is_none()),
-        InputFix::NoLoader => panic!("the loader is there"),
+        InputFix::Missing(why) => {
+            assert_eq!(why, InputObstacle::NoModule);
+            assert!(module_binary().is_none());
+        }
     }
 }
 
@@ -1032,4 +1036,52 @@ fn profile_of_protocol_7() {
         c.profile(false, false, 0).unwrap_err().code(),
         Some(ErrorCode::Unsupported)
     );
+}
+
+/// The toolkit's loader stands in the game for one launch: with a record,
+/// so that it goes after a crash of the toolkit too, and never in the place
+/// of another one.
+#[test]
+fn the_loader_of_a_launch_goes_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (root, binary) = (dir.path().join("game"), dir.path().join("loader.dll"));
+    let target = root.join("dinput8.dll");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(&binary, b"MZ toolkit").unwrap();
+    assert!(!loader::restore_stale(&root).unwrap());
+
+    loader::put(&root, &binary).unwrap();
+    assert_eq!(std::fs::read(&target).unwrap(), b"MZ toolkit");
+    assert!(loader::find(&root).is_some(), "the module will be loaded");
+    assert!(restore_stale(&root).unwrap());
+    assert!(!target.exists());
+    assert!(!restore_stale(&root).unwrap(), "once");
+
+    // Someone put a loader of his own there while the game ran.
+    loader::put(&root, &binary).unwrap();
+    std::fs::write(&target, b"MZ Ultimate ASI Loader").unwrap();
+    assert!(!restore_stale(&root).unwrap());
+    assert_eq!(std::fs::read(&target).unwrap(), b"MZ Ultimate ASI Loader");
+    // And a game with a loader is offered none.
+    assert_eq!(loader::offered(&root), None);
+    assert!(!loader::install_for_launch(&root).unwrap());
+}
+
+/// An executable the module does not know is told of before the launch.
+#[test]
+fn a_start_in_a_level_of_another_edition_is_told_of() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("dinput8.dll"), b"xx Ultimate ASI Loader xx").unwrap();
+    let module = module_binary().is_some();
+    let expected = |why| {
+        if module {
+            why
+        } else {
+            Some(InputObstacle::NoModule)
+        }
+    };
+    assert_eq!(input_obstacle(root), expected(None));
+    std::fs::write(root.join("godfather2.exe"), b"MZ another").unwrap();
+    assert_eq!(input_obstacle(root), expected(Some(InputObstacle::Edition)));
 }

@@ -58,6 +58,10 @@ impl BrowserApp {
                 self.place_file_start(tab, path, position, on_ground, options);
                 return;
             }
+            LevelAction::AskPeople { level, question } => {
+                self.ask_people(tab, level, question);
+                return;
+            }
             LevelAction::ShowZones => {
                 self.dock_ops.push(DockOp::ShowPanel(Pane::Zones));
                 return;
@@ -513,6 +517,29 @@ fn record(
             (text, Vec::new())
         })
         .map_err(|e| e.to_string()),
+        LevelAction::Cover {
+            table,
+            edits,
+            label,
+        } => {
+            use doctor_toolkit::import::file::FileTarget;
+            match table.added_key(game, ws) {
+                Some(key) => Ok(FileTarget::Added(key)),
+                None => FileTarget::game(game, table.stream, table.resource),
+            }
+            .and_then(|target| {
+                doctor_toolkit::resource::doc::cover::change(game, ws, &target, &edits, &label)
+            })
+            .map(|changed| {
+                let text = if changed {
+                    trf("logic.recorded", &[("what", &label)])
+                } else {
+                    tr("logic.no_change").to_owned()
+                };
+                (text, Vec::new())
+            })
+            .map_err(|e| e.to_string())
+        }
         LevelAction::Roads { stream, plan } => {
             let stream = game
                 .streams()
@@ -649,6 +676,7 @@ fn record(
         | LevelAction::OpenResource { .. }
         | LevelAction::ShowInOutliner
         | LevelAction::Cutscene(_)
+        | LevelAction::AskPeople { .. }
         | LevelAction::ShowZones => Ok((tr("logic.no_change").to_owned(), Vec::new())),
     }
 }

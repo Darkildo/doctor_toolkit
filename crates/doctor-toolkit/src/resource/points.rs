@@ -1,14 +1,11 @@
-//! The type `covernodetable` (`0xDF14DA75`): tables of placed points of a level.
+//! The type `covernodetable` (`0xDF14DA75`): where characters take cover.
 //!
 //! One resource per stream (682 in the game, 52 162 points, in terrain, filler and
-//! objective streams). Each record is a point with a GUID of the author's
-//! machine (`ANDAYA68`), an orientation and a position in world coordinates,
-//! followed by two cosines (35° and 10–45°), a radius of 25 and a squared
-//! distance (40², 60², 90²), a second position 1.3 above the first and a
-//! kind (1, 2, 4 or 8). None of the GUIDs is a SimGroup object, metamodel
-//! part or state; nothing refers to a model. They are most likely AI points
-//! (cover or combat positions with view cones); the level view shows them as
-//! markers. See `docs/formats/logic-types.md` §4.
+//! objective streams). A point is a place, the way it shoots, its angles of
+//! view and distances and a kind. This module reads the points and is what
+//! the level view shows; [`super::doc::cover`] reads and writes the whole
+//! table, with its groups. What the fields are and where the game's code
+//! shows it: `docs/formats/logic-types.md` §4.
 //!
 //! # Layout
 //!
@@ -17,17 +14,17 @@
 //! ```text
 //! 0x00  u32  2
 //! 0x04  u32  record count N
-//! 0x08  u32  small count (meaning unknown)
-//! 0x14  u32, u32  small count and a hash (meaning unknown)
+//! 0x08  u32  group count
+//! 0x14  u32, u32  points of the first group and its message hash
 //! 0x28  N records:
 //!       16 bytes  prefix: u32 0, u32 0, u32 k, u32; when k != 0 a
-//!                 28-byte block follows (links, not decoded)
+//!                 28-byte header of a group follows
 //!       0x7C bytes body:
 //!         0x00 16 bytes  GUID
 //!         0x10 9 × f32   rotation, rows right, up, at
 //!         0x34 3 × f32   position (Y up)
-//!         0x40 2 × f32   cosines
-//!         0x48 2 × f32   radius, squared distance
+//!         0x40 2 × f32   cosines of half the angles of view
+//!         0x48 2 × f32   squared least and greatest distance
 //!         0x50 8 bytes
 //!         0x58 2 × 3 × f32  positions
 //!         0x70 2 × f32

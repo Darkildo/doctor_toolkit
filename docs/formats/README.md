@@ -11,6 +11,7 @@ The Godfather 1/2, Dead Space 1/2/3, Dante's Inferno, The Simpsons Game.
 | `simgroup.md` | SimGroup (magic `SimG`): объекты уровня, пакеты атрибутов, трансформы |
 | `metamodel.md` | MetaModel (magic `MMdl`): части, состояния, свойства |
 | `logic-types.md` | variabledictionary, partsdb, `covernodetable` (`0xDF14DA75`) |
+| `vfx.md` | Эффекты `vfx`: заголовок, блоки (частицы, свет, блики, звуки, кривые), какие поля названы и почему |
 | `treemodel.md` | Модели деревьев `treemodel` (`0xCDB9D42B`): части, полосы ствола, листья к камере, как игра их рисует |
 | `bricknmortarres.md` | Заведения города `bricknmortarres`: раскладка записи, как игра находит заведение `Building`, новое заведение |
 | `trb.md` | Таблица стратегической игры `trb`: доходы и охрана заведений, криминальные кольца, цена охраны |
@@ -59,7 +60,8 @@ The Godfather 1/2, Dead Space 1/2/3, Dante's Inferno, The Simpsons Game.
 | graph (`navigation-graph.md`) | Проверено на GF2 PC: все 2 178 графов побайтно, правка и пересборка; в игре — этап 45 |
 | Анимации `bnk`, `mobface`, шейдеры (`characters.md`) | Проверено на GF2 PC: клипы схем 1 и 4 декодируются все; схема 3 нет |
 | Граф анимации (`anim-graph.md`) | Проверено на GF2 PC: 2 751 банк, 16 336 узлов — разбор и запись байт в байт |
-| `covernodetable` (`logic-types.md` §4) | Проверено на GF2 PC (чтение точек) |
+| Укрытия `covernodetable` (`logic-types.md` §4) | Проверено на GF2 PC: 682 таблицы, побайтный round-trip, поля — по коду игры |
+| Эффекты `vfx` (`vfx.md`) | Проверено на GF2 PC: 1 468 эффектов, побайтный round-trip; смысл — у части полей |
 | `treemodel` (`treemodel.md`) | Проверено на GF2 PC: все 432 модели, побайтный round-trip, материалы и шейдеры частей |
 | Entity (`resource-types.md` §7) | Неверно, см. `metamodel.md` |
 

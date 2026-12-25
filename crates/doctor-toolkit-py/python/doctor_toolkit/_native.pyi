@@ -927,6 +927,25 @@ class Workspace:
         self, params: Mapping[str, float], multiply: bool = False
     ) -> list[dict[str, Any]]:
         """Sets parameters (or multiplies their values); returns what changed."""
+    def balance(self, table: Optional[str] = None, *, lang: str = "en") -> list[dict[str, Any]]:
+        """A table of the balance by rows; without `table`, the tables."""
+    def set_balance(
+        self,
+        table: str,
+        columns: Sequence[str],
+        rows: Sequence[str] = ...,
+        *,
+        group: Optional[str] = None,
+        value: Optional[float] = None,
+        multiply: Optional[float] = None,
+        add: Optional[float] = None,
+        revert: bool = False,
+    ) -> list[dict[str, Any]]:
+        """Changes the chosen cells of a table of the balance."""
+    def balance_csv(self, table: str, *, lang: str = "en", originals: bool = False) -> bytes:
+        """A table of the balance as a CSV file."""
+    def import_balance(self, data: bytes) -> list[dict[str, Any]]:
+        """Records what a table edited as CSV changes."""
     def venues(self, level: str) -> list[dict[str, Any]]: ...
     def add_venue(
         self,
@@ -1020,6 +1039,18 @@ class Workspace:
         self, key: str, params: Mapping[str, Sequence[float]], this_stream_only: bool = False
     ) -> dict[str, Any]:
         """Sets parameters of a material (`{"g_TintColor0": [1, 0, 0, 1]}`) in all its copies."""
+    def document(self, key: str, text: bool = False) -> Any:
+        """The document of a material, collision, effect or cover table (what a
+        project keeps as `.json`), or its text."""
+    def edit_document(
+        self,
+        key: str,
+        edits: Sequence[tuple[str, Any] | str],
+        this_stream_only: bool = False,
+    ) -> dict[str, Any]:
+        """Sets values of the document by their paths, `(path, value)`; a path
+        alone is taken out. Changes every copy unless `this_stream_only`:
+        `changed`, `label`, `copies`, `changed_copies`, `skipped`."""
     def parts_database(self, key: str) -> dict[str, Any]: ...
     def add_outfit_part(self, key: str, part: NewPart) -> dict[str, Any]: ...
     def allow_outfit(self, key: str, allow: AllowVariant) -> dict[str, Any]: ...
@@ -1142,6 +1173,9 @@ class Project:
         """Writes the workspace's version of out-of-sync entries into their
         files: all of them, or an error and none. An entry in conflict is an
         error, unless `take_workspace`: then its files are replaced."""
+    def convert(self, only: list[str] | None = None, to: str = "document") -> dict[str, Any]:
+        """Writes entries as documents (`to="raw"`: as raw data): `converted`
+        (pairs of ids: before, now), `kept`. What they build does not change."""
     def sources(self, index: Index | None = None) -> dict[str, Any]:
         """Writes sources for everything the project's own workspace holds
         (added resources and new streams too): `added`, `pulled`, `removed`,

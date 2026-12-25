@@ -546,9 +546,10 @@ def spec(g, models, tables):
     # --- world: rival families ---
     for fam, lab in [("rosato_carmine", "Carmine Rosato"), ("rosato_tony", "Tony Rosato"), ("granados", "Granados"),
                      ("mangano", "Mangano"), ("almeida", "Almeida")]:
-        add("world.%s.strength" % fam, "world", "%s family: strength" % lab,
-            "Family attribute 8, probably a strength or difficulty multiplier: 1.0 for most families, rising along the story "
-            "(Carmine 1.0, Tony 1.05, Granados 1.1, Mangano 1.2, Almeida 1.4).",
+        add("world.%s.strength" % fam, "world", "%s family: gunfire damage to the player" % lab,
+            "Multiplier of the damage bullets of this family do to the player and his men: 1.0 for most families, rising "
+            "along the story (Carmine 1.0, Tony 1.05, Granados 1.1, Mangano 1.2, Almeida 1.4). Read from the code of the "
+            "game (0x00800401), not measured in the game.",
             "Family", 8, "float", g.named("Family", "Family", 1, fam), 0.0, 10.0)
     fams, labels = [f for f, _ in RIVALS], [l for _, l in RIVALS]
     for slug, attr, lab, desc in [

@@ -16,6 +16,7 @@ pub mod chv;
 pub mod dds;
 pub mod delta;
 pub mod dlg;
+pub mod doc;
 pub mod ffn;
 pub mod flash;
 pub mod get;

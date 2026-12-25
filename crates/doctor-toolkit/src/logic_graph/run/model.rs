@@ -30,11 +30,22 @@ pub(super) mod class {
     pub const TRIGGER_BASE: u32 = 0xd16a_98a9;
     pub const ENTER_EXIT_TRIGGER: u32 = 0xc8c5_d222;
     pub const LUA_AUDIO_SCRIPT: u32 = 0x07b6_c269;
+    pub const TRIGGER_FILTER: u32 = 0x2303_9dd0;
+    pub const CHECKPOINT: u32 = 0xdc24_db08;
 }
 
 /// The message the game sends to the objects of a SimGroup once they are
 /// all made (variable `0x0120E93C`, named in `0x004455D0`; delivered to each listener by `0x00408BF0`).
 pub const POST_SPAWN: &str = "iMsgPostSpawnInitialize";
+
+/// The message a checkpoint gets when its streams are there (`0x0120E970`,
+/// `docs/analysis/story.md` §3.3).
+pub const STREAMS_LOADED: &str = "iMsgStreamSetLoadComplete";
+/// Sent when the player is back after a restart (`0x007DC9E4`).
+pub const PLAYER_BACK: &str = "iMsgPlayerTeleportControlEnabled";
+/// How long a checkpoint waits for [`STREAMS_LOADED`] in a run, seconds: a
+/// frame. The game takes as long as its streams take to load.
+pub const NEXT_FRAME: f64 = 0.05;
 
 /// A message name and its hash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -226,6 +237,48 @@ pub enum Model {
         resource: Option<u32>,
         script: Option<String>,
     },
+    /// `Checkpoint` (`0x008FC1A0`, `docs/analysis/story.md` §3.3): `load`
+    /// makes it the current one and asks for its streams; once they are
+    /// there it sends the two engine messages, `on_loaded`, and `on_started`
+    /// or, after a restart, `on_restarted`.
+    Checkpoint {
+        load: Option<Msg>,
+        number: i32,
+        /// It has a `StreamSet`: in the game its streams load first.
+        streams: bool,
+        on_loaded: Option<Msg>,
+        on_started: Option<Msg>,
+        on_restarted: Option<Msg>,
+        restarting: bool,
+        /// It asked for its streams and has not started yet: only then it
+        /// hears [`STREAMS_LOADED`].
+        waiting: bool,
+    },
+    /// `CheckpointFailure` (`0x008FC470`): on `fail`, if its checkpoint is
+    /// the current one (or it names none), the mission fails; the restart
+    /// waits for the player ([`super::Input::Restart`]).
+    CheckpointFailure {
+        fail: Option<Msg>,
+        checkpoint: Option<Guid>,
+    },
+    /// `TestBuildingOwnership` (`0x006BE4B0`): sends `on_true` or `on_false`
+    /// as the building belongs to the family: on `test`, at load (flag 1),
+    /// when the owner changes (flag 2).
+    TestOwnership {
+        test: Option<Msg>,
+        building: i32,
+        family: u32,
+        on_true: Option<Msg>,
+        on_false: Option<Msg>,
+        on_spawn: bool,
+        on_change: bool,
+    },
+    /// `MultiRemoveTarget` (`0x00475D30`): on `trigger` takes the objects
+    /// away: they hear nothing any more.
+    Remover {
+        trigger: Option<Msg>,
+        targets: Vec<Guid>,
+    },
     /// Not modelled: messages arrive, the reaction is not known.
     BlackBox,
 }
@@ -247,6 +300,10 @@ impl Model {
             Self::TestCheckpoint { .. } => "test_checkpoint",
             Self::Trigger { .. } => "trigger",
             Self::LuaScript { .. } => "lua_script",
+            Self::Checkpoint { .. } => "checkpoint",
+            Self::CheckpointFailure { .. } => "checkpoint_failure",
+            Self::TestOwnership { .. } => "test_ownership",
+            Self::Remover { .. } => "remover",
             Self::BlackBox => "black_box",
         }
     }
@@ -272,7 +329,9 @@ impl Model {
     pub fn implicit(&self) -> Vec<Msg> {
         match self {
             Self::TriggerAuto { .. } => vec![Msg::new(POST_SPAWN)],
-            Self::VariableWatcher { on_spawn: true, .. } => vec![Msg::new(POST_SPAWN)],
+            Self::VariableWatcher { on_spawn: true, .. }
+            | Self::TestOwnership { on_spawn: true, .. } => vec![Msg::new(POST_SPAWN)],
+            Self::Checkpoint { .. } => vec![Msg::new(STREAMS_LOADED)],
             _ => Vec::new(),
         }
     }
@@ -285,7 +344,7 @@ pub(super) struct Attrs<'a> {
 }
 
 impl Attrs<'_> {
-    fn value(&self, class: u32, index: u16) -> Option<&Value> {
+    pub fn value(&self, class: u32, index: u16) -> Option<&Value> {
         self.group.attr(self.object, class, index)
     }
 
@@ -475,6 +534,43 @@ pub(super) fn build(class_name: &str, a: &Attrs<'_>) -> Model {
             resource: a.guid(LUA_AUDIO_SCRIPT, 3).and_then(|g| g.resource_id()),
             script: None,
         },
+        "Checkpoint" if a.has(CHECKPOINT) => Model::Checkpoint {
+            load: a.msg(CHECKPOINT, 7),
+            number: a.int(CHECKPOINT, 1).unwrap_or(0),
+            streams: a.guid(CHECKPOINT, 5).is_some(),
+            on_loaded: a.msg(CHECKPOINT, 8),
+            on_started: a.msg(CHECKPOINT, 9),
+            on_restarted: a.msg(CHECKPOINT, 10),
+            restarting: false,
+            waiting: false,
+        },
+        "CheckpointFailure" => {
+            let class = string_id("CheckpointFailure");
+            Model::CheckpointFailure {
+                fail: a.msg(class, 3),
+                checkpoint: a.guid(class, 2),
+            }
+        }
+        "TestBuildingOwnership" => {
+            let class = string_id("TestBuildingOwnership");
+            let flags = a.int(class, 5).unwrap_or(0);
+            Model::TestOwnership {
+                test: a.msg(class, 2),
+                building: a.int(class, 0).unwrap_or(0),
+                family: a.int(class, 1).unwrap_or(0) as u32,
+                on_true: a.msg(class, 3),
+                on_false: a.msg(class, 4),
+                on_spawn: flags & 1 != 0,
+                on_change: flags & 2 != 0,
+            }
+        }
+        "MultiRemoveTarget" => {
+            let class = string_id("MultiRemoveTarget");
+            Model::Remover {
+                trigger: a.msg(class, 0),
+                targets: (1..=8).filter_map(|i| a.guid(class, i)).collect(),
+            }
+        }
         _ if a.has(TRIGGER_BASE) => Model::Trigger {
             toggle: a.msg(TRIGGER_BASE, 0),
             enable: a.msg(TRIGGER_BASE, 1),
@@ -531,6 +627,30 @@ pub(super) fn listened(
     out
 }
 
+/// Messages an object may send by the schema (`out` pins with a value),
+/// with the pin names.
+pub(super) fn sent(schema: &LogicSchema, group: &SimGroup, object: &Object) -> Vec<(Msg, String)> {
+    schema
+        .object_pins(group, object)
+        .into_iter()
+        .filter(|op| op.attr.pin == PinKind::Out)
+        .filter_map(|op| {
+            let Some(Value::String(s)) = &op.value else {
+                return None;
+            };
+            (!s.is_empty()).then(|| {
+                (
+                    Msg::new(s),
+                    op.attr
+                        .name
+                        .clone()
+                        .unwrap_or_else(|| format!("{:08x}.{}", op.class, op.attr.index)),
+                )
+            })
+        })
+        .collect()
+}
+
 /// What [`Model::handle`] tells the run to do.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Action {
@@ -554,6 +674,10 @@ pub(super) enum Action {
     /// Start or stop a `LuaAudioScript`.
     LuaStart,
     LuaStop,
+    /// The object is the current checkpoint now, its number.
+    Current(i32),
+    /// Take these objects out of the game.
+    Remove(Vec<Guid>),
 }
 
 /// What the run knows when a model reacts.
@@ -561,6 +685,10 @@ pub(super) struct Context<'a> {
     pub time: f64,
     pub variable: &'a dyn Fn(u32) -> (i32, bool),
     pub checkpoint: Option<i32>,
+    /// GUID of the current checkpoint, when the scope has it.
+    pub checkpoint_guid: Option<Guid>,
+    /// Hash of the family a building belongs to, when known.
+    pub owner: &'a dyn Fn(i32) -> Option<u32>,
     pub rand: &'a mut dyn FnMut() -> u32,
 }
 
@@ -1054,12 +1182,207 @@ impl Model {
                 }
                 Reaction::said("heard; no reaction in the handler")
             }
+            Self::Checkpoint {
+                load,
+                number,
+                on_loaded,
+                on_started,
+                on_restarted,
+                restarting,
+                waiting,
+                ..
+            } => {
+                if is(load, hash) {
+                    *restarting = false;
+                    *waiting = true;
+                    return Self::wait_for_streams(*number, false);
+                }
+                if hash != string_id(STREAMS_LOADED) {
+                    return Reaction::said("heard; no reaction in the handler");
+                }
+                if !std::mem::take(waiting) {
+                    return Reaction::said("it waits for no streams");
+                }
+                let again = std::mem::take(restarting);
+                let (engine, own) = if again {
+                    ("iMsgNewCheckpointRestarted", on_restarted)
+                } else {
+                    ("iMsgNewCheckpointStarted", on_started)
+                };
+                let now = |msg: Msg| Out { msg, delay: 0.0 };
+                let mut r = Reaction::default();
+                r.send(&now(Msg::new("iMsgNewCheckpointLoaded")));
+                r.send(&now(Msg::new(engine)));
+                let own: Vec<Out> = [on_loaded.clone(), own.clone()]
+                    .into_iter()
+                    .flatten()
+                    .map(now)
+                    .collect();
+                for out in &own {
+                    r.send(out);
+                }
+                r.text = format!(
+                    "{}: sends {}",
+                    if again { "starts again" } else { "starts" },
+                    sends_text(&own.iter().collect::<Vec<_>>())
+                );
+                r
+            }
+            Self::CheckpointFailure { fail, checkpoint } => {
+                if !is(fail, hash) {
+                    return Reaction::said("heard; no reaction in the handler");
+                }
+                if let Some(mine) = checkpoint
+                    && ctx.checkpoint.is_some()
+                    && ctx.checkpoint_guid != Some(*mine)
+                {
+                    return Reaction::said("another checkpoint is current: nothing");
+                }
+                let mut r = Reaction::said(
+                    "the mission fails; the game waits for the player (input `restart`)",
+                );
+                r.send(&Out {
+                    msg: Msg::new("iMsgCheckpointFailed"),
+                    delay: 0.0,
+                });
+                r
+            }
+            Self::TestOwnership { test, on_spawn, .. } => {
+                if !is(test, hash) && !(*on_spawn && hash == post_spawn) {
+                    return Reaction::said("heard; no reaction in the handler");
+                }
+                self.owned(ctx.owner)
+            }
+            Self::Remover { trigger, targets } => {
+                if !is(trigger, hash) {
+                    return Reaction::said("heard; no reaction in the handler");
+                }
+                Reaction {
+                    text: format!("removes {} object(s)", targets.len()),
+                    actions: vec![Action::Remove(targets.clone())],
+                    ..Reaction::default()
+                }
+            }
             Self::BlackBox => Reaction {
                 text: "reaction not known".to_owned(),
                 actions: Vec::new(),
                 unknown: true,
                 no_variable: None,
             },
+        }
+    }
+
+    /// A checkpoint that became the current one asks for its streams.
+    fn wait_for_streams(number: i32, again: bool) -> Reaction {
+        Reaction {
+            text: format!(
+                "checkpoint {number} is the current one{}",
+                if again { " again" } else { "" },
+            ),
+            actions: vec![Action::Current(number)],
+            ..Reaction::default()
+        }
+    }
+
+    /// Whether the object listens to a message at the moment.
+    pub(super) fn hears(&self, hash: u32) -> bool {
+        match self {
+            Self::Checkpoint { waiting, load, .. } => *waiting || is(load, hash),
+            _ => true,
+        }
+    }
+
+    /// Whether the object switched its listener off for good: it sent as
+    /// often as it may (`0x00449E90`, `0x004088C0`, `0x00461F30`).
+    pub(super) fn used_up(&self) -> bool {
+        matches!(
+            self,
+            Self::MultiManager { remaining: 0, .. }
+                | Self::Trigger {
+                    remaining: Some(0),
+                    ..
+                }
+                | Self::TriggerAuto { fired: true, .. }
+        )
+    }
+
+    /// The checkpoint starts again (`0x008FCB40`).
+    pub(super) fn restart(&mut self) -> Reaction {
+        match self {
+            Self::Checkpoint {
+                number,
+                restarting,
+                waiting,
+                ..
+            } => {
+                *restarting = true;
+                *waiting = true;
+                Self::wait_for_streams(*number, true)
+            }
+            _ => Reaction::default(),
+        }
+    }
+
+    /// `TestBuildingOwnership` compares the owner of its building.
+    pub(super) fn owned(&self, owner: &dyn Fn(i32) -> Option<u32>) -> Reaction {
+        let Self::TestOwnership {
+            building,
+            family,
+            on_true,
+            on_false,
+            ..
+        } = self
+        else {
+            return Reaction::default();
+        };
+        if *building == 0 {
+            return Reaction::said("no building: nothing");
+        }
+        let Some(owner) = owner(*building) else {
+            return Reaction {
+                text: format!(
+                    "who owns building {building} is not known (input `owner:{building}=FAMILY`)"
+                ),
+                unknown: true,
+                ..Reaction::default()
+            };
+        };
+        let yes = owner == *family;
+        let mut r = Reaction::said(format!(
+            "building {building} {} the family",
+            if yes { "belongs to" } else { "is not of" }
+        ));
+        if let Some(msg) = if yes { on_true } else { on_false } {
+            r.text.push_str(&format!(", sends {}", msg.name));
+            r.send(&Out {
+                msg: msg.clone(),
+                delay: 0.0,
+            });
+        }
+        r
+    }
+
+    /// The object was made before the run began: what it does at load is
+    /// done already.
+    pub(super) fn loaded_before(&mut self, variable: &dyn Fn(u32) -> (i32, bool)) {
+        match self {
+            Self::TriggerAuto { fired, .. } => *fired = true,
+            Self::VariableWatcher {
+                on_spawn: true,
+                active,
+                variable: Some(v),
+                comparison,
+                value,
+                keep,
+                ..
+            } => {
+                let (x, known) = variable(*v);
+                let met = (*comparison & 2 != 0 && x == *value)
+                    || (*comparison & 1 != 0 && x < *value)
+                    || (*comparison & 4 != 0 && x > *value);
+                *active = known && (*keep || !met);
+            }
+            _ => {}
         }
     }
 

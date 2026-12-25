@@ -414,6 +414,8 @@ pub fn retarget(plan: &mut LaunchPlan, game_root: &Path, mirror_root: &Path) {
 #[derive(Debug, Default)]
 pub struct GraphicsLaunch {
     module: Option<RenderInstall>,
+    /// The toolkit's ASI loader was put into the game for the module.
+    loader: bool,
     mirror: Option<LaaMirror>,
     /// Lines for the person: what was done, what could not be and why.
     pub notes: Vec<String>,
@@ -445,6 +447,9 @@ impl GraphicsLaunch {
                 game_root.join(LAST_LOG).display()
             ));
         }
+        if self.loader {
+            crate::live::loader::restore_stale(game_root)?;
+        }
         Ok(out)
     }
 }
@@ -471,9 +476,9 @@ pub fn prepare(
                 "graphics: the player's own {} in scripts/ is used (its doctor_render.cfg)",
                 MODULE_FILE
             ));
-        } else if crate::live::loader::find(root).is_none() {
+        } else if !crate::live::loader::available(root) {
             out.notes.push(
-                "graphics: no ASI loader (dinput8.dll) in the game folder: the graphics module cannot load"
+                "graphics: no ASI loader: neither dinput8.dll in the game folder nor doctor_loader.dll next to the program; the graphics module cannot load"
                     .into(),
             );
         } else {
@@ -484,7 +489,19 @@ pub fn prepare(
                 Some(path) => {
                     let bytes = std::fs::read(&path).map_err(|e| Error::io(&path, e))?;
                     let config = options.config();
-                    out.module = Some(RenderInstall::write(root, &bytes, &config)?);
+                    // The live module of this launch may have brought it.
+                    if crate::live::loader::find(root).is_none() {
+                        out.loader = crate::live::loader::install_for_launch(root)?;
+                    }
+                    match RenderInstall::write(root, &bytes, &config) {
+                        Ok(module) => out.module = Some(module),
+                        Err(error) => {
+                            if out.loader {
+                                let _ = crate::live::loader::restore_stale(root);
+                            }
+                            return Err(error);
+                        }
+                    }
                     out.notes
                         .push(format!("graphics: module installed: {}", config.summary()));
                 }

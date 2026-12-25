@@ -202,6 +202,11 @@ fn requests() -> Vec<Request> {
             stream: "gf2/cuba/local".into(),
             versions: vec![(1024, 0xAA), (2048, 0xBB)],
         },
+        Request::ObjectBytes {
+            guids: vec![[7; 16], [8; 16]],
+            offset: 0x40,
+            len: 0x1C0,
+        },
     ]
 }
 
@@ -563,6 +568,10 @@ fn responses() -> Vec<(u16, Response)> {
         ),
         (kind::GROUP, Response::Group(None)),
         (
+            kind::OBJECT_BYTES,
+            Response::ObjectBytes(vec![([7; 16], vec![1, 2, 3]), ([8; 16], Vec::new())]),
+        ),
+        (
             kind::GROUP,
             Response::Group(Some(GroupState {
                 digest: 0xFEED,
@@ -857,7 +866,7 @@ fn writes_are_marked() {
             false, false, false, false, false, false, false, false, true, true, true, false, true,
             true, false, true, true, false, false, true, true, false, false, false, false, true,
             false, false, false, false, true, true, true, true, false, false, false, false, true,
-            true, true, true, true, true, false, false,
+            true, true, true, true, true, false, false, false,
         ]
     );
 }
@@ -867,7 +876,7 @@ fn header_layout_is_fixed() {
     let bytes = Request::Status.to_frame(0x0102_0304);
     assert_eq!(
         bytes,
-        [b'D', b'T', b'L', b'V', 10, 0, 2, 0, 4, 3, 2, 1, 0, 0, 0, 0]
+        [b'D', b'T', b'L', b'V', 11, 0, 2, 0, 4, 3, 2, 1, 0, 0, 0, 0]
     );
     // A client of stage 34 sends version 1, and gets its answer in it.
     let old = Request::Status.to_frame_of(1, 0x0102_0304);
@@ -890,8 +899,8 @@ fn header_layout_is_fixed() {
 
 #[test]
 fn versions_and_their_requests() {
-    assert!((1..=10).all(supported));
-    assert!(!supported(0) && !supported(11));
+    assert!((1..=11).all(supported));
+    assert!(!supported(0) && !supported(12));
     assert_eq!(OLDEST_PROTOCOL_VERSION, 1);
     for r in requests() {
         let since = match r {
@@ -922,6 +931,7 @@ fn versions_and_their_requests() {
             | Request::ObjectForget { .. } => 6,
             Request::Profile { .. } => 7,
             Request::Show(_) | Request::Shown | Request::Group { .. } => 10,
+            Request::ObjectBytes { .. } => 11,
             Request::Resources | Request::Resource { .. } => 9,
             _ => 1,
         };

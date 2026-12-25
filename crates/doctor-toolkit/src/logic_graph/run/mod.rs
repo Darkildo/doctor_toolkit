@@ -14,9 +14,13 @@
 //!
 //! See `docs/logic-graph.md` §9.
 
+pub mod coverage;
 pub mod journal;
 mod model;
 mod spec;
+pub mod state;
+pub mod versus;
+pub mod why;
 
 #[cfg(test)]
 mod tests;
@@ -40,6 +44,7 @@ use super::{LogicSchema, PinKind, ScopeSpec};
 
 pub use spec::RunSpec;
 
+pub use coverage::{Coverage, Gap, Level};
 pub use journal::{
     Comparison, Entry, GameMessage, Matched, Took, What, Who, compare, parse_game_journal,
 };
@@ -59,11 +64,45 @@ pub struct Actor {
     pub class: String,
     /// `CMD_SetName`, empty when none.
     pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub position: Option<[f32; 3]>,
+    /// Hash of the text it shows (`UIHudObjective`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text_id: Option<u32>,
     /// Messages it listens to and the pins they come in by.
     pub listens: Vec<(Msg, String)>,
+    /// Messages it may send, by the pins of its class, with the pin names.
+    pub sends: Vec<(Msg, String)>,
     pub model: Model,
+    /// Why the model says less than the game does; empty — all of it that
+    /// matters to the logic is played.
+    pub gaps: Vec<Gap>,
+    /// It is not of the scope but of the city around it: a checkpoint that
+    /// starts, or is started by, the logic of the scope.
+    pub outside: bool,
+    /// Whether it is in the game now.
+    pub here: Here,
+    /// Its listener is switched off: no message reaches it (told by the
+    /// running game, [`state`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub deaf: bool,
     /// Reactions given by the user.
     pub manual: Vec<ManualSend>,
+    /// Number of its subscription to the bus: the last to come is called
+    /// first.
+    #[serde(skip)]
+    order: u64,
+}
+
+/// Whether an object is in the game.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Here {
+    Yes,
+    /// Its stream is not loaded.
+    NotLoaded,
+    /// Taken away: by `MultiRemoveTarget`.
+    Removed,
 }
 
 fn ser_location<S: serde::Serializer>(l: &Location, s: S) -> std::result::Result<S::Ok, S::Error> {
@@ -141,16 +180,34 @@ pub enum Input {
     Variable(String, i32),
     /// The current checkpoint (for `TestCurrentCheckpoint`).
     Checkpoint(i32),
+    /// The current checkpoint starts again, as after a failure.
+    Restart,
+    /// A building belongs to a family now (name, or hash).
+    Owner(i32, String),
+    /// A stream came into the game: its objects are made.
+    Stream(String),
+    /// A stream left the game with its objects.
+    Unload(String),
+    /// Everything was loaded before the run began: what objects do at load
+    /// is done already.
+    Loaded,
 }
 
 impl Input {
     /// Parses `load`, `send:MSG`, `enter:OBJ`, `exit:OBJ`, `var:NAME=N`,
-    /// `checkpoint:N`.
+    /// `checkpoint:N`, `restart`, `owner:BUILDING=FAMILY`, `stream:NAME`,
+    /// `unload:NAME`, `loaded`.
     pub fn parse(text: &str) -> Result<Self> {
         let t = text.trim();
         let bad = || Error::InvalidArgument(format!("bad event {t:?}"));
         if t.eq_ignore_ascii_case("load") {
             return Ok(Self::Load);
+        }
+        if t.eq_ignore_ascii_case("restart") {
+            return Ok(Self::Restart);
+        }
+        if t.eq_ignore_ascii_case("loaded") {
+            return Ok(Self::Loaded);
         }
         let (k, v) = t.split_once(':').ok_or_else(bad)?;
         let v = v.trim();
@@ -166,6 +223,16 @@ impl Input {
                 Self::Variable(n.trim().to_owned(), x.trim().parse().map_err(|_| bad())?)
             }
             "checkpoint" | "cp" => Self::Checkpoint(v.parse().map_err(|_| bad())?),
+            "owner" => {
+                let (n, f) = v.split_once('=').ok_or_else(bad)?;
+                let f = f.trim();
+                if f.is_empty() {
+                    return Err(bad());
+                }
+                Self::Owner(n.trim().parse().map_err(|_| bad())?, f.to_owned())
+            }
+            "stream" => Self::Stream(v.to_owned()),
+            "unload" => Self::Unload(v.to_owned()),
             _ => return Err(bad()),
         })
     }
@@ -179,7 +246,22 @@ impl Input {
             Self::Exit(o) => format!("exit:{o}"),
             Self::Variable(n, v) => format!("var:{n}={v}"),
             Self::Checkpoint(n) => format!("checkpoint:{n}"),
+            Self::Restart => "restart".into(),
+            Self::Owner(n, f) => format!("owner:{n}={f}"),
+            Self::Stream(s) => format!("stream:{s}"),
+            Self::Unload(s) => format!("unload:{s}"),
+            Self::Loaded => "loaded".into(),
         }
+    }
+}
+
+/// The hash of a family: its name, or the hash as 8 hexadecimal digits.
+fn family_hash(text: &str) -> u32 {
+    let t = text.trim();
+    let hex = t.strip_prefix("0x").unwrap_or(t);
+    match u32::from_str_radix(hex, 16) {
+        Ok(h) if hex.len() == 8 => h,
+        _ => string_id(t),
     }
 }
 
@@ -278,6 +360,12 @@ pub struct RunOptions {
     pub max_depth: u32,
     /// Run `LuaAudioScript` chunks.
     pub lua: bool,
+    /// A checkpoint finds its streams loaded in the next frame; else it
+    /// waits for the message that says so.
+    pub streams_at_once: bool,
+    /// `TriggerRandom` picks by the seed; else what it picked is told from
+    /// outside (a trace of the game).
+    pub rolls: bool,
 }
 
 impl Default for RunOptions {
@@ -286,6 +374,8 @@ impl Default for RunOptions {
             seed: 1,
             max_depth: 64,
             lua: true,
+            streams_at_once: true,
+            rolls: true,
         }
     }
 }
@@ -301,6 +391,93 @@ pub struct RunInput {
     /// Entry hash of a dictionary → hash of the name of its variable. The
     /// objects of a SimGroup name a variable by the first, Lua by the second.
     pub entries: HashMap<u32, u32>,
+    /// Checkpoints of the cities around the scope: SimGroups with the
+    /// objects of them that take part.
+    pub around: Vec<(LoadedGroup, Vec<usize>)>,
+}
+
+/// The checkpoints of the city streams around a scope that start its logic
+/// or are started by it: all 166 of the game lie in the root streams, apart
+/// from their missions (`docs/analysis/story.md` §3.1).
+fn checkpoints_around(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: Option<&Workspace>,
+    spec: &ScopeSpec,
+    groups: &[LoadedGroup],
+) -> Vec<(LoadedGroup, Vec<usize>)> {
+    if !matches!(spec, ScopeSpec::Mission(_) | ScopeSpec::Checkpoint(_)) {
+        return Vec::new();
+    }
+    let Ok(inside) = scope::streams(game, spec) else {
+        return Vec::new();
+    };
+    let Ok(parents) = game.stream_parents() else {
+        return Vec::new();
+    };
+    let inside: HashSet<usize> = inside.into_iter().collect();
+    let around: Vec<usize> =
+        crate::level::Scope::new(game, &parents, &inside.iter().copied().collect::<Vec<_>>())
+            .streams
+            .into_iter()
+            .filter(|s| !inside.contains(s))
+            .collect();
+    let Ok(locations) = scope::groups(game, index, &ScopeSpec::Streams(around)) else {
+        return Vec::new();
+    };
+    let schema = LogicSchema::gf2();
+    let mut said: HashSet<u32> = HashSet::new();
+    for g in groups {
+        for o in &g.group.objects {
+            for op in schema.object_pins(&g.group, o) {
+                if matches!(op.attr.pin, PinKind::In | PinKind::Out)
+                    && let Some(Value::String(s)) = &op.value
+                    && !s.is_empty()
+                {
+                    said.insert(string_id(s));
+                }
+            }
+        }
+    }
+    let (loaded, _) = scope::load(game, ws, &locations);
+    let failure = string_id("CheckpointFailure");
+    let mut out = Vec::new();
+    for g in loaded {
+        let mut take: Vec<usize> = Vec::new();
+        let mut current: HashSet<Guid> = HashSet::new();
+        for (i, o) in g.group.objects.iter().enumerate() {
+            let a = Attrs {
+                group: &g.group,
+                object: o,
+            };
+            if o.class == model::class::CHECKPOINT
+                && (7..=10).any(|k| {
+                    a.msg(model::class::CHECKPOINT, k)
+                        .is_some_and(|m| said.contains(&m.hash))
+                })
+            {
+                take.push(i);
+                current.insert(o.guid);
+            }
+        }
+        for (i, o) in g.group.objects.iter().enumerate() {
+            let a = Attrs {
+                group: &g.group,
+                object: o,
+            };
+            if o.class == failure
+                && (a.guid(failure, 2).is_some_and(|c| current.contains(&c))
+                    || a.msg(failure, 3).is_some_and(|m| said.contains(&m.hash)))
+            {
+                take.push(i);
+            }
+        }
+        if !take.is_empty() {
+            take.sort_unstable();
+            out.push((g, take));
+        }
+    }
+    out
 }
 
 /// Reads the SimGroups of a scope, the Lua chunks their `LuaAudioScript`
@@ -368,12 +545,14 @@ pub fn load(
             }
         }
     }
+    let around = checkpoints_around(game, index, ws, spec, &groups);
     Ok((
         RunInput {
             groups,
             chunks,
             variables,
             entries,
+            around,
         },
         errors,
     ))
@@ -400,16 +579,22 @@ enum Work {
         msg: Msg,
         target: Option<Guid>,
         depth: u32,
+        /// The entry of the journal it follows from.
+        cause: Option<u64>,
     },
+    /// [`POST_SPAWN`] to objects that were just made.
+    Spawned { actors: Vec<usize> },
     Deliver {
         to: Receiver,
         msg: Msg,
         from: Who,
         depth: u32,
+        cause: Option<u64>,
     },
     VariableChanged {
         hash: u32,
         depth: u32,
+        cause: Option<u64>,
     },
 }
 
@@ -419,10 +604,14 @@ enum Pending {
         from: Who,
         msg: Msg,
         target: Option<Guid>,
+        cause: Option<u64>,
+        /// It outlives the queue being emptied (flag 4 of the game's queue).
+        keep: bool,
     },
     Expire {
         actor: usize,
         generation: u32,
+        cause: Option<u64>,
     },
     Input(Input),
 }
@@ -439,6 +628,14 @@ pub struct Run {
     pending_seq: u64,
     variables: BTreeMap<u32, Variable>,
     checkpoint: Option<i32>,
+    /// The current checkpoint, when it is an object of the run.
+    checkpoint_actor: Option<usize>,
+    /// Family (hash) each building belongs to, as far as inputs said.
+    owners: HashMap<i32, u32>,
+    /// Number of the last subscription.
+    subscribed: u64,
+    /// The entry the work being done follows from.
+    cause: Option<u64>,
     seed: u32,
     journal: Vec<Entry>,
     steps: u64,
@@ -446,6 +643,9 @@ pub struct Run {
     lua: Option<Sim>,
     chunks: HashMap<u32, Vec<u8>>,
     options: RunOptions,
+    /// Hash of the text of the goal on the screen, when the running game
+    /// told it ([`state`]); 0 — none is.
+    on_screen: Option<u32>,
 }
 
 fn hex(h: u32) -> String {
@@ -464,8 +664,12 @@ impl Run {
         let mut actors = Vec::new();
         let mut names: HashMap<u32, String> = HashMap::new();
         let mut var_names: Vec<(u32, String)> = Vec::new();
-        for g in &input.groups {
+        let around = input.around.iter().map(|(g, only)| (g, Some(only)));
+        for (g, only) in input.groups.iter().map(|g| (g, None)).chain(around) {
             for (i, o) in g.group.objects.iter().enumerate() {
+                if only.is_some_and(|l: &Vec<usize>| !l.contains(&i)) {
+                    continue;
+                }
                 let class = o.class_name().map_or_else(
                     || {
                         schema
@@ -502,6 +706,8 @@ impl Run {
                 if listens.is_empty() && model.is_black_box() {
                     continue;
                 }
+                let gaps = coverage::gaps(&model, &class, &a, &input.chunks);
+                let text_id = why::text_id(&class, &a);
                 actors.push(Actor {
                     location: g.location,
                     object: i,
@@ -509,9 +715,17 @@ impl Run {
                     guid: o.guid,
                     class,
                     name: g.group.object_name(o).unwrap_or_default().to_owned(),
+                    position: g.group.transform(o).map(|m| [m[3][0], m[3][1], m[3][2]]),
+                    text_id,
                     listens,
+                    sends: model::sent(schema, &g.group, o),
                     model,
+                    gaps,
+                    outside: only.is_some(),
+                    here: Here::Yes,
+                    deaf: false,
                     manual: Vec::new(),
+                    order: actors.len() as u64 + 1,
                 });
             }
         }
@@ -565,6 +779,7 @@ impl Run {
             sim.state.borrow_mut().external_bus = true;
             sim
         });
+        let subscribed = actors.len() as u64;
         Self {
             actors,
             listeners,
@@ -575,6 +790,10 @@ impl Run {
             pending_seq: 0,
             variables,
             checkpoint: None,
+            checkpoint_actor: None,
+            owners: HashMap::new(),
+            subscribed,
+            cause: None,
             seed: options.seed,
             journal: Vec::new(),
             steps: 0,
@@ -582,6 +801,7 @@ impl Run {
             lua,
             chunks: input.chunks,
             options,
+            on_screen: None,
         }
     }
 
@@ -655,7 +875,7 @@ impl Run {
     /// the player respawns (`0x00440B80`); timers go on.
     pub fn forget_delayed(&mut self) {
         self.pending
-            .retain(|_, (_, p)| !matches!(p, Pending::Send { .. }));
+            .retain(|_, (_, p)| !matches!(p, Pending::Send { keep: false, .. }));
     }
 
     /// Messages waiting to be delivered now (synchronous sends).
@@ -664,7 +884,7 @@ impl Run {
     }
 
     /// Objects that match a selector: GUID (braced or 32 hex digits),
-    /// `#<actor>`, `<stream>#<resource>:<object>`, or the name (`CMD_SetName`,
+    /// `#<actor>`, `<stream>#<resource>:<object>`, the label, or the name (`CMD_SetName`,
     /// letter case ignored).
     pub fn find(&self, selector: &str) -> Vec<usize> {
         let s = selector.trim();
@@ -695,7 +915,11 @@ impl Run {
                 .collect();
         }
         (0..self.actors.len())
-            .filter(|&i| self.actors[i].name.eq_ignore_ascii_case(s))
+            .filter(|&i| {
+                let a = &self.actors[i];
+                // An object without a name is shown by its label.
+                a.name.eq_ignore_ascii_case(s) || a.label().eq_ignore_ascii_case(s)
+            })
             .collect()
     }
 
@@ -760,7 +984,7 @@ impl Run {
             .insert((time_key(at), self.pending_seq), (at, p));
     }
 
-    fn log(&mut self, what: What) {
+    fn log(&mut self, what: What) -> u64 {
         let seq = self.journal.len() as u64 + 1;
         self.journal.push(Entry {
             seq,
@@ -768,6 +992,7 @@ impl Run {
             time: self.time,
             what,
         });
+        seq
     }
 
     fn breaks_before(&self, w: &Work) -> Option<String> {
@@ -814,6 +1039,7 @@ impl Run {
             }
             if lua {
                 self.steps += 1;
+                self.cause = None;
                 let dt = (due - self.time).max(0.0);
                 let works = self.lua_call(0, |sim| sim.advance(dt).map(|()| None));
                 self.time = due.max(self.time);
@@ -824,14 +1050,26 @@ impl Run {
             let (t, p) = self.pending.remove(&key).expect("present");
             self.time = t.max(self.time);
             match p {
-                Pending::Send { from, msg, target } => self.stack.push(Work::Send {
+                Pending::Send {
+                    from,
+                    msg,
+                    target,
+                    cause,
+                    ..
+                } => self.stack.push(Work::Send {
                     from,
                     msg,
                     target,
                     depth: 0,
+                    cause,
                 }),
-                Pending::Expire { actor, generation } => {
+                Pending::Expire {
+                    actor,
+                    generation,
+                    cause,
+                } => {
                     self.steps += 1;
+                    self.cause = cause;
                     self.expire(actor, generation);
                     return StepOutcome::Did;
                 }
@@ -856,14 +1094,26 @@ impl Run {
                 msg,
                 target,
                 depth,
-            } => self.send(from, msg, target, depth),
+                cause,
+            } => {
+                self.cause = cause;
+                self.send(from, msg, target, depth);
+            }
+            Work::Spawned { actors } => self.spawned(&actors),
             Work::Deliver {
                 to,
                 msg,
                 from,
                 depth,
-            } => self.deliver(to, msg, from, depth),
-            Work::VariableChanged { hash, depth } => self.variable_changed(hash, depth),
+                cause,
+            } => {
+                self.cause = cause;
+                self.deliver(to, msg, from, depth);
+            }
+            Work::VariableChanged { hash, depth, cause } => {
+                self.cause = cause;
+                self.variable_changed(hash, depth);
+            }
         }
         StepOutcome::Did
     }
@@ -914,15 +1164,51 @@ impl Run {
     }
 
     fn send(&mut self, from: Who, msg: Msg, target: Option<Guid>, depth: u32) {
-        let mut to: Vec<Receiver> = self
+        let mut heard: Vec<usize> = self
             .listeners
             .get(&msg.hash)
             .into_iter()
             .flatten()
             .copied()
-            .filter(|&i| target.is_none_or(|g| self.actors[i].guid == g))
-            .map(Receiver::Actor)
+            .filter(|&i| {
+                let a = &self.actors[i];
+                a.here == Here::Yes
+                    && target.is_none_or(|g| a.guid == g)
+                    && (a.model.hears(msg.hash) || !a.manual.is_empty())
+            })
             .collect();
+        // The last to subscribe stands at the head of the list
+        // (`0x00409090`): seen in the game, `docs/analysis/game-bench.md`
+        // §91.
+        heard.sort_by_key(|&i| std::cmp::Reverse(self.actors[i].order));
+        self.send_to(from, msg, target, depth, heard);
+    }
+
+    /// Objects that were just made get [`POST_SPAWN`], one by one
+    /// (`0x00408BF0`), in the order of the file.
+    fn spawned(&mut self, actors: &[usize]) {
+        let hash = string_id(POST_SPAWN);
+        let heard: Vec<usize> = actors
+            .iter()
+            .copied()
+            .filter(|&i| {
+                self.actors[i].here == Here::Yes
+                    && self.actors[i].listens.iter().any(|(m, _)| m.hash == hash)
+            })
+            .collect();
+        self.cause = None;
+        self.send_to(Who::engine(), Msg::new(POST_SPAWN), None, 0, heard);
+    }
+
+    fn send_to(
+        &mut self,
+        from: Who,
+        msg: Msg,
+        target: Option<Guid>,
+        depth: u32,
+        heard: Vec<usize>,
+    ) {
+        let mut to: Vec<Receiver> = heard.into_iter().map(Receiver::Actor).collect();
         if target.is_none() && self.lua.as_ref().is_some_and(|l| l.listens(&msg.name)) {
             to.push(Receiver::Lua);
         }
@@ -937,7 +1223,8 @@ impl Run {
                 Receiver::Lua => Who::lua(None),
             })
             .collect();
-        self.log(What::Send {
+        let cause = self.cause;
+        let sent = self.log(What::Send {
             from: from.clone(),
             message: msg.name.clone(),
             hash: hex(msg.hash),
@@ -945,6 +1232,7 @@ impl Run {
             target: target.map(|g| g.to_string()),
             engine,
             depth,
+            cause,
         });
         if depth >= self.options.max_depth {
             self.log(What::Warning {
@@ -961,12 +1249,17 @@ impl Run {
                 msg: msg.clone(),
                 from: from.clone(),
                 depth,
+                cause: Some(sent),
             });
         }
     }
 
-    fn context_parts(&mut self) -> (f64, Option<i32>) {
-        (self.time, self.checkpoint)
+    fn context_parts(&mut self) -> (f64, Option<i32>, Option<Guid>) {
+        (
+            self.time,
+            self.checkpoint,
+            self.checkpoint_actor.map(|i| self.actors[i].guid),
+        )
     }
 
     fn deliver(&mut self, to: Receiver, msg: Msg, from: Who, depth: u32) {
@@ -979,6 +1272,7 @@ impl Run {
                     from,
                     took: Took::Known,
                     reaction: "the scripts' receivers run".to_owned(),
+                    why: None,
                 });
                 let works = self.lua_call(depth, move |sim| sim.send(&name).map(|()| None));
                 self.push_works(works);
@@ -986,8 +1280,10 @@ impl Run {
             }
             Receiver::Actor(i) => i,
         };
-        let (time, checkpoint) = self.context_parts();
+        let (time, checkpoint, checkpoint_guid) = self.context_parts();
         let vars = &self.variables;
+        let owners = &self.owners;
+        let owner = |b: i32| owners.get(&b).copied();
         let seed = &mut self.seed;
         let lookup = |h: u32| vars.get(&h).map_or((0, false), |v| (v.value, v.known));
         let mut rand = || model::msvc_rand(seed);
@@ -995,14 +1291,29 @@ impl Run {
             time,
             variable: &lookup,
             checkpoint,
+            checkpoint_guid,
+            owner: &owner,
             rand: &mut rand,
         };
         let actor = &mut self.actors[i];
+        if actor.here != Here::Yes {
+            // Taken away between the send and its turn.
+            return;
+        }
         let mut reaction = actor.model.handle(msg.hash, &mut ctx);
+        if !self.options.rolls
+            && matches!(actor.model, Model::TriggerRandom { .. })
+            && !reaction.actions.is_empty()
+        {
+            reaction.actions.clear();
+            reaction.text = "picks by chance: the game tells what".into();
+        }
         let mut took = if reaction.unknown {
             Took::Unknown
-        } else {
+        } else if actor.gaps.is_empty() {
             Took::Known
+        } else {
+            Took::Partly
         };
         let manual: Vec<&Out> = actor
             .manual
@@ -1031,12 +1342,23 @@ impl Run {
             }
         }
         let me = actor.who(i);
+        let why = matches!(took, Took::Partly | Took::Unknown)
+            .then(|| {
+                actor
+                    .gaps
+                    .iter()
+                    .map(Gap::text)
+                    .collect::<Vec<_>>()
+                    .join("; ")
+            })
+            .filter(|t| !t.is_empty());
         self.log(What::Deliver {
             to: me.clone(),
             message: msg.name.clone(),
             from,
             took,
             reaction: reaction.text.clone(),
+            why,
         });
         if let Some(hash) = reaction.no_variable {
             let name = self
@@ -1059,8 +1381,34 @@ impl Run {
     /// ones go on the stack in order (the first is done first).
     fn act(&mut self, i: usize, me: Who, actions: Vec<Action>, depth: u32) {
         let mut works = Vec::new();
+        let cause = self.cause;
         for a in actions {
             match a {
+                Action::Current(number) => {
+                    self.checkpoint = Some(number);
+                    self.checkpoint_actor = Some(i);
+                    if !self.options.streams_at_once {
+                        continue;
+                    }
+                    let target = Some(self.actors[i].guid);
+                    self.push_pending(
+                        self.time + model::NEXT_FRAME,
+                        Pending::Send {
+                            from: Who::engine(),
+                            msg: Msg::new(model::STREAMS_LOADED),
+                            target,
+                            cause,
+                            keep: true,
+                        },
+                    );
+                }
+                Action::Remove(targets) => {
+                    for a in &mut self.actors {
+                        if targets.contains(&a.guid) && a.here == Here::Yes {
+                            a.here = Here::Removed;
+                        }
+                    }
+                }
                 Action::Send { msg, delay, target } => {
                     if delay > 0.0 {
                         let due = self.time + delay;
@@ -1075,6 +1423,8 @@ impl Run {
                                 from: me.clone(),
                                 msg,
                                 target,
+                                cause,
+                                keep: false,
                             },
                         );
                     } else {
@@ -1083,6 +1433,7 @@ impl Run {
                             msg,
                             target,
                             depth: depth + 1,
+                            cause,
                         });
                     }
                 }
@@ -1091,6 +1442,7 @@ impl Run {
                     works.push(Work::VariableChanged {
                         hash,
                         depth: depth + 1,
+                        cause,
                     });
                 }
                 Action::Timer { due, generation } => {
@@ -1099,6 +1451,7 @@ impl Run {
                         Pending::Expire {
                             actor: i,
                             generation,
+                            cause,
                         },
                     );
                 }
@@ -1140,7 +1493,9 @@ impl Run {
 
     fn variable_changed(&mut self, hash: u32, depth: u32) {
         let watchers: Vec<usize> = (0..self.actors.len())
-            .filter(|&i| self.actors[i].model.watching() == Some(hash))
+            .filter(|&i| {
+                self.actors[i].here == Here::Yes && self.actors[i].model.watching() == Some(hash)
+            })
             .collect();
         let name = self
             .variables
@@ -1148,8 +1503,10 @@ impl Run {
             .and_then(|v| v.name.clone())
             .unwrap_or_else(|| hex(hash));
         for i in watchers {
-            let (time, checkpoint) = self.context_parts();
+            let (time, checkpoint, checkpoint_guid) = self.context_parts();
             let vars = &self.variables;
+            let owners = &self.owners;
+            let owner = |b: i32| owners.get(&b).copied();
             let seed = &mut self.seed;
             let lookup = |h: u32| vars.get(&h).map_or((0, false), |v| (v.value, v.known));
             let mut rand = || model::msvc_rand(seed);
@@ -1157,6 +1514,8 @@ impl Run {
                 time,
                 variable: &lookup,
                 checkpoint,
+                checkpoint_guid,
+                owner: &owner,
                 rand: &mut rand,
             };
             let r = self.actors[i].model.check(&mut ctx);
@@ -1170,6 +1529,7 @@ impl Run {
                 from: Who::engine(),
                 took: Took::Known,
                 reaction: r.text,
+                why: None,
             });
             self.act(i, me, r.actions, depth);
         }
@@ -1198,6 +1558,7 @@ impl Run {
                 Some(m) => format!("expires: sends {}", m.name),
                 None => "expires".to_owned(),
             },
+            why: None,
         });
         if let Some(msg) = send {
             self.stack.push(Work::Send {
@@ -1205,50 +1566,228 @@ impl Run {
                 msg,
                 target: None,
                 depth: 0,
+                cause: self.cause,
             });
         }
     }
 
+    /// The objects of `actors` are made: scripts of flag 1 start, then each
+    /// gets [`POST_SPAWN`].
+    fn make(&mut self, actors: Vec<usize>) {
+        let mut works = Vec::new();
+        for &i in &actors {
+            if matches!(self.actors[i].model, Model::LuaScript { on_load: true, .. }) {
+                let me = self.actors[i].who(i);
+                self.log(What::Deliver {
+                    to: me,
+                    message: "(load)".to_owned(),
+                    from: Who::engine(),
+                    took: Took::Known,
+                    reaction: "starts the script at load".to_owned(),
+                    why: None,
+                });
+                works.extend(self.lua_start(i, 0));
+            }
+        }
+        works.push(Work::Spawned { actors });
+        self.push_works(works);
+    }
+
+    /// Indices of the actors whose stream is `name`.
+    fn of_stream(&self, name: &str) -> Vec<usize> {
+        let name = crate::live::record::stream_name(name);
+        (0..self.actors.len())
+            .filter(|&i| crate::live::record::stream_name(&self.actors[i].stream) == name)
+            .collect()
+    }
+
+    /// Puts every object out of the game: they come back with
+    /// [`Input::Stream`] or [`Self::loaded_before`].
+    pub fn unload_all(&mut self) {
+        for a in &mut self.actors {
+            a.here = Here::NotLoaded;
+        }
+    }
+
+    /// The objects of a stream were in the game before the run began.
+    pub fn loaded_before(&mut self, stream: &str) {
+        let found = self.of_stream(stream);
+        self.settle(&found);
+    }
+
+    fn settle(&mut self, actors: &[usize]) {
+        for &i in actors {
+            let vars = &self.variables;
+            let lookup = |h: u32| vars.get(&h).map_or((0, false), |v| (v.value, v.known));
+            self.actors[i].model.loaded_before(&lookup);
+            self.actors[i].here = Here::Yes;
+        }
+    }
+
+    /// Sets a variable without telling anybody: the state a run starts from.
+    pub fn start_variable(&mut self, hash: u32, value: i32) {
+        let v = self.variables.entry(hash).or_insert(Variable {
+            name: None,
+            value,
+            known: true,
+        });
+        v.value = value;
+        v.known = true;
+    }
+
+    /// The value of a variable by the hash of its name.
+    pub fn variable(&self, hash: u32) -> Option<i32> {
+        self.variables
+            .get(&hash)
+            .filter(|v| v.known)
+            .map(|v| v.value)
+    }
+
+    /// The name of a variable by its hash.
+    pub fn variable_name(&self, hash: u32) -> Option<&str> {
+        self.variables.get(&hash).and_then(|v| v.name.as_deref())
+    }
+
+    /// Family (hash) a building belongs to, as far as the inputs said.
+    pub fn owner(&self, building: i32) -> Option<u32> {
+        self.owners.get(&building).copied()
+    }
+
     fn apply_input(&mut self, input: Input) {
-        self.log(What::Input { text: input.text() });
+        self.cause = None;
+        let entry = self.log(What::Input { text: input.text() });
+        self.cause = Some(entry);
         match input {
-            Input::Load => {
+            Input::Loaded => {
+                let all: Vec<usize> = (0..self.actors.len()).collect();
+                self.settle(&all);
+            }
+            Input::Stream(name) => {
+                let found = self.of_stream(&name);
+                for &i in &found {
+                    self.subscribed += 1;
+                    self.actors[i].order = self.subscribed;
+                    self.actors[i].here = Here::Yes;
+                }
+                self.make(found);
+            }
+            Input::Unload(name) => {
+                for i in self.of_stream(&name) {
+                    if self.actors[i].here == Here::Yes {
+                        self.actors[i].here = Here::NotLoaded;
+                    }
+                }
+            }
+            Input::Restart => {
+                let Some(i) = self.checkpoint_actor else {
+                    self.log(What::Warning {
+                        text: "restart: no checkpoint of the scope is current".to_owned(),
+                    });
+                    return;
+                };
+                // The player is moved: the queue of delays is emptied, the
+                // checkpoint gets its streams, then the player is back
+                // (docs/analysis/story.md §3.5).
+                self.forget_delayed();
+                let r = self.actors[i].model.restart();
+                let me = self.actors[i].who(i);
+                self.log(What::Deliver {
+                    to: me.clone(),
+                    message: "(restart)".to_owned(),
+                    from: Who::engine(),
+                    took: Took::Known,
+                    reaction: r.text,
+                    why: None,
+                });
+                self.act(i, me, r.actions, 0);
+                self.push_pending(
+                    self.time + 2.0 * model::NEXT_FRAME,
+                    Pending::Send {
+                        from: Who::engine(),
+                        msg: Msg::new(model::PLAYER_BACK),
+                        target: None,
+                        cause: Some(entry),
+                        keep: true,
+                    },
+                );
+            }
+            Input::Owner(building, family) => {
+                self.owners.insert(building, family_hash(&family));
                 let mut works = Vec::new();
                 for i in 0..self.actors.len() {
-                    if matches!(self.actors[i].model, Model::LuaScript { on_load: true, .. }) {
-                        let me = self.actors[i].who(i);
-                        self.log(What::Deliver {
-                            to: me,
-                            message: "(load)".to_owned(),
-                            from: Who::engine(),
-                            took: Took::Known,
-                            reaction: "starts the script at load".to_owned(),
-                        });
-                        works.extend(self.lua_start(i, 0));
+                    let Model::TestOwnership {
+                        building: b,
+                        on_change: true,
+                        ..
+                    } = &self.actors[i].model
+                    else {
+                        continue;
+                    };
+                    if *b != building || self.actors[i].here != Here::Yes {
+                        continue;
+                    }
+                    let owners = &self.owners;
+                    let r = self.actors[i].model.owned(&|b| owners.get(&b).copied());
+                    let me = self.actors[i].who(i);
+                    self.log(What::Deliver {
+                        to: me.clone(),
+                        message: "iMsgBuildingChangedOwner".to_owned(),
+                        from: Who::engine(),
+                        took: Took::Known,
+                        reaction: r.text,
+                        why: None,
+                    });
+                    for a in r.actions {
+                        if let Action::Send { msg, target, .. } = a {
+                            works.push(Work::Send {
+                                from: me.clone(),
+                                msg,
+                                target,
+                                depth: 0,
+                                cause: Some(entry),
+                            });
+                        }
                     }
                 }
                 works.push(Work::Send {
                     from: Who::engine(),
-                    msg: Msg::new(POST_SPAWN),
+                    msg: Msg::new("iNeoMsgBuildingChangedOwner"),
                     target: None,
                     depth: 0,
+                    cause: Some(entry),
                 });
                 self.push_works(works);
+            }
+            Input::Load => {
+                let here: Vec<usize> = (0..self.actors.len())
+                    .filter(|&i| self.actors[i].here == Here::Yes)
+                    .collect();
+                self.make(here);
             }
             Input::Message(m) => self.stack.push(Work::Send {
                 from: Who::input(),
                 msg: Msg::new(&m),
                 target: None,
                 depth: 0,
+                cause: Some(entry),
             }),
             Input::Enter(sel) => self.enter(&sel, true),
             Input::Exit(sel) => self.enter(&sel, false),
             Input::Variable(name, value) => {
                 let h = string_id(&name);
                 self.set_variable(h, Some(&name), value, Who::input());
-                self.stack.push(Work::VariableChanged { hash: h, depth: 0 });
+                self.stack.push(Work::VariableChanged {
+                    hash: h,
+                    depth: 0,
+                    cause: Some(entry),
+                });
             }
-            Input::Checkpoint(n) => self.checkpoint = Some(n),
+            Input::Checkpoint(n) => {
+                self.checkpoint = Some(n);
+                self.checkpoint_actor = self.actors.iter().position(
+                    |a| matches!(a.model, Model::Checkpoint { number, .. } if number == n),
+                );
+            }
         }
     }
 
@@ -1257,7 +1796,10 @@ impl Run {
         let found: Vec<usize> = self
             .find(sel)
             .into_iter()
-            .filter(|&i| matches!(self.actors[i].model, Model::Trigger { .. }))
+            .filter(|&i| {
+                self.actors[i].here == Here::Yes
+                    && matches!(self.actors[i].model, Model::Trigger { .. })
+            })
             .collect();
         if found.is_empty() {
             self.log(What::Warning {
@@ -1311,6 +1853,7 @@ impl Run {
                     from: Who::input(),
                     took: Took::Known,
                     reaction: "switched off: nothing".to_owned(),
+                    why: None,
                 });
                 continue;
             }
@@ -1331,6 +1874,7 @@ impl Run {
                     Some(o) => format!("sends {}{note}", o.msg.name),
                     None => format!("nothing to send{note}"),
                 },
+                why: None,
             });
             if let Some(o) = out {
                 if o.delay > 0.0 {
@@ -1346,6 +1890,8 @@ impl Run {
                             from: me,
                             msg: o.msg,
                             target: None,
+                            cause: self.cause,
+                            keep: false,
                         },
                     );
                 } else {
@@ -1354,6 +1900,7 @@ impl Run {
                         msg: o.msg,
                         target: None,
                         depth: 0,
+                        cause: self.cause,
                     });
                 }
             }
@@ -1394,6 +1941,7 @@ impl Run {
                         msg: Msg::new(&message),
                         target: None,
                         depth: depth + 1,
+                        cause: self.cause,
                     });
                 }
                 SimEvent::Variable { name, value, .. } => {
@@ -1405,21 +1953,30 @@ impl Run {
                         works.push(Work::VariableChanged {
                             hash: h,
                             depth: depth + 1,
+                            cause: self.cause,
                         });
                     }
                 }
-                SimEvent::Probe { file, .. } => self.log(What::Lua {
-                    text: format!("loadfile({file:?})"),
-                }),
-                SimEvent::Call { function, args, .. } => self.log(What::Lua {
-                    text: format!("{function}({})", args.join(", ")),
-                }),
-                SimEvent::Timer { callback, .. } => self.log(What::Lua {
-                    text: format!("timer {callback}"),
-                }),
-                SimEvent::Error { message, .. } => self.log(What::Lua {
-                    text: format!("error: {message}"),
-                }),
+                SimEvent::Probe { file, .. } => {
+                    self.log(What::Lua {
+                        text: format!("loadfile({file:?})"),
+                    });
+                }
+                SimEvent::Call { function, args, .. } => {
+                    self.log(What::Lua {
+                        text: format!("{function}({})", args.join(", ")),
+                    });
+                }
+                SimEvent::Timer { callback, .. } => {
+                    self.log(What::Lua {
+                        text: format!("timer {callback}"),
+                    });
+                }
+                SimEvent::Error { message, .. } => {
+                    self.log(What::Lua {
+                        text: format!("error: {message}"),
+                    });
+                }
             }
         }
         for p in printed {
@@ -1428,11 +1985,15 @@ impl Run {
             });
         }
         match result {
-            Ok(Some(text)) => self.log(What::Lua { text }),
+            Ok(Some(text)) => {
+                self.log(What::Lua { text });
+            }
             Ok(None) => {}
-            Err(e) => self.log(What::Lua {
-                text: format!("error (the game swallows it): {e}"),
-            }),
+            Err(e) => {
+                self.log(What::Lua {
+                    text: format!("error (the game swallows it): {e}"),
+                });
+            }
         }
         works
     }

@@ -83,6 +83,8 @@ jobs:
 
   windows:
     name: Windows x86_64 package
+    # The in-game modules go into the archives.
+    needs: linux
     runs-on: windows-latest
     defaults:
       run:
@@ -96,7 +98,18 @@ jobs:
         with:
           python-version: "3.11"
       - run: python -m pip install "maturin>=1.9.4,<2"
-      - run: tools/package.sh
+      - uses: actions/download-artifact@v8
+        with:
+          name: modules
+          path: modules
+      - run: MODULES_DIR="$PWD/modules" tools/package.sh
+      - name: The archives have the in-game modules
+        run: |
+          for archive in dist/doctor_toolkit-*-windows-x86_64.zip dist/open-mod-manager-*.zip; do
+            for module in doctor_live.asi doctor_platform.asi doctor_loader.dll; do
+              python -m zipfile -l "$archive" | grep "/$module"
+            done
+          done
       - name: The wheel is importable, the add-on has it inside
         run: |
           python -m pip install --no-index dist/doctor_toolkit-*.whl
@@ -129,4 +142,4 @@ jobs:
           ls -l dist
           gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --draft \
             --title "doctor_toolkit $GITHUB_REF_NAME" \
-            --notes "Packages for Windows x86_64, Open Mod Manager alone (open-mod-manager-*), and the in-game modules: live link (doctor_live.asi), graphics (doctor_render.asi), crash reports (doctor_crash.asi), the platform of native mods (doctor_platform.asi), the developer menu (doctor_cheats.asi; doctor-cheats-*.zip is the same as a mod for Open Mod Manager) and the ASI loader of the mod manager (doctor_loader.dll). For Blender: doctor_toolkit_blender-*.zip; for Python: the .whl file; for authors of native mods: doctor_toolkit-sdk-*.zip. See README.md and docs/guide (Russian)."
+            --notes "Packages for Windows x86_64, Open Mod Manager alone (open-mod-manager-*), and the in-game modules (they are in both archives; here also as files of their own): live link (doctor_live.asi), graphics (doctor_render.asi), crash reports (doctor_crash.asi), the platform of native mods (doctor_platform.asi), the developer menu (doctor_cheats.asi; doctor-cheats-*.zip is the same as a mod for Open Mod Manager) and the ASI loader of the mod manager (doctor_loader.dll). For Blender: doctor_toolkit_blender-*.zip; for Python: the .whl file; for authors of native mods: doctor_toolkit-sdk-*.zip. See README.md and docs/guide (Russian)."

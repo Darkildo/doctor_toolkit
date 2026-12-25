@@ -38,7 +38,7 @@ pub fn obstacle(root: &Path) -> Option<String> {
 pub fn obstacle_words(root: &Path, why: &str) -> String {
     if live::module_binary().is_none() {
         tr("play_mods.need_module").to_owned()
-    } else if live::loader::find(root).is_none() {
+    } else if !live::loader::available(root) {
         tr("play_mods.need_loader").to_owned()
     } else if play::find_executable(root).is_none() {
         tr("play_mods.need_exe").to_owned()

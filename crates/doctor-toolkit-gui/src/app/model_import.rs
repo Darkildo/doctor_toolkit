@@ -575,6 +575,10 @@ pub(super) fn summary(ui: &mut egui::Ui, plan: &model::ImportPlan) {
             ui.monospace(line);
         }
     });
+    if !s.shared.is_empty() {
+        ui.label(trf("import.shared", &[("n", &s.shared.len())]))
+            .on_hover_text(s.shared.join("\n"));
+    }
     for w in &s.warnings {
         ui.colored_label(Color32::YELLOW, format!("⚠ {w}"));
     }

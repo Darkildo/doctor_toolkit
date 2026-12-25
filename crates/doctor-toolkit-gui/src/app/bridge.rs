@@ -13,7 +13,9 @@ use doctor_toolkit::bridge::Request;
 use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::RichText;
 
-use super::{BrowserApp, Level};
+use super::BrowserApp;
+#[cfg(unix)]
+use super::Level;
 
 /// A write asked for, waiting for the user's answer.
 pub(super) struct Ask {
@@ -29,6 +31,7 @@ pub(super) struct Ask {
 pub(super) struct BridgeState {
     #[cfg(unix)]
     server: Option<doctor_toolkit::bridge::Server>,
+    #[cfg(unix)]
     started: bool,
     ask: Option<Ask>,
     /// The workspace is lent: another program writes it now.

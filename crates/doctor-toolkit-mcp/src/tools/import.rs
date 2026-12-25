@@ -97,8 +97,13 @@ pub struct EditSubtitleParams {
     /// The speech file of the archives (`audiostreams\b3_xxx_0\…exa.snu`;
     /// `media` with `kind: sounds` shows its subtitles), or the sound track
     /// of a cut-scene (`audiostreams\igc16\aud_igc16….exa.snu`; `cutscenes`
-    /// with `stream` lists the tracks and their lines).
+    /// with `stream` lists the tracks and their lines). Empty with `movie`.
+    #[serde(default)]
     pub entry: String,
+    /// Instead of `entry`: the movie (`fmv01`) whose subtitle `line` is
+    /// retimed; `line_times` lists its lines.
+    #[serde(default)]
+    pub movie: Option<String>,
     /// New texts of a speech file by language column, e.g. `{"en": "Hello"}`.
     #[serde(default)]
     pub texts: std::collections::BTreeMap<String, String>,
@@ -134,7 +139,7 @@ pub struct LogicConnectParams {
 // ------------------------------------------------------------ import_file
 
 /// The resource to write: in the game files, or added by the workspace.
-fn target(kit: &Toolkit, ws: &Workspace, text: &str) -> ToolResult<FileTarget> {
+pub(crate) fn target(kit: &Toolkit, ws: &Workspace, text: &str) -> ToolResult<FileTarget> {
     let text = text.trim();
     if let Ok(key) = text.parse::<ResourceKey>()
         && ws.change(&key).is_some_and(|c| c.is_added())
@@ -285,6 +290,23 @@ pub fn import_video(kit: &Toolkit, p: ImportVideoParams) -> ToolResult<Output> {
 }
 
 pub fn edit_subtitle(kit: &Toolkit, p: EditSubtitleParams) -> ToolResult<Output> {
+    if let Some(movie) = p.movie.as_deref().filter(|m| !m.trim().is_empty()) {
+        let (Some(line), true, true) = (p.line, p.texts.is_empty(), p.entry.is_empty()) else {
+            return fail(
+                "`movie` retimes one subtitle: give `line` with `start_ms` and (or) \
+                 `duration_ms`; its texts are strings (edit_string, import_video)",
+            );
+        };
+        let edit = doctor_toolkit::cutscene::ops::SubtitleEdit {
+            line,
+            start_ms: p.start_ms,
+            duration_ms: p.duration_ms,
+        };
+        return super::people::retime_movie(kit, movie, &edit);
+    }
+    if p.entry.trim().is_empty() {
+        return fail("give `entry` (a speech file or the sound of a cut-scene) or `movie`");
+    }
     let key = FileKey::archive_entry(p.entry.trim());
     if let Some(line) = p.line {
         // The times of a line of a cut-scene's subtitle table.

@@ -15,6 +15,7 @@
 pub mod anim_edit;
 pub mod apx_edit;
 pub mod atomic;
+pub mod balance;
 pub mod bridge;
 pub mod car;
 pub mod character;
@@ -39,8 +40,10 @@ pub mod io;
 pub mod kb;
 pub mod level;
 pub mod level_sound;
+pub mod line_times;
 pub mod live;
 pub mod logic_graph;
+pub mod missing;
 pub mod mission;
 pub mod mods;
 pub mod movie_subtitles;

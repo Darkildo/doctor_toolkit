@@ -55,7 +55,9 @@ pub struct ExportParams {
     /// `png` (atlas and glyph JSON); `json` for every type `resource_json`
     /// shows (string tables, SimGroups, metamodels, parts databases,
     /// navigation graphs and dialogues in the form `import_file` reads
-    /// back); `raw` for the data as stored, any type.
+    /// back); `document` (material, collision, effect, cover points: the text
+    /// `import_file` reads back; default for effects and cover points);
+    /// `raw` for the data as stored, any type.
     #[serde(default)]
     pub format: Option<String>,
     /// Metamodel: a file for each mesh instead of one with all of them.
@@ -531,6 +533,13 @@ pub fn export(kit: &Toolkit, p: ExportParams) -> ToolResult<Output> {
                 &pretty(&serde_json::to_value(&graph)?)?,
             )?);
         }
+        (t, Some("document")) if doc::is_supported(t) => {
+            files.push(write(kit, &base, "json", &doc::to_text(t, &src.data)?)?);
+        }
+        (doc::effect::TYPE_VFX | TYPE_POINTS, None | Some("json")) => {
+            let text = doc::to_text(src.key.type_id, &src.data)?;
+            files.push(write(kit, &base, "json", &text)?);
+        }
         (t, None | Some("json")) if logic::is_supported(t) => {
             let mut doc = logic::to_json(t, &src.data).expect("supported")?;
             // Where it is, as `logic-export` writes it.
@@ -571,6 +580,9 @@ pub fn export(kit: &Toolkit, p: ExportParams) -> ToolResult<Output> {
         "notes": notes,
     })))
 }
+
+use doctor_toolkit::resource::doc;
+use doctor_toolkit::resource::points::TYPE_POINTS;
 
 const TYPE_LH2_TEXT: u32 = doctor_toolkit::text::TYPE_LH2;
 

@@ -434,9 +434,61 @@ pub fn build_class_names(classes: &[(u32, &str)]) -> (Vec<u8>, Vec<u32>) {
     (data, offsets)
 }
 
+/// Adds the `used` classes a class name section does not declare, with the
+/// signatures of `known`. The names already there keep their offsets, and a
+/// section with nothing to add keeps its bytes.
+fn declare_classes<'a>(
+    data: &mut Vec<u8>,
+    used: impl Iterator<Item = &'a str>,
+    known: &[(u32, &str)],
+) {
+    let declared = parse_class_names(data);
+    let mut missing: Vec<(u32, &str)> = Vec::new();
+    for class in used {
+        if declared.iter().any(|(_, name, _)| name == class)
+            || missing.iter().any(|(_, name)| *name == class)
+        {
+            continue;
+        }
+        if let Some(found) = known.iter().find(|(_, name)| *name == class) {
+            missing.push(*found);
+        }
+    }
+    if missing.is_empty() {
+        return;
+    }
+    let end = declared
+        .last()
+        .map_or(0, |(_, name, offset)| *offset as usize + name.len() + 1);
+    data.truncate(end);
+    for (signature, name) in missing {
+        data.extend_from_slice(&signature.to_le_bytes());
+        data.push(0x09);
+        data.extend_from_slice(name.as_bytes());
+        data.push(0);
+    }
+    pad_table(data, 0);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adds_only_the_classes_a_section_lacks() {
+        let known = [(1, "hkpBoxShape"), (2, "hkpSimpleMeshShape")];
+        let (mut data, offsets) = build_class_names(&known[..1]);
+        let before = data.clone();
+        declare_classes(&mut data, ["hkpBoxShape"].into_iter(), &known);
+        assert_eq!(data, before);
+        let used = ["hkpSimpleMeshShape", "hkpBoxShape", "hkpSimpleMeshShape"];
+        declare_classes(&mut data, used.into_iter(), &known);
+        let names = parse_class_names(&data);
+        assert_eq!(names.len(), 2);
+        assert_eq!(names[0], (1, "hkpBoxShape".to_owned(), offsets[0]));
+        assert_eq!((names[1].0, names[1].1.as_str()), known[1]);
+        assert_eq!(data.len() % 16, 0);
+    }
 
     fn sample() -> Vec<u8> {
         let (names, offsets) = build_class_names(&[(0x1234, "hkRoot")]);

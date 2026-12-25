@@ -12,7 +12,7 @@ pub struct McpArgs {
     /// The game folder
     pub game_dir: PathBuf,
     /// Workspace directory [default: from the project, else <GAME_DIR>/_doctor_toolkit/workspace]
-    #[arg(long, value_name = "DIR")]
+    #[arg(long, visible_alias = "workspace-dir", value_name = "DIR")]
     pub workspace: Option<PathBuf>,
     /// A mod project folder, for `project_status`
     #[arg(long, value_name = "DIR")]

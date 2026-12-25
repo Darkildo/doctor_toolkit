@@ -23,7 +23,7 @@
 
 use serde::Serialize;
 
-use super::mopp::{self, Primitive};
+use super::mopp::{self, MoppCode, Primitive};
 use super::physics::{EaMaterial, Physics, Shape, ShapeKind, WELDING_NONE};
 use crate::{Error, Result};
 
@@ -289,6 +289,16 @@ pub fn parts_shape(mesh: &CollisionMesh) -> Result<(Shape, usize)> {
             .ok_or_else(|| Error::InvalidArgument("the collision mesh has no triangles".into()))?;
         return Ok((shape, count));
     }
+    let (list, code) = list_of(shapes);
+    let shape = ShapeKind::Mopp {
+        code,
+        child: Box::new(list.into()),
+    };
+    Ok((shape.into(), count))
+}
+
+/// A list of shapes with their bounds, and the MOPP code over it.
+pub fn list_of(shapes: Vec<(Shape, [f32; 3], [f32; 3])>) -> (ShapeKind, MoppCode) {
     let primitives: Vec<Primitive> = shapes
         .iter()
         .enumerate()
@@ -303,36 +313,34 @@ pub fn parts_shape(mesh: &CollisionMesh) -> Result<(Shape, usize)> {
             .iter()
             .map(of)
             .reduce(|a, b| [0, 1, 2].map(|i| pick(a[i], b[i])))
-            .expect("two pieces at least")
+            .unwrap_or_default()
     };
     let (lo, hi) = (bound(f32::min, |p| p.min), bound(f32::max, |p| p.max));
     let half = [0, 1, 2].map(|a| (hi[a] - lo[a]) * 0.5);
     let centre = [0, 1, 2].map(|a| (hi[a] + lo[a]) * 0.5);
-    let shape = ShapeKind::Mopp {
-        code: mopp::build(&primitives, 0.01),
-        child: Box::new(
-            ShapeKind::List {
-                child_info: Vec::new(),
-                children: shapes.into_iter().map(|s| s.0).collect(),
-                aabb_half_extents: [half[0], half[1], half[2], 0.0],
-                aabb_center: [centre[0], centre[1], centre[2], 0.0],
-            }
-            .into(),
-        ),
+    let list = ShapeKind::List {
+        child_info: Vec::new(),
+        children: shapes.into_iter().map(|s| s.0).collect(),
+        aabb_half_extents: [half[0], half[1], half[2], 0.0],
+        aabb_center: [centre[0], centre[1], centre[2], 0.0],
     };
-    Ok((shape.into(), count))
+    (list, mopp::build(&primitives, 0.01))
 }
 
 /// The convex hull shape.
 pub fn hull_shape(mesh: &CollisionMesh) -> Result<Shape> {
     mesh.check()?;
-    let (vertices, mut planes) =
-        super::geometry::convex_hull(&mesh.positions).ok_or_else(|| {
-            Error::InvalidArgument("the collision mesh is flat: it has no convex hull".into())
-        })?;
+    hull_of(&mesh.positions, CONVEX_RADIUS)
+}
+
+/// The convex hull of points, with its convex radius.
+pub fn hull_of(points: &[[f32; 3]], radius: f32) -> Result<Shape> {
+    let (vertices, mut planes) = super::geometry::convex_hull(points).ok_or_else(|| {
+        Error::InvalidArgument("the collision mesh is flat: it has no convex hull".into())
+    })?;
     // As in the game's files, the planes enclose the convex radius.
     for p in &mut planes {
-        p[3] -= CONVEX_RADIUS;
+        p[3] -= radius;
     }
     let mut lo = [f32::MAX; 3];
     let mut hi = [f32::MIN; 3];
@@ -342,10 +350,10 @@ pub fn hull_shape(mesh: &CollisionMesh) -> Result<Shape> {
             hi[a] = hi[a].max(v[a]);
         }
     }
-    let half = [0, 1, 2].map(|a| (hi[a] - lo[a]) * 0.5 + CONVEX_RADIUS);
+    let half = [0, 1, 2].map(|a| (hi[a] - lo[a]) * 0.5 + radius);
     let centre = [0, 1, 2].map(|a| (hi[a] + lo[a]) * 0.5);
     Ok(ShapeKind::ConvexVertices {
-        radius: CONVEX_RADIUS,
+        radius,
         aabb_half_extents: [half[0], half[1], half[2], 0.0],
         aabb_center: [centre[0], centre[1], centre[2], 0.0],
         vertices,
@@ -353,6 +361,20 @@ pub fn hull_shape(mesh: &CollisionMesh) -> Result<Shape> {
         filler: Vec::new(),
     }
     .into())
+}
+
+/// The shape of `kind` for a mesh.
+pub fn shape_of(mesh: &CollisionMesh, kind: CollisionKind) -> Result<Shape> {
+    Ok(match kind {
+        CollisionKind::Mesh => mesh_shape(mesh)?.0,
+        CollisionKind::Simple => {
+            mesh.check()?;
+            mesh_shape(&super::decompose::simplify(mesh, SIMPLE_TRIANGLES))?.0
+        }
+        CollisionKind::Parts => parts_shape(mesh)?.0,
+        CollisionKind::Hull => hull_shape(mesh)?,
+        CollisionKind::Box => box_shape(mesh)?,
+    })
 }
 
 /// Builds a packfile with collision for `mesh`. `material` is the EA material

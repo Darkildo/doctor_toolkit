@@ -28,9 +28,9 @@ Close the game before Write to game or Restore originals. Every changed
 file is backed up in _doctor_toolkit inside the game folder.
 
 Play with mods starts the game with the mods without writing them into the
-game folder; it needs the full doctor_toolkit package (doctor_live.asi) and
-an ASI loader (dinput8.dll) in the game folder, and works with the
-1.0.789.0 edition of the game.
+game folder. It uses doctor_live.asi and doctor_loader.dll of this package
+(keep them next to the program; an ASI loader the game already has is used
+instead) and works with the 1.0.789.0 edition of the game.
 
 Community: https://discord.gg/MatbKKdFR
 This program contains no game data and is not affiliated with Electronic Arts.

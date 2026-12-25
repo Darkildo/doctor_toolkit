@@ -77,10 +77,18 @@ impl Staged {
     }
 
     /// Puts the new contents in place.
-    pub fn commit(mut self) -> Result<()> {
+    pub fn commit(self) -> Result<()> {
+        let path = self.path.clone();
+        self.place()?;
+        sync_dir(path.parent().unwrap_or(Path::new(".")));
+        Ok(())
+    }
+
+    /// Like [`Self::commit`], but the caller flushes the folder
+    /// ([`sync_dir`]): once for all the files put there.
+    pub(crate) fn place(mut self) -> Result<()> {
         rename(&self.temp, &self.path).map_err(|e| Error::io(&self.path, e))?;
         self.placed = true;
-        sync_dir(self.path.parent().unwrap_or(Path::new(".")));
         Ok(())
     }
 }

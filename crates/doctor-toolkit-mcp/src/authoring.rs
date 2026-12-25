@@ -79,6 +79,93 @@ impl Server {
     }
 
     #[tool(
+        description = "How much of a mission's logic logic_run plays: objects modelled, partly modelled (with what \
+                       is left out) and skipped, and the messages only skipped objects send — there a \
+                       run stops short of the game. Without `scope`: a row for every mission.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn logic_coverage(
+        &self,
+        params: Parameters<tools::logic_debug::LogicCoverageParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("logic_coverage", move |k| {
+            tools::logic_debug::logic_coverage(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Record what the running game does — messages with senders, variables, checkpoints, \
+                       streams — for some seconds into a trace file in the workspace folder, to \
+                       compare with a run (logic_compare) or ask (logic_why). Nothing in the game \
+                       changes.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn live_record(
+        &self,
+        params: Parameters<tools::logic_debug::LiveRecordParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("live_record", move |k| {
+            tools::logic_debug::live_record(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Compare a trace of the game (live_record) with a run of the same logic without the \
+                       game: the first divergence, messages only in one of them, variables that differ. \
+                       Messages of other logic are left out; what the run cannot know (the player in a \
+                       volume, chance, skipped objects) is given to it from the trace and listed.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn logic_compare(
+        &self,
+        params: Parameters<tools::logic_debug::LogicCompareParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("logic_compare", move |k| {
+            tools::logic_debug::logic_compare(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Why a mission stands: what every goal waits for — a message, who may send it and what \
+                       holds each back (a condition, variable, volume nobody entered, timer, object \
+                       switched off or used up, stream not loaded) — from the state of a run after \
+                       `events`, of a `trace`, or of the running game (`live`).",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn logic_why(
+        &self,
+        params: Parameters<tools::logic_debug::LogicWhyParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("logic_why", move |k| {
+            tools::logic_debug::logic_why(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
         description = "Try a script on a stand-in for the game: a script graph (compiled first), Lua \
                        source or a file. It is loaded and started, then `steps` happen in order \
                        (send:MESSAGE, wait:SECONDS, var:NAME=NUMBER, player:X,Y,Z, relay:FROM=TO, \
@@ -306,6 +393,54 @@ impl Server {
     ) -> Result<CallToolResult, ErrorData> {
         self.run("walk_route", move |k| tools::scene::walk_route(k, params.0))
             .await
+    }
+
+    #[tool(
+        description = "Do people get to their places: the characters of a stream (or of a whole city) \
+                       against the navigation graphs and the collision. Findings: sent to a post or a \
+                       scene point no graph leads to, put into a wall, into the air or under the ground. \
+                       With `from` and `to`: whether a way leads from one place to another along the \
+                       graphs, how long it is, or why there is none (off the graph, another floor, graphs \
+                       that do not join, one way only).",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn check_people(
+        &self,
+        params: Parameters<tools::people::CheckPeopleParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("check_people", move |k| {
+            tools::people::check_people(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "A spoken line on one scale of time: length (and loudness) of the voice, the \
+                       subtitles of every language with their borders, the time to answer. For a speech \
+                       file, a cut-scene, a movie or a whole dialogue. Says what does not fit: a text too \
+                       fast to be read, shown past the end of the sound or together with the next, a \
+                       recording longer than the one of the game, answers that cannot be read in time. \
+                       edit_subtitle moves the borders where the format has them.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn line_times(
+        &self,
+        params: Parameters<tools::people::LineTimesParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("line_times", move |k| {
+            tools::people::line_times(k, params.0)
+        })
+        .await
     }
 }
 

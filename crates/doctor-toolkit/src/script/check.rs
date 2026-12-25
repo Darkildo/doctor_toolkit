@@ -126,6 +126,43 @@ fn set_by(p: &Proto, out: &mut BTreeSet<String>) {
     }
 }
 
+fn read_by(p: &Proto, out: &mut BTreeSet<String>) {
+    for &i in &p.code {
+        if ins::op(i) == Some(Op::GetGlobal) {
+            out.extend(string(p, ins::bx(i)));
+        }
+    }
+    for child in &p.protos {
+        read_by(child, out);
+    }
+}
+
+/// The global names `chunk` reads and does not set itself.
+pub fn used_globals(chunk: &Chunk) -> BTreeSet<String> {
+    let (mut read, mut set) = (BTreeSet::new(), BTreeSet::new());
+    read_by(&chunk.main, &mut read);
+    set_by(&chunk.main, &mut set);
+    read.retain(|n| !set.contains(n));
+    read
+}
+
+/// Calls `f` with every string constant of `chunk`.
+pub fn strings(chunk: &Chunk, f: &mut dyn FnMut(&str)) {
+    fn walk(p: &Proto, f: &mut dyn FnMut(&str)) {
+        for c in &p.constants {
+            if let Constant::String(s) = c
+                && let Ok(s) = std::str::from_utf8(s)
+            {
+                f(s);
+            }
+        }
+        for child in &p.protos {
+            walk(child, f);
+        }
+    }
+    walk(&chunk.main, f);
+}
+
 /// How the value loaded into register `a` before `rest` is used, and the
 /// constant key when it is indexed. Its arguments and operands go into the
 /// registers above it, so the first instruction that names the register

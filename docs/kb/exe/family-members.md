@@ -1,12 +1,12 @@
 ---
 type: exe
-status: partial
+status: known
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [114]
-sources: ["docs/analysis/dev-menu-cheat-table.md §0.1", "docs/analysis/dev-menu-cheat-table.md §4.2", "docs/analysis/dev-menu-cheat-table.md §4.4", "docs/analysis/dev-menu-cheat-table.md §4.5", "docs/analysis/dev-menu-cheat-table.md §4.6", "docs/analysis/dev-menu-cheat-table.md §4.7"]
+stages: [114, 123, 124]
+sources: ["docs/analysis/dev-menu-cheat-table.md §0.1", "docs/analysis/dev-menu-cheat-table.md §4.2", "docs/analysis/dev-menu-cheat-table.md §4.4", "docs/analysis/dev-menu-cheat-table.md §4.5", "docs/analysis/dev-menu-cheat-table.md §4.6", "docs/analysis/dev-menu-cheat-table.md §4.7", "docs/analysis/game-bench.md §90", "crates/doctor-toolkit-cheats-asi/src/families.rs"]
 tags: [exe, family, war, venues]
-updated: 2026-11-20
+updated: 2026-12-25
 ---
 # Семьи: люди, вендетта, заведения, услуги
 
@@ -29,10 +29,14 @@ updated: 2026-11-20
 | `0x006B0EE0` | заведение по id: менеджер `*0x0112A558` `+0x28`/`+0x2C` (запись = объект `+0x180`), затем `+0x34` | dev-menu-cheat-table.md §0.1 |
 | `0x006B68C0` | `Venue::SetOwner(хэш, 0, 0, 0)`, `thiscall`, `RET 0x10` | dev-menu-cheat-table.md §4.2 |
 | `0x006BE8A0` | оповещение о захвате `(новая семья, старая семья, venue)`, `cdecl` | dev-menu-cheat-table.md §4.2 |
-| `0x011299C0` | данные: менеджер услуг `JobReward` (`+4` список, `+8` число) | dev-menu-cheat-table.md §4.6 |
+| `0x011299C0` | данные: менеджер услуг `JobReward` (`+8` список, `+0xC` число; `0x00914C50`, `0x00892010`) | game-bench.md §90 |
 | `0x00891A50` | `JobReward::Give`: +1 к `+0x174` или деньги (бит 0 `+0x170`), сообщение `+0x5C` | dev-menu-cheat-table.md §4.6 |
+| `0x0078ED00` | читатель `GenomeFilter`: семья (атрибут 3) — в `+0x58` объекта `GenomeFilterEntity` (таблица методов `0x00D588BC`, 0xA0 байт) | game-bench.md §90 |
 
-Не выяснено: смысл таймеров хода `Family+0x144…+0x158` и сколько захватов за кадр игра переносит (этап 123, стенд).
+- Семья любого человека — `SimNpc+0x6C`, хэш имени.
+- `Family+0x148`, `+0x14C` — наименьшая и наибольшая пауза между ходами, `+0x150` — время до ответа на нападение (секунды, пишутся в сохранение); `+0x1D8`, `+0x1DC` — сроки больницы и тюрьмы, `+0xF0` — множитель урона пуль (в сохранение не пишутся).
+- Подмогу на укреплении и охрану у людей с заказами подбирает `GenomeFilter` семьи из `gf2/globals_global`; часовые укрепления заданы поимённо (`SpecificNpcRequester`).
+- Стенд передавал 32 рэкета по одному за такт; больше за такт не пробовали. Смысл `Family+0x154`, `+0x158` не выяснен.
 
 ## Подробнее
 

@@ -16,12 +16,14 @@ use doctor_toolkit::project::{self, CreateOptions};
 use doctor_toolkit::testing::{self, LEVEL, SIMGROUP, TEXT};
 use doctor_toolkit::workspace::Workspace;
 
-const TOOLS: [&str; 63] = [
+const TOOLS: [&str; 71] = [
+    "balance",
     "game_info",
     "list_streams",
     "search",
     "resource_info",
     "resource_json",
+    "resource_document",
     "dialogue_read",
     "lookup_hash",
     "strings",
@@ -53,6 +55,12 @@ const TOOLS: [&str; 63] = [
     "tunables",
     "venue_economy",
     "logic_run",
+    "logic_coverage",
+    "live_record",
+    "logic_compare",
+    "logic_why",
+    "check_people",
+    "line_times",
     "script_run",
     "save_info",
     "unpack",
@@ -161,10 +169,10 @@ async fn the_handshake_lists_read_only_tools_and_resources() {
     for t in TOOLS {
         assert!(names.contains(&t), "{t} missing from {names:?}");
     }
-    assert_eq!(names.len(), TOOLS.len());
+    assert_eq!(names.len(), TOOLS.len(), "{names:?}");
     for t in &tools {
         // Showing something in the editor changes only what it shows; the
-        // export tools write files into the output folder.
+        // export tools write files into the output folder, live_record its trace.
         let shows = [
             "editor_open",
             "editor_show_object",
@@ -174,6 +182,7 @@ async fn the_handshake_lists_read_only_tools_and_resources() {
             "project_new",
             "animation_graph",
             "voice_table",
+            "live_record",
         ]
         .contains(&t["name"].as_str().unwrap());
         assert_eq!(t["annotations"]["readOnlyHint"], !shows, "{t}");

@@ -28,6 +28,7 @@ impl LevelAction {
                 | Self::LiveCamera(_)
                 | Self::LiveObject(_)
                 | Self::OpenResource { .. }
+                | Self::AskPeople { .. }
                 | Self::ShowZones
                 | Self::ShowInOutliner
                 | Self::Cutscene(_)

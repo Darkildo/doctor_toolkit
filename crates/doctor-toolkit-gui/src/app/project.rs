@@ -20,6 +20,8 @@ use doctor_toolkit::workspace::ResourceKey;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, RichText};
 
+mod convert;
+
 use super::BrowserApp;
 use super::dock::{DockOp, Pane};
 use super::document::same_folder;
@@ -660,6 +662,7 @@ impl BrowserApp {
             {
                 self.project_sources();
             }
+            self.project_convert_all_button(ui);
             if ui
                 .add_enabled(has, egui::Button::new(tr("project.mod")))
                 .on_hover_text(tr("project.mod_hint"))
@@ -994,6 +997,7 @@ impl BrowserApp {
             if ui.button(tr("project.open_resource")).clicked() {
                 open = entry.keys.first().cloned();
             }
+            self.project_convert_button(ui, &id, entry);
         });
         if let Some(key) = open {
             self.open_key(&key);

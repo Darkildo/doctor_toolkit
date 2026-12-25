@@ -3,11 +3,14 @@
 //! - **Linux** (and other X11 systems): the game runs on an X server of its
 //!   own ([`nested`]: Xvfb, or Xephyr in a host window that is never shown);
 //!   its frames become a texture of the tab and the keys, buttons and mouse
-//!   motion of the tab go to it ([`x11`]). A click on the picture gives the
-//!   mouse and keyboard to the game, Esc takes them back (Shift+Esc sends
-//!   Esc to the game).
+//!   motion of the tab go to it ([`x11`]).
 //! - **Windows**: the game starts in a window, which is put inside the
 //!   editor's window over the tab ([`windows`]); input goes to it directly.
+//!
+//! Either the game or the editor has the mouse and keyboard, never both. A
+//! click on the picture or Shift+F1 gives them to the game, Shift+F1 takes
+//! them back. On X11 Esc does it too (Shift+Esc sends Esc to the game); on
+//! Windows Esc goes to the game.
 //!
 //! The editor's Play (`app/play.rs`) starts and follows the game; this view
 //! draws it and turns input into the game's input ([`keys`]).
@@ -42,6 +45,33 @@ const ESCAPE: u32 = 0xff1b;
 /// Size of the game's screen when the settings give none.
 pub const DEFAULT_SIZE: [u32; 2] = [1280, 720];
 
+/// The line that tells how to take the input back from the game.
+const CAPTURED: &str = if cfg!(windows) {
+    "gametab.captured_windows"
+} else {
+    "gametab.captured"
+};
+
+/// Takes Shift+F1 out of `events`; whether it was pressed (a held key
+/// repeats, that counts once).
+fn take_hotkey(events: &mut Vec<Event>) -> bool {
+    let mut asked = false;
+    events.retain(|event| match event {
+        Event::Key {
+            key: Key::F1,
+            pressed: true,
+            repeat,
+            modifiers,
+            ..
+        } if modifiers.shift => {
+            asked |= !repeat;
+            false
+        }
+        _ => true,
+    });
+    asked
+}
+
 /// What the buttons of the tab ask the editor to do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -73,6 +103,7 @@ struct Running {
 struct Running {
     session: doctor_toolkit::play::Session,
     embedded: Option<windows::Embedded>,
+    keys: Option<windows::Keys>,
     pids: Vec<u32>,
     closing: Option<Closing>,
 }
@@ -145,6 +176,8 @@ pub struct GameView {
     rest: Vec2,
     /// Input taken from egui at the start of the frame, for the game.
     queued: Vec<Event>,
+    /// Shift+F1 was pressed: the input changes hands in this frame.
+    toggle: bool,
     /// Where the picture was drawn last.
     image: Option<Rect>,
     /// Frame (pass) the tab was drawn in last.
@@ -217,6 +250,7 @@ impl GameView {
             self.run = Some(Running {
                 session,
                 embedded: None,
+                keys: None,
                 pids: Vec::new(),
                 closing: None,
             });
@@ -360,7 +394,18 @@ impl GameView {
     /// has it: shortcuts and widgets do not see it. Call before anything
     /// else reads input.
     pub fn take_input(&mut self, ctx: &egui::Context) {
+        self.take_hotkey(ctx);
         if !self.captured {
+            return;
+        }
+        // The game's window has the keyboard, the editor's does not: who is
+        // in front is followed by `windows::Keys`. The mouse stays with the
+        // editor, so that its button works while the game is busy loading.
+        if cfg!(windows) {
+            ctx.input_mut(|i| {
+                i.events
+                    .retain(|e| !matches!(e, Event::Key { .. } | Event::Text(_)))
+            });
             return;
         }
         let focused = ctx.input(|i| i.viewport().focused) != Some(false);
@@ -387,6 +432,31 @@ impl GameView {
             i.events = editor;
             self.queued.extend(game);
         });
+    }
+
+    /// Shift+F1 while the tab is shown: kept from the editor (F1 is its
+    /// help) and from the game.
+    fn take_hotkey(&mut self, ctx: &egui::Context) {
+        let shown = self.drawn_pass + 1 >= ctx.cumulative_pass_nr();
+        if self.run.is_none() || !shown {
+            return;
+        }
+        let pressed = ctx.input_mut(|i| take_hotkey(&mut i.events));
+        #[cfg(not(all(windows, target_pointer_width = "64")))]
+        {
+            self.toggle |= pressed;
+        }
+        // The key is watched apart there: the game's window gets it.
+        #[cfg(all(windows, target_pointer_width = "64"))]
+        {
+            let _ = pressed;
+            let keys = self.run.as_ref().and_then(|r| r.keys.as_ref());
+            match keys.and_then(windows::Keys::asked) {
+                Some(windows::Asked::Toggle) => self.toggle = true,
+                Some(windows::Asked::Left) if self.captured => self.release(ctx),
+                _ => {}
+            }
+        }
     }
 
     /// After the frame: a tab that was not drawn (another tab is shown)
@@ -422,16 +492,19 @@ impl GameView {
             input.flush();
         }
         #[cfg(all(windows, target_pointer_width = "64"))]
-        if let Some(parent) = self.parent_window
-            && self.run.as_ref().is_some_and(|r| r.embedded.is_some())
+        if let Some(run) = &self.run
+            && let (Some(embedded), Some(parent)) = (&run.embedded, self.parent_window)
         {
-            windows::Embedded::release(parent);
+            embedded.release(parent);
+            if let Some(keys) = &run.keys {
+                keys.set_captured(false);
+            }
         }
         self.held_keys.clear();
         self.held_buttons.clear();
         self.queued.clear();
-        if self.captured {
-            self.captured = false;
+        self.toggle = false;
+        if std::mem::take(&mut self.captured) && !cfg!(windows) {
             ctx.send_viewport_cmd(ViewportCommand::CursorGrab(egui::CursorGrab::None));
             ctx.send_viewport_cmd(ViewportCommand::CursorVisible(true));
         }
@@ -518,15 +591,17 @@ impl GameView {
             {
                 action = Some(Action::Screenshot);
             }
+            let (label, hint) = if self.captured {
+                ("gametab.release", "gametab.release_hint")
+            } else {
+                ("gametab.control", "gametab.control_hint")
+            };
             if ui
-                .add_enabled(
-                    self.captured || cfg!(windows),
-                    egui::Button::new(tr("gametab.release")),
-                )
-                .on_hover_text(tr("gametab.release_hint"))
+                .add_enabled(running, egui::Button::new(tr(label)))
+                .on_hover_text(tr(hint))
                 .clicked()
             {
-                self.release(&ctx);
+                self.toggle = true;
             }
             #[cfg(all(unix, not(target_os = "macos")))]
             if ui
@@ -553,6 +628,14 @@ impl GameView {
                 ui.label(RichText::new(details).weak().small());
             }
         });
+        if running {
+            let (text, color) = if self.captured {
+                (tr(CAPTURED), ui.visuals().warn_fg_color)
+            } else {
+                (tr("gametab.editor_has"), ui.visuals().weak_text_color())
+            };
+            ui.colored_label(color, text);
+        }
         ui.separator();
         self.update_texture(&ctx);
         self.end_tap(&ctx, false);
@@ -588,18 +671,23 @@ impl GameView {
         }
         self.image = Some(image);
         self.embed(&ctx, image);
-        if running
-            && !self.captured
-            && cfg!(not(windows))
-            && response.clicked()
-            && let Some(pos) = response.interact_pointer_pos()
-            && image.contains(pos)
-        {
+        let clicked = response
+            .interact_pointer_pos()
+            .filter(|pos| response.clicked() && image.contains(*pos));
+        if !running {
+            self.toggle = false;
+        } else if std::mem::take(&mut self.toggle) {
+            if self.captured {
+                self.release(&ctx);
+            } else {
+                self.capture(&ctx, image.center(), image);
+            }
+        } else if let Some(pos) = clicked.filter(|_| !self.captured) {
             self.capture(&ctx, pos, image);
-        } else if running && !self.captured && response.hovered() && cfg!(not(windows)) {
+        } else if !self.captured && response.hovered() {
             response.on_hover_text(tr("gametab.click_to_play"));
         }
-        if self.captured {
+        if self.captured && !cfg!(windows) {
             self.send_input(&ctx, image);
             self.block_editor(&ctx);
         }
@@ -658,12 +746,19 @@ impl GameView {
         if let (Some(run), Some(parent)) = (self.run.as_mut(), self.parent_window) {
             if run.embedded.as_ref().is_some_and(|e| !e.alive()) {
                 run.embedded = None;
+                run.keys = None;
+                self.captured = false;
             }
             if run.embedded.is_none()
                 && run.closing.is_none()
                 && let Some(window) = windows::find_window(&run.pids)
             {
-                run.embedded = Some(windows::Embedded::attach(window, parent));
+                let embedded = windows::Embedded::attach(window, parent);
+                // It took the mouse when it opened: the user gives it.
+                embedded.release(parent);
+                self.captured = false;
+                run.keys = Some(windows::Keys::watch(parent, ctx.clone()));
+                run.embedded = Some(embedded);
             }
             if let Some(embedded) = &run.embedded {
                 let ppp = ctx.pixels_per_point();
@@ -680,6 +775,26 @@ impl GameView {
 
     /// The game takes the mouse and keyboard; the pointer goes to `pos`.
     fn capture(&mut self, ctx: &egui::Context, pos: egui::Pos2, image: Rect) {
+        #[cfg(all(windows, target_pointer_width = "64"))]
+        {
+            let Some(run) = &self.run else { return };
+            // No window yet: nothing to give the input to.
+            let Some(embedded) = &run.embedded else {
+                return;
+            };
+            embedded.capture();
+            if let Some(keys) = &run.keys {
+                keys.set_captured(true);
+            }
+            self.captured = true;
+            let _ = (ctx, pos, image);
+        }
+        #[cfg(not(all(windows, target_pointer_width = "64")))]
+        self.capture_pointer(ctx, pos, image);
+    }
+
+    #[cfg(not(all(windows, target_pointer_width = "64")))]
+    fn capture_pointer(&mut self, ctx: &egui::Context, pos: egui::Pos2, image: Rect) {
         self.captured = true;
         self.rest = Vec2::ZERO;
         self.skip_delta = true;
@@ -803,7 +918,7 @@ impl GameView {
                 ui.painter().text(
                     egui::pos2(screen.center().x, screen.max.y - 24.0),
                     egui::Align2::CENTER_CENTER,
-                    tr("gametab.captured"),
+                    tr(CAPTURED),
                     egui::FontId::proportional(13.0),
                     Color32::from_white_alpha(160),
                 );
@@ -855,6 +970,32 @@ impl Drop for GameView {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    /// Shift+F1 changes hands once however long it is held; the help on F1
+    /// and the other keys are left alone.
+    #[test]
+    fn the_hotkey_is_taken_once() {
+        let key = |key, pressed, repeat, modifiers| Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat,
+            modifiers,
+        };
+        let shift = egui::Modifiers::SHIFT;
+        let mut events = vec![
+            key(Key::W, true, false, shift),
+            key(Key::F1, true, false, shift),
+            key(Key::F1, true, true, shift),
+            key(Key::F1, true, false, egui::Modifiers::NONE),
+        ];
+        assert!(take_hotkey(&mut events));
+        assert_eq!(events.len(), 2);
+        assert!(!take_hotkey(&mut events));
+        let mut held = vec![key(Key::F1, true, true, shift)];
+        assert!(!take_hotkey(&mut held));
+        assert!(held.is_empty());
+    }
 
     #[test]
     fn a_game_that_does_not_close_is_ended_once() {

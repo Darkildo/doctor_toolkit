@@ -103,45 +103,39 @@ pub fn toc_bytes(streams: &[(&str, u64)]) -> Vec<u8> {
 
 /// A material named `name` with one colour texture and one colour parameter.
 pub fn material(name: &str, texture: u32) -> Vec<u8> {
-    let mut d = vec![0u8; 0x60];
-    d[0..4].copy_from_slice(&0x0AA0_DEEDu32.to_le_bytes());
-    d[4..8].copy_from_slice(&19u32.to_le_bytes());
-    let hash = crc32(name.to_ascii_lowercase().as_bytes());
-    d[8..12].copy_from_slice(&hash.to_le_bytes());
-    d[12..16].copy_from_slice(&hash.to_le_bytes());
-    let mut strings = format!("{name}\0").into_bytes();
-    let sampler = strings.len() as u16;
-    strings.extend_from_slice(b"g_BaseSampler\0textures/wall.tga\0");
-    let source = sampler + 14;
-    let colour = strings.len() as u16;
-    strings.extend_from_slice(b"g_Color\0\0");
-    let empty = strings.len() as u16 - 1;
-    d[0x46..0x48].copy_from_slice(&2u16.to_le_bytes());
-    let (table, data_at) = (0x60usize, 0x80usize);
-    let strings_at = data_at + 32;
-    for (i, v) in [table, 24, data_at, 32, strings_at, strings.len()]
-        .iter()
-        .enumerate()
-    {
-        d[0x48 + 2 * i..0x4A + 2 * i].copy_from_slice(&(*v as u16).to_le_bytes());
-    }
-    d.resize(strings_at + strings.len(), 0);
-    let entry = |hash: u32, kind: u16, data: u16, name: u16, source: u16| {
-        let mut e = hash.to_le_bytes().to_vec();
-        for v in [kind, data, name, source] {
-            e.extend_from_slice(&v.to_le_bytes());
-        }
-        e
+    use crate::resource::material::{Param, ParamValue};
+    let param = |name: &str, value: ParamValue, source: &str| Param {
+        hash: crc32(name.to_ascii_lowercase().as_bytes()),
+        name: name.into(),
+        source: source.into(),
+        value,
     };
-    d[table..table + 12].copy_from_slice(&entry(1, 5, 0, sampler, source));
-    d[table + 12..table + 24].copy_from_slice(&entry(2, 3, 16, colour, empty));
-    d[data_at..data_at + 4].copy_from_slice(&texture.to_le_bytes());
-    for (k, v) in [0.5f32, 0.25, 1.0, 1.0].iter().enumerate() {
-        let at = data_at + 16 + 4 * k;
-        d[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    crate::resource::material_table::NewMaterial {
+        name: name.into(),
+        name_hash: crc32(name.to_ascii_lowercase().as_bytes()),
+        flags: 0,
+        passes: [
+            (0, 0, 0),
+            (0, 0, 0),
+            (crc32(b"gf_basic"), 0, 2),
+            (0, 2, 0),
+            (0, 2, 0),
+        ],
+        params: vec![
+            param(
+                "g_BaseSampler",
+                ParamValue::Texture(texture),
+                "textures/wall.tga",
+            ),
+            param(
+                "g_Color",
+                ParamValue::Floats(vec![0.5, 0.25, 1.0, 1.0]),
+                "(null)",
+            ),
+        ],
     }
-    d[strings_at..].copy_from_slice(&strings);
-    d
+    .to_bytes()
+    .expect("a small material")
 }
 
 /// A mesh of one quad with material `material`: the mesh and its volatile data.

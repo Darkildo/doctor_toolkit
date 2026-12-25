@@ -29,7 +29,7 @@ updated: 2026-11-16
 
 - Риги [`rcb`](../resources/rcb.md) — [риги](../../formats/rig.md); анимации [`bnk`](../resources/bnk.md) — [граф анимации](../../formats/anim-graph.md).
 - Коллизии [`hkx`](../resources/hkx.md) — [Havok](../../formats/havok.md).
-- Навигация [`graph`](../resources/graph.md) — [навигационный граф](../../formats/navigation-graph.md); точки [`covernodetable`](../resources/covernodetable.md).
+- Навигация [`graph`](../resources/graph.md) — [навигационный граф](../../formats/navigation-graph.md); укрытия [`covernodetable`](../resources/covernodetable.md); эффекты [`vfx`](../resources/vfx.md) — [формат](../../formats/vfx.md).
 
 ## Логика и текст
 
@@ -44,4 +44,4 @@ updated: 2026-11-16
 
 ## Не разобрано
 
-Типы без разбора — отдельными вопросами: [`score`](../questions/resource-format-score.md), [`ism`](../questions/resource-format-ism.md), [`mnl`](../questions/resource-format-mnl.md), [`vfx`](../questions/resource-format-vfx.md) и другие — см. [список вопросов](../questions/index.md).
+Типы без разбора — отдельными вопросами: [`score`](../questions/resource-format-score.md), [`ism`](../questions/resource-format-ism.md), [`mnl`](../questions/resource-format-mnl.md) и другие — см. [список вопросов](../questions/index.md).

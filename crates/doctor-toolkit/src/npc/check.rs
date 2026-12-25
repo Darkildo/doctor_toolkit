@@ -29,7 +29,8 @@ pub enum Status {
 /// One thing looked at.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct CheckItem {
-    /// `look`, `animation`, `name`, `stream`, `ground`, `conversation`,
+    /// `look`, `animation`, `name`, `stream`, `ground`, `way` (he walks by
+    /// the navigation graphs, to where he is sent), `conversation`,
     /// `talk` (something at the place keeps the player from talking to him).
     pub what: &'static str,
     pub status: Status,
@@ -49,6 +50,8 @@ pub struct Checked {
 
 /// A spawn point of the character.
 struct Spot {
+    /// The `SpawnPoint`.
+    object: crate::resource::simgroup::Guid,
     stream: String,
     position: [f32; 3],
     /// Message the requester waits for.
@@ -196,6 +199,7 @@ pub fn check(
         }
         let (status, text) = ground(game, index, ws, spot);
         say("ground", status, text);
+        way(game, index, ws, spot, &mut say)?;
         if conversation(game, ws, g, npc, spot, &mut say)? {
             for o in super::obstacles(game, index, ws, &spot.stream, spot.position)? {
                 say("talk", Status::Problem, o.text());
@@ -209,6 +213,47 @@ pub fn check(
         ok: items.iter().all(|i| i.status != Status::Problem),
         items,
     })
+}
+
+/// Whether the graphs take him up, and lead to where he is sent.
+fn way(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &Workspace,
+    spot: &Spot,
+    say: &mut impl FnMut(&'static str, Status, String),
+) -> Result<()> {
+    use crate::level::reach::check::{LevelPeople, level_of};
+    let people = LevelPeople::load(game, index, Some(ws), &level_of(&spot.stream))?;
+    if people.nets.is_empty() {
+        say(
+            "way",
+            Status::NotChecked,
+            "the level has no navigation graphs".into(),
+        );
+        return Ok(());
+    }
+    let lost = people.not_reached(spot.object);
+    for (errand, reach) in &lost {
+        let what = match errand {
+            crate::level::reach::people::Errand::Post => "his post",
+            crate::level::reach::people::Errand::Scene => "the scene point he is sent to",
+        };
+        say(
+            "way",
+            Status::Problem,
+            format!("he does not get to {what}: {}", reach.text()),
+        );
+    }
+    if lost.is_empty() {
+        // Guards of the game stand on roofs no graph reaches: no fault.
+        let text = match people.place(spot.position).reach {
+            None => "he can walk from the place by the navigation graphs".to_owned(),
+            Some(r) => format!("he stays where he appears: {}", r.text()),
+        };
+        say("way", Status::Ok, text);
+    }
+    Ok(())
 }
 
 fn name_item(
@@ -307,6 +352,7 @@ fn spots(
                     && let Some(m) = g.transform(point)
                 {
                     out.push(Spot {
+                        object: point.guid,
                         stream: stream.clone(),
                         position: [m[3][0], m[3][1], m[3][2]],
                         request: string(&g, ask, class::REQUESTER, 0).map(str::to_owned),
@@ -386,7 +432,7 @@ fn ground(
 /// `game` with the streams the workspace makes, and their index: new land is
 /// ground too. None when `game` has them already or there are none.
 #[cfg(feature = "walk")]
-fn with_new_land(
+pub(crate) fn with_new_land(
     game: &GameInstance,
     index: &ResourceIndex,
     ws: &Workspace,

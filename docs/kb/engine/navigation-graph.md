@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 39, 40, 42, 45, 89]
 sources: ["docs/formats/navigation-graph.md §1", "docs/formats/navigation-graph.md §3", "docs/formats/navigation-graph.md §4", "docs/formats/navigation-graph.md §5", "docs/formats/navigation-graph.md §8", "docs/formats/logic-types.md §3", "docs/formats/logic-types.md §4", "docs/levels.md §10", "docs/analysis/queens.md §7", "docs/formats/metamodel.md §2"]
 tags: [navigation, graph, ai, cover, rtree]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 # Навигационный граф и укрытия
 
@@ -26,14 +26,14 @@ updated: 2026-12-24
 - SimGroup ссылается на GUID графа: атрибут 0 класса `PatrolRelay` (77 раз).
 - Новый машинный граф для новой суши (`graph-roads`) проверен в игре: [машины по нему едут](../experiments/new-land-traffic.md).
 - Проверено в игре: пересобранный граф игра берёт, прохожие у ворот аэропорта Гаваны идут по рёбрам графа `ground` и после сдвига узла на 6 м — по новым.
-- Укрытия: `covernodetable` (`0xDF14DA75`) — 682 ресурса, 52 162 записи: GUID, поворот, позиция в мире, косинусы, радиус 25, вид (1, 2, 4, 8). Вероятно, точки ИИ (укрытия или позиции с конусом обзора).
+- Укрытия: `covernodetable` (`0xDF14DA75`) — 682 таблицы, 52 162 точки: место, куда стреляют, углы и расстояния, вид (поверх, справа, слева, с выходом). Поля — по коду игры, все пишутся обратно побайтно: [формат](../../formats/logic-types.md) §4. Предметы носят свои точки в metamodel, частями `CoverHintNode`.
 
 ## Что неизвестно
 
 - Имена свойств графов: хэши есть, имён нет. Смысл пяти свойств рёбер машинного графа (полосы, скорость, запреты) известен по коду: [формат](../../formats/navigation-graph.md) §4.1.
 - Правило разбиения R-дерева EA не восстановлено (тулкит строит своё).
 - Названия флагов рёбер и типов `0x01`, `0x02`, `0x20` по коду не проверены.
-- `covernodetable`: смысл видов, косинусов и блока связей — гипотеза; связь с частью metamodel `CoverHintNode` в документах не описана.
+- `covernodetable`: на какие сообщения подписаны группы точек ([вопрос](../questions/covernodetable-meaning.md)).
 - GUID не из заголовков графов в атрибуте 0 класса `0xC640736F` (216 раз) — не проверено, на что указывают.
 
 ## Подробнее

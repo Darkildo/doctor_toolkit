@@ -132,7 +132,8 @@ edits = [
     "import_model", "import_texture", "collision_build", "material_shaders", "import_file", "import_sound",
     "import_video", "edit_subtitle", "logic_connect",
     # Stage 104 (packages B, D, E, G).
-    "set_tunables", "voice_add", "partsdb_add_part", "partsdb_allow", "set_material", "pack",
+    "set_tunables", "set_balance", "edit_document", "project_convert",
+    "voice_add", "partsdb_add_part", "partsdb_allow", "set_material", "pack",
     "project_pull", "revert", "remove_resources", "remove_zone_cell", "sbk_edit", "sound_add", "set_speech_events",
     "set_mix", "apx_edit", "import_animation", "clip_events", "set_animation_graph",
     "cutscene_camera", "cutscene_actor", "cutscene_command",
@@ -663,6 +664,20 @@ use = ["Workspace.set_material"]
 at = "параметры и текстуры во всех копиях; список — Resource.parse"
 
 [[cap]]
+id = "resource.document"
+area = "resources"
+title = "Материал, коллизия, эффект и укрытия как читаемый документ: показать, изменить значения, добавить и убрать части"
+[cap.mcp]
+use = ["resource_document", "edit_document"]
+[cap.editor]
+at = "раздел «Document» редактора ресурса (вкладка и Details): значения полями, цвета палитрой, «As text» — текстом; части списков копируются и убираются кнопкой «⋮», меш коллизии — из файла модели; Apply — одна операция"
+input = "form"
+[cap.cli]
+use = ["document"]
+[cap.python]
+use = ["Workspace.document", "Workspace.edit_document"]
+
+[[cap]]
 id = "apx.edit"
 area = "models"
 title = "Интерфейс Flash (apx): заменить вложенную текстуру, ролик .apt, таблицу .const"
@@ -1181,6 +1196,68 @@ preset = "LOGIC=…;run=<события>;until=<с>"
 use = ["logic-run"]
 [cap.python]
 use = ["logic_run"]
+
+[[cap]]
+id = "logic.coverage"
+area = "logic"
+title = "Сколько миссии воспроизводит прогон без игры: по классам и объектам, с причиной"
+[cap.mcp]
+use = ["logic_coverage"]
+[cap.editor]
+at = "вкладка логики → Run mode → Coverage; значки на графе"
+input = "form"
+[cap.cli]
+use = ["logic-coverage"]
+
+[[cap]]
+id = "logic.trace"
+area = "logic"
+title = "Записать трассу сообщений игры и сверить с ней прогон логики"
+[cap.mcp]
+use = ["live_record", "logic_compare"]
+[cap.editor]
+at = "вкладка логики → Run mode → Against the game: запись, открытие файла, список и значки на графе"
+input = "form"
+[cap.cli]
+use = ["live record", "logic-compare"]
+
+[[cap]]
+id = "logic.why"
+area = "logic"
+title = "Почему миссия стоит: чего ждёт каждая цель (по прогону, трассе или игре)"
+[cap.mcp]
+use = ["logic_why"]
+[cap.editor]
+at = "вкладка логики → Run mode → Why it stands"
+input = "form"
+[cap.cli]
+use = ["logic-why"]
+
+[[cap]]
+id = "level.people"
+area = "level"
+title = "Доходят ли персонажи: графы навигации и коллизия, путь между двумя местами"
+[cap.mcp]
+use = ["check_people"]
+[cap.editor]
+at = "панель Zones → Navigation graphs → Do people get there?, Way from the object here"
+input = "form"
+[cap.cli]
+use = ["people"]
+
+[[cap]]
+id = "sound.line_times"
+area = "sound"
+title = "Время реплики: голос, тексты языков и время на ответ на одной шкале, правка границ"
+[cap.mcp]
+use = ["line_times", "edit_subtitle"]
+[cap.editor]
+use = ["cmd.line_times"]
+at = "Times… в окнах Sounds, Movies и у реплики диалога"
+input = "form+mouse"
+preset = "LINE_TIMES=speech|scene|movie|dialogue:<имя>"
+[cap.cli]
+use = ["line-times", "cutscene subtitle"]
 
 # --- Scripts ----------------------------------------------------------------
 
@@ -1848,6 +1925,22 @@ use = ["tunables"]
 use = ["Workspace.game_params", "Workspace.set_game_params"]
 
 [[cap]]
+id = "params.balance"
+area = "characters"
+title = "Таблицы баланса: оружие, предметы, лицензии, навыки, люди, команда, семьи, заведения, цены, машины; правка ячейки, столбца и выделения, возврат, CSV, сравнение с другим модом"
+[cap.mcp]
+use = ["balance", "set_balance"]
+[cap.editor]
+use = ["cmd.balance"]
+at = "вкладка «Таблицы баланса»"
+input = "menu+form"
+preset = "SHELL=balance=TABLE:FILTER"
+[cap.cli]
+use = ["balance list", "balance show", "balance set", "balance revert", "balance export", "balance import"]
+[cap.python]
+use = ["Workspace.balance", "Workspace.set_balance", "Workspace.balance_csv", "Workspace.import_balance"]
+
+[[cap]]
 id = "params.venue-economy"
 area = "characters"
 title = "Доход, охрана и криминальное кольцо заведения; новое заведение в стратегической игре (таблица trb)"
@@ -2034,6 +2127,20 @@ preset = "PROJECT=<папка> и SHELL=pull, SHELL=sources"
 use = ["project new", "project pull", "project sources"]
 [cap.python]
 use = ["Project.create", "Project.pull", "Project.sources"]
+
+[[cap]]
+id = "project.convert"
+area = "workspace"
+title = "Записи проекта, хранимые сырыми данными, сделать документами и обратно; собираемое не меняется"
+[cap.mcp]
+use = ["project_convert"]
+[cap.editor]
+at = "вкладка Project: кнопка «Raw data to documents» и кнопка «Make a document» («Keep as raw data») у записи"
+input = "menu"
+[cap.cli]
+use = ["project convert"]
+[cap.python]
+use = ["Project.convert"]
 
 [[cap]]
 id = "project.document"
@@ -2650,7 +2757,7 @@ title = "Проверить правки перед записью в игру: 
 use = ["validate"]
 [cap.editor]
 use = ["cmd.check_edits"]
-at = "панель Findings; та же проверка перед Apply to game (ошибки держат запись до «Apply anyway») и на шаге Check мастера Package a mod"
+at = "панель Findings; та же проверка перед Apply to game (ошибки держат запись до «Apply anyway») и на шаге Check мастера Package a mod; кнопка «Add what is missing» копирует недостающие ресурсы (в CLI — `check-edits --bring-missing`)"
 input = "menu+form"
 preset = "SHELL=check (ошибки в правках — ненулевой код выхода)"
 [cap.cli]

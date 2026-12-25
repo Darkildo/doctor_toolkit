@@ -73,6 +73,7 @@ pub const REGISTRY: &[ViewEntry] = &[
     crate::dialogue_view::VIEW,
     crate::sound_table_view::VIEW,
     crate::material_view::VIEW,
+    crate::document_view::VIEW,
 ];
 
 /// One registered view.
@@ -315,6 +316,8 @@ pub enum ViewAction {
     StartWizard(&'static str),
     /// Start the wizard of voice lines for a line of a dialogue.
     RecordVoice(VoiceRequest),
+    /// Show the lines of this dialogue on a scale of time.
+    LineTimes(String),
     /// Open the shown resource in its own tab, in a mode of its views
     /// ([`ResourceViewer::set_mode`]).
     OpenInTab(Option<&'static str>),
@@ -346,6 +349,7 @@ impl ViewAction {
             | Self::OpenExternal { .. }
             | Self::Unlink(_)
             | Self::StartWizard(_)
+            | Self::LineTimes(_)
             | Self::RecordVoice(_)
             | Self::OpenInTab(_)
             | Self::OpenInLevel

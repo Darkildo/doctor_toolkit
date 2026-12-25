@@ -29,6 +29,7 @@ pub mod new_venue;
 pub mod objects;
 pub mod place;
 pub mod presets;
+pub mod reach;
 pub mod refs;
 pub mod roads;
 pub mod venues;

@@ -13,6 +13,12 @@
 #
 # Usage: tools/package.sh [--skip-build]
 #
+# The in-game modules (32-bit Windows files, made on Linux by the
+# tools/build-*-module.sh scripts) go into both archives next to the programs,
+# which look for them there: without them a start straight into a level leaves
+# the player standing. MODULES_DIR names their folder, and then every one has
+# to be in it; without it those of target/live are taken.
+#
 # The binaries are built with the `dist` profile (thin LTO, one codegen unit,
 # stripped). macOS binaries are not signed: Gatekeeper asks before the first
 # start (or: xattr -d com.apple.quarantine doctor-toolkit* open-mod-manager).
@@ -30,6 +36,22 @@ esac
 [[ $arch == arm64 ]] && arch=aarch64
 name="doctor_toolkit-$version-$os-$arch"
 bins=(doctor-toolkit doctor-toolkit-gui open-mod-manager)
+modules=(doctor_live.asi doctor_render.asi doctor_crash.asi doctor_platform.asi doctor_cheats.asi doctor_loader.dll)
+
+# Copies the in-game modules into folder $1.
+put_modules() {
+    local module from=${MODULES_DIR:-$root/target/live}
+    for module in "${modules[@]}"; do
+        if [[ -s $from/$module ]]; then
+            cp "$from/$module" "$1/"
+        elif [[ -n ${MODULES_DIR:-} ]]; then
+            echo "package.sh: $module is not in $from" >&2
+            exit 1
+        else
+            echo "note: the archive is without $module (not in $from)" >&2
+        fi
+    done
+}
 
 if [[ ${1:-} != --skip-build ]]; then
     cargo build --profile dist --locked -p doctor-toolkit-cli -p doctor-toolkit-gui -p doctor-toolkit-mods
@@ -42,6 +64,7 @@ for bin in "${bins[@]}"; do
     cp "$target_dir/dist/$bin$exe" "$stage/$name/"
 done
 "$stage/$name/doctor-toolkit$exe" --version >/dev/null
+put_modules "$stage/$name"
 cp README.md LICENSE "$stage/$name/"
 cp -r docs/guide docs/formats docs/workspace.md docs/mods.md docs/navigation.md "$stage/$name/docs/"
 cp docs/viewers.md docs/shell.md docs/model-import.md docs/blender.md docs/external-editors.md docs/python.md \
@@ -73,7 +96,7 @@ cat >"$stage/$name/BUILD-INFO.txt" <<EOF
 doctor_toolkit $version for $os $arch
 commit: $commit
 rustc: $(rustc --version)
-The in-game modules (doctor_live.asi: the live link; doctor_render.asi: graphics; doctor_crash.asi: crash reports; doctor_platform.asi: the platform of native mods; doctor_cheats.asi: the developer menu; doctor_loader.dll: the ASI loader the mod manager installs as dinput8.dll) are separate files of the release: put them next to the programs.
+The in-game modules (doctor_live.asi: the live link; doctor_render.asi: graphics; doctor_crash.asi: crash reports; doctor_platform.asi: the platform of native mods; doctor_cheats.asi: the developer menu; doctor_loader.dll: the ASI loader the programs put into the game as dinput8.dll when it has none) have to stay next to the programs, which put them into the game when they are needed.
 EOF
 if [[ $os == macos ]]; then
     cat >>"$stage/$name/BUILD-INFO.txt" <<EOF
@@ -94,11 +117,13 @@ else
 fi
 echo "built $archive ($(du -h "$archive" | cut -f1))"
 
-# Open Mod Manager alone, for players: the program, LICENSE and a short README.
+# Open Mod Manager alone, for players: the program, the in-game modules,
+# LICENSE and a short README.
 omm="open-mod-manager-$version-$os-$arch"
 mkdir -p "$stage/$omm"
 cp "$target_dir/dist/open-mod-manager$exe" LICENSE "$stage/$omm/"
 cp tools/open-mod-manager-README.txt "$stage/$omm/README.txt"
+put_modules "$stage/$omm"
 if [[ $os == windows ]]; then
     rm -f -- "dist/$omm.zip"
     (cd "$stage" && 7z a -tzip -mx=9 "$root/dist/$omm.zip" "$omm" >/dev/null)

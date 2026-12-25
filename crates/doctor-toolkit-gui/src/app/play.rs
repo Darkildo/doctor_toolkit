@@ -60,6 +60,8 @@ pub struct PlayState {
     pub(super) spawns: std::collections::HashMap<String, super::gametab::Spawns>,
     /// "Play from here" of a level tab, waiting for an answer.
     pub(super) play_here: Option<super::gametab::PlayHere>,
+    /// The player would not move after this start: asked before it.
+    pub(super) input_ask: Option<doctor_toolkit::live::InputObstacle>,
     /// The game exited; the revert waits for its processes to go.
     after_exit: Option<AfterExit>,
     /// The live link with the running game (stage 34).
@@ -165,6 +167,7 @@ impl PlayState {
             last_exit: None,
             spawns: std::collections::HashMap::new(),
             play_here: None,
+            input_ask: None,
             after_exit: None,
             live: super::live::LiveState::default(),
             dxvk_found: None,
@@ -253,6 +256,7 @@ impl BrowserApp {
         }
         self.play_options_window(ctx);
         self.play_here_window(ctx);
+        self.input_window(ctx);
         self.first_run_window(ctx);
         self.play.game_view.after_frame(ctx);
     }
@@ -526,8 +530,71 @@ impl BrowserApp {
     }
 
     /// Tools → Play: applies the workspace when asked, starts the game and
-    /// follows it.
+    /// follows it. A start straight into a level where the player could not
+    /// move asks first ([`Self::input_window`]).
     pub(super) fn play(&mut self, ctx: &egui::Context) {
+        if let Some(game) = &self.game
+            && !self
+                .settings
+                .game(game.root())
+                .play
+                .start
+                .streams
+                .is_empty()
+            && let Some(why) = doctor_toolkit::live::input_obstacle(game.root())
+        {
+            self.play.input_ask = Some(why);
+            return;
+        }
+        self.play_as(ctx, false);
+    }
+
+    /// The question before a start in which the player would stand still.
+    fn input_window(&mut self, ctx: &egui::Context) {
+        let Some(why) = self.play.input_ask else {
+            return;
+        };
+        #[derive(Clone, Copy)]
+        enum Answer {
+            Menus,
+            Anyway,
+            Cancel,
+        }
+        let mut answer = None;
+        let modal = egui::Modal::new(egui::Id::unique("play-input")).show(ctx, |ui| {
+            ui.set_max_width(520.0);
+            ui.heading(tr("live.input_title"));
+            ui.label(tr("live.input_missing"));
+            ui.add_space(4.0);
+            ui.label(super::live::input_help(why));
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                for (key, value) in [
+                    ("live.input_menus", Answer::Menus),
+                    ("live.input_anyway", Answer::Anyway),
+                    ("play.here_cancel", Answer::Cancel),
+                ] {
+                    if ui.button(tr(key)).clicked() {
+                        answer = Some(value);
+                    }
+                }
+            });
+        });
+        if modal.should_close() {
+            answer = Some(Answer::Cancel);
+        }
+        let Some(answer) = answer else { return };
+        self.play.input_ask = None;
+        match answer {
+            Answer::Menus => self.play_as(ctx, true),
+            Answer::Anyway => self.play_as(ctx, false),
+            Answer::Cancel => {}
+        }
+    }
+
+    /// Starts the game; `menus`: with its menus this time, whatever level
+    /// the settings start in.
+    pub(super) fn play_as(&mut self, ctx: &egui::Context, menus: bool) {
         // The game folder: Play applies the workspace and starts the game.
         let Some(game) = self.disk_game() else {
             return;
@@ -537,7 +604,11 @@ impl BrowserApp {
         }
         self.pull_shared_launch(game.root());
         let settings = self.settings.game(game.root());
-        let config = settings.play;
+        let mut config = settings.play;
+        if menus {
+            config.start.streams.clear();
+            config.start.spawn = None;
+        }
         let method = self.play_method();
         if let Some(problem) = super::gametab::start_problem(&config.start) {
             self.notify(

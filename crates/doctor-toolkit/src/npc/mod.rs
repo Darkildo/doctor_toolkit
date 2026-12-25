@@ -25,6 +25,8 @@ mod tests;
 pub use check::{CheckItem, Checked, Status, check};
 pub use create::{Anchors, Created, MadeObject, create};
 pub use look::{Appearance, appearance, appearance_of};
+#[cfg(feature = "walk")]
+pub(crate) use talk::near_zones;
 pub use talk::{Obstacle, obstacles};
 
 use std::collections::BTreeMap;
@@ -443,6 +445,7 @@ pub(crate) mod class {
         AUTO = b"triggerauto",
         SETTINGS = b"changenpcsettings",
         INTEREST = b"interestingobject",
+        INTEREST_RELAY = b"interestingobjectrelay",
         GUARD = b"guardrelay",
         COMBAT = b"combatrelay",
         GIVE = b"giveitemrelay",

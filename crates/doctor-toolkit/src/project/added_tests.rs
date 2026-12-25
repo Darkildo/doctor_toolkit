@@ -142,8 +142,10 @@ fn fill(game: &GameInstance, mut ws: Workspace, dir: &Path) -> Workspace {
     };
     ws.import_texture(game, level, pair, &png, true).unwrap();
     let mut material = ws.current_data(game, level, mini::MATERIAL).unwrap();
-    let last = material.len() - 1;
-    material[last] ^= 1;
+    // The second number of its colour.
+    let number = 0.25f32.to_le_bytes();
+    let at = material.windows(4).position(|w| w == number).unwrap();
+    material[at..at + 4].copy_from_slice(&0.75f32.to_le_bytes());
     // Stored another way than the game's material is.
     let edit = crate::workspace::ResourceEdit {
         index: mini::MATERIAL,
@@ -320,6 +322,17 @@ fn encoded(key: &str) -> bool {
         .any(|t| key.contains(t))
 }
 
+/// The two effects of [`fill`] are not effects: they stay raw, and it is
+/// said why. Nothing else is worth a note.
+fn assert_notes(notes: &[String]) {
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(
+        notes
+            .iter()
+            .all(|n| n.contains(":vfx:") && n.contains("raw"))
+    );
+}
+
 #[test]
 fn the_sources_of_a_workspace_build_the_same_workspace() {
     let dir = tempfile::tempdir().unwrap();
@@ -334,7 +347,7 @@ fn the_sources_of_a_workspace_build_the_same_workspace() {
 
     // Sources for all of it.
     let report = project.export_workspace(&game, &ws, None).unwrap();
-    assert!(report.notes.is_empty(), "{:?}", report.notes);
+    assert_notes(&report.notes);
     assert_eq!(report.streams, [ZONE]);
     let covered: std::collections::BTreeSet<String> = project
         .entries()
@@ -357,8 +370,11 @@ fn the_sources_of_a_workspace_build_the_same_workspace() {
     // SimGroup of the new stream; the clone of the texture; the raw data.
     assert!(has("doctor.str/mesh/", Kind::Model, true), "{kinds:?}");
     assert!(has("doctor.str/metamodel/", Kind::Logic, true), "{kinds:?}");
-    assert!(has("doctor.str/hkx/", Kind::Raw, true), "{kinds:?}");
-    assert!(has("doctor.str/material/", Kind::Raw, true), "{kinds:?}");
+    assert!(has("doctor.str/hkx/", Kind::Document, true), "{kinds:?}");
+    assert!(
+        has("doctor.str/material/", Kind::Document, true),
+        "{kinds:?}"
+    );
     assert!(has("doctor.str/simgroup/", Kind::Logic, true), "{kinds:?}");
     assert!(has("level.str/tg4h/", Kind::Texture, true), "{kinds:?}");
     assert!(has("level.str/tg4h/", Kind::Texture, false), "{kinds:?}");
@@ -366,7 +382,10 @@ fn the_sources_of_a_workspace_build_the_same_workspace() {
     // The model imported over the game's: its mesh, and the material that
     // import cloned as a resource of its own.
     assert!(has("level.str/mesh/", Kind::Model, false), "{kinds:?}");
-    assert!(has("level.str/material/", Kind::Raw, true), "{kinds:?}");
+    assert!(
+        has("level.str/material/", Kind::Document, true),
+        "{kinds:?}"
+    );
     assert!(has("town.str/wgi/", Kind::Raw, false), "{kinds:?}");
     // Written once: nothing is out of sync, nothing more to write.
     let status = project.status(&ws).unwrap();
@@ -381,7 +400,8 @@ fn the_sources_of_a_workspace_build_the_same_workspace() {
     // A manifest a person can read: the place and the stream are spelled out.
     let manifest = std::fs::read_to_string(root.join("src/gf2/town/doctor.str/stream.toml"));
     let manifest = manifest.unwrap();
-    assert!(manifest.starts_with("format = 2\n"), "{manifest}");
+    // 4: its material and collision are documents.
+    assert!(manifest.starts_with("format = 4\n"), "{manifest}");
     assert!(manifest.contains("[new]\nguid = \""), "{manifest}");
     assert!(manifest.contains("parent = \"gf2/town\"\nload = \"on_demand\""));
     assert!(manifest.contains("[[resource.added]]\nkey = \"gf2/town/doctor:"));
@@ -438,7 +458,7 @@ fn the_sources_of_a_workspace_build_the_same_workspace() {
     let mut fresh = Project::open(dir.path().join("fresh")).unwrap();
     assert_eq!(fresh.entries().count(), 0);
     let report = fresh.export_workspace(&game, &ws2, None).unwrap();
-    assert!(report.notes.is_empty(), "{:?}", report.notes);
+    assert_notes(&report.notes);
     let fourth = checkout(&dir.path().join("fresh"), &dir.path().join("fourth"));
     let mut ws4 = fourth.workspace(&game).unwrap();
     let report = fourth
@@ -814,7 +834,7 @@ fn a_project_from_a_workspace_keeps_what_it_adds() {
     let (project, report) =
         create_from(&game, &ws, None, &dir.path().join("whole"), &new, None).unwrap();
     assert_eq!(report.new_streams, 1);
-    assert!(report.notes.is_empty(), "{:?}", report.notes);
+    assert_notes(&report.notes);
     let keys: std::collections::BTreeSet<String> = project
         .entries()
         .flat_map(|(_, e, _)| e.keys.iter().map(ToString::to_string).collect::<Vec<_>>())

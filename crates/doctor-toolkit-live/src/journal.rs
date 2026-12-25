@@ -207,7 +207,10 @@ pub const RING_SIZE: usize = 4096;
 /// Events of one kind recorded per second; the rest are counted as lost.
 pub const RATE_OUTPUT: u32 = 200;
 pub const RATE_LUA_ERROR: u32 = 50;
-pub const RATE_MESSAGE: u32 = 300;
+/// Messages: one name is listed four times in five seconds at most, so only
+/// a burst of different names comes near this (streams that load while the
+/// player moves: hundreds in one frame, `docs/analysis/game-bench.md` §91).
+pub const RATE_MESSAGE: u32 = 1500;
 pub const RATE_MESSAGE_COUNTS: u32 = 20;
 /// Hashes one [`EventBody::MessageCounts`] lists at most.
 pub const MAX_COUNTS: usize = 512;

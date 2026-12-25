@@ -21,7 +21,7 @@ use doctor_toolkit::workspace::{Workspace, WorkspaceLock};
 use doctor_toolkit_mcp::Config;
 use doctor_toolkit_mcp::game::XServer;
 
-const EDIT_TOOLS: [&str; 70] = [
+const EDIT_TOOLS: [&str; 73] = [
     "set_attribute",
     "move_object",
     "duplicate_object",
@@ -56,6 +56,7 @@ const EDIT_TOOLS: [&str; 70] = [
     "logic_connect",
     // Stage 104 (packages B, D, E, G).
     "set_tunables",
+    "set_balance",
     "set_venue_economy",
     "voice_add",
     "mission_create",
@@ -67,6 +68,8 @@ const EDIT_TOOLS: [&str; 70] = [
     "partsdb_add_part",
     "partsdb_allow",
     "set_material",
+    "edit_document",
+    "project_convert",
     "pack",
     "project_pull",
     "revert",
@@ -97,7 +100,7 @@ const EDIT_TOOLS: [&str; 70] = [
 ];
 
 /// Tools of a server without flags (reading, the live link, the editor).
-const READ_TOOLS: usize = 63;
+const READ_TOOLS: usize = 71;
 
 const GAME_TOOLS: [&str; 25] = [
     "saves_manage",
@@ -246,6 +249,7 @@ async fn the_flags_turn_the_writing_tools_on() {
                     "project_new",
                     "animation_graph",
                     "voice_table",
+                    "live_record",
                 ]
                 .contains(&name)
             || name == "workspace_diff";
@@ -1366,6 +1370,23 @@ async fn exported_files_come_back_with_import_file_and_logic_is_wired() {
         .await;
     assert_eq!(again["changed"], false, "{again}");
 
+    // A material: its document, with another number.
+    let material = format!("{LEVEL}#2");
+    let exported = c
+        .json(
+            "export",
+            json!({ "resource": material, "format": "document" }),
+        )
+        .await;
+    let file = exported["files"][0].as_str().unwrap().to_owned();
+    let import = json!({ "resource": material, "file": file });
+    let same = c.json("import_file", import.clone()).await;
+    assert_eq!(same["changed"], false, "{same}");
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replacen("0.5", "0.25", 1)).unwrap();
+    let imported = c.json("import_file", import).await;
+    assert_eq!(imported["changed"], true, "{imported}\n{text}");
+
     // A navigation graph: a node moved in its JSON.
     let graph = format!("{NAV}#0");
     let exported = c.json("export", json!({ "resource": graph })).await;
@@ -1384,7 +1405,7 @@ async fn exported_files_come_back_with_import_file_and_logic_is_wired() {
     let (text, error) = c
         .call(
             "import_file",
-            json!({ "resource": format!("{LEVEL}#2"), "file": file }),
+            json!({ "resource": format!("{LEVEL}#3"), "file": file }),
         )
         .await;
     assert!(error && text.contains("raw"), "{text}");

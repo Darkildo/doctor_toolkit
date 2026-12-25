@@ -25,7 +25,7 @@
 //! | `hkpConvexTransformShape` | 0x60 | 0x10 radius, 0x18 child, 0x20 rotation columns, 0x50 translation |
 //! | `hkpListShape` | 0x70 | 0x18 children `{ptr shape, u32 filter, …}`, 0x30 AABB half extents, 0x40 centre, 0x50 enabled-children bits |
 //! | `EAMaterialArray` | 0x10 | 0x00 array of materials |
-//! | `EAMaterial` | 0x20 | eight words, meaning unknown |
+//! | `EAMaterial` | 0x20 | 0x00 surface number, 0x04 mask of the layers it collides with, six words of unknown meaning |
 //!
 //! The rigid body property `0x2F8D528A` is the body's material: a 1-based
 //! index into the `EAMaterialArray` (0 in a few files).
@@ -112,11 +112,149 @@ pub struct RigidBody {
     raw: Vec<u8>,
 }
 
-/// An `EAMaterial`: eight words whose meaning is unknown (the first is a
-/// small surface number, 1–30).
+/// An `EAMaterial`: a small surface number (1–30, a few above 100), the mask
+/// of the layers it collides with, and six words whose meaning is unknown.
+///
+/// The game puts the address of the body's material into its collision
+/// filter (`0x0054A2F0`), and a pair collides when the mask has the bit of
+/// the other side's layer (`0x00540E60`, `0x005413F0`, `0x00541430`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct EaMaterial {
     pub words: [u32; 8],
+}
+
+impl RigidBody {
+    /// The mass; `None` for a body that does not move by itself.
+    pub fn mass(&self) -> Option<f32> {
+        let inverse = self.raw_f32(0x19C)?;
+        (inverse > 0.0).then(|| 1.0 / inverse)
+    }
+
+    fn raw_f32(&self, at: usize) -> Option<f32> {
+        let bytes = self.raw.get(at..at + 4)?;
+        Some(f32::from_le_bytes(bytes.try_into().expect("4 bytes")))
+    }
+
+    fn raw_vec3(&self, at: usize) -> Vec3 {
+        [0, 4, 8].map(|k| self.raw_f32(at + k).unwrap_or(0.0))
+    }
+
+    /// Sets the mass of a body that has one; its inertia goes along.
+    pub fn set_mass(&mut self, mass: f32) -> Result<()> {
+        let before = self
+            .mass()
+            .ok_or_else(|| Error::InvalidArgument("a fixed body has no mass".into()))?;
+        if !(mass.is_finite() && mass > 0.0) {
+            return Err(Error::InvalidArgument("the mass must be above 0".into()));
+        }
+        for (k, v) in self.raw_vec3(0x190).into_iter().enumerate() {
+            put_f32(&mut self.raw, 0x190 + 4 * k, v * before / mass);
+        }
+        put_f32(&mut self.raw, 0x19C, 1.0 / mass);
+        Ok(())
+    }
+
+    /// Puts the body in another place: the transform, and the centre of mass
+    /// and the rotation of its motion state, which hold the same place.
+    pub fn place(&mut self, rotation: [Vec3; 3], translation: Vec3) {
+        self.rotation = rotation;
+        self.translation = translation;
+        if self.raw.len() < 0x200 {
+            self.raw = fixed_body_template();
+        }
+        let local = self.raw_vec3(0x160);
+        let centre = [0, 1, 2]
+            .map(|a| (0..3).map(|k| rotation[k][a] * local[k]).sum::<f32>() + translation[a]);
+        let turn = quaternion(&rotation);
+        for at in [0x120, 0x130] {
+            put_vec(&mut self.raw, at, &centre);
+        }
+        for at in [0x140, 0x150] {
+            put_vec(&mut self.raw, at, &turn);
+        }
+    }
+
+    /// Fits what the body keeps about its shape to a changed shape of these
+    /// bounds: its radius, and for a moving body the centre of mass and the
+    /// inertia, taken as those of the bounding box (`before` is the box it
+    /// had).
+    pub(crate) fn fit(&mut self, before: Option<(Vec3, Vec3)>, now: (Vec3, Vec3)) {
+        let middle = |(lo, hi): (Vec3, Vec3)| [0, 1, 2].map(|a| (lo[a] + hi[a]) * 0.5);
+        if let (Some(mass), Some(before)) = (self.mass(), before) {
+            let (old, new) = (middle(before), middle(now));
+            let local = self.raw_vec3(0x160);
+            let local = [0, 1, 2].map(|a| local[a] + new[a] - old[a]);
+            put_vec(&mut self.raw, 0x160, &local);
+            let size = [0, 1, 2].map(|a| (now.1[a] - now.0[a]).max(1e-3));
+            for k in 0..3 {
+                let (a, b) = (size[(k + 1) % 3], size[(k + 2) % 3]);
+                put_f32(
+                    &mut self.raw,
+                    0x190 + 4 * k,
+                    12.0 / (mass * (a * a + b * b)),
+                );
+            }
+            self.place(self.rotation, self.translation);
+        }
+        let local = self.raw_vec3(0x160);
+        self.object_radius = (0..8)
+            .map(|corner| {
+                (0..3)
+                    .map(|a| {
+                        let v = if corner >> a & 1 == 0 {
+                            now.0[a]
+                        } else {
+                            now.1[a]
+                        };
+                        (v - local[a]).powi(2)
+                    })
+                    .sum::<f32>()
+                    .sqrt()
+            })
+            .fold(0.0, f32::max);
+    }
+}
+
+/// The unit quaternion (`x, y, z, w`) of rotation columns.
+fn quaternion(m: &[Vec3; 3]) -> Vec4 {
+    // Element of row `r`, column `c`.
+    let e = |r: usize, c: usize| m[c][r];
+    let trace = e(0, 0) + e(1, 1) + e(2, 2);
+    let q = if trace > 0.0 {
+        let s = (trace + 1.0).sqrt() * 2.0;
+        [
+            (e(2, 1) - e(1, 2)) / s,
+            (e(0, 2) - e(2, 0)) / s,
+            (e(1, 0) - e(0, 1)) / s,
+            s / 4.0,
+        ]
+    } else {
+        let i = (0..3)
+            .max_by(|&a, &b| e(a, a).total_cmp(&e(b, b)))
+            .unwrap_or(0);
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        let s = (1.0 + e(i, i) - e(j, j) - e(k, k)).max(1e-12).sqrt() * 2.0;
+        let mut q = [0.0; 4];
+        q[i] = s / 4.0;
+        q[j] = (e(j, i) + e(i, j)) / s;
+        q[k] = (e(k, i) + e(i, k)) / s;
+        q[3] = (e(k, j) - e(j, k)) / s;
+        q
+    };
+    let length = q.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-12);
+    q.map(|v| v / length)
+}
+
+impl Shape {
+    /// The shape with other values: written as an object of its own even
+    /// when other shapes shared it.
+    pub(crate) fn with(&self, kind: ShapeKind) -> Self {
+        Self {
+            kind,
+            raw: self.raw.clone(),
+            origin: None,
+        }
+    }
 }
 
 /// A collision shape.
@@ -281,6 +419,14 @@ fn class_size(class: &str) -> usize {
         .iter()
         .find(|(name, _)| *name == class)
         .map_or(0x10, |(_, size)| *size)
+}
+
+/// Why a file the game reads is not taken apart here (one file of the game).
+const MORE_THAN_BODIES: &str = "physics system with constraints, actions or phantoms";
+
+/// Whether the file is whole and only holds more than the toolkit reads.
+pub(crate) fn more_than_bodies(error: &Error) -> bool {
+    matches!(error, Error::Malformed { reason, .. } if reason == MORE_THAN_BODIES)
 }
 
 fn malformed(reason: impl Into<String>) -> Error {
@@ -734,9 +880,7 @@ impl Reader<'_> {
         let n = self.sized(index)?;
         for at in [0x14, 0x20, 0x2C] {
             if n.u32(at + 4) != 0 {
-                return Err(malformed(
-                    "physics system with constraints, actions or phantoms",
-                ));
+                return Err(malformed(MORE_THAN_BODIES));
             }
         }
         let bodies = self

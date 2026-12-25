@@ -706,10 +706,10 @@ fn install_live(
 ) -> ToolResult<Option<ModuleInstall>> {
     let Some(path) = live::module_binary() else {
         notes
-            .push("the live module is not built (tools/build-live-module.sh): no live link".into());
+            .push("doctor_live.asi is not next to the program: no live link, and after a start straight in a level the player cannot move".into());
         return Ok(None);
     };
-    if live::loader::find(root).is_none() {
+    if !live::loader::available(root) {
         notes.push(
             "no ASI loader (dinput8.dll) in the game folder: no live link, and after a start \
              straight in a level the player cannot move"

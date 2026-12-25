@@ -24,7 +24,7 @@ pub struct ReleaseCheck {
     project: Option<PathBuf>,
     /// Workspace directory [default: the project's, else
     /// <GAME_DIR>/_doctor_toolkit/workspace]
-    #[arg(long, value_name = "DIR")]
+    #[arg(long, visible_alias = "workspace-dir", value_name = "DIR")]
     workspace: Option<PathBuf>,
     /// The name the mod made of the workspace will have
     #[arg(long, default_value = "My mod", conflicts_with_all = ["project", "file"])]

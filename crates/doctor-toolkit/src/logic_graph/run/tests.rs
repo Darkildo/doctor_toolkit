@@ -63,6 +63,7 @@ impl Builder {
             chunks: HashMap::new(),
             variables: Vec::new(),
             entries: HashMap::new(),
+            around: Vec::new(),
         }
     }
 
@@ -876,4 +877,193 @@ fn a_dictionary_entry_is_the_variable_of_its_name() {
         sent(&run),
         [(0.0, "ask".to_owned()), (0.0, "was_done".to_owned())]
     );
+}
+
+/// A goal behind a gate, a volume and a variable, and a checkpoint.
+fn small_mission() -> Builder {
+    let mut b = Builder::new();
+    b.add(
+        "UIHudObjective",
+        &[
+            ("UIHudObjective", 0, V::S("go")),
+            ("UIHudObjective", 1, V::S("done")),
+            ("UIHudObjective", 3, V::H("goal_text")),
+        ],
+    );
+    b.add(
+        "AndEventGate",
+        &[
+            ("AndEventGate", 0, V::S("reached")),
+            ("AndEventGate", 1, V::S("called")),
+            ("AndEventGate", 4, V::S("done")),
+        ],
+    );
+    b.add(
+        "TriggerBox",
+        &[
+            ("TriggerBase", 1, V::S("go")),
+            ("TriggerBase", 4, V::S("reached")),
+            ("TriggerBase", 6, V::I(1)),
+        ],
+    );
+    mm(&mut b, "phone", &[("called", 1.0)]);
+    b
+}
+
+fn event(seq: u64, ms: u64, name: &str, from: Option<Guid>, to: &[Guid]) -> TraceEvent {
+    TraceEvent {
+        seq,
+        time_ms: ms,
+        frame: None,
+        hash: string_id(name),
+        name: Some(name.to_owned()),
+        sender: from.map(|g| g.to_string()),
+        cause: None,
+        site: Some(0x40_0000),
+        direct: false,
+        receivers: to.iter().map(ToString::to_string).collect(),
+        listeners: to.len() as u32,
+        count: 1,
+        origin: crate::logic_graph::trace::TraceOrigin::Game,
+    }
+}
+
+use crate::live::record::GameTrace;
+use crate::logic_graph::trace::TraceEvent;
+
+fn trace(events: Vec<TraceEvent>) -> GameTrace {
+    GameTrace {
+        end_ms: events.last().map_or(0, |e| e.time_ms) + 5000,
+        events,
+        ..GameTrace::default()
+    }
+}
+
+#[test]
+fn a_goal_tells_what_it_waits_for() {
+    let b = small_mission();
+    let mut run = b.run();
+    let goals = why::why(&run, None);
+    assert_eq!(goals.len(), 1);
+    assert_eq!(goals[0].state, why::GoalState::Hidden);
+    assert_eq!(goals[0].text_id, Some(string_id("goal_text")));
+    // Nobody here sends the start.
+    assert_eq!(
+        goals[0].wait.as_ref().unwrap().outside,
+        Some(why::Outside::Nobody)
+    );
+
+    run.schedule(0.0, Input::Message("go".into()));
+    run.schedule(1.0, Input::Message("phone".into()));
+    run.run(Until::Time(1.5), 1000);
+    let goals = why::why(&run, None);
+    assert_eq!(goals[0].state, why::GoalState::Shown);
+    let wait = goals[0].wait.as_ref().unwrap();
+    assert_eq!(wait.message, "done");
+    let gate = &wait.senders[0];
+    assert_eq!(gate.holds, vec![why::Hold::Messages { came: 0, all: 2 }]);
+    let of = |name: &str| gate.waits.iter().find(|w| w.message == name).unwrap();
+    // One waits in the queue, the other for the player.
+    assert!((of("called").due.unwrap() - 0.5).abs() < 1e-6);
+    assert!(matches!(
+        of("reached").senders[0].holds[0],
+        why::Hold::Enter { .. }
+    ));
+    let text = why::lines(&goals).join("\n");
+    assert!(text.contains("0 of 2 came"), "{text}");
+
+    // The volume is used up and the call has come: the rest can come true.
+    run.run(Until::Idle, 1000);
+    let found = why::why(&run, Some("called"));
+    assert_eq!(found[0].wait.as_ref().unwrap().sent, 1);
+    let volume = run.actors()[2].label();
+    run.schedule(5.0, Input::Enter(volume));
+    run.run(Until::Idle, 1000);
+    assert_eq!(why::why(&run, None)[0].state, why::GoalState::Done);
+    let reached = &why::why(&run, Some("reached"))[0];
+    let reached = reached.wait.as_ref().unwrap();
+    assert!(!reached.possible, "{reached:?}");
+    assert!(reached.senders[0].holds.contains(&why::Hold::UsedUp));
+}
+
+#[test]
+fn a_run_goes_along_a_trace_and_tells_where_it_differs() {
+    let b = small_mission();
+    let (gate, volume, call) = (guid(2), guid(3), guid(4));
+    let link = |mut e: TraceEvent| {
+        e.site = None;
+        e.origin = crate::logic_graph::trace::TraceOrigin::Link;
+        e
+    };
+    let queued = |mut e: TraceEvent| {
+        e.site = Some(0x0044_088C);
+        e
+    };
+    let good = vec![
+        link(event(1, 1000, "go", None, &[guid(1), volume])),
+        event(2, 2000, "reached", Some(volume), &[gate]),
+        event(3, 2100, "someone_else", None, &[]),
+        link(event(4, 3000, "phone", None, &[call])),
+        queued(event(5, 4020, "called", None, &[gate])),
+        event(6, 4020, "done", Some(gate), &[guid(1)]),
+    ];
+    let (v, run) = versus::versus(b.input(), &trace(good.clone()));
+    assert_eq!(v.differences, vec![], "{:?}", v.lines());
+    assert_eq!(v.matched, 2);
+    assert_eq!(v.noise, 1);
+    assert!((v.drift - 0.02).abs() < 1e-6, "{}", v.drift);
+    let volumes = v
+        .given
+        .iter()
+        .filter(|g| g.origin == versus::Origin::Volume);
+    assert_eq!(volumes.count(), 1);
+    assert!(run.time() >= 4.0);
+
+    // The gate did not send in the game: that is the first difference.
+    let mut silent = good.clone();
+    silent.pop();
+    let (v, _) = versus::versus(b.input(), &trace(silent));
+    assert_eq!(v.differences.len(), 1, "{:?}", v.lines());
+    assert_eq!(v.first, Some(0));
+    assert_eq!(v.differences[0].kind, versus::DifferenceKind::OnlyRun);
+    assert_eq!(v.differences[0].what, "done");
+
+    // The gate sent early in the game, before the call.
+    let mut early = good;
+    early.insert(2, event(20, 2000, "done", Some(gate), &[guid(1)]));
+    let (v, _) = versus::versus(b.input(), &trace(early));
+    let first = &v.differences[v.first.unwrap()];
+    assert_eq!(first.kind, versus::DifferenceKind::OnlyGame);
+    assert!((first.time - 2.0).abs() < 1e-6);
+}
+
+#[test]
+fn a_trace_file_reads_back_and_a_newer_one_is_refused() {
+    let t = trace(vec![event(1, 5, "a", None, &[guid(1)])]);
+    let t = GameTrace {
+        format: crate::live::record::FORMAT.into(),
+        version: crate::live::record::VERSION,
+        title: "a \"title\"".into(),
+        ..t
+    };
+    assert_eq!(GameTrace::parse(&t.to_text()).unwrap(), t);
+    let newer = t.to_text().replace("\"version\": 1", "\"version\": 99");
+    let e = GameTrace::parse(&newer).unwrap_err().to_string();
+    assert!(e.contains("newer toolkit"), "{e}");
+    assert!(GameTrace::parse("nothing").is_err());
+}
+
+#[test]
+fn the_last_to_come_is_called_first_and_coverage_counts() {
+    let mut b = Builder::new();
+    mm(&mut b, "go", &[("first", 0.0)]);
+    mm(&mut b, "go", &[("second", 0.0)]);
+    b.add("FuncSpawn", &[("FuncSpawn", 0, V::S("go"))]);
+    let mut run = b.run();
+    run.schedule(0.0, Input::Message("go".into()));
+    run.run(Until::Idle, 100);
+    assert_eq!(names(&run), ["go", "second", "first"]);
+    let c = coverage::Coverage::of(&run);
+    assert_eq!(c.objects, 3, "{c:?}");
+    assert_eq!(c.modelled, 2, "{c:?}");
 }

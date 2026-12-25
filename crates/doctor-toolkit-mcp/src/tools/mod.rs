@@ -6,6 +6,7 @@
 //! that the flags of the server turn on.
 
 pub mod assets;
+pub mod balance;
 pub mod build;
 pub mod car;
 pub mod create;
@@ -14,6 +15,7 @@ pub mod cutscene_make;
 pub mod debug;
 pub mod dialogue;
 pub mod district;
+pub mod document;
 pub mod economy;
 pub mod edit;
 pub mod export;
@@ -25,9 +27,11 @@ pub mod kb;
 pub mod level;
 pub mod live;
 pub mod logic;
+pub mod logic_debug;
 pub mod mission;
 pub mod mods;
 pub mod npc;
+pub mod people;
 pub mod play;
 pub mod release;
 pub mod roads;

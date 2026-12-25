@@ -39,6 +39,17 @@ pub struct ViewState {
     show_unset: bool,
 }
 
+impl ViewState {
+    /// Object number `index` selected, nothing filtered out.
+    pub fn at(index: usize) -> Self {
+        Self {
+            selected: Some(index),
+            filter: String::new(),
+            show_unset: false,
+        }
+    }
+}
+
 pub struct LogicView {
     type_id: u32,
     /// The data shown: the workspace version when the resource is edited.

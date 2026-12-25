@@ -47,6 +47,14 @@ original files are never lost.
   venue, a piece of new land with roads, a cut-scene, and items of the pause
   menu, the HUD and whole screens; new models come in with their destroyed
   state, levels of detail, collision and materials.
+- **Balance:** weapons, income, prices, police, crew and families in tables;
+  many rows at once, CSV for Excel and LibreOffice, a comparison with the
+  game or with another mod (`docs/guide/26-balance.md`).
+- **Checking missions:** what a run without the game covers, a record of the
+  running game set against it, why a mission stands, whether people get to
+  their places, how long the player has to read and answer a line.
+- **Sources instead of raw data:** materials, collisions, effects and cover
+  points as documents to edit, in the editor and in mod projects.
 - **Media:** VP6 movie player and encoder with subtitles from SRT, sound
   banks, music, radio and speech, import of WAV, FLAC, Ogg, MP3 and AIFF,
   textures to and from DDS and PNG, interface text in every language.
@@ -55,7 +63,8 @@ original files are never lost.
   order that sorts itself; a check of a mod before its release that installs
   it into a copy of the game; integrity checks; atomic writes.
 - **Play and debug:** start the game from the editor straight into a city or
-  at a point, see it in an editor tab (with DXVK under Wine), and talk to the
+  at a point, see it in an editor tab (with DXVK under Wine; Shift+F1 gives
+  the mouse and keyboard to the game and back), and talk to the
   running game through a live link: player, camera, objects, teleport,
   messages, Lua, time of day, money, story variables, loading and unloading
   streams; changed textures, models, level objects, scripts and texts shown
@@ -76,11 +85,14 @@ original files are never lost.
   the player has seen the files and their hashes and agreed, only into the
   edition 1.0.789.0, and takes it away with the mod (`docs/mods.md` §1.6).
 - **Developer menu:** the mod `doctor-cheats` (`doctor_cheats.asi`, a
-  native mod) opens a menu over the game with `~` or Back + RB: money, god
-  mode, one hit and down, the interface hidden, the hour of the day; infinite
-  ammo, no reload, damage, rate of fire, spread and the damage enemies deal.
-  The world stands while the menu is open; "Remember settings" keeps the
-  choices for the next start. Crew and families come in later versions.
+  native mod) opens a menu over the game with `~` or Back + RB. The player:
+  money, god mode, one hit and down, teleport, the hour of the day. Weapons:
+  any gun, infinite ammo, no reload, damage, rate of fire, spread. The crew:
+  places of the family tree, who stands in them, specialties, licences. The
+  families: vendettas, favours, owners of businesses, their men. The world
+  stands while the menu is open; what goes into the save is marked; in a
+  network game nothing that changes the rules works
+  (`docs/guide/07-mods-players.md` §7.7).
 - **AI assistants:** `doctor-toolkit mcp` lets Claude Code, Claude Desktop or
   any MCP client search the game, read resources as JSON and follow the
   logic of missions; with flags it also edits through the workspace (each
@@ -103,7 +115,7 @@ documentation of this tool only.
 
 ## Quick start
 
-1. Download `doctor_toolkit-1.6.0-windows-x86_64.zip` from the
+1. Download `doctor_toolkit-1.7.0-windows-x86_64.zip` from the
    [latest release](https://github.com/Darkildo/doctor_toolkit/releases).
    Releases are built for Windows x86_64 only; on Linux and macOS
    [build from source](#building-from-source) (Linux:
@@ -318,7 +330,7 @@ which puts `dist/doctor_toolkit-<version>-linux-x86_64.tar.gz`, then unpack
 it anywhere and run the programs from that folder:
 
 ```sh
-tar xzf doctor_toolkit-1.6.0-linux-x86_64.tar.gz && cd doctor_toolkit-1.6.0-linux-x86_64
+tar xzf doctor_toolkit-1.7.0-linux-x86_64.tar.gz && cd doctor_toolkit-1.7.0-linux-x86_64
 ./doctor-toolkit-gui "/path/to/The Godfather II"     # the editor
 ./open-mod-manager "/path/to/The Godfather II"       # Open Mod Manager, for players
 ./doctor-toolkit --help                              # the command line

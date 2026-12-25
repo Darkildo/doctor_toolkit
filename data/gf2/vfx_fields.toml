@@ -1,0 +1,728 @@
+# Blocks of an effect (`vfx`), see docs/formats/vfx.md. A field is
+# "offset type name": offsets are hexadecimal, from the start of the block's
+# own data (of a particle block: of its first structure). `-` is a field
+# whose meaning is not known; a document calls it by its offset (`w_1c`)
+# and leaves it out when it has the value after `=` (0 without one).
+# Types: name (16 bytes, packed), f f2 f3 f4 (numbers), i h c b (whole
+# numbers of 4, 2, 1 signed and 1 unsigned byte), b4 (four bytes), x (bits),
+# 1/OFFSET and .5/OFFSET (made from another field unless given).
+# Names are used by the game's code or checked on its data; the rest is
+# left without one.
+
+[[block]]
+tag = "ais"
+version = 2
+size = 48
+short = 20
+fields = [
+    "000 i -",
+    "004 i -",
+    "008 i -",
+    "00c f -",
+    "010 x - =#0012f158",
+    "014 x -",
+    "018 x -",
+    "01c x -",
+    "020 i -",
+    "024 i -",
+    "028 f -",
+    "02c f -",
+]
+
+[[block]]
+tag = "aux"
+version = 0
+size = 48
+fields = [
+    "000 x - =#3033fbe5",
+    "004 x - =#00000030",
+    "008 x -",
+    "00c x -",
+    "010 x -",
+    "014 x - =#be000000",
+    "018 x - =#be000000",
+    "01c x - =#3f800000",
+    "020 f -",
+    "024 x -",
+    "028 x -",
+    "02c x - =#000003ff",
+]
+
+[[block]]
+tag = "bem"
+# a beam
+version = 4
+size = 132
+fields = [
+    "000 name texture",
+    "010 name texture_2",
+    "020 x -",
+    "024 f -",
+    "028 f -",
+    "02c f -",
+    "030 f -",
+    "034 f -",
+    "038 f -",
+    "03c f -",
+    "040 f -",
+    "044 f -",
+    "048 f -",
+    "04c f -",
+    "050 f -",
+    "054 f -",
+    "058 f -",
+    "05c f -",
+    "060 f -",
+    "064 f -",
+    "068 f -",
+    "06c f -",
+    "070 name curve",
+    "080 x -",
+]
+
+[[block]]
+tag = "bft"
+version = 0
+size = 152
+fields = [
+    "000 x -",
+    "004 x -",
+    "008 f -",
+    "00c f -",
+    "010 f -",
+    "014 f -",
+    "018 f -",
+    "01c f -",
+    "020 f -",
+    "024 f -",
+    "028 f -",
+    "02c x -",
+    "030 f -",
+    "034 f -",
+    "038 f -",
+    "03c x - =#3f800000",
+    "040 f -",
+    "044 f -",
+    "048 f -",
+    "04c x -",
+    "050 x - =#3f800000",
+    "054 x - =#00000005",
+    "058 x - =#bf800000",
+    "05c x - =#bf800000",
+    "060 f -",
+    "064 f -",
+    "068 x - =#bf800000",
+    "06c x - =#bf800000",
+    "070 x -",
+    "074 f -",
+    "078 x - =#bf800000",
+    "07c x - =#bf800000",
+    "080 x - =#bf800000",
+    "084 x - =#bf800000",
+    "088 x - =#bf800000",
+    "08c f -",
+    "090 x - =#3f800000",
+    "094 x - =#bf800000",
+]
+
+[[block]]
+tag = "dst"
+version = 3
+size = 120
+fields = [
+    "000 name texture",
+    "010 x -",
+    "014 x -",
+    "018 x -",
+    "01c x -",
+    "020 x -",
+    "024 x -",
+    "028 f -",
+    "02c f -",
+    "030 f -",
+    "034 f -",
+    "038 f -",
+    "03c f -",
+    "040 x -",
+    "044 f -",
+    "048 f -",
+    "04c f -",
+    "050 f -",
+    "054 f -",
+    "058 f -",
+    "05c f -",
+    "060 f -",
+    "064 x -",
+    "068 f -",
+    "06c f -",
+    "070 x -",
+    "074 x -",
+]
+
+[[block]]
+tag = "dtp"
+version = 1
+size = 88
+fields = [
+    "000 i -",
+    "004 i -",
+    "008 f -",
+    "00c f -",
+    "010 f -",
+    "014 f -",
+    "018 f -",
+    "01c f -",
+    "020 f -",
+    "024 f -",
+    "028 x -",
+    "02c f -",
+    "030 f -",
+    "034 f -",
+    "038 f -",
+    "03c f -",
+    "040 f -",
+    "044 f -",
+    "048 f -",
+    "04c f -",
+    "050 f -",
+    "054 x - =#3f800000",
+]
+
+[[block]]
+tag = "efe"
+version = 4
+size = 92
+fields = [
+    "000 x -",
+    "004 x -",
+    "008 f -",
+    "00c f -",
+    "010 f -",
+    "014 f -",
+    "018 f -",
+    "01c f -",
+    "020 x - =#42a00000",
+    "024 f -",
+    "028 i -",
+    "02c f -",
+    "030 f -",
+    "034 f -",
+    "038 f -",
+    "03c f -",
+    "040 x -",
+    "044 f -",
+    "048 f -",
+    "04c f -",
+    "050 f -",
+    "054 f -",
+    "058 f -",
+]
+
+[[block]]
+tag = "elu"
+version = 2
+size = 72
+fields = [
+    "000 x - =#00000001",
+    "004 x - =#3ecccccd",
+    "008 x sound_1",
+    "00c x sound_2",
+    "010 x sound_3",
+    "014 x sound_4",
+    "018 x - =#5f647561",
+    "01c x - =#6f766168",
+    "020 x - =#74735f6b",
+    "024 x - =#00747261",
+    "028 x -",
+    "02c x -",
+    "030 x -",
+    "034 x -",
+    "038 x -",
+    "03c x -",
+    "040 x -",
+    "044 x -",
+]
+
+[[block]]
+tag = "flc"
+# a flare with a cone
+version = 3
+size = 96
+fields = [
+    "000 name texture",
+    "010 f -",
+    "014 x flags",
+    "018 f -",
+    "01c f -",
+    "020 f -",
+    "024 f -",
+    "028 f -",
+    "02c f -",
+    "030 f3 offset",
+    "03c f size",
+    "040 f cone",
+    "044 f brightness_min",
+    "048 f -",
+    "04c f -",
+    "050 name curve",
+]
+
+[[block]]
+tag = "flr"
+# a flare
+version = 3
+size = 60
+fields = [
+    "000 name texture",
+    "010 x flags",
+    "014 i -",
+    "018 f -",
+    "01c f -",
+    "020 f -",
+    "024 b4 -",
+    "028 b4 -",
+    "02c f -",
+    "030 f -",
+    "034 f -",
+    "038 f -",
+]
+
+[[block]]
+tag = "fnc"
+# a curve the others name
+version = 0
+size = 88
+fields = [
+    "000 name name",
+    "010 x -",
+    "014 x -",
+    "018 x -",
+    "01c x -",
+    "020 x -",
+    "024 x flags",
+    "028 i wave",
+    "02c f period",
+    "030 f start",
+    "034 f max",
+    "038 f min",
+    "03c f noise",
+    "040 f2 clamp",
+    "048 f base_1",
+    "04c f slope_1",
+    "050 f base_2",
+    "054 f slope_2",
+]
+
+[[block]]
+tag = "imp"
+# a mark on what is hit
+version = 13
+size = 184
+fields = [
+    "000 name texture",
+    "010 name texture_2",
+    "020 name texture_3",
+    "030 f -",
+    "034 f -",
+    "038 f -",
+    "03c f -",
+    "040 f -",
+    "044 x -",
+    "048 x -",
+    "04c f -",
+    "050 f -",
+    "054 f -",
+    "058 f -",
+    "05c f -",
+    "060 f -",
+    "064 f -",
+    "068 f -",
+    "06c f -",
+    "070 f -",
+    "074 f -",
+    "078 f -",
+    "07c f -",
+    "080 f -",
+    "084 f -",
+    "088 f -",
+    "08c f -",
+    "090 f -",
+    "094 f -",
+    "098 f -",
+    "09c f -",
+    "0a0 f -",
+    "0a4 f -",
+    "0a8 f -",
+    "0ac f -",
+    "0b0 f -",
+    "0b4 f -",
+]
+
+[[block]]
+tag = "lbm"
+version = 1
+size = 200
+fields = [
+    "000 name shape",
+    "010 x -",
+    "014 x -",
+    "018 x -",
+    "01c x -",
+    "020 name texture",
+    "030 x -",
+    "034 x -",
+    "038 x -",
+    "03c x -",
+    "040 i -",
+    "044 f -",
+    "048 f -",
+    "04c f -",
+    "050 x -",
+    "054 x -",
+    "058 f -",
+    "05c f -",
+    "060 f -",
+    "064 f -",
+    "068 f -",
+    "06c f -",
+    "070 f -",
+    "074 f -",
+    "078 f -",
+    "07c f -",
+    "080 f -",
+    "084 f -",
+    "088 x -",
+    "08c i -",
+    "090 x -",
+    "094 f -",
+    "098 x -",
+    "09c f -",
+    "0a0 f -",
+    "0a4 x - =#bf800000",
+    "0a8 name curve_1",
+    "0b8 name curve_2",
+]
+
+[[block]]
+tag = "lit"
+# a light
+version = 9
+size = 152
+fields = [
+    "000 name texture",
+    "010 x flags",
+    "014 f -",
+    "018 f range",
+    "01c f3 position",
+    "028 f intensity",
+    "02c f intensity_change",
+    "030 f intensity_2",
+    "034 f intensity_change_2",
+    "038 f intensity_min",
+    "03c f intensity_max",
+    "040 f -",
+    "044 f3 colour",
+    "050 name intensity_curve",
+    "060 f -",
+    "064 f -",
+    "068 f -",
+    "06c i kind",
+    "070 f2 rotation",
+    "078 f fade_time",
+    "07c f -",
+    "080 f -",
+    "084 f -",
+    "088 f -",
+    "08c f -",
+    "090 f -",
+    "094 f -",
+]
+
+[[block]]
+tag = "mot"
+version = 0
+size = 88
+fields = [
+    "000 name name",
+    "010 x -",
+    "014 x - =#3f800000",
+    "018 i -",
+    "01c f -",
+    "020 x -",
+    "024 f -",
+    "028 x -",
+    "02c f -",
+    "030 f -",
+    "034 f -",
+    "038 f -",
+    "03c f -",
+    "040 f -",
+    "044 f -",
+    "048 f -",
+    "04c x -",
+    "050 x -",
+    "054 x -",
+]
+
+[[block]]
+tag = "prt"
+# particles
+version = 29
+size = 576
+fields = [
+    "000 name texture",
+    "010 name texture_2",
+    "020 x -",
+    "024 x -",
+    "028 x -",
+    "02c x -",
+    "030 x -",
+    "034 x -",
+    "038 x -",
+    "03c x -",
+    "040 x -",
+    "044 x -",
+    "048 x -",
+    "04c x -",
+    "050 name effect",
+    "060 i -",
+    "064 f -",
+    "068 x -",
+    "06c f -",
+    "070 f -",
+    "074 f -",
+    "078 f -",
+    "07c x - =#3f800000",
+    "080 f3 spawn_half_size",
+    "08c f size",
+    "090 f3 position",
+    "09c f size_random",
+    "0a0 f3 tint",
+    "0ac f burst_interval",
+    "0b0 f3 tint_random",
+    "0bc f burst_interval_random",
+    "0c0 f -",
+    "0c4 f -",
+    "0c8 f duration",
+    "0cc f lifetime",
+    "0d0 f spin",
+    "0d4 f speed",
+    "0d8 f speed_random",
+    "0dc f -",
+    "0e0 f spawn_radius",
+    "0e4 f elevation",
+    "0e8 f elevation_range",
+    "0ec f -",
+    "0f0 f -",
+    "0f4 f -",
+    "0f8 f -",
+    "0fc f -",
+    "100 f -",
+    "104 x flags_1",
+    "108 x flags_2",
+    "10c x flags_3",
+    "110 b4 -",
+    "114 x - =#ffffffff",
+    "118 h total",
+    "11a h alive_most",
+    "11c f stop_time",
+    "120 f -",
+    "124 h burst",
+    "126 h burst_random",
+    "128 f -",
+    "12c x -",
+    "130 f fade_random",
+    "134 f2 screen_size_range",
+    "13c f -",
+    "140 f -",
+    "144 f start_angle",
+    "148 f azimuth_range",
+    "14c f start_angle_random",
+    "150 f inherit_velocity",
+    "154 b kind",
+    "155 c -",
+    "156 c -",
+    "157 b axis",
+    "158 x - =#358637bd",
+    "15c x -",
+    "160 x -",
+    "164 x -",
+    "168 x -",
+    "16c x -",
+    "170 b flip",
+    "171 b alpha_test",
+    "172 b -",
+    "173 b -",
+    "174 f flipbook_time",
+    "178 1/174 flipbook_rate",
+    "17c f radius_growth",
+    "180 f radius_growth_time",
+    "184 f width_factor",
+    "188 f height_factor",
+    "18c f size_most",
+    "190 f size_most_random",
+    "194 f growth",
+    "198 f growth_random",
+    "19c x - =#23232323",
+    "1a0 f3 final_velocity",
+    "1ac f -",
+    "1b0 f4 colour_change",
+    "1c0 f4 colour_min",
+    "1d0 f4 colour_max",
+    "1e0 f4 colour",
+    "1f0 f -",
+    "1f4 f -",
+    "1f8 f spin_stop_time",
+    "1fc .5/1f8 spin_stop_rate",
+    "200 1/20c velocity_rate",
+    "204 f velocity_delay",
+    "208 f growth_acceleration",
+    "20c f velocity_time",
+    "210 f2 uv_speed",
+    "218 f fade_slope",
+    "21c f fade_start",
+    "220 f columns",
+    "224 f rows",
+    "228 1/220 column_size",
+    "22c 1/224 row_size",
+    "230 f -",
+    "234 x -",
+    "238 x -",
+    "23c x -",
+]
+
+[[block]]
+tag = "scr"
+# the look of the whole screen
+version = 3
+size = 160
+fields = [
+    "000 name texture",
+    "010 x -",
+    "014 x -",
+    "018 f -",
+    "01c f -",
+    "020 f -",
+    "024 f -",
+    "028 f -",
+    "02c f -",
+    "030 f -",
+    "034 f -",
+    "038 x -",
+    "03c f -",
+    "040 f -",
+    "044 f -",
+    "048 f -",
+    "04c f -",
+    "050 name curve_1",
+    "060 name curve_2",
+    "070 name curve_3",
+    "080 name curve_4",
+    "090 name curve_5",
+]
+
+[[block]]
+tag = "shp"
+# a shape
+version = 0
+size = 88
+fields = [
+    "000 name name",
+    "010 name shape",
+    "020 x flags",
+    "024 x -",
+    "028 f scale",
+    "02c f3 position",
+    "038 f3 degrees",
+    "044 f -",
+    "048 x -",
+    "04c x -",
+    "050 f scale_y",
+    "054 f scale_z",
+]
+
+[[block]]
+tag = "snd"
+# a sound
+version = 2
+size = 28
+fields = [
+    "000 i -",
+    "004 f -",
+    "008 x sound_1",
+    "00c x sound_2",
+    "010 x sound_3",
+    "014 x sound_4",
+    "018 f -",
+]
+
+[[block]]
+tag = "tra"
+version = 0
+size = 60
+fields = [
+    "000 name texture",
+    "010 f -",
+    "014 f -",
+    "018 f -",
+    "01c f -",
+    "020 x -",
+    "024 x -",
+    "028 x - =#3f800000",
+    "02c f -",
+    "030 f -",
+    "034 f -",
+    "038 f -",
+]
+
+[[block]]
+tag = "trl"
+# a trail
+version = 6
+size = 140
+fields = [
+    "000 name texture",
+    "010 name texture_2",
+    "020 x -",
+    "024 x -",
+    "028 f -",
+    "02c f -",
+    "030 f -",
+    "034 f -",
+    "038 f -",
+    "03c f -",
+    "040 f -",
+    "044 f -",
+    "048 f -",
+    "04c f -",
+    "050 f -",
+    "054 x -",
+    "058 f -",
+    "05c f -",
+    "060 x - =#3f800000",
+    "064 x - =#3f800000",
+    "068 x -",
+    "06c f -",
+    "070 f -",
+    "074 f -",
+    "078 name curve",
+    "088 f -",
+]
+
+[[block]]
+tag = "vfe"
+# another effect inside this one
+version = 0
+size = 116
+fields = [
+    "000 name effect",
+    "010 name shape",
+    "020 name curve_1",
+    "030 name curve_2",
+    "040 name curve_3",
+    "050 f -",
+    "054 x flags",
+    "058 f stop_time",
+    "05c f3 position",
+    "068 f3 degrees",
+]

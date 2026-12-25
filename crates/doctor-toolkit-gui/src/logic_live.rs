@@ -300,6 +300,9 @@ impl LiveOverlay {
                         hash: *hash,
                         name: None,
                         sender: None,
+                        cause: None,
+                        site: None,
+                        direct: false,
                         receivers: receivers
                             .iter()
                             .map(doctor_toolkit::live::proto::guid_hex)
@@ -738,6 +741,9 @@ mod tests {
             hash: 7,
             name: None,
             sender: None,
+            cause: None,
+            site: None,
+            direct: false,
             receivers: vec!["bb".repeat(16)],
             listeners: 1,
             count: 1,

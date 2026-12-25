@@ -67,9 +67,12 @@ if [[ $game == - ]]; then
 fi
 "$t" workspace init "$game" --dir "$ws" >/dev/null
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' crates/doctor-toolkit-cheats-asi/Cargo.toml | head -1)
+# 1.6.0 is the first manager with the platform module this one was built and
+# checked with.
 "$t" mods build "$game" -o "$mod" --name "Doctor: developer menu" --id doctor-cheats \
     --mod-version "$version" --edition 1.0.789.0 \
-    --description "A developer menu in the game (key ~ or Back + RB). Player: money, god mode, one hit and down, teleport to the waypoint of Don's view, the interface hidden, the hour of the day. Weapons: infinite ammo, no reload, damage, rate of fire and spread, no camera kick, the damage enemies deal. Crew and families come in later versions. Fonts: Oswald and Podkova, SIL Open Font License (the licences are inside the module)." \
+    --requires-manager ">=1.6.0" \
+    --description "A developer menu in the game (key ~ or Back + RB), for a game of one's own. Player: money, god mode, one hit and down, teleport to the waypoint of Don's view, the interface hidden, the hour of the day. Weapons: any weapon, infinite ammo, no reload, damage, rate of fire and spread, no camera kick, the damage enemies deal. Crew: places of the family tree, another man in a place, specialties, weapon licence, how many men walk along. Families: vendetta, favours, owners of businesses, men to hospital, to jail or dead, turns and terms, whose men defend a compound. What goes into the save is marked. Fonts: Oswald and Podkova, SIL Open Font License (the licences are inside the module)." \
     --native "doctor_cheats.asi=$out" \
     --dir "$ws"
 echo "$mod"

@@ -144,6 +144,10 @@ pub struct ImportSummary {
     pub textures_imported: usize,
     /// Resources added to the workspace.
     pub added: Vec<String>,
+    /// Resources of the game copied into the stream of the new model because
+    /// it shares them with its template ([`ImportPlan::put_into`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared: Vec<String>,
     /// Resources changed (other than the meshes).
     pub retargeted: Vec<String>,
     /// New collision, when asked for.
@@ -175,6 +179,9 @@ pub struct ImportPlan {
     context: Vec<(ResourceKey, Vec<u8>)>,
     /// The stream of the target.
     stream: String,
+    /// Copies of what the new model shares with its template, for another
+    /// stream ([`Self::put_into`]).
+    shared: Vec<NewResourceEdit>,
 }
 
 impl ImportPlan {
@@ -260,7 +267,7 @@ impl ImportPlan {
             game,
             &self.label,
             &self.edits,
-            &self.additions,
+            &[&self.shared[..], &self.additions[..]].concat(),
             &self.updates,
         )
     }
@@ -1460,6 +1467,7 @@ pub fn plan(
         updates,
         context,
         stream: target.stream_name,
+        shared: Vec::new(),
     })
 }
 
@@ -1541,9 +1549,9 @@ fn new_collisions(
 impl ImportPlan {
     /// Puts the new model set of a plan made with a new name into stream
     /// `into` instead of the target's: another game stream or one the
-    /// workspace creates. The target is only the template then; materials
-    /// and textures the new set shares with it stay in the target's stream,
-    /// which must be loaded before `into` (a warning says when it is not).
+    /// workspace creates. The target is only the template then; what the new
+    /// set shares with it (materials, collision, effects) and `into` does
+    /// not reach is copied there too ([`ImportSummary::shared`]).
     pub fn put_into(
         &mut self,
         game: &GameInstance,
@@ -1571,14 +1579,8 @@ impl ImportPlan {
         let before = if workspace.new_stream(&into).is_some() {
             // A new stream holds its resources in the order they were added:
             // textures, materials, meshes, collision, then models.
-            let rank = |t: u32| match t {
-                TYPE_TG4H | TYPE_TG4D => 0,
-                TYPE_MATERIAL => 1,
-                TYPE_MESH | TYPE_MESH_VOLATILE => 2,
-                TYPE_METAMODEL => 4,
-                _ => 3,
-            };
-            self.additions.sort_by_key(|e| rank(e.header.type_id));
+            self.additions
+                .sort_by_key(|e| crate::missing::rank(e.header.type_id));
             None
         } else if let Some(index) = game.find_stream(&into) {
             // Before the first SimGroup of the original stream: targets first.
@@ -1619,14 +1621,38 @@ impl ImportPlan {
                 *m = key.to_string();
             }
         }
-        let parents = game.stream_parents().unwrap_or_default();
-        if !workspace.load_scope(&parents, &into).contains(&from) {
+        let mut search = crate::missing::Search::new(game, workspace)?;
+        let mut wanted = Vec::new();
+        let mut given = create::Provided::default();
+        for e in &self.additions {
+            given.add(&e.header, Some(&e.data));
+            wanted.extend(create::references(e.header.type_id, &e.data)?);
+        }
+        let sources = search.scope(&from);
+        let copies = search.collect(
+            &into,
+            wanted,
+            given,
+            &mut |_| sources.clone(),
+            before.as_ref(),
+        )?;
+        if !copies.left.is_empty() {
             self.summary.warnings.push(format!(
-                "{from} (the template's stream) is not loaded before {into}: materials and \
-             textures the new model shares with the template may be missing in the game; \
-             take a template from {into}'s parent chain, or check with validate"
+                "not found in {from} (the template's stream) and missing in {into}: {}",
+                copies
+                    .left
+                    .iter()
+                    .map(RefTarget::text)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         }
+        self.shared = copies.edits;
+        self.summary.shared = self
+            .shared
+            .iter()
+            .map(|e| ResourceKey::new(&into, &e.header).to_string())
+            .collect();
         self.summary.added = self
             .additions
             .iter()
@@ -2967,19 +2993,20 @@ mod tests {
         let mut ws = Workspace::for_game(&game, None).unwrap();
         let area = "gf2/doctor/area";
         ws.add_stream(&game, new_stream(area, false)).unwrap();
-        // A first import copied a material of the game into the new stream.
-        let copied = new_resource(area, b"material", 0x4f3b_4ebe, b"material of the game");
+        // A first import copied a resource of the game into the new stream
+        // (types that name no others: their data is not read here).
+        let copied = new_resource(area, b"tg4d", 0x4f3b_4ebe, b"pixels of the game");
         ws.add_resources(&game, "First import", std::slice::from_ref(&copied))
             .unwrap();
         // A second import plans the same copy (from the template's stream)
-        // and a mesh of its own.
+        // and a resource of its own.
         let template = crate::testing::LEVEL;
         let mut same = copied.clone();
         same.stream = template.into();
-        let mesh = new_resource(template, b"mesh", 0x0bad_cafe, b"new mesh");
+        let own = new_resource(template, b"hkx", 0x0bad_cafe, b"new collision");
         let mut differs = copied.clone();
         differs.stream = template.into();
-        differs.data = b"another material under the same ids".to_vec();
+        differs.data = b"other pixels under the same ids".to_vec();
         let plan = |additions: Vec<NewResourceEdit>| ImportPlan {
             summary: ImportSummary {
                 mode: "new".into(),
@@ -3003,11 +3030,12 @@ mod tests {
             updates: Vec::new(),
             context: Vec::new(),
             stream: template.into(),
+            shared: Vec::new(),
         };
-        let mut second = plan(vec![same, mesh]);
+        let mut second = plan(vec![same, own]);
         second.put_into(&game, &ws, area).unwrap();
         assert_eq!(second.additions.len(), 1);
-        assert_eq!(second.additions[0].data, b"new mesh");
+        assert_eq!(second.additions[0].data, b"new collision");
         assert_eq!(second.summary.added.len(), 1, "{:?}", second.summary.added);
         ws.add_resources(&game, &second.label, &second.additions)
             .unwrap();

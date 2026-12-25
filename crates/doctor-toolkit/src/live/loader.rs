@@ -1,11 +1,18 @@
 //! The ASI loader of a game folder: the module of the live link needs one.
 //!
-//! The toolkit never downloads or installs a loader; it only tells whether
-//! one is there. Ultimate ASI Loader (ThirteenAG) — what the players of this
-//! game use, as `dinput8.dll` — loads `*.asi` from the game folder,
-//! `scripts\` and `plugins\`.
+//! Ultimate ASI Loader (ThirteenAG) — what the players of this game use, as
+//! `dinput8.dll` — loads `*.asi` from the game folder, `scripts\` and
+//! `plugins\`. The toolkit never downloads it. In a game without a loader it
+//! puts its own (`doctor_loader.dll`) there for the launch that needs one and
+//! takes it away after the game ([`install_for_launch`]).
 
 use std::path::{Path, PathBuf};
+
+use crate::mods::native::{LOADER_BINARY, LOADER_FILE, toolkit_file};
+use crate::{Error, Result};
+
+/// The loader put into the game for a launch, as it was written.
+const WRITTEN: &str = "_doctor_toolkit/live/dinput8.dll.written";
 
 /// Names the loader goes by (it works as any of these system DLLs).
 const PROXY_NAMES: &[&str] = &[
@@ -107,4 +114,66 @@ pub fn find(root: &Path) -> Option<Loader> {
         ultimate,
         modules,
     })
+}
+
+/// The toolkit's own loader, when the game has none and it can be put there.
+pub fn offered(root: &Path) -> Option<PathBuf> {
+    if find(root).is_some() || std::fs::symlink_metadata(root.join(LOADER_FILE)).is_ok() {
+        return None;
+    }
+    toolkit_file("DOCTOR_LOADER_MODULE", LOADER_BINARY)
+}
+
+/// Whether a launch will have a loader: the game's or the toolkit's.
+pub fn available(root: &Path) -> bool {
+    find(root).is_some() || offered(root).is_some()
+}
+
+/// Puts the toolkit's loader into a game without one, for one launch.
+/// Returns whether it did. [`restore_stale`] takes it away.
+pub(crate) fn install_for_launch(root: &Path) -> Result<bool> {
+    restore_stale(root)?;
+    match offered(root) {
+        Some(binary) => put(root, &binary).map(|()| true),
+        None => Ok(false),
+    }
+}
+
+pub(super) fn put(root: &Path, binary: &Path) -> Result<()> {
+    let bytes = std::fs::read(binary).map_err(|e| Error::io(binary, e))?;
+    let written = root.join(WRITTEN);
+    if let Some(dir) = written.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
+    }
+    // The record first: a file of the toolkit is never left without one.
+    crate::atomic::write(&written, &bytes)?;
+    if let Err(error) = crate::atomic::write(&root.join(LOADER_FILE), &bytes) {
+        let _ = std::fs::remove_file(&written);
+        return Err(error);
+    }
+    Ok(())
+}
+
+/// Takes away the loader of an earlier launch. Another file under its name
+/// (someone installed a loader since) stays. Returns whether the game folder
+/// changed; a loader the game still holds keeps its record for the next try.
+pub(crate) fn restore_stale(root: &Path) -> Result<bool> {
+    let written = root.join(WRITTEN);
+    let ours = match std::fs::read(&written) {
+        Ok(data) => data,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(Error::io(&written, e)),
+    };
+    let target = root.join(LOADER_FILE);
+    let changed = match std::fs::read(&target) {
+        Ok(now) if now == ours => {
+            std::fs::remove_file(&target).map_err(|e| Error::io(&target, e))?;
+            true
+        }
+        Ok(_) => false,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(Error::io(&target, e)),
+    };
+    std::fs::remove_file(&written).map_err(|e| Error::io(&written, e))?;
+    Ok(changed)
 }

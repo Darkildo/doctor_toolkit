@@ -105,6 +105,8 @@ pub(crate) enum SoundAction {
     Export(Option<PathBuf>),
     /// Replace the selected sound; asks for the file when `None`.
     Replace(Option<PathBuf>),
+    /// Show the voice and its texts on one scale of time.
+    Times,
     /// Record the subtitle texts of the form.
     Subtitles,
     /// Add or change the event records of the form.
@@ -707,6 +709,13 @@ impl SoundWindow {
             {
                 actions.push(SoundAction::Replace(None));
             }
+            if ui
+                .button(tr("line_times.open"))
+                .on_hover_text(tr("line_times.open_hint"))
+                .clicked()
+            {
+                actions.push(SoundAction::Times);
+            }
         });
         #[cfg(not(feature = "audio"))]
         ui.label(RichText::new(tr("sound.no_playback")).weak().small());
@@ -1257,6 +1266,12 @@ impl BrowserApp {
                 let done = self.voices_action(&mut page, &action);
                 self.sound.voices = page;
                 done
+            }
+            SoundAction::Times => {
+                let s = self.sound.selected.as_ref().ok_or_else(selected)?;
+                let name = s.name.clone();
+                self.open_line_times(super::line_times::Kind::Speech, name);
+                Ok(None)
             }
             SoundAction::Subtitles => {
                 let s = self.sound.selected.as_ref().ok_or_else(selected)?;

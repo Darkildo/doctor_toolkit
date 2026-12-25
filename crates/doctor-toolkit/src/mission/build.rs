@@ -616,7 +616,25 @@ fn planned(spec: &MissionSpec, done: u32, state: u32) -> Result<Vec<Planned>> {
         }
         b.relay(started, -1, &[autosave()]);
     } else {
-        b.relay(start, -1, &[(ready.clone(), 2.0)]);
+        if !plain {
+            // On from now: a second offer finds it taken.
+            b.set_variable(start.clone(), state, STATE_BETWEEN);
+        }
+        b.relay(start.clone(), -1, &[(ready.clone(), 2.0)]);
+        if !plain {
+            // The game drops the messages that wait when the player comes back
+            // from the hospital, and a mission between two of them would stay
+            // there: such a one is offered again.
+            let (rearm, returned) = (spec.message("rearm"), spec.message("returned"));
+            b.after_respawn(start, returned.clone());
+            if spec.fail.is_some() {
+                let armed = [(rearm.clone(), 0.0), (spec.message("respawn"), 0.0)];
+                b.relay(spec.message("fail"), -1, &armed);
+            }
+            b.relay(ready.clone(), -1, &[(rearm, 0.0)]);
+            let sends = [(spec.message("reset"), 0.0), (spec.message("offer"), 2.0)];
+            b.relay(returned, -1, &sends);
+        }
     }
     if plain {
         let GoalKind::Reach(p) = &spec.goals[0].kind else {
@@ -647,11 +665,60 @@ fn planned(spec: &MissionSpec, done: u32, state: u32) -> Result<Vec<Planned>> {
     Ok(b.out)
 }
 
+/// Refuses a message of the maker that has the name of one the mission uses
+/// inside: `dq_offer` as the start of the mission `dq` would start the offer
+/// it is, over and over.
+fn own_names(spec: &MissionSpec, done: u32, state: u32) -> Result<()> {
+    // The mission with other names in place of the maker's: what is left
+    // with its prefix is its own.
+    let mut other = spec.clone();
+    let mut given: Vec<(String, String)> = Vec::new();
+    let mut take = |what: String, message: &mut String| {
+        let name = format!("_given_{}", given.len());
+        given.push((what, std::mem::replace(message, name)));
+    };
+    if let Start::Signal(s) = &mut other.start {
+        // The plain mission starts once, by the message of this name too.
+        if !(spec.is_plain() && s.message.eq_ignore_ascii_case(&spec.message("start"))) {
+            take("the start".into(), &mut s.message);
+        }
+    }
+    for (i, goal) in other.goals.iter_mut().enumerate() {
+        if let GoalKind::Signal { signal, .. } = &mut goal.kind {
+            take(format!("goal {}", i + 1), &mut signal.message);
+        }
+    }
+    for s in other.fail.iter_mut().flat_map(|f| &mut f.signals) {
+        take("the failure".into(), &mut s.message);
+    }
+    if given.is_empty() {
+        return Ok(());
+    }
+    let own: std::collections::HashSet<u32> = planned(&other, done, state)?
+        .iter()
+        .flat_map(|o| &o.set)
+        .filter_map(|(_, _, v)| match v {
+            Set::Value(Value::String(m)) => Some(string_id(m)),
+            _ => None,
+        })
+        .collect();
+    for (what, message) in given {
+        if own.contains(&string_id(&message)) {
+            return Err(bad(format!(
+                "{what}: the mission `{}` uses the message `{message}` itself: take another name",
+                spec.id
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// What the mission will be made of. Checks the description and its names;
 /// reads nothing of the game.
 pub fn plan(spec: &MissionSpec) -> Result<Plan> {
     spec.validate()?;
     let (done, state) = variable_hashes(spec, &|_| false)?;
+    own_names(spec, done, state)?;
     let objects = planned(spec, done, state)?;
     let prefix = format!("{}_", spec.id.to_ascii_lowercase());
     let mut messages: Vec<String> = Vec::new();

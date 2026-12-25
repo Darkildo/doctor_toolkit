@@ -2668,13 +2668,15 @@ fn version_2_manifests_are_written_back_byte_for_byte() {
     assert!(free.semver().is_none());
     assert!(!free.has_relations());
 
-    // Built by default, a mod is of version 3: it needs this mod manager.
+    // Built by default, a mod is of version 3: it needs a mod manager that
+    // reads it, not the newest one.
     let v3 = manifest_from_workspace(&ws, &info("adds"), None).unwrap();
     assert_eq!(v3.format_version, 3);
-    assert_eq!(
-        v3.requires_manager.as_deref(),
-        Some(default_requires_manager().as_str())
-    );
+    assert_eq!(v3.requires_manager.as_deref(), Some(">=1.5.0"));
+    assert_eq!(default_requires_manager(SHARED_VERSION, false), ">=1.6.0");
+    let this = format!(">={}", version::manager_version());
+    assert_eq!(default_requires_manager(NATIVE_VERSION, true), this);
+    assert_eq!(default_requires_manager(FORMAT_VERSION + 1, false), this);
     // No edition is listed by default, even when the mod is made on a known
     // build: a mod of data fits any edition whose resources match.
     assert!(v3.game.editions.is_empty());

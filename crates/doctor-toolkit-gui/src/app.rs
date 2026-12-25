@@ -26,6 +26,9 @@
 mod asset_tab;
 #[cfg(test)]
 mod asset_tests;
+mod balance;
+#[cfg(test)]
+mod balance_tests;
 mod bridge;
 mod browse;
 mod checks;
@@ -53,6 +56,7 @@ mod history;
 mod knowledge;
 mod layouts;
 mod level;
+mod line_times;
 mod live;
 mod live_debug;
 mod live_show;
@@ -75,6 +79,7 @@ pub(crate) mod model_options;
 mod mods;
 mod outliner;
 mod palette;
+pub(crate) mod people;
 mod place_file;
 #[cfg(test)]
 mod place_file_tests;
@@ -267,6 +272,8 @@ pub struct BrowserApp {
     findings: checks::Findings,
     /// The Hashes panel.
     hashes: checks::Hashes,
+    /// The Balance tab.
+    balance: balance::Balance,
     /// The Knowledge base tab.
     knowledge: knowledge::Knowledge,
     /// `DOCTOR_TOOLKIT_GUI_MODS=info=<file>|export=<id>:<file>`, not done yet.
@@ -332,6 +339,8 @@ pub struct BrowserApp {
     /// Tools → Sound: archive sounds, speech tables, the mixer (stage 103).
     sound: sound::SoundWindow,
     sound_import: sound_tools::ImportWindow,
+    line_times: line_times::LineTimes,
+    people: people::PeopleWindow,
     /// Tools → Crash reports (stage 103).
     crashes: crashes::CrashWindow,
     /// The Movies window (`movies/*.vp6`).
@@ -470,6 +479,7 @@ impl BrowserApp {
             logics: HashMap::new(),
             findings: checks::Findings::default(),
             hashes: checks::Hashes::default(),
+            balance: balance::Balance::default(),
             knowledge: knowledge::Knowledge::default(),
             mods_preset: std::env::var("DOCTOR_TOOLKIT_GUI_MODS")
                 .ok()
@@ -501,6 +511,8 @@ impl BrowserApp {
             save_view: save_view::SaveWindow::from_env(),
             sound: sound::SoundWindow::default(),
             sound_import: sound_tools::ImportWindow::default(),
+            line_times: line_times::LineTimes::default(),
+            people: people::PeopleWindow::default(),
             crashes: crashes::CrashWindow::default(),
             movies: crate::video_view::MoviesWindow::new(),
             integrity_queued: false,
@@ -1344,6 +1356,11 @@ impl eframe::App for BrowserApp {
         self.show_save_view(&ctx);
         self.show_sound_window(&ctx);
         self.show_sound_import(&ctx);
+        if let Some(movie) = self.movies.take_times() {
+            self.open_line_times(line_times::Kind::Movie, movie);
+        }
+        self.show_line_times(&ctx);
+        self.show_people(&ctx);
         self.crash_window(&ctx);
         if let Some(game) = self.game.clone()
             && let Some(done) = self.movies.update(&ctx, &game, self.workspace.as_ref())
@@ -1692,6 +1709,12 @@ mod tests {
         ));
         app.pending.push(Command::Play);
         frame(&ctx, &mut app, Vec::new());
+        // The fake executable is of no edition the live module knows: the
+        // player would stand still, so Play asks before it starts anything.
+        assert!(app.play.input_ask.is_some());
+        assert!(!app.play.launched());
+        app.play.input_ask = None;
+        app.play_as(&ctx, false);
         assert!(app.play.launched());
         assert!(app.play.game_view.is_running());
         let seen = dir.join("seen.txt");

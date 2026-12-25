@@ -245,6 +245,9 @@ pub fn model_import(args: ModelImport) -> Result<()> {
                 c.size
             );
         }
+        for key in &s.shared {
+            out!("  copied with it: {key}");
+        }
         for w in &s.warnings {
             out!("  warning: {w}");
         }

@@ -40,7 +40,7 @@ pub struct ModRelations {
     pub load_before: Vec<String>,
     /// Editions of the game it was tested on; any when empty.
     pub editions: Vec<String>,
-    /// Condition on the version of the mod manager: this version or newer
+    /// Condition on the version of the mod manager: the first that reads the mod
     /// when absent, none when empty.
     pub requires_manager: Option<String>,
 }

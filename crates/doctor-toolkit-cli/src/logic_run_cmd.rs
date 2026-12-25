@@ -16,8 +16,10 @@ pub struct RunArgs {
     /// `group:<stream>#<resource>`, `level:<stream>` or `game`
     pub scope: String,
     /// Inputs, in order: `load`, `send:MSG`, `enter:OBJ`, `exit:OBJ`,
-    /// `var:NAME=N`, `checkpoint:N`, `wait:SECONDS`, `at:T:<input>`; several
-    /// per value with `;`. Without any, the run starts with `load`
+    /// `var:NAME=N`, `checkpoint:N`, `restart` (the current checkpoint
+    /// again), `owner:BUILDING=FAMILY`, `stream:NAME`, `unload:NAME`,
+    /// `loaded` (the level was there before), `wait:SECONDS`, `at:T:<input>`;
+    /// several per value with `;`. Without any, the run starts with `load`
     #[arg(long = "events", short = 'e', num_args = 1.., value_name = "EVENT")]
     pub events: Vec<String>,
     /// Stop at this game time, seconds (default: when nothing is left)
@@ -59,6 +61,10 @@ pub struct RunArgs {
     /// List the objects of the run and their models, then stop
     #[arg(long)]
     pub actors: bool,
+    /// After the journal: what the run plays, plays partly and skips, by
+    /// class, and why
+    #[arg(long, conflicts_with = "json")]
+    pub coverage: bool,
     #[command(flatten)]
     pub read: ReadMode,
 }
@@ -136,6 +142,14 @@ pub fn run(args: &RunArgs) -> Result<()> {
         );
         for (t, what) in r.pending().iter().take(10) {
             out!("  queued at {t:.3}: {what}");
+        }
+        let c = run::Coverage::of(&r);
+        if args.coverage {
+            for line in c.lines(&r) {
+                out!("{line}");
+            }
+        } else {
+            out!("{} (--coverage: by class, with the reasons)", c.line());
         }
     }
     if let Some(path) = &args.compare {

@@ -244,8 +244,23 @@ impl GpuContext {
         }
     }
 
-    /// A device without a window, for tests and benchmarks; `None` without an adapter.
+    /// A device without a window, for tests, benchmarks and the command
+    /// line; `None` without an adapter.
+    #[cfg(not(test))]
     pub fn headless() -> Option<Self> {
+        Self::open_headless()
+    }
+
+    /// One device for all tests of the process, as the editor has one:
+    /// with several devices drawing side by side a frame now and then came
+    /// back wrong on radv (5 of 414 runs; none of 254 in one thread).
+    #[cfg(test)]
+    pub fn headless() -> Option<Self> {
+        static SHARED: std::sync::OnceLock<Option<GpuContext>> = std::sync::OnceLock::new();
+        SHARED.get_or_init(Self::open_headless).clone()
+    }
+
+    fn open_headless() -> Option<Self> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: wgpu::Backends::from_env()
                 .unwrap_or(wgpu::Backends::PRIMARY | wgpu::Backends::GL),

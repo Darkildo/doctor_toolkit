@@ -20,6 +20,8 @@ pub enum What {
     Spread,
     NoRecoil,
     NpcDamage,
+    /// The weapon chosen to give, by its number in `names::GUNS`, from 1.
+    Weapon,
     GiveWeapon,
     CrewPlace,
     /// A specialty of the chosen place (its bit, `crew_specialty`).
@@ -27,15 +29,58 @@ pub enum What {
     CrewLicence,
     CrewSlot,
     CrewEscort,
-    Vendetta,
-    Favors,
+    /// The recruit chosen to stand in the place.
+    Recruit,
+    Replace,
+    /// The family chosen, by its number in `names::FAMILIES`, from 1.
+    Family,
     Owner,
     AllRackets,
-    MemberStatus,
-    Strategy,
-    Compounds,
+    /// The family the vendetta of the chosen one is against.
+    Enemy,
+    Vendetta,
+    Bullets,
+    /// Whose men come to help at the compound of the chosen family.
+    Guards,
+    /// The made man chosen in the family.
+    Man,
+    ManState,
+    Hospital,
+    Jail,
+    Back,
+    Kill,
+    TurnLeast,
+    TurnMost,
+    Answer,
+    HospitalTerm,
+    JailTerm,
+    /// The favour chosen.
+    Favour,
+    GiveFavour,
     Coords,
     Remember,
+}
+
+impl What {
+    /// Changes nothing of the rules: pages, choices, what is shown. The rest
+    /// is for a game of one's own; in a network game the menu refuses it.
+    pub const fn harmless(self) -> bool {
+        matches!(
+            self,
+            What::Page(_)
+                | What::Hud
+                | What::Coords
+                | What::Remember
+                | What::Weapon
+                | What::CrewPlace
+                | What::Recruit
+                | What::Family
+                | What::Enemy
+                | What::Man
+                | What::ManState
+                | What::Favour
+        )
+    }
 }
 
 /// How an item behaves.
@@ -63,7 +108,7 @@ pub struct Item {
     pub text: T,
     pub what: What,
     pub kind: Kind,
-    /// Works in this version; otherwise shown dimmed, "soon".
+    /// Works with this copy of the game; otherwise shown dimmed.
     pub ready: bool,
     /// What it changes goes into the save.
     pub saves: bool,
@@ -86,8 +131,10 @@ pub enum Effect {
     Run(What),
     /// The value of an item changed (see [`Menu::item`]).
     Changed(What),
-    /// The item is not in this version.
+    /// The item does not work with this copy of the game.
     NotYet,
+    /// The item changes the rules and this is a network game.
+    Network,
 }
 
 /// Keys of the menu (from the keyboard or the gamepad).
@@ -120,8 +167,18 @@ const fn number(value: f32, min: f32, max: f32, step: f32) -> Kind {
     }
 }
 
-/// The pages of this version: what works is `ready`; the rest is there to
-/// show what is coming (stages 120–124 of `PLAN-cheats.md`).
+/// The numbers of the pages in [`pages`].
+const PLAYER: usize = 1;
+const WEAPONS: usize = 2;
+const CREW: usize = 3;
+const FAMILIES: usize = 4;
+const REPLACE: usize = 5;
+const MEN: usize = 6;
+const TURNS: usize = 7;
+const FAVOURS: usize = 8;
+
+/// The pages of the menu (`PLAN-cheats.md`, stages 120–123). `ready` here is
+/// what needs no check of the game's code; the mod sets the rest.
 pub fn pages() -> Vec<Page> {
     use Kind::{Action, Page as Open, Toggle};
     use What::*;
@@ -129,10 +186,10 @@ pub fn pages() -> Vec<Page> {
         self::Page {
             title: T::Title,
             items: vec![
-                item(T::Player, Page(1), Open, true, false),
-                item(T::Weapons, Page(2), Open, true, false),
-                item(T::Crew, Page(3), Open, true, false),
-                item(T::Families, Page(4), Open, true, false),
+                item(T::Player, Page(PLAYER), Open, true, false),
+                item(T::Weapons, Page(WEAPONS), Open, true, false),
+                item(T::Crew, Page(CREW), Open, true, false),
+                item(T::Families, Page(FAMILIES), Open, true, false),
                 item(T::Remember, Remember, Toggle(false), true, false),
             ],
         },
@@ -172,55 +229,141 @@ pub fn pages() -> Vec<Page> {
                     true,
                     false,
                 ),
+                item(
+                    T::Weapon,
+                    Weapon,
+                    number(1.0, 1.0, crate::names::GUNS.len() as f32, 1.0),
+                    true,
+                    false,
+                ),
                 item(T::GiveWeapon, GiveWeapon, Action, false, true),
             ],
         },
         self::Page {
             title: T::Crew,
             // The place is chosen here (owner's decision 16); the items
-            // below act on it and show what the game has. Dimmed until the bench
-            // has checked them (stage 122).
+            // below act on it and show what the game has.
             items: vec![
                 item(
                     T::CrewPlace,
                     CrewPlace,
                     number(1.0, 1.0, 7.0, 1.0),
-                    false,
+                    true,
                     false,
                 ),
-                item(T::Demolition, Specialty(0x04), Toggle(false), false, true),
-                item(T::Arsonist, Specialty(0x08), Toggle(false), false, true),
-                item(T::SafeCracker, Specialty(0x10), Toggle(false), false, true),
-                item(T::Engineer, Specialty(0x20), Toggle(false), false, true),
-                item(T::Medic, Specialty(0x40), Toggle(false), false, true),
-                item(T::Bruiser, Specialty(0x80), Toggle(false), false, true),
+                item(T::Demolition, Specialty(0x04), Toggle(false), true, true),
+                item(T::Arsonist, Specialty(0x08), Toggle(false), true, true),
+                item(T::SafeCracker, Specialty(0x10), Toggle(false), true, true),
+                item(T::Engineer, Specialty(0x20), Toggle(false), true, true),
+                item(T::Medic, Specialty(0x40), Toggle(false), true, true),
+                item(T::Bruiser, Specialty(0x80), Toggle(false), true, true),
                 item(
                     T::CrewLicence,
                     CrewLicence,
                     number(1.0, 1.0, 4.0, 1.0),
-                    false,
+                    true,
                     true,
                 ),
-                item(T::CrewSlot, CrewSlot, Action, false, true),
+                item(T::CrewSlot, CrewSlot, Action, true, true),
                 item(
                     T::CrewEscort,
                     CrewEscort,
                     number(3.0, 1.0, 7.0, 1.0),
+                    true,
                     false,
+                ),
+                item(T::ReplaceMan, Page(REPLACE), Open, true, false),
+            ],
+        },
+        self::Page {
+            title: T::Families,
+            // The family is chosen here; the items and the pages below act
+            // on it and show what the game has.
+            items: vec![
+                item(T::Family, Family, number(2.0, 1.0, 6.0, 1.0), true, false),
+                item(T::Owner, Owner, Action, false, true),
+                item(T::AllRackets, AllRackets, Action, false, true),
+                item(T::Enemy, Enemy, number(1.0, 1.0, 6.0, 1.0), true, false),
+                item(
+                    T::Vendetta,
+                    Vendetta,
+                    number(0.0, 0.0, 100.0, 5.0),
+                    true,
+                    true,
+                ),
+                item(
+                    T::Bullets,
+                    Bullets,
+                    number(1.0, 0.25, 5.0, 0.25),
+                    true,
+                    false,
+                ),
+                // The rivals only: the men of the player's own family would
+                // not fight him there.
+                item(T::Guards, Guards, number(2.0, 2.0, 6.0, 1.0), false, false),
+                item(T::Men, Page(MEN), Open, true, false),
+                item(T::Turns, Page(TURNS), Open, true, false),
+                item(T::Favours, Page(FAVOURS), Open, true, false),
+            ],
+        },
+        self::Page {
+            title: T::ReplaceMan,
+            items: vec![
+                item(T::Recruit, Recruit, number(1.0, 1.0, 1.0, 1.0), true, false),
+                item(T::Replace, Replace, Action, false, true),
+            ],
+        },
+        self::Page {
+            title: T::Men,
+            items: vec![
+                item(T::Man, Man, number(1.0, 1.0, 1.0, 1.0), true, false),
+                item(T::ManState, ManState, Kind::Info, true, false),
+                item(T::ToHospital, Hospital, Action, false, true),
+                item(T::ToJail, Jail, Action, false, true),
+                item(T::BackAgain, Back, Action, false, true),
+                item(T::Kill, Kill, Action, false, true),
+            ],
+        },
+        self::Page {
+            title: T::Turns,
+            // Minutes; the game counts seconds.
+            items: vec![
+                item(
+                    T::TurnLeast,
+                    TurnLeast,
+                    number(6.0, 0.5, 60.0, 0.5),
+                    true,
+                    true,
+                ),
+                item(
+                    T::TurnMost,
+                    TurnMost,
+                    number(6.0, 0.5, 60.0, 0.5),
+                    true,
+                    true,
+                ),
+                item(T::Answer, Answer, number(5.0, 0.5, 60.0, 0.5), true, true),
+                item(
+                    T::HospitalTerm,
+                    HospitalTerm,
+                    number(5.0, 0.5, 60.0, 0.5),
+                    true,
+                    false,
+                ),
+                item(
+                    T::JailTerm,
+                    JailTerm,
+                    number(5.0, 0.5, 60.0, 0.5),
+                    true,
                     false,
                 ),
             ],
         },
         self::Page {
-            title: T::Families,
+            title: T::Favours,
             items: vec![
-                item(T::Vendetta, Vendetta, Action, false, true),
-                item(T::Favors, Favors, Action, false, true),
-                item(T::Owner, Owner, Action, false, true),
-                item(T::AllRackets, AllRackets, Action, false, true),
-                item(T::MemberStatus, MemberStatus, Action, false, true),
-                item(T::Strategy, Strategy, Action, false, false),
-                item(T::Compounds, Compounds, Action, false, true),
+                item(T::Favour, Favour, number(1.0, 1.0, 1.0, 1.0), true, false),
+                item(T::GiveFavour, GiveFavour, Action, true, true),
             ],
         },
     ]
@@ -248,6 +391,8 @@ pub struct Menu {
     pub pages: Vec<Page>,
     /// Pages opened, with the cursor on each; the first is the main page.
     pub stack: Vec<(usize, usize)>,
+    /// A network game: only [`What::harmless`] items work.
+    pub network: bool,
 }
 
 impl Default for Menu {
@@ -261,6 +406,7 @@ impl Menu {
         Self {
             pages,
             stack: vec![(0, 0)],
+            network: false,
         }
     }
 
@@ -285,9 +431,38 @@ impl Menu {
             .find(|i| i.what == what)
     }
 
-    /// Whether a toggle is on.
+    /// Whether the menu lets this item change something now.
+    pub fn allowed(&self, what: What) -> bool {
+        !self.network || what.harmless()
+    }
+
+    /// Whether a toggle is on (and works in this game).
     pub fn on(&self, what: What) -> bool {
-        matches!(self.item(what).map(|i| i.kind), Some(Kind::Toggle(true)))
+        self.allowed(what) && matches!(self.item(what).map(|i| i.kind), Some(Kind::Toggle(true)))
+    }
+
+    /// A multiplier the mod holds: 1 where the menu may not change the rules.
+    pub fn factor(&self, what: What) -> f32 {
+        self.value(what)
+            .filter(|_| self.allowed(what))
+            .unwrap_or(1.0)
+    }
+
+    /// The choice of an item that counts from 1, from 0.
+    pub fn choice(&self, what: What) -> usize {
+        (self.value(what).unwrap_or(1.0) as usize).max(1) - 1
+    }
+
+    /// How many things an item chooses from (at least one row).
+    pub fn set_choices(&mut self, what: What, count: usize) {
+        if let Some(Item {
+            kind: Kind::Number { value, max, .. },
+            ..
+        }) = self.item_mut(what)
+        {
+            *max = count.max(1) as f32;
+            *value = value.min(*max);
+        }
     }
 
     /// The value of a number item.
@@ -372,6 +547,7 @@ impl Menu {
         let Some(&mut (page, ref mut cursor)) = self.stack.last_mut() else {
             return Effect::None;
         };
+        let network = self.network;
         let n = self.pages[page].items.len();
         if n == 0 {
             return Effect::None;
@@ -407,6 +583,7 @@ impl Menu {
                     }
                     (Kind::Page, _) | (Kind::Info, _) => Effect::None,
                     _ if !item.ready => Effect::NotYet,
+                    _ if network && !item.what.harmless() => Effect::Network,
                     (Kind::Action, Key::Enter) => Effect::Run(item.what),
                     (Kind::Action, _) => Effect::None,
                     (Kind::Toggle(on), _) => {
@@ -549,6 +726,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_network_game_refuses_what_changes_the_rules() {
+        let mut m = Menu::default();
+        m.set_toggle(What::GodMode, true);
+        m.set_value(What::Damage, 3.0);
+        assert!(m.on(What::GodMode));
+        assert_eq!(m.factor(What::Damage), 3.0);
+        m.network = true;
+        assert!(!m.on(What::GodMode), "what is on lets go");
+        assert_eq!(m.factor(What::Damage), 1.0);
+        assert!(m.on(What::Hud));
+        m.press(Key::Enter); // Player
+        assert_eq!(m.press(Key::Enter), Effect::Network);
+        m.press(Key::Down);
+        assert_eq!(m.press(Key::Enter), Effect::Network);
+        // Kept for the next game of one's own.
+        assert!(m.values().contains(&("god".into(), "on".into())));
+        m.network = false;
+        assert!(m.on(What::GodMode));
+        // Whatever goes into the save changes the rules.
+        for i in m.pages.iter().flat_map(|p| &p.items) {
+            assert!(!(i.saves && i.what.harmless()), "{:?}", i.what);
+        }
+    }
+
+    #[test]
+    fn choices_follow_the_game() {
+        let mut m = Menu::default();
+        m.set_choices(What::Man, 5);
+        m.set_value(What::Man, 5.0);
+        assert_eq!(m.choice(What::Man), 4);
+        m.set_choices(What::Man, 2);
+        assert_eq!(m.choice(What::Man), 1);
+        m.set_choices(What::Man, 0);
+        assert_eq!(m.choice(What::Man), 0);
     }
 
     #[test]

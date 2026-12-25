@@ -79,6 +79,10 @@
 //! puts an edited resource where the game keeps the loaded one,
 //! [`Request::Shown`] lists the edits still there and [`Request::Group`]
 //! names the version of a SimGroup the game has loaded.
+//!
+//! Version 11 adds [`Request::ObjectBytes`]: the same bytes of many objects
+//! at once — the state of the logic of a mission (what a gate has heard,
+//! whether a trigger is switched on).
 
 use std::fmt;
 use std::io::{Read, Write};
@@ -105,7 +109,7 @@ pub use crate::world::{World, WorldFilter, WorldObject};
 /// Magic of every frame.
 pub const MAGIC: [u8; 4] = *b"DTLV";
 /// Version of this protocol: what a client sends first.
-pub const PROTOCOL_VERSION: u16 = 10;
+pub const PROTOCOL_VERSION: u16 = 11;
 /// Oldest version a module still answers.
 pub const OLDEST_PROTOCOL_VERSION: u16 = 1;
 
@@ -492,7 +496,19 @@ pub enum Request {
         /// Length of the image and digest of every version to look for.
         versions: Vec<(u32, u64)>,
     },
+    /// Version 11: `len` bytes from `offset` of each of the objects that are
+    /// in the game ([`MAX_OBJECT_BYTES`], [`MAX_BYTES_OBJECTS`]).
+    ObjectBytes {
+        guids: Vec<Guid>,
+        offset: u16,
+        len: u16,
+    },
 }
+
+/// The end of the bytes of an object one [`Request::ObjectBytes`] reads up to.
+pub const MAX_OBJECT_BYTES: u16 = 0x400;
+/// Most objects one [`Request::ObjectBytes`] asks about.
+pub const MAX_BYTES_OBJECTS: usize = 4096;
 
 /// Kinds of requests.
 pub mod kind {
@@ -538,6 +554,7 @@ pub mod kind {
     pub const SHOW: u16 = 40;
     pub const SHOWN: u16 = 41;
     pub const GROUP: u16 = 42;
+    pub const OBJECT_BYTES: u16 = 43;
 }
 
 impl Request {
@@ -585,6 +602,7 @@ impl Request {
             Self::Show(_) => kind::SHOW,
             Self::Shown => kind::SHOWN,
             Self::Group { .. } => kind::GROUP,
+            Self::ObjectBytes { .. } => kind::OBJECT_BYTES,
         }
     }
 
@@ -619,6 +637,7 @@ impl Request {
             Self::Profile { .. } => 7,
             Self::Resources | Self::Resource { .. } => 9,
             Self::Show(_) | Self::Shown | Self::Group { .. } => 10,
+            Self::ObjectBytes { .. } => 11,
             _ => 1,
         }
     }
@@ -759,6 +778,14 @@ impl Request {
             | Self::Shown
             | Self::ObjectEdits => {}
             Self::Show(item) => crate::show::put_item(&mut w, item),
+            Self::ObjectBytes { guids, offset, len } => {
+                w.u16(*offset);
+                w.u16(*len);
+                w.u32(guids.len() as u32);
+                for g in guids {
+                    w.bytes(g);
+                }
+            }
             Self::Group { stream, versions } => {
                 w.str(stream);
                 w.u16(versions.len() as u16);
@@ -932,6 +959,18 @@ impl Request {
             kind::RESOURCES => Self::Resources,
             kind::SHOW => Self::Show(crate::show::get_item(&mut r)?),
             kind::SHOWN => Self::Shown,
+            kind::OBJECT_BYTES => {
+                let (offset, len) = (r.u16()?, r.u16()?);
+                let n = r.u32()? as usize;
+                if n > MAX_BYTES_OBJECTS {
+                    return Err(DecodeError::BadValue("number of objects"));
+                }
+                Self::ObjectBytes {
+                    guids: (0..n).map(|_| r.guid()).collect::<Result<_, _>>()?,
+                    offset,
+                    len,
+                }
+            }
             kind::GROUP => Self::Group {
                 stream: r.str()?,
                 versions: {
@@ -1213,6 +1252,9 @@ pub enum Response {
     /// Version 10: answer to [`Request::Group`]; `None`: no SimGroup of that
     /// stream in the game.
     Group(Option<crate::show::GroupState>),
+    /// Version 11: answer to [`Request::ObjectBytes`]: the objects that are
+    /// in the game and could be read, each with its bytes.
+    ObjectBytes(Vec<(Guid, Vec<u8>)>),
     Error(Failure),
 }
 
@@ -1342,6 +1384,14 @@ impl Response {
             Self::Resource(l) => crate::resources::put_loaded(&mut w, l),
             Self::Shown(s) => crate::show::put_shown(&mut w, s),
             Self::Group(g) => crate::show::put_group(&mut w, g),
+            Self::ObjectBytes(list) => {
+                w.u32(list.len() as u32);
+                for (guid, bytes) in list {
+                    w.bytes(guid);
+                    w.u16(bytes.len() as u16);
+                    w.bytes(bytes);
+                }
+            }
             Self::Error(e) => {
                 w.u16(e.code as u16);
                 w.str(&e.message);
@@ -1466,6 +1516,16 @@ impl Response {
                 kind::RESOURCE => Self::Resource(crate::resources::get_loaded(&mut r)?),
                 kind::SHOWN => Self::Shown(crate::show::get_shown(&mut r)?),
                 kind::GROUP => Self::Group(crate::show::get_group(&mut r)?),
+                kind::OBJECT_BYTES => {
+                    let n = r.count(18)?;
+                    let mut list = Vec::with_capacity(n);
+                    for _ in 0..n {
+                        let guid = r.guid()?;
+                        let len = r.u16()? as usize;
+                        list.push((guid, r.take(len)?.to_vec()));
+                    }
+                    Self::ObjectBytes(list)
+                }
                 other => return Err(DecodeError::UnknownKind(other | REPLY)),
             }
         };

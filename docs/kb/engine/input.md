@@ -4,9 +4,9 @@ status: partial
 confidence: bench
 editions: ["1.0.789.0"]
 stages: [72, 33, 45]
-sources: ["docs/analysis/live-link.md §5.1", "docs/analysis/launch-flags.md §3", "docs/analysis/performance.md §3", "docs/formats/resource-types.md §8", "docs/analysis/live-link.md §12.2"]
+sources: ["docs/analysis/live-link.md §5.1", "docs/analysis/launch-flags.md §3", "docs/analysis/performance.md §3", "docs/formats/resource-types.md §8", "docs/analysis/live-link.md §12.2", "docs/shell.md"]
 tags: [input, controller, action-maps]
-updated: 2026-11-16
+updated: 2026-12-25
 ---
 # Ввод: порт контроллера и карты действий
 
@@ -25,6 +25,14 @@ updated: 2026-11-16
 - Раскладки управления — ресурсы `cec` (2, например `basic_aiming_player.cec`); формат не разобран.
 - Ввод и прицел остаются привязаны к камере игрока, даже когда игра рисует из свободной камеры.
 
+## Окно, мышь и фокус
+
+- Оконная процедура ввода — `0x0069EB50`. `0x0069E8B0(bool)` берёт и отпускает мышь (`ClipCursor`, `ShowCursor`); взята ли она — `0x0112A065`. `0x0110ACCA` — слушать ли устройства (ставит `0x0040F950`): при 0 и без `-inputwithoutfocus` игра их опрос отбрасывает.
+- `0x0112A028` — «программа активна»; меняет `WM_ACTIVATEAPP`. Пока она 0, щелчок (`WM_LBUTTONUP`) мышь не берёт.
+- `WM_ACTIVATEAPP` приходит только окнам верхнего уровня. Окно игры, вложенное в чужое (`SetParent`), его не получает: игра не отпускает мышь при уходе в другую программу, а если вложена до первой активации — не берёт ввод вовсе (проба под Wine).
+- `WM_ENTERMENULOOP` отпускает мышь и перестаёт слушать устройства, не объявляя программу неактивной; `WM_EXITMENULOOP` возвращает прежнее.
+- DirectInput создан без `SetCooperativeLevel`: клавиатура читается и в фоне, отсекает её только `0x0110ACCA`.
+
 ## Что неизвестно
 
 - Формат `cec` и состав карт действий.
@@ -35,3 +43,4 @@ updated: 2026-11-16
 - [Живая связь](../../analysis/live-link.md) §5.1, §12.2
 - [Флаги запуска](../../analysis/launch-flags.md) §3
 - [Каталог типов ресурсов](../../formats/resource-types.md) §8
+- [Окно редактора](../../shell.md), «Вкладка, Windows»

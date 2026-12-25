@@ -14,7 +14,7 @@ updated: 2026-12-25
 
 Каждая заметка — один вопрос, на который пока нет ответа, со следующим шагом. Вопрос, на который ответ найден, получает статус `known`, `partial` или `hypothesis` и остаётся в списке.
 
-Заметок: 137 (`known` — 41, `partial` — 39, `hypothesis` — 8, `unknown` — 49).
+Заметок: 137 (`known` — 42, `partial` — 42, `hypothesis` — 6, `unknown` — 47).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -29,7 +29,7 @@ updated: 2026-12-25
 | [Имена типов зданий (`Building` 1)](building-type-names.md) | partial | exe | 73, 79, 85 |
 | [Почему не появился капо `crosato_0051`](capo-crosato-0051-missing.md) | hypothesis | data | 72, 60, 82 |
 | [Как игра играет клип, сделанный для других пропорций](clip-for-other-proportions.md) | unknown | guess | 72, 93 |
-| [Смысл видов, косинусов и блока связей точек `covernodetable`](covernodetable-meaning.md) | hypothesis | data | 72, 88 |
+| [Точки `covernodetable`: виды, углы и группы](covernodetable-meaning.md) | partial | exe | 72, 88 |
 | [Падение `0x6E756F7B` при входе в старт Миссии 3](crash-6e756f7b.md) | known | bench | 72, 63, 77, 99 |
 | [Почему у нового человека чести был портрет по умолчанию](crew-portrait-of-new-member.md) | known | bench | 82 |
 | [Что задают атрибуты 2 и 3 `CSystemCommands`](csystemcommands-attrs-2-3.md) | known | exe | 72, 79 |
@@ -48,12 +48,12 @@ updated: 2026-12-25
 | [Окупается ли объединение вызовов отрисовки на Direct3D 9 драйвера](draw-merge-on-native-d3d9.md) | unknown | bench | 101 |
 | [Почему DXVK не выделил буфер в первом кадре потока рендера](dxvk-buffer-allocation-failure.md) | hypothesis | bench | 101 |
 | [Динамические тела: масса, инерция, разрушаемые предметы](dynamic-bodies.md) | known | data | 72, 96 |
-| [Слова `EAMaterial` и поля тела 0x34–0x4C в `hkx`](eamaterial-words.md) | partial | data | 72, 96 |
+| [Слова `EAMaterial` и поля тела 0x34–0x4C в `hkx`](eamaterial-words.md) | partial | exe | 72, 96 |
 | [Где хранятся доходы предприятий и рэкета, цены улучшений, взятки](economy-income-and-prices.md) | known | bench | 72, 85 |
 | [Кто в коде движка шлёт сообщения группы `Engine`](engine-message-senders.md) | partial | exe | 73, 78 |
 | [Кто посылает `ExecuteVFX` 2–5 (`show`, `hide`, `shadow_on`, `shadow_off`)](executevfx-show-hide-senders.md) | known | exe | 72, 78 |
 | [Чем на стенде выбрать вариант в меню разговора](f2f-choice-input-on-bench.md) | known | bench | 75 |
-| [`Family` 8 — сила семьи: не проверена в игре](family-strength.md) | hypothesis | data | 72, 86, 90 |
+| [`Family` 8 — урон пуль семьи по игроку](family-strength.md) | known | exe | 72, 86, 90 |
 | [Таймеры хода семьи: где они и какой атрибут `Family` 18–21 какой](family-turn-timers.md) | partial | exe | 72, 85, 86 |
 | [Шрифты `ffn`: раскладка кернинга и метрики](ffn-kerning-and-metrics.md) | unknown | data | 72, 94 |
 | [Вертикальный угол обзора: 36,0° в покое и 41,2° на бегу?](fov-run-camera-angle.md) | hypothesis | bench | 72, 58, 59 |
@@ -74,7 +74,7 @@ updated: 2026-12-25
 | [Как таймеры вызывают функцию Lua по имени](lua-timer-function-by-name.md) | known | bench | 72, 28, 74 |
 | [Что делает главный поток в кадр прибытия зоны и что ждёт под `0x00808540`](main-thread-zone-arrival.md) | unknown | bench | 72, 58, 84, 101 |
 | [Бит `0x1` флагов записи, морф-каналы `0x3A` и биты одежды материала](mesh-flag-bit-morph-cloth.md) | unknown | data | 72, 96 |
-| [В каком порядке слушатели одного сообщения получают его](message-listener-order.md) | partial | exe | 78, 79 |
+| [В каком порядке слушатели одного сообщения получают его](message-listener-order.md) | partial | bench | 78, 79 |
 | [Отправитель сообщения в игре](message-sender-unknown.md) | partial | bench | 72, 78 |
 | [Значение 1 в середине `ComponentList` metamodel](metamodel-componentlist-one.md) | unknown | data | 72, 96 |
 | [Полная запись metamodel (`encode`) не реализована](metamodel-full-encode.md) | known | data | 72, 96 |
@@ -100,7 +100,7 @@ updated: 2026-12-25
 | [Деньги с убитых NPC: атрибуты `NPC` 19–22](npc-money-drop.md) | known | bench | 72, 85 |
 | [Что игра проверяет запросами видимости](occlusion-queries.md) | partial | bench | 101 |
 | [Порядок пакетов после удаления и возврата атрибута](packet-order-after-attribute-removal.md) | known | data | 72 |
-| [Поиск пути по навигационному графу](pathfinding-on-navigation-graph.md) | unknown | data | 72, 88 |
+| [Поиск пути по навигационному графу](pathfinding-on-navigation-graph.md) | partial | data | 72, 88 |
 | [Капсула игрока из кода игры (прокси Havok) и её параметры](player-capsule.md) | unknown | guess | 72, 96 |
 | [Параметры полиции: `CrimeDefinitions`, `RoadblockManager`, `ChaseConfig`, `ChaseManager`, `WitnessCrime`](police-parameters.md) | unknown | data | 72, 87 |
 | [Проект мода: открытые вопросы](project-open-items.md) | known | data | 72 |
@@ -121,7 +121,7 @@ updated: 2026-12-25
 | [Формат ресурса `score`](resource-format-score.md) | partial | exe | 72, 78, 85, 98 |
 | [Формат ресурса `shk` не разобран](resource-format-shk.md) | unknown | data | 72, 95 |
 | [Формат ресурса `trb`](resource-format-trb.md) | known | bench | 72, 85, 98 |
-| [Формат ресурса `vfx` не разобран](resource-format-vfx.md) | unknown | data | 72, 95 |
+| [Формат ресурса `vfx`: что ещё не известно](resource-format-vfx.md) | partial | exe | 72, 95 |
 | [По какому правилу ресурс лежит в нескольких потоках](resource-placement-rule.md) | partial | data | 84 |
 | [Подмена ресурсов в памяти на Windows и с большими модами](resources-in-memory-on-windows.md) | unknown | bench | 100 |
 | [Входы хэшей рига и наборов костей; 82 неизвестных имени костей](rig-hash-inputs-and-bone-names.md) | unknown | data | 72, 93 |
