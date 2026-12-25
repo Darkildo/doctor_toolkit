@@ -513,12 +513,16 @@ fn two_programs_do_not_write_into_one_game() {
 
     // The workspace is in a folder of its own: known all the same.
     let written = snapshot(&scene.root);
+    // Named as a person writes it, without the `\\?\` of Windows.
+    let other = crate::project::paths::real_path(&scene.other);
+    let other = other.to_str().unwrap();
     let error = mods.apply(&game, ModApplyOptions::default()).unwrap_err();
     let error = error.to_string();
-    assert!(error.contains(scene.other.to_str().unwrap()), "{error}");
+    assert!(error.contains(other), "{error}");
+    assert!(!error.contains(r"\\?\"), "{error}");
     let error = own.apply(&game, ApplyOptions::default()).unwrap_err();
     let error = error.to_string();
-    assert!(error.contains(scene.other.to_str().unwrap()), "{error}");
+    assert!(error.contains(other), "{error}");
     assert_same(&snapshot(&scene.root), &written, "refused");
     restore_originals(&game).unwrap();
     assert_same(&snapshot(&scene.root), &pristine, "restored");
