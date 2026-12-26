@@ -10,7 +10,7 @@ use doctor_toolkit::{
 };
 use doctor_toolkit_mods::i18n::tr;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Visibility {
@@ -189,6 +189,15 @@ impl Route {
             },
             ..Default::default()
         };
+        // Check the identity of every hidden object. A duplicate GUID in one
+        // group must not compensate for a missing object in another.
+        let mut hidden = HashMap::<_, HashMap<_, bool>>::new();
+        for (stream, guid) in &v.objects {
+            hidden
+                .entry(stream.as_str())
+                .or_default()
+                .insert(*guid, false);
+        }
         for (g, group) in level.groups.iter().enumerate() {
             let stream = game.streams()[group.location.stream].stream_name();
             if v.zones.contains(&stream) {
@@ -199,9 +208,13 @@ impl Route {
                     filter.hidden.classes.insert((g, *c));
                 }
             }
-            if !v.objects.is_empty() {
+            if let Some(targets) = hidden.get_mut(stream.as_str()) {
                 for obj in &group.objects {
-                    if v.objects.contains(&(stream.clone(), obj.guid.0)) {
+                    if let Some(found) = targets.get_mut(&obj.guid.0) {
+                        if *found {
+                            return Err(stale());
+                        }
+                        *found = true;
                         filter.hidden.objects.insert(ObjRef {
                             group: g,
                             object: obj.index,

@@ -699,6 +699,23 @@ fn camera_route_restores_visibility_and_flags_setting_differences() {
     invalid = route.clone();
     invalid.size = [0, 0];
     assert!(invalid.begin(&y.view).is_err());
+
+    let objects = &mut y.view.level.as_mut().unwrap().groups[0].objects;
+    let mut second = objects[0].clone();
+    second.index = objects.len();
+    let other = ObjRef {
+        group: 0,
+        object: second.index,
+    };
+    second.guid.0[0] ^= 1;
+    objects.push(second);
+    y.view.set_hidden(Node::Object(primary), true);
+    y.view.set_hidden(Node::Object(other), true);
+    let route = y.view.camera_route(route.cameras, SIZES[0]).unwrap();
+    assert!(route.begin(&y.view).is_ok());
+    let objects = &mut y.view.level.as_mut().unwrap().groups[0].objects;
+    objects[other.object].guid = objects[0].guid;
+    assert!(route.begin(&y.view).is_err(), "ambiguous visibility");
 }
 
 #[test]
