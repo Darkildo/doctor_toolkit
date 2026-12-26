@@ -124,7 +124,75 @@ pub(super) fn implicit_half(kind: u32, at: usize, half: usize) -> bool {
     matches!(kind, TYPE_MESH | TYPE_MESH_VOLATILE) && at.abs_diff(half) > 1
 }
 
+/// One surviving resource that still names a removed placement.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Reference {
+    pub source: ResourceKey,
+    pub field: String,
+    pub target: ResourceKey,
+}
+
+/// The exact selection, including halves removed implicitly by the writer.
+/// No payloads are staged and the workspace remains untouched.
+#[derive(Debug)]
+pub struct Impact {
+    pub removed: Vec<ResourceKey>,
+    pub references: Vec<Reference>,
+    pub missing: Vec<ResourceKey>,
+    pub coverage: crate::navigation::index::Coverage,
+}
+
 impl Workspace {
+    /// Check references *after* workspace edits, before recording a deletion.
+    /// This may relink the whole index, so call it on a worker thread.
+    pub fn removal_impact(
+        &self,
+        game: &GameInstance,
+        index: &GameIndex,
+        keys: &[ResourceKey],
+    ) -> Result<Impact> {
+        self.check_snapshot(game)?;
+        if !index.matches_game(game) {
+            return Err(Error::InvalidArgument(
+                "resource index no longer matches the game".into(),
+            ));
+        }
+        let mut removed = self.with_halves(game, keys, true)?;
+        removed.sort();
+        removed.dedup();
+        let overlay;
+        let view = if self.changes().next().is_some() {
+            overlay = index.with_workspace(game, self)?;
+            &overlay
+        } else {
+            index
+        };
+        let report = view.dependencies(&removed);
+        let mut references = Vec::new();
+        for edge in report.links {
+            if edge.incoming
+                && let Some(source) = edge.other
+            {
+                let source = view.key(source);
+                if removed.binary_search(&source).is_err() {
+                    references.push(Reference {
+                        source,
+                        field: edge.reference.label.clone(),
+                        target: view.key(edge.placement),
+                    });
+                }
+            }
+        }
+        references.sort();
+        references.dedup();
+        Ok(Impact {
+            removed,
+            references,
+            missing: report.missing,
+            coverage: view.dependency_coverage(),
+        })
+    }
+
     /// The resources of the game the workspace removes.
     pub fn removed(&self) -> Vec<ResourceKey> {
         self.changes()
@@ -135,7 +203,12 @@ impl Workspace {
 
     /// `keys` with the other halves of what they name, in the game or among
     /// what the workspace adds.
-    fn with_halves(&self, game: &GameInstance, keys: &[ResourceKey]) -> Result<Vec<ResourceKey>> {
+    fn with_halves(
+        &self,
+        game: &GameInstance,
+        keys: &[ResourceKey],
+        include_implicit: bool,
+    ) -> Result<Vec<ResourceKey>> {
         let mut out = keys.to_vec();
         let mut files: BTreeMap<&str, Option<StreamFile>> = BTreeMap::new();
         for key in keys {
@@ -157,7 +230,10 @@ impl Workspace {
                 let other = ResourceKey::new(&key.stream, &layout.resources[i].header);
                 // Fold an existing edit into this operation so Undo restores
                 // the edit and the writer never sees a contradictory payload.
-                if !implicit_half(key.type_id, at, i) || self.change(&other).is_some() {
+                if include_implicit
+                    || !implicit_half(key.type_id, at, i)
+                    || self.change(&other).is_some()
+                {
                     out.push(other);
                 }
             }
@@ -191,7 +267,7 @@ impl Workspace {
         keys: &[ResourceKey],
     ) -> Result<Option<u64>> {
         self.check_snapshot(game)?;
-        let keys = self.with_halves(game, keys)?;
+        let keys = self.with_halves(game, keys, false)?;
         let mut by_stream: BTreeMap<&str, Vec<&ResourceKey>> = BTreeMap::new();
         for key in &keys {
             let list = by_stream.entry(&key.stream).or_default();
@@ -273,5 +349,49 @@ impl Workspace {
             return Ok(None);
         }
         self.commit(label, planned, Vec::new()).map(Some)
+    }
+}
+
+#[cfg(test)]
+mod impact_tests {
+    use super::*;
+    use crate::{
+        testing as mini,
+        workspace::{
+            ResourceEdit, StorageChoice,
+            tests::{key, snapshot, stream},
+        },
+    };
+
+    #[test]
+    fn preview_accounts_for_rewired_users_without_recording_any_edit() -> Result<()> {
+        let dir = tempfile::tempdir().unwrap();
+        mini::write_game(dir.path())?;
+        let game = GameInstance::open(dir.path())?;
+        let index = GameIndex::build(&game, &|_, _| {});
+        let root = tempfile::tempdir().unwrap();
+        let mut ws = Workspace::create(root.path().join("draft"), &game)?;
+        let material = key(&game, mini::LEVEL, mini::MATERIAL);
+        let texture = key(&game, mini::LEVEL, mini::TEX_DATA);
+        let review = ws.removal_impact(&game, &index, std::slice::from_ref(&texture))?;
+        assert_eq!(review.removed.len(), 2);
+        assert!(review.references.iter().any(|r| r.source == material));
+        ws.set_resources(
+            &game,
+            "rewire",
+            stream(&game, mini::LEVEL),
+            &[ResourceEdit {
+                index: mini::MATERIAL,
+                data: mini::material(mini::MATERIAL_NAME, 0xdeadbeef),
+                storage: StorageChoice::Keep,
+            }],
+        )?;
+        let before = snapshot(root.path());
+        let next = ws.removal_impact(&game, &index, &[texture])?;
+        assert!(!next.references.iter().any(|r| r.source == material));
+        assert!(next.coverage.unresolved > review.coverage.unresolved);
+        assert_eq!(before, snapshot(root.path()));
+        assert!(ws.removed().is_empty());
+        Ok(())
     }
 }

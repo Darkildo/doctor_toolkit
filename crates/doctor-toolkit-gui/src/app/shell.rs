@@ -236,6 +236,7 @@ impl Notes {
 pub struct Windows {
     pub save_errors: Vec<String>,
     pub(super) write: Option<super::write_review::Review>,
+    pub(super) removal: Option<super::edits::Removal>,
     pub preferences: bool,
     pub about: bool,
     pub shortcuts: bool,

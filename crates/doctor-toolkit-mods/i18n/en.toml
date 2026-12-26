@@ -6248,3 +6248,12 @@ remove = "Forget this local group or camera. Objects stay in the level."
 go = "Camera · {name}"
 stale = "Reload groups before saving. Another tab may have changed them."
 invalid = "Cannot restore this camera. Finish the current drag or save another view."
+
+[removal_review]
+check = "Checking references before removal"
+title = "Review resource removal"
+count = "References from resources that will remain · {n}"
+limit = "Only known references are listed. Unrecognised links may break even if this list is empty."
+direct = "Direct mode will apply this removal to the game. Open a reference to inspect it without removing anything."
+workspace = "The removal will be one undoable workspace change. Open a reference to inspect it without removing anything."
+stale = "The project or its files changed. Check the removal again."

@@ -1416,6 +1416,7 @@ impl eframe::App for BrowserApp {
         self.asset_database_window(&ctx);
         self.layers_window(&ctx);
         self.unique_assets_window(&ctx);
+        self.removal_modal(&ctx);
         self.logic_search_window(&ctx);
         self.crash_window(&ctx);
         if let Some(game) = self.game.clone()
