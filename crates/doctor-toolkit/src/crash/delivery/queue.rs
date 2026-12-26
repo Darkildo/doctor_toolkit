@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::transport::{self, Outcome};
 use super::{CrashEvent, Error, Receipt, Result, endpoint, game, invalid};
 
-const MAX_PENDING: usize = 32;
+pub const MAX_PENDING: usize = 32;
 const MAX_HISTORY: usize = 4096;
 const MAX_ATTEMPTS: usize = 6;
 const RETRY_DELAY: [u64; MAX_ATTEMPTS] = [60, 300, 1800, 7200, 21600, 86400];
@@ -181,6 +181,16 @@ impl Queue {
     pub fn reviewed(&self, key: &str) -> Result<bool> {
         self.with_state(false, |s| {
             Ok(s.pending(key) || s.acknowledged(key).is_some())
+        })
+    }
+
+    /// The exact payload previously approved, including its original event id.
+    pub fn queued_event(&self, key: &str) -> Result<Option<CrashEvent>> {
+        self.with_state(false, |s| {
+            Ok(s.pending
+                .iter()
+                .find(|job| job.key == key)
+                .map(|job| job.event.clone()))
         })
     }
 

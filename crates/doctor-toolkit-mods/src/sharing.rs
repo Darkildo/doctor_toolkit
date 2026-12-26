@@ -87,12 +87,16 @@ struct Preview {
 
 impl Preview {
     fn load(q: &Queue, local: Local, key: String) -> Result<Self, String> {
-        let event = local.preview(false)?;
-        let receipt = q
-            .receipt(&key)
-            .map_err(|e| e.to_string())?
-            .map(|r| r.group_id);
-        let pending = q.pending(&key).map_err(|e| e.to_string())?;
+        let queued = q.queued_event(&key).map_err(|e| e.to_string())?;
+        let pending = queued.is_some();
+        let mut event = match queued {
+            Some(e) => e,
+            None => local.preview(false)?,
+        };
+        let receipt = q.receipt(&key).map_err(|e| e.to_string())?.map(|r| {
+            event.event_id = r.event_id;
+            r.group_id
+        });
         Ok(Self {
             local,
             key,
@@ -102,6 +106,11 @@ impl Preview {
             pending,
         })
     }
+}
+
+struct Inbox {
+    reports: Vec<Local>,
+    offer: Option<Preview>,
 }
 
 #[derive(Default)]
@@ -118,6 +127,7 @@ pub struct Sharing {
     retry: Option<Instant>,
     worker: Option<Receiver<Result<delivery::Flush, String>>>,
     rescan: bool,
+    scanning: Option<Receiver<Result<Inbox, String>>>,
 }
 
 impl Sharing {
@@ -162,43 +172,99 @@ impl Sharing {
             Instant::now().checked_add(Duration::from_secs(delay))
         };
         if let Some(p) = &mut self.selected {
-            p.receipt = q.receipt(&p.key)?.map(|r| r.group_id);
+            p.receipt = q.receipt(&p.key)?.map(|r| {
+                p.event.event_id = r.event_id;
+                r.group_id
+            });
             p.pending = q.pending(&p.key)?;
+            if p.pending
+                && let Some(event) = q.queued_event(&p.key)?
+            {
+                p.event = event;
+            }
         }
         Ok(())
     }
 
-    fn scan(&mut self) -> doctor_toolkit::Result<()> {
-        self.reports = local_reports(self.root.as_deref());
+    fn scan(root: Option<&Path>) -> doctor_toolkit::Result<Inbox> {
+        let reports = local_reports(root);
         let q = Queue::open()?;
-        self.refresh(&q)?;
-        let configured = delivery::endpoint().is_some();
         let mut offer = None;
-        for local in &self.reports {
-            let Ok(key) = delivery::report_key(local.path()) else {
-                continue;
-            };
-            if q.reviewed(&key)? {
-                continue;
-            }
-            if self.automatic && configured {
-                if let Ok(event) = local.preview(false) {
-                    q.enqueue(&key, event, true)?;
+        if delivery::endpoint().is_some() {
+            let automatic = q.status()?.automatic;
+            for local in &reports {
+                let Ok(key) = delivery::report_key(local.path()) else {
+                    continue;
+                };
+                if q.reviewed(&key)? {
+                    continue;
                 }
-            } else if offer.is_none() && configured {
-                offer = Preview::load(&q, local.clone(), key).ok();
-                if offer.is_some() {
-                    break;
+                if automatic {
+                    if let Ok(event) = local.preview(false) {
+                        if q.status()?.pending >= delivery::MAX_PENDING {
+                            break;
+                        }
+                        q.enqueue(&key, event, true)?;
+                    }
+                } else {
+                    offer = Preview::load(&q, local.clone(), key).ok();
+                    if offer.is_some() {
+                        break;
+                    }
                 }
             }
         }
-        if self.selected.is_none()
-            && let Some(p) = offer
-        {
-            self.selected = Some(p);
-            self.open = true;
+        Ok(Inbox { reports, offer })
+    }
+
+    fn discover(&mut self, ctx: &egui::Context, running: bool) {
+        if self.rescan && !running && self.scanning.is_none() {
+            self.rescan = false;
+            if self.open || delivery::endpoint().is_some() {
+                let (tx, rx) = mpsc::channel();
+                let ctx = ctx.clone();
+                let root = self.root.clone();
+                if std::thread::Builder::new()
+                    .name("report-inbox".into())
+                    .spawn(move || {
+                        let _ = tx.send(Self::scan(root.as_deref()).map_err(|e| e.to_string()));
+                        ctx.request_repaint();
+                    })
+                    .is_ok()
+                {
+                    self.scanning = Some(rx);
+                } else {
+                    self.notice = tr("share.failure").into();
+                }
+            }
         }
-        self.refresh(&q)
+        let Some(rx) = &self.scanning else { return };
+        let result = match rx.try_recv() {
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => Err(tr("share.failure").into()),
+            Ok(r) => r,
+        };
+        self.scanning = None;
+        match result {
+            Err(e) => self.notice = e,
+            Ok(inbox) => {
+                self.reports = inbox.reports;
+                if let Err(e) = Queue::open().and_then(|q| self.refresh(&q)) {
+                    self.notice = e.to_string();
+                    return;
+                }
+                if !self.automatic
+                    && !self.open
+                    && let Some(p) = inbox.offer
+                {
+                    self.selected = Some(p);
+                    self.open = true;
+                }
+            }
+        }
+        if self.rescan {
+            ctx.request_repaint();
+        }
     }
 
     fn flush(&mut self, ctx: &egui::Context) {
@@ -237,6 +303,7 @@ impl Sharing {
         if !self.initialized || self.root.as_deref() != root || self.last.as_deref() != last {
             if self.root.as_deref() != root {
                 self.selected = None;
+                self.scanning = None;
                 self.reports.clear();
                 self.notice.clear();
             }
@@ -245,12 +312,7 @@ impl Sharing {
             self.last = last.map(Path::to_owned);
             self.rescan = true;
         }
-        if self.rescan && !running && (self.open || delivery::endpoint().is_some()) {
-            self.rescan = false;
-            if let Err(e) = self.scan() {
-                self.notice = e.to_string();
-            }
-        }
+        self.discover(ctx, running);
         if let Some(rx) = &self.worker {
             let done = match rx.try_recv() {
                 Ok(r) => Some(r),
@@ -272,6 +334,9 @@ impl Sharing {
                 };
                 if let Err(e) = Queue::open().and_then(|q| self.refresh(&q)) {
                     self.notice = e.to_string();
+                } else if self.retry.is_some_and(|t| t <= Instant::now()) {
+                    // Another GUI may hold the dispatch lock, or a request arrived mid-batch.
+                    self.retry = Some(Instant::now() + Duration::from_secs(2));
                 }
             }
         }
@@ -306,13 +371,13 @@ impl Sharing {
                 }
                 let mut automatic = self.automatic;
                 ui.add_enabled_ui(endpoint.is_some() || automatic, |ui| {
-                    if ui.checkbox(&mut automatic, tr("share.auto")).changed() {
-                        if let Err(e) = Queue::open().and_then(|q| {
+                    if ui.checkbox(&mut automatic, tr("share.auto")).changed()
+                        && let Err(e) = Queue::open().and_then(|q| {
                             q.set_automatic(automatic)?;
                             self.refresh(&q)
-                        }) {
-                            self.notice = e.to_string();
-                        }
+                        })
+                    {
+                        self.notice = e.to_string();
                     }
                 });
                 ui.weak(tr("share.auto_hint"));
@@ -366,9 +431,25 @@ impl Sharing {
                                     .selectable(true),
                             );
                         });
-                    if ui.button(tr("share.copy")).clicked() {
-                        ctx.copy_text(data);
-                    }
+                    ui.horizontal_wrapped(|ui| {
+                        if ui.button(tr("share.copy")).clicked() {
+                            ctx.copy_text(data.clone());
+                        }
+                        if ui.button(tr("share.save")).clicked()
+                            && let Some(path) = rfd::FileDialog::new()
+                                .add_filter("JSON", &["json"])
+                                .set_file_name(format!("summary-{}.json", p.event.event_id))
+                                .save_file()
+                        {
+                            use std::io::Write;
+                            self.notice = match std::fs::File::create_new(&path)
+                                .and_then(|mut file| file.write_all(data.as_bytes()))
+                            {
+                                Ok(()) => tr("share.saved").into(),
+                                Err(e) => e.to_string(),
+                            };
+                        }
+                    });
                     if let Some(id) = p.receipt {
                         ui.label(trf("share.received", &[("id", &id)]));
                     } else if !p.pending {
@@ -384,9 +465,11 @@ impl Sharing {
                                 match Queue::open()
                                     .and_then(|q| q.enqueue(&p.key, p.event.clone(), false))
                                 {
-                                    Ok(_) => {
-                                        sent = true;
-                                        p.pending = true;
+                                    Ok(new) => {
+                                        sent = new;
+                                        p.pending = new;
+                                        self.rescan |= !new;
+                                        ctx.request_repaint();
                                     }
                                     Err(e) => self.notice = e.to_string(),
                                 }
@@ -407,7 +490,7 @@ impl Sharing {
                 } else {
                     ui.weak(tr("share.pick"));
                 }
-                if self.worker.is_some() {
+                if self.worker.is_some() || self.scanning.is_some() {
                     ui.spinner();
                 }
                 if self.pending > 0 {

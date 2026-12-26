@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::{Error, Result};
 pub use game::game_event;
-pub use queue::{Flush, Queue, Status};
+pub use queue::{Flush, MAX_PENDING, Queue, Status};
 pub use transport::endpoint;
 
 fn invalid(reason: &str) -> Error {
