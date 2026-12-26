@@ -178,6 +178,11 @@ impl Project {
         ws: &Workspace,
         payloads: Payloads,
     ) -> Result<InstallReport> {
+        if game.is_database() || !self.config.game.database_sha256.is_empty() {
+            return Err(Error::InvalidArgument(
+                "database projects export mods for a separate installation".into(),
+            ));
+        }
         let (mut info, keys) = self.mod_of(game, ws)?;
         match payloads {
             // One launch of the game: with the variant being edited, which
@@ -233,6 +238,11 @@ impl Project {
         ws: &Workspace,
         keys: Option<&[crate::workspace::ResourceKey]>,
     ) -> Result<Vec<String>> {
+        if game.is_database() {
+            // A snapshot stores the result of any installed mods. No mod
+            // registry was imported from which dependencies could be inferred.
+            return Ok(Vec::new());
+        }
         if self.config.base.is_some() {
             let manager = ModManager::open(game)?;
             crate::mods::add_made_on(info, game, &manager, ws, keys)?;
@@ -297,6 +307,9 @@ pub struct NewDocument {
 /// records it: the folder is the one `project.toml` names
 /// ([`project_of_workspace`]).
 pub fn create_document(game: &GameInstance, root: &Path, new: &NewDocument) -> Result<Project> {
+    if let Some(db) = game.database() {
+        db.check_output(root)?;
+    }
     if root.join(PROJECT_FILE).exists() {
         return Err(Error::InvalidArgument(format!(
             "{} already holds a project",
@@ -357,7 +370,7 @@ pub fn create_document(game: &GameInstance, root: &Path, new: &NewDocument) -> R
 
 /// `.gitignore` of a project with its own workspace: what is rebuilt or is
 /// true on one computer only.
-fn gitignore() -> String {
+pub(super) fn gitignore() -> String {
     format!(
         "# doctor_toolkit: the build cache (`{dir}/{base}` is needed to build), what is true on\n\
          # this computer only, and what the workspace rebuilds.\n\

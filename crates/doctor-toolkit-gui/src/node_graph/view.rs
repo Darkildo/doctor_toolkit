@@ -853,7 +853,7 @@ impl GraphView {
                     Align2::LEFT_CENTER,
                     &c.text,
                     FontId::proportional((13.0 * self.zoom).max(if self.zoom < TITLES {
-                        9.0
+                        11.0
                     } else {
                         12.0
                     })),
@@ -927,7 +927,7 @@ impl GraphView {
                     header.left_center() + Vec2::new(6.0 * z, 0.0),
                     Align2::LEFT_CENTER,
                     &n.title,
-                    FontId::proportional((13.0 * z).max(9.)),
+                    FontId::proportional((13.0 * z).max(11.)),
                     Color32::WHITE.gamma_multiply(alpha),
                 );
             }

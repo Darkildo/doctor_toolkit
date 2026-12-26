@@ -23,6 +23,7 @@
 
 mod batch;
 mod bindless;
+pub(crate) mod cache;
 mod camera;
 mod game_look;
 mod gpu;

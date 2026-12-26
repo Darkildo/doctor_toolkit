@@ -935,7 +935,7 @@ fn ui_command(response: &egui::Response) -> bool {
 }
 
 /// Fills a header row with titles that are truncated instead of wrapped.
-fn header_cells(header: &mut egui_extras::TableRow<'_, '_>, titles: &[&str]) {
+pub(super) fn header_cells(header: &mut egui_extras::TableRow<'_, '_>, titles: &[&str]) {
     for title in titles {
         header.col(|ui| {
             ui.add(

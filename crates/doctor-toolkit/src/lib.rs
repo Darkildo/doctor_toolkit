@@ -14,6 +14,8 @@
 
 pub mod anim_edit;
 pub mod apx_edit;
+pub mod asset_catalog;
+pub mod asset_db;
 pub mod atomic;
 pub mod balance;
 pub mod bridge;

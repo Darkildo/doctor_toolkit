@@ -21,6 +21,7 @@ pub enum Command {
     // File
     OpenGame,
     OpenStream,
+    AssetDatabase,
     ProjectNew,
     ProjectOpen,
     ProjectFromWorkspace,
@@ -249,6 +250,13 @@ pub const COMMANDS: &[Spec] = &[
         "cmd.open_stream",
         Menu::File,
         &[k(CTRL_SHIFT, Key::O)],
+        Global,
+    ),
+    spec(
+        C::AssetDatabase,
+        "cmd.asset_database",
+        Menu::File,
+        &[],
         Global,
     ),
     group(spec(
@@ -1085,6 +1093,7 @@ impl BrowserApp {
                 }
             }
             C::OpenStream => self.palette.open(super::palette::Mode::Streams),
+            C::AssetDatabase => self.asset_database.open = true,
             C::ProjectNew => self.new_document_dialog(false, ctx),
             C::ProjectFromWorkspace => self.new_document_dialog(true, ctx),
             C::ProjectOpen => self.open_document_dialog(ctx),
@@ -1460,6 +1469,7 @@ mod tests {
         let all = [
             C::OpenGame,
             C::OpenStream,
+            C::AssetDatabase,
             C::ProjectNew,
             C::ProjectOpen,
             C::ProjectFromWorkspace,

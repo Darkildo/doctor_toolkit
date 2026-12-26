@@ -489,6 +489,12 @@ impl LevelSource {
 
     /// The mesh with id `id` as a model: its `mesh` and `meshvolatile` data.
     pub fn mesh(&self, id: u32) -> Result<crate::resource::mesh::Model> {
+        let (mesh, volatile) = self.mesh_parts(id)?;
+        crate::resource::mesh::Model::parse(&mesh, &volatile)
+    }
+
+    /// The resolved mesh and its volatile data, including workspace overrides.
+    pub fn mesh_parts(&self, id: u32) -> Result<(Vec<u8>, Vec<u8>)> {
         let (found, mesh) = self
             .data(TYPE_MESH, id)
             .ok_or_else(|| Error::InvalidArgument(format!("mesh {id:08x} not found")))?;
@@ -517,7 +523,7 @@ impl LevelSource {
                 }
             }
         };
-        crate::resource::mesh::Model::parse(&mesh, &volatile.unwrap_or_default())
+        Ok((mesh, volatile.unwrap_or_default()))
     }
 
     /// The `meshvolatile` data of the workspace for the mesh found at `found`.

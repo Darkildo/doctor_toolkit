@@ -23,8 +23,10 @@ pub const BASE_FORMAT: u32 = 2;
 /// The first version of `project.toml` with groups of variants
 /// (`[[variants]]`): an older program would build the mod without them.
 pub const VARIANTS_FORMAT: u32 = 3;
+/// Older versions would lose a project's binding to an immutable snapshot.
+pub const DATABASE_FORMAT: u32 = 4;
 /// The newest version of `project.toml` this program reads.
-pub const NEWEST_FORMAT: u32 = VARIANTS_FORMAT;
+pub const NEWEST_FORMAT: u32 = DATABASE_FORMAT;
 
 /// `project.toml`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -97,6 +99,9 @@ pub struct GameInfo {
     /// SHA-256 of the executable; a different one gives a warning.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub executable_sha256: String,
+    /// SHA-256 of the database snapshot for an offline project.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub database_sha256: String,
     /// Language of the text the project shows first (`en`, `ru`, ...).
     #[serde(default = "default_language")]
     pub language: String,
@@ -195,6 +200,15 @@ impl ProjectConfig {
                 config.format
             )));
         }
+        let digest = &config.game.database_sha256;
+        if (config.format == DATABASE_FORMAT && !crate::mods::is_sha256(digest))
+            || (config.format != DATABASE_FORMAT && !digest.is_empty())
+        {
+            return Err(Error::InvalidArgument(format!(
+                "{} has an invalid database snapshot fingerprint",
+                path.display()
+            )));
+        }
         let at =
             |e: Error| Error::InvalidArgument(format!("{}: {}", path.display(), super::plain(&e)));
         crate::mods::validate_id_form(&config.project.id).map_err(at)?;
@@ -205,11 +219,11 @@ impl ProjectConfig {
         Ok(config)
     }
 
-    /// The version of the format the file needs: [`VARIANTS_FORMAT`] with
-    /// variants, [`BASE_FORMAT`] with a base, else [`FORMAT`], which older
-    /// programs read.
+    /// The oldest format that preserves the snapshot, variants and base.
     pub fn required_format(&self) -> u32 {
-        if !self.variants.is_empty() {
+        if !self.game.database_sha256.is_empty() {
+            DATABASE_FORMAT
+        } else if !self.variants.is_empty() {
             VARIANTS_FORMAT
         } else if self.base.is_some() {
             BASE_FORMAT

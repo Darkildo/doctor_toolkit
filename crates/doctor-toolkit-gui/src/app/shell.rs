@@ -848,6 +848,7 @@ impl BrowserApp {
                             }
                         } else {
                             self.welcome_button(ui, Command::OpenGame);
+                            self.welcome_button(ui, Command::AssetDatabase);
                             self.welcome_button(ui, Command::ProjectOpen);
                             ui.label(RichText::new(tr("welcome.open_hint")).weak());
                         }

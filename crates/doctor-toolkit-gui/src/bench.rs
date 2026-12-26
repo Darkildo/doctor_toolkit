@@ -1,4 +1,6 @@
 //! Renderer benchmark without a window.
+//! `assets:<zone>` measures initial and repeat loading from either an
+//! installation or a database, with a temporary navigation index.
 //!
 //! `DOCTOR_TOOLKIT_GUI_BENCH=instances:<n>` draws `n` instances of a few
 //! synthetic meshes; `DOCTOR_TOOLKIT_GUI_BENCH=model:<stream>:<index>` draws a
@@ -37,12 +39,20 @@ pub fn run(spec: &str, game_dir: Option<&Path>) -> i32 {
     renderer.set_mesh_budget(1024);
     // The zones of a level may name presets (`level:preset:miami`), so the
     // rest of the text is theirs.
-    if let Some(zones) = spec.strip_prefix("level:") {
+    if let Some(zones) = spec
+        .strip_prefix("level:")
+        .or_else(|| spec.strip_prefix("assets:"))
+    {
         let Some(dir) = game_dir else {
             eprintln!("bench: pass the game directory as the first argument");
             return 2;
         };
-        return match level(&mut renderer, dir, zones) {
+        let result = if spec.starts_with("assets:") {
+            assets(&mut renderer, dir, zones)
+        } else {
+            level(&mut renderer, dir, zones, true)
+        };
+        return match result {
             Ok(()) => 0,
             Err(error) => {
                 eprintln!("bench: {error}");
@@ -183,7 +193,7 @@ fn model(
     stream: &str,
     index: &str,
 ) -> Result<(Scene, math::Aabb), String> {
-    let game = Arc::new(doctor_toolkit::game::GameInstance::open(dir).map_err(|e| e.to_string())?);
+    let game = Arc::new(open_source(dir)?);
     let index: usize = index.parse().map_err(|_| "bad resource index")?;
     let s = game
         .find_stream(stream)
@@ -387,9 +397,87 @@ fn edited_textures(
     Ok(())
 }
 
+fn open_source(dir: &Path) -> Result<doctor_toolkit::game::GameInstance, String> {
+    use doctor_toolkit::game::GameInstance;
+    if dir.join(doctor_toolkit::asset_db::INDEX_FILE).is_file() {
+        GameInstance::open_database(dir)
+    } else {
+        GameInstance::open(dir)
+    }
+    .map_err(|e| e.to_string())
+}
+
+/// Two passes with a fresh navigation cache. Never touch the user's cache.
+fn assets(renderer: &mut SceneRenderer, dir: &Path, zones: &str) -> Result<(), String> {
+    use doctor_toolkit::asset_catalog::Catalog;
+    use doctor_toolkit::navigation::{GameIndex, Query, search};
+    println!("assets pid={}", std::process::id());
+    let temp = std::env::temp_dir().join(format!("dt-assets-{}", std::process::id()));
+    std::fs::create_dir(&temp).map_err(|e| e.to_string())?;
+    let cache = temp.join("nav.index");
+    let run = |pass: &str, renderer: &mut SceneRenderer| -> Result<(), String> {
+        let start = Instant::now();
+        let game = open_source(dir)?;
+        let opened = start.elapsed();
+        let (index, report) = GameIndex::open(&game, Some(&cache), &|_, _| {});
+        let ready = start.elapsed();
+        if let Some(error) = report.cache_error {
+            return Err(error);
+        }
+        let query = Query::parse("watson").map_err(|e| e.to_string())?;
+        let mut times = Vec::new();
+        let mut hits = 0;
+        for _ in 0..21 {
+            let at = Instant::now();
+            let result = std::hint::black_box(search::search(&index, &query, 100));
+            times.push(at.elapsed());
+            hits = result.1;
+        }
+        times.sort();
+        println!(
+            "assets {pass} database={} open_ms={:.1} open_with_nav_ms={:.1} records={} read={} reused={} search_ms={:.2} hits={hits}",
+            game.is_database(),
+            opened.as_secs_f64() * 1000.,
+            ready.as_secs_f64() * 1000.,
+            index.len(),
+            report.rebuilt,
+            report.reused,
+            times[10].as_secs_f64() * 1000.
+        );
+        let at = Instant::now();
+        let catalog = Catalog::build(&game, None).map_err(|e| e.to_string())?;
+        println!(
+            "catalog groups={} placements={} ms={:.1}",
+            catalog.groups.len(),
+            catalog
+                .groups
+                .iter()
+                .map(|g| g.placements.len())
+                .sum::<usize>(),
+            at.elapsed().as_secs_f64() * 1000.
+        );
+        drop((catalog, index, game));
+        level(renderer, dir, zones, false)
+    };
+    let result = run("first", renderer).and_then(|_| {
+        // Keep the shared device and its caches, but discard scene-local keys.
+        *renderer = SceneRenderer::new(renderer.context().clone());
+        renderer.set_mesh_budget(1024);
+        run("repeat", renderer)
+    });
+    let _ = std::fs::remove_file(cache);
+    let _ = std::fs::remove_dir(temp);
+    result
+}
+
 /// Loads zones like the level view (worker threads, batches uploaded as they
 /// come) and measures frames from above the level and at street level.
-fn level(renderer: &mut SceneRenderer, dir: &Path, zones: &str) -> Result<(), String> {
+fn level(
+    renderer: &mut SceneRenderer,
+    dir: &Path,
+    zones: &str,
+    benchmark_edits: bool,
+) -> Result<(), String> {
     use crate::level_view::camera::FlyCamera;
     use crate::level_view::loader::{self, LoadInput, Msg};
     use crate::level_view::parts;
@@ -397,7 +485,7 @@ fn level(renderer: &mut SceneRenderer, dir: &Path, zones: &str) -> Result<(), St
     use doctor_toolkit::level::{Catalog, Lookup, Overrides, Presets, presets};
 
     let started = Instant::now();
-    let game = Arc::new(doctor_toolkit::game::GameInstance::open(dir).map_err(|e| e.to_string())?);
+    let game = Arc::new(open_source(dir)?);
     let (index, _) = game.build_index(|_| {});
     let index = Arc::new(index);
     let catalog = Catalog::new(&game, &index);
@@ -429,6 +517,14 @@ fn level(renderer: &mut SceneRenderer, dir: &Path, zones: &str) -> Result<(), St
     };
     let indexed = started.elapsed();
     let started = Instant::now();
+    let stats = |renderer: &SceneRenderer| {
+        [
+            ("geometry", loader::geometry_cache_stats()),
+            ("decoded", loader::decoded_texture_cache_stats()),
+            ("gpu", renderer.context().texture_cache_stats()),
+        ]
+    };
+    let before = stats(renderer);
     let job = loader::start(input, streams.clone(), egui::Context::default());
     let mut parts = parts::Parts::default();
     let mut assets = None;
@@ -467,6 +563,12 @@ fn level(renderer: &mut SceneRenderer, dir: &Path, zones: &str) -> Result<(), St
                 ..
             }) => {
                 println!(
+                    "zone_load_ms={:.2} textures_bytes={} mesh_bytes={}",
+                    started.elapsed().as_secs_f64() * 1000.,
+                    renderer.texture_bytes(),
+                    renderer.mesh_bytes()
+                );
+                println!(
                     "level {zones}: {} zone(s), {megabytes:.0} MB of streams; index {:.0} ms, \
                      level read {:.0} ms, \
                      meshes and textures {:.1} s (GPU upload {:.0} ms): {meshes} meshes, \
@@ -489,7 +591,19 @@ fn level(renderer: &mut SceneRenderer, dir: &Path, zones: &str) -> Result<(), St
     let mut level = level.ok_or("no level")?;
     let whole = started.elapsed();
     let assets = assets.ok_or("no level")?;
-    edited_textures(renderer, &mut level, &assets, &mut parts, whole)?;
+    if benchmark_edits {
+        edited_textures(renderer, &mut level, &assets, &mut parts, whole)?;
+    } else {
+        for ((name, (hits, misses, bytes)), (_, (old_hits, old_misses, _))) in
+            stats(renderer).into_iter().zip(before)
+        {
+            println!(
+                "cache {name} hits={} misses={} bytes={bytes}",
+                hits - old_hits,
+                misses - old_misses
+            );
+        }
+    }
     let c = level.coverage();
     println!(
         "objects {}, placed {}, with a model {}, drawn {}; {} mesh instances",

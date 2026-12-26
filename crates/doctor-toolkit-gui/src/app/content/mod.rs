@@ -33,6 +33,7 @@ pub mod preview;
 #[cfg(test)]
 mod tests;
 pub mod thumb;
+pub(super) mod unique;
 
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -644,6 +645,7 @@ enum Act {
     OpenInLevel(Location),
     Drag(Asset),
     NewBrowser,
+    Unique,
 }
 
 impl BrowserApp {
@@ -861,6 +863,7 @@ impl BrowserApp {
                     self.content.dragging = Some((dragged, asset));
                     egui::DragAndDrop::set_payload(ctx, dragged);
                 }
+                Act::Unique => self.open_unique_assets(game.clone(), None),
                 Act::NewBrowser => self.pending.push(super::Command::NewContentBrowser),
             }
         }
@@ -1174,6 +1177,13 @@ fn top_bar(ui: &mut egui::Ui, state: &mut ContentState, tree: &FolderTree, acts:
     // Wrapped: a long path goes on to the next line rather than widen the
     // panel.
     ui.horizontal_wrapped(|ui| {
+        if ui
+            .button(tr("unique.title"))
+            .on_hover_text(tr("unique.hint"))
+            .clicked()
+        {
+            acts.push(Act::Unique);
+        }
         let parent = match &state.place {
             Place::Stream(p) | Place::Folder(p) if !p.is_empty() => Some(Place::Folder(
                 p.rsplit_once('/').map_or("", |(f, _)| f).to_owned(),

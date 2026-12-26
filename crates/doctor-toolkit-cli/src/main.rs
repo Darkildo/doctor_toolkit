@@ -4,6 +4,7 @@
 mod output;
 
 mod anim_cmd;
+mod asset_db_cmd;
 mod balance_cmd;
 mod bones_cmd;
 mod cancel;
@@ -98,6 +99,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Compact, lossless snapshots of the game's .str and .toc files
+    #[command(subcommand)]
+    AssetDb(asset_db_cmd::AssetDbCommand),
+
     /// Print a summary of a stream (.str) or a table of contents (.toc)
     Info { file: PathBuf },
 
@@ -1078,7 +1083,8 @@ impl Command {
     fn is_long(&self) -> bool {
         matches!(
             self,
-            Self::ModelImport(_)
+            Self::AssetDb(_)
+                | Self::ModelImport(_)
                 | Self::CheckEdits(_)
                 | Self::ReleaseCheck(_)
                 | Self::Restore { .. }
@@ -1118,6 +1124,7 @@ fn report_error(error: &anyhow::Error) -> u8 {
 
 fn run(command: Command) -> Result<()> {
     match command {
+        Command::AssetDb(command) => asset_db_cmd::run(command),
         Command::Info { file } => info(&file),
         Command::List {
             stream,
@@ -1421,6 +1428,11 @@ fn info(path: &Path) -> Result<()> {
 fn list(path: &Path, type_filter: Option<&str>) -> Result<()> {
     let wanted = parse_type(type_filter)?;
     let stream = open_stream(path)?;
+    list_stream(&stream, wanted);
+    Ok(())
+}
+
+fn list_stream(stream: &StreamFile, wanted: Option<u32>) {
     let layout = stream.layout();
     out!(
         "{:>6}  {:<24} {:<8} {:>5}  {:<35} {:>10} {:>10}",
@@ -1456,7 +1468,6 @@ fn list(path: &Path, type_filter: Option<&str>) -> Result<()> {
             }
         );
     }
-    Ok(())
 }
 
 fn extract(path: &Path, output: &Path, indices: &[usize], type_filter: Option<&str>) -> Result<()> {
@@ -1701,7 +1712,10 @@ fn check_structure(data: &[u8], layout: &StreamLayout) -> std::result::Result<()
 }
 
 fn types(game_dir: &Path, markdown: bool) -> Result<()> {
-    let game = GameInstance::open(game_dir)?;
+    game_types(&GameInstance::open(game_dir)?, markdown)
+}
+
+fn game_types(game: &GameInstance, markdown: bool) -> Result<()> {
     let (index, errors) = game.build_index(|_| {});
     for (stream, error) in &errors {
         eprintln!("FAIL {}: {error}", game.streams()[*stream].rel_path);

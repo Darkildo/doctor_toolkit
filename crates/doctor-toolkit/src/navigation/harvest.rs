@@ -9,7 +9,7 @@ use std::collections::HashSet;
 
 use rayon::prelude::*;
 
-use crate::game::{GameFile, StreamFile};
+use crate::game::{GameInstance, StreamFile};
 use crate::hash::sdbm;
 use crate::resource::logic::{
     TYPE_GRAPH, TYPE_METAMODEL, TYPE_PARTSDB, TYPE_SIMGROUP, TYPE_VARIABLE_DICTIONARY,
@@ -40,14 +40,15 @@ const SKIPPED: [u32; 4] = [
 const MAX_LOOSE_STRINGS: usize = 64;
 
 /// Reads every resource of a stream.
-pub(crate) fn stream_chunk(file: &GameFile) -> Chunk {
-    let stamp = Stamp::of(&file.path).unwrap_or_default();
+pub(crate) fn stream_chunk(game: &GameInstance, index: usize) -> Chunk {
+    let file = &game.streams()[index];
+    let stamp = Stamp::for_stream(game, index).unwrap_or_default();
     let mut chunk = Chunk {
         rel_path: file.rel_path.clone(),
         stamp,
         ..Chunk::default()
     };
-    let stream = match StreamFile::open(&file.path) {
+    let stream = match game.open_stream(index) {
         Ok(stream) => stream,
         Err(error) => {
             chunk.error = Some(error.to_string());

@@ -95,6 +95,8 @@ pub const REMOVING_VERSION: u32 = 3;
 /// them — when it saves, so it must refuse the workspace. Without texts a
 /// workspace is written as before.
 pub const SOURCES_VERSION: u32 = 4;
+/// The first workspace format that preserves a database snapshot binding.
+pub const DATABASE_VERSION: u32 = 5;
 /// Default location of the workspace, relative to the game directory.
 pub const DEFAULT_DIR: &str = "_doctor_toolkit/workspace";
 
@@ -303,12 +305,24 @@ pub struct GameFingerprint {
     pub executable: String,
     pub executable_size: u64,
     pub executable_sha256: String,
+    /// SHA-256 of the database snapshot for an offline project.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub database_sha256: String,
 }
 
 impl GameFingerprint {
     /// Fingerprint of an installed game: its profile and executable.
     pub fn of(game: &GameInstance) -> Result<Self> {
         let profile = game.profile();
+        if let Some(db) = game.database() {
+            return Ok(Self {
+                profile: profile.name.to_owned(),
+                executable: profile.executable.to_owned(),
+                executable_size: 0,
+                executable_sha256: String::new(),
+                database_sha256: db.snapshot_sha256().into(),
+            });
+        }
         let executable = fs::read_dir(game.root())
             .map_err(|e| Error::io(game.root(), e))?
             .filter_map(|e| e.ok())
@@ -330,6 +344,7 @@ impl GameFingerprint {
             executable: profile.executable.to_owned(),
             executable_size,
             executable_sha256,
+            database_sha256: String::new(),
         })
     }
 }
@@ -708,6 +723,9 @@ impl Workspace {
     /// An empty workspace for `game` in `dir` that is not written yet: the
     /// first recorded operation writes it.
     fn unsaved(dir: PathBuf, game: &GameInstance) -> Result<Self> {
+        if let Some(db) = game.database() {
+            db.check_output(&dir)?;
+        }
         if Self::exists(&dir) {
             return Err(Error::InvalidArgument(format!(
                 "{} already holds a workspace",
@@ -794,11 +812,19 @@ impl Workspace {
                 dir.join(MANIFEST_FILE).display()
             )));
         }
-        if manifest.version > SOURCES_VERSION {
+        if manifest.version > DATABASE_VERSION {
             return Err(Error::UnsupportedVersion {
                 what: "workspace",
                 version: manifest.version,
             });
+        }
+        let digest = &manifest.game.database_sha256;
+        if (manifest.version == DATABASE_VERSION && !crate::mods::is_sha256(digest))
+            || (manifest.version != DATABASE_VERSION && !digest.is_empty())
+        {
+            return Err(Error::InvalidArgument(
+                "invalid workspace database snapshot fingerprint".into(),
+            ));
         }
         let log_path = dir.join(LOG_FILE);
         let log: Log = if log_path.is_file() {
@@ -828,7 +854,9 @@ impl Workspace {
             .map(|s| (s.key.clone(), s.clone()))
             .collect();
         // Older versions are read as they are and saved in the current version.
-        manifest.version = VERSION;
+        if manifest.version != DATABASE_VERSION {
+            manifest.version = VERSION;
+        }
         // A project's workspace written before stage 107, or by a program
         // that dropped the mark.
         if manifest.owner.is_default() {
@@ -856,7 +884,7 @@ impl Workspace {
     pub fn open_or_create(dir: impl Into<PathBuf>, game: &GameInstance) -> Result<Self> {
         let dir = dir.into();
         if Self::exists(&dir) {
-            Self::open(dir)
+            Self::for_game(game, Some(&dir))
         } else {
             Self::create(dir, game)
         }
@@ -867,12 +895,33 @@ impl Workspace {
     /// recorded operation ([`Self::is_saved`]): a command that fails or
     /// records nothing leaves no workspace behind.
     pub fn for_game(game: &GameInstance, dir: Option<&Path>) -> Result<Self> {
+        if dir.is_none() && game.is_database() {
+            return Err(Error::InvalidArgument(
+                "a database snapshot needs a separate project workspace".into(),
+            ));
+        }
         let dir = dir.map_or_else(|| Self::default_dir(game.root()), Path::to_path_buf);
         if Self::exists(&dir) {
-            Self::open(dir)
+            if let Some(db) = game.database() {
+                db.check_output(&dir)?;
+            }
+            let ws = Self::open(dir)?;
+            ws.check_snapshot(game)?;
+            Ok(ws)
         } else {
             Self::unsaved(dir, game)
         }
+    }
+
+    pub(crate) fn check_snapshot(&self, game: &GameInstance) -> Result<()> {
+        if self.manifest.game.database_sha256
+            != game.database().map_or("", |db| db.snapshot_sha256())
+        {
+            return Err(Error::InvalidArgument(
+                "workspace belongs to a different database snapshot or game".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// [`Self::for_game`] for the own workspace of a project in `dir`: a new
@@ -1251,7 +1300,8 @@ impl Workspace {
     ) -> Result<Vec<Edit>> {
         let file = stream_file(game, stream_index)?;
         let name = file.stream_name();
-        let current = StreamFile::open(&file.path)?;
+        self.check_snapshot(game)?;
+        let current = game.open_stream(stream_index)?;
         let original_path = game.original_path(file);
         let original = if original_path == file.path {
             None
@@ -1362,6 +1412,7 @@ impl Workspace {
     ) -> Result<Vec<Edit>> {
         let mut planned = Vec::new();
         let mut seen = HashSet::new();
+        self.check_snapshot(game)?;
         let mut layouts: BTreeMap<String, Option<StreamLayout>> = BTreeMap::new();
         let base_order = self.log.next_seq.max(1) * 1_000_000;
         for (i, resource) in resources.iter().enumerate() {
@@ -1426,9 +1477,7 @@ impl Workspace {
                         "stream {stream} is neither in the game nor new"
                     ))
                 })?;
-                let path = game.original_path(&game.streams()[index]);
-                let data = fs::read(&path).map_err(|e| Error::io(&path, e))?;
-                Some(StreamLayout::parse(&data)?)
+                Some(original_stream(game, index)?.layout().clone())
             };
             layouts.insert(stream.clone(), layout);
         }
@@ -1487,6 +1536,7 @@ impl Workspace {
     ) -> Result<Vec<Edit>> {
         let mut planned = Vec::new();
         let mut seen = HashSet::new();
+        self.check_snapshot(game)?;
         let mut layouts: BTreeMap<String, Option<StreamLayout>> = BTreeMap::new();
         for AddedResourceEdit { resource, order } in resources {
             let key = ResourceKey {
@@ -1583,6 +1633,7 @@ impl Workspace {
         stream: NewStream,
         replaces: Option<&NewStream>,
     ) -> Result<NewStream> {
+        self.check_snapshot(game)?;
         let mut stream = stream;
         stream.name = key::normalize_stream(&stream.name);
         stream.parent = key::normalize_stream(&stream.parent);
@@ -1758,7 +1809,8 @@ impl Workspace {
         index: usize,
     ) -> Result<Vec<u8>> {
         let file = stream_file(game, stream_index)?;
-        let stream = StreamFile::open(&file.path)?;
+        self.check_snapshot(game)?;
+        let stream = game.open_stream(stream_index)?;
         let resource = stream.layout().resources.get(index).ok_or_else(|| {
             Error::InvalidArgument(format!("{} has no resource {index}", file.stream_name()))
         })?;
@@ -2455,7 +2507,7 @@ impl Workspace {
             .collect()
     }
 
-    fn check_not_changed_on_disk(&self) -> Result<()> {
+    pub(crate) fn check_not_changed_on_disk(&self) -> Result<()> {
         // Checked when the batch began; the batch holds the workspace.
         if self.batch.is_some() {
             return Ok(());
@@ -2493,10 +2545,15 @@ impl Workspace {
                 .iter()
                 .any(|op| !op.source_edits.is_empty());
         let manifest = Manifest {
-            version: match (texts, removes) {
-                (true, _) => SOURCES_VERSION,
-                (false, true) => REMOVING_VERSION,
-                (false, false) => VERSION,
+            version: match (
+                self.manifest.game.database_sha256.is_empty(),
+                texts,
+                removes,
+            ) {
+                (false, _, _) => DATABASE_VERSION,
+                (_, true, _) => SOURCES_VERSION,
+                (_, false, true) => REMOVING_VERSION,
+                (_, false, false) => VERSION,
             },
             revision: self.manifest.revision + 1,
             log_seq: self
@@ -2816,6 +2873,11 @@ impl Workspace {
     /// into it at all (see [`crate::mods`]). The own workspace of a project
     /// ([`Owner::Project`]) is always refused: it goes into the game as a mod.
     pub fn apply(&mut self, game: &GameInstance, options: ApplyOptions) -> Result<ApplyReport> {
+        if game.is_database() || !self.manifest.game.database_sha256.is_empty() {
+            return Err(Error::InvalidArgument(
+                "the asset database is read-only".into(),
+            ));
+        }
         self.refuse_project_write()?;
         if !self.saved {
             // Nothing recorded and nothing in the game.
@@ -2884,6 +2946,11 @@ impl Workspace {
     /// Puts the original files back into the game. The changes stay in the
     /// workspace, pending.
     pub fn unapply(&mut self, game: &GameInstance, force: bool) -> Result<ApplyReport> {
+        if game.is_database() || !self.manifest.game.database_sha256.is_empty() {
+            return Err(Error::InvalidArgument(
+                "the asset database is read-only".into(),
+            ));
+        }
         if !self.saved {
             return Ok(ApplyReport::default());
         }
@@ -2967,6 +3034,14 @@ fn apply_edits(
             Some(change) => state.insert(edit.key.clone(), change.clone()),
             None => state.remove(&edit.key),
         };
+    }
+}
+
+fn original_stream(game: &GameInstance, index: usize) -> Result<StreamFile> {
+    let file = stream_file(game, index)?;
+    match game.original_path(file) {
+        path if path == file.path => game.open_stream(index),
+        path => StreamFile::open(path),
     }
 }
 

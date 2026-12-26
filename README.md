@@ -136,6 +136,11 @@ Back up your game folder before writing into it.
 <summary>Everything the toolkit reads and writes, in detail</summary>
 
 - Streams (`.str`, UStream): list, extract, rewrite, replace resources.
+- [Asset database](docs/guide/27-asset-database.md) (experimental builds from source):
+  store identical blocks once, browse placements and variants, and edit
+  selected copies in an offline project. Verify and extract the original files
+  with `doctor-toolkit asset-db`. Export changed STRs and TOCs separately
+  with `doctor-toolkit project assemble` or distribute a mod via `project mod`.
 - Tables of contents (`.toc`, version 10): read, write, update stream sizes.
 - RefPack compression and decompression.
 - Textures (`tg4h` / `tg4d`): export to DDS (lossless) and PNG, preview in the GUI,

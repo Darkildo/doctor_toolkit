@@ -20,9 +20,11 @@ use std::collections::{BTreeMap, HashSet};
 use serde::Serialize;
 
 use super::{Blob, Change, Edit, ResourceKey, StorageChoice, Workspace};
-use crate::create::{are_halves, companions};
+use crate::container::ustream::StreamLayout;
+use crate::create::are_halves;
 use crate::game::{GameInstance, StreamFile};
 use crate::navigation::GameIndex;
+use crate::resource::mesh::{TYPE_MESH, TYPE_MESH_VOLATILE};
 use crate::{Error, Result};
 
 /// A resource of the game that names a removed one.
@@ -100,6 +102,28 @@ pub fn users(index: &GameIndex, removed: &[ResourceKey]) -> Vec<User> {
         .collect()
 }
 
+/// A destructive operation needs the full identity, including the texture
+/// package. Mesh data can be separated from its header by other resources.
+pub(super) fn removal_half(layout: &StreamLayout, key: &ResourceKey) -> Result<Option<usize>> {
+    let mut matches = layout
+        .resources
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| are_halves((key.type_id, key.ids), (r.header.type_id, r.header.ids)));
+    let half = matches.next().map(|(i, _)| i);
+    if matches.next().is_some() {
+        return Err(Error::InvalidArgument(format!("ambiguous companion {key}")));
+    }
+    Ok(half)
+}
+
+/// Existing mod manifests address a non-adjacent mesh by its chosen key.
+/// A second independent tombstone could outlive a winning replacement of
+/// that key. Resolve the implicit half only after mod conflicts are settled.
+pub(super) fn implicit_half(kind: u32, at: usize, half: usize) -> bool {
+    matches!(kind, TYPE_MESH | TYPE_MESH_VOLATILE) && at.abs_diff(half) > 1
+}
+
 impl Workspace {
     /// The resources of the game the workspace removes.
     pub fn removed(&self) -> Vec<ResourceKey> {
@@ -120,20 +144,22 @@ impl Workspace {
                 std::collections::btree_map::Entry::Vacant(e) => {
                     // A stream the workspace makes is not in the game yet.
                     e.insert(match game.find_stream(&key.stream) {
-                        Some(i) => Some(StreamFile::open(game.original_path(&game.streams()[i]))?),
+                        Some(i) => Some(super::original_stream(game, i)?),
                         None => None,
                     })
                 }
             };
-            let layout = file.as_ref().map(StreamFile::layout);
-            if let Some(layout) = layout
+            let start = out.len();
+            if let Some(layout) = file.as_ref().map(StreamFile::layout)
                 && let Some(at) = key.find_in(layout)
+                && let Some(i) = removal_half(layout, key)?
             {
-                out.extend(
-                    companions(layout, at)
-                        .into_iter()
-                        .map(|i| ResourceKey::new(&key.stream, &layout.resources[i].header)),
-                );
+                let other = ResourceKey::new(&key.stream, &layout.resources[i].header);
+                // Fold an existing edit into this operation so Undo restores
+                // the edit and the writer never sees a contradictory payload.
+                if !implicit_half(key.type_id, at, i) || self.change(&other).is_some() {
+                    out.push(other);
+                }
             }
             out.extend(
                 self.changes()
@@ -144,14 +170,17 @@ impl Workspace {
                     })
                     .map(|c| c.key.clone()),
             );
+            if out.len() > start + 1 {
+                return Err(Error::InvalidArgument(format!("ambiguous companion {key}")));
+            }
         }
         Ok(out)
     }
 
     /// Records that the resources `keys` are taken out of their streams, as
-    /// one undoable operation, each with its other half (a mesh with its
-    /// `meshvolatile`, a texture header with its data): the edits of the
-    /// operation name them all. A resource the workspace itself added is
+    /// one undoable operation. Texture pairs and adjacent mesh pairs are
+    /// recorded together. For separated mesh pairs the writer also removes
+    /// the companion after resolving mods. A resource the workspace added is
     /// dropped from it. An edit of a removed resource is given up with it;
     /// undoing brings it back. Returns the sequence number of the operation,
     /// or `None` when all of them are removed already.
@@ -161,6 +190,7 @@ impl Workspace {
         label: &str,
         keys: &[ResourceKey],
     ) -> Result<Option<u64>> {
+        self.check_snapshot(game)?;
         let keys = self.with_halves(game, keys)?;
         let mut by_stream: BTreeMap<&str, Vec<&ResourceKey>> = BTreeMap::new();
         for key in &keys {
@@ -198,7 +228,7 @@ impl Workspace {
                             if path != file.path && !self.wrote_stream(name) {
                                 current = Some(StreamFile::open(&file.path)?);
                             }
-                            original = Some(StreamFile::open(&path)?);
+                            original = Some(super::original_stream(game, index)?);
                         }
                         let stream = original.as_ref().expect("opened above");
                         let at = key.find_in(stream.layout()).ok_or_else(|| {

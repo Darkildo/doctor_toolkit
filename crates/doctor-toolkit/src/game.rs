@@ -6,10 +6,12 @@
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use memmap2::Mmap;
 use rayon::prelude::*;
 
+use crate::asset_db::{Database, INDEX_FILE};
 use crate::container::ustream::{self, Replacement, ResourceHeader, StreamLayout};
 use crate::profile::GameProfile;
 use crate::toc::{self, Toc};
@@ -40,15 +42,22 @@ const SKIPPED_DIRS: &[&str] = &[
     "DxcCache",
 ];
 
-/// A memory-mapped stream file together with its parsed layout.
+/// A stream and its parsed layout. Installed files are memory mapped; a
+/// database supplies the bytes of just the requested stream.
 ///
 /// The file must not be modified while it is open: the mapping would change
 /// under the parsed layout.
 #[derive(Debug)]
 pub struct StreamFile {
     path: PathBuf,
-    mmap: Mmap,
+    bytes: StreamBytes,
     layout: StreamLayout,
+}
+
+#[derive(Debug)]
+enum StreamBytes {
+    Mapped(Mmap),
+    Packed(Vec<u8>),
 }
 
 impl StreamFile {
@@ -60,7 +69,21 @@ impl StreamFile {
         // by another process is outside of what this tool can prevent.
         let mmap = unsafe { Mmap::map(&file) }.map_err(|e| Error::io(&path, e))?;
         let layout = StreamLayout::parse(&mmap)?;
-        Ok(Self { path, mmap, layout })
+        Ok(Self {
+            path,
+            bytes: StreamBytes::Mapped(mmap),
+            layout,
+        })
+    }
+
+    fn from_database(db: &Database, file: &GameFile) -> Result<Self> {
+        let data = db.read(&file.rel_path)?;
+        let layout = StreamLayout::parse(&data)?;
+        Ok(Self {
+            path: file.path.clone(),
+            bytes: StreamBytes::Packed(data),
+            layout,
+        })
     }
 
     /// Path the stream was opened from.
@@ -70,7 +93,10 @@ impl StreamFile {
 
     /// The raw file contents.
     pub fn data(&self) -> &[u8] {
-        &self.mmap
+        match &self.bytes {
+            StreamBytes::Mapped(map) => map,
+            StreamBytes::Packed(data) => data,
+        }
     }
 
     /// The parsed block structure.
@@ -80,7 +106,7 @@ impl StreamFile {
 
     /// Reads and decompresses the data of resource `index`.
     pub fn resource_data(&self, index: usize) -> Result<Vec<u8>> {
-        self.layout.resource_data(&self.mmap, index)
+        self.layout.resource_data(self.data(), index)
     }
 }
 
@@ -89,7 +115,8 @@ impl StreamFile {
 pub struct GameFile {
     /// Path relative to the game directory, with forward slashes.
     pub rel_path: String,
-    /// Absolute path.
+    /// Path within the game. For a database this is a logical path for
+    /// diagnostics. Read via GameInstance::open_stream or GameInstance::load_toc.
     pub path: PathBuf,
     /// File size in bytes.
     pub len: u64,
@@ -187,10 +214,11 @@ pub struct ReplaceReport {
     pub backed_up: Vec<String>,
 }
 
-/// An installed game.
+/// An installed game or a read-only database of its streams and TOCs.
 #[derive(Debug, Clone)]
 pub struct GameInstance {
     root: PathBuf,
+    database: Option<Arc<Database>>,
     profile: GameProfile,
     streams: Vec<GameFile>,
     tocs: Vec<GameFile>,
@@ -260,6 +288,7 @@ impl GameInstance {
         skipped.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
         Ok(Self {
             root,
+            database: None,
             profile,
             streams,
             tocs,
@@ -267,6 +296,67 @@ impl GameInstance {
             resource_patches: false,
             staged: Vec::new(),
         })
+    }
+
+    /// Opens a database without needing the original installation.
+    pub fn open_database(dir: impl AsRef<Path>) -> Result<Self> {
+        Ok(Self::from_database(Database::open(dir.as_ref())?))
+    }
+
+    /// Shares an already opened database across clones of this instance.
+    pub fn from_database(database: Database) -> Self {
+        // Use the existing index *file* as the logical root. Even legacy callers
+        // using root().join(...) directly cannot mistake the database folder
+        // for a writable installation or accidentally pick up loose overrides.
+        let root = database.root().join(INDEX_FILE);
+        let mut streams = Vec::new();
+        let mut tocs = Vec::new();
+        // The database validates paths and sorts them exactly like open().
+        for entry in database.files() {
+            let file = GameFile {
+                rel_path: entry.rel_path.clone(),
+                path: root.join(&entry.rel_path),
+                len: entry.len,
+            };
+            if file
+                .path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("str"))
+            {
+                streams.push(file);
+            } else {
+                tocs.push(file);
+            }
+        }
+        Self {
+            root,
+            database: Some(Arc::new(database)),
+            profile: GameProfile::GF2_PC,
+            streams,
+            tocs,
+            skipped: Vec::new(),
+            resource_patches: false,
+            staged: Vec::new(),
+        }
+    }
+
+    /// Whether this is a read-only database rather than an installation.
+    pub fn is_database(&self) -> bool {
+        self.database.is_some()
+    }
+
+    /// The immutable base, including the original SHA-256 of every stream.
+    pub fn database(&self) -> Option<&Database> {
+        self.database.as_deref()
+    }
+
+    fn require_installation(&self) -> Result<()> {
+        if self.is_database() {
+            return Err(Error::InvalidArgument(
+                "the asset database is read-only; choose an installed game to write files".into(),
+            ));
+        }
+        Ok(())
     }
 
     /// This game with `streams` shown as streams of it: readers
@@ -383,6 +473,7 @@ impl GameInstance {
     /// The file of stream `index` in the game folder: an error for a staged
     /// stream, which the functions that write must not touch.
     fn disk_file(&self, index: usize) -> Result<&GameFile> {
+        self.require_installation()?;
         let entry = self
             .streams
             .get(index)
@@ -412,7 +503,8 @@ impl GameInstance {
         self.resource_patches
     }
 
-    /// The game directory.
+    /// The installation directory. For databases this identifies the index
+    /// file and cannot be used as a directory; see [`Self::database`].
     pub fn root(&self) -> &Path {
         &self.root
     }
@@ -458,6 +550,11 @@ impl GameInstance {
             .streams
             .get(index)
             .ok_or_else(|| Error::InvalidArgument(format!("stream index {index} out of range")))?;
+        if let Some(db) = self.database()
+            && !self.is_staged(index)
+        {
+            return StreamFile::from_database(db, entry);
+        }
         StreamFile::open(&entry.path)
     }
 
@@ -467,7 +564,10 @@ impl GameInstance {
             .tocs
             .get(index)
             .ok_or_else(|| Error::InvalidArgument(format!("toc index {index} out of range")))?;
-        let data = fs::read(&entry.path).map_err(|e| Error::io(&entry.path, e))?;
+        let data = match self.database() {
+            Some(db) => db.read(&entry.rel_path)?,
+            None => fs::read(&entry.path).map_err(|e| Error::io(&entry.path, e))?,
+        };
         Toc::parse(&data)
     }
 
@@ -551,13 +651,17 @@ impl GameInstance {
         &self,
         progress: impl Fn(&GameFile) + Sync,
     ) -> (ResourceIndex, Vec<(usize, Error)>) {
+        let work = crate::work::current();
         let results: Vec<_> = self
             .streams
             .par_iter()
             .enumerate()
             .map(|(stream_index, file)| {
-                let result =
-                    StreamFile::open(&file.path).map(|stream| index_entries(stream_index, &stream));
+                let result = work
+                    .as_ref()
+                    .map_or(Ok(()), crate::work::Work::check)
+                    .and_then(|()| self.open_stream(stream_index))
+                    .map(|stream| index_entries(stream_index, &stream));
                 progress(file);
                 (stream_index, result)
             })
@@ -712,6 +816,7 @@ impl GameInstance {
     /// the backups; see [`crate::workspace::restore`], which also gives the
     /// warnings. Returns the relative paths of the files put back.
     pub fn restore_backups(&self) -> Result<Vec<String>> {
+        self.require_installation()?;
         Ok(crate::workspace::restore::restore_originals(self)?.restored)
     }
 
@@ -741,6 +846,7 @@ impl GameInstance {
     /// The backup is written atomically: a torn backup would later be trusted
     /// as the original.
     pub fn ensure_backup(&self, file: &GameFile) -> Result<bool> {
+        self.require_installation()?;
         make_backup(&self.root, &file.rel_path, self.resource_patches)
     }
 
@@ -748,6 +854,7 @@ impl GameInstance {
     /// [`GameWrite`]. Takes the lock of the game files
     /// ([`crate::workspace::GameLock`]) and holds it until the write is over.
     pub fn begin_write(&self) -> Result<GameWrite> {
+        self.require_installation()?;
         GameWrite::new(&self.root, self.resource_patches)
     }
 
@@ -759,6 +866,9 @@ impl GameInstance {
     /// module) may be written without this lock: those of the last hour are
     /// left.
     pub(crate) fn sweep_leftovers(&self) {
+        if self.is_database() {
+            return;
+        }
         let backups = self.root.join(BACKUP_DIR);
         if !self.root.join(write::JOURNAL_FILE).exists() {
             let _ = fs::remove_dir_all(self.root.join(UNDO_DIR));
@@ -1341,6 +1451,81 @@ mod tests {
         }
         out.resize(toc::PADDING, 0);
         out
+    }
+
+    #[test]
+    fn database_streams_match_game_indexes_and_staging_without_the_originals() {
+        use crate::navigation::GameIndex;
+        let dir = fake_game();
+        let db_dir = tempfile::tempdir().unwrap();
+        let db_path = db_dir.path().join("db");
+        let game = GameInstance::open(dir.path()).unwrap();
+        Database::build(&game, &db_path).unwrap();
+        let parents = game.stream_parents().unwrap();
+        let expected = game.build_index(|_| {}).0;
+        let nav = GameIndex::build(&game, &|_, _| {});
+        let first = game.open_stream(0).unwrap().data().to_vec();
+        dir.close().unwrap();
+
+        let packed = GameInstance::open_database(&db_path).unwrap();
+        assert_eq!(packed.streams()[0].rel_path, "gf2/Text/ABCD.STR");
+        assert_eq!(packed.open_stream(0).unwrap().data(), first);
+        assert_eq!(packed.stream_parents().unwrap(), parents);
+        assert_eq!(
+            packed.stream_ancestors("gf2/text/abcd").unwrap(),
+            ["gf2/frontend"]
+        );
+        let (actual, errors) = packed.build_index(|_| {});
+        assert!(errors.is_empty());
+        assert_eq!(actual.entries, expected.entries);
+
+        let cache = db_dir.path().join("nav");
+        let (loaded, report) = GameIndex::open(&packed, Some(&cache), &|_, _| {});
+        assert_eq!(report.rebuilt, packed.streams().len());
+        assert_eq!(loaded.len(), nav.len());
+        for i in 0..nav.stream_count() {
+            assert_eq!(loaded.stream_error(i), None);
+            for id in nav.stream_records(i) {
+                assert_eq!(loaded.record(id), nav.record(id));
+            }
+        }
+        let (_, cached) = GameIndex::open(&packed, Some(&cache), &|_, _| {});
+        assert_eq!(cached.reused, packed.streams().len());
+
+        let path = db_dir.path().join("new.staged");
+        let replacement = stream_bytes(&[(b"lh2", 2, vec![7; 40])]);
+        fs::write(&path, &replacement).unwrap();
+        let staged = packed
+            .with_staged(&[StagedStream {
+                name: "gf2/text/abcd".into(),
+                path,
+                parents: vec!["gf2/frontend".into()],
+                hash: 0x22,
+            }])
+            .unwrap();
+        assert_eq!(staged.open_stream(0).unwrap().data(), replacement);
+        assert_eq!(staged.on_disk().open_stream(0).unwrap().data(), first);
+    }
+
+    #[test]
+    fn database_rejects_writes_before_taking_a_game_lock() {
+        let dir = fake_game();
+        let db_dir = tempfile::tempdir().unwrap();
+        let db_path = db_dir.path().join("db");
+        let game = GameInstance::open(dir.path()).unwrap();
+        let packed = GameInstance::from_database(Database::build(&game, &db_path).unwrap());
+        assert!(packed.is_database());
+        assert!(packed.root().is_file());
+        assert!(packed.begin_write().is_err());
+        assert!(packed.ensure_backup(&packed.streams()[0]).is_err());
+        assert!(packed.restore_backups().is_err());
+        assert!(
+            packed
+                .replace_resources(0, &[], ReplaceOptions::default())
+                .is_err()
+        );
+        assert!(!db_path.join("_doctor_toolkit").exists());
+        packed.database().unwrap().verify().unwrap();
     }
 
     #[test]

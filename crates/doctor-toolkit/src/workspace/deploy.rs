@@ -26,6 +26,7 @@ use serde::{Deserialize, Serialize};
 
 use super::files::{FilePlan, FileSet, PreparedFile};
 use super::ledger::{WriterId, WriterKind};
+use super::remove::{implicit_half, removal_half};
 use super::{
     Added, ApplyReport, Blob, Change, ChangeState, FileStamp, GameLock, NewStream, ResourceKey,
     StorageChoice, StreamAction, StreamState, StreamStatus, json_text, read_json, write_json,
@@ -33,7 +34,6 @@ use super::{
 use crate::container::ustream::{
     self, Insertion, Replacement, ResourceHeader, Storage, StreamLayout,
 };
-use crate::create::companions;
 use crate::game::write::Records;
 use crate::game::{GameInstance, GameWrite, WriteDone};
 use crate::toc::{self, Toc};
@@ -934,143 +934,12 @@ impl Deployment {
             };
             (original, StreamAction::Restored, data_size)
         } else {
-            let original_layout = StreamLayout::parse(&original)?;
-            let mut payloads = Vec::with_capacity(wanted.len());
-            let mut additions = Vec::new();
-            let mut removals = Vec::new();
-            for change in wanted {
-                if let Some(added) = &change.added {
-                    if change.key.find_in(&original_layout).is_some() {
-                        return Err(Error::InvalidArgument(format!(
-                            "{} is added, but the stream already has it",
-                            change.key
-                        )));
-                    }
-                    let end = original_layout.resources.len();
-                    let before = match &added.before {
-                        None => end,
-                        Some(anchor) => anchor.find_in(&original_layout).unwrap_or_else(|| {
-                            report.warnings.push(format!(
-                                "{}: {anchor} is not in the stream; added at the end",
-                                change.key
-                            ));
-                            end
-                        }),
-                    };
-                    let data = payload(change)?;
-                    let header = added.header(&change.key, data.len() as u64);
-                    additions.push((
-                        before,
-                        added.order,
-                        header,
-                        data,
-                        change.storage.resolve(false),
-                    ));
-                    continue;
-                }
-                let index = change.key.find_in(&original_layout).ok_or_else(|| {
-                    Error::InvalidArgument(format!("{} is not in the original stream", change.key))
-                })?;
-                let actual = original_layout.resource_data(&original, index)?;
-                if Blob::of(&actual) != change.original {
-                    report.warnings.push(format!(
-                        "{}: the game's original differs from the one the change was made on",
-                        change.key
-                    ));
-                }
-                if change.removed {
-                    removals.push(index);
-                    continue;
-                }
-                let storage = change.storage.resolve(original_layout.is_compressed(index));
-                payloads.push((index, payload(change)?, storage));
-            }
-            // A mod may take one half of a mesh or a texture and another
-            // mod change the other: a `meshvolatile` without its mesh
-            // crashes the game when it loads the stream.
-            let mut halves = Vec::new();
-            for &index in &removals {
-                for half in companions(&original_layout, index) {
-                    if half != index && !removals.contains(&half) {
-                        halves.push(half);
-                        report.warnings.push(format!(
-                            "{}: taken out with {}, the other half of it",
-                            ResourceKey::new(name, &original_layout.resources[half].header),
-                            ResourceKey::new(name, &original_layout.resources[index].header),
-                        ));
-                    }
-                }
-            }
-            payloads.retain(|(index, _, _)| !halves.contains(index));
-            removals.extend(halves);
-            additions.sort_by_key(|a| (a.0, a.1));
-            let replacements: Vec<Replacement> = payloads
-                .iter()
-                .map(|(index, data, storage)| Replacement {
-                    index: *index,
-                    data,
-                    storage: *storage,
-                })
-                .collect();
-            let insertions: Vec<Insertion> = additions
-                .iter()
-                .map(|(before, _, header, data, storage)| Insertion {
-                    before: *before,
-                    header: *header,
-                    data,
-                    storage: *storage,
-                })
-                .collect();
-            // A patch can replace and add resources only: a stream that loses
-            // one is staged as a file of its own.
-            if game.resource_patches() && removals.is_empty() {
-                // A staged copy for the live module (stage 100): only the
-                // changed resources, the module composes the stream.
-                // The module composes from the stream the game has at this
-                // path; when the original is another file (the backup of a
-                // stream written into the game earlier), the patch names it.
-                let same_file = match (
-                    fs::canonicalize(&original_path),
-                    fs::canonicalize(&file.path),
-                ) {
-                    (Ok(a), Ok(b)) => a == b,
-                    _ => original_path == file.path,
-                };
-                let base = if same_file {
-                    None
-                } else {
-                    let path =
-                        fs::canonicalize(&original_path).unwrap_or_else(|_| original_path.clone());
-                    Some(path.to_str().map(str::to_owned).ok_or_else(|| {
-                        Error::InvalidArgument(format!(
-                            "{}: not a path the live module can be given",
-                            path.display()
-                        ))
-                    })?)
-                };
-                let (patch, data_size) = resource_patch(
-                    &original,
-                    &original_layout,
-                    &replacements,
-                    &insertions,
-                    base.as_deref(),
-                )?;
-                (patch, StreamAction::Rebuilt(wanted.len()), Some(data_size))
-            } else {
-                let rebuilt = ustream::rebuild_without(
-                    &original,
-                    &original_layout,
-                    &replacements,
-                    &insertions,
-                    &removals,
-                )?;
-                let data_size = StreamLayout::parse(&rebuilt)?.total_data_size();
-                (
-                    rebuilt,
-                    StreamAction::Rebuilt(wanted.len()),
-                    Some(data_size),
-                )
-            }
+            let patch_paths = game
+                .resource_patches()
+                .then_some((original_path.as_path(), file.path.as_path()));
+            let (target, size) =
+                build_stream(name, &original, wanted, payload, report, patch_paths)?;
+            (target, StreamAction::Rebuilt(wanted.len()), Some(size))
         };
         if let Some(size) = data_size {
             sizes.push((file.stream_name(), size));
@@ -1147,29 +1016,7 @@ impl Deployment {
                 action: Some(StreamAction::Restored),
             });
         }
-        let mut additions: Vec<&Change> = wanted.iter().collect();
-        if let Some(change) = additions.iter().find(|c| !c.is_added()) {
-            return Err(Error::InvalidArgument(format!(
-                "{} replaces a resource of the new stream {name}; only added resources can be in it",
-                change.key
-            )));
-        }
-        super::file_order(&mut additions);
-        let mut resources: Vec<(ResourceHeader, Vec<u8>, Storage)> = Vec::new();
-        for change in &additions {
-            let data = payload(change)?;
-            let added = change.added.as_ref().expect("checked above");
-            resources.push((
-                added.header(&change.key, data.len() as u64),
-                data,
-                change.storage.resolve(false),
-            ));
-        }
-        let borrowed: Vec<(ResourceHeader, &[u8], Storage)> = resources
-            .iter()
-            .map(|(h, d, s)| (*h, d.as_slice(), *s))
-            .collect();
-        let target = ustream::build(&borrowed)?;
+        let target = build_new_stream(&name, wanted, payload)?;
         let data_size = StreamLayout::parse(&target)?.total_data_size();
         let target_stamp = FileStamp::of_data(&target);
         write.create(&rel_path, &target)?;
@@ -1514,4 +1361,183 @@ pub fn add_stream_entry(
         table.attach_child(parent_file, entry)?;
     }
     Ok(())
+}
+
+/// Shared STR writer for deployment and offline assembly. Patch paths are
+/// supplied only for a live deployment that can install a resource patch.
+pub(crate) fn build_stream(
+    name: &str,
+    original: &[u8],
+    wanted: &[Change],
+    payload: &impl Fn(&Change) -> Result<Vec<u8>>,
+    report: &mut ApplyReport,
+    patch_paths: Option<(&Path, &Path)>,
+) -> Result<(Vec<u8>, u64)> {
+    let original_layout = StreamLayout::parse(original)?;
+    let mut payloads = Vec::with_capacity(wanted.len());
+    let mut additions = Vec::new();
+    let mut removals = Vec::new();
+    for change in wanted {
+        if let Some(added) = &change.added {
+            if change.key.find_in(&original_layout).is_some() {
+                return Err(Error::InvalidArgument(format!(
+                    "{} is added, but the stream already has it",
+                    change.key
+                )));
+            }
+            let end = original_layout.resources.len();
+            let before = match &added.before {
+                None => end,
+                Some(anchor) => anchor.find_in(&original_layout).unwrap_or_else(|| {
+                    report.warnings.push(format!(
+                        "{}: {anchor} is not in the stream; added at the end",
+                        change.key
+                    ));
+                    end
+                }),
+            };
+            let data = payload(change)?;
+            let header = added.header(&change.key, data.len() as u64);
+            additions.push((
+                before,
+                added.order,
+                header,
+                data,
+                change.storage.resolve(false),
+            ));
+            continue;
+        }
+        let index = change.key.find_in(&original_layout).ok_or_else(|| {
+            Error::InvalidArgument(format!("{} is not in the original stream", change.key))
+        })?;
+        let actual = original_layout.resource_data(original, index)?;
+        if Blob::of(&actual) != change.original {
+            report.warnings.push(format!(
+                "{}: the game's original differs from the one the change was made on",
+                change.key
+            ));
+        }
+        if change.removed {
+            removals.push(index);
+            continue;
+        }
+        let storage = change.storage.resolve(original_layout.is_compressed(index));
+        payloads.push((index, payload(change)?, storage));
+    }
+    // A mod may take one half of a mesh or a texture and another
+    // mod change the other: a `meshvolatile` without its mesh
+    // crashes the game when it loads the stream.
+    let mut halves = Vec::new();
+    for &index in &removals {
+        let key = ResourceKey::new(name, &original_layout.resources[index].header);
+        if let Some(half) = removal_half(&original_layout, &key)?
+            && !removals.contains(&half)
+        {
+            halves.push(half);
+            if implicit_half(key.type_id, index, half)
+                && !payloads.iter().any(|(i, _, _)| *i == half)
+            {
+                continue;
+            }
+            report.warnings.push(format!(
+                "{}: taken out with {}, the other half of it",
+                ResourceKey::new(name, &original_layout.resources[half].header),
+                key,
+            ));
+        }
+    }
+    payloads.retain(|(index, _, _)| !halves.contains(index));
+    removals.extend(halves);
+    additions.sort_by_key(|a| (a.0, a.1));
+    let replacements: Vec<Replacement> = payloads
+        .iter()
+        .map(|(index, data, storage)| Replacement {
+            index: *index,
+            data,
+            storage: *storage,
+        })
+        .collect();
+    let insertions: Vec<Insertion> = additions
+        .iter()
+        .map(|(before, _, header, data, storage)| Insertion {
+            before: *before,
+            header: *header,
+            data,
+            storage: *storage,
+        })
+        .collect();
+    // A patch can replace and add resources only: a stream that loses
+    // one is staged as a file of its own.
+    if let Some((original_path, file_path)) = patch_paths
+        && removals.is_empty()
+    {
+        // A staged copy for the live module (stage 100): only the
+        // changed resources, the module composes the stream.
+        // The module composes from the stream the game has at this
+        // path; when the original is another file (the backup of a
+        // stream written into the game earlier), the patch names it.
+        let same_file = match (fs::canonicalize(original_path), fs::canonicalize(file_path)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => original_path == file_path,
+        };
+        let base = if same_file {
+            None
+        } else {
+            let path = fs::canonicalize(original_path).unwrap_or_else(|_| original_path.to_owned());
+            Some(path.to_str().map(str::to_owned).ok_or_else(|| {
+                Error::InvalidArgument(format!(
+                    "{}: not a path the live module can be given",
+                    path.display()
+                ))
+            })?)
+        };
+        resource_patch(
+            original,
+            &original_layout,
+            &replacements,
+            &insertions,
+            base.as_deref(),
+        )
+    } else {
+        let rebuilt = ustream::rebuild_without(
+            original,
+            &original_layout,
+            &replacements,
+            &insertions,
+            &removals,
+        )?;
+        let data_size = StreamLayout::parse(&rebuilt)?.total_data_size();
+        Ok((rebuilt, data_size))
+    }
+}
+
+/// Builds an additional STR in the same order used for deployment.
+pub(crate) fn build_new_stream(
+    name: &str,
+    wanted: &[Change],
+    payload: &impl Fn(&Change) -> Result<Vec<u8>>,
+) -> Result<Vec<u8>> {
+    let mut additions: Vec<&Change> = wanted.iter().collect();
+    if let Some(change) = additions.iter().find(|c| !c.is_added()) {
+        return Err(Error::InvalidArgument(format!(
+            "{} replaces a resource of the new stream {name}; only added resources can be in it",
+            change.key
+        )));
+    }
+    super::file_order(&mut additions);
+    let mut resources: Vec<(ResourceHeader, Vec<u8>, Storage)> = Vec::new();
+    for change in &additions {
+        let data = payload(change)?;
+        let added = change.added.as_ref().expect("checked above");
+        resources.push((
+            added.header(&change.key, data.len() as u64),
+            data,
+            change.storage.resolve(false),
+        ));
+    }
+    let borrowed: Vec<(ResourceHeader, &[u8], Storage)> = resources
+        .iter()
+        .map(|(h, d, s)| (*h, d.as_slice(), *s))
+        .collect();
+    ustream::build(&borrowed)
 }

@@ -1222,3 +1222,89 @@ fn a_move_of_a_workspace_that_stops_loses_nothing() {
     assert_eq!(adopt_workspace(&game, &from, &project).unwrap().changes, 1);
     assert!(!from.exists() && Workspace::exists(&to));
 }
+
+#[test]
+fn database_projects_build_independently_without_an_installation() {
+    use crate::asset_db::Database;
+    use crate::workspace::Owner;
+    use std::fs;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let source = root.join("game");
+    testing::write_game(&source).unwrap();
+    let game = GameInstance::open(&source).unwrap();
+    let archive = root.join("db");
+    let db = Database::build(&game, &archive).unwrap();
+    let snapshot = db.snapshot_sha256().to_owned();
+    let stream = source.join("gf2/level.str");
+    let mut bytes = fs::read(&stream).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    fs::write(stream, bytes).unwrap();
+    let other = root.join("other");
+    Database::build(&game, &other).unwrap();
+    fs::remove_dir_all(&source).unwrap();
+    let db_game = GameInstance::from_database(db);
+    let doc = NewDocument {
+        name: "Example".into(),
+        ..Default::default()
+    };
+    assert!(create_document(&db_game, &archive.join("bad"), &doc).is_err());
+    let a = root.join("a");
+    let b = root.join("b");
+    let ws = Workspace::for_project(&db_game, &a.join("workspace")).unwrap();
+    let new = NewProject {
+        streams: vec![testing::TEXT.into()],
+        ..Default::default()
+    };
+    create_from(&db_game, &ws, None, &a, &new, None).unwrap();
+    create_document(&db_game, &b, &doc).unwrap();
+    drop(db_game);
+    let p = Project::open(&a).unwrap();
+    let q = Project::open(&b).unwrap();
+    let game = p.game(None).unwrap();
+    assert_eq!(p.config.game.database_sha256, snapshot);
+    assert_eq!(p.config.format, config::DATABASE_FORMAT);
+    assert!(ProjectConfig::read_up_to(&a, config::VARIANTS_FORMAT).is_err());
+    assert!(p.config.game.path.is_none());
+    assert!(p.game(Some(&other)).is_err());
+    let different = GameInstance::open_database(&other).unwrap();
+    assert!(q.workspace(&different).is_err());
+    assert!(game.is_database());
+    let mut wa = p.workspace(&game).unwrap();
+    let mut wb = q.workspace(&game).unwrap();
+    assert_eq!(wa.owner(), Owner::Project);
+    let (strings_id, _) = entry_of(&p, "lh2", "text");
+    let path = p.root().join(strings_id);
+    let mut doc: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    doc["entries"][0]["text"] = "Oui".into();
+    fs::write(&path, serde_json::to_vec_pretty(&doc).unwrap()).unwrap();
+    let report = p.build(&game, &mut wa, &BuildOptions::default()).unwrap();
+    assert!(report.errors.is_empty(), "{report:?}");
+    assert_eq!(report.built.len(), 1);
+    let stream = game.find_stream(testing::TEXT).unwrap();
+    let table =
+        |ws: &Workspace| StringTable::parse(&ws.current_data(&game, stream, 0).unwrap()).unwrap();
+    assert_eq!(table(&wa).strings[0][0], "Oui");
+    let mut original = table(&wb);
+    let before = original.strings[0][0].clone();
+    assert_ne!(before, "Oui");
+    original.strings[0][0] = "Si".into();
+    wb.set_string_table(&game, stream, 0, &original).unwrap();
+    assert_eq!(wa.manifest().version, crate::workspace::DATABASE_VERSION);
+    assert_eq!(table(&q.workspace(&game).unwrap()).strings[0][0], "Si");
+    assert_eq!(table(&p.workspace(&game).unwrap()).strings[0][0], "Oui");
+    assert!(wa.apply(&game, Default::default()).is_err());
+    assert!(wa.current_data(&different, stream, 0).is_err());
+    assert!(
+        p.build_mod_on(&game, &wa, &archive.join("bad.zip"), None)
+            .is_err()
+    );
+    p.build_mod_on(&game, &wa, &root.join("good.zip"), None)
+        .unwrap();
+    wa.undo().unwrap();
+    assert_eq!(table(&wa).strings[0][0], before);
+    assert_eq!(table(&wb).strings[0][0], "Si");
+    assert_eq!(fs::read_dir(&archive).unwrap().count(), 5);
+    game.database().unwrap().verify().unwrap();
+}
