@@ -546,24 +546,6 @@ fn is_word(s: &str) -> bool {
     s.len() >= 3 && s.chars().filter(char::is_ascii_alphabetic).count() >= 2
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn loose_strings_need_terminator_letters_and_length() {
-        let data = b"abc\0fire_01\0\x01xyzw\0\x7f12345\0fire_01\0ab12\0no end";
-        assert_eq!(loose_strings(data), ["fire_01", "xyzw", "ab12"]);
-    }
-
-    #[test]
-    fn script_words() {
-        assert!(is_word("play_music"));
-        assert!(!is_word("a"));
-        assert!(!is_word("1.5"));
-    }
-}
-
 /// Formats for which harvest extracts outgoing references, and the two
 /// raw halves known to have none. Names-only parsers are not link parsers.
 pub(super) fn scans_links(kind: u32) -> bool {
@@ -581,4 +563,22 @@ pub(super) fn scans_links(kind: u32) -> bool {
             | material_swap::TYPE_MATERIAL_SWAP_LIST
             | treemodel::TYPE_TREE
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loose_strings_need_terminator_letters_and_length() {
+        let data = b"abc\0fire_01\0\x01xyzw\0\x7f12345\0fire_01\0ab12\0no end";
+        assert_eq!(loose_strings(data), ["fire_01", "xyzw", "ab12"]);
+    }
+
+    #[test]
+    fn script_words() {
+        assert!(is_word("play_music"));
+        assert!(!is_word("a"));
+        assert!(!is_word("1.5"));
+    }
 }

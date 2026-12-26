@@ -2983,6 +2983,20 @@ mod tests {
         let lit = pixels.chunks_exact(4).filter(|p| p[0] > 20).count();
         assert!(lit > 100, "{lit} lit pixels");
 
+        // A fixed camera sees one fewer instance when the second cube
+        // leaves its frustum. The next frame recovers the original counts.
+        let second = scene.instances.pop().unwrap();
+        scene
+            .instances
+            .push(Instance::new(7, math::translation([3000., 0., 0.])));
+        renderer.render_tracked(&mut viewport, size, &scene, &view, Some(&mut submitted));
+        assert_eq!(submitted, [0]);
+        assert_eq!(renderer.stats.triangles, 12);
+        scene.instances[1] = second;
+        renderer.render_tracked(&mut viewport, size, &scene, &view, Some(&mut submitted));
+        assert_eq!(submitted, [0, 1]);
+        assert_eq!(renderer.stats.triangles, 24);
+
         // The centre of the left cube's top face, projected to pixels.
         let (uv, _) = view.project([0.0, 0.5, 0.0]).unwrap();
         let pixel = [

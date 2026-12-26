@@ -162,7 +162,10 @@ impl Panel {
         self.runs = SavedRuns::default();
         let data = || -> Result<_> {
             let last = self.profiles.last_launch()?;
-            let history = match self.selected() {
+            let history = match self
+                .selected()
+                .filter(|_| self.path().is_some() && !self.dirty)
+            {
                 Some(profile) => {
                     Archive::open(&self.project, &self.settings, profile)?.history()?
                 }
@@ -336,5 +339,74 @@ impl BrowserApp {
                 Ended::Cancelled => (),
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::shell_tests::fixture;
+    use crate::app::task_tests::game_files;
+    use doctor_toolkit::mods::integrity;
+
+    #[test]
+    fn replay_requires_an_observed_launch_and_rechecks_inputs_after_reopening() {
+        let mut f = fixture("profile-replay");
+        let game = f.game_dir();
+        let settings = f.base.join("settings");
+        f.app.store.dir = Some(settings.clone());
+        f.app
+            .new_document(&f.base.join("project"), false, &f.ctx)
+            .unwrap();
+        integrity::save_reference(f.app.game.as_ref().unwrap(), |_, _| {}).unwrap();
+        let before = game_files(&f);
+        f.app.settings.game_mut(&game).play.method = LaunchMethod::Wine {
+            wine: Some("/bin/true".into()),
+            prefix: None,
+            dll_overrides: None,
+        };
+        f.app.open_profiles();
+        f.app.play.profiles.as_mut().unwrap().save().unwrap();
+        f.app.check_profile();
+        let panel = f.app.play.profiles.as_mut().unwrap();
+        let checked = panel.review.take().unwrap();
+        let Plan::Stage(_, receipt) = checked.plan else {
+            panic!()
+        };
+        let project = panel.project.clone();
+        let repeat = |method: &LaunchMethod| {
+            let saved = Profiles::load(&project, &settings)?;
+            Plan::check(
+                Goal::Repeat,
+                &project,
+                &settings,
+                saved.active().unwrap(),
+                method,
+                &checked.inventory,
+                &saved,
+            )
+        };
+        assert!(repeat(&checked.method).is_err());
+        assert!(panel.runs.last.is_none());
+
+        // The tiny test game cannot be launched. Simulate exactly the
+        // transition made when the monitor first sees the game process.
+        let observation = Observation {
+            list: panel.profiles.clone(),
+            receipt,
+            pending: None,
+        };
+        observation.running(&mut f.app);
+        f.app.play.profiles = None;
+        f.app.open_profiles();
+        let panel = f.app.play.profiles.as_ref().unwrap();
+        assert!(panel.runs.last.is_some());
+        assert!(panel.runs.history.confirmed.is_none());
+        assert!(matches!(repeat(&checked.method), Ok(Plan::Stage(..))));
+        let Err(error) = repeat(&LaunchMethod::Steam { app_id: 1 }) else {
+            panic!()
+        };
+        assert!(error.to_string().contains(tr("pipeline.method")));
+        assert_eq!(game_files(&f), before);
     }
 }
