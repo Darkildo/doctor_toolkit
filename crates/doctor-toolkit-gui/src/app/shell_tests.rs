@@ -184,9 +184,13 @@ pub(super) fn frame_of(
     output
 }
 
+pub(super) fn fixture_root(name: &str, pid: u32) -> PathBuf {
+    std::env::temp_dir().join(format!("dt-shell-{name}-{pid}"))
+}
+
 /// An editor without a window with a game open.
 pub(super) fn fixture(name: &str) -> Fixture {
-    let base = std::env::temp_dir().join(format!("dt-shell-{name}-{}", std::process::id()));
+    let base = fixture_root(name, std::process::id());
     let _ = std::fs::remove_dir_all(&base);
     let (ctx, mut app) = headless(Store { dir: None });
     for dir in ["game", "other"] {

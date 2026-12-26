@@ -504,6 +504,48 @@ mod tests {
         assert_eq!(f.app.recovery.session.as_ref().unwrap().pending.len(), 1);
     }
 
+    /// Exit with the file lock held. No GUI shutdown, destructor, or manual
+    /// checkpoint gets a chance to write the draft or release the lock.
+    #[test]
+    fn restart_after_process_exit_recovers_the_completed_checkpoint() {
+        const CHILD: &str = "DOCTOR_TOOLKIT_TEST_DRAFT_CHILD";
+        const NAME: &str = "recovery-exit";
+        if std::env::var_os(CHILD).is_some() {
+            let mut f = start(NAME);
+            f.type_in_tab("после сбоя");
+            f.app.recovery.session.as_mut().unwrap().next = Instant::now();
+            f.frame();
+            let session = f.app.recovery.session.as_mut().unwrap();
+            session.finish().unwrap();
+            assert!(session.path.is_file());
+            std::process::exit(76);
+        }
+        let mut process = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "app::recovery::tests::restart_after_process_exit_recovers_the_completed_checkpoint"])
+            .env(CHILD,"1").spawn().unwrap();
+        let base = crate::app::shell_tests::fixture_root(NAME, process.id());
+        assert_eq!(process.wait().unwrap().code(), Some(76));
+        let (ctx, app) = headless(Store {
+            dir: Some(base.join("settings")),
+        });
+        let mut f = Fixture { base, ctx, app };
+        f.app.settings.game_mut(&f.game_dir()).skip_first_run = true;
+        f.app.level_preset_used = true;
+        f.open(&f.game_dir());
+        reopen(&mut f);
+        let before = f.table(f.strings());
+        f.app.resolve_recovery(true);
+        f.app.apply_dock_ops();
+        assert!(
+            f.app.recovery_edits()[0]
+                .edit
+                .preview()
+                .contains("после сбоя")
+        );
+        assert_eq!(f.table(f.strings()), before);
+        assert!(f.labels().is_empty());
+    }
+
     #[test]
     fn interruption_offers_an_unsaved_tab_only_in_its_project() {
         let mut f = start("recovery-open");
