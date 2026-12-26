@@ -92,6 +92,8 @@ pub(super) struct ResourceDoc {
     /// Unsaved edits that met a change made elsewhere: nothing of the
     /// resource is recorded until the user chose.
     pub conflict: Option<Carried>,
+    /// Exact bytes the editable text came from, stable across restarts.
+    pub recovery_base: Option<String>,
     /// What the views were loaded from.
     stamp: Stamp,
 }
@@ -120,6 +122,7 @@ impl ResourceDoc {
             hex: None,
             error: None,
             conflict: None,
+            recovery_base: None,
             stamp: Stamp::default(),
         }
     }
@@ -140,6 +143,7 @@ impl ResourceDoc {
 pub(super) struct Parked {
     pub key: ResourceKey,
     pub title: String,
+    pub recovery_base: Option<String>,
     pub views: Views,
 }
 
@@ -286,6 +290,15 @@ impl BrowserApp {
             None => (previous_views, unchanged),
         };
         let (views, carried) = views::load_all(&mut source, previous_views, unchanged);
+        if views
+            .iter()
+            .any(|(id, _)| matches!(*id, "text" | "script" | "document"))
+        {
+            doc.recovery_base = data
+                .as_deref()
+                .ok()
+                .map(doctor_toolkit::workspace::store::sha256_hex);
+        }
         doc.views = views;
         if !carried.is_whole() {
             doc.conflict.get_or_insert_default().add(carried);
@@ -450,6 +463,11 @@ impl BrowserApp {
         self.parked.push(Parked {
             key,
             title,
+            recovery_base: doc
+                .conflict
+                .is_none()
+                .then_some(doc.recovery_base)
+                .flatten(),
             views: doc.views,
         });
     }

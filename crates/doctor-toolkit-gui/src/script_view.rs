@@ -11,6 +11,7 @@ use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, RichText, TextStyle};
 
+use crate::views::RecoveryEdit;
 use crate::views::{
     Carried, ResourceViewer, ViewAction, ViewContext, ViewEntry, ViewSource, merge,
 };
@@ -104,6 +105,39 @@ impl ResourceViewer for ScriptView {
 
     fn has_unsaved_edits(&self) -> bool {
         self.state.as_ref().is_ok_and(|s| s.source != s.recorded)
+    }
+
+    fn recovery_edit(&self) -> Option<RecoveryEdit> {
+        let script = self.state.as_ref().ok()?;
+        self.has_unsaved_edits().then(|| RecoveryEdit::Lua {
+            recorded_sha256: doctor_toolkit::workspace::store::sha256_hex(
+                script.recorded.as_bytes(),
+            ),
+            source: script.source.clone(),
+        })
+    }
+
+    fn recovery_compare(&self, edit: &RecoveryEdit) -> Option<(String, bool)> {
+        let RecoveryEdit::Lua {
+            recorded_sha256, ..
+        } = edit
+        else {
+            return None;
+        };
+        let script = self.state.as_ref().ok()?;
+        // Workspace source may have changed without changing the bytecode.
+        let hash = doctor_toolkit::workspace::store::sha256_hex(script.recorded.as_bytes());
+        Some((script.recorded.clone(), hash == *recorded_sha256))
+    }
+
+    fn recover(&mut self, edit: &RecoveryEdit) -> bool {
+        let (RecoveryEdit::Lua { source, .. }, Ok(script)) = (edit, &mut self.state) else {
+            return false;
+        };
+        script.source.clone_from(source);
+        // A recovery file is not explicit permission to replace lossy decompilation.
+        script.loaded = false;
+        true
     }
 
     fn draft(&self) -> Option<Box<dyn Any>> {
@@ -660,5 +694,26 @@ mod tests {
         again.state.as_mut().unwrap().source = again.state.as_ref().unwrap().recorded.clone();
         assert!(again.restore_draft(typed.draft().unwrap()).is_whole());
         assert_eq!(again.save_draft().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn recovery_checks_lua_source_even_when_bytecode_matches() {
+        let data = lua::compile_for_game(b"x = 1", b"@t.lua").unwrap();
+        let view = || ScriptView::from_data(Ok(data.clone()), None, None, Globals::default());
+        let mut edited = view();
+        edited.state.as_mut().unwrap().source = "x = ".into();
+        let edit = edited.recovery_edit().unwrap();
+        let mut fresh = view();
+        assert!(fresh.recovery_compare(&edit).unwrap().1);
+        assert!(fresh.recover(&edit));
+        assert_eq!(fresh.state.as_ref().unwrap().source, "x = ");
+        assert!(fresh.save_draft().is_err());
+        fresh
+            .state
+            .as_mut()
+            .unwrap()
+            .recorded
+            .push_str("-- changed");
+        assert!(!fresh.recovery_compare(&edit).unwrap().1);
     }
 }

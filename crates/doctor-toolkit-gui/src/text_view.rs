@@ -10,6 +10,7 @@ use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::RichText;
 use egui_extras::{Column, TableBuilder};
 
+use crate::views::RecoveryEdit;
 use crate::views::{Carried, ViewAction, merge};
 
 const LH2: u32 = sdbm(b"lh2");
@@ -622,6 +623,56 @@ impl crate::views::ResourceViewer for TextView {
         TextView::has_unsaved_edits(self)
     }
 
+    fn recovery_edit(&self) -> Option<RecoveryEdit> {
+        let (table, saved) = (self.table.as_ref().ok()?, self.saved.as_ref()?);
+        // Only changed rows, including every language, never the entire game table.
+        let rows: Vec<_> = table
+            .hashes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &hash)| {
+                let at = saved.find(hash);
+                table
+                    .strings
+                    .iter()
+                    .zip(&saved.strings)
+                    .any(|(new, old)| at.and_then(|j| old.get(j)) != new.get(i))
+                    .then(|| (hash, row(table, hash).unwrap_or_default()))
+            })
+            .collect();
+        (!rows.is_empty()).then_some(RecoveryEdit::Strings(rows))
+    }
+
+    fn recovery_compare(&self, edit: &RecoveryEdit) -> Option<(String, bool)> {
+        let RecoveryEdit::Strings(rows) = edit else {
+            return None;
+        };
+        let saved = self.saved.as_ref()?;
+        let mut valid = !rows.is_empty() && rows.windows(2).all(|pair| pair[0].0 < pair[1].0);
+        let current = rows
+            .iter()
+            .map(|(hash, texts)| {
+                let recorded = row(saved, *hash);
+                valid &= recorded.is_some() && texts.len() == saved.strings.len();
+                (*hash, recorded.unwrap_or_else(|| vec!["—".into()]))
+            })
+            .collect();
+        Some((RecoveryEdit::Strings(current).preview(), valid))
+    }
+
+    fn recover(&mut self, edit: &RecoveryEdit) -> bool {
+        let (RecoveryEdit::Strings(rows), Ok(table)) = (edit, &mut self.table) else {
+            return false;
+        };
+        for (hash, texts) in rows {
+            set_row(table, *hash, Some(texts.clone()));
+        }
+        // Recovery never broadens the scope of a later save.
+        self.save_everywhere = false;
+        self.refilter();
+        true
+    }
+
     fn draft(&self) -> Option<Box<dyn Any>> {
         if !TextView::has_unsaved_edits(self) {
             return None;
@@ -851,5 +902,33 @@ mod tests {
         view.set_text(hash, "Bonjour");
         let edits = [edit("Hello", Some("enUS")), edit("Bonjour", Some("frFR"))];
         assert_eq!(view.everywhere_edits(), edits);
+    }
+
+    #[test]
+    fn recovery_keeps_changed_rows_and_languages_only() {
+        use crate::views::ResourceViewer;
+        let mut table = doctor_toolkit::testing::sample_table(["one", "two"]);
+        let hash = table.hashes[0];
+        table.strings = vec![table.strings[0].clone(); 2];
+        table.languages = vec!["enUS".into(), "frFR".into()];
+        let mut view = TextView::from_table(Ok(table.clone()), None);
+        view.language = 1;
+        view.set_text(hash, "Bonjour");
+        let edit = view.recovery_edit().unwrap();
+        assert_eq!(
+            edit,
+            RecoveryEdit::Strings(vec![(hash, vec!["one".into(), "Bonjour".into()])])
+        );
+        let mut fresh = TextView::from_table(Ok(table), None);
+        assert!(fresh.recovery_compare(&edit).unwrap().1);
+        assert!(
+            !fresh
+                .recovery_compare(&RecoveryEdit::Strings(vec![(hash, vec![])]))
+                .unwrap()
+                .1
+        );
+        assert!(fresh.recover(&edit));
+        assert_eq!(fresh.recovery_edit().unwrap(), edit);
+        assert!(!fresh.save_everywhere);
     }
 }

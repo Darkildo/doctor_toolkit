@@ -12,6 +12,7 @@ use doctor_toolkit::resource::material::TYPE_MATERIAL;
 use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::RichText;
 
+use crate::views::RecoveryEdit;
 use crate::views::{
     Carried, ResourceViewer, ViewAction, ViewContext, ViewEntry, ViewSource, merge,
 };
@@ -377,6 +378,29 @@ impl ResourceViewer for DocumentView {
         self.base.is_ok() && self.edits().map_or(true, |e| !e.is_empty())
     }
 
+    fn recovery_edit(&self) -> Option<RecoveryEdit> {
+        self.has_unsaved_edits().then(|| {
+            RecoveryEdit::Document(self.text.clone().unwrap_or_else(|| self.mine.to_text()))
+        })
+    }
+
+    fn recovery_compare(&self, edit: &RecoveryEdit) -> Option<(String, bool)> {
+        let RecoveryEdit::Document(_) = edit else {
+            return None;
+        };
+        Some((self.base.as_ref().ok()?.to_text(), true))
+    }
+
+    fn recover(&mut self, edit: &RecoveryEdit) -> bool {
+        let RecoveryEdit::Document(text) = edit else {
+            return false;
+        };
+        // Keep incomplete text verbatim. Save still runs the normal validation.
+        self.text = Some(text.clone());
+        self.this_stream_only = true;
+        true
+    }
+
     fn draft(&self) -> Option<Box<dyn Any>> {
         let base = self.base.clone().ok()?;
         self.has_unsaved_edits()
@@ -502,5 +526,17 @@ mod tests {
         let mut both = view_of(&change("params/g_Color/value=[1, 1, 0, 1]"));
         assert_eq!(both.restore_draft(view.draft().unwrap()).conflicts.len(), 1);
         assert_eq!(both.edits().unwrap(), view.edits().unwrap());
+    }
+
+    #[test]
+    fn recovery_preserves_incomplete_text_and_save_validation() {
+        let data = mini::material(mini::MATERIAL_NAME, mini::TEXTURE_HASH);
+        let mut view = view_of(&data);
+        view.text = Some("{".into());
+        let edit = view.recovery_edit().unwrap();
+        let mut fresh = view_of(&data);
+        assert!(fresh.recover(&edit));
+        assert_eq!(fresh.text.as_deref(), Some("{"));
+        assert!(fresh.save_draft().is_err());
     }
 }

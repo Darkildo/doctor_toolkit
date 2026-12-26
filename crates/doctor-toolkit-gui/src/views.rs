@@ -84,6 +84,31 @@ pub struct ViewEntry {
     pub load: fn(&mut ViewSource<'_>) -> Option<Box<dyn ResourceViewer>>,
 }
 
+/// Editable text only. Compiled code, save actions and view state never come
+/// from the recovery file. The document records its resource digest separately.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum RecoveryEdit {
+    Strings(Vec<(u32, Vec<String>)>),
+    Lua {
+        recorded_sha256: String,
+        source: String,
+    },
+    Document(String),
+}
+
+impl RecoveryEdit {
+    pub fn preview(&self) -> String {
+        match self {
+            Self::Strings(rows) => rows
+                .iter()
+                .map(|(hash, texts)| format!("{hash:08x}  {}", texts.join(" / ")))
+                .collect::<Vec<_>>()
+                .join("\n"),
+            Self::Lua { source, .. } | Self::Document(source) => source.clone(),
+        }
+    }
+}
+
 /// The view of one resource.
 pub trait ResourceViewer: Any {
     /// Draws the view. `cx.status` takes a message for the status bar.
@@ -96,6 +121,22 @@ pub trait ResourceViewer: Any {
 
     /// The view holds edits that are not recorded yet.
     fn has_unsaved_edits(&self) -> bool {
+        false
+    }
+
+    /// Optional durable counterpart of the in-memory draft.
+    fn recovery_edit(&self) -> Option<RecoveryEdit> {
+        None
+    }
+
+    /// Recorded counterpart of an edit for comparison, and whether the
+    /// edit is compatible with this view. The resource bytes are checked too.
+    fn recovery_compare(&self, _edit: &RecoveryEdit) -> Option<(String, bool)> {
+        None
+    }
+
+    /// Called only on a fresh view after the user accepts recovery.
+    fn recover(&mut self, _edit: &RecoveryEdit) -> bool {
         false
     }
 
