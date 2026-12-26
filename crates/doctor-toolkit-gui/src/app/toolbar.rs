@@ -565,6 +565,7 @@ impl BrowserApp {
                     self.pending.push(command);
                 }
             }
+            self.diagnostic_button(ui);
             if let Some(id) = level {
                 let loaded = self.levels.get(&id).is_some_and(|l| l.loaded());
                 if ui

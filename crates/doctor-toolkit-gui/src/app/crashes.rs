@@ -172,6 +172,9 @@ impl BrowserApp {
                     });
                 }
                 ui.label(RichText::new(tr("crashes.hint")).weak().small());
+                if !game.is_database() {
+                    self.diagnostic_button(ui);
+                }
                 if self.crashes.reports.is_empty() {
                     ui.label(RichText::new(tr("crashes.none")).weak());
                     return;

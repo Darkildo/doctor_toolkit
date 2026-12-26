@@ -668,7 +668,7 @@ impl BrowserApp {
     fn link_button(&mut self, ui: &mut egui::Ui) {
         let (text, color) = if self.play.live.connected() {
             (tr("status.link_up"), Some(doctor_toolkit_mods::GOOD))
-        } else if self.play.launched() {
+        } else if self.play.launched() && !self.play.diagnostic_active() {
             (tr("status.link_waiting"), Some(doctor_toolkit_mods::WARN))
         } else {
             (tr("status.link_down"), None)
