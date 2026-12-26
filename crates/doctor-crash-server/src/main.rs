@@ -1,4 +1,5 @@
 //! An ingest-only HTTP port behind a TLS proxy, and a local read-only CLI.
+mod dashboard;
 mod store;
 
 use std::net::Ipv4Addr;
@@ -37,6 +38,18 @@ enum Command {
         #[arg(long, default_value_t = 90, value_parser = clap::value_parser!(u32).range(1..))]
         days: u32,
     },
+    /// Write a self-contained, aggregate HTML report to stdout.
+    Dashboard {
+        /// UTC calendar days, including today.
+        #[arg(long, default_value_t = 14, value_parser = clap::value_parser!(u32).range(1..=90))]
+        days: u32,
+        /// Restrict every panel to one signature.
+        #[arg(long, value_parser = clap::value_parser!(i64).range(1..))]
+        group: Option<i64>,
+        /// Maximum rows per ranking.
+        #[arg(long, default_value_t = 25, value_parser = clap::value_parser!(u32).range(1..=250))]
+        limit: u32,
+    },
     /// List groups, newest first. Times are receipt times in UTC.
     Groups {
         #[arg(long, default_value_t = 50)]
@@ -74,6 +87,11 @@ fn main() -> Result<()> {
                     axum::serve(listener, app).await?;
                     Ok(())
                 })
+        }
+        Command::Dashboard { days, group, limit } => {
+            let html = dashboard::render(&mut store::reader(&db)?, days, group, limit)?;
+            std::io::Write::write_all(&mut std::io::stdout().lock(), html.as_bytes())?;
+            Ok(())
         }
         Command::Groups { limit } => store::groups(&store::reader(&db)?, limit),
         Command::Events { group, limit } => store::events(&store::reader(&db)?, group, limit),

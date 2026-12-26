@@ -188,3 +188,74 @@ fn failed_write_rolls_back_signature_and_expiry_uses_server_clock() {
     assert_eq!(cli(&db, &["groups"]).lines().count(), 1);
     assert_ne!(server.post(EVENT, 201).group_id, before.group_id);
 }
+
+#[test]
+fn dashboard_is_an_offline_snapshot_scoped_by_receipt_day_and_group() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("crashes.sqlite");
+    let server = Server::start(&db);
+    let args = ["dashboard", "--days", "2"];
+    assert!(cli(&db, &args).contains("отчётов нет"));
+    let first = server.post(EVENT, 201);
+    server.post(EVENT, 200);
+    let mut event: Value = serde_json::from_str(EVENT).unwrap();
+    event["event_id"] = json!(format!("{:032x}", 2));
+    event["toolkit_version"] = json!("2.1.0");
+    event["laa"] = Value::Null;
+    event["live"] = json!(false);
+    event["plugins"] = json!(["private.asi"]);
+    event["resource_id"] = Value::Null;
+    let second = server.post(&event.to_string(), 201);
+    event["event_id"] = json!(format!("{:032x}", 3));
+    event["source"] = json!("editor");
+    event["module"] = json!("editor.exe");
+    server.post(&event.to_string(), 201);
+    let conn = Connection::open(&db).unwrap();
+    conn.execute(
+        "UPDATE events SET received=unixepoch('now','start of day')-1 WHERE event_id=?1",
+        [&second.event_id],
+    )
+    .unwrap();
+    let html = cli(&db, &args);
+    assert!(html.contains("Принято отчётов<strong>3</strong>"));
+    assert!(html.contains("Групп сбоев<strong>2</strong>"));
+    assert!(html.contains("Версий тулкита<strong>2</strong>"));
+    assert!(html.contains("<td>—</td><td>нет</td>"));
+    assert!(html.contains("editor.exe"));
+    assert!(html.contains("default-src 'none'"));
+    assert!(html.contains("<td>iMsgGameDatabaseLoading</td>"));
+    assert!(html.contains("<td>0x12da5a07</td>"));
+    for field in [
+        &first.event_id,
+        &second.event_id,
+        "private.asi",
+        "gf2/",
+        "http:",
+        "https:",
+    ] {
+        assert!(!html.contains(field));
+    }
+    let one = cli(
+        &db,
+        &[
+            "dashboard",
+            "--days",
+            "1",
+            "--group",
+            &first.group_id.to_string(),
+        ],
+    );
+    assert!(one.contains("Принято отчётов<strong>1</strong>"));
+    assert!(!one.contains("2.1.0") && !one.contains("editor.exe"));
+    let limited = cli(&db, &["dashboard", "--limit", "1"]);
+    assert_eq!(limited.matches("<tbody><tr>").count(), 3);
+    assert!(!limited.contains("</tr><tr>"));
+
+    // Even a manually modified backup can't inject markup.
+    conn.execute("UPDATE signatures SET module='<script>&'", [])
+        .unwrap();
+    let html = cli(&db, &args);
+    assert!(!html.contains("<script>"));
+    assert!(html.contains("&lt;script&gt;&amp;"));
+    assert_eq!(server.request("GET /dashboard", "").0, 404);
+}
