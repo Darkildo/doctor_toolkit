@@ -224,7 +224,7 @@ fn unchanged_halves_follow_the_texture_and_non_adjacent_model_both_ways() -> Res
     mini::write_extra_streams(&dir.join("install"))?;
     let target = snapshot(dir)?;
     let mut root = project.root().to_path_buf();
-    for (name, game) in [("Unified", &target), ("Base", &source)] {
+    for (name, game) in [("project-unified", &target), ("project-base", &source)] {
         let plan = Transfer::preview(&root, game)?;
         assert_eq!(plan.rows().len(), 3);
         assert_eq!(
