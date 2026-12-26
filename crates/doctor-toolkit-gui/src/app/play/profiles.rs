@@ -552,11 +552,34 @@ impl BrowserApp {
     }
 
     fn profile_method(&self, installation: &Path) -> Option<LaunchMethod> {
-        let method = match self.settings.game(installation).play.method {
-            LaunchMethod::Auto => play::auto_method(installation, &self.installs()),
-            m => m,
+        // A project stores a resolved path. The Play panel can still use
+        // a Windows short name (or a directory alias) for the same game.
+        // Never silently fall back to Auto when the configured launcher
+        // is unsuitable for an isolated copy.
+        let games = &self.settings.games;
+        let settings = if let Some(exact) = games.get(installation.to_string_lossy().as_ref()) {
+            Some(exact)
+        } else if let Ok(path) = std::fs::canonicalize(installation) {
+            let mut matching = games.iter().filter_map(|(name, settings)| {
+                (std::fs::canonicalize(name).ok().as_ref() == Some(&path)).then_some(settings)
+            });
+            let first = matching.next();
+            if let Some(first) = first
+                && matching.any(|other| first.play.method != other.play.method)
+            {
+                return None;
+            }
+            first
+        } else {
+            None
         };
-        method_for(method)
+        match settings
+            .map(|s| s.play.method.clone())
+            .unwrap_or(LaunchMethod::Auto)
+        {
+            LaunchMethod::Auto => method_for(play::auto_method(installation, &self.installs())),
+            method => method_for(method),
+        }
     }
 
     fn check_profile(&mut self) {
@@ -791,7 +814,7 @@ mod tests {
         let output = frame(&f.ctx, &mut f.app, vec![]);
         assert!(!seen(&output, tr("profiles.check")).is_empty());
         let panel = f.app.play.profiles.as_mut().unwrap();
-        assert_eq!(panel.path(), Some(game.as_path()));
+        assert!(super::super::same_dir(panel.path().unwrap(), &game));
         assert!(
             Profiles::load(&panel.project, &settings)
                 .unwrap()
@@ -818,6 +841,26 @@ mod tests {
         let panel = f.app.play.profiles.as_ref().unwrap();
         assert_eq!(panel.profiles.list().len(), 1);
         assert_eq!(panel.selected().unwrap().start, play.start);
+    }
+
+    #[test]
+    fn launcher_checks_follow_the_installation_across_path_spellings() {
+        let mut f = fixture("profile-alias");
+        let game = f.game_dir();
+        let alias = game.join("..").join("game");
+        let wine = LaunchMethod::Wine {
+            wine: Some("test-wine".into()),
+            prefix: None,
+            dll_overrides: None,
+        };
+        f.app.settings.game_mut(&game).play.method = wine.clone();
+        assert_eq!(f.app.profile_method(&alias), method_for(wine.clone()));
+        f.app.settings.game_mut(&game).play.method = LaunchMethod::Steam { app_id: 1 };
+        assert_eq!(f.app.profile_method(&alias), None);
+        f.app.settings.game_mut(&alias).play.method = wine.clone();
+        assert_eq!(f.app.profile_method(&alias), method_for(wine));
+        let ambiguous = alias.join("..").join("game");
+        assert_eq!(f.app.profile_method(&ambiguous), None);
     }
 
     #[test]
