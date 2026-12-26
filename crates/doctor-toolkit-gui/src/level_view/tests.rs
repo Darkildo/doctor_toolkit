@@ -541,7 +541,7 @@ fn view_layers_combine_respect_visibility_and_restore_after_comparison() {
     let guid = doctor_toolkit::resource::simgroup_edit::new_object_guid("view-layers", |_| false);
     g.duplicate_object(0, guid).unwrap();
     g.set_position(1, [2., 3., 5.]).unwrap();
-    g.objects[0].links.push(guid);
+    g.add_link(0, guid).unwrap();
     y.ws.set_resource(
         &y.game,
         y.group.stream,
