@@ -2230,7 +2230,7 @@ package = "104-P"
 [cap.editor]
 use = ["cmd.project_logic", "cmd.logic_search"]
 input = "menu+form"
-at = "Файл → Проект логики. Поиск по исходникам доступен из меню инструментов открытого проекта."
+at = "Файл → Проект логики. В инструментах проекта доступны поиск с обновлением при изменении файлов, предпросмотр размещений и сборка в рабочее пространство."
 [cap.cli]
 use = ["project new", "project search"]
 at = "project new GAME PROJECT --logic [--database] и project search PROJECT QUERY"
@@ -2696,7 +2696,7 @@ title = "Отчёты о падениях игры: список, показат
 use = ["crash_reports", "kb_search"]
 [cap.editor]
 use = ["cmd.crash_reports"]
-at = "Tools → Crash reports: список отчётов (новые сверху), текст отчёта с именами сообщений, состояние модуля, папка; Play options → Last crash"
+at = "Инструменты → Отчёты о падениях. Отчёт, состояние модуля, папка, история запусков, разовый старт через меню, просмотр, сохранение и добровольная отправка сводки."
 input = "menu+form"
 preset = "SHELL=crashes[=<номер или имя отчёта>]"
 [cap.cli]
