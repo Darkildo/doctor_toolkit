@@ -251,3 +251,92 @@ fn editor_keeps_lock_through_session_and_releases_it_on_exit() {
     assert!(f.prepare().is_ok());
     f.clear().unwrap();
 }
+
+#[test]
+fn reused_copy_matches_a_clean_build_after_reordering_and_removing_mods() -> Result<()> {
+    use doctor_toolkit::{
+        mods::{ModInfo, ModManager},
+        play::profiles::{Review, TestProfile},
+        project::{NewDocument, create_document},
+        workspace::Workspace,
+    };
+
+    let f = Fixture::new();
+    let base = f._temp.path();
+    let project = create_document(
+        &f.game,
+        &base.join("project"),
+        &NewDocument {
+            name: "Test".into(),
+            id: Some("example".into()),
+            author: String::new(),
+        },
+    )?;
+    let text = f.game.find_stream(testing::TEXT).unwrap();
+    let mut mods = ModManager::open(&f.game)?;
+    for id in ["first", "second"] {
+        let mut ws = Workspace::for_project(&f.game, &base.join(id))?;
+        ws.set_string_table(&f.game, text, 0, &testing::sample_table([id, "No"]))?;
+        mods.install_workspace(
+            &f.game,
+            &ws,
+            &ModInfo {
+                name: id.into(),
+                id: id.into(),
+                version: "1.0".into(),
+                whole_resources: true,
+                ..Default::default()
+            },
+            None,
+        )?;
+    }
+    drop(mods);
+
+    for order in [
+        &["first"][..],
+        &["first", "second"],
+        &["second", "first"],
+        &["second", "first"],
+        &["second"],
+        &[],
+    ] {
+        if order.is_empty() {
+            ModManager::open(&f.game)?.uninstall("second")?;
+        }
+        let mut profile = TestProfile {
+            name: "Test".into(),
+            installation: f.game.root().to_owned(),
+            mods: order.iter().map(|s| s.to_string()).collect(),
+            start: Default::default(),
+        };
+        if order.len() == 2 {
+            profile.start.windowed = Some(true);
+        }
+        let review = Review::read(&project, &profile)?;
+        let (reused, _lease) = f.prepare()?;
+        let clean = f.inventory.write_copy(base)?;
+        review.stage(&reused)?;
+        review.stage(&clean)?;
+        for (rel, _, _, _) in f.inventory.files() {
+            let bytes = |dir: &TempDir| fs::read(dir.path().join(rel)).unwrap();
+            assert!(bytes(&clean) == bytes(&reused), "{order:?} {rel}");
+        }
+        let cmd = |dir: &TempDir| fs::read(dir.path().join("cmd.txt")).ok();
+        assert_eq!(cmd(&clean), cmd(&reused));
+        assert_eq!(cmd(&reused).is_some(), order.len() == 2);
+        let staged = GameInstance::open(reused.path())?;
+        let winner = order.last().copied().unwrap_or("Yes");
+        assert_eq!(
+            staged
+                .open_stream(staged.find_stream(testing::TEXT).unwrap())?
+                .resource_data(0)?,
+            testing::sample_table([winner, "No"]).to_bytes()?
+        );
+    }
+    f.clear()?;
+    assert_eq!(
+        f.game.open_stream(text)?.resource_data(0)?,
+        testing::sample_table(["Yes", "No"]).to_bytes()?
+    );
+    Ok(())
+}
