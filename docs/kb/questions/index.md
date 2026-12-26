@@ -14,7 +14,7 @@ updated: 2026-12-25
 
 Каждая заметка — один вопрос, на который пока нет ответа, со следующим шагом. Вопрос, на который ответ найден, получает статус `known`, `partial` или `hypothesis` и остаётся в списке.
 
-Заметок: 137 (`known` — 42, `partial` — 42, `hypothesis` — 6, `unknown` — 47).
+Заметок: 137 (`known` — 43, `partial` — 43, `hypothesis` — 6, `unknown` — 45).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -73,13 +73,13 @@ updated: 2026-12-25
 | [Стоповое сообщение скрипта (`shutdown`) в игре не проверялось](lua-shutdown-message.md) | known | bench | 72, 74 |
 | [Как таймеры вызывают функцию Lua по имени](lua-timer-function-by-name.md) | known | bench | 72, 28, 74 |
 | [Что делает главный поток в кадр прибытия зоны и что ждёт под `0x00808540`](main-thread-zone-arrival.md) | unknown | bench | 72, 58, 84, 101 |
-| [Бит `0x1` флагов записи, морф-каналы `0x3A` и биты одежды материала](mesh-flag-bit-morph-cloth.md) | unknown | data | 72, 96 |
+| [Бит `0x1` флагов записи, морф-каналы `0x3A` и биты одежды материала](mesh-flag-bit-morph-cloth.md) | partial | exe | 72, 96 |
 | [В каком порядке слушатели одного сообщения получают его](message-listener-order.md) | partial | bench | 78, 79 |
 | [Отправитель сообщения в игре](message-sender-unknown.md) | partial | bench | 72, 78 |
 | [Значение 1 в середине `ComponentList` metamodel](metamodel-componentlist-one.md) | unknown | data | 72, 96 |
-| [Полная запись metamodel (`encode`) не реализована](metamodel-full-encode.md) | known | data | 72, 96 |
+| [Полная запись metamodel (`encode`)](metamodel-full-encode.md) | known | data | 72, 96 |
 | [Входы хэшей 0x20 и 0x2C заголовка metamodel](metamodel-header-hashes.md) | unknown | data | 72, 96 |
-| [Как движок выбирает начальное состояние metamodel и применяет переходы](metamodel-initial-state-and-transitions.md) | unknown | data | 72, 96 |
+| [Как движок выбирает начальное состояние metamodel и применяет переходы](metamodel-initial-state-and-transitions.md) | known | exe | 72, 96 |
 | [Где обработчики сообщений `MissionTimer` и `EnterExitTrigger`?](missiontimer-enterexittrigger-handlers.md) | known | exe | 72, 38, 77, 79 |
 | [Пункты меню `mobface` и связь «пункт → теги и параметры»](mobface-menu-items.md) | unknown | data | 72, 96 |
 | [Менеджер модов: открытые вопросы](mods-manager-open-items.md) | known | data | 72, 71, 81 |

@@ -12,6 +12,7 @@ from typing import Any, Iterator, Mapping, Optional, Sequence, Tuple, Union
 
 from .params import (
     AllowVariant,
+    BoneChoice,
     CarSpec,
     CharacterSpec,
     DialogueEdit,
@@ -22,6 +23,7 @@ from .params import (
     NativeModules,
     NewPart,
     Placement,
+    StateEdit,
     VenueEconomy,
 )
 
@@ -203,6 +205,9 @@ def script_trial(
 def script_nodes() -> list[dict[str, Any]]:
     """The kinds of nodes a visual script is made of, with their pins."""
 
+def save_bone_map(rig: Mapping[str, Any], path: StrPath) -> None:
+    """Writes the bone map an import used (`rig` of its summary) to a file, to change it and give it back as `skeleton={"map": path}`."""
+
 def mission_example(full: bool = False) -> MissionSpec:
     """An example of the description `Workspace.create_mission` takes."""
 
@@ -251,10 +256,12 @@ def animation_glb(
     set: Optional[str] = None,
     database_stream: str = "gf2/globalfolder/characters/allcharacters",
     format: str = "glb",
+    data: Optional[bytes] = None,
 ) -> bytes:
     """Clips of the animation bank (`bnk` resource index) as glTF animations
     (or `format` as for `character_glb`), on the rig skeleton or on the
-    character `database`/`set`."""
+    character `database`/`set`. `data`: the bank to read instead of the game's,
+    the workspace version (`Workspace.data(key)`)."""
 
 def read_model(path: Union[str, os.PathLike[str]]) -> dict[str, Any]:
     """What a model file (glTF, FBX, OBJ, USD) holds as the importer reads it:
@@ -641,8 +648,19 @@ class Workspace:
         *,
         stream: Optional[str] = None,
         placement: Optional[Placement] = None,
+        skeleton: Optional[BoneChoice] = None,
+        new_states: bool = False,
+        state_when: Sequence[str] = ...,
+        make_lods: Sequence[str] = ...,
     ) -> dict[str, Any]:
-        """Imports a model file (glTF, FBX, OBJ, USD) over a mesh or metamodel, or as a new model set (in `stream`); returns the summary. `states`: the states of a metamodel that get the model, `intact` (usual), `all` or names. `objects`: what objects of the file are for (`wreck=destroyed`). `materials`: materials made from scratch (`Wood=gf_basic:cutout`). `collision`: `mesh`, `simple`, `parts`, `hull` or `box`."""
+        """Imports a model file (glTF, FBX, OBJ, USD) over a mesh or metamodel, or as a new model set (in `stream`); returns the summary. `states`: the states of a metamodel that get the model, `intact` (usual), `all` or names. `objects`: what objects of the file are for (`wreck=destroyed`). `materials`: materials made from scratch (`Wood=gf_basic:cutout`). `collision`: `mesh`, `simple`, `parts`, `hull` or `box`. `skeleton`: the bone map of a skeleton that is neither the game's nor Mixamo's nor Unreal Engine's; the summary says which joint is which bone (`rig`). `new_states`: add the states and levels of detail the file has objects for (`pump@damaged`, `pump@lod2`) and the model lacks; `state_when`: when they are shown (`damaged: health=1-50`); `make_lods`: far models made of the near one (`lod1=25`, percent of triangles)."""
+    def edit_states(
+        self,
+        key: Key,
+        edits: Optional[Sequence[StateEdit]] = None,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        """The states of a metamodel and changes of them: `{"add": {"name", "like", "when"}}`, `remove`, `rename`, `when`, `transition`. Without `edits` lists them."""
     def export_model(self, key: Key, index: Optional[Index] = None) -> bytes:
         """The workspace version of a mesh or metamodel as GLB, the file `import_model` takes back."""
     def import_animation(
@@ -657,8 +675,10 @@ class Workspace:
         max_angle: float = 0.002,
         max_shift: float = 0.0005,
         dry_run: bool = False,
+        *,
+        skeleton: Optional[BoneChoice] = None,
     ) -> dict[str, Any]:
-        """Imports an animation (glTF, FBX, USD) over a clip of a `bnk` bank, or as a new clip with a named entry; returns the summary."""
+        """Imports an animation (glTF, FBX, USD) over a clip of a `bnk` bank, or as a new clip with a named entry; returns the summary. `skeleton`: the bone map of a skeleton that is neither the game's nor Mixamo's nor Unreal Engine's, the same as for `import_model`."""
     def set_clip_events(self, key: Key, clip: str, events: Sequence[Mapping[str, Any]]) -> bool:
         """Replaces the events of a clip (time in ticks, 2 per frame); one operation."""
     def set_animation_graph(self, key: Key, graph: Mapping[str, Any]) -> bool:

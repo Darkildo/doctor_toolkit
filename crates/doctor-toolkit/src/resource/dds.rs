@@ -430,6 +430,11 @@ pub fn read(file: &[u8]) -> Result<DdsImage<'_>> {
         u16::try_from(v).map_err(|_| Error::InvalidArgument(format!("texture size {v} too large")))
     };
     let (width, height) = (too_big(width)?, too_big(height)?);
+    if width == 0 || height == 0 {
+        return Err(Error::InvalidArgument(format!(
+            "the DDS file has no picture: its size is {width}x{height}"
+        )));
+    }
     // A 16-bit size has at most 17 levels; below 1x1 a mip chain cannot go.
     let max_mips = u32::BITS - u32::from(width.max(height).max(1)).leading_zeros();
     if mips > max_mips {
@@ -486,6 +491,24 @@ pub fn read(file: &[u8]) -> Result<DdsImage<'_>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Found by the fuzzer: such a texture could not be decoded.
+    #[test]
+    fn a_file_without_a_size_is_refused() {
+        let mut file = vec![0u8; PREFIX_SIZE + 64];
+        file[..4].copy_from_slice(MAGIC);
+        let put = |file: &mut [u8], at: usize, v: u32| {
+            file[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        };
+        put(&mut file, 4, HEADER_SIZE);
+        put(&mut file, 80, DDPF_FOURCC);
+        put(&mut file, 84, u32::from_le_bytes(*b"DXT1"));
+        for (height, width, good) in [(0, 4, false), (4, 0, false), (4, 4, true)] {
+            put(&mut file, 12, height);
+            put(&mut file, 16, width);
+            assert_eq!(read(&file).is_ok(), good, "{width}x{height}");
+        }
+    }
     use crate::resource::tg4::{PARAM_FORMAT, PARAM_MODE, ParamValue};
 
     fn header(

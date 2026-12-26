@@ -11,6 +11,7 @@ use crate::hash::sdbm;
 static GF2_TYPE_TAGS: &str = include_str!("../../../../data/gf2/type_tags.txt");
 static GF2_MEM_POLICIES: &str = include_str!("../../../../data/gf2/mem_policies.txt");
 static GF2_BONE_NAMES: &str = include_str!("../../../../data/gf2/bone_names.txt");
+static GF2_MORPH_NAMES: &str = include_str!("../../../../data/gf2/morph_names.txt");
 static GF2_SIM_CLASSES: &str = include_str!("../../../../data/gf2/sim_classes.txt");
 static GF2_EMITTER_NAMES: &str = include_str!("../../../../data/gf2/emitter_names.txt");
 
@@ -80,6 +81,34 @@ pub fn type_tags() -> &'static NameTable {
 pub fn mem_policies() -> &'static NameTable {
     static TABLE: OnceLock<NameTable> = OnceLock::new();
     TABLE.get_or_init(|| NameTable::from_list(GF2_MEM_POLICIES))
+}
+
+/// Morph targets of meshes (`fat`, `eyesize`), keyed by the SDBM hash.
+pub fn morph_names() -> &'static NameTable {
+    static TABLE: OnceLock<NameTable> = OnceLock::new();
+    TABLE.get_or_init(|| NameTable::from_list(GF2_MORPH_NAMES))
+}
+
+/// The name of a morph target, 8 hexadecimal digits for one without a known
+/// name.
+pub fn morph_name(hash: u32) -> String {
+    morph_names()
+        .get(hash)
+        .map_or_else(|| format!("{hash:08x}"), str::to_owned)
+}
+
+/// The hash of a morph target by its name ([`morph_name`]), in any case. The
+/// `.001` of a repeated name is not part of it.
+pub fn morph_hash(name: &str) -> u32 {
+    let name = name.trim().to_ascii_lowercase();
+    let hash = sdbm(name.as_bytes());
+    if morph_names().get(hash).is_none()
+        && name.len() == 8
+        && let Ok(hash) = u32::from_str_radix(&name, 16)
+    {
+        return hash;
+    }
+    hash
 }
 
 /// Bone names of rigs (`m_pelvis`, `l_wrist`, ...), keyed by the SDBM hash of

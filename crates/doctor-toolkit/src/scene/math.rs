@@ -273,6 +273,15 @@ fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     ]
 }
 
+/// A normal under `m`, by the cofactors (the inverse transpose).
+pub fn normal(m: &Mat4, n: [f32; 3]) -> [f32; 3] {
+    let column = |c: usize| [m[4 * c], m[4 * c + 1], m[4 * c + 2]];
+    let (x, y, z) = (column(0), column(1), column(2));
+    let sign = if determinant3(m) < 0.0 { -1.0 } else { 1.0 };
+    let c = [cross(y, z), cross(z, x), cross(x, y)];
+    normalize3([0, 1, 2].map(|r| sign * (c[0][r] * n[0] + c[1][r] * n[1] + c[2][r] * n[2])))
+}
+
 /// Applies `m` to the geometry of a part (positions, normals, tangents);
 /// a mirroring transform reverses the triangles.
 pub fn transform_geometry(m: &Mat4, g: &mut PartGeometry) {
@@ -288,6 +297,9 @@ pub fn transform_geometry(m: &Mat4, g: &mut PartGeometry) {
     let cofactors = [cross(y, z), cross(z, x), cross(x, y)].map(|c| c.map(|v| v * sign));
     for p in &mut g.positions {
         *p = point(m, *p);
+    }
+    for d in g.morphs.iter_mut().flat_map(|m| &mut m.deltas) {
+        *d = vector(m, *d);
     }
     if let Some(normals) = &mut g.normals {
         for n in normals.iter_mut() {

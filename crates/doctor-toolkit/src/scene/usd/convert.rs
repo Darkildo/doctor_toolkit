@@ -1423,7 +1423,7 @@ fn read_mesh(
                         .get(p)
                         .copied()
                         .flatten()
-                        .unwrap_or(([0; 4], [1.0, 0.0, 0.0, 0.0])),
+                        .unwrap_or(crate::scene::weights::NONE),
                 )
             }));
         }
@@ -1516,12 +1516,22 @@ fn read_mesh(
         builders[face_group[face]].polygon(&polygon);
         corner += count;
     }
-    Ok(groups
+    let mut unweighted = 0;
+    let out = groups
         .into_iter()
         .zip(builders)
         .map(|(m, b)| (m, b.finish()))
         .filter(|(_, g)| !g.triangles.is_empty())
-        .collect())
+        .map(|(m, mut g)| {
+            unweighted += crate::scene::weights::fill(&mut g, 0);
+            (m, g)
+        })
+        .collect();
+    if unweighted > 0 {
+        let what = format!("mesh `{name}`");
+        warnings.push(crate::scene::weights::warning(&what, unweighted));
+    }
+    Ok(out)
 }
 
 /// Times of an attribute's samples (or nothing).

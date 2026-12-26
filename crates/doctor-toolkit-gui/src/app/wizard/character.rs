@@ -976,9 +976,9 @@ pub(super) fn items_ui(ui: &mut egui::Ui, items: &[npc::CheckItem]) {
     for item in items {
         let line = format!("{}: {}", item.what, item.text);
         match item.status {
-            Status::Ok => ui.label(format!("✔ {line}")),
+            Status::Ok => ui.label(format!("√ {line}")),
             Status::Problem => {
-                ui.colored_label(Color32::from_rgb(230, 90, 80), format!("✖ {line}"))
+                ui.colored_label(Color32::from_rgb(230, 90, 80), format!("× {line}"))
             }
             Status::NotChecked => ui.label(RichText::new(format!("? {line}")).weak()),
         };

@@ -83,6 +83,10 @@ pub struct SourceAnimation {
     /// Frames at [`FRAME_RATE`]; every sampled joint has this many samples.
     pub frames: usize,
     pub joints: Vec<SourceJoint>,
+    /// The file has no bind pose; the pose of its nodes, which stand like one,
+    /// is the rest pose.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rest_of_nodes: bool,
 }
 
 /// A joint of a [`SourceAnimation`].

@@ -271,7 +271,9 @@ impl Dialogue {
                     let words = (0..(end - at) / 4)
                         .map(|k| u(at + 4 * k))
                         .collect::<Result<Vec<_>>>()?;
-                    Some(words)
+                    // Without words it is no payload: written back, it would
+                    // begin where the next one does and be read as that.
+                    Some(words).filter(|w| !w.is_empty())
                 }
                 None => None,
             };
@@ -400,6 +402,7 @@ impl Dialogue {
             out[at..at + 4].copy_from_slice(&v.to_le_bytes());
         };
         let node_at = |i: usize| HEADER_SIZE + NODE_SIZE * i;
+        let has_payload = |n: &Node| n.payload.as_ref().is_some_and(|p| !p.is_empty());
         let mut children_at = Vec::with_capacity(n);
         for node in &self.nodes {
             children_at.push(out.len());
@@ -410,9 +413,7 @@ impl Dialogue {
             KIND_CHOICE => 1,
             _ => 0,
         };
-        let mut order: Vec<usize> = (0..n)
-            .filter(|&i| self.nodes[i].payload.is_some())
-            .collect();
+        let mut order: Vec<usize> = (0..n).filter(|&i| has_payload(&self.nodes[i])).collect();
         order.sort_by_key(|&i| (rank(self.nodes[i].kind), i));
         let mut payload_at = vec![0usize; n];
         for i in order {
@@ -426,7 +427,7 @@ impl Dialogue {
             put(&mut out, base + 4, node.kind);
             put(&mut out, base + 8, node.children.len() as u32);
             put(&mut out, base + 12, (children_at[i] - base) as u32);
-            let p = if node.payload.is_some() {
+            let p = if has_payload(node) {
                 (payload_at[i] - base) as u32
             } else {
                 0
@@ -1008,6 +1009,22 @@ pub fn summary(d: &Dialogue, i: usize) -> String {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    /// Found by the fuzzer: the node took the payload written after its place.
+    #[test]
+    fn a_payload_without_words_is_none() {
+        let mut dialogue = sample();
+        let i = dialogue
+            .nodes
+            .iter()
+            .position(|n| n.payload.is_some())
+            .unwrap();
+        dialogue.nodes[i].payload = None;
+        let without = dialogue.to_bytes().unwrap();
+        dialogue.nodes[i].payload = Some(Vec::new());
+        assert_eq!(dialogue.to_bytes().unwrap(), without);
+        assert_eq!(Dialogue::parse(&without).unwrap().nodes[i].payload, None);
+    }
 
     /// A dialogue like the smallest of the game: test, flag, assign, two
     /// lines, end.

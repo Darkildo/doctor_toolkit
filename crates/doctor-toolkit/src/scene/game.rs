@@ -15,7 +15,7 @@ use crate::export::gltf::{
     AssetSource, SceneAnimation, SceneModel, morphed_positions, vertex_skin,
 };
 use crate::resource::material::TextureRole;
-use crate::resource::mesh_build::PartGeometry;
+use crate::resource::mesh_build::{PartGeometry, PartMorph};
 use crate::resource::pixels;
 use crate::resource::rcb::Skeleton;
 use crate::resource::shading::{Family, Shading};
@@ -456,6 +456,13 @@ pub fn build(
             let triangles = model.triangles(record)?;
             let mut vertices = model.vertices(record)?;
             morphed_positions(model, record, &mut vertices.positions, &scene_model.morphs)?;
+            // The part of a character stands in the shape its weights gave
+            // it, a model by itself can take any.
+            let morphs = if scene_model.morphs.is_empty() {
+                part_morphs(model, record, vertices.positions.len())?
+            } else {
+                Vec::new()
+            };
             let hash = scene_model
                 .materials
                 .get(&record.material_hash)
@@ -492,6 +499,7 @@ pub fn build(
                     colors: vertices.colors,
                     skin,
                     triangles,
+                    morphs,
                 },
             });
         }
@@ -512,6 +520,30 @@ pub fn build(
     }
     scene.materials = materials.list;
     Ok(scene)
+}
+
+/// The morph targets of a record for every one of its vertices.
+fn part_morphs(
+    model: &crate::resource::mesh::Model,
+    record: &crate::resource::mesh::DrawRecord,
+    count: usize,
+) -> Result<Vec<PartMorph>> {
+    Ok(model
+        .morphs(record)?
+        .into_iter()
+        .map(|m| {
+            let mut deltas = vec![[0.0; 3]; count];
+            for (v, d) in m.deltas {
+                if let Some(to) = deltas.get_mut(usize::from(v)) {
+                    *to = d;
+                }
+            }
+            PartMorph {
+                name: crate::resource::names::morph_name(m.hash),
+                deltas,
+            }
+        })
+        .collect())
 }
 
 #[cfg(test)]

@@ -248,6 +248,7 @@ window» (`ViewAction::OpenSound`).
 | `DOCTOR_TOOLKIT_GUI_CUTSCENE=time=26,zoom=30,scroll=15,load,free,play,select=3:29` | Для выбранного `trinity_seq_master`: курсор, масштаб и прокрутка шкалы, собрать персонажей (`load`), свободная камера, проигрывание, выбор команды `кадр:номер` или субтитра `sub:строка` |
 | `DOCTOR_TOOLKIT_GUI_ANIM=clip=3,frame=10,import=<file.glb>,add=<имя>,graph=idle,node=2` | Для выбранного банка `bnk`: показать клип на скелете, открыть импорт анимации, показать граф анимации (во вкладке банка — часть Graph) на входе и выделить его узел (номер в обходе входа; `docs/guide/24-anim-graph.md`) |
 | `DOCTOR_TOOLKIT_GUI_IMPORT=<file.glb>` | Открыть окно импорта модели (`docs/model-import.md`) для выбранного меша или metamodel |
+| `DOCTOR_TOOLKIT_GUI_POSE=<клип>[,<кадр>]` | В окне импорта поставить модель на скелете человека в кадр клипа игры |
 | `DOCTOR_TOOLKIT_GUI_EXTERNAL=<формат>` | Открыть выбранный ресурс во внешней программе (`png`, `csv`, `lua`, `glb`…) — программа берётся из настроек, для снимков задайте `DOCTOR_TOOLKIT_CONFIG_DIR` с `[external_editors]` вроде `image = "true"` (`docs/external-editors.md` §5) |
 | `DOCTOR_TOOLKIT_GUI_SHOT_FRAMES=<n>` | Кадров до снимка (20 по умолчанию), например для `spin` |
 | `DOCTOR_TOOLKIT_GUI_RENDERER=glow` | Принудительно OpenGL и программный просмотр моделей |

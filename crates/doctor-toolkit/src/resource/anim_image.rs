@@ -198,6 +198,22 @@ impl ClipImage {
         self.set_word(if self.old_layout() { 0x08 } else { 0x18 }, looping as u32);
     }
 
+    /// The bone whose movement the game takes out of the clip and gives to the
+    /// character (skeleton index), with the mask of what it takes; `None`: the
+    /// clip moves nobody.
+    pub fn root_motion(&self) -> Option<(usize, u32)> {
+        let (mask, bone) = if self.old_layout() {
+            (0x0C, 0x10)
+        } else {
+            (0x20, 0x24)
+        };
+        let mask = self.word(mask);
+        usize::try_from(self.word(bone) as i32)
+            .ok()
+            .filter(|_| mask != 0)
+            .map(|bone| (bone, mask))
+    }
+
     /// A new current-layout record: name hash, frames, bone set and format
     /// word; no root motion (+0x24 = −1), not looping.
     pub fn new_record(hash: u32, frames: u32, bone_set: u32, format: u32) -> Vec<u8> {

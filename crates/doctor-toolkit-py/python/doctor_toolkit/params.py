@@ -27,6 +27,27 @@ class AllowVariant(_AllowVariantRequired, total=False):
     slot: Union[str, None]
 
 
+# Whether a model is moved into the bind pose of the game.
+# 'auto': Moved when the skeleton is not the game's.
+# 'fit': Moved, also a model on bones named as the game's (made in another pose or for
+# another height).
+# 'keep': The vertices are used where they are.
+Pose = Literal['auto', 'fit', 'keep']
+
+
+# How the joints of a file are given to the bones of the game. The default recognises the
+# skeleton by itself.
+class BoneChoice(TypedDict, total=False):
+    # Joint of the file → bone of the game, before the map; an empty bone folds the joint
+    # into the one above it.
+    bones: Dict[str, str]
+    # `auto` (or empty): recognise Mixamo and Unreal Engine skeletons; `none`: only joints
+    # named as the game's bones; `mixamo`, `ue4`, `ue5`; or the path of a bone map file.
+    map: str
+    # Whether a model is moved into the bind pose of the game.
+    pose: "Pose"
+
+
 # The point of the file's model that becomes the origin of the object.
 # 'file': The origin of the file.
 # 'base': The middle of the bottom.
@@ -803,6 +824,69 @@ class NewPart(_NewPartRequired, total=False):
     variant: Union[str, None]
 
 
+class StateEditAddAdd(TypedDict):
+    like: str
+    name: str
+    # `health=1-50`, `distance=60-`.
+    when: List[str]
+
+
+# A new state with the parts of `like`, shown when `when` holds (and the other conditions
+# of `like`). The states drawn in its place make room.
+class StateEditAdd(TypedDict):
+    add: "StateEditAddAdd"
+
+
+class StateEditRemoveRemove(TypedDict):
+    state: str
+
+
+# Removes a state, with the parts nothing else uses.
+class StateEditRemove(TypedDict):
+    remove: "StateEditRemoveRemove"
+
+
+class StateEditRenameRename(TypedDict):
+    state: str
+    to: str
+
+
+class StateEditRename(TypedDict):
+    rename: "StateEditRenameRename"
+
+
+class StateEditWhenWhen(TypedDict):
+    state: str
+    when: List[str]
+
+
+# When a state is shown: the ranges given, all others as they are.
+class StateEditWhen(TypedDict):
+    when: "StateEditWhenWhen"
+
+
+_StateEditTransitionTransitionRequired = TypedDict("_StateEditTransitionTransitionRequired", {
+    'from': List[str],
+    'like': str,
+    'name': str,
+    'to': List[str],
+})
+
+
+class StateEditTransitionTransition(_StateEditTransitionTransitionRequired):
+    pass
+
+
+# Parts of `like` for the moment the object goes from one of the states `from` to one of
+# `to`.
+class StateEditTransition(TypedDict):
+    transition: "StateEditTransitionTransition"
+
+
+# A change of the states. States are named; a name several states have is refused.
+StateEdit = Union["StateEditAdd", "StateEditRemove", "StateEditRename", "StateEditWhen", "StateEditTransition"]
+
+
 # New settings of a venue; `None` keeps what is there.
 class VenueEconomy(TypedDict, total=False):
     # Guards the venue gets at the start and when it changes hands.
@@ -823,6 +907,7 @@ class VenueEconomy(TypedDict, total=False):
 
 __all__ = [
     "AllowVariant",
+    "BoneChoice",
     "CarSpec",
     "CharacterSpec",
     "DialogueEdit",
@@ -833,5 +918,6 @@ __all__ = [
     "NativeModules",
     "NewPart",
     "Placement",
+    "StateEdit",
     "VenueEconomy",
 ]

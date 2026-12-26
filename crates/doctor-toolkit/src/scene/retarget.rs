@@ -4,6 +4,10 @@
 //! A [`SourceAnimation`] (joints with their bind pose and local samples per
 //! frame) is mapped onto the bones of a [`Skeleton`]:
 //!
+//! 0. a body of another program (Mixamo, Unreal Engine, the author's map:
+//!    [`super::rigmap`]) goes through [`super::humanoid`], which knows arms,
+//!    legs and proportions; the steps below are for joints named as the
+//!    game's bones and for things that are no people;
 //! 1. joints are matched to bones: an explicit map (game bone → joint),
 //!    then the name without a namespace (`mixamorig:Hips` → `hips`, any
 //!    case), then the hash the name stands for (known bone names, the
@@ -24,6 +28,8 @@
 
 use std::collections::HashMap;
 
+use super::humanoid::{self, Fit, Motion, Travel};
+use super::rigmap::{self, BoneChoice, Mapping, RigReport};
 use super::{Scene, math};
 use crate::hash::sdbm;
 use crate::resource::anim::{BoneTrack, SourceAnimation, SourceJoint};
@@ -119,6 +125,13 @@ pub struct RetargetOptions {
     pub rest: RestPose,
     /// Game bone name → joint name, tried before the name rules.
     pub map: HashMap<String, String>,
+    /// The skeleton of the file: a map and single joints, as for models.
+    pub bones: BoneChoice,
+    /// What carries the character, for skeletons of other programs.
+    pub travel: Travel,
+    /// Local transforms of the bones such a skeleton lacks (weapons, face),
+    /// per bone of the skeleton; the bind pose without.
+    pub hold: Option<Vec<([f32; 4], [f32; 3])>>,
 }
 
 /// An animation fitted to a skeleton.
@@ -141,6 +154,11 @@ pub struct Retargeted {
     pub scale: f32,
     /// The rest-pose mode used.
     pub rest: RestPose,
+    /// The skeleton of the file, when it is another program's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rig: Option<RigReport>,
+    /// What the author should know.
+    pub warnings: Vec<String>,
 }
 
 /// Normalised name for matching: lower case, without a namespace prefix
@@ -260,7 +278,17 @@ pub fn retarget(
         .map(|j| (qnorm(j.rest_rotation), j.rest_translation))
         .collect();
     let source_rest = globals(&source_parents, &source_bind);
-    let joint_of = joints_for_bones(source, skeleton, &options.map);
+    let mapping = mapping_of(source, options)?;
+    if let Some(mapping) = mapping.as_ref().filter(|m| m.foreign())
+        && matches!(options.rest, RestPose::Auto | RestPose::Retarget)
+        && let Some(done) = person(source, skeleton, bones, options, mapping)?
+    {
+        return Ok(done);
+    }
+    let joint_of = match &mapping {
+        Some(mapping) => drivers(&mapping.on(skeleton)?, n),
+        None => joints_for_bones(source, skeleton, &options.map),
+    };
     // Joint → bone (the first bone a joint drives).
     let mut bone_of: Vec<Option<usize>> = vec![None; source.joints.len()];
     for (b, j) in joint_of.iter().enumerate() {
@@ -456,7 +484,212 @@ pub fn retarget(
             .collect(),
         scale,
         rest,
+        rig: mapping
+            .as_ref()
+            .filter(|m| m.foreign())
+            .map(|m| report(source, skeleton, m, &joint_of, None)),
+        warnings: Vec::new(),
     })
+}
+
+/// The map of the file's joints, when they are not simply named as the bones.
+fn mapping_of(source: &SourceAnimation, options: &RetargetOptions) -> Result<Option<Mapping>> {
+    if options.map.is_empty() && options.bones.map.eq_ignore_ascii_case("none") {
+        return Ok(None);
+    }
+    let joints: Vec<(&str, Option<usize>)> = source
+        .joints
+        .iter()
+        .map(|j| (j.name.as_str(), j.parent))
+        .collect();
+    let mut choice = options.bones.clone();
+    for (bone, joint) in &options.map {
+        choice.bones.insert(joint.clone(), bone.clone());
+    }
+    let mapping = rigmap::resolve(&joints, &choice)?;
+    Ok(mapping.filter(|m| m.foreign() || !choice.bones.is_empty()))
+}
+
+/// Joint per bone from bone per joint.
+fn drivers(on: &[Option<usize>], bones: usize) -> Vec<Option<usize>> {
+    let mut out = vec![None; bones];
+    for (j, b) in on.iter().enumerate() {
+        if let Some(b) = *b
+            && out[b].is_none()
+        {
+            out[b] = Some(j);
+        }
+    }
+    out
+}
+
+fn report(
+    source: &SourceAnimation,
+    skeleton: &Skeleton,
+    mapping: &Mapping,
+    joint_of: &[Option<usize>],
+    fit: Option<&Fit>,
+) -> RigReport {
+    let mut on: Vec<Option<usize>> = vec![None; source.joints.len()];
+    for (b, j) in joint_of.iter().enumerate() {
+        if let Some(j) = *j {
+            on[j] = Some(b);
+        }
+    }
+    let at: Vec<Vec3> = rest_globals(source).iter().map(|x| x.1).collect();
+    let shares = mapping.shares(skeleton, &on, &at);
+    // A joint between two bones is in the motion of the lower one: nothing
+    // of it is lost.
+    let mut below = vec![false; on.len()];
+    for j in (0..on.len()).rev() {
+        if (below[j] || on[j].is_some())
+            && let Some(p) = source.joints[j].parent
+        {
+            below[p] = true;
+        }
+    }
+    let moves: Vec<bool> = (0..on.len())
+        .map(|j| (on[j].is_some() || !below[j]) && moves(&source.joints[j]))
+        .collect();
+    RigReport {
+        map: mapping.origin.id().to_owned(),
+        name: if mapping.name.is_empty() {
+            "bones given by hand".into()
+        } else {
+            mapping.name.clone()
+        },
+        joints: mapping.rows(skeleton, &on, &shares, &moves),
+        fitted: fit.is_some(),
+        scale: fit.map_or(1.0, |f| f.scale),
+        turned: fit.map_or(String::new(), |f| f.facing.text()),
+    }
+}
+
+/// Whether the keys of a joint leave its rest pose: exporters write keys for
+/// every joint.
+fn moves(joint: &SourceJoint) -> bool {
+    let rest = qnorm(joint.rest_rotation);
+    let turned = joint.rotations.iter().flatten().any(|q| {
+        let q = qnorm(*q);
+        (0..4).map(|i| q[i] * rest[i]).sum::<f32>().abs() < 0.999_99
+    });
+    let at = joint.rest_translation;
+    let far = at.iter().map(|v| v * v).sum::<f32>().sqrt().max(1e-6);
+    turned
+        || joint.translations.iter().flatten().any(|t| {
+            let d = [0, 1, 2].map(|i| t[i] - at[i]);
+            d.iter().map(|v| v * v).sum::<f32>().sqrt() > far * 0.01
+        })
+}
+
+fn rest_globals(source: &SourceAnimation) -> Vec<Xf> {
+    let parents: Vec<Option<usize>> = source.joints.iter().map(|j| j.parent).collect();
+    let rest: Vec<Xf> = source
+        .joints
+        .iter()
+        .map(|j| (qnorm(j.rest_rotation), j.rest_translation))
+        .collect();
+    globals(&parents, &rest)
+}
+
+/// A body of another program ([`humanoid`]). `None`: it is not a whole one.
+fn person(
+    source: &SourceAnimation,
+    skeleton: &Skeleton,
+    bones: &[usize],
+    options: &RetargetOptions,
+    mapping: &Mapping,
+) -> Result<Option<Retargeted>> {
+    let joint_of = drivers(&mapping.on(skeleton)?, skeleton.bones.len());
+    let rest = rest_globals(source);
+    let places: Vec<Option<Vec3>> = joint_of.iter().map(|j| j.map(|j| rest[j].1)).collect();
+    let Ok(facing) = humanoid::facing(skeleton, &places) else {
+        return Ok(None);
+    };
+    let fit = Fit::new(skeleton, &places, facing, None)?;
+    let motion = Motion {
+        source,
+        skeleton,
+        joint_of: &joint_of,
+        fit: &fit,
+        travel: options.travel,
+        hold: options
+            .hold
+            .as_deref()
+            .filter(|h| h.len() == skeleton.bones.len()),
+    };
+    let poses = motion.frames();
+    let mut tracks: Vec<BoneTrack> = bones
+        .iter()
+        .map(|&bone| BoneTrack {
+            bone,
+            rotations: Vec::with_capacity(poses.len()),
+            translations: Vec::with_capacity(poses.len()),
+        })
+        .collect();
+    for pose in &poses {
+        for track in &mut tracks {
+            let (r, t) = pose[track.bone];
+            let flip = track
+                .rotations
+                .last()
+                .is_some_and(|p| (0..4).map(|i| p[i] * r[i]).sum::<f32>() < 0.0);
+            track.rotations.push(if flip { r.map(|x| -x) } else { r });
+            track.translations.push(t);
+        }
+    }
+    let report = report(source, skeleton, mapping, &joint_of, Some(&fit));
+    let name = |b: usize| skeleton.bones[b].display_name();
+    let keyed = |j: usize| {
+        let j = &source.joints[j];
+        j.rotations.is_some() || j.translations.is_some()
+    };
+    let (with, without): (Vec<usize>, Vec<usize>) =
+        bones.iter().partition(|&&b| joint_of[b].is_some());
+    let unmatched = |j: &&rigmap::JointRow| j.bone.is_none();
+    let mut warnings = Vec::new();
+    if source.rest_of_nodes {
+        warnings.push(
+            "the file has no bind pose: the pose of its nodes, which stand straight and \
+             evenly, is taken for it. If the arms or legs come out bent, export the \
+             animation with a mesh (Mixamo: with skin)"
+                .to_owned(),
+        );
+    }
+    if fit.facing.swapped {
+        warnings.push(
+            "the toes of the file's skeleton point backwards: its left and right are swapped, \
+             or its feet are given to the wrong bones"
+                .to_owned(),
+        );
+    }
+    Ok(Some(Retargeted {
+        tracks,
+        frames: poses.len(),
+        animated: bones
+            .iter()
+            .map(|&b| joint_of[b].is_some_and(keyed))
+            .collect(),
+        mapped: with.into_iter().map(name).collect(),
+        unmapped: without.into_iter().map(name).collect(),
+        unused: report
+            .joints
+            .iter()
+            .filter(unmatched)
+            .filter(|j| j.used)
+            .map(|j| j.joint.clone())
+            .collect(),
+        unmatched: report
+            .joints
+            .iter()
+            .filter(unmatched)
+            .map(|j| j.joint.clone())
+            .collect(),
+        scale: motion.legs(),
+        rest: RestPose::Retarget,
+        rig: Some(report),
+        warnings,
+    }))
 }
 
 /// The local transform of the bone of joint `j`: the joint's local composed
@@ -494,7 +727,8 @@ fn local_on_game(
 /// keeps its own rest transform for what its track does not animate.
 ///
 /// Refuses a scene without joints, and one whose joints all lack a bind
-/// pose (FBX of an armature alone, as Blender writes it).
+/// pose (FBX of an armature alone, as Blender writes it), unless it is a
+/// Mixamo or Unreal skeleton whose nodes stand as one.
 pub fn scene_animations(scene: &Scene, frame_rate: f32) -> Result<Vec<SourceAnimation>> {
     if scene.joints.is_empty() {
         return Err(invalid(
@@ -502,14 +736,16 @@ pub fn scene_animations(scene: &Scene, frame_rate: f32) -> Result<Vec<SourceAnim
              (in Blender, export the Armature object)",
         ));
     }
-    if !scene.joints_without_bind.is_empty()
-        && scene.joints_without_bind.len() == scene.joints.len()
-    {
+    // Mixamo's "Without Skin" and Unreal's animation without a mesh have no
+    // bind pose, but their nodes stand in the reference pose.
+    let rest_of_nodes = !scene.joints_without_bind.is_empty()
+        && scene.joints_without_bind.len() == scene.joints.len();
+    if rest_of_nodes && !humanoid::stands(scene) {
         return Err(invalid(
             "the armature of this FBX file has no bind pose (Blender writes none when the \
              armature is exported without its mesh), so its rest pose would be a frame of \
-             the animation: export the armature together with a mesh skinned to it, or \
-             export glTF or USD",
+             the animation: export the armature together with a mesh skinned to it (from \
+             Mixamo, download it with skin), or export glTF or USD",
         ));
     }
     let frame_rate = frame_rate.max(1.0);
@@ -546,6 +782,7 @@ pub fn scene_animations(scene: &Scene, frame_rate: f32) -> Result<Vec<SourceAnim
             name: clip.name.clone(),
             frames,
             joints: joints.clone(),
+            rest_of_nodes,
         };
         for track in &clip.tracks {
             let Some(joint) = anim.joints.get_mut(track.joint) else {

@@ -6,7 +6,7 @@
 use super::gltf::{AssetSource, SceneModel};
 use crate::game::GameInstance;
 use crate::import::{objects, states};
-use crate::resource::mesh::{self, Model, TYPE_MESH};
+use crate::resource::mesh::{Model, TYPE_MESH, TYPE_MESH_VOLATILE};
 use crate::resource::metamodel::MetaModel;
 use crate::scene::Scene;
 use crate::workspace::Workspace;
@@ -17,12 +17,13 @@ use crate::{Error, Result};
 pub struct StateMesh {
     /// `name@State`, or the name alone when the metamodel has one mesh.
     pub object: String,
-    /// Its resource in the stream of the metamodel.
-    pub mesh: usize,
+    /// Ids of its resource in the stream of the metamodel, or of one the
+    /// workspace adds there.
+    pub mesh: [u32; 4],
 }
 
-/// The meshes of metamodel `resource` that are in its stream, each once,
-/// under the first state that draws it. Pictures for the minimap are left
+/// The meshes of metamodel `resource` that are in its stream or added to it
+/// by the workspace, each once, under the first state that draws it. Pictures for the minimap are left
 /// out; a metamodel without states with a mesh gives the meshes it refers
 /// to. The second value names meshes that are not in the stream.
 pub fn state_meshes(
@@ -31,34 +32,24 @@ pub fn state_meshes(
     stream: usize,
     resource: usize,
 ) -> Result<(Vec<StateMesh>, Vec<String>)> {
-    let file = game.open_stream(stream)?;
-    let layout = file.layout();
     let data = current(game, workspace, stream, resource)?;
     let meta = MetaModel::parse(&data)?;
-    let find = |r: usize| -> std::result::Result<usize, u32> {
-        let ids = meta.resources[r].ids.map(|h| h.0);
-        layout
-            .resources
-            .iter()
-            .position(|x| x.header.type_id == TYPE_MESH && x.header.ids == ids)
-            .ok_or(ids[3])
-    };
     let (mut out, mut missing): (Vec<StateMesh>, Vec<String>) = Default::default();
     let mut add = |r: usize, tag: Option<(&str, Option<usize>)>| -> Result<()> {
-        match find(r) {
-            Ok(m) if out.iter().all(|o| o.mesh != m) => {
-                let name = load(game, workspace, stream, m)?.name;
-                out.push(StateMesh {
-                    object: match tag {
-                        Some((state, nth)) => objects::tagged(&name, state, nth),
-                        None => name,
-                    },
-                    mesh: m,
-                });
-            }
-            Ok(_) => {}
-            Err(id) => {
-                let id = format!("{id:08x}");
+        let ids = meta.resources[r].ids.map(|h| h.0);
+        if out.iter().any(|o| o.mesh == ids) {
+            return Ok(());
+        }
+        match load(game, workspace, stream, ids)? {
+            Some(model) => out.push(StateMesh {
+                object: match tag {
+                    Some((state, nth)) => objects::tagged(&model.name, state, nth),
+                    None => model.name,
+                },
+                mesh: ids,
+            }),
+            None => {
+                let id = format!("{:08x}", ids[3]);
                 if !missing.contains(&id) {
                     missing.push(id);
                 }
@@ -103,7 +94,7 @@ pub fn metamodel_scene(
     }
     let models: Vec<Model> = meshes
         .iter()
-        .map(|m| load(game, workspace, stream, m.mesh))
+        .filter_map(|m| load(game, workspace, stream, m.mesh).transpose())
         .collect::<Result<_>>()?;
     let named: Vec<SceneModel<'_>> = models
         .iter()
@@ -145,16 +136,34 @@ fn current(
     }
 }
 
+/// The mesh with these ids as the workspace has it; `None` when neither the
+/// stream nor the workspace holds it.
 fn load(
     game: &GameInstance,
     workspace: Option<&Workspace>,
     stream: usize,
-    resource: usize,
-) -> Result<Model> {
+    ids: [u32; 4],
+) -> Result<Option<Model>> {
     let file = game.open_stream(stream)?;
-    let volatile = match mesh::volatile_for(file.layout(), resource) {
-        Some(v) => current(game, workspace, stream, v)?,
-        None => Vec::new(),
+    let layout = file.layout();
+    let name = game.streams()[stream].stream_name();
+    let find = |type_id: u32, is: &dyn Fn([u32; 4]) -> bool| -> Result<Option<Vec<u8>>> {
+        let added = workspace.and_then(|ws| {
+            let changes = ws.changes().filter(|c| !c.removed && c.key.stream == name);
+            let mut found = changes.filter(|c| c.key.type_id == type_id && is(c.key.ids));
+            found.next().map(|c| ws.data(&c.key))
+        });
+        if let Some(data) = added {
+            return data;
+        }
+        (layout.resources.iter())
+            .position(|r| r.header.type_id == type_id && is(r.header.ids))
+            .map(|i| current(game, workspace, stream, i))
+            .transpose()
     };
-    Model::parse(&current(game, workspace, stream, resource)?, &volatile)
+    let Some(data) = find(TYPE_MESH, &|i| i == ids)? else {
+        return Ok(None);
+    };
+    let volatile = find(TYPE_MESH_VOLATILE, &|i| i[3] == !ids[3])?.unwrap_or_default();
+    Model::parse(&data, &volatile).map(Some)
 }

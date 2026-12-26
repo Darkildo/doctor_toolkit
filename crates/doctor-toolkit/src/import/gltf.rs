@@ -18,12 +18,13 @@ use std::path::Path;
 
 use super::gltf_data::{Accessors, GltfData, load_uri};
 use super::objects::{MARK, tag_of};
-use crate::resource::mesh_build::PartGeometry;
+use crate::resource::mesh_build::{PartGeometry, PartMorph};
 use crate::resource::rcb::{Mat4, multiply};
 use crate::scene::anim::{Keys, sample_keys};
 use crate::scene::math::{self, IDENTITY};
 use crate::scene::{
-    JointTrack, Scene, SceneClip, SceneImage, SceneJoint, SceneMaterial, ScenePart,
+    JointTrack, Scene, SceneClip, SceneImage, SceneJoint, SceneMaterial, ScenePart, top_four,
+    weights,
 };
 use crate::{Error, Result};
 
@@ -385,6 +386,17 @@ pub fn read(bytes: &[u8], base: Option<&Path>) -> Result<Scene> {
         });
         let object = object_name(node, &mesh);
         let several = mesh.primitives().len() > 1;
+        // The names are where every exporter writes them; the format has no
+        // place for them.
+        let shape_keys: Vec<String> = data.raw["meshes"][mesh.index()]["extras"]["targetNames"]
+            .as_array()
+            .map(|names| {
+                names
+                    .iter()
+                    .map(|n| n.as_str().unwrap_or_default().to_owned())
+                    .collect()
+            })
+            .unwrap_or_default();
         for primitive in mesh.primitives() {
             let name = if several {
                 format!("{object}.{}", primitive.index())
@@ -403,6 +415,7 @@ pub fn read(bytes: &[u8], base: Option<&Path>) -> Result<Scene> {
                 skin.as_deref(),
                 &node_world,
                 uv,
+                &shape_keys,
             ) {
                 Ok(Some((geometry, mut warnings))) => {
                     model.warnings.append(&mut warnings);
@@ -743,6 +756,7 @@ fn read_primitive(
     skin_joints: Option<&[(usize, Mat4)]>,
     world: &Mat4,
     uv: UvSource,
+    morph_names: &[String],
 ) -> Result<Option<(PartGeometry, Warnings)>> {
     use gltf::mesh::{Mode, Semantic};
     let mut warnings = Vec::new();
@@ -854,11 +868,23 @@ fn read_primitive(
     same_length(uv0.as_ref().map(Vec::len))?;
     same_length(uv1.as_ref().map(Vec::len))?;
     same_length(colors.as_ref().map(Vec::len))?;
-    if primitive.morph_targets().len() > 0 {
-        warnings.push(format!(
-            "part `{name}`: its {} shape keys (morph targets) are not imported",
-            primitive.morph_targets().len()
-        ));
+    let mut morphs = Vec::new();
+    for (k, target) in primitive.morph_targets().enumerate() {
+        let Some(moves) = target.positions() else {
+            continue;
+        };
+        let deltas: Vec<[f32; 3]> = accessors
+            .floats(moves.index(), "the moves of a shape key")
+            .map_err(part)?;
+        same_length(Some(deltas.len()))?;
+        // The parts of an object all list its keys, also those that do not
+        // move them.
+        if deltas.iter().flatten().any(|&v| v != 0.0) {
+            morphs.push(PartMorph {
+                name: (morph_names.get(k)).map_or_else(|| format!("key_{k}"), Clone::clone),
+                deltas,
+            });
+        }
     }
     let mut geometry = PartGeometry {
         name: name.to_owned(),
@@ -871,6 +897,7 @@ fn read_primitive(
         colors,
         skin: None,
         triangles,
+        morphs,
     };
     let influences = match skin_joints.filter(|j| !j.is_empty()) {
         Some(map) => match (find(Semantic::Joints(0)), find(Semantic::Weights(0))) {
@@ -903,52 +930,65 @@ fn read_primitive(
         },
         None => None,
     };
-    let Some((map, joints, weights)) = influences else {
+    let Some((map, joints, first_set)) = influences else {
         math::transform_geometry(world, &mut geometry);
         return Ok(Some((geometry, warnings)));
     };
     same_length(Some(joints.len()))?;
-    same_length(Some(weights.len()))?;
-    if let Some(a) = find(Semantic::Weights(1))
-        && accessors
-            .units::<4>(a, "weights")
-            .map_err(part)?
-            .iter()
-            .flatten()
-            .any(|&x| x > 1e-4)
-    {
-        warnings.push(format!(
-            "part `{name}`: more than 4 weights per vertex; only the first 4 are used"
-        ));
-    }
-    let mut unweighted = 0usize;
+    same_length(Some(first_set.len()))?;
+    // A second set of four, when the file has one.
+    let more = match (find(Semantic::Joints(1)), find(Semantic::Weights(1))) {
+        (Some(j), Some(w)) => {
+            let j = accessors.joints(j, "joints").map_err(part)?;
+            let w = accessors.units::<4>(w, "weights").map_err(part)?;
+            same_length(Some(j.len()))?;
+            same_length(Some(w.len()))?;
+            Some((j, w))
+        }
+        _ => None,
+    };
     let mut skin = Vec::with_capacity(n);
-    for (j, w) in joints.iter().zip(&weights) {
-        let mut jj = [0u16; 4];
-        let mut ww = [0f32; 4];
-        for k in 0..4 {
-            if w[k] > 0.0 && w[k].is_finite() {
-                let (global, _) = map.get(j[k] as usize).ok_or_else(|| {
-                    invalid(format!("part `{name}`: joint {} not in the skin", j[k]))
-                })?;
-                jj[k] = *global as u16;
-                ww[k] = w[k];
+    let mut dropped = false;
+    for (v, (j, w)) in joints.iter().zip(&first_set).enumerate() {
+        let sets = [Some((j, w)), more.as_ref().map(|(j, w)| (&j[v], &w[v]))];
+        let mut influences: Vec<(u16, f32)> = Vec::with_capacity(8);
+        for (j, w) in sets.into_iter().flatten() {
+            for k in 0..4 {
+                if w[k] > 0.0 && w[k].is_finite() {
+                    let (global, _) = map.get(j[k] as usize).ok_or_else(|| {
+                        invalid(format!("part `{name}`: joint {} not in the skin", j[k]))
+                    })?;
+                    influences.push((*global as u16, w[k]));
+                }
             }
         }
-        let sum: f32 = ww.iter().sum();
-        if sum > 0.0 && sum.is_finite() {
-            skin.push((jj, ww.map(|x| x / sum)));
+        if more.is_none() {
+            // As the file has them.
+            let sum: f32 = influences.iter().map(|i| i.1).sum();
+            let mut one = weights::NONE;
+            if sum > 0.0 && sum.is_finite() {
+                for (k, (joint, weight)) in influences.into_iter().enumerate() {
+                    one.0[k] = joint;
+                    one.1[k] = weight / sum;
+                }
+            }
+            skin.push(one);
         } else {
-            unweighted += 1;
-            skin.push(([map[0].0 as u16, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]));
+            let (four, d) = top_four(&mut influences);
+            dropped |= d;
+            skin.push(four.unwrap_or(weights::NONE));
         }
     }
-    if unweighted > 0 {
+    if dropped {
         warnings.push(format!(
-            "part `{name}`: {unweighted} vertices without bone weights are bound to the first joint"
+            "part `{name}`: more than 4 weights per vertex; the 4 largest are used"
         ));
     }
     geometry.skin = Some(skin);
+    let unweighted = weights::fill(&mut geometry, map[0].0 as u16);
+    if unweighted > 0 {
+        warnings.push(weights::warning(&format!("part `{name}`"), unweighted));
+    }
     if !rebind(map, &mut geometry) {
         warnings.push(format!(
             "part `{name}`: its skin has another bind pose than the other skins of the file; \
@@ -1013,10 +1053,19 @@ fn rebind(map: &[(usize, Mat4)], g: &mut PartGeometry) -> bool {
             positions: vec![g.positions[v]],
             normals: g.normals.as_ref().map(|n| vec![n[v]]),
             tangents: g.tangents.as_ref().map(|t| vec![t[v]]),
+            morphs: (g.morphs.iter())
+                .map(|t| PartMorph {
+                    name: String::new(),
+                    deltas: vec![t.deltas[v]],
+                })
+                .collect(),
             ..Default::default()
         };
         math::transform_geometry(&m, &mut one);
         g.positions[v] = one.positions[0];
+        for (to, from) in g.morphs.iter_mut().zip(&one.morphs) {
+            to.deltas[v] = from.deltas[0];
+        }
         if let (Some(to), Some(from)) = (&mut g.normals, one.normals) {
             to[v] = from[0];
         }
@@ -1064,6 +1113,15 @@ mod tests {
             "{:?}",
             scene.warnings
         );
+    }
+
+    /// Found by the fuzzer: the gltf crate panics on such positions.
+    #[test]
+    fn positions_without_an_accessor_are_an_error() {
+        let text = r#"{"asset":{"version":"2.0"},
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}]}"#;
+        let error = read(text.as_bytes(), None).unwrap_err().to_string();
+        assert!(error.contains("accessor 0"), "{error}");
     }
 
     fn base64(data: &[u8]) -> String {
@@ -1193,12 +1251,53 @@ mod tests {
 
     #[test]
     fn warns_about_more_than_four_weights() {
-        let model = read(&sample(true), None).unwrap();
+        let bytes = edited(|json| {
+            for i in 0..4 {
+                let nodes = json["nodes"].as_array_mut().unwrap();
+                nodes.push(serde_json::json!({ "name": format!("joint{i}") }));
+                let node = nodes.len() - 1;
+                json["scenes"][0]["nodes"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(node.into());
+                json["skins"][0]["joints"]
+                    .as_array_mut()
+                    .unwrap()
+                    .push(node.into());
+            }
+            for (set, joints, weights) in [
+                (0, [0u8, 1, 2, 3], [0.1f32, 0.2, 0.02, 0.3]),
+                (1, [4, 5, 0, 0], [0.25, 0.13, 0.0, 0.0]),
+            ] {
+                let vec4 = |kind: u32| serde_json::json!({ "componentType": kind, "count": 4, "type": "VEC4" });
+                let j = put(json, &joints.repeat(4), vec4(5121));
+                let w = put(json, &le(&weights.repeat(4)), vec4(5126));
+                let attributes = &mut json["meshes"][0]["primitives"][0]["attributes"];
+                attributes[format!("JOINTS_{set}")] = j.into();
+                attributes[format!("WEIGHTS_{set}")] = w.into();
+            }
+        });
+        let model = read(&bytes, None).unwrap();
         assert!(
             model
                 .warnings
                 .iter()
-                .any(|w| w.contains("more than 4 weights"))
+                .any(|w| w.contains("more than 4 weights")),
+            "{:?}",
+            model.warnings
+        );
+        // The strongest of both sets.
+        let (joints, weights) = model.parts[0].geometry.skin.as_ref().unwrap()[0];
+        let names = joints.map(|j| model.joints[usize::from(j)].name.as_str());
+        assert_eq!(names, ["joint1", "joint2", "m_pelvis", "joint3"]);
+        assert!((weights[0] - 0.3 / 0.88).abs() < 1e-5, "{weights:?}");
+
+        // A second set on the same joints loses nothing: no warning.
+        let model = read(&sample(true), None).unwrap();
+        assert!(model.warnings.is_empty(), "{:?}", model.warnings);
+        assert_eq!(
+            model.parts[0].geometry.skin.as_ref().unwrap()[0].1[..2],
+            [0.5, 0.5]
         );
     }
 
@@ -1633,7 +1732,7 @@ mod tests {
         let model = read(&bytes, None).unwrap();
         assert!(model.parts[0].geometry.skin.is_none());
         assert!(model.warnings.iter().any(|w| w.contains("unskinned")));
-        // Like FBX: a vertex without weights goes to the first joint.
+        // Like FBX: a part without weights goes to the first joint.
         let bytes = edited(|json| {
             let zero = put(
                 json,

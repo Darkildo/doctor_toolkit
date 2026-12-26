@@ -21,6 +21,7 @@ use doctor_toolkit::resource::hkx::collision::CollisionKind;
 use doctor_toolkit::resource::names::type_tags;
 use doctor_toolkit::resource::simgroup::Guid;
 use doctor_toolkit::resource::texture::{self, Texture};
+use doctor_toolkit::scene::rigmap::BoneChoice;
 use doctor_toolkit::workspace::key::normalize_stream;
 use doctor_toolkit::workspace::{NewResourceEdit, ResourceEdit, ResourceKey, StorageChoice};
 
@@ -224,6 +225,22 @@ pub struct ImportModelParams {
     /// where (`objects`); `export` of a metamodel writes these names.
     #[serde(default)]
     pub objects: Vec<String>,
+    /// Add the states and levels of detail the file has objects for
+    /// (`pump@damaged`, `pump@lod2`) and the template lacks; without it such
+    /// an object is an error. The answer says when the game shows each
+    /// (`new_states`).
+    #[serde(default)]
+    pub new_states: bool,
+    /// When a new state is shown and which one it is like, before the usual
+    /// conditions: `damaged: health=1-50`, `lod2: distance=80-`,
+    /// `State_open: bldgState=2, like=State`. A state named here is added
+    /// without `new_states` too.
+    #[serde(default)]
+    pub state_when: Vec<String>,
+    /// Make the far model of the near one with this percent of its triangles:
+    /// `lod1=25`. A level the template lacks is added, as with `new_states`.
+    #[serde(default)]
+    pub make_lods: Vec<String>,
     /// Axes, scale, turn and origin of the file's model; the answer gives
     /// its size next to the template's (`sizes`), with a scale when the
     /// units look wrong.
@@ -241,6 +258,19 @@ pub struct ImportModelParams {
     #[serde(default)]
     pub material_params:
         std::collections::BTreeMap<String, std::collections::BTreeMap<String, Vec<f32>>>,
+    /// The skeleton of the file: joints named as the game's bones need
+    /// nothing, Mixamo and Unreal Engine (4, 5) skeletons are recognised, and
+    /// their models are moved into the pose and the proportions of the game.
+    /// Here another map (`map`), single joints (`bones`: joint → bone) and
+    /// whether the model is moved (`pose`). The answer lists every joint with
+    /// its bone (`summary.rig`).
+    #[serde(default)]
+    pub skeleton: BoneChoice,
+    /// Write the bone map that was used to this file of the output folder
+    /// (`--output-dir`): change it and give its path as `skeleton.map`, for
+    /// models and animations.
+    #[serde(default)]
+    pub save_bone_map: Option<String>,
     /// Only say what would be done.
     #[serde(default)]
     pub dry_run: Option<bool>,
@@ -789,6 +819,12 @@ pub fn import_model(kit: &Toolkit, p: ImportModelParams) -> ToolResult<Output> {
             placement: p.placement.unwrap_or_default(),
             materials: p.materials.clone(),
             collision_material: None,
+            bones: p.skeleton.clone(),
+            new_states: doctor_toolkit::import::new_states::NewStates::parse(
+                p.new_states,
+                &p.state_when,
+                &p.make_lods,
+            )?,
         },
     )?;
     if let Some(into) = &into {
@@ -815,6 +851,8 @@ pub fn import_model(kit: &Toolkit, p: ImportModelParams) -> ToolResult<Output> {
             plan.set_material_floats(hash, param, values)?;
         }
     }
+    let saved =
+        super::assets::save_bone_map(kit, p.save_bone_map.as_deref(), plan.summary.rig.as_ref())?;
     let summary = serde_json::to_value(&plan.summary)?;
     // The new metamodel: what add_object takes as `model`.
     let new_model = plan
@@ -828,6 +866,7 @@ pub fn import_model(kit: &Toolkit, p: ImportModelParams) -> ToolResult<Output> {
         "label": plan.label,
         "summary": summary,
         "model": new_model,
+        "bone_map": saved,
         "next": if new_model.is_some() {
             "add_object with `model` set to this id places it"
         } else {
@@ -922,6 +961,48 @@ pub fn import_texture(kit: &Toolkit, p: ImportTextureParams) -> ToolResult<Outpu
             "after": format!("{}×{} {}, {} mip level(s)", h.width, h.height, h.format().name(), h.mip_count()),
         }),
     )
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct EditStatesParams {
+    /// The metamodel: `<stream>#<resource>`, a resource key, or a one-result
+    /// search query.
+    pub metamodel: String,
+    /// The changes, in order: `{"add": {"name": "S_hurt", "like": "State",
+    /// "when": ["health=1-50"]}}`, `{"remove": {"state": "S_hurt"}}`,
+    /// `{"rename": {"state": "S_hurt", "to": "S_half"}}`, `{"when": {"state":
+    /// "State", "when": ["health=51-100"]}}`, `{"transition": {"name":
+    /// "T_hurt", "like": "S_hurt", "from": ["State"], "to": ["S_hurt"]}}`.
+    /// Without any the answer only lists the states.
+    #[serde(default)]
+    pub edits: Vec<doctor_toolkit::state_ops::StateEdit>,
+    /// Only say what would be done.
+    #[serde(default)]
+    pub dry_run: Option<bool>,
+}
+
+pub fn edit_states(kit: &Toolkit, p: EditStatesParams) -> ToolResult<Output> {
+    use doctor_toolkit::state_ops;
+    let at = game_resource(kit, &p.metamodel)?;
+    let mut access = kit.write_workspace(&format!("edit_states: {}", p.metamodel))?;
+    let ws = &mut access.ws;
+    let since = ws.head();
+    let dry_run = p.dry_run.unwrap_or(false) || p.edits.is_empty();
+    let report = state_ops::edit(
+        &kit.game,
+        ws,
+        kit.resources(),
+        at.stream,
+        at.resource,
+        &p.edits,
+        dry_run,
+    )?;
+    let done = serde_json::to_value(&report)?;
+    if dry_run {
+        return Ok(Output::Json(json!({ "dry_run": true, "would": done })));
+    }
+    let label = last_label(ws);
+    finish(ws, since, &label, done)
 }
 
 pub fn collision_build(kit: &Toolkit, p: CollisionBuildParams) -> ToolResult<Output> {

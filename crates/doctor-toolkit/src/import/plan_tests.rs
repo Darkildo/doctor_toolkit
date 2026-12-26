@@ -161,7 +161,8 @@ fn metamodel(id: u32, shapes: &[Shape<'_>]) -> Vec<u8> {
     put(0x60, two(conditions.len(), n));
     for (i, name) in ["health", "distance"].iter().enumerate() {
         put(variables + 0xC * i, s(name));
-        put(variables + 0xC * i + 8, 4);
+        // As in the game: health is a whole number, the distance is not.
+        put(variables + 0xC * i + 8, [2, 4][i]);
     }
     let mut next = 0;
     for (i, (name, when, _, collision)) in shapes.iter().enumerate() {
@@ -177,7 +178,14 @@ fn metamodel(id: u32, shapes: &[Shape<'_>]) -> Vec<u8> {
         put(state + 0x2C, two(drawn, when.len()));
         for (variable, operator, value) in *when {
             let c = condition_table + 0xC * next;
-            put(c, value.to_bits());
+            put(
+                c,
+                if *variable == 0 {
+                    *value as u32
+                } else {
+                    value.to_bits()
+                },
+            );
             put(c + 4, (variables + 0xC * variable) as u32);
             put(c + 8, *operator);
             put(condition_lists + 4 * next, c as u32);
@@ -1138,3 +1146,7 @@ fn a_second_import_is_measured_against_the_model_of_the_game() {
         assert!(sizes.new.0[k] < 5.0, "{sizes:?}");
     }
 }
+
+/// States and levels of detail the target lacks.
+#[path = "new_states_tests.rs"]
+mod new_states;

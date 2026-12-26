@@ -8,14 +8,19 @@ use std::collections::BTreeMap;
 
 use doctor_toolkit::import::materials::{AUTO, MaterialChoice};
 use doctor_toolkit::import::model::{ImportOptions, ImportPlan};
+use doctor_toolkit::import::new_states::{self, NewStates};
 use doctor_toolkit::import::objects::{self, FileObject, Slot};
 use doctor_toolkit::import::placement::{Bounds, Pivot, Placement, Sizes, UpAxis, size_text};
 use doctor_toolkit::resource::hkx::collision::CollisionKind;
 use doctor_toolkit::resource::material_table::{self, KindValue, MapUse, Transparency};
 use doctor_toolkit::resource::picture;
 use doctor_toolkit::scene::Scene;
+use doctor_toolkit::scene::rigmap::RigReport;
+use doctor_toolkit::scene::simplify::MadeLevel;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, RichText};
+
+use super::rig_panel::RigPanel;
 
 /// A material of the file made from scratch.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -34,8 +39,17 @@ pub(crate) struct ModelOptions {
     /// What objects are for, where it is not what their names say.
     pub objects: BTreeMap<String, String>,
     pub placement: Placement,
+    /// Add the states the file has objects for and the model lacks.
+    pub new_states: bool,
+    /// When they are shown, by what stands after the `@`; the usual
+    /// conditions when empty.
+    pub state_when: BTreeMap<String, String>,
+    /// Make a far model with this percent of the triangles of the near one.
+    pub far: Option<u32>,
     /// Materials made from scratch, by name in the file.
     pub materials: BTreeMap<String, Made>,
+    /// The skeleton of the file.
+    pub rig: RigPanel,
     /// The objects and materials of the file.
     file: Vec<FileObject>,
     names: Vec<String>,
@@ -86,6 +100,9 @@ impl ModelOptions {
             .filter(|n| !n.is_empty())
             .collect();
         self.slots = slots;
+        let skinned = scene.is_skinned();
+        let joints = scene.joints.iter().filter(|_| skinned);
+        self.rig.read(joints.map(|j| j.name.clone()));
         let file = &self.file;
         self.objects
             .retain(|name, _| file.iter().any(|o| o.name == *name));
@@ -114,6 +131,24 @@ impl ModelOptions {
             .map(|(o, t)| (o.clone(), t.clone()))
             .collect();
         options.placement = self.placement;
+        options.bones = self.rig.choice.clone();
+        let missing = self.missing();
+        let texts: Vec<String> = (self.state_when.iter())
+            .filter(|(tag, when)| !when.trim().is_empty() && missing.contains(tag))
+            .map(|(tag, when)| format!("{tag}: {when}"))
+            .collect();
+        options.new_states = NewStates::parse(
+            self.new_states,
+            if self.new_states { &texts } else { &[] },
+            &[],
+        )
+        .map_err(|e| e.to_string())?;
+        if let (Some(percent), Some(tag)) = (self.far, self.far_level()) {
+            (options.new_states.made).push(MadeLevel {
+                tag,
+                share: f64::from(percent) / 100.0,
+            });
+        }
         options.materials = self
             .materials
             .iter()
@@ -132,10 +167,92 @@ impl ModelOptions {
         Ok(())
     }
 
-    /// The controls; returns whether the plan has to be made again. `sizes`
-    /// are those of the last plan.
-    pub fn ui(&mut self, ui: &mut egui::Ui, sizes: Option<&Sizes>) -> bool {
+    /// The states objects of the file are for and the model does not have.
+    fn missing(&self) -> Vec<String> {
+        new_states::missing(
+            (self.file.iter()).filter_map(|o| match self.objects.get(&o.name) {
+                Some(tag) => Some(tag.as_str()),
+                None => o.tag.as_deref(),
+            }),
+            &self.slots,
+        )
+    }
+
+    /// The level a far model can be made for: the first one of the model of
+    /// the game, or a new one, when the file has no object for it.
+    fn far_level(&self) -> Option<String> {
+        let level = new_states::far_level(&self.slots)?;
+        let given = |o: &FileObject| match self.objects.get(&o.name) {
+            Some(tag) => tag.eq_ignore_ascii_case(&level),
+            None => (o.tag.as_deref()).is_some_and(|t| t.eq_ignore_ascii_case(&level)),
+        };
+        (!self.file.iter().any(given)).then_some(level)
+    }
+
+    fn far_ui(&mut self, ui: &mut egui::Ui, level: &str) -> bool {
         let mut changed = false;
+        ui.horizontal(|ui| {
+            let mut on = self.far.is_some();
+            if (ui.checkbox(&mut on, trf("model_options.make_far", &[("level", &level)])))
+                .on_hover_text(tr("model_options.make_far_hint"))
+                .changed()
+            {
+                self.far = on.then_some(25);
+                changed = true;
+            }
+            if let Some(percent) = &mut self.far {
+                let r = ui.add(egui::DragValue::new(percent).range(1..=100).suffix(" %"));
+                changed |= r.drag_stopped() || r.lost_focus();
+            }
+        });
+        changed
+    }
+
+    fn new_states_ui(&mut self, ui: &mut egui::Ui, missing: &[String]) -> bool {
+        let mut changed = ui
+            .checkbox(
+                &mut self.new_states,
+                trf(
+                    "model_options.new_states",
+                    &[("states", &missing.join(", "))],
+                ),
+            )
+            .on_hover_text(tr("model_options.new_states_hint"))
+            .changed();
+        if self.new_states {
+            egui::Grid::new("model options new states")
+                .num_columns(2)
+                .show(ui, |ui| {
+                    for tag in missing {
+                        ui.label(trf("model_options.shown", &[("state", tag)]));
+                        let usual = new_states::usual(tag)
+                            .unwrap_or_else(|| tr("model_options.shown_needed").to_owned());
+                        changed |= ui
+                            .add(
+                                egui::TextEdit::singleline(
+                                    self.state_when.entry(tag.clone()).or_default(),
+                                )
+                                .hint_text(usual)
+                                .desired_width(260.0),
+                            )
+                            .on_hover_text(tr("model_options.shown_hint"))
+                            .lost_focus();
+                        ui.end_row();
+                    }
+                });
+        }
+        changed
+    }
+
+    /// The controls; returns whether the plan has to be made again. `sizes`
+    /// and `rig` are those of the last plan.
+    pub fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        sizes: Option<&Sizes>,
+        rig: Option<&RigReport>,
+    ) -> bool {
+        let mut changed = self.rig.ui(ui, rig, true);
         if self.file.len() > 1 || self.slots.len() > 1 {
             egui::CollapsingHeader::new(trf(
                 "model_options.objects",
@@ -144,6 +261,13 @@ impl ModelOptions {
             .id_salt("model options objects")
             .default_open(true)
             .show(ui, |ui| changed |= self.objects_ui(ui));
+        }
+        if let Some(level) = self.far_level() {
+            changed |= self.far_ui(ui, &level);
+        }
+        let missing = self.missing();
+        if !missing.is_empty() {
+            changed |= self.new_states_ui(ui, &missing);
         }
         egui::CollapsingHeader::new(tr("model_options.placement"))
             .id_salt("model options placement")
@@ -190,7 +314,7 @@ impl ModelOptions {
                 None if tag.eq_ignore_ascii_case(objects::SKIP) => {
                     tr("model_options.for_nothing").to_owned()
                 }
-                None => tag.to_owned(),
+                None => trf("model_options.for_new", &[("state", &tag)]),
             }
         };
         egui::Grid::new("model options objects grid")
@@ -216,12 +340,13 @@ impl ModelOptions {
                             let tags = self
                                 .slots
                                 .iter()
-                                .map(|s| s.tag.as_str())
-                                .chain([objects::COLLISION, objects::SKIP]);
+                                .map(|s| s.tag.clone())
+                                .chain(new_states::offers(&self.slots))
+                                .chain([objects::COLLISION, objects::SKIP].map(str::to_owned));
                             for tag in tags {
-                                let on = given.as_deref() == Some(tag);
-                                if ui.selectable_label(on, slot_text(tag)).clicked() {
-                                    self.objects.insert(object.name.clone(), tag.to_owned());
+                                let on = given.as_deref() == Some(tag.as_str());
+                                if ui.selectable_label(on, slot_text(&tag)).clicked() {
+                                    self.objects.insert(object.name.clone(), tag);
                                     changed = true;
                                 }
                             }
@@ -583,4 +708,20 @@ pub(crate) fn object_lines(plan: &ImportPlan) -> Vec<String> {
             format!("{} → {place}", o.object)
         })
         .collect()
+}
+
+/// The states the import adds and when the game shows them, for the lines of
+/// a plan.
+pub(crate) fn state_lines(plan: &ImportPlan) -> Vec<String> {
+    let mut out = plan.summary.made_levels.clone();
+    for s in &plan.summary.new_states {
+        let key = if s.updated {
+            "model_options.state_updated"
+        } else {
+            "model_options.state_added"
+        };
+        out.push(trf(key, &[("state", &s.name), ("shown", &s.shown)]));
+        out.extend(s.changed.iter().map(|c| format!("  {c}")));
+    }
+    out
 }

@@ -26,6 +26,7 @@ use crate::level::{Location, TYPE_SIMGROUP};
 use crate::resource::hkx::collision::CollisionKind;
 use crate::resource::simgroup::Guid;
 use crate::resource::wgi;
+use crate::scene::rigmap::BoneChoice;
 use crate::workspace::key::normalize_stream;
 use crate::workspace::{
     NewResourceEdit, NewStream, ResourceEdit, ResourceKey, StorageChoice, Workspace,
@@ -690,12 +691,28 @@ pub struct ImportModelParams {
     /// ([`crate::import::objects`]), before what its name says.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub objects: Vec<String>,
+    /// Add the states and levels of detail the objects of the file are for
+    /// and the template lacks ([`crate::import::new_states`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub new_states: bool,
+    /// When new states are shown: `damaged: health=1-50`,
+    /// `lod2: distance=80-`, `State_open: bldgState=2, like=State`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub state_when: Vec<String>,
+    /// Far models made of the near one with this percent of its triangles:
+    /// `lod1=25`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub make_lods: Vec<String>,
     /// Axes, scale and origin of the file's model.
     #[serde(default, skip_serializing_if = "Placement::is_default")]
     pub placement: Placement,
     /// Materials made from scratch.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub materials: Vec<MaterialChoice>,
+    /// The skeleton of the file, when it is not the game's
+    /// ([`crate::scene::rigmap`]).
+    #[serde(default, skip_serializing_if = "BoneChoice::is_default")]
+    pub skeleton: BoneChoice,
 }
 
 /// The collision kind of a name; `None` for nothing or `none`.
@@ -757,6 +774,12 @@ pub fn plan_model_import(
                 .collect::<Result<_>>()?,
             placement: p.placement,
             materials: p.materials.clone(),
+            bones: p.skeleton.clone(),
+            new_states: crate::import::new_states::NewStates::parse(
+                p.new_states,
+                &p.state_when,
+                &p.make_lods,
+            )?,
             ..Default::default()
         },
     )?;

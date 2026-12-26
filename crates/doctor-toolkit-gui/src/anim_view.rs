@@ -12,9 +12,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use crate::app::rig_panel::RigPanel;
 use doctor_toolkit::export::gltf::{NoAssets, SceneAnimation};
 use doctor_toolkit::import::anim::{
-    ClipTarget, ImportOptions, ImportSummary, import_clip, read_animations, retarget,
+    ClipTarget, ImportOptions, ImportSummary, import_clip, read_animations,
 };
 use doctor_toolkit::resource::anim::{
     AnimBank, BoneTrack, EventArg, FRAME_RATE, SourceAnimation, TYPE_BNK, bone_set, find_skeleton,
@@ -74,6 +75,8 @@ struct ImportDialog {
     name: String,
     /// 0 keep, 1 loop, 2 once.
     looping: usize,
+    /// The skeleton of the file.
+    rig: RigPanel,
     result: Option<Result<(Vec<u8>, ImportSummary), String>>,
     /// Handed to the workspace: the window goes with the view that made it,
     /// or stays when the clip could not be recorded.
@@ -138,6 +141,12 @@ fn load(source: &mut ViewSource<'_>) -> Option<Box<dyn ResourceViewer>> {
     };
     view.apply_preset();
     Some(Box::new(view))
+}
+
+/// Names of the joints of animation `i`.
+fn joint_names(animations: &[SourceAnimation], i: usize) -> impl Iterator<Item = String> {
+    let joints = animations.get(i).map_or(&[][..], |a| &a.joints);
+    joints.iter().map(|j| j.name.clone())
 }
 
 impl AnimView {
@@ -285,6 +294,8 @@ impl AnimView {
         match read_animations(&path) {
             Ok(animations) => {
                 let name = self.bank.clips[self.selected].display_name();
+                let mut rig = RigPanel::default();
+                rig.read(joint_names(&animations, 0));
                 self.import = Some(ImportDialog {
                     path,
                     animations,
@@ -292,6 +303,7 @@ impl AnimView {
                     add: false,
                     name,
                     looping: 0,
+                    rig,
                     result: None,
                     applied: false,
                 });
@@ -322,6 +334,7 @@ impl AnimView {
                 2 => Some(false),
                 _ => None,
             },
+            bones: dialog.rig.choice.clone(),
             ..Default::default()
         };
         let source = &dialog.animations[dialog.chosen];
@@ -333,15 +346,17 @@ impl AnimView {
             &options,
         )
         .map_err(|e| e.to_string());
-        // Preview the tracks as fitted to the skeleton.
-        if let (Ok((_, summary)), Some(skeleton)) = (&result, &self.skeleton)
+        // Preview the clip as the bank has it.
+        if let Ok((data, summary)) = &result
             && let Some(bones) = bone_set(&self.rigs, summary.bone_set)
-            && let Ok(fitted) = retarget(source, skeleton, bones, &HashMap::new())
+            && let Ok(bank) = AnimBank::parse(data)
+            && let Some(clip) = bank.clips.iter().find(|c| c.hash == summary.clip_hash)
+            && let Ok(tracks) = clip.decode(data, bones)
         {
             self.preview = Some(Preview {
                 clip: None,
-                frames: fitted.frames,
-                tracks: fitted.tracks,
+                frames: summary.frames as usize,
+                tracks,
                 frame: 0.0,
                 playing: true,
                 last: Instant::now(),
@@ -369,7 +384,12 @@ impl AnimView {
                         .selected_text(&dialog.animations[dialog.chosen].name)
                         .show_ui(ui, |ui| {
                             for (i, a) in dialog.animations.iter().enumerate() {
-                                ui.selectable_value(&mut dialog.chosen, i, &a.name);
+                                if ui
+                                    .selectable_value(&mut dialog.chosen, i, &a.name)
+                                    .changed()
+                                {
+                                    dialog.rig.read(joint_names(&dialog.animations, i));
+                                }
                             }
                         });
                 }
@@ -400,6 +420,14 @@ impl AnimView {
                     ui.radio_value(&mut dialog.looping, 1, tr("anim.loop_on"));
                     ui.radio_value(&mut dialog.looping, 2, tr("anim.loop_off"));
                 });
+                let report = match &dialog.result {
+                    Some(Ok((_, s))) => s.rig.clone(),
+                    _ => None,
+                };
+                egui::ScrollArea::vertical()
+                    .id_salt("anim import rig")
+                    .max_height(320.0)
+                    .show(ui, |ui| run |= dialog.rig.ui(ui, report.as_ref(), false));
                 ui.horizontal(|ui| {
                     if ui.button(tr("anim.preview")).clicked() {
                         run = true;

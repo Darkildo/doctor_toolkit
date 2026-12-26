@@ -97,9 +97,10 @@ fn character_glb<'py>(
 /// Clips of the animation bank `bank` (resource index of a `bnk` in
 /// `stream`) as animations (binary glTF by default; `format` as for
 /// [`character_glb`]), on the rig skeleton or, with `database` and `set`, on
-/// that character.
+/// that character. `data` is the bank to read instead of the game's: the
+/// workspace version (`Workspace.data(key)`).
 #[pyfunction]
-#[pyo3(signature = (game, stream, bank, clips = None, database = None, set = None, database_stream = "gf2/globalfolder/characters/allcharacters", format = "glb"))]
+#[pyo3(signature = (game, stream, bank, clips = None, database = None, set = None, database_stream = "gf2/globalfolder/characters/allcharacters", format = "glb", data = None))]
 #[allow(clippy::too_many_arguments)]
 fn animation_glb<'py>(
     py: Python<'py>,
@@ -111,6 +112,7 @@ fn animation_glb<'py>(
     set: Option<&str>,
     database_stream: &str,
     format: &str,
+    data: Option<Vec<u8>>,
 ) -> PyResult<Bound<'py, PyBytes>> {
     let game = game.game.clone();
     let wanted = clips.unwrap_or_default();
@@ -129,7 +131,10 @@ fn animation_glb<'py>(
         if header.type_id != TYPE_BNK {
             return Err(invalid(format!("resource {bank} is not an animation bank")));
         }
-        let data = file.resource_data(bank).py()?;
+        let data = match data {
+            Some(data) => data,
+            None => file.resource_data(bank).py()?,
+        };
         let parsed = AnimBank::parse(&data).py()?;
         let (index, _) = game.build_index(|_| {});
         let mut assets = GameAssets::new(game.clone(), &index);

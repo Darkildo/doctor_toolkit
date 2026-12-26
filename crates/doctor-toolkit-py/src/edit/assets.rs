@@ -11,7 +11,9 @@ use doctor_toolkit::import::placement::Placement;
 use doctor_toolkit::outfit::{self, AllowVariant, NewPart};
 use doctor_toolkit::resource::partsdb::PartsDb;
 use doctor_toolkit::resource::picture::Purpose;
+use doctor_toolkit::scene::rigmap::BoneChoice;
 use doctor_toolkit::sound_import::{SoundOptions, Source};
+use doctor_toolkit::state_ops::{self, StateEdit};
 use doctor_toolkit::text::{self, NewString};
 use doctor_toolkit::voice::{self, NewVoiceLine};
 use doctor_toolkit::workspace::{FileKey, ResourceKey};
@@ -59,8 +61,18 @@ impl Workspace {
     /// (`"Wood=gf_basic:cutout"`), `collision` is `"mesh"`, `"simple"`,
     /// `"parts"`, `"hull"` or `"box"`. `placement` is a dict `Placement`: the
     /// axis that is up, the turn, the scale and the origin of the model in
-    /// the file; `scale` alone is a short form of it.
-    #[pyo3(signature = (key, path, new_name = None, retarget = Vec::new(), dry_run = false, states = None, objects = Vec::new(), materials = Vec::new(), collision = None, scale = None, *, stream = None, placement = None))]
+    /// the file; `scale` alone is a short form of it. `skeleton` is a dict
+    /// `BoneChoice`: the bone map of a skeleton that is not the game's
+    /// (Mixamo and Unreal Engine ones are recognised without it); the summary
+    /// says which joint is which bone (`rig`), `save_bone_map` writes that
+    /// to a file.
+    /// `new_states` lets the
+    /// import add the states and levels of detail the file has objects for
+    /// (`pump@damaged`, `pump@lod2`) and the model lacks; `state_when` says
+    /// when they are shown (`"damaged: health=1-50"`,
+    /// `"lod2: distance=80-"`, `"State_open: bldgState=2, like=State"`). `make_lods` makes a far
+    /// model of the near one with a percent of its triangles (`"lod1=25"`).
+    #[pyo3(signature = (key, path, new_name = None, retarget = Vec::new(), dry_run = false, states = None, objects = Vec::new(), materials = Vec::new(), collision = None, scale = None, *, stream = None, placement = None, skeleton = None, new_states = false, state_when = Vec::new(), make_lods = Vec::new()))]
     #[allow(clippy::too_many_arguments)]
     fn import_model<'py>(
         &mut self,
@@ -77,8 +89,13 @@ impl Workspace {
         scale: Option<f32>,
         stream: Option<String>,
         placement: Option<&Bound<'_, PyAny>>,
+        skeleton: Option<&Bound<'_, PyAny>>,
+        new_states: bool,
+        state_when: Vec<String>,
+        make_lods: Vec<String>,
     ) -> PyResult<Bound<'py, PyAny>> {
         let key = crate::game::key_of(key)?.to_string();
+        let skeleton: BoneChoice = structure_or_default(skeleton, "skeleton")?;
         let mut placement: Placement = structure_or_default(placement, "placement")?;
         if let Some(scale) = scale {
             placement.scale = scale;
@@ -114,6 +131,10 @@ impl Workspace {
                 objects: objects.clone(),
                 placement,
                 materials: materials.clone(),
+                skeleton: skeleton.clone(),
+                new_states,
+                state_when: state_when.clone(),
+                make_lods: make_lods.clone(),
             };
             let scene = doctor_toolkit::scene::read_file(&path)?;
             let mut assets = GameAssets::new(ctx.game.clone(), &ctx.index);
@@ -129,6 +150,32 @@ impl Workspace {
             })?
         };
         to_python(py, &summary)
+    }
+
+    /// The states of the metamodel `key` and changes of them, one undoable
+    /// operation unless `dry_run`. `edits` is a list of dicts with one key
+    /// each: `{"add": {"name": "S_hurt", "like": "State", "when":
+    /// ["health=1-50"]}}`, `{"remove": {"state": ...}}`, `{"rename": {"state":
+    /// ..., "to": ...}}`, `{"when": {"state": ..., "when": [...]}}`,
+    /// `{"transition": {"name", "like", "from", "to"}}`. Returns a dict
+    /// `states` (dicts `name`, `transition`, `when`, `parts`, `meshes`),
+    /// `changed`, `notes`, `warnings`.
+    #[pyo3(signature = (key, edits = None, dry_run = false))]
+    fn edit_states<'py>(
+        &mut self,
+        py: Python<'py>,
+        key: &str,
+        edits: Option<&Bound<'_, PyAny>>,
+        dry_run: bool,
+    ) -> PyResult<Bound<'py, PyAny>> {
+        let edits: Vec<StateEdit> = structure_or_default(edits, "edits")?;
+        let dry_run = dry_run || edits.is_empty();
+        let done = self.run(py, "Edit the states of a model", |ctx, ws| {
+            let at = ctx.resource(key)?;
+            let (game, index) = (&ctx.game, &ctx.index);
+            state_ops::edit(game, ws, index, at.stream, at.resource, &edits, dry_run)
+        })?;
+        to_python(py, &done)
     }
 
     /// Builds the collision of a `metamodel` of the game from its own

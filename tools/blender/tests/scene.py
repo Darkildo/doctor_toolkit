@@ -261,11 +261,47 @@ def what_is_left_out_is_named(core, state):
     state.game_dir = "/game"
     a.modifiers.new("Mirror", "MIRROR")
     a.shape_key_add(name="Basis")
+    a.shape_key_add(name="fat").value = 0.5
     select(a)
     bpy.ops.doctor_toolkit.check_export()
     lines = [line.text for line in state.plan]
     assert any("Mirror" in t and "Apply them" in t for t in lines), lines
-    assert any("shape keys" in t for t in lines), lines
+    assert any("fat" in t and "basic shape" in t for t in lines), lines
+
+
+def states_and_shape_keys_go_with_the_file(core, state):
+    a, b = cube("pump"), cube("pump.001", 3)
+    b.shape_key_add(name="Basis")
+    fat = b.shape_key_add(name="fat")
+    fat.data[0].co.z += 0.5
+    core.remember([a, b], "metamodel:A", "/game")
+    state.game_dir = "/game"
+    select(b)
+    bpy.ops.doctor_toolkit.tag_objects(tag="damaged")
+    assert b.name == "pump@damaged", b.name
+    bpy.ops.doctor_toolkit.tag_objects(tag="own", state="S_Open")
+    assert b.name == "pump@S_Open", b.name
+    bpy.ops.doctor_toolkit.tag_objects(tag="none")
+    assert b.name.startswith("pump") and "@" not in b.name, b.name
+    bpy.ops.doctor_toolkit.tag_objects(tag="lod1")
+    more = bpy.context.scene.doctor_toolkit_shapes
+    select(a, b)
+    path = os.path.join(tempfile.mkdtemp(), "pump.glb")
+    core.export_glb([a, b], path)
+    assert names(path) == ["pump", "pump@lod1"], names(path)
+    doc, _ = document(path)
+    keyed = [m for m in doc["meshes"] if m.get("extras", {}).get("targetNames")]
+    assert [m["extras"]["targetNames"] for m in keyed] == [["fat"]], doc["meshes"]
+    assert all(set(t) == {"POSITION"} for t in keyed[0]["primitives"][0]["targets"])
+    bpy.ops.doctor_toolkit.check_export()
+    assert "new_states" not in calls.log[-1] and "make_lods" not in calls.log[-1]
+    more.new_states = True
+    more.state_when = "damaged: health=1-50; lod2: distance=80-"
+    more.make_far = True
+    bpy.ops.doctor_toolkit.check_export()
+    last = calls.log[-1]
+    assert last["new_states"] and last["make_lods"] == ["lod1=25"], last
+    assert last["state_when"] == ["damaged: health=1-50", "lod2: distance=80-"], last
 
 
 def main() -> int:
@@ -282,6 +318,7 @@ def main() -> int:
         linked_files_keep_their_own_objects,
         check_leaves_the_scene_alone,
         what_is_left_out_is_named,
+        states_and_shape_keys_go_with_the_file,
     ):
         clear()
         state = bpy.context.scene.doctor_toolkit

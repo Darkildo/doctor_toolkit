@@ -87,12 +87,14 @@ mod play;
 mod project;
 mod release;
 mod resource_ops;
+pub(crate) mod rig_panel;
 mod save_view;
 mod scripts;
 mod shell;
 mod sound;
 mod sound_tools;
 mod staging;
+mod states;
 pub mod theme;
 mod toolbar;
 mod unsaved;
@@ -348,6 +350,7 @@ pub struct BrowserApp {
     /// The integrity check waits for the Mods window to read the mods.
     integrity_queued: bool,
     model_import: model_import::ModelImport,
+    states_window: states::StatesWindow,
     place_file: place_file::PlaceFile,
     /// Tools → New stream…, New SimGroup…, World grid cell… (stage 103).
     zone: zone::ZoneForms,
@@ -517,6 +520,7 @@ impl BrowserApp {
             movies: crate::video_view::MoviesWindow::new(),
             integrity_queued: false,
             model_import: Default::default(),
+            states_window: Default::default(),
             place_file: Default::default(),
             zone: zone::ZoneForms::default(),
             script_editor: scripts::editor_from_env(),
@@ -1370,6 +1374,7 @@ impl eframe::App for BrowserApp {
         }
         self.movie_subtitles();
         self.show_model_import(&ctx);
+        self.show_states(&ctx);
         self.show_place_file(&ctx);
         self.show_zone_forms(&ctx);
         self.show_windows(&ctx);

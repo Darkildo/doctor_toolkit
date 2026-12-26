@@ -51,7 +51,10 @@ fuzz_target!(|data: &[u8]| {
         names.sort();
         names.dedup();
         assert_eq!(names.len(), files.len(), "{format}: one file over another");
-        let memory = files.iter().map(|f| (f.name.clone(), f.bytes.clone())).collect();
+        let memory = files
+            .iter()
+            .map(|f| (f.name.clone(), f.bytes.clone()))
+            .collect();
         let side = SideFiles::in_memory(memory);
         let bytes = &files[0].bytes;
         let back = match format {
@@ -62,6 +65,9 @@ fuzz_target!(|data: &[u8]| {
             _ => scene::usd::read(bytes, &side),
         };
         let back = back.unwrap_or_else(|e| panic!("{format}: a written scene does not read: {e}"));
-        assert!(back.validate().is_ok(), "{format}: written scene reads inconsistent");
+        assert!(
+            back.validate().is_ok(),
+            "{format}: written scene reads inconsistent"
+        );
     }
 });

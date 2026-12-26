@@ -3,10 +3,10 @@ type: exe
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 35, 84]
-sources: ["docs/analysis/live-link.md §12.3", "docs/formats/geometry.md §5", "docs/analysis/resource-placement.md §5.5", "docs/analysis/game-bench.md §75", "docs/analysis/live-link.md §18.2"]
+stages: [72, 35, 84, 96]
+sources: ["docs/analysis/live-link.md §12.3", "docs/formats/geometry.md §4.2", "docs/formats/geometry.md §5", "docs/analysis/resource-placement.md §5.5", "docs/analysis/game-bench.md §75", "docs/analysis/live-link.md §18.2"]
 tags: [exe, meshes, render]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 # Модели: загрузчик мешей и буферы
 
@@ -21,6 +21,7 @@ updated: 2026-12-25
 | `0x0045A820` | загрузчик мешей: выгрузка | live-link.md §12.3 |
 | `0x0045A2B0` | создание буферов меша и привязка материалов записей отрисовки по хэшу имени ([таблица материалов](material-table.md)); материала нет — запись не рисуется | live-link.md §12.3; resource-placement.md §5.5 |
 | `0x0045A8F0`, `0x0045B570` | копия меша для одного объекта со своими материалами: заголовок (0xC0) и записи отрисовки (по 0xB0) подряд, буферы общие; зовут `0x004BFC80`, `0x004BFC10` | live-link.md §18.2 |
+| `0x00459EE0`, `0x004CD420` | в `0x0045A8F0`: отбирает морф-цели записи по хэшам списка `{хэш, вес}` (не больше 64) и прибавляет `вес × дельта` к копии позиций; `0x004594F0`, `0x004595D0` — границы заново. Больше морф-цели никто не читает: они применяются один раз, при создании экземпляра | geometry.md §4.2 |
 | `0x00E35238`, `0x0049CE30` | таблица и конструктор объекта потока отрисовки со своей копией меша: копия — в `+0xA0`; объекты — в карте `*0x01223398 + 8` | live-link.md §18.2 |
 | `0x0045BBB0` | убирает такую копию | live-link.md §18.2 |
 | `0x0042FB80` | рисует элемент списка (0x20 байт: `+0x08` имя материала, `+0x10` запись отрисовки, `+0x18` вершинный буфер); у неподвижных объектов элемент живёт долго | live-link.md §18.2 |

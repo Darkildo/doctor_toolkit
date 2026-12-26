@@ -30,6 +30,8 @@ use crate::resource::anim_encode::{EncodeOptions, encode_clip};
 use crate::resource::anim_image::BankImage;
 use crate::resource::rcb::{Mat4, Rig, Skeleton};
 use crate::scene::anim::{Keys, sample_keys};
+use crate::scene::humanoid::Travel;
+use crate::scene::rigmap::{BoneChoice, RigReport};
 use crate::scene::{ModelFormat, Scene, math};
 use crate::{Error, Result};
 
@@ -150,6 +152,8 @@ pub fn read_gltf(bytes: &[u8], base: Option<&Path>) -> Result<Vec<SourceAnimatio
             }
         })
         .collect();
+    // Parents first: Blender writes children before their parents.
+    let (joints, place) = parents_first(joints);
     let mut samples_left = MAX_SAMPLES;
     let mut out = Vec::new();
     for animation in document.animations() {
@@ -221,11 +225,12 @@ pub fn read_gltf(bytes: &[u8], base: Option<&Path>) -> Result<Vec<SourceAnimatio
                 .map_or_else(|| format!("animation{}", animation.index()), str::to_owned),
             frames,
             joints: joints.clone(),
+            rest_of_nodes: false,
         };
         for ((node, rotation), channel) in &channels {
             let samples =
                 (0..frames).map(|f| sample_keys(channel, start + f as f32 / FRAME_RATE, *rotation));
-            let joint = &mut anim.joints[*node];
+            let joint = &mut anim.joints[place[*node]];
             if *rotation {
                 joint.rotations = Some(samples.map(|v| qnorm([v[0], v[1], v[2], v[3]])).collect());
             } else {
@@ -238,6 +243,40 @@ pub fn read_gltf(bytes: &[u8], base: Option<&Path>) -> Result<Vec<SourceAnimatio
         return Err(invalid("the file has no animation"));
     }
     Ok(out)
+}
+
+/// The joints with every parent before its children, and where each went.
+fn parents_first(joints: Vec<SourceJoint>) -> (Vec<SourceJoint>, Vec<usize>) {
+    let n = joints.len();
+    let same: Vec<usize> = (0..n).collect();
+    if joints
+        .iter()
+        .enumerate()
+        .all(|(i, j)| j.parent.is_none_or(|p| p < i))
+    {
+        return (joints, same);
+    }
+    let depth = |mut i: usize| {
+        let mut depth = 0;
+        while let Some(p) = joints[i].parent.filter(|_| depth <= n) {
+            (i, depth) = (p, depth + 1);
+        }
+        depth
+    };
+    let mut order = same;
+    order.sort_by_key(|&i| depth(i));
+    let mut place = vec![0; n];
+    for (to, &from) in order.iter().enumerate() {
+        place[from] = to;
+    }
+    let sorted = order
+        .iter()
+        .map(|&i| SourceJoint {
+            parent: joints[i].parent.map(|p| place[p]),
+            ..joints[i].clone()
+        })
+        .collect();
+    (sorted, place)
 }
 
 /// Samples of all animations of a file: channels × frames.
@@ -324,8 +363,8 @@ pub fn retarget(
         skeleton,
         bones,
         &crate::scene::retarget::RetargetOptions {
-            rest: RestPose::Auto,
             map: map.clone(),
+            ..Default::default()
         },
     )
 }
@@ -365,6 +404,8 @@ pub struct ImportOptions {
     pub map: HashMap<String, String>,
     /// How the file's rest pose is reconciled with the skeleton.
     pub rest: RestPose,
+    /// The skeleton of the file, as for models ([`crate::scene::rigmap`]).
+    pub bones: BoneChoice,
 }
 
 /// What an import did.
@@ -394,6 +435,9 @@ pub struct ImportSummary {
     pub bank_before: usize,
     pub bank_after: usize,
     pub entry: Option<String>,
+    /// The skeleton of the file, when it is another program's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rig: Option<RigReport>,
     pub warnings: Vec<String>,
 }
 
@@ -408,8 +452,12 @@ pub fn import_clip(
 ) -> Result<(Vec<u8>, ImportSummary)> {
     let mut image = BankImage::parse(data)?;
     let bank = AnimBank::parse(data)?;
-    let skeleton = find_skeleton(rigs, image.skeleton)
-        .ok_or_else(|| invalid(format!("no rig has skeleton {:08x}", image.skeleton)))?;
+    if find_skeleton(rigs, image.skeleton).is_none() {
+        return Err(invalid(format!(
+            "no rig has skeleton {:08x}",
+            image.skeleton
+        )));
+    }
     let mut summary = ImportSummary {
         bank_before: data.len(),
         scheme: options.encode.scheme,
@@ -439,15 +487,11 @@ pub fn import_clip(
     };
     let bones = bone_set(rigs, bone_set_hash)
         .ok_or_else(|| invalid(format!("bone set {bone_set_hash:08x} is in no rig")))?;
-    let fitted = crate::scene::retarget::retarget(
-        source,
-        skeleton,
-        bones,
-        &crate::scene::retarget::RetargetOptions {
-            rest: options.rest,
-            map: options.map.clone(),
-        },
-    )?;
+    let model = match target {
+        ClipTarget::Replace(i) => *i,
+        ClipTarget::Add { like, .. } => like.unwrap_or(0),
+    };
+    let fitted = fit_clip(data, rigs, &image, &bank, source, bones, model, options)?;
     let encoded = encode_clip(&fitted.tracks, fitted.frames, &options.encode)?;
     let index = match (index, target) {
         (Some(i), _) => {
@@ -502,7 +546,15 @@ pub fn import_clip(
             clip.frames()
         ));
     }
-    if !fitted.unmapped.is_empty() {
+    summary.warnings.extend(fitted.warnings);
+    if !fitted.unmapped.is_empty() && fitted.rig.as_ref().is_some_and(|r| r.fitted) {
+        summary.warnings.push(format!(
+            "{} bone(s) of the set have no joint in the animation: the twist and hip bones are \
+             moved with the arms and legs, the others (weapon, face) stand as in the first frame \
+             of the clip it is made after",
+            fitted.unmapped.len()
+        ));
+    } else if !fitted.unmapped.is_empty() {
         summary.warnings.push(format!(
             "{} bone(s) of the set have no joint in the animation and keep the bind pose",
             fitted.unmapped.len()
@@ -525,6 +577,7 @@ pub fn import_clip(
     summary.unused = fitted.unused;
     summary.scale = fitted.scale;
     summary.rest = format!("{:?}", fitted.rest);
+    summary.rig = fitted.rig;
     summary.looping = image.clips[index].looping();
     summary.max_angle = encoded.max_angle;
     summary.max_translation = encoded.max_translation;
@@ -532,6 +585,80 @@ pub fn import_clip(
     summary.bank_after = out.len();
     Ok((out, summary))
 }
+
+/// Fits `source` to `bones` as it goes in the place of clip `model` of the
+/// bank: what carries the character, and the bones another program's skeleton
+/// lacks, are as in that clip.
+#[allow(clippy::too_many_arguments)]
+fn fit_clip(
+    data: &[u8],
+    rigs: &[Rig],
+    image: &BankImage,
+    bank: &AnimBank,
+    source: &SourceAnimation,
+    bones: &[usize],
+    model: usize,
+    options: &ImportOptions,
+) -> Result<Retargeted> {
+    let skeleton = find_skeleton(rigs, image.skeleton)
+        .ok_or_else(|| invalid(format!("no rig has skeleton {:08x}", image.skeleton)))?;
+    let clip = &image.clips[model];
+    let carried = clip.root_motion().filter(|(b, _)| *b == 0);
+    let old = bone_set(rigs, clip.bone_set())
+        .and_then(|set| bank.clips[model].decode(data, set).ok())
+        .unwrap_or_default();
+    let mut hold: Vec<(Quat, Vec3)> = skeleton.bind_locals().iter().map(decompose).collect();
+    for track in &old {
+        if let (Some(to), Some(r), Some(t)) = (
+            hold.get_mut(track.bone),
+            track.rotations.first(),
+            track.translations.first(),
+        ) {
+            *to = (qnorm(*r), *t);
+        }
+    }
+    let mut fitted = crate::scene::retarget::retarget(
+        source,
+        skeleton,
+        bones,
+        &crate::scene::retarget::RetargetOptions {
+            rest: options.rest,
+            map: options.map.clone(),
+            bones: options.bones.clone(),
+            travel: match carried {
+                None => Travel::Hips,
+                Some(_) if options.looping.unwrap_or(clip.looping()) => Travel::Even,
+                Some(_) => Travel::Under,
+            },
+            hold: Some(hold),
+        },
+    )?;
+    if fitted.rig.as_ref().is_some_and(|r| r.fitted) && carried.is_some() {
+        let way = |tracks: &[BoneTrack]| -> f32 {
+            tracks
+                .iter()
+                .find(|t| t.bone == 0)
+                .and_then(|t| Some((t.translations.first()?, t.translations.last()?)))
+                .map_or(0.0, |(a, b)| {
+                    ((b[0] - a[0]).powi(2) + (b[2] - a[2]).powi(2)).sqrt()
+                })
+        };
+        let (was, now) = (way(&old), way(&fitted.tracks));
+        if was > 0.05 && now < was * 0.2 {
+            fitted.warnings.push(format!(
+                "the clip it is made after carries the character {:.2} m, this one {:.2} m: the \
+                 character will step on the spot (in Mixamo, download without `In Place`)",
+                was * PERSON,
+                now * PERSON
+            ));
+        }
+    }
+    Ok(fitted)
+}
+
+/// Height of a person of the game in metres: the skeleton is 1.0 high and the
+/// rig scales it (`docs/formats/rig.md` §2, 0x38).
+const PERSON: f32 = 1.88;
 
 /// The tracks of a bank clip as a [`SourceAnimation`] on its skeleton: for
 /// tests and for copying clips between banks.
@@ -565,6 +692,7 @@ pub fn source_from_tracks(
         name: name.to_owned(),
         frames,
         joints,
+        rest_of_nodes: false,
     }
 }
 
@@ -738,6 +866,7 @@ mod tests {
             name: "test".into(),
             frames,
             joints,
+            rest_of_nodes: false,
         };
         let out = retarget(&source, &skeleton, &[0, 1, 2], &HashMap::new()).unwrap();
         assert!((out.scale - 0.5).abs() < 1e-5, "{}", out.scale);

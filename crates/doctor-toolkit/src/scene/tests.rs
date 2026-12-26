@@ -1,6 +1,7 @@
 //! Round trips of a synthetic scene through every format.
 
 use super::*;
+use crate::resource::mesh_build::PartMorph;
 use crate::scene::math::{axis_quat, compose};
 
 /// A skinned quad on two joints, a static triangle with a textured
@@ -47,6 +48,16 @@ pub(crate) fn sample() -> Scene {
             ([1, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]),
         ]),
         triangles: vec![[0, 1, 2], [2, 1, 3]],
+        morphs: vec![
+            PartMorph {
+                name: "fat".into(),
+                deltas: vec![[0.0; 3], [0.125, 0.0, 0.25], [0.0; 3], [-0.5, 0.0, 0.0]],
+            },
+            PartMorph {
+                name: "skinny".into(),
+                deltas: vec![[0.0, 0.0, -0.25], [0.0; 3], [0.0; 3], [0.0; 3]],
+            },
+        ],
     };
     let prop = PartGeometry {
         name: "prop".into(),
@@ -59,6 +70,7 @@ pub(crate) fn sample() -> Scene {
         colors: None,
         skin: None,
         triangles: vec![[0, 1, 2]],
+        morphs: Vec::new(),
     };
     let frames = 3;
     let clip = SceneClip {
@@ -437,16 +449,47 @@ fn round_trip(format: ModelFormat) -> Scene {
     back
 }
 
+/// Where vertices are and where a shape key takes them.
+type Moves = Vec<([i32; 3], [i32; 3])>;
+
+/// How far the shape keys of a part move each of its positions, by name.
+fn moves(part: &ScenePart) -> Vec<(String, Moves)> {
+    let round = |v: [f32; 3]| v.map(|x| (x * 1e4).round() as i32);
+    let g = &part.geometry;
+    let mut out: Vec<_> = (g.morphs.iter())
+        .map(|m| {
+            let mut list: Vec<_> = (g.positions.iter().zip(&m.deltas))
+                .map(|(p, d)| (round(*p), round(*d)))
+                .collect();
+            list.sort_unstable();
+            list.dedup();
+            (m.name.clone(), list)
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+fn same_shape_keys(back: &Scene) {
+    let sample = sample();
+    assert_eq!(moves(&sample.parts[0]).len(), 2);
+    for (a, b) in sample.parts.iter().zip(&back.parts) {
+        assert_eq!(moves(a), moves(b), "{}", a.name);
+    }
+}
+
 #[test]
 fn gltf_round_trip() {
     let back = round_trip(ModelFormat::Glb);
     compare(&sample(), &back, 0.0, EXACT).unwrap();
+    same_shape_keys(&back);
 }
 
 #[test]
 fn fbx_round_trip() {
     let back = round_trip(ModelFormat::Fbx);
     compare(&sample(), &back, 1e-6, EXACT).unwrap();
+    same_shape_keys(&back);
     assert_eq!(back.materials[1].base_color_factor, [0.5, 0.25, 1.0, 1.0]);
 }
 

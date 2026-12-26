@@ -8,9 +8,11 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail};
 use clap::Args;
 
+use crate::bones_cmd::BoneArgs;
 use doctor_toolkit::game::{GameAssets, GameInstance};
 use doctor_toolkit::import::materials::MaterialChoice;
 use doctor_toolkit::import::model;
+use doctor_toolkit::import::new_states::{NewStateChoice, NewStates};
 use doctor_toolkit::import::objects::parse_assignment;
 use doctor_toolkit::import::placement::{Pivot, Placement, UpAxis, size_text};
 use doctor_toolkit::import::states::StateChoice;
@@ -18,6 +20,8 @@ use doctor_toolkit::resource::hkx::collision::CollisionKind;
 use doctor_toolkit::resource::logic::TYPE_METAMODEL;
 use doctor_toolkit::resource::mesh::{self, TYPE_MESH};
 use doctor_toolkit::scene;
+use doctor_toolkit::scene::rigmap::Pose;
+use doctor_toolkit::scene::simplify::MadeLevel;
 
 use crate::workspace_cmd::{self, EditMode};
 
@@ -71,6 +75,22 @@ pub struct ModelImport {
     /// (repeatable; names in the file do the same: `wreck@destroyed`)
     #[arg(long = "object", value_name = "OBJECT=TAG")]
     objects: Vec<String>,
+    /// Add the states and levels of detail the file has objects for
+    /// (`pump@damaged`, `pump@lod2`) and the model of the game lacks. The
+    /// output says when the game shows each
+    #[arg(long)]
+    new_states: bool,
+    /// When a new state is shown and which state of the model it is like:
+    /// `damaged: health=1-50`, `lod2: distance=80-`,
+    /// `State_open: bldgState=2, like=State` (repeatable; such a state is
+    /// added without --new-states too)
+    #[arg(long = "state-when", value_name = "STATE: CONDITIONS")]
+    state_when: Vec<NewStateChoice>,
+    /// Make the far model of the near one with this percent of its
+    /// triangles: `lod1=25` (repeatable). A level the model of the game lacks
+    /// is added; --state-when says from which distance
+    #[arg(long = "make-lod", value_name = "LEVEL=PERCENT")]
+    make_lods: Vec<MadeLevel>,
     /// The axis of the file that points up: `y` or `z`
     #[arg(long, value_name = "AXIS", default_value = "y")]
     up: UpAxis,
@@ -93,6 +113,13 @@ pub struct ModelImport {
     /// (repeatable; `shaders` lists them)
     #[arg(long = "material", value_name = "SPEC", value_parser = MaterialChoice::parse)]
     materials: Vec<MaterialChoice>,
+    #[command(flatten)]
+    bones: BoneArgs,
+    /// Move the model into the pose and the proportions the game binds its
+    /// people in: `auto` (when the skeleton is another program's), `fit`
+    /// (always) or `keep` (the vertices stay where they are)
+    #[arg(long, value_name = "POSE", default_value = "auto")]
+    pose: Pose,
     /// Print what would be done without recording anything
     #[arg(long)]
     dry_run: bool,
@@ -145,6 +172,12 @@ pub fn model_import(args: ModelImport) -> Result<()> {
             },
             materials: args.materials.clone(),
             collision_material: None,
+            bones: args.bones.choice(args.pose)?,
+            new_states: NewStates {
+                allow: args.new_states,
+                choices: args.state_when.clone(),
+                made: args.make_lods.clone(),
+            },
         },
     )?;
     if let Some(to) = &args.to {
@@ -191,6 +224,9 @@ pub fn model_import(args: ModelImport) -> Result<()> {
         if let Some(skeleton) = &s.skeleton {
             out!("  skeleton {skeleton}, {} bone(s) mapped", s.bones_mapped);
         }
+        for line in s.rig.iter().flat_map(|r| r.lines()) {
+            out!("  {line}");
+        }
         out!(
             "  materials: {} reused, {} new{}; {} texture(s) imported",
             s.materials_reused,
@@ -217,6 +253,22 @@ pub fn model_import(args: ModelImport) -> Result<()> {
                     if state.replaced { "replaced" } else { "kept" },
                     state.meshes.join(", ")
                 );
+            }
+        }
+        for line in &s.made_levels {
+            out!("  {line}");
+        }
+        for state in &s.new_states {
+            out!(
+                "  {} state {}: {}; like {}, collision: {}",
+                if state.updated { "updated" } else { "new" },
+                state.name,
+                state.shown,
+                state.like,
+                state.collision
+            );
+            for c in &state.changed {
+                out!("    {c}");
             }
         }
         if !s.copies.is_empty() {
@@ -252,6 +304,7 @@ pub fn model_import(args: ModelImport) -> Result<()> {
             out!("  warning: {w}");
         }
     }
+    args.bones.save(s.rig.as_ref())?;
     if args.dry_run {
         return Ok(());
     }
@@ -270,7 +323,7 @@ pub fn model_import(args: ModelImport) -> Result<()> {
 /// `mesh:aa5c8185`, `metamodel:c06e926c`: unlike the index it stays the same
 /// when resources are added to the stream), or the mesh whose model name is
 /// `text`.
-fn find_model(game: &GameInstance, stream: usize, text: &str) -> Result<usize> {
+pub(crate) fn find_model(game: &GameInstance, stream: usize, text: &str) -> Result<usize> {
     let file = game.open_stream(stream)?;
     let resources = &file.layout().resources;
     let (kind, rest) = match text.split_once(':') {
@@ -427,6 +480,10 @@ pub fn model_info(args: ModelInfo) -> Result<()> {
                 .unwrap_or_default(),
             if g.skin.is_some() { ", skinned" } else { "" }
         );
+        if !g.morphs.is_empty() {
+            let names: Vec<&str> = g.morphs.iter().map(|m| m.name.as_str()).collect();
+            out!("    shape keys: {}", names.join(", "));
+        }
     }
     for m in &scene.materials {
         let image =

@@ -35,7 +35,9 @@ original files are never lost.
   2,300 streams, search by name, hash or text, see what uses what.
 - **Models and characters:** view with the game's shaders, export and import
   glTF, FBX, OBJ and USD (skinned, with materials), assemble characters from
-  their parts, make new outfits.
+  their parts, make new outfits; characters and clips on the skeletons of
+  Mixamo and Unreal Engine, shape keys of faces and bodies, damaged states
+  and far models of your own.
 - **Levels:** the cities in 3D with every object, move, duplicate and add
   objects, start the game right there.
 - **Game logic:** the message graph of missions and a run of it without the
@@ -115,7 +117,7 @@ documentation of this tool only.
 
 ## Quick start
 
-1. Download `doctor_toolkit-1.7.0-windows-x86_64.zip` from the
+1. Download `doctor_toolkit-1.8.0-windows-x86_64.zip` from the
    [latest release](https://github.com/Darkildo/doctor_toolkit/releases).
    Releases are built for Windows x86_64 only; on Linux and macOS
    [build from source](#building-from-source) (Linux:
@@ -330,7 +332,7 @@ which puts `dist/doctor_toolkit-<version>-linux-x86_64.tar.gz`, then unpack
 it anywhere and run the programs from that folder:
 
 ```sh
-tar xzf doctor_toolkit-1.7.0-linux-x86_64.tar.gz && cd doctor_toolkit-1.7.0-linux-x86_64
+tar xzf doctor_toolkit-1.8.0-linux-x86_64.tar.gz && cd doctor_toolkit-1.8.0-linux-x86_64
 ./doctor-toolkit-gui "/path/to/The Godfather II"     # the editor
 ./open-mod-manager "/path/to/The Godfather II"       # Open Mod Manager, for players
 ./doctor-toolkit --help                              # the command line

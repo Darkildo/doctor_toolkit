@@ -233,7 +233,8 @@ unchanged`. Ошибка ничего не записывает.
 | `add_simgroup` | `stream`, `copy_of` (группа), `objects` | новая SimGroup в потоке (новом или игры): пустая или с копиями объектов другой группы под новыми GUID; атрибуты-GUID и связи между копиями переводятся на копии (`level::edit::add_group`); в ответе ключ |
 | `add_resource` | `stream`, `type`, `file`, `ids`, `before`, `policy`, `alignment`, `compress` | ресурс из файла сырых данных под новыми незанятыми ids (`add-resource`) |
 | `clone_resource` | `stream`, `indices`, `to`, `seed`, `rewrite_references`, `retarget` | клоны ресурсов под новыми ids в тот же или другой поток, ссылки между клонами — на клоны, `retarget` переводит ресурсы потока на клоны (`clone-resource`) |
-| `import_model` | `file` (glTF/GLB, OBJ, FBX, USD), `template` (metamodel или меш), `name`, `stream`, `collision` (`mesh`, `simple`, `parts`, `hull`, `box`), `states` (`intact`, `all` или имена состояний metamodel), `objects` (`ОБЪЕКТ=СОСТОЯНИЕ`, если не по имени), `placement` (`up`, `turn`, `scale`, `pivot`), `materials` (список `{shader, material, transparency, params}`, §2.3.1 `docs/model-import.md`), `format`, `retarget`, `dry_run` | `model-import`: без `name` заменяет меши образца, с `name` — новый набор (metamodel, меши, материалы, импортированные текстуры), со `stream` — в другом потоке (`ImportPlan::put_into`; общие с образцом материалы и текстуры остаются в его потоке, поэтому образец берётся из цепочки родителей — иначе предупреждение), с `collision` — своя коллизия из геометрии; в ответе id новой metamodel для `add_object` |
+| `import_model` | `file` (glTF/GLB, OBJ, FBX, USD), `template` (metamodel или меш), `name`, `stream`, `collision` (`mesh`, `simple`, `parts`, `hull`, `box`), `states` (`intact`, `all` или имена состояний metamodel), `objects` (`ОБЪЕКТ=СОСТОЯНИЕ`, если не по имени), `new_states`, `state_when`, `make_lods` (состояния и уровни, которых у образца нет, условия их показа, дальняя модель из ближней: `docs/model-import.md` §1.1.1), `placement` (`up`, `turn`, `scale`, `pivot`), `materials` (список `{shader, material, transparency, params}`, §2.3.1 `docs/model-import.md`), `format`, `retarget`, `dry_run` | `model-import`: без `name` заменяет меши образца, с `name` — новый набор (metamodel, меши, материалы, импортированные текстуры), со `stream` — в другом потоке (`ImportPlan::put_into`; общие с образцом материалы и текстуры остаются в его потоке, поэтому образец берётся из цепочки родителей — иначе предупреждение), с `collision` — своя коллизия из геометрии; в ответе id новой metamodel для `add_object` |
+| `edit_states` | `metamodel`, `edits` (список: `add`, `remove`, `rename`, `when`, `transition`), `dry_run` | `states`: состояния и уровни детализации metamodel — без `edits` только показать; правка идёт во все потоки с такой же metamodel, соседние состояния уступают место новому (`notes`) |
 | `material_shaders` | `shader` | шейдеры игры для материала с нуля: карты, параметры с обычными значениями, прозрачность (`shaders`) |
 | `import_texture` | `texture` (ключ `tg4h`/`tg4d` или запрос), `file` (PNG, DDS, TGA, WebP, BMP, JPEG), `purpose` (`color`, `cutout`, `alpha`, `normal`, `mask`) | `texture-import` |
 | `collision_build` | `metamodel`, `kind`, `from` (файл модели), `dry_run` | `collision-build`: новая `hkx` из меша metamodel или файла |
@@ -517,14 +518,17 @@ unchanged`. Ошибка ничего не записывает.
 | `set_mix` | `channel` (`name`, `category`, `volume`, `frequency`, `time`) либо `add_category` и `parent` | `mix NAME --category …` и `audio-config --add-category` |
 | `apx_edit` | `apx`, `texture` и `image`, `apt`, `constants`, `text_refs` | `apx-import` и `apx-text-refs --set` одной операцией (`apx_edit::edit`) |
 | `edit_screens` | `do`: `edit` (`movie`, `edits`), `words`, `menu_item`, `hud_element`, `screen` | `screens edit/words/menu-item/hud/new` (`screens::request::run`, `docs/screens.md`): одна операция |
-| `import_animation` | `bank`, `file`, `clip`, `add`, `like`, `animation`, `looping`, `map`, `rest`, `scheme`, …, `dry_run` | `anim import` (`anim_edit::import_animation`) |
+| `import_animation` | `bank`, `file`, `clip`, `add`, `like`, `animation`, `looping`, `map`, `skeleton`, `save_bone_map`, `rest`, `scheme`, …, `dry_run` | `anim import` (`anim_edit::import_animation`) |
 | `clip_events` | `bank`, `clip`, `events` | `anim events`: показать события клипа или заменить список |
 | `set_animation_graph` | `bank`, `graph` либо `file` | `anim graph --set`: граф с ошибками отклоняется со списком |
 
 Новые параметры старых инструментов: `import_texture` — `all_copies`
 (мастер Retexture: все копии текстуры по потокам одной операцией,
 `retexture::replace_all_copies`); `import_model` — `material_params`
-(оттенки новых материалов импорта); `add_object` — `class` (объект класса
+(оттенки новых материалов импорта), `skeleton` (`map`, `bones`, `pose`:
+скелеты Mixamo и Unreal узнаются сами, `docs/model-import.md` §2.2.1;
+в ответе `rig` — какой сустав стал какой костью) и `save_bone_map`;
+`add_object` — `class` (объект класса
 с пустыми атрибутами вместо образца, `simgroup-add`), `on_ground` и
 `zones`; `move_object`, `duplicate_object`, `remove_object` — `objects`
 (несколько объектов одной операцией: `level::many`); `move_object` —

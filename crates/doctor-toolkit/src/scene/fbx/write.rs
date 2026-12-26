@@ -2,7 +2,8 @@
 //!
 //! Y up, one unit = one metre (`UnitScaleFactor` 100). One mesh model and
 //! geometry per part; the skeleton as `LimbNode` models with node
-//! attributes, a skin with one cluster per joint and a bind pose; materials
+//! attributes, a skin with one cluster per joint and a bind pose; shape keys
+//! as blend shapes; materials
 //! (Phong) with textures embedded in `Video` nodes; one animation stack per
 //! clip with linear Euler XYZ curves. Texture V is flipped (FBX has the
 //! origin at the bottom left).
@@ -365,6 +366,73 @@ pub fn write(scene: &Scene) -> Result<Vec<u8>> {
         w.connect(geometry, model);
         if let Some(m) = part.material.and_then(|m| material_ids.get(m)) {
             w.connect(*m, model);
+        }
+        // Shape keys: a blend shape with a channel and a shape each.
+        if !g.morphs.is_empty() {
+            let blend = w.id();
+            w.object(
+                "Deformer",
+                Node::new(
+                    "Deformer",
+                    vec![
+                        Prop::I64(blend),
+                        named(&part.name, "Deformer"),
+                        s("BlendShape"),
+                    ],
+                )
+                .with(vec![leaf("Version", Prop::I32(100))]),
+            );
+            w.connect(blend, geometry);
+            for morph in &g.morphs {
+                let moved: Vec<(usize, &[f32; 3])> = (morph.deltas.iter().enumerate())
+                    .filter(|(_, d)| d.iter().any(|&v| v != 0.0))
+                    .collect();
+                let channel = w.id();
+                let shape = w.id();
+                w.object(
+                    "Deformer",
+                    Node::new(
+                        "Deformer",
+                        vec![
+                            Prop::I64(channel),
+                            named(&morph.name, "SubDeformer"),
+                            s("BlendShapeChannel"),
+                        ],
+                    )
+                    .with(vec![
+                        leaf("Version", Prop::I32(100)),
+                        leaf("DeformPercent", Prop::F64(0.0)),
+                        leaf("FullWeights", Prop::F64s(vec![100.0])),
+                    ]),
+                );
+                w.connect(channel, blend);
+                let flat =
+                    |v: &mut dyn Iterator<Item = f32>| Prop::F64s(v.map(f64::from).collect());
+                w.object(
+                    "Geometry",
+                    Node::new(
+                        "Geometry",
+                        vec![Prop::I64(shape), named(&morph.name, "Geometry"), s("Shape")],
+                    )
+                    .with(vec![
+                        properties(vec![]),
+                        leaf("Version", Prop::I32(100)),
+                        leaf(
+                            "Indexes",
+                            Prop::I32s(moved.iter().map(|m| m.0 as i32).collect()),
+                        ),
+                        leaf(
+                            "Vertices",
+                            flat(&mut moved.iter().flat_map(|m| m.1.iter().copied())),
+                        ),
+                        leaf(
+                            "Normals",
+                            flat(&mut std::iter::repeat_n(0.0, 3 * moved.len())),
+                        ),
+                    ]),
+                );
+                w.connect(shape, channel);
+            }
         }
         // Skin.
         if let Some(skin) = g.skin.as_ref().filter(|_| !scene.joints.is_empty()) {

@@ -859,7 +859,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "bcdec_rs",
  "binrw",
@@ -895,7 +895,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-cli"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -909,7 +909,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-gui"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "bytemuck",
  "cpal",
@@ -934,11 +934,11 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-live"
-version = "1.7.0"
+version = "1.8.0"
 
 [[package]]
 name = "doctor-toolkit-mcp"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "doctor-toolkit",
  "png",
@@ -956,7 +956,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-mods"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "doctor-toolkit",
  "eframe",
@@ -969,7 +969,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-overlay"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "doctor-toolkit-sdk",
  "fontdue",
@@ -977,7 +977,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-py"
-version = "1.7.0"
+version = "1.8.0"
 dependencies = [
  "doctor-toolkit",
  "pyo3",
@@ -990,7 +990,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-sdk"
-version = "1.7.0"
+version = "1.8.0"
 
 [[package]]
 name = "doctor-toolkit-unify"

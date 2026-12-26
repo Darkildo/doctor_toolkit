@@ -36,6 +36,7 @@ const FG_DIM: Color32 = Color32::from_rgb(0xa9, 0xab, 0xaf);
 /// Installs the dark and the light theme; the preference of the settings
 /// picks one of them.
 pub fn install(ctx: &egui::Context) {
+    ctx.set_fonts(fonts());
     ctx.set_visuals_of(egui::Theme::Dark, dark());
     ctx.set_visuals_of(egui::Theme::Light, light());
     ctx.all_styles_mut(|style| {
@@ -46,6 +47,18 @@ pub fn install(ctx: &egui::Context) {
         spacing.window_margin = egui::Margin::same(8);
         spacing.indent = 14.0;
     });
+}
+
+/// The fonts of egui, with the monospace one behind the text font: the text
+/// font has no arrows (`→`), dots or triangles, and they came out as empty
+/// boxes.
+pub fn fonts() -> egui::FontDefinitions {
+    let mut fonts = egui::FontDefinitions::default();
+    if let Some(chain) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+        let at = chain.len().min(1);
+        chain.insert(at, "Hack".to_owned());
+    }
+    fonts
 }
 
 /// The dark theme.
@@ -733,6 +746,33 @@ pub fn separator(ui: &mut Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_fonts_have_every_character_of_the_texts() {
+        let ctx = egui::Context::default();
+        install(&ctx);
+        ctx.run_ui(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
+        let texts = concat!(
+            include_str!("../i18n/en.toml"),
+            include_str!("../i18n/ru.toml"),
+            "→←●▶▼"
+        );
+        let chars: std::collections::BTreeSet<char> =
+            texts.chars().filter(|c| !c.is_whitespace()).collect();
+        for font in [
+            egui::FontId::proportional(13.0),
+            egui::FontId::monospace(13.0),
+        ] {
+            let missing: String = ctx.fonts_mut(|f| {
+                (chars.iter())
+                    .filter(|c| !f.has_glyph(&font, **c))
+                    .collect()
+            });
+            assert!(missing.is_empty(), "{font:?} has no {missing}");
+        }
+    }
 
     #[test]
     fn themes_keep_light_and_dark_apart() {

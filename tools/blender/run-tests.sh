@@ -18,7 +18,10 @@
 # (also install that extension package into the temporary Blender folder and
 # drive the panel's operators on the copied game, tests/extension.py, searching
 # --query TEXT, default dmg0_model), --cli PATH (also run `PATH edit … --format
-# glb` with headless Blender as the editor, tests/link_e2e.py), and the options
+# glb` with headless Blender as the editor, tests/link_e2e.py), --people DIR
+# (clips and skeletons of other programs, tests/animation.py, with the files of
+# `PERSON_DIR=DIR cargo test -p doctor-toolkit --lib write_people --
+# --ignored`), and the options
 # of roundtrip.py (--stream, --model, --extra).
 set -euo pipefail
 
@@ -31,6 +34,7 @@ game=""
 extension=""
 query="dmg0_model"
 cli=""
+people=""
 stream="mp_rooftops/mp_rooftops"
 model=""
 pass=()
@@ -44,6 +48,7 @@ while (($#)); do
         --extension) extension="$2"; shift 2 ;;
         --query) query="$2"; shift 2 ;;
         --cli) cli="$2"; shift 2 ;;
+        --people) people="$2"; shift 2 ;;
         --stream) stream="$2"; pass+=("$1" "$2"); shift 2 ;;
         --model) model="$2"; pass+=("$1" "$2"); shift 2 ;;
         *) pass+=("$1"); shift ;;
@@ -101,6 +106,11 @@ if ((status == 0)) && [[ -n "$cli" ]]; then
     python3 "$here/tests/link_e2e.py" --cli "$cli" --blender "$blender" --game "$work/game" \
         --module-path "$module_path" --stream "$stream" --model "$model" --work "$work" ||
         status=$?
+fi
+if ((status == 0)) && [[ -n "$people" ]]; then
+    "$blender" -b --factory-startup --python-exit-code 1 \
+        --python "$here/tests/animation.py" -- --game "$game" --work "$work/animation" \
+        --module-path "$module_path" --people "$people" </dev/null || status=$?
 fi
 if ((keep_work)); then
     echo "work files kept in $work"

@@ -1,0 +1,42 @@
+# Morph targets (shape keys) of the game's meshes, one name per line. A mesh
+# has them by the SDBM hash of the lower-case name (docs/formats/geometry.md
+# §4.2). The names are those the parts databases (blenders) and the family
+# editor (mobface sliders) give weights to.
+# Body types:
+fat
+muscular
+scrawny
+skinny
+# Faces:
+browangl
+browprot
+chkin
+chkout
+chkupdwn
+chnawd
+chupdwn
+cranptfl
+crantilt
+earshape
+earsize
+eyeclsfar
+eyeshapa
+eyeshapb
+eyesize
+eyeupdwn
+headlnfl
+headnawd
+headskew
+headtasq
+jawnawd
+jawunovr
+mofullip
+moinout
+monawd
+moupdwn
+nsbeak
+nsbrwd
+nsinout
+nslngsht
+nsnawd
+nsnswd

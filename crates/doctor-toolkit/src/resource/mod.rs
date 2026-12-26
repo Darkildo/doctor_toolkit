@@ -36,6 +36,8 @@ pub mod mesh_grid;
 pub mod mesh_image;
 pub mod metamodel;
 pub mod metamodel_edit;
+pub mod metamodel_states;
+pub mod metamodel_write;
 pub mod mix;
 pub mod mobface;
 pub mod names;
