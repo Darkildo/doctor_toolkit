@@ -29,6 +29,11 @@ enum Tab {
     Stream(String, Option<ResourceKey>),
     Logic(String),
     Search(String),
+    Level,
+    Script,
+    Movies,
+    Knowledge,
+    Balance,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -130,6 +135,11 @@ impl BrowserApp {
                     .to_owned(),
             ),
             Pane::Search { query, .. } => Tab::Search(query.clone()),
+            Pane::Level { .. } => Tab::Level,
+            Pane::Script => Tab::Script,
+            Pane::Movies => Tab::Movies,
+            Pane::Knowledge => Tab::Knowledge,
+            Pane::Balance => Tab::Balance,
             _ => return None,
         })
     }
@@ -238,6 +248,25 @@ impl BrowserApp {
             return;
         };
         self.session.written = bytes;
+        // Level and standalone tools stay alive across workspace switches.
+        // Reuse them, including the script's independent undo stack. Level
+        // zones and camera already have their own project persistence.
+        let mut levels: Vec<_> = self
+            .dock
+            .as_ref()
+            .map(dock::documents)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|p| {
+                if let Pane::Level { id } = p {
+                    Some(id)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        levels.sort_unstable();
+        let mut levels = levels.into_iter();
         let mut active = None;
         let mut skipped = 0;
         for (n, tab) in saved.tabs.into_iter().enumerate() {
@@ -270,16 +299,40 @@ impl BrowserApp {
                         path: Some(path),
                     }
                 }
+                Tab::Level => {
+                    if let Some(existing) = levels.next() {
+                        if saved.active == Some(n) {
+                            active = Some(DockOp::Focus(existing));
+                        }
+                        continue;
+                    }
+                    Pane::Level { id }
+                }
+                Tab::Script => Pane::Script,
+                Tab::Movies => Pane::Movies,
+                Tab::Knowledge => Pane::Knowledge,
+                Tab::Balance => Pane::Balance,
                 Tab::Logic(scope) => Pane::Logic { id, scope },
                 Tab::Search(query) => Pane::Search { id, query },
             };
-            self.dock_ops.push(DockOp::Open(pane));
             if saved.active == Some(n) {
-                active = Some(id);
+                active = Some(if pane.id().is_some() {
+                    DockOp::Focus(id)
+                } else {
+                    DockOp::Open(pane.clone())
+                });
+            }
+            if pane.id().is_some()
+                || self
+                    .dock
+                    .as_ref()
+                    .is_none_or(|tree| dock::find(tree, |p| *p == pane).is_none())
+            {
+                self.dock_ops.push(DockOp::Open(pane));
             }
         }
-        if let Some(id) = active {
-            self.dock_ops.push(DockOp::Focus(id));
+        if let Some(op) = active {
+            self.dock_ops.push(op);
         }
         if let Some((key, entry)) = saved.placement {
             self.project_restore_placement(key, entry);
@@ -425,6 +478,34 @@ mod tests {
             matches!(dock::pane(tree,f.app.active_doc.unwrap()),Some(Pane::Search{query,..}) if query=="two")
         );
         assert!(dock::find(tree, |p| matches!(p, Pane::Resource { .. })).is_none());
+    }
+
+    #[test]
+    fn returning_to_the_level_reuses_the_view_and_restores_its_focus() {
+        let mut f = fixture("tabs-level");
+        f.app.store.dir = Some(f.base.join("settings"));
+        let project = f.base.join("first");
+        f.app.new_document(&project, false, &f.ctx).unwrap();
+        let id = f.app.new_pane_id();
+        f.app.dock_ops.push(DockOp::Open(Pane::Level { id }));
+        f.app.open_resource_tab(f.strings());
+        f.app.dock_ops.push(DockOp::Focus(id));
+        f.app.apply_dock_ops();
+        f.app.close_document_now(&f.ctx);
+        f.app.open_document(project, &f.ctx);
+        f.wait();
+        f.app.apply_dock_ops();
+        let tree = f.app.dock.as_ref().unwrap();
+        assert_eq!(
+            dock::documents(tree)
+                .iter()
+                .filter(|p| matches!(p, Pane::Level { .. }))
+                .count(),
+            1
+        );
+        assert!(
+            matches!(dock::pane(tree,f.app.active_doc.unwrap()),Some(Pane::Level{id:restored}) if *restored==id)
+        );
     }
 
     #[test]
