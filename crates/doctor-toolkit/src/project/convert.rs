@@ -154,7 +154,7 @@ impl Project {
                 if record.inputs == f.before {
                     record.inputs = digest_of(&f.entry, &changes, &self.folders[f.folder].dir);
                 }
-                if record.params == cache::params(old, false, project) {
+                if cache::matches_params(&record.params, old, false, project) {
                     record.params = cache::params(&f.entry, false, project);
                 }
                 built.insert(f.new.clone(), record);

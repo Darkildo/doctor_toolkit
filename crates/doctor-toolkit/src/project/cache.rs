@@ -205,19 +205,54 @@ pub(super) fn is_build_label(label: &str) -> bool {
 /// records of the resources it adds, and with a patch the id of the project
 /// (the GUIDs of new objects come from it).
 pub fn params(entry: &Entry, patch: bool, project_id: &str) -> String {
-    let storage: Vec<StorageChoice> = entry.keys.iter().map(|k| entry.storage_of(k)).collect();
-    let text = serde_json::json!({
-        "converter": CONVERTER,
-        "kind": entry.kind,
-        "type": entry.type_tag,
-        "keys": entry.keys,
-        "base": entry.base,
-        "template": entry.template,
-        "storage": storage,
-        "added": entry.added,
-        "project": patch.then_some(project_id),
-    });
-    sha256_hex(text.to_string().as_bytes())
+    let bytes =
+        serde_json::to_vec(&Params::new(entry, patch, project_id)).expect("build parameters");
+    sha256_hex(&bytes)
+}
+
+// CLI dependencies can enable serde_json/preserve_order, while a standalone
+// editor may use sorted maps. Serialize a struct directly to keep one digest
+// in both builds, including the fields of added resources.
+#[derive(Serialize)]
+struct Params<'a> {
+    converter: u32,
+    kind: &'a super::manifest::Kind,
+    #[serde(rename = "type")]
+    type_tag: &'a str,
+    keys: &'a [ResourceKey],
+    base: Option<&'a str>,
+    template: &'a [String],
+    storage: Vec<StorageChoice>,
+    added: &'a [super::manifest::AddedSource],
+    project: Option<&'a str>,
+}
+
+impl<'a> Params<'a> {
+    fn new(entry: &'a Entry, patch: bool, project_id: &'a str) -> Self {
+        Self {
+            converter: CONVERTER,
+            kind: &entry.kind,
+            type_tag: &entry.type_tag,
+            keys: &entry.keys,
+            base: entry.base.as_deref(),
+            template: &entry.template,
+            storage: entry.keys.iter().map(|k| entry.storage_of(k)).collect(),
+            added: &entry.added,
+            project: patch.then_some(project_id),
+        }
+    }
+}
+
+/// Also recognize existing caches from builds using sorted JSON objects.
+/// Only pay for the legacy representation on a mismatch.
+pub(super) fn matches_params(saved: &str, entry: &Entry, patch: bool, project_id: &str) -> bool {
+    if saved == params(entry, patch, project_id) {
+        return true;
+    }
+    let mut sorted =
+        serde_json::to_value(Params::new(entry, patch, project_id)).expect("build parameters");
+    sorted.sort_all_objects();
+    saved == sha256_hex(sorted.to_string().as_bytes())
 }
 
 /// A stream the project creates, as the last build or export left it in
@@ -434,6 +469,31 @@ pub fn get_base(root: &Path, sha: &str) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cli_and_editor_share_parameter_digests_and_read_legacy_caches() {
+        let mut entry: Entry = toml::from_str(
+            r#"
+name = "example"
+kind = "document"
+type = "chv"
+ids = "12345678"
+policy = "default"
+files = ["example.json"]
+keys = ["gf2/test:chv:12345678"]
+"#,
+        )
+        .unwrap();
+        let ordered = sha256_hex(br#"{"converter":1,"kind":"document","type":"chv","keys":["gf2/test:chv:12345678"],"base":null,"template":[],"storage":["keep"],"added":[],"project":null}"#);
+        let sorted = sha256_hex(br#"{"added":[],"base":null,"converter":1,"keys":["gf2/test:chv:12345678"],"kind":"document","project":null,"storage":["keep"],"template":[],"type":"chv"}"#);
+        assert_eq!(params(&entry, false, ""), ordered);
+        for digest in [&ordered, &sorted] {
+            assert!(matches_params(digest, &entry, false, ""));
+            assert!(!matches_params(digest, &entry, true, "project"));
+        }
+        entry.base = Some("different".into());
+        assert!(!matches_params(&sorted, &entry, false, ""));
+    }
 
     #[test]
     fn digests_change_with_any_file_or_the_patch() {

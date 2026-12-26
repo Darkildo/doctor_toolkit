@@ -548,7 +548,7 @@ impl Project {
                     && !self.root.join(&folder.dir).join(&entry.files[0]).exists();
                 let mut built = cache.entries.get(&id).cloned();
                 let project = &self.config.project.id;
-                let mut params = cache::params(entry, patch.is_some(), project);
+                let mut matched_before_removal = false;
                 if let Some(built) = &mut built
                     && entry.keys.len() < whole.keys.len()
                 {
@@ -557,9 +557,8 @@ impl Project {
                     built
                         .outputs
                         .retain(|k, _| k.parse().map_or(true, |k| !gone.contains(&k)));
-                    if built.params == cache::params(whole, patch.is_some(), project) {
-                        params = built.params.clone();
-                    }
+                    matched_before_removal =
+                        cache::matches_params(&built.params, whole, patch.is_some(), project);
                 }
                 let built = built.as_ref();
                 let edited = entry.kind != Kind::View
@@ -591,7 +590,14 @@ impl Project {
                     (None, Some(inputs)) => match built {
                         Some(built)
                             if built.inputs == *inputs
-                                && (built.params.is_empty() || built.params == params) =>
+                                && (built.params.is_empty()
+                                    || matched_before_removal
+                                    || cache::matches_params(
+                                        &built.params,
+                                        entry,
+                                        patch.is_some(),
+                                        project,
+                                    )) =>
                         {
                             if !built.changed_in(ws).is_empty() {
                                 EntryState::OutOfSync
