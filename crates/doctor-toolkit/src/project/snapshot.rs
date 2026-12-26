@@ -2,6 +2,8 @@
 //! from the resulting bytes, so their bases, manifests and cache belong to
 //! the destination. The source project is only ever opened for reading.
 mod pairs;
+mod publication;
+pub use publication::Publication;
 mod structure;
 pub use structure::{Link, Structure};
 
@@ -388,42 +390,30 @@ impl Transfer {
     /// Reopen both snapshots and compare the saved state to the preview.
     /// All writes before the final rename are confined to a temporary sibling.
     pub fn apply(&self, choices: &[Option<Decision>], out: &Path) -> Result<Project> {
+        let (staging, _, out) = self.stage(choices, out)?;
+        publish(&staging.path().join("project"), out)
+    }
+
+    fn stage(
+        &self,
+        choices: &[Option<Decision>],
+        out: &Path,
+    ) -> Result<(tempfile::TempDir, GameInstance, PathBuf)> {
         self.validate(choices)?;
         let target = GameInstance::open_database(&self.target)?;
         let (fresh, ws, source) = Self::read(&self.root, &target)?;
         if fresh != *self {
             return Err(invalid("project or snapshot changed, preview again"));
         }
-        let parent = canonical(
-            out.parent()
-                .ok_or_else(|| invalid("choose a project folder"))?,
-        )?;
-        let out = parent.join(
-            out.file_name()
-                .ok_or_else(|| invalid("choose a project name"))?,
-        );
-        for game in [&source, &target] {
-            game.database().unwrap().check_output(&parent)?;
-        }
-        if parent.ancestors().any(Project::exists) {
-            return Err(invalid("choose a folder outside existing projects"));
-        }
-        let check_new = || match fs::symlink_metadata(&out) {
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(Error::io(&out, e)),
-            Ok(_) => Err(invalid("destination already exists")),
-        };
-        check_new()?;
+        let out = destination(out, &source, &target)?;
+        let parent = out.parent().unwrap();
         let staging = tempfile::Builder::new()
             .prefix(".transfer-")
-            .tempdir_in(&parent)
-            .map_err(|e| Error::io(&parent, e))?;
+            .tempdir_in(parent)
+            .map_err(|e| Error::io(parent, e))?;
         let copy = staging.path().join("project");
         work::on_copy(|| fresh.write(&ws, choices, &source, &target, &copy))?;
-        check_new()?;
-        work::no_return()?;
-        fs::rename(&copy, &out).map_err(|e| Error::io(&out, e))?;
-        Project::open(super::paths::plain_path(out))
+        Ok((staging, target, out))
     }
 
     fn write(
@@ -512,6 +502,40 @@ impl Transfer {
         }
         Ok(())
     }
+}
+
+fn destination(out: &Path, source: &GameInstance, target: &GameInstance) -> Result<PathBuf> {
+    let parent = canonical(
+        out.parent()
+            .ok_or_else(|| invalid("choose a project folder"))?,
+    )?;
+    let out = parent.join(
+        out.file_name()
+            .ok_or_else(|| invalid("choose a project name"))?,
+    );
+    for game in [source, target] {
+        game.database().unwrap().check_output(&parent)?;
+    }
+    if parent.ancestors().any(Project::exists) {
+        return Err(invalid("choose a folder outside existing projects"));
+    }
+    check_new(&out)?;
+    Ok(out)
+}
+
+fn check_new(out: &Path) -> Result<()> {
+    match fs::symlink_metadata(out) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(Error::io(out, e)),
+        Ok(_) => Err(invalid("destination already exists")),
+    }
+}
+
+fn publish(copy: &Path, out: PathBuf) -> Result<Project> {
+    check_new(&out)?;
+    work::no_return()?;
+    fs::rename(copy, &out).map_err(|e| Error::io(&out, e))?;
+    Project::open(super::paths::plain_path(out))
 }
 
 #[cfg(test)]

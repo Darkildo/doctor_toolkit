@@ -52,6 +52,7 @@ pub(super) enum Request {
     Import(Import),
     Browse(SnapshotInfo, Option<PathBuf>),
     PlanTransfer(SnapshotInfo, PathBuf),
+    CheckTransfer(Migration, PathBuf),
     Transfer(Migration, PathBuf),
     Verify(PathBuf),
     Compare([SnapshotInfo; 2]),
@@ -109,6 +110,7 @@ impl Request {
                 Reply::Opened(Arc::new(game), Some(Arc::new(project)))
             }
             Self::PlanTransfer(info, root) => Reply::Planned(Migration::new(info, &root)?),
+            Self::CheckTransfer(plan, out) => Reply::Planned(plan.check(&out)?),
             Self::Transfer(plan, out) => {
                 let project = plan.apply(&out)?;
                 Reply::Opened(Arc::new(project.game(None)?), Some(Arc::new(project)))
@@ -148,6 +150,7 @@ impl BrowserApp {
         window.library.confirm = false;
         let label = match &request {
             Request::PlanTransfer(..) => "migration.preview",
+            Request::CheckTransfer(..) => "migration.check",
             Request::Transfer(..) => "migration.apply",
             Request::Statistics(..) => "library_stats.loading",
             Request::Verify(_) => "asset_library.verify",

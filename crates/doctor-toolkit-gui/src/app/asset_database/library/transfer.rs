@@ -1,10 +1,11 @@
 //! Preview and decisions contain no open database handles.
 use super::*;
-use doctor_toolkit::project::snapshot::{Decision, Match, Transfer};
+use doctor_toolkit::project::snapshot::{Decision, Match, Publication, Transfer};
 
 #[derive(Clone)]
 pub(in crate::app::asset_database) struct Migration {
-    target: String,
+    target: SnapshotInfo,
+    checked: Option<Arc<Publication>>,
     plan: Arc<Transfer>,
     choices: Vec<Option<Decision>>,
     selected: usize,
@@ -35,7 +36,8 @@ impl Migration {
             .collect();
         let selected = choices.iter().position(Option::is_none).unwrap_or(0);
         Ok(Self {
-            target: info.name,
+            target: info,
+            checked: None,
             plan,
             choices,
             selected,
@@ -44,8 +46,24 @@ impl Migration {
         })
     }
 
+    pub(super) fn check(mut self, out: &Path) -> Result<Self> {
+        if !self.plan.structure().is_empty() && !self.structure_checked {
+            return Err(Error::InvalidArgument(tr("migration.accept").into()));
+        }
+        self.checked = Some(Arc::new(self.plan.review(&self.choices, out)?));
+        self.out = Some(out.into());
+        Ok(self)
+    }
+
     pub(super) fn apply(&self, out: &Path) -> Result<Project> {
-        self.plan.apply(&self.choices, out)
+        self.checked
+            .as_ref()
+            .filter(|r| {
+                r.matches(&self.plan, &self.choices, out)
+                    && (self.plan.structure().is_empty() || self.structure_checked)
+            })
+            .ok_or_else(|| Error::InvalidArgument(tr("migration.check").into()))?
+            .publish()
     }
 
     pub(super) fn ui(&mut self, ui: &mut egui::Ui) -> Option<Action> {
@@ -54,7 +72,7 @@ impl Migration {
             "{} · {} → {}",
             config.project.name,
             &config.game.database_sha256[..12],
-            self.target
+            self.target.name
         ));
         ui.label(self.plan.root().display().to_string());
         ui.weak(tr("migration.scope"));
@@ -99,6 +117,7 @@ impl Migration {
                     });
             });
         }
+        let mut action = None;
         let group = self.plan.structure();
         if !group.is_empty() {
             ui.label(trf(
@@ -164,8 +183,38 @@ impl Migration {
                                             });
                                         format!("{} · {} → {target}", edge.source, edge.field)
                                     };
-                                    ui.add(egui::Label::new(&name).truncate())
-                                        .on_hover_text(&name);
+                                    let key = if i >= streams {
+                                        let link = &group.dependencies[i - streams];
+                                        if group.added.iter().any(|c| c.key == link.source) {
+                                            link.target.as_ref()
+                                        } else {
+                                            Some(&link.source)
+                                        }
+                                    } else if (add..remove).contains(&i) {
+                                        Some(&group.affected[i - add])
+                                    } else {
+                                        None
+                                    };
+                                    if let Some(key) =
+                                        key.filter(|k| !group.added.iter().any(|c| c.key == **k))
+                                    {
+                                        if ui
+                                            .add(egui::Button::new(&name).truncate())
+                                            .on_hover_text(format!(
+                                                "{} · {name}",
+                                                tr("migration.graph")
+                                            ))
+                                            .clicked()
+                                        {
+                                            action = Some(Action::Inspect(Box::new((
+                                                self.target.clone(),
+                                                key.clone(),
+                                            ))));
+                                        }
+                                    } else {
+                                        ui.add(egui::Label::new(&name).truncate())
+                                            .on_hover_text(&name);
+                                    }
                                 }
                             },
                         );
@@ -174,7 +223,6 @@ impl Migration {
             }
         }
         let approved = group.is_empty() || self.structure_checked;
-        let mut action = None;
         ui.horizontal_wrapped(|ui| {
             if ui.button(tr("asset_db.parent")).clicked()
                 && let Some(parent) = rfd::FileDialog::new()
@@ -184,14 +232,30 @@ impl Migration {
                 self.out = Some(parent.join(format!(
                     "{}-{}",
                     self.plan.project().project.id,
-                    self.target
+                    self.target.name
                 )));
             }
             if let Some(out) = &self.out {
                 ui.label(out.display().to_string());
                 let valid = self.plan.validate(&self.choices).is_ok() && approved;
+                if self
+                    .checked
+                    .as_ref()
+                    .is_some_and(|r| !r.matches(&self.plan, &self.choices, out) || !approved)
+                {
+                    self.checked = None;
+                }
                 if ui
-                    .add_enabled(valid, egui::Button::new(tr("migration.apply")))
+                    .add_enabled(valid, egui::Button::new(tr("migration.check")))
+                    .clicked()
+                {
+                    action = Some(Request::CheckTransfer(self.clone(), out.clone()).action());
+                }
+                if ui
+                    .add_enabled(
+                        valid && self.checked.is_some(),
+                        egui::Button::new(tr("migration.apply")),
+                    )
                     .clicked()
                 {
                     action = Some(Request::Transfer(self.clone(), out.clone()).action());
@@ -201,6 +265,48 @@ impl Migration {
                 }
             }
         });
+        if let Some(checked) = &self.checked {
+            ui.label(trf(
+                "migration.report",
+                &[
+                    ("changes", &checked.changes),
+                    ("files", &checked.assembly.len()),
+                    ("skipped", &checked.skipped.len()),
+                    ("sources", &checked.sources.len()),
+                ],
+            ));
+            if let Some(zip) = &checked.archive {
+                ui.label(trf(
+                    "migration.zip",
+                    &[
+                        ("size", &human_size(zip.file_size)),
+                        ("count", &zip.resources),
+                    ],
+                ));
+                if !zip.notes.is_empty() {
+                    ui.collapsing(tr("migration.notes"), |ui| {
+                        for note in &zip.notes {
+                            ui.label(note);
+                        }
+                    });
+                }
+            } else {
+                ui.weak(tr("migration.empty"));
+            }
+            ui.collapsing(tr("migration.files"), |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("transfer-report")
+                    .max_height(5.0 * ROW_HEIGHT)
+                    .show(ui, |ui| {
+                        for key in &checked.skipped {
+                            ui.label(format!("{} · {key}", tr("migration.skip")));
+                        }
+                        for file in &checked.assembly {
+                            ui.monospace(file);
+                        }
+                    });
+            });
+        }
         ui.separator();
         let Some(row) = self.plan.rows().get(self.selected) else {
             return action;
@@ -235,6 +341,26 @@ impl Migration {
             );
         }
         if let Some(place) = place {
+            ui.horizontal_wrapped(|ui| {
+                if ui.link(tr("migration.graph")).clicked() {
+                    action = Some(Action::Inspect(Box::new((
+                        self.target.clone(),
+                        place.key.clone(),
+                    ))));
+                }
+                if let Some(file) = self
+                    .checked
+                    .as_ref()
+                    .and_then(|r| r.sources.get(&place.key))
+                    && let Some(out) = &self.out
+                    && ui
+                        .link(file)
+                        .on_hover_text(tr("migration.copy_path"))
+                        .clicked()
+                {
+                    ui.ctx().copy_text(out.join(file).display().to_string());
+                }
+            });
             ui.label(format!("→ {} · {}", place.key.stream, label(place.content)));
         }
         if row.placements.len() > 1 || (row.destination.is_none() && !row.placements.is_empty()) {

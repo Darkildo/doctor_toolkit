@@ -186,6 +186,17 @@ fn transfer_preview_opens_a_new_copy_without_switching_the_editor() {
     let migration = f.app.asset_database.library.migration.clone().unwrap();
     let out = f.base.join("result");
     f.app
+        .run_database_action(Request::CheckTransfer(migration, out.clone()).action());
+    f.frame();
+    let output = frame(&f.ctx, &mut f.app, vec![]);
+    assert!(
+        !seen(&output, tr("migration.files")).is_empty(),
+        "{}",
+        f.app.status
+    );
+    assert!(!out.exists());
+    let migration = f.app.asset_database.library.migration.clone().unwrap();
+    f.app
         .run_database_action(Request::Transfer(migration, out.clone()).action());
     assert!(f.app.asset_database.error.is_none(), "{}", f.app.status);
     assert!(f.app.asset_database.library.migration.is_none());

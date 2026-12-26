@@ -504,3 +504,72 @@ fn conflicting_or_cyclic_structure_never_publishes_or_mutates_the_source() -> Re
     }
     Ok(())
 }
+
+#[test]
+fn rehearsal_checks_assembly_and_archive_and_is_bound_to_the_source_folder() -> Result<()> {
+    use crate::workspace::tests::{new_resource, new_stream};
+    use std::sync::Arc;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (project, source) = fixture(dir)?;
+    let mut ws = project.workspace(&source)?;
+    ws.add_stream(&source, new_stream(EXTRA, true))?;
+    ws.add_resources(
+        &source,
+        "added",
+        &[new_resource(
+            EXTRA,
+            b"lh2",
+            42,
+            &mini::sample_table(["a", "b"]).to_bytes()?,
+        )],
+    )?;
+    mini::write_extra_streams(&dir.join("install"))?;
+    let game = snapshot(dir)?;
+    let plan = Arc::new(Transfer::preview(project.root(), &game)?);
+    let choices = [Some(Decision::Copy)];
+    let out = dir.join("checked");
+    let checked = plan.review(&choices, &out)?;
+    assert!(!out.exists());
+    assert_eq!(checked.changes, 2);
+    assert_eq!(checked.archive.as_ref().unwrap().resources, 2);
+    assert!(checked.assembly.contains(&format!("{EXTRA}.str")));
+    assert!(checked.sources.contains_key(&plan.rows()[0].change.key));
+    assert!(!checked.matches(&plan, &[Some(Decision::Skip)], &out));
+    let other = super::super::create_document(
+        &source,
+        &dir.join("other"),
+        &super::super::NewDocument {
+            name: "Test".into(),
+            id: Some("test-mod".into()),
+            author: "A".into(),
+        },
+    )?;
+    other.workspace(&source)?.set_string_table(
+        &source,
+        source.find_stream(mini::TEXT).unwrap(),
+        0,
+        &mini::sample_table(["Edited", "No"]),
+    )?;
+    let other_plan = Arc::new(Transfer::preview(other.root(), &game)?);
+    assert!(!checked.matches(&other_plan, &choices, &out));
+    let copy = checked.publish()?;
+    assert_eq!(copy.workspace(&game)?.changes().count(), 2);
+    assert!(!out.join("transfer.zip").exists());
+    let other = dir.join("cancelled");
+    let cancelled = plan.review(&choices, &other)?;
+    let task = work::Work::new();
+    task.cancel();
+    assert!(matches!(
+        task.run(|| cancelled.publish()),
+        Err(Error::Cancelled)
+    ));
+    drop(cancelled);
+    assert!(!other.exists());
+    let other = dir.join("stale");
+    let stale = plan.review(&choices, &other)?;
+    ws.undo()?;
+    assert!(stale.publish().is_err());
+    assert!(!other.exists());
+    Ok(())
+}

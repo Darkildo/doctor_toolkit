@@ -6084,6 +6084,14 @@ external = "The game folder contains cmd.txt. It can change the start mode. Revi
 menu = "Start through the menu once"
 
 [migration]
+check = "Check assembly and ZIP"
+graph = "Dependencies in target snapshot"
+report = "Checked · edits {changes} · STR/TOC files {files} · keys with sources {sources} · skipped {skipped}"
+zip = "Temporary ZIP verified · resources {count} · {size}"
+notes = "Build warnings"
+empty = "No changes for the selected placements. Assembly and ZIP are unnecessary."
+files = "Skipped edits and assembly files"
+copy_path = "Copy the source path in the future project"
 structure = "Structure · additions {added} · removals including companions {removed} · new streams {streams}"
 conflict = "Transfer blocked. Fix the source project or choose another snapshot"
 coverage = "Review {links} links. The index could not read {streams} streams and {records} records. Links in {unknown} records are not scanned."
