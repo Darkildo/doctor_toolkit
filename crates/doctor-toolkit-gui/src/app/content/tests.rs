@@ -772,3 +772,43 @@ fn snapshot_first_thumbnail_measurement() {
         eprintln!("process peak {line}");
     }
 }
+
+#[test]
+fn identical_texture_pairs_share_disk_entries_and_a_damaged_entry_is_rebuilt() {
+    let one = fixture("preview-project-a");
+    let two = fixture("preview-project-b");
+    let dir = tempfile::tempdir().unwrap();
+    let cache = DiskCache::new(dir.path(), preview::RENDER_VERSION);
+    let source = |f: &Fixture| {
+        PreviewSource::new(
+            f.app.game.clone().unwrap(),
+            f.app.index.clone().unwrap(),
+            None,
+            Some(cache.clone()),
+            None,
+        )
+    };
+    let gpu = std::sync::Mutex::default();
+    let job = texture_job(&one.app, None);
+    let (first, hit) = preview::make(&source(&one), &job, &gpu).unwrap();
+    assert!(!hit);
+    let mut other = texture_job(&two.app, None);
+    other.id.key.ids[0] = other.id.key.ids[0].wrapping_add(1);
+    let second = source(&two);
+    assert_eq!(
+        preview::make(&second, &other, &gpu).unwrap(),
+        (first.clone(), true)
+    );
+    let files = storage::inventory(dir.path()).unwrap();
+    assert_eq!(files.len(), 1);
+    let path = &files[0].2;
+    let mut bytes = std::fs::read(path).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 1;
+    std::fs::write(path, bytes).unwrap();
+    assert_eq!(
+        preview::make(&second, &other, &gpu).unwrap(),
+        (first.clone(), false)
+    );
+    assert_eq!(preview::make(&second, &other, &gpu).unwrap(), (first, true));
+}

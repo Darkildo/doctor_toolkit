@@ -21,8 +21,16 @@ fn hex(name: &str) -> bool {
 }
 
 pub(super) fn inventory(root: &Path) -> io::Result<Vec<(SystemTime, u64, PathBuf)>> {
+    scan(root, 0)
+}
+
+pub(super) fn bucket(root: &Path) -> io::Result<Vec<(SystemTime, u64, PathBuf)>> {
+    scan(root, 2)
+}
+
+fn scan(root: &Path, level: u8) -> io::Result<Vec<(SystemTime, u64, PathBuf)>> {
     let mut list = Vec::new();
-    let mut dirs = vec![(root.to_owned(), 0)];
+    let mut dirs = vec![(root.to_owned(), level)];
     while let Some((dir, depth)) = dirs.pop() {
         let meta = match fs::symlink_metadata(&dir) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => continue,

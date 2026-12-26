@@ -7,7 +7,7 @@
 //!   drop the ones nobody asked for in [`STALE`]: scrolling past thousands
 //!   of assets makes only the previews that stay on the screen.
 //! - A worker hashes the stored bytes of the resource (or takes the SHA-256
-//!   of the workspace's version), looks for `<hash>.png` in the disk cache
+//!   of the workspace's version), looks for a checked entry in the disk cache
 //!   and makes the image only when it is not there ([`super::thumb`]).
 //! - Images become textures of the window; the least recently drawn go
 //!   when they take more than [`MEMORY_BUDGET`].
@@ -18,8 +18,11 @@
 //! [`RENDER_VERSION`] leaves the old images behind; they are removed with
 //! the oldest files when the cache grows over [`DISK_BUDGET`].
 
+mod disk;
+pub use disk::DiskCache;
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
@@ -36,7 +39,8 @@ use super::thumb::{self, GpuSlot, Thumbnail};
 use crate::nav::Location;
 
 /// Changes when the look of the previews changes: older images are not used.
-pub const RENDER_VERSION: u32 = 3;
+pub const RENDER_VERSION: u32 = 4;
+const DECODER_VERSION: u32 = 1;
 /// Previews in memory, in bytes of their pixels.
 pub const MEMORY_BUDGET: usize = 256 << 20;
 /// Previews on disk; over it, the oldest go until three quarters are left.
@@ -92,197 +96,44 @@ pub struct Stats {
     pub failed: usize,
 }
 
-/// A disk cache of preview images, one PNG per hash (and the bounds of a
-/// model next to it).
-#[derive(Debug, Clone)]
-pub struct DiskCache {
-    root: PathBuf,
-    version: u32,
-}
-
-impl DiskCache {
-    /// The cache under `root` (`…/previews`) for images of `version`.
-    pub fn new(root: impl Into<PathBuf>, version: u32) -> Self {
-        Self {
-            root: root.into(),
-            version,
-        }
-    }
-
-    /// `<cache dir>/doctor-toolkit/previews`, next to the index cache.
-    pub fn default_root() -> Option<PathBuf> {
-        // The index cache file of any folder: its folder is the cache dir.
-        let index = doctor_toolkit::navigation::index::default_cache_file(Path::new("/"))?;
-        Some(index.parent()?.join("previews"))
-    }
-
-    fn dir(&self) -> PathBuf {
-        self.root.join(format!("v{}", self.version))
-    }
-
-    pub fn path(&self, key: u64) -> PathBuf {
-        let name = format!("{key:016x}");
-        self.dir().join(&name[..2]).join(format!("{name}.png"))
-    }
-
-    /// The image of `key`, if cached; reading it marks it as used.
-    pub fn get(&self, key: u64) -> Option<Thumbnail> {
-        let path = self.path(key);
-        let file = std::fs::read(&path).ok()?;
-        let (width, height, rgba) = doctor_toolkit::resource::pixels::decode_png(&file).ok()?;
-        let bounds = std::fs::read(path.with_extension("box"))
-            .ok()
-            .and_then(|b| decode_bounds(&b));
-        if let Ok(f) = std::fs::File::options().write(true).open(&path) {
-            let _ = f.set_modified(std::time::SystemTime::now());
-        }
-        Some(Thumbnail {
-            width: width as u32,
-            height: height as u32,
-            rgba,
-            bounds,
-        })
-    }
-
-    /// Stores the image of `key`.
-    pub fn put(&self, key: u64, image: &Thumbnail) -> std::io::Result<()> {
-        let path = self.path(key);
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let png = doctor_toolkit::resource::pixels::encode_png(
-            image.width as usize,
-            image.height as usize,
-            &image.rgba,
-        )
-        .map_err(std::io::Error::other)?;
-        if let Some(bounds) = image.bounds {
-            crate::settings::write_atomic(&path.with_extension("box"), &encode_bounds(&bounds))?;
-        }
-        crate::settings::write_atomic(&path, &png)
-    }
-
-    /// Removes the images of other versions, then the least recently used
-    /// ones while the cache is larger than `budget`, down to three quarters
-    /// of it. Returns the files removed and the bytes left.
-    pub fn prune(&self, budget: u64) -> (usize, u64) {
-        let mut removed = 0;
-        let current = self.dir();
-        if let Ok(entries) = std::fs::read_dir(&self.root) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() && path != current {
-                    removed += files(&path).len();
-                    let _ = std::fs::remove_dir_all(&path);
-                }
-            }
-        }
-        let mut list: Vec<(std::time::SystemTime, u64, PathBuf)> = files(&current)
-            .into_iter()
-            .filter_map(|p| {
-                let meta = std::fs::metadata(&p).ok()?;
-                Some((meta.modified().ok()?, meta.len(), p))
-            })
-            .collect();
-        let mut total: u64 = list.iter().map(|(_, len, _)| len).sum();
-        if total > budget {
-            list.sort();
-            for (_, len, path) in list {
-                if total <= budget / 4 * 3 {
-                    break;
-                }
-                if std::fs::remove_file(&path).is_ok() {
-                    total -= len;
-                    removed += 1;
-                }
-            }
-        }
-        (removed, total)
-    }
-}
-
-/// Every file below `dir`.
-fn files(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let mut stack = vec![dir.to_owned()];
-    while let Some(d) = stack.pop() {
-        for entry in std::fs::read_dir(&d).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else {
-                out.push(path);
-            }
-        }
-    }
-    out
-}
-
-fn encode_bounds(b: &[[f32; 3]; 2]) -> Vec<u8> {
-    b.iter().flatten().flat_map(|v| v.to_le_bytes()).collect()
-}
-
-fn decode_bounds(bytes: &[u8]) -> Option<[[f32; 3]; 2]> {
-    let v: Vec<f32> = bytes
-        .chunks_exact(4)
-        .map(|c| f32::from_le_bytes(c.try_into().expect("four bytes")))
-        .collect();
-    (v.len() == 6).then(|| [[v[0], v[1], v[2]], [v[3], v[4], v[5]]])
-}
-
-/// A 64-bit hash of a byte stream, eight bytes at a time; stable across
-/// builds (it names files of the disk cache).
-#[derive(Debug, Clone, Copy)]
-pub struct DataHash(u64, u64);
-
-impl Default for DataHash {
-    fn default() -> Self {
-        Self(0x9e37_79b9_7f4a_7c15, 0)
-    }
-}
+/// SHA-256 for persisted entries. The shorter token compares model
+/// dependency versions in the in-memory preview list.
+#[derive(Default)]
+pub struct DataHash(Sha256);
 
 impl DataHash {
     pub fn write(&mut self, bytes: &[u8]) {
-        let mut chunks = bytes.chunks_exact(8);
-        for c in &mut chunks {
-            self.word(u64::from_le_bytes(c.try_into().expect("eight bytes")));
-        }
-        let rest = chunks.remainder();
-        if !rest.is_empty() {
-            let mut last = [0u8; 8];
-            last[..rest.len()].copy_from_slice(rest);
-            self.word(u64::from_le_bytes(last));
-        }
-        self.1 += bytes.len() as u64;
+        self.0.update(bytes);
     }
-
     pub fn word(&mut self, w: u64) {
-        self.0 = (self.0 ^ w)
-            .wrapping_mul(0xff51_afd7_ed55_8ccd)
-            .rotate_left(29);
+        self.write(&w.to_le_bytes());
     }
-
-    pub fn finish(mut self) -> u64 {
-        self.word(self.1);
-        let mut h = self.0;
-        h ^= h >> 33;
-        h = h.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-        h ^= h >> 33;
-        h
+    pub fn finish(self) -> u64 {
+        u64::from_le_bytes(self.digest()[..8].try_into().unwrap())
+    }
+    pub fn digest(self) -> disk::Key {
+        self.0.finalize().into()
     }
 }
 
-/// The cache key of a preview: what is drawn, how, and the data.
-pub fn cache_key(id: &PreviewId, kind: Kind, data: u64, version: u32) -> u64 {
+/// Texture pixels depend on the pair, not the project's stream or ids.
+/// Model lookups also depend on stream scope and the object identifier.
+fn cache_key(id: &PreviewId, kind: Kind, data: disk::Key, version: u32) -> disk::Key {
     let mut h = DataHash::default();
+    h.write(b"preview");
     h.word(version as u64);
+    h.word(DECODER_VERSION as u64);
+    h.word(thumb::SIZE as u64);
     h.word(kind as u64);
-    h.word(id.key.type_id as u64);
-    for i in id.key.ids {
-        h.word(i as u64);
+    if kind == Kind::Model {
+        h.word(id.key.type_id as u64);
+        for i in id.key.ids {
+            h.word(i as u64);
+        }
+        h.write(id.key.stream.as_bytes());
     }
-    h.word(data);
-    h.finish()
+    h.write(&data);
+    h.digest()
 }
 
 /// What the workers read: the game, its index, the workspace's versions
@@ -309,6 +160,7 @@ pub struct PreviewSource {
 /// workspace.
 #[derive(Default)]
 struct Read {
+    model_scope: OnceLock<disk::Key>,
     lookup: OnceLock<Arc<Lookup>>,
     parents: OnceLock<Arc<HashMap<String, Vec<String>>>>,
     streams: Mutex<HashMap<usize, Arc<StreamFile>>>,
@@ -369,6 +221,37 @@ impl PreviewSource {
 
     pub(super) fn check(&self) -> Result<(), String> {
         self.work.check().map_err(|e| e.to_string())
+    }
+
+    /// Models can read materials and textures from other streams. Bind
+    /// these dependencies to the snapshot, or the native game file stamps.
+    fn model_scope(&self) -> disk::Key {
+        *self.read.model_scope.get_or_init(|| {
+            let mut h = DataHash::default();
+            if let Some(db) = self.game.database() {
+                h.write(db.snapshot_sha256().as_bytes());
+            } else {
+                h.write(self.game.root().as_os_str().as_encoded_bytes());
+            }
+            for file in self.game.streams().iter().chain(self.game.tocs()) {
+                if self
+                    .game
+                    .database()
+                    .is_some_and(|db| db.entry(&file.rel_path).is_some())
+                {
+                    continue;
+                }
+                h.write(file.rel_path.as_bytes());
+                h.word(file.len);
+                if let Ok(when) = std::fs::metadata(&file.path).and_then(|m| m.modified())
+                    && let Ok(age) = when.duration_since(std::time::UNIX_EPOCH)
+                {
+                    h.word(age.as_secs());
+                    h.word(age.subsec_nanos() as u64);
+                }
+            }
+            h.digest()
+        })
     }
 
     pub(super) fn overrides(&self) -> &Overrides {
@@ -988,7 +871,8 @@ fn make_as(
     let started = std::time::Instant::now();
     source.check()?;
     let inputs = thumb::Inputs::read(source, job)?;
-    let data = inputs.data_hash(look);
+    let scope = (job.kind == Kind::Model).then(|| source.model_scope());
+    let data = inputs.data_hash(look, scope);
     let key = cache_key(&job.id, job.kind, data, RENDER_VERSION);
     if let Some(cache) = &source.cache
         && let Some(image) = cache.get(key)
@@ -1054,7 +938,7 @@ mod tests {
         let data = |bytes: &[u8]| {
             let mut h = DataHash::default();
             h.write(bytes);
-            h.finish()
+            h.digest()
         };
         let key = cache_key(&id(1), Kind::Model, data(b"model data"), RENDER_VERSION);
         assert!(cache.get(key).is_none(), "a miss first");
@@ -1078,7 +962,7 @@ mod tests {
         let newer = DiskCache::new(&root, RENDER_VERSION + 1);
         assert!(newer.get(key).is_none());
         let (removed, left) = newer.prune(DISK_BUDGET);
-        assert_eq!((removed, left), (2, 0), "the png and the bounds");
+        assert_eq!((removed, left), (1, 0), "pixels and bounds are one entry");
         assert!(cache.get(key).is_none());
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -1091,20 +975,20 @@ mod tests {
         for k in 0..8u64 {
             let mut img = image(0);
             img.bounds = None;
-            cache.put(k, &img).unwrap();
+            cache.put([k as u8; 32], &img).unwrap();
             let f = std::fs::File::options()
                 .write(true)
-                .open(cache.path(k))
+                .open(cache.path([k as u8; 32]))
                 .unwrap();
             f.set_modified(old + Duration::from_secs(k)).unwrap();
         }
-        let size = std::fs::metadata(cache.path(0)).unwrap().len();
+        let size = std::fs::metadata(cache.path([0; 32])).unwrap().len();
         // A budget of four images: down to three, the newest.
         let (removed, left) = cache.prune(size * 4);
         assert_eq!(removed, 5);
         assert_eq!(left, size * 3);
-        assert!(cache.get(7).is_some() && cache.get(5).is_some());
-        assert!(cache.get(4).is_none() && cache.get(0).is_none());
+        assert!(cache.get([7; 32]).is_some() && cache.get([5; 32]).is_some());
+        assert!(cache.get([4; 32]).is_none() && cache.get([0; 32]).is_none());
         std::fs::remove_dir_all(&root).unwrap();
     }
 

@@ -88,12 +88,23 @@ enum Part {
 impl Part {
     fn hash(&self, h: &mut DataHash) {
         match self {
-            Self::Edited(bytes) => h.write(bytes),
-            Self::ModelVersion(version) => h.write(version.as_bytes()),
+            Self::Edited(bytes) => {
+                h.write(b"edit");
+                h.word(bytes.len() as u64);
+                h.write(bytes);
+            }
+            Self::ModelVersion(version) => {
+                h.write(b"model");
+                h.write(version.as_bytes());
+            }
             Self::Encoded(file, index) => {
+                h.write(b"encoded");
                 let layout = file.layout();
                 h.word(layout.resources[*index].header.data_size as u64);
+                h.word(layout.endian as u64);
                 for block in layout.data_blocks(*index) {
+                    h.word(block.kind.subtype().unwrap_or_default() as u64);
+                    h.word(block.size as u64);
                     h.write(&file.data()[block.body()]);
                 }
             }
@@ -156,14 +167,17 @@ impl Inputs {
         Ok(Self { primary, pixels })
     }
 
-    pub(super) fn data_hash(&self, look: u64) -> u64 {
+    pub(super) fn data_hash(&self, look: u64, scope: Option<[u8; 32]>) -> [u8; 32] {
         let mut h = DataHash::default();
+        if let Some(scope) = scope {
+            h.write(&scope);
+        }
         h.word(look);
         self.primary.hash(&mut h);
         if let Some(pixels) = &self.pixels {
             pixels.hash(&mut h);
         }
-        h.finish()
+        h.digest()
     }
 }
 
