@@ -136,7 +136,7 @@ Back up your game folder before writing into it.
 <summary>Everything the toolkit reads and writes, in detail</summary>
 
 - Streams (`.str`, UStream): list, extract, rewrite, replace resources.
-- [Asset database](docs/guide/27-asset-database.md) (experimental builds from source):
+- [Asset database](docs/guide/27-asset-database.md) (experimental):
   store identical blocks once, browse placements and variants, and edit
   selected copies in an offline project. Verify and extract the original files
   with `doctor-toolkit asset-db`. Export changed STRs and TOCs separately
