@@ -612,6 +612,7 @@ mod tests {
             .unwrap()
             .review
             .clone();
+        f.frame();
         let output = frame(&f.ctx, &mut f.app, vec![]);
         assert!(!seen(&output, tr("project.review_apply")).is_empty());
         f.app.request_logic_build(review.clone());
