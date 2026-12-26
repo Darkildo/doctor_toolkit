@@ -710,6 +710,70 @@ pub(super) fn rewire(
     Ok(rewired)
 }
 
+/// Place the local-space objects of a frozen template into one SimGroup.
+/// All copies and rewired references are validated before one workspace edit.
+/// External references are intentionally preserved.
+pub fn place_template(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    to: Location,
+    template: &SimGroup,
+    at: [f32; 3],
+    taken: &dyn Fn(&Guid) -> bool,
+) -> Result<Vec<usize>> {
+    let source: std::collections::HashSet<_> = template.objects.iter().map(|o| o.guid).collect();
+    if source.is_empty()
+        || source.len() != template.objects.len()
+        || source
+            .iter()
+            .any(|id| id.is_nil() || id.resource_id().is_some())
+        || !at.iter().all(|n| n.is_finite())
+    {
+        return Err(Error::InvalidArgument(
+            "invalid template identifiers or position".into(),
+        ));
+    }
+    let target = GroupAt::from(to);
+    let stream = group_stream(game, ws, &target)?;
+    let before = current_group_at(game, ws, &target)?;
+    let mut group = before.clone();
+    let mut copies = Vec::new();
+    let mut mapping = std::collections::HashMap::new();
+    let prefix = group_seed(&stream, &target);
+    for (i, object) in template.objects.iter().enumerate() {
+        let seed = format!("{prefix}/template{}", group.objects.len());
+        let guid = new_guid(ws, &group, &seed, &|g| taken(g) || source.contains(g));
+        let copy = group.copy_object_from(template, i, guid)?;
+        if let Some(mut matrix) = template.transform(object) {
+            for (p, offset) in matrix[3][..3].iter_mut().zip(at) {
+                *p += offset;
+            }
+            if !matrix.iter().flatten().all(|n| n.is_finite()) {
+                return Err(Error::InvalidArgument("invalid template transform".into()));
+            }
+            group.set_transform(copy, matrix)?;
+        }
+        copies.push(copy);
+        mapping.insert(object.guid, guid);
+    }
+    rewire(&mut group, &copies, &mapping)?;
+    if let Some(problem) = compat::check_edit(game, index, Some(ws), Some(&before), &group)?
+        .into_iter()
+        .next()
+    {
+        return Err(Error::InvalidArgument(problem));
+    }
+    set_group(
+        game,
+        ws,
+        &target,
+        &group,
+        &format!("Place {} template objects", copies.len()),
+    )?;
+    Ok(copies)
+}
+
 /// What [`add_group`] made.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewGroup {

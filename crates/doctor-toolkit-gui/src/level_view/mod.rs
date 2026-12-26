@@ -226,6 +226,12 @@ pub enum LevelAction {
         to: Location,
         at: [f32; 3],
     },
+    /// Place a frozen set of objects at its saved anchor.
+    PlaceTemplate {
+        data: Vec<u8>,
+        to: Location,
+        at: [f32; 3],
+    },
     /// Start a wizard (`retexture`, `place`) for a metamodel of the level.
     StartWizard {
         task: &'static str,

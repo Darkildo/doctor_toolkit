@@ -1,13 +1,15 @@
 //! Details of an object of a level: the header and the groups Transform,
 //! Model, Add object, Logic, Collision and Advanced.
 //!
-//! Nothing is written here: every change is a [`LevelAction`] the app
+//! Each level edit is a [`LevelAction`] the app
 //! records in the workspace, one operation each (Ctrl+Z takes it back).
+//! Saving a reusable template writes a separate project file.
 //! The X, Y, Z fields drag with the mouse (or take typed values): while a
 //! field is dragged the view shows the object there, and letting go (or
 //! Enter) records the move.
 
 mod shared;
+mod templates;
 
 use std::collections::{HashMap, HashSet};
 
@@ -49,6 +51,7 @@ pub struct ObjectState {
     /// An attribute is given to every selected object of the class.
     for_all: bool,
     shared: shared::Shared,
+    templates: templates::Library,
 }
 
 /// The transform being edited: of the object shown, and of the other
@@ -101,11 +104,31 @@ impl BrowserApp {
                 .or_insert_with(|| names(stream, resource))
                 .clone()
         };
+        let project = self.project_root();
         let Some(level) = self.levels.get_mut(&id) else {
             return Vec::new();
         };
         let mut out = Vec::new();
         ui.scope(|ui| object_ui(ui, state, id, level, r, &mut name_of, &mut out));
+        if level.can_edit_object(r)
+            && level.is_selected(r)
+            && !state.modified
+            && tr("object_templates.title")
+                .to_lowercase()
+                .contains(&state.filter.trim().to_lowercase())
+        {
+            group(
+                ui,
+                "details-templates",
+                tr("object_templates.title"),
+                false,
+                |ui| {
+                    state
+                        .templates
+                        .ui(ui, project.as_deref(), level, r, &mut out)
+                },
+            );
+        }
         if !level.can_edit_object(r) {
             out.retain(|a| !a.is_edit());
         }
