@@ -1,19 +1,24 @@
-//! Advisory world-space overlap checks. These are bounds of the static
-//! model meshes, not a physics simulation. Only placements added or moved
+//! Advisory world-space overlap checks. Static model and collision
+//! geometry is evaluated in the selected initial states. Only placements added or moved
 //! by different active layers are compared. No changes are recorded.
+mod geometry;
+mod loading;
 use super::{Layers, Origin};
 use crate::{
     Error, Result,
     resource::{
         delta,
         logic::{TYPE_METAMODEL, TYPE_SIMGROUP},
-        mesh::{Model, TYPE_MESH, TYPE_MESH_VOLATILE},
-        metamodel,
+        mesh::{TYPE_MESH, TYPE_MESH_VOLATILE},
         simgroup::{Guid, SimGroup},
     },
     work,
     workspace::ResourceKey,
 };
+pub use geometry::Collision;
+use geometry::Placed;
+pub use loading::Loading;
+use loading::Scenarios;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 const LIMIT: usize = 500;
@@ -37,6 +42,10 @@ pub struct Warning {
     /// When a model was missing or ambiguous only coincident anchors
     /// (within 10 cm) are reported.
     pub anchors: bool,
+    pub collision: Collision,
+    pub loading: Loading,
+    /// The two visual LODs cannot both be active for one eye position.
+    pub separate_lods: bool,
 }
 
 #[derive(Debug, Default)]
@@ -150,6 +159,11 @@ impl Layers {
     /// Check all edited SimGroups, including objects in different streams.
     /// Run explicitly on a worker, as this can require a resource index.
     pub fn world_overlaps(&self) -> Result<Report> {
+        self.world_overlaps_in(&[])
+    }
+
+    /// Annotate pairs with the project's saved sets of loaded zones.
+    pub fn world_overlaps_in(&self, sets: &[crate::level::ZoneSet]) -> Result<Report> {
         let keys = self
             .plan
             .changes
@@ -177,16 +191,20 @@ impl Layers {
         for (object, transform) in objects {
             work::check()?;
             let shape = match cache.entry((object.key.stream.clone(), object.model)) {
-                std::collections::hash_map::Entry::Occupied(e) => *e.get(),
+                std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
                 std::collections::hash_map::Entry::Vacant(e) => {
-                    *e.insert(models.bounds(self, &object.key.stream, object.model)?)
+                    e.insert(models.geometry(self, &object.key.stream, object.model)?)
                 }
             };
-            let bounds = shape.map(|b| b.world(transform));
-            result.without_bounds += usize::from(bounds.is_none());
+            let bounds = shape.place(transform);
+            result.without_bounds += usize::from(bounds.bounds.is_none());
             boxes.push((object, bounds));
         }
-        compare(&mut boxes, &mut result)?;
+        let scenarios = Scenarios {
+            parents: self.game.stream_parents().unwrap_or_default(),
+            sets: sets.to_vec(),
+        };
+        compare(&mut boxes, &mut result, &scenarios)?;
         Ok(result)
     }
 }
@@ -237,7 +255,12 @@ impl Models {
             }
         });
         let mut models = Self(Default::default());
-        let relevant = |kind| matches!(kind, TYPE_METAMODEL | TYPE_MESH);
+        let relevant = |kind| {
+            matches!(
+                kind,
+                TYPE_METAMODEL | TYPE_MESH | crate::resource::hkx::TYPE_HKX
+            )
+        };
         let mut add = |k: ResourceKey| {
             models
                 .0
@@ -274,56 +297,17 @@ impl Models {
             .or_else(|| if keys.len() == 1 { keys.first() } else { None })?;
         local.next().is_none().then_some(best)
     }
-
-    fn bounds(&self, layers: &Layers, stream: &str, id: u32) -> Result<Option<Bounds>> {
-        let Some(key) = self.find(stream, TYPE_METAMODEL, id) else {
-            return Ok(None);
-        };
-        let Some(data) = layers.read(key)?.data else {
-            return Ok(None);
-        };
-        let Ok(refs) = metamodel::resource_refs(&data) else {
-            return Ok(None);
-        };
-        let mut bounds = Bounds {
-            min: [f32::INFINITY; 3],
-            max: [f32::NEG_INFINITY; 3],
-        };
-        for r in refs.into_iter().filter(|r| r.type_id.0 == TYPE_MESH) {
-            let Some(mesh) = self.find(&key.stream, TYPE_MESH, r.target_id()) else {
-                return Ok(None);
-            };
-            let Some(data) = layers.read(mesh)?.data else {
-                return Ok(None);
-            };
-            let other = ResourceKey {
-                stream: mesh.stream.clone(),
-                type_id: TYPE_MESH_VOLATILE,
-                ids: mesh.ids.map(|n| !n),
-            };
-            let volatile = layers.read(&other)?.data.unwrap_or_default();
-            let Ok(model) = Model::parse(&data, &volatile) else {
-                return Ok(None);
-            };
-            for i in 0..3 {
-                bounds.min[i] = bounds.min[i].min(model.aabb_min[i]);
-                bounds.max[i] = bounds.max[i].max(model.aabb_max[i]);
-            }
-        }
-        Ok((0..3)
-            .all(|i| {
-                bounds.min[i].is_finite()
-                    && bounds.max[i].is_finite()
-                    && bounds.min[i] <= bounds.max[i]
-            })
-            .then_some(bounds))
-    }
 }
 
-fn compare(boxes: &mut [(Object, Option<Bounds>)], report: &mut Report) -> Result<()> {
+fn compare(
+    boxes: &mut [(Object, Placed)],
+    report: &mut Report,
+    scenarios: &Scenarios,
+) -> Result<()> {
     // Include each anchor in the sweep interval for the fallback test.
-    let start = |(item, b): &(Object, Option<Bounds>)| {
-        b.map_or(item.position[0], |b| b.min[0].min(item.position[0]))
+    let start = |(item, b): &(Object, Placed)| {
+        b.bounds
+            .map_or(item.position[0], |b| b.min[0].min(item.position[0]))
     };
     boxes.sort_by(|a, b| {
         start(a)
@@ -333,7 +317,9 @@ fn compare(boxes: &mut [(Object, Option<Bounds>)], report: &mut Report) -> Resul
     });
     for (i, (a, first)) in boxes.iter().enumerate() {
         work::check()?;
-        let end = first.map_or(a.position[0], |b| b.max[0].max(a.position[0]));
+        let end = first
+            .bounds
+            .map_or(a.position[0], |b| b.max[0].max(a.position[0]));
         for pair in &boxes[i + 1..] {
             if start(pair) > end + 0.1 {
                 break;
@@ -342,8 +328,8 @@ fn compare(boxes: &mut [(Object, Option<Bounds>)], report: &mut Report) -> Resul
             if a.origin == b.origin {
                 continue;
             }
-            let anchors = match (first, second) {
-                (Some(left), Some(right)) if left.overlaps(*right) => false,
+            let anchors = match (first.bounds, second.bounds) {
+                (Some(left), Some(right)) if left.overlaps(right) => false,
                 (Some(_), Some(_)) => continue,
                 _ if (0..3)
                     .map(|k| (a.position[k] - b.position[k]).powi(2))
@@ -362,6 +348,9 @@ fn compare(boxes: &mut [(Object, Option<Bounds>)], report: &mut Report) -> Resul
                 first: a.clone(),
                 second: b.clone(),
                 anchors,
+                collision: first.test(second),
+                loading: scenarios.check(&a.key.stream, &b.key.stream),
+                separate_lods: first.separate_lods(second),
             });
         }
     }
@@ -426,6 +415,12 @@ mod tests {
         for w in &report.warnings {
             assert_ne!(w.first.origin, w.second.origin);
             assert!(!w.anchors);
+            assert_eq!(w.collision, Collision::Unavailable);
+            if w.first.key.stream != w.second.key.stream {
+                assert_eq!(w.loading, Loading::Unknown);
+            } else {
+                assert_eq!(w.loading, Loading::SameStream);
+            }
             for item in [&w.first, &w.second] {
                 assert_ne!(item.origin, Origin::Mod("upstairs".into()));
                 assert_eq!(item.position, [1., 1., 3.]);

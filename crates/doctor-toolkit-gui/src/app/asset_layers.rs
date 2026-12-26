@@ -179,7 +179,13 @@ impl Selection {
             removed_with: after.removed_with,
             contributors: after.contributors,
             conflicts: after.conflicts,
-            world: scan_world.then(|| layers.world_overlaps()).transpose()?,
+            world: scan_world
+                .then(|| {
+                    layers.world_overlaps_in(
+                        project.as_ref().map_or(&[], |p| p.config.zones.as_slice()),
+                    )
+                })
+                .transpose()?,
             profile: profile.map(|p| p.name),
             first_change,
         })

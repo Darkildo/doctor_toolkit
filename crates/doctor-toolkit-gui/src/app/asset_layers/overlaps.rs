@@ -1,5 +1,5 @@
 use super::*;
-use doctor_toolkit::mods::layers::overlaps::Report as Overlaps;
+use doctor_toolkit::mods::layers::overlaps::{Collision, Loading, Report as Overlaps};
 
 pub(super) fn show(ui: &mut egui::Ui, report: &Overlaps) -> Option<ResourceKey> {
     let mut jump = None;
@@ -32,15 +32,43 @@ pub(super) fn show(ui: &mut egui::Ui, report: &Overlaps) -> Option<ResourceKey> 
     egui::ScrollArea::vertical()
         .id_salt("world-overlaps")
         .max_height(280.)
-        .show_rows(ui, 76., report.warnings.len(), |ui, range| {
+        .show_rows(ui, 101., report.warnings.len(), |ui, range| {
             for i in range {
                 let w = &report.warnings[i];
                 ui.push_id(i, |ui| {
-                    ui.strong(tr(if w.anchors {
+                    let label = if w.collision == Collision::Penetrating {
+                        "world_overlap.penetrating"
+                    } else if w.anchors {
                         "world_overlap.anchor"
                     } else {
                         "world_overlap.bounds"
-                    }));
+                    };
+                    let status = match w.collision {
+                        Collision::Penetrating => None,
+                        Collision::Clear => Some("world_overlap.clear"),
+                        Collision::Unavailable => Some("world_overlap.unavailable"),
+                        Collision::Unsupported => Some("world_overlap.unsupported"),
+                    };
+                    let text = status.map_or_else(
+                        || tr(label).to_owned(),
+                        |s| format!("{} · {}", tr(label), tr(s)),
+                    );
+                    ui.add(egui::Label::new(egui::RichText::new(&text).strong()).truncate())
+                        .on_hover_text(&text);
+                    let together = tr(match w.loading {
+                        Loading::SameStream => "world_overlap.same",
+                        Loading::Prerequisite => "world_overlap.dependency",
+                        Loading::SharedSet => "world_overlap.shared",
+                        Loading::DifferentSets => "world_overlap.separate",
+                        Loading::Unknown => "world_overlap.unknown",
+                    });
+                    let detail = if w.separate_lods {
+                        format!("{} · {together}", tr("world_overlap.lod"))
+                    } else {
+                        together.into()
+                    };
+                    ui.add(egui::Label::new(&detail).truncate())
+                        .on_hover_text(&detail);
                     for object in [&w.first, &w.second] {
                         let [x, y, z] = object.position;
                         let name = format!(
