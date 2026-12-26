@@ -516,7 +516,7 @@ impl BrowserApp {
     }
 
     fn profile_method(&self, installation: &Path) -> Option<LaunchMethod> {
-        let method = match self.settings.game(installation).play.method {
+        let method = match self.settings.game_in_folder(installation).play.method {
             LaunchMethod::Auto => play::auto_method(installation, &self.installs()),
             m => m,
         };
@@ -717,7 +717,10 @@ mod tests {
         let output = frame(&f.ctx, &mut f.app, vec![]);
         assert!(!seen(&output, tr("profiles.check")).is_empty());
         let panel = f.app.play.profiles.as_mut().unwrap();
-        assert_eq!(panel.path(), Some(game.as_path()));
+        assert!(crate::app::document::same_folder(
+            panel.path().unwrap(),
+            &game
+        ));
         assert!(
             Profiles::load(&panel.project, &settings)
                 .unwrap()

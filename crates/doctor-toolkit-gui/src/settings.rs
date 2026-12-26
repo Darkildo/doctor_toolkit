@@ -350,6 +350,23 @@ impl Settings {
             .unwrap_or_default()
     }
 
+    /// The settings of the game in `dir`, also when they were saved under
+    /// another name of the folder: a link to it, a short name on Windows.
+    /// Asks the disk, so not for every frame.
+    pub fn game_in_folder(&self, dir: &Path) -> GameSettings {
+        if let Some(game) = self.games.get(&*dir.to_string_lossy()) {
+            return game.clone();
+        }
+        let Ok(real) = std::fs::canonicalize(dir) else {
+            return GameSettings::default();
+        };
+        self.games
+            .iter()
+            .find(|(d, _)| std::fs::canonicalize(d).is_ok_and(|d| d == real))
+            .map(|(_, game)| game.clone())
+            .unwrap_or_default()
+    }
+
     /// The settings of the game in `dir`, to change.
     pub fn game_mut(&mut self, dir: &Path) -> &mut GameSettings {
         self.games
@@ -466,6 +483,25 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("dt-settings-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         dir
+    }
+
+    #[test]
+    fn a_game_is_found_by_another_name_of_its_folder() {
+        let dir = temp_dir("folder-names");
+        std::fs::create_dir_all(dir.join("game/gf2")).unwrap();
+        std::fs::create_dir_all(dir.join("other")).unwrap();
+        let mut settings = Settings::default();
+        let game = settings.game_mut(&dir.join("game"));
+        game.in_tab = !game.in_tab;
+        let expected = settings.game(&dir.join("game"));
+        assert_ne!(expected, GameSettings::default());
+        assert_eq!(settings.game_in_folder(&dir.join("game")), expected);
+        assert_eq!(settings.game_in_folder(&dir.join("game/gf2/..")), expected);
+        for other in ["other", "missing"] {
+            let found = settings.game_in_folder(&dir.join(other));
+            assert_eq!(found, GameSettings::default());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
