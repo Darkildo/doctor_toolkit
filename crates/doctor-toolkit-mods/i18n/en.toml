@@ -3811,6 +3811,8 @@ compiles = "Compiles; not saved yet"
 error = "Line {line}: {message}"
 
 [project]
+all_sources = "All"
+tab_count = "In tabs · {n}"
 no_source = "There is no source in this project for resource {key}."
 tab_hint = "Double-click to open the workspace resource in a tab."
 logic_hint = "Export logic, scripts, dialogue and text into a separate project. Uses the original source without workspace edits, meshes or textures."

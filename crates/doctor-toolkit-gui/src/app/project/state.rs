@@ -197,6 +197,8 @@ pub(super) struct ProjectState {
     reader: Reader,
     /// Folders and types the user opened or closed.
     open: HashMap<(String, Option<String>), bool>,
+    /// A collapsed branch in the main tree should not hide open documents.
+    docs_open: HashMap<(String, Option<String>), bool>,
     rows: Rows,
 }
 
@@ -262,10 +264,87 @@ impl ProjectState {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum Scope {
+    #[default]
+    All,
+    Changed,
+    Tabs,
+    Drafts,
+}
+
+/// A source can be shared by multiple streams. Keep the exact key for
+/// returning to the right tab, even for an edit parked outside the dock.
+#[derive(Default)]
+pub(super) struct Documents {
+    tabs: HashMap<usize, ResourceKey>,
+    drafts: HashMap<usize, ResourceKey>,
+}
+
+impl Documents {
+    pub(super) fn select(&self, ui: &mut egui::Ui, scope: &mut Scope) {
+        ui.selectable_value(scope, Scope::All, tr("project.all_sources"));
+        ui.selectable_value(scope, Scope::Changed, tr("project.only_changed"));
+        for (choice, title, count) in [
+            (Scope::Tabs, "project.tab_count", self.tabs.len()),
+            (Scope::Drafts, "ux.drafts", self.drafts.len()),
+        ] {
+            ui.add_enabled_ui(count > 0 || *scope == choice, |ui| {
+                ui.selectable_value(scope, choice, trf(title, &[("n", &count)]));
+            });
+        }
+    }
+
+    fn target(&self, scope: Scope, row: usize) -> Option<&ResourceKey> {
+        if scope == Scope::Tabs {
+            self.tabs.get(&row)
+        } else {
+            self.drafts.get(&row).or_else(|| self.tabs.get(&row))
+        }
+    }
+}
+
+impl BrowserApp {
+    pub(super) fn project_documents(&self, known: &Known) -> Documents {
+        use crate::app::unsaved::DraftOf;
+        // Walk only the open tabs and unsaved views. The lookup already
+        // covers all placements, including those outside the first stream.
+        let mut out = Documents::default();
+        for (&id, doc) in &self.docs {
+            if self.live(id)
+                && let Some(key) = &doc.key
+                && let Some(&row) = known.by_key.get(key)
+            {
+                out.tabs
+                    .entry(row)
+                    .and_modify(|previous| {
+                        if key < previous {
+                            previous.clone_from(key);
+                        }
+                    })
+                    .or_insert_with(|| key.clone());
+            }
+        }
+        for item in self.unsaved_documents() {
+            let key = match &item.of {
+                DraftOf::Parked(key) => Some(key),
+                of => self.draft(of).and_then(|d| d.key.as_ref()),
+            };
+            if let Some(key) = key
+                && let Some(&row) = known.by_key.get(key)
+            {
+                out.drafts.entry(row).or_insert_with(|| key.clone());
+            }
+        }
+        out
+    }
+}
+
 /// The rows of the list, made again when what they show changes.
 #[derive(Default)]
 struct Rows {
-    of: Option<(Arc<Known>, String, bool)>,
+    of: Option<(Arc<Known>, String, Scope)>,
+    docs: Documents,
     rows: Vec<Row>,
 }
 
@@ -287,14 +366,22 @@ enum Row {
 fn rows(
     known: &Known,
     filter: &str,
-    only_changed: bool,
+    scope: Scope,
+    docs: &Documents,
     opened: &HashMap<(String, Option<String>), bool>,
 ) -> Vec<Row> {
     let unchanged = |at: usize| known.entry(at).state == EntryState::Unchanged;
     let wanted = |at: &usize| {
-        (!only_changed || !unchanged(*at))
-            && (filter.is_empty() || known.words[known.order[*at] as usize].contains(filter))
+        let row = known.order[*at] as usize;
+        let included = match scope {
+            Scope::All => true,
+            Scope::Changed => !unchanged(*at),
+            Scope::Tabs => docs.tabs.contains_key(&row),
+            Scope::Drafts => docs.drafts.contains_key(&row),
+        };
+        included && (filter.is_empty() || known.words[row].contains(filter))
     };
+    let subset = matches!(scope, Scope::Tabs | Scope::Drafts);
     let mut out = Vec::new();
     for folder in &known.folders {
         let first = folder.entries.start;
@@ -311,7 +398,7 @@ fn rows(
             _ => format!("{dir} ({shown} / {changed})"),
         };
         let open = (opened.get(&(dir.clone(), None)).copied())
-            .unwrap_or(!filter.is_empty() || changed > 0);
+            .unwrap_or(subset || !filter.is_empty() || changed > 0);
         out.push(Row::Folder {
             at: first,
             title,
@@ -326,8 +413,9 @@ fn rows(
                 continue;
             }
             let tag = &known.entry(of_type.start).type_tag;
-            let open = (opened.get(&(dir.clone(), Some(tag.clone()))).copied())
-                .unwrap_or(!filter.is_empty() || entries.iter().any(|&at| !unchanged(at)));
+            let open = (opened.get(&(dir.clone(), Some(tag.clone()))).copied()).unwrap_or(
+                subset || !filter.is_empty() || entries.iter().any(|&at| !unchanged(at)),
+            );
             out.push(Row::Type {
                 at: of_type.start,
                 title: format!("{tag} ({})", entries.len()),
@@ -338,7 +426,9 @@ fn rows(
             }
         }
     }
-    out.extend((0..known.status.unknown_files.len()).map(Row::Unknown));
+    if !subset {
+        out.extend((0..known.status.unknown_files.len()).map(Row::Unknown));
+    }
     out
 }
 
@@ -514,7 +604,7 @@ impl BrowserApp {
     pub(super) fn project_reveal_entry(&mut self, id: &str) {
         self.project.selected = Some(id.to_owned());
         self.project.filter.clear();
-        self.project.only_changed = false;
+        self.project.scope = Scope::All;
         self.project.state.reveal = true;
     }
 
@@ -537,20 +627,38 @@ impl BrowserApp {
 
     /// The folders, the types and the entries of the project. Returns the
     /// entry that was clicked.
-    pub(super) fn project_rows(&mut self, ui: &mut egui::Ui, known: &Arc<Known>) -> Option<String> {
+    pub(super) fn project_rows(
+        &mut self,
+        ui: &mut egui::Ui,
+        known: &Arc<Known>,
+        docs: Documents,
+    ) -> Option<String> {
         if self.project.state.reveal {
             self.expand_selected(known);
         }
         let filter = self.project.filter.to_lowercase();
-        let only_changed = self.project.only_changed;
+        let scope = self.project.scope;
         let state = &mut self.project.state;
         let same = state.rows.of.as_ref().is_some_and(|(of, words, only)| {
-            Arc::ptr_eq(of, known) && *words == filter && *only == only_changed
+            Arc::ptr_eq(of, known)
+                && *words == filter
+                && *only == scope
+                && match scope {
+                    Scope::Tabs => state.rows.docs.tabs == docs.tabs,
+                    Scope::Drafts => state.rows.docs.drafts == docs.drafts,
+                    _ => true,
+                }
         });
+        let opened = match scope {
+            Scope::Drafts | Scope::Tabs => &mut state.docs_open,
+            _ => &mut state.open,
+        };
         if !same {
-            state.rows.rows = rows(known, &filter, only_changed, &state.open);
-            state.rows.of = Some((known.clone(), filter, only_changed));
+            state.rows.rows = rows(known, &filter, scope, &docs, opened);
+            state.rows.of = Some((known.clone(), filter, scope));
         }
+        state.rows.docs = docs;
+        let docs = &state.rows.docs;
         let mut clicked = None;
         let mut open_tab = None;
         let mut turned = None;
@@ -581,16 +689,29 @@ impl BrowserApp {
                                 ui.label(RichText::new("●").color(state_color(&e.state)))
                                     .on_hover_text(state_text(&e.state));
                                 let file = e.id.rsplit('/').next().unwrap_or(&e.id);
+                                let row = known.order[*at] as usize;
+                                let title = if docs.drafts.contains_key(&row) {
+                                    format!("* {file}")
+                                } else if docs.tabs.contains_key(&row) {
+                                    format!("▸ {file}")
+                                } else {
+                                    file.to_owned()
+                                };
                                 let chosen = selected == Some(e.id.as_str());
                                 let item = ui
-                                    .add(egui::Button::selectable(chosen, file).truncate())
+                                    .add(egui::Button::selectable(chosen, title).truncate())
                                     .on_hover_text(format!("{}\n{}", e.id, tr("project.tab_hint")));
                                 if item.clicked() {
                                     clicked = Some(e.id.clone());
                                     if item.double_clicked() {
-                                        open_tab = known
-                                            .details(&e.id)
-                                            .and_then(|(_, entry)| entry.keys.first());
+                                        open_tab = docs
+                                            .target(scope, row)
+                                            .or_else(|| {
+                                                known
+                                                    .details(&e.id)
+                                                    .and_then(|(_, entry)| entry.keys.first())
+                                            })
+                                            .cloned();
                                     }
                                 }
                                 return;
@@ -620,11 +741,11 @@ impl BrowserApp {
                 }
                 Row::Entry(_) | Row::Unknown(_) => return clicked,
             };
-            state.open.insert(key, open);
+            opened.insert(key, open);
             state.rows.of = None;
         }
         if let Some(key) = open_tab {
-            self.project_open_tab(key);
+            self.project_open_tab(&key);
         }
         clicked
     }
@@ -736,7 +857,7 @@ mod tests {
 
         // A collapsed group and a restrictive filter must not hide a reveal.
         f.app.project.filter = "no such entry".into();
-        f.app.project.only_changed = true;
+        f.app.project.scope = Scope::Changed;
         f.app
             .project
             .state
@@ -755,7 +876,11 @@ mod tests {
                 .iter()
                 .any(|r| { matches!(r, Row::Entry(i) if known.entry(*i).id == target.id) })
         );
-        let other = known.by_key.keys().find(|k| **k != key).unwrap();
+        let other = known
+            .by_key
+            .keys()
+            .find(|k| known.by_key[*k] != known.by_key[&key])
+            .unwrap();
         f.app.project_open_tab(other);
         f.app.apply_dock_ops();
         assert_eq!(f.app.docs.len(), 2);
@@ -764,6 +889,34 @@ mod tests {
         assert_eq!(f.app.docs.len(), 2);
         assert!(f.unsaved(id));
         assert!(f.labels().is_empty());
+
+        let rows_of = |f: &mut Fixture, scope| {
+            f.app.project.scope = scope;
+            panel(f);
+            f.app
+                .project
+                .state
+                .rows
+                .rows
+                .iter()
+                .filter_map(|row| match row {
+                    Row::Entry(i) => Some(known.entry(*i).id.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        f.app
+            .project
+            .state
+            .open
+            .insert((target.dir.clone(), None), false);
+        assert_eq!(rows_of(&mut f, Scope::Tabs).len(), 2);
+        assert_eq!(rows_of(&mut f, Scope::Drafts), [target.id.clone()]);
+        let docs = f.app.project_documents(&known);
+        assert_eq!(docs.target(Scope::Drafts, known.by_key[&key]), Some(&key));
+        assert!(f.app.save_documents().is_empty());
+        assert!(rows_of(&mut f, Scope::Drafts).is_empty());
+        assert_eq!(rows_of(&mut f, Scope::Tabs).len(), 2);
     }
 
     /// The panel is drawn while the project is read, follows an edit without
@@ -863,18 +1016,24 @@ mod tests {
         let count = known.status.entries.len();
         assert!(count > 3);
         let mut open = HashMap::new();
-        let closed = rows(&known, "", false, &open);
+        let closed = rows(&known, "", Scope::All, &Documents::default(), &open);
         assert!(matches!(closed[..], [Row::Folder { open: false, .. }]));
-        assert!(rows(&known, "", true, &open).is_empty(), "nothing changed");
+        assert!(
+            rows(&known, "", Scope::Changed, &Documents::default(), &open).is_empty(),
+            "nothing changed"
+        );
         let entries = |rows: &[Row]| (rows.iter()).filter(|r| matches!(r, Row::Entry(_))).count();
         // An empty filter that opens everything: every entry has a name.
-        let all = rows(&known, "\n", false, &open);
+        let all = rows(&known, "\n", Scope::All, &Documents::default(), &open);
         assert_eq!(entries(&all), count);
         let one = &known.status.entries[0].id.to_lowercase();
-        assert_eq!(entries(&rows(&known, one, false, &open)), 1);
+        assert_eq!(
+            entries(&rows(&known, one, Scope::All, &Documents::default(), &open)),
+            1
+        );
         let dir = known.status.entries[0].dir.clone();
         open.insert((dir, None), true);
-        let types = rows(&known, "", false, &open);
+        let types = rows(&known, "", Scope::All, &Documents::default(), &open);
         assert!(types.len() > 1 && entries(&types) == 0);
     }
 }

@@ -41,7 +41,7 @@ pub(crate) struct ProjectPanel {
     state: state::ProjectState,
     search: Option<logic::Search>,
     filter: String,
-    only_changed: bool,
+    scope: state::Scope,
     selected: Option<String>,
     /// The texture preview of the selected entry.
     preview: Option<(String, Option<egui::TextureHandle>)>,
@@ -65,7 +65,7 @@ impl ProjectPanel {
         if self.dir().as_deref() != Some(project.root()) {
             self.state = state::ProjectState::default();
             self.filter.clear();
-            self.only_changed = false;
+            self.scope = state::Scope::All;
         }
         self.search = None;
         self.project = Some(project);
@@ -845,10 +845,15 @@ impl BrowserApp {
                     }
                 });
         }
+        let docs = if elsewhere.is_none() {
+            self.project_documents(&known)
+        } else {
+            state::Documents::default()
+        };
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("project.search"));
             ui.text_edit_singleline(&mut self.project.filter);
-            ui.checkbox(&mut self.project.only_changed, tr("project.only_changed"));
+            docs.select(ui, &mut self.project.scope);
         });
         ui.separator();
         let available = ui.available_height();
@@ -857,7 +862,7 @@ impl BrowserApp {
             ui.vertical(|ui| {
                 ui.set_width((ui.available_width() * 0.55).max(260.0));
                 ui.set_max_height(available);
-                clicked = self.project_rows(ui, &known);
+                clicked = self.project_rows(ui, &known, docs);
             });
             ui.separator();
             ui.vertical(|ui| {
