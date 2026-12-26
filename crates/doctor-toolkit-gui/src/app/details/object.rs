@@ -129,6 +129,9 @@ impl BrowserApp {
                 },
             );
         }
+        if level.is_selected(r) {
+            level.arrange_button(ui);
+        }
         if !level.can_edit_object(r) {
             out.retain(|a| !a.is_edit());
         }

@@ -323,6 +323,7 @@ impl LevelView {
         ui.checkbox(&mut self.filter.points, tr("level.ai_points"))
             .on_hover_text(tr("level.ai_points_hint"));
         self.layer_options(ui);
+        self.arrange_button(ui);
         ui.checkbox(&mut self.nav.visible, tr("view.navigation"))
             .on_hover_text(tr("view.navigation_hint"));
         if ui

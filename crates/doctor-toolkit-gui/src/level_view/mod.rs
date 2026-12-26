@@ -47,6 +47,7 @@
 //! **Walk** ([`walk`], stage 37): a first-person capsule with the Havok
 //! collision of the loaded zones, gravity, steps; problem marks and A to B.
 
+mod arrange;
 pub mod camera;
 pub(crate) mod camera_route;
 pub use camera::Projection;
@@ -562,6 +563,7 @@ pub struct LevelView {
     /// Draw the Havok collision of the selected object.
     show_collision: bool,
     overlays: overlays::Layers,
+    arrangement: Option<arrange::Review>,
     /// "Play from here" was clicked.
     play_here: bool,
     /// The point "Play from here" of the context menu starts below (the
@@ -688,6 +690,7 @@ impl LevelView {
             markers_choice: None,
             show_collision: false,
             overlays: overlays::Layers::default(),
+            arrangement: None,
             play_here: false,
             play_here_at: None,
             collisions: HashMap::new(),
@@ -911,6 +914,7 @@ impl LevelView {
         self.frames = Default::default();
         self.scene.instances.clear();
         self.visible.clear();
+        self.arrangement = None;
         self.overlays.invalidate();
         self.pending.clear();
         self.collisions.clear();
@@ -3201,6 +3205,7 @@ impl LevelView {
             });
             self.add_originals();
             self.add_ghosts();
+            self.add_arranged();
             self.base_instances = self.scene.instances.len();
             self.generation += 1;
         }
@@ -3339,6 +3344,9 @@ impl LevelView {
             if let Some(a) = live::bar(ui, rect, &marks, &mut self.live_follow, &self.camera) {
                 action = Some(a);
             }
+        }
+        if action.is_none() && self.queue.is_empty() {
+            action = self.arrangement_ui(ui);
         }
         action
     }

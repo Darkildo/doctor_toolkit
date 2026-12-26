@@ -22,9 +22,10 @@ struct Report {
 }
 
 fn metrics(m: &Metrics) -> String {
-    let gpu = m
-        .recent_gpu_ns
-        .map_or_else(|| tr("frame_stats.none").to_string(), |n| format!("{:.2}", n as f64/1e6));
+    let gpu = m.recent_gpu_ns.map_or_else(
+        || tr("frame_stats.none").to_string(),
+        |n| format!("{:.2}", n as f64 / 1e6),
+    );
     trf(
         "camera_route.metrics",
         &[
@@ -319,12 +320,24 @@ impl Controls {
             let changed = a.report.route.differences(&b.report.route);
             if changed.is_empty() {
                 ui.label(tr("camera_route.same"));
-                if let (Some((_,m)),Some((_,n)))=(a.report.frames.get(self.selected),b.report.frames.get(self.selected)){
-                    ui.small(trf("frame_stats.diff",&[
-                        ("objects",&format!("{:+}",n.objects as i128 -m.objects as i128)),
-                        ("triangles",&format!("{:+}",n.triangles as i128-m.triangles as i128)),
-                        ("cpu",&format!("{:+.2}",n.cpu_ms()-m.cpu_ms())),
-                    ]));
+                if let (Some((_, m)), Some((_, n))) = (
+                    a.report.frames.get(self.selected),
+                    b.report.frames.get(self.selected),
+                ) {
+                    ui.small(trf(
+                        "frame_stats.diff",
+                        &[
+                            (
+                                "objects",
+                                &format!("{:+}", n.objects as i128 - m.objects as i128),
+                            ),
+                            (
+                                "triangles",
+                                &format!("{:+}", n.triangles as i128 - m.triangles as i128),
+                            ),
+                            ("cpu", &format!("{:+.2}", n.cpu_ms() - m.cpu_ms())),
+                        ],
+                    ));
                 }
             } else {
                 ui.colored_label(

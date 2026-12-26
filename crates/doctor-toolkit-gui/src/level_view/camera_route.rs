@@ -51,7 +51,9 @@ pub(crate) struct Metrics {
 }
 
 impl Metrics {
-    pub(crate) fn cpu_ms(&self)->f64 { self.cpu_submit_ns as f64/1e6 }
+    pub(crate) fn cpu_ms(&self) -> f64 {
+        self.cpu_submit_ns as f64 / 1e6
+    }
 }
 
 pub(crate) struct Pass {

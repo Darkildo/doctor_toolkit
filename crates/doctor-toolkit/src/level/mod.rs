@@ -13,6 +13,7 @@
 //! ([`Overrides`]) so that the level shows the edits before they are applied.
 //! See `docs/levels.md`.
 
+pub mod arrange;
 pub mod assets;
 pub mod catalog;
 pub mod collision;

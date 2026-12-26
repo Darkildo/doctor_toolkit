@@ -448,3 +448,39 @@ fn back_from_level_resource_keeps_selection_and_wide_layout() {
     assert_eq!(f.app.levels[&f.id].selection(), objects);
     assert!(f.app.panel_shown(&Pane::Outliner) && f.app.panel_shown(&Pane::Details));
 }
+
+#[test]
+fn arrange_preview_is_read_only_and_one_undo_restores_all_matrices() {
+    use doctor_toolkit::level::arrange::{Axis, Rule};
+    let mut f = fixture("arrange-selection");
+    let id = f.id;
+    let before = f.app.workspace.as_ref().unwrap().head();
+    let level = f.app.levels.get_mut(&id).unwrap();
+    let all = [r(0), r(1), r(2)];
+    let originals = all.map(|r| level.object(r).unwrap().transform.unwrap());
+    level.set_selection(Some(r(0)), all.into());
+    level.review_placement_for_test(Rule::Center(Axis::X));
+    level.set_locked(Node::Object(r(1)), true);
+    assert!(
+        level.confirm_placement_for_test().is_none(),
+        "changed protection invalidates the plan"
+    );
+    level.set_locked(Node::Object(r(1)), false);
+    level.set_hidden(Node::Object(r(0)), true);
+    level.review_placement_for_test(Rule::Center(Axis::X));
+    assert_eq!(f.app.workspace.as_ref().unwrap().head(), before);
+    let action = level.confirm_placement_for_test().unwrap();
+    f.app.level_action(id, action);
+    let level = &f.app.levels[&id];
+    assert_eq!(level.object(r(0)).unwrap().transform, Some(originals[0]));
+    assert_eq!(level.object(r(1)).unwrap().transform.unwrap()[3][0], 15.);
+    assert_eq!(level.object(r(2)).unwrap().transform.unwrap()[3][0], 15.);
+    assert_eq!(f.app.workspace.as_ref().unwrap().head(), before + 1);
+    f.app.pending.push(Command::Undo);
+    frame(&f.ctx, &mut f.app);
+    let level = &f.app.levels[&id];
+    assert_eq!(
+        all.map(|r| level.object(r).unwrap().transform.unwrap()),
+        originals
+    );
+}
