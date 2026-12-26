@@ -3,9 +3,9 @@
 //!
 //! - The browser asks for the previews of the tiles it draws
 //!   ([`Previews::get`]); the requests of a frame go to the queue at its end
-//!   ([`Previews::end_frame`]). Workers take the newest request first and
-//!   drop the ones nobody asked for in [`STALE`]: scrolling past thousands
-//!   of assets makes only the previews that stay on the screen.
+//!   ([`Previews::end_frame`]). Each frame replaces queued requests and
+//!   cancels work for tiles that have scrolled away. Selected and hovered
+//!   tiles are served before the other visible tiles.
 //! - A worker hashes the stored bytes of the resource (or takes the SHA-256
 //!   of the workspace's version), looks for a checked entry in the disk cache
 //!   and makes the image only when it is not there ([`super::thumb`]).
@@ -18,13 +18,17 @@
 //! [`RENDER_VERSION`] leaves the old images behind; they are removed with
 //! the oldest files when the cache grows over [`DISK_BUDGET`].
 
+#[cfg(test)]
+mod bench;
 mod disk;
+#[cfg(test)]
+mod queue_tests;
 pub use disk::DiskCache;
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -45,8 +49,12 @@ const DECODER_VERSION: u32 = 1;
 pub const MEMORY_BUDGET: usize = 256 << 20;
 /// Previews on disk; over it, the oldest go until three quarters are left.
 pub const DISK_BUDGET: u64 = 1 << 30;
-/// A request nobody repeated for this long is dropped.
-pub const STALE: Duration = Duration::from_millis(1500);
+/// Waiting work holds identifiers only. Running work includes decoded
+/// images waiting to be uploaded, so workers cannot flood the UI thread.
+const MAX_WAITING: usize = 128;
+const MAX_IN_FLIGHT: usize = 8;
+/// Also bound small and failed entries which cost few or no pixel bytes.
+const MAX_ENTRIES: usize = 2048;
 /// Stream contexts (scope, materials) kept for model previews.
 const LEVEL_CONTEXTS: usize = 6;
 
@@ -220,7 +228,10 @@ impl PreviewSource {
     }
 
     pub(super) fn check(&self) -> Result<(), String> {
-        self.work.check().map_err(|e| e.to_string())
+        self.work
+            .check()
+            .and_then(|_| doctor_toolkit::work::check())
+            .map_err(|e| e.to_string())
     }
 
     /// Models can read materials and textures from other streams. Bind
@@ -386,19 +397,37 @@ struct Done {
 
 #[derive(Default)]
 struct Queue {
-    waiting: HashMap<PreviewId, Asked>,
-    running: HashSet<PreviewId>,
+    waiting: VecDeque<Asked>,
+    running: HashMap<PreviewId, Work>,
     source: Option<Arc<PreviewSource>>,
     generation: u64,
     edits: u64,
     closed: bool,
 }
 
-/// A preview to make, when it was asked for last, and the look
-/// ([`thumb::look`]) of the image that is shown meanwhile.
+impl Queue {
+    fn reset(&mut self) {
+        self.generation += 1;
+        self.waiting.clear();
+        for (_, work) in self.running.drain() {
+            work.cancel();
+        }
+    }
+
+    fn next(&mut self) -> Option<(Asked, Work)> {
+        if self.running.len() >= MAX_IN_FLIGHT {
+            return None;
+        }
+        let asked = self.waiting.pop_front()?;
+        let work = Work::new();
+        self.running.insert(asked.job.id.clone(), work.clone());
+        Some((asked, work))
+    }
+}
+
+/// A visible tile and the look of the image that is shown meanwhile.
 struct Asked {
     job: PreviewJob,
-    at: Instant,
     have: Option<u64>,
 }
 
@@ -442,12 +471,12 @@ struct Entry {
 pub struct Previews {
     ctx: egui::Context,
     shared: Arc<Shared>,
-    tx: Sender<Done>,
+    tx: SyncSender<Done>,
     rx: Receiver<Done>,
     workers: usize,
     entries: HashMap<PreviewId, Entry>,
     /// Requests of this frame.
-    wanted: Vec<PreviewJob>,
+    wanted: VecDeque<PreviewJob>,
     bytes: usize,
     frame: u64,
     /// Counts the changes of what the workspace shows.
@@ -461,6 +490,7 @@ impl Drop for Previews {
     fn drop(&mut self) {
         let mut queue = lock(&self.shared.queue);
         queue.closed = true;
+        queue.reset();
         if let Some(source) = queue.source.take() {
             source.work.cancel();
         }
@@ -471,7 +501,7 @@ impl Drop for Previews {
 
 impl Previews {
     pub fn new(ctx: &egui::Context) -> Self {
-        let (tx, rx) = channel();
+        let (tx, rx) = sync_channel(MAX_IN_FLIGHT);
         Self {
             ctx: ctx.clone(),
             shared: Arc::new(Shared {
@@ -483,7 +513,7 @@ impl Previews {
             rx,
             workers: 0,
             entries: HashMap::new(),
-            wanted: Vec::new(),
+            wanted: VecDeque::new(),
             bytes: 0,
             frame: 0,
             edits: 0,
@@ -553,13 +583,15 @@ impl Previews {
         if let Some(old) = queue.source.replace(source) {
             old.work.cancel();
         }
-        queue.generation += 1;
-        queue.running.clear();
-        queue.waiting.clear();
+        queue.reset();
+        self.wanted.clear();
         queue.edits = self.edits;
         drop(queue);
         if new_game {
             self.forget();
+        } else {
+            self.entries
+                .retain(|_, entry| !matches!(entry.state, State::Pending));
         }
     }
 
@@ -574,9 +606,7 @@ impl Previews {
     /// The game files changed: previews are made again.
     pub fn files_changed(&mut self) {
         let mut queue = lock(&self.shared.queue);
-        queue.generation += 1;
-        queue.waiting.clear();
-        queue.running.clear();
+        queue.reset();
         if let Some(source) = queue.source.take() {
             source.work.cancel();
         }
@@ -592,26 +622,53 @@ impl Previews {
     }
 
     /// The preview of `job` for a tile drawn this frame.
-    pub fn get(&mut self, job: &PreviewJob) -> Shown<'_> {
+    pub fn get(&mut self, job: &PreviewJob, priority: bool) -> Shown<'_> {
         let frame = self.frame;
         let entry = self.entries.entry(job.id.clone()).or_insert(Entry {
             state: State::Pending,
             bytes: 0,
-            used: frame,
+            used: u64::MAX,
             look: 0,
             edits: 0,
         });
+        let repeated = entry.used == frame;
         entry.used = frame;
         // A model is made anew when a mesh, material or texture on it was
         // edited; the old image stays until then.
         let old = job.kind == Kind::Model && entry.edits != self.edits;
         if old || matches!(entry.state, State::Pending) {
-            self.wanted.push(job.clone());
+            if priority {
+                if repeated {
+                    self.wanted.retain(|p| p.id != job.id);
+                }
+                self.wanted.push_front(job.clone());
+                self.wanted.truncate(MAX_WAITING);
+            } else if !repeated && self.wanted.len() < MAX_WAITING {
+                self.wanted.push_back(job.clone());
+            }
         }
         match &self.entries[&job.id].state {
             State::Ready { texture, .. } => Shown::Ready(texture),
             State::Pending => Shown::Pending,
             State::Failed(why) => Shown::Failed(why),
+        }
+    }
+
+    pub fn failed(&self, job: &PreviewJob) -> bool {
+        self.entries
+            .get(&job.id)
+            .is_some_and(|entry| matches!(entry.state, State::Failed(_)))
+    }
+
+    /// Requeue just this failed version. Never clear a healthy texture or
+    /// lose a previous successful result while retrying another tile.
+    pub fn retry(&mut self, job: &PreviewJob) {
+        if let Some(entry) = self.entries.get_mut(&job.id)
+            && matches!(entry.state, State::Failed(_))
+        {
+            entry.state = State::Pending;
+            self.get(job, true);
+            self.ctx.request_repaint();
         }
     }
 
@@ -646,45 +703,52 @@ impl Previews {
     /// Takes the finished previews, queues the requests of the frame and
     /// forgets the previews drawn least recently when over the budget.
     pub fn end_frame(&mut self) {
+        let frame = self.frame;
         self.frame += 1;
-        // Finished previews first: a request of this frame for one of them
-        // is not queued again.
-        let generation = lock(&self.shared.queue).generation;
         let mut done = Vec::new();
-        while let Ok(d) = self.rx.try_recv() {
-            if d.generation == generation {
-                done.push(d);
+        {
+            let mut queue = lock(&self.shared.queue);
+            // Do not wait for stale work to time out. Pending completions
+            // belong to the same budget as workers still decoding.
+            queue.waiting.clear();
+            for (id, work) in &queue.running {
+                if self.entries.get(id).is_none_or(|entry| entry.used != frame) {
+                    work.cancel();
+                }
+            }
+            while let Ok(result) = self.rx.try_recv() {
+                if result.generation == queue.generation
+                    && let Some(work) = queue.running.remove(&result.id)
+                    && !work.is_cancelled()
+                {
+                    done.push(result);
+                }
             }
         }
-        let finished: Vec<PreviewId> = done.iter().map(|d| d.id.clone()).collect();
-        for d in done {
-            self.finish(d);
+        for result in done {
+            self.finish(result);
         }
-        let now = Instant::now();
-        let wanted = std::mem::take(&mut self.wanted);
         let mut queue = lock(&self.shared.queue);
-        for id in &finished {
-            queue.running.remove(id);
-        }
-        if !wanted.is_empty() && queue.source.is_some() {
-            for job in wanted {
+        if queue.source.is_some() {
+            for job in self.wanted.drain(..) {
                 let Some(entry) = self.entries.get(&job.id) else {
                     continue;
                 };
                 let pending = matches!(entry.state, State::Pending);
                 let old = job.kind == Kind::Model && entry.edits != self.edits;
-                if !(pending || old) || queue.running.contains(&job.id) {
+                if !(pending || old) || queue.running.contains_key(&job.id) {
                     continue;
                 }
                 let have = matches!(entry.state, State::Ready { .. }).then_some(entry.look);
-                let asked = Asked { job, at: now, have };
-                queue.waiting.insert(asked.job.id.clone(), asked);
+                queue.waiting.push_back(Asked { job, have });
             }
-            self.shared.wake.notify_all();
+        } else {
+            self.wanted.clear();
         }
         let waiting = !queue.waiting.is_empty();
         drop(queue);
         if waiting {
+            self.shared.wake.notify_all();
             self.start_workers();
         }
         self.evict();
@@ -737,18 +801,32 @@ impl Previews {
     }
 
     fn evict(&mut self) {
-        if self.bytes <= MEMORY_BUDGET {
+        self.entries.retain(|_, entry| {
+            entry.used + 1 == self.frame || !matches!(entry.state, State::Pending)
+        });
+        if self.bytes <= MEMORY_BUDGET && self.entries.len() <= MAX_ENTRIES {
             return;
         }
-        let mut ready: Vec<(u64, PreviewId)> = self
+        let target = if self.bytes > MEMORY_BUDGET {
+            MEMORY_BUDGET / 4 * 3
+        } else {
+            MEMORY_BUDGET
+        };
+        let mut oldest: Vec<_> = self
             .entries
             .iter()
-            .filter(|(_, e)| e.bytes > 0 && e.used + 1 < self.frame)
             .map(|(id, e)| (e.used, id.clone()))
             .collect();
-        ready.sort_by_key(|(used, _)| *used);
-        for (_, id) in ready {
-            if self.bytes <= MEMORY_BUDGET / 4 * 3 {
+        oldest.sort_unstable_by_key(|(used, _)| *used);
+        for (used, id) in oldest {
+            // Prefer a small margin below budget but do not evict a visible
+            // tile unless that is the only way to respect a hard limit.
+            let goal = if used + 1 == self.frame {
+                MEMORY_BUDGET
+            } else {
+                target
+            };
+            if self.bytes <= goal && self.entries.len() <= MAX_ENTRIES {
                 break;
             }
             if let Some(e) = self.entries.remove(&id) {
@@ -788,27 +866,18 @@ impl Previews {
     }
 }
 
-fn worker(shared: &Shared, tx: &Sender<Done>, ctx: &egui::Context) {
+fn worker(shared: &Shared, tx: &SyncSender<Done>, ctx: &egui::Context) {
     loop {
-        let (Asked { job, have, .. }, source, generation, edits) = {
+        let (Asked { job, have }, work, source, generation, edits) = {
             let mut queue = lock(&shared.queue);
             loop {
                 if queue.closed {
                     return;
                 }
-                let now = Instant::now();
-                queue
-                    .waiting
-                    .retain(|_, a| now.duration_since(a.at) < STALE);
-                let newest = queue
-                    .waiting
-                    .iter()
-                    .max_by_key(|(_, a)| a.at)
-                    .map(|(id, _)| id.clone());
-                if let (Some(id), Some(source)) = (newest, queue.source.clone()) {
-                    let asked = queue.waiting.remove(&id).expect("listed");
-                    queue.running.insert(id);
-                    break (asked, source, queue.generation, queue.edits);
+                if let Some(source) = queue.source.clone()
+                    && let Some((asked, work)) = queue.next()
+                {
+                    break (asked, work, source, queue.generation, queue.edits);
                 }
                 queue = shared
                     .wake
@@ -819,7 +888,7 @@ fn worker(shared: &Shared, tx: &Sender<Done>, ctx: &egui::Context) {
         };
         let started = Instant::now();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            source.work.run(|| {
+            work.run(|| {
                 source.check()?;
                 let look = thumb::look(&source, &job);
                 if have == Some(look) {
@@ -1034,13 +1103,15 @@ mod cancellation_tests {
             kind: Kind::Texture,
             at: None,
         };
-        service.get(&job);
+        service.get(&job, false);
         service.files_changed();
         assert!(old.check().is_err());
         assert!(!service.busy());
         service.set_source(game, index, None);
-        service.get(&job);
-        lock(&service.shared.queue).running.insert(job.id.clone());
+        service.get(&job, false);
+        lock(&service.shared.queue)
+            .running
+            .insert(job.id.clone(), Work::new());
         service
             .tx
             .send(Done {
@@ -1053,7 +1124,7 @@ mod cancellation_tests {
             .unwrap();
         service.end_frame();
         assert_eq!(service.stats.failed, 0);
-        assert!(lock(&service.shared.queue).running.contains(&job.id));
-        assert!(matches!(service.get(&job), Shown::Pending));
+        assert!(lock(&service.shared.queue).running.contains_key(&job.id));
+        assert!(matches!(service.get(&job, false), Shown::Pending));
     }
 }

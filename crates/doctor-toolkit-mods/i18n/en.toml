@@ -6456,3 +6456,6 @@ no_gpu = "Could not capture a frame from the graphics device."
 revision = "Revision"
 hint = "Objects and triangles count submissions. CPU time measures command preparation. GPU timing is for a recent frame and may be unavailable. Mesh and texture memory is estimated from renderer caches."
 metrics = "{objects} objects · {triangles} triangles · {draws} calls · CPU {cpu} ms · GPU {gpu} ms · ≈ {memory} MiB"
+
+[tile]
+retry = "Retry thumbnail"

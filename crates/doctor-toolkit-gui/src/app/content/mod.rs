@@ -1622,7 +1622,7 @@ fn grid(
                             acts,
                         );
                     }
-                    interact(&response, &item, acts);
+                    interact(&response, &item, acts, previews);
                 }
             });
         }
@@ -1660,6 +1660,9 @@ fn list(
             let width = ui.available_width();
             let (rect, response) =
                 ui.allocate_exact_size(vec2(width, ROW), Sense::click_and_drag());
+            if !ui.is_rect_visible(rect) {
+                continue;
+            }
             let selected = is_selected(&item, &state.selected);
             let visuals = ui.visuals();
             if selected {
@@ -1696,7 +1699,9 @@ fn list(
                     )
                 }
                 Item::Asset(a) => {
-                    match preview_job(a).map(|job| previews.get(&job)) {
+                    match preview_job(a)
+                        .map(|job| previews.get(&job, selected || response.hovered()))
+                    {
                         Some(Shown::Ready(texture)) => {
                             if a.category == Category::Model {
                                 ui.painter().rect_filled(icon, 2., Color32::from_gray(128));
@@ -1772,7 +1777,7 @@ fn list(
                     egui::Align2::RIGHT_CENTER,
                 );
             }
-            interact(&response, &item, acts);
+            interact(&response, &item, acts, previews);
         }
     });
     state.offset = output.state.clamped_offset().y;
@@ -1885,7 +1890,8 @@ fn tile_ui(
             )
         }
         Item::Asset(a) => {
-            let shown = preview_job(a).map(|job| previews.get(&job));
+            let shown =
+                preview_job(a).map(|job| previews.get(&job, is_selected || response.hovered()));
             match shown {
                 Some(Shown::Ready(texture)) => {
                     if a.category == Category::Model {
@@ -2039,7 +2045,7 @@ fn sound_button(ui: &egui::Ui, image: Rect, asset: &Asset, playing: bool, acts: 
 }
 
 /// Clicks, double clicks, drags and the context menu of an entry.
-fn interact(response: &egui::Response, item: &Item, acts: &mut Vec<Act>) {
+fn interact(response: &egui::Response, item: &Item, acts: &mut Vec<Act>, previews: &mut Previews) {
     match item {
         Item::Folder(f) => {
             if response.clicked() {
@@ -2138,6 +2144,13 @@ fn interact(response: &egui::Response, item: &Item, acts: &mut Vec<Act>) {
             response.context_menu(|ui| {
                 if ui.button(tr("content.open")).clicked() {
                     acts.push(Act::Open((*a).clone()));
+                }
+                if let Some(job) = preview_job(a)
+                    && previews.failed(&job)
+                    && ui.button(tr("tile.retry")).clicked()
+                {
+                    previews.retry(&job);
+                    ui.close();
                 }
                 if ui.button(tr("content.reveal")).clicked() {
                     acts.push(Act::Reveal((*a).clone()));

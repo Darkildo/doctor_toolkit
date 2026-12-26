@@ -354,10 +354,16 @@ fn the_browser_shows_previews_made_on_worker_threads() {
     frames_until(&mut f, |app| !app.content.previews.busy());
     frame(&mut f);
     let previews = &mut f.app.content.previews;
-    assert!(matches!(previews.get(&texture), Shown::Ready(_)));
-    assert!(matches!(previews.get(&mesh), Shown::Failed(_)));
+    assert!(matches!(previews.get(&texture, false), Shown::Ready(_)));
+    assert!(matches!(previews.get(&mesh, false), Shown::Failed(_)));
     assert_eq!(previews.stats.made, 1);
     assert!(previews.memory() > 0);
+    let failed = previews.stats.failed;
+    previews.retry(&mesh);
+    frames_until(&mut f, |app| !app.content.previews.busy());
+    assert_eq!(f.app.content.previews.stats.failed, failed + 1);
+    assert_eq!(f.app.content.previews.stats.made, 1);
+    assert!(f.app.content.previews.failed(&mesh));
     // After the game files change, they are made again (here: from the disk).
     f.app.content.files_changed();
     frame(&mut f);
@@ -366,7 +372,7 @@ fn the_browser_shows_previews_made_on_worker_threads() {
     frame(&mut f);
     assert_eq!(f.app.content.previews.stats.from_disk, 1);
     assert!(matches!(
-        f.app.content.previews.get(&texture),
+        f.app.content.previews.get(&texture, false),
         Shown::Ready(_)
     ));
 }
@@ -509,6 +515,34 @@ fn a_model_dropped_into_the_level_stands_on_the_ground_and_is_undone() {
     assert!(status.contains("12345678"), "{status}");
 }
 
+pub(super) fn stream_jobs(game: &GameInstance, name: &str) -> Vec<PreviewJob> {
+    let stream = game.find_stream(name).expect("the stream");
+    let file = game.open_stream(stream).unwrap();
+    file.layout()
+        .resources
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| {
+            let kind = match Category::of(r.header.type_id) {
+                Category::Model if !catalog::is_companion(r.header.type_id) => Kind::Model,
+                Category::Texture => Kind::Texture,
+                _ => return None,
+            };
+            Some(PreviewJob {
+                id: PreviewId {
+                    key: doctor_toolkit::workspace::ResourceKey::new(name, &r.header),
+                    version: None,
+                },
+                at: Some(Location {
+                    stream,
+                    resource: i,
+                }),
+                kind,
+            })
+        })
+        .collect()
+}
+
 /// The previews of every model and texture of a large stream of the game,
 /// made one after another and then read back from the cache: the time of
 /// each and the size of the cache. `EARS_GF2_DIR` is the game;
@@ -524,38 +558,13 @@ fn previews_of_a_large_stream() {
         .unwrap_or_else(|_| "gf2/globalfolder/characters/allcharacters".into());
     let game = Arc::new(GameInstance::open(&dir).unwrap());
     let index = Arc::new(game.build_index(|_| {}).0);
-    let stream = game.find_stream(&name).expect("the stream");
-    let file = game.open_stream(stream).unwrap();
+    let jobs = stream_jobs(&game, &name);
     let cache_dir = std::env::temp_dir().join(format!("dt-preview-bench-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&cache_dir);
     let cache = DiskCache::new(&cache_dir, preview::RENDER_VERSION);
     let source = PreviewSource::new(game.clone(), index, None, Some(cache), None);
     let gpu = std::sync::Mutex::new(thumb::GpuSlot::new(None, true));
-    let jobs: Vec<PreviewJob> = file
-        .layout()
-        .resources
-        .iter()
-        .enumerate()
-        .filter_map(|(i, r)| {
-            let kind = match Category::of(r.header.type_id) {
-                Category::Model if !catalog::is_companion(r.header.type_id) => Kind::Model,
-                Category::Texture => Kind::Texture,
-                _ => return None,
-            };
-            Some(PreviewJob {
-                id: PreviewId {
-                    key: doctor_toolkit::workspace::ResourceKey::new(&name, &r.header),
-                    version: None,
-                },
-                at: Some(Location {
-                    stream,
-                    resource: i,
-                }),
-                kind,
-            })
-        })
-        .collect();
-    drop(file);
+
     for pass in ["made", "from the cache"] {
         let mut by_kind: std::collections::BTreeMap<String, (usize, Duration, usize)> =
             Default::default();
