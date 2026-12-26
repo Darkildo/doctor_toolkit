@@ -475,14 +475,18 @@ mod tests {
                 .any(|e| e.placement.stream == "gf2/other")
         );
         browser.graph.direction = Direction::Users;
-        browser.graph.filter = "other".into();
+        browser.graph.filter = "gf2/other".into();
         browser.graph.rebuild(current, "material");
-        assert!(!browser.graph.shown.is_empty());
+        // The yard refers to both material aliases. Filtering by the
+        // destination must retain its cross-stream incoming link.
+        let mut sources = HashSet::new();
         for &i in &browser.graph.shown {
             let link = &browser.graph.links[i];
             assert!(link.source);
             assert_eq!(link.placement.stream, "gf2/other");
-            assert_eq!(link.key.as_ref().unwrap().stream, "gf2/other");
+            sources.insert(link.key.as_ref().unwrap().stream.as_str());
         }
+        assert!(sources.contains("gf2/other"));
+        assert!(sources.contains("gf2/town/yard"));
     }
 }
