@@ -17,6 +17,9 @@
 //!   its short story ([`Summary`]); [`annotate`] adds the names of the
 //!   game's messages the module cannot know.
 
+#[cfg(feature = "crash-delivery")]
+pub mod delivery;
+
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 

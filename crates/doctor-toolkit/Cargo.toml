@@ -34,6 +34,9 @@ lz4_flex = { version = "0.14", default-features = false, features = ["std", "saf
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 notify = "8.2"
 same-file = "1"
+doctor-crash-protocol = { path = "../doctor-crash-protocol", optional = true }
+ureq = { version = "3.5", default-features = false, features = ["rustls"], optional = true }
+getrandom = { version = "0.4", optional = true }
 schemars = { version = "1", optional = true }
 rapier3d = { version = "=0.36.1", optional = true }
 
@@ -43,6 +46,8 @@ toml = "1"
 flate2 = "1"
 
 [features]
+# The opt-in crash reporter of the graphical applications.
+crash-delivery = ["dep:doctor-crash-protocol", "dep:ureq", "dep:getrandom"]
 # A miniature game for the tests of the GUI and other crates (`testing`).
 testing = []
 # JSON Schema of the parameter structures of operations (the MCP server
