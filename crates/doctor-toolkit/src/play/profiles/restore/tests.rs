@@ -1,0 +1,368 @@
+use super::*;
+use crate::{
+    fault,
+    game::GameInstance,
+    play::profiles::Review,
+    project::{NewDocument, Project, create_document},
+    testing as mini,
+    workspace::tests::snapshot,
+};
+
+struct Fixture {
+    root: TempDir,
+    project: Project,
+    archive: Archive,
+    profile: TestProfile,
+    base: BTreeMap<String, Option<String>>,
+}
+
+fn fresh() -> Result<TempDir> {
+    let dir = tempfile::tempdir().unwrap();
+    mini::write_game(dir.path())?;
+    fs::create_dir(dir.path().join("movies")).unwrap();
+    fs::write(dir.path().join("movies/intro.vp6"), b"intro").unwrap();
+    Ok(dir)
+}
+
+impl Fixture {
+    fn new() -> Result<Self> {
+        let root = tempfile::tempdir().unwrap();
+        let installation = root.path().join("game");
+        mini::write_game(&installation)?;
+        let game = GameInstance::open(&installation)?;
+        let project = create_document(
+            &game,
+            &root.path().join("project"),
+            &NewDocument {
+                id: Some("example".into()),
+                name: "Example".into(),
+                author: String::new(),
+            },
+        )?;
+        let mut profile = TestProfile {
+            name: "Город".into(),
+            installation,
+            mods: vec![],
+            start: Default::default(),
+        };
+        profile.start.windowed = Some(true);
+        let archive = Archive::open(&project, &root.path().join("settings"), &profile)?;
+        let base = snapshot(fresh()?.path())
+            .into_iter()
+            .map(|(name, data)| {
+                let hash = (!name.ends_with(".vp6")).then(|| sha256_hex(&data));
+                (name, hash)
+            })
+            .collect();
+        Ok(Self {
+            root,
+            project,
+            profile,
+            archive,
+            base,
+        })
+    }
+
+    fn reopen(&self, profile: &TestProfile) -> Result<Archive> {
+        Archive::open(&self.project, &self.root.path().join("settings"), profile)
+    }
+
+    fn candidate(&self, text: &str) -> Result<TempDir> {
+        let dir = fresh()?;
+        fs::write(dir.path().join("cmd.txt"), self.profile.start.cmd_txt()?).unwrap();
+        fs::write(dir.path().join("gf2/level.str"), text).unwrap();
+        Ok(dir)
+    }
+
+    fn confirm(&self, text: &str) -> Result<Build> {
+        let first = self.archive.prepare(&self.candidate(text)?, &self.base)?;
+        self.archive.launched(&first.id)?;
+        self.archive.confirm(&first.id)
+    }
+}
+
+#[test]
+fn restores_the_exact_reviewed_game_without_the_registry() -> Result<()> {
+    let f = Fixture::new()?;
+    let a = &f.archive;
+    assert_eq!(a.history()?, History::default());
+    assert!(!f.root.path().join("settings").exists());
+    let game = f.project.game(None)?;
+    let source = snapshot(game.root());
+    let mut ws = f.project.workspace(&game)?;
+    ws.set_string_table(
+        &game,
+        game.find_stream(mini::TEXT).unwrap(),
+        0,
+        &mini::sample_table(["A much longer edited message", "No"]),
+    )?;
+    let staged = fresh()?;
+    Review::read(&f.project, &f.profile)?.stage(&staged)?;
+    assert!(staged.path().join("_doctor_toolkit").exists());
+    let expected = snapshot(staged.path());
+    let candidate = a.prepare(&staged, &f.base)?;
+    assert_eq!(candidate.status, Status::Prepared);
+    let changed = expected
+        .iter()
+        .filter(|(k, v)| {
+            f.base.get(*k).and_then(|h| h.as_deref()) != Some(&sha256_hex(v))
+                && !k.ends_with(".vp6")
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(candidate.files, changed.len());
+    assert_eq!(
+        candidate.bytes,
+        changed.iter().map(|(_, b)| b.len() as u64).sum::<u64>()
+    );
+    assert!(a.confirm(&candidate.id).is_err());
+    let started = a.launched(&candidate.id)?;
+    assert_eq!(started.status, Status::Launched);
+    assert_eq!(f.reopen(&f.profile)?.history()?.pending, Some(started));
+    assert!(a.restore(&fresh()?, &f.base, &candidate.id).is_err());
+    let confirmed = a.confirm(&candidate.id)?;
+    assert_eq!(confirmed.status, Status::Confirmed);
+    assert!(a.history()?.pending.is_none());
+    drop(staged);
+    ws.undo()?;
+    let clean = fresh()?;
+    assert_eq!(a.restore(&clean, &f.base, &confirmed.id)?, confirmed);
+    assert_eq!(snapshot(clean.path()), expected);
+    assert!(!clean.path().join("_doctor_toolkit").exists());
+    assert_eq!(snapshot(game.root()), source);
+    Ok(())
+}
+
+#[test]
+fn changed_media_code_settings_or_base_never_receive_an_old_build() -> Result<()> {
+    let f = Fixture::new()?;
+    let confirmed = f.confirm("first")?;
+    let a = &f.archive;
+    for file in [
+        "gf2/level.str",
+        "gf2/level.toc",
+        "movies/intro.vp6",
+        "godfather2.exe",
+        "proxy.dll",
+        "_doctor_toolkit/config.ini",
+    ] {
+        let copy = fresh()?;
+        let target = copy.path().join(file);
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::write(target, b"different").unwrap();
+        let before = snapshot(copy.path());
+        assert!(a.restore(&copy, &f.base, &confirmed.id).is_err(), "{file}");
+        assert_eq!(snapshot(copy.path()), before);
+    }
+    let missing = fresh()?;
+    fs::remove_file(missing.path().join("gf2/level.toc")).unwrap();
+    assert!(a.restore(&missing, &f.base, &confirmed.id).is_err());
+    let mut different = f.profile.clone();
+    different.start.windowed = None;
+    let other = f.reopen(&different)?;
+    assert_eq!(other.history()?, History::default());
+    assert!(other.restore(&fresh()?, &f.base, &confirmed.id).is_err());
+    let mut forged = f.base.clone();
+    forged.insert("gf2/level.str".into(), Some(sha256_hex(b"other")));
+    let changed = fresh()?;
+    fs::write(changed.path().join("gf2/level.str"), b"other").unwrap();
+    assert!(a.restore(&changed, &forged, &confirmed.id).is_err());
+    for name in [
+        "GODFATH1.VIV",
+        "proxy.dll",
+        "scripts/test.asi",
+        "cmd.txt",
+        "godfather2.exe",
+    ] {
+        let dir = f.candidate("second")?;
+        let path = dir.path().join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, b"foreign").unwrap();
+        assert!(a.prepare(&dir, &f.base).is_err(), "{name}");
+    }
+    assert_eq!(a.history()?.confirmed, Some(confirmed));
+    Ok(())
+}
+
+#[test]
+fn a_new_stream_and_its_toc_are_saved_and_damaged_data_never_wins() -> Result<()> {
+    let f = Fixture::new()?;
+    let a = &f.archive;
+    let dir = f.candidate("first")?;
+    fs::create_dir(dir.path().join("gf2/new")).unwrap();
+    fs::write(dir.path().join("gf2/new/part.STR"), b"new").unwrap();
+    fs::write(dir.path().join("gf2/level.toc"), b"table").unwrap();
+    let first = a.prepare(&dir, &f.base)?;
+    assert_eq!(first.files, 4);
+    a.launched(&first.id)?;
+    let good = a.confirm(&first.id)?;
+    let dest = fresh()?;
+    a.restore(&dest, &f.base, &good.id)?;
+    assert_eq!(snapshot(dir.path()), snapshot(dest.path()));
+    let next = a.prepare(&f.candidate("second")?, &f.base)?;
+    a.launched(&next.id)?;
+    let path = a.payload(&next.id);
+    let mut bytes = fs::read(&path).unwrap();
+    *bytes.last_mut().unwrap() ^= 1;
+    fs::write(&path, bytes).unwrap();
+    assert!(a.confirm(&next.id).is_err());
+    assert_eq!(a.history()?.confirmed, Some(good.clone()));
+    fs::remove_file(path).unwrap();
+    assert!(a.confirm(&next.id).is_err());
+    fs::remove_file(a.payload(&good.id)).unwrap();
+    let copy = fresh()?;
+    let before = snapshot(copy.path());
+    assert!(a.restore(&copy, &f.base, &good.id).is_err());
+    assert_eq!(snapshot(copy.path()), before);
+    Ok(())
+}
+
+#[test]
+fn writer_lock_and_ids_serialize_editors_and_clear_preserves_foreign_files() -> Result<()> {
+    let f = Fixture::new()?;
+    let a = &f.archive;
+    let b = f.reopen(&f.profile)?;
+    let first = f.confirm("first")?;
+    let lock = a.lock()?;
+    assert!(b.prepare(&f.candidate("second")?, &f.base).is_err());
+    assert!(b.clear().is_err());
+    assert_eq!(b.history()?.confirmed, Some(first.clone()));
+    drop(lock);
+    let stale = a.prepare(&f.candidate("stale")?, &f.base)?;
+    let new = b.prepare(&f.candidate("new")?, &f.base)?;
+    assert!(a.launched(&stale.id).is_err());
+    assert!(!a.payload(&stale.id).exists());
+    let other = a.payload(&"f".repeat(64));
+    fs::write(&other, b"mine").unwrap();
+    b.clear()?;
+    assert_eq!(a.history()?, History::default());
+    assert_eq!(fs::read(other).unwrap(), b"mine");
+    assert!(!a.payload(&first.id).exists());
+    assert!(!a.payload(&new.id).exists());
+    Ok(())
+}
+
+#[test]
+fn an_interrupted_write_or_full_disk_keeps_the_last_confirmed_bytes() -> Result<()> {
+    let f = Fixture::new()?;
+    let a = &f.archive;
+    let first = f.confirm("first")?;
+    let next = f.candidate("second")?;
+    for at in 1..=4 {
+        fault::arm(Some(fault::Plan::FailFrom(at)));
+        let failure = a.prepare(&next, &f.base);
+        fault::arm(None);
+        assert!(failure.is_err(), "write point {at}");
+        assert_eq!(a.history()?.confirmed, Some(first.clone()));
+    }
+    let id = a.prepare(&next, &f.base)?.id;
+    a.launched(&id)?;
+    for at in 1..=2 {
+        fault::arm(Some(fault::Plan::FailFrom(at)));
+        let failure = a.confirm(&id);
+        fault::arm(None);
+        assert!(failure.is_err(), "promotion point {at}");
+    }
+    atomic::FULL_DISK.set(true);
+    let promotion = a.confirm(&id);
+    let prepare = a.prepare(&next, &f.base);
+    atomic::FULL_DISK.set(false);
+    assert!(promotion.is_err() && prepare.is_err());
+    let clean = fresh()?;
+    f.reopen(&f.profile)?.restore(&clean, &f.base, &first.id)?;
+    assert_eq!(
+        snapshot(clean.path()),
+        snapshot(f.candidate("first")?.path())
+    );
+    a.confirm(&id)?;
+    assert!(!a.payload(&first.id).exists());
+    Ok(())
+}
+
+#[test]
+fn rejects_links_wrong_folders_and_oversize_changes() -> Result<()> {
+    let f = Fixture::new()?;
+    let a = &f.archive;
+    let first = f.confirm("first")?;
+    let copy = fresh()?;
+    let target = copy.path().join("gf2/level.str");
+    fs::remove_file(&target).unwrap();
+    let source = f.profile.installation.join("gf2/level.str");
+    fs::hard_link(&source, &target).unwrap();
+    assert!(a.restore(&copy, &f.base, &first.id).is_err());
+    let changed = f.candidate("second")?;
+    assert!(a.inspect(changed.path(), &f.base, Some(1)).is_err());
+    let nested = Archive::open(&f.project, changed.path(), &f.profile)?;
+    assert!(nested.prepare(&changed, &f.base).is_err());
+    assert!(!changed.path().join("test-builds-v1").exists());
+    assert!(Archive::open(&f.project, f.project.root(), &f.profile).is_err());
+    #[cfg(unix)]
+    {
+        fs::remove_file(&target).unwrap();
+        std::os::unix::fs::symlink(&source, &target).unwrap();
+        assert!(a.restore(&copy, &f.base, &first.id).is_err());
+        let other = tempfile::tempdir().unwrap();
+        let link = other.path().join("test-builds-v1");
+        std::os::unix::fs::symlink(a.dir.parent().unwrap(), &link).unwrap();
+        assert!(Archive::open(&f.project, other.path(), &f.profile).is_err());
+    }
+    assert_eq!(a.history()?.confirmed, Some(first));
+    Ok(())
+}
+
+#[test]
+fn publication_survives_process_death_at_every_write() -> Result<()> {
+    const CHILD: &str = "DOCTOR_TEST_PROFILE_BUILD_FIXTURE";
+    if let Some(path) = std::env::var_os(CHILD) {
+        let root = PathBuf::from(path);
+        let (profile, base, old): (TestProfile, BTreeMap<String, Option<String>>, String) =
+            serde_json::from_slice(&fs::read(root.join("input.json")).unwrap()).unwrap();
+        let project = Project::open(root.join("project"))?;
+        let archive = Archive::open(&project, &root.join("settings"), &profile)?;
+        let dir = tempfile::tempdir_in(&root).unwrap();
+        mini::write_game(dir.path())?;
+        fs::create_dir(dir.path().join("movies")).unwrap();
+        fs::write(dir.path().join("movies/intro.vp6"), b"intro").unwrap();
+        fs::write(dir.path().join("cmd.txt"), profile.start.cmd_txt()?).unwrap();
+        fs::write(dir.path().join("gf2/level.str"), b"new").unwrap();
+        assert_eq!(archive.history()?.confirmed.unwrap().id, old);
+        fault::arm_from_env();
+        let build = archive.prepare(&dir, &base)?;
+        archive.launched(&build.id)?;
+        archive.confirm(&build.id)?;
+        panic!("child should have exited at the requested publication point");
+    }
+    let f = Fixture::new()?;
+    let first = f.confirm("first")?;
+    let path = f.root.path();
+    fs::write(
+        path.join("input.json"),
+        serde_json::to_vec(&(&f.profile, &f.base, &first.id)).unwrap(),
+    )
+    .unwrap();
+    for at in 1..=8 {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "play::profiles::restore::tests::publication_survives_process_death_at_every_write",
+            ])
+            .env(CHILD, path)
+            .env(fault::KILL_AT, at.to_string())
+            .output()
+            .unwrap();
+        assert_eq!(
+            status.status.code(),
+            Some(fault::KILLED),
+            "point {at}: {}",
+            String::from_utf8_lossy(&status.stdout)
+        );
+        let dir = fresh()?;
+        f.reopen(&f.profile)?.restore(&dir, &f.base, &first.id)?;
+        assert_eq!(
+            fs::read(dir.path().join("gf2/level.str")).unwrap(),
+            b"first"
+        );
+    }
+    f.archive.clear()?;
+    assert_eq!(fs::read_dir(&f.archive.dir).unwrap().count(), 1);
+    Ok(())
+}

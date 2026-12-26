@@ -15,7 +15,7 @@ pub(super) const INDEX: &str = "builds.json";
 const MAX_INDEX: u64 = 16 << 20;
 
 impl Archive {
-    pub(super) fn check_dir(&self) -> Result<()> {
+    pub(super) fn check_dir(&self) -> Result<PathBuf> {
         for dir in self.dir.ancestors().take(3) {
             if physical(dir)?.is_some_and(|m| !m.is_dir()) {
                 return Err(invalid("invalid test build cache directory"));
@@ -26,7 +26,9 @@ impl Archive {
             .ancestors()
             .find(|p| p.exists())
             .ok_or_else(|| invalid("missing settings directory"))?;
-        self.outside_sources(&canonical(existing)?.join(absolute.strip_prefix(existing).unwrap()))
+        let dir = canonical(existing)?.join(absolute.strip_prefix(existing).unwrap());
+        self.outside_sources(&dir)?;
+        Ok(dir)
     }
 
     pub(super) fn lock(&self) -> Result<File> {
@@ -130,6 +132,24 @@ impl Archive {
             let name = entry.file_name();
             let Some(name) = name.to_str() else { continue };
             let target = atomic::temp_target(name).unwrap_or(name);
+            if target == INDEX && target != name {
+                // A failed index rename can leave a complete temporary
+                // recipe. Delete it only if it belongs to this profile.
+                let path = entry.path();
+                if physical(&path)?.is_some_and(|meta| meta.is_file() && meta.len() <= MAX_INDEX)
+                    && let Ok(bytes) = fs::read(&path)
+                    && let Ok(orphan) = serde_json::from_slice::<Index>(&bytes)
+                    && (orphan.pending.is_some() || orphan.confirmed.is_some())
+                    && orphan
+                        .pending
+                        .iter()
+                        .chain(&orphan.confirmed)
+                        .all(|r| r.manifest.scope == self.scope)
+                {
+                    fs::remove_file(&path).map_err(|e| Error::io(&path, e))?;
+                }
+                continue;
+            }
             let Some(id) = target
                 .strip_prefix("build-")
                 .and_then(|s| s.strip_suffix(".bin"))

@@ -138,16 +138,14 @@ fn inventory(root: &Path, staged: bool) -> Result<BTreeSet<String>> {
 
 impl Archive {
     pub(super) fn check_copy(&self, copy: &TempDir) -> Result<()> {
-        self.check_dir()?;
+        let cache = self.check_dir()?;
         let root = copy.path();
         if !physical(root)?.is_some_and(|meta| meta.is_dir()) {
             return Err(invalid("choose a fresh temporary copy"));
         }
         let path = canonical(root)?;
         self.outside_sources(&path)?;
-        if self.dir.exists()
-            && (path.starts_with(canonical(&self.dir)?) || canonical(&self.dir)?.starts_with(&path))
-        {
+        if path.starts_with(&cache) || cache.starts_with(&path) {
             return Err(invalid("keep the cache outside the temporary game copy"));
         }
         Ok(())

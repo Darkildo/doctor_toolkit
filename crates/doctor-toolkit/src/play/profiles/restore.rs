@@ -260,3 +260,6 @@ impl Archive {
         self.collect(&Index::default())
     }
 }
+
+#[cfg(test)]
+mod tests;
