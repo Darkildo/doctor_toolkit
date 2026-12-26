@@ -19,6 +19,7 @@ fn label(status: Match) -> &'static str {
         Match::Moved => "migration.moved",
         Match::Missing => "migration.missing",
         Match::Ambiguous => "migration.ambiguous",
+        Match::IncompletePair => "migration.incomplete",
     })
 }
 
@@ -59,7 +60,7 @@ impl Migration {
         let count = self
             .choices
             .iter()
-            .filter(|c| **c == Some(Decision::Copy))
+            .filter(|c| matches!(c, Some(Decision::Copy | Decision::At(_))))
             .count();
         ui.horizontal_wrapped(|ui| {
             ui.label(trf(
@@ -126,36 +127,75 @@ impl Migration {
         ui.separator();
         let row = &self.plan.rows()[self.selected];
         ui.strong(format!("{} · {}", label(row.status), row.change.key));
-        if let Some(dest) = &row.destination
-            && dest != &row.change.key
-        {
-            ui.label(format!("→ {dest}"));
+        let decision = &mut self.choices[self.selected];
+        let place = decision
+            .as_ref()
+            .and_then(|d| row.placement(d))
+            .or_else(|| row.placement(&Decision::Copy));
+        let show = |ui: &mut egui::Ui,
+                    part: &doctor_toolkit::workspace::Change,
+                    base: Option<&doctor_toolkit::workspace::Blob>| {
+            let target = base.map_or("—", |b| &b.sha256[..12]);
+            ui.monospace(trf(
+                "migration.hashes",
+                &[
+                    ("from", &&part.made_on().sha256[..12]),
+                    ("to", &target),
+                    ("edit", &&part.payload.sha256[..12]),
+                    ("extra", &row.other_streams),
+                ],
+            ));
+        };
+        show(ui, &row.change, place.map(|p| &p.base));
+        if let Some(part) = &row.partner {
+            ui.label(format!("{} · {}", tr("migration.pair"), part.key));
+            show(
+                ui,
+                part,
+                place.and_then(|p| p.partner.as_ref().map(|(_, b)| b)),
+            );
         }
-        let base = row.change.made_on();
-        let target = row.base.as_ref().map_or("—", |b| &b.sha256[..12]);
-        ui.monospace(trf(
-            "migration.hashes",
-            &[
-                ("from", &&base.sha256[..12]),
-                ("to", &target),
-                ("edit", &&row.change.payload.sha256[..12]),
-                ("extra", &row.other_streams),
-            ],
-        ));
+        if let Some(place) = place {
+            ui.label(format!("→ {} · {}", place.key.stream, label(place.content)));
+        }
+        if row.placements.len() > 1 || (row.destination.is_none() && !row.placements.is_empty()) {
+            egui::ComboBox::from_id_salt(("transfer-target", self.selected))
+                .selected_text(tr("migration.choose"))
+                .show_ui(ui, |ui| {
+                    for p in &row.placements {
+                        let hashes = p.partner.as_ref().map_or_else(
+                            || p.base.sha256[..12].to_owned(),
+                            |(_, part)| {
+                                format!("{} + {}", &p.base.sha256[..12], &part.sha256[..12])
+                            },
+                        );
+                        let copy = if p.content == Match::ChangedBase {
+                            tr("migration.replace")
+                        } else {
+                            tr("migration.copy")
+                        };
+                        let title = format!(
+                            "{copy} → {} · {} · {hashes}",
+                            p.key.stream,
+                            label(p.content)
+                        );
+                        ui.selectable_value(decision, Some(Decision::At(p.key.clone())), title);
+                    }
+                });
+        }
         ui.horizontal_wrapped(|ui| {
-            let copy = if row
-                .base
-                .as_ref()
-                .is_some_and(|b| b != base && b != &row.change.payload)
-            {
-                tr("migration.replace")
-            } else {
-                tr("migration.copy")
-            };
-            let decision = &mut self.choices[self.selected];
-            ui.add_enabled_ui(row.destination.is_some(), |ui| {
-                ui.radio_value(decision, Some(Decision::Copy), copy);
-            });
+            if let Some(p) = row.placement(&Decision::Copy) {
+                let copy = if p.content == Match::ChangedBase {
+                    tr("migration.replace")
+                } else {
+                    tr("migration.copy")
+                };
+                ui.radio_value(
+                    decision,
+                    Some(Decision::Copy),
+                    format!("{copy} → {}", p.key.stream),
+                );
+            }
             ui.radio_value(decision, Some(Decision::Skip), tr("migration.skip"));
         });
         ui.separator();
@@ -164,10 +204,10 @@ impl Migration {
             .show_rows(ui, ROW_HEIGHT, self.choices.len(), |ui, range| {
                 for i in range {
                     let row = &self.plan.rows()[i];
-                    let decision = match self.choices[i] {
+                    let decision = match &self.choices[i] {
                         None => "?",
                         Some(Decision::Skip) => tr("migration.skip"),
-                        Some(Decision::Copy) => tr("migration.copy"),
+                        Some(Decision::Copy | Decision::At(_)) => tr("migration.copy"),
                     };
                     let title =
                         format!("{} · {} · {}", decision, label(row.status), row.change.key);

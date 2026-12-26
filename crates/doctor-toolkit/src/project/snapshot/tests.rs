@@ -205,3 +205,170 @@ fn explicit_skip_and_cancellation_do_not_drop_unrelated_edits() -> Result<()> {
     assert_eq!(project.workspace(&source)?.changes().count(), 2);
     Ok(())
 }
+
+fn edit_pairs(project: &Project, game: &GameInstance) -> Result<()> {
+    let mut ws = project.workspace(game)?;
+    let s = game.find_stream(mini::LEVEL).unwrap();
+    let (mesh, _) = mini::quad_mesh("new_quad", mini::MATERIAL_NAME)?;
+    ws.set_resource(game, s, mini::MESH, mesh, "new model")?;
+    ws.set_resource(game, s, mini::TEX_DATA, vec![1; 8], "new pixels")?;
+    Ok(())
+}
+
+#[test]
+fn unchanged_halves_follow_the_texture_and_non_adjacent_model_both_ways() -> Result<()> {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (project, source) = fixture(dir)?;
+    edit_pairs(&project, &source)?;
+    mini::write_extra_streams(&dir.join("install"))?;
+    let target = snapshot(dir)?;
+    let mut root = project.root().to_path_buf();
+    for (name, game) in [("Unified", &target), ("Base", &source)] {
+        let plan = Transfer::preview(&root, game)?;
+        assert_eq!(plan.rows().len(), 3);
+        assert_eq!(
+            plan.rows().iter().filter(|r| r.partner.is_some()).count(),
+            2
+        );
+        let choices: Vec<_> = plan.rows().iter().map(Row::default_decision).collect();
+        let copy = plan.apply(&choices, &dir.join(name))?;
+        let mut ws = copy.workspace(game)?;
+        let s = game.find_stream(mini::LEVEL).unwrap();
+        let mut n = 0;
+        for row in plan.rows().iter().filter(|r| r.partner.is_some()) {
+            let place = row.placement(&Decision::Copy).unwrap();
+            for (change, key, r) in row.parts(place) {
+                assert_eq!(Blob::of(&ws.current_data(game, s, r)?), change.payload);
+                assert!(copy.entries().any(|(_, entry, _)| entry.keys.contains(key)));
+                n += 1;
+            }
+        }
+        assert_eq!(n, 4);
+        assert_eq!(ws.head(), 1);
+        ws.undo()?;
+        assert!(ws.is_empty());
+        ws.redo()?;
+        root = copy.root().into();
+    }
+    Ok(())
+}
+
+fn write_texture(path: &Path, package: Option<u32>, budget: u32) -> Result<()> {
+    let mut stream = StreamWriter::new(&FileHeader::GF2_PC, Endian::Little);
+    if let Some(package) = package {
+        let mut header = mini::texture_header();
+        header.budget_hash = budget;
+        stream.push_resource(
+            &mini::header(b"tg4h", [0, TYPE_TG4H, package, mini::TEXTURE_HASH]),
+            &header.to_bytes()?,
+            Storage::Raw,
+        )?;
+    }
+    stream.push_resource(
+        &mini::header(b"tg4d", [0, TYPE_TG4D, 7, mini::TEXTURE_HASH]),
+        &[0; 8],
+        Storage::Raw,
+    )?;
+    fs::write(path, stream.finish()).unwrap();
+    Ok(())
+}
+
+#[test]
+fn cannot_copy_one_half_or_cross_texture_packages_and_a_changed_companion_needs_consent()
+-> Result<()> {
+    for package in [None, Some(99), Some(7)] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let (project, source) = fixture(dir)?;
+        let index = source.find_stream(mini::LEVEL).unwrap();
+        project.workspace(&source)?.set_resource(
+            &source,
+            index,
+            mini::TEX_DATA,
+            vec![2; 8],
+            "pixels",
+        )?;
+        write_texture(&dir.join("install/gf2/level.str"), package, 123)?;
+        let target = snapshot(dir)?;
+        let plan = Transfer::preview(project.root(), &target)?;
+        let i = plan
+            .rows()
+            .iter()
+            .position(|row| row.partner.is_some())
+            .unwrap();
+        let row = &plan.rows()[i];
+        let out = dir.join("result");
+        let mut choices: Vec<_> = plan.rows().iter().map(Row::default_decision).collect();
+        assert!(plan.validate(&choices).is_err());
+        let partner = row.partner.as_ref().unwrap();
+        choices[i] = Some(Decision::At(partner.key.clone()));
+        assert!(plan.validate(&choices).is_err());
+        choices[i] = Some(Decision::Copy);
+        if package == Some(7) {
+            assert_eq!(row.status, Match::ChangedBase);
+            let copy = plan.apply(&choices, &out)?;
+            let ws = copy.workspace(&target)?;
+            assert_eq!(ws.change(&partner.key).unwrap().payload, partner.payload);
+            assert_eq!(
+                ws.change(&row.change.key).unwrap().payload,
+                row.change.payload
+            );
+        } else {
+            assert_eq!(row.status, Match::IncompletePair);
+            assert!(plan.apply(&choices, &out).is_err());
+            assert!(!out.exists());
+            choices[i] = Some(Decision::Skip);
+            assert_eq!(
+                plan.apply(&choices, &out)?
+                    .workspace(&target)?
+                    .changes()
+                    .count(),
+                1
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn moved_pairs_require_an_explicit_full_key_and_cannot_collide() -> Result<()> {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (project, source) = fixture(dir)?;
+    let s = source.find_stream(mini::LEVEL).unwrap();
+    let mut ws = project.workspace(&source)?;
+    let mut header = mini::texture_header();
+    header.budget_hash = 123;
+    ws.set_resource(&source, s, mini::TEX_HEADER, header.to_bytes()?, "header")?;
+    ws.set_resource(&source, s, mini::TEX_DATA, vec![8; 8], "data")?;
+    let base = dir.join("install/gf2/level.str");
+    fs::copy(&base, base.with_file_name("other.str")).unwrap();
+    fs::rename(&base, base.with_file_name("choose.str")).unwrap();
+    let target = snapshot(dir)?;
+    let plan = Transfer::preview(project.root(), &target)?;
+    let i = plan
+        .rows()
+        .iter()
+        .position(|row| row.partner.is_some())
+        .unwrap();
+    let row = &plan.rows()[i];
+    assert_eq!(row.status, Match::Ambiguous);
+    assert_eq!(row.placements.len(), 2);
+    let mut choices: Vec<_> = plan.rows().iter().map(Row::default_decision).collect();
+    choices[i] = Some(Decision::Copy);
+    assert!(plan.validate(&choices).is_err());
+    let place = row
+        .placements
+        .iter()
+        .find(|p| p.key.stream == "gf2/choose")
+        .unwrap();
+    choices[i] = Some(Decision::At(place.key.clone()));
+    let copy = plan.apply(&choices, &dir.join("mapped"))?;
+    let ws = copy.workspace(&target)?;
+    for (part, key, _) in row.parts(place) {
+        assert_eq!(ws.change(key).unwrap().payload, part.payload);
+    }
+    assert!(ws.changes().all(|c| c.key.stream != "gf2/other"));
+    Ok(())
+}

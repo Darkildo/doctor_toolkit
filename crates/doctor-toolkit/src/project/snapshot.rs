@@ -1,6 +1,8 @@
 //! Copy built edits to another immutable database. Source files are generated
 //! from the resulting bytes, so their bases, manifests and cache belong to
 //! the destination. The source project is only ever opened for reading.
+mod pairs;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -25,26 +27,85 @@ pub enum Match {
     Moved,
     Missing,
     Ambiguous,
+    IncompletePair,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Decision {
     Copy,
+    /// Explicit placement selected by its full key, never a row number.
+    At(ResourceKey),
     Skip,
 }
 
 #[derive(Debug, PartialEq, Eq)]
+pub struct Placement {
+    pub key: ResourceKey,
+    pub base: Blob,
+    pub partner: Option<(ResourceKey, Blob)>,
+    pub content: Match,
+    position: (usize, usize),
+    second: Option<usize>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub struct Row {
+    /// An unchanged companion is represented by its original bytes.
+    pub partner: Option<Change>,
+    pub placements: Vec<Placement>,
     pub change: Change,
     pub status: Match,
     pub destination: Option<ResourceKey>,
     pub base: Option<Blob>,
     /// Other streams with the same type and identifiers. Never edited implicitly.
     pub other_streams: usize,
-    position: Option<(usize, usize)>,
 }
 
 impl Row {
+    pub fn placement(&self, decision: &Decision) -> Option<&Placement> {
+        let key = match decision {
+            Decision::At(key) => key,
+            Decision::Copy => self.destination.as_ref()?,
+            Decision::Skip => return None,
+        };
+        self.placements.iter().find(|p| p.key == *key)
+    }
+
+    fn finish(&mut self) {
+        let exact = self.placements.iter().find(|p| p.key == self.change.key);
+        let selected = exact.or_else(|| match self.placements.as_slice() {
+            [p] if self.other_streams == 1 => Some(p),
+            _ => None,
+        });
+        if let Some(place) = selected {
+            self.destination = Some(place.key.clone());
+            self.base = Some(place.base.clone());
+            self.other_streams -= 1;
+            self.status = if place.key != self.change.key {
+                Match::Moved
+            } else {
+                place.content
+            };
+        } else if pairs::paired(&self.change.key) && self.placements.is_empty() {
+            self.status = Match::IncompletePair;
+        } else if self.other_streams > 0 {
+            self.status = Match::Ambiguous;
+        }
+    }
+
+    fn parts<'a>(
+        &'a self,
+        place: &'a Placement,
+    ) -> impl Iterator<Item = (&'a Change, &'a ResourceKey, usize)> {
+        std::iter::once((&self.change, &place.key, place.position.1)).chain(
+            self.partner
+                .as_ref()
+                .zip(place.partner.as_ref())
+                .zip(place.second)
+                .map(|((part, (key, _)), r)| (part, key, r)),
+        )
+    }
+
     pub fn default_decision(&self) -> Option<Decision> {
         match self.status {
             Match::SameBase | Match::AlreadyPresent => Some(Decision::Copy),
@@ -131,15 +192,9 @@ impl Transfer {
                 ws.change(&s.key)
                     .is_none_or(|c| c.payload.sha256 != s.compiled)
             })
-            || ws.changes().any(|c| {
-                matches!(
-                    c.key.type_id,
-                    TYPE_TG4D | TYPE_TG4H | TYPE_MESH | TYPE_MESH_VOLATILE
-                )
-            })
         {
             return Err(invalid(
-                "only built single-resource replacements with matching source texts can be transferred",
+                "only built replacements with matching source texts can be transferred",
             ));
         }
         if let Some(reason) = project.unbuilt_read_only(&ws)?.first() {
@@ -154,15 +209,15 @@ impl Transfer {
             fingerprint: db.snapshot_sha256().into(),
             head: ws.head(),
             texts: ws.sources().cloned().collect(),
-            rows: Vec::new(),
+            rows: pairs::changes(&ws, &source)?,
             selection: BTreeMap::new(),
             unavailable: Vec::new(),
         };
-        plan.resolve(&ws, target)?;
+        plan.resolve(target)?;
         Ok((plan, ws, source))
     }
 
-    fn resolve(&mut self, ws: &Workspace, game: &GameInstance) -> Result<()> {
+    fn resolve(&mut self, game: &GameInstance) -> Result<()> {
         let task = work::current().unwrap_or_default();
         task.stage(work::Stage::Checking, game.streams().len());
         let (index, errors) = game.build_index(|_| task.advance());
@@ -176,7 +231,11 @@ impl Transfer {
             .flat_map(|f| &f.manifest.resources)
             .flat_map(|e| &e.keys)
             .collect();
-        let wanted: HashSet<_> = ws.changes().map(|c| (c.key.type_id, c.key.ids)).collect();
+        let wanted: HashSet<_> = self
+            .rows
+            .iter()
+            .map(|row| (row.change.key.type_id, row.change.key.ids))
+            .collect();
         let mut positions = HashMap::<_, Vec<_>>::new();
         let mut streams = HashMap::<_, Vec<_>>::new();
         for group in index.entries.chunk_by(|a, b| a.stream == b.stream) {
@@ -209,65 +268,67 @@ impl Transfer {
         }
         self.unavailable.sort();
         let mut by_stream = BTreeMap::<_, Vec<_>>::new();
-        for change in ws.changes() {
-            let key = &change.key;
-            if !crate::mods::is_sha256(&change.made_on().sha256)
-                || !crate::mods::is_sha256(&change.payload.sha256)
-            {
-                return Err(invalid(format!("invalid digest for {key}")));
-            }
-            let candidates = streams
-                .get(&(key.type_id, key.ids))
-                .map_or(&[][..], Vec::as_slice);
-            let exact = positions.contains_key(key);
-            let destination = if exact {
-                Some(key.clone())
-            } else if let [only] = candidates {
-                Some(only.clone())
-            } else {
-                None
+        for (i, row) in self.rows.iter_mut().enumerate() {
+            let key = &row.change.key;
+            let Some(candidates) = streams.get(&(key.type_id, key.ids)) else {
+                continue;
             };
-            let position = destination
-                .as_ref()
-                .and_then(|k| match positions[k].as_slice() {
-                    [pos] => Some(*pos),
-                    _ => None,
-                });
-            if let Some((s, r)) = position {
-                by_stream.entry(s).or_default().push((self.rows.len(), r));
+            row.other_streams = candidates.len();
+            for candidate in candidates {
+                if let &[(s, r)] = positions[candidate].as_slice() {
+                    by_stream.entry(s).or_default().push((i, r));
+                }
             }
-            self.rows.push(Row {
-                change: change.clone(),
-                status: if candidates.is_empty() {
-                    Match::Missing
-                } else {
-                    Match::Ambiguous
-                },
-                destination: destination.filter(|_| position.is_some()),
-                position,
-                base: None,
-                other_streams: candidates.len() - usize::from(position.is_some()),
-            });
         }
         work::stage(work::Stage::Checking, by_stream.len());
         for (s, rows) in by_stream {
             work::check()?;
             let file = game.open_stream(s)?;
+            let name = game.streams()[s].stream_name();
             for (i, r) in rows {
                 let row = &mut self.rows[i];
+                let key = ResourceKey::new(&name, &file.layout().resources[r].header);
+                let mut second = None;
+                let mut partner = None;
+                let mut unchanged = true;
+                let mut present = true;
+                if pairs::paired(&key) {
+                    let Some(part) = &row.partner else {
+                        continue;
+                    };
+                    let Some((other, at)) = pairs::other(file.layout(), &key, r) else {
+                        continue;
+                    };
+                    if !part.key.matches(&file.layout().resources[at].header) {
+                        continue;
+                    }
+                    let data = Blob::of(&file.resource_data(at)?);
+                    unchanged = &data == part.made_on();
+                    present = data == part.payload;
+                    partner = Some((other, data));
+                    second = Some(at);
+                }
                 let base = Blob::of(&file.resource_data(r)?);
-                row.status = if row.destination.as_ref() != Some(&row.change.key) {
-                    Match::Moved
-                } else if base == row.change.payload {
+                let content = if present && base == row.change.payload {
                     Match::AlreadyPresent
-                } else if &base == row.change.made_on() {
+                } else if unchanged && &base == row.change.made_on() {
                     Match::SameBase
                 } else {
                     Match::ChangedBase
                 };
-                row.base = Some(base);
+                row.placements.push(Placement {
+                    key,
+                    base,
+                    partner,
+                    content,
+                    position: (s, r),
+                    second,
+                });
             }
             work::advance();
+        }
+        for row in &mut self.rows {
+            row.finish();
         }
         Ok(())
     }
@@ -280,13 +341,19 @@ impl Transfer {
         }
         let mut taken = HashSet::new();
         for (row, choice) in self.rows.iter().zip(choices) {
-            if *choice == Some(Decision::Copy)
-                && !taken.insert(
-                    row.position
-                        .ok_or_else(|| invalid("no unique destination"))?,
-                )
-            {
-                return Err(invalid("two edits target the same resource"));
+            let Some(decision) = choice else {
+                return Err(invalid("missing decision"));
+            };
+            if decision == &Decision::Skip {
+                continue;
+            }
+            let place = row
+                .placement(decision)
+                .ok_or_else(|| invalid("no unique destination"))?;
+            for (_, key, _) in row.parts(place) {
+                if !taken.insert(key) {
+                    return Err(invalid("two edits target the same resource"));
+                }
             }
         }
         if taken.is_empty() {
@@ -329,7 +396,7 @@ impl Transfer {
             .tempdir_in(&parent)
             .map_err(|e| Error::io(&parent, e))?;
         let copy = staging.path().join("project");
-        work::on_copy(|| fresh.write(&ws, choices, &target, &copy))?;
+        work::on_copy(|| fresh.write(&ws, choices, &source, &target, &copy))?;
         check_new()?;
         work::no_return()?;
         fs::rename(&copy, &out).map_err(|e| Error::io(&out, e))?;
@@ -340,6 +407,7 @@ impl Transfer {
         mut self,
         ws: &Workspace,
         choices: &[Option<Decision>],
+        source: &GameInstance,
         game: &GameInstance,
         root: &Path,
     ) -> Result<()> {
@@ -347,27 +415,22 @@ impl Transfer {
         let mut sources = Vec::new();
         for (row, choice) in self.rows.iter().zip(choices) {
             work::check()?;
-            if *choice != Some(Decision::Copy) {
+            let Some(place) = choice.as_ref().and_then(|d| row.placement(d)) else {
                 continue;
+            };
+            let s = place.position.0;
+            for (change, key, r) in row.parts(place) {
+                let data = pairs::source_data(ws, source, change)?;
+                if let Source::Of(text) = ws.source_for(&change.key, &data)? {
+                    sources.push(NewSource::new(key.clone(), text.as_bytes(), &data));
+                }
+                edits.entry(s).or_default().push(ResourceEdit {
+                    index: r,
+                    data,
+                    storage: change.storage,
+                });
+                self.selection.entry(s).or_default().insert(r);
             }
-            let (s, r) = row.position.unwrap();
-            let key = &row.change.key;
-            let data = ws
-                .data(key)?
-                .ok_or_else(|| invalid(format!("missing edit: {key}")))?;
-            if let Source::Of(text) = ws.source_for(key, &data)? {
-                sources.push(NewSource::new(
-                    row.destination.clone().unwrap(),
-                    text.as_bytes(),
-                    &data,
-                ));
-            }
-            edits.entry(s).or_default().push(ResourceEdit {
-                index: r,
-                data,
-                storage: row.change.storage,
-            });
-            self.selection.entry(s).or_default().insert(r);
         }
         let dir = root.with_file_name(WORKSPACE_DIR);
         let mut copy = Workspace::for_project(game, &dir)?;
