@@ -42,6 +42,9 @@ version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
 arch=$(uname -m)
 name="doctor_toolkit-$version-linux-$arch"
 bins=(doctor-toolkit doctor-toolkit-gui open-mod-manager)
+# Where the programs offer to send crash reports (docs/crash-server.md). Set
+# the variable to another address, or empty for a build that sends nothing.
+export DOCTOR_CRASH_ENDPOINT=${DOCTOR_CRASH_ENDPOINT-$(tr -d '\r\n' < tools/crash-endpoint)}
 
 packages=(-p doctor-toolkit-cli -p doctor-toolkit-gui -p doctor-toolkit-mods)
 if [[ ${1:-} != --skip-build ]] && ! pkg-config --exists alsa; then

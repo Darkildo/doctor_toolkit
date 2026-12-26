@@ -36,6 +36,9 @@ esac
 [[ $arch == arm64 ]] && arch=aarch64
 name="doctor_toolkit-$version-$os-$arch"
 bins=(doctor-toolkit doctor-toolkit-gui open-mod-manager)
+# Where the programs offer to send crash reports (docs/crash-server.md). Set
+# the variable to another address, or empty for a build that sends nothing.
+export DOCTOR_CRASH_ENDPOINT=${DOCTOR_CRASH_ENDPOINT-$(tr -d '\r\n' < tools/crash-endpoint)}
 modules=(doctor_live.asi doctor_render.asi doctor_crash.asi doctor_platform.asi doctor_cheats.asi doctor_loader.dll)
 
 # Copies the in-game modules into folder $1.

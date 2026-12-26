@@ -19,6 +19,12 @@ ProtectSystem=strict
 RestrictAddressFamilies=AF_INET AF_UNIX
 CapabilityBoundingSet=
 LimitCORE=0
+# Receiving is anonymous: the database and the memory have a hard limit.
+# At the limit the service refuses new events and restarts; the database
+# stays whole.
+LimitFSIZE=1G
+MemoryMax=128M
+TasksMax=16
 
 [Install]
 WantedBy=multi-user.target

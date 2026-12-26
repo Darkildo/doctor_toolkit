@@ -16,6 +16,8 @@ python3 tools/bench/crash-server.py
 
 ## Подключение приложений
 
+Сценарии выпусков `tools/release.sh` и `tools/package.sh` вписывают в программы адрес из файла [`tools/crash-endpoint`](../tools/crash-endpoint). Другой адрес задаёт переменная `DOCTOR_CRASH_ENDPOINT`, пустое значение собирает программы без отправки. Обычная сборка через `cargo` адреса не содержит. Вписанный адрес остаётся в уже выпущенных версиях, поэтому приёмник по нему должен работать, пока ими пользуются.
+
 Задайте `DOCTOR_CRASH_ENDPOINT=https://crash.example.org/v1/crashes` при сборке редактора и менеджера модов или при запуске приложения. Подставьте имя своего сервера. Переменная при запуске имеет приоритет. Пустое значение отключает сеть. Допустим также адрес без пути, клиент добавит `/v1/crashes`. Клиент не следует перенаправлениям. Для стенда на том же компьютере разрешён `http://127.0.0.1:8787`.
 
 Проверить клиент и сервер вместе можно после сборки сервера командой из корня проекта
@@ -33,15 +35,13 @@ DOCTOR_TEST_CRASH_SERVER="$PWD/target/release/doctor-crash-server" \
 
 Понадобятся Linux с systemd, nginx и сертификат своего домена. SQLite включён в бинарник. Служба слушает только `127.0.0.1`, наружу открывается только HTTPS на прокси. Запускайте один экземпляр с базой на локальном диске. Доступ к loopback должен быть только у доверенных локальных процессов.
 
-1. Соберите сервер по инструкции выше. Установите бинарник и [службу](../crates/doctor-crash-server/deploy/doctor-crash-server.service). Команда создания пользователя нужна только при первой установке на хост без этой учётной записи.
+1. Соберите сервер по инструкции выше и запустите [скрипт установки](../crates/doctor-crash-server/deploy/install.sh). Он создаёт пользователя `doctor-crash`, ставит бинарник и [службу](../crates/doctor-crash-server/deploy/doctor-crash-server.service). Повторный запуск обновляет сервер, база сохраняется.
 
    ```sh
-   sudo useradd --system --user-group --no-create-home --shell /usr/sbin/nologin doctor-crash
-   sudo install -m 755 target/release/doctor-crash-server /usr/local/bin/
-   sudo install -m 644 crates/doctor-crash-server/deploy/doctor-crash-server.service /etc/systemd/system/
-   sudo systemctl daemon-reload
-   sudo systemctl enable --now doctor-crash-server.service
+   sudo crates/doctor-crash-server/deploy/install.sh target/release/doctor-crash-server
    ```
+
+   Служба ограничивает базу 1 ГиБ (`LimitFSIZE`), а память 128 МиБ. При заполнении новые отчёты не принимаются, служба перезапускается, прежние записи остаются целыми.
 
 2. Создайте конфигурацию сайта из [образца nginx](../crates/doctor-crash-server/deploy/nginx.conf). Замените `crashes.example.org` и пути к сертификату и ключу. Включите файл один раз в блоке `http`, проверьте `sudo nginx -t` и примените через `sudo systemctl reload nginx`. Для уже работающего прокси согласуйте имя сайта и ограничения с его конфигурацией. По умолчанию лимиты составляют 6 запросов в минуту с IP и один запрос в секунду суммарно с небольшим запасом на всплески. Журнал доступа отключён. В журнале ошибок nginx при отказах могут оставаться IP и адрес запроса. Исключите запись тел и настройте ротацию журналов и резервных копий.
 3. Проверьте доставку сначала на тестовом домене с отдельной базой. Повтор той же команды должен вернуть прежние `event_id` и `group_id`.
@@ -49,6 +49,16 @@ DOCTOR_TEST_CRASH_SERVER="$PWD/target/release/doctor-crash-server" \
    ```sh
    curl -i -H 'Content-Type: application/json' --data-binary @crates/doctor-crash-server/tests/event.json https://crashes.example.org/v1/crashes
    ```
+
+### Приёмник за другим хостом
+
+Если приёмник стоит в локальной сети, а HTTPS принимает другой хост, соедините их обратным ssh-туннелем: [образец службы](../crates/doctor-crash-server/deploy/doctor-crash-tunnel.service). На машине с приёмником создайте пользователя `doctor-crash-tunnel` и ключ без пароля в `/var/lib/doctor-crash-tunnel/key`, рядом положите `known_hosts` с проверенным ключом прокси. На прокси заведите отдельного пользователя без оболочки и разрешите этому ключу только один порт:
+
+```text
+restrict,port-forwarding,permitlisten="127.0.0.1:8787",permitopen="127.0.0.1:1",command="/bin/false" ssh-ed25519 …
+```
+
+Настройка nginx остаётся прежней, `proxy_pass` указывает на порт туннеля.
 
 ## Протокол и разбор
 

@@ -1,0 +1,24 @@
+# For a receiver behind another host: brings 127.0.0.1:8787 to the loopback of
+# the proxy. Replace proxy.example.org; see docs/crash-server.md for the key.
+[Unit]
+Description=Reverse SSH tunnel of the Doctor Toolkit crash report receiver
+After=network-online.target doctor-crash-server.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=doctor-crash-tunnel
+Group=doctor-crash-tunnel
+StateDirectory=doctor-crash-tunnel
+StateDirectoryMode=0700
+ExecStart=/usr/bin/ssh -F /dev/null -NT -i /var/lib/doctor-crash-tunnel/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/var/lib/doctor-crash-tunnel/known_hosts -o ConnectTimeout=12 -o ExitOnForwardFailure=yes -o ServerAliveInterval=20 -o ServerAliveCountMax=3 -R 127.0.0.1:8787:127.0.0.1:8787 crash-tunnel@proxy.example.org
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
