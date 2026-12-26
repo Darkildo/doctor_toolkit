@@ -1,4 +1,4 @@
-//! Local, opt-in recovery of unsaved text. A journal is owned by one open
+//! Local recovery of editor drafts. The resource journal is owned by one open
 //! project at a time. Only the normal Save command can change the workspace.
 
 use std::fs::{self, File};
@@ -11,6 +11,7 @@ use doctor_toolkit::workspace::store::sha256_hex;
 use doctor_toolkit_mods::i18n::{tr, trf};
 use serde::{Deserialize, Serialize};
 
+use super::dock::{DockOp, Pane};
 use super::docs::ResourceDoc;
 use super::unsaved::DraftOf;
 use super::{BrowserApp, Level};
@@ -95,12 +96,15 @@ struct Session {
     later: bool,
     next: Instant,
     last_error: Option<String>,
+    checkpoint: Option<(u64, String)>,
 }
 
 impl Session {
     fn open(scope: &Scope) -> Result<Self, String> {
-        let id = scope.id();
-        let dir = scope.settings.join("recovery-v1");
+        Self::at(scope.settings.join("recovery-v1"), scope.id())
+    }
+
+    fn at(dir: PathBuf, id: String) -> Result<Self, String> {
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let path = dir.join(format!("{id}.json"));
         let lock = File::options()
@@ -129,6 +133,7 @@ impl Session {
             Err(e) => return Err(e.to_string()),
         };
         Ok(Self {
+            checkpoint: Self::stat(&path),
             path,
             id,
             _lock: lock,
@@ -142,9 +147,35 @@ impl Session {
         })
     }
 
+    fn stat(path: &std::path::Path) -> Option<(u64, String)> {
+        let metadata = fs::metadata(path).ok()?;
+        Some((
+            metadata.len(),
+            doctor_toolkit::report::timestamp(metadata.modified().ok()?),
+        ))
+    }
+
+    fn status(&self, ui: &mut egui::Ui) {
+        let bytes = self.checkpoint.as_ref().map_or(0, |c| c.0);
+        ui.add(
+            egui::ProgressBar::new(bytes as f32 / LIMIT as f32)
+                .text(trf("recovery.used", &[("size", &bytes.div_ceil(1024))])),
+        );
+        if let Some((_, time)) = &self.checkpoint {
+            ui.label(trf("recovery.saved", &[("time", time)]));
+        }
+        if let Some(error) = &self.last_error {
+            ui.colored_label(crate::changes_view::CONFLICT, error);
+        }
+        if self.writing.is_some() {
+            ui.label(tr("recovery.writing"));
+        }
+    }
+
     fn finish(&mut self) -> Result<(), String> {
         if let Some(worker) = self.writing.take() {
             self.saved = worker.join().map_err(|_| tr("recovery.worker"))??;
+            self.checkpoint = Self::stat(&self.path);
         }
         Ok(())
     }
@@ -163,6 +194,7 @@ impl Session {
         let path = self.path.clone();
         if wait {
             self.saved = journal.write(path)?;
+            self.checkpoint = Self::stat(&self.path);
         } else {
             self.writing = Some(
                 std::thread::Builder::new()
@@ -186,6 +218,23 @@ impl Drop for Session {
 pub(super) struct Recovery {
     scope: Option<Scope>,
     session: Option<Session>,
+    // Script files outlive game and workspace switches.
+    graph: Option<Session>,
+    graph_dir: Option<PathBuf>,
+    graph_attempted: bool,
+}
+
+impl Recovery {
+    fn journals(&self) -> impl Iterator<Item = &Session> {
+        self.session.iter().chain(self.graph.iter())
+    }
+
+    fn pending(&mut self) -> Option<&mut Session> {
+        self.session
+            .iter_mut()
+            .chain(self.graph.iter_mut())
+            .find(|s| !s.pending.is_empty() && !s.later)
+    }
 }
 
 struct Preview {
@@ -253,15 +302,60 @@ impl BrowserApp {
         })
     }
 
+    pub(super) fn recovery_menu(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button(tr("recovery.journals"), |ui| {
+            ui.set_min_width(245.);
+            if self.recovery.journals().next().is_none() {
+                ui.label(tr("recovery.empty"));
+            }
+            for (name, session) in [
+                ("recovery.resources", &mut self.recovery.session),
+                ("recovery.graph", &mut self.recovery.graph),
+            ] {
+                if let Some(s) = session {
+                    ui.strong(tr(name));
+                    s.status(ui);
+                    if s.later && ui.button(tr("recovery.review")).clicked() {
+                        s.preview = None;
+                        s.later = false;
+                        ui.close();
+                    }
+                }
+            }
+        });
+    }
+
+    fn open_graph_recovery(&mut self) {
+        let changed = self.recovery.graph_dir != self.store.dir;
+        if changed {
+            self.recovery.graph_dir = self.store.dir.clone();
+            self.recovery.graph = None;
+            self.recovery.graph_attempted = false;
+        }
+        if !self.recovery.graph_attempted
+            && let Some(dir) = &self.store.dir
+            && (self.script_editor.has_unsaved_edits()
+                || (changed && dir.join("recovery-v1/visual-script.json").exists()))
+        {
+            self.recovery.graph_attempted = true;
+            match Session::at(dir.join("recovery-v1"), "visual-script".into()) {
+                Ok(s) => self.recovery.graph = Some(s),
+                Err(error) => self.notify(
+                    Level::Warning,
+                    trf("recovery.graph_open", &[("error", &error)]),
+                ),
+            }
+        }
+    }
+
     fn open_recovery(&mut self) {
+        self.open_graph_recovery();
         let scope = self.recovery_scope();
         if scope == self.recovery.scope {
             return;
         }
-        self.recovery = Recovery {
-            scope,
-            session: None,
-        };
+        self.recovery.scope = scope;
+        self.recovery.session = None;
         if let Some(scope) = &self.recovery.scope {
             match Session::open(scope) {
                 Ok(session) => self.recovery.session = Some(session),
@@ -310,20 +404,49 @@ impl BrowserApp {
     }
 
     pub(super) fn checkpoint_drafts(&mut self, wait: bool) {
-        if self.recovery.session.is_none() || self.recovery.scope != self.recovery_scope() {
-            return;
+        self.open_graph_recovery();
+        let resources = (self.recovery.session.is_some()
+            && self.recovery.scope == self.recovery_scope())
+        .then(|| self.recovery_edits());
+        let graph = self.recovery.graph.as_ref().map(|_| {
+            self.script_editor
+                .recovery_edit()
+                .map(|edit| Entry {
+                    key: "visual-script".into(),
+                    viewer: "graph".into(),
+                    base: None,
+                    edit,
+                })
+                .into_iter()
+                .collect()
+        });
+        let mut errors = Vec::new();
+        for (session, edits) in [
+            (&mut self.recovery.session, resources),
+            (&mut self.recovery.graph, graph),
+        ] {
+            if let (Some(s), Some(edits)) = (session, edits)
+                && let Some(message) = Self::checkpoint_journal(s, edits, wait)
+            {
+                errors.push(message);
+            }
         }
-        let edits = self.recovery_edits();
-        let session = self.recovery.session.as_mut().unwrap();
+        for message in errors {
+            self.notify(Level::Warning, message);
+        }
+    }
+
+    fn checkpoint_journal(session: &mut Session, edits: Vec<Entry>, wait: bool) -> Option<String> {
         session.next = Instant::now() + INTERVAL;
         match session.update(edits, wait) {
             Err(error) if session.last_error.as_ref() != Some(&error) => {
                 session.last_error = Some(error.clone());
-                self.notify(Level::Warning, trf("recovery.failed", &[("error", &error)]));
+                return Some(trf("recovery.failed", &[("error", &error)]));
             }
             Ok(()) if session.writing.is_none() => session.last_error = None,
             _ => (),
         }
+        None
     }
 
     /// Build a separate, fresh view. Never consume a parked draft, replace
@@ -350,17 +473,19 @@ impl BrowserApp {
     }
 
     fn resolve_recovery(&mut self, restore: bool) {
-        let Some(entry) = self
-            .recovery
-            .session
-            .as_ref()
-            .and_then(|s| s.pending.last())
-            .cloned()
-        else {
+        let Some(session) = self.recovery.pending() else {
             return;
         };
-        self.recovery.session.as_mut().unwrap().preview = None;
-        if restore {
+        let graph = session.id == "visual-script";
+        let entry = session.pending.last().unwrap().clone();
+        session.preview = None;
+        if restore && graph {
+            let Some((_, Some(editor))) = self.script_editor.recovery_target(&entry.edit) else {
+                return;
+            };
+            self.script_editor = editor;
+            self.dock_ops.push(DockOp::Open(Pane::Script));
+        } else if restore {
             let Some((mut doc, _, true)) = self.recovery_target(&entry) else {
                 return;
             };
@@ -370,10 +495,12 @@ impl BrowserApp {
             if !view.recover(&entry.edit) {
                 return;
             }
-            let id = self.open_resource_tab(doc.loc);
+            let id = self.new_pane_id();
+            self.dock_ops
+                .push(DockOp::Open(Pane::Resource { id, key: entry.key }));
             self.docs.insert(id, doc);
         }
-        self.recovery.session.as_mut().unwrap().pending.pop();
+        self.recovery.pending().unwrap().pending.pop();
         self.checkpoint_drafts(true);
     }
 
@@ -386,30 +513,41 @@ impl BrowserApp {
             return;
         }
         self.open_recovery();
-        let Some(session) = self.recovery.session.as_ref() else {
+        let now = Instant::now();
+        let Some(next) = self.recovery.journals().map(|s| s.next).min() else {
             return;
         };
-        let remaining = session.next.saturating_duration_since(Instant::now());
-        if remaining.is_zero() && session.writing.as_ref().is_none_or(|t| t.is_finished()) {
+        let remaining = next.saturating_duration_since(now);
+        if remaining.is_zero()
+            && self
+                .recovery
+                .journals()
+                .all(|s| s.writing.as_ref().is_none_or(|t| t.is_finished()))
+        {
             self.checkpoint_drafts(false);
             ctx.request_repaint_after(INTERVAL);
         } else {
             ctx.request_repaint_after(remaining.max(Duration::from_millis(100)));
         }
-        let session = self.recovery.session.as_ref().unwrap();
-        let Some(entry) = session.pending.last().filter(|_| !session.later) else {
+        let Some(session) = self.recovery.pending() else {
             return;
         };
         if session.preview.is_none() {
-            let entry = entry.clone();
-            let (current, editable) = self
-                .recovery_target(&entry)
-                .map(|(_, current, editable)| (current, editable))
-                .unwrap_or_else(|| (tr("recovery.unavailable").into(), false));
-            self.recovery.session.as_mut().unwrap().preview =
+            let entry = session.pending.last().unwrap().clone();
+            let comparison = if session.id == "visual-script" {
+                self.script_editor
+                    .recovery_target(&entry.edit)
+                    .map(|(current, editor)| (current, editor.is_some()))
+            } else {
+                self.recovery_target(&entry)
+                    .map(|(_, current, editable)| (current, editable))
+            };
+            let (current, editable) =
+                comparison.unwrap_or_else(|| (tr("recovery.unavailable").into(), false));
+            self.recovery.pending().unwrap().preview =
                 Some(Preview::new(current, entry.edit.preview(), editable));
         }
-        let session = self.recovery.session.as_ref().unwrap();
+        let session = self.recovery.pending().unwrap();
         let preview = session.preview.as_ref().unwrap();
         let key = &session.pending.last().unwrap().key;
         let mut choice = None;
@@ -417,7 +555,12 @@ impl BrowserApp {
         let modal = egui::Modal::new(egui::Id::unique("recovery")).show(ctx, |ui| {
             ui.set_width(640.0_f32.min(ctx.content_rect().width() * 0.88));
             ui.heading(tr("recovery.title"));
-            ui.monospace(key);
+            if session.id == "visual-script" {
+                ui.label(tr("recovery.untitled"));
+            } else {
+                ui.monospace(key);
+            }
+            session.status(ui);
             if preview.editable {
                 ui.label(tr("recovery.hint"));
             } else {
@@ -454,7 +597,7 @@ impl BrowserApp {
         if let Some(restore) = choice {
             self.resolve_recovery(restore);
         } else if later || modal.should_close() {
-            self.recovery.session.as_mut().unwrap().later = true;
+            self.recovery.pending().unwrap().later = true;
         }
     }
 }
@@ -543,6 +686,90 @@ mod tests {
                 .contains("после сбоя")
         );
         assert_eq!(f.table(f.strings()), before);
+        assert!(f.labels().is_empty());
+    }
+
+    #[test]
+    fn graph_and_material_survive_abrupt_exit_as_unsaved_edits() {
+        use doctor_toolkit::testing as mini;
+        const NAME: &str = "recovery-graph-material";
+        const CHILD: &str = "DOCTOR_TOOLKIT_TEST_GRAPH_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let mut f = start(NAME);
+            f.app.script_editor.rename_for_test("visual_draft");
+            let id = f.app.open_resource_tab(f.at(mini::LEVEL, mini::MATERIAL));
+            f.app.apply_dock_ops();
+            let doc = f.app.docs.get_mut(&id).unwrap();
+            let view = &mut doc
+                .views
+                .iter_mut()
+                .find(|(name, _)| *name == "material")
+                .unwrap()
+                .1;
+            assert!(view.recover(&RecoveryEdit::Material {
+                values: vec![("g_BaseSampler".into(), "000000ab".into())],
+                this_stream_only: true
+            }));
+            f.app.checkpoint_drafts(false);
+            for s in [&mut f.app.recovery.session, &mut f.app.recovery.graph] {
+                let s = s.as_mut().unwrap();
+                s.finish().unwrap();
+                assert!(
+                    s.checkpoint
+                        .as_ref()
+                        .is_some_and(|(len, date)| *len > 0 && !date.is_empty())
+                );
+            }
+            std::process::exit(75);
+        }
+        let mut process = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "app::recovery::tests::graph_and_material_survive_abrupt_exit_as_unsaved_edits",
+            ])
+            .env(CHILD, "1")
+            .spawn()
+            .unwrap();
+        let base = crate::app::shell_tests::fixture_root(NAME, process.id());
+        assert_eq!(process.wait().unwrap().code(), Some(75));
+        let (ctx, app) = headless(Store {
+            dir: Some(base.join("settings")),
+        });
+        let mut f = Fixture { ctx, app, base };
+        f.app.settings.game_mut(&f.game_dir()).skip_first_run = true;
+        f.app.level_preset_used = true;
+        f.open(&f.game_dir());
+        reopen(&mut f);
+        let loc = f.at(mini::LEVEL, mini::MATERIAL);
+        let before = f.app.current_data(loc).unwrap().to_vec();
+        let existing = f.app.open_resource_tab(loc);
+        f.app.apply_dock_ops();
+        f.app.resolve_recovery(true);
+        f.app.apply_dock_ops();
+        assert_eq!(f.app.docs.values().filter(|d| d.loc == loc).count(), 2);
+        assert!(f.app.docs.contains_key(&existing));
+        assert!(
+            f.app
+                .recovery_edits()
+                .iter()
+                .any(|e| e.edit.preview().contains("000000ab"))
+        );
+        let original = f.app.script_editor.graph().name.clone();
+        f.app.script_editor.rename_for_test("other");
+        f.app.resolve_recovery(true);
+        assert_eq!(f.app.script_editor.graph().name, "other");
+        assert_eq!(f.app.recovery.graph.as_ref().unwrap().pending.len(), 1);
+        f.app.discard_document(&DraftOf::Script);
+        f.app.resolve_recovery(true);
+        f.app.apply_dock_ops();
+        assert!(f.app.script_editor.path.is_none());
+        assert_eq!(f.app.script_editor.graph().name, "visual_draft");
+        f.app.script_editor.undo();
+        assert_eq!(f.app.script_editor.graph().name, original);
+        f.app.discard_document(&DraftOf::Script);
+        f.app.checkpoint_drafts(true);
+        assert!(f.app.recovery.graph.as_ref().unwrap().checkpoint.is_none());
+        assert_eq!(f.app.current_data(loc).unwrap(), before);
         assert!(f.labels().is_empty());
     }
 

@@ -94,6 +94,15 @@ pub enum RecoveryEdit {
         source: String,
     },
     Document(String),
+    Material {
+        values: Vec<(String, String)>,
+        this_stream_only: bool,
+    },
+    Graph {
+        recorded: String,
+        source: String,
+        pins: Option<(u32, String, String)>,
+    },
 }
 
 impl RecoveryEdit {
@@ -105,6 +114,25 @@ impl RecoveryEdit {
                 .collect::<Vec<_>>()
                 .join("\n"),
             Self::Lua { source, .. } | Self::Document(source) => source.clone(),
+            Self::Material {
+                values,
+                this_stream_only,
+            } => {
+                let mut lines = vec![
+                    doctor_toolkit_mods::i18n::tr(if *this_stream_only {
+                        "recovery.one"
+                    } else {
+                        "recovery.all"
+                    })
+                    .to_owned(),
+                ];
+                lines.extend(values.iter().map(|(name, text)| format!("{name} = {text}")));
+                lines.join("\n")
+            }
+            Self::Graph { source, pins, .. } => match pins {
+                Some((id, param, text)) => format!("#{id} {param}\n{text}\n\n{source}"),
+                None => source.clone(),
+            },
         }
     }
 }

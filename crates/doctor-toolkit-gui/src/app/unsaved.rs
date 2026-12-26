@@ -237,8 +237,7 @@ impl BrowserApp {
     pub(crate) fn discard_document(&mut self, of: &DraftOf) {
         match of {
             DraftOf::Parked(key) => self.parked.retain(|p| p.key != *key),
-            // The graph stays in the editor: its tab is closed over it.
-            DraftOf::Script => {}
+            DraftOf::Script => self.script_editor.discard_draft(),
             of => {
                 self.with_draft(of, |app, doc| {
                     app.gather_draft(doc);

@@ -99,6 +99,8 @@ enum Bottom {
 }
 
 pub struct ScriptEditor {
+    // File-independent baseline for undo and crash recovery.
+    recorded: ScriptGraph,
     pub open: bool,
     graph: ScriptGraph,
     /// File the graph was opened from or saved to.
@@ -199,6 +201,7 @@ impl ScriptEditor {
         let compiled = compile(&graph);
         let mut e = Self {
             open: false,
+            recorded: graph.clone(),
             graph,
             path: None,
             view: GraphView::default(),
@@ -237,6 +240,76 @@ impl ScriptEditor {
         self.clipboard_links = old.clipboard_links;
         self.path = path;
         self.open = true;
+    }
+
+    pub fn discard_draft(&mut self) {
+        self.load(self.recorded.clone(), self.path.clone());
+    }
+
+    pub fn recovery_edit(&self) -> Option<crate::views::RecoveryEdit> {
+        self.has_unsaved_edits()
+            .then(|| crate::views::RecoveryEdit::Graph {
+                recorded: self.recorded.to_json(),
+                source: self.graph.to_json(),
+                pins: self
+                    .pins_text
+                    .as_ref()
+                    .map(|p| (p.node, p.param.into(), p.text.clone())),
+            })
+    }
+
+    /// The journal never supplies a filesystem path. A recovered graph
+    /// starts untitled. Only a file opened by the user may be compared.
+    pub fn recovery_target(
+        &self,
+        edit: &crate::views::RecoveryEdit,
+    ) -> Option<(String, Option<Self>)> {
+        let crate::views::RecoveryEdit::Graph {
+            recorded,
+            source,
+            pins,
+        } = edit
+        else {
+            return None;
+        };
+        let base = ScriptGraph::from_json(recorded).ok()?;
+        let graph = ScriptGraph::from_json(source).ok()?;
+        if self.has_unsaved_edits() {
+            return Some((self.graph.to_json(), None));
+        }
+        if let Some(path) = &self.path {
+            let file = std::fs::File::open(path).ok()?;
+            use std::io::Read;
+            let mut raw = String::new();
+            file.take(16 * 1024 * 1024 + 1)
+                .read_to_string(&mut raw)
+                .ok()?;
+            let current = ScriptGraph::from_json(&raw).ok()?.to_json();
+            if current != *recorded || self.recorded.to_json() != *recorded {
+                return Some((current, None));
+            }
+        } else if self.open && self.recorded.to_json() != *recorded {
+            return Some((self.recorded.to_json(), None));
+        }
+        let mut recovered = Self::new(graph);
+        if let Some((node, name, text)) = pins {
+            let def = library::get(&recovered.graph.node(*node)?.kind)?;
+            let p = def
+                .params
+                .iter()
+                .find(|p| p.name == name && p.kind == ParamKind::Pins)?;
+            recovered.pins_text = Some(PinsText {
+                node: *node,
+                param: p.name,
+                text: text.clone(),
+            });
+            recovered.selected = Some(*node);
+        }
+        recovered.recorded = base.clone();
+        recovered.undo.push(base);
+        recovered.dirty = true;
+        recovered.open = true;
+        Some((recorded.clone(), Some(recovered)))
     }
 
     pub fn graph(&self) -> &ScriptGraph {
@@ -282,6 +355,7 @@ impl ScriptEditor {
             Ok(()) => {
                 self.status = trf("script.saved", &[("path", &path.display())]);
                 self.path = Some(path);
+                self.recorded = self.graph.clone();
                 self.dirty = false;
                 true
             }

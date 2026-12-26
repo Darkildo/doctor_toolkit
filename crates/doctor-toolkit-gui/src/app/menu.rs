@@ -55,6 +55,7 @@ impl BrowserApp {
                         }
                         if spec.command == Command::ProjectOpen {
                             self.recent_projects_menu(ui);
+                            self.recovery_menu(ui);
                         }
                         if spec.command == Command::ResetLayout {
                             self.layouts_menu(ui);

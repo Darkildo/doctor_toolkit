@@ -20,7 +20,7 @@ use egui::RichText;
 
 use crate::app::model_options::use_text;
 use crate::views::{
-    Carried, ResourceViewer, ViewAction, ViewContext, ViewEntry, ViewSource, merge,
+    Carried, RecoveryEdit, ResourceViewer, ViewAction, ViewContext, ViewEntry, ViewSource, merge,
 };
 
 /// A value as it is edited.
@@ -203,6 +203,46 @@ impl MaterialView {
             .collect()
     }
 
+    // Validate the entire set before changing even one field. An unfinished
+    // texture hash stays editable and goes through the normal Apply checks.
+    fn recovered_fields(&self, values: &[(String, String)]) -> Option<Vec<Field>> {
+        let material = self.material.as_ref().ok()?;
+        if values.is_empty() || values.len() > self.shown.len() {
+            return None;
+        }
+        let indices: std::collections::HashMap<_, _> = self
+            .shown
+            .iter()
+            .enumerate()
+            .map(|(n, &(i, _))| (&material.params[i].name, n))
+            .collect();
+        let mut fields = self.fields.clone();
+        let mut seen = std::collections::HashSet::new();
+        for (name, value) in values {
+            let at = *indices.get(name)?;
+            if !seen.insert(at) {
+                return None;
+            }
+            match &mut fields[at] {
+                Field::Floats(numbers) => {
+                    let mut parts = value.split_whitespace();
+                    for n in numbers {
+                        *n = parts.next()?.parse().ok()?;
+                        if !n.is_finite() {
+                            return None;
+                        }
+                    }
+                    if parts.next().is_some() {
+                        return None;
+                    }
+                }
+                Field::Texture(hash) => hash.clone_from(value),
+                Field::Unknown(_) => return None,
+            }
+        }
+        Some(fields)
+    }
+
     /// Puts `values` into the field of number parameter `name` (tests); false when there is no such parameter of that size.
     #[cfg(test)]
     pub fn set_floats(&mut self, name: &str, values: &[f32]) -> bool {
@@ -380,6 +420,45 @@ impl ResourceViewer for MaterialView {
         !self.edited().is_empty()
     }
 
+    fn recovery_edit(&self) -> Option<RecoveryEdit> {
+        let edits = self.edited();
+        (!edits.is_empty()).then(|| RecoveryEdit::Material {
+            values: edits.into_iter().map(|e| (e.name, e.mine.text())).collect(),
+            this_stream_only: self.this_stream_only,
+        })
+    }
+
+    fn recovery_compare(&self, edit: &RecoveryEdit) -> Option<(String, bool)> {
+        let RecoveryEdit::Material { values, .. } = edit else {
+            return None;
+        };
+        let m = self.material.as_ref().ok()?;
+        let current = self
+            .shown
+            .iter()
+            .zip(&self.fields)
+            .map(|(&(i, _), f)| format!("{} = {}", m.params[i].name, f.text()))
+            .collect::<Vec<_>>()
+            .join("\n");
+        Some((current, self.recovered_fields(values).is_some()))
+    }
+
+    fn recover(&mut self, edit: &RecoveryEdit) -> bool {
+        let RecoveryEdit::Material {
+            values,
+            this_stream_only,
+        } = edit
+        else {
+            return false;
+        };
+        let Some(fields) = self.recovered_fields(values) else {
+            return false;
+        };
+        self.fields = fields;
+        self.this_stream_only = *this_stream_only;
+        true
+    }
+
     fn draft(&self) -> Option<Box<dyn Any>> {
         let edited = self.edited();
         (!edited.is_empty()).then(|| Box::new(edited) as Box<dyn Any>)
@@ -445,6 +524,44 @@ impl ResourceViewer for MaterialView {
 mod tests {
     use super::*;
     use doctor_toolkit::testing as mini;
+
+    #[test]
+    fn material_journal_preserves_unfinished_hash_and_rejects_partial_or_nonfinite_values() {
+        let data = mini::material(mini::MATERIAL_NAME, mini::TEXTURE_HASH);
+        let fresh = || {
+            MaterialView::new(
+                Material::parse(&data).map_err(|e| e.to_string()),
+                (0, mini::MATERIAL),
+            )
+        };
+        let mut v = fresh();
+        v.fields[0] = Field::Texture("0x".into());
+        v.this_stream_only = true;
+        let size = v
+            .material
+            .as_ref()
+            .unwrap()
+            .floats("g_Color")
+            .unwrap()
+            .len();
+        assert!(v.set_floats("g_Color", &vec![0.375; size]));
+        let edit = v.recovery_edit().unwrap();
+        let mut other = fresh();
+        assert!(other.recovery_compare(&edit).unwrap().1);
+        assert!(other.recover(&edit));
+        assert_eq!(other.recovery_edit(), Some(edit));
+        for value in ["NaN ".repeat(size), "1 ".repeat(size + 1), String::new()] {
+            let mut other = fresh();
+            assert!(!other.recover(&RecoveryEdit::Material {
+                values: vec![
+                    ("g_BaseSampler".into(), "ab".into()),
+                    ("g_Color".into(), value)
+                ],
+                this_stream_only: true
+            }));
+            assert!(!other.has_unsaved_edits());
+        }
+    }
 
     #[test]
     fn fields_become_edits_of_the_changed_parameters() {
