@@ -5901,6 +5901,18 @@ stage_building = "building"
 stage_preparing = "preparing"
 stage_writing = "putting in place, too late to cancel"
 
+[installed_check]
+title = "Compare with installation…"
+hint = "Check STR and TOC sizes and SHA-256 against the selected game without changing it."
+clean = "All streams and tables match"
+different = "Files differ from the snapshot"
+count = "Matching files · {count}"
+changed = "Changed"
+missing = "Missing"
+extra = "Extra"
+no_exe = "Game executable missing from this folder."
+scope = "Point-in-time check including deployed mods. Excludes executable version, scripts, audio and video."
+
 [asset_db]
 requires_install = "This action needs an installed game. The database is read-only."
 edit_project = "Open project in editor"

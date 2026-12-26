@@ -1,6 +1,7 @@
 //! A separate, read-only view of packed game data. Opening a database never
 //! replaces the working game, project, undo history or unsaved documents.
 
+mod installation;
 mod library;
 mod publish;
 pub(super) use publish::checked_project;
@@ -34,6 +35,7 @@ struct Snapshot {
     filter: String,
     files: Vec<FileSel>,
     page: Option<Page>,
+    installation: Option<installation::Report>,
 }
 
 /// Keep only the rows of the open file. The temporary, reconstructed
@@ -78,6 +80,7 @@ enum Action {
     Unique(Arc<GameInstance>, Option<Arc<Project>>),
     Build(PathBuf, PathBuf),
     Verify(Arc<GameInstance>),
+    CompareInstallation(Arc<GameInstance>, PathBuf),
     Extract(Arc<GameInstance>, PathBuf),
     View(Arc<GameInstance>, FileSel),
 }
@@ -86,6 +89,7 @@ enum Outcome {
     Loaded(Arc<GameInstance>, Option<Arc<Project>>),
     Message(String),
     Viewed(Page),
+    Compared(installation::Report),
 }
 
 /// Re-open the on-disk index before a full check or extraction. A different
@@ -113,6 +117,7 @@ impl Action {
             Self::CreateProject(..) => "unique.new",
             Self::Logic(..) => "cmd.project_logic",
             Self::Build(..) => "asset_db.build",
+            Self::CompareInstallation(..) => "installed_check.title",
             Self::Verify(_) => "asset_db.verify",
             Self::Extract(..) => "asset_db.extract",
         })
@@ -157,6 +162,10 @@ impl Action {
                 let game = GameInstance::open(source)?;
                 let db = Database::build(&game, &dest)?;
                 Outcome::Loaded(Arc::new(GameInstance::from_database(db)), None)
+            }
+            Self::CompareInstallation(game, root) => {
+                let db = checked_snapshot(&game)?;
+                Outcome::Compared(installation::Report::read(&db, root)?)
             }
             Self::Verify(game) => {
                 let db = checked_snapshot(&game)?;
@@ -224,6 +233,11 @@ impl BrowserApp {
             return;
         }
         self.asset_database.error = None;
+        if matches!(action, Action::CompareInstallation(..))
+            && let Some(view) = &mut self.asset_database.snapshot
+        {
+            view.installation = None;
+        }
         let done = |app: &mut BrowserApp, end| match end {
             Ended::Done(result) => {
                 let window = &mut app.asset_database;
@@ -240,6 +254,16 @@ impl BrowserApp {
                     Outcome::Message(message) => {
                         window.destination = None;
                         app.notify(Level::Info, message);
+                    }
+                    Outcome::Compared(report) => {
+                        if let Some(view) = &mut window.snapshot
+                            && view
+                                .game
+                                .database()
+                                .is_some_and(|db| db.snapshot_sha256() == report.fingerprint)
+                        {
+                            view.installation = Some(report);
+                        }
                     }
                     Outcome::Viewed(page) => {
                         if let Some(snapshot) = &mut window.snapshot {
@@ -387,6 +411,19 @@ impl Window {
                             }
                         }
                     }
+                    if ui
+                        .button(tr("installed_check.title"))
+                        .on_hover_text(tr("installed_check.hint"))
+                        .clicked()
+                    {
+                        let mut dialog = rfd::FileDialog::new().set_title(tr("dialog.game_dir"));
+                        if let Some(dir) = game_dir {
+                            dialog = dialog.set_directory(dir);
+                        }
+                        if let Some(root) = dialog.pick_folder() {
+                            action = Some(Action::CompareInstallation(game.clone(), root));
+                        }
+                    }
                     if ui.button(tr("asset_db.verify")).clicked() {
                         action = Some(Action::Verify(game.clone()));
                     }
@@ -413,6 +450,12 @@ impl Window {
             return request;
         }
         if let Some(snapshot) = &mut self.snapshot {
+            if let Some(report) = &mut snapshot.installation {
+                if report.ui(ui) {
+                    snapshot.installation = None;
+                }
+                return action;
+            }
             if let Some(file) = snapshot.ui(ui) {
                 action = Some(Action::View(snapshot.game.clone(), file));
             }
@@ -527,6 +570,7 @@ impl Snapshot {
             filter: String::new(),
             files: Vec::new(),
             page: None,
+            installation: None,
         };
         snapshot.refilter();
         snapshot
