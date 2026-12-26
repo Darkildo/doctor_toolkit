@@ -8,6 +8,7 @@
 //! shows the results.
 
 mod diagnostic;
+mod profiles;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -42,6 +43,7 @@ pub struct PlayState {
     pub(super) running: Vec<u32>,
     session: Option<Launched>,
     diagnostic: Option<diagnostic::Review>,
+    profiles: Option<profiles::Panel>,
     detection: Detection,
     /// The edition of the open game, by its directory.
     edition: Option<(PathBuf, Edition)>,
@@ -100,9 +102,9 @@ enum Detection {
 }
 
 struct Launched {
-    /// A one-shot diagnostic copy. Never remove this under a running game
-    /// when the editor closes before it.
-    diagnostic_dir: Option<PathBuf>,
+    /// An isolated copy and whether it is running a test profile. Keep it
+    /// when the editor closes before the game.
+    copy_dir: Option<(PathBuf, bool)>,
     trace: Option<doctor_toolkit::crash::launch::Trace>,
     /// `None`: the game runs in the game tab, which follows it.
     session: Option<Session>,
@@ -181,6 +183,7 @@ impl PlayState {
             watch,
             session: None,
             diagnostic: None,
+            profiles: None,
             detection: Detection::Idle,
             edition: None,
             checks: None,
@@ -235,9 +238,7 @@ impl PlayState {
 
     /// The diagnostic copy never loads the live module.
     pub(super) fn diagnostic_active(&self) -> bool {
-        self.session
-            .as_ref()
-            .is_some_and(|s| s.diagnostic_dir.is_some())
+        self.session.as_ref().is_some_and(|s| s.copy_dir.is_some())
     }
 
     /// Records a process scan (tests).
@@ -299,6 +300,7 @@ impl BrowserApp {
         self.play_here_window(ctx);
         self.input_window(ctx);
         self.diagnostic_window(ctx);
+        self.profiles_window(ctx);
         self.first_run_window(ctx);
         self.play.game_view.after_frame(ctx);
     }
@@ -1048,7 +1050,7 @@ impl BrowserApp {
                     self.play.live.module = Some(module);
                 }
                 self.play.session = Some(Launched {
-                    diagnostic_dir: None,
+                    copy_dir: None,
                     trace,
                     session,
                     root: game.root().to_path_buf(),
@@ -1142,8 +1144,8 @@ impl BrowserApp {
                 {
                     doctor_toolkit::report::log(&format!("graphics not taken away: {error}"));
                 }
-                if let Some(dir) = launched.diagnostic_dir.take() {
-                    self.diagnostic_exit(&launched, dir);
+                if let Some((dir, profile)) = launched.copy_dir.take() {
+                    self.copy_exit(&launched, dir, profile);
                     return;
                 }
                 self.live_after_exit();
@@ -1403,7 +1405,7 @@ impl BrowserApp {
                 reload_points = super::gametab::start_editor(
                     ui,
                     &mut config.start,
-                    &mut in_tab,
+                    Some(&mut in_tab),
                     &levels,
                     points.as_ref(),
                     &super::gametab::tab_possible(&match &config.method {

@@ -79,9 +79,9 @@ fn check_installation(root: &Path) -> Result<()> {
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
-pub(super) struct Inventory {
+pub(in crate::app::play) struct Inventory {
     items: BTreeMap<String, Item>,
-    pub(super) size: u64,
+    pub(in crate::app::play) size: u64,
 }
 
 impl Inventory {
@@ -120,7 +120,7 @@ impl Inventory {
 
     /// The reference names the base of this installation. Changed STR
     /// and TOC files come from backups, extra streams are omitted.
-    pub(super) fn read(game: &GameInstance) -> Result<Self> {
+    pub(in crate::app::play) fn read(game: &GameInstance) -> Result<Self> {
         let root = game.root();
         check_installation(root)?;
         let mut reference =
@@ -199,11 +199,47 @@ impl Inventory {
         Ok(())
     }
 
-    pub(super) fn fits(&self, free: u64) -> bool {
+    /// Reject mismatches against the intended STR/TOC inventory before a
+    /// multi-gigabyte copy. The staged bytes are checked again after copying.
+    pub(in crate::app::play) fn check_snapshot(
+        &self,
+        db: &doctor_toolkit::asset_db::Database,
+    ) -> Result<()> {
+        for entry in db.files() {
+            let expected = format!("{:x}", sha2::digest::Output::<Sha256>::from(entry.sha256));
+            if !self
+                .items
+                .get(&entry.rel_path.to_ascii_lowercase())
+                .is_some_and(|item| {
+                    item.rel == entry.rel_path
+                        && item.size == entry.len
+                        && item.hash.as_ref() == Some(&expected)
+                })
+            {
+                return Err(invalid(trf(
+                    "profiles.different",
+                    &[("file", &entry.rel_path)],
+                )));
+            }
+        }
+        for (lower, item) in &self.items {
+            if (lower.ends_with(".str") || lower.ends_with(".toc")) && db.entry(&item.rel).is_none()
+            {
+                return Err(invalid(trf("profiles.different", &[("file", &item.rel)])));
+            }
+        }
+        Ok(())
+    }
+
+    pub(in crate::app::play) fn fits(&self, free: u64) -> bool {
         self.size <= free.saturating_sub(RESERVE)
     }
 
-    pub(super) fn build(&self, game: &GameInstance, parent: &Path) -> Result<TempDir> {
+    pub(in crate::app::play) fn build(
+        &self,
+        game: &GameInstance,
+        parent: &Path,
+    ) -> Result<TempDir> {
         work::check()?;
         if Self::read(game)? != *self {
             return Err(invalid(tr("diagnostic.stale")));
@@ -252,7 +288,7 @@ impl Inventory {
     }
 }
 
-pub(super) fn space(root: &Path, parent: &Path) -> Result<u64> {
+pub(in crate::app::play) fn space(root: &Path, parent: &Path) -> Result<u64> {
     let real = |p: &Path| fs::canonicalize(p).map_err(|e| Error::io(p, e));
     let game = real(root)?;
     if real(parent)?.starts_with(game) {
@@ -309,6 +345,18 @@ mod tests {
         let game = GameInstance::open(&root).unwrap();
         integrity::save_reference(&game, |_, _| {}).unwrap();
         (dir, game)
+    }
+
+    #[test]
+    fn preflight_detects_a_renamed_stream_before_copying_the_installation() {
+        let (dir, game) = fixture();
+        let db = doctor_toolkit::asset_db::Database::build(&game, &dir.path().join("db")).unwrap();
+        let mut inventory = Inventory::read(&game).unwrap();
+        inventory.check_snapshot(&db).unwrap();
+        let item = inventory.items.get_mut("gf2/level.str").unwrap();
+        item.rel = "gf2/Level.str".into();
+        let error = inventory.check_snapshot(&db).unwrap_err();
+        assert!(error.to_string().contains("gf2/level.str"));
     }
 
     #[test]

@@ -710,6 +710,13 @@ impl BrowserApp {
             {
                 self.project_sources();
             }
+            if has
+                && own
+                && self.project_root().is_some()
+                && ui.button(tr("profiles.title")).clicked()
+            {
+                self.open_profiles();
+            }
             self.project_convert_all_button(ui);
             if ui
                 .add_enabled(

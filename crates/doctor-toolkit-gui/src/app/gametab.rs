@@ -498,7 +498,7 @@ impl BrowserApp {
 pub(super) fn start_editor(
     ui: &mut egui::Ui,
     options: &mut StartOptions,
-    in_tab: &mut bool,
+    in_tab: Option<&mut bool>,
     levels: &[String],
     points: Option<&Result<Vec<SpawnPoint>, String>>,
     tab: &Result<String, String>,
@@ -626,9 +626,11 @@ pub(super) fn start_editor(
     }
     ui.add_space(4.0);
     ui.strong(tr("play.window"));
-    ui.checkbox(in_tab, tr("play.in_tab"))
-        .on_hover_text(tr("play.in_tab_hint"));
-    if *in_tab {
+    if in_tab.is_some_and(|value| {
+        ui.checkbox(value, tr("play.in_tab"))
+            .on_hover_text(tr("play.in_tab_hint"));
+        *value
+    }) {
         match tab {
             Ok(how) => ui.label(
                 RichText::new(trf("play.in_tab_with", &[("how", how)]))

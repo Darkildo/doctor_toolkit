@@ -1,6 +1,6 @@
 //! One launch outside the installation. Do not enter start_launch: even
 //! "no edits" there restores stale files and may prepare modules in place.
-mod copy;
+pub(super) mod copy;
 
 use std::path::{Path, PathBuf};
 
@@ -21,7 +21,7 @@ pub(super) struct Review {
 
 // External launchers may point at the installation. Wine normally picks
 // up the ASI override from shared settings or the environment.
-fn method_for(method: LaunchMethod) -> Option<LaunchMethod> {
+pub(super) fn method_for(method: LaunchMethod) -> Option<LaunchMethod> {
     match method {
         LaunchMethod::Direct if cfg!(windows) => Some(LaunchMethod::Direct),
         LaunchMethod::Wine { prefix, wine, .. } => Some(LaunchMethod::Wine {
@@ -165,7 +165,7 @@ impl BrowserApp {
                         app.notify(Level::Warning, tr("diagnostic.stale").to_owned());
                         return;
                     }
-                    if let Err(error) = app.start_diagnostic(dir, root, method) {
+                    if let Err(error) = app.start_copy(dir, root, method, false) {
                         app.notify(Level::Error, trf("play.cannot_start", &[("error", &error)]));
                     }
                 }
@@ -175,17 +175,18 @@ impl BrowserApp {
         );
     }
 
-    fn start_diagnostic(
+    pub(super) fn start_copy(
         &mut self,
         dir: TempDir,
         root: PathBuf,
         method: LaunchMethod,
+        profile: bool,
     ) -> doctor_toolkit::Result<()> {
         let plan = play::plan(&method, dir.path())?;
         let session = Session::start(&plan)?;
         self.play.last_exit = None;
         self.play.session = Some(Launched {
-            diagnostic_dir: Some(dir.keep()),
+            copy_dir: Some((dir.keep(), profile)),
             session: Some(session),
             root,
             method,
@@ -197,15 +198,37 @@ impl BrowserApp {
             overlay: None,
             graphics: None,
         });
-        self.notify(Level::Info, tr("diagnostic.running").into());
+        self.notify(
+            Level::Info,
+            tr(if profile {
+                "profiles.running"
+            } else {
+                "diagnostic.running"
+            })
+            .into(),
+        );
         Ok(())
     }
 
-    pub(super) fn diagnostic_exit(&mut self, launch: &Launched, dir: PathBuf) {
+    pub(super) fn copy_exit(&mut self, launch: &Launched, dir: PathBuf, profile: bool) {
         let (level, message) = if launch.session.as_ref().is_some_and(Session::clean_exit) {
-            (Level::Info, tr("diagnostic.exited"))
+            (
+                Level::Info,
+                tr(if profile {
+                    "profiles.exited"
+                } else {
+                    "diagnostic.exited"
+                }),
+            )
         } else {
-            (Level::Warning, tr("diagnostic.failed"))
+            (
+                Level::Warning,
+                tr(if profile {
+                    "profiles.failed"
+                } else {
+                    "diagnostic.failed"
+                }),
+            )
         };
         self.play.last_exit = Some(message.into());
         self.notify(level, message.into());
@@ -305,7 +328,7 @@ mod tests {
             prefix: None,
             dll_overrides: None,
         };
-        f.app.start_diagnostic(dir, f.game_dir(), method).unwrap();
+        f.app.start_copy(dir, f.game_dir(), method, false).unwrap();
         assert!(f.app.play.launched());
         let start = std::time::Instant::now();
         while f.app.play.launched() {
