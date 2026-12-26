@@ -182,11 +182,44 @@ impl BrowserApp {
         method: LaunchMethod,
         profile: bool,
     ) -> doctor_toolkit::Result<()> {
+        self.launch_copy(dir, root, method, profile, None)
+    }
+
+    pub(super) fn start_cached(
+        &mut self,
+        dir: TempDir,
+        root: PathBuf,
+        method: LaunchMethod,
+        lease: copy::cache::Lease,
+    ) -> doctor_toolkit::Result<()> {
+        self.launch_copy(dir, root, method, true, Some(lease))
+    }
+
+    fn launch_copy(
+        &mut self,
+        dir: TempDir,
+        root: PathBuf,
+        method: LaunchMethod,
+        profile: bool,
+        mut cache: Option<copy::cache::Lease>,
+    ) -> doctor_toolkit::Result<()> {
         let plan = play::plan(&method, dir.path())?;
-        let session = Session::start(&plan)?;
+        if let Some(lease) = cache.as_mut() {
+            lease.set_running(dir.path(), true)?;
+        }
+        let session = match Session::start(&plan) {
+            Ok(session) => session,
+            Err(error) => {
+                if let Some(lease) = cache.as_mut() {
+                    lease.set_running(dir.path(), false)?;
+                }
+                return Err(error);
+            }
+        };
         self.play.last_exit = None;
         self.play.session = Some(Launched {
             copy_dir: Some((dir.keep(), profile)),
+            cache,
             session: Some(session),
             root,
             method,
@@ -210,7 +243,7 @@ impl BrowserApp {
         Ok(())
     }
 
-    pub(super) fn copy_exit(&mut self, launch: &Launched, dir: PathBuf, profile: bool) {
+    pub(super) fn copy_exit(&mut self, launch: &mut Launched, dir: PathBuf, profile: bool) {
         let (level, message) = if launch.session.as_ref().is_some_and(Session::clean_exit) {
             (
                 Level::Info,
@@ -232,6 +265,12 @@ impl BrowserApp {
         };
         self.play.last_exit = Some(message.into());
         self.notify(level, message.into());
+        if let Some(mut lease) = launch.cache.take() {
+            if let Err(error) = lease.set_running(&dir, false) {
+                self.notify(Level::Warning, error.to_string());
+            }
+            return;
+        }
         if let Err(e) = std::fs::remove_dir_all(&dir) {
             self.notify(
                 Level::Warning,

@@ -1034,6 +1034,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "toml",
+ "winapi-util",
  "windows-sys 0.61.2",
  "x11rb",
 ]

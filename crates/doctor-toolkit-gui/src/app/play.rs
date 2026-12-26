@@ -105,6 +105,7 @@ struct Launched {
     /// An isolated copy and whether it is running a test profile. Keep it
     /// when the editor closes before the game.
     copy_dir: Option<(PathBuf, bool)>,
+    cache: Option<diagnostic::copy::cache::Lease>,
     trace: Option<doctor_toolkit::crash::launch::Trace>,
     /// `None`: the game runs in the game tab, which follows it.
     session: Option<Session>,
@@ -1051,6 +1052,7 @@ impl BrowserApp {
                 }
                 self.play.session = Some(Launched {
                     copy_dir: None,
+                    cache: None,
                     trace,
                     session,
                     root: game.root().to_path_buf(),
@@ -1145,7 +1147,7 @@ impl BrowserApp {
                     doctor_toolkit::report::log(&format!("graphics not taken away: {error}"));
                 }
                 if let Some((dir, profile)) = launched.copy_dir.take() {
-                    self.copy_exit(&launched, dir, profile);
+                    self.copy_exit(&mut launched, dir, profile);
                     return;
                 }
                 self.live_after_exit();

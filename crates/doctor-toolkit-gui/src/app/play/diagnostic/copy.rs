@@ -2,6 +2,8 @@
 //! setting in the copy nor cleaning it up can write through a link. The
 //! ordinary overlay is unsuitable here: it mirrors third party modules,
 //! needs a loader and can copy files back into the installation.
+pub(in crate::app::play) mod cache;
+
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::{Read, Write};
@@ -41,7 +43,7 @@ const LIBRARIES: &[(&str, &str)] = &[
     ),
 ];
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize)]
 struct Item {
     path: PathBuf,
     rel: String,
@@ -78,13 +80,28 @@ fn check_installation(root: &Path) -> Result<()> {
     Ok(())
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub(in crate::app::play) struct Inventory {
     items: BTreeMap<String, Item>,
     pub(in crate::app::play) size: u64,
 }
 
 impl Inventory {
+    /// Relative destination, actual base file (possibly its backup), size,
+    /// and approved hash for program files, STR and TOC.
+    pub(in crate::app::play) fn files(
+        &self,
+    ) -> impl Iterator<Item = (&str, &Path, u64, Option<&str>)> {
+        self.items.values().map(|file| {
+            (
+                file.rel.as_str(),
+                file.path.as_path(),
+                file.size,
+                file.hash.as_deref(),
+            )
+        })
+    }
+
     fn add(&mut self, path: PathBuf, rel: &str, hash: Option<&str>) -> Result<()> {
         work::check()?;
         // Never take a destination from reference.json. The paths come

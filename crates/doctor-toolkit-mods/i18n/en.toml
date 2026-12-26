@@ -6148,6 +6148,12 @@ running = "Started a project test in a temporary copy"
 exited = "Project test finished"
 failed = "The test game exited with an error. ASI crash reporting was disabled."
 
+[cache]
+unsafe = "The test cache contains links, an unexpected directory or an invalid ownership record. No cleanup is allowed. Check the cache in editor settings."
+busy = "The test cache is in use by another task or editor."
+interrupted = "The editor did not see the game exit. Close the game and clear the test cache before using it again."
+limit = "The base copy would exceed the 32 GiB test cache limit. Use a temporary copy instead."
+
 [diagnostic]
 button = "Run a copy without ASI…"
 title = "Start a temporary copy at the menu"
