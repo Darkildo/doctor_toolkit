@@ -738,13 +738,13 @@ impl Project {
             });
         }
         if options.dry_run {
-            return self.build_entries(game, ws, options);
+            return self.build_entries(game, ws, options, None);
         }
         // One write of the workspace's log and manifest for the whole build,
         // not one per entry: a project of the whole game has a hundred
         // thousand entries (`docs/project.md` §7).
         ws.begin_batch()?;
-        match self.build_entries(game, ws, options) {
+        match self.build_entries(game, ws, options, None) {
             Ok(report) => {
                 ws.end_batch()?;
                 Ok(report)
@@ -763,6 +763,7 @@ impl Project {
         game: &GameInstance,
         ws: &mut Workspace,
         options: &BuildOptions,
+        review: Option<&logic::Review>,
     ) -> Result<BuildReport> {
         let mut cache = BuildCache::read(&self.root);
         if options.verify {
@@ -787,6 +788,9 @@ impl Project {
         // First: an entry of a resource that is back is built again.
         let returned = self.build_removals(game, ws, &mut cache, options, wanted, &mut report)?;
         let status = self.status_with(ws, &mut cache)?;
+        if let Some(review) = review {
+            review.validate(&status)?;
+        }
         report.warnings.extend(status.warnings.iter().cloned());
         report.warnings.extend(self.game_warnings(game));
         let streams: Vec<&NewStreamStatus> = status
@@ -1071,6 +1075,12 @@ impl Project {
                     .errors
                     .push(format!("{}: {}", status_entry.id, plain(&error))),
             }
+        }
+        if let Some(review) = review {
+            if let Some(error) = report.errors.first().or_else(|| report.conflicts.first()) {
+                return Err(Error::InvalidArgument(error.clone()));
+            }
+            review.verify_inputs()?;
         }
         // The manifests, the build cache and the workspace change together.
         work::no_return()?;

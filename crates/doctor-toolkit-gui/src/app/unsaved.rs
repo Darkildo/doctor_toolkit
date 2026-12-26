@@ -52,6 +52,7 @@ pub(super) enum Leave {
     /// A game was read; edits were typed while it was.
     GameRead(Box<(GameInstance, ResourceIndex)>),
     OpenDocument(PathBuf),
+    BuildLogic(std::sync::Arc<doctor_toolkit::project::logic::Review>),
     OpenExample(PathBuf, crate::nav::Location),
     CloseDocument,
     NewDocument {
@@ -340,6 +341,15 @@ impl BrowserApp {
         let mut list = self.unsaved_documents();
         match to {
             Leave::Quit => {}
+            Leave::BuildLogic(review) => {
+                list.retain(|u| {
+                    let key = match &u.of {
+                        DraftOf::Parked(key) => Some(key),
+                        _ => self.draft(&u.of).and_then(|d| d.key.as_ref()),
+                    };
+                    key.is_some_and(|k| review.entries().iter().any(|e| e.keys.contains(k)))
+                });
+            }
             Leave::CloseTabs(tiles) => {
                 let closed: Vec<DraftOf> = tiles
                     .iter()
@@ -421,6 +431,7 @@ impl BrowserApp {
                 self.game_opened(game, index, ctx);
             }
             Leave::OpenDocument(dir) => self.open_document_now(dir, ctx),
+            Leave::BuildLogic(review) => self.build_logic_review(review),
             Leave::OpenExample(dir, loc) => {
                 self.open_document_now(dir.clone(), ctx);
                 if self.project_root().as_ref() == Some(&dir) && self.workspace.is_some() {
@@ -478,6 +489,7 @@ impl BrowserApp {
             ui.label(match question.to {
                 Leave::CloseTabs(_) => tr("unsaved.close_tab"),
                 Leave::Quit => tr("unsaved.quit"),
+                Leave::BuildLogic(_) => tr("project.review_drafts"),
                 Leave::OpenGame(_) | Leave::GameRead(_) => tr("unsaved.game"),
                 _ => tr("unsaved.project"),
             });

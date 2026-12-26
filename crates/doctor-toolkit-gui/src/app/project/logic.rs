@@ -1,6 +1,8 @@
 //! Game-logic projects use the same project browser and document lifetime as
 //! other sources. Keep only the active document's search index in memory.
 
+mod review;
+
 use super::*;
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::project::{
@@ -11,9 +13,18 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 
 const LIMIT: usize = 500;
 
+type Indexed = (Arc<Project>, SearchIndex);
+type Update = Receiver<Result<doctor_toolkit::Result<Indexed>, String>>;
+
 pub(super) struct Search {
     root: PathBuf,
     index: Arc<SearchIndex>,
+    project: Arc<Project>,
+    names: Option<Arc<doctor_toolkit::navigation::GameIndex>>,
+    watch: Option<logic::SourceWatch>,
+    updating: Option<Update>,
+    refresh_error: Option<String>,
+    preview: Option<review::Preview>,
     query: String,
     searched: String,
     pending: Option<Receiver<Result<Vec<Hit>, String>>>,
@@ -23,8 +34,11 @@ pub(super) struct Search {
     focus: bool,
 }
 
-#[derive(Clone, Copy)]
 enum Action {
+    Review,
+    Build(Arc<logic::Review>),
+    Back,
+    Dependencies(ResourceKey),
     Open,
     Graph,
     Entry,
@@ -33,6 +47,54 @@ enum Action {
 }
 
 impl Search {
+    fn poll_files(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.updating {
+            let result = match rx.try_recv() {
+                Ok(result) => result.and_then(|r| r.map_err(|e| e.to_string())),
+                Err(TryRecvError::Disconnected) => Err(tr("ux.unavailable").to_owned()),
+                Err(TryRecvError::Empty) => return,
+            };
+            self.updating = None;
+            self.pending = None;
+            self.hits.clear();
+            self.selected = 0;
+            self.searched.clear();
+            match result {
+                Ok((project, index)) => {
+                    self.project = project;
+                    self.index = Arc::new(index);
+                    self.refresh_error = None;
+                }
+                Err(error) => self.refresh_error = Some(error),
+            }
+        }
+        let Some(watch) = self.watch.as_ref() else {
+            return;
+        };
+        if let Some(wait) = watch.remaining() {
+            self.preview = None;
+            if !wait.is_zero() {
+                ctx.request_repaint_after(wait);
+                return;
+            }
+        }
+        if let Some(mut changes) = watch.take() {
+            changes.reload |= self.refresh_error.is_some();
+            let project = self.project.clone();
+            let index = self.index.clone();
+            let names = self.names.clone();
+            self.updating = Some(crate::jobs::background(ctx, move || {
+                let project = if changes.reload {
+                    Arc::new(Project::open(project.root())?)
+                } else {
+                    project
+                };
+                let updated = index.refresh(&project, names.as_deref(), &changes)?;
+                Ok((project, updated))
+            }));
+        }
+    }
+
     // At most one scan per open window. Typing during a long scan supersedes
     // that result and schedules only the most recent text.
     fn poll(&mut self, ctx: &egui::Context) {
@@ -66,12 +128,26 @@ impl Search {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        self.poll_files(ui.ctx());
+        if let Some(preview) = &mut self.preview {
+            return preview.ui(ui);
+        }
         let mut action = None;
         ui.horizontal_wrapped(|ui| {
+            if ui.button(tr("project.review")).clicked() {
+                action = Some(Action::Review);
+            }
             if ui.button(tr("project.refresh")).clicked() {
                 action = Some(Action::Refresh);
             }
-            ui.weak(tr("project.search_hint"));
+            if self.updating.is_some() {
+                ui.spinner();
+            }
+            ui.weak(tr(if self.watch.is_some() {
+                "project.search_hint"
+            } else {
+                "project.search_manual"
+            }));
         });
         let response = ui.add(
             egui::TextEdit::singleline(&mut self.query)
@@ -80,6 +156,10 @@ impl Search {
         );
         if std::mem::take(&mut self.focus) {
             response.request_focus();
+        }
+        if let Some(error) = &self.refresh_error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+            return action;
         }
         self.poll(ui.ctx());
         if self.pending.is_some() {
@@ -271,16 +351,22 @@ impl BrowserApp {
             self.project_follow();
         }
         let path = root.clone();
-        let names = self.nav.index.clone();
+        let labels = self.nav.index.clone();
+        let names = labels.clone();
+        let ctx = self.ctx.clone();
         self.run_task(
             tr("project.search_index").into(),
             Touches::Nothing,
             move || {
-                let project = Project::open(path)?;
-                SearchIndex::build(&project, names.as_deref())
+                let watch =
+                    logic::SourceWatch::new(&path, move |after| ctx.request_repaint_after(after))
+                        .ok();
+                let project = Arc::new(Project::open(path)?);
+                let index = SearchIndex::available(&project, labels.as_deref())?;
+                Ok((watch, project, index))
             },
             move |app, end| match end {
-                Ended::Done(index)
+                Ended::Done((watch, project, index))
                     if app.project_shows(&root)
                         && app.document.as_ref().is_some_and(|d| d.root == root) =>
                 {
@@ -293,6 +379,12 @@ impl BrowserApp {
                     app.project.search = Some(Search {
                         root,
                         index: Arc::new(index),
+                        project,
+                        watch,
+                        names,
+                        updating: None,
+                        refresh_error: None,
+                        preview: None,
                         query,
                         searched: String::new(),
                         pending: None,
@@ -328,11 +420,31 @@ impl BrowserApp {
         if !open {
             return;
         }
-        if matches!(action, Some(Action::Refresh)) {
-            self.project.search = Some(search);
-            self.open_logic_search();
-            return;
-        }
+        let action = match action {
+            Some(Action::Back) => {
+                search.preview = None;
+                None
+            }
+            Some(Action::Refresh) => {
+                self.project.search = Some(search);
+                self.open_logic_search();
+                return;
+            }
+            Some(Action::Review) => {
+                self.preview_logic(search.root.clone());
+                None
+            }
+            Some(Action::Build(review)) => {
+                self.project.search = Some(search);
+                self.request_logic_build(review);
+                return;
+            }
+            Some(Action::Dependencies(key)) => {
+                self.open_dependencies(key);
+                None
+            }
+            other => other,
+        };
         if let Some(action) = action
             && let Some(hit) = search.hits.get(search.selected)
         {
@@ -359,7 +471,7 @@ impl BrowserApp {
                     return;
                 }
                 Action::External => self.project_open_external(search.root.join(&hit.file)),
-                Action::Refresh => {}
+                _ => {}
             }
         }
         self.project.search = Some(search);
@@ -445,5 +557,88 @@ mod tests {
             assert!(f.app.project.search.is_none());
             assert!(f.app.unique_assets.is_none());
         }
+    }
+    #[test]
+    fn external_replacement_reindexes_and_review_respects_unsaved_edits() {
+        use crate::app::unsaved::Answer;
+        let mut f = fixture("logic-project-review");
+        let game = f.app.base_game().unwrap();
+        let db = Database::build(&game, &f.base.join("db")).unwrap();
+        let root = f.base.join("packed");
+        f.app
+            .create_logic_project(Arc::new(GameInstance::from_database(db)), root.clone());
+        f.wait();
+        let project = Project::open(&root).unwrap();
+        let id = project
+            .entries()
+            .find(|(_, entry, _)| {
+                entry.kind == Kind::Strings && entry.keys.iter().any(|k| k.stream == mini::TEXT)
+            })
+            .unwrap()
+            .0;
+        f.app.open_logic_search();
+        f.wait();
+        let path = root.join(&id);
+        let old = std::fs::read_to_string(&path).unwrap();
+        let search = f.app.project.search.as_mut().unwrap();
+        assert!(search.watch.is_some());
+        search.query = "exchanged-live".into();
+        search.poll(&f.ctx);
+        doctor_toolkit::atomic::write(&path, old.replace("Yes", "exchanged-live").as_bytes())
+            .unwrap();
+        let start = Instant::now();
+        while search.hits.is_empty() {
+            search.poll_files(&f.ctx);
+            search.poll(&f.ctx);
+            assert!(
+                start.elapsed() < Duration::from_secs(8),
+                "{:?}",
+                search.error
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(search.hits[0].file, id);
+        let draft = f.type_in_tab("my draft");
+        f.app.preview_logic(root.clone());
+        f.wait();
+        let review = f
+            .app
+            .project
+            .search
+            .as_ref()
+            .unwrap()
+            .preview
+            .as_ref()
+            .unwrap()
+            .review
+            .clone();
+        let output = frame(&f.ctx, &mut f.app, vec![]);
+        assert!(!seen(&output, tr("project.review_apply")).is_empty());
+        f.app.request_logic_build(review.clone());
+        assert!(f.app.asks_about_unsaved());
+        f.app.answer_unsaved(Answer::Cancel, &f.ctx);
+        assert!(f.unsaved(draft));
+        assert_eq!(f.table(f.strings()).strings[0][0], "Yes");
+        f.app.request_logic_build(review);
+        assert!(f.app.asks_about_unsaved());
+        f.app.answer_unsaved(Answer::Discard, &f.ctx);
+        f.wait();
+        assert!(!f.unsaved(draft));
+        assert_eq!(
+            f.table(f.strings()).strings[0][0],
+            "exchanged-live",
+            "{}",
+            f.app.status
+        );
+        assert!(f.app.offline());
+        assert!(f.app.project.search.is_some());
+        f.app.preview_logic(root);
+        f.wait();
+        assert!(f.app.project.search.as_ref().unwrap().preview.is_none());
+        assert!(
+            f.app.status.contains(tr("project.review_empty")),
+            "{}",
+            f.app.status
+        );
     }
 }

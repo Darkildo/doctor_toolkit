@@ -1,0 +1,132 @@
+use super::*;
+use crate::{mods::ModArchive, testing};
+use std::fs;
+
+fn fixture() -> (tempfile::TempDir, GameInstance, Project, Workspace) {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("game");
+    fs::create_dir(&source).unwrap();
+    testing::write_game(&source).unwrap();
+    fs::copy(source.join("gf2/level.str"), source.join("gf2/clone.str")).unwrap();
+    let game = GameInstance::open(&source).unwrap();
+    let (project, _) = create(
+        &game,
+        &dir.path().join("logic"),
+        &NewDocument {
+            name: "Verify".into(),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+    let ws = project.workspace(&game).unwrap();
+    (dir, game, project, ws)
+}
+
+fn strings(project: &Project, stream: &str) -> String {
+    project
+        .entries()
+        .find(|(_, e, _)| e.kind == Kind::Strings && e.keys.iter().any(|k| k.stream == stream))
+        .unwrap()
+        .0
+}
+
+fn refresh(index: &SearchIndex, project: &Project, file: &str) -> SearchIndex {
+    let mut changes = SourceChanges::default();
+    changes.paths.insert(if cfg!(windows) {
+        file.to_ascii_lowercase()
+    } else {
+        file.into()
+    });
+    index.refresh(project, None, &changes).unwrap()
+}
+
+#[test]
+fn refresh_one_file_preserves_other_sources_and_handles_missing_files_and_patches() {
+    let (_dir, _game, project, _ws) = fixture();
+    let id = strings(&project, testing::TEXT);
+    let path = project.root().join(&id);
+    let initial = SearchIndex::build(&project, None).unwrap();
+    let old = fs::read_to_string(&path).unwrap();
+    crate::atomic::write(&path, old.replace("Yes", "word-for-hot-reload").as_bytes()).unwrap();
+    let next = refresh(&initial, &project, &id);
+    assert_eq!(next.query("word-for-hot-reload", 5).len(), 1);
+    assert!(initial.query("word-for-hot-reload", 5).is_empty());
+    assert_eq!(
+        initial
+            .0
+            .iter()
+            .zip(&next.0)
+            .filter(|(a, b)| Arc::ptr_eq(a, b))
+            .count(),
+        initial.len() - 1
+    );
+    let away = path.with_extension("unused");
+    fs::rename(&path, &away).unwrap();
+    let gone = refresh(&next, &project, &id);
+    assert_eq!(gone.len(), next.len() - 1);
+    assert!(gone.query("word-for-hot-reload", 5).is_empty());
+    fs::rename(&away, &path).unwrap();
+    let back = refresh(&gone, &project, &id);
+    assert_eq!(back.query("word-for-hot-reload", 5).len(), 1);
+
+    let patch = project
+        .entries()
+        .find_map(|(_, e, dir)| Project::patch_path(dir, e))
+        .unwrap();
+    let file = project.root().join(&patch);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, "# testing-new-patch").unwrap();
+    let added = refresh(&back, &project, &patch);
+    assert_eq!(added.query("testing-new-patch", 2)[0].file, patch);
+    fs::remove_file(file).unwrap();
+    assert!(
+        refresh(&added, &project, &patch)
+            .query("testing-new-patch", 2)
+            .is_empty()
+    );
+}
+
+#[test]
+fn review_shared_file_and_rollback_the_whole_revision_on_error() {
+    let (dir, game, p, mut ws) = fixture();
+    let prepare = |ws: &Workspace| Review::prepare(p.clone(), &game, ws, None).unwrap();
+    assert!(prepare(&ws).entries().is_empty());
+    let path = p.root().join(strings(&p, testing::LEVEL));
+    let before = fs::read_to_string(&path).unwrap();
+    let changed = before.replace("Hello", "Hello preview");
+    fs::write(&path, &changed).unwrap();
+    let review = prepare(&ws);
+    assert_eq!(review.entries().len(), 1);
+    let row = &review.entries()[0];
+    assert_eq!(row.keys.len(), 2);
+    assert!(row.changes[0].before.contains("Hello"));
+    assert!(row.changes[0].after.contains("Hello preview"));
+    let cancel = work::Work::new();
+    cancel.cancel();
+    assert!(cancel.run(|| review.build(&game, &mut ws)).is_err());
+    assert_eq!(ws.head(), 0);
+    fs::write(&path, changed.replace("preview", "another")).unwrap();
+    assert!(review.build(&game, &mut ws).is_err());
+    assert_eq!(ws.head(), 0);
+    fs::write(&path, &changed).unwrap();
+    assert_eq!(prepare(&ws).build(&game, &mut ws).unwrap().built.len(), 1);
+    assert_eq!(ws.changes().count(), 2);
+    let zip = dir.path().join("sample.zip");
+    p.build_mod_on(&game, &ws, &zip, None).unwrap();
+    ModArchive::open(&zip).unwrap().verify().unwrap();
+    assert!(prepare(&ws).entries().is_empty());
+    let old_ops = ws.operations().to_vec();
+    let other = p.root().join(strings(&p, testing::TEXT));
+    let original = fs::read(&other).unwrap();
+    fs::write(&other, "{").unwrap();
+    fs::write(&path, &before).unwrap();
+    let bad = prepare(&ws);
+    assert_eq!(bad.entries().len(), 2);
+    assert!(bad.build(&game, &mut ws).is_err());
+    assert_eq!(ws.operations(), old_ops.as_slice());
+    assert_eq!(ws.changes().count(), 2);
+    fs::write(&other, original).unwrap();
+    prepare(&ws).build(&game, &mut ws).unwrap();
+    assert_eq!(ws.changes().count(), 0);
+}

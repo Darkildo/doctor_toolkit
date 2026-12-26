@@ -1,6 +1,11 @@
 //! A project of editable game logic. It uses the normal source formats,
 //! shared manifests, build cache, patches and undoable project workspace.
 
+mod review;
+mod watch;
+pub use review::{Review, ReviewedEntry, TextChange};
+pub use watch::{SourceChanges, SourceWatch};
+
 use super::{
     CreateOptions, CreateReport, Kind, NewDocument, Project, config::BuildSettings,
     document::WORKSPACE_DIR,
@@ -14,7 +19,7 @@ use crate::resource::{
 use crate::workspace::{ResourceKey, Workspace};
 use crate::{Error, Result, work};
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, atomic::AtomicBool};
 
 const TYPE_LH2: u32 = crate::hash::sdbm(b"lh2");
 
@@ -108,10 +113,11 @@ pub struct Hit {
 /// A point-in-time view. Rebuild after edits; no access to the game or disk
 /// is needed to search or follow a hit.
 #[derive(Debug)]
-pub struct SearchIndex(Vec<Source>);
+pub struct SearchIndex(Vec<Arc<Source>>);
 
 #[derive(Debug)]
 struct Source {
+    bytes: u64,
     identity: Hit,
     aliases: Vec<ResourceKey>,
     metadata: String,
@@ -184,6 +190,7 @@ impl Source {
         for key in &aliases {
             let _ = write!(metadata, "\n{key}");
         }
+        let bytes = text.len() as u64;
         let mut chunks = Vec::new();
         const SIZE: usize = 16 << 10;
         let mut first_line = 1;
@@ -199,6 +206,7 @@ impl Source {
             text = rest;
         }
         Self {
+            bytes,
             identity,
             aliases,
             metadata: metadata.to_lowercase(),
@@ -248,8 +256,45 @@ impl SearchIndex {
     /// Index the current source files, including unapplied SimGroup patches.
     /// Optional navigation labels supply names for otherwise anonymous records.
     pub fn build(project: &Project, index: Option<&GameIndex>) -> Result<Self> {
+        Self::collect(project, index, None, false)
+    }
+
+    /// The editor can still search remaining files after an external deletion.
+    /// Missing required inputs are diagnosed by the Project panel and preview.
+    pub fn available(project: &Project, index: Option<&GameIndex>) -> Result<Self> {
+        Self::collect(project, index, None, true)
+    }
+
+    /// Re-read only changed files. Unchanged chunks are shared with searches
+    /// already in flight; removing a file also removes its old matches.
+    pub fn refresh(
+        &self,
+        project: &Project,
+        index: Option<&GameIndex>,
+        changes: &SourceChanges,
+    ) -> Result<Self> {
+        Self::collect(project, index, Some((self, changes)), true)
+    }
+
+    fn collect(
+        project: &Project,
+        index: Option<&GameIndex>,
+        update: Option<(&Self, &SourceChanges)>,
+        skip_missing: bool,
+    ) -> Result<Self> {
         use rayon::prelude::*;
         use std::io::Read;
+        let changed = |name: &str| update.is_none_or(|(_, set)| set.reload || set.includes(name));
+        let mut retained = Vec::new();
+        let mut retained_bytes = 0;
+        if let Some((old, _)) = update {
+            for source in &old.0 {
+                if !changed(&source.identity.file) {
+                    retained_bytes += source.bytes;
+                    retained.push(source.clone());
+                }
+            }
+        }
         let mut files = Vec::new();
         for (id, entry, dir) in project.entries() {
             let Some((key, aliases)) = entry.keys.split_first() else {
@@ -263,16 +308,17 @@ impl SearchIndex {
             {
                 continue;
             }
-            let name = index
-                .and_then(|idx| idx.find_key(key).map(|r| idx.label(r)))
-                .filter(|n| !n.is_empty() && n != &entry.ids)
-                .unwrap_or_else(|| entry.name.clone());
             for file in entry
                 .files
                 .iter()
                 .map(|f| format!("{dir}/{f}"))
-                .chain(project.existing_patch(dir, entry))
+                .chain(Project::patch_path(dir, entry))
+                .filter(|file| changed(file))
             {
+                let name = index
+                    .and_then(|idx| idx.find_key(key).map(|r| idx.label(r)))
+                    .filter(|n| !n.is_empty() && n != &entry.ids)
+                    .unwrap_or_else(|| entry.name.clone());
                 files.push((
                     Hit {
                         entry: id.clone(),
@@ -280,15 +326,14 @@ impl SearchIndex {
                         file,
                         line: 0,
                         snippet: String::new(),
-                        name: name.clone(),
+                        name,
                     },
                     aliases,
                 ));
             }
         }
-        files.sort_by(|a, b| a.0.file.cmp(&b.0.file));
         let current = work::current();
-        let bytes = std::sync::atomic::AtomicU64::new(0);
+        let bytes = std::sync::atomic::AtomicU64::new(retained_bytes);
         let sources = files
             .into_par_iter()
             .map(|(hit, aliases)| {
@@ -298,7 +343,16 @@ impl SearchIndex {
                 }
                 let path = super::paths::inside(project.root(), &hit.file)?;
                 let mut text = String::new();
-                let file = std::fs::File::open(&path).map_err(|e| Error::io(&path, e))?;
+                let file = match std::fs::File::open(&path) {
+                    Ok(file) => file,
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::NotFound
+                            && (skip_missing || hit.file.starts_with("patches/")) =>
+                    {
+                        return Ok(None);
+                    }
+                    Err(error) => return Err(Error::io(&path, error)),
+                };
                 if !file.metadata().map_err(|e| Error::io(&path, e))?.is_file() {
                     return Err(Error::InvalidArgument(format!(
                         "not a regular source: {}",
@@ -316,10 +370,12 @@ impl SearchIndex {
                         "logic search input too large".into(),
                     ));
                 }
-                Ok(Source::new(hit, aliases.to_vec(), &text))
+                Ok(Some(Arc::new(Source::new(hit, aliases.to_vec(), &text))))
             })
             .collect::<Result<Vec<_>>>()?;
-        Ok(Self(sources))
+        retained.extend(sources.into_iter().flatten());
+        retained.sort_by(|a, b| a.identity.file.cmp(&b.identity.file));
+        Ok(Self(retained))
     }
 
     pub fn len(&self) -> usize {
@@ -379,6 +435,10 @@ impl SearchIndex {
 }
 
 #[cfg(test)]
+#[path = "logic/tests.rs"]
+mod revision_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{asset_db::Database, project::BuildOptions, testing};
@@ -396,7 +456,7 @@ mod tests {
         };
         let mut text = "aa\n".repeat(12_000);
         text.push_str("Длинная строка\nzz\n");
-        let index = SearchIndex(vec![Source::new(hit, vec![], &text)]);
+        let index = SearchIndex(vec![Arc::new(Source::new(hit, vec![], &text))]);
         assert!(index.0[0].chunks.len() > 1);
         assert_eq!(index.query("ДЛИННАЯ", 1)[0].line, 12001);
         assert_eq!(index.query("ZZ", 1)[0].line, 12002);
