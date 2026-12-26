@@ -28,12 +28,17 @@
 pub mod anim;
 pub mod fbx;
 pub mod game;
+pub mod humanoid;
 pub mod math;
 pub mod obj;
+pub mod play;
 pub mod retarget;
 #[cfg(test)]
 mod retarget_tests;
+pub mod rigmap;
+pub mod simplify;
 pub mod usd;
+pub(crate) mod weights;
 mod zipfile;
 
 use std::collections::{HashMap, HashSet};
@@ -914,6 +919,8 @@ impl ImageFiles {
 #[derive(Debug, Default)]
 pub(crate) struct CornerBuilder {
     pub geometry: PartGeometry,
+    /// The control point of every vertex.
+    pub points: Vec<u32>,
     map: HashMap<CornerKey, u32>,
 }
 
@@ -943,7 +950,7 @@ impl CornerBuilder {
                 name: name.to_owned(),
                 ..Default::default()
             },
-            map: HashMap::new(),
+            ..Default::default()
         }
     }
 
@@ -977,6 +984,7 @@ impl CornerBuilder {
         let index = g.positions.len() as u32;
         let first = index == 0;
         g.positions.push(c.position);
+        self.points.push(c.point);
         fn push<T: Copy + Default>(
             list: &mut Option<Vec<T>>,
             value: Option<T>,

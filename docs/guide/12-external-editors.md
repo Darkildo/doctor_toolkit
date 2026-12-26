@@ -84,7 +84,7 @@ doctor-toolkit edit "$GAME" КЛЮЧ --format lua --no-open --file-dir ./scripts
 пространство. Подробности — `docs/blender.md`.
 
 **Установка.** Edit → Preferences → Get Extensions → ▾ → **Install from
-Disk…** → `doctor_toolkit_blender-1.7.0-linux-x64.zip` из релиза (модуль
+Disk…** → `doctor_toolkit_blender-1.8.0-linux-x64.zip` из релиза (модуль
 тулкита внутри). Если пакет без модуля — укажите в настройках дополнения
 **Module folder** (§2 `docs/blender.md`).
 
@@ -101,6 +101,11 @@ Disk…** → `doctor_toolkit_blender-1.7.0-linux-x64.zip` из релиза (м
 5. **Export to workspace** — замена модели (**Replace**) или новый набор
    (**New model set**: имя и номера SimGroup, которые его покажут).
 6. В редакторе тулкита — **Apply to game** или сборка мода.
+
+**Персонаж со скелетом Mixamo или Unreal** экспортируется так же: впишите в
+**Model** модель игры, которую он заменит, — кости тулкит узнает сам. Раздел
+**Animations** той же вкладки берёт клип игры в Blender и возвращает его, в
+том числе с арматуры Mixamo или Unreal (`docs/blender.md` §3.1).
 
 Вместо шагов 1–2 можно открыть модель кнопкой **Open in external editor**
 в редакторе тулкита (программа для моделей — Blender, §12.1) и сохранять

@@ -22,7 +22,8 @@
 //!
 //! The export of a metamodel ([`crate::export::metamodel`]) writes the same
 //! names, so an exported file comes back to the meshes it was made of.
-//! Meshes no object is for stay as they are.
+//! Meshes no object is for stay as they are. A state or level the target lacks
+//! is an error, unless the import may add it ([`super::new_states`]).
 
 use serde::Serialize;
 
@@ -172,7 +173,26 @@ pub(crate) enum Use {
     Mesh(usize),
     /// Collision of one state (its name), or of the default ones.
     Collision(Option<String>),
+    /// This state the target lacks ([`super::new_states`]).
+    New(usize),
+    /// Collision of such a state.
+    NewCollision(usize),
     Skip,
+}
+
+/// Whether a tag (without `+collision`) stands for something the target has.
+pub(crate) fn is_known(tag: &str, states: &[StateMeshes]) -> bool {
+    let tag = tag.trim();
+    let named = |name: &str| {
+        states
+            .iter()
+            .any(|s| s.name.eq_ignore_ascii_case(name.trim()))
+    };
+    named(tag)
+        || tag.rsplit_once('#').is_some_and(|(name, _)| named(name))
+        || tag.eq_ignore_ascii_case(SKIP)
+        || tag.eq_ignore_ascii_case(COLLISION)
+        || word_state(tag, states).is_some()
 }
 
 /// Reads a tag against the states of the target. `meshes` gives the meshes a
@@ -197,7 +217,8 @@ pub(crate) fn resolve(
         let list: Vec<String> = slots(states).into_iter().map(|s| s.tag).collect();
         Error::InvalidArgument(format!(
             "object `{object}` is for `{tag}`: {what}. It can be for {}. Rename the object, or \
-             give it a place of its own in the import (`skip` leaves it out)",
+             give it a place of its own in the import (`skip` leaves it out), or let the import \
+             add states the model does not have",
             if list.is_empty() {
                 "`collision` or `skip`".to_owned()
             } else {
@@ -267,7 +288,7 @@ fn word_state<'a>(word: &str, states: &'a [StateMeshes]) -> Option<&'a StateMesh
 }
 
 /// The states of the intact object from near to far.
-fn levels(states: &[StateMeshes]) -> Vec<&StateMeshes> {
+pub(crate) fn levels(states: &[StateMeshes]) -> Vec<&StateMeshes> {
     let mut out: Vec<&StateMeshes> = states.iter().filter(|s| s.intact).collect();
     out.sort_by(|a, b| a.near.total_cmp(&b.near));
     out
@@ -295,6 +316,9 @@ pub struct Slot {
     /// The general word for it: `intact`, `destroyed`, `lod1`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub also: Vec<String>,
+    /// The general words for its state, also when it has several meshes.
+    #[serde(skip)]
+    pub words: Vec<String>,
 }
 
 /// The places objects can be for, in the order of the states: a mesh of a
@@ -326,10 +350,11 @@ pub(crate) fn slots(states: &[StateMeshes]) -> Vec<Slot> {
                 conditions: state.conditions.clone(),
                 // The words stand for the main mesh of a state.
                 also: if state.meshes.len() == 1 {
-                    std::mem::take(&mut also)
+                    also.clone()
                 } else {
                     Vec::new()
                 },
+                words: also.clone(),
             });
         }
     }

@@ -14,6 +14,7 @@ use doctor_toolkit::resource::texture::Texture;
 use doctor_toolkit::resource::tg4::{Format, Kind};
 use doctor_toolkit::resource::treemodel::{PartKind, TreeModel};
 
+use super::shape_keys::ShapeKeys;
 use crate::render::tree::{TreeMaterial, tree_mesh, tree_part_material};
 use crate::render::{
     MaterialData, MeshData, MeshKey, SceneRenderer, Surface, SurfaceModel, TextureData, Vertex,
@@ -65,6 +66,8 @@ pub struct LoadedModel {
     /// Entries of the mesh bone table.
     pub bone_table: usize,
     pub textured_materials: usize,
+    /// Morph targets to try; none of a model that already has its weights.
+    pub shape_keys: ShapeKeys,
 }
 
 /// What the viewer knows about one material.
@@ -438,6 +441,11 @@ pub fn load_limited(
         bones,
         bone_table: model.bones.len(),
         textured_materials: materials.values().filter(|m| m.diffuse.is_some()).count(),
+        shape_keys: if options.morphs.is_empty() {
+            ShapeKeys::of(model)?
+        } else {
+            ShapeKeys::default()
+        },
     })
 }
 
@@ -544,6 +552,7 @@ pub fn load_tree(
         skeleton_name: None,
         bones: Vec::new(),
         bone_table: 0,
+        shape_keys: ShapeKeys::default(),
     }
 }
 

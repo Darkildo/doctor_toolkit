@@ -257,11 +257,10 @@ fn check_data(
             Ok(g) => problems.extend(g.problems()),
             Err(e) => problems.push(unreadable(&e)),
         },
-        TYPE_METAMODEL => {
-            if let Err(e) = MetaModel::parse(data) {
-                problems.push(unreadable(&e));
-            }
-        }
+        TYPE_METAMODEL => match MetaModel::parse(data) {
+            Ok(m) => problems.extend(m.state_problems()),
+            Err(e) => problems.push(unreadable(&e)),
+        },
         TYPE_LUA => {
             if let Err(e) = Chunk::parse(data) {
                 problems.push(unreadable(&e));

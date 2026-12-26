@@ -18,7 +18,7 @@ updated: 2026-11-16
 - [Входы хэшей 0x20 и 0x2C заголовка metamodel](../questions/metamodel-header-hashes.md)
 - [Значение 1 в середине `ComponentList` metamodel](../questions/metamodel-componentlist-one.md)
 - [Как движок выбирает начальное состояние metamodel и применяет переходы](../questions/metamodel-initial-state-and-transitions.md)
-- [Полная запись metamodel (`encode`) не реализована](../questions/metamodel-full-encode.md)
+- [Полная запись metamodel (`encode`)](../questions/metamodel-full-encode.md)
 - [Капсула игрока из кода игры (прокси Havok) и её параметры](../questions/player-capsule.md)
 - [Какие зоны земли держит игра; коллизия воды, машин, людей](../questions/ground-zones-and-water-collision.md)
 - [Смещённые коллизии реквизита заведений и террейна](../questions/shifted-prop-collisions.md)

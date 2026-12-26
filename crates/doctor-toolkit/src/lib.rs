@@ -68,6 +68,7 @@ pub mod script;
 pub mod sound;
 pub mod sound_edit;
 pub mod sound_import;
+pub mod state_ops;
 pub mod stream_bank;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;

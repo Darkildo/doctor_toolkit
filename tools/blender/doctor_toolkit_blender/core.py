@@ -33,6 +33,8 @@ from typing import Any, Iterable, Optional
 
 import bpy
 
+from . import shapes
+
 # Custom properties on imported objects.
 KEY = "doctor_toolkit_key"
 GAME = "doctor_toolkit_game"
@@ -397,8 +399,8 @@ def prepare_for_export(objects: Iterable, fix: bool = True) -> Check:
         original = json.loads(arm.get(BONES, "{}"))
         if not original:
             check.warnings.append(
-                f"armature {arm.name} was not imported from the game: its bones must "
-                "have the names of a game skeleton"
+                f"armature {arm.name} was not imported from the game: its bones must have "
+                "the names of a game, Mixamo or Unreal Engine skeleton, or a bone map"
             )
             continue
         current = rest_pose(arm)
@@ -449,10 +451,7 @@ def prepare_for_export(objects: Iterable, fix: bool = True) -> Check:
                 f"{obj.name}: modifier(s) {', '.join(lost)} are not applied: the model is "
                 "exported without them. Apply them first"
             )
-        if obj.data.shape_keys:
-            check.warnings.append(
-                f"{obj.name} has shape keys: the game has none, the basic shape is exported"
-            )
+        check.warnings += shapes.warnings_of([obj])
         known = set(json.loads(obj.get(MATERIALS, "[]")))
         for slot in obj.material_slots:
             if slot.material and known and _base_name(slot.material.name) not in known:
@@ -476,7 +475,11 @@ EXPORT_OPTIONS = {
     "export_influence_nb": MAX_INFLUENCES,
     "export_all_influences": False,
     "export_animations": False,
-    "export_morph": False,
+    # Shape keys are the game's morph targets; their names go with them.
+    "export_morph": True,
+    "export_morph_normal": False,
+    "export_morph_tangent": False,
+    "export_morph_animation": False,
     "export_cameras": False,
     "export_lights": False,
     "export_extras": False,
@@ -593,12 +596,16 @@ def export_to_workspace(
     workspace_dir: str = "",
     glb_path: str = "",
     states: str = "",
+    skeleton: Optional[dict] = None,
+    more: Optional[dict] = None,
 ) -> dict:
     """Exports the objects and imports them over model `key` of the game's
     workspace (or as a new model set `new_name`). Returns the plan: parts,
     records, skeleton, materials, added resources, warnings. `glb_path`
     keeps the exported file. `states` chooses the states of a metamodel that
-    get the model: `intact` (usual), `all` or their names."""
+    get the model: `intact` (usual), `all` or their names. `skeleton` is the
+    choice of a bone map and the pose (`animation.skeleton_choice`); `more` are
+    other options of `Workspace.import_model` (`shapes.import_options`)."""
     game = open_game(dt, game_path)
     ws = game.workspace(workspace_dir or None)
     folder = tempfile.mkdtemp(prefix="doctor-toolkit-blender-")
@@ -606,6 +613,9 @@ def export_to_workspace(
     try:
         export_glb(objects, path)
         options = {"states": states.strip()} if states.strip() else {}
+        if skeleton:
+            options["skeleton"] = skeleton
+        options.update(more or {})
         return ws.import_model(
             key,
             path,
@@ -649,6 +659,11 @@ def plan_lines(summary: dict) -> list[str]:
             when = f" ({state['conditions']})" if state["conditions"] else ""
             what = "replaced" if state["replaced"] else "kept"
             lines.append(f"state {state['name']}{when}: {what}")
+    lines += summary.get("made_levels", [])
+    for state in summary.get("new_states", []):
+        what = "updated" if state["updated"] else "new"
+        lines.append(f"{what} state {state['name']}: {state['shown']}")
+        lines += [f"  {line}" for line in state.get("changed", [])]
     for added in summary.get("added", []):
         lines.append(f"add {added}")
     for retargeted in summary.get("retargeted", []):

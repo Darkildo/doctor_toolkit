@@ -21,7 +21,7 @@ use doctor_toolkit::workspace::{Workspace, WorkspaceLock};
 use doctor_toolkit_mcp::Config;
 use doctor_toolkit_mcp::game::XServer;
 
-const EDIT_TOOLS: [&str; 73] = [
+const EDIT_TOOLS: [&str; 74] = [
     "set_attribute",
     "move_object",
     "duplicate_object",
@@ -48,6 +48,7 @@ const EDIT_TOOLS: [&str; 73] = [
     "import_model",
     "import_texture",
     "collision_build",
+    "edit_states",
     "material_shaders",
     "import_file",
     "import_sound",
@@ -454,6 +455,11 @@ async fn every_edit_is_one_undoable_operation_and_the_game_is_untouched() {
             "edit_script",
             json!({ "stream": LEVEL, "graph": { "name": "bad", "nodes": [{ "id": 1, "kind": "no.such.node" }] } }),
             "graph",
+        ),
+        (
+            "edit_states",
+            json!({ "metamodel": "gf2/level#4" }),
+            "not a metamodel",
         ),
         (
             "move_object",

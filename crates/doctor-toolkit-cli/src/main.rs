@@ -5,6 +5,7 @@ mod output;
 
 mod anim_cmd;
 mod balance_cmd;
+mod bones_cmd;
 mod car_cmd;
 mod class_cmd;
 mod collision_cmd;
@@ -53,6 +54,7 @@ mod screens_cmd;
 mod script_cmd;
 mod sound_cmd;
 mod sound_options;
+mod state_cmd;
 mod text_cmd;
 mod tunables_cmd;
 mod types_cmd;
@@ -128,6 +130,14 @@ enum Command {
     /// the glTF textures. `--new NAME` clones the model under new ids;
     /// `--retarget` points a SimGroup or metamodel at the clone.
     ModelImport(model_cmd::ModelImport),
+    /// The states and levels of detail of a metamodel: list, add, remove, rename
+    ///
+    /// A state is a set of parts (meshes, collision, effects) the game shows
+    /// while its conditions hold: `health` of a destructible object,
+    /// `distance` from the camera, a variable the object sets itself (a door, a
+    /// car, a building). A model of its own for a new state comes with
+    /// `model-import --new-states`.
+    States(state_cmd::States),
     /// Show what a model file (glTF, FBX, OBJ, USD) holds as the importer reads it
     ModelInfo(model_cmd::ModelInfo),
 
@@ -1218,6 +1228,7 @@ fn run(command: Command) -> Result<()> {
         Command::AddStream(args) => create_cmd::add_stream(args),
         Command::AddSimgroup(args) => create_cmd::add_simgroup(args),
         Command::ModelImport(args) => model_cmd::model_import(args),
+        Command::States(args) => state_cmd::states(args),
         Command::Edit(args) => edit_cmd::edit(args),
         Command::ModelInfo(args) => model_cmd::model_info(args),
         Command::CollisionBuild(args) => collision_cmd::collision_build(args),

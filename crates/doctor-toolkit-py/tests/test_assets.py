@@ -66,6 +66,21 @@ def test_collision(town):
         ws.build_collision(keys["crate"], "ball")
 
 
+def test_model_states(town):
+    game, keys, _ = town
+    ws = game.workspace()
+    (whole,) = ws.edit_states(keys["crate"])["states"]
+    add = {"add": {"name": "S_hurt", "like": whole["name"], "when": ["health=1-50"]}}
+    assert ws.edit_states(keys["crate"], [add], dry_run=True)["changed"] and len(ws) == 0
+    done = ws.edit_states(keys["crate"], [add])
+    # The state of the game drew at every health: it keeps both sides of 1-50.
+    names = [whole["name"], "S_hurt", whole["name"] + "_2"]
+    assert [s["name"] for s in done["states"]] == names
+    assert len(ws.history) == 1
+    with pytest.raises(dt.InvalidArgumentError, match="S_none"):
+        ws.edit_states(keys["crate"], [{"remove": {"state": "S_none"}}])
+
+
 def test_clothes(town):
     game, _, _ = town
     ws = game.workspace()
@@ -111,3 +126,19 @@ def test_strings_of_the_real_game(corpus, tmp_path):
     texts = dict(text for _, texts in done["tables"] for text in texts)
     assert texts["en"] == "Hello" and texts["es"] == "Hola" and done["warning"] is None
     assert ws.validate()["ok"]
+
+
+def test_bone_map(town, tmp_path):
+    joint = {"joint": "Hips", "bone": "m_pelvis", "used": True}
+    tail = {"joint": "Tail", "folded": ["m_pelvis"], "used": True}
+    rig = {"map": "own", "name": "Orc", "joints": [joint, tail], "fitted": True, "scale": 0.5}
+    path = tmp_path / "orc.toml"
+    dt.save_bone_map(rig, path)
+    text = path.read_text(encoding="utf-8")
+    assert 'Hips = "m_pelvis"' in text and 'Tail = ""' in text
+    with pytest.raises(dt.InvalidArgumentError):
+        dt.save_bone_map({"name": "no joints"}, path)
+    game, keys, _ = town
+    ws = game.workspace()
+    with pytest.raises(dt.InvalidArgumentError):
+        ws.import_model(keys["crate"], tmp_path / "x.glb", skeleton={"bone": {}})

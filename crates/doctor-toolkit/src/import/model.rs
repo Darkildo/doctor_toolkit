@@ -28,8 +28,8 @@ use serde::Serialize;
 
 use crate::container::ustream::{ResourceHeader, Storage, StreamLayout};
 use crate::create::{
-    self, CloneOptions, NewResource, ReferenceChecker, Remap, TYPE_MATERIAL, TYPE_METAMODEL,
-    Target as RefTarget, UsedIds,
+    self, CloneOptions, IdForm, NewResource, ReferenceChecker, Remap, TYPE_MATERIAL,
+    TYPE_METAMODEL, Target as RefTarget, UsedIds,
 };
 use crate::export::gltf::AssetSource;
 use crate::game::{GameAssets, GameInstance, ResourceIndex};
@@ -37,8 +37,10 @@ use crate::hash::crc32;
 use crate::import::collision as new_collision;
 use crate::import::gltf::GltfModel;
 use crate::import::materials::{self, MaterialChoice};
+use crate::import::new_states::{self, NewStateReport, NewStates};
 use crate::import::objects::{self, ObjectReport, Use};
 use crate::import::placement::{self, Placement, Sizes};
+use crate::import::rig;
 use crate::import::states::{self, StateChoice, StateReport};
 use crate::resource::hkx::collision::{CollisionKind, CollisionSummary};
 use crate::resource::material::{Material, TextureRole};
@@ -49,6 +51,7 @@ use crate::resource::names::bone_names;
 use crate::resource::rcb::{Mat4, Skeleton};
 use crate::resource::texture::{self, TYPE_TG4D, TYPE_TG4H, Texture};
 use crate::resource::{metamodel::MetaModel, pixels, tg4};
+use crate::scene::rigmap::{BoneChoice, RigReport};
 use crate::workspace::{
     Change, NewResourceEdit, ResourceEdit, ResourceKey, StorageChoice, Workspace,
 };
@@ -97,6 +100,14 @@ pub struct ImportOptions {
     /// game, instead of a copy of the replaced model's
     /// ([`crate::import::materials`]).
     pub materials: Vec<MaterialChoice>,
+    /// Which bones of the game the joints of the file are, and whether the
+    /// model is moved into the pose of the game; by default a Mixamo or
+    /// Unreal Engine skeleton is recognised ([`crate::import::rig`]).
+    pub bones: BoneChoice,
+    /// Whether objects of the file for states and levels of detail the
+    /// target lacks add them ([`crate::import::new_states`]). Without a word
+    /// about it such an object is an error.
+    pub new_states: NewStates,
 }
 
 /// One part of the import, for the summary.
@@ -122,6 +133,12 @@ pub struct ImportSummary {
     /// import replaces them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub states: Vec<StateReport>,
+    /// The states the import adds ([`ImportOptions::new_states`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub new_states: Vec<NewStateReport>,
+    /// The far models made of the near one ([`NewStates::made`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub made_levels: Vec<String>,
     /// The objects of the file and the meshes they are for, when the file
     /// (or the import) gives some of them a place of their own
     /// ([`crate::import::objects`]).
@@ -135,6 +152,10 @@ pub struct ImportSummary {
     pub skeleton: Option<String>,
     /// glTF joints with weights, all mapped to skeleton bones.
     pub bones_mapped: usize,
+    /// The skeleton of the file, when it is not the game's own
+    /// ([`crate::import::rig`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rig: Option<RigReport>,
     pub materials_reused: usize,
     pub materials_new: usize,
     /// Materials an earlier import added to the workspace, kept under their
@@ -377,8 +398,20 @@ struct Target {
     objects: Vec<ObjectReport>,
     /// Collision of a metamodel target and the geometry for it.
     collisions: Vec<CollisionJob>,
+    /// The states to add. Their meshes are the last of `meshes` (there: the
+    /// one each is made after) and `parts`.
+    fresh: Vec<new_states::Job>,
+    /// Which objects of the file are for what (collision of new states).
+    uses: Vec<(String, Use)>,
     /// What stays as it was.
     warnings: Vec<String>,
+}
+
+impl Target {
+    /// How many of `meshes` get new data; the rest are of new states.
+    fn replaced(&self) -> usize {
+        self.meshes.len() - self.fresh.len()
+    }
 }
 
 /// Collision references of the target that get one new shape.
@@ -391,8 +424,29 @@ struct CollisionJob {
     own: bool,
 }
 
+/// What the metamodel calls its near model: an export names its objects
+/// `pump@State`, not `pump`.
+fn near_tags(
+    game: &GameInstance,
+    workspace: &Workspace,
+    stream: usize,
+    resource: usize,
+) -> Result<Vec<String>> {
+    let file = game.open_stream(stream)?;
+    let found = file.layout().resources.get(resource);
+    if found.is_none_or(|r| r.header.type_id != TYPE_METAMODEL) {
+        return Ok(Vec::new());
+    }
+    let slots = objects::slots_of(&workspace.current_data(game, stream, resource)?)?;
+    Ok((slots.into_iter())
+        .filter(|s| s.words.iter().any(|w| w == "intact"))
+        .map(|s| s.tag)
+        .collect())
+}
+
 fn find_target(
     game: &GameInstance,
+    workspace: &Workspace,
     stream: usize,
     resource: usize,
     model: &GltfModel,
@@ -431,6 +485,8 @@ fn find_target(
                 parts: vec![parts],
                 states: Vec::new(),
                 collisions: Vec::new(),
+                fresh: Vec::new(),
+                uses: Vec::new(),
                 warnings,
             })
         }
@@ -446,9 +502,46 @@ fn find_target(
             };
             let mut chosen = states::states(&meta, choice)?;
             let main = |s: &states::StateMeshes| main_mesh(layout, s, &find);
+            // States an earlier import added are in the workspace only.
+            let current = match &options.new_name {
+                None => {
+                    let data = workspace.current_data(game, stream, resource)?;
+                    MetaModel::parse(&data).ok().filter(|m| *m != meta)
+                }
+                Some(_) => None,
+            };
+            let fresh = new_states::collect(
+                &file_objects,
+                &new_states::Known {
+                    meta: &meta,
+                    current: current.as_ref(),
+                    states: &chosen,
+                    main: &|s| {
+                        let mesh = main(s)?;
+                        Some((mesh, s.meshes.iter().position(|&r| find(r) == Some(mesh))?))
+                    },
+                    radius: &|m| {
+                        crate::resource::mesh::load(&file, m).map_or(1.0, |m| {
+                            let half: Vec<f32> = (0..3)
+                                .map(|k| (m.aabb_max[k] - m.aabb_min[k]) / 2.0)
+                                .collect();
+                            half.iter().map(|v| v * v).sum::<f32>().sqrt()
+                        })
+                    },
+                },
+                &options.new_states,
+            )?;
             let uses: Vec<(String, Use)> = file_objects
                 .iter()
                 .map(|o| {
+                    if let Some((job, collision)) = new_states::job_of(&fresh, o.tag.as_deref()) {
+                        let used = if collision {
+                            Use::NewCollision(job)
+                        } else {
+                            Use::New(job)
+                        };
+                        return Ok((o.name.clone(), used));
+                    }
                     let found = objects::resolve(
                         o.tag.as_deref(),
                         &o.name,
@@ -500,7 +593,7 @@ fn find_target(
                     )
                 }));
             }
-            if meshes.is_empty() && claimed.is_empty() {
+            if meshes.is_empty() && claimed.is_empty() && fresh.is_empty() {
                 return Err(Error::InvalidArgument(
                     "the file has only collision objects and objects that are left out, no model"
                         .into(),
@@ -521,7 +614,7 @@ fn find_target(
                     .filter_map(|&r| find(r))
                     .any(|m| jobs.iter().any(|j| j.0 == m))
             };
-            if !claimed.is_empty() {
+            if !claimed.is_empty() || !fresh.is_empty() {
                 for s in &mut chosen {
                     s.chosen = replaced(s);
                 }
@@ -535,7 +628,12 @@ fn find_target(
                     meshes: s.meshes.iter().filter_map(|&r| find(r)).map(key).collect(),
                 })
                 .collect();
-            let collisions = collision_jobs(&meta, model, &chosen, &uses, &jobs, &find)?;
+            // Only new states: the collision there is stays.
+            let collisions = if jobs.is_empty() {
+                Vec::new()
+            } else {
+                collision_jobs(&meta, model, &chosen, &uses, &jobs, &find)?
+            };
             if collisions.is_empty() && uses.iter().any(|(_, u)| matches!(u, Use::Collision(_))) {
                 warnings.push(
                     "the file has collision objects, the metamodel has no collision part: they \
@@ -546,6 +644,8 @@ fn find_target(
             Ok(Target {
                 objects: report_objects(&file_objects, &uses, |u| match u {
                     Use::Mesh(m) => vec![key(*m)],
+                    // Known once it has ids.
+                    Use::New(_) => Vec::new(),
                     _ => jobs
                         .iter()
                         .filter(|j| !claimed.contains(&j.0))
@@ -554,13 +654,17 @@ fn find_target(
                 }),
                 stream_name: stream_name.clone(),
                 resource,
-                meshes: jobs
-                    .iter()
-                    .map(|j| (j.0, crate::resource::mesh::volatile_for(layout, j.0)))
+                meshes: (jobs.iter().map(|j| j.0))
+                    .chain(fresh.iter().map(|j| j.template))
+                    .map(|m| (m, crate::resource::mesh::volatile_for(layout, m)))
                     .collect(),
-                parts: jobs.into_iter().map(|j| j.1).collect(),
+                parts: (jobs.into_iter().map(|j| j.1))
+                    .chain((0..fresh.len()).map(|n| parts_with(model, &uses, &Use::New(n))))
+                    .collect(),
                 states: reports,
                 collisions,
+                fresh,
+                uses,
                 warnings,
             })
         }
@@ -637,12 +741,12 @@ fn report_objects(
         .iter()
         .zip(uses)
         .map(|(o, (_, u))| {
-            let drawn = matches!(u, Use::Default | Use::Mesh(_));
+            let drawn = matches!(u, Use::Default | Use::Mesh(_) | Use::New(_));
             ObjectReport {
                 object: o.name.clone(),
                 tag: o.tag.clone(),
                 meshes: if drawn { meshes(u) } else { Vec::new() },
-                collision: matches!(u, Use::Collision(_)),
+                collision: matches!(u, Use::Collision(_) | Use::NewCollision(_)),
             }
         })
         .collect()
@@ -841,7 +945,7 @@ fn choose_meshes(
             others.push(format!("{more} more"));
         }
         let others = others.join("; ");
-        warnings.push(if claimed.is_empty() {
+        warnings.push(if claimed.is_empty() && rest {
             format!(
                 "only the {} model is replaced; other states of the metamodel keep theirs: \
                  {others}. Import over a mesh of the list to change it, or choose the states \
@@ -888,7 +992,19 @@ pub fn plan(
             "the model file has no triangle meshes".into(),
         ));
     }
-    let target = find_target(game, stream, resource, model, options)?;
+    let mut made_levels = Vec::new();
+    let with_levels;
+    let model = if options.new_states.made.is_empty() {
+        model
+    } else {
+        let mut scene = model.clone();
+        let made = &options.new_states.made;
+        let near = near_tags(game, workspace, stream, resource)?;
+        made_levels = crate::scene::simplify::add_levels(&mut scene, made, &options.assign, &near)?;
+        with_levels = scene;
+        &with_levels
+    };
+    let target = find_target(game, workspace, stream, resource, model, options)?;
     // The first mesh a part of the file is in; `None` for collision and what is
     // left out.
     let mesh_of = |part: usize| target.parts.iter().position(|p| p.contains(&part));
@@ -919,6 +1035,7 @@ pub fn plan(
         warnings: [&model.warnings[..], &target.warnings[..]].concat(),
         states: target.states.clone(),
         objects: target.objects.clone(),
+        made_levels,
         ..Default::default()
     };
     if !options.retarget.is_empty() && options.new_name.is_none() {
@@ -958,8 +1075,17 @@ pub fn plan(
         templates.push(MeshImage::parse(&data, &vol)?);
     }
     let first_template = &templates[0];
+    let rigged = on_game_bones(assets, first_template, model, &options.bones, &mut summary)?;
+    let model = rigged.as_ref().map_or(model, |r| &r.scene);
     let placed;
     let model = if options.placement.is_default() {
+        model
+    } else if summary.rig.as_ref().is_some_and(|r| r.fitted) {
+        summary.warnings.push(
+            "up, turn, scale and pivot are not used: the model takes its size and place from the \
+             skeleton of the game"
+                .into(),
+        );
         model
     } else {
         let mut moved = model.clone();
@@ -997,7 +1123,14 @@ pub fn plan(
     let skinned = parts.iter().any(|p| p.skin.is_some());
     let mut skeleton_hashes = None;
     if skinned {
-        let skeleton = resolve_skeleton(assets, first_template, model, &mut parts, &mut summary)?;
+        let skeleton = resolve_skeleton(
+            assets,
+            first_template,
+            rigged.as_ref().map(|r| &r.skeleton),
+            model,
+            &mut parts,
+            &mut summary,
+        )?;
         skeleton_hashes = Some(skeleton.bones.iter().map(|b| b.hash).collect::<Vec<u32>>());
     }
 
@@ -1156,6 +1289,53 @@ pub fn plan(
         });
     }
 
+    // Meshes of new states: after the materials they use.
+    let replaced = target.replaced();
+    let mut fresh_ids: Vec<[u32; 4]> = Vec::new();
+    let mut fresh_meshes: Vec<NewResource> = Vec::new();
+    for (job, image) in target.fresh.iter().zip(&built[replaced..]) {
+        let (data, vol) = image.encode()?;
+        let ids = match job.existing {
+            Some(ids) => {
+                let key = |type_id, ids| ResourceKey {
+                    stream: target.stream_name.clone(),
+                    type_id,
+                    ids,
+                };
+                updates.push((key(TYPE_MESH, ids), Some(data)));
+                updates.push((key(TYPE_MESH_VOLATILE, ids.map(|i| !i)), Some(vol)));
+                ids
+            }
+            None => {
+                let ids = used.new_ids(
+                    IdForm::Repeated,
+                    TYPE_MESH,
+                    &[0; 4],
+                    &format!("{seed}:state:{}", job.name),
+                );
+                let storage = |i: usize| match layout.is_compressed(i) {
+                    true => Storage::RefPack,
+                    false => Storage::Raw,
+                };
+                let volatile = crate::resource::mesh::volatile_for(layout, job.template);
+                fresh_meshes.push(NewResource::new(
+                    TYPE_MESH,
+                    ids,
+                    data,
+                    storage(job.template),
+                )?);
+                fresh_meshes.push(NewResource::new(
+                    TYPE_MESH_VOLATILE,
+                    ids.map(|i| !i),
+                    vol,
+                    volatile.map_or(Storage::Raw, storage),
+                )?);
+                ids
+            }
+        };
+        fresh_ids.push(ids);
+    }
+
     // Workspace changes.
     // Before the earliest target mesh of the stream (a metamodel may list
     // its meshes in another order): materials and textures load before
@@ -1170,13 +1350,14 @@ pub fn plan(
     );
     let mut new_edits: Vec<NewResourceEdit> = additions
         .iter()
+        .chain(&fresh_meshes)
         .map(|r| new_edit(&target.stream_name, r, first_mesh_place.clone()))
         .collect();
     let mut edits: Vec<ResourceEdit> = Vec::new();
     let mut copy_edits: Vec<(usize, Vec<ResourceEdit>)> = Vec::new();
     match &options.new_name {
         None => {
-            for ((mesh, volatile), image) in target.meshes.iter().zip(&built) {
+            for ((mesh, volatile), image) in target.meshes[..replaced].iter().zip(&built) {
                 let (data, vol) = image.encode()?;
                 edits.push(ResourceEdit {
                     index: *mesh,
@@ -1205,21 +1386,42 @@ pub fn plan(
                 summary.meshes.push(key_of(*mesh).to_string());
             }
             let mut collision = None;
-            if wants_collision(&target, options) {
+            if wants_collision(&target, options) || !target.fresh.is_empty() {
                 if layout.resources[target.resource].header.type_id == TYPE_METAMODEL {
                     let old = workspace.current_data(game, stream, target.resource)?;
-                    let (metamodel, shapes) = new_collisions(
-                        game,
-                        workspace,
-                        stream,
-                        &target,
-                        model,
-                        options,
-                        old.clone(),
-                        &mut used,
-                        &seed,
-                        &mut summary,
-                    )?;
+                    let (mut metamodel, mut shapes) =
+                        if replaced > 0 && wants_collision(&target, options) {
+                            new_collisions(
+                                game,
+                                workspace,
+                                stream,
+                                &target,
+                                model,
+                                options,
+                                old.clone(),
+                                &mut used,
+                                &seed,
+                                &mut summary,
+                            )?
+                        } else {
+                            (old.clone(), Vec::new())
+                        };
+                    if !target.fresh.is_empty() {
+                        metamodel = add_states(
+                            game,
+                            workspace,
+                            stream,
+                            &target,
+                            model,
+                            options,
+                            &metamodel,
+                            &fresh_ids,
+                            &mut shapes,
+                            &mut used,
+                            &seed,
+                            &mut summary,
+                        )?;
+                    }
                     edits.push(ResourceEdit {
                         index: target.resource,
                         data: metamodel.clone(),
@@ -1252,8 +1454,10 @@ pub fn plan(
                 let copies = Copies {
                     target: &target,
                     layout,
-                    built: &built,
+                    built: &built[..replaced],
                     additions: &additions,
+                    fresh: &fresh_meshes,
+                    with_states: !target.fresh.is_empty(),
                     collision,
                     kept: &options.keep_copies,
                 };
@@ -1285,8 +1489,7 @@ pub fn plan(
             )?;
             for clone in &mut clones {
                 let Some(source) = clone.source else { continue };
-                let Some(n) = target
-                    .meshes
+                let Some(n) = target.meshes[..replaced]
                     .iter()
                     .position(|m| m.0 == source || m.1 == Some(source))
                 else {
@@ -1313,24 +1516,43 @@ pub fn plan(
             }
             let last = clones.iter().filter_map(|c| c.source).max().unwrap_or(0);
             let before = place_from(last + 1);
-            if wants_collision(&target, options) {
+            if wants_collision(&target, options) || !target.fresh.is_empty() {
                 match clones.iter_mut().find(|c| {
                     c.source == Some(target.resource) && c.header.type_id == TYPE_METAMODEL
                 }) {
                     Some(clone) => {
-                        let (metamodel, shapes) = new_collisions(
-                            game,
-                            workspace,
-                            stream,
-                            &target,
-                            model,
-                            options,
-                            std::mem::take(&mut clone.data),
-                            &mut used,
-                            &seed,
-                            &mut summary,
-                        )?;
-                        clone.data = metamodel;
+                        let mut shapes = Vec::new();
+                        if replaced > 0 && wants_collision(&target, options) {
+                            (clone.data, shapes) = new_collisions(
+                                game,
+                                workspace,
+                                stream,
+                                &target,
+                                model,
+                                options,
+                                std::mem::take(&mut clone.data),
+                                &mut used,
+                                &seed,
+                                &mut summary,
+                            )?;
+                        }
+                        if !target.fresh.is_empty() {
+                            clone.data = add_states(
+                                game,
+                                workspace,
+                                stream,
+                                &target,
+                                model,
+                                options,
+                                &clone.data,
+                                &fresh_ids,
+                                &mut shapes,
+                                &mut used,
+                                &seed,
+                                &mut summary,
+                            )?;
+                            clone.header.data_size = clone.data.len() as u32;
+                        }
                         for shape in &shapes {
                             new_edits.push(new_edit(&target.stream_name, shape, before.clone()));
                         }
@@ -1452,6 +1674,11 @@ pub fn plan(
             "Import model {name} from {} into {}",
             model.name, target.stream_name
         ),
+        None if replaced == 0 => format!(
+            "Import states of model {} into {}",
+            model.name,
+            key_of(target.resource)
+        ),
         None => format!(
             "Import model {} over {}",
             model.name,
@@ -1469,6 +1696,74 @@ pub fn plan(
         stream: target.stream_name,
         shared: Vec::new(),
     })
+}
+
+/// Adds the states of [`Target::fresh`] to `metamodel` with the meshes `ids`
+/// and says so in the summary. Their collision goes to `shapes`.
+#[allow(clippy::too_many_arguments)]
+fn add_states(
+    game: &GameInstance,
+    workspace: &Workspace,
+    stream: usize,
+    target: &Target,
+    model: &GltfModel,
+    options: &ImportOptions,
+    metamodel: &[u8],
+    ids: &[[u32; 4]],
+    shapes: &mut Vec<NewResource>,
+    used: &mut UsedIds,
+    seed: &str,
+    summary: &mut ImportSummary,
+) -> Result<Vec<u8>> {
+    let first = target.replaced();
+    let collision = (target.fresh.iter().enumerate())
+        .map(|(n, job)| {
+            let own = parts_with(model, &target.uses, &Use::NewCollision(n));
+            // A further level keeps the collision of the object: it is the
+            // same one, seen from farther away.
+            let (parts, own) = match (own.is_empty(), options.collision) {
+                (false, _) => (own, true),
+                (true, Some(_)) if !job.level => (target.parts[first + n].clone(), false),
+                _ => return None,
+            };
+            let material = options.collision_material.unwrap_or_else(|| {
+                new_collision::material_of(game, workspace, stream, &job.like_collision)
+            });
+            Some(new_states::shape_of(
+                model,
+                &parts,
+                own,
+                options.collision.unwrap_or(CollisionKind::Parts),
+                material,
+            ))
+        })
+        .collect();
+    let mut made = new_states::apply(metamodel, &target.fresh, ids, collision, used, seed)?;
+    for (report, ids) in made.reports.iter_mut().zip(ids) {
+        let key = ResourceKey {
+            stream: target.stream_name.clone(),
+            type_id: TYPE_MESH,
+            ids: *ids,
+        }
+        .to_string();
+        for o in &mut summary.objects {
+            if report.objects.contains(&o.object) {
+                o.meshes = vec![key.clone()];
+            }
+        }
+        summary.meshes.push(key.clone());
+        report.mesh = key;
+    }
+    shapes.extend(made.shapes);
+    for c in made.collisions {
+        match &mut summary.collision {
+            None => summary.collision = Some(c),
+            Some(_) => summary.more_collision.push(c),
+        }
+    }
+    summary.warnings.extend(made.warnings);
+    summary.new_states = made.reports;
+    Ok(made.metamodel)
 }
 
 /// Whether the import builds collision: it was asked to, or the file has
@@ -1704,10 +1999,25 @@ pub fn rebuild_added(
         warnings: model.warnings.clone(),
         ..Default::default()
     };
+    let rigged = on_game_bones(
+        assets,
+        &template,
+        model,
+        &BoneChoice::default(),
+        &mut summary,
+    )?;
+    let model = rigged.as_ref().map_or(model, |r| &r.scene);
     let mut parts: Vec<PartGeometry> = model.parts.iter().map(|p| p.geometry.clone()).collect();
     let mut skeleton_hashes = None;
     if parts.iter().any(|p| p.skin.is_some()) {
-        let skeleton = resolve_skeleton(assets, &template, model, &mut parts, &mut summary)?;
+        let skeleton = resolve_skeleton(
+            assets,
+            &template,
+            rigged.as_ref().map(|r| &r.skeleton),
+            model,
+            &mut parts,
+            &mut summary,
+        )?;
         skeleton_hashes = Some(skeleton.bones.iter().map(|b| b.hash).collect::<Vec<u32>>());
     }
     let template_materials = material_counts(&template);
@@ -1826,6 +2136,11 @@ struct Copies<'a> {
     layout: &'a StreamLayout,
     built: &'a [MeshImage],
     additions: &'a [NewResource],
+    /// The meshes of new states, for the streams with a copy of the
+    /// metamodel.
+    fresh: &'a [NewResource],
+    /// The import adds states or gives them a new model.
+    with_states: bool,
     collision: Option<CopiedCollision>,
     /// Copies left as they are ([`ImportOptions::keep_copies`]).
     kept: &'a [ResourceKey],
@@ -1845,9 +2160,7 @@ impl Copies<'_> {
         updates: &mut Vec<(ResourceKey, Option<Vec<u8>>)>,
         summary: &mut ImportSummary,
     ) -> Result<()> {
-        let ids: Vec<[u32; 4]> = self
-            .target
-            .meshes
+        let ids: Vec<[u32; 4]> = self.target.meshes[..self.target.replaced()]
             .iter()
             .map(|m| self.layout.resources[m.0].header.ids)
             .collect();
@@ -1927,6 +2240,8 @@ impl Copies<'_> {
                 }
                 first = Some(first.map_or(mesh, |f| f.min(mesh)));
             }
+            // The metamodel of the copy gets the new states.
+            let mut states_at = None;
             if let Some(new) = &self.collision
                 && let Some(at) = layout
                     .resources
@@ -1943,12 +2258,22 @@ impl Copies<'_> {
                     for shape in &new.shapes {
                         new_edits.push(new_edit(&name, shape, place_from(at)));
                     }
+                    states_at = self.with_states.then_some(at);
                 } else {
                     summary.warnings.push(format!(
-                        "{name}: its copy of the metamodel is another one and keeps its collision"
+                        "{name}: its copy of the metamodel is another one and keeps its {}",
+                        if self.with_states {
+                            "states and collision"
+                        } else {
+                            "collision"
+                        }
                     ));
                 }
             }
+            let first = match (first, states_at) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
             let Some(first) = first else {
                 if !stream_edits.is_empty() {
                     edits.push((s, stream_edits));
@@ -1986,6 +2311,11 @@ impl Copies<'_> {
                 };
                 if !there && !provided {
                     new_edits.push(new_edit(&name, addition, before.clone()));
+                }
+            }
+            if states_at.is_some() {
+                for mesh in self.fresh {
+                    new_edits.push(new_edit(&name, mesh, before.clone()));
                 }
             }
             for (key, data) in &updated {
@@ -2114,10 +2444,34 @@ pub fn bind_to_skeleton(
     Ok(differ)
 }
 
+/// The model on bones of the game, when the skeleton of the file is another
+/// program's or the author gave its bones ([`crate::import::rig`]).
+fn on_game_bones(
+    assets: &mut GameAssets,
+    template: &MeshImage,
+    model: &GltfModel,
+    choice: &BoneChoice,
+    summary: &mut ImportSummary,
+) -> Result<Option<rig::Rigged>> {
+    let own = if template.bones.is_empty() {
+        None
+    } else {
+        AssetSource::skeleton(assets, &template.bones)
+    };
+    let Some(mut rigged) = rig::prepare(assets, own, model, choice)? else {
+        return Ok(None);
+    };
+    summary.warnings.append(&mut rigged.warnings);
+    summary.rig = Some(rigged.report.clone());
+    Ok(Some(rigged))
+}
+
 /// Finds the game skeleton for the glTF joints and maps the parts' joints to it.
+/// `known`: the skeleton the model was already put on.
 fn resolve_skeleton(
     assets: &mut GameAssets,
     template: &MeshImage,
+    known: Option<&Skeleton>,
     model: &GltfModel,
     parts: &mut [PartGeometry],
     summary: &mut ImportSummary,
@@ -2139,7 +2493,9 @@ fn resolve_skeleton(
         .map(|i| hashes[i])
         .collect();
     let covers = |s: &Skeleton| wanted.iter().all(|h| s.bones.iter().any(|b| b.hash == *h));
-    let from_template = if template.bones.is_empty() {
+    let from_template = if known.is_some() {
+        known.cloned()
+    } else if template.bones.is_empty() {
         None
     } else {
         crate::export::gltf::AssetSource::skeleton(assets, &template.bones)
@@ -2175,7 +2531,8 @@ fn resolve_skeleton(
                         "no game skeleton has the bone(s) {}{}",
                         missing.join(", "),
                         best.map_or(String::new(), |s| format!(
-                            " (closest: skeleton `{}` with {} bones; bone names are in data/gf2/bone_names.txt)",
+                            " (closest: skeleton `{}` with {} bones; bone names are in data/gf2/bone_names.txt); a joint can be given a bone \
+                             (--bone JOINT=BONE) or folded into the one above it (--bone JOINT=)",
                             s.name,
                             s.bones.len()
                         ))

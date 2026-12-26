@@ -440,7 +440,7 @@ impl ScriptEditor {
             for d in self.compiled.for_node(n.id) {
                 let (text, color) = match d.severity {
                     Severity::Error => ("!", Color32::from_rgb(230, 60, 60)),
-                    Severity::Warning => ("⚠", Color32::from_rgb(230, 180, 60)),
+                    Severity::Warning => ("!", Color32::from_rgb(230, 180, 60)),
                 };
                 node.badges.push(Badge {
                     text: text.into(),
@@ -1244,7 +1244,7 @@ impl ScriptEditor {
                         _ => Json::Null,
                     };
                 }
-                if ui.small_button("✕").clicked() {
+                if ui.small_button("×").clicked() {
                     remove = Some(i);
                 }
             });

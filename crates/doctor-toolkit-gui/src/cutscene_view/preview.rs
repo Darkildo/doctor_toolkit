@@ -244,7 +244,7 @@ fn vector(m: &Mat4, v: [f32; 3]) -> [f32; 3] {
 }
 
 /// The bind pose of a part posed by skinning matrices of its skeleton.
-fn skin(bind: &MeshData, matrices: &[Mat4]) -> MeshData {
+pub(crate) fn skin(bind: &MeshData, matrices: &[Mat4]) -> MeshData {
     let mut out = bind.clone();
     for v in &mut out.vertices {
         let mut p = [0.0f32; 3];

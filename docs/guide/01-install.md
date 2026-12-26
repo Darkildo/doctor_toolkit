@@ -26,9 +26,9 @@ SHA-256. С 1.7 модули, которые программы ставят в 
 `dist/doctor_toolkit-<версия>-linux-x86_64.tar.gz`, файл с SHA-256 рядом.
 
 ```sh
-sha256sum -c doctor_toolkit-1.7.0-linux-x86_64.tar.gz.sha256
-tar xzf doctor_toolkit-1.7.0-linux-x86_64.tar.gz
-cd doctor_toolkit-1.7.0-linux-x86_64
+sha256sum -c doctor_toolkit-1.8.0-linux-x86_64.tar.gz.sha256
+tar xzf doctor_toolkit-1.8.0-linux-x86_64.tar.gz
+cd doctor_toolkit-1.8.0-linux-x86_64
 ./doctor-toolkit --version
 ./doctor-toolkit-gui
 ```

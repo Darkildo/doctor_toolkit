@@ -52,6 +52,23 @@ pub(crate) struct GltfData {
     pub warnings: Vec<String>,
 }
 
+/// The checks of the `gltf` crate panic when the positions of a primitive
+/// name an accessor the file does not have.
+fn check_positions(root: &json::Root) -> Result<()> {
+    let positions = Checked::Valid(json::mesh::Semantic::Positions);
+    let missing = root
+        .meshes
+        .iter()
+        .flat_map(|m| &m.primitives)
+        .filter_map(|p| p.attributes.get(&positions))
+        .map(|a| a.value())
+        .find(|&a| a >= root.accessors.len());
+    match missing {
+        Some(a) => Err(invalid(format!("glTF: accessor {a} does not exist"))),
+        None => Ok(()),
+    }
+}
+
 impl GltfData {
     /// Parses a `.glb` or `.gltf` file and loads its buffers.
     pub fn open(bytes: &[u8], base: Option<&Path>) -> Result<Self> {
@@ -72,6 +89,7 @@ impl GltfData {
         name_missing_images(&mut raw);
         drop_unknown_channels(&mut raw, &mut warnings);
         let root: json::Root = json::deserialize::from_value(raw.clone()).map_err(|e| error(&e))?;
+        check_positions(&root)?;
         let document = gltf::Document::from_json(root).map_err(|e| error(&e))?;
         let buffers = load_buffers(document.as_json(), blob, base)?;
         if raw.get("extensionsUsed").is_some_and(|used| {

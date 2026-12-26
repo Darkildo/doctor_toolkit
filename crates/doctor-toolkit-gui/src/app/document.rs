@@ -889,6 +889,7 @@ impl BrowserApp {
         self.movies.leave_workspace();
         self.place_file.forget();
         self.model_import.forget();
+        self.states_window = Default::default();
         self.sound.forget();
         self.zone.forget();
         self.findings = Default::default();

@@ -35,6 +35,8 @@ mod documents;
 mod lua_api;
 #[path = "corpus/material_copies.rs"]
 mod material_copies;
+#[path = "corpus/metamodel_write.rs"]
+mod metamodel_write;
 #[path = "corpus/missing.rs"]
 mod missing;
 #[path = "corpus/mission.rs"]
@@ -57,6 +59,8 @@ mod release;
 mod resources_in_memory;
 #[path = "corpus/shadow_meshes.rs"]
 mod shadow_meshes;
+#[path = "corpus/shapes.rs"]
+mod shapes;
 #[path = "corpus/story.rs"]
 mod story;
 #[path = "corpus/types.rs"]

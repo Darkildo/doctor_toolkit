@@ -16,6 +16,7 @@ use doctor_toolkit::hash::string_id;
 use doctor_toolkit::resource::anim::ClipEvent;
 use doctor_toolkit::resource::anim_graph::GraphJson;
 use doctor_toolkit::resource::mix::LEVEL_TIMES;
+use doctor_toolkit::scene::rigmap::RigReport;
 pub use doctor_toolkit::sound_edit::SetSpeechEvents;
 use doctor_toolkit::sound_edit::{self, MixEdit, SbkEdit, SoundAdd};
 use doctor_toolkit::voice;
@@ -119,6 +120,11 @@ pub struct ImportAnimationParams {
     pub bank: String,
     #[serde(flatten)]
     pub import: ImportAnimation,
+    /// Write the bone map that was used to this file of the output folder
+    /// (`--output-dir`): change it and give its path as `skeleton.map`, for
+    /// models and animations.
+    #[serde(default)]
+    pub save_bone_map: Option<String>,
     /// Only say what would be done.
     #[serde(default)]
     pub dry_run: Option<bool>,
@@ -519,6 +525,24 @@ fn bank_key(kit: &Toolkit, ws: &Workspace, text: &str) -> ToolResult<ResourceKey
     Ok(key)
 }
 
+/// Writes the bone map of an import into the output folder; its path.
+pub(super) fn save_bone_map(
+    kit: &Toolkit,
+    name: Option<&str>,
+    rig: Option<&RigReport>,
+) -> ToolResult<Option<String>> {
+    let Some(name) = name else { return Ok(None) };
+    let Some(rig) = rig else {
+        return fail(
+            "`save_bone_map`: the joints of the file are named as the bones of the game (or it \
+             has no skeleton): there is no map to save",
+        );
+    };
+    let path = kit.output_path(name)?;
+    rig.to_file().save(&path)?;
+    Ok(Some(path.display().to_string()))
+}
+
 pub fn import_animation(kit: &Toolkit, p: ImportAnimationParams) -> ToolResult<Output> {
     input_file(&p.import.file.display().to_string())?;
     let dry_run = p.dry_run.unwrap_or(false);
@@ -533,7 +557,10 @@ pub fn import_animation(kit: &Toolkit, p: ImportAnimationParams) -> ToolResult<O
     let key = bank_key(kit, ws, &p.bank)?;
     let since = ws.head();
     let done = anim_edit::import_animation(&kit.game, ws, &rigs, &key, &p.import, dry_run)?;
-    let value = serde_json::to_value(&done)?;
+    let mut value = serde_json::to_value(&done)?;
+    if let Some(path) = save_bone_map(kit, p.save_bone_map.as_deref(), done.summary.rig.as_ref())? {
+        value["bone_map"] = path.into();
+    }
     if dry_run {
         return Ok(Output::Json(json!({ "dry_run": true, "would": value })));
     }

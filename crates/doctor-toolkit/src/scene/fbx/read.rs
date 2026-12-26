@@ -21,7 +21,7 @@
 use std::collections::{HashMap, HashSet};
 
 use super::node::{Document, Node, Prop};
-use crate::resource::mesh_build::PartGeometry;
+use crate::resource::mesh_build::{PartGeometry, PartMorph};
 use crate::resource::rcb::Mat4;
 use crate::scene::math::{self, EulerOrder, IDENTITY};
 use crate::scene::{
@@ -806,13 +806,17 @@ pub fn read(doc: &Document, files: &SideFiles) -> Result<Scene> {
         // Skin: clusters of the geometry's skin deformers.
         let mut weights: Vec<Vec<(u16, f32)>> = Vec::new();
         let mut mesh_bind: Option<Mat4> = None;
+        let mut shapes: Vec<Shape> = Vec::new();
         for (skin, _) in graph.children_of(geometry.id, "Deformer") {
             if skin.kind == "BlendShape" {
-                scene.warnings.push(format!(
-                    "mesh `{}` has shape keys (blend shapes): the game has none, the basic shape \
-                     is read. Apply the shape you need in the editor",
-                    model.name
-                ));
+                read_shapes(
+                    &graph,
+                    skin.id,
+                    control_points,
+                    &model.name,
+                    &mut shapes,
+                    &mut scene.warnings,
+                );
             }
             if skin.kind != "Skin" {
                 continue;
@@ -858,6 +862,7 @@ pub fn read(doc: &Document, files: &SideFiles) -> Result<Scene> {
             geometry.node,
             &model.name,
             skinned.then_some(&weights[..]),
+            &shapes,
             &mut scene.warnings,
         )?;
         // Any number of nodes may show one geometry.
@@ -1203,12 +1208,86 @@ fn snap_identity(m: Mat4) -> Mat4 {
     }
 }
 
+/// A shape key: how far it moves the control points.
+struct Shape {
+    name: String,
+    moves: HashMap<u32, [f32; 3]>,
+}
+
+/// The shape keys of a `BlendShape` deformer. A channel may go through
+/// several shapes on its way to 100 %; the last one is the key.
+fn read_shapes(
+    graph: &Graph<'_>,
+    blend: i64,
+    control_points: usize,
+    mesh: &str,
+    out: &mut Vec<Shape>,
+    warnings: &mut Vec<String>,
+) {
+    for (channel, _) in graph.children_of(blend, "Deformer") {
+        if channel.kind != "BlendShapeChannel" {
+            continue;
+        }
+        let steps = graph.children_of(channel.id, "Geometry");
+        let full = channel.node.array_f64("FullWeights").unwrap_or_default();
+        let last = (0..steps.len()).max_by(|&a, &b| {
+            let at = |i: usize| full.get(i).copied().unwrap_or(i as f64);
+            at(a).total_cmp(&at(b))
+        });
+        let Some((shape, _)) = last.map(|i| &steps[i]) else {
+            continue;
+        };
+        if steps.len() > 1 {
+            warnings.push(format!(
+                "mesh `{mesh}`: the shape key `{}` goes through {} shapes, only the last one is \
+                 read",
+                channel.name,
+                steps.len()
+            ));
+        }
+        let percent = channel
+            .node
+            .child("DeformPercent")
+            .and_then(|n| match n.props.first()? {
+                Prop::F64(v) => Some(*v),
+                Prop::F32(v) => Some(f64::from(*v)),
+                _ => None,
+            });
+        if let Some(p) = percent.filter(|p| *p != 0.0) {
+            warnings.push(format!(
+                "mesh `{mesh}`: the shape key `{}` stands at {p} %: the basic shape is read, the \
+                 game sets the weight of a key itself",
+                channel.name
+            ));
+        }
+        let indexes = shape.node.array_i64("Indexes").unwrap_or_default();
+        let moves = shape.node.array_f64("Vertices").unwrap_or_default();
+        let name = if channel.name.is_empty() {
+            &shape.name
+        } else {
+            &channel.name
+        };
+        out.push(Shape {
+            // Maya and 3ds Max put the deformer before the name.
+            name: name.rsplit('.').next().unwrap_or(name).to_owned(),
+            moves: (indexes.iter().zip(moves.chunks_exact(3)))
+                .filter_map(|(&i, d)| {
+                    let i = u32::try_from(i).ok()?;
+                    ((i as usize) < control_points)
+                        .then(|| (i, [d[0] as f32, d[1] as f32, d[2] as f32]))
+                })
+                .collect(),
+        });
+    }
+}
+
 /// Reads one mesh geometry: one geometry per material slot, in the
 /// geometry's space. `weights` are per control point (scene joints).
 fn read_geometry(
     node: &Node,
     name: &str,
     weights: Option<&[Vec<(u16, f32)>]>,
+    shapes: &[Shape],
     warnings: &mut Vec<String>,
 ) -> Result<Vec<(usize, PartGeometry)>> {
     let vertices = node.array_f64("Vertices").unwrap_or_default();
@@ -1236,7 +1315,6 @@ fn read_geometry(
     let mut slots: Vec<usize> = Vec::new();
     let mut skin_cache: HashMap<usize, Option<crate::scene::VertexSkin>> = HashMap::new();
     let mut dropped = false;
-    let mut unweighted = 0usize;
     let mut polygon = 0usize;
     let mut first_corner = 0usize;
     let mut corners: Vec<Corner> = Vec::new();
@@ -1252,9 +1330,6 @@ fn read_geometry(
                 let mut influences = w.get(point).cloned().unwrap_or_default();
                 let (skin, d) = top_four(&mut influences);
                 dropped |= d;
-                if skin.is_none() {
-                    unweighted += 1;
-                }
                 skin
             }),
             None => None,
@@ -1284,7 +1359,7 @@ fn read_geometry(
                         .collect::<Vec<u8>>()
                 })
                 .map(|c| [c[0], c[1], c[2], c[3]]),
-            skin: skin.or(weights.map(|_| ([0; 4], [1.0, 0.0, 0.0, 0.0]))),
+            skin: skin.or(weights.map(|_| crate::scene::weights::NONE)),
             tangent: None,
         });
         if last {
@@ -1313,19 +1388,32 @@ fn read_geometry(
             "mesh `{name}`: more than 4 weights per vertex; the 4 largest are used"
         ));
     }
-    if unweighted > 0 {
-        warnings.push(format!(
-            "mesh `{name}`: {unweighted} vertices without bone weights are bound to the first joint"
-        ));
-    }
     slots.sort_unstable();
-    Ok(slots
+    let mut unweighted = 0;
+    let out = slots
         .into_iter()
         .filter_map(|s| {
-            let g = builders.remove(&s)?.finish();
+            let builder = builders.remove(&s)?;
+            let morphs = (shapes.iter())
+                .map(|shape| PartMorph {
+                    name: shape.name.clone(),
+                    deltas: (builder.points.iter())
+                        .map(|p| shape.moves.get(p).copied().unwrap_or_default())
+                        .collect(),
+                })
+                .filter(|m| m.deltas.iter().any(|d| *d != [0.0; 3]))
+                .collect();
+            let mut g = builder.finish();
+            g.morphs = morphs;
+            unweighted += crate::scene::weights::fill(&mut g, 0);
             (!g.triangles.is_empty()).then_some((s, g))
         })
-        .collect())
+        .collect();
+    if unweighted > 0 {
+        let what = format!("mesh `{name}`");
+        warnings.push(crate::scene::weights::warning(&what, unweighted));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -1536,11 +1624,38 @@ mod tests {
             }
             document.nodes[2].children.push(Node::new(
                 "Deformer",
-                vec![Prop::I64(20), s("Deformer::smile"), s("BlendShape")],
+                vec![Prop::I64(20), s("Deformer::faces"), s("BlendShape")],
             ));
-            document.nodes[3]
-                .children
-                .push(Node::new("C", vec![s("OO"), Prop::I64(20), Prop::I64(4)]));
+            document.nodes[2].children.push(
+                Node::new(
+                    "Deformer",
+                    vec![
+                        Prop::I64(21),
+                        s("SubDeformer::faces.smile"),
+                        s("BlendShapeChannel"),
+                    ],
+                )
+                .with(vec![
+                    Node::new("DeformPercent", vec![Prop::F64(40.0)]),
+                    Node::new("FullWeights", vec![Prop::F64s(vec![50.0, 100.0])]),
+                ]),
+            );
+            for (id, up) in [(22, 5.0), (23, 10.0)] {
+                document.nodes[2].children.push(
+                    Node::new("Geometry", vec![Prop::I64(id), s("Geometry::"), s("Shape")]).with(
+                        vec![
+                            Node::new("Indexes", vec![Prop::I32s(vec![2])]),
+                            Node::new("Vertices", vec![Prop::F64s(vec![0.0, 0.0, up])]),
+                        ],
+                    ),
+                );
+            }
+            for (child, parent) in [(20, 4), (21, 20), (22, 21), (23, 21)] {
+                document.nodes[3].children.push(Node::new(
+                    "C",
+                    vec![s("OO"), Prop::I64(child), Prop::I64(parent)],
+                ));
+            }
             read(&document, &SideFiles::new(None)).unwrap()
         };
         let turned = |scene: &Scene, frame: usize| {
@@ -1551,7 +1666,18 @@ mod tests {
         let warned = |scene: &Scene, words: &str| scene.warnings.iter().any(|w| w.contains(words));
         let held = read_with(vec![2]);
         assert!(!turned(&held, 29) && turned(&held, 30));
-        assert!(warned(&held, "shape keys") && !warned(&held, "bake it"));
+        // The last of the two shapes, in metres; the game sets the weight.
+        let part = &held.parts[0].geometry;
+        assert_eq!(part.morphs.len(), 1);
+        assert_eq!(part.morphs[0].name, "smile");
+        let lengths: Vec<f32> = (part.morphs[0].deltas.iter())
+            .map(|d| d.iter().map(|v| v * v).sum::<f32>().sqrt())
+            .filter(|&l| l > 0.0)
+            .collect();
+        assert_eq!(lengths.len(), 1);
+        assert!((lengths[0] - 0.1).abs() < 1e-6, "{lengths:?}");
+        assert!(warned(&held, "goes through 2 shapes") && warned(&held, "40 %"));
+        assert!(!warned(&held, "bake it"));
         let linear = read_with(vec![4]);
         assert!(turned(&linear, 15) && !warned(&linear, "bake it"));
         assert!(warned(&read_with(vec![8, 4]), "bake it"));

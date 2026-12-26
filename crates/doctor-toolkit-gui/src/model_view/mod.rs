@@ -5,7 +5,8 @@
 //! comma-separated `wireframe`, `normals`, `skeleton`, `flat`
 //! (no textures), `unlit`, `cull`, `weights=<bone>`, `select=<part>`,
 //! `hide=<first>-<last>`, `yaw=<rad>`, `pitch=<rad>`, `zoom=<factor>`,
-//! `collision` (Havok collision wireframe) and `spin` (turn every frame,
+//! `collision` (Havok collision wireframe), `shape=<name>:<weight>` (shape
+//! keys, joined with `+`) and `spin` (turn every frame,
 //! print frame intervals to stderr).
 //!
 //! In a tab of its own (stage 56; a floating window before) the viewer is
@@ -15,6 +16,7 @@
 
 mod load;
 pub mod material_panel;
+mod shape_keys;
 mod software;
 #[cfg(test)]
 mod tests;
@@ -34,6 +36,7 @@ use crate::render::{
     math,
 };
 use load::PartInfo;
+use shape_keys::ShapeKeys;
 
 pub use load::{LoadOptions, LoadedModel, load_limited, load_model, load_tree, load_with, look};
 
@@ -58,6 +61,19 @@ impl ModelPreview {
                 Self::Gpu(Box::new(GpuModelView::new(loaded, started.elapsed(), gpu)))
             }
             None => Self::Software(software::ModelPreview::from_model(model, assets)),
+        }
+    }
+
+    /// Moves the vertices by `matrices`, one per bone of the model's skeleton
+    /// (`doctor_toolkit::scene::play`); back to the bind pose with `None`.
+    /// False without a GPU view, which cannot.
+    pub fn pose(&mut self, matrices: Option<&[[f32; 16]]>) -> bool {
+        match self {
+            Self::Gpu(view) => {
+                view.pose(matrices);
+                true
+            }
+            Self::Software(_) => false,
         }
     }
 
@@ -125,6 +141,8 @@ pub struct GpuModelView {
     /// while the game's is in the picture.
     other: Option<Result<LoadedModel, String>>,
     compare: Compare,
+    /// The mesh with the weights of the shape keys, once one was moved.
+    shaped: Option<MeshKey>,
     /// The picture of the game's version beside the edited one.
     other_viewport: Viewport,
     load_time: Duration,
@@ -149,6 +167,8 @@ pub struct GpuModelView {
     last_render: Option<RenderKey>,
     last_pick: Option<Pos2>,
     stats: RenderStats,
+    /// The bind pose while the model is shown in another ([`Self::pose`]).
+    bind: Option<(std::sync::Arc<crate::render::MeshData>, Vec<[f32; 3]>)>,
     /// Turn the camera every frame and report frame intervals on stderr.
     spin: Option<Vec<f32>>,
 }
@@ -170,6 +190,7 @@ impl GpuModelView {
             model,
             other: None,
             compare: Compare::Edited,
+            shaped: None,
             other_viewport: Viewport::new(),
             load_time,
             camera,
@@ -188,12 +209,42 @@ impl GpuModelView {
             last_render: None,
             last_pick: None,
             stats: RenderStats::default(),
+            bind: None,
             spin: None,
         };
         if let Ok(preset) = std::env::var("DOCTOR_TOOLKIT_GUI_MODEL") {
             view.apply_preset(&preset);
         }
         view
+    }
+
+    /// See [`ModelPreview::pose`].
+    fn pose(&mut self, matrices: Option<&[[f32; 16]]>) {
+        let Ok(model) = &mut self.model else { return };
+        match matrices {
+            Some(matrices) => {
+                let (mesh, places) = self.bind.get_or_insert_with(|| {
+                    let places = model.bones.iter().map(|b| b.position).collect();
+                    (model.mesh.clone(), places)
+                });
+                model.mesh =
+                    std::sync::Arc::new(crate::cutscene_view::preview::skin(mesh, matrices));
+                for ((bone, at), m) in model.bones.iter_mut().zip(places).zip(matrices) {
+                    bone.position = math::transform_point(m, *at);
+                }
+            }
+            None => {
+                let Some((mesh, places)) = self.bind.take() else {
+                    return;
+                };
+                model.mesh = mesh;
+                for (bone, at) in model.bones.iter_mut().zip(places) {
+                    bone.position = at;
+                }
+            }
+        }
+        self.gpu.lock().upload_mesh(model.key, model.mesh.clone());
+        self.last_render = None;
     }
 
     /// The game's version of the model, to compare with.
@@ -217,6 +268,9 @@ impl GpuModelView {
             let options = self.scene.options;
             self.scene = Scene::single(key);
             self.scene.options = options;
+            if self.shaped.take().is_some() {
+                self.take_shape();
+            }
             self.take_names(&hidden, selected.as_deref());
             self.last_pick = None;
         }
@@ -297,6 +351,18 @@ impl GpuModelView {
                 "flat" => options.textures = false,
                 "unlit" => options.lighting = false,
                 "cull" => options.backface_culling = true,
+                "shape" => {
+                    let mut any = false;
+                    for (name, weight) in value.split('+').filter_map(|v| v.split_once(':')) {
+                        any |= self
+                            .model
+                            .as_mut()
+                            .is_ok_and(|m| m.shape_keys.set(name, weight.parse().unwrap_or(1.0)));
+                    }
+                    if any {
+                        self.take_shape();
+                    }
+                }
                 "weights" => self.weight_bone = value.parse().ok(),
                 "select" => self.selected_part = value.parse().ok(),
                 "hide" => {
@@ -873,8 +939,28 @@ impl GpuModelView {
         }
     }
 
+    /// Draws the model with the weights of its shape keys: a mesh of this
+    /// view, the model stays as it is for the others.
+    fn take_shape(&mut self) {
+        let Ok(model) = &self.model else { return };
+        let key = *self
+            .shaped
+            .get_or_insert_with(|| ShapeKeys::mesh_key(model.key));
+        let mesh = model.shape_keys.shaped(&model.mesh);
+        self.gpu.lock().upload_mesh(key, mesh);
+        self.claim.add([key]);
+        let options = self.scene.options;
+        self.scene = Scene::single(key);
+        self.scene.options = options;
+        self.last_render = None;
+        self.last_pick = None;
+    }
+
     /// The part list with visibility, materials and skinning, and the bone list.
     fn lists(&mut self, ui: &mut egui::Ui, in_window: bool, material: bool) {
+        if (self.model.as_mut()).is_ok_and(|m| !m.shape_keys.is_empty() && m.shape_keys.ui(ui)) {
+            self.take_shape();
+        }
         let Ok(model) = &self.model else { return };
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
         self.list_hover = None;

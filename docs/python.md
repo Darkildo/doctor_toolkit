@@ -70,7 +70,7 @@ id (`"0xcdb9d42b"`) или число.
 | `Font` | `glyphs`, `metrics`, `atlas` (`Texture`), `to_dict()` |
 | `Sound` | `sample_rate`, `channels`, `duration`; `to_wav()`, `pcm()`, `to_snu()` |
 | `Index` | `search(query, limit)`, `count(query)`, `record(key)`, `refs(key)`, `users(keys)` (кто называет удаляемое), `keys(type, stream)`, `lookup(hash)`, `refresh()` |
-| `Workspace` | `changes`, `history`, `read`/`data`/`original_data`, `set_data`, `set_many`, `import_texture`, `import_model`, `export_model`, `import_animation`, `set_clip_events`, `set_animation_graph`, `string_table`, `set_string_table`, `edit_strings`, `revert`, `remove_resources(keys)`, `undo`/`redo`, `status()`, `diff()`, `apply()`, `unapply()`, `build_mod()`, `stale()` и `rebase(only=…, keep=…, take_base=…)` — правки, сделанные на прежних данных модов под ними, и их перенос на нынешние (этап 111, `docs/project.md` §0.3); уровни, логика, миссии, проверки — §4.2–4.9 |
+| `Workspace` | `changes`, `history`, `read`/`data`/`original_data`, `set_data`, `set_many`, `import_texture`, `import_model`, `edit_states`, `export_model`, `import_animation`, `set_clip_events`, `set_animation_graph`, `string_table`, `set_string_table`, `edit_strings`, `revert`, `remove_resources(keys)`, `undo`/`redo`, `status()`, `diff()`, `apply()`, `unapply()`, `build_mod()`, `stale()` и `rebase(only=…, keep=…, take_base=…)` — правки, сделанные на прежних данных модов под ними, и их перенос на нынешние (этап 111, `docs/project.md` §0.3); уровни, логика, миссии, проверки — §4.2–4.9 |
 | `ModManager` | `mods`, `install`, `install_workspace`, `uninstall`, `enable`, `move`, `sort` (порядок по зависимостям и правилам модов, этап 71), `dependents`, `conflicts`, `compare`, `disputes`, `reconcile` (сравнение двух модов и патч согласования, `docs/mods.md` §3.5–3.6), `clashes`, `check`, `status`, `apply`, `unapply`, `export` |
 
 Функции модуля: `sdbm`, `crc32`, `fnv1a` (строка или байты), `hash_all(text)`,
@@ -402,12 +402,22 @@ ws.walk_route(zone, a, b)["outcome"]     # reached, stuck, fell, timed_out
 `add_stream(name, parent, load=…)`, `remove_stream`, `new_streams`,
 `add_simgroup(stream, copy_of=…)`, `clone_resources(keys, to=…, retarget=…)`,
 `add_resource(stream, type, file)`, `import_model(key, file, new_name=…,
-stream=…, placement={"scale": 0.01, "up": "z"})`, `grid_cells`,
+stream=…, placement={"scale": 0.01, "up": "z"}, new_states=True,
+state_when=["damaged: health=1-50"], make_lods=["lod1=25"])` (состояния и
+уровни, которых у модели нет, — `docs/model-import.md` §1.1.1),
+`edit_states(key, edits)` (список состояний metamodel и их правка), `grid_cells`,
 `add_grid_cell`, `remove_grid_cell`, `copy_zone`, `remove_resources`.
 Добавленное читается и правится сразу, до `apply`. Что ещё называет ресурсы,
 которые вы хотите удалить, говорит `game.index().users(keys)`. Клонируются и копируются (`clone_resources`,
 `copy_zone`) ресурсы файлов игры: правки рабочего пространства, которые не
 применены, в клоны не попадают.
+
+Скелет другой программы (Mixamo, Unreal) `import_model` и `import_animation`
+узнают сами; `skeleton={"map": …, "bones": {сустав: кость}, "pose": …}` даёт
+другую карту, `rig` в ответе говорит, что получилось, `save_bone_map(rig, файл)`
+пишет карту для следующих файлов (`docs/model-import.md` §2.2.1).
+`animation_glb(…, data=ws.data(key))` — клипы банка, каким его держит рабочее
+пространство.
 
 ### 4.5 Логика и скрипты
 

@@ -485,15 +485,17 @@ impl Workspace {
         Ok(util::bytes(py, &glb))
     }
 
-    /// Imports an animation (`.glb` / `.gltf`) into the animation bank `key`:
+    /// Imports an animation (glTF, FBX, USD) into the animation bank `key`:
     /// over the clip `clip` (name or hexadecimal hash), or with `add=True` as
     /// a new clip named `clip` with a named entry that plays it. `animation`
     /// picks an animation of the file (name or index), `looping` overrides
     /// the clip's flag, `max_angle` (radians) and `max_shift` (metres) bound
-    /// the encoding error. Records one undoable operation unless `dry_run`.
+    /// the encoding error. `skeleton` is a dict `BoneChoice`, as in
+    /// `import_model`: the same bone map serves both. Records one undoable
+    /// operation unless `dry_run`.
     /// Returns the summary: frames, bones mapped, error, sizes, warnings.
     #[pyo3(signature = (key, path, clip, add = false, animation = None, looping = None,
-        scheme = 4, max_angle = 0.002, max_shift = 0.0005, dry_run = false))]
+        scheme = 4, max_angle = 0.002, max_shift = 0.0005, dry_run = false, *, skeleton = None))]
     #[allow(clippy::too_many_arguments)]
     fn import_animation<'py>(
         &mut self,
@@ -508,7 +510,10 @@ impl Workspace {
         max_angle: f32,
         max_shift: f32,
         dry_run: bool,
+        skeleton: Option<&Bound<'_, PyAny>>,
     ) -> PyResult<Bound<'py, PyAny>> {
+        let skeleton: doctor_toolkit::scene::rigmap::BoneChoice =
+            crate::params::structure_or_default(skeleton, "skeleton")?;
         use doctor_toolkit::import::anim::{
             ClipTarget, ImportOptions, import_clip, read_animations,
         };
@@ -566,6 +571,7 @@ impl Workspace {
                         max_translation: max_shift,
                     },
                     looping,
+                    bones: skeleton,
                     ..Default::default()
                 };
                 let (out, summary) = import_clip(&data, &rigs, source, &target, &options)?;

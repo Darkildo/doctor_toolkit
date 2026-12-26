@@ -94,8 +94,8 @@ pub const OP_EQ: u32 = 4;
 pub const OP_NEQ: u32 = 5;
 /// Condition operator: a bit test of an int (6 060, `stateEntering`/`stateLeaving`).
 pub const OP_AND_OR_EQ: u32 = 6;
-const HEADER_SIZE: usize = 0x68;
-const STRIDES: [usize; 7] = [0x20, 0x30, 0x0C, 0x18, 0x0C, 0x24, 0x24];
+pub(crate) const HEADER_SIZE: usize = 0x68;
+pub(crate) const STRIDES: [usize; 7] = [0x20, 0x30, 0x0C, 0x18, 0x0C, 0x24, 0x24];
 
 /// A reference to another resource (T0).
 ///

@@ -24,6 +24,7 @@ use crate::resource::mesh_grid::{self, Grid};
 use crate::resource::mesh_image::{
     BufferImage, DataRef, FLAG_CPU, FLAG_VOLATILE, MeshImage, RECORD_SIZE, RecordImage,
 };
+use crate::resource::names::{morph_hash, morph_name, morph_names};
 use crate::{Error, Result};
 
 /// Most bones in one record palette. The game's records use up to 42.
@@ -70,7 +71,21 @@ pub struct PartGeometry {
     /// Skeleton bone indices and normalised weights, up to four per vertex.
     pub skin: Option<Vec<([u16; 4], [f32; 4])>>,
     pub triangles: Vec<[u32; 3]>,
+    /// Morph targets (shape keys).
+    pub morphs: Vec<PartMorph>,
 }
+
+/// A morph target of a part: how far it moves every vertex at weight 1.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PartMorph {
+    /// `fat`, `eyesize` ([`crate::resource::names::morph_names`]).
+    pub name: String,
+    /// One for each position.
+    pub deltas: Vec<[f32; 3]>,
+}
+
+/// The most morph targets of a record the game applies (`0x00459EE0`).
+const MAX_MORPHS: usize = 64;
 
 /// What [`build`] needs besides the parts.
 #[derive(Debug, Clone, Default)]
@@ -306,6 +321,7 @@ pub fn build(
     if records.is_empty() {
         return Err(Error::InvalidArgument("the model has no triangles".into()));
     }
+    morph_warnings(&records, options.template, parts, &mut warnings);
 
     // Buffers: per group, stream 0 then stream 1; one index buffer per primitive.
     let mut vertex_buffers = Vec::new();
@@ -448,7 +464,22 @@ pub fn build(
         // Visibility index (`VisIdx`): 0xFFFE in every record of the game.
         rec.set_u16(0x2A, 0xFFFE);
         // Morph count (u16) and custom opaque id (u16, always 0).
-        rec.set_u32(0x2C, 0);
+        rec.set_u32(0x2C, r.morphs.len() as u32);
+        if !r.morphs.is_empty() {
+            let (mut table, mut deltas) = (Vec::new(), Vec::new());
+            for (hash, moved) in &r.morphs {
+                for word in [*hash, 1, moved.len() as u32, (deltas.len() / 8) as u32] {
+                    table.extend_from_slice(&word.to_le_bytes());
+                }
+                for (vertex, d) in moved {
+                    for half in d.iter().chain([vertex]) {
+                        deltas.extend_from_slice(&half.to_le_bytes());
+                    }
+                }
+            }
+            rec.morph_targets = Some(table);
+            rec.morph_deltas = Some(deltas);
+        }
         rec.set_u32(0x30, r.indices.len() as u32);
         rec.set_u32(0x34, first as u32);
         rec.set_u16(0x38, r.vertex_count as u16);
@@ -578,6 +609,15 @@ fn validate(part: &PartGeometry) -> Result<()> {
     check(part.uv1.as_ref().map(Vec::len), "second UVs")?;
     check(part.colors.as_ref().map(Vec::len), "colours")?;
     check(part.skin.as_ref().map(Vec::len), "skin weights")?;
+    for m in &part.morphs {
+        check(Some(m.deltas.len()), "moves of a shape key")?;
+        if m.deltas.iter().flatten().any(|v| !v.is_finite()) {
+            return Err(Error::InvalidArgument(format!(
+                "part `{}`: its shape key `{}` moves a vertex by what is not a finite number",
+                part.name, m.name
+            )));
+        }
+    }
     if part.triangles.iter().flatten().any(|&i| i as usize >= n) {
         return Err(Error::InvalidArgument(format!(
             "part `{}`: a triangle uses a vertex that does not exist",
@@ -790,6 +830,10 @@ fn fit_strip(chunk: Chunk) -> Vec<Chunk> {
         .collect()
 }
 
+/// A morph target as it is written: the hash of its name and the moves of its
+/// vertices, half floats.
+type MorphDeltas = (u32, Vec<(u16, [u16; 3])>);
+
 /// A record before the buffers are numbered.
 struct PendingRecord {
     kind: RecordKind,
@@ -809,6 +853,107 @@ struct PendingRecord {
     /// Strip positions where runs start (static records).
     runs: Vec<usize>,
     cpu_source: Vec<u8>,
+    /// Hash of a morph target and the vertices it moves (from the first of
+    /// the record): half floats and the vertex.
+    morphs: Vec<MorphDeltas>,
+}
+
+/// The morph targets of a chunk. The game applies them to records with bones
+/// only (`0x0045A8F0`), so a static record has none.
+fn chunk_morphs(part: &PartGeometry, chunk: &Chunk, kind: RecordKind) -> Vec<MorphDeltas> {
+    if kind == RecordKind::Static {
+        return Vec::new();
+    }
+    let mut out: Vec<(u32, Vec<_>)> = Vec::new();
+    for m in &part.morphs {
+        let moved: Vec<(u16, [u16; 3])> = (chunk.vertices.iter().enumerate())
+            .map(|(local, &v)| (local as u16, m.deltas[v as usize].map(f32_to_f16)))
+            .filter(|(_, d)| d.iter().any(|h| h & 0x7FFF != 0))
+            .collect();
+        let hash = morph_hash(&m.name);
+        if !moved.is_empty() && out.len() < MAX_MORPHS && !out.iter().any(|o| o.0 == hash) {
+            out.push((hash, moved));
+        }
+    }
+    out
+}
+
+/// Says what of the morph targets is lost, and what nothing in the game sets.
+fn morph_warnings(
+    records: &[PendingRecord],
+    template: Option<&MeshImage>,
+    parts: &[PartGeometry],
+    warnings: &mut Vec<String>,
+) {
+    let now: Vec<u32> = (records.iter().flat_map(|r| &r.morphs))
+        .map(|m| m.0)
+        .collect();
+    let list = |hashes: &[u32]| {
+        const SHOWN: usize = 6;
+        let mut names: Vec<String> = hashes.iter().take(SHOWN).map(|&h| morph_name(h)).collect();
+        if hashes.len() > SHOWN {
+            names.push(format!("{} more", hashes.len() - SHOWN));
+        }
+        names.join(", ")
+    };
+    let mut lost: Vec<u32> = Vec::new();
+    for r in template.iter().flat_map(|t| &t.records) {
+        for row in r.morph_targets.iter().flat_map(|t| t.chunks_exact(16)) {
+            let hash = u32::from_le_bytes(row[..4].try_into().expect("4 bytes"));
+            if !now.contains(&hash) && !lost.contains(&hash) {
+                lost.push(hash);
+            }
+        }
+    }
+    if !lost.is_empty() {
+        warnings.push(format!(
+            "the model of the game has morph targets the new one lacks: {}. Body types and the \
+             sliders of the family editor will not change those shapes; give the model shape \
+             keys of these names (an exported glTF or FBX has them)",
+            list(&lost)
+        ));
+    }
+    let mut unknown: Vec<u32> = Vec::new();
+    for &h in &now {
+        if morph_names().get(h).is_none() && !lost.contains(&h) && !unknown.contains(&h) {
+            unknown.push(h);
+        }
+    }
+    let named: Vec<String> = (parts.iter().flat_map(|p| &p.morphs))
+        .filter(|m| unknown.contains(&morph_hash(&m.name)))
+        .map(|m| format!("`{}`", m.name))
+        .fold(Vec::new(), |mut all, n| {
+            if !all.contains(&n) {
+                all.push(n);
+            }
+            all
+        });
+    if !named.is_empty() {
+        warnings.push(format!(
+            "shape keys {}: the game has no such names, so nothing sets them until a blender of \
+             a parts database does. The face moves in speech by its bones, not by shape keys",
+            named.join(", ")
+        ));
+    }
+    let still: Vec<&str> = (parts.iter().filter(|p| !p.morphs.is_empty()))
+        .filter(|p| {
+            records
+                .iter()
+                .any(|r| r.name == p.name && r.kind == RecordKind::Static)
+        })
+        .map(|p| p.name.as_str())
+        .collect();
+    if !still.is_empty() {
+        warnings.push(format!(
+            "part(s) {}: shape keys are left out, the game applies them to models with bones only",
+            still.join(", ")
+        ));
+    }
+    if parts.iter().any(|p| p.morphs.len() > MAX_MORPHS) {
+        warnings.push(format!(
+            "a part has more than {MAX_MORPHS} shape keys: the game applies no more"
+        ));
+    }
 }
 
 struct GroupBuffer {
@@ -968,6 +1113,7 @@ impl Group {
             indices,
             runs,
             cpu_source,
+            morphs: chunk_morphs(part, chunk, self.kind),
         })
     }
 }
@@ -1573,6 +1719,84 @@ mod tests {
             seen += model.triangles(r).unwrap().len();
         }
         assert_eq!(seen, 60);
+    }
+
+    /// The game's names and layout; what is lost or unknown is named.
+    #[test]
+    fn shape_keys_become_morph_targets() {
+        let part = |skinned: bool, names: &[&str]| {
+            let mut part = quad("head", 0.0);
+            part.skin = skinned.then(|| {
+                vec![
+                    ([0, 1, 0, 0], [0.5, 0.5, 0.0, 0.0]),
+                    ([1, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]),
+                    ([0, 1, 0, 0], [0.5, 0.5, 0.0, 0.0]),
+                    ([1, 0, 0, 0], [1.0, 0.0, 0.0, 0.0]),
+                ]
+            });
+            part.morphs = (names.iter().enumerate())
+                .map(|(k, name)| {
+                    let mut deltas = vec![[0.0; 3]; 4];
+                    deltas[k % 4] = [0.0, 0.25, -0.5];
+                    deltas[3] = [1.0e-9, 0.0, 0.0];
+                    PartMorph {
+                        name: (*name).into(),
+                        deltas,
+                    }
+                })
+                .collect();
+            part
+        };
+        let run = |part: PartGeometry, template: Option<&MeshImage>| {
+            let skeleton = part.skin.as_ref().map(|_| vec![7, 8]);
+            build(
+                &[part],
+                &BuildOptions {
+                    name: "head".into(),
+                    skeleton,
+                    template,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+        };
+        let (image, warnings) = run(part(true, &["EyeSize", "jawnawd", "wink"]), None);
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w.contains("`wink`") && !w.contains("jawnawd")),
+            "{warnings:?}"
+        );
+        let model = decoded(&image);
+        let r = &model.records[0];
+        let morphs = model.morphs(r).unwrap();
+        let hashes: Vec<u32> = morphs.iter().map(|m| m.hash).collect();
+        let want = ["eyesize", "jawnawd", "wink"].map(|n| crate::hash::sdbm(n.as_bytes()));
+        assert_eq!(hashes, want);
+        let positions = model.vertices(r).unwrap().positions;
+        for (k, m) in morphs.iter().enumerate() {
+            // A move of nothing in half floats is not stored.
+            assert_eq!(m.deltas.len(), 1);
+            let (v, d) = m.deltas[0];
+            assert_eq!(d, [0.0, 0.25, -0.5]);
+            assert_eq!(positions[v as usize], quad("", 0.0).positions[k]);
+        }
+        let (mesh, volatile) = image.encode().unwrap();
+        assert_eq!(MeshImage::parse(&mesh, &volatile).unwrap(), image);
+        // A new head without the keys of the game's one.
+        let (_, warnings) = run(part(true, &["jawnawd"]), Some(&image));
+        let lost = warnings.iter().find(|w| w.contains("lacks")).unwrap();
+        assert!(
+            lost.contains("eyesize") && !lost.contains("jawnawd"),
+            "{lost}"
+        );
+        // Without bones the game does not look at them.
+        let (still, warnings) = run(part(false, &["fat"]), None);
+        assert!(still.records[0].morph_targets.is_none());
+        assert!(
+            warnings.iter().any(|w| w.contains("with bones only")),
+            "{warnings:?}"
+        );
     }
 
     #[test]

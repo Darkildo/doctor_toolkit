@@ -15,13 +15,15 @@ use doctor_toolkit::mods::native::NativeSpec;
 use doctor_toolkit::mods::{Incompatible, Relations};
 use doctor_toolkit::npc::CharacterSpec;
 use doctor_toolkit::outfit::{AllowVariant, NewPart};
+use doctor_toolkit::scene::rigmap::{BoneChoice, RigReport};
+use doctor_toolkit::state_ops::StateEdit;
 use pyo3::prelude::*;
 use schemars::{JsonSchema, Schema, schema_for};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
-use crate::error::invalid;
+use crate::error::{ResultExt, invalid};
 use crate::util::{from_python, to_python};
 
 /// What a mod says about other mods and the game.
@@ -203,6 +205,8 @@ fn schemas() -> Vec<(&'static str, Schema)> {
         ("NativeModules", schema_for!(NativeSpec)),
         ("NewPart", schema_for!(NewPart)),
         ("Placement", schema_for!(Placement)),
+        ("BoneChoice", schema_for!(BoneChoice)),
+        ("StateEdit", schema_for!(StateEdit)),
         ("VenueEconomy", schema_for!(VenueEconomy)),
     ]
 }
@@ -215,7 +219,17 @@ fn param_schemas(py: Python<'_>) -> PyResult<Bound<'_, PyAny>> {
     to_python(py, &map)
 }
 
+/// Writes the bone map an import used (`rig` of the summary of
+/// `import_model` or `import_animation`) to a file: change it and give its
+/// path as `skeleton={"map": path}`, for models and animations.
+#[pyfunction]
+fn save_bone_map(rig: &Bound<'_, PyAny>, path: std::path::PathBuf) -> PyResult<()> {
+    let rig: RigReport = from_python(rig, "rig")?;
+    rig.to_file().save(&path).py()
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(param_schemas, m)?)?;
+    m.add_function(wrap_pyfunction!(save_bone_map, m)?)?;
     Ok(())
 }

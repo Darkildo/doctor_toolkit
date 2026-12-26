@@ -17,6 +17,9 @@ pub fn decode(format: &Format, width: usize, height: usize, data: &[u8]) -> Resu
         )));
     }
     let mut out = vec![0u8; width * height * 4];
+    if out.is_empty() {
+        return Ok(out);
+    }
     match format {
         Format::Dxt1c | Format::Dxt1a | Format::Dxt5 | Format::Dxt5Nm => {
             let block_bytes = if matches!(format, Format::Dxt5 | Format::Dxt5Nm) {

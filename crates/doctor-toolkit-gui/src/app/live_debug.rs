@@ -295,7 +295,7 @@ impl BrowserApp {
                         BreakOn::LuaError => tr("debug.rule_lua").to_owned(),
                     };
                     ui.horizontal(|ui| {
-                        if ui.small_button("✕").clicked() {
+                        if ui.small_button("×").clicked() {
                             remove = Some(i);
                         }
                         ui.label(RichText::new(text).monospace().small());

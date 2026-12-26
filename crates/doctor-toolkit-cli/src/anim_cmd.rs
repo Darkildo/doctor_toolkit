@@ -10,6 +10,7 @@ use anyhow::{Context, Result, bail};
 use clap::Subcommand;
 use rayon::prelude::*;
 
+use crate::bones_cmd::BoneArgs;
 use doctor_toolkit::anim_edit::{self, ImportAnimation};
 use doctor_toolkit::character::{Character, MeshLocator, parse_selection};
 use doctor_toolkit::export::gltf::{SceneAnimation, SceneModel};
@@ -180,6 +181,8 @@ pub struct ImportArgs {
     /// JSON object mapping game bone names to joint names of the file
     #[arg(long, value_name = "FILE")]
     map: Option<PathBuf>,
+    #[command(flatten)]
+    bones: BoneArgs,
     /// How the file's rest pose meets the skeleton: auto, as-is (made from the
     /// game skeleton), axes (the same bones with other axes, as Blender's FBX)
     /// or retarget (another rig)
@@ -307,6 +310,7 @@ fn import(args: ImportArgs) -> Result<()> {
                 None
             },
             map,
+            skeleton: args.bones.choice(Default::default())?,
             rest: Some(args.rest.clone()),
             scheme: args.encode.scheme,
             max_angle: args.encode.max_angle,
@@ -348,6 +352,9 @@ fn import(args: ImportArgs) -> Result<()> {
             summary.bank_before,
             summary.bank_after
         );
+        for line in summary.rig.iter().flat_map(|r| r.lines()) {
+            out!("  {line}");
+        }
         if let Some(entry) = &summary.entry {
             out!("  named entry `{entry}` plays the clip");
         }
@@ -361,6 +368,7 @@ fn import(args: ImportArgs) -> Result<()> {
             out!("  warning: {w}");
         }
     }
+    args.bones.save(summary.rig.as_ref())?;
     if args.dry_run {
         return Ok(());
     }

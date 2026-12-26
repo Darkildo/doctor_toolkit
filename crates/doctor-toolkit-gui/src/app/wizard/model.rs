@@ -190,6 +190,15 @@ impl ReplaceModel {
                 self.options.placement.scale = value.parse().unwrap_or(1.0);
                 self.plan(app);
             }
+            // `damaged: health=1-50`, or `1` for the usual conditions.
+            "new_states" => {
+                self.options.new_states = true;
+                if let Some((tag, when)) = value.split_once(':') {
+                    let when = when.trim().to_owned();
+                    self.options.state_when.insert(tag.trim().to_owned(), when);
+                }
+                self.plan(app);
+            }
             "search" => self.picker.text = value.to_owned(),
             _ => {}
         }
@@ -377,13 +386,13 @@ impl ReplaceModel {
             ui.colored_label(Color32::from_rgb(230, 90, 80), error);
         }
         if self.plan.is_some() {
-            let sizes = match &self.plan {
-                Some(Ok(plan)) => plan.summary.sizes,
-                _ => None,
+            let (sizes, rig) = match &self.plan {
+                Some(Ok(plan)) => (plan.summary.sizes, plan.summary.rig.as_ref()),
+                _ => (None, None),
             };
             egui::ScrollArea::vertical()
                 .id_salt("wizard-model-options")
-                .show(ui, |ui| changed |= self.options.ui(ui, sizes.as_ref()));
+                .show(ui, |ui| changed |= self.options.ui(ui, sizes.as_ref(), rig));
         }
         if changed && self.file.is_some() {
             self.plan(app);

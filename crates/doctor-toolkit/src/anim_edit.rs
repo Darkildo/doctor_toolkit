@@ -22,6 +22,7 @@ use crate::resource::anim_encode::EncodeOptions;
 use crate::resource::anim_graph::{AnimGraph, GraphJson, Issue, Severity};
 use crate::resource::anim_image::BankImage;
 use crate::resource::rcb::Rig;
+use crate::scene::rigmap::BoneChoice;
 use crate::workspace::{ResourceKey, Workspace};
 use crate::{Error, Result};
 
@@ -109,6 +110,10 @@ pub struct ImportAnimation {
     /// Game bone names → joint names of the file, for joints named differently.
     #[serde(default)]
     pub map: HashMap<String, String>,
+    /// The skeleton of the file: Mixamo and Unreal Engine ones are recognised;
+    /// a bone map or single joints for others, the same as for models.
+    #[serde(default)]
+    pub skeleton: BoneChoice,
     /// How the file's rest pose meets the skeleton: `auto` (default),
     /// `as-is` (made from the game skeleton), `axes` (the same bones with
     /// other axes, as Blender's FBX) or `retarget` (another rig).
@@ -195,6 +200,7 @@ pub fn import_animation(
             .transpose()
             .map_err(|_| Error::InvalidArgument("the bone set is a hexadecimal hash".into()))?,
         map: import.map.clone(),
+        bones: import.skeleton.clone(),
         rest: match import.rest.as_deref().unwrap_or("auto") {
             "auto" => RestPose::Auto,
             "as-is" => RestPose::AsIs,

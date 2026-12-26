@@ -6,6 +6,7 @@
 
 use std::path::PathBuf;
 
+use doctor_toolkit::export::gltf::AssetSource;
 use doctor_toolkit::import::model;
 use doctor_toolkit::resource::mesh::TYPE_MESH;
 use doctor_toolkit::scene::{self, ModelFormat};
@@ -14,6 +15,7 @@ use egui::{Color32, RichText};
 
 use super::BrowserApp;
 use super::model_options::{ModelOptions, collision_combo, object_lines};
+use super::rig_panel::GamePose;
 use crate::model_view::ModelPreview;
 
 /// State of the import window.
@@ -37,6 +39,8 @@ pub(crate) struct ModelImport {
     states: String,
     plan: Option<Result<model::ImportPlan, String>>,
     preview: Option<ModelPreview>,
+    /// The clip of the game the preview moves with.
+    pose: GamePose,
     /// Counter that keeps preview meshes apart in the renderer cache.
     previews: u64,
     /// `DOCTOR_TOOLKIT_GUI_IMPORT` was used.
@@ -202,6 +206,8 @@ impl BrowserApp {
             .clicked();
         if type_id == TYPE_MESH {
             self.model_export_controls(ui, loc);
+        } else {
+            self.states_button(ui, loc);
         }
         if clicked || preset.is_some() {
             if self.model_import.target != Some(target) {
@@ -289,6 +295,14 @@ impl BrowserApp {
                     self.model_import.previews += 1;
                     let key = u64::MAX - self.model_import.previews;
                     let game_assets = self.assets.as_mut().expect("created above");
+                    let skeleton = Some(&parsed.bones)
+                        .filter(|b| b.len() > 1)
+                        .and_then(|b| AssetSource::skeleton(game_assets, b));
+                    self.model_import.pose.set(skeleton);
+                    if let Some((clip, frame)) = pose_preset() {
+                        let rigs = game_assets.rigs();
+                        self.model_import.pose.choose(&game, rigs, &clip, frame);
+                    }
                     // New materials and textures of the plan show in the preview.
                     let mut assets = plan.assets(game_assets);
                     self.model_import.preview = Some(ModelPreview::from_model(
@@ -419,15 +433,17 @@ impl BrowserApp {
                             .on_hover_text(tr("import.states_hint"));
                     });
                 }
-                let sizes = match &state.plan {
-                    Some(Ok(plan)) => plan.summary.sizes,
-                    _ => None,
+                let (sizes, rig) = match &state.plan {
+                    Some(Ok(plan)) => (plan.summary.sizes, plan.summary.rig.as_ref()),
+                    _ => (None, None),
                 };
                 if state.plan.is_some() {
                     egui::ScrollArea::vertical()
                         .id_salt("model import options")
                         .max_height(260.0)
-                        .show(ui, |ui| replan |= state.options.ui(ui, sizes.as_ref()));
+                        .show(ui, |ui| {
+                            replan |= state.options.ui(ui, sizes.as_ref(), rig);
+                        });
                 }
                 ui.separator();
                 match &state.plan {
@@ -451,6 +467,9 @@ impl BrowserApp {
                 }
                 if let Some(preview) = &mut state.preview {
                     ui.separator();
+                    if let (Some(game), Some(assets)) = (&self.game, &mut self.assets) {
+                        state.pose.ui(ui, game, assets.rigs(), preview);
+                    }
                     egui::ScrollArea::vertical()
                         .id_salt("model import preview")
                         .show(ui, |ui| preview.show(ui));
@@ -486,6 +505,14 @@ impl BrowserApp {
         self.model_import.preview = None;
         self.after_edit(self.model_import.target.map(|(stream, _)| stream));
     }
+}
+
+/// `DOCTOR_TOOLKIT_GUI_POSE=<clip>[,<frame>]` shows an imported person with a
+/// clip of the game, for screenshots.
+fn pose_preset() -> Option<(String, usize)> {
+    let text = std::env::var("DOCTOR_TOOLKIT_GUI_POSE").ok()?;
+    let (clip, frame) = text.split_once(',').unwrap_or((&text, "0"));
+    Some((clip.trim().to_owned(), frame.trim().parse().unwrap_or(0)))
 }
 
 pub(super) fn summary(ui: &mut egui::Ui, plan: &model::ImportPlan) {
@@ -544,7 +571,10 @@ pub(super) fn summary(ui: &mut egui::Ui, plan: &model::ImportPlan) {
                 ui.end_row();
             }
         });
-    for line in object_lines(plan) {
+    for line in object_lines(plan)
+        .into_iter()
+        .chain(super::model_options::state_lines(plan))
+    {
         ui.label(line);
     }
     egui::CollapsingHeader::new(trf(
@@ -580,7 +610,7 @@ pub(super) fn summary(ui: &mut egui::Ui, plan: &model::ImportPlan) {
             .on_hover_text(s.shared.join("\n"));
     }
     for w in &s.warnings {
-        ui.colored_label(Color32::YELLOW, format!("⚠ {w}"));
+        ui.colored_label(Color32::YELLOW, format!("! {w}"));
     }
 }
 

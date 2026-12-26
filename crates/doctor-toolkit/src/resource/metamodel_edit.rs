@@ -1,7 +1,9 @@
 //! Editing metamodels in place: property values and condition thresholds.
 //!
-//! A metamodel is a memory image with absolute pointers, so there is no
-//! general writer; edits patch the resource instead. Scalars (bool, int,
+//! A metamodel is a memory image with absolute pointers. An edit of a value
+//! patches the resource and leaves everything else where it is; states,
+//! transitions and parts are added with the writer
+//! ([`crate::resource::metamodel_states`]). Scalars (bool, int,
 //! float, colour) and condition values are overwritten in place. A matrix,
 //! vector or u32 array is overwritten in place when no other property points
 //! to it (and an array is not longer than before), otherwise it is appended;

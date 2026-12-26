@@ -254,7 +254,7 @@ fn node(ui: &mut egui::Ui, name: &str, value: &mut Tree, path: &str, steps: &mut
                             continue;
                         }
                         ui.horizontal_top(|ui| {
-                            ui.menu_button("⋮", |ui| {
+                            ui.menu_button("…", |ui| {
                                 if ui.button(tr("resource_document.copy_item")).clicked() {
                                     steps.push(Step::Set(TreeEdit {
                                         path: format!("{path}/-"),

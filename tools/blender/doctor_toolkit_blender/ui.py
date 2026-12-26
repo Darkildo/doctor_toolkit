@@ -12,7 +12,7 @@ from bpy.props import (
     StringProperty,
 )
 
-from . import core
+from . import core, shapes
 
 ADDON = __package__
 
@@ -264,6 +264,8 @@ class _Export(_Toolkit):
     dry_run = True
 
     def run(self, context):
+        from . import anim_ui, animation  # noqa: PLC0415 - they import this module
+
         dt = toolkit(context)
         state = context.scene.doctor_toolkit
         objects = selected_or_all(context)
@@ -289,8 +291,11 @@ class _Export(_Toolkit):
             self.dry_run,
             workspace_dir(context),
             states=state.states,
+            skeleton=anim_ui.choice(context),
+            more=shapes.import_options(context.scene),
         )
-        set_plan(state, core.plan_lines(summary), check.fixed + check.warnings)
+        lines = core.plan_lines(summary) + animation.rig_lines(summary)
+        set_plan(state, lines, check.fixed + check.warnings)
         if self.dry_run:
             state.message = f"plan for {key}: nothing recorded yet"
         else:
@@ -392,6 +397,7 @@ class DOCTORTK_PT_panel(bpy.types.Panel):
         box.prop(state, "over_other")
         box.label(text=f"Replaces: {export_target(context)}", icon="FORWARD")
         box.prop(state, "states")
+        shapes.draw(box, context)
         box.prop(state, "mode", expand=True)
         if state.mode == "NEW":
             box.prop(state, "new_name")
@@ -442,9 +448,11 @@ def register():
     for cls in CLASSES:
         bpy.utils.register_class(cls)
     bpy.types.Scene.doctor_toolkit = PointerProperty(type=DOCTORTK_State)
+    shapes.register()
 
 
 def unregister():
+    shapes.unregister()
     del bpy.types.Scene.doctor_toolkit
     for cls in reversed(CLASSES):
         bpy.utils.unregister_class(cls)

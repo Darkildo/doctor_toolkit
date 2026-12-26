@@ -129,7 +129,8 @@ edits = [
     "edit_string", "add_string", "edit_script", "scripts", "graph_edit", "graph_roads", "undo", "redo",
     "project_build", "mod_build", "validate", "live_objects_to_workspace", "add_stream",
     "remove_stream", "add_zone_cell", "add_simgroup", "add_resource", "clone_resource",
-    "import_model", "import_texture", "collision_build", "material_shaders", "import_file", "import_sound",
+    "import_model", "import_texture", "collision_build", "edit_states", "material_shaders", "import_file",
+    "import_sound",
     "import_video", "edit_subtitle", "logic_connect",
     # Stage 104 (packages B, D, E, G).
     "set_tunables", "set_balance", "edit_document", "project_convert",
@@ -573,6 +574,24 @@ use = ["Workspace.import_model"]
 at = "materials"
 
 [[cap]]
+id = "model.skeleton"
+area = "models"
+title = "Скелет другой программы: узнать Mixamo и Unreal, дать суставу кость, своя карта костей, перенос в позу игры, вид с клипом игры"
+[cap.mcp]
+use = ["import_model", "import_animation"]
+at = "skeleton (map, bones, pose), save_bone_map; ответ — rig"
+[cap.editor]
+at = "окна Import model и Import clip…, мастер Replace a model → Skeleton of the file; Show — клип игры на модели"
+input = "form"
+preset = "IMPORT=<файл> и POSE=<клип>,<кадр>; ANIM=import=<файл>"
+[cap.cli]
+use = ["model-import", "anim import"]
+at = "--bone-map, --bone СУСТАВ=КОСТЬ, --save-bone-map, --pose"
+[cap.python]
+use = ["Workspace.import_model", "Workspace.import_animation", "save_bone_map"]
+at = "skeleton"
+
+[[cap]]
 id = "model.file-info"
 area = "models"
 title = "Что импортёр читает из файла модели и план импорта без записи"
@@ -587,6 +606,38 @@ preset = "IMPORT=<файл>"
 use = ["model-info"]
 [cap.python]
 use = ["read_model"]
+
+[[cap]]
+id = "model.new-states"
+area = "models"
+title = "Импортировать модель с состояниями и уровнями детализации, которых у образца нет (@damaged, @lod2)"
+[cap.mcp]
+use = ["import_model"]
+at = "new_states, state_when, make_lods"
+[cap.editor]
+at = "окно Import model и мастер Replace a model → «Add the states the model does not have» и условия показа каждого; «Make the far model of the near one»"
+input = "form"
+preset = "WIZARD=model,file=,new_states=damaged: health=1-50"
+[cap.cli]
+use = ["model-import"]
+at = "--new-states, --state-when, --make-lod"
+[cap.python]
+use = ["Workspace.import_model"]
+at = "new_states, state_when, make_lods"
+
+[[cap]]
+id = "model.states"
+area = "models"
+title = "Состояния metamodel: показать, добавить, удалить, переименовать, изменить условия, добавить переход"
+[cap.mcp]
+use = ["edit_states"]
+[cap.editor]
+at = "Details ресурса metamodel → States"
+input = "form"
+[cap.cli]
+use = ["states"]
+[cap.python]
+use = ["Workspace.edit_states"]
 
 [[cap]]
 id = "model.collision"

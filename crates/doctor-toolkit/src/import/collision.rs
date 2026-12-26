@@ -116,8 +116,8 @@ pub(crate) fn left_behind(
 /// The collision references of `metamodel` as `game`, the same metamodel in
 /// the files of the game, has them, by their places. The states of a model
 /// are told by the metamodel of the game, whose references an earlier import
-/// has replaced. A metamodel with another number of references was made anew
-/// and stays as it is.
+/// has replaced. States an import added have theirs after those of the game;
+/// a metamodel whose references are others was made anew and stays as it is.
 pub(crate) fn as_in_the_game(metamodel: &[u8], game: &[u8]) -> Result<Vec<u8>> {
     put_references(metamodel, game, |_, _| true)
 }
@@ -143,11 +143,12 @@ fn put_references(
         create::metamodel_references(metamodel)?,
         create::metamodel_references(from)?,
     );
-    if now.len() != from.len() {
+    let shape = |t: u32| matches!(t, TYPE_HKX | TYPE_HKX_REFERENCE);
+    let same = |a: u32, b: u32| a == b || shape(a) && shape(b);
+    if now.len() < from.len() || now.iter().zip(&from).any(|(a, b)| !same(a.0, b.0)) {
         return Ok(data);
     }
     for (place, (old, new)) in now.iter().zip(&from).enumerate() {
-        let shape = |t: u32| matches!(t, TYPE_HKX | TYPE_HKX_REFERENCE);
         if old != new && shape(old.0) && shape(new.0) && replace(place, old.1) {
             create::set_metamodel_reference(&mut data, place, &new.1)?;
         }

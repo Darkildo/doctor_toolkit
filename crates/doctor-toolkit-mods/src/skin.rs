@@ -62,7 +62,7 @@ const CAPS: &str = "gf2-caps";
 
 /// Installs the fonts and the visuals (dark only: the game's menus are).
 pub fn install(ctx: &egui::Context) {
-    let mut fonts = egui::FontDefinitions::default();
+    let mut fonts = crate::theme::fonts();
     let fallback = fonts
         .families
         .get(&FontFamily::Proportional)

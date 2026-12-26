@@ -217,6 +217,7 @@ impl Builder {
         vertices: &PartGeometry,
         material: Option<usize>,
         skin: Option<&[([u16; 4], [f32; 4])]>,
+        targets: &[&str],
     ) -> Value {
         let mut attributes = serde_json::Map::new();
         attributes.insert(
@@ -287,6 +288,19 @@ impl Builder {
         let mut primitive = json!({ "attributes": attributes, "indices": indices, "mode": 4 });
         if let Some(material) = material {
             primitive["material"] = json!(material);
+        }
+        if !targets.is_empty() {
+            let still = vec![[0.0f32; 3]; vertices.positions.len()];
+            let list: Vec<Value> = targets
+                .iter()
+                .map(|name| {
+                    let deltas = (vertices.morphs.iter())
+                        .find(|m| m.name == *name)
+                        .map_or(&still, |m| &m.deltas);
+                    json!({ "POSITION": self.floats(deltas, "VEC3", true) })
+                })
+                .collect();
+            primitive["targets"] = json!(list);
         }
         primitive
     }
@@ -475,6 +489,13 @@ fn document(scene: &Scene) -> Result<(Value, Vec<u8>)> {
         }
         let mut primitives = Vec::new();
         let mut skinned = false;
+        // All primitives of a mesh have the same targets (glTF 2.0 §3.7.2.2).
+        let mut targets: Vec<&str> = Vec::new();
+        for m in scene.parts[k..end].iter().flat_map(|p| &p.geometry.morphs) {
+            if !targets.contains(&m.name.as_str()) {
+                targets.push(&m.name);
+            }
+        }
         for part in &scene.parts[k..end] {
             let g = &part.geometry;
             if g.triangles.is_empty() {
@@ -483,7 +504,7 @@ fn document(scene: &Scene) -> Result<(Value, Vec<u8>)> {
             let skin = g.skin.as_deref().filter(|_| !scene.joints.is_empty());
             skinned |= skin.is_some();
             let material = part.material.and_then(|m| materials.get(m).copied());
-            primitives.push(builder.primitive(g, material, skin));
+            primitives.push(builder.primitive(g, material, skin, &targets));
         }
         let name = if object.is_empty() {
             &scene.parts[k].name
@@ -495,7 +516,12 @@ fn document(scene: &Scene) -> Result<(Value, Vec<u8>)> {
             if skinned {
                 node["skin"] = json!(0);
             }
-            meshes.push(json!({ "name": name, "primitives": primitives }));
+            let mut mesh = json!({ "name": name, "primitives": primitives });
+            if !targets.is_empty() {
+                mesh["weights"] = json!(vec![0.0; targets.len()]);
+                mesh["extras"] = json!({ "targetNames": targets });
+            }
+            meshes.push(mesh);
             mesh_nodes.push(node);
         }
         k = end;

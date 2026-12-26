@@ -59,6 +59,9 @@ jobs:
       - name: Install GUI build dependencies
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev libasound2-dev
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # The fuzzers run only on main (fuzz.yml); that they still build with the
+      # core is seen here, before a merge.
+      - run: cargo check --locked --manifest-path fuzz/Cargo.toml
       # The editor plays sound by default (`audio`, ALSA); the build without
       # it is only linted, not tested again.
       - run: cargo clippy -p doctor-toolkit-gui --all-targets --no-default-features -- -D warnings

@@ -92,6 +92,8 @@ pub struct ClipOptions {
     pub clips: Vec<String>,
     /// Explicit joint → game bone names, tried before the name rules.
     pub bone_map: HashMap<String, String>,
+    /// The skeleton of the file, as for models ([`super::rigmap`]).
+    pub bones: super::rigmap::BoneChoice,
 }
 
 impl Default for ClipOptions {
@@ -101,6 +103,7 @@ impl Default for ClipOptions {
             rest: RestPose::Auto,
             clips: Vec::new(),
             bone_map: HashMap::new(),
+            bones: Default::default(),
         }
     }
 }
@@ -140,6 +143,8 @@ pub fn clips_to_game(
             .iter()
             .map(|(joint, bone)| (bone.clone(), joint.clone()))
             .collect(),
+        bones: options.bones.clone(),
+        ..Default::default()
     };
     let bones: Vec<usize> = (0..skeleton.bones.len()).collect();
     let mut out = Vec::new();

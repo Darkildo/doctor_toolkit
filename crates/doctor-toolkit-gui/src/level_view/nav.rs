@@ -620,7 +620,7 @@ impl NavLayer {
                     }
                 }
                 if ui
-                    .small_button("✕")
+                    .small_button("×")
                     .on_hover_text(tr("navgraph.unlink"))
                     .clicked()
                 {

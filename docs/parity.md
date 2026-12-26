@@ -14,14 +14,14 @@
 
 ## Числа
 
-Возможностей в таблице: **190**.
+Возможностей в таблице: **193**.
 
 | Поверхность | Полностью | Частично | Нет | Намеренно нет |
 |---|---|---|---|---|
-| MCP | 168 | 5 | 3 | 14 |
-| Редактор | 179 | 0 | 3 | 8 |
-| CLI | 172 | 5 | 13 | 0 |
-| Python | 112 | 3 | 75 | 0 |
+| MCP | 171 | 5 | 3 | 14 |
+| Редактор | 182 | 0 | 3 | 8 |
+| CLI | 175 | 5 | 13 | 0 |
+| Python | 115 | 3 | 75 | 0 |
 
 - Есть в MCP, нет в редакторе: **0**.
 - Есть в редакторе, нет в MCP: **0**.
@@ -73,7 +73,10 @@
 | Дать целому, разрушенному и дальнему мешу и коллизии свои объекты одного файла (имя@состояние) | `import_model`ᴱ; objects; имена в файле | окно Import model и мастер Replace a model → Objects of the file | `model-import`; --object ИМЯ=МЕСТО | `Workspace.import_model`; objects |
 | Оси, масштаб и точка опоры импорта с размерами рядом с моделью игры | `import_model`ᴱ; placement | окно Import model и мастер Replace a model → Size, axes and origin | `model-import`; --up --turn --scale --pivot | `Workspace.import_model`; scale, placement |
 | Материал с нуля: шейдер игры, его карты и параметры, прозрачность | `material_shaders`ᴱ, `import_model`ᴱ; materials | окно Import model и мастер Replace a model → Materials: шейдер, прозрачность, карты и параметры | `shaders`, `model-import`; --material | `Workspace.import_model`; materials |
+| Скелет другой программы: узнать Mixamo и Unreal, дать суставу кость, своя карта костей, перенос в позу игры, вид с клипом игры | `import_model`ᴱ, `import_animation`ᴱ; skeleton (map, bones, pose), save_bone_map; ответ — rig | окна Import model и Import clip…, мастер Replace a model → Skeleton of the file; Show — клип игры на модели. Без рук: `IMPORT=<файл> и POSE=<клип>,<кадр>; ANIM=import=<файл>` | `model-import`, `anim import`; --bone-map, --bone СУСТАВ=КОСТЬ, --save-bone-map, --pose | `Workspace.import_model`, `Workspace.import_animation`, `save_bone_map`; skeleton |
 | Что импортёр читает из файла модели и план импорта без записи | `import_model`ᴱ; dry_run | окно Import model показывает план до записи. Без рук: `IMPORT=<файл>` | `model-info` | `read_model` |
+| Импортировать модель с состояниями и уровнями детализации, которых у образца нет (@damaged, @lod2) | `import_model`ᴱ; new_states, state_when, make_lods | окно Import model и мастер Replace a model → «Add the states the model does not have» и условия показа каждого; «Make the far model of the near one». Без рук: `WIZARD=model,file=,new_states=damaged: health=1-50` | `model-import`; --new-states, --state-when, --make-lod | `Workspace.import_model`; new_states, state_when, make_lods |
+| Состояния metamodel: показать, добавить, удалить, переименовать, изменить условия, добавить переход | `edit_states`ᴱ | Details ресурса metamodel → States | `states` | `Workspace.edit_states` |
 | Построить коллизию Havok для metamodel: mesh, simple (упрощённая), parts (выпуклые части), hull или box | `collision_build`ᴱ | меню Asset у metamodel и у её коллизии hkx (вкладка, Details) → Build collision → mesh, simple, parts, hull или box из собственного меша metamodel; переключатель коллизии в мастерах Replace a model и Place an object; флажок Own collision у клона в Add object. Без рук: `RESOURCE=[source=<файл модели>,]collision=mesh\|simple\|parts\|hull\|box` | `collision-build` | `Workspace.build_collision` |
 | Посмотреть модель, коллизию, скелет в 3D | `resource_json`, `export`; смысловой эквивалент просмотра: данные и файл модели | вкладка ресурса: вид модели, панель материалов, вид коллизии. Без рук: `MODEL=…` | — | — |
 | Заменить пиксели текстуры картинкой (PNG, DDS, TGA, WebP, BMP, JPEG), с выбором формата по назначению | `import_texture`ᴱ | просмотрщик текстуры → Import… | `texture-import` | `Workspace.import_texture`, `Texture.replaced_by` |
@@ -370,7 +373,7 @@
 
 ## Что редактор делает без рук
 
-Предустановки `DOCTOR_TOOLKIT_GUI_…` ([оболочка](shell.md)) есть у 95 возможностей редактора из 179; остальным нужен человек. Правки записывают только `LEVEL …;act=` и `WIZARD=…,step=N`, прочие открывают и показывают.
+Предустановки `DOCTOR_TOOLKIT_GUI_…` ([оболочка](shell.md)) есть у 97 возможностей редактора из 182; остальным нужен человек. Правки записывают только `LEVEL …;act=` и `WIZARD=…,step=N`, прочие открывают и показывают.
 
 - **Список ресурсов потока** (`game.stream-resources`): `SELECT=N выбирает ресурс по номеру (по id или имени — нет)`.
 - **Поиск по всей игре: имя, шаблон, хеш, ключ, тип, поток, текст строк** (`game.search`): `SEARCH=<запрос>; SHELL=palette=<текст>; CONTENT=<место>`.
@@ -385,7 +388,9 @@
 - **Заменить меши модели игры файлом модели (glTF, OBJ, FBX, USD)** (`model.replace`): `WIZARD=model,file=,collision=,material=,scale=; IMPORT=<файл> только открывает окно с планом`.
 - **Импортировать модель как новый набор (metamodel, меши, материалы, текстуры) в поток образца** (`model.new-set`): `WIZARD=place,file=,collision=`.
 - **Импортировать новую модель в другой поток (например, новый) с коллизией из геометрии** (`model.new-set-stream`): `ZONE=import:file=,template=<поток>#<ресурс>,name=,stream=,collision=`.
+- **Скелет другой программы: узнать Mixamo и Unreal, дать суставу кость, своя карта костей, перенос в позу игры, вид с клипом игры** (`model.skeleton`): `IMPORT=<файл> и POSE=<клип>,<кадр>; ANIM=import=<файл>`.
 - **Что импортёр читает из файла модели и план импорта без записи** (`model.file-info`): `IMPORT=<файл>`.
+- **Импортировать модель с состояниями и уровнями детализации, которых у образца нет (@damaged, @lod2)** (`model.new-states`): `WIZARD=model,file=,new_states=damaged: health=1-50`.
 - **Построить коллизию Havok для metamodel: mesh, simple (упрощённая), parts (выпуклые части), hull или box** (`model.collision`): `RESOURCE=[source=<файл модели>,]collision=mesh|simple|parts|hull|box`.
 - **Посмотреть модель, коллизию, скелет в 3D** (`model.view`): `MODEL=…`.
 - **Перекрасить модель: заменить текстуру во всех потоках, где лежат её копии** (`texture.retexture`): `WIZARD=retexture,set=,image=,only=N (текстура — только номером строки)`.

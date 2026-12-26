@@ -71,7 +71,7 @@ fn state_text(state: State) -> &'static str {
 
 fn row(ui: &mut egui::Ui, item: &Item) {
     let later = matches!(item.state, State::Later { .. });
-    ui.label(if later { "–" } else { "✔" });
+    ui.label(if later { "–" } else { "√" });
     let name = item.keys.first().map_or("", String::as_str);
     ui.label(RichText::new(name).monospace().small())
         .on_hover_text(item.keys.join("\n"));

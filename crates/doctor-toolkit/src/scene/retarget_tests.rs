@@ -865,6 +865,7 @@ fn source(rest: [Quat; 3], size: f32, frames: usize) -> SourceAnimation {
         name: "test".into(),
         frames,
         joints,
+        rest_of_nodes: false,
     }
 }
 
@@ -920,7 +921,7 @@ fn matches_the_old_import_path() {
                 legacy_import::retarget(&src, &skeleton, &[0, 1, 2], &HashMap::new()).unwrap();
             let options = RetargetOptions {
                 rest: RestPose::Retarget,
-                map: HashMap::new(),
+                ..Default::default()
             };
             let new = retarget(&src, &skeleton, &[0, 1, 2], &options).unwrap();
             let what = format!("rest set {k}, size {size}");

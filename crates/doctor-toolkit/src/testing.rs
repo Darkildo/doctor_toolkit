@@ -7,6 +7,7 @@
 mod car;
 pub mod cars;
 pub mod dialogue;
+pub mod person;
 pub mod venue;
 
 pub use car::park_car;

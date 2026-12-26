@@ -1545,6 +1545,31 @@ impl Server {
     }
 
     #[tool(
+        description = "The states and levels of detail of a metamodel: list them (no `edits`), \
+                       add, remove, rename, change when each is shown (`health=1-50` of a \
+                       destructible object, `distance=80-` metres from the camera, a variable a \
+                       message sets), add a transition between states. A new state shows the \
+                       parts of the state it is like; one with a model of its own is made by \
+                       import_model with `new_states`. One undoable operation with its diff, in \
+                       every stream with the same metamodel.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn edit_states(
+        &self,
+        params: Parameters<tools::create::EditStatesParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("edit_states", move |k| {
+            tools::create::edit_states(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
         description = "Build new Havok collision for a metamodel (one with a collision part) from \
                        its own mesh or a model file: `mesh` (static triangles), `simple` (fewer), \
                        `parts` (convex pieces), `hull` or `box`; \
