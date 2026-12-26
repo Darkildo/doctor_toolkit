@@ -226,6 +226,10 @@ fn writer_lock_and_ids_serialize_editors_and_clear_preserves_foreign_files() -> 
     assert!(b.prepare(&f.candidate("second")?, &f.base).is_err());
     assert!(b.clear().is_err());
     assert_eq!(b.history()?.confirmed, Some(first.clone()));
+    // A concurrent child process may still hold a duplicate when the
+    // editor releases its guard. Model that window without forking.
+    #[cfg(unix)]
+    let _inherited = lock.0.try_clone().unwrap();
     drop(lock);
     let stale = a.prepare(&f.candidate("stale")?, &f.base)?;
     let new = b.prepare(&f.candidate("new")?, &f.base)?;

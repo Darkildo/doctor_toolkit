@@ -14,6 +14,16 @@ use std::path::{Path, PathBuf};
 pub(super) const INDEX: &str = "builds.json";
 const MAX_INDEX: u64 = 16 << 20;
 
+/// Release ownership at the end of the critical section even when another
+/// descriptor still references the open file (e.g. between fork and exec).
+pub(super) struct ArchiveLock(pub(super) File);
+
+impl Drop for ArchiveLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
 impl Archive {
     pub(super) fn check_dir(&self) -> Result<PathBuf> {
         for dir in self.dir.ancestors().take(3) {
@@ -31,7 +41,7 @@ impl Archive {
         Ok(dir)
     }
 
-    pub(super) fn lock(&self) -> Result<File> {
+    pub(super) fn lock(&self) -> Result<ArchiveLock> {
         work::check()?;
         self.check_dir()?;
         atomic::create_dirs(&self.dir)?;
@@ -45,7 +55,7 @@ impl Archive {
             .map_err(|e| Error::io(&path, e))?;
         lock.try_lock()
             .map_err(|_| invalid("test build archive is in use"))?;
-        Ok(lock)
+        Ok(ArchiveLock(lock))
     }
 
     pub(super) fn index(&self) -> Result<Index> {
