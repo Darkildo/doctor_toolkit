@@ -1,5 +1,6 @@
 //! A point-in-time comparison of the stored base and the resource a project
 //! produces. No payloads or open database handles are retained by the window.
+mod overlaps;
 use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 
@@ -42,6 +43,7 @@ pub(super) struct Report {
     result: Version,
     contributors: Vec<String>,
     conflicts: Vec<Conflict>,
+    world: Option<doctor_toolkit::mods::layers::overlaps::Report>,
     profile: Option<String>,
     first_change: Option<usize>,
     removed_with: Option<ResourceKey>,
@@ -110,6 +112,7 @@ impl Selection {
         game: &GameInstance,
         settings: Option<PathBuf>,
         use_profile: bool,
+        scan_world: bool,
     ) -> Result<Report> {
         let project = self
             .document
@@ -176,6 +179,7 @@ impl Selection {
             removed_with: after.removed_with,
             contributors: after.contributors,
             conflicts: after.conflicts,
+            world: scan_world.then(|| layers.world_overlaps()).transpose()?,
             profile: profile.map(|p| p.name),
             first_change,
         })
@@ -184,6 +188,10 @@ impl Selection {
 
 impl BrowserApp {
     pub(super) fn inspect_layers(&mut self, key: ResourceKey, use_profile: bool) {
+        self.inspect_layers_with(key, use_profile, false)
+    }
+
+    fn inspect_layers_with(&mut self, key: ResourceKey, use_profile: bool, scan_world: bool) {
         let (Some(game), Some(current)) = (self.base_game(), self.game.as_ref()) else {
             return;
         };
@@ -204,7 +212,7 @@ impl BrowserApp {
         self.run_task(
             tr("layers.title").to_owned(),
             Touches::Nothing,
-            move || selection.read(&game, settings, use_profile),
+            move || selection.read(&game, settings, use_profile, scan_world),
             |app, end| match end {
                 Ended::Done(report) if report.selection.matches(app) => {
                     app.asset_layers = Some(report)
@@ -225,6 +233,8 @@ impl BrowserApp {
         }
         let mut open = true;
         let mut refresh = None;
+        let mut scan = false;
+        let mut jump = None;
         egui::Window::new(tr("layers.title"))
             .id(egui::Id::unique("asset-layers"))
             .default_width(550.)
@@ -293,8 +303,20 @@ impl BrowserApp {
                     }
                 }
                 ui.separator();
+                if let Some(world) = &report.world {
+                    jump = overlaps::show(ui, world);
+                    ui.separator();
+                }
                 ui.add_enabled_ui(self.job.is_none() && !self.mods.is_writing(), |ui| {
                     ui.horizontal_wrapped(|ui| {
+                        if ui
+                            .button(tr("world_overlap.check"))
+                            .on_hover_text(tr("world_overlap.scope"))
+                            .clicked()
+                        {
+                            refresh = Some(report.profile.is_some());
+                            scan = true;
+                        }
                         if ui.button(tr("unique.refresh")).clicked() {
                             refresh = Some(report.profile.is_some());
                         }
@@ -312,8 +334,10 @@ impl BrowserApp {
             });
         if !open {
             self.asset_layers = None;
+        } else if let Some(key) = jump {
+            self.inspect_layers(key, report.profile.is_some());
         } else if let Some(use_profile) = refresh {
-            self.inspect_layers(report.selection.key.clone(), use_profile);
+            self.inspect_layers_with(report.selection.key.clone(), use_profile, scan);
         }
     }
 }

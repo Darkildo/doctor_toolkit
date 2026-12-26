@@ -6303,3 +6303,12 @@ stale = "The selection changed. Check the objects and retry."
 number = "Enter finite numbers."
 record = "Set {name} on {count} objects"
 readonly = "Hidden or locked objects are read-only."
+
+[world_overlap]
+check = "Check object overlaps"
+count = "Changed objects {objects} · possible overlaps {pairs}"
+scope = "Compares model bounds of placed objects changed by different active layers in all streams. Streaming conditions, animation and precise physics shapes are not evaluated. Select a row to inspect the resource."
+partial = "Objects without bounds {objects} · unreadable streams {streams}. For missing bounds, only anchors within 10 cm are flagged."
+limit = "Showing the first 500 pairs."
+bounds = "Model bounds overlap"
+anchor = "Nearby anchors"

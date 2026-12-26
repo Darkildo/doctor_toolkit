@@ -2,6 +2,8 @@
 //! open project, changing the registry, or touching the game's stream files.
 //! Build a new view after changing the workspace or mod selection.
 
+pub mod overlaps;
+
 use std::collections::{BTreeMap, HashSet};
 
 use super::{Choice, Conflict, FoldedPlan, InstalledMod, ModManager, Want, as_chosen};
