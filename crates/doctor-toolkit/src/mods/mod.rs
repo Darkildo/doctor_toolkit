@@ -69,6 +69,7 @@ pub mod info;
 pub mod integrity;
 pub mod lock;
 pub mod manager;
+pub use manager::layers;
 pub mod native;
 pub mod order;
 pub mod package;
@@ -1958,7 +1959,16 @@ pub fn suggested_dependencies(
     keys: Option<&[ResourceKey]>,
     own_id: &str,
 ) -> Result<Suggested> {
-    let manager = ModManager::open(game)?;
+    suggested_with(&ModManager::open(game)?, game, ws, keys, own_id)
+}
+
+fn suggested_with(
+    manager: &ModManager,
+    game: &GameInstance,
+    ws: &Workspace,
+    keys: Option<&[ResourceKey]>,
+    own_id: &str,
+) -> Result<Suggested> {
     let written = manager.written_streams();
     let mut out = Suggested::default();
     if written.is_empty() {
@@ -2094,6 +2104,10 @@ pub fn add_suggested_dependencies(
     keys: Option<&[ResourceKey]>,
 ) -> Result<Vec<String>> {
     let suggested = suggested_dependencies(game, ws, keys, &info.id)?;
+    Ok(add_suggested(info, suggested))
+}
+
+fn add_suggested(info: &mut ModInfo, suggested: Suggested) -> Vec<String> {
     let mut added = Vec::new();
     for (id, condition) in suggested.depends {
         if !info.relations.depends.contains_key(&id)
@@ -2112,7 +2126,7 @@ pub fn add_suggested_dependencies(
             info.relations.made_on.insert(key, made_on.blob);
         }
     }
-    Ok(added)
+    added
 }
 
 /// Records the data of the dependencies `info` names that the changes of

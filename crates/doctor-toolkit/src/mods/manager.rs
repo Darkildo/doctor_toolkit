@@ -81,6 +81,8 @@ use crate::workspace::{
 };
 use crate::{Error, Result};
 
+pub mod layers;
+
 pub(super) const REGISTRY_FILE: &str = "registry.json";
 const APPLIED_FILE: &str = "applied.json";
 const REGISTRY_FORMAT: &str = "doctor-toolkit-mods";
@@ -199,6 +201,9 @@ pub struct InstalledMod {
     pub problem: Option<String>,
     /// The whole manifest of a mod with variants.
     package: Option<std::sync::Arc<ModManifest>>,
+    /// For an uninstalled project preview, the workspace's ordinary
+    /// payloads and in-memory delta documents and variants.
+    preview_payloads: Option<Box<(PayloadStore, PayloadStore)>>,
     dir: PathBuf,
 }
 
@@ -249,6 +254,14 @@ impl InstalledMod {
     /// The payloads of the mod.
     pub fn store(&self) -> PayloadStore {
         PayloadStore::new(self.dir.join(PAYLOAD_DIR))
+    }
+
+    fn resource_store(&self, blob: &Blob) -> PayloadStore {
+        match self.preview_payloads.as_deref() {
+            Some((_, generated)) if generated.contains(blob) => generated.clone(),
+            Some((workspace, _)) => workspace.clone(),
+            None => self.store(),
+        }
     }
 
     /// The preview picture, if the mod has one.
@@ -886,6 +899,9 @@ pub(super) struct FoldedPlan {
     /// the mods in it, in load order — the mod of the whole resource the
     /// fold starts from, if one, and the mods whose deltas applied.
     pub folded: BTreeMap<ResourceKey, Vec<usize>>,
+    /// A removal covering an addition leaves no bytes to deploy. Keep the
+    /// identity of the removing mod for the inspector.
+    cancelled_additions: BTreeMap<ResourceKey, usize>,
     /// The steps of the folds the plan stands on.
     steps: HashSet<String>,
 }
@@ -1632,6 +1648,7 @@ impl ModManager {
             choice_lost: false,
             problem: None,
             package,
+            preview_payloads: None,
             dir: target.clone(),
         };
         match existing {
@@ -2128,7 +2145,7 @@ impl ModManager {
             .iter()
             .map(|(index, resource)| Entry {
                 resource,
-                store: self.mods[*index].store(),
+                store: self.mods[*index].resource_store(&resource.payload),
             })
             .collect();
         self.folds.fold(originals, key, &entries, want)
@@ -2153,7 +2170,9 @@ impl ModManager {
             if !matches!(&steps[at], Step::Delta(o) if o.data.is_some()) {
                 continue;
             }
-            let document = self.mods[*index].store().get(&resource.payload)?;
+            let document = self.mods[*index]
+                .resource_store(&resource.payload)
+                .get(&resource.payload)?;
             for target in (super::read_delta(resource, &document)?.names().into_iter()).flatten() {
                 set_by.insert(target, *index);
             }
@@ -2372,7 +2391,9 @@ impl ModManager {
                 continue;
             }
             let settles = conflict.elements.is_empty() || !resource.is_delta() || {
-                let document = self.mods[*index].store().get(&resource.payload)?;
+                let document = self.mods[*index]
+                    .resource_store(&resource.payload)
+                    .get(&resource.payload)?;
                 let targets = super::read_delta(resource, &document)?.names().concat();
                 conflict.elements.iter().all(|element| {
                     // The element itself, or a part of it (a variable that
@@ -2958,6 +2979,7 @@ impl ModManager {
             if let Some((index, resource)) = removals.by {
                 // What a mod adds is not there when no mod adds it.
                 if removals.rest.iter().any(|(_, r)| r.is_added()) {
+                    plan.cancelled_additions.insert(key.clone(), index);
                     continue;
                 }
                 // The data of the game, of which the write leaves nothing.
@@ -3071,7 +3093,9 @@ impl ModManager {
             .ok_or_else(|| Error::mod_error(format!("{key} is not planned")))?;
         match plan.folded.contains_key(key) {
             true => self.folds.data(&change.payload),
-            false => self.mods[*index].store().get(&change.payload),
+            false => self.mods[*index]
+                .resource_store(&change.payload)
+                .get(&change.payload),
         }
     }
 
@@ -4386,6 +4410,7 @@ fn load_installed(dir: &Path, entry: RegistryEntry) -> InstalledMod {
         workspace: entry.workspace,
         manifest,
         problem,
+        preview_payloads: None,
         dir: mod_dir,
     }
 }

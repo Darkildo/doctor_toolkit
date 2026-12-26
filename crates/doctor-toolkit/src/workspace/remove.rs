@@ -104,7 +104,7 @@ pub fn users(index: &GameIndex, removed: &[ResourceKey]) -> Vec<User> {
 
 /// A destructive operation needs the full identity, including the texture
 /// package. Mesh data can be separated from its header by other resources.
-pub(super) fn removal_half(layout: &StreamLayout, key: &ResourceKey) -> Result<Option<usize>> {
+pub(crate) fn removal_half(layout: &StreamLayout, key: &ResourceKey) -> Result<Option<usize>> {
     let mut matches = layout
         .resources
         .iter()

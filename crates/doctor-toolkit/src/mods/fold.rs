@@ -160,7 +160,7 @@ impl<'a> Originals<'a> {
 
     /// The file the stream `name` of the unmodified game is read from.
     fn path(&self, name: &str) -> Option<PathBuf> {
-        if self.created.contains(name) {
+        if self.game.is_database() || self.created.contains(name) {
             return None;
         }
         let file = &self.game.streams()[self.game.find_stream(name)?];
@@ -170,7 +170,14 @@ impl<'a> Originals<'a> {
 
     pub fn stream(&mut self, name: &str) -> Result<Option<&StreamFile>> {
         if self.open.as_ref().is_none_or(|(open, _)| open != name) {
-            let stream = self.path(name).map(StreamFile::open).transpose()?;
+            let stream = if self.game.is_database() {
+                self.game
+                    .find_stream(name)
+                    .map(|s| self.game.open_stream(s))
+                    .transpose()?
+            } else {
+                self.path(name).map(StreamFile::open).transpose()?
+            };
             self.open = Some((name.to_owned(), stream));
         }
         Ok(self.open.as_ref().and_then(|(_, stream)| stream.as_ref()))
