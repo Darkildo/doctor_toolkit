@@ -42,6 +42,7 @@ pub struct TextChange {
     pub before: String,
     pub after: String,
     pub truncated: bool,
+    pub details: super::Details,
 }
 
 fn stale() -> Error {
@@ -63,7 +64,7 @@ fn read(root: &Path, file: &str) -> Result<Vec<u8>> {
 
 // Strip common lines without building an array proportional to a large
 // SimGroup. Bound the text kept per file and mark any clipped preview.
-fn diff(file: String, old: &[u8], new: &[u8]) -> Option<TextChange> {
+fn diff(file: String, old: &[u8], new: &[u8], budget: &mut usize) -> Option<TextChange> {
     if old == new {
         return None;
     }
@@ -89,6 +90,7 @@ fn diff(file: String, old: &[u8], new: &[u8]) -> Option<TextChange> {
         content
     };
     Some(TextChange {
+        details: super::diff::details(&file, &old, &new, budget),
         file,
         line: common + 1,
         before: excerpt(&old),
@@ -153,6 +155,7 @@ impl Review {
         }
         let status = project.status_read_only(ws)?;
         let mut entries = Vec::new();
+        let mut detail_budget = 8 << 20;
         {
             let lookup = project
                 .entries()
@@ -180,7 +183,7 @@ impl Review {
                 {
                     let before = baseline.contents(&file).unwrap_or_default();
                     let after = read(project.root(), &file)?;
-                    if let Some(change) = diff(file, before, &after) {
+                    if let Some(change) = diff(file, before, &after, &mut detail_budget) {
                         changes.push(change);
                     }
                 }

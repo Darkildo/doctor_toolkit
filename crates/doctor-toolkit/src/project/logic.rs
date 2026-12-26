@@ -1,6 +1,8 @@
 //! A project of editable game logic. It uses the normal source formats,
 //! shared manifests, build cache, patches and undoable project workspace.
 
+mod diff;
+pub use diff::{Details, Difference};
 mod review;
 mod watch;
 pub use review::{Review, ReviewedEntry, TextChange};
