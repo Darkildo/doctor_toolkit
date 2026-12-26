@@ -184,7 +184,10 @@ impl BrowserApp {
             && let Some(path) = tab.restore.take()
         {
             match find_file(&game, &path) {
-                Some(sel) => self.show_file(id, sel),
+                Some(sel) => {
+                    self.show_file(id, sel);
+                    self.resume_stream(id);
+                }
                 None => {
                     ui.label(trf("browse.not_in_game", &[("path", &path)]));
                     return;

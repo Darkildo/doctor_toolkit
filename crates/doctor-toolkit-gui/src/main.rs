@@ -70,6 +70,7 @@ mod movie_view;
 mod nav;
 mod node_graph;
 mod profile;
+mod reading;
 mod render;
 mod resource_view;
 mod sbk_view;

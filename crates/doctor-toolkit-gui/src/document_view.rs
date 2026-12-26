@@ -47,6 +47,7 @@ pub struct DocumentView {
     at: (usize, usize),
     /// Apply changes only this resource, not every copy of it.
     this_stream_only: bool,
+    reading: crate::reading::Reading,
 }
 
 /// An edit of the fields, made after they are drawn.
@@ -65,6 +66,7 @@ impl DocumentView {
             type_id,
             at,
             this_stream_only: false,
+            reading: Default::default(),
         }
     }
 
@@ -360,12 +362,14 @@ impl ResourceViewer for DocumentView {
                 }
                 match &mut self.text {
                     Some(text) => {
-                        ui.add(
+                        self.reading.edit(
+                            ui,
                             egui::TextEdit::multiline(text)
                                 .id_salt("document as text")
                                 .code_editor()
                                 .desired_rows(16)
                                 .desired_width(f32::INFINITY),
+                            None,
                         );
                     }
                     None => self.fields(ui),
@@ -376,6 +380,17 @@ impl ResourceViewer for DocumentView {
 
     fn has_unsaved_edits(&self) -> bool {
         self.base.is_ok() && self.edits().map_or(true, |e| !e.is_empty())
+    }
+
+    fn reading(&self) -> Option<crate::reading::Reading> {
+        self.text.as_ref().map(|_| self.reading.clone())
+    }
+
+    fn resume_reading(&mut self, place: crate::reading::Reading) {
+        if self.base.is_ok() && self.text.is_none() {
+            self.text = Some(self.mine.to_text());
+        }
+        self.reading = place.resume();
     }
 
     fn recovery_edit(&self) -> Option<RecoveryEdit> {

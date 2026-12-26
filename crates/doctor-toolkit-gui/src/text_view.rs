@@ -36,6 +36,7 @@ pub struct TextView {
     /// Save gives the changed entries their text in every table and
     /// language of the game, not only here (stage 103).
     pub save_everywhere: bool,
+    reading: crate::reading::Reading,
 }
 
 /// What the user asked the editor to do.
@@ -163,6 +164,7 @@ impl TextView {
             new_everywhere: true,
             new_translations: Vec::new(),
             save_everywhere: false,
+            reading: Default::default(),
         }
     }
 
@@ -517,7 +519,11 @@ impl TextView {
             h if h.is_finite() && h > 420.0 && h < 10_000.0 => h - 4.0,
             _ => 420.0,
         };
-        TableBuilder::new(ui)
+        let mut builder = TableBuilder::new(ui);
+        if std::mem::take(&mut self.reading.restore_scroll) {
+            builder = builder.vertical_scroll_offset(self.reading.offset[1]);
+        }
+        let output = builder
             .id_salt("lh2-table")
             .striped(true)
             .column(Column::exact(80.0))
@@ -547,13 +553,14 @@ impl TextView {
                         if original.is_some() {
                             edit = edit.text_color(CHANGED);
                         }
-                        let response = ui.add(edit);
+                        let response = self.reading.edit(ui, edit, Some(table.hashes[entry]));
                         if let Some(text) = &original {
                             response.on_hover_text(trf("text.original", &[("text", text)]));
                         }
                     });
                 });
             });
+        self.reading.offset = output.state.clamped_offset().into();
         if refilter {
             self.refilter();
         }
@@ -621,6 +628,26 @@ impl crate::views::ResourceViewer for TextView {
 
     fn has_unsaved_edits(&self) -> bool {
         TextView::has_unsaved_edits(self)
+    }
+
+    fn reading(&self) -> Option<crate::reading::Reading> {
+        let mut place = self.reading.clone();
+        place.filter.clone_from(&self.filter);
+        place.column = self.language;
+        place.changed_only = self.changed_only;
+        Some(place)
+    }
+
+    fn resume_reading(&mut self, mut place: crate::reading::Reading) {
+        let Ok(table) = &self.table else { return };
+        if place.column >= table.strings.len() {
+            return;
+        }
+        self.language = place.column;
+        self.filter = std::mem::take(&mut place.filter);
+        self.changed_only = place.changed_only && self.game_original.is_some();
+        self.reading = place.resume();
+        self.refilter();
     }
 
     fn recovery_edit(&self) -> Option<RecoveryEdit> {

@@ -941,6 +941,7 @@ impl BrowserApp {
     /// replaced: ends what works on this one — it would go on with the
     /// numbers of this game and record in the other workspace.
     pub(super) fn leave_workspace(&mut self, other_game: bool) {
+        self.leave_project_tabs();
         self.close_wizards();
         self.leave_external();
         self.movies.leave_workspace();
@@ -1056,6 +1057,7 @@ impl BrowserApp {
         self.workspace_replaced();
         self.restore_empty_level();
         self.project_follow();
+        self.restore_project_tabs();
         self.send_title(ctx);
         self.status = trf("project.opened", &[("name", &project.config.project.name)]);
     }

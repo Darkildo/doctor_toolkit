@@ -51,6 +51,7 @@ struct Script {
     show_listing: bool,
     /// Error line the editor last scrolled to.
     scrolled_to: Option<u32>,
+    reading: crate::reading::Reading,
 }
 
 /// The source as edited, with the one it was made from.
@@ -105,6 +106,16 @@ impl ResourceViewer for ScriptView {
 
     fn has_unsaved_edits(&self) -> bool {
         self.state.as_ref().is_ok_and(|s| s.source != s.recorded)
+    }
+
+    fn reading(&self) -> Option<crate::reading::Reading> {
+        Some(self.state.as_ref().ok()?.reading.clone())
+    }
+
+    fn resume_reading(&mut self, place: crate::reading::Reading) {
+        if let Ok(script) = &mut self.state {
+            script.reading = place.resume();
+        }
     }
 
     fn recovery_edit(&self) -> Option<RecoveryEdit> {
@@ -251,6 +262,7 @@ impl ScriptView {
                 listing: None,
                 show_listing: false,
                 scrolled_to: None,
+                reading: Default::default(),
             })
         });
         Self { state }
@@ -420,7 +432,13 @@ impl ScriptView {
         // Bring a new error into view once.
         let scroll_to = error_line.filter(|&l| script.scrolled_to != Some(l));
         script.scrolled_to = error_line;
-        editor(ui, &mut script.source, error_line, scroll_to);
+        code_editor(
+            ui,
+            &mut script.source,
+            error_line,
+            scroll_to,
+            &mut script.reading,
+        );
         action
     }
 }
@@ -478,6 +496,16 @@ pub(crate) fn editor(
     error_line: Option<u32>,
     scroll_to: Option<u32>,
 ) {
+    code_editor(ui, source, error_line, scroll_to, &mut Default::default());
+}
+
+fn code_editor(
+    ui: &mut egui::Ui,
+    source: &mut String,
+    error_line: Option<u32>,
+    scroll_to: Option<u32>,
+    reading: &mut crate::reading::Reading,
+) {
     let font = TextStyle::Monospace.resolve(ui.style());
     let lines = source.lines().count().max(1) + usize::from(source.ends_with('\n'));
     let dark = ui.visuals().dark_mode;
@@ -493,7 +521,7 @@ pub(crate) fn editor(
         let row = ui.ctx().fonts_mut(|f| f.row_height(&font));
         area = area.vertical_scroll_offset(line.saturating_sub(5) as f32 * row);
     }
-    area.show(ui, |ui| {
+    let output = reading.scroll(area).show(ui, |ui| {
         ui.horizontal_top(|ui| {
             let numbers: String = (1..=lines).map(|n| format!("{n:>5}\n")).collect();
             ui.add(
@@ -508,7 +536,8 @@ pub(crate) fn editor(
                 let job = highlight(text.as_str(), &font, dark, error_line);
                 ui.ctx().fonts_mut(|f| f.layout_job(job))
             };
-            ui.add(
+            reading.edit(
+                ui,
                 egui::TextEdit::multiline(source)
                     .code_editor()
                     .desired_width(width)
@@ -516,9 +545,11 @@ pub(crate) fn editor(
                     .lock_focus(true)
                     .margin(egui::Margin::ZERO)
                     .layouter(&mut layouter),
+                None,
             );
         });
     });
+    reading.offset = output.state.clamped_offset().into();
 }
 
 #[derive(Clone, Copy, PartialEq)]

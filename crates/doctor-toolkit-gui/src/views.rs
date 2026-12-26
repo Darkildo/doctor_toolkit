@@ -111,6 +111,11 @@ impl RecoveryEdit {
 
 /// The view of one resource.
 pub trait ResourceViewer: Any {
+    fn reading(&self) -> Option<crate::reading::Reading> {
+        None
+    }
+    fn resume_reading(&mut self, _place: crate::reading::Reading) {}
+
     /// Draws the view. `cx.status` takes a message for the status bar.
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut ViewContext<'_>) -> Option<ViewAction>;
 

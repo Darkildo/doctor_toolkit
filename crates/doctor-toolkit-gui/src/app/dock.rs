@@ -686,6 +686,7 @@ impl BrowserApp {
         };
         // Forget the tabs that were closed.
         let ids = pane_ids(&tree);
+        self.session.retain(&ids);
         self.streams.retain(|id, _| ids.contains(id));
         self.level_origins
             .retain(|doc, level| ids.contains(doc) && ids.contains(level));

@@ -94,6 +94,8 @@ pub(super) struct ResourceDoc {
     pub conflict: Option<Carried>,
     /// Exact bytes the editable text came from, stable across restarts.
     pub recovery_base: Option<String>,
+    pub scroll: f32,
+    pub restore_scroll: bool,
     /// What the views were loaded from.
     stamp: Stamp,
 }
@@ -123,6 +125,8 @@ impl ResourceDoc {
             error: None,
             conflict: None,
             recovery_base: None,
+            scroll: 0.0,
+            restore_scroll: false,
             stamp: Stamp::default(),
         }
     }
@@ -253,9 +257,16 @@ impl BrowserApp {
             resources: self.index.as_ref(),
         };
         let data = source.data(loc.resource);
+        // The session comparison and the reload stamp share a single pass
+        // over the resource, including resources without an editable view.
+        doc.recovery_base = data
+            .as_deref()
+            .ok()
+            .map(doctor_toolkit::workspace::store::sha256_hex);
         stamp.own = {
             let mut hasher = DefaultHasher::new();
-            data.hash(&mut hasher);
+            doc.recovery_base.hash(&mut hasher);
+            data.as_ref().err().hash(&mut hasher);
             let change = source.workspace.and_then(|ws| ws.change(&key));
             change
                 .map(|c| (&c.original.sha256, c.original.size))
@@ -273,6 +284,8 @@ impl BrowserApp {
                 };
                 let had_hex = p.hex.is_some();
                 if own {
+                    doc.scroll = p.scroll;
+                    doc.restore_scroll = p.restore_scroll;
                     doc.hex = p.hex;
                 }
                 (p.views, unchanged, had_hex)
@@ -290,15 +303,6 @@ impl BrowserApp {
             None => (previous_views, unchanged),
         };
         let (views, carried) = views::load_all(&mut source, previous_views, unchanged);
-        if views
-            .iter()
-            .any(|(id, _)| matches!(*id, "text" | "script" | "document"))
-        {
-            doc.recovery_base = data
-                .as_deref()
-                .ok()
-                .map(doctor_toolkit::workspace::store::sha256_hex);
-        }
         doc.views = views;
         if !carried.is_whole() {
             doc.conflict.get_or_insert_default().add(carried);

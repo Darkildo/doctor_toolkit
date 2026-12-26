@@ -98,6 +98,7 @@ mod resource_ops;
 pub(crate) mod rig_panel;
 mod save_view;
 mod scripts;
+mod session;
 mod shell;
 mod sound;
 mod sound_tools;
@@ -217,6 +218,7 @@ pub struct BrowserApp {
     settings: Settings,
     store: Store,
     recovery: recovery::Recovery,
+    session: session::Session,
     /// When the settings and layout were saved last, and what was saved.
     saved: (Instant, String),
     notes: Notes,
@@ -464,6 +466,7 @@ impl BrowserApp {
             settings,
             store,
             recovery: recovery::Recovery::default(),
+            session: Default::default(),
             saved: (Instant::now(), String::new()),
             notes: Notes::for_app(),
             dock: Some(loaded.tree),
@@ -878,6 +881,8 @@ impl BrowserApp {
         self.selected_file = None;
         self.refilter_files();
         self.refilter_index();
+        self.project_follow();
+        self.restore_project_tabs();
         if let Some(name) = self.initial_stream.take() {
             match game.find_stream(&name) {
                 Some(i) => {
@@ -889,10 +894,9 @@ impl BrowserApp {
                     trf("app.stream_not_found", &[("name", &name)]),
                 ),
             }
-        } else if std::mem::take(&mut self.restore_selection) {
+        } else if std::mem::take(&mut self.restore_selection) && self.document.is_none() {
             self.restore_last_selection();
         }
-        self.project_follow();
         self.dock_ops.push(DockOp::GameOpened);
         self.save_settings();
         ctx.request_repaint();
@@ -1202,6 +1206,7 @@ impl BrowserApp {
     /// Writes the settings and the layout if they changed. Returns whether
     /// they are written; what failed is tried again later.
     fn save_settings(&mut self) -> bool {
+        self.save_project_tabs();
         // Open Mod Manager writes DXVK and the graphics into the same file.
         self.pull_shared_launch_all();
         let state = self.persisted_state();

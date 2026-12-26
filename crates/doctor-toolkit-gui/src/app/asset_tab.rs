@@ -274,7 +274,8 @@ impl BrowserApp {
                 ui.label(RichText::new(format!("{key}: {}", tr("doc.not_found"))).weak());
                 return;
             };
-            let doc = self.load_doc(loc, None);
+            let mut doc = self.load_doc(loc, None);
+            self.resume_asset(id, &mut doc);
             self.docs.insert(id, doc);
         }
         let Some(doc) = self.docs.remove(&id) else {
@@ -310,6 +311,7 @@ impl BrowserApp {
                 .show(ui, |ui| self.doc_ui(ui, doc, true))
                 .inner;
         }
+        self.session_difference(ui, id, doc);
         let details = self.details_follow();
         let loc = doc.loc;
         let fill = doc
@@ -403,34 +405,37 @@ impl BrowserApp {
                 }
             }
             None => {
-                let scrolled = egui::ScrollArea::vertical()
+                let mut area = egui::ScrollArea::vertical()
                     .id_salt(("resource scroll", id))
-                    .auto_shrink(false)
-                    .show(ui, |ui| {
-                        let mut action = None;
-                        for (_, view) in &mut doc.views {
-                            if view.tab_body() != TabBody::Scroll {
-                                continue;
-                            }
-                            if let Some(a) = view.show(ui, &mut cx) {
-                                action = Some(DocAction::View(a));
-                            }
-                            ui.separator();
+                    .auto_shrink(false);
+                if std::mem::take(&mut doc.restore_scroll) {
+                    area = area.vertical_scroll_offset(doc.scroll);
+                }
+                let output = area.show(ui, |ui| {
+                    let mut action = None;
+                    for (_, view) in &mut doc.views {
+                        if view.tab_body() != TabBody::Scroll {
+                            continue;
                         }
-                        match &doc.hex {
-                            Some(Ok(data)) => {
-                                hex::show(ui, egui::IdSalt::new(("hex", id)), data);
-                            }
-                            Some(Err(error)) => {
-                                ui.colored_label(egui::Color32::RED, error);
-                            }
-                            None => {}
+                        if let Some(a) = view.show(ui, &mut cx) {
+                            action = Some(DocAction::View(a));
                         }
-                        action
-                    })
-                    .inner;
-                if scrolled.is_some() {
-                    action = scrolled;
+                        ui.separator();
+                    }
+                    match &doc.hex {
+                        Some(Ok(data)) => {
+                            hex::show(ui, egui::IdSalt::new(("hex", id)), data);
+                        }
+                        Some(Err(error)) => {
+                            ui.colored_label(egui::Color32::RED, error);
+                        }
+                        None => {}
+                    }
+                    action
+                });
+                doc.scroll = output.state.clamped_offset().y;
+                if output.inner.is_some() {
+                    action = output.inner;
                 }
             }
         }
