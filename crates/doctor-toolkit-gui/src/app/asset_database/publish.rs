@@ -6,6 +6,7 @@ use std::time::SystemTime;
 use doctor_toolkit::workspace::{Workspace, WorkspaceLock};
 
 use super::*;
+use crate::app::document::same_folder;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -33,7 +34,7 @@ pub(in crate::app) fn checked_project(game: &GameInstance, previous: &Project) -
         return Err(changed());
     }
     let bound = current.game(None)?;
-    if bound.root() != game.root()
+    if !same_folder(bound.root(), game.root())
         || bound.database().map(Database::snapshot_sha256)
             != game.database().map(Database::snapshot_sha256)
     {
@@ -131,6 +132,37 @@ mod tests {
     use super::*;
     use crate::app::shell_tests::fixture;
     use doctor_toolkit::testing as mini;
+
+    /// One folder can be written in several ways: through a link, and on
+    /// Windows with a short name or in another case.
+    #[cfg(unix)]
+    #[test]
+    fn a_database_opened_by_another_name_of_its_folder_is_the_same() {
+        let f = fixture("database-other-name");
+        let game = GameInstance::open(f.game_dir()).unwrap();
+        let db_path = f.base.join("db");
+        Database::build(&game, &db_path).unwrap();
+        let link = f.base.join("link");
+        std::os::unix::fs::symlink(&db_path, &link).unwrap();
+        let game = Arc::new(GameInstance::from_database(Database::open(&link).unwrap()));
+        let result = Action::CreateProject(game.clone(), f.base.join("offline"))
+            .perform()
+            .unwrap();
+        let Outcome::Loaded(_, Some(project)) = result else {
+            panic!("expected project")
+        };
+        checked_project(&game, &project).unwrap();
+        let mut ws = project.workspace(&game).unwrap();
+        let mut table = f.table(f.strings());
+        table.strings[0][0] = "Offline export".into();
+        ws.set_string_table(&game, game.find_stream(mini::TEXT).unwrap(), 0, &table)
+            .unwrap();
+        let output = f.base.join("output");
+        Publish::new(game, project, Kind::Assembly)
+            .run(&output)
+            .unwrap();
+        assert!(output.join(format!("{}.str", mini::TEXT)).is_file());
+    }
 
     #[test]
     fn database_project_build_and_mod_do_not_touch_game_and_reject_stale_requests() {
