@@ -1,0 +1,424 @@
+//! Copy built edits to another immutable database. Source files are generated
+//! from the resulting bytes, so their bases, manifests and cache belong to
+//! the destination. The source project is only ever opened for reading.
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+use super::{BuildCache, CreateOptions, Folder, Project, ProjectConfig, document::WORKSPACE_DIR};
+use crate::game::GameInstance;
+use crate::resource::{
+    mesh::{TYPE_MESH, TYPE_MESH_VOLATILE},
+    texture::{TYPE_TG4D, TYPE_TG4H},
+};
+use crate::workspace::{
+    Blob, Change, NewSource, ResourceEdit, ResourceKey, Source, SourceText, SourcedChange,
+    Workspace,
+};
+use crate::{Error, Result, work};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Match {
+    SameBase,
+    AlreadyPresent,
+    ChangedBase,
+    Moved,
+    Missing,
+    Ambiguous,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    Copy,
+    Skip,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Row {
+    pub change: Change,
+    pub status: Match,
+    pub destination: Option<ResourceKey>,
+    pub base: Option<Blob>,
+    /// Other streams with the same type and identifiers. Never edited implicitly.
+    pub other_streams: usize,
+    position: Option<(usize, usize)>,
+}
+
+impl Row {
+    pub fn default_decision(&self) -> Option<Decision> {
+        match self.status {
+            Match::SameBase | Match::AlreadyPresent => Some(Decision::Copy),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Transfer {
+    root: PathBuf,
+    config: ProjectConfig,
+    folders: Vec<Folder>,
+    source: PathBuf,
+    target: PathBuf,
+    fingerprint: String,
+    head: usize,
+    texts: Vec<SourceText>,
+    rows: Vec<Row>,
+    selection: BTreeMap<usize, BTreeSet<usize>>,
+    unavailable: usize,
+}
+
+fn invalid(message: impl Into<String>) -> Error {
+    Error::InvalidArgument(message.into())
+}
+
+fn canonical(path: &Path) -> Result<PathBuf> {
+    fs::canonicalize(path).map_err(|e| Error::io(path, e))
+}
+
+impl Transfer {
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+    pub fn project(&self) -> &ProjectConfig {
+        &self.config
+    }
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+    /// Original source placements that cannot be regenerated in place.
+    pub fn unavailable(&self) -> usize {
+        self.unavailable
+    }
+
+    pub fn preview(root: &Path, target: &GameInstance) -> Result<Self> {
+        Ok(Self::read(root, target)?.0)
+    }
+
+    fn read(root: &Path, target: &GameInstance) -> Result<(Self, Workspace, GameInstance)> {
+        work::check()?;
+        let root = canonical(root)?;
+        let db = target
+            .database()
+            .ok_or_else(|| invalid("choose a database snapshot"))?;
+        db.check_output(&root)?;
+        let project = Project::open(&root)?;
+        let config = &project.config;
+        if target.has_staged()
+            || config.game.database_sha256.is_empty()
+            || config.game.database_sha256 == db.snapshot_sha256()
+            || config.base.is_some()
+            || !config.variants.is_empty()
+        {
+            return Err(invalid(
+                "choose two different snapshots and a project without base mods or variants",
+            ));
+        }
+        let source = project.game(None)?;
+        if source.profile() != target.profile() || config.game.profile != target.profile().name {
+            return Err(invalid("incompatible game profiles"));
+        }
+        let dir = super::paths::inside(&root, WORKSPACE_DIR)?;
+        if !Workspace::exists(&dir) {
+            return Err(invalid("build the project before transferring it"));
+        }
+        let ws = Workspace::open_read_only(dir)?;
+        ws.check_snapshot(&source)?;
+        if ws.is_empty()
+            || ws.file_changes().next().is_some()
+            || !super::workspace_additions(&ws).is_empty()
+            || ws.sources().any(|s| {
+                ws.change(&s.key)
+                    .is_none_or(|c| c.payload.sha256 != s.compiled)
+            })
+            || ws.changes().any(|c| {
+                matches!(
+                    c.key.type_id,
+                    TYPE_TG4D | TYPE_TG4H | TYPE_MESH | TYPE_MESH_VOLATILE
+                )
+            })
+        {
+            return Err(invalid(
+                "only built single-resource replacements with matching source texts can be transferred",
+            ));
+        }
+        let mut cache = BuildCache::read(&root);
+        cache.forget_files();
+        if let Some(reason) = Project::unbuilt_from(project.status_with(&ws, &mut cache)?).first() {
+            return Err(invalid(format!("build the project first: {reason}")));
+        }
+        let mut plan = Self {
+            root,
+            config: project.config,
+            folders: project.folders,
+            source: canonical(source.root())?,
+            target: canonical(db.root())?,
+            fingerprint: db.snapshot_sha256().into(),
+            head: ws.head(),
+            texts: ws.sources().cloned().collect(),
+            rows: Vec::new(),
+            selection: BTreeMap::new(),
+            unavailable: 0,
+        };
+        plan.resolve(&ws, target)?;
+        Ok((plan, ws, source))
+    }
+
+    fn resolve(&mut self, ws: &Workspace, game: &GameInstance) -> Result<()> {
+        let (index, errors) = game.build_index(|_| {});
+        work::check()?;
+        if let Some((_, e)) = errors.into_iter().next() {
+            return Err(e);
+        }
+        let original: HashSet<_> = self
+            .folders
+            .iter()
+            .flat_map(|f| &f.manifest.resources)
+            .flat_map(|e| &e.keys)
+            .collect();
+        let wanted: HashSet<_> = ws.changes().map(|c| (c.key.type_id, c.key.ids)).collect();
+        let mut positions = HashMap::<_, Vec<_>>::new();
+        let mut streams = HashMap::<_, Vec<_>>::new();
+        for group in index.entries.chunk_by(|a, b| a.stream == b.stream) {
+            work::check()?;
+            let s = group[0].stream as usize;
+            let name = game.streams()[s].stream_name();
+            for entry in group {
+                let id = (entry.header.type_id, entry.header.ids);
+                if original.is_empty() && !wanted.contains(&id) {
+                    continue;
+                }
+                let key = ResourceKey::new(&name, &entry.header);
+                if wanted.contains(&id) {
+                    streams.entry(id).or_default().push(key.clone());
+                } else if !original.contains(&key) {
+                    continue;
+                }
+                positions
+                    .entry(key)
+                    .or_default()
+                    .push((s, entry.resource as usize));
+            }
+        }
+        for key in original {
+            if let Some(&[(s, r)]) = positions.get(key).map(Vec::as_slice) {
+                self.selection.entry(s).or_default().insert(r);
+            } else {
+                self.unavailable += 1;
+            }
+        }
+        let mut by_stream = BTreeMap::<_, Vec<_>>::new();
+        for change in ws.changes() {
+            let key = &change.key;
+            if !crate::mods::is_sha256(&change.made_on().sha256)
+                || !crate::mods::is_sha256(&change.payload.sha256)
+            {
+                return Err(invalid(format!("invalid digest for {key}")));
+            }
+            let candidates = streams
+                .get(&(key.type_id, key.ids))
+                .map_or(&[][..], Vec::as_slice);
+            let exact = positions.contains_key(key);
+            let destination = if exact {
+                Some(key.clone())
+            } else if let [only] = candidates {
+                Some(only.clone())
+            } else {
+                None
+            };
+            let position = destination
+                .as_ref()
+                .and_then(|k| match positions[k].as_slice() {
+                    [pos] => Some(*pos),
+                    _ => None,
+                });
+            if let Some((s, r)) = position {
+                by_stream.entry(s).or_default().push((self.rows.len(), r));
+            }
+            self.rows.push(Row {
+                change: change.clone(),
+                status: if candidates.is_empty() {
+                    Match::Missing
+                } else {
+                    Match::Ambiguous
+                },
+                destination: destination.filter(|_| position.is_some()),
+                position,
+                base: None,
+                other_streams: candidates.len() - usize::from(position.is_some()),
+            });
+        }
+        work::stage(work::Stage::Checking, by_stream.len());
+        for (s, rows) in by_stream {
+            work::check()?;
+            let file = game.open_stream(s)?;
+            for (i, r) in rows {
+                let row = &mut self.rows[i];
+                let base = Blob::of(&file.resource_data(r)?);
+                row.status = if row.destination.as_ref() != Some(&row.change.key) {
+                    Match::Moved
+                } else if base == row.change.payload {
+                    Match::AlreadyPresent
+                } else if &base == row.change.made_on() {
+                    Match::SameBase
+                } else {
+                    Match::ChangedBase
+                };
+                row.base = Some(base);
+            }
+            work::advance();
+        }
+        Ok(())
+    }
+
+    /// Reject incomplete decisions and many-to-one remaps even if the UI
+    /// allowed the same target to be selected twice.
+    pub fn validate(&self, choices: &[Option<Decision>]) -> Result<()> {
+        if choices.len() != self.rows.len() || choices.contains(&None) {
+            return Err(invalid("resolve every conflict first"));
+        }
+        let mut taken = HashSet::new();
+        for (row, choice) in self.rows.iter().zip(choices) {
+            if *choice == Some(Decision::Copy)
+                && !taken.insert(
+                    row.position
+                        .ok_or_else(|| invalid("no unique destination"))?,
+                )
+            {
+                return Err(invalid("two edits target the same resource"));
+            }
+        }
+        if taken.is_empty() {
+            return Err(invalid("select at least one edit"));
+        }
+        Ok(())
+    }
+
+    /// Reopen both snapshots and compare the saved state to the preview.
+    /// All writes before the final rename are confined to a temporary sibling.
+    pub fn apply(&self, choices: &[Option<Decision>], out: &Path) -> Result<Project> {
+        self.validate(choices)?;
+        let target = GameInstance::open_database(&self.target)?;
+        let (fresh, ws, source) = Self::read(&self.root, &target)?;
+        if fresh != *self {
+            return Err(invalid("project or snapshot changed, preview again"));
+        }
+        let parent = canonical(
+            out.parent()
+                .ok_or_else(|| invalid("choose a project folder"))?,
+        )?;
+        let out = parent.join(
+            out.file_name()
+                .ok_or_else(|| invalid("choose a project name"))?,
+        );
+        for game in [&source, &target] {
+            game.database().unwrap().check_output(&parent)?;
+        }
+        if parent.ancestors().any(Project::exists) {
+            return Err(invalid("choose a folder outside existing projects"));
+        }
+        let check_new = || match fs::symlink_metadata(&out) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(Error::io(&out, e)),
+            Ok(_) => Err(invalid("destination already exists")),
+        };
+        check_new()?;
+        let staging = tempfile::Builder::new()
+            .prefix(".transfer-")
+            .tempdir_in(&parent)
+            .map_err(|e| Error::io(&parent, e))?;
+        let copy = staging.path().join("project");
+        work::on_copy(|| fresh.write(&ws, choices, &target, &copy))?;
+        check_new()?;
+        work::no_return()?;
+        fs::rename(&copy, &out).map_err(|e| Error::io(&out, e))?;
+        Project::open(super::paths::plain_path(out))
+    }
+
+    fn write(
+        mut self,
+        ws: &Workspace,
+        choices: &[Option<Decision>],
+        game: &GameInstance,
+        root: &Path,
+    ) -> Result<()> {
+        let mut edits = BTreeMap::<_, Vec<_>>::new();
+        let mut sources = Vec::new();
+        for (row, choice) in self.rows.iter().zip(choices) {
+            work::check()?;
+            if *choice != Some(Decision::Copy) {
+                continue;
+            }
+            let (s, r) = row.position.unwrap();
+            let key = &row.change.key;
+            let data = ws
+                .data(key)?
+                .ok_or_else(|| invalid(format!("missing edit: {key}")))?;
+            if let Source::Of(text) = ws.source_for(key, &data)? {
+                sources.push(NewSource::new(
+                    row.destination.clone().unwrap(),
+                    text.as_bytes(),
+                    &data,
+                ));
+            }
+            edits.entry(s).or_default().push(ResourceEdit {
+                index: r,
+                data,
+                storage: row.change.storage,
+            });
+            self.selection.entry(s).or_default().insert(r);
+        }
+        let dir = root.with_file_name(WORKSPACE_DIR);
+        let mut copy = Workspace::for_project(game, &dir)?;
+        copy.change_with_sources(
+            game,
+            "Transfer to snapshot",
+            &SourcedChange {
+                edits: edits.into_iter().collect(),
+                sources,
+                ..Default::default()
+            },
+        )?;
+        let options = CreateOptions {
+            name: self.config.project.name.clone(),
+            id: Some(self.config.project.id.clone()),
+            author: self.config.project.author.clone(),
+            settings: self.config.build.clone(),
+            selection: self
+                .selection
+                .into_iter()
+                .map(|(s, ids)| (s, ids.into_iter().collect()))
+                .collect(),
+        };
+        let (project, _) = super::create(
+            game,
+            &copy,
+            None,
+            root,
+            &options,
+            &|_, _| {},
+            &AtomicBool::new(false),
+        )?;
+        self.config.game = super::config::GameInfo {
+            language: self.config.game.language,
+            ..project.config.game
+        };
+        self.config.write(root)?;
+        if copy.is_saved() {
+            drop(copy);
+            fs::rename(&dir, root.join(WORKSPACE_DIR)).map_err(|e| Error::io(&dir, e))?;
+        }
+        let project = Project::open(root)?;
+        let result = project.workspace(game)?;
+        if let Some(reason) = project.unbuilt(&result)?.first() {
+            return Err(invalid(format!(
+                "could not regenerate source files: {reason}"
+            )));
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

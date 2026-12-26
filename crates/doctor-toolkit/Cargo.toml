@@ -34,6 +34,7 @@ lz4_flex = { version = "0.14", default-features = false, features = ["std", "saf
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 notify = "8.2"
 same-file = "1"
+tempfile = "3"
 similar = "3.2"
 doctor-crash-protocol = { path = "../doctor-crash-protocol", optional = true }
 ureq = { version = "3.5", default-features = false, features = ["rustls"], optional = true }
@@ -63,4 +64,3 @@ walk = ["dep:rapier3d"]
 doctor-toolkit-sdk = { path = "../doctor-toolkit-sdk" }
 proptest = "1"
 refpack = "5"
-tempfile = "3"

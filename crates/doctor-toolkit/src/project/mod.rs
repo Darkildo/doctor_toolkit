@@ -53,6 +53,7 @@ pub(crate) mod paths;
 pub mod pull;
 pub mod rebase;
 mod removed;
+pub mod snapshot;
 pub mod variants;
 mod watch;
 
@@ -449,7 +450,10 @@ impl Project {
     /// describe. Edits of the workspace the files do not have are no reason
     /// to stop: the mod has them.
     pub fn unbuilt(&self, ws: &Workspace) -> Result<Vec<String>> {
-        let status = self.status_verified(ws)?;
+        Ok(Self::unbuilt_from(self.status_verified(ws)?))
+    }
+
+    fn unbuilt_from(status: ProjectStatus) -> Vec<String> {
         let entries = status.entries.iter().filter_map(|e| {
             let why = match &e.state {
                 EntryState::Modified => "changed and not built",
@@ -479,7 +483,7 @@ impl Project {
             };
             Some(format!("{}: {}: {why}", r.manifest(), r.key))
         });
-        Ok(entries.chain(streams).chain(gone).chain(removals).collect())
+        entries.chain(streams).chain(gone).chain(removals).collect()
     }
 
     /// [`Self::status`] without writing anything: the build cache that
