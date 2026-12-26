@@ -1,7 +1,9 @@
 //! Test profiles belong to one local project and database snapshot.
 //! Only game start options are portable across launch methods. In particular
 //! no executable, launcher command or script is loaded from project files.
+mod session;
 mod stage;
+pub use session::{Changed, Receipt};
 
 use super::start::StartOptions;
 use crate::{Error, Result, mods, project::Project, workspace::store::sha256_hex};

@@ -295,3 +295,55 @@ fn profile_and_play_agree_on_whole_replacements_and_reject_a_removed_mod() -> Re
     );
     Ok(())
 }
+
+#[test]
+fn repeat_checks_the_project_installation_method_and_saved_profile_after_restart() -> Result<()> {
+    use crate::play::LaunchMethod;
+    let dir = tempfile::tempdir().unwrap();
+    let game = setup(&dir.path().join("game"))?;
+    let doc = project(&game, &dir.path().join("one"))?;
+    let other = project(&game, &dir.path().join("two"))?;
+    let settings = dir.path().join("settings");
+    let mut list = Profiles::load(&doc, &settings)?;
+    let mut p = profile(&game);
+    list.add(p.clone());
+    list.save()?;
+    let review = Review::read(&doc, &p)?;
+    let original = Receipt::from_review(&review, &LaunchMethod::Direct, &"base")?;
+    assert!(list.last_launch()?.is_none());
+    list.record_launch(&original)?;
+    drop(list);
+    let last = Profiles::load(&doc, &settings)?.last_launch()?.unwrap();
+    assert!(Profiles::load(&other, &settings)?.last_launch()?.is_none());
+    assert!(last.changes(&original).is_empty());
+    assert_eq!(
+        last.changes(&Receipt::from_review(&review, &LaunchMethod::Auto, &"new")?),
+        [Changed::Installation, Changed::Method]
+    );
+    p.start.windowed = Some(true);
+    let next = Review::read(&doc, &p)?;
+    assert_eq!(
+        last.changes(&Receipt::from_review(
+            &next,
+            &LaunchMethod::Direct,
+            &"base"
+        )?),
+        [Changed::Profile]
+    );
+    doc.workspace(&game)?.set_string_table(
+        &game,
+        game.find_stream(mini::TEXT).unwrap(),
+        0,
+        &mini::sample_table(["Changed", "No"]),
+    )?;
+    let review = Review::read(&doc, &profile(&game))?;
+    assert_eq!(
+        last.changes(&Receipt::from_review(
+            &review,
+            &LaunchMethod::Direct,
+            &"base"
+        )?),
+        [Changed::Project]
+    );
+    Ok(())
+}

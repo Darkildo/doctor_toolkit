@@ -50,13 +50,13 @@ impl TestProfile {
 
 #[derive(Debug, PartialEq)]
 pub struct Review {
-    project: PathBuf,
-    config: ProjectConfig,
-    source: PathBuf,
-    installation: PathBuf,
+    pub(super) project: PathBuf,
+    pub(super) config: ProjectConfig,
+    pub(super) source: PathBuf,
+    pub(super) installation: PathBuf,
     profile: TestProfile,
-    state: Manifest,
-    mods: Vec<String>,
+    pub(super) state: Manifest,
+    pub(super) mods: Vec<String>,
 }
 
 fn canonical(path: &Path) -> Result<PathBuf> {
