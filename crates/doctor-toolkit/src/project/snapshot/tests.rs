@@ -525,6 +525,13 @@ fn rehearsal_checks_assembly_and_archive_and_is_bound_to_the_source_folder() -> 
         )],
     )?;
     mini::write_extra_streams(&dir.join("install"))?;
+    // Assembly preserves paths as stored in the destination database.
+    let mixed_case = |dir: &Path| {
+        let path = dir.join(TEXT);
+        fs::rename(&path, path.with_extension("tmp")).unwrap();
+        fs::rename(path.with_extension("tmp"), path.with_extension("STR")).unwrap();
+    };
+    mixed_case(&dir.join("install"));
     let game = snapshot(dir)?;
     let plan = Arc::new(Transfer::preview(project.root(), &game)?);
     let choices = [Some(Decision::Copy)];
@@ -556,6 +563,30 @@ fn rehearsal_checks_assembly_and_archive_and_is_bound_to_the_source_folder() -> 
     let copy = checked.publish()?;
     assert_eq!(copy.workspace(&game)?.changes().count(), 2);
     assert!(!out.join("transfer.zip").exists());
+    // Stage the published project through the same path used by F5.
+    let profile = crate::play::profiles::TestProfile {
+        name: "test".into(),
+        installation: dir.join("install"),
+        mods: vec![],
+        start: Default::default(),
+    };
+    let before = crate::workspace::tests::snapshot(&profile.installation);
+    let play = tempfile::tempdir().unwrap();
+    mini::write_game(play.path())?;
+    mini::write_extra_streams(play.path())?;
+    mixed_case(play.path());
+    let reopened = Project::open(&out)?;
+    crate::play::profiles::Review::read(&reopened, &profile)?.stage(&play)?;
+    let active = GameInstance::open(play.path())?;
+    for edit in reopened.workspace(&game)?.changes() {
+        let file = active.open_stream(active.find_stream(&edit.key.stream).unwrap())?;
+        let i = edit.key.find_in(file.layout()).unwrap();
+        assert_eq!(Blob::of(&file.resource_data(i)?), edit.payload);
+    }
+    assert_eq!(
+        crate::workspace::tests::snapshot(&profile.installation),
+        before
+    );
     let other = dir.join("cancelled");
     let cancelled = plan.review(&choices, &other)?;
     let task = work::Work::new();

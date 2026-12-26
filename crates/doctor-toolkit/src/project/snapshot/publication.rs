@@ -70,7 +70,12 @@ impl Publication {
     }
 }
 
-fn verify_assembly(ws: &Workspace, structure: &Structure, dir: &Path) -> Result<()> {
+fn verify_assembly(
+    game: &GameInstance,
+    ws: &Workspace,
+    structure: &Structure,
+    dir: &Path,
+) -> Result<()> {
     let mut expected = BTreeMap::<&str, Vec<(&ResourceKey, Option<&Blob>)>>::new();
     for change in ws.changes().filter(|c| !c.removed) {
         expected
@@ -83,7 +88,14 @@ fn verify_assembly(ws: &Workspace, structure: &Structure, dir: &Path) -> Result<
     }
     for (name, edits) in expected {
         work::check()?;
-        let path = dir.join(format!("{name}.str"));
+        let relative = match ws.new_stream(name) {
+            Some(stream) => stream.rel_path(),
+            None => game
+                .find_stream(name)
+                .map(|index| game.streams()[index].rel_path.clone())
+                .ok_or_else(|| invalid(format!("unknown stream {name}")))?,
+        };
+        let path = dir.join(relative);
         let bytes = fs::read(&path).map_err(|e| Error::io(&path, e))?;
         let layout = StreamLayout::parse(&bytes)?;
         for (key, blob) in edits {
@@ -111,7 +123,7 @@ fn rehearse(
     }
     let output = dir.join("assembly");
     let assembly = project.assemble(game, ws, &output)?;
-    verify_assembly(ws, structure, &output)?;
+    verify_assembly(game, ws, structure, &output)?;
     let path = dir.join("transfer.zip");
     let report = project.build_mod_on(game, ws, &path, None)?;
     let mut archive = ModArchive::open(&path)?;
