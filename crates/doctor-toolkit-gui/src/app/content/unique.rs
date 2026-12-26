@@ -106,7 +106,7 @@ impl BrowserApp {
             && self
                 .project_root()
                 .is_some_and(|root| crate::app::document::same_folder(&root, p.root()))
-            && active.root() == game.root()
+            && crate::app::document::same_folder(active.root(), game.root())
             && active.database().map(|db| db.snapshot_sha256())
                 == game.database().map(|db| db.snapshot_sha256())
         {
