@@ -952,14 +952,23 @@ impl ModManager {
     /// installed or applied, but for an update a stopped program left half
     /// done: the mod it was replacing gets its files back.
     pub fn open(game: &GameInstance) -> Result<Self> {
-        let root = game.root().to_owned();
-        let dir = mods_dir(&root);
+        let dir = mods_dir(game.root());
         if !replaced_versions(&dir).is_empty()
             // Held: another program is in the middle of that update.
             && let Ok(_lock) = RegistryLock::acquire(&dir, &lock::program_name())
         {
             let _ = Self::finish_updates(&dir);
         }
+        Self::open_read_only(game)
+    }
+
+    /// Read the registry and deployment as they stand, without taking a lock
+    /// or completing interrupted updates. A mod whose folder is still aside
+    /// appears with a problem. For inspection only, use [`Self::open`] before
+    /// issuing commands that change the registry or the installation.
+    pub fn open_read_only(game: &GameInstance) -> Result<Self> {
+        let root = game.root().to_owned();
+        let dir = mods_dir(&root);
         // Before the files are read: a change in between is then found
         // later, not missed.
         let seen = Seen::of(&dir);
