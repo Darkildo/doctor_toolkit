@@ -33,6 +33,15 @@ fn inventory(dir: &Path, names: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// The old generation, already out of the way, is still the planned one.
+fn unchanged(dir: &Path, names: &[String], pack_bytes: u64) -> Result<()> {
+    inventory(dir, names)?;
+    if sizes(dir)?.iter().sum::<u64>() != pack_bytes {
+        return Err(invalid("library changed, review cleanup again"));
+    }
+    Ok(())
+}
+
 fn plan(dir: &Path, names: &[String], remove: &[String]) -> Result<Collection> {
     if remove.iter().any(|name| !names.contains(name)) {
         return Err(invalid("unknown snapshot to drop"));
@@ -135,7 +144,7 @@ fn collect_inner(
     directory(dir)?;
     let dir = fs::canonicalize(dir).map_err(|e| Error::io(dir, e))?;
     let dir = dir.as_path();
-    let _writer = lock(dir, MARKER, !apply)?;
+    let mut locks = vec![lock(dir, MARKER, !apply)?];
     let names = names(dir)?;
     inventory(dir, &names)?;
     let mut plan = plan(dir, &names, remove)?;
@@ -162,19 +171,27 @@ fn collect_inner(
     fs::create_dir(&tmp).map_err(|e| Error::io(&tmp, e))?;
     let result = (|| {
         rebuild(dir, &tmp, &plan)?;
-        let _readers = lock(dir, READERS, false)?;
+        locks.push(lock(dir, READERS, false)?);
         inventory(dir, &names)?;
         work::no_return()?;
+        // Windows renames no folder with an open file in it, the locks
+        // included. Whoever opens the library after this makes the rename
+        // fail; whoever was done before it is seen by the check below.
+        if cfg!(windows) {
+            locks.clear();
+        }
         fs::rename(dir, &backup).map_err(|e| Error::io(dir, e))?;
         atomic::sync_dir(parent);
-        if let Err(e) = fs::rename(&tmp, dir) {
+        let switched = unchanged(&backup, &names, plan.pack_bytes)
+            .and_then(|()| fs::rename(&tmp, dir).map_err(|e| Error::io(dir, e)));
+        if let Err(e) = switched {
             fs::rename(&backup, dir).map_err(|restore| {
                 invalid(format!(
                     "switch failed ({e}); restore {} manually ({restore})",
                     backup.display()
                 ))
             })?;
-            return Err(Error::io(dir, e));
+            return Err(e);
         }
         atomic::sync_dir(parent);
         plan.applied = true;
