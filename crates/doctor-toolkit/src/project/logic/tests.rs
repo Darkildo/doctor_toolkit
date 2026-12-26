@@ -130,3 +130,52 @@ fn review_shared_file_and_rollback_the_whole_revision_on_error() {
     prepare(&ws).build(&game, &mut ws).unwrap();
     assert_eq!(ws.changes().count(), 0);
 }
+
+#[test]
+fn selective_review_exports_only_the_selected_build_and_keeps_shared_placements() {
+    let (dir, game, p, mut ws) = fixture();
+    let shared = strings(&p, testing::LEVEL);
+    let separate = strings(&p, testing::TEXT);
+    for (id, word) in [(&shared, "Hello"), (&separate, "Yes")] {
+        let path = p.root().join(id);
+        let before = fs::read_to_string(&path).unwrap();
+        fs::write(&path, before.replace(word, "selection")).unwrap();
+    }
+    let prepare = |ws: &Workspace| Review::prepare(p.clone(), &game, ws, None).unwrap();
+    let mut review = prepare(&ws);
+    assert_eq!(review.included_count(), 2);
+    review.select_all(false);
+    assert!(review.build(&game, &mut ws).is_err());
+    let i = review
+        .entries()
+        .iter()
+        .position(|row| row.id == shared)
+        .unwrap();
+    review.select(i, true);
+    assert_eq!(review.included_count(), 1);
+    assert!(!review.includes(&separate));
+    let zip = dir.path().join("выбор 1.zip");
+    fs::write(&zip, "keep me").unwrap();
+    assert!(review.build_zip(&game, &mut ws, &zip).is_err());
+    assert_eq!(fs::read_to_string(zip).unwrap(), "keep me");
+    assert!(
+        review
+            .build_zip(&game, &mut ws, &p.root().join("mod.zip"))
+            .is_err()
+    );
+    assert_eq!(ws.head(), 0);
+    let first = dir.path().join("first.zip");
+    let (built, result) = review.build_zip(&game, &mut ws, &first).unwrap();
+    assert_eq!(built.built.len(), 1);
+    assert_eq!(result.unwrap().resources, 2);
+    ModArchive::open(&first).unwrap().verify().unwrap();
+    let other = prepare(&ws);
+    assert_eq!(other.entries().len(), 1);
+    assert!(other.includes(&separate));
+    let second = dir.path().join("second.zip");
+    let (_, result) = other.build_zip(&game, &mut ws, &second).unwrap();
+    assert_eq!(result.unwrap().resources, 1);
+    ModArchive::open(&second).unwrap().verify().unwrap();
+    assert_eq!(ws.changes().count(), 3);
+    assert!(prepare(&ws).entries().is_empty());
+}

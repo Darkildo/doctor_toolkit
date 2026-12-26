@@ -777,6 +777,9 @@ impl Project {
         }
         let mut report = BuildReport::default();
         let wanted = |id: &str| {
+            if let Some(review) = review {
+                return review.includes(id);
+            }
             options.only.is_empty()
                 || options
                     .only

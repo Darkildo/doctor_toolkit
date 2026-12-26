@@ -37,7 +37,11 @@ impl Budget {
     ) {
         for side in [&mut before, &mut after] {
             if side.len() > 8192 {
-                side.truncate(side.floor_char_boundary(8192));
+                let mut end = 8192;
+                while !side.is_char_boundary(end) {
+                    end -= 1;
+                }
+                side.truncate(end);
                 side.push('…');
                 side.shrink_to_fit();
                 self.clipped = true;
