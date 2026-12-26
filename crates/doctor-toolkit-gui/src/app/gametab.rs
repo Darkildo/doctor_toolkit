@@ -217,7 +217,10 @@ impl BrowserApp {
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("live-panel")
-                    .show(ui, |ui| self.live_panel(ui));
+                    .show(ui, |ui| {
+                        self.sdk_panel(ui);
+                        self.live_panel(ui);
+                    });
             });
         let info = self.game_tab_info();
         // The last crash of the game and its report (stage 99).

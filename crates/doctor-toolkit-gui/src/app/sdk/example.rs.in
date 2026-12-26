@@ -1,0 +1,18 @@
+//! A small doctor_toolkit SDK module. It only writes to doctor_platform.log.
+doctor_sdk::export_abi!();
+
+/// # Safety
+/// Called once by the platform with its valid API table on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn doctor_mod_init(api: *const doctor_sdk::abi::Api) -> i32 {
+    let Some(platform) = (unsafe { doctor_sdk::Platform::new(api) }) else {
+        return doctor_sdk::abi::ERR_STATE;
+    };
+    platform.log(c"@NAME@ ready");
+    doctor_sdk::abi::OK
+}
+
+#[test]
+fn matches_the_platform() {
+    assert_eq!(doctor_mod_abi(), @ABI@);
+}

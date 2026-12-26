@@ -98,6 +98,7 @@ mod resource_ops;
 pub(crate) mod rig_panel;
 mod save_view;
 mod scripts;
+mod sdk;
 mod session;
 mod shell;
 mod sound;
@@ -379,6 +380,7 @@ pub struct BrowserApp {
     /// Tools → New stream…, New SimGroup…, World grid cell… (stage 103).
     zone: zone::ZoneForms,
     script_editor: crate::script_editor::ScriptEditor,
+    sdk: sdk::Wizard,
     /// Resources linked to working files of other programs.
     external: external::Links,
 
@@ -558,6 +560,7 @@ impl BrowserApp {
             place_file: Default::default(),
             zone: zone::ZoneForms::default(),
             script_editor: scripts::editor_from_env(),
+            sdk:Default::default(),
             external: external::Links::new(ctx),
             index_type: None,
             index_rows: Vec::new(),
