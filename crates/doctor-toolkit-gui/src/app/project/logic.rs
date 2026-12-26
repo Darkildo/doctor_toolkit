@@ -40,7 +40,7 @@ pub(super) struct Search {
 
 enum Action {
     Review,
-    Build(Arc<logic::Review>),
+    Build(Arc<logic::Review>, bool),
     Back,
     Dependencies(ResourceKey),
     Open,
@@ -469,9 +469,9 @@ impl BrowserApp {
                 self.preview_logic(search.root.clone());
                 None
             }
-            Some(Action::Build(review)) => {
+            Some(Action::Build(review, zip)) => {
                 self.project.search = Some(search);
-                self.request_logic_build(review);
+                self.request_logic_build(review, zip);
                 return;
             }
             Some(Action::Dependencies(key)) => {
@@ -652,6 +652,62 @@ mod tests {
     }
 
     #[test]
+    fn partial_logic_build_keeps_an_unselected_draft_and_exports_one_resource() {
+        let mut f = fixture("logic-project-selection");
+        let game = f.app.base_game().unwrap();
+        let db = Database::build(&game, &f.base.join("db")).unwrap();
+        let root = f.base.join("logic");
+        f.app
+            .create_logic_project(Arc::new(GameInstance::from_database(db)), root.clone());
+        f.wait();
+        let project = Project::open(&root).unwrap();
+        for (stream, old, new) in [
+            (mini::TEXT, "Yes", "excluded"),
+            (mini::LEVEL, "Hello", "included"),
+        ] {
+            let id = project
+                .entries()
+                .find(|(_, entry, _)| {
+                    entry.kind == Kind::Strings && entry.keys.iter().any(|k| k.stream == stream)
+                })
+                .unwrap()
+                .0;
+            let file = root.join(id);
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert!(text.contains(old));
+            std::fs::write(&file, text.replace(old, new)).unwrap();
+        }
+        f.app.open_logic_search();
+        f.wait();
+        let draft = f.type_in_tab("my draft");
+        f.app.preview_logic(root.clone());
+        f.wait();
+        let search = f.app.project.search.as_mut().unwrap();
+        let mut review = search.preview.as_ref().unwrap().review.clone();
+        let excluded = review
+            .entries()
+            .iter()
+            .position(|row| row.keys.iter().any(|k| k.stream == mini::TEXT))
+            .unwrap();
+        Arc::make_mut(&mut review).select(excluded, false);
+        assert_eq!(review.included_count(), 1);
+        let zip = f.base.join("Проверка 1.zip");
+        f.app.leave(
+            crate::app::unsaved::Leave::BuildLogic(review, Some(zip.clone())),
+            &f.ctx,
+        );
+        assert!(!f.app.asks_about_unsaved());
+        f.wait();
+        assert!(f.unsaved(draft), "{}", f.app.status);
+        assert_eq!(f.table(f.strings()).strings[0][0], "Yes");
+        assert!(zip.is_file(), "{}", f.app.status);
+        doctor_toolkit::mods::ModArchive::open(&zip)
+            .unwrap()
+            .verify()
+            .unwrap();
+    }
+
+    #[test]
     fn external_replacement_reindexes_and_review_respects_unsaved_edits() {
         use crate::app::unsaved::Answer;
         let mut f = fixture("logic-project-review");
@@ -708,12 +764,13 @@ mod tests {
         f.frame();
         let output = frame(&f.ctx, &mut f.app, vec![]);
         assert!(!seen(&output, tr("project.review_apply")).is_empty());
-        f.app.request_logic_build(review.clone());
+        assert!(!seen(&output, tr("project.review_zip")).is_empty());
+        f.app.request_logic_build(review.clone(), false);
         assert!(f.app.asks_about_unsaved());
         f.app.answer_unsaved(Answer::Cancel, &f.ctx);
         assert!(f.unsaved(draft));
         assert_eq!(f.table(f.strings()).strings[0][0], "Yes");
-        f.app.request_logic_build(review);
+        f.app.request_logic_build(review, false);
         assert!(f.app.asks_about_unsaved());
         f.app.answer_unsaved(Answer::Discard, &f.ctx);
         f.wait();
