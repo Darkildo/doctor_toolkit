@@ -40,6 +40,7 @@
 pub mod assemble;
 pub mod base;
 pub mod cache;
+pub mod camera_run;
 pub mod config;
 pub mod convert;
 pub mod cook;

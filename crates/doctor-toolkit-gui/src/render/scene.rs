@@ -532,7 +532,7 @@ impl Pick {
 }
 
 /// Render switches.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SceneOptions {
     pub textures: bool,
     pub lighting: bool,
@@ -555,6 +555,7 @@ pub struct SceneOptions {
     pub environment: Option<Environment>,
     /// Shade as the game does (its light, sky and fog); `None`: the simple
     /// shading above.
+    #[serde(skip)]
     pub game: Option<super::GameLook>,
     /// In the game look: the sun casts shadows (stage 70).
     pub shadows: bool,
@@ -580,7 +581,7 @@ pub struct PointLight {
 
 /// Light and air of an outdoor scene (the cut-scene preview's time of day).
 /// Colours are linear.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Environment {
     /// Direction towards the sun (or the moon).
     pub sun: Vec3,

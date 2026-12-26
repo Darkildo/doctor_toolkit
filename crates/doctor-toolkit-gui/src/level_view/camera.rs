@@ -101,6 +101,17 @@ pub struct Controls {
 }
 
 impl FlyCamera {
+    pub(super) fn valid(&self) -> bool {
+        !(self.eye.iter().any(|v| !v.is_finite() || v.abs() > 1e8)
+            || !self.yaw.is_finite()
+            || self.pitch.abs() > std::f32::consts::FRAC_PI_2
+            || !self.pitch.is_finite()
+            || !(0.01..std::f32::consts::PI).contains(&self.fov_y)
+            || !(0.001..=1e7).contains(&self.ortho_half)
+            || !(0.001..=1e5).contains(&self.speed)
+            || !(1.0..=1e8).contains(&self.far))
+    }
+
     pub fn forward(&self) -> Vec3 {
         if let Some((f, _)) = self.projection.axes() {
             return f;

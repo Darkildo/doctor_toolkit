@@ -48,6 +48,7 @@
 //! collision of the loaded zones, gravity, steps; problem marks and A to B.
 
 pub mod camera;
+pub(crate) mod camera_route;
 pub use camera::Projection;
 pub mod cine;
 pub mod clipboard;
@@ -2436,17 +2437,7 @@ impl LevelView {
     }
 
     pub fn goto_bookmark(&mut self, camera: FlyCamera) -> bool {
-        if self.level.is_none()
-            || self.drag.is_some()
-            || camera.eye.iter().any(|v| !v.is_finite() || v.abs() > 1e8)
-            || !camera.yaw.is_finite()
-            || camera.pitch.abs() > std::f32::consts::FRAC_PI_2
-            || !camera.pitch.is_finite()
-            || !(0.01..std::f32::consts::PI).contains(&camera.fov_y)
-            || !(0.001..=1e7).contains(&camera.ortho_half)
-            || !(0.001..=1e5).contains(&camera.speed)
-            || !(1.0..=1e8).contains(&camera.far)
-        {
+        if self.level.is_none() || self.drag.is_some() || !camera.valid() {
             return false;
         }
         if self.walk.active {

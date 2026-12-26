@@ -662,3 +662,111 @@ fn view_layers_zones_follow_workspace_edits_and_revert_on_the_game_side() {
     y.draw_layers();
     assert_eq!(y.view.overlays.drawing.lines, before);
 }
+
+#[test]
+fn camera_route_restores_visibility_and_flags_setting_differences() {
+    use doctor_toolkit::project::camera_run::SIZES;
+    let mut y = Yard::loaded("camera-route-settings", None);
+    let primary = ObjRef {
+        group: 0,
+        object: 0,
+    };
+    y.view.set_hidden(Node::Object(primary), true);
+    let cameras = vec![
+        ("One".to_owned(), y.view.bookmark()),
+        (
+            "Two".into(),
+            FlyCamera {
+                projection: Projection::Top,
+                ..y.view.bookmark()
+            },
+        ),
+    ];
+    let route = y.view.camera_route(cameras.clone(), SIZES[0]).unwrap();
+    let data = serde_json::to_string(&route).unwrap();
+    let restored: camera_route::Route = serde_json::from_str(&data).unwrap();
+    assert!(route.differences(&restored).is_empty());
+    y.view.set_hidden(Node::Object(primary), false);
+    y.view.filter.lod = LodMode::Finest;
+    y.view.scene.options.textures = !y.view.scene.options.textures;
+    let updated = y.view.camera_route(cameras, SIZES[1]).unwrap();
+    assert_eq!(route.differences(&updated).len(), 4);
+    let mut pass = restored.begin(&y.view).unwrap();
+    assert!(pass.capture(&y.view, 0).is_err(), "no false GPU timing");
+    let mut invalid = route.clone();
+    invalid.cameras[0].1.eye[0] = f32::NAN;
+    assert!(invalid.begin(&y.view).is_err());
+    invalid = route.clone();
+    invalid.size = [0, 0];
+    assert!(invalid.begin(&y.view).is_err());
+}
+
+#[test]
+fn camera_route_compares_two_revisions_without_moving_the_live_camera() {
+    use doctor_toolkit::project::camera_run::{Draft, SIZES, load_frame};
+    let Some(gpu) = gpu() else { return };
+    let mut y = Yard::loaded("camera-route-gpu", Some(gpu));
+    let live = y.view.bookmark();
+    let mut camera = live;
+    camera.eye = math::add(mini::CRATE_POSITION, [0.5, 0.5, 4.0]);
+    camera.yaw = 0.;
+    camera.pitch = 0.;
+    let route = y
+        .view
+        .camera_route(
+            vec![
+                ("Yard".into(), camera),
+                (
+                    "Top".into(),
+                    FlyCamera {
+                        eye: mini::CRATE_POSITION,
+                        projection: Projection::Top,
+                        ortho_half: 3.,
+                        ..camera
+                    },
+                ),
+            ],
+            SIZES[0],
+        )
+        .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let run = |view: &LevelView| {
+        let mut pass = route.begin(view).unwrap();
+        let mut draft = Draft::new(root.path(), route.size, 2).unwrap();
+        let mut hashes = Vec::new();
+        for index in 0..2 {
+            let (metrics, pixels) = pass.capture(view, index).unwrap();
+            assert!(metrics.cpu_ms().is_finite());
+            hashes.push(draft.frame(&pixels).unwrap());
+        }
+        let folder = draft.finish("ok", &route).unwrap();
+        for (index, hash) in hashes.iter().enumerate() {
+            assert_eq!(
+                load_frame(root.path(), &folder, index, hash).unwrap().0,
+                640
+            );
+        }
+        (pass.revision, hashes)
+    };
+    let before = run(&y.view);
+    let mut paused = route.begin(&y.view).unwrap();
+    let mut m = y
+        .view
+        .object_transform(ObjRef {
+            group: 0,
+            object: 0,
+        })
+        .unwrap();
+    m[3][0] += 100.;
+    edit::set_transform(&y.game, &mut y.ws, y.group, 0, m).unwrap();
+    y.refresh();
+    y.wait();
+    assert!(paused.capture(&y.view, 1).is_err());
+    let after = run(&y.view);
+    assert_ne!(before.0, after.0);
+    assert_ne!(before.1, after.1);
+    assert_eq!(y.view.bookmark(), live);
+    y.view.show_side(Side::Game);
+    y.wait();
+    assert_eq!(run(&y.view).1, before.1);
+}

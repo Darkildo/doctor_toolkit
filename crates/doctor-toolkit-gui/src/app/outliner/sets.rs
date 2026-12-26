@@ -1,5 +1,6 @@
 //! Local outliner collections and camera positions. Bind them to the
 //! project's actual loaded stream set, not the next checkbox selection.
+mod route;
 use super::{LevelView, Node, ObjRef, tr, trf};
 use crate::app::document::OpenDocument;
 use crate::level_view::camera::FlyCamera;
@@ -16,6 +17,10 @@ type Object = (String, [u8; 16]);
 struct Sets {
     groups: BTreeMap<String, Vec<Object>>,
     cameras: BTreeMap<String, FlyCamera>,
+    #[serde(default)]
+    route: Option<crate::level_view::camera_route::Route>,
+    #[serde(default)]
+    runs: [Option<route::Stored>; 2],
 }
 
 #[derive(Default)]
@@ -27,6 +32,7 @@ pub(super) struct Panel {
     groups: BTreeMap<String, BTreeSet<ObjRef>>,
     name: String,
     error: Option<String>,
+    controls: route::Controls,
 }
 
 fn read(root: &Path, key: &str) -> Result<(EditorState, Sets), String> {
@@ -151,6 +157,7 @@ impl Panel {
     fn load(&mut self, level: &LevelView, doc: &OpenDocument) {
         self.context = Some((doc.root.clone(), doc.id.clone(), level.revision()));
         self.saved = Sets::default();
+        self.controls = route::Controls::default();
         self.groups.clear();
         self.name.clear();
         self.error = None;
@@ -189,6 +196,10 @@ impl Panel {
                 next.groups.remove(&name);
             }
         }
+        self.store(level, doc, next);
+    }
+
+    fn store(&mut self, level: &LevelView, doc: &OpenDocument, next: Sets) {
         match write(&doc.root, &self.key, &self.saved, &next) {
             Ok(()) => {
                 self.name.clear();
@@ -208,6 +219,7 @@ impl Panel {
     ) {
         let Some(doc) = doc else {
             self.context = None;
+            self.controls = route::Controls::default();
             return;
         };
         ui.collapsing(tr("world_sets.title"), |ui| {
@@ -337,6 +349,17 @@ impl Panel {
                 });
             if let Some(action) = action {
                 self.change(level, doc, action);
+            }
+            if !self.key.is_empty()
+                && (!self.saved.cameras.is_empty() || self.saved.route.is_some())
+            {
+                ui.collapsing(tr("camera_route.title"), |ui| {
+                    match self.controls.ui(ui, &doc.root, level, &self.saved) {
+                        Ok(Some(next)) => self.store(level, doc, next),
+                        Ok(None) => {}
+                        Err(error) => self.error = Some(error),
+                    }
+                });
             }
         });
     }
