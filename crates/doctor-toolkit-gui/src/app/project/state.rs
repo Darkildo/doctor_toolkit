@@ -318,17 +318,28 @@ pub(super) struct Documents {
 
 impl Documents {
     pub(super) fn select(&self, ui: &mut egui::Ui, scope: &mut Scope) {
-        ui.selectable_value(scope, Scope::All, tr("project.all_sources"));
-        ui.selectable_value(scope, Scope::Changed, tr("project.only_changed"));
-        ui.selectable_value(scope, Scope::Built, tr("project.outputs"))
+        // A disabled child UI inherits just the leftover width of this row.
+        // Add each button directly so egui can wrap the entire control.
+        let mut button = |choice, title: String, enabled: bool| {
+            let selected = *scope == choice;
+            let response = ui.add_enabled(
+                enabled || selected,
+                egui::Button::selectable(selected, title).wrap_mode(egui::TextWrapMode::Extend),
+            );
+            if response.clicked() {
+                *scope = choice;
+            }
+            response
+        };
+        button(Scope::All, tr("project.all_sources").into(), true);
+        button(Scope::Changed, tr("project.only_changed").into(), true);
+        button(Scope::Built, tr("project.outputs").into(), true)
             .on_hover_text(tr("project.outputs_hint"));
         for (choice, title, count) in [
             (Scope::Tabs, "project.tab_count", self.tabs.len()),
             (Scope::Drafts, "ux.drafts", self.drafts.len()),
         ] {
-            ui.add_enabled_ui(count > 0 || *scope == choice, |ui| {
-                ui.selectable_value(scope, choice, trf(title, &[("n", &count)]));
-            });
+            button(choice, trf(title, &[("n", &count)]), count > 0);
         }
     }
 
@@ -1004,6 +1015,29 @@ mod tests {
 
     use super::*;
     use crate::app::shell_tests::{Fixture, fixture, seen};
+
+    #[test]
+    fn narrow_source_filters_wrap_whole_buttons_even_when_disabled() {
+        let ctx = egui::Context::default();
+        for width in [245., 310., 380., 425., 460., 510.] {
+            let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                ui.set_width(width);
+                ui.horizontal_wrapped(|ui| {
+                    let mut scope = Scope::All;
+                    Documents::default().select(ui, &mut scope);
+                });
+            });
+            for key in ["project.tab_count", "ux.drafts"] {
+                let text = trf(key, &[("n", &0)]);
+                let rects = seen(&output, &text);
+                assert_eq!(rects.len(), 1, "{text} at {width}");
+                assert!(
+                    rects[0].height() < 24. && rects[0].right() <= width + 2.,
+                    "{text} at {width}: {rects:?}"
+                );
+            }
+        }
+    }
 
     fn panel(f: &mut Fixture) -> egui::FullOutput {
         let ctx = f.ctx.clone();
