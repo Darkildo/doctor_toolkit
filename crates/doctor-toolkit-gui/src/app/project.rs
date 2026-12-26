@@ -309,7 +309,7 @@ impl BrowserApp {
 
     /// Whether the Project tab still shows the project in `root`: what a
     /// task did to it is shown there, and nowhere else.
-    fn project_shows(&self, root: &Path) -> bool {
+    pub(super) fn project_shows(&self, root: &Path) -> bool {
         self.project.dir().as_deref() == Some(root)
     }
 
@@ -399,7 +399,8 @@ impl BrowserApp {
                 Ended::Failed(error) => {
                     // What a failed build left is read again.
                     app.project_changed(&root);
-                    app.notify(
+                    app.log_step(
+                        super::shell::Phase::Build,
                         Level::Error,
                         trf("project.cannot_build", &[("error", &error)]),
                     );
@@ -410,10 +411,10 @@ impl BrowserApp {
 
     fn project_built(&mut self, root: &Path, report: &project::BuildReport, took: Duration) {
         for error in report.errors.iter().chain(&report.conflicts) {
-            self.notify(Level::Error, error.clone());
+            self.build_message(root, Level::Error, error);
         }
         for warning in &report.warnings {
-            self.notify(Level::Warning, warning.clone());
+            self.build_message(root, Level::Warning, warning);
         }
         for note in report.built.iter().flat_map(|b| &b.notes) {
             self.notes.push(Level::Info, note);
@@ -426,7 +427,8 @@ impl BrowserApp {
                 ("seconds", &format!("{:.2}", took.as_secs_f64())),
             ],
         );
-        self.notify(
+        self.log_step(
+            super::shell::Phase::Build,
             if report.errors.is_empty() && report.conflicts.is_empty() {
                 Level::Info
             } else {

@@ -1,6 +1,7 @@
 //! F5 uses the saved profile of the open document, never a project
 //! being inspected in another tab. The first run goes through setup.
 use super::*;
+use crate::app::shell::Phase;
 use doctor_toolkit::project::BuildOptions;
 
 impl BrowserApp {
@@ -13,7 +14,11 @@ impl BrowserApp {
         };
         if self.play.profiles.is_none() {
             let Some(settings) = self.store.dir.clone() else {
-                self.notify(Level::Warning, tr("profiles.unavailable").into());
+                self.log_step(
+                    Phase::Save,
+                    Level::Warning,
+                    tr("profiles.unavailable").into(),
+                );
                 return;
             };
             let Some(game) = self.game.as_ref() else {
@@ -24,7 +29,7 @@ impl BrowserApp {
             match panel {
                 Ok(panel) => self.play.profiles = Some(panel),
                 Err(error) => {
-                    self.notify(Level::Error, error.to_string());
+                    self.log_step(Phase::Save, Level::Error, error.to_string());
                     return;
                 }
             }
@@ -39,7 +44,7 @@ impl BrowserApp {
             if panel.available.is_none() {
                 self.refresh_profile_mods();
             }
-            self.notify(Level::Warning, tr("pipeline.setup").into());
+            self.log_step(Phase::Save, Level::Warning, tr("pipeline.setup").into());
             return;
         }
         panel.review = None;
@@ -49,17 +54,17 @@ impl BrowserApp {
             self.profile_error(tr("diagnostic.stale").into());
             return;
         }
-        self.notify(Level::Info, tr("pipeline.saving").into());
+        self.log_step(Phase::Save, Level::Info, tr("pipeline.saving").into());
         let errors = self.save_documents();
         self.windows.save_errors.clone_from(&errors);
         if !errors.is_empty() || !self.unsaved_documents().is_empty() {
             for error in errors {
-                self.notify(Level::Error, error);
+                self.log_step(Phase::Save, Level::Error, error);
             }
             self.profile_error(tr("profiles.drafts").into());
             return;
         }
-        self.notify(Level::Info, tr("tasks.build").into());
+        self.log_step(Phase::Build, Level::Info, tr("tasks.build").into());
         self.build_for_editor(
             root,
             BuildOptions {

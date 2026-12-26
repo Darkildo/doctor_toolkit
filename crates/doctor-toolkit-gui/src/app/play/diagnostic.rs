@@ -231,7 +231,8 @@ impl BrowserApp {
             overlay: None,
             graphics: None,
         });
-        self.notify(
+        self.log_step(
+            crate::app::shell::Phase::Launch,
             Level::Info,
             tr(if profile {
                 "profiles.running"
@@ -264,15 +265,20 @@ impl BrowserApp {
             )
         };
         self.play.last_exit = Some(message.into());
-        self.notify(level, message.into());
+        self.log_step(crate::app::shell::Phase::Launch, level, message.into());
         if let Some(mut lease) = launch.cache.take() {
             if let Err(error) = lease.set_running(&dir, false) {
-                self.notify(Level::Warning, error.to_string());
+                self.log_step(
+                    crate::app::shell::Phase::Launch,
+                    Level::Warning,
+                    error.to_string(),
+                );
             }
             return;
         }
         if let Err(e) = std::fs::remove_dir_all(&dir) {
-            self.notify(
+            self.log_step(
+                crate::app::shell::Phase::Launch,
                 Level::Warning,
                 trf(
                     "diagnostic.cleanup",

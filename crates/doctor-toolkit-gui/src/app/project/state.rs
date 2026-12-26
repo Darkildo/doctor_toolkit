@@ -601,7 +601,7 @@ impl BrowserApp {
         }
     }
 
-    pub(super) fn project_reveal_entry(&mut self, id: &str) {
+    pub(in crate::app) fn project_reveal_entry(&mut self, id: &str) {
         self.project.selected = Some(id.to_owned());
         self.project.filter.clear();
         self.project.scope = Scope::All;

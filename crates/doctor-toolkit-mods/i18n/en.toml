@@ -6211,3 +6211,17 @@ clear_cache_ask = "Remove the shared test copy for all profiles? The next launch
 clear = "Remove saved builds…"
 clear_ask = "Remove both saved builds for this profile name, including any previous settings? This cannot be undone."
 delete = "Delete"
+
+[console]
+all = "All stages"
+editor = "Editor"
+save = "Save"
+build = "Build"
+check = "Check"
+prepare = "Prepare"
+launch = "Launch"
+errors = "Errors only"
+copy = "Copy summary"
+privacy = "Copy the filtered timeline, stages, severity, file types and line numbers. Paths and free text stay local."
+locate = "Locate"
+other = "Open the project that produced this message and check the source is still present."

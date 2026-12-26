@@ -11,7 +11,7 @@ use super::{
     diagnostic::{copy, method_for},
     play, tr, trf,
 };
-use crate::app::gametab;
+use crate::app::{gametab, shell::Phase};
 use doctor_toolkit::{
     Error, Result,
     play::profiles::{AvailableMod, Profiles, Review, TestProfile},
@@ -545,7 +545,7 @@ impl BrowserApp {
         let settings = panel.settings.clone();
         let storage = panel.profiles.storage();
         let automatic = matches!(goal, Goal::Build | Goal::Repeat);
-        self.notify(Level::Info, tr("diagnostic.check").into());
+        self.log_step(Phase::Check, Level::Info, tr("diagnostic.check").into());
         self.run_task(
             tr("diagnostic.check").into(),
             Touches::Nothing,
@@ -602,10 +602,13 @@ impl BrowserApp {
     }
 
     fn profile_error(&mut self, error: String) {
+        self.profile_failure(Phase::Check, error);
+    }
+    fn profile_failure(&mut self, phase: Phase, error: String) {
         if let Some(panel) = self.play.profiles.as_mut() {
             panel.error = Some(error.clone());
         }
-        self.notify(Level::Error, error);
+        self.log_step(phase, Level::Error, error);
     }
 
     fn run_profile(&mut self) {
@@ -635,7 +638,7 @@ impl BrowserApp {
             return;
         }
         let root = project.root().to_owned();
-        self.notify(Level::Info, tr("diagnostic.copy").into());
+        self.log_step(Phase::Prepare, Level::Info, tr("diagnostic.copy").into());
         self.run_task(
             tr("diagnostic.copy").into(),
             Touches::Nothing,
@@ -683,10 +686,10 @@ impl BrowserApp {
                             app.play.observation = observation;
                             app.play.profiles = None;
                         }
-                        Err(error) => app.profile_error(error.to_string()),
+                        Err(error) => app.profile_failure(Phase::Launch, error.to_string()),
                     }
                 }
-                Ended::Failed(error) => app.profile_error(error),
+                Ended::Failed(error) => app.profile_failure(Phase::Prepare, error),
                 Ended::Cancelled => (),
             },
         );

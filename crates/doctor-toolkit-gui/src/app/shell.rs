@@ -2,6 +2,8 @@
 //! panel and the log file), the status bar with every running job, the
 //! welcome screen, preferences, the keyboard cheat sheet, About and help.
 
+mod console;
+pub(super) use console::Phase;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -78,6 +80,8 @@ impl Level {
 }
 
 pub struct Entry {
+    phase: Phase,
+    target: Option<console::Target>,
     pub time: SystemTime,
     pub level: Level,
     pub text: String,
@@ -92,6 +96,7 @@ struct Toast {
 /// Messages of this run.
 #[derive(Default)]
 pub struct Notes {
+    console: console::Filter,
     pub entries: VecDeque<Entry>,
     toasts: Vec<Toast>,
     /// Status texts already recorded, to notice new ones.
@@ -120,6 +125,8 @@ impl Notes {
             return;
         }
         self.entries.push_back(Entry {
+            phase: Phase::Editor,
+            target: None,
             time: SystemTime::now(),
             level,
             text: text.to_owned(),
@@ -741,15 +748,22 @@ impl BrowserApp {
 
     pub(super) fn log_ui(&mut self, ui: &mut egui::Ui) {
         self.notes.unseen = 0;
+        let mut copy = false;
         ui.horizontal_wrapped(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.notes.filter)
                     .hint_text(tr("log.filter"))
                     .desired_width(200.0),
             );
+            self.notes.console.ui(ui);
             ui.checkbox(&mut self.notes.show_info, tr("log.show_info"));
+            copy = ui
+                .button(tr("console.copy"))
+                .on_hover_text(tr("console.privacy"))
+                .clicked();
             if ui.button(tr("log.clear")).clicked() {
                 self.notes.entries.clear();
+                self.notes.console.jump = None;
             }
             if ui
                 .button(tr("cmd.show_log"))
@@ -763,6 +777,8 @@ impl BrowserApp {
                 self.pending.push(Command::ShowLog);
             }
         });
+        self.console_excerpt(ui);
+        let mut jump = None;
         let filter = self.notes.filter.to_lowercase();
         let show_info = self.notes.show_info;
         let rows: Vec<&Entry> = self
@@ -770,9 +786,12 @@ impl BrowserApp {
             .entries
             .iter()
             .rev()
-            .filter(|e| show_info || e.level > Level::Info)
+            .filter(|e| self.notes.console.allows(e) && (show_info || e.level > Level::Info))
             .filter(|e| filter.is_empty() || e.text.to_lowercase().contains(&filter))
             .collect();
+        if copy {
+            ui.ctx().copy_text(console::summary(&rows));
+        }
         if rows.is_empty() {
             ui.label(RichText::new(tr("log.empty")).weak());
             return;
@@ -788,11 +807,20 @@ impl BrowserApp {
                             RichText::new(entry.level.label())
                                 .color(entry.level.color(ui.visuals())),
                         );
+                        ui.small(entry.phase.label());
+                        if let Some(target) = &entry.target
+                            && ui.small_button(tr("console.locate")).clicked()
+                        {
+                            jump = Some(target.clone());
+                        }
                         ui.add(egui::Label::new(&entry.text).truncate())
                             .on_hover_text(&entry.text);
                     });
                 }
             });
+        if let Some(target) = jump {
+            self.follow_message(target);
+        }
     }
 
     // ---------------------------------------------------------------- welcome
