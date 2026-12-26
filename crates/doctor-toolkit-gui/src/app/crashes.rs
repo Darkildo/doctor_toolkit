@@ -18,6 +18,7 @@ use super::shell::Level;
 #[derive(Default)]
 pub(crate) struct CrashWindow {
     pub open: bool,
+    launches: Vec<crash::launch::Entry>,
     sharing: doctor_toolkit_mods::sharing::Sharing,
     /// The reports of the game, newest first.
     pub reports: Vec<CrashReport>,
@@ -33,6 +34,8 @@ impl BrowserApp {
             return 0;
         };
         self.crashes.reports = crash::reports(game.root());
+        self.crashes.launches = crash::launch::history(game.root());
+        self.crashes.shown = None;
         self.crashes.open = true;
         self.crashes.reports.len()
     }
@@ -88,6 +91,7 @@ impl BrowserApp {
         let mut open = true;
         let mut show = None;
         let mut reload = false;
+        let mut menu = false;
         egui::Window::new(tr("crashes.title"))
             .open(&mut open)
             .default_size([760.0, 520.0])
@@ -124,10 +128,61 @@ impl BrowserApp {
                         }
                     }
                 });
+                if !self.crashes.launches.is_empty() {
+                    ui.collapsing(tr("share.history"), |ui| {
+                        egui::ScrollArea::vertical()
+                            .id_salt("launches")
+                            .max_height(165.0)
+                            .show(ui, |ui| {
+                                for entry in &self.crashes.launches {
+                                    let mode =
+                                        entry.settings.get("mode").map_or("?", String::as_str);
+                                    ui.push_id(&entry.id, |ui| {
+                                        ui.collapsing(
+                                            format!(
+                                                "{}   {}   {}",
+                                                entry.time, mode, entry.outcome
+                                            ),
+                                            |ui| {
+                                                if !entry.changes.is_empty() {
+                                                    ui.strong(tr("share.changed"));
+                                                    for change in &entry.changes {
+                                                        ui.label(change);
+                                                    }
+                                                }
+                                                for (k, v) in &entry.settings {
+                                                    if !v.is_empty() {
+                                                        ui.label(format!("{k}   {v}"));
+                                                    }
+                                                }
+                                                if let Some(name) = &entry.report
+                                                    && ui.link(name).clicked()
+                                                {
+                                                    show = Some(name.clone());
+                                                }
+                                            },
+                                        );
+                                    });
+                                }
+                            });
+                    });
+                }
                 ui.label(RichText::new(tr("crashes.hint")).weak().small());
                 if self.crashes.reports.is_empty() {
                     ui.label(RichText::new(tr("crashes.none")).weak());
                     return;
+                }
+                if !game.is_database() {
+                    let external = root.join(doctor_toolkit::play::start::CMD_FILE).is_file();
+                    if external {
+                        ui.colored_label(doctor_toolkit_mods::WARN, tr("share.external"));
+                    }
+                    menu = ui
+                        .add_enabled(
+                            !external && !self.play.launched() && self.play.running.is_empty(),
+                            egui::Button::new(tr("share.menu")),
+                        )
+                        .clicked();
                 }
                 egui::Panel::left("crash-list")
                     .resizable(true)
@@ -168,6 +223,9 @@ impl BrowserApp {
                     });
             });
         self.crashes.open = open;
+        if menu {
+            self.play_as(ctx, true);
+        }
         if reload {
             self.open_crash_reports();
         }

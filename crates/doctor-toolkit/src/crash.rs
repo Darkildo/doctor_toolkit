@@ -19,6 +19,8 @@
 
 #[cfg(feature = "crash-delivery")]
 pub mod delivery;
+#[cfg(feature = "crash-delivery")]
+pub mod launch;
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;

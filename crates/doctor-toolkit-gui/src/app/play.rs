@@ -97,6 +97,7 @@ enum Detection {
 }
 
 struct Launched {
+    trace: Option<doctor_toolkit::crash::launch::Trace>,
     /// `None`: the game runs in the game tab, which follows it.
     session: Option<Session>,
     root: PathBuf,
@@ -120,6 +121,7 @@ struct Launched {
 /// A start that is prepared: the workspace is written into the game before
 /// it, which takes a while.
 struct Launch {
+    apply: bool,
     game: Arc<GameInstance>,
     method: LaunchMethod,
     plan: play::LaunchPlan,
@@ -837,6 +839,7 @@ impl BrowserApp {
             None
         };
         let launch = Launch {
+            apply,
             game,
             method,
             plan,
@@ -869,6 +872,7 @@ impl BrowserApp {
             return;
         }
         let Launch {
+            apply,
             game,
             method,
             mut plan,
@@ -990,6 +994,20 @@ impl BrowserApp {
                 return;
             }
         };
+        let trace = doctor_toolkit::crash::launch::Trace::begin(
+            game.root(),
+            graphics.as_ref().and_then(|g| g.mirror_root()),
+            &options,
+            overlay.is_some(),
+            live_module.is_some() && config.live.enabled,
+            if project {
+                "project"
+            } else if apply {
+                "workspace"
+            } else {
+                "none"
+            },
+        );
         self.play.last_exit = None;
         // The spawn points of the game files as they are now (applied).
         self.play.spawns.clear();
@@ -1015,6 +1033,7 @@ impl BrowserApp {
                     self.play.live.module = Some(module);
                 }
                 self.play.session = Some(Launched {
+                    trace,
                     session,
                     root: game.root().to_path_buf(),
                     method,
@@ -1029,7 +1048,12 @@ impl BrowserApp {
                     graphics,
                 });
             }
-            Err(error) => self.notify(Level::Error, trf("play.cannot_start", &[("error", &error)])),
+            Err(error) => {
+                if let Some(t) = trace {
+                    t.finish(false, false);
+                }
+                self.notify(Level::Error, trf("play.cannot_start", &[("error", &error)]));
+            }
         }
     }
 
@@ -1123,6 +1147,12 @@ impl BrowserApp {
                 };
                 self.notify(level, text);
                 // A crash left a report (the LAA mirror handed it back above).
+                if let Some(trace) = launched.trace.take() {
+                    trace.finish(
+                        launched.session.as_ref().is_some_and(Session::clean_exit),
+                        matches!(state, SessionState::Exited),
+                    );
+                }
                 self.crash_poll(true);
                 // The scan of the process list lags behind: look again now.
                 if launched.session.is_none() {

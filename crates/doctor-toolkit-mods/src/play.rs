@@ -51,6 +51,7 @@ pub fn obstacle_words(root: &Path, why: &str) -> String {
 
 /// A launched game and what goes away after it.
 struct Launched {
+    trace: Option<doctor_toolkit::crash::launch::Trace>,
     session: Session,
     root: PathBuf,
     module: Option<live::ModuleInstall>,
@@ -223,6 +224,12 @@ impl Player {
             SessionState::Starting | SessionState::Running(_) => {}
             state => {
                 launched.clean_up();
+                if let Some(trace) = launched.trace.take() {
+                    trace.finish(
+                        launched.session.clean_exit(),
+                        matches!(state, SessionState::Exited),
+                    );
+                }
                 self.launched = None;
                 self.message = Some(match state {
                     SessionState::NotStarted(reason) => {
@@ -434,7 +441,23 @@ fn try_launch(
         doctor_toolkit::report::log(note);
     }
     notes.extend(graphics.notes.iter().cloned());
-    let session = Session::start(&plan)?;
+    let trace = doctor_toolkit::crash::launch::Trace::begin(
+        root,
+        graphics.mirror_root(),
+        &Default::default(),
+        staged,
+        false,
+        "mods",
+    );
+    let session = match Session::start(&plan) {
+        Ok(s) => s,
+        Err(e) => {
+            if let Some(t) = trace {
+                t.finish(false, false);
+            }
+            return Err(e);
+        }
+    };
     doctor_toolkit::report::log(&format!(
         "play with mods: {} ({})",
         method.describe(),
@@ -445,6 +468,7 @@ fn try_launch(
         }
     ));
     Ok(Launched {
+        trace,
         session,
         root: root.to_path_buf(),
         module,

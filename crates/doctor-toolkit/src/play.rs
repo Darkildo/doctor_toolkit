@@ -750,6 +750,7 @@ pub enum SessionState {
 
 /// A launched game.
 pub struct Session {
+    clean_exit: bool,
     child: Option<Child>,
     detached: bool,
     started: Instant,
@@ -770,11 +771,18 @@ impl Session {
     pub fn adopt(child: Child, detached: bool) -> Self {
         Self {
             child: Some(child),
+            clean_exit: false,
             detached,
             started: Instant::now(),
             seen: !detached,
             start_timeout: Duration::from_secs(180),
         }
+    }
+
+    /// Only known for a tracked child. The status of a detached launcher
+    /// says nothing about the result of the game.
+    pub fn clean_exit(&self) -> bool {
+        self.clean_exit
     }
 
     /// The launched program's process id.
@@ -790,6 +798,7 @@ impl Session {
             match child.try_wait() {
                 Ok(None) => child_alive = true,
                 Ok(Some(status)) => {
+                    self.clean_exit = !self.detached && status.success();
                     if !status.success() && !self.detached {
                         failed = Some(format!("the launcher exited with {status}"));
                     }
