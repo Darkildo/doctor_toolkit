@@ -252,3 +252,26 @@ fn old_history_can_be_forgotten() {
     ws.undo().unwrap();
     assert_eq!(mesh(&ws), Some(27));
 }
+
+#[test]
+fn moving_across_groups_is_a_single_save_and_failure_preserves_the_branch() {
+    let (_dir, _, mut ws) = after_undo();
+    ws.undo().unwrap();
+    let revision = ws.manifest().revision;
+    assert_eq!(ws.move_to_head(0).unwrap(), 0);
+    assert!(ws.move_to_head(3).is_err());
+    assert_eq!(ws.manifest().revision, revision);
+    assert_eq!(ws.move_to_head(2).unwrap(), 2);
+    assert_eq!(ws.manifest().revision, revision + 1);
+    assert_eq!(mesh(&ws), Some(LAST));
+    FAIL_MANIFEST.set(true);
+    assert!(ws.move_to_head(0).is_err());
+    assert_eq!(ws.head(), 2);
+    assert_eq!(mesh(&ws), Some(LAST));
+    check_same_on_disk(&ws);
+    assert_eq!(ws.move_to_head(0).unwrap(), 2);
+    assert_eq!(ws.manifest().revision, revision + 2);
+    assert_eq!(mesh(&ws), None);
+    assert_eq!(ws.redo_label(), Some("1"));
+    check_same_on_disk(&ws);
+}

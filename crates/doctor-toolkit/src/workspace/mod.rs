@@ -1972,11 +1972,7 @@ impl Workspace {
         let Some(i) = self.log.head.checked_sub(1) else {
             return Ok(None);
         };
-        self.check_not_changed_on_disk()?;
-        self.recording(|ws| {
-            ws.step_back();
-            ws.save()
-        })?;
+        self.move_to_head(i)?;
         Ok(Some(self.log.operations[i].label.clone()))
     }
 
@@ -1995,23 +1991,47 @@ impl Workspace {
 
     /// Redoes the next undone operation. Returns its label, or `None` when there is nothing to redo.
     pub fn redo(&mut self) -> Result<Option<String>> {
-        let Some(op) = self.log.operations.get(self.log.head).cloned() else {
+        let i = self.log.head;
+        if i == self.log.operations.len() {
             return Ok(None);
-        };
+        }
+        self.move_to_head(i + 1)?;
+        Ok(Some(self.log.operations[i].label.clone()))
+    }
+
+    /// Undoes or redoes whole groups until `head` operations are in effect.
+    /// The entire move is saved once, preserving the redo branch. Returns the
+    /// number of groups traversed. A failed save leaves the original position.
+    pub fn move_to_head(&mut self, head: usize) -> Result<usize> {
+        if head > self.log.operations.len() {
+            return Err(Error::InvalidArgument(format!(
+                "cannot move to {head}: only {} operations in history",
+                self.log.operations.len()
+            )));
+        }
+        let steps = self.log.head.abs_diff(head);
+        if steps == 0 {
+            return Ok(0);
+        }
         self.check_not_changed_on_disk()?;
         self.recording(|ws| {
-            apply_edits(
-                &mut ws.state,
-                &mut ws.new_streams,
-                &mut ws.files,
-                &mut ws.sources,
-                &op,
-                true,
-            );
-            ws.log.head += 1;
+            while ws.log.head > head {
+                ws.step_back();
+            }
+            while ws.log.head < head {
+                apply_edits(
+                    &mut ws.state,
+                    &mut ws.new_streams,
+                    &mut ws.files,
+                    &mut ws.sources,
+                    &ws.log.operations[ws.log.head],
+                    true,
+                );
+                ws.log.head += 1;
+            }
             ws.save()
         })?;
-        Ok(Some(op.label))
+        Ok(steps)
     }
 
     /// Makes `change` with the workspace in memory and on disk, or, when it

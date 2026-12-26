@@ -192,7 +192,7 @@ impl Built {
 }
 
 /// Whether `label` is the name a build of a project gives its operation.
-pub(super) fn is_build_label(label: &str) -> bool {
+pub fn is_build_label(label: &str) -> bool {
     ["project ", "src/", "shared/"].iter().any(|what| {
         label
             .strip_prefix("Build ")

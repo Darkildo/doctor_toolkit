@@ -169,6 +169,12 @@ fn selective_review_exports_only_the_selected_build_and_keeps_shared_placements(
     assert_eq!(built.built.len(), 1);
     assert_eq!(result.unwrap().resources, 2);
     ModArchive::open(&first).unwrap().verify().unwrap();
+    let snapshot = |ws: &Workspace| {
+        ws.changes()
+            .map(|c| (c.clone(), ws.data(&c.key).unwrap().unwrap()))
+            .collect::<Vec<_>>()
+    };
+    let placements = snapshot(&ws);
     let other = prepare(&ws);
     assert_eq!(other.entries().len(), 1);
     assert!(other.includes(&separate));
@@ -178,4 +184,19 @@ fn selective_review_exports_only_the_selected_build_and_keeps_shared_placements(
     ModArchive::open(&second).unwrap().verify().unwrap();
     assert_eq!(ws.changes().count(), 3);
     assert!(prepare(&ws).entries().is_empty());
+
+    // Undoing a build restores the workspace, leaving sources and exports
+    // intact. Redo restores exactly the built placements without rebuilding.
+    let all = snapshot(&ws);
+    let source = fs::read(p.root().join(&shared)).unwrap();
+    let exported = fs::read(&first).unwrap();
+    assert_eq!(ws.move_to_head(0).unwrap(), 2);
+    assert!(snapshot(&ws).is_empty());
+    assert_eq!(fs::read(p.root().join(&shared)).unwrap(), source);
+    assert_eq!(fs::read(&first).unwrap(), exported);
+    assert_eq!(prepare(&ws).included_count(), 2);
+    ws.redo().unwrap();
+    assert_eq!(snapshot(&ws), placements);
+    ws.redo().unwrap();
+    assert_eq!(snapshot(&ws), all);
 }
