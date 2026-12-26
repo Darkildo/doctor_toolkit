@@ -6169,3 +6169,9 @@ running = "Started a diagnostic copy without ASI"
 exited = "The diagnostic copy has exited"
 failed = "The diagnostic copy exited with an error. The crash reporter is disabled along with all other ASI modules."
 cleanup = "Could not remove the temporary copy in {path}. {error}"
+
+[pipeline]
+build_play = "Build and play"
+hint = "Save documents, build this project and launch the active test profile in an isolated copy."
+saving = "Saving open documents…"
+setup = "Save a test profile before using F5."

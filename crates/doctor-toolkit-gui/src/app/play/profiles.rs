@@ -1,5 +1,7 @@
 //! Project-specific play configuration. Editing a profile never changes
 //! global Play options, the active game or the installed mod registry.
+mod pipeline;
+
 use super::{
     BrowserApp, Ended, GameInstance, LaunchMethod, Level, PathBuf, Touches,
     diagnostic::{copy, method_for},
@@ -368,7 +370,7 @@ impl Panel {
 }
 
 impl BrowserApp {
-    fn profile_ready(&self) -> bool {
+    pub(in crate::app) fn profile_ready(&self) -> bool {
         self.project_root().is_some()
             && self.job.is_none()
             && !self.tasks.quit
@@ -482,6 +484,10 @@ impl BrowserApp {
     }
 
     fn check_profile(&mut self) {
+        self.check_for_launch(false);
+    }
+
+    fn check_for_launch(&mut self, automatic: bool) {
         if !self.profile_ready() || !self.unsaved_documents().is_empty() {
             return;
         }
@@ -518,12 +524,15 @@ impl BrowserApp {
                     method,
                 })
             },
-            |app, result| match result {
+            move |app, result| match result {
                 Ended::Done(checked) => {
                     if let Some(panel) = app.play.profiles.as_mut()
                         && panel.selected() == Some(checked.review.profile())
                     {
                         panel.review = Some(checked);
+                        if automatic {
+                            app.run_profile();
+                        }
                     }
                 }
                 Ended::Failed(error) => app.profile_error(error),

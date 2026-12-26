@@ -20,7 +20,7 @@ fn tool_group(command: Command) -> &'static str {
         LevelEditor | NewLevel | LogicEditor | ScriptEditor | NewStream | NewSimGroup
         | ZoneCell | CloneResources | AddResource => "ux.world",
         CheckEdits | ReleaseCheck | IntegrityCheck | Hashes | CrashReports => "ux.checks",
-        Mods | Play | PlayOptions | FindGames => "ux.launch",
+        Mods | Play | BuildPlay | PlayOptions | FindGames => "ux.launch",
         ApplyToGame | RevertGame | RestoreOriginals | RebuildIndex => "ux.maintenance",
         _ => "ux.content",
     }
