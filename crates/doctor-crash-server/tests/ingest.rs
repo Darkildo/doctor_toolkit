@@ -190,6 +190,155 @@ fn failed_write_rolls_back_signature_and_expiry_uses_server_clock() {
 }
 
 #[test]
+fn game_comparison_orders_releases_numerically_and_keeps_unknown_versions() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("crashes.sqlite");
+    let server = Server::start(&db);
+    let args = [
+        "dashboard",
+        "--group",
+        "1",
+        "--days",
+        "2",
+        "--compare-version",
+        "1.10.0",
+        "--limit",
+        "1",
+    ];
+    assert!(cli(&db, &args).contains("Результат неизвестен"));
+    let first = server.post(EVENT, 201);
+    assert_eq!(first.group_id, 1);
+    server.post(EVENT, 200);
+    assert!(cli(&db, &args).contains("Результат неизвестен"));
+
+    let mut event: Value = serde_json::from_str(EVENT).unwrap();
+    event["plugins"] = json!(["private.asi"]);
+    event["mode"] = json!("unknown");
+    event["resource_id"] = Value::Null;
+    event["messages"] = json!([]);
+    for (i, version) in [
+        "unknown",
+        "1.10.0-rc.1",
+        "1.11.0",
+        "1.10.0",
+        "1.10.0",
+        "2.0.0",
+    ]
+    .iter()
+    .enumerate()
+    {
+        event["event_id"] = json!(format!("{:032x}", i + 2));
+        event["toolkit_version"] = json!(version);
+        assert_eq!(server.post(&event.to_string(), 201).group_id, 1);
+    }
+    let conn = Connection::open(&db).unwrap();
+    conn.execute(
+        "UPDATE events SET received=unixepoch('now','start of day')-86401 WHERE event_id=?1",
+        [format!("{:032x}", 7)],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE events SET received=unixepoch('now','start of day')-60 WHERE event_id=?1",
+        [format!("{:032x}", 4)],
+    )
+    .unwrap();
+    let last: String = conn
+        .query_row(
+            "SELECT datetime(received,'unixepoch') FROM events WHERE event_id=?1",
+            [format!("{:032x}", 4)],
+            |r| r.get(0),
+        )
+        .unwrap();
+    event["event_id"] = json!(format!("{:032x}", 8));
+    event["game_build"] = json!("1.0.700.0");
+    assert_ne!(server.post(&event.to_string(), 201).group_id, 1);
+    let html = cli(&db, &args);
+    assert!(html.contains("Есть повторные отчёты"));
+    assert!(html.contains("Версию удалось определить у 4 из 6"));
+    assert!(html.contains("известной версией — 3"));
+    assert!(html.contains(&format!(
+        "<td>После</td><td>{last}</td><td>1.11.0</td><td>0</td><td>0</td><td>0</td><td>1</td>"
+    )));
+    assert!(html.contains("<td>1</td><td>1</td><td>1</td><td>1</td>"));
+    for field in [
+        &first.event_id,
+        "private.asi",
+        "gf2/",
+        "2.0.0",
+        "1.0.700.0",
+        "https:",
+        "http:",
+    ] {
+        assert!(!html.contains(field));
+    }
+}
+
+#[test]
+fn comparison_of_tool_builds_needs_explicit_compatible_groups() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("crashes.sqlite");
+    let server = Server::start(&db);
+    let mut event: Value = serde_json::from_str(EVENT).unwrap();
+    for (i, source, version) in [
+        (1, "editor", "1.9.0"),
+        (2, "editor", "1.10.0"),
+        (3, "mods", "1.10.0"),
+    ] {
+        event["source"] = json!(source);
+        event["toolkit_version"] = json!(version);
+        event["event_id"] = json!(format!("{i:032x}"));
+        event["offset"] = json!(i * 10);
+        assert_eq!(server.post(&event.to_string(), 201).group_id, i);
+    }
+    let args = [
+        "dashboard",
+        "--group",
+        "1",
+        "--compare-version",
+        "1.10.0",
+        "--compare-group",
+        "2",
+    ];
+    let one = cli(&db, &args[..5]);
+    assert!(one.contains("Результат неизвестен"));
+    let both = cli(&db, &args);
+    assert!(both.contains("Есть повторные отчёты"));
+    assert!(both.contains("Версию удалось определить у 2 из 2"));
+    assert!(both.contains("Принято отчётов<strong>1</strong>"));
+    assert!(!both.contains("Есть ID ресурса"));
+    for args in [
+        &[
+            "--group",
+            "1",
+            "--compare-version",
+            "1.10.0",
+            "--compare-group",
+            "3",
+        ][..],
+        &[
+            "--group",
+            "1",
+            "--compare-version",
+            "1.10.0",
+            "--compare-group",
+            "1",
+        ],
+        &["--group", "1", "--compare-version", "1.10.0-rc.1"],
+        &["--compare-version", "1.10.0"],
+        &["--group", "1", "--compare-group", "2"],
+    ] {
+        let out = Command::new(BIN)
+            .arg("--db")
+            .arg(&db)
+            .arg("dashboard")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!out.status.success() && out.stdout.is_empty());
+    }
+}
+
+#[test]
 fn dashboard_is_an_offline_snapshot_scoped_by_receipt_day_and_group() {
     let tmp = tempfile::tempdir().unwrap();
     let db = tmp.path().join("crashes.sqlite");

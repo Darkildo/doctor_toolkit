@@ -1,5 +1,8 @@
 //! An operator runs this against the local DB or a consistent backup. No HTTP
 //! reader, JavaScript, remote assets, personal identifiers or full event JSON.
+mod compare;
+
+pub use compare::Comparison;
 use std::fmt::Write;
 
 use anyhow::Result;
@@ -23,7 +26,13 @@ fn cell(out: &mut String, value: ValueRef<'_>) -> Result<()> {
     Ok(())
 }
 
-pub fn render(db: &mut Connection, days: u32, group: Option<i64>, limit: u32) -> Result<String> {
+pub fn render(
+    db: &mut Connection,
+    days: u32,
+    group: Option<i64>,
+    limit: u32,
+    comparison: Comparison,
+) -> Result<String> {
     let tx = db.transaction()?;
     let (start, now, first, last): (i64, i64, String, String) = tx.query_row(
         "SELECT unixepoch('now','start of day') - (?1-1)*86400, unixepoch(),
@@ -59,6 +68,9 @@ pub fn render(db: &mut Connection, days: u32, group: Option<i64>, limit: u32) ->
         <div>Групп сбоев<strong>{signatures}</strong></div>
         <div>Версий тулкита<strong>{versions}</strong></div></div>"
     )?;
+    if let Some(id) = group {
+        comparison.append(&mut html, &tx, start, now, id)?;
+    }
     if total == 0 {
         html.push_str("<p>За выбранный период отчётов нет.</p></html>");
         return Ok(html);
@@ -77,7 +89,7 @@ pub fn render(db: &mut Connection, days: u32, group: Option<i64>, limit: u32) ->
     }
     write!(
         html,
-        "</section><p>По времени приёма в UTC. Текущий день ещё идёт. В каждой таблице до {limit} строк.</p>"
+        "</section><p>По времени приёма в UTC. Текущий день ещё идёт. В каждом рейтинге до {limit} строк.</p>"
     )?;
     for (title, headers, columns, grouping) in [
         (
