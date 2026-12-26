@@ -14,20 +14,20 @@
 
 ## Числа
 
-Возможностей в таблице: **199**.
+Возможностей в таблице: **200**.
 
 | Поверхность | Полностью | Частично | Нет | Намеренно нет |
 |---|---|---|---|---|
-| MCP | 177 | 5 | 3 | 14 |
-| Редактор | 187 | 0 | 4 | 8 |
-| CLI | 181 | 5 | 13 | 0 |
-| Python | 120 | 3 | 76 | 0 |
+| MCP | 177 | 5 | 3 | 15 |
+| Редактор | 188 | 0 | 4 | 8 |
+| CLI | 182 | 5 | 13 | 0 |
+| Python | 120 | 3 | 77 | 0 |
 
 - Есть в MCP, нет в редакторе: **1**.
 - Есть в редакторе, нет в MCP: **0**.
 - Есть в обоих, но в редакторе частично: **0**; в MCP частично: **5**.
 - Нет ни в MCP, ни в редакторе — только командная строка: **3**.
-- Строк с «намеренно нет»: **15**.
+- Строк с «намеренно нет»: **16**.
 - В редакторе только мышью: **4**.
 
 ## Сводная таблица
@@ -38,6 +38,7 @@
 |---|---|---|---|---|
 | Открыть игру и получить обзор: профиль, потоки, типы ресурсов, области, миссии | `game_info` | «Open game»; экран Welcome | `types` — **частично**: только таблица типов ресурсов; обзора областей и миссий одной командой нет | `Game.new`, `Game.profile`, `Game.root` |
 | Найти установленные копии игры и их издание | `detect_games` | «Find installed games»; экран Welcome → Search again | `detect` | `find_games` |
+| Собрать базу STR и TOC, открыть её без установленной игры, проверить и восстановить файлы | **намеренно нет**: выбор локального хранилища и восстановление снимка выполняет владелец вне сеанса сервера с открытой игрой | «Asset database»; Файл → База ресурсов → Уникальные ресурсы. В проекте доступны сборка STR и TOC и экспорт мода. Каталог с выбором размещений, вариантами и связями доступен и в браузере содержимого. | `asset-db build`, `asset-db info`, `asset-db verify`, `asset-db extract`, `asset-db compare`, `asset-db types`, `asset-db list` | — |
 | Список потоков и таблиц содержимого | `list_streams` | «Open stream», «Files panel» | `toc`, `info` | `Game.streams`, `Game.stream_files`, `Game.tocs`, `Game.toc`, `Game.has_stream` |
 | Список ресурсов потока | `search`; фильтр stream: | вкладка потока: таблица ресурсов. Без рук: `SELECT=N выбирает ресурс по номеру (по id или имени — нет)` | `list` | `Game.stream`, `Stream.resources`, `Game.resources` |
 | Поиск по всей игре: имя, шаблон, хеш, ключ, тип, поток, текст строк | `search` | «Search the game», «New search tab», «All resources», «Command palette», «Content Drawer», «New Content Browser». Без рук: `SEARCH=<запрос>; SHELL=palette=<текст>; CONTENT=<место>` | `search` | `Index.search`, `Index.count`, `Index.keys` |
@@ -218,7 +219,7 @@
 | Записать рабочее пространство в файлы игры | `apply`ᴳ | «Apply changes to game»; панель Changes → Apply to game | `workspace apply` | `Workspace.apply` |
 | Вернуть файлам игры исходный вид, оставив правки в рабочем пространстве | `unapply`ᴳ | «Revert game files»; панель Changes → Revert game | `workspace revert`; флаг --game | `Workspace.unapply` |
 | Вернуть игру к оригиналу: всё, что записал тулкит, с перечнем невозвращённого; принять сменившиеся оригиналы | `restore_originals`ᴳ; под --allow-game; отказ при запущенной игре; сменившиеся оригиналы — параметр changed | «Restore originals»; то же — Restore originals в окне Mods и в менеджере модов | `restore`; --accept-changed, --replace-changed — файлы, изменённые другой программой | — |
-| Проект мода: состояние исходных файлов и сборка изменённых в рабочее пространство | `project_status`, `project_build`ᴱ | «Project browser»; вкладка Project → Build, Refresh. Без рук: `PROJECT=<папка>` | `project status`, `project build` | `Project.status`, `Project.build`, `Project.entries` |
+| Проект мода: состояние исходных файлов и сборка изменённых в рабочее пространство | `project_status`, `project_build`ᴱ | «Project browser»; вкладка Project → Build, Refresh. Без рук: `PROJECT=<папка>` | `project status`, `project build`, `project assemble`; project assemble PROJECT -o DIR [--build] сохраняет изменённые STR и TOC в отдельной папке | `Project.status`, `Project.build`, `Project.entries` |
 | Создать проект из потоков игры или изменений (с добавленными ресурсами и новыми потоками); записать версию рабочего пространства в файлы проекта; записать исходники всего, что держит рабочее пространство проекта | `project_new`, `project_pull`ᴱ; project_new пишет в папку вывода сервера (--output-dir); project_pull — в проект сервера (--project), с параметром sources — исходники всего рабочего пространства проекта | «Project browser»; вкладка Project → Create, Open, Pull (версия рабочего пространства — в файлы проекта), Write sources (исходники всего рабочего пространства проекта). Без рук: `PROJECT=<папка> и SHELL=pull, SHELL=sources` | `project new`, `project pull`, `project sources` | `Project.create`, `Project.pull`, `Project.sources` |
 | Записи проекта, хранимые сырыми данными, сделать документами и обратно; собираемое не меняется | `project_convert`ᴱ | вкладка Project: кнопка «Raw data to documents» и кнопка «Make a document» («Keep as raw data») у записи | `project convert` | `Project.convert` |
 | Проект как документ: папка со своим рабочим пространством — создать пустой, открыть, закрыть | `project_new`, `project_status`; project_new без streams и from_workspace — пустой проект со своим рабочим пространством; сервер с --project работает с рабочим пространством проекта | «New project», «Open project», «Close project»; меню File: New project…, Open project…, Recent projects, Close project; недавние проекты на Welcome; имя проекта в заголовке окна и строке состояния. Без рук: `OPEN_PROJECT=<папка>` | `project new`, `project status`, `project build`; project new GAME DIR без --stream и --from-workspace — пустой проект; команды project … и ключ --workspace-dir <проект>/workspace работают с его рабочим пространством | `Project.create`, `Project.status`, `Project.build`; Project.create(game, path, empty=True); Project(path) работает с рабочим пространством проекта |
@@ -346,6 +347,7 @@
 
 ## Намеренно нет
 
+- **Собрать базу STR и TOC, открыть её без установленной игры, проверить и восстановить файлы** (`game.asset-db`) — нет в MCP: выбор локального хранилища и восстановление снимка выполняет владелец вне сеанса сервера с открытой игрой.
 - **Список хешей игры без известного имени** (`game.hash-unknown`) — нет в MCP: исследовательская сводка для пополнения словаря имён тулкита, а не действие над игрой или модом.
 - **Список хешей игры без известного имени** (`game.hash-unknown`) — нет в редакторе: то же: нужна разработчику тулкита, не автору мода.
 - **Переписать поток или ресурс прямо в папке игры, минуя рабочее пространство** (`res.direct-write`) — нет в MCP: запись мимо рабочего пространства: без истории, отмены и diff. Сервер и окно пишут в игру только через apply.
@@ -380,7 +382,7 @@
 
 ## Что редактор делает без рук
 
-Предустановки `DOCTOR_TOOLKIT_GUI_…` ([оболочка](shell.md)) есть у 97 возможностей редактора из 187; остальным нужен человек. Правки записывают только `LEVEL …;act=` и `WIZARD=…,step=N`, прочие открывают и показывают.
+Предустановки `DOCTOR_TOOLKIT_GUI_…` ([оболочка](shell.md)) есть у 97 возможностей редактора из 188; остальным нужен человек. Правки записывают только `LEVEL …;act=` и `WIZARD=…,step=N`, прочие открывают и показывают.
 
 - **Список ресурсов потока** (`game.stream-resources`): `SELECT=N выбирает ресурс по номеру (по id или имени — нет)`.
 - **Поиск по всей игре: имя, шаблон, хеш, ключ, тип, поток, текст строк** (`game.search`): `SEARCH=<запрос>; SHELL=palette=<текст>; CONTENT=<место>`.

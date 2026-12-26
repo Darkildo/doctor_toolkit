@@ -240,6 +240,23 @@ pub(crate) struct Stamp {
 }
 
 impl Stamp {
+    /// Immutable virtual files have no filesystem metadata. Use 128 bits
+    /// of their content hash in the cache's two change-detection fields.
+    pub(super) fn for_stream(game: &GameInstance, stream: usize) -> Option<Self> {
+        let file = &game.streams()[stream];
+        if let Some(db) = game.database()
+            && !game.is_staged(stream)
+        {
+            let hash = db.entry(&file.rel_path)?.sha256;
+            return Some(Self {
+                size: file.len,
+                mtime_ns: u64::from_le_bytes(hash[..8].try_into().ok()?),
+                file_id: u64::from_le_bytes(hash[8..16].try_into().ok()?),
+            });
+        }
+        Self::of(&file.path)
+    }
+
     pub fn of(path: &Path) -> Option<Self> {
         let metadata = std::fs::metadata(path).ok()?;
         let mtime_ns = metadata
@@ -431,8 +448,8 @@ impl GameIndex {
         let done = AtomicUsize::new(0);
         let mut report = OpenReport::default();
         let mut slots: Vec<Option<Chunk>> = Vec::with_capacity(total);
-        for file in game.streams() {
-            let stamp = Stamp::of(&file.path);
+        for (stream, file) in game.streams().iter().enumerate() {
+            let stamp = Stamp::for_stream(game, stream);
             match cached.remove(&file.rel_path) {
                 Some(chunk) if Some(chunk.stamp) == stamp => {
                     report.reused += 1;
@@ -448,7 +465,7 @@ impl GameIndex {
         let built: Vec<(usize, Chunk)> = missing
             .into_par_iter()
             .map(|i| {
-                let chunk = harvest::stream_chunk(&game.streams()[i]);
+                let chunk = harvest::stream_chunk(game, i);
                 progress(done.fetch_add(1, Ordering::Relaxed) + 1, total);
                 (i, chunk)
             })

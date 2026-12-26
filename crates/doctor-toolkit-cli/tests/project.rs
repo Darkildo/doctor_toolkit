@@ -230,3 +230,71 @@ fn a_direct_edit_warns_of_the_running_game() {
     assert!(warns(&[&add[..], &["--direct"]].concat()));
     assert!(!warns(&add));
 }
+
+#[test]
+fn database_project_builds_and_exports_with_no_game_folder() {
+    use doctor_toolkit::asset_db::Database;
+    use std::fs;
+
+    let mut f = fixture();
+    let dir = f.dir.path();
+    let db = dir.join("db");
+    Database::build(&f.game, &db).unwrap();
+    fs::remove_dir_all(f.game.root()).unwrap();
+    let result = f
+        .command(&[
+            "project",
+            "new",
+            "db",
+            "offline",
+            "--database",
+            "--stream",
+            testing::TEXT,
+            "--type",
+            "lh2",
+        ])
+        .current_dir(dir)
+        .env("DOCTOR_TOOLKIT_CACHE_DIR", dir.join("cache"))
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    f.project = dir.join("offline");
+    f.edit_file(&f.first_text(), "Offline");
+    for args in [
+        &["build", "--apply"][..],
+        &["install"],
+        &["base", "--record"],
+    ] {
+        let (ok, said) = f.run(args);
+        assert!(!ok && said.contains("database"), "{said}");
+    }
+    assert!(!Workspace::exists(&f.project.join("workspace")));
+    let out = dir.join("offline.zip");
+    for args in [
+        &["status"][..],
+        &["build"],
+        &["mod", "-o", out.to_str().unwrap()],
+    ] {
+        let (ok, said) = f.run(args);
+        assert!(ok, "{args:?}: {said}");
+    }
+    let assembled = dir.join("assembly");
+    let path = assembled.to_str().unwrap();
+    let (ok, said) = f.run(&["assemble", "-o", path, "--build"]);
+    assert!(ok, "{said}");
+    assert!(assembled.join("gf2/text/abcd.str").is_file());
+    assert!(!assembled.join("gf2/level.str").exists());
+    let (ok, said) = f.run(&["assemble", "-o", path]);
+    assert!(
+        ok && said.contains("0 written") && said.contains("reused"),
+        "{said}"
+    );
+    let (ok, said) = f.run(&["assemble", "-o", db.to_str().unwrap()]);
+    assert!(!ok && said.contains("database"), "{said}");
+    assert!(out.is_file());
+    assert_eq!(fs::read_dir(&db).unwrap().count(), 5);
+    let moved = dir.join("relocated");
+    fs::rename(&db, &moved).unwrap();
+    let (ok, said) = f.run(&["status", "--game", moved.to_str().unwrap()]);
+    assert!(ok, "{said}");
+}

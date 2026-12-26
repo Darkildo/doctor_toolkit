@@ -2,6 +2,8 @@
 //! and textures converted to renderer data in parallel and sent in batches,
 //! so the scene fills in while the interface stays responsive.
 
+mod shared;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -24,6 +26,16 @@ use crate::render::{
     MaterialData, MeshData, MeshKey, Surface, SurfaceModel, TextureData, TextureKey, Vertex,
     WorldParams,
 };
+
+/// Hits, misses and resident bytes for the decoded mesh/tree cache.
+pub(crate) fn geometry_cache_stats() -> (u64, u64, usize) {
+    shared::GEOMETRY.stats()
+}
+
+/// Hits, misses and resident bytes for the decoded mip chains.
+pub(crate) fn decoded_texture_cache_stats() -> (u64, u64, usize) {
+    shared::TEXTURES.stats()
+}
 
 /// Meshes converted per batch.
 const BATCH: usize = 32;
@@ -157,7 +169,7 @@ pub struct Retextured {
 
 /// Converted meshes and the textures they need (upload the textures first).
 pub struct Batch {
-    pub textures: Vec<(TextureKey, TextureData)>,
+    pub textures: Vec<(TextureKey, Arc<TextureData>)>,
     pub meshes: Vec<Converted>,
     pub retextured: Vec<Retextured>,
     pub failed: Vec<Failed>,
@@ -364,7 +376,7 @@ fn read_textures(
     wanted: &[u32],
     have: &Have,
     limit: u32,
-) -> Vec<(TextureKey, TextureData)> {
+) -> Vec<(TextureKey, Arc<TextureData>)> {
     wanted
         .par_iter()
         .filter_map(|&hash| {
@@ -373,13 +385,13 @@ fn read_textures(
                 return None;
             }
             let texture = assets.texture(source, hash)?;
-            Some((key, texture_data(&texture, limit)?))
+            Some((key, shared::texture(&texture, limit)?))
         })
         .collect()
 }
 
 /// A mesh with what it uses, or why it failed.
-type Read = (Part, Result<(MeshData, Uses), String>);
+type Read = (Part, Result<shared::Geometry, String>);
 
 #[allow(clippy::too_many_arguments)]
 fn convert(
@@ -406,8 +418,7 @@ fn convert(
         })
         .collect();
     total.store(meshes.len(), Ordering::Relaxed);
-    let materials: Mutex<HashMap<u32, Arc<LevelMaterial>>> = Mutex::default();
-    let tree_materials: Mutex<HashMap<u32, Option<TreeMaterial>>> = Mutex::default();
+    let materials = shared::Materials::default();
     let mut sent_textures: HashSet<u32> = HashSet::new();
     let (mut mesh_count, mut texture_count, mut triangles) = (0, 0, 0);
     for chunk in meshes.chunks(BATCH) {
@@ -416,19 +427,7 @@ fn convert(
         }
         let converted: Vec<Read> = chunk
             .par_iter()
-            .map(|&part| {
-                let result = match part {
-                    Part::Mesh(id) => source
-                        .mesh(id)
-                        .map_err(|e| e.to_string())
-                        .and_then(|model| mesh_data(&model, source, assets, &materials)),
-                    Part::Tree(id) => source
-                        .tree(id)
-                        .map_err(|e| e.to_string())
-                        .map(|tree| tree_data(&tree, source, assets, &tree_materials)),
-                };
-                (part, result)
-            })
+            .map(|&part| (part, shared::read(part, source, assets, &materials)))
             .collect();
         let mut wanted = Vec::new();
         for (_, r) in &converted {
@@ -455,7 +454,7 @@ fn convert(
                         key: part.key(source, assets, &uses),
                         shape: part.shape(source, assets, &uses),
                         named: named(source, &uses),
-                        mesh: Arc::new(data),
+                        mesh: data,
                         uses,
                     });
                 }
@@ -621,14 +620,13 @@ fn settle(s: &mut Surface, model: WorldModel) {
 fn mesh_data(
     model: &Model,
     source: &LevelSource,
-    assets: &LevelAssets,
-    materials: &Mutex<HashMap<u32, Arc<LevelMaterial>>>,
+    materials: &[Arc<shared::Resolved>],
 ) -> Result<(MeshData, Uses), String> {
     let mut data = MeshData::default();
     let mut uses = Uses::default();
     let texture_key = |hash| texture_key(source, hash);
     let mut groups: Vec<PartGroup> = Vec::new();
-    for record in &model.records {
+    for (record, resolved) in model.records.iter().zip(materials) {
         let vertices = model.vertices(record).map_err(|e| e.to_string())?;
         let triangles = model.triangles(record).map_err(|e| e.to_string())?;
         let mut out: Vec<Vertex> = vertices
@@ -647,24 +645,7 @@ fn mesh_data(
         if vertices.normals.is_none() {
             MeshData::compute_normals(&mut out, &indices);
         }
-        let cached = materials
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&record.material_hash)
-            .cloned();
-        let material = match cached {
-            Some(m) => m,
-            None => {
-                let m = Arc::new(LevelMaterial::of(
-                    assets.material(source, record.material_hash).as_ref(),
-                ));
-                materials
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .insert(record.material_hash, m.clone());
-                m
-            }
-        };
+        let material = &resolved.mesh;
         if !uses.materials.contains(&record.material_hash) {
             uses.materials.push(record.material_hash);
         }
@@ -746,27 +727,14 @@ fn mesh_data(
 fn tree_data(
     tree: &TreeModel,
     source: &LevelSource,
-    assets: &LevelAssets,
-    materials: &Mutex<HashMap<u32, Option<TreeMaterial>>>,
+    resolve: impl Fn(u32) -> Option<TreeMaterial>,
 ) -> (MeshData, Uses) {
     let mut uses = Uses::default();
     let data = tree_mesh(tree, |hash| {
         if !uses.materials.contains(&hash) {
             uses.materials.push(hash);
         }
-        let cached = materials
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&hash)
-            .copied();
-        let material = cached.unwrap_or_else(|| {
-            let m = assets.material(source, hash).as_ref().map(TreeMaterial::of);
-            materials
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(hash, m);
-            m
-        });
+        let material = resolve(hash);
         let texture = material.and_then(|m| m.texture);
         if let Some(t) = texture
             && !uses.textures.contains(&t)

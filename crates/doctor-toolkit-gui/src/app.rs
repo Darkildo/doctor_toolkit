@@ -23,6 +23,7 @@
 //!   game, Play and the lock on writing while the game runs;
 //! - `wizard`: guided wizards for typical modding tasks.
 
+mod asset_database;
 mod asset_tab;
 #[cfg(test)]
 mod asset_tests;
@@ -226,6 +227,7 @@ pub struct BrowserApp {
     drawers: drawer::Drawers,
     /// The Content Browsers and their previews (stage 55).
     content: content::Content,
+    unique_assets: Option<content::unique::Browser>,
     /// The level tab drawn last, and the level the Outliner, Zones and
     /// Details panels show (stage 53).
     last_level: Option<u64>,
@@ -359,6 +361,7 @@ pub struct BrowserApp {
     line_times: line_times::LineTimes,
     people: people::PeopleWindow,
     /// Tools → Crash reports (stage 103).
+    asset_database: asset_database::Window,
     crashes: crashes::CrashWindow,
     /// The Movies window (`movies/*.vp6`).
     movies: crate::video_view::MoviesWindow,
@@ -465,6 +468,7 @@ impl BrowserApp {
             layout_window: layouts::LayoutWindow::default(),
             drawers,
             content,
+            unique_assets: None,
             last_level: None,
             panel_level: None,
             outliners: HashMap::new(),
@@ -536,6 +540,7 @@ impl BrowserApp {
             sound_import: sound_tools::ImportWindow::default(),
             line_times: line_times::LineTimes::default(),
             people: people::PeopleWindow::default(),
+            asset_database: asset_database::Window::default(),
             crashes: crashes::CrashWindow::default(),
             movies: crate::video_view::MoviesWindow::new(),
             integrity_queued: false,
@@ -1392,6 +1397,8 @@ impl eframe::App for BrowserApp {
         }
         self.show_line_times(&ctx);
         self.show_people(&ctx);
+        self.asset_database_window(&ctx);
+        self.unique_assets_window(&ctx);
         self.crash_window(&ctx);
         if let Some(game) = self.game.clone()
             && let Some(done) = self.movies.update(&ctx, &game, self.workspace.as_ref())

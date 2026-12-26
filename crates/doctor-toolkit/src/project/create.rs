@@ -393,11 +393,22 @@ pub fn stored_workspace(root: &Path, dir: &Path) -> std::path::PathBuf {
 /// What a project records about `game`: where it is, its profile and
 /// edition, the language shown first.
 pub(super) fn game_info(game: &GameInstance) -> GameInfo {
+    if let Some(db) = game.database() {
+        return GameInfo {
+            path: Some(super::paths::real_path(game.root())),
+            profile: game.profile().name.to_owned(),
+            edition: String::new(),
+            executable_sha256: String::new(),
+            language: "en".into(),
+            database_sha256: db.snapshot_sha256().into(),
+        };
+    }
     let edition = crate::edition::Edition::identify(game.root());
     GameInfo {
         path: Some(super::paths::real_path(game.root())),
         profile: game.profile().name.to_owned(),
         edition: edition.name(),
+        database_sha256: String::new(),
         executable_sha256: edition
             .executable
             .as_ref()
@@ -448,6 +459,10 @@ pub fn create_with(
     progress: &(dyn Fn(usize, usize) + Sync),
     cancel: &AtomicBool,
 ) -> Result<(Project, CreateReport)> {
+    if let Some(db) = game.database() {
+        db.check_output(root)?;
+        ws.check_snapshot(game)?;
+    }
     if root.join(PROJECT_FILE).exists() {
         return Err(Error::InvalidArgument(format!(
             "{} already holds a project",
@@ -513,7 +528,7 @@ pub fn create_with(
         record(&mut cache, ws, root, &id, folder, manifest)?;
     }
     report.notes.sort();
-    let config = ProjectConfig {
+    let mut config = ProjectConfig {
         format: FORMAT,
         project: ProjectInfo {
             name: options.name.clone(),
@@ -532,18 +547,24 @@ pub fn create_with(
         zones: Vec::new(),
         variants: Vec::new(),
     };
-    config.write(root)?;
-    super::document::ensure_gitattributes(root)?;
-    crate::atomic::write(
-        &root.join(".gitignore"),
+    let ignore = if game.is_database() {
+        config.build.workspace = Some(super::document::WORKSPACE_DIR.into());
+        super::document::LocalSettings {
+            game: config.game.path.take(),
+        }
+        .write(root)?;
+        super::document::gitignore()
+    } else {
         format!(
             "# Build cache of doctor_toolkit (`{dir}/{base}` is needed to build).\n/{dir}/{cache}\n",
             dir = cache::TOOL_DIR,
             base = cache::BASE_DIR,
             cache = cache::CACHE_FILE
         )
-        .as_bytes(),
-    )?;
+    };
+    config.write(root)?;
+    super::document::ensure_gitattributes(root)?;
+    crate::atomic::write(&root.join(".gitignore"), ignore.as_bytes())?;
     cache.write(root)?;
     let mut project = Project::open(root)?;
     project.describe_removals(&additions.removed)?;

@@ -37,6 +37,7 @@
 //! and mods take it from there. A file that fails is reported with its path;
 //! the others are built. See `docs/project.md`.
 
+pub mod assemble;
 pub mod base;
 pub mod cache;
 pub mod config;
@@ -357,13 +358,48 @@ impl Project {
                     "the project does not say where the game is; give the game folder".into(),
                 )
             })?;
-        GameInstance::open(path)
+        if self.config.game.database_sha256.is_empty() {
+            return GameInstance::open(path);
+        }
+        let dir = if path
+            .file_name()
+            .is_some_and(|p| p == crate::asset_db::INDEX_FILE)
+            && !path.is_dir()
+        {
+            path.parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."))
+        } else {
+            &path
+        };
+        let game = GameInstance::open_database(dir)?;
+        self.check_snapshot(&game)?;
+        Ok(game)
+    }
+
+    fn check_snapshot(&self, game: &GameInstance) -> Result<()> {
+        if self.config.game.database_sha256 != game.database().map_or("", |db| db.snapshot_sha256())
+        {
+            return Err(Error::InvalidArgument(
+                "the project and the supplied game or database snapshot do not match".into(),
+            ));
+        }
+        if let Some(db) = game.database() {
+            db.check_output(self.root())?;
+            if self.config.build.workspace.as_deref() != Some(Path::new(document::WORKSPACE_DIR)) {
+                return Err(Error::InvalidArgument(
+                    "database projects use a private workspace in the project folder".into(),
+                ));
+            }
+        }
+        Ok(())
     }
 
     /// The workspace builds go to: the project's own (never written into
     /// the game files by itself, [`crate::workspace::Owner::Project`]), or
     /// the game's.
     pub fn workspace(&self, game: &GameInstance) -> Result<Workspace> {
+        self.check_snapshot(game)?;
         match self.config.workspace_dir(&self.root) {
             Some(dir) => Workspace::for_project(game, &dir),
             None => Workspace::for_game(game, None),
@@ -687,6 +723,8 @@ impl Project {
         ws: &mut Workspace,
         options: &BuildOptions,
     ) -> Result<BuildReport> {
+        self.check_snapshot(game)?;
+        ws.check_snapshot(game)?;
         if let Some(open) = self.open_variant_of(ws) {
             // What the sources say belongs to the mod, not to the variant.
             return Ok(BuildReport {
@@ -1141,6 +1179,11 @@ impl Project {
         out: &Path,
         preview: Option<&crate::mods::Preview>,
     ) -> Result<crate::mods::BuildReport> {
+        self.check_snapshot(game)?;
+        ws.check_snapshot(game)?;
+        if let Some(db) = game.database() {
+            db.check_output(out)?;
+        }
         self.no_open_variant(ws)?;
         let (info, keys) = self.mod_of(game, ws)?;
         crate::mods::build_from_workspace(ws, &info, keys.as_deref(), preview, out)

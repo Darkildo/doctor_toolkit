@@ -110,6 +110,9 @@ impl BrowserApp {
 
     pub(super) fn project_open(&mut self, dir: PathBuf) {
         match Project::open_outline(&dir) {
+            Ok(project) if !project.config.game.database_sha256.is_empty() => {
+                self.inspect_database_project(project);
+            }
             Ok(project) => {
                 if let Some(game) = &self.game {
                     let same = project.game_path().is_some_and(|p| {

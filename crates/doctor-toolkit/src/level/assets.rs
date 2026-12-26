@@ -68,8 +68,12 @@ impl LevelAssets {
     }
 
     pub fn material(&self, source: &LevelSource, hash: u32) -> Option<Material> {
-        let found = self.find(source, hash)?;
-        Material::parse(&source.data_at(TYPE_MATERIAL, hash, found)?).ok()
+        Material::parse(&self.material_data(source, hash)?).ok()
+    }
+
+    /// Bytes of the exact material resolved in this scope and workspace.
+    pub fn material_data(&self, source: &LevelSource, hash: u32) -> Option<Vec<u8>> {
+        source.data_at(TYPE_MATERIAL, hash, self.find(source, hash)?)
     }
 
     /// Tells the data of a material from that of another state of the

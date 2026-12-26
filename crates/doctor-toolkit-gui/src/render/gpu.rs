@@ -12,6 +12,7 @@ use eframe::wgpu::util::DeviceExt;
 
 use super::batch::{self, Arena, Batching, DrawCmd, DrawKey, Run, Slot};
 use super::bindless::{self, Bindless, Frame, GameMaterial, frustum_planes, sphere_visible};
+use super::cache::{Cache, digest};
 use super::camera::View;
 use super::math::{self, Aabb, Mat4};
 use super::post::Post;
@@ -227,6 +228,9 @@ impl InstanceRaw {
 /// Device, queue and adapter the renderer works with.
 #[derive(Clone)]
 pub struct GpuContext {
+    /// Texture views are valid only on the creating device. Renderers for
+    /// scene, thumbnail and preview get clones of this same context.
+    texture_cache: Arc<Cache<wgpu::TextureView>>,
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
@@ -235,8 +239,16 @@ pub struct GpuContext {
 }
 
 impl GpuContext {
+    const TEXTURE_CACHE_BYTES: usize = 128 * 1024 * 1024;
+
+    /// Hits, misses and bytes of mip data retained by the shared GPU cache.
+    pub(crate) fn texture_cache_stats(&self) -> (u64, u64, usize) {
+        self.texture_cache.stats()
+    }
+
     pub fn from_egui(state: &egui_wgpu::RenderState) -> Self {
         Self {
+            texture_cache: Arc::new(Cache::new(Self::TEXTURE_CACHE_BYTES)),
             adapter: state.adapter.clone(),
             device: state.device.clone(),
             queue: state.queue.clone(),
@@ -297,6 +309,7 @@ impl GpuContext {
                 device,
                 queue,
                 egui: None,
+                texture_cache: Arc::new(Cache::new(Self::TEXTURE_CACHE_BYTES)),
             })
         })
     }
@@ -1237,54 +1250,65 @@ impl SceneRenderer {
         if levels.is_empty() {
             return;
         }
-        let format = if data.srgb {
-            wgpu::TextureFormat::Rgba8UnormSrgb
+        let bytes = levels.iter().map(|pixels| pixels.len()).sum();
+        let dimensions = [width, height, u32::from(data.srgb)];
+        let fingerprint = digest(
+            std::iter::once(bytemuck::cast_slice(&dimensions))
+                .chain(levels.iter().map(|v| v.as_slice())),
+        );
+        let cache = &self.context.texture_cache;
+        let view = if let Some(view) = cache.get(&fingerprint) {
+            view
         } else {
-            wgpu::TextureFormat::Rgba8Unorm
+            let format = if data.srgb {
+                wgpu::TextureFormat::Rgba8UnormSrgb
+            } else {
+                wgpu::TextureFormat::Rgba8Unorm
+            };
+            let texture = self
+                .context
+                .device
+                .create_texture(&wgpu::TextureDescriptor {
+                    label: Some(&data.name),
+                    size: wgpu::Extent3d {
+                        width,
+                        height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: levels.len() as u32,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                });
+            for (level, pixels) in levels.iter().enumerate() {
+                let (w, h) = ((width >> level).max(1), (height >> level).max(1));
+                self.context.queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &texture,
+                        mip_level: level as u32,
+                        origin: wgpu::Origin3d::ZERO,
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    pixels,
+                    wgpu::TexelCopyBufferLayout {
+                        offset: 0,
+                        bytes_per_row: Some(4 * w),
+                        rows_per_image: Some(h),
+                    },
+                    wgpu::Extent3d {
+                        width: w,
+                        height: h,
+                        depth_or_array_layers: 1,
+                    },
+                );
+            }
+            let view = texture.create_view(&Default::default());
+            cache.insert(fingerprint, bytes, view)
         };
-        let texture = self
-            .context
-            .device
-            .create_texture(&wgpu::TextureDescriptor {
-                label: Some(&data.name),
-                size: wgpu::Extent3d {
-                    width,
-                    height,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: levels.len() as u32,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            });
-        let mut bytes = 0;
-        for (level, pixels) in levels.iter().enumerate() {
-            let (w, h) = ((width >> level).max(1), (height >> level).max(1));
-            self.context.queue.write_texture(
-                wgpu::TexelCopyTextureInfo {
-                    texture: &texture,
-                    mip_level: level as u32,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                pixels,
-                wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(4 * w),
-                    rows_per_image: Some(h),
-                },
-                wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-            );
-            bytes += pixels.len();
-        }
+        // Serial numbers and bindless slots belong to this renderer.
         self.next_texture += 1;
-        let view = texture.create_view(&Default::default());
         if let Some(game) = &mut self.game {
             game.bindless.add_texture(key, view.clone());
         }
@@ -3214,6 +3238,29 @@ mod tests {
         };
         renderer.upload_mesh(40, Arc::new(cubes(2, &[red, green])));
         assert_eq!(renderer.material_count(), 2);
+    }
+
+    #[test]
+    fn asset_cache_shares_gpu_views_per_device_and_respects_pixels_and_srgb() {
+        let Some(context) = GpuContext::headless() else {
+            return;
+        };
+        let mut a = SceneRenderer::new(context.clone());
+        let mut b = SceneRenderer::new(context.clone());
+        let mut data = solid([173, 64, 15]);
+        a.upload_texture(91, &data);
+        let before = context.texture_cache_stats();
+        data.name = "different stream".to_owned();
+        b.upload_texture(12, &data);
+        assert!(context.texture_cache_stats().0 > before.0);
+        assert_eq!(a.textures[&91].view, b.textures[&12].view);
+        data.srgb = true;
+        b.upload_texture(12, &data);
+        assert_ne!(a.textures[&91].view, b.textures[&12].view);
+        data.srgb = false;
+        data.mips[0][2] += 1;
+        b.upload_texture(12, &data);
+        assert_ne!(a.textures[&91].view, b.textures[&12].view);
     }
 
     fn solid(color: [u8; 3]) -> TextureData {

@@ -973,6 +973,13 @@ impl BrowserApp {
             self.notify(Level::Warning, tr("status.wait_for_job").to_owned());
             return;
         }
+        // Viewing a database snapshot does not close the active document or drafts.
+        if let Ok(project) = Project::open_outline(&dir)
+            && !project.config.game.database_sha256.is_empty()
+        {
+            self.inspect_database_project(project);
+            return;
+        }
         self.leave(Leave::OpenDocument(dir), ctx);
     }
 
@@ -987,6 +994,11 @@ impl BrowserApp {
                 return;
             }
         };
+        // Check again after a possible wait at the unsaved-changes prompt.
+        if !project.config.game.database_sha256.is_empty() {
+            self.inspect_database_project(project);
+            return;
+        }
         let open_root = self.game.as_ref().map(|g| g.root().to_owned());
         let game_dir = match (project.game_path(), &open_root) {
             (Some(path), _) if path.is_dir() => path,

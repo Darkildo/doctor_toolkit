@@ -23,7 +23,7 @@ pub struct Target {
     /// Project folder [default: the current folder]
     #[arg(default_value = ".")]
     project: PathBuf,
-    /// Game folder [default: the one in project.toml]
+    /// Game folder, or the same database at another path [default: the project's source]
     #[arg(long)]
     game: Option<PathBuf>,
     /// Workspace directory [default: from project.toml, else <GAME>/_doctor_toolkit/workspace]
@@ -36,6 +36,9 @@ impl Target {
         let project = Project::open(&self.project)
             .with_context(|| format!("{} is not a project", self.project.display()))?;
         let game = project.game(self.game.as_deref())?;
+        if game.is_database() && self.workspace_dir.is_some() {
+            bail!("database projects use the workspace in their own project folder");
+        }
         let ws = match &self.workspace_dir {
             Some(dir) => Workspace::for_game(&game, Some(dir))?,
             None => project.workspace(&game)?,
@@ -68,7 +71,11 @@ pub enum ProjectCommand {
     /// of a workspace come with the resources it adds and the streams it
     /// creates.
     New {
+        /// Installed game directory, or the directory containing assets.index with --database
         game_dir: PathBuf,
+        /// Read from a packed snapshot. Keeps edits in the project's own workspace.
+        #[arg(long, conflicts_with_all = ["workspace_dir", "from_workspace", "move_workspace"])]
+        database: bool,
         /// The project folder to make (new or empty)
         project: PathBuf,
         /// Name of the project and its mod [default: the folder name]
@@ -193,6 +200,17 @@ pub enum ProjectCommand {
         #[arg(long)]
         all: bool,
     },
+    /// Rebuild changed STR and TOC files of a database project in an isolated folder
+    Assemble {
+        #[command(flatten)]
+        target: Target,
+        /// Empty output folder, or the previous assembly of this project
+        #[arg(short, long)]
+        output: PathBuf,
+        /// Build the project's sources before assembling
+        #[arg(long)]
+        build: bool,
+    },
     /// Build a mod (format 2) of the project's changes in the workspace
     Mod {
         #[command(flatten)]
@@ -299,6 +317,7 @@ pub fn run(command: ProjectCommand) -> Result<()> {
     match command {
         ProjectCommand::New {
             game_dir,
+            database,
             project,
             name,
             id,
@@ -314,7 +333,11 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             no_shared,
             no_index,
         } => {
-            let game = GameInstance::open(&game_dir)?;
+            let game = if database {
+                GameInstance::open_database(&game_dir)?
+            } else {
+                GameInstance::open(&game_dir)?
+            };
             let new = NewProject {
                 name,
                 id,
@@ -344,7 +367,11 @@ pub fn run(command: ProjectCommand) -> Result<()> {
                     project.join(project::document::WORKSPACE_DIR).display()
                 );
             }
-            let ws = Workspace::for_game(&game, workspace_dir.as_deref())?;
+            let ws = if database {
+                Workspace::for_project(&game, &project.join(project::document::WORKSPACE_DIR))?
+            } else {
+                Workspace::for_game(&game, workspace_dir.as_deref())?
+            };
             // An empty project names no file: the index is not needed.
             let index = if no_index || empty {
                 None
@@ -440,6 +467,11 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             apply,
         } => {
             let (project, game, mut ws) = target.open()?;
+            if apply && game.is_database() {
+                bail!(
+                    "the database is read-only. Build without --apply and export with project mod"
+                );
+            }
             if apply && ws.owner() == Owner::Project {
                 // Said before the build, not after it.
                 bail!(
@@ -535,6 +567,46 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             );
             Ok(())
         }
+        ProjectCommand::Assemble {
+            target,
+            output,
+            build: build_first,
+        } => {
+            let (mut project, game, mut ws) = target.open()?;
+            let Some(db) = game.database() else {
+                bail!("assembly requires a database project");
+            };
+            db.check_output(&output)?;
+            if build_first {
+                build(
+                    &project,
+                    &game,
+                    &mut ws,
+                    &BuildOptions {
+                        verify: true,
+                        ..Default::default()
+                    },
+                )?;
+                project = Project::open(project.root())?;
+            }
+            let left = project.unbuilt(&ws)?;
+            if !left.is_empty() {
+                bail!(
+                    "{} source(s) need a build first (--build)\n{}",
+                    left.len(),
+                    project::listed(&left)
+                );
+            }
+            let report = project.assemble(&game, &ws, &output)?;
+            out!(
+                "{}: {} written, {} reused, {} removed",
+                output.display(),
+                report.written.len(),
+                report.reused.len(),
+                report.removed.len()
+            );
+            Ok(())
+        }
         ProjectCommand::Mod {
             target,
             output,
@@ -583,6 +655,16 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             build: build_first,
             stale_ok,
         } => {
+            if !Project::open(&target.project)?
+                .config
+                .game
+                .database_sha256
+                .is_empty()
+            {
+                bail!(
+                    "database projects export mods with project mod. Install the mod into a separate game"
+                );
+            }
             let (project, game, ws) = open_to_release(&target, build_first, stale_ok)?;
             let mut mods = ModManager::open(&game)?;
             let report = project.install_into(&game, &mut mods, &ws, Payloads::Copied)?;
@@ -629,6 +711,9 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             let project = Project::open(&root)
                 .with_context(|| format!("{} is not a project", root.display()))?;
             let game = project.game(game.as_deref())?;
+            if game.is_database() {
+                bail!("a database snapshot has no installed mod manager");
+            }
             if record {
                 let recorded = ProjectConfig::record_base(&root, &game)?;
                 out!(

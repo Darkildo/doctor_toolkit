@@ -211,6 +211,19 @@ use = ["detect"]
 use = ["find_games"]
 
 [[cap]]
+id = "game.asset-db"
+area = "game"
+title = "Собрать базу STR и TOC, открыть её без установленной игры, проверить и восстановить файлы"
+[cap.mcp]
+never = "выбор локального хранилища и восстановление снимка выполняет владелец вне сеанса сервера с открытой игрой"
+[cap.editor]
+use = ["cmd.asset_database"]
+input = "menu+form"
+at = "Файл → База ресурсов → Уникальные ресурсы. В проекте доступны сборка STR и TOC и экспорт мода. Каталог с выбором размещений, вариантами и связями доступен и в браузере содержимого."
+[cap.cli]
+use = ["asset-db build", "asset-db info", "asset-db verify", "asset-db extract", "asset-db compare", "asset-db types", "asset-db list"]
+
+[[cap]]
 id = "game.streams"
 area = "game"
 title = "Список потоков и таблиц содержимого"
@@ -2167,7 +2180,8 @@ at = "вкладка Project → Build, Refresh"
 input = "menu+form"
 preset = "PROJECT=<папка>"
 [cap.cli]
-use = ["project status", "project build"]
+use = ["project status", "project build", "project assemble"]
+at = "project assemble PROJECT -o DIR [--build] сохраняет изменённые STR и TOC в отдельной папке"
 [cap.python]
 use = ["Project.status", "Project.build", "Project.entries"]
 

@@ -196,7 +196,9 @@ fn read_wave(data: &[u8]) -> Result<SoundFile> {
         match id {
             b"fmt " => format = wave_format(body),
             b"ds64" => {
-                long_data = Some(u32_at(body, 8) as usize | (u32_at(body, 12) as usize) << 32);
+                let bytes = u64::from(u32_at(body, 8)) | (u64::from(u32_at(body, 12)) << 32);
+                // The chunk is clipped to the input length above, even on 32-bit hosts.
+                long_data = Some(usize::try_from(bytes).unwrap_or(usize::MAX));
             }
             b"fact" => facts = Some(u32_at(body, 0) as usize),
             b"data" => {
