@@ -33,7 +33,7 @@ pub(in crate::app) fn checked_project(game: &GameInstance, previous: &Project) -
         return Err(changed());
     }
     let bound = current.game(None)?;
-    if bound.root() != game.root()
+    if !crate::app::document::same_folder(bound.root(), game.root())
         || bound.database().map(Database::snapshot_sha256)
             != game.database().map(Database::snapshot_sha256)
     {
@@ -163,6 +163,21 @@ mod tests {
         let Outcome::Loaded(_, Some(project)) = result else {
             panic!("expected project")
         };
+        // An equivalent spelling must not invalidate a preview. A different
+        // directory with the same snapshot fingerprint must still be rejected.
+        let alias = db_path.join("..").join("db");
+        let alias_game = GameInstance::from_database(Database::open(&alias).unwrap());
+        checked_project(&alias_game, &project).unwrap();
+        let other = Database::build(
+            &GameInstance::open(f.game_dir()).unwrap(),
+            &f.base.join("other"),
+        )
+        .unwrap();
+        assert_eq!(
+            other.snapshot_sha256(),
+            game.database().unwrap().snapshot_sha256()
+        );
+        assert!(checked_project(&GameInstance::from_database(other), &project).is_err());
         let request = |kind| Publish::new(game.clone(), project.clone(), kind);
         let before = request(Kind::Assembly);
         let mut ws = project.workspace(&game).unwrap();
