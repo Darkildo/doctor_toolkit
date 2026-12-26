@@ -13,6 +13,7 @@ use doctor_toolkit::resource::flash::ops::Edit;
 use doctor_toolkit::resource::get::{SpeechEvent, SpeechEventTable};
 use doctor_toolkit::resource::lh2::StringTable;
 use doctor_toolkit::resource::partsdb::PartsDb;
+use doctor_toolkit::resource::sbk::SoundBank;
 use doctor_toolkit::resource::score::{self, ScoreDocument};
 use doctor_toolkit::resource::simgroup::{
     CLASS_ENTITY, CLASS_SYSTEM_COMMANDS, Guid, Hash32, SimGroup, Value,
@@ -233,6 +234,7 @@ fn base(kind: Kind) -> &'static [u8] {
             chatter(),
             bank(),
             score::sample(&[("a_price", 5.0), ("b_price", 6.5)]),
+            include_bytes!("../seeds/sbk/two_emitters.sbk").to_vec(),
         ]
     });
     match kind {
@@ -248,6 +250,7 @@ fn base(kind: Kind) -> &'static [u8] {
         Kind::Chatter => &bases[9],
         Kind::SpeechBank => &bases[10],
         Kind::Score => &bases[11],
+        Kind::SoundBank => &bases[12],
     }
 }
 
@@ -317,6 +320,9 @@ fuzz_target!(|data: &[u8]| {
         }
         Kind::Score => {
             ScoreDocument::parse(&applied.data).expect("the score document parses");
+        }
+        Kind::SoundBank => {
+            SoundBank::parse(&applied.data).expect("the sound bank parses");
         }
     }
 });
