@@ -101,8 +101,8 @@ pub(super) fn transfer(
     })
 }
 
-fn inventory(root: &Path, staged: bool) -> Result<BTreeSet<String>> {
-    let mut files = BTreeSet::new();
+fn inventory(root: &Path, staged: bool) -> Result<BTreeMap<String, u64>> {
+    let mut files = BTreeMap::new();
     let mut seen = BTreeSet::new();
     let mut dirs = vec![root.to_owned()];
     while let Some(dir) = dirs.pop() {
@@ -134,7 +134,7 @@ fn inventory(root: &Path, staged: bool) -> Result<BTreeSet<String>> {
             if meta.is_dir() {
                 dirs.push(path);
             } else {
-                files.insert(rel);
+                files.insert(rel, meta.len());
             }
         }
     }
@@ -182,7 +182,7 @@ impl Archive {
         let files = inventory(root, staged)?;
         for (name, hash) in input {
             let rel = name.replace('\\', "/");
-            if !files.contains(&rel)
+            if !files.contains_key(&rel)
                 || clean.contains_key(&rel)
                 || rel.eq_ignore_ascii_case(CMD_FILE)
                 || (!data(&rel)
@@ -202,20 +202,34 @@ impl Archive {
         if !clean.keys().any(|k| data(k)) {
             return Err(invalid("empty stream inventory"));
         }
-        for rel in &files {
+        for rel in files.keys() {
             if !clean.contains_key(rel) && (!staged || check_member(rel).is_err()) {
                 return Err(invalid(format!("unexpected file in test copy: {rel}")));
             }
         }
         work::stage(work::Stage::Checking, files.len());
         let mut changes = BTreeMap::new();
-        let mut buffer = vec![0; 1 << 20];
-        for rel in files {
-            work::item(&rel);
-            let path = root.join(&rel);
-            let part = File::open(&path)
-                .and_then(|f| transfer(f, None, &mut buffer))
-                .map_err(|e| Error::io(&path, e))?;
+        // A staged file can change after the copy check. Read this version
+        // in full and compare results in path order, independent of IO order.
+        let parts = work::verify_files(
+            files.into_iter().collect(),
+            |(_, size)| *size,
+            || vec![0; 1 << 20],
+            |buffer, (rel, size)| {
+                work::item(&rel);
+                let path = root.join(&rel);
+                let part = File::open(&path)
+                    .and_then(|f| transfer(f, None, buffer))
+                    .map_err(|e| Error::io(&path, e))?;
+                if part.len != size {
+                    return Err(invalid("the temporary copy changed"));
+                }
+                work::advance();
+                Ok((rel, part))
+            },
+        )?;
+        for (rel, part) in parts.into_iter().collect::<BTreeMap<_, _>>() {
+            work::check()?;
             match clean.get_mut(&rel) {
                 Some(hash @ None) => *hash = Some(part.sha256),
                 Some(Some(hash)) if part.sha256 == *hash => {}
@@ -232,7 +246,6 @@ impl Archive {
                     )));
                 }
             }
-            work::advance();
         }
         if staged && changes.get(CMD_FILE) != self.command.as_ref() {
             return Err(invalid("cmd.txt does not match the test profile"));

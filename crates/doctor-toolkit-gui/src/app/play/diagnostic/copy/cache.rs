@@ -12,7 +12,6 @@ use doctor_toolkit::{
     work::{self, Stage},
 };
 use doctor_toolkit_mods::i18n::tr;
-use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 use slot::{Slot, Tree};
 use std::collections::BTreeSet;
@@ -89,31 +88,20 @@ impl Inventory {
 
         // Only the exact relative spelling can be reused. A case change on
         // Windows also needs the old entry to disappear before creating it.
-        let pool = rayon::ThreadPoolBuilder::new()
-            .num_threads(3)
-            .build()
-            .map_err(|e| invalid(e.to_string()))?;
-        let current = work::current().unwrap_or_default();
         let candidates: Vec<_> = self
             .items
             .values()
             .filter(|item| tree.files.contains_key(Path::new(&item.rel)))
             .collect();
-        let keep = pool.install(|| {
-            candidates
-                .par_iter()
-                .map_init(
-                    || (vec![0; CHUNK], vec![0; CHUNK]),
-                    |(a, b), file| {
-                        current.run(|| {
-                            let rel = PathBuf::from(&file.rel);
-                            Ok((tree.files[&rel] == file.size && file.matches(root, a, b)?)
-                                .then_some(rel))
-                        })
-                    },
-                )
-                .collect::<Result<Vec<_>>>()
-        })?;
+        let keep = work::verify_files(
+            candidates,
+            |file| file.size,
+            || (vec![0; CHUNK], vec![0; CHUNK]),
+            |(a, b), file| {
+                let rel = PathBuf::from(&file.rel);
+                Ok((tree.files[&rel] == file.size && file.matches(root, a, b)?).then_some(rel))
+            },
+        )?;
         lease.verify(root)?;
         // The large-file comparison can take a while. Check for replacement
         // directories, new links or writes during that interval before purging.

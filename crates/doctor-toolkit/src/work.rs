@@ -302,6 +302,46 @@ impl Work {
     }
 }
 
+/// Verify independent files, starting with the largest. Results can arrive
+/// in any order. Each worker reuses its scratch space across files. The
+/// bounded pool also keeps large buffers off the global compute pool.
+pub fn verify_files<T: Send, B, U: Send>(
+    mut files: Vec<T>,
+    size: impl Fn(&T) -> u64,
+    buffers: impl Fn() -> B + Send + Sync,
+    verify: impl Fn(&mut B, T) -> Result<U> + Send + Sync,
+) -> Result<Vec<U>> {
+    use rayon::prelude::*;
+    check()?;
+    if files.len() < 2 {
+        return files
+            .into_iter()
+            .map(|f| verify(&mut buffers(), f))
+            .collect();
+    }
+    files.sort_unstable_by_key(|file| std::cmp::Reverse(size(file)));
+    let threads = std::thread::available_parallelism().map_or(3, |n| n.get().min(6));
+    let pool = rayon::ThreadPoolBuilder::new()
+        .num_threads(threads.min(files.len()))
+        .build()
+        .map_err(|e| Error::InvalidArgument(e.to_string()))?;
+    let task = current().unwrap_or_default();
+    pool.install(|| {
+        // Pull one file at a time so the largest archives do not share
+        // a single worker while all other workers wait for it.
+        files
+            .into_iter()
+            .par_bridge()
+            .map_init(buffers, |buf, file| {
+                task.run(|| {
+                    check()?;
+                    verify(buf, file)
+                })
+            })
+            .collect()
+    })
+}
+
 /// The work of this thread, for closures that run on other threads.
 pub fn current() -> Option<Work> {
     CURRENT.with_borrow(Clone::clone)

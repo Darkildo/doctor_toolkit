@@ -68,7 +68,17 @@ fn reuse_rewrites_only_changed_files_and_removes_all_old_outputs() {
     let mut broken = fs::read(&target).unwrap();
     broken[0] ^= 1;
     fs::write(&target, broken).unwrap();
-    fs::write(root.join("movies/test.vp6"), b"damage").unwrap();
+    // The movie still has its original length and timestamp.
+    let movie = root.join("movies/test.vp6");
+    let time = fs::metadata(&movie).unwrap().modified().unwrap();
+    fs::write(&movie, b"damage").unwrap();
+    File::options()
+        .write(true)
+        .open(&movie)
+        .unwrap()
+        .set_modified(time)
+        .unwrap();
+    assert_eq!(fs::metadata(&movie).unwrap().modified().unwrap(), time);
     fs::write(root.join("cmd.txt"), b"-stream stale").unwrap();
     fs::create_dir_all(root.join("_doctor_toolkit/mods/old")).unwrap();
     fs::write(root.join("_doctor_toolkit/mods/old/file"), b"old").unwrap();
