@@ -63,6 +63,13 @@ impl Project {
     ) -> Result<AssemblyReport> {
         self.check_snapshot(game)?;
         ws.check_snapshot(game)?;
+        // A newly created document has no manifest until its first edit.
+        // A saved, now empty workspace must still reconcile old outputs.
+        if !ws.is_saved() {
+            return Err(invalid(
+                "the project has no saved changes to assemble. Save an edit or build the sources first",
+            ));
+        }
         ws.check_not_changed_on_disk()?;
         let db = game
             .database()

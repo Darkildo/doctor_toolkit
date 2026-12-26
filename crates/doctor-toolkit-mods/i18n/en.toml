@@ -5947,6 +5947,7 @@ no_exe = "Game executable missing from this folder."
 scope = "Point-in-time check including deployed mods. Excludes executable version, scripts, audio and video."
 
 [asset_db]
+no_saved_changes = "This project has no saved changes yet. Save an edit or build the sources on the Project tab."
 requires_install = "This action needs an installed game. The database is read-only."
 edit_project = "Open project in editor"
 active = "Database project"

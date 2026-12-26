@@ -224,3 +224,16 @@ fn removing_a_mesh_with_edited_non_adjacent_data_restores_the_edit_on_undo() -> 
     assert_eq!(ws.data(&key(8))?, Some(data));
     Ok(())
 }
+
+#[test]
+fn fresh_project_reports_no_changes_without_creating_an_output() -> Result<()> {
+    let tmp = tempfile::tempdir().unwrap();
+    let (project, game, ws, _) = fixture(tmp.path())?;
+    let out = tmp.path().join("assembly");
+    assert!(!ws.is_saved());
+    let error = project.assemble(&game, &ws, &out).unwrap_err().to_string();
+    assert!(error.contains("no saved changes"), "{error}");
+    assert!(!out.exists());
+    assert!(!Workspace::exists(ws.dir()));
+    Ok(())
+}

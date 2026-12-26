@@ -99,6 +99,11 @@ impl Publish {
             )));
         }
         work::check()?;
+        if !ws.is_saved() {
+            return Err(Error::InvalidArgument(
+                tr("asset_db.no_saved_changes").into(),
+            ));
+        }
         let message = match self.kind {
             Kind::Assembly => {
                 let report = project.assemble(&self.game, ws, path)?;
@@ -211,6 +216,17 @@ mod tests {
         );
         assert!(checked_project(&GameInstance::from_database(other), &project).is_err());
         let request = |kind| Publish::new(game.clone(), project.clone(), kind);
+        for kind in [Kind::Assembly, Kind::Mod] {
+            let path = f.base.join("no-changes");
+            let Err(error) = request(kind).run(&path) else {
+                panic!("empty export succeeded")
+            };
+            assert!(
+                error.to_string().contains(tr("asset_db.no_saved_changes")),
+                "{error}"
+            );
+            assert!(!path.exists());
+        }
         let before = request(Kind::Assembly);
         let mut ws = project.workspace(&game).unwrap();
         let mut table = f.table(f.strings());
