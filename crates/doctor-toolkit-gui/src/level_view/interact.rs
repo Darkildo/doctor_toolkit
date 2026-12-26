@@ -123,7 +123,7 @@ impl LevelView {
             .selection
             .iter()
             .copied()
-            .filter(|&r| !self.is_object_locked(r))
+            .filter(|&r| self.can_edit_object(r))
             .collect();
         objects.sort_unstable();
         objects

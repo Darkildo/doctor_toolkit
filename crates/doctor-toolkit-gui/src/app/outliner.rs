@@ -23,6 +23,7 @@ use doctor_toolkit::level::LevelGroup;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{FontId, Pos2, Rect, RichText, Sense, Vec2};
 
+mod sets;
 use super::BrowserApp;
 use super::dock::{DockOp, Pane};
 use super::theme::{self, Icon};
@@ -68,6 +69,7 @@ pub enum Row {
 /// The Outliner of one level view.
 #[derive(Default)]
 pub struct Outline {
+    sets: sets::Panel,
     /// The level revision the tree is built from.
     built: Option<u64>,
     has_names: bool,
@@ -373,6 +375,9 @@ impl BrowserApp {
         let mut outline = self.outliners.remove(&id).unwrap_or_default();
         let actions = {
             let level = self.levels.get_mut(&id).expect("checked");
+            if level.loaded() {
+                outline.sets.ui(ui, level, self.document.as_ref());
+            }
             outliner_ui(ui, &mut outline, level, id, self.nav.index.as_deref())
         };
         self.outliners.insert(id, outline);
@@ -740,7 +745,11 @@ fn context_menu(
     };
     match node {
         Node::Object(r) => {
-            let count = level.selection().len().max(1);
+            let count = level
+                .selection()
+                .into_iter()
+                .filter(|&o| level.can_edit_object(o))
+                .count();
             if item(ui, tr("outliner.focus"), "F") {
                 ops.push(Op::Focus(r));
             }
@@ -751,10 +760,10 @@ fn context_menu(
                     tr(key).to_owned()
                 }
             };
-            if item(ui, &many("outliner.duplicate"), "Ctrl+D") {
+            if count > 0 && item(ui, &many("outliner.duplicate"), "Ctrl+D") {
                 ops.push(Op::Duplicate);
             }
-            if item(ui, &many("outliner.delete"), "Del") {
+            if count > 0 && item(ui, &many("outliner.delete"), "Del") {
                 ops.push(Op::Remove);
             }
             ui.separator();

@@ -2410,11 +2410,46 @@ impl LevelView {
         self.filter.selected = primary;
     }
 
-    /// Duplicates (or removes) every selected object: one edit, or one
+    pub fn can_edit_object(&self, r: ObjRef) -> bool {
+        self.object(r).is_some() && !self.is_object_locked(r) && !self.is_object_hidden(r)
+    }
+
+    pub fn bookmark(&self) -> FlyCamera {
+        self.camera
+    }
+
+    pub fn goto_bookmark(&mut self, camera: FlyCamera) -> bool {
+        if self.level.is_none()
+            || self.drag.is_some()
+            || camera.eye.iter().any(|v| !v.is_finite() || v.abs() > 1e8)
+            || !camera.yaw.is_finite()
+            || camera.pitch.abs() > std::f32::consts::FRAC_PI_2
+            || !camera.pitch.is_finite()
+            || !(0.01..std::f32::consts::PI).contains(&camera.fov_y)
+            || !(0.001..=1e7).contains(&camera.ortho_half)
+            || !(0.001..=1e5).contains(&camera.speed)
+            || !(1.0..=1e8).contains(&camera.far)
+        {
+            return false;
+        }
+        if self.walk.active {
+            self.walk.exit();
+        }
+        self.camera = camera;
+        self.camera_moved = true;
+        self.refill = true;
+        true
+    }
+
+    /// Duplicates (or removes) every editable selected object: one edit, or one
     /// operation of several (removed from the last, so the numbers of the
     /// ones still to remove stay right).
     pub fn edit_selection(&self, remove: bool) -> Option<LevelAction> {
-        let mut objects: Vec<ObjRef> = self.selection().into_iter().collect();
+        let mut objects: Vec<ObjRef> = self
+            .selection()
+            .into_iter()
+            .filter(|&r| self.can_edit_object(r))
+            .collect();
         if remove {
             objects.reverse();
         }

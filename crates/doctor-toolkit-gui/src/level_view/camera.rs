@@ -19,7 +19,7 @@ use crate::render::View;
 use crate::render::math::{self, Aabb, Vec3};
 
 /// How the view projects the level.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum Projection {
     #[default]
     Perspective,
@@ -49,7 +49,7 @@ impl Projection {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct FlyCamera {
     /// The eye in perspective; the centre of the view in the orthographic
     /// projections.
