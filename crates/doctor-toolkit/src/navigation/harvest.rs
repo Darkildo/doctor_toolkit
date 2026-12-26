@@ -563,3 +563,22 @@ mod tests {
         assert!(!is_word("1.5"));
     }
 }
+
+/// Formats for which harvest extracts outgoing references, and the two
+/// raw halves known to have none. Names-only parsers are not link parsers.
+pub(super) fn scans_links(kind: u32) -> bool {
+    matches!(
+        kind,
+        TYPE_TG4H
+            | TYPE_TG4D
+            | TYPE_MESH
+            | TYPE_MESH_VOLATILE
+            | TYPE_MATERIAL
+            | TYPE_METAMODEL
+            | TYPE_SIMGROUP
+            | TYPE_PARTSDB
+            | ffn::TYPE_FFN
+            | material_swap::TYPE_MATERIAL_SWAP_LIST
+            | treemodel::TYPE_TREE
+    )
+}

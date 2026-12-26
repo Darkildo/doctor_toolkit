@@ -17,6 +17,8 @@ use crate::{Error, Result};
 
 use super::{cache, harvest};
 
+mod dependencies;
+pub use dependencies::{Coverage, Dependencies, Dependency};
 mod overlay;
 
 /// Position of a record in a [`GameIndex`].

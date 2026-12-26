@@ -6228,3 +6228,10 @@ other = "Open the project that produced this message and check the source is sti
 
 [preview_io]
 read = "Preview requests selected {bytes} bytes in this project revision. Excludes model dependencies and OS buffering."
+
+[dependency_view]
+matches = "Links shown by filter {n} / {total}"
+partial = "Some references may be missing"
+coverage = "Unreadable streams {streams} · resource errors {records} · resources without a link parser {unscanned} · unresolved references {unresolved} · selected keys absent from the index {missing}."
+placement = "Show placement"
+follow = "Follow link"

@@ -265,19 +265,22 @@ impl Browser {
         let workspace = source.workspace()?;
         let catalog = Arc::new(Catalog::build(&source.game, workspace.as_ref())?);
         work::check()?;
-        let nav = nav.unwrap_or_else(|| {
-            work::stage(work::Stage::Reading, source.game.streams().len());
-            let task = work::current();
-            let cache = doctor_toolkit::navigation::index::default_cache_file(source.game.root());
-            Arc::new(
-                GameIndex::open(&source.game, cache.as_deref(), &|done, total| {
-                    if let Some(task) = &task {
-                        task.set(done, total);
-                    }
-                })
-                .0,
-            )
-        });
+        let nav = nav
+            .filter(|n| n.matches_game(&source.game))
+            .unwrap_or_else(|| {
+                work::stage(work::Stage::Reading, source.game.streams().len());
+                let task = work::current();
+                let cache =
+                    doctor_toolkit::navigation::index::default_cache_file(source.game.root());
+                Arc::new(
+                    GameIndex::open(&source.game, cache.as_deref(), &|done, total| {
+                        if let Some(task) = &task {
+                            task.set(done, total);
+                        }
+                    })
+                    .0,
+                )
+            });
         let mut graph = graph::Panel::default();
         let nav = if let Some(ws) = &workspace
             && ws.changes().next().is_some()
@@ -287,6 +290,7 @@ impl Browser {
         } else {
             nav
         };
+        graph.coverage = nav.dependency_coverage();
         let mut rows = Vec::with_capacity(catalog.groups.len());
         for group in &catalog.groups {
             work::check()?;
