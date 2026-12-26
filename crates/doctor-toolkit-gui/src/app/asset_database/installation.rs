@@ -120,6 +120,7 @@ mod tests {
         assert!(!seen(&shown, tr("installed_check.clean")).is_empty());
         let other = f.base.join("другая игра");
         doctor_toolkit::testing::write_game(&other).unwrap();
+        doctor_toolkit::testing::write_town(&other).unwrap();
         std::fs::remove_file(other.join("gf2/level.toc")).unwrap();
         f.app.run_database_action(check(other));
         let view = f.app.asset_database.snapshot.as_ref().unwrap();
