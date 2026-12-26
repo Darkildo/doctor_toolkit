@@ -9,6 +9,7 @@ use doctor_toolkit_mods::i18n::{tr, trf};
 use std::path::{Path, PathBuf};
 
 pub(super) struct Wizard {
+    pub(super) open: bool,
     name: String,
     sample: Option<sample::Sample>,
     target: &'static str,
@@ -20,6 +21,7 @@ pub(super) struct Wizard {
 impl Default for Wizard {
     fn default() -> Self {
         Self {
+            open: false,
             name: "hello_sdk".into(),
             sample: None,
             target: if cfg!(target_env = "msvc") {
@@ -80,25 +82,44 @@ fn diagnose(root: &Path, name: &str) -> String {
 
 impl BrowserApp {
     pub(super) fn sdk_panel(&mut self, ui: &mut egui::Ui) {
-        egui::CollapsingHeader::new(tr("sdk.title"))
-            .id_salt("native-sdk")
-            .show(ui, |ui| {
-                ui.weak(trf("sdk.hint", &[("abi", &native::PLATFORM_ABI)]));
+        if ui.button(tr("sdk.title")).clicked() {
+            self.sdk.open = true;
+        }
+        ui.separator();
+    }
+
+    pub(super) fn sdk_window(&mut self, ctx: &egui::Context) {
+        if !self.sdk.open {
+            return;
+        }
+        let mut open = true;
+        egui::Window::new(tr("sdk.title"))
+            .id(egui::Id::unique("native-sdk"))
+            .default_width(530.)
+            .default_height(420.)
+            .default_pos(ctx.content_rect().center() - egui::vec2(265., 210.))
+            .vscroll(true)
+            .open(&mut open)
+            .show(ctx, |ui| {
+                ui.label(trf("sdk.hint", &[("abi", &native::PLATFORM_ABI)]));
+                ui.add_space(6.);
                 ui.add_enabled_ui(self.job.is_none(), |ui| {
-                    ui.label(tr("sdk.name"));
-                    if ui
-                        .add(
-                            egui::TextEdit::singleline(&mut self.sdk.name)
-                                .char_limit(64)
-                                .desired_width(200.),
-                        )
-                        .changed()
-                    {
-                        self.sdk.sample = None;
-                        self.sdk.output = None;
-                        self.sdk.error = None;
-                        self.sdk.diagnostics = None;
-                    }
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(tr("sdk.name"));
+                        if ui
+                            .add(
+                                egui::TextEdit::singleline(&mut self.sdk.name)
+                                    .char_limit(64)
+                                    .desired_width(200.),
+                            )
+                            .changed()
+                        {
+                            self.sdk.sample = None;
+                            self.sdk.output = None;
+                            self.sdk.error = None;
+                            self.sdk.diagnostics = None;
+                        }
+                    });
                     let valid = native::is_module_name(&format!("{}.asi", self.sdk.name));
                     if !valid {
                         ui.weak(tr("sdk.name_error"));
@@ -183,9 +204,10 @@ impl BrowserApp {
                                 ui.colored_label(crate::changes_view::CONFLICT, error);
                             });
                     }
+                    ui.add_space(8.);
                     ui.separator();
                     ui.strong(tr("sdk.native"));
-                    ui.weak(tr("sdk.install"));
+                    ui.label(tr("sdk.install"));
                     if let Some(game) = self.disk_game() {
                         let root = game.root().to_path_buf();
                         if let Some((dir, name, text)) = &self.sdk.diagnostics
@@ -217,11 +239,13 @@ impl BrowserApp {
                         ui.weak(tr("sdk.disk"));
                     }
                 });
+                ui.add_space(8.);
                 ui.separator();
                 ui.strong(tr("sdk.isolated"));
-                ui.weak(tr("sdk.no_asi"));
+                ui.label(tr("sdk.no_asi"));
                 self.diagnostic_button(ui);
             });
+        self.sdk.open = open;
     }
 }
 

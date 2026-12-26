@@ -273,6 +273,7 @@ pub fn apply_shell_preset(app: &mut BrowserApp, spec: &str) {
             "shortcuts" => app.windows.shortcuts = true,
             "welcome" => app.dock_ops.push(DockOp::ShowPanel(Pane::Welcome)),
             "play" => app.play.options_open = true,
+            "sdk" => app.sdk.open = true,
             "game" => app.dock_ops.push(DockOp::ShowPanel(Pane::Game)),
             "log" => app.dock_ops.push(DockOp::ShowPanel(Pane::Log)),
             "index" => app.dock_ops.push(DockOp::ShowPanel(Pane::Index)),

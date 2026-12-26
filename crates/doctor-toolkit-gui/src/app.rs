@@ -629,9 +629,18 @@ impl BrowserApp {
             app.dock_ops.push(DockOp::Open(Pane::Script));
         }
         // `DOCTOR_TOOLKIT_GUI_PROJECT=<folder>`: the project browser with that project.
-        if let Some(dir) = std::env::var_os("DOCTOR_TOOLKIT_GUI_PROJECT") {
+        let requested_document =
+            std::env::var_os("DOCTOR_TOOLKIT_GUI_OPEN_PROJECT").map(PathBuf::from);
+        if let Some(dir) = std::env::var_os("DOCTOR_TOOLKIT_GUI_PROJECT").map(PathBuf::from) {
             app.open_project_tab();
-            app.project_open(PathBuf::from(dir));
+            // The document will populate its own browser through project_follow.
+            // Avoid two competing snapshot workers for the same project.
+            if !requested_document
+                .as_ref()
+                .is_some_and(|root| document::same_folder(root, &dir))
+            {
+                app.project_open(dir);
+            }
         }
         if std::env::var_os("DOCTOR_TOOLKIT_GUI_CHANGES").is_some() {
             app.dock_ops.push(DockOp::ShowPanel(Pane::Changes));
@@ -647,14 +656,12 @@ impl BrowserApp {
         // `DOCTOR_TOOLKIT_GUI_OPEN_PROJECT=<folder>`: the project as the
         // document; else the project that was open last, when the editor
         // opens what it had (and no game was named).
-        let document = std::env::var_os("DOCTOR_TOOLKIT_GUI_OPEN_PROJECT")
-            .map(PathBuf::from)
-            .or_else(|| {
-                restore
-                    .then(|| app.settings.last_project.clone())
-                    .flatten()
-                    .filter(|d| d.join(doctor_toolkit::project::PROJECT_FILE).is_file())
-            });
+        let document = requested_document.or_else(|| {
+            restore
+                .then(|| app.settings.last_project.clone())
+                .flatten()
+                .filter(|d| d.join(doctor_toolkit::project::PROJECT_FILE).is_file())
+        });
         if let Some(dir) = &dir {
             app.restore_selection = app.initial_stream.is_none()
                 && app.settings.reopen_last
@@ -1427,6 +1434,7 @@ impl eframe::App for BrowserApp {
         self.removal_modal(&ctx);
         self.logic_search_window(&ctx);
         self.crash_window(&ctx);
+        self.sdk_window(&ctx);
         if let Some(game) = self.game.clone()
             && let Some(done) = self.movies.update(&ctx, &game, self.workspace.as_ref())
         {
