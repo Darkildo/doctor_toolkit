@@ -754,11 +754,7 @@ impl BrowserApp {
         if self.project_refused() || self.project.project.is_none() {
             return;
         }
-        if let Some(loc) = self.locate_key(&key.to_string()) {
-            self.open_resource_tab(loc);
-        } else {
-            self.notify(Level::Warning, trf("project.no_asset", &[("key", key)]));
-        }
+        self.open_workspace_tab(key);
     }
 }
 
@@ -920,6 +916,14 @@ mod tests {
         assert!(f.app.save_documents().is_empty());
         assert!(rows_of(&mut f, Scope::Drafts).is_empty());
         assert_eq!(rows_of(&mut f, Scope::Tabs).len(), 2);
+
+        // The freshly saved group also links to the source by key.
+        let head = f.app.workspace.as_ref().unwrap().head();
+        f.app.project.selected = None;
+        crate::app::history::tests::click(&mut f, egui::vec2(980., 220.), tr("history.source"));
+        panel(&mut f);
+        assert_eq!(f.app.project.selected.as_ref(), Some(&target.id));
+        assert_eq!(f.app.workspace.as_ref().unwrap().head(), head);
     }
 
     /// The panel is drawn while the project is read, follows an edit without

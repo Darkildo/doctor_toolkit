@@ -4873,12 +4873,27 @@ ground_failed = "The collision of the level could not be built (see the Walk sec
 ground_none = "Nothing below the selection"
 
 [history]
-start = "Start (no edits)"
-empty = "No edits in the workspace yet."
-hint = "Every edit of the workspace, oldest first. Click one to undo the ones after it, or to redo up to it."
-undone_hint = "Undone: click to redo up to here"
-done_hint = "Click to undo the edits after this one"
-moved = { one = "Went back or forward {n} edit", other = "Went back or forward {n} edits" }
+start = "Earliest retained state"
+empty = "No recorded operations in history."
+hint = "Select a group to inspect it without changing the workspace."
+here = "Current state"
+limit = "Earlier operations are unavailable. This state can already contain edits."
+workspace = "Workspace"
+branch = "A new edit will clear the redo history."
+boundary = "Undo changes the workspace. Project source files, ZIPs and game files stay as they are."
+direct = "Direct mode applies undo and redo to the game. Project source files and ZIPs stay as they are."
+reloaded = "Another editor changed this workspace. Review the refreshed history and choose an action again."
+build = "Build"
+source = "Source"
+source_hint = "Find the source of this resource in the open project"
+open = "Open the current version in a tab"
+text = "Text"
+file = "File"
+stream = "Stream"
+items = { one = "{n} edit", other = "{n} edits" }
+undo_to = { one = "Undo {n} group", other = "Undo {n} groups" }
+redo_to = { one = "Redo {n} group", other = "Redo {n} groups" }
+moved = { one = "Moved by {n} group", other = "Moved by {n} groups" }
 cannot = "Cannot go there: {error}"
 no_workspace = "No game is open."
 

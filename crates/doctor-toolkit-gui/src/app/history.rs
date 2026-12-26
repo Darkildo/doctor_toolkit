@@ -1,145 +1,338 @@
-//! The History panel (stage 54), as Undo History in Unreal Engine: every
-//! operation of the workspace, oldest first, with the current place marked;
-//! a click on an operation undoes the ones after it or redoes the undone
-//! ones up to it. A panel like the others: docked, a drawer, closed.
+//! Inspect workspace operations (including grouped project builds). Selecting
+//! a row only changes the preview. Moving the head is an explicit action.
 
-use doctor_toolkit::workspace::Workspace;
+use std::time::{Duration, UNIX_EPOCH};
+
+use doctor_toolkit::project::cache::is_build_label;
+use doctor_toolkit::workspace::{Operation, ResourceKey, Workspace};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::{RichText, Sense};
+use egui::{Button, RichText, ScrollArea, Ui};
 
-use super::theme;
-use super::{BrowserApp, Level};
+use super::{BrowserApp, Level, theme};
 
-/// Height of a row of the list.
-const ROW: f32 = 20.0;
-
-/// One row: the start (before every operation) or an operation.
-struct Row {
-    /// Operations in effect after this row (0: the start).
-    head: usize,
-    label: String,
-    /// Resources the operation changed.
-    resources: Option<usize>,
+enum Action {
+    Move(usize),
+    Resource(ResourceKey),
+    Source(ResourceKey),
 }
 
-fn rows(ws: &Workspace) -> Vec<Row> {
-    let mut rows = vec![Row {
-        head: 0,
-        label: tr("history.start").to_owned(),
-        resources: None,
-    }];
-    rows.extend(ws.operations().iter().enumerate().map(|(i, op)| Row {
-        head: i + 1,
-        label: op.label.clone(),
-        resources: Some(op.edits.len() + op.stream_edits.len() + op.file_edits.len()),
-    }));
-    rows
+/// Count edits, not distinct resources. A compiled script can have both a
+/// resource edit and a source text edit. Both are part of the same group.
+fn count(op: &Operation) -> usize {
+    op.edits.len() + op.source_edits.len() + op.file_edits.len() + op.stream_edits.len()
+}
+
+fn items(op: &Operation) -> impl Iterator<Item = (String, Option<&ResourceKey>)> {
+    let resources = op.edits.iter().map(|e| (e.key.to_string(), Some(&e.key)));
+    let sources = op
+        .source_edits
+        .iter()
+        .map(|e| (format!("{} · {}", tr("history.text"), e.key), Some(&e.key)));
+    let files = op
+        .file_edits
+        .iter()
+        .map(|e| (format!("{} · {}", tr("history.file"), e.key), None));
+    let streams = op
+        .stream_edits
+        .iter()
+        .map(|e| (format!("{} · {}", tr("history.stream"), e.name), None));
+    resources.chain(sources).chain(files).chain(streams)
+}
+
+fn list(ui: &mut Ui, ws: &Workspace, selected: &mut usize, height: f32) {
+    let row = ui.spacing().interact_size.y;
+    ScrollArea::vertical()
+        .id_salt(("history", ws.dir()))
+        .max_height(height)
+        .auto_shrink(false)
+        .stick_to_bottom(true)
+        .show_rows(ui, row, ws.operations().len() + 1, |ui, range| {
+            for at in range {
+                let mut label = if at == 0 {
+                    tr("history.start").to_owned()
+                } else {
+                    let op = &ws.operations()[at - 1];
+                    let title = if is_build_label(&op.label) {
+                        let name = op
+                            .label
+                            .strip_prefix("Build project ")
+                            .or_else(|| op.label.strip_prefix("Build "))
+                            .unwrap_or(&op.label);
+                        format!("{} · {name}", tr("history.build"))
+                    } else {
+                        op.label.clone()
+                    };
+                    format!("#{} · {} ({})", op.seq, title, count(op))
+                };
+                if at == ws.head() {
+                    label.insert_str(0, "● ");
+                }
+                let text = if at > ws.head() {
+                    RichText::new(&label).weak().italics()
+                } else if at == ws.head() {
+                    RichText::new(&label).strong().color(theme::ACCENT)
+                } else {
+                    RichText::new(&label)
+                };
+                let button = Button::selectable(at == *selected, text).truncate();
+                if ui
+                    .add_sized([ui.available_width(), row], button)
+                    .on_hover_text(format!("{label}\n{}", tr("history.hint")))
+                    .clicked()
+                {
+                    *selected = at;
+                }
+            }
+        });
+}
+
+fn details(
+    ui: &mut Ui,
+    ws: &Workspace,
+    selected: usize,
+    project: bool,
+    enabled: bool,
+) -> Option<Action> {
+    let mut action = None;
+    let op = selected.checked_sub(1).map(|i| &ws.operations()[i]);
+    ui.horizontal_wrapped(|ui| {
+        if selected == ws.head() {
+            ui.strong(tr("history.here"));
+        } else {
+            let key = if selected < ws.head() {
+                "history.undo_to"
+            } else {
+                "history.redo_to"
+            };
+            let steps = ws.head().abs_diff(selected);
+            if ui
+                .add_enabled(enabled, Button::new(trn(key, steps as u64, &[])))
+                .clicked()
+            {
+                action = Some(Action::Move(selected));
+            }
+        }
+        if let Some(op) = op {
+            ui.label(format!(
+                "#{} · {}",
+                op.seq,
+                trn("history.items", count(op) as u64, &[])
+            ))
+            .on_hover_text(&op.label);
+            if let Some(time) = UNIX_EPOCH.checked_add(Duration::from_secs(op.time)) {
+                ui.small(doctor_toolkit::report::timestamp(time));
+            }
+        }
+    });
+    let Some(op) = op else {
+        ui.add(egui::Label::new(tr("history.limit")).wrap());
+        return action;
+    };
+    let row = ui.spacing().interact_size.y;
+    ScrollArea::vertical()
+        .id_salt(("history-items", ws.dir(), op.seq))
+        .auto_shrink(false)
+        .show_rows(ui, row, count(op), |ui, range| {
+            for (name, key) in items(op).skip(range.start).take(range.len()) {
+                ui.horizontal(|ui| {
+                    ui.set_height(row);
+                    if let Some(key) = key {
+                        if project
+                            && ui
+                                .small_button(tr("history.source"))
+                                .on_hover_text(tr("history.source_hint"))
+                                .clicked()
+                        {
+                            action = Some(Action::Source(key.clone()));
+                        }
+                        if ui
+                            .add(Button::selectable(false, &name).truncate())
+                            .on_hover_text(format!("{name}\n{}", tr("history.open")))
+                            .clicked()
+                        {
+                            action = Some(Action::Resource(key.clone()));
+                        }
+                    } else {
+                        ui.add(egui::Label::new(&name).truncate())
+                            .on_hover_text(&name);
+                    }
+                });
+            }
+        });
+    action
 }
 
 impl BrowserApp {
-    /// The History panel.
-    pub(super) fn history_pane(&mut self, ui: &mut egui::Ui) {
-        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+    pub(super) fn history_pane(&mut self, ui: &mut Ui) {
         let Some(ws) = self.workspace.as_ref() else {
-            ui.add_space(8.0);
-            ui.vertical_centered(|ui| ui.label(RichText::new(tr("history.no_workspace")).weak()));
+            ui.weak(if self.game.is_some() {
+                tr("history.empty")
+            } else {
+                tr("history.no_workspace")
+            });
             return;
         };
-        let head = ws.head();
-        let rows = rows(ws);
-        ui.label(RichText::new(tr("history.hint")).weak().small());
-        if rows.len() == 1 {
-            ui.label(RichText::new(tr("history.empty")).weak());
-        }
-        let mut target = None;
-        egui::ScrollArea::vertical()
-            .id_salt("history")
-            .auto_shrink(false)
-            .stick_to_bottom(true)
-            .show_rows(ui, ROW, rows.len(), |ui, range| {
-                for row in &rows[range] {
-                    let current = row.head == head;
-                    let undone = row.head > head;
-                    let (rect, response) = ui
-                        .allocate_exact_size(egui::vec2(ui.available_width(), ROW), Sense::click());
-                    let visuals = ui.visuals();
-                    if current {
-                        ui.painter()
-                            .rect_filled(rect, 2.0, theme::ACCENT.gamma_multiply(0.35));
-                    } else if response.hovered() {
-                        ui.painter()
-                            .rect_filled(rect, 2.0, visuals.widgets.hovered.weak_bg_fill);
-                    }
-                    let color = if undone {
-                        visuals.weak_text_color()
-                    } else {
-                        visuals.text_color()
-                    };
-                    let mut text = RichText::new(&row.label).color(color);
-                    if undone {
-                        text = text.italics();
-                    }
-                    if current {
-                        text = text.strong();
-                    }
-                    let mut child = ui.new_child(
-                        egui::UiBuilder::new()
-                            .max_rect(rect.shrink2(egui::vec2(6.0, 0.0)))
-                            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-                    );
-                    child.add(egui::Label::new(text).selectable(false));
-                    if let Some(n) = row.resources {
-                        child.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.label(
-                                RichText::new(trn("count.resources", n as u64, &[]))
-                                    .weak()
-                                    .small(),
-                            );
-                        });
-                    }
-                    let hint = if undone {
-                        tr("history.undone_hint")
-                    } else {
-                        tr("history.done_hint")
-                    };
-                    if response.on_hover_text(hint).clicked() && !current {
-                        target = Some(row.head);
-                    }
+        let enabled = self.job.is_none() && !self.tasks.lent;
+        let mut action = None;
+        ui.horizontal_wrapped(|ui| {
+            for (name, label, head) in [
+                (tr("cmd.undo"), ws.undo_label(), ws.head().saturating_sub(1)),
+                (tr("cmd.redo"), ws.redo_label(), ws.head() + 1),
+            ] {
+                if ui
+                    .add_enabled(enabled && label.is_some(), Button::new(name))
+                    .on_hover_text(label.unwrap_or_default())
+                    .clicked()
+                {
+                    action = Some(Action::Move(head));
                 }
-            });
-        if let Some(target) = target {
-            self.go_to_history(target);
+            }
+            ui.strong(self.document_name().unwrap_or(tr("history.workspace")))
+                .on_hover_text(ws.dir().display().to_string());
+            ui.label(format!("{} / {}", ws.head(), ws.operations().len()));
+            if ws.redo_label().is_some() {
+                ui.add(
+                    egui::Label::new(
+                        RichText::new(tr("history.branch"))
+                            .small()
+                            .color(ui.visuals().warn_fg_color),
+                    )
+                    .wrap(),
+                );
+            }
+        });
+        let boundary = if self.direct {
+            RichText::new(tr("history.direct")).color(ui.visuals().warn_fg_color)
+        } else {
+            RichText::new(tr("history.boundary"))
+        };
+        ui.add(egui::Label::new(boundary.small()).wrap());
+        if ws.operations().is_empty() {
+            ui.weak(tr("history.empty"));
+            return;
+        }
+        ui.separator();
+        let id = ui.scope_id().with(("history-selected", ws.dir()));
+        let revision = ws.manifest().revision;
+        let mut selected = ui
+            .data(|d| d.get_temp::<(u64, usize)>(id))
+            .filter(|&(seen, at)| seen == revision && at <= ws.operations().len())
+            .map_or(ws.head(), |(_, at)| at);
+        let project = self.project.dir().is_some();
+        let height = ui.available_height();
+        let detail = if ui.available_width() >= 640.0 {
+            ui.columns(2, |cols| {
+                list(&mut cols[0], ws, &mut selected, height);
+                details(&mut cols[1], ws, selected, project, enabled)
+            })
+        } else {
+            list(ui, ws, &mut selected, height * 0.45);
+            ui.separator();
+            details(ui, ws, selected, project, enabled)
+        };
+        ui.data_mut(|d| d.insert_temp(id, (revision, selected)));
+        if let Some(action) = action.or(detail) {
+            match action {
+                Action::Move(head) => self.go_to_history(head),
+                Action::Resource(key) => self.open_workspace_tab(&key),
+                Action::Source(key) => self.project_reveal_key(key),
+            }
         }
     }
 
-    /// Undoes or redoes operations until `head` of them are in effect.
     pub(super) fn go_to_history(&mut self, head: usize) {
         if self.workspace.is_none() {
             return;
         }
-        let mut steps = 0u64;
-        let result = self.change_history(|ws| {
-            while ws.head() != head {
-                let step = if ws.head() > head {
-                    ws.undo()?
-                } else {
-                    ws.redo()?
-                };
-                if step.is_none() {
-                    break;
-                }
-                steps += 1;
+        match self.change_history(|ws| ws.move_to_head(head)) {
+            Ok(0) => {}
+            Ok(steps) => {
+                self.status = trn("history.moved", steps as u64, &[]);
+                self.after_edit(None);
+                // A rebase can be among the steps.
+                self.check_stale();
             }
-            Ok(())
-        });
-        match result {
-            Ok(()) => self.status = trn("history.moved", steps, &[]),
             Err(error) => self.notify(Level::Error, trf("history.cannot", &[("error", &error)])),
         }
-        if steps > 0 {
-            self.after_edit(None);
-            // As after Undo and Redo: a rebase can be among the steps.
-            self.check_stale();
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+    use crate::app::shell_tests::{Fixture, fixture, seen};
+
+    pub(in crate::app) fn click(f: &mut Fixture, size: egui::Vec2, text: &str) {
+        let mut frame = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                events,
+                ..Default::default()
+            };
+            let mut output = f.ctx.run_ui(input, |ui| f.app.history_pane(ui));
+            output.textures_delta.clear();
+            output
+        };
+        let output = frame(vec![]);
+        let targets = seen(&output, text);
+        assert_eq!(targets.len(), 1, "{size:?} {text}");
+        let pos = targets[0].center();
+        frame(vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            frame(vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]);
         }
+    }
+
+    #[test]
+    fn history_row_only_selects_until_confirmed_in_panel_or_drawer() {
+        for size in [egui::vec2(320., 460.), egui::vec2(980., 190.)] {
+            let mut f = fixture("history-click");
+            f.record_text(f.strings(), 0, "first");
+            f.record_text(f.strings(), 0, "second");
+            let revision = f.app.workspace.as_ref().unwrap().manifest().revision;
+            click(&mut f, size, tr("history.start"));
+            assert_eq!(
+                f.app.workspace.as_ref().unwrap().manifest().revision,
+                revision
+            );
+            click(&mut f, size, &trn("history.undo_to", 2, &[]));
+            assert_eq!(f.app.workspace.as_ref().unwrap().head(), 0);
+            click(&mut f, size, tr("cmd.redo"));
+            assert_eq!(f.app.workspace.as_ref().unwrap().head(), 1);
+            assert_eq!(f.table(f.strings()).strings[0][0], "first");
+        }
+    }
+
+    #[test]
+    fn history_reuses_a_draft_tab_and_keeps_conflicting_text_on_a_jump() {
+        let mut f = fixture("history-draft");
+        let loc = f.strings();
+        let row = f.table(loc).find(1).unwrap();
+        let original = f.table(loc).strings[0][row].clone();
+        f.record_text(loc, row, "first");
+        f.record_text(loc, row, "second");
+        let id = f.type_in_tab("draft");
+        let ws = f.app.workspace.as_ref().unwrap();
+        let op = &ws.operations()[0];
+        assert_eq!(items(op).count(), count(op));
+        let key = items(op).next().unwrap().1.unwrap().clone();
+        click(&mut f, egui::vec2(980., 220.), &key.to_string());
+        f.app.apply_dock_ops();
+        assert_eq!(f.app.docs.len(), 1);
+        assert!(f.unsaved(id));
+        assert_eq!(f.app.workspace.as_ref().unwrap().head(), 2);
+
+        f.app.go_to_history(0);
+        assert_eq!(f.table(loc).strings[0][row], original);
+        assert!(f.unsaved(id));
+        assert!(f.app.docs[&id].conflict.is_some());
+        f.app.go_to_history(2);
+        assert_eq!(f.table(loc).strings[0][row], "second");
+        assert!(f.unsaved(id));
     }
 }

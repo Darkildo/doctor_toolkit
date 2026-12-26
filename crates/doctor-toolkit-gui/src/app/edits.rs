@@ -695,7 +695,19 @@ impl BrowserApp {
         &mut self,
         step: impl FnOnce(&mut Workspace) -> doctor_toolkit::Result<T>,
     ) -> Result<T, String> {
-        step(self.workspace_mut()?).map_err(|e| e.to_string())
+        // The first write takes the lock and reloads. A history position (or
+        // even "last operation") may now refer to another writer's work.
+        let shown = self.workspace.as_ref().map(|ws| ws.manifest().revision);
+        let ws = self.workspace_mut()?;
+        if shown.is_some_and(|revision| revision != ws.manifest().revision) {
+            // Refresh first, so after_edit cannot apply someone else's edits
+            // to the game in direct mode.
+            self.refresh_views(None);
+            self.reload_cine();
+            self.check_stale();
+            return Err(tr("history.reloaded").to_owned());
+        }
+        step(ws).map_err(|e| e.to_string())
     }
 
     pub(super) fn undo(&mut self) {
@@ -808,6 +820,15 @@ impl BrowserApp {
             ),
         }
         self.after_edit(None);
+    }
+
+    /// Reuse an existing editor (including its draft) when navigating by key.
+    pub(super) fn open_workspace_tab(&mut self, key: &ResourceKey) {
+        if let Some(loc) = self.locate_key(&key.to_string()) {
+            self.open_resource_tab(loc);
+        } else {
+            self.notify(Level::Warning, trf("project.no_asset", &[("key", key)]));
+        }
     }
 
     /// Shows a resource by key in its stream.

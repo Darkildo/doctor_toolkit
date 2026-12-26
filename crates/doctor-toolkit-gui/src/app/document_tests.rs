@@ -1128,3 +1128,33 @@ fn first_start_shows_the_project_actions_and_four_tasks_without_scrolling() {
         );
     }
 }
+
+#[test]
+fn history_reloads_before_moving_if_another_writer_changed_the_branch() {
+    let at = folders("history-reload");
+    let (_ctx, mut first) = open(&at.game);
+    first.zone_action(new_zone()).unwrap();
+    let (_ctx, mut second) = open(&at.game);
+    let shown = second.workspace.as_ref().unwrap().manifest().revision;
+    // Replace the only group. The head alone cannot identify the branch.
+    first.undo();
+    first.zone_action(new_zone()).unwrap();
+    let fresh = first.workspace.as_ref().unwrap().manifest().revision;
+    assert_ne!(shown, fresh);
+    drop(first);
+    second.direct = true;
+    second.go_to_history(0);
+    assert_eq!(
+        second.workspace.as_ref().unwrap().manifest().revision,
+        fresh
+    );
+    assert_eq!(second.workspace.as_ref().unwrap().head(), 1);
+    assert!(
+        second.job.is_none(),
+        "must not apply another writer's edits"
+    );
+    assert!(second.preset_error().is_some(), "{}", second.status);
+    second.direct = false;
+    second.go_to_history(0);
+    assert_eq!(second.workspace.as_ref().unwrap().head(), 0);
+}
