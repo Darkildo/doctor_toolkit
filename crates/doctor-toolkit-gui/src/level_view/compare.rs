@@ -77,7 +77,7 @@ impl LevelView {
 
     /// Whether the workspace changes anything the level shows.
     pub(super) fn has_edits(&self) -> bool {
-        !self.sides.edited.is_empty()
+        !self.sides.edited.is_empty() || self.overlays.options.zones && self.overlays.grids.edited
     }
 
     /// The button of the bar.

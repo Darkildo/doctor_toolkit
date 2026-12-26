@@ -70,6 +70,7 @@ mod frame_stats;
 pub mod loader;
 mod marks;
 pub mod nav;
+mod overlays;
 pub mod parts;
 pub mod place_file;
 pub(crate) mod point;
@@ -559,6 +560,7 @@ pub struct LevelView {
     index_stale: bool,
     /// Draw the Havok collision of the selected object.
     show_collision: bool,
+    overlays: overlays::Layers,
     /// "Play from here" was clicked.
     play_here: bool,
     /// The point "Play from here" of the context menu starts below (the
@@ -684,6 +686,7 @@ impl LevelView {
             hide_tiny: true,
             markers_choice: None,
             show_collision: false,
+            overlays: overlays::Layers::default(),
             play_here: false,
             play_here_at: None,
             collisions: HashMap::new(),
@@ -907,6 +910,7 @@ impl LevelView {
         self.frames = Default::default();
         self.scene.instances.clear();
         self.visible.clear();
+        self.overlays.invalidate();
         self.pending.clear();
         self.collisions.clear();
         self.check_missing = false;
@@ -1591,6 +1595,7 @@ impl LevelView {
     /// Reads the edited SimGroups (and cloned models) from the workspace and
     /// updates the scene. `select` selects an object afterwards.
     pub fn refresh(&mut self, ws: Option<&Workspace>, select: Option<(Location, usize)>) {
+        self.overlays.invalidate();
         if let Some(input) = &self.input {
             self.nav.reload(&input.game, ws);
         }
@@ -2750,7 +2755,7 @@ impl LevelView {
             self.queue.push_back(a);
         }
         egui::CentralPanel::default().show(ui, |ui| {
-            if let Some(a) = self.scene_ui(ui) {
+            if let Some(a) = self.scene_ui(ui, ws) {
                 self.queue.push_back(a);
             }
         });
@@ -2816,7 +2821,7 @@ impl LevelView {
         }
     }
 
-    fn scene_ui(&mut self, ui: &mut egui::Ui) -> Option<LevelAction> {
+    fn scene_ui(&mut self, ui: &mut egui::Ui, ws: Option<&Workspace>) -> Option<LevelAction> {
         if self.level.is_none() {
             let mut zones = false;
             ui.vertical_centered(|ui| {
@@ -3222,10 +3227,11 @@ impl LevelView {
         }
         self.scene.overlay_lines.extend(self.nav.lines());
         self.scene.overlay_lines.extend(self.cover_lines());
+        self.draw_layers(ws);
         let collision = self
             .filter
             .selected
-            .filter(|_| self.show_collision)
+            .filter(|_| self.show_collision && !self.overlays.options.paused)
             .and_then(|r| Some((r, self.object_transform(r)?)));
         if let Some((r, m)) = collision {
             let lines = self.collision_lines(r, &m);
@@ -3323,6 +3329,7 @@ impl LevelView {
                 );
             }
         }
+        self.layer_legend(ui, rect);
         self.hud(ui, rect);
         self.point_ui(ui, rect, &view);
         if let Some(a) = self.drop_ui(ui, &response, rect, &view) {
