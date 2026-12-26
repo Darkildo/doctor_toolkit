@@ -944,6 +944,7 @@ impl BrowserApp {
         self.close_wizards();
         self.leave_external();
         self.movies.leave_workspace();
+        self.content.leave_workspace();
         self.place_file.forget();
         self.model_import.forget();
         self.states_window = Default::default();

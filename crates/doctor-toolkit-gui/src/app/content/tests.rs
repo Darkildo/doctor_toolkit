@@ -639,3 +639,136 @@ fn reveal_then_history_restores_query_filter_row_and_offset() {
     assert_eq!(types(&mut f.app), ["tg4h"]);
     assert!(browser(&mut f.app).restore.is_none());
 }
+
+#[test]
+fn database_texture_reads_only_the_requested_pair_after_indexing() {
+    let f = fixture("preview-db-range");
+    let dir = tempfile::tempdir().unwrap();
+    let database = dir.path().join("db");
+    doctor_toolkit::asset_db::Database::build(f.app.game.as_ref().unwrap(), &database).unwrap();
+    let game = Arc::new(GameInstance::open_database(&database).unwrap());
+    let (index, errors) = game.build_index(|_| {});
+    assert!(errors.is_empty());
+    let job = texture_job(&f.app, None);
+    let at = job.at.unwrap();
+    let stream = at.stream;
+    let source = PreviewSource::new(game.clone(), Arc::new(index), None, None, None);
+    assert_eq!(source.bytes(), 0);
+    let (image, disk) = preview::make(&source, &job, &std::sync::Mutex::default()).unwrap();
+    assert!(!disk);
+    assert_eq!(image.width, 4);
+    let selected: u64 = [mini::TEX_HEADER, mini::TEX_DATA]
+        .into_iter()
+        .map(|idx| {
+            let part = game.packed_resource(stream, idx).unwrap().unwrap();
+            assert_eq!(part.layout().resources.len(), 1);
+            assert_eq!(
+                part.resource_data(0).unwrap(),
+                game.resource_data(stream, idx).unwrap()
+            );
+            (part.data().len() - doctor_toolkit::container::ustream::FILE_HEADER_SIZE) as u64
+        })
+        .sum();
+    assert_eq!(source.bytes(), selected);
+    assert!(selected < game.streams()[stream].len);
+}
+
+#[test]
+fn edited_texture_is_read_only_on_demand_and_never_falls_back_to_unedited_data() {
+    let mut f = fixture("preview-lazy-edit");
+    let game = f.app.game.clone().unwrap();
+    let index = f.app.index.clone().unwrap();
+    let mut job = texture_job(&f.app, None);
+    let ws = f.app.workspace_mut().unwrap();
+    ws.set_resource(
+        &game,
+        job.at.unwrap().stream,
+        mini::TEX_DATA,
+        vec![255, 255, 0, 0, 0, 0, 0, 0],
+        "white",
+    )
+    .unwrap();
+    let payload = &ws.changes().next().unwrap().payload;
+    job.id.version = Some(payload.sha256.clone());
+    let path = ws.store().path(&payload.sha256);
+    let bytes = std::fs::read(&path).unwrap();
+    let source = PreviewSource::new(game, index, Some(ws), None, None);
+    assert_eq!(source.bytes(), 0);
+    std::fs::remove_file(&path).unwrap();
+    let gpu = std::sync::Mutex::default();
+    assert!(preview::make(&source, &job, &gpu).is_err());
+    std::fs::write(path, bytes).unwrap();
+    assert!(preview::make(&source, &job, &gpu).is_ok());
+}
+
+/// Run separately with a fresh DOCTOR_TOOLKIT_CACHE_DIR to measure cold
+/// indexing. Repeat with the same cache directory to measure warm indexing.
+#[test]
+#[ignore = "requires DOCTOR_TEST_PREVIEW_DATABASE"]
+fn snapshot_first_thumbnail_measurement() {
+    let path = std::env::var_os("DOCTOR_TEST_PREVIEW_DATABASE").unwrap();
+    let start = Instant::now();
+    let game = Arc::new(GameInstance::open_database(path).unwrap());
+    let opened = start.elapsed();
+    let (index, errors) = game.build_index(|_| {});
+    let indexed = start.elapsed();
+    assert!(errors.is_empty());
+    let row = index
+        .entries
+        .iter()
+        .filter(|e| {
+            e.header.type_id == sdbm(b"tg4h")
+                && game
+                    .packed_companion(e.stream as usize, e.resource as usize)
+                    .is_some()
+        })
+        .max_by_key(|e| game.streams()[e.stream as usize].len)
+        .copied()
+        .unwrap();
+    let stream = row.stream as usize;
+    let file = &game.streams()[stream];
+    let job = PreviewJob {
+        id: PreviewId {
+            key: ResourceKey::new(&file.stream_name(), &row.header),
+            version: None,
+        },
+        kind: Kind::Texture,
+        at: Some(Location {
+            stream,
+            resource: row.resource as usize,
+        }),
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let source = PreviewSource::new(
+        game.clone(),
+        Arc::new(index),
+        None,
+        Some(DiskCache::new(dir.path(), preview::RENDER_VERSION)),
+        None,
+    );
+    eprintln!(
+        "open {opened:?}, index {:?}, stream {} bytes",
+        indexed - opened,
+        file.len
+    );
+    let gpu = std::sync::Mutex::default();
+    for cached in [false, true] {
+        let before = source.bytes();
+        let start = Instant::now();
+        let (_, disk) = preview::make(&source, &job, &gpu).unwrap();
+        assert_eq!(disk, cached);
+        eprintln!(
+            "thumbnail cached={cached}, {:?}, {} selected bytes",
+            start.elapsed(),
+            source.bytes() - before
+        );
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(line) = std::fs::read_to_string("/proc/self/status")
+        .unwrap()
+        .lines()
+        .find(|line| line.starts_with("VmHWM:"))
+    {
+        eprintln!("process peak {line}");
+    }
+}

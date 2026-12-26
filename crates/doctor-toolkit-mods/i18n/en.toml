@@ -6225,3 +6225,6 @@ copy = "Copy summary"
 privacy = "Copy the filtered timeline, stages, severity, file types and line numbers. Paths and free text stay local."
 locate = "Locate"
 other = "Open the project that produced this message and check the source is still present."
+
+[preview_io]
+read = "Preview requests selected {bytes} bytes in this project revision. Excludes model dependencies and OS buffering."
