@@ -75,7 +75,7 @@ impl Row {
 
     fn finish(&mut self) {
         let exact = self.placements.iter().find(|p| p.key == self.change.key);
-        let selected = exact.or_else(|| match self.placements.as_slice() {
+        let selected = exact.or(match self.placements.as_slice() {
             [p] if self.other_streams == 1 => Some(p),
             _ => None,
         });
