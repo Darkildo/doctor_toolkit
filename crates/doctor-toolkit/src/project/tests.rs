@@ -1308,3 +1308,37 @@ fn database_projects_build_independently_without_an_installation() {
     assert_eq!(fs::read_dir(&archive).unwrap().count(), 5);
     game.database().unwrap().verify().unwrap();
 }
+
+#[test]
+fn cancelling_before_planning_keeps_the_callers_folder_and_removes_a_new_one() -> Result<()> {
+    let f = fixture(Default::default());
+    let ws = Workspace::for_game(&f.game, None)?;
+    let options = CreateOptions {
+        name: "Cancelled".into(),
+        id: None,
+        author: String::new(),
+        selection: unpack::select(&f.game, &[], &[])?,
+        settings: Default::default(),
+    };
+    let root = f._dir.path().join("cancelled");
+    for existing in [false, true] {
+        if existing {
+            std::fs::create_dir(&root).unwrap();
+        }
+        let result = create(
+            &f.game,
+            &ws,
+            None,
+            &root,
+            &options,
+            &|_, _| panic!("unexpected write"),
+            &AtomicBool::new(true),
+        );
+        assert!(matches!(result, Err(Error::Cancelled)));
+        assert_eq!(root.exists(), existing);
+        if existing {
+            assert!(root.read_dir().unwrap().next().is_none());
+        }
+    }
+    Ok(())
+}

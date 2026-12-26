@@ -633,6 +633,16 @@ pub(super) struct Exported {
 }
 
 impl Exported {
+    fn cancelled() -> Self {
+        Self {
+            manifests: BTreeMap::new(),
+            report: CreateReport {
+                cancelled: true,
+                ..Default::default()
+            },
+        }
+    }
+
     /// Removes the files that were written, when they are not wanted after
     /// all, and the folders that are empty then. (Data in `.doctor/base/` is
     /// named by its contents and stays.)
@@ -678,8 +688,13 @@ fn export(
     let total: usize = inputs.iter().map(|i| i.indices.len() + i.added.len()).sum();
     let plans: Vec<StreamPlan> = inputs
         .par_iter()
-        .map(|input| plan_stream(game, ws, index, input))
+        .filter_map(|input| {
+            (!cancel.load(Ordering::Relaxed)).then(|| plan_stream(game, ws, index, input))
+        })
         .collect::<Result<_>>()?;
+    if plans.len() != inputs.len() || cancel.load(Ordering::Relaxed) {
+        return Ok(Exported::cancelled());
+    }
 
     // 2. Shared resources and file names.
     let mut places: Vec<Vec<Option<Place>>> =
@@ -688,6 +703,9 @@ fn export(
     if shared && plans.len() > 1 {
         let mut groups: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
         for (p, plan) in plans.iter().enumerate() {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(Exported::cancelled());
+            }
             let source = StreamSource::open(game, ws, &plan.name)?;
             for (u, unit) in plan.units.iter().enumerate() {
                 // What the workspace adds is one stream's own.

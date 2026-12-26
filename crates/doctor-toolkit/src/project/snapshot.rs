@@ -4,7 +4,6 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
 
 use super::{BuildCache, CreateOptions, Folder, Project, ProjectConfig, document::WORKSPACE_DIR};
 use crate::game::GameInstance;
@@ -391,15 +390,21 @@ impl Transfer {
                 .map(|(s, ids)| (s, ids.into_iter().collect()))
                 .collect(),
         };
+        // Rayon workers do not inherit thread-local work. Pass the same
+        // progress counter and cancellation flag through the exporter.
+        let task = work::current().unwrap_or_default();
+        task.stage(work::Stage::Building, 0);
         let (project, _) = super::create(
             game,
             &copy,
             None,
             root,
             &options,
-            &|_, _| {},
-            &AtomicBool::new(false),
+            &|done, total| task.set(done, total),
+            task.flag(),
         )?;
+        task.check()?;
+        task.stage(work::Stage::Checking, 0);
         self.config.game = super::config::GameInfo {
             language: self.config.game.language,
             ..project.config.game
