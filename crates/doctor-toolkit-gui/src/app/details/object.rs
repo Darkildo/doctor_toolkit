@@ -7,6 +7,8 @@
 //! field is dragged the view shows the object there, and letting go (or
 //! Enter) records the move.
 
+mod shared;
+
 use std::collections::{HashMap, HashSet};
 
 use doctor_toolkit::level::edit::ModelChoice;
@@ -46,6 +48,7 @@ pub struct ObjectState {
     problem: String,
     /// An attribute is given to every selected object of the class.
     for_all: bool,
+    shared: shared::Shared,
 }
 
 /// The transform being edited: of the object shown, and of the other
@@ -102,7 +105,10 @@ impl BrowserApp {
             return Vec::new();
         };
         let mut out = Vec::new();
-        object_ui(ui, state, id, level, r, &mut name_of, &mut out);
+        ui.scope(|ui| object_ui(ui, state, id, level, r, &mut name_of, &mut out));
+        if !level.can_edit_object(r) {
+            out.retain(|a| !a.is_edit());
+        }
         out
     }
 }
@@ -173,6 +179,7 @@ fn object_ui(
                 .small(),
         );
     }
+    let editable = level.can_edit_object(r);
     ui.horizontal_wrapped(|ui| {
         if ui
             .button(tr("details.focus"))
@@ -180,6 +187,9 @@ fn object_ui(
             .clicked()
         {
             level.focus_on(r);
+        }
+        if !editable || !level.is_selected(r) {
+            return;
         }
         if ui
             .button(tr("level.duplicate"))
@@ -203,8 +213,20 @@ fn object_ui(
             }
         }
     });
-    if !level.is_selected(r) {
+    if !level.is_selected(r) || !editable {
         state.confirm_remove = false;
+    }
+    if !editable {
+        if state
+            .transform
+            .as_ref()
+            .is_some_and(|d| d.values != d.stored)
+        {
+            state.transform = None;
+            level.set_previews(Vec::new());
+        }
+        ui.weak(tr("multi.readonly"));
+        ui.disable();
     }
     if !state.problem.is_empty() {
         ui.colored_label(Color32::from_rgb(230, 120, 80), &state.problem);
@@ -249,9 +271,16 @@ fn object_ui(
             tr("details.transform"),
             true,
             |ui| {
-                transform_ui(ui, state, id, level, r, locked, out);
+                transform_ui(ui, state, id, level, r, !editable, out);
             },
         );
+    }
+    if selected > 1 && editable && level.is_selected(r) {
+        group(ui, "details-shared", tr("multi.title"), true, |ui| {
+            state.shared.ui(ui, id, level, &query, modified, out);
+        });
+    } else {
+        state.shared = shared::Shared::default();
     }
     let model_changed = marked
         && level
@@ -343,7 +372,7 @@ fn transform_objects(level: &LevelView, r: ObjRef) -> Vec<ObjRef> {
     if level.is_selected(r) {
         objects.extend(level.selection().into_iter().filter(|&o| {
             o != r
-                && !level.is_object_locked(o)
+                && level.can_edit_object(o)
                 && level.object(o).is_some_and(|x| x.transform.is_some())
         }));
     }
@@ -604,6 +633,9 @@ pub(super) fn transform_action(
     r: ObjRef,
     values: &Transform,
 ) -> Option<LevelAction> {
+    if !level.can_edit_object(r) {
+        return None;
+    }
     let stored = level.object(r)?.transform?;
     let split = Transform::from_matrix(&stored);
     if *values == split {
@@ -958,6 +990,9 @@ pub(super) fn model_action(
     location: Location,
     model: u32,
 ) -> Result<Option<LevelAction>, String> {
+    if !level.can_edit_object(r) {
+        return Err(tr("multi.readonly").into());
+    }
     let l = level.level().ok_or_default()?;
     let mut group = l.groups[r.group].group.clone();
     match group.set_model(r.object, Some(model)) {
@@ -1402,6 +1437,8 @@ fn advanced_ui(
     let mut peers: Vec<(Location, usize)> = Vec::new();
     for other in level.selection() {
         if other != r
+            && level.is_selected(r)
+            && level.can_edit_object(other)
             && level.object(other).is_some_and(|x| x.class == class)
             && let Some(at) = level.location_of(other)
         {
