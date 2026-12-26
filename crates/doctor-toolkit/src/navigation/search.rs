@@ -229,11 +229,56 @@ pub fn contains_ignore_case(text: &str, needle: &str) -> bool {
     }
     if text.is_ascii() && needle.is_ascii() {
         let (t, n) = (text.as_bytes(), needle.as_bytes());
+        // Filter on the first byte before comparing a complete candidate.
+        // Names are short ASCII paths in most streams.
+        let first = n[0];
         t.windows(n.len())
-            .any(|w| w.iter().zip(n).all(|(a, b)| a.to_ascii_lowercase() == *b))
+            .any(|w| w[0].to_ascii_lowercase() == first && w[1..].eq_ignore_ascii_case(&n[1..]))
     } else {
         text.to_lowercase().contains(needle)
     }
+}
+
+/// A necessary condition for a substring match. Every three consecutive
+/// lowercase bytes set one bit. Hash collisions only cause extra exact
+/// comparisons. Using bytes also handles Unicode case expansions in the
+/// same way as contains_ignore_case.
+fn signature(name: &str) -> u128 {
+    let lowercase;
+    let text = if name.is_ascii() {
+        name
+    } else {
+        lowercase = name.to_lowercase();
+        &lowercase
+    };
+    let mut bits = 0;
+    let mut triple = 0u32;
+    for (i, &byte) in text.as_bytes().iter().enumerate() {
+        triple = ((triple << 8) | u32::from(byte.to_ascii_lowercase())) & 0x00ff_ffff;
+        if i >= 2 {
+            bits |= 1u128 << (triple.wrapping_mul(0x9e37_79b9) >> 25);
+        }
+    }
+    bits
+}
+
+fn name_signatures(index: &GameIndex) -> &[Vec<u128>] {
+    index.name_signatures.get_or_init(|| {
+        (0..index.stream_count())
+            .into_par_iter()
+            .map(|stream| {
+                index
+                    .records_in(stream)
+                    .map(|(_, record)| {
+                        record
+                            .names
+                            .iter()
+                            .fold(0, |bits, (_, name)| bits | signature(name))
+                    })
+                    .collect()
+            })
+            .collect()
+    })
 }
 
 /// Runs a query. Returns at most `limit` results (0 = all) in index order and
@@ -255,6 +300,11 @@ pub fn search(index: &GameIndex, query: &Query, limit: usize) -> (Vec<SearchResu
         .pattern
         .as_ref()
         .is_some_and(|p| p.contains(['*', '?']));
+    let filter = query
+        .pattern
+        .as_deref()
+        .filter(|pattern| !glob && pattern.len() >= 3)
+        .map(|pattern| (name_signatures(index), signature(pattern)));
     let stream_ok: Vec<bool> = (0..index.stream_count())
         .map(|s| {
             query.streams.is_empty()
@@ -267,9 +317,20 @@ pub fn search(index: &GameIndex, query: &Query, limit: usize) -> (Vec<SearchResu
     let mut results: Vec<SearchResult> = (0..index.stream_count())
         .into_par_iter()
         .filter(|&s| stream_ok[s])
-        .flat_map_iter(|s| index.stream_records(s))
-        .filter_map(|id| {
-            let record = index.record(id);
+        .flat_map_iter(|s| {
+            index
+                .records_in(s)
+                .enumerate()
+                .filter_map(move |(i, item)| {
+                    if let Some((masks, required)) = filter
+                        && masks[s][i] & required != required
+                    {
+                        return None;
+                    }
+                    Some(item)
+                })
+        })
+        .filter_map(|(id, record)| {
             if !query.types.is_empty() && !query.types.contains(&record.header.type_id) {
                 return None;
             }
@@ -379,6 +440,20 @@ fn text_hit(record: &super::index::Record, t: &super::index::TextEntry) -> Hit {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn signatures_keep_every_case_folded_substring() {
+        for name in ["Wall_Concrete", "ДОН Корлеоне", "mİx/ΣΟΣ", "12"] {
+            let lower = name.to_lowercase();
+            for (start, _) in lower.char_indices() {
+                for (offset, _) in lower[start..].char_indices() {
+                    let needle = &lower[start..start + offset];
+                    let required = signature(needle);
+                    assert_eq!(signature(name) & required, required, "{name} {needle}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn parses_filters_hashes_keys_and_words() {

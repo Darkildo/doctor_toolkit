@@ -224,6 +224,19 @@ at = "Файл → База ресурсов → Уникальные ресур
 use = ["asset-db build", "asset-db info", "asset-db verify", "asset-db extract", "asset-db compare", "asset-db types", "asset-db list"]
 
 [[cap]]
+id = "game.asset-library"
+area = "game"
+title = "Хранить несколько снимков в общей библиотеке, добавлять версии и проверять очистку"
+[cap.mcp]
+never = "изменение состава локальной библиотеки выполняет её владелец при закрытых проектах"
+[cap.editor]
+use = ["cmd.asset_database"]
+input = "menu+form"
+at = "Файл → База ресурсов открывает снимок из snapshots/ИМЯ. Создание библиотеки, добавление и очистка доступны в командной строке."
+[cap.cli]
+use = ["asset-db library create", "asset-db library add", "asset-db library list", "asset-db library verify", "asset-db library gc"]
+
+[[cap]]
 id = "game.streams"
 area = "game"
 title = "Список потоков и таблиц содержимого"
@@ -2201,6 +2214,26 @@ preset = "PROJECT=<папка> и SHELL=pull, SHELL=sources"
 use = ["project new", "project pull", "project sources"]
 [cap.python]
 use = ["Project.create", "Project.pull", "Project.sources"]
+
+[[cap]]
+id = "project.logic"
+area = "workspace"
+title = "Создать проект игровой логики и искать в его исходниках по именам, ID и тексту"
+[cap.mcp]
+use = ["project_new"]
+partial = "выбор потоков и типов вручную, нет готового набора логики и поиска по файлам проекта"
+[cap.mcp.gap]
+add = "добавить выбор игровой логики в project_new и поиск по исходникам проекта сервера"
+size = "S"
+why = "подключить project::logic к проекту сервера и ограничить размер выдачи"
+package = "104-P"
+[cap.editor]
+use = ["cmd.project_logic", "cmd.logic_search"]
+input = "menu+form"
+at = "Файл → Проект логики. Поиск по исходникам доступен из меню инструментов открытого проекта."
+[cap.cli]
+use = ["project new", "project search"]
+at = "project new GAME PROJECT --logic [--database] и project search PROJECT QUERY"
 
 [[cap]]
 id = "project.convert"

@@ -69,6 +69,15 @@ impl BrowserApp {
     /// The game as its folder has it: for what writes into the game or
     /// packs from it (apply, mods, Play), which must not see staged streams.
     pub(super) fn disk_game(&self) -> Option<Arc<GameInstance>> {
+        self.base_game().filter(|game| !game.is_database())
+    }
+
+    pub(super) fn offline(&self) -> bool {
+        self.game.as_ref().is_some_and(|game| game.is_database())
+    }
+
+    /// The unmodified source, including read-only databases.
+    pub(super) fn base_game(&self) -> Option<Arc<GameInstance>> {
         let game = self.game.as_ref()?;
         if !game.has_staged() {
             return Some(game.clone());

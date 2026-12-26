@@ -51,3 +51,65 @@ fn build_info_verify_and_restore() {
     run(root, &["compare", "db", "restored"], false);
     assert!(!root.join("game").exists());
 }
+
+#[test]
+fn shared_library_and_offline_logic_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    doctor_toolkit::testing::write_game(&root.join("game")).unwrap();
+    run(
+        root,
+        &["library", "create", "lib", "original", "game"],
+        true,
+    );
+    run(root, &["library", "add", "lib", "original", "game"], false);
+    let add = run(root, &["library", "add", "lib", "other", "game"], true);
+    assert!(
+        add.contains("3 reused file recipe(s), 0 new pack bytes"),
+        "{add}"
+    );
+    run(root, &["library", "verify", "lib"], true);
+    run(root, &["library", "gc", "lib", "--drop", "other"], true);
+    assert!(root.join("lib/snapshots/other").is_dir());
+    run(
+        root,
+        &["library", "gc", "lib", "--drop", "other", "--apply"],
+        true,
+    );
+    assert!(!root.join("lib/snapshots/other").exists());
+    let source = "lib/snapshots/original";
+    run(&root.join(source), &["verify", "."], true);
+    run(root, &["compare", source, "game"], true);
+    std::fs::rename(root.join("game"), root.join("moved")).unwrap();
+    let project = |args: &[&str], ok: bool| {
+        let result = Command::new(env!("CARGO_BIN_EXE_doctor-toolkit"))
+            .current_dir(root)
+            .arg("project")
+            .args(args)
+            .env("DOCTOR_TOOLKIT_LOG_DIR", root.join("logs"))
+            .output()
+            .unwrap();
+        assert_eq!(result.status.success(), ok, "{args:?}: {result:?}");
+        String::from_utf8(result.stdout).unwrap()
+    };
+    project(
+        &[
+            "new",
+            source,
+            "mod",
+            "--database",
+            "--logic",
+            "--stream",
+            "gf2/level",
+        ],
+        false,
+    );
+    project(
+        &["new", source, "mod", "--database", "--logic", "--no-index"],
+        true,
+    );
+    project(&["build", "mod"], true);
+    std::fs::rename(root.join("lib"), root.join("offline")).unwrap();
+    assert!(project(&["search", "mod", "simgroup"], true).contains("gf2/level:simgroup:"));
+    assert!(!root.join("game").exists());
+}

@@ -22,6 +22,7 @@ use egui::{Color32, RichText};
 #[cfg(test)]
 mod bench;
 mod convert;
+mod logic;
 mod state;
 
 use super::BrowserApp;
@@ -38,6 +39,7 @@ pub(crate) struct ProjectPanel {
     project: Option<Arc<Project>>,
     /// The state of its entries, worked out beside the window.
     state: state::ProjectState,
+    search: Option<logic::Search>,
     filter: String,
     only_changed: bool,
     selected: Option<String>,
@@ -63,6 +65,7 @@ impl ProjectPanel {
         if self.dir().as_deref() != Some(project.root()) {
             self.state = state::ProjectState::default();
         }
+        self.search = None;
         self.project = Some(project);
         self.state.read_again();
     }
@@ -110,7 +113,13 @@ impl BrowserApp {
 
     pub(super) fn project_open(&mut self, dir: PathBuf) {
         match Project::open_outline(&dir) {
-            Ok(project) if !project.config.game.database_sha256.is_empty() => {
+            Ok(project)
+                if !project.config.game.database_sha256.is_empty()
+                    && !(self.offline()
+                        && self
+                            .project_root()
+                            .is_some_and(|root| same_folder(&root, &dir))) =>
+            {
                 self.inspect_database_project(project);
             }
             Ok(project) => {
@@ -159,8 +168,14 @@ impl BrowserApp {
         let project = self.project.project.as_ref()?;
         let name = &project.config.project.name;
         let game = self.game.as_ref()?;
+        if project.config.game.database_sha256
+            != game.database().map_or("", |db| db.snapshot_sha256())
+        {
+            return Some(trf("project.not_open", &[("name", name)]));
+        }
         if let Some(path) = project.game_path()
             && path.is_dir()
+            && !game.is_database()
             && !same_folder(&path, game.root())
         {
             return Some(trf(
@@ -300,6 +315,7 @@ impl BrowserApp {
     /// shows it as it is now.
     fn project_changed(&mut self, root: &Path) {
         if self.project_shows(root) {
+            self.project.search = None;
             self.project.state.read_again();
         }
     }
@@ -525,6 +541,10 @@ impl BrowserApp {
     }
 
     fn project_mod(&mut self) {
+        if self.offline() {
+            self.show_active_database();
+            return;
+        }
         if self.project_refused() {
             return;
         }
@@ -644,6 +664,16 @@ impl BrowserApp {
             let game = self.game.is_some();
             if ui
                 .add_enabled(
+                    self.enabled(super::Command::LogicSearch),
+                    egui::Button::new(tr("cmd.logic_search")),
+                )
+                .on_hover_text(tr("project.search_hint"))
+                .clicked()
+            {
+                self.open_logic_search();
+            }
+            if ui
+                .add_enabled(
                     has && game,
                     egui::Button::new(trn("project.build", to_build as u64, &[])),
                 )
@@ -680,7 +710,14 @@ impl BrowserApp {
             }
             self.project_convert_all_button(ui);
             if ui
-                .add_enabled(has, egui::Button::new(tr("project.mod")))
+                .add_enabled(
+                    has,
+                    egui::Button::new(tr(if self.offline() {
+                        "asset_db.active"
+                    } else {
+                        "project.mod"
+                    })),
+                )
                 .on_hover_text(tr("project.mod_hint"))
                 .clicked()
             {
@@ -832,6 +869,16 @@ impl BrowserApp {
         ui.label(tr("project.intro"));
         ui.add_space(6.0);
         ui.strong(tr("project.new"));
+        if ui
+            .add_enabled(
+                self.enabled(super::Command::ProjectLogic),
+                egui::Button::new(tr("cmd.project_logic")),
+            )
+            .on_hover_text(tr("project.logic_hint"))
+            .clicked()
+        {
+            self.logic_project_dialog();
+        }
         ui.checkbox(
             &mut self.project.new_from_workspace,
             tr("project.from_workspace"),

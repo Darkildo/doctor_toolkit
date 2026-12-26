@@ -46,6 +46,7 @@ pub mod cook;
 pub mod create;
 pub mod document;
 pub mod guid;
+pub mod logic;
 pub mod manifest;
 pub mod patch;
 pub(crate) mod paths;

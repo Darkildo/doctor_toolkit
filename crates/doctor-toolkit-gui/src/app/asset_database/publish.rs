@@ -64,16 +64,33 @@ impl Publish {
     }
 
     pub fn run(self, path: &Path) -> Result<Outcome> {
+        let mut ws = self.project.workspace(&self.game)?;
+        let _lock = WorkspaceLock::of(&mut ws, "Doctor Toolkit GUI")?;
+        self.run_locked(path, &ws)
+    }
+
+    pub fn matches(&self, app: &BrowserApp) -> bool {
+        app.offline()
+            && app
+                .project_root()
+                .is_some_and(|root| crate::app::document::same_folder(&root, self.project.root()))
+    }
+
+    /// The active editor already owns the workspace lock. Borrow it for the
+    /// job, retaining the same stale request checks as standalone publishing.
+    pub fn run_locked(self, path: &Path, ws: &Workspace) -> Result<Outcome> {
         let db = self.game.database().ok_or_else(changed)?;
         db.check_output(path)?;
         let project = checked_project(&self.game, &self.project)?;
-        let mut ws = project.workspace(&self.game)?;
-        let _lock = WorkspaceLock::of(&mut ws, "Doctor Toolkit GUI")?;
+        let dir = project.workspace_dir().ok_or_else(changed)?;
+        if !crate::app::document::same_folder(ws.dir(), &dir) {
+            return Err(changed());
+        }
         if Workspace::stamp(ws.dir()) != self.stamp {
             return Err(changed());
         }
         work::check()?;
-        let missing = project.unbuilt(&ws)?;
+        let missing = project.unbuilt(ws)?;
         if !missing.is_empty() {
             return Err(Error::InvalidArgument(trf(
                 "asset_db.unbuilt",
@@ -83,7 +100,7 @@ impl Publish {
         work::check()?;
         let message = match self.kind {
             Kind::Assembly => {
-                let report = project.assemble(&self.game, &ws, path)?;
+                let report = project.assemble(&self.game, ws, path)?;
                 trf(
                     "asset_db.assembled",
                     &[
@@ -106,7 +123,7 @@ impl Publish {
                 ) {
                     return Err(Error::InvalidArgument(tr("asset_db.outside").to_owned()));
                 }
-                let report = project.build_mod_on(&self.game, &ws, path, None)?;
+                let report = project.build_mod_on(&self.game, ws, path, None)?;
                 let mut text = trf(
                     "asset_db.exported",
                     &[

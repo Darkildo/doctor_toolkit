@@ -4,7 +4,7 @@
 use super::{
     Database, PACKS,
     index::{self, Part},
-    invalid, pack,
+    invalid,
 };
 use crate::{Error, Result, work};
 use doctor_toolkit_live::resources::ReadAt;
@@ -45,7 +45,7 @@ impl Database {
             if let Part::Stored { pack: id, .. } = part
                 && reader.files[id].is_none()
             {
-                let name = pack(&self.root, id);
+                let name = self.pack_path(id);
                 reader.files[id] = Some(File::open(&name).map_err(|e| Error::io(&name, e))?);
             }
             reader.pieces.push((range, part));

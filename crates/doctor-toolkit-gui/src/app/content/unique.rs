@@ -1,6 +1,8 @@
 //! An alternative Content Browser view. The catalog belongs to exactly one
-//! workspace. Offline projects never take over the editor's active game.
+//! workspace. A separately inspected snapshot can never open its resource
+//! numbers in another game, or write into the editor’s active project.
 mod edit;
+mod graph;
 use edit::{Edit, Editor};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -22,17 +24,17 @@ use crate::nav::Location;
 struct Source {
     game: Arc<GameInstance>,
     project: Option<Arc<Project>>,
-    native_dir: Option<PathBuf>,
+    editor_dir: Option<PathBuf>,
 }
 
 impl Source {
     fn active(&self, app: &BrowserApp) -> bool {
-        self.game.is_database()
+        (self.editor_dir.is_none() && self.game.is_database())
             || (app
                 .game
                 .as_ref()
                 .is_some_and(|g| Arc::ptr_eq(g, &self.game))
-                && app.workspace_dir() == self.native_dir)
+                && app.workspace_dir() == self.editor_dir)
     }
 
     fn workspace(&self) -> Result<Option<Workspace>> {
@@ -43,10 +45,13 @@ impl Source {
                     .map(Some)
             } else {
                 checked_snapshot(&self.game)?;
-                Ok(None)
+                self.editor_dir
+                    .as_deref()
+                    .map(|dir| Workspace::for_game(&self.game, Some(dir)))
+                    .transpose()
             }
         } else {
-            Workspace::for_game(&self.game, self.native_dir.as_deref()).map(Some)
+            Workspace::for_game(&self.game, self.editor_dir.as_deref()).map(Some)
         }
     }
 }
@@ -62,6 +67,7 @@ pub(in crate::app) struct Browser {
     selection: Option<Selection>,
     back: Vec<ResourceKey>,
     editor: Option<Editor>,
+    graph: graph::Panel,
 }
 
 struct Row {
@@ -78,6 +84,7 @@ struct Selection {
 
 enum Action {
     Open(Location),
+    Level(String),
     Jump(ResourceKey),
     Back,
     Refresh,
@@ -91,27 +98,53 @@ impl BrowserApp {
         game: Arc<GameInstance>,
         project: Option<Arc<Project>>,
     ) {
-        let native_dir = if game.is_database() {
-            None
-        } else {
-            self.workspace_dir()
-        };
+        // The database window owns a separate reader. Only reuse the editor
+        // and its lock for an exact match of the project and snapshot.
+        let mut game = game;
+        if let Some(p) = &project
+            && let Some(active) = self.game.as_ref()
+            && self
+                .project_root()
+                .is_some_and(|root| crate::app::document::same_folder(&root, p.root()))
+            && active.root() == game.root()
+            && active.database().map(|db| db.snapshot_sha256())
+                == game.database().map(|db| db.snapshot_sha256())
+        {
+            game = active.clone();
+        }
+        let editor_dir = self
+            .game
+            .as_ref()
+            .filter(|g| Arc::ptr_eq(g, &game))
+            .and_then(|_| self.workspace_dir());
         self.load_unique_assets(
             Source {
                 game,
                 project,
-                native_dir,
+                editor_dir,
             },
             None,
         );
     }
 
+    pub(in crate::app) fn open_dependencies(&mut self, key: ResourceKey) {
+        let Some(game) = self.game.clone() else {
+            return;
+        };
+        let source = Source {
+            game,
+            project: None,
+            editor_dir: self.workspace_dir(),
+        };
+        self.load_unique_assets(source, Some((String::new(), false, key, true)));
+    }
+
     fn load_unique_assets(
         &mut self,
         source: Source,
-        previous: Option<(String, bool, ResourceKey)>,
+        previous: Option<(String, bool, ResourceKey, bool)>,
     ) {
-        let names = if source.game.is_database() {
+        let names = if source.editor_dir.is_none() {
             None
         } else {
             self.nav.index.clone()
@@ -134,6 +167,13 @@ impl BrowserApp {
         };
         if !browser.source.active(self) {
             return;
+        }
+        if browser.source.editor_dir.is_some()
+            && let Some(editor) = browser.editor.as_mut()
+            && let Some(ws) = self.workspace.as_ref()
+            && editor.revision != ws.manifest().revision
+        {
+            editor.stale = true;
         }
         let mut open = true;
         let mut action = None;
@@ -159,6 +199,13 @@ impl BrowserApp {
             }
             Some(Action::Open(at)) => {
                 self.open_resource_tab(at);
+                self.asset_database.open = false;
+                return;
+            }
+            Some(Action::Level(zone)) => {
+                self.open_zones_in_level(vec![zone]);
+                self.asset_database.open = false;
+                return;
             }
             Some(Action::Preview) => {
                 self.unique_assets = Some(browser);
@@ -187,7 +234,7 @@ impl Browser {
     fn build(
         source: Source,
         nav: Option<Arc<GameIndex>>,
-        previous: Option<(String, bool, ResourceKey)>,
+        previous: Option<(String, bool, ResourceKey, bool)>,
     ) -> Result<Self> {
         let workspace = source.workspace()?;
         let catalog = Arc::new(Catalog::build(&source.game, workspace.as_ref())?);
@@ -195,12 +242,25 @@ impl Browser {
         let nav = nav.unwrap_or_else(|| {
             work::stage(work::Stage::Reading, source.game.streams().len());
             let task = work::current();
-            Arc::new(GameIndex::build(&source.game, &|done, total| {
-                if let Some(task) = &task {
-                    task.set(done, total);
-                }
-            }))
+            let cache = doctor_toolkit::navigation::index::default_cache_file(source.game.root());
+            Arc::new(
+                GameIndex::open(&source.game, cache.as_deref(), &|done, total| {
+                    if let Some(task) = &task {
+                        task.set(done, total);
+                    }
+                })
+                .0,
+            )
         });
+        let mut graph = graph::Panel::default();
+        let nav = if let Some(ws) = &workspace
+            && ws.changes().next().is_some()
+        {
+            graph.changed.extend(ws.changes().map(|c| c.key.clone()));
+            Arc::new(nav.with_workspace(&source.game, ws)?)
+        } else {
+            nav
+        };
         let mut rows = Vec::with_capacity(catalog.groups.len());
         for group in &catalog.groups {
             work::check()?;
@@ -236,11 +296,19 @@ impl Browser {
             selection: None,
             back: Vec::new(),
             editor: workspace.as_ref().map(Editor::new),
+            graph,
         };
-        if let Some((query, duplicates, key)) = previous {
+        if let Some((query, duplicates, key, graph)) = previous {
+            browser.graph.visible = graph;
             browser.query = query;
             browser.duplicates = duplicates;
             browser.jump(&key, false);
+            if graph && browser.selection.is_none() {
+                return Err(doctor_toolkit::Error::InvalidArgument(trf(
+                    "project.no_asset",
+                    &[("key", &key)],
+                )));
+            }
         }
         browser.filter();
         if browser.selection.is_none()
@@ -251,9 +319,15 @@ impl Browser {
         Ok(browser)
     }
 
-    fn previous(&self) -> Option<(String, bool, ResourceKey)> {
-        self.key()
-            .map(|k| (self.query.clone(), self.duplicates, k.clone()))
+    fn previous(&self) -> Option<(String, bool, ResourceKey, bool)> {
+        self.key().map(|k| {
+            (
+                self.query.clone(),
+                self.duplicates,
+                k.clone(),
+                self.graph.visible,
+            )
+        })
     }
 
     fn filter(&mut self) {
@@ -286,6 +360,9 @@ impl Browser {
             .position(|p| &p.key == key || p.companions.contains(key))
             .unwrap_or_default();
         if remember && let Some(previous) = self.key().cloned() {
+            if self.back.len() >= 200 {
+                self.back.remove(0);
+            }
             self.back.push(previous);
         }
         self.select(group, placement);
@@ -306,6 +383,19 @@ impl Browser {
         });
     }
 
+    /// Only actual positions in the currently bound editor can be opened.
+    /// A workspace addition may have no STR position until assembled.
+    fn location(&self, p: &doctor_toolkit::asset_catalog::Placement) -> Option<Location> {
+        (self.source.editor_dir.is_some()
+            && p.resource != usize::MAX
+            && self.source.game.streams().get(p.stream).is_some()
+            && !self.editor.as_ref().is_some_and(|e| e.stale))
+        .then_some(Location {
+            stream: p.stream,
+            resource: p.resource,
+        })
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, direct: bool) -> Option<Action> {
         let mut action = None;
         ui.horizontal_wrapped(|ui| {
@@ -318,6 +408,7 @@ impl Browser {
             if ui.button(tr("unique.refresh")).clicked() {
                 action = Some(Action::Refresh);
             }
+            ui.toggle_value(&mut self.graph.visible, tr("unique.graph"));
             let path = self
                 .source
                 .project
@@ -374,7 +465,7 @@ impl Browser {
                         let group = self.shown[i];
                         let g = &self.catalog.groups[group];
                         let title = format!("×{}   {}", g.placements.len(), self.rows[group].label);
-                        if ui
+                        let response = ui
                             .add(
                                 egui::Button::selectable(
                                     self.selection.as_ref().is_some_and(|s| s.group == group),
@@ -382,15 +473,38 @@ impl Browser {
                                 )
                                 .truncate(),
                             )
-                            .on_hover_text(&title)
-                            .clicked()
-                        {
+                            .on_hover_text(&title);
+                        if response.double_clicked() {
+                            let place = self
+                                .selection
+                                .as_ref()
+                                .filter(|s| s.group == group)
+                                .map_or(0, |s| s.placement);
+                            action = self.location(&g.placements[place]).map(Action::Open);
+                        } else if response.clicked() {
                             self.select(group, 0);
                         }
                     }
                 });
             });
         if let Some(s) = &self.selection {
+            if self.graph.visible {
+                let current = &self.catalog.groups[s.group].placements[s.placement];
+                ui.horizontal_wrapped(|ui| {
+                    if let Some(at) = self.location(current)
+                        && ui.button(tr("unique.open")).clicked()
+                    {
+                        action = Some(Action::Open(at));
+                    }
+                    let name = current.key.to_string();
+                    ui.add(egui::Label::new(&name).truncate())
+                        .on_hover_text(&name);
+                });
+                return self
+                    .graph
+                    .ui(ui, s, &self.catalog, &self.nav, &self.rows[s.group].label)
+                    .or(action);
+            }
             let mut editor = self.editor.take();
             egui::ScrollArea::vertical()
                 .id_salt(("details", s.group))
@@ -429,14 +543,19 @@ impl Browser {
         ui.separator();
         ui.horizontal_wrapped(|ui| {
             ui.strong(trf("unique.placements", &[("n", &g.placements.len())]));
-            if !self.source.game.is_database()
-                && !current.added
-                && ui.button(tr("unique.open")).clicked()
-            {
-                *action = Some(Action::Open(Location {
-                    stream: current.stream,
-                    resource: current.resource,
-                }));
+            if let Some(at) = self.location(current) {
+                if ui.button(tr("unique.open")).clicked() {
+                    *action = Some(Action::Open(at));
+                }
+                if at.stream < self.nav.stream_count()
+                    && self.nav.stream_records(at.stream).any(|id| {
+                        self.nav.record(id).header.type_id
+                            == doctor_toolkit::resource::logic::TYPE_SIMGROUP
+                    })
+                    && ui.button(tr("unique.level")).clicked()
+                {
+                    *action = Some(Action::Level(current.key.stream.clone()));
+                }
             }
         });
         egui::ScrollArea::vertical()
@@ -450,11 +569,12 @@ impl Browser {
                         if let Some(editor) = editor.as_deref_mut() {
                             editor.checkbox(ui, i);
                         }
-                        if ui
+                        let response = ui
                             .add(egui::Button::selectable(i == s.placement, &key).truncate())
-                            .on_hover_text(&key)
-                            .clicked()
-                        {
+                            .on_hover_text(&key);
+                        if response.double_clicked() {
+                            *action = self.location(p).map(Action::Open);
+                        } else if response.clicked() {
                             *action = Some(Action::Jump(p.key.clone()));
                         }
                     });

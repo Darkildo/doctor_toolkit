@@ -226,3 +226,120 @@ fn live_reads_non_sequential_ranges_composes_patch_and_rolls_back() {
     assert!(reader.read_at(0, &mut restored));
     assert_eq!(restored, original);
 }
+
+#[test]
+fn shared_library_reuses_unchanged_files_and_compacts_only_on_request() {
+    let tmp = tempfile::tempdir().unwrap();
+    let game = game(tmp.path());
+    let dir = tmp.path().join("library");
+    let a = library::create(&dir, "first", &game).unwrap();
+    let first = Database::open(&a.snapshot).unwrap();
+    let original = first.read("a.str").unwrap();
+    assert!(a.added_pack_bytes > 0);
+    assert!(first.extract(&dir.join("out")).is_err());
+    assert!(first.check_output(&dir.join("snapshots/other")).is_err());
+    let b = library::add(
+        &dir,
+        "second",
+        &GameInstance::open_database(&a.snapshot).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(b.reused_files, 2);
+    assert_eq!(b.added_pack_bytes, 0);
+    for name in ["", "FIRST", "CON", "../a", "a/b", "a.b"] {
+        assert!(library::add(&dir, name, &game).is_err());
+    }
+    fs::remove_file(game.root().join("a.str")).unwrap();
+    let toc = crate::testing::toc_bytes(&[("b", original.len() as u64)]);
+    fs::write(game.root().join("a.toc"), &toc).unwrap();
+    let new_game = GameInstance::open(game.root()).unwrap();
+    let c = library::add(&dir, "test", &new_game).unwrap();
+    assert_eq!(c.added_pack_bytes, toc.len() as u64);
+    assert_eq!(c.reused_files, 1);
+    let last = Database::open(&c.snapshot).unwrap();
+    assert_eq!(last.read("a.toc").unwrap(), toc);
+    assert!(last.read("a.str").is_err());
+    first.verify().unwrap();
+    assert_eq!(first.read("a.str").unwrap(), original);
+    assert_eq!(library::open(&dir).unwrap().len(), 3);
+    let remove = vec!["test".to_owned()];
+    let preview = library::collect(&dir, &remove, false).unwrap();
+    assert!(!preview.applied);
+    assert_eq!(preview.reclaimable_pack_bytes, toc.len() as u64);
+    assert!(library::collect(&dir, &remove, true).is_err()); // active readers
+    let digest = first.snapshot_sha256().to_owned();
+    drop((first, last));
+    let extra = dir.join("mine.txt");
+    fs::write(&extra, b"preserve").unwrap();
+    assert!(library::collect(&dir, &remove, true).is_err());
+    fs::remove_file(extra).unwrap();
+    assert!(library::collect(&dir, &["unknown".to_owned()], true).is_err());
+    assert!(
+        library::collect(
+            &dir,
+            &["first".to_owned(), "second".to_owned(), "test".to_owned()],
+            true
+        )
+        .is_err()
+    );
+    assert!(library::collect(&dir, &remove, true).unwrap().applied);
+    assert!(!c.snapshot.exists());
+    assert_eq!(library::open(&dir).unwrap().len(), 2);
+    assert_eq!(
+        library::collect(&dir, &[], false).unwrap().pack_bytes,
+        a.added_pack_bytes
+    );
+    for path in [a.snapshot, b.snapshot] {
+        let db = Database::open(&path).unwrap();
+        db.verify().unwrap();
+        assert_eq!(db.snapshot_sha256(), digest);
+    }
+}
+
+#[test]
+fn failed_incremental_import_rolls_back_appends_and_bad_pack_blocks_publication() {
+    let tmp = tempfile::tempdir().unwrap();
+    let game = game(tmp.path());
+    let dir = tmp.path().join("library");
+    let a = library::create(&dir, "one", &game).unwrap();
+    fs::write(game.root().join("A.toc"), crate::testing::toc_bytes(&[])).unwrap();
+    let x = game.root().join("x.str");
+    fs::copy(game.root().join("a.str"), &x).unwrap();
+    let changed = GameInstance::open(game.root()).unwrap();
+    fs::write(x, b"changed after scanning").unwrap();
+    assert!(library::add(&dir, "bad", &changed).is_err());
+    assert_eq!(
+        library::collect(&dir, &[], false).unwrap().pack_bytes,
+        a.added_pack_bytes
+    );
+    let path = pack(&dir, 0);
+    let mut bad = fs::read(&path).unwrap();
+    bad[0] ^= 1;
+    fs::write(&path, bad).unwrap();
+    assert!(library::add(&dir, "bad", &game).is_err());
+    assert!(!dir.join("snapshots/bad").exists());
+    assert!(a.snapshot.join(INDEX_FILE).exists());
+}
+
+#[test]
+fn cancelled_library_operations_leave_the_published_set_unchanged() {
+    let tmp = tempfile::tempdir().unwrap();
+    let game = game(tmp.path());
+    let dir = tmp.path().join("library");
+    let a = library::create(&dir, "one", &game).unwrap();
+    library::add(&dir, "two", &game).unwrap();
+    let before = fs::read(a.snapshot.join(INDEX_FILE)).unwrap();
+    for at in [1, 3, 7] {
+        assert!(matches!(
+            Work::cancelled_at(at).run(|| library::add(&dir, "next", &game)),
+            Err(Error::Cancelled)
+        ));
+        assert!(matches!(
+            Work::cancelled_at(at).run(|| library::collect(&dir, &["one".to_owned()], true)),
+            Err(Error::Cancelled)
+        ));
+        assert_eq!(library::open(&dir).unwrap().len(), 2);
+        assert_eq!(fs::read(a.snapshot.join(INDEX_FILE)).unwrap(), before);
+        Database::open(&a.snapshot).unwrap().verify().unwrap();
+    }
+}

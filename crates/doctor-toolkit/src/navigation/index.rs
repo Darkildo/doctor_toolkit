@@ -17,6 +17,8 @@ use crate::{Error, Result};
 
 use super::{cache, harvest};
 
+mod overlay;
+
 /// Position of a record in a [`GameIndex`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct RecordId(pub u32);
@@ -338,6 +340,10 @@ pub struct GameIndex {
     /// Names of the tables of contents: `(hash of the asset GUID, stream path)`.
     toc_names: Vec<(u32, String)>,
     links: Links,
+    /// Per-record name filter, rebuilt lazily on the new index after a
+    /// refresh or workspace overlay. Disk caches contain no derived bits.
+    pub(super) name_signatures: std::sync::OnceLock<Vec<Vec<u128>>>,
+    workspace_view: bool,
 }
 
 /// Version of the harvested data; bump when [`harvest`] changes what it reads.
@@ -411,7 +417,11 @@ impl GameIndex {
         cache: Option<&Path>,
         progress: &(dyn Fn(usize, usize) + Sync),
     ) -> OpenReport {
-        let chunks = std::mem::take(&mut self.chunks);
+        let chunks = if self.workspace_view {
+            Vec::new()
+        } else {
+            std::mem::take(&mut self.chunks)
+        };
         let (index, mut report) = Self::assemble(game, chunks, progress);
         *self = index;
         if let Some(path) = cache
@@ -427,6 +437,11 @@ impl GameIndex {
 
     /// Writes the index to `path` (atomically).
     pub fn save(&self, path: &Path) -> Result<()> {
+        if self.workspace_view {
+            return Err(Error::InvalidArgument(
+                "cannot save a workspace overlay as a game index".into(),
+            ));
+        }
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
         }
@@ -542,6 +557,12 @@ impl GameIndex {
     /// Records of stream `stream`, in stream order.
     pub fn stream_records(&self, stream: usize) -> impl Iterator<Item = RecordId> + use<> {
         (self.starts[stream]..self.starts[stream + 1]).map(RecordId)
+    }
+
+    /// Iterate a single chunk without locating the stream for every record.
+    pub(super) fn records_in(&self, stream: usize) -> impl Iterator<Item = (RecordId, &Record)> {
+        self.stream_records(stream)
+            .zip(&self.chunks[stream].records)
     }
 
     /// The record of resource `resource` of stream `stream`.

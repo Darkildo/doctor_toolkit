@@ -4,7 +4,9 @@
 
 mod build;
 mod index;
+pub mod library;
 mod live;
+pub(crate) mod ranges;
 pub(crate) use index::validate_path;
 pub use live::VirtualStream;
 
@@ -49,6 +51,9 @@ pub struct Stats {
 #[derive(Debug)]
 pub struct Database {
     root: PathBuf,
+    storage: PathBuf,
+    shared: bool,
+    _reader: Option<File>,
     files: Vec<Entry>,
     sizes: [u64; PACKS],
     stats: Stats,
@@ -82,6 +87,7 @@ impl Database {
             Self::open(dir)
         })?;
         db.root = dest.to_owned();
+        db.storage = db.root.clone();
         Ok(db)
     }
 
@@ -92,10 +98,15 @@ impl Database {
         Ok(db)
     }
 
+    pub(crate) fn pack_path(&self, id: usize) -> PathBuf {
+        pack(&self.storage, id)
+    }
+
     fn check_packs(&self) -> Result<()> {
         for (i, &len) in self.sizes.iter().enumerate() {
-            let path = pack(&self.root, i);
-            if file_len(&path)? != len {
+            let path = self.pack_path(i);
+            let actual = file_len(&path)?;
+            if actual < len || actual > MAX_TOTAL || (!self.shared && actual != len) {
                 return Err(invalid(format!("wrong length of {}", path.display())));
             }
         }
@@ -111,7 +122,7 @@ impl Database {
     /// Keep a project's files outside the immutable archive, even when
     /// reached through a link. Walk to the nearest existing ancestor.
     pub fn check_output(&self, path: &Path) -> Result<()> {
-        let home = fs::canonicalize(self.root()).map_err(|e| Error::io(self.root(), e))?;
+        let home = fs::canonicalize(&self.storage).map_err(|e| Error::io(&self.storage, e))?;
         let absolute = std::path::absolute(path).map_err(|e| Error::io(path, e))?;
         for dir in absolute.ancestors() {
             match fs::canonicalize(dir) {
@@ -169,7 +180,7 @@ impl Database {
                     let (path, file) = match handle {
                         Some(open) => open,
                         None => {
-                            let path = pack(&self.root, id);
+                            let path = self.pack_path(id);
                             let file = File::open(&path).map_err(|e| Error::io(&path, e))?;
                             handle.insert((path, file))
                         }
@@ -209,7 +220,7 @@ impl Database {
 
     /// Restores the stored files into a new directory outside the archive.
     pub fn extract(&self, dest: &Path) -> Result<()> {
-        publish(&self.root, dest, |dir| {
+        publish(&self.storage, dest, |dir| {
             self.visit_files(Stage::Preparing, |entry, data| {
                 let path = crate::project::paths::inside(dir, &entry.rel_path)?;
                 atomic::create_dirs(path.parent().unwrap_or(dir))?;

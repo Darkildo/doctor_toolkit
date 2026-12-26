@@ -55,14 +55,17 @@ enum Target {
     Build,
     Extract(Arc<GameInstance>),
     Create(Arc<GameInstance>),
+    Logic(Arc<GameInstance>),
     Publish(Publish),
 }
 
 enum Action {
     Open(PathBuf),
+    Edit(PathBuf),
     Publish(Publish, PathBuf),
     Project(Box<Project>),
     CreateProject(Arc<GameInstance>, PathBuf),
+    Logic(Arc<GameInstance>, PathBuf),
     Unique(Arc<GameInstance>, Option<Arc<Project>>),
     Build(PathBuf, PathBuf),
     Verify(Arc<GameInstance>),
@@ -91,11 +94,14 @@ pub(super) fn checked_snapshot(game: &GameInstance) -> Result<Database> {
 impl Action {
     fn label(&self) -> &'static str {
         tr(match self {
-            Self::Open(_) | Self::Project(_) | Self::View(..) | Self::Unique(..) => {
-                "asset_db.reading"
-            }
+            Self::Open(_)
+            | Self::Edit(_)
+            | Self::Project(_)
+            | Self::View(..)
+            | Self::Unique(..) => "asset_db.reading",
             Self::Publish(request, _) => return request.label(),
             Self::CreateProject(..) => "unique.new",
+            Self::Logic(..) => "cmd.project_logic",
             Self::Build(..) => "asset_db.build",
             Self::Verify(_) => "asset_db.verify",
             Self::Extract(..) => "asset_db.extract",
@@ -104,7 +110,9 @@ impl Action {
 
     fn perform(self) -> Result<Outcome> {
         Ok(match self {
-            Self::Unique(..) => unreachable!("handled by the Content Browser"),
+            Self::Unique(..) | Self::Edit(_) | Self::Logic(..) => {
+                unreachable!("handled by the editor")
+            }
             Self::Publish(request, path) => return request.run(&path),
             Self::Open(dir) => Outcome::Loaded(Arc::new(GameInstance::open_database(dir)?), None),
             Self::Project(project) => {
@@ -163,43 +171,80 @@ impl BrowserApp {
         self.run_database_action(Action::Project(Box::new(project)));
     }
 
+    pub(super) fn show_active_database(&mut self) {
+        if let Some(dir) = self.project_root()
+            && self.offline()
+        {
+            match Project::open_outline(dir) {
+                Ok(project) => self.inspect_database_project(project),
+                Err(error) => self.notify(Level::Error, error.to_string()),
+            }
+        } else {
+            self.asset_database.open = true;
+        }
+    }
+
     fn run_database_action(&mut self, action: Action) {
+        if let Action::Logic(game, dir) = action {
+            self.asset_database.destination = None;
+            self.create_logic_project(game, dir);
+            return;
+        }
+        if let Action::Edit(dir) = action {
+            self.asset_database.open = false;
+            self.open_document(dir, &self.ctx.clone());
+            return;
+        }
+
         if let Action::Unique(game, project) = action {
             self.open_unique_assets(game, project);
             return;
         }
         self.asset_database.error = None;
-        self.run_task(
-            action.label().to_owned(),
-            Touches::Nothing,
-            move || action.perform(),
-            |app, end| match end {
-                Ended::Done(result) => {
-                    let window = &mut app.asset_database;
-                    match result {
-                        Outcome::Loaded(game, project) => {
-                            window.destination = None;
-                            window.snapshot = Some(Snapshot::new(game, project));
-                            app.unique_assets = None;
-                        }
-                        Outcome::Message(message) => {
-                            window.destination = None;
-                            app.notify(Level::Info, message);
-                        }
-                        Outcome::Viewed(page) => {
-                            if let Some(snapshot) = &mut window.snapshot {
-                                snapshot.page = Some(page);
-                            }
+        let done = |app: &mut BrowserApp, end| match end {
+            Ended::Done(result) => {
+                let window = &mut app.asset_database;
+                match result {
+                    Outcome::Loaded(game, project) => {
+                        window.destination = None;
+                        window.snapshot = Some(Snapshot::new(game, project));
+                        app.unique_assets = None;
+                    }
+                    Outcome::Message(message) => {
+                        window.destination = None;
+                        app.notify(Level::Info, message);
+                    }
+                    Outcome::Viewed(page) => {
+                        if let Some(snapshot) = &mut window.snapshot {
+                            snapshot.page = Some(page);
                         }
                     }
                 }
-                Ended::Failed(error) => {
-                    app.asset_database.error = Some(error.clone());
-                    app.notify(Level::Error, error);
-                }
-                Ended::Cancelled => {}
-            },
-        );
+            }
+            Ended::Failed(error) => {
+                app.asset_database.error = Some(error.clone());
+                app.notify(Level::Error, error);
+            }
+            Ended::Cancelled => {}
+        };
+        match action {
+            Action::Publish(request, path) if request.matches(self) => {
+                self.run_on_workspace(
+                    request.label().to_owned(),
+                    Touches::Nothing,
+                    move |_, ws| request.run_locked(&path, ws),
+                    done,
+                );
+            }
+            _ => {
+                self.run_task(
+                    action.label().to_owned(),
+                    Touches::Nothing,
+                    move || action.perform(),
+                    done,
+                );
+            }
+        }
     }
 
     pub(super) fn asset_database_window(&mut self, ctx: &egui::Context) {
@@ -215,7 +260,11 @@ impl BrowserApp {
             .min_size([480., 300.])
             .show(ctx, |ui| {
                 ui.add_enabled_ui(self.job.is_none() && !self.mods.is_writing(), |ui| {
-                    let game_dir = self.game.as_ref().map(|g| g.root());
+                    let game_dir = self
+                        .game
+                        .as_ref()
+                        .filter(|g| !g.is_database())
+                        .map(|g| g.root());
                     action = self.asset_database.ui(ui, game_dir);
                 });
             });
@@ -267,6 +316,17 @@ impl Window {
                             self.snapshot.as_ref().and_then(|s| s.project.clone()),
                         ));
                     }
+                    if ui
+                        .button(tr("cmd.project_logic"))
+                        .on_hover_text(tr("project.logic_hint"))
+                        .clicked()
+                    {
+                        self.destination = Destination::choose(
+                            db.root(),
+                            Target::Logic(game.clone()),
+                            "GameLogic",
+                        );
+                    }
                     if ui.button(tr("unique.new")).clicked() {
                         self.destination = Destination::choose(
                             db.root(),
@@ -275,6 +335,9 @@ impl Window {
                         );
                     }
                     if let Some(project) = self.snapshot.as_ref().and_then(|s| s.project.clone()) {
+                        if ui.button(tr("asset_db.edit_project")).clicked() {
+                            action = Some(Action::Edit(project.root().to_owned()));
+                        }
                         let id = &project.config.project.id;
                         for (kind, label, name) in [
                             (Kind::Assembly, "asset_db.assemble", format!("{id}-build")),
@@ -394,7 +457,7 @@ impl Destination {
         }
         ui.horizontal(|ui| {
             let label = match &self.target {
-                Target::Build | Target::Create(_) => tr("asset_db.create"),
+                Target::Build | Target::Create(_) | Target::Logic(_) => tr("asset_db.create"),
                 Target::Extract(_) => tr("asset_db.restore"),
                 Target::Publish(request) => request.label(),
             };
@@ -404,6 +467,7 @@ impl Destination {
             let cancel = ui.button(tr("status.cancel")).clicked();
             let action = path.filter(|_| go).map(|p| match &self.target {
                 Target::Create(game) => Action::CreateProject(game.clone(), p),
+                Target::Logic(game) => Action::Logic(game.clone(), p),
                 Target::Extract(game) => Action::Extract(game.clone(), p),
                 Target::Build => Action::Build(self.source.clone(), p),
                 Target::Publish(request) => Action::Publish(request.clone(), p),
@@ -738,7 +802,7 @@ mod tests {
     }
 
     #[test]
-    fn opening_a_database_project_preserves_the_active_project_and_both_paths() {
+    fn preview_preserves_drafts_and_edit_uses_the_normal_leave_prompt() {
         let mut f = fixture("asset-db-project");
         let active = f.base.join("active");
         f.app.new_document(&active, false, &f.ctx).unwrap();
@@ -757,7 +821,7 @@ mod tests {
         .unwrap();
         let saved = project.game_path();
         let draft = f.type_in_tab("pending");
-        f.app.open_document(project_path.clone(), &f.ctx);
+        f.app.project_open(project_path.clone());
         assert!(f.app.question.is_none());
         let snapshot = f.app.asset_database.snapshot.as_ref().unwrap();
         assert_eq!(
@@ -769,6 +833,154 @@ mod tests {
         assert_eq!(f.app.game.as_ref().unwrap().root(), game.root());
         assert_eq!(Project::open(&project_path).unwrap().game_path(), saved);
         assert!(f.unsaved(draft));
+
+        use crate::app::unsaved::Answer;
+        f.app
+            .run_database_action(Action::Edit(project_path.clone()));
+        assert!(f.app.asks_about_unsaved());
+        f.app.answer_unsaved(Answer::Cancel, &f.ctx);
+        assert!(f.unsaved(draft));
+        assert_eq!(f.app.project_root().as_ref(), Some(&active));
+
+        f.app.open_document(project_path.clone(), &f.ctx);
+        f.app.answer_unsaved(Answer::Save, &f.ctx);
+        f.wait();
+        assert_eq!(f.app.project_root().as_ref(), Some(&project_path));
+        assert_eq!(
+            f.app.project_tab_root_for_test().as_ref(),
+            Some(&project_path)
+        );
+        assert_eq!(f.app.game.as_ref().unwrap().root(), packed.root());
+        assert_eq!(Project::open(&project_path).unwrap().game_path(), saved);
+        assert!(
+            !f.table(f.strings()).strings[0]
+                .iter()
+                .any(|s| s == "pending")
+        );
+        f.app.open_document(active, &f.ctx);
+        f.wait();
+        assert!(!f.app.offline());
+        assert_eq!(f.table(f.strings()).strings[0][0], "pending");
+    }
+
+    #[test]
+    fn offline_document_edits_undo_and_export_are_isolated_without_an_installation() {
+        let mut f = fixture("asset-db-document");
+        let game = f.app.game.as_ref().unwrap();
+        let db_path = f.base.join("db");
+        let packed = GameInstance::from_database(Database::build(game, &db_path).unwrap());
+        let root = f.base.join("offline");
+        let project = Arc::new(
+            create_document(
+                &packed,
+                &root,
+                &NewDocument {
+                    name: "Offline".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+        );
+        (f.ctx, f.app) = headless(Store { dir: None });
+        std::fs::rename(f.game_dir(), f.base.join("gone")).unwrap();
+        f.app.direct = true;
+        f.app.workspace_preset = Some(f.base.join("native"));
+        f.app.open_document(root.clone(), &f.ctx);
+        f.wait();
+        f.frame();
+        assert!(f.app.offline(), "{}", f.app.status);
+        assert_eq!(f.app.workspace_dir(), project.workspace_dir());
+        assert!(f.app.disk_game().is_none());
+        assert!(!f.app.direct);
+        assert!(f.app.settings.recent_games.is_empty());
+        assert_eq!(f.app.settings.last_project.as_ref(), Some(&root));
+        let original = f.table(f.strings()).strings[0][0].clone();
+        f.record_text(f.strings(), 0, "Offline string");
+        assert_eq!(f.table(f.strings()).strings[0][0], "Offline string");
+        f.app.undo();
+        assert_eq!(f.table(f.strings()).strings[0][0], original);
+        f.app.redo();
+        assert_eq!(f.table(f.strings()).strings[0][0], "Offline string");
+        for command in [
+            Command::ProjectInstall,
+            Command::Play,
+            Command::PlayOptions,
+            Command::Mods,
+            Command::RevertGame,
+            Command::ApplyToGame,
+            Command::RestoreOriginals,
+            Command::ProjectFromWorkspace,
+            Command::IntegrityCheck,
+        ] {
+            assert_eq!(
+                f.app.disabled_reason(command),
+                Some(tr("asset_db.requires_install"))
+            );
+        }
+
+        // The same command is available via File and the database toolbar.
+        f.app.run(Command::AssetDatabase, &f.ctx);
+        f.wait();
+        f.frame();
+        let shown = frame(&f.ctx, &mut f.app, Vec::new());
+        assert!(!seen(&shown, tr("asset_db.export")).is_empty());
+        assert!(!seen(&shown, tr("asset_db.assemble")).is_empty());
+        let shown_project = f
+            .app
+            .asset_database
+            .snapshot
+            .as_ref()
+            .unwrap()
+            .project
+            .clone()
+            .unwrap();
+        assert_eq!(shown_project.root(), project.root());
+        for (kind, out) in [(Kind::Assembly, "build"), (Kind::Mod, "output.zip")] {
+            let path = f.base.join(out);
+            let request = Publish::new(f.app.base_game().unwrap(), shown_project.clone(), kind);
+            f.app
+                .run_database_action(Action::Publish(request, path.clone()));
+            f.wait();
+            assert!(path.exists(), "{}", f.app.status);
+        }
+        f.app.close_document(&f.ctx);
+        assert_eq!(f.app.workspace_dir(), None);
+        assert!(f.app.workspace_mut().is_err());
+        assert_eq!(f.table(f.strings()).strings[0][0], original);
+        assert!(!f.base.join("native").exists());
+        f.app.open_document(root, &f.ctx);
+        f.wait();
+        assert_eq!(f.table(f.strings()).strings[0][0], "Offline string");
+        packed.database().unwrap().verify().unwrap();
+    }
+
+    #[test]
+    fn wrong_snapshot_never_falls_back_to_the_installed_game() {
+        let mut f = fixture("asset-db-wrong");
+        let game = f.app.game.as_ref().unwrap().clone();
+        let db_path = f.base.join("db");
+        let packed = GameInstance::from_database(Database::build(&game, &db_path).unwrap());
+        let root = f.base.join("offline");
+        let project = create_document(
+            &packed,
+            &root,
+            &NewDocument {
+                name: "Offline".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let saved = project.game_path();
+        std::fs::rename(&db_path, f.base.join("old")).unwrap();
+        let other = f.base.join("other");
+        mini::write_game(&other).unwrap();
+        Database::build(&GameInstance::open(other).unwrap(), &db_path).unwrap();
+        f.app.open_document(root.clone(), &f.ctx);
+        f.wait();
+        assert_eq!(f.app.game.as_ref().unwrap().root(), game.root());
+        assert!(f.app.project_root().is_none());
+        assert_eq!(Project::open(&root).unwrap().game_path(), saved);
+        assert!(!project.workspace_dir().unwrap().exists());
     }
 
     #[test]

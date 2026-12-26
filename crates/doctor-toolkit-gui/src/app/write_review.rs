@@ -109,6 +109,13 @@ impl Review {
 
 impl BrowserApp {
     pub(super) fn review_write(&mut self, write: Write) {
+        if self.offline() {
+            self.notify(
+                super::Level::Warning,
+                tr("asset_db.requires_install").to_owned(),
+            );
+            return;
+        }
         if self.project_refuses_write() || self.refuse_write() {
             return;
         }

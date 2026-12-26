@@ -10,7 +10,7 @@ use doctor_toolkit::workspace::WorkspaceLock;
 use super::*;
 
 pub(super) struct Editor {
-    revision: u64,
+    pub(super) revision: u64,
     undo: Option<String>,
     redo: Option<String>,
     input: Option<Input>,
@@ -315,7 +315,7 @@ impl BrowserApp {
             Edit::Redo => tr("cmd.redo"),
         }
         .to_owned();
-        if source.game.is_database() {
+        if source.editor_dir.is_none() {
             self.run_task(
                 title,
                 Touches::Nothing,
@@ -330,16 +330,23 @@ impl BrowserApp {
             self.run_on_workspace(
                 title,
                 Touches::Nothing,
-                move |game, ws| edit.perform(game, ws, revision),
+                move |game, ws| {
+                    if let Some(p) = &source.project {
+                        checked_project(game, p)?;
+                    } else if game.is_database() {
+                        checked_snapshot(game)?;
+                    }
+                    edit.perform(game, ws, revision)
+                },
                 |app, end| app.unique_edited(end, true),
             );
         }
     }
 
-    fn unique_edited(&mut self, end: Ended<()>, native: bool) {
+    fn unique_edited(&mut self, end: Ended<()>, in_editor: bool) {
         match end {
             Ended::Done(()) => {
-                if native {
+                if in_editor {
                     self.after_edit(None);
                     self.check_stale();
                 }
@@ -416,6 +423,74 @@ mod tests {
         f.wait();
         assert_eq!(f.app.history_place().0, 0);
         assert_eq!(std::fs::read(&file).unwrap(), original);
+    }
+
+    #[test]
+    fn active_database_catalog_uses_document_history_and_resource_positions() {
+        let mut f = fixture("unique-db-active");
+        let game = f.app.game.clone().unwrap();
+        let db = Database::build(&game, &f.base.join("db")).unwrap();
+        let packed = Arc::new(GameInstance::from_database(db));
+        let root = f.base.join("project");
+        let project = Arc::new(
+            create_document(
+                &packed,
+                &root,
+                &NewDocument {
+                    name: "Offline".into(),
+                    ..Default::default()
+                },
+            )
+            .unwrap(),
+        );
+        f.app.open_document(root, &f.ctx);
+        f.wait();
+        let source = f.app.game.clone().unwrap();
+        f.app.open_unique_assets(source.clone(), None);
+        f.wait();
+        let browser = f.app.unique_assets.as_ref().unwrap();
+        assert_eq!(browser.source.editor_dir, project.workspace_dir());
+        for resource in [mini::MESH, mini::TEX_HEADER] {
+            let at = f.at(mini::LEVEL, resource);
+            let browser = f.app.unique_assets.as_ref().unwrap();
+            let key = browser
+                .nav
+                .key(browser.nav.locate(at.stream, at.resource).unwrap());
+            let group = &browser.catalog.groups[browser.catalog.group_for(&key).unwrap()];
+            let pos = browser.location(&group.placements[0]).unwrap();
+            assert_eq!(pos, at);
+            f.app.open_resource_tab(pos);
+            f.app.apply_dock_ops();
+            f.frame();
+        }
+        let file = image(&f);
+        let plan = preview(&mut f, file);
+        f.app.edit_unique(Edit::Replace(plan));
+        f.wait();
+        assert_eq!(f.app.history_place().0, 1, "{}", f.app.status);
+        // The separate reader in the database inspector uses the very same
+        // editor lock, even after it was acquired by the first replacement.
+        f.app.open_unique_assets(packed.clone(), Some(project));
+        f.wait();
+        f.app.edit_unique(Edit::Undo);
+        f.wait();
+        assert_eq!(f.app.history_place().0, 0, "{}", f.app.status);
+        f.app.redo();
+        f.frame();
+        assert!(
+            f.app
+                .unique_assets
+                .as_ref()
+                .unwrap()
+                .editor
+                .as_ref()
+                .unwrap()
+                .stale
+        );
+        f.app.close_document(&f.ctx);
+        f.frame();
+        assert!(f.app.unique_assets.is_none());
+        packed.database().unwrap().verify().unwrap();
     }
 
     #[test]

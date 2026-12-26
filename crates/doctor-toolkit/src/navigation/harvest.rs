@@ -67,24 +67,33 @@ pub(crate) fn stream_chunk(game: &GameInstance, index: usize) -> Chunk {
 pub(crate) fn resource_record(stream: &StreamFile, index: usize) -> Record {
     let layout = stream.layout();
     let header = layout.resources[index].header;
-    let mut record = Record {
+    let record = Record {
         resource: index as u32,
         header,
         stored_size: layout.stored_size(index) as u32,
         compressed: layout.is_compressed(index),
         ..Record::default()
     };
-    if SKIPPED.contains(&header.type_id) {
+    let companion = match header.type_id {
+        TYPE_TG4H => crate::resource::texture::pair_of(layout, index).map(|p| p.data),
+        TYPE_MESH => mesh::volatile_for(layout, index),
+        _ => None,
+    }
+    .map(|i| layout.resources[i].header.ids[3]);
+    fill(record, companion, || stream.resource_data(index))
+}
+
+/// Both the base index and private workspace views use the same parsers.
+/// Image and vertex payloads never need to be read just to resolve links.
+pub(super) fn fill(
+    mut record: Record,
+    companion: Option<u32>,
+    data: impl FnOnce() -> crate::Result<Vec<u8>>,
+) -> Record {
+    if SKIPPED.contains(&record.header.type_id) {
         return record;
     }
-    let data = match stream.resource_data(index) {
-        Ok(data) => data,
-        Err(error) => {
-            record.error = Some(error.to_string());
-            return record;
-        }
-    };
-    if let Err(error) = harvest(stream, index, &data, &mut record) {
+    if let Err(error) = data().and_then(|bytes| harvest(companion, &bytes, &mut record)) {
         record.error = Some(error.to_string());
     }
     dedup(&mut record);
@@ -107,12 +116,7 @@ fn dedup(record: &mut Record) {
     record.refs.retain(|r| seen.insert(r.target.clone()));
 }
 
-fn harvest(
-    stream: &StreamFile,
-    index: usize,
-    data: &[u8],
-    record: &mut Record,
-) -> crate::Result<()> {
+fn harvest(companion: Option<u32>, data: &[u8], record: &mut Record) -> crate::Result<()> {
     let type_id = record.header.type_id;
     match type_id {
         TYPE_TG4H => {
@@ -122,13 +126,12 @@ fn harvest(
                 .names
                 .push((NameKind::Package, header.package.clone()));
             record.pairs.push((header.name_hash, header.name));
-            if let Some(pair) = crate::resource::texture::pair_of(stream.layout(), index) {
-                let pixels = &stream.layout().resources[pair.data].header;
+            if let Some(id) = companion {
                 record.refs.push(Ref {
                     label: "pixels".into(),
                     target: Target::Resource {
                         type_id: TYPE_TG4D,
-                        id: pixels.ids[3],
+                        id,
                     },
                 });
             }
@@ -177,12 +180,12 @@ fn harvest(
                     target: Target::Bones(model.bones.clone().into_boxed_slice()),
                 });
             }
-            if let Some(v) = mesh::volatile_for(stream.layout(), index) {
+            if let Some(id) = companion {
                 record.refs.push(Ref {
                     label: "vertex data".into(),
                     target: Target::Resource {
                         type_id: TYPE_MESH_VOLATILE,
-                        id: stream.layout().resources[v].header.ids[3],
+                        id,
                     },
                 });
             }

@@ -8,6 +8,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::thread;
 
 use doctor_toolkit::game::{GameInstance, ResourceIndex, StreamFile};
+use doctor_toolkit::project::Project;
 use doctor_toolkit::resource::names::type_tags;
 use doctor_toolkit::work::{Stage, Work};
 use doctor_toolkit::workspace::Workspace;
@@ -162,10 +163,39 @@ pub fn background<T: Send + 'static>(
 
 /// Scans a game directory and indexes every resource.
 pub fn open_game(dir: PathBuf, ctx: &egui::Context, tx: &Sender<JobResult>) -> Job {
+    index_source(dir, None, ctx, tx)
+}
+
+/// Validate the project's binding and private workspace before replacing the
+/// current game. Never use the installed game as a fallback for a snapshot.
+pub fn open_snapshot(project: Project, ctx: &egui::Context, tx: &Sender<JobResult>) -> Job {
+    index_source(project.root().to_owned(), Some(project), ctx, tx)
+}
+
+fn index_source(
+    dir: PathBuf,
+    project: Option<Project>,
+    ctx: &egui::Context,
+    tx: &Sender<JobResult>,
+) -> Job {
     let label = trf("jobs.indexing", &[("dir", &dir.display())]);
     let repaint = ctx.clone();
     spawn(label, false, ctx, tx, move |work| {
-        let game = match GameInstance::open(&dir) {
+        let source = if let Some(project) = project {
+            Project::open(&dir).and_then(|current| {
+                if current.config != project.config {
+                    return Err(doctor_toolkit::Error::InvalidArgument(
+                        tr("asset_db.changed").into(),
+                    ));
+                }
+                let game = current.game(None)?;
+                current.workspace(&game)?;
+                Ok(game)
+            })
+        } else {
+            GameInstance::open(&dir)
+        };
+        let game = match source {
             Ok(game) => game,
             Err(error) => {
                 doctor_toolkit::report::log(&format!("cannot open {}: {error}", dir.display()));

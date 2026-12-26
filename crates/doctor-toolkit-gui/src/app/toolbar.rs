@@ -185,10 +185,12 @@ impl BrowserApp {
 
     /// The buttons of the windows, or "»" with them.
     fn window_buttons(&mut self, ui: &mut egui::Ui) {
-        let mods = theme::tool_button(ui, None, tr("window.mods"), self.mods_open, Tone::Plain)
-            .on_hover_text(tr("mods.window_hint"));
-        if mods.clicked() {
-            self.pending.push(Command::Mods);
+        if !self.offline() {
+            let mods = theme::tool_button(ui, None, tr("window.mods"), self.mods_open, Tone::Plain)
+                .on_hover_text(tr("mods.window_hint"));
+            if mods.clicked() {
+                self.pending.push(Command::Mods);
+            }
         }
         let movies = theme::tool_button(
             ui,
@@ -216,7 +218,7 @@ impl BrowserApp {
                     Command::Movies,
                 ),
             ] {
-                if ui.selectable_label(on, text).clicked() {
+                if self.enabled(command) && ui.selectable_label(on, text).clicked() {
                     self.pending.push(command);
                     ui.close();
                 }
@@ -228,6 +230,21 @@ impl BrowserApp {
     /// Apply.
     fn game_buttons(&mut self, ui: &mut egui::Ui, texts: bool) {
         ui.spacing_mut().item_spacing.x = 4.0;
+        if self.offline() {
+            let label = if self.has_project_workspace() {
+                tr("asset_db.active")
+            } else {
+                tr("asset_db.title")
+            };
+            self.command_button(
+                ui,
+                Icon::Folder,
+                Command::AssetDatabase,
+                if texts { label } else { "" },
+            );
+            self.workspace_bar(ui, texts);
+            return;
+        }
         self.play_button(ui);
         theme::separator(ui);
         let (command, icon, label, hint) = if self.has_project_workspace() {

@@ -8,6 +8,10 @@ use doctor_toolkit::game::{GameInstance, ResourceIndex};
 
 #[derive(Subcommand)]
 pub enum AssetDbCommand {
+    /// Maintain a library of snapshots backed by one shared set of four packs
+    #[command(subcommand)]
+    Library(LibraryCommand),
+
     /// Import streams and tables from a game into a new database directory
     Build {
         game_dir: PathBuf,
@@ -56,6 +60,7 @@ pub enum AssetDbCommand {
 
 pub fn run(command: AssetDbCommand) -> Result<()> {
     match command {
+        AssetDbCommand::Library(action) => return library_action(action),
         AssetDbCommand::Build { game_dir, database } => {
             let game = GameInstance::open(game_dir)?;
             let db = Database::build(&game, &database)?;
@@ -177,5 +182,110 @@ fn compare(database: &Path, game_dir: &Path) -> Result<()> {
         "matched {count} file(s) byte for byte, {} resource(s) and all TOC dependencies",
         index.entries.len()
     );
+    Ok(())
+}
+
+#[derive(Subcommand)]
+pub enum LibraryCommand {
+    /// Create a library with its initial snapshot
+    Create(Import),
+    /// Incrementally add a named snapshot without changing older snapshots
+    Add(Import),
+    /// List paths, fingerprints and sizes
+    List { library: PathBuf },
+    /// Read and verify every file of every snapshot
+    Verify { library: PathBuf },
+    /// Estimate unused pack ranges; rewrite and remove only with --apply
+    Gc {
+        library: PathBuf,
+        /// Snapshot to remove (repeatable); projects referring to it will need their source
+        #[arg(long = "drop")]
+        remove: Vec<String>,
+        /// Replace the library after verifying all retained snapshots. Close readers first.
+        #[arg(long)]
+        apply: bool,
+    },
+}
+
+#[derive(clap::Args)]
+pub struct Import {
+    library: PathBuf,
+    /// Unique label such as unified_19
+    name: String,
+    /// Installed game directory, or snapshot directory with --database
+    source: PathBuf,
+    #[arg(long)]
+    database: bool,
+}
+
+fn library_action(action: LibraryCommand) -> Result<()> {
+    use doctor_toolkit::asset_db::library;
+    let create = matches!(action, LibraryCommand::Create(_));
+    let verify = matches!(action, LibraryCommand::Verify { .. });
+    match action {
+        LibraryCommand::Create(import) | LibraryCommand::Add(import) => {
+            let game = if import.database {
+                GameInstance::open_database(&import.source)?
+            } else {
+                GameInstance::open(&import.source)?
+            };
+            let run = if create {
+                library::create
+            } else {
+                library::add
+            };
+            let report = run(&import.library, &import.name, &game)?;
+            out!(
+                "verified {}\n{} reused file recipe(s), {} new pack bytes",
+                report.snapshot.display(),
+                report.reused_files,
+                report.added_pack_bytes
+            );
+        }
+        LibraryCommand::List { library } | LibraryCommand::Verify { library } => {
+            for (name, db) in library::open(&library)? {
+                if verify {
+                    db.verify()?;
+                }
+                out!(
+                    "{}  {}  {} file(s), {} original bytes  {}{}",
+                    name,
+                    db.snapshot_sha256(),
+                    db.files().len(),
+                    db.stats().original_bytes,
+                    db.root().display(),
+                    if verify { "  verified" } else { "" }
+                );
+            }
+            let stats = library::collect(&library, &[], false)?;
+            out!(
+                "{} shared pack bytes ({} unreachable)",
+                stats.pack_bytes,
+                stats.reclaimable_pack_bytes
+            );
+        }
+        LibraryCommand::Gc {
+            library,
+            remove,
+            apply,
+        } => {
+            let report = library::collect(&library, &remove, apply)?;
+            out!(
+                "{}: keep [{}], drop [{}], {} of {} pack bytes reclaimable, {} index bytes removed",
+                if report.applied {
+                    "applied"
+                } else if apply {
+                    "unchanged"
+                } else {
+                    "preview only"
+                },
+                report.kept.join(", "),
+                report.dropped.join(", "),
+                report.reclaimable_pack_bytes,
+                report.pack_bytes,
+                report.removed_index_bytes
+            );
+        }
+    }
     Ok(())
 }

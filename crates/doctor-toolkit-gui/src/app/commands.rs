@@ -23,6 +23,7 @@ pub enum Command {
     OpenStream,
     AssetDatabase,
     ProjectNew,
+    ProjectLogic,
     ProjectOpen,
     ProjectFromWorkspace,
     ProjectInstall,
@@ -81,6 +82,7 @@ pub enum Command {
     // Tools
     Search,
     NewSearch,
+    LogicSearch,
     AllResources,
     LevelEditor,
     NewLevel,
@@ -266,6 +268,13 @@ pub const COMMANDS: &[Spec] = &[
         &[],
         Global,
     )),
+    spec(
+        C::ProjectLogic,
+        "cmd.project_logic",
+        Menu::File,
+        &[],
+        Global,
+    ),
     spec(C::ProjectOpen, "cmd.project_open", Menu::File, &[], Global),
     spec(
         C::ProjectFromWorkspace,
@@ -553,6 +562,7 @@ pub const COMMANDS: &[Spec] = &[
         &[k(CTRL, Key::F)],
         Global,
     ),
+    spec(C::LogicSearch, "cmd.logic_search", Menu::Tools, &[], Global),
     spec(
         C::NewSearch,
         "cmd.new_search",
@@ -859,15 +869,41 @@ impl BrowserApp {
         }
     }
 
+    fn requires_installation(&self, command: Command) -> bool {
+        self.offline()
+            && matches!(
+                command,
+                C::ProjectInstall
+                    | C::ProjectBaseRecord
+                    | C::ProjectBaseApply
+                    | C::ProjectRebase
+                    | C::ProjectFromWorkspace
+                    | C::Mods
+                    | C::IntegrityCheck
+                    | C::Play
+                    | C::PlayOptions
+                    | C::RestoreOriginals
+                    | C::ApplyToGame
+                    | C::RevertGame
+                    | C::ReleaseCheck
+                    | C::CrashReports
+                    | C::WizardPackage
+            )
+    }
+
     /// Whether a command can run now.
     pub(super) fn enabled(&self, command: Command) -> bool {
+        if self.requires_installation(command) {
+            return false;
+        }
         let game = self.game.is_some();
         let idle = self.job.is_none();
         match command {
             C::SaveActive => idle && self.active_unsaved().is_some(),
             C::Save => idle,
             C::OpenGame | C::ProjectOpen => idle,
-            C::ProjectNew => game && idle,
+            C::ProjectNew | C::ProjectLogic => game && idle,
+            C::LogicSearch => game && idle && self.document.is_some(),
             // Of the game's own workspace, when it has something to move.
             C::ProjectFromWorkspace => {
                 game && idle
@@ -995,6 +1031,7 @@ impl BrowserApp {
             return None;
         }
         Some(tr(match command {
+            _ if self.requires_installation(command) => "asset_db.requires_install",
             C::SaveActive if self.job.is_none() => "ux.no_draft",
             C::ApplyToGame | C::RevertGame if self.has_project_workspace() => {
                 "document.not_written"
@@ -1013,7 +1050,7 @@ impl BrowserApp {
             }
             C::ApplyToGame | C::WizardPackage => "ux.need_changes",
             C::Unpack | C::Export => "ux.need_selection",
-            C::ProjectClose | C::ProjectBaseRecord => "ux.need_project",
+            C::ProjectClose | C::ProjectBaseRecord | C::LogicSearch => "ux.need_project",
             _ => "ux.unavailable",
         }))
     }
@@ -1093,8 +1130,10 @@ impl BrowserApp {
                 }
             }
             C::OpenStream => self.palette.open(super::palette::Mode::Streams),
-            C::AssetDatabase => self.asset_database.open = true,
+            C::AssetDatabase => self.show_active_database(),
             C::ProjectNew => self.new_document_dialog(false, ctx),
+            C::ProjectLogic => self.logic_project_dialog(),
+            C::LogicSearch => self.open_logic_search(),
             C::ProjectFromWorkspace => self.new_document_dialog(true, ctx),
             C::ProjectOpen => self.open_document_dialog(ctx),
             C::ProjectInstall => self.install_document(ctx),
@@ -1471,6 +1510,7 @@ mod tests {
             C::OpenStream,
             C::AssetDatabase,
             C::ProjectNew,
+            C::ProjectLogic,
             C::ProjectOpen,
             C::ProjectFromWorkspace,
             C::ProjectInstall,
@@ -1525,6 +1565,7 @@ mod tests {
             C::ResetLayout,
             C::Search,
             C::NewSearch,
+            C::LogicSearch,
             C::AllResources,
             C::LevelEditor,
             C::NewLevel,

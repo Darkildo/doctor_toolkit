@@ -180,6 +180,35 @@ fn dictionary_names_entries_by_texts_and_build_paths() {
 }
 
 #[test]
+fn name_filters_are_private_to_each_database_overlay_and_refresh() {
+    let source = sample_game();
+    let dir = tempfile::tempdir().unwrap();
+    let original = GameInstance::open(source.path()).unwrap();
+    let db = crate::asset_db::Database::build(&original, &dir.path().join("db")).unwrap();
+    let game = GameInstance::from_database(db);
+    let base = GameIndex::build(&game, &|_, _| {});
+    let mut ws = Workspace::for_project(&game, &dir.path().join("workspace")).unwrap();
+    let b = game.find_stream("gf2/b").unwrap();
+    let key = "gf2/b:vfx:00000031";
+    assert_eq!(find(&base, "smoke"), [key]);
+    assert!(find(&base, "spark").is_empty());
+    ws.set_resource(&game, b, 0, b"new_spark\0".to_vec(), "rename")
+        .unwrap();
+    let mut edited = base.with_workspace(&game, &ws).unwrap();
+    assert!(find(&edited, "smoke").is_empty());
+    assert_eq!(find(&edited, "spark"), [key]);
+    assert_eq!(find(&base, "smoke"), [key]);
+    ws.undo().unwrap();
+    let restored = base.with_workspace(&game, &ws).unwrap();
+    assert_eq!(find(&restored, "smoke"), [key]);
+    assert!(find(&restored, "spark").is_empty());
+    assert_eq!(find(&edited, "spark"), [key]);
+    edited.refresh(&game, None, &|_, _| {});
+    assert!(find(&edited, "spark").is_empty());
+    assert_eq!(find(&edited, "smoke"), [key]);
+}
+
+#[test]
 fn cache_is_reused_and_refreshed_per_stream() {
     let dir = sample_game();
     let cache_dir = tempfile::tempdir().unwrap();

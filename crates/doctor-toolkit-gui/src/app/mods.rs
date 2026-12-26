@@ -12,6 +12,12 @@ use super::BrowserApp;
 impl BrowserApp {
     /// Shows the Mods window and reacts to what it did to the game files.
     pub(super) fn show_mods(&mut self, ctx: &egui::Context) {
+        if self.offline() {
+            self.mods_open = false;
+            if self.mods.game().is_some() && !self.mods.is_busy() {
+                self.mods.set_game(None, ctx);
+            }
+        }
         if !self.mods_open {
             // Work started in the window goes on when it is closed: what it
             // wrote is told, and the files released for it are opened again.

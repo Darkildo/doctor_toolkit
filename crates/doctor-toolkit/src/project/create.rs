@@ -547,7 +547,10 @@ pub fn create_with(
         zones: Vec::new(),
         variants: Vec::new(),
     };
-    let ignore = if game.is_database() {
+    let ignore = if game.is_database()
+        || (ws.owner() == crate::workspace::Owner::Project
+            && config.build.workspace.as_deref() == Some(Path::new(super::document::WORKSPACE_DIR)))
+    {
         config.build.workspace = Some(super::document::WORKSPACE_DIR.into());
         super::document::LocalSettings {
             game: config.game.path.take(),

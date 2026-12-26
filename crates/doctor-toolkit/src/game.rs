@@ -17,6 +17,8 @@ use crate::profile::GameProfile;
 use crate::toc::{self, Toc};
 use crate::workspace::GameLock;
 
+pub(crate) mod cache;
+mod packed;
 pub mod write;
 
 use crate::{Error, Result};
@@ -219,6 +221,7 @@ pub struct ReplaceReport {
 pub struct GameInstance {
     root: PathBuf,
     database: Option<Arc<Database>>,
+    packed: Arc<std::sync::OnceLock<packed::Directory>>,
     profile: GameProfile,
     streams: Vec<GameFile>,
     tocs: Vec<GameFile>,
@@ -289,6 +292,7 @@ impl GameInstance {
         Ok(Self {
             root,
             database: None,
+            packed: Arc::default(),
             profile,
             streams,
             tocs,
@@ -331,6 +335,7 @@ impl GameInstance {
         Self {
             root,
             database: Some(Arc::new(database)),
+            packed: Arc::default(),
             profile: GameProfile::GF2_PC,
             streams,
             tocs,
@@ -450,6 +455,14 @@ impl GameInstance {
     /// ([`Self::on_disk`]): the entries of the staged streams are read from
     /// their files, the rest is copied.
     pub fn staged_index(&self, on_disk: &ResourceIndex) -> ResourceIndex {
+        self.staged_index_with_errors(on_disk, &mut Vec::new())
+    }
+
+    fn staged_index_with_errors(
+        &self,
+        on_disk: &ResourceIndex,
+        errors: &mut Vec<(usize, Error)>,
+    ) -> ResourceIndex {
         if self.staged.is_empty() {
             return on_disk.clone();
         }
@@ -461,8 +474,9 @@ impl GameInstance {
             .copied()
             .collect();
         for s in &self.staged {
-            if let Ok(stream) = self.open_stream(s.index) {
-                entries.extend(index_entries(s.index, &stream));
+            match self.open_stream(s.index) {
+                Ok(stream) => entries.extend(index_entries(s.index, &stream)),
+                Err(e) => errors.push((s.index, e)),
             }
         }
         // Stable: the entries of one stream stay in the order of its resources.
@@ -651,6 +665,25 @@ impl GameInstance {
         &self,
         progress: impl Fn(&GameFile) + Sync,
     ) -> (ResourceIndex, Vec<(usize, Error)>) {
+        if self.is_database() {
+            if !self.has_staged() {
+                return self.packed_index(progress);
+            }
+            // Reuse only the immutable base. Re-read all staged files, even
+            // when their sizes and names still match a previous edit.
+            let (base, mut errors) = self.on_disk().packed_index(|file| {
+                if !self.staged.iter().any(|s| s.on_disk.as_ref() == Some(file)) {
+                    progress(file);
+                }
+            });
+            errors.retain(|(s, _)| !self.is_staged(*s));
+            let index = self.staged_index_with_errors(&base, &mut errors);
+            for s in &self.staged {
+                progress(&self.streams[s.index]);
+            }
+            errors.sort_unstable_by_key(|e| e.0);
+            return (index, errors);
+        }
         let work = crate::work::current();
         let results: Vec<_> = self
             .streams
@@ -999,8 +1032,10 @@ pub struct GameAssets {
     /// Every copy as `(stream, resource)`, in the order of the streams.
     textures: HashMap<u32, Vec<(usize, usize)>>,
     materials: Option<HashMap<u32, Vec<(usize, usize)>>>,
-    /// `rcb` resources as `(stream, resource)`, parsed on first use.
-    rig_locations: Vec<(usize, usize)>,
+    /// Material indices per stream, read lazily.
+    material_locations: Vec<Vec<usize>>,
+    /// `rcb` resources as `(stream, resource, id)`, parsed on first use.
+    rig_locations: Vec<(usize, usize, u32)>,
     rigs: Option<Vec<crate::resource::rcb::Rig>>,
     open: HashMap<usize, StreamFile>,
 }
@@ -1011,6 +1046,7 @@ impl GameAssets {
     pub fn new(game: std::sync::Arc<GameInstance>, index: &ResourceIndex) -> Self {
         let mut textures: HashMap<u32, Vec<(usize, usize)>> = HashMap::new();
         let mut rig_locations = Vec::new();
+        let mut material_locations = vec![vec![]; game.streams().len()];
         for entry in &index.entries {
             let location = (entry.stream as usize, entry.resource as usize);
             if entry.header.type_id == crate::resource::texture::TYPE_TG4H {
@@ -1019,13 +1055,18 @@ impl GameAssets {
                     .or_default()
                     .push(location);
             } else if entry.header.type_id == crate::resource::rcb::TYPE_RCB {
-                rig_locations.push(location);
+                rig_locations.push((location.0, location.1, entry.header.ids[3]));
+            } else if entry.header.type_id == TYPE_MATERIAL
+                && let Some(resources) = material_locations.get_mut(location.0)
+            {
+                resources.push(location.1);
             }
         }
         Self {
             game,
             textures,
             materials: None,
+            material_locations,
             rig_locations,
             rigs: None,
             open: HashMap::new(),
@@ -1050,11 +1091,19 @@ impl GameAssets {
         self.textures.get(&hash)?.first().copied()
     }
 
+    fn resource_data(&mut self, stream: usize, resource: usize) -> Option<Vec<u8>> {
+        if self.game.has_ranges(stream) {
+            self.game.resource_data(stream, resource).ok()
+        } else {
+            self.stream(stream)?.resource_data(resource).ok()
+        }
+    }
+
     fn read_material(
         &mut self,
         (s, r): (usize, usize),
     ) -> Option<crate::resource::material::Material> {
-        let data = self.stream(s)?.resource_data(r).ok()?;
+        let data = self.resource_data(s, r)?;
         crate::resource::material::Material::parse(&data).ok()
     }
 
@@ -1062,6 +1111,14 @@ impl GameAssets {
         &mut self,
         (s, r): (usize, usize),
     ) -> Option<crate::resource::texture::Texture> {
+        if self.game.has_ranges(s) {
+            let pixels = self.game.packed_companion(s, r)?;
+            return crate::resource::texture::Texture::from_data(
+                &self.game.resource_data(s, r).ok()?,
+                self.game.resource_data(s, pixels).ok()?,
+            )
+            .ok();
+        }
         let stream = self.stream(s)?;
         let pair = crate::resource::texture::pair_of(stream.layout(), r)?;
         crate::resource::texture::Texture::load(stream.data(), stream.layout(), pair).ok()
@@ -1071,14 +1128,9 @@ impl GameAssets {
     pub fn rigs(&mut self) -> &[crate::resource::rcb::Rig] {
         if self.rigs.is_none() {
             let mut rigs = Vec::new();
-            for (s, r) in self.rig_locations.clone() {
-                let id = self
-                    .stream(s)
-                    .and_then(|stream| stream.layout().resources.get(r))
-                    .map_or(0, |res| res.header.ids[3]);
+            for (s, r, id) in self.rig_locations.clone() {
                 if let Some(mut rig) = self
-                    .stream(s)
-                    .and_then(|stream| stream.resource_data(r).ok())
+                    .resource_data(s, r)
                     .and_then(|data| crate::resource::rcb::Rig::parse(&data).ok())
                 {
                     rig.id = id;
@@ -1093,17 +1145,30 @@ impl GameAssets {
     fn material_map(&mut self) -> &HashMap<u32, Vec<(usize, usize)>> {
         let game = &self.game;
         self.materials.get_or_insert_with(|| {
-            let found: Vec<(u32, usize, usize)> = (0..game.streams().len())
-                .into_par_iter()
-                .flat_map_iter(|s| {
-                    let Ok(stream) = game.open_stream(s) else {
+            let found: Vec<(u32, usize, usize)> = self
+                .material_locations
+                .par_iter()
+                .enumerate()
+                .flat_map_iter(|(s, resources)| {
+                    if resources.is_empty() {
+                        return Vec::new();
+                    }
+                    let file = if game.has_ranges(s) {
+                        None
+                    } else if let Ok(stream) = game.open_stream(s) {
+                        Some(stream)
+                    } else {
                         return Vec::new();
                     };
-                    let layout = stream.layout();
-                    (0..layout.resources.len())
-                        .filter(|&r| layout.resources[r].header.type_id == TYPE_MATERIAL)
+                    resources
+                        .iter()
+                        .copied()
                         .filter_map(|r| {
-                            let data = stream.resource_data(r).ok()?;
+                            let data = match &file {
+                                Some(stream) => stream.resource_data(r),
+                                None => game.resource_data(s, r),
+                            }
+                            .ok()?;
                             let hash =
                                 crate::io::read_u32(&data, 8, crate::io::Endian::Little).ok()?;
                             Some((hash, s, r))
@@ -1504,7 +1569,111 @@ mod tests {
             }])
             .unwrap();
         assert_eq!(staged.open_stream(0).unwrap().data(), replacement);
+        assert_eq!(staged.resource_data(0, 0).unwrap(), [7; 40]);
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let (staged_index, errors) = staged.build_index(|_| {
+            calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        });
+        assert!(errors.is_empty());
+        assert_eq!(
+            calls.load(std::sync::atomic::Ordering::Relaxed),
+            staged.streams().len()
+        );
+        assert_eq!(staged_index.entries, staged.staged_index(&actual).entries);
+        assert_eq!(staged.on_disk().resource_data(0, 0).unwrap(), [3; 40]);
         assert_eq!(staged.on_disk().open_stream(0).unwrap().data(), first);
+    }
+
+    #[test]
+    fn database_ranges_check_only_the_selected_resource_and_reject_bad_caches() {
+        let dir = fake_game();
+        let db_dir = tempfile::tempdir().unwrap();
+        let db_path = db_dir.path().join("db");
+        let mut writer = StreamWriter::new(&FileHeader::GF2_PC, Endian::Big);
+        for (i, data, storage) in [
+            (1, vec![23; 350_000], Storage::Raw),
+            (2, vec![11; 12_345], Storage::RefPack),
+            (3, vec![], Storage::Raw),
+        ] {
+            writer
+                .push_resource(&resource_header(b"blob", i), &data, storage)
+                .unwrap();
+        }
+        fs::write(dir.path().join("gf2/test.str"), writer.finish()).unwrap();
+        let source = GameInstance::open(dir.path()).unwrap();
+        let expected = source.build_index(|_| {}).0;
+        Database::build(&source, &db_path).unwrap();
+        let packed = GameInstance::open_database(&db_path).unwrap();
+        let s = packed.find_stream("gf2/test").unwrap();
+        assert_eq!(packed.resource_data(s, 1).unwrap(), vec![11; 12_345]);
+        let (index, errors) = packed.build_index(|_| {});
+        assert!(errors.is_empty());
+        assert_eq!(index.entries, expected.entries);
+        assert!(packed.has_ranges(s));
+        let cache = cache::Cache::for_game(&packed, "resources-v1").unwrap();
+        let bytes = cache.read().unwrap();
+        cache.save(&bytes[..bytes.len() - 1]);
+        let warm = GameInstance::open_database(&db_path).unwrap();
+        assert_eq!(warm.build_index(|_| {}).0.entries, expected.entries);
+        assert_eq!(cache.read().unwrap(), bytes);
+        let reopened = GameInstance::open_database(&db_path).unwrap();
+        assert_eq!(reopened.build_index(|_| {}).0.entries, expected.entries);
+        for e in index.entries {
+            let at = (e.stream as usize, e.resource as usize);
+            assert_eq!(
+                reopened.resource_data(at.0, at.1).unwrap(),
+                source.resource_data(at.0, at.1).unwrap()
+            );
+        }
+        assert!(reopened.resource_data(s, 3).is_err());
+        assert!(reopened.resource_data(usize::MAX, 0).is_err());
+        let db = reopened.database().unwrap();
+        let (name, mut bad, pos) = db
+            .pack_paths()
+            .find_map(|name| {
+                let data = fs::read(&name).unwrap();
+                let pos = data.windows(80).position(|w| w == [23; 80])?;
+                Some((name, data, pos))
+            })
+            .unwrap();
+        bad[pos] ^= 1;
+        fs::write(name, bad).unwrap();
+        assert!(reopened.open_stream(s).is_err());
+        assert!(reopened.resource_data(s, 0).is_err());
+        assert_eq!(reopened.resource_data(s, 1).unwrap(), vec![11; 12_345]);
+        assert!(
+            !GameInstance::open_database(&db_path)
+                .unwrap()
+                .build_index(|_| {})
+                .1
+                .is_empty()
+        );
+    }
+
+    #[test]
+    #[ignore = "set DOCTOR_TOOLKIT_TEST_DATABASE to a complete snapshot"]
+    fn database_ranges_match_entire_snapshot() {
+        let path = std::env::var_os("DOCTOR_TOOLKIT_TEST_DATABASE").unwrap();
+        let game = GameInstance::open_database(path).unwrap();
+        let (index, errors) = game.build_index(|_| {});
+        assert!(errors.is_empty());
+        let total: usize = (0..game.streams().len())
+            .into_par_iter()
+            .map(|s| {
+                let file = game.open_stream(s).unwrap();
+                assert!(game.has_ranges(s));
+                for r in 0..file.layout().resources.len() {
+                    let actual = game.resource_data(s, r).unwrap();
+                    assert!(
+                        actual == file.resource_data(r).unwrap(),
+                        "stream {s} resource {r}"
+                    );
+                }
+                file.layout().resources.len()
+            })
+            .sum();
+        assert_eq!(total, index.entries.len());
+        eprintln!("{total} verified database ranges");
     }
 
     #[test]

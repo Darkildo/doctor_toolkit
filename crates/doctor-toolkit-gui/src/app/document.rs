@@ -237,7 +237,7 @@ impl BrowserApp {
     /// the editor (Apply to game, the direct mode, Play without the
     /// overlay): says so and returns `true` when a project is open.
     pub(super) fn project_refuses_write(&mut self) -> bool {
-        if !self.has_project_workspace() {
+        if !self.has_project_workspace() && !self.offline() {
             return false;
         }
         self.notify(Level::Warning, tr("document.not_written").to_owned());
@@ -870,7 +870,15 @@ impl BrowserApp {
             .pending_document
             .take()
             .filter(|p| match (p.game_path(), &self.game) {
-                (Some(path), Some(game)) => same_folder(&path, game.root()),
+                (Some(path), Some(game)) => match game.database() {
+                    Some(db) => {
+                        p.config.game.database_sha256 == db.snapshot_sha256()
+                            && (same_folder(&path, game.root()) || same_folder(&path, db.root()))
+                    }
+                    None => {
+                        p.config.game.database_sha256.is_empty() && same_folder(&path, game.root())
+                    }
+                },
                 _ => false,
             });
         match project {
@@ -879,7 +887,11 @@ impl BrowserApp {
                 if let Some(document) = self.document.take() {
                     self.document_gone(&document);
                 }
-                self.workspace_at = self.workspace_preset.clone();
+                self.workspace_at = if self.offline() {
+                    None
+                } else {
+                    self.workspace_preset.clone()
+                };
                 self.settings.last_project = None;
             }
         }
@@ -912,8 +924,10 @@ impl BrowserApp {
             // No direct mode for a project.
             self.direct = false;
             // The Mods window builds and installs it as the project's mod.
-            self.mods
-                .set_build_info(&project.mod_info(), project.config.base.is_some());
+            if !self.offline() {
+                self.mods
+                    .set_build_info(&project.mod_info(), project.config.base.is_some());
+            }
         }
         // The base of this project against the mods of the game; an offer
         // answered for another project is asked again.
@@ -973,18 +987,20 @@ impl BrowserApp {
             self.notify(Level::Warning, tr("status.wait_for_job").to_owned());
             return;
         }
-        // Viewing a database snapshot does not close the active document or drafts.
-        if let Ok(project) = Project::open_outline(&dir)
-            && !project.config.game.database_sha256.is_empty()
-        {
-            self.inspect_database_project(project);
-            return;
-        }
         self.leave(Leave::OpenDocument(dir), ctx);
     }
 
     pub(super) fn open_document_now(&mut self, dir: PathBuf, ctx: &egui::Context) {
-        let project = match Project::open(&dir) {
+        // The snapshot worker validates the full manifests. Logic projects
+        // can contain thousands of source entries.
+        let loaded = Project::open_outline(&dir).and_then(|outline| {
+            if outline.config.game.database_sha256.is_empty() {
+                Project::open(&dir)
+            } else {
+                Ok(outline)
+            }
+        });
+        let project = match loaded {
             Ok(project) => project,
             Err(error) => {
                 self.notify(
@@ -994,12 +1010,18 @@ impl BrowserApp {
                 return;
             }
         };
-        // Check again after a possible wait at the unsaved-changes prompt.
         if !project.config.game.database_sha256.is_empty() {
-            self.inspect_database_project(project);
+            self.remember_level_camera();
+            self.zones_level = None;
+            self.job = Some(crate::jobs::open_snapshot(project.clone(), ctx, &self.tx));
+            self.pending_document = Some(project);
             return;
         }
-        let open_root = self.game.as_ref().map(|g| g.root().to_owned());
+        let open_root = self
+            .game
+            .as_ref()
+            .filter(|g| !g.is_database())
+            .map(|g| g.root().to_owned());
         let game_dir = match (project.game_path(), &open_root) {
             (Some(path), _) if path.is_dir() => path,
             // The project does not know where the game is on this computer
@@ -1050,7 +1072,16 @@ impl BrowserApp {
         let Some(document) = self.document.take() else {
             return;
         };
-        self.workspace_at = self.workspace_preset.clone();
+        // A detached database is read-only. In particular a preset for an
+        // installed game must never become the snapshot's workspace.
+        self.workspace_at = if self.offline() {
+            // Editors keep a path for previews and graph layouts. Closing a
+            // database project must drop it even if no new game is loaded.
+            self.logics.clear();
+            None
+        } else {
+            self.workspace_preset.clone()
+        };
         self.settings.last_project = None;
         self.document_gone(&document);
         self.workspace_replaced();
@@ -1070,7 +1101,13 @@ impl BrowserApp {
         if !self.can_leave_task() {
             return Err(tr("status.wait_for_job").to_owned());
         }
-        let game = self.disk_game().ok_or(tr("edits.no_game"))?;
+        let game = self.base_game().ok_or(tr("edits.no_game"))?;
+        if game.is_database() {
+            if from_workspace {
+                return Err(tr("asset_db.requires_install").to_owned());
+            }
+            super::asset_database::checked_snapshot(&game).map_err(|e| e.to_string())?;
+        }
         let name = dir
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())

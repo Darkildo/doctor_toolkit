@@ -30,21 +30,16 @@ impl LevelAssets {
             .streams
             .par_iter()
             .flat_map_iter(|&s| {
-                let Ok(stream) = source.stream(s) else {
-                    return Vec::new();
-                };
                 source
                     .lookup
                     .in_stream(s, TYPE_MATERIAL)
                     .filter_map(|r| {
-                        let hash = material_hash(&stream.resource_data(r).ok()?)?;
-                        Some((
-                            hash,
-                            Location {
-                                stream: s,
-                                resource: r,
-                            },
-                        ))
+                        let at = Location {
+                            stream: s,
+                            resource: r,
+                        };
+                        let hash = material_hash(&source.original_data(at).ok()?)?;
+                        Some((hash, at))
                     })
                     .collect::<Vec<_>>()
             })

@@ -86,7 +86,7 @@ enum Drag {
 }
 
 /// Decides whether output `from` may be wired to input `to`.
-pub type ConnectRule = Box<dyn Fn(&Graph, PinAddr, PinAddr) -> bool>;
+pub type ConnectRule = Box<dyn Fn(&Graph, PinAddr, PinAddr) -> bool + Send>;
 
 /// The state of a node-graph widget: view transform, selection, dragging.
 pub struct GraphView {

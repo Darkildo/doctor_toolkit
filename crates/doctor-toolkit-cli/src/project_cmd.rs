@@ -61,7 +61,7 @@ impl Target {
 pub enum ProjectCommand {
     /// Make a project: empty, from streams of the game, or from the changes of the workspace
     ///
-    /// Without `--stream`, `--from-workspace` and `--move-workspace`: an empty
+    /// Without `--logic`, `--stream`, `--from-workspace` and `--move-workspace`: an empty
     /// project with a workspace of its own (`<PROJECT>/workspace`), filled by
     /// editing — the document of the editor.
     ///
@@ -76,6 +76,9 @@ pub enum ProjectCommand {
         /// Read from a packed snapshot. Keeps edits in the project's own workspace.
         #[arg(long, conflicts_with_all = ["workspace_dir", "from_workspace", "move_workspace"])]
         database: bool,
+        /// All editable game logic, scripts, dialogue and text in an isolated project
+        #[arg(long,conflicts_with_all=["streams","types","workspace_dir","from_workspace","move_workspace","no_shared","dds","model_format"])]
+        logic: bool,
         /// The project folder to make (new or empty)
         project: PathBuf,
         /// Name of the project and its mod [default: the folder name]
@@ -118,6 +121,13 @@ pub enum ProjectCommand {
         /// Name files by id only (do not open the game index)
         #[arg(long)]
         no_index: bool,
+    },
+    /// Search source text, names, IDs and paths offline, including unbuilt edits
+    Search {
+        project: PathBuf,
+        query: String,
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
     },
     /// Show what changed since the last build
     Status {
@@ -318,6 +328,7 @@ pub fn run(command: ProjectCommand) -> Result<()> {
         ProjectCommand::New {
             game_dir,
             database,
+            logic,
             project,
             name,
             id,
@@ -359,7 +370,7 @@ pub fn run(command: ProjectCommand) -> Result<()> {
                     no_index,
                 );
             }
-            let empty = new.streams.is_empty() && !from_workspace;
+            let empty = !logic && new.streams.is_empty() && !from_workspace;
             if empty && workspace_dir.is_some() {
                 bail!(
                     "an empty project has its own workspace in {}; --workspace-dir goes with \
@@ -367,11 +378,6 @@ pub fn run(command: ProjectCommand) -> Result<()> {
                     project.join(project::document::WORKSPACE_DIR).display()
                 );
             }
-            let ws = if database {
-                Workspace::for_project(&game, &project.join(project::document::WORKSPACE_DIR))?
-            } else {
-                Workspace::for_game(&game, workspace_dir.as_deref())?
-            };
             // An empty project names no file: the index is not needed.
             let index = if no_index || empty {
                 None
@@ -379,8 +385,27 @@ pub fn run(command: ProjectCommand) -> Result<()> {
                 Some(open_index(&game))
             };
             let started = Instant::now();
-            let (made, report) =
-                project::create_from(&game, &ws, index.as_ref(), &project, &new, workspace_dir)?;
+            let (made, report) = if logic {
+                let doc = project::NewDocument {
+                    name: new.name.unwrap_or_else(|| {
+                        project
+                            .file_name()
+                            .unwrap_or_default()
+                            .to_string_lossy()
+                            .into_owned()
+                    }),
+                    id: new.id,
+                    author: new.author,
+                };
+                project::logic::create(&game, &project, &doc, index.as_ref())?
+            } else {
+                let ws = if database {
+                    Workspace::for_project(&game, &project.join(project::document::WORKSPACE_DIR))?
+                } else {
+                    Workspace::for_game(&game, workspace_dir.as_deref())?
+                };
+                project::create_from(&game, &ws, index.as_ref(), &project, &new, workspace_dir)?
+            };
             if empty {
                 out!(
                     "{}: an empty project {} with its own workspace in {}",
@@ -410,6 +435,34 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             for note in &report.notes {
                 out!("  note: {note}");
             }
+            Ok(())
+        }
+        ProjectCommand::Search {
+            project,
+            query,
+            limit,
+        } => {
+            let project = Project::open(project)?;
+            let index = project::logic::SearchIndex::build(&project, None)?;
+            let started = Instant::now();
+            let hits = index.query(&query, limit);
+            let elapsed = started.elapsed();
+            for hit in &hits {
+                out!(
+                    "{}:{}  {}  {}  {}",
+                    hit.file,
+                    hit.line,
+                    hit.key,
+                    hit.name,
+                    hit.snippet
+                );
+            }
+            out!(
+                "{} match(es), {} source file(s), query {:.2} ms",
+                hits.len(),
+                index.len(),
+                elapsed.as_secs_f64() * 1000.
+            );
             Ok(())
         }
         ProjectCommand::Status {

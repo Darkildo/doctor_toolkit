@@ -2,6 +2,7 @@
 //! remains a ResourceKey, even when several locations have the same bytes.
 //! Paired resources are hashed and replaced together.
 
+mod cache;
 mod replace;
 pub use replace::Replacement;
 
@@ -10,7 +11,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
-use crate::game::{GameInstance, StreamFile};
+use crate::game::{GameInstance, StreamFile, cache::Cache};
 use crate::navigation::GameIndex;
 use crate::resource::mesh::{TYPE_MESH, TYPE_MESH_VOLATILE};
 use crate::resource::texture::{TYPE_TG4D, TYPE_TG4H};
@@ -52,6 +53,8 @@ pub struct Catalog {
     snapshot: Option<String>,
 }
 
+type Row = (Placement, [u8; 32], u64);
+
 impl Catalog {
     /// Visits streams once in parallel. Groups and placements follow file
     /// order, independent of the order in which the workers finish.
@@ -60,25 +63,53 @@ impl Catalog {
             ws.check_snapshot(game)?;
         }
         let mut added = BTreeMap::<&str, Vec<&Change>>::new();
+        let mut changed = HashSet::new();
         if let Some(ws) = workspace {
-            for c in ws.changes().filter(|c| c.is_added() && !c.removed) {
-                added.entry(&c.key.stream).or_default().push(c);
+            for c in ws.changes() {
+                changed.insert(c.key.stream.as_str());
+                if c.is_added() && !c.removed {
+                    added.entry(&c.key.stream).or_default().push(c);
+                }
             }
         }
+        work::check()?;
+        let cache = Cache::for_game(game, cache::TAG);
+        let mut cached = cache
+            .as_ref()
+            .and_then(Cache::read)
+            .and_then(|bytes| cache::decode(game, &bytes));
+        let refresh = cached.as_ref().is_none_or(|rows| {
+            changed.is_empty() && !game.has_staged() && rows.iter().any(Option::is_none)
+        });
         let mut inputs = Vec::new();
+        let mut dirty = Vec::new();
+        let base_len = game.disk_stream_count();
         for (i, file) in game.streams().iter().enumerate() {
             let name = file.stream_name();
             let extra = added.remove(name.as_str()).unwrap_or_default();
-            inputs.push((i, extra));
+            let overlay = changed.contains(name.as_str()) || game.is_staged(i);
+            if i < base_len {
+                dirty.push(overlay);
+            }
+            let rows = if overlay {
+                None
+            } else {
+                cached.as_mut().and_then(|c| c.get_mut(i)?.take())
+            };
+            inputs.push((i, extra, rows));
         }
-        inputs.extend(added.into_values().map(|extra| (usize::MAX, extra)));
+        inputs.extend(added.into_values().map(|extra| (usize::MAX, extra, None)));
         work::stage(work::Stage::Reading, inputs.len());
         let task = work::current();
         let streams = inputs
             .into_par_iter()
-            .map(|(i, added)| {
+            .map(|(i, added, rows)| {
                 let scan = || {
                     work::check()?;
+                    if let Some(found) = rows {
+                        work::advance();
+                        return Ok(found);
+                    }
                     let view = View::open(game, workspace, i, added)?;
                     let mut found = Vec::new();
                     for (j, key) in view.keys.iter().enumerate() {
@@ -87,7 +118,7 @@ impl Catalog {
                             continue;
                         }
                         let (p, bytes) = view.asset(j)?;
-                        found.push((p, digest(key.type_id, &bytes), total(&bytes)));
+                        found.push((p, digest_bytes(key.type_id, &bytes), total(&bytes)));
                     }
                     work::advance();
                     Ok(found)
@@ -98,18 +129,23 @@ impl Catalog {
                 }
             })
             .collect::<Result<Vec<_>>>()?;
+        work::check()?;
+        if refresh && let Some(cache) = cache {
+            cache::save(&cache, &streams, &dirty);
+        }
+        let count = streams.iter().map(Vec::len).sum::<usize>();
         let mut out = Self {
             root: game.root().to_owned(),
             snapshot: game.database().map(|d| d.snapshot_sha256().into()),
-            groups: Vec::new(),
-            by_key: HashMap::new(),
-            by_id: HashMap::new(),
+            groups: Vec::with_capacity(count / 2),
+            by_key: HashMap::with_capacity(count),
+            by_id: HashMap::with_capacity(count / 2),
         };
-        let mut hashes = HashMap::new();
+        let mut hashes = HashMap::with_capacity(count / 2);
         for (p, hash, bytes) in streams.into_iter().flatten() {
-            let group = *hashes.entry(hash.clone()).or_insert_with(|| {
+            let group = *hashes.entry(hash).or_insert_with(|| {
                 out.groups.push(Group {
-                    digest: hash,
+                    digest: hex(&hash),
                     bytes,
                     placements: Vec::new(),
                 });
@@ -183,13 +219,27 @@ fn total(parts: &[Vec<u8>]) -> u64 {
 }
 
 fn digest(kind: u32, parts: &[Vec<u8>]) -> String {
+    hex(&digest_bytes(kind, parts))
+}
+
+fn hex(hash: &[u8; 32]) -> String {
+    let digits = b"0123456789abcdef";
+    let mut out = String::with_capacity(64);
+    for &byte in hash {
+        out.push(digits[usize::from(byte >> 4)] as char);
+        out.push(digits[usize::from(byte & 15)] as char);
+    }
+    out
+}
+
+fn digest_bytes(kind: u32, parts: &[Vec<u8>]) -> [u8; 32] {
     let mut hash = Sha256::new();
     hash.update(kind.to_le_bytes());
     for bytes in parts {
         hash.update((bytes.len() as u64).to_le_bytes());
         hash.update(bytes);
     }
-    format!("{:x}", hash.finalize())
+    hash.finalize().into()
 }
 
 fn is_half(kind: u32) -> bool {

@@ -323,9 +323,14 @@ impl BrowserApp {
 
     /// A game was opened: its edition, and what to offer on its first run.
     pub(super) fn check_opened_game(&mut self, game: Arc<GameInstance>) {
+        self.play.first_run = None;
+        if game.is_database() {
+            self.play.checks = None;
+            self.play.options_open = false;
+            return;
+        }
         let (tx, rx) = channel();
         self.play.checks = Some(rx);
-        self.play.first_run = None;
         let skip = self.settings.game(game.root()).skip_first_run;
         std::thread::spawn(move || {
             let edition = Edition::identify(game.root());

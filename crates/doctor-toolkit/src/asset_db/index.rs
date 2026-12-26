@@ -6,6 +6,7 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::ops::Range;
 use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use flate2::{Compression, Decompress, FlushDecompress, Status, write::ZlibEncoder};
 use sha2::{Digest, Sha256};
@@ -18,10 +19,12 @@ use crate::{Error, Result, atomic, work};
 
 const MAGIC: &[u8; 4] = b"DTDB";
 const VERSION: u32 = 1;
+const SHARED: u32 = 2;
 pub(super) const INLINE: u8 = 0;
 pub(super) const ZERO: u8 = PACKS as u8 + 1;
 
-pub(super) fn write(dir: &Path, catalog: &[u8]) -> Result<()> {
+pub(super) fn write_catalog(dir: &Path, catalog: &[u8], shared: bool) -> Result<()> {
+    let version = if shared { SHARED } else { VERSION };
     let path = dir.join(INDEX_FILE);
     let mut encoder = ZlibEncoder::new(Vec::new(), Compression::new(3));
     encoder
@@ -33,7 +36,7 @@ pub(super) fn write(dir: &Path, catalog: &[u8]) -> Result<()> {
     }
     atomic::write_with(&path, |out| {
         out.write_all(MAGIC)?;
-        out.write_all(&VERSION.to_le_bytes())?;
+        out.write_all(&version.to_le_bytes())?;
         out.write_all(&Sha256::digest(&bytes))?;
         out.write_all(&bytes)
     })
@@ -77,6 +80,18 @@ pub(crate) fn validate_path(path: &str) -> Result<()> {
     Ok(())
 }
 
+// A process often opens the same snapshot independently for navigation,
+// previews and a level. Keep at most one decompressed index. Every open
+// still checks the on-disk digest, obtains its own library guard, validates
+// all recipes under the current version and checks the physical packs.
+struct Recent {
+    digest: [u8; 32],
+    bytes: Arc<Vec<u8>>,
+}
+
+static RECENT: Mutex<Option<Recent>> = Mutex::new(None);
+const MAX_RETAINED: usize = 16 << 20;
+
 pub(super) fn open(dir: &Path) -> Result<Database> {
     work::check()?;
     let path = dir.join(INDEX_FILE);
@@ -92,17 +107,63 @@ pub(super) fn open(dir: &Path) -> Result<Database> {
     }
     let mut input = Input(&bytes[4..]);
     let version = input.word()?;
-    if version != VERSION {
+    if !matches!(version, VERSION | SHARED) {
         return Err(Error::UnsupportedVersion {
             what: "asset database",
             version,
         });
     }
+    // Resolve a snapshot opened by its basename, including "verify ."
+    // from inside the snapshot. Keep the v1 root convention unchanged.
+    let absolute;
+    let dir = if version == SHARED {
+        absolute = std::path::absolute(dir).map_err(|e| Error::io(dir, e))?;
+        absolute.as_path()
+    } else {
+        dir
+    };
+    let guard = if version == SHARED {
+        let guard = super::library::reader(dir)?;
+        // A compaction could have replaced the directory after the first read.
+        let mut header = [0; 40];
+        File::open(&path)
+            .and_then(|mut f| f.read_exact(&mut header))
+            .map_err(|e| Error::io(&path, e))?;
+        if !bytes.starts_with(&header) {
+            return Err(invalid("snapshot changed while opening"));
+        }
+        Some(guard)
+    } else {
+        None
+    };
     let expected = input.array::<32>()?;
     let compressed = input.0;
     if Sha256::digest(compressed)[..] != expected {
         return Err(invalid("index SHA-256 mismatch"));
     }
+    let cached = RECENT
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+        .filter(|c| c.digest == expected)
+        .map(|c| Arc::clone(&c.bytes));
+    let hit = cached.is_some();
+    let catalog = match cached {
+        Some(bytes) => bytes,
+        None => Arc::new(inflate(compressed)?),
+    };
+    let mut db = parse(dir, &catalog, bytes.len() as u64, version == SHARED)?;
+    db._reader = guard;
+    if !hit && catalog.capacity() <= MAX_RETAINED {
+        *RECENT.lock().unwrap_or_else(|e| e.into_inner()) = Some(Recent {
+            digest: expected,
+            bytes: catalog,
+        });
+    }
+    Ok(db)
+}
+
+fn inflate(compressed: &[u8]) -> Result<Vec<u8>> {
     // read_to_end alone may accept a missing zlib trailer. Check the
     // stream end separately, even for an index with a matching digest.
     let mut decoder = Decompress::new(true);
@@ -129,10 +190,10 @@ pub(super) fn open(dir: &Path) -> Result<Database> {
             return Err(invalid("truncated compressed index"));
         }
     }
-    parse(dir, &catalog, bytes.len() as u64)
+    Ok(catalog)
 }
 
-fn parse(dir: &Path, data: &[u8], index_size: u64) -> Result<Database> {
+fn parse(dir: &Path, data: &[u8], index_size: u64, shared: bool) -> Result<Database> {
     let mut input = Input(data);
     let mut sizes = [0; PACKS];
     let mut stats = Stats {
@@ -187,7 +248,7 @@ fn parse(dir: &Path, data: &[u8], index_size: u64) -> Result<Database> {
         visit(&entry, &sizes, |_, _| Ok(()))?;
         files.push(entry);
     }
-    if files.is_empty() || sizes.iter().sum::<u64>() > stats.original_bytes {
+    if files.is_empty() || (!shared && sizes.iter().sum::<u64>() > stats.original_bytes) {
         return Err(invalid("empty database or excessive pack sizes"));
     }
     let mut hash = Sha256::new();
@@ -200,6 +261,14 @@ fn parse(dir: &Path, data: &[u8], index_size: u64) -> Result<Database> {
     Ok(Database {
         snapshot: format!("{:x}", hash.finalize()),
         root: dir.to_owned(),
+        shared,
+        _reader: None,
+        storage: if shared {
+            super::library::root(dir)?
+        } else {
+            dir
+        }
+        .to_owned(),
         files,
         sizes,
         stats,

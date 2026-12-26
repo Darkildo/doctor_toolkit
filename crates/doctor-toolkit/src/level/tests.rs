@@ -1285,3 +1285,56 @@ fn a_zone_is_copied_somewhere_else() {
         "the clone of the model is in the new stream"
     );
 }
+
+#[test]
+fn database_scene_and_dependencies_read_ranges_and_keep_overrides() -> Result<()> {
+    use crate::{asset_db::Database, testing as mini};
+
+    let dir = tempfile::tempdir().unwrap();
+    mini::write_game(dir.path())?;
+    let native = GameInstance::open(dir.path())?;
+    let cache = tempfile::tempdir().unwrap();
+    let packed = GameInstance::from_database(Database::build(&native, &cache.path().join("db"))?);
+    let load = |game: GameInstance| -> Result<_> {
+        let (index, errors) = game.build_index(|_| {});
+        assert!(errors.is_empty());
+        let s = game.find_stream(mini::LEVEL).unwrap();
+        let scope = Scope::new(&game, &game.stream_parents()?, &[s]);
+        let lookup = Arc::new(Lookup::new(&index));
+        let source = Arc::new(LevelSource::new(
+            Arc::new(game),
+            lookup,
+            Overrides::default(),
+            scope,
+        ));
+        Level::load(source, &[s])
+    };
+    let original = load(native)?;
+    let level = load(packed)?;
+    let source = &level.source;
+    let s = level.streams[0];
+    assert_eq!(level.coverage(), original.coverage());
+    assert_eq!(
+        source.mesh_parts(mini::MESH_ID)?,
+        original.source.mesh_parts(mini::MESH_ID)?
+    );
+    let pixels = |s: &LevelSource| s.texture(mini::TEXTURE_HASH).unwrap().data;
+    assert_eq!(pixels(source), pixels(&original.source));
+    let material = |s: &LevelSource| {
+        LevelAssets::new(s)
+            .material_data(s, crate::hash::crc32(mini::MATERIAL_NAME.as_bytes()))
+            .unwrap()
+    };
+    assert_eq!(material(source), material(&original.source));
+    let mut edits = Overrides::default();
+    edits.insert(TYPE_TG4D, mini::TEXTURE_HASH, s, vec![7; 8]);
+    edits.insert(TYPE_MESH, mini::MESH_ID, s, vec![8; 100]);
+    let edited = source.with_overrides(edits);
+    assert_eq!(pixels(&edited), vec![7; 8]);
+    assert_eq!(
+        edited.mesh_parts(mini::MESH_ID)?,
+        (vec![8; 100], original.source.mesh_parts(mini::MESH_ID)?.1)
+    );
+    assert!(edited.open.lock().unwrap().is_empty());
+    Ok(())
+}

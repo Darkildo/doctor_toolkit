@@ -342,7 +342,7 @@ impl LevelSource {
                 .get(type_id, id, stream)?
                 .data()
                 .map(|d| d.to_vec()),
-            Found::Game(l, _) => self.stream(l.stream).ok()?.resource_data(l.resource).ok(),
+            Found::Game(l, _) => self.original_data(l).ok(),
         }
     }
 
@@ -430,29 +430,48 @@ impl LevelSource {
                 .locations(TYPE_TG4H, hash)
                 .iter()
                 .find(|l| l.stream == stream)?;
-            let file = self.stream(stream).ok()?;
-            let pair = pair_of(file.layout(), at.resource)?;
-            Some((file, pair))
+            let data = if self.game.has_ranges(stream) {
+                self.game.packed_companion(stream, at.resource)?
+            } else {
+                pair_of(self.stream(stream).ok()?.layout(), at.resource)?.data
+            };
+            Some((at.resource, data))
         };
-        if header.is_none() && pixels.is_none() {
-            let (file, pair) = game()?;
-            return Texture::load(file.data(), file.layout(), pair).ok();
-        }
+        let pair = if header.is_none() || pixels.is_none() {
+            Some(game()?)
+        } else {
+            None
+        };
         let header = match header {
             Some(edit) => edit.data()?,
-            None => {
-                let (file, pair) = game()?;
-                Arc::new(file.resource_data(pair.header).ok()?)
-            }
+            None => Arc::new(
+                self.original_data(Location {
+                    stream,
+                    resource: pair?.0,
+                })
+                .ok()?,
+            ),
         };
         let pixels = match pixels {
             Some(edit) => edit.data()?.to_vec(),
-            None => {
-                let (file, pair) = game()?;
-                file.resource_data(pair.data).ok()?
-            }
+            None => self
+                .original_data(Location {
+                    stream,
+                    resource: pair?.1,
+                })
+                .ok()?,
         };
         Texture::from_data(&header, pixels).ok()
+    }
+
+    /// Keep Native mappings open across reads. Database readers share pack
+    /// handles without retaining the reconstructed bytes of each stream.
+    fn original_data(&self, at: Location) -> Result<Vec<u8>> {
+        if self.game.has_ranges(at.stream) {
+            self.game.resource_data(at.stream, at.resource)
+        } else {
+            self.stream(at.stream)?.resource_data(at.resource)
+        }
     }
 
     /// Data of a resource of a stream, with the SimGroup overrides.
@@ -462,8 +481,7 @@ impl LevelSource {
                 Error::InvalidArgument("the edited data is not in the workspace any more".into())
             });
         }
-        self.stream(location.stream)?
-            .resource_data(location.resource)
+        self.original_data(location)
     }
 
     /// A parsed metamodel by id, cached.
@@ -513,6 +531,11 @@ impl LevelSource {
                         .find(|l| l.stream == stream),
                 };
                 match game {
+                    Some(l) if self.game.has_ranges(l.stream) => self
+                        .game
+                        .packed_companion(l.stream, l.resource)
+                        .map(|r| self.game.resource_data(l.stream, r))
+                        .transpose()?,
                     Some(l) => {
                         let stream = self.stream(l.stream)?;
                         crate::resource::mesh::volatile_for(stream.layout(), l.resource)

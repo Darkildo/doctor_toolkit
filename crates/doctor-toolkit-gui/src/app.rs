@@ -801,7 +801,17 @@ impl BrowserApp {
             .collect();
         self.leave_workspace(true);
         self.type_summary = index.type_summary();
-        self.settings.add_recent(game.root());
+        if game.is_database() {
+            // The index path isn't a game directory. Reopen via last_project.
+            self.settings.last_game = None;
+            self.settings.last_stream = None;
+            self.settings.last_resource = None;
+            self.direct = false;
+            self.mods_open = false;
+            self.integrity_queued = false;
+        } else {
+            self.settings.add_recent(game.root());
+        }
         let game = Arc::new(game);
         self.check_opened_game(game.clone());
         self.game = Some(game);
@@ -1399,6 +1409,7 @@ impl eframe::App for BrowserApp {
         self.show_people(&ctx);
         self.asset_database_window(&ctx);
         self.unique_assets_window(&ctx);
+        self.logic_search_window(&ctx);
         self.crash_window(&ctx);
         if let Some(game) = self.game.clone()
             && let Some(done) = self.movies.update(&ctx, &game, self.workspace.as_ref())

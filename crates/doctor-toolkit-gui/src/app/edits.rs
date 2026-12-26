@@ -38,6 +38,7 @@ impl BrowserApp {
         Some(match &self.workspace_at {
             // Not relative to wherever the editor was started from.
             Some(dir) => std::path::absolute(dir).unwrap_or_else(|_| dir.clone()),
+            None if game.is_database() => return None,
             None => Workspace::default_dir(game.root()),
         })
     }
@@ -46,7 +47,11 @@ impl BrowserApp {
     /// is not saved: for reading when the editor has none open yet.
     pub(super) fn workspace_for_reading(&self) -> Result<Workspace, String> {
         let game = self.game.as_ref().ok_or(tr("edits.no_game"))?;
-        Workspace::for_game(game, self.workspace_dir().as_deref()).map_err(|e| e.to_string())
+        let dir = self.workspace_dir();
+        if game.is_database() && dir.is_none() {
+            return Err(tr("unique.readonly").to_owned());
+        }
+        Workspace::for_game(game, dir.as_deref()).map_err(|e| e.to_string())
     }
 
     /// [`Self::open_workspace`] without comparing it with the game.
@@ -69,7 +74,7 @@ impl BrowserApp {
                     );
                 }
             }
-            match Workspace::open(&dir) {
+            match self.workspace_for_reading() {
                 Ok(ws) => self.workspace = Some(ws),
                 Err(error) => self.notify(
                     Level::Error,
@@ -945,6 +950,7 @@ impl BrowserApp {
             Some(ChangesAction::Apply(true)) => {
                 self.review_write(super::write_review::Write::Apply { force: true })
             }
+            Some(ChangesAction::Package) if self.offline() => self.show_active_database(),
             Some(ChangesAction::Package) => self.pending.push(super::Command::WizardPackage),
             Some(ChangesAction::Apply(false)) => self.apply_checked(),
             Some(ChangesAction::Unapply) => self.unapply(),

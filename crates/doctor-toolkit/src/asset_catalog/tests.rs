@@ -238,3 +238,42 @@ fn snapshot_placements_account_for_every_resource() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn database_catalog_cache_survives_workspace_edits_and_rebuilds_on_damage() -> Result<()> {
+    let dir = tempfile::tempdir().unwrap();
+    let (game, mut ws) = fixture(dir.path(), true)?;
+    let pristine = Catalog::build(&game, None)?;
+    let cache = Cache::for_game(&game, cache::TAG).unwrap();
+    let bytes = cache.read().unwrap();
+    assert!(
+        cache::decode(&game, &bytes)
+            .unwrap()
+            .iter()
+            .all(Option::is_some)
+    );
+    let copied = key(&game, "gf2/level", 0);
+    let modified = key(&game, "gf2/different", 0);
+    assert_eq!(pristine.group_for(&copied), pristine.group_for(&modified));
+    let reopened = GameInstance::open_database(dir.path().join("db"))?;
+    let edited = Catalog::build(&reopened, Some(&ws))?;
+    assert_ne!(edited.group_for(&copied), edited.group_for(&modified));
+    assert_eq!(cache.read().unwrap(), bytes);
+    ws.undo()?;
+    ws.undo()?;
+    let restored = Catalog::build(&reopened, Some(&ws))?;
+    assert_eq!(pristine.groups.len(), restored.groups.len());
+    for (a, b) in pristine.groups.iter().zip(restored.groups.iter()) {
+        assert_eq!(
+            (&a.digest, a.bytes, &a.placements),
+            (&b.digest, b.bytes, &b.placements)
+        );
+    }
+    cache.save(&[255, 0, 0, 0]);
+    assert_eq!(
+        Catalog::build(&reopened, None)?.groups.len(),
+        pristine.groups.len()
+    );
+    assert_eq!(cache.read().unwrap(), bytes);
+    Ok(())
+}
