@@ -6391,3 +6391,7 @@ cancelled = "Launch cancelled. Saved documents and results of completed steps re
 recover = "Review the options and close the game. If space is low, inspect local test files or disable saving builds."
 build = "Build stopped. Open the console, fix the build errors and retry F5."
 recheck = "Check again"
+
+[tree]
+partial = "{entries} entries available. Status and remaining placements are still loading."
+changed = "The project ID or snapshot version changed. Reopen the project."

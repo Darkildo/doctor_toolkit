@@ -290,26 +290,50 @@ pub struct BuildReport {
 impl Project {
     /// Opens the project in `root`.
     pub fn open(root: impl Into<PathBuf>) -> Result<Self> {
-        let root = root.into();
-        let config = ProjectConfig::read(&root)?;
-        let mut folders = Vec::new();
-        let src = root.join(SOURCE_DIR);
+        Self::open_prioritized(root, &[], |_| Ok(()))
+    }
+
+    /// Read preferred manifest folders first, publishing read-only prefixes
+    /// for the browser. Only discovered paths can be promoted. The returned
+    /// project keeps the canonical order used for builds and status reports.
+    /// A prefix can be incomplete or superseded by a later read error.
+    pub fn open_prioritized(
+        root: impl Into<PathBuf>,
+        preferred: &[String],
+        mut visit: impl FnMut(&Self) -> Result<()>,
+    ) -> Result<Self> {
+        let mut project = Self::open_outline(root)?;
+        let mut manifests = Vec::new();
+        let src = project.root.join(SOURCE_DIR);
         if src.is_dir() {
-            find_stream_folders(&src, SOURCE_DIR, &mut folders)?;
+            find_stream_folders(&src, SOURCE_DIR, &mut manifests)?;
         }
-        let shared = root.join(SHARED_DIR).join(manifest::SHARED_MANIFEST);
+        let shared = project
+            .root
+            .join(SHARED_DIR)
+            .join(manifest::SHARED_MANIFEST);
         if shared.is_file() {
-            folders.push(Folder {
-                dir: SHARED_DIR.into(),
-                manifest: SourceManifest::read(&shared)?,
-            });
+            manifests.push((SHARED_DIR.into(), shared));
         }
-        folders.sort_by(|a, b| a.dir.cmp(&b.dir));
-        Ok(Self {
-            root,
-            config,
-            folders,
-        })
+        let mut order = std::collections::HashMap::new();
+        for (i, key) in preferred.iter().enumerate() {
+            order.entry(key).or_insert(i);
+        }
+        manifests.sort_by(|(a, _), (b, _)| {
+            let priority = |k: &String| order.get(k).copied().unwrap_or(usize::MAX);
+            priority(a).cmp(&priority(b)).then_with(|| a.cmp(b))
+        });
+        for (dir, path) in manifests {
+            project.folders.push(Folder {
+                dir,
+                manifest: SourceManifest::read(&path)?,
+            });
+            visit(&project)?;
+        }
+        if !preferred.is_empty() {
+            project.folders.sort_by(|a, b| a.dir.cmp(&b.dir));
+        }
+        Ok(project)
     }
 
     /// The project without its entries (`folders` is empty): its name, game
@@ -1338,13 +1362,11 @@ fn edited_since_export(ws: &Workspace, entry: &Entry) -> bool {
 
 /// Stream folders below `dir` (`rel` from the root): every folder with a
 /// `stream.toml`.
-fn find_stream_folders(dir: &Path, rel: &str, out: &mut Vec<Folder>) -> Result<()> {
+fn find_stream_folders(dir: &Path, rel: &str, out: &mut Vec<(String, PathBuf)>) -> Result<()> {
+    work::check()?;
     let manifest = dir.join(manifest::STREAM_MANIFEST);
     if manifest.is_file() {
-        out.push(Folder {
-            dir: rel.to_owned(),
-            manifest: SourceManifest::read(&manifest)?,
-        });
+        out.push((rel.to_owned(), manifest));
         // Its subfolders are types; streams below it are next to it (`x.str`).
         return Ok(());
     }

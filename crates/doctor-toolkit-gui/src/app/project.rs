@@ -39,6 +39,7 @@ pub(crate) struct ProjectPanel {
     project: Option<Arc<Project>>,
     /// The state of its entries, worked out beside the window.
     state: state::ProjectState,
+    identity: Option<state::Identity>,
     search: Option<logic::Search>,
     filter: String,
     scope: state::Scope,
@@ -62,11 +63,15 @@ impl ProjectPanel {
 
     /// Shows `project` from now on, one that was open or another.
     fn set(&mut self, project: Arc<Project>) {
-        if self.dir().as_deref() != Some(project.root()) {
+        let identity = state::Identity::of(&project);
+        if self.identity.as_ref() != Some(&identity) {
             self.state = state::ProjectState::default();
-            self.filter.clear();
+            self.selected = None;
+            self.preview = None;
+            self.last_build = None;
             self.scope = state::Scope::All;
         }
+        self.identity = Some(identity);
         self.search = None;
         self.project = Some(project);
         self.state.read_again();
@@ -158,7 +163,10 @@ impl BrowserApp {
     /// The project in `root` was closed: the Project tab lets it go too.
     pub(super) fn project_forget(&mut self, root: &Path) {
         if self.project.dir().as_deref() == Some(root) {
-            self.project = ProjectPanel::default();
+            self.project = ProjectPanel {
+                filter: std::mem::take(&mut self.project.filter),
+                ..Default::default()
+            };
         }
     }
 
@@ -986,14 +994,18 @@ impl BrowserApp {
         };
         let dir = &state.dir;
         ui.strong(&entry.name);
-        ui.label(
-            RichText::new(format!(
-                "{} — {}",
-                state_text(&state.state),
-                entry.kind.label()
-            ))
-            .color(state_color(&state.state)),
-        );
+        if known.partial {
+            ui.label(entry.kind.label());
+        } else {
+            ui.label(
+                RichText::new(format!(
+                    "{} — {}",
+                    state_text(&state.state),
+                    entry.kind.label()
+                ))
+                .color(state_color(&state.state)),
+            );
+        }
         egui::Grid::new("project_entry")
             .num_columns(2)
             .show(ui, |ui| {
@@ -1027,6 +1039,7 @@ impl BrowserApp {
                     ui.horizontal(|ui| {
                         ui.set_height(h);
                         if ui.small_button(tr("doc.open_tab")).clicked() {
+                            self.project.state.placement = Some(key.clone());
                             self.project_open_tab(key);
                         }
                         let label = key.to_string();
@@ -1076,13 +1089,19 @@ impl BrowserApp {
                 self.project_open_external(main.clone());
             }
             if ui.button(tr("project.open_resource")).clicked() {
-                open = entry.keys.first().cloned();
+                open = self
+                    .project_placement()
+                    .filter(|(_, path)| path == &id)
+                    .map(|(key, _)| key);
             }
-            self.project_convert_button(ui, &id, entry);
+            if !known.partial {
+                self.project_convert_button(ui, &id, entry);
+            }
         });
         if let Some(key) = open
             && !self.project_refused()
         {
+            self.project.state.placement = Some(key.clone());
             self.open_key(&key);
         }
         // A preview of a PNG texture.

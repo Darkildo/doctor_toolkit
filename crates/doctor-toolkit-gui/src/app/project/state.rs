@@ -3,6 +3,10 @@
 //! rows that are on the screen and nothing else, so a project of a hundred
 //! thousand entries costs a frame as much as one of ten.
 
+mod anchor;
+mod pages;
+pub(super) use pages::Identity;
+use pages::Pages;
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -29,6 +33,8 @@ const CHECK_EVERY: Duration = Duration::from_secs(2);
 pub(super) struct Known {
     pub project: Arc<Project>,
     pub status: ProjectStatus,
+    /// A navigation preview. Source status is not available until the final scan.
+    pub partial: bool,
     /// Entries by state, in the order of the panel's line of counts.
     pub counts: Vec<(EntryState, usize)>,
     pub to_build: usize,
@@ -120,6 +126,7 @@ impl Known {
             EntryState::ViewChanged,
         ];
         Self {
+            partial: false,
             counts: counts.map(|s| (s.clone(), status.count(&s))).to_vec(),
             to_build: status.to_build(),
             has_raw: super::convert::has_raw(&project),
@@ -161,7 +168,14 @@ struct Looked {
     known: Result<Arc<Known>, String>,
 }
 
+struct Pending {
+    key: ResourceKey,
+    entry: Option<String>,
+    quiet: bool,
+}
+
 struct Look {
+    pages: Receiver<Arc<Known>>,
     work: Work,
     rx: Receiver<Looked>,
     root: PathBuf,
@@ -191,7 +205,8 @@ pub(super) struct ProjectState {
     paused: bool,
     reveal: bool,
     /// The project may still be loading when a tab asks to reveal a key.
-    pending: Option<ResourceKey>,
+    pending: Option<Pending>,
+    pub(super) placement: Option<ResourceKey>,
     /// The manifests are read again by the next look.
     read_again: bool,
     /// Why the project could not be read the last time.
@@ -211,9 +226,17 @@ impl ProjectState {
         self.paused = false;
         self.read_again = true;
         self.checked = None;
+        self.discard_partial();
         if let Some(look) = &mut self.look {
             look.outdated = true;
             look.work.cancel();
+        }
+    }
+
+    fn discard_partial(&mut self) {
+        if self.known.as_ref().is_some_and(|p| p.partial) {
+            self.known = None;
+            self.rows = Rows::default();
         }
     }
 
@@ -228,7 +251,9 @@ impl ProjectState {
 
     pub fn progress(&self, ui: &mut egui::Ui) {
         if let Some(look) = &self.look {
-            if self.known.is_some() && look.started.elapsed() < Duration::from_millis(250) {
+            if self.known.as_ref().is_some_and(|p| !p.partial)
+                && look.started.elapsed() < Duration::from_millis(250)
+            {
                 return;
             }
             ui.horizontal_wrapped(|ui| {
@@ -239,6 +264,12 @@ impl ProjectState {
                 }
                 let progress = look.work.progress();
                 ui.label(tr("project.reading"));
+                if let Some(page) = self.known.as_ref().filter(|k| k.partial) {
+                    ui.weak(trf(
+                        "tree.partial",
+                        &[("entries", &page.status.entries.len())],
+                    ));
+                }
                 if let Some(value) = progress.fraction() {
                     ui.add(
                         egui::ProgressBar::new(value)
@@ -349,6 +380,7 @@ impl BrowserApp {
 /// The rows of the list, made again when what they show changes.
 #[derive(Default)]
 struct Rows {
+    offset: f32,
     of: Option<(Arc<Known>, String, Scope)>,
     docs: Documents,
     rows: Vec<Row>,
@@ -485,6 +517,20 @@ impl BrowserApp {
                 Err(_) => return,
             },
         };
+        let (send, pages) = channel();
+        let progress = Pages {
+            priority: self.project_priority(),
+            outline: self.project.project.as_ref().unwrap().clone(),
+            identity: self.project.identity.clone().unwrap(),
+            tx: send,
+            wake: ctx.clone(),
+            show: self
+                .project
+                .state
+                .known
+                .as_ref()
+                .is_none_or(|k| k.status.entries.is_empty()),
+        };
         let state = &mut self.project.state;
         let mut reader = std::mem::take(&mut state.reader);
         if std::mem::take(&mut state.read_again) {
@@ -497,11 +543,12 @@ impl BrowserApp {
         let task = work.clone();
         let previous = state.known.clone();
         std::thread::spawn(move || {
-            let known = task.run(|| reader.look(&dir, mark, saved, own, previous));
+            let known = task.run(|| reader.look(&dir, mark, saved, own, previous, progress));
             let _ = tx.send(Looked { reader, known });
             wake.request_repaint();
         });
         self.project.state.look = Some(Look {
+            pages,
             work,
             rx,
             root,
@@ -520,15 +567,27 @@ impl BrowserApp {
     }
 
     fn project_looked(&mut self) {
+        let current = self.project_ws_mark();
         let state = &mut self.project.state;
         let Some(look) = &state.look else { return };
         let looked = match look.rx.try_recv() {
             Ok(looked) => looked,
-            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Empty) => {
+                if !look.outdated && current == look.mark && !look.work.is_cancelled() {
+                    if let Some(page) = look.pages.try_iter().last() {
+                        state.known = Some(page);
+                        state.error = None;
+                    }
+                } else {
+                    state.discard_partial();
+                }
+                return;
+            }
             // It panicked; the log has it. Not again at once.
             Err(TryRecvError::Disconnected) => {
                 state.checked = Some((Instant::now(), look.mark));
                 state.look = None;
+                state.discard_partial();
                 return;
             }
         };
@@ -537,15 +596,16 @@ impl BrowserApp {
         if self.project.dir().as_deref() != Some(look.root.as_path()) {
             return;
         }
-        let current = self.project_ws_mark();
         let state = &mut self.project.state;
         state.reader = looked.reader;
         if look.outdated || current != look.mark {
+            state.discard_partial();
             state.checked = None;
             return;
         }
         if look.work.is_cancelled() {
             // A periodic refresh must not restart a scan just cancelled.
+            state.discard_partial();
             state.paused = true;
             return;
         }
@@ -561,6 +621,7 @@ impl BrowserApp {
                 self.project.state.read_again();
             }
             Err(error) => {
+                state.discard_partial();
                 // Keep the previous selection and rows available after an error.
                 // Said once, however often it is tried.
                 if state.error.as_ref() != Some(&error) {
@@ -591,24 +652,118 @@ impl BrowserApp {
     }
 
     pub(in crate::app) fn project_reveal_key(&mut self, key: ResourceKey) {
+        self.project_reveal_placement(key, None);
+    }
+
+    pub(in crate::app) fn project_reveal_placement(
+        &mut self,
+        key: ResourceKey,
+        entry: Option<String>,
+    ) {
         if self.project_refused() || self.project.project.is_none() {
             return;
         }
-        self.project.state.pending = Some(key);
+        if let Some(id) = entry {
+            self.project_restore_placement(key, id);
+            if let Some(pending) = &mut self.project.state.pending {
+                pending.quiet = false;
+            }
+        } else {
+            self.project.state.pending = Some(Pending {
+                key,
+                entry: None,
+                quiet: false,
+            });
+        }
         self.open_project_tab();
     }
 
-    pub(super) fn project_pending(&mut self, known: &Known) {
-        if let Some(key) = self.project.state.pending.take() {
-            if let Some(&row) = known.by_key.get(&key) {
-                self.project_reveal_entry(&known.status.entries[row].id);
-            } else {
-                self.notify(Level::Warning, trf("project.no_source", &[("key", &key)]));
+    /// Keep a restored tab's focus and the user's current search. A
+    /// requested source must still contain the exact same placement.
+    pub(in crate::app) fn project_restore_placement(&mut self, key: ResourceKey, entry: String) {
+        if self.project.project.is_none() || self.project_elsewhere().is_some() {
+            return;
+        }
+        let state = &mut self.project.state;
+        state.pending = Some(Pending {
+            key,
+            entry: Some(entry),
+            quiet: true,
+        });
+        if state.looking() && state.known.as_ref().is_none_or(|k| k.partial) {
+            state.read_again();
+        }
+    }
+
+    pub(in crate::app) fn project_placement(&self) -> Option<(ResourceKey, String)> {
+        if self.project_elsewhere().is_some() {
+            return None;
+        }
+        let state = &self.project.state;
+        if let Some(Pending {
+            key,
+            entry: Some(id),
+            ..
+        }) = &state.pending
+        {
+            if let Some(known) = state.known.as_ref().filter(|k| !k.partial)
+                && known
+                    .details(id)
+                    .is_none_or(|(_, entry)| !entry.keys.contains(key))
+            {
+                return None;
             }
+            return Some((key.clone(), id.clone()));
+        }
+        let id = self.project.selected.as_ref()?;
+        let (_, entry) = state.known.as_ref()?.details(id)?;
+        let key = match &state.placement {
+            Some(key) if !entry.keys.contains(key) => return None,
+            Some(key) => key,
+            None => entry.keys.first()?,
+        };
+        Some((key.clone(), id.clone()))
+    }
+
+    pub(super) fn project_pending(&mut self, known: &Known) {
+        let Some(pending) = self.project.state.pending.as_ref() else {
+            return;
+        };
+        let key = &pending.key;
+        let id = match &pending.entry {
+            Some(id) => known
+                .details(id)
+                .filter(|(_, entry)| entry.keys.contains(key))
+                .map(|(entry, _)| entry.id.as_str()),
+            None => known
+                .by_key
+                .get(key)
+                .map(|&row| known.status.entries[row].id.as_str()),
+        };
+        if id.is_none() && known.partial {
+            return;
+        }
+        let pending = self.project.state.pending.take().unwrap();
+        if let Some(id) = id {
+            if pending.quiet {
+                self.project.selected = Some(id.to_owned());
+                self.project.state.reveal =
+                    self.project.filter.is_empty() && self.project.scope == Scope::All;
+            } else {
+                self.project_reveal_entry(id);
+            }
+            self.project.state.placement = Some(pending.key);
+        } else if !pending.quiet {
+            self.notify(
+                Level::Warning,
+                trf("project.no_source", &[("key", &pending.key)]),
+            );
         }
     }
 
     pub(in crate::app) fn project_reveal_entry(&mut self, id: &str) {
+        self.project.state.pending = None;
+        self.project.state.placement = None;
         self.project.selected = Some(id.to_owned());
         self.project.filter.clear();
         self.project.scope = Scope::All;
@@ -661,8 +816,17 @@ impl BrowserApp {
             Scope::Built => &mut state.outputs_open,
             _ => &mut state.open,
         };
+        let height = ui.spacing().interact_size.y;
+        let stride = height + ui.spacing().item_spacing.y;
+        let mut restore = None;
         if !same {
-            state.rows.rows = rows(known, &filter, scope, &docs, opened);
+            let items = rows(known, &filter, scope, &docs, opened);
+            if state.rows.of.as_ref().is_some_and(|(of, words, only)| {
+                !Arc::ptr_eq(of, known) && *words == filter && *only == scope
+            }) {
+                restore = state.rows.restore_offset(known, &items, stride);
+            }
+            state.rows.rows = items;
             state.rows.of = Some((known.clone(), filter, scope));
         }
         state.rows.docs = docs;
@@ -670,76 +834,92 @@ impl BrowserApp {
         let mut clicked = None;
         let mut open_tab = None;
         let mut turned = None;
-        let height = ui.spacing().interact_size.y;
         let selected = self.project.selected.as_deref();
         let list = &state.rows.rows;
-        let mut area = egui::ScrollArea::vertical().id_salt("project_tree");
+        let mut area =
+            egui::ScrollArea::vertical().id_salt(("project_tree", &self.project.identity));
         if std::mem::take(&mut state.reveal)
             && let Some(i) = list.iter().position(
                 |r| matches!(r,Row::Entry(at) if Some(known.entry(*at).id.as_str())==selected),
             )
         {
-            area = area.vertical_scroll_offset(
-                i.saturating_sub(1) as f32 * (height + ui.spacing().item_spacing.y),
-            );
+            area = area.vertical_scroll_offset(i.saturating_sub(1) as f32 * stride);
+        } else if let Some(top) = restore {
+            area = area.vertical_scroll_offset(top);
         }
-        area.auto_shrink([false, false])
-            .show_rows(ui, height, list.len(), |ui, range| {
-                for row in &list[range] {
-                    ui.horizontal(|ui| {
-                        ui.set_height(height);
-                        let (indent, title, open) = match row {
-                            Row::Folder { title, open, .. } => (0.0, title, *open),
-                            Row::Type { title, open, .. } => (1.0, title, *open),
-                            Row::Entry(at) => {
-                                let e = known.entry(*at);
-                                ui.add_space(3.0 * ui.spacing().indent);
-                                ui.label(RichText::new("●").color(state_color(&e.state)))
-                                    .on_hover_text(state_text(&e.state));
-                                let file = e.id.rsplit('/').next().unwrap_or(&e.id);
-                                let row = known.order[*at] as usize;
-                                let title = if docs.drafts.contains_key(&row) {
-                                    format!("* {file}")
-                                } else if docs.tabs.contains_key(&row) {
-                                    format!("▸ {file}")
-                                } else {
-                                    file.to_owned()
-                                };
-                                let chosen = selected == Some(e.id.as_str());
-                                let item = ui
-                                    .add(egui::Button::selectable(chosen, title).truncate())
-                                    .on_hover_text(format!("{}\n{}", e.id, tr("project.tab_hint")));
-                                if item.clicked() {
-                                    clicked = Some(e.id.clone());
-                                    if item.double_clicked() {
-                                        open_tab = docs
-                                            .target(scope, row)
-                                            .or_else(|| {
-                                                known
-                                                    .details(&e.id)
-                                                    .and_then(|(_, entry)| entry.keys.first())
-                                            })
-                                            .cloned();
+        let output =
+            area.auto_shrink([false, false])
+                .show_rows(ui, height, list.len(), |ui, range| {
+                    for row in &list[range] {
+                        ui.horizontal(|ui| {
+                            ui.set_height(height);
+                            let (indent, title, open) = match row {
+                                Row::Folder { title, open, .. } => (0.0, title, *open),
+                                Row::Type { title, open, .. } => (1.0, title, *open),
+                                Row::Entry(at) => {
+                                    let e = known.entry(*at);
+                                    ui.add_space(3.0 * ui.spacing().indent);
+                                    if known.partial {
+                                        ui.weak("…").on_hover_text(tr("project.reading"));
+                                    } else {
+                                        ui.label(RichText::new("●").color(state_color(&e.state)))
+                                            .on_hover_text(state_text(&e.state));
                                     }
+                                    let file = e.id.rsplit('/').next().unwrap_or(&e.id);
+                                    let row = known.order[*at] as usize;
+                                    let title = if docs.drafts.contains_key(&row) {
+                                        format!("* {file}")
+                                    } else if docs.tabs.contains_key(&row) {
+                                        format!("▸ {file}")
+                                    } else {
+                                        file.to_owned()
+                                    };
+                                    let chosen = selected == Some(e.id.as_str());
+                                    let item = ui
+                                        .add(egui::Button::selectable(chosen, title).truncate())
+                                        .on_hover_text(format!(
+                                            "{}\n{}",
+                                            e.id,
+                                            tr("project.tab_hint")
+                                        ));
+                                    if item.clicked() {
+                                        clicked = Some(e.id.clone());
+                                        if item.double_clicked() {
+                                            open_tab = docs
+                                                .target(scope, row)
+                                                .or_else(|| {
+                                                    known.details(&e.id).and_then(|(_, entry)| {
+                                                        state
+                                                            .placement
+                                                            .as_ref()
+                                                            .filter(|key| {
+                                                                chosen && entry.keys.contains(key)
+                                                            })
+                                                            .or_else(|| entry.keys.first())
+                                                    })
+                                                })
+                                                .cloned();
+                                        }
+                                    }
+                                    return;
                                 }
-                                return;
+                                Row::Unknown(i) => {
+                                    let path = &known.status.unknown_files[*i];
+                                    let text = trf("project.unknown_file", &[("path", path)]);
+                                    ui.label(RichText::new(text).weak());
+                                    return;
+                                }
+                            };
+                            ui.add_space(indent * ui.spacing().indent);
+                            let sign = if open { "▼" } else { "▶" };
+                            let text = format!("{sign} {title}");
+                            if ui.selectable_label(false, text).clicked() {
+                                turned = Some((row, !open));
                             }
-                            Row::Unknown(i) => {
-                                let path = &known.status.unknown_files[*i];
-                                let text = trf("project.unknown_file", &[("path", path)]);
-                                ui.label(RichText::new(text).weak());
-                                return;
-                            }
-                        };
-                        ui.add_space(indent * ui.spacing().indent);
-                        let sign = if open { "▼" } else { "▶" };
-                        let text = format!("{sign} {title}");
-                        if ui.selectable_label(false, text).clicked() {
-                            turned = Some((row, !open));
-                        }
-                    });
-                }
-            });
+                        });
+                    }
+                });
+        state.rows.offset = output.state.clamped_offset().y;
         if let Some((row, open)) = turned {
             let key = match row {
                 Row::Folder { at, .. } => (known.entry(*at).dir.clone(), None),
@@ -751,6 +931,12 @@ impl BrowserApp {
             };
             opened.insert(key, open);
             state.rows.of = None;
+        }
+        if clicked.is_some() {
+            state.pending = None;
+            if open_tab.is_some() || clicked.as_deref() != selected {
+                state.placement = open_tab.clone();
+            }
         }
         if let Some(key) = open_tab {
             self.project_open_tab(&key);
@@ -774,11 +960,12 @@ impl Reader {
         saved: Option<PathBuf>,
         own: Option<Workspace>,
         previous: Option<Arc<Known>>,
+        pages: Pages,
     ) -> Result<Arc<Known>, String> {
         let text = |e: doctor_toolkit::Error| e.to_string();
         let project = match &self.project {
             Some(project) => project.clone(),
-            None => Arc::new(Project::open(root).map_err(text)?),
+            None => pages.read(root)?,
         };
         self.project = Some(project.clone());
         let status = match (saved, own) {
@@ -1004,8 +1191,11 @@ mod tests {
         // The look at the first project is under way when another is shown.
         f.app.project.state.read_again();
         panel(&mut f);
+        f.app.project.filter = "keep across projects".into();
         f.app.project_open(other);
+        assert!(f.app.project.state.known.is_none());
         assert!(until_known(&mut f).status.entries.is_empty());
+        assert_eq!(f.app.project.filter, "keep across projects");
     }
 
     #[test]
