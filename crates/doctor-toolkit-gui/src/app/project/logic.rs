@@ -30,6 +30,10 @@ pub(super) struct Search {
     pending: Option<Receiver<Result<Vec<Hit>, String>>>,
     hits: Vec<Hit>,
     selected: usize,
+    // Returning from a hit should not rebuild a watched project. Only
+    // keep the index of the active project, and drop it on explicit close.
+    hidden: bool,
+    resume: Option<(String, String)>,
     error: Option<String>,
     focus: bool,
 }
@@ -47,6 +51,13 @@ enum Action {
 }
 
 impl Search {
+    fn selection(&self) -> Option<(String, String)> {
+        self.hits
+            .get(self.selected)
+            .map(|hit| (self.searched.clone(), hit.file.clone()))
+            .or_else(|| self.resume.clone())
+    }
+
     fn poll_files(&mut self, ctx: &egui::Context) {
         if let Some(rx) = &self.updating {
             let result = match rx.try_recv() {
@@ -55,6 +66,7 @@ impl Search {
                 Err(TryRecvError::Empty) => return,
             };
             self.updating = None;
+            self.resume = self.selection();
             self.pending = None;
             self.hits.clear();
             self.selected = 0;
@@ -107,7 +119,15 @@ impl Search {
             self.pending = None;
             if self.searched == self.query {
                 match result {
-                    Ok(hits) => self.hits = hits,
+                    Ok(hits) => {
+                        if let Some((query, file)) = self.resume.take()
+                            && query == self.searched
+                            && let Some(i) = hits.iter().position(|hit| hit.file == file)
+                        {
+                            self.selected = i;
+                        }
+                        self.hits = hits;
+                    }
                     Err(error) => self.error = Some(error),
                 }
             }
@@ -350,6 +370,16 @@ impl BrowserApp {
         if !self.project_shows(&root) {
             self.project_follow();
         }
+        if let Some(search) = self.project.search.as_mut()
+            && search.root == root
+            && search.hidden
+            && search.watch.is_some()
+            && search.refresh_error.is_none()
+        {
+            search.hidden = false;
+            search.focus = true;
+            return;
+        }
         let path = root.clone();
         let labels = self.nav.index.clone();
         let names = labels.clone();
@@ -370,12 +400,9 @@ impl BrowserApp {
                     if app.project_shows(&root)
                         && app.document.as_ref().is_some_and(|d| d.root == root) =>
                 {
-                    let query = app
-                        .project
-                        .search
-                        .take()
-                        .map(|search| search.query)
-                        .unwrap_or_default();
+                    let previous = app.project.search.take();
+                    let resume = previous.as_ref().and_then(Search::selection);
+                    let query = previous.map(|search| search.query).unwrap_or_default();
                     app.project.search = Some(Search {
                         root,
                         index: Arc::new(index),
@@ -390,6 +417,8 @@ impl BrowserApp {
                         pending: None,
                         hits: Vec::new(),
                         selected: 0,
+                        hidden: false,
+                        resume,
                         error: None,
                         focus: true,
                     });
@@ -405,6 +434,12 @@ impl BrowserApp {
             return;
         };
         if self.document.as_ref().is_none_or(|d| d.root != search.root) {
+            return;
+        }
+        if search.hidden {
+            // Poll for incremental changes but defer the query until return.
+            search.poll_files(ctx);
+            self.project.search = Some(search);
             return;
         }
         let mut open = true;
@@ -452,21 +487,22 @@ impl BrowserApp {
                 Action::Open => {
                     if let Some(loc) = self.locate_key(&hit.key.to_string()) {
                         self.open_resource_tab(loc);
-                        return;
+                        search.hidden = true;
+                    } else {
+                        self.notify(
+                            Level::Warning,
+                            trf("project.no_asset", &[("key", &hit.key)]),
+                        );
                     }
-                    self.notify(
-                        Level::Warning,
-                        trf("project.no_asset", &[("key", &hit.key)]),
-                    );
                 }
                 Action::Graph => {
                     self.open_dependencies(hit.key.clone());
-                    return;
+                    search.hidden = true;
                 }
                 Action::Entry => {
                     self.project_reveal_entry(&hit.entry);
                     self.open_project_tab();
-                    return;
+                    search.hidden = true;
                 }
                 Action::External => self.project_open_external(search.root.join(&hit.file)),
                 _ => {}
@@ -556,6 +592,65 @@ mod tests {
             assert!(f.app.unique_assets.is_none());
         }
     }
+    #[test]
+    fn returning_from_a_hit_reuses_the_watched_project_and_selection() {
+        let mut f = fixture("logic-project-resume");
+        let game = f.app.base_game().unwrap();
+        f.app.create_logic_project(game, f.base.join("Logic"));
+        f.wait();
+        f.app.open_logic_search();
+        f.wait();
+        let search = f.app.project.search.as_mut().unwrap();
+        let index = search.index.clone();
+        let query = "Hello";
+        search.query = query.into();
+        search.searched = query.into();
+        search.hits = index.query(query, LIMIT);
+        search.selected = search.hits.len() - 1;
+        let hit = search.hits[search.selected].clone();
+
+        // Follow a real button in the search window.
+        f.frame();
+        let output = frame(&f.ctx, &mut f.app, vec![]);
+        let pos = seen(&output, tr("project.show_entry"))[0].center();
+        for pressed in [true, false] {
+            frame(
+                &f.ctx,
+                &mut f.app,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        assert_eq!(f.app.project.selected.as_ref(), Some(&hit.entry));
+        assert!(f.app.project.search.as_ref().unwrap().hidden);
+        f.app.open_logic_search();
+        assert!(f.app.job.is_none());
+        let search = f.app.project.search.as_ref().unwrap();
+        assert!(Arc::ptr_eq(&index, &search.index));
+        assert!(!search.hidden);
+        assert_eq!(search.hits[search.selected].file, hit.file);
+
+        // A manual refresh really rereads the project.
+        f.app.open_logic_search();
+        f.wait();
+        let search = f.app.project.search.as_mut().unwrap();
+        assert!(!Arc::ptr_eq(&index, &search.index));
+        let start = Instant::now();
+        while search.hits.is_empty() {
+            search.poll(&f.ctx);
+            assert!(start.elapsed() < Duration::from_secs(8));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(search.hits[search.selected].file, hit.file);
+    }
+
     #[test]
     fn external_replacement_reindexes_and_review_respects_unsaved_edits() {
         use crate::app::unsaved::Answer;
