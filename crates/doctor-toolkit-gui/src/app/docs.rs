@@ -434,10 +434,10 @@ impl BrowserApp {
         }
     }
 
-    /// The unsaved edits of a doc that is not shown any more are kept until
-    /// its resource is opened again.
-    pub(super) fn park(&mut self, doc: ResourceDoc) {
-        if !doc.has_unsaved_edits() {
+    /// The unsaved edits of a doc that is not shown any more go to another
+    /// place that shows its resource, or are kept until it is opened again.
+    pub(super) fn park(&mut self, mut doc: ResourceDoc) {
+        if !doc.has_unsaved_edits() || self.hand_over_draft(&mut doc) {
             return;
         }
         let title = self.doc_title(&doc);

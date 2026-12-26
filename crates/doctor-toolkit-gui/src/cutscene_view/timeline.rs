@@ -50,6 +50,8 @@ pub struct TimelineState {
     pub selected: Option<ItemId>,
     pub show_actors: bool,
     drag: Option<Drag>,
+    framed: Option<(ItemId, i32)>,
+    previous_time: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -68,6 +70,8 @@ impl Default for TimelineState {
             selected: None,
             show_actors: true,
             drag: None,
+            framed: None,
+            previous_time: None,
         }
     }
 }
@@ -301,6 +305,17 @@ pub fn show(
             egui::Slider::new(&mut state.scroll, 0.0..=duration.max(0.1)).show_value(false),
         );
     });
+    let framed = state.selected.map(|id| (id, height.round() as i32));
+    let reveal = state.drag.is_none() && state.framed != framed;
+    if reveal {
+        state.framed = framed;
+        if tracks
+            .iter()
+            .any(|t| t.actor && t.items.iter().any(|i| Some(i.id) == state.selected))
+        {
+            state.show_actors = true;
+        }
+    }
     let visible: Vec<&Track> = tracks
         .iter()
         .filter(|t| !t.actor || state.show_actors)
@@ -349,14 +364,23 @@ pub fn show(
                         .input_mut(|i| i.smooth_scroll_delta = egui::Vec2::ZERO);
                 }
             }
+            // Follow playback and changes coming from the level view, while
+            // leaving manual scrolling alone when the cursor is stationary.
+            if state.previous_time.replace(state.playhead) != Some(state.playhead)
+                && state.drag.is_none()
+            {
+                let span = (rect.max.x - left) / state.zoom;
+                if state.playhead < state.scroll || state.playhead > state.scroll + span {
+                    state.scroll = (state.playhead - span * 0.2).clamp(0., duration.max(0.));
+                }
+            }
             let (zoom, scroll) = (state.zoom, state.scroll);
             let x_of = move |t: f32| left + (t - scroll) * zoom;
             let t_of = move |x: f32| scroll + (x - left) / zoom;
             // Ruler.
-            let ruler = Rect::from_min_max(
-                Pos2::new(left, rect.min.y),
-                Pos2::new(rect.max.x, rect.min.y + RULER),
-            );
+            let top = rect.min.y.max(ui.clip_rect().min.y);
+            let ruler =
+                Rect::from_min_max(Pos2::new(left, top), Pos2::new(rect.max.x, top + RULER));
             painter.rect_filled(ruler, 0.0, ui.visuals().faint_bg_color);
             let step = tick_step(state.zoom);
             let mut t = (state.scroll / step).floor() * step;
@@ -385,11 +409,24 @@ pub fn show(
             {
                 state.playhead = t_of(p.x).clamp(0.0, duration);
             }
-            // Rows.
+            // Clip both hit testing and rendering below the fixed ruler.
+            let viewport = ui.clip_rect();
+            let body = Rect::from_min_max(Pos2::new(rect.left(), ruler.bottom()), rect.max)
+                .intersect(viewport);
+            ui.set_clip_rect(body);
+            let tracks_painter = painter.with_clip_rect(body);
+            let painter = &tracks_painter;
             let mut y = rect.min.y + RULER;
             let font = egui::FontId::proportional(12.0);
             let pointer = ui.input(|i| i.pointer.interact_pos());
             let mut row = |ui: &mut egui::Ui, track: &Track, y: f32, output: &mut Output| {
+                if reveal && track.items.iter().any(|i| Some(i.id) == state.selected) {
+                    let target = Rect::from_min_size(
+                        Pos2::new(rect.left(), y - RULER),
+                        Vec2::new(rect.width(), ROW + RULER),
+                    );
+                    ui.scroll_to_rect(target, None);
+                }
                 let label_rect =
                     Rect::from_min_size(Pos2::new(rect.min.x, y), Vec2::new(LABEL_WIDTH, ROW));
                 painter.text(
@@ -525,6 +562,7 @@ pub fn show(
                     y += ROW;
                 }
             }
+            ui.set_clip_rect(viewport);
             // Clicking the empty part of the rows moves the play head.
             if response.clicked()
                 && let Some(p) = response.interact_pointer_pos()
@@ -534,11 +572,39 @@ pub fn show(
             }
             let x = x_of(state.playhead);
             if x >= left {
-                painter.line_segment(
-                    [Pos2::new(x, rect.min.y), Pos2::new(x, rect.max.y)],
+                ui.painter_at(rect).line_segment(
+                    [Pos2::new(x, top), Pos2::new(x, rect.max.y)],
                     Stroke::new(2.0, Color32::from_rgb(230, 60, 60)),
                 );
             }
         });
     output
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn playback_scrolls_into_view_and_pause_does_not_fight_manual_scroll() {
+        let ctx = egui::Context::default();
+        let mut state = TimelineState {
+            playhead: 40.,
+            ..Default::default()
+        };
+        let draw = |state: &mut TimelineState| {
+            let raw = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(640., 320.))),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(raw, |ui| {
+                show(ui, &[], state, 60., 160.);
+            });
+            out.textures_delta.clear();
+        };
+        draw(&mut state);
+        assert!(state.scroll > 28. && state.scroll <= 40.);
+        state.scroll = 0.;
+        draw(&mut state);
+        assert_eq!(state.scroll, 0.);
+    }
 }

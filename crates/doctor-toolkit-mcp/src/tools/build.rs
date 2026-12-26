@@ -49,6 +49,14 @@ pub struct ModBuildParams {
     pub author: Option<String>,
     #[serde(default)]
     pub description: Option<String>,
+    /// What is new in this version, for those who update the mod [default:
+    /// the project's].
+    #[serde(default)]
+    pub what_is_new: Option<String>,
+    /// What players should know about saves, e.g. that the mod needs a new
+    /// game [default: the project's].
+    #[serde(default)]
+    pub saves: Option<String>,
     /// Home page of the mod, `http://` or `https://` [default: the project's].
     #[serde(default)]
     pub url: Option<String>,
@@ -122,7 +130,7 @@ pub struct ValidateParams {
 
 // ------------------------------------------------------------ project
 
-fn project(kit: &Toolkit) -> ToolResult<Project> {
+pub(crate) fn project(kit: &Toolkit) -> ToolResult<Project> {
     let Some(dir) = &kit.project_dir else {
         return fail("the server was started without --project; there is no project to build");
     };
@@ -273,6 +281,9 @@ pub(crate) fn plan_mod(
         Some(_) => Some(project(kit)?),
         None => None,
     };
+    if let Some(project) = &project {
+        project.no_open_variant(ws)?;
+    }
     let base = project.as_ref().map(Project::mod_info);
     let (native, warnings) = native_build(p)?;
     let name = p
@@ -280,6 +291,12 @@ pub(crate) fn plan_mod(
         .clone()
         .or_else(|| base.as_ref().map(|b| b.name.clone()))
         .ok_or_else(|| ToolError("give the mod a `name`".into()))?;
+    let text = |given: &Option<String>, own: fn(&ModInfo) -> &String| {
+        given
+            .clone()
+            .or_else(|| base.as_ref().map(|b| own(b).clone()))
+            .unwrap_or_default()
+    };
     let info = ModInfo {
         id: p
             .id
@@ -342,6 +359,14 @@ pub(crate) fn plan_mod(
         script_texts: p
             .script_texts
             .unwrap_or_else(|| base.as_ref().is_some_and(|b| b.script_texts)),
+        // A part of the changes is not the mod the variants are of.
+        variants: base
+            .as_ref()
+            .filter(|_| p.changes.is_empty())
+            .map(|b| b.variants.clone())
+            .unwrap_or_default(),
+        changes: text(&p.what_is_new, |b| &b.changes),
+        saves: text(&p.saves, |b| &b.saves),
     };
     let mut info = info;
     let preview = match &p.preview {
@@ -420,6 +445,7 @@ pub fn mod_build(kit: &Toolkit, p: ModBuildParams) -> ToolResult<Output> {
         "resources": report.resources,
         "added_resources": report.added,
         "new_streams": report.new_streams,
+        "variants": report.variants,
         "deltas": json!({
             "resources": report.deltas,
             "of": report.delta_kinds,

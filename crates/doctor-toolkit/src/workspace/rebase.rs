@@ -467,6 +467,7 @@ impl Workspace {
         let mut edits = Vec::new();
         let mut now = GameNow::new(self, game, given);
         for change in self.state.values() {
+            crate::work::check()?;
             let key = &change.key;
             let take = request.take_base.contains(key);
             let keep = request.keep.contains(key);

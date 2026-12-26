@@ -24,6 +24,7 @@ use doctor_toolkit::workspace::{Workspace, WorkspaceLock};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 
 use super::dock::{DockOp, Pane};
+use super::tasks::{Ended, Touches};
 use super::{BrowserApp, Level};
 
 /// How often the process list is scanned.
@@ -31,6 +32,9 @@ const SCAN_INTERVAL: Duration = Duration::from_millis(1500);
 
 /// State of Play, detection and the first run.
 pub struct PlayState {
+    /// Capture the handoff after planning, before touching the launcher.
+    #[cfg(test)]
+    pub(super) captured: Option<Vec<bool>>,
     watch: GameWatch,
     /// Processes of the game, as of the last scan.
     pub(super) running: Vec<u32>,
@@ -113,6 +117,21 @@ struct Launched {
     graphics: Option<play::render::GraphicsLaunch>,
 }
 
+/// A start that is prepared: the workspace is written into the game before
+/// it, which takes a while.
+struct Launch {
+    game: Arc<GameInstance>,
+    method: LaunchMethod,
+    plan: play::LaunchPlan,
+    config: play::PlayConfig,
+    options: play::start::StartOptions,
+    in_tab: bool,
+    dxvk: Option<play::dxvk::Dxvk>,
+    overlay: Option<play::overlay::Overlay>,
+    /// The overlay carries the open project.
+    project: bool,
+}
+
 /// What opening a game found out about its files.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum FirstRun {
@@ -159,6 +178,8 @@ impl PlayState {
             first_run: None,
             tasks: Vec::new(),
             import_old_queued: false,
+            #[cfg(test)]
+            captured: None,
             options_open: false,
             saves: Default::default(),
             options_synced: false,
@@ -228,7 +249,11 @@ impl BrowserApp {
     /// Follows the game, the checks and the tasks; shows the windows.
     pub(super) fn play_frame(&mut self, ctx: &egui::Context) {
         self.play.running = self.play.watch.running();
-        let lock = self.write_lock();
+        let lock = self.write_lock().or_else(|| {
+            // Two do not write the files of the game at once.
+            let task = self.job.as_ref().filter(|job| job.is_task)?;
+            Some(trf("tasks.running", &[("what", &task.label)]))
+        });
         self.mods.set_write_lock(lock);
         self.poll_checks();
         self.poll_detection();
@@ -467,6 +492,25 @@ impl BrowserApp {
 
     // --------------------------------------------------------------- play
 
+    /// The toolbar and launch share the policy for using saved edits.
+    fn play_mode(&self, apply_before: bool) -> (bool, bool) {
+        let saved = self.workspace.as_ref().is_some_and(|ws| ws.is_saved());
+        let project = self.has_project_workspace() && saved;
+        (project, saved && (apply_before || project))
+    }
+
+    pub(super) fn play_label(&self) -> (&'static str, &'static str) {
+        let enabled = self
+            .game
+            .as_ref()
+            .is_some_and(|g| self.settings.game(g.root()).play.apply_before);
+        match self.play_mode(enabled) {
+            (true, _) => (tr("ux.play_project"), tr("ux.play_project_hint")),
+            (_, true) => (tr("ux.play_edits"), tr("ux.play_edits_hint")),
+            _ => (tr("ux.play_disk"), tr("ux.play_disk_hint")),
+        }
+    }
+
     /// The Play button of the toolbar and the state of the game.
     pub(super) fn play_button(&mut self, ui: &mut egui::Ui) {
         if let Some(lock) = self.write_lock() {
@@ -498,7 +542,11 @@ impl BrowserApp {
             return;
         }
         let method = self.play_method();
-        let hover = trf("play.hover", &[("method", &method.describe())]);
+        let (label, hint) = self.play_label();
+        let hover = format!(
+            "{}\n{hint}",
+            trf("play.hover", &[("method", &method.describe())])
+        );
         // Stage 52: the green button of the main toolbar and its menu
         // (right to left).
         self.play_menu(ui);
@@ -507,13 +555,20 @@ impl BrowserApp {
                 super::theme::tool_button(
                     ui,
                     Some(super::theme::Icon::Play),
-                    tr("play.button"),
+                    label,
                     false,
                     super::theme::Tone::Play,
                 )
             })
             .inner;
-        if play.on_hover_text(hover).clicked() {
+        let disabled = self
+            .disabled_reason(super::Command::Play)
+            .unwrap_or_default();
+        if play
+            .on_hover_text(hover)
+            .on_disabled_hover_text(disabled)
+            .clicked()
+        {
             self.pending.push(super::Command::Play);
         }
     }
@@ -595,6 +650,18 @@ impl BrowserApp {
     /// Starts the game; `menus`: with its menus this time, whatever level
     /// the settings start in.
     pub(super) fn play_as(&mut self, ctx: &egui::Context, menus: bool) {
+        self.play_reviewed(ctx, menus, None);
+    }
+
+    pub(super) fn play_reviewed(
+        &mut self,
+        ctx: &egui::Context,
+        menus: bool,
+        reviewed: Option<super::write_review::Write>,
+    ) {
+        if !self.enabled(super::Command::Play) {
+            return;
+        }
         // The game folder: Play applies the workspace and starts the game.
         let Some(game) = self.disk_game() else {
             return;
@@ -670,13 +737,13 @@ impl BrowserApp {
         // overlay: its workspace is never written into the game files. It
         // is staged as the last mod on top of the enabled mods.
         let project_root = self.project_root().filter(|_| workspace_dir.is_some());
-        let project = project_root.is_some();
+        let (project, apply) = self.play_mode(config.apply_before);
         // Its mod depends on the mods of its base: a launch that cannot be
         // staged with the mods of the game is told why before it is tried.
         if project && self.base_stops_play() {
             return;
         }
-        let apply = (config.apply_before || project) && workspace_dir.is_some();
+        debug_assert_eq!(project, project_root.is_some());
         let choice = if project {
             match play::overlay::availability(game.root()) {
                 Ok(()) => play::overlay::Choice::Overlay,
@@ -700,12 +767,25 @@ impl BrowserApp {
         } else {
             play::overlay::Choice::Write(None)
         };
-        if let play::overlay::Choice::Write(Some(reason)) = &choice {
+        if reviewed.is_none()
+            && let play::overlay::Choice::Write(Some(reason)) = &choice
+        {
             let reason = doctor_toolkit_mods::play::obstacle_words(game.root(), reason);
             self.notify(
                 Level::Warning,
                 trf("play.overlay_not_used", &[("reason", &reason)]),
             );
+        }
+        if matches!(choice, play::overlay::Choice::Write(_)) && (apply || !options.is_empty()) {
+            let action = super::write_review::Write::Play {
+                menus,
+                apply,
+                cmd_txt: !options.is_empty(),
+            };
+            if Some(action) != reviewed {
+                self.review_write(action);
+                return;
+            }
         }
         let overlay = if choice == play::overlay::Choice::Overlay {
             let source = match project_root {
@@ -751,17 +831,49 @@ impl BrowserApp {
         } else {
             None
         };
-        if overlay.is_none() && apply {
-            self.apply(false);
-            let applied = self
-                .ws_status
-                .as_ref()
-                .is_some_and(|s| s.is_up_to_date() && s.conflicts().is_empty());
-            if !applied {
-                self.notify(Level::Warning, tr("play.not_applied").to_owned());
-                return;
-            }
+        let launch = Launch {
+            game,
+            method,
+            plan,
+            config,
+            options,
+            in_tab,
+            dxvk,
+            overlay,
+            project,
+        };
+        if launch.overlay.is_some() || !apply {
+            return self.start_launch(launch, ctx);
         }
+        // The game starts with the edits in its files, or not at all.
+        let ctx = ctx.clone();
+        self.apply_then(false, move |app, applied| {
+            if applied {
+                app.start_launch(launch, &ctx);
+            } else {
+                app.notify(Level::Warning, tr("play.not_applied").to_owned());
+            }
+        });
+    }
+
+    /// Starts the game as it was prepared.
+    fn start_launch(&mut self, launch: Launch, ctx: &egui::Context) {
+        #[cfg(test)]
+        if let Some(captured) = &mut self.play.captured {
+            captured.push(launch.overlay.is_some());
+            return;
+        }
+        let Launch {
+            game,
+            method,
+            mut plan,
+            config,
+            options,
+            in_tab,
+            dxvk,
+            overlay,
+            project,
+        } = launch;
         // The live link of an earlier launch, then the one of this launch
         // (settings: play.live).
         self.live_after_exit();
@@ -1029,6 +1141,10 @@ impl BrowserApp {
             return;
         };
         let same_game = self.game.as_ref().is_some_and(|g| g.root() == after.root);
+        // The files the task writes come back after it.
+        if self.job.is_some() {
+            return;
+        }
         if let Some(workspace) = after.revert.clone() {
             if self.write_lock().is_some() {
                 if after.since.elapsed() < Duration::from_secs(60) {
@@ -1040,6 +1156,13 @@ impl BrowserApp {
             } else {
                 let root = after.root.clone();
                 self.revert_other(&root, &workspace);
+            }
+            if let Some(after) = &mut self.play.after_exit {
+                after.revert = None;
+            }
+            // The game starts again once the files are back.
+            if self.job.is_some() {
+                return;
             }
         }
         self.play.after_exit = None;
@@ -1054,20 +1177,34 @@ impl BrowserApp {
     /// the workspace that wrote them knows which they are.
     fn revert_other(&mut self, root: &Path, workspace: &Path) {
         let same_game = self.game.as_ref().is_some_and(|g| g.root() == root);
-        if same_game {
-            self.release_files();
-        }
-        let result =
-            WorkspaceLock::acquire(workspace, doctor_toolkit::bridge::EDITOR).and_then(|_lock| {
-                let game = GameInstance::open(root)?;
-                Workspace::open(workspace)?.unapply(&game, false)
-            });
-        if same_game {
-            self.refresh_status();
-            self.files_changed();
-        }
+        let touches = match same_game {
+            true => Touches::Game,
+            false => Touches::Nothing,
+        };
+        let (root, workspace) = (root.to_owned(), workspace.to_owned());
+        let (of, dir) = (root.clone(), workspace.clone());
+        let task = move || {
+            let _lock = WorkspaceLock::acquire(&dir, doctor_toolkit::bridge::EDITOR)?;
+            let game = GameInstance::open(&of)?;
+            Workspace::open(&dir)?.unapply(&game, false)
+        };
+        self.run_task(
+            tr("tasks.unapply").to_owned(),
+            touches,
+            task,
+            move |app, ended| app.reverted_other(ended, &root, &workspace),
+        );
+    }
+
+    fn reverted_other(
+        &mut self,
+        result: Ended<doctor_toolkit::workspace::ApplyReport>,
+        root: &Path,
+        workspace: &Path,
+    ) {
         match result {
-            Ok(report) => self.notify(
+            Ended::Cancelled => {}
+            Ended::Done(report) => self.notify(
                 Level::Info,
                 trf(
                     "play.reverted_other",
@@ -1080,7 +1217,7 @@ impl BrowserApp {
                     ],
                 ),
             ),
-            Err(error) => self.notify(
+            Ended::Failed(error) => self.notify(
                 Level::Error,
                 trf(
                     "play.cannot_revert_other",

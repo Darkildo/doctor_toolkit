@@ -529,7 +529,8 @@ pub fn add_simgroup(kit: &Toolkit, p: AddSimGroupParams) -> ToolResult<Output> {
     )?;
     let label = last_label(ws);
     let key = made.key.to_string();
-    finish(
+    super::edit::finish_logic(
+        kit,
         ws,
         since,
         &label,

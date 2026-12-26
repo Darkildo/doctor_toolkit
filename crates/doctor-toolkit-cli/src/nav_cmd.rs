@@ -697,7 +697,9 @@ fn unpack_command(
             eprint!("\runpacking: {done}/{total} resources");
         }
     };
-    let cancel = AtomicBool::new(false);
+    let work = doctor_toolkit::work::current();
+    let never = AtomicBool::new(false);
+    let cancel = work.as_ref().map_or(&never, |work| work.flag());
     let report = unpack::unpack(
         &game,
         Some(&index),
@@ -705,9 +707,17 @@ fn unpack_command(
         output,
         options,
         &progress,
-        &cancel,
+        cancel,
     )?;
     eprintln!();
+    if report.cancelled {
+        out!(
+            "stopped after {} file(s) in {}",
+            report.files,
+            output.display()
+        );
+        return Err(doctor_toolkit::Error::Cancelled.into());
+    }
     for failure in report.failed.iter().take(20) {
         out!("warning: {failure}");
     }

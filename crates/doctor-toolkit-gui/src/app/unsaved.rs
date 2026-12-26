@@ -52,6 +52,7 @@ pub(super) enum Leave {
     /// A game was read; edits were typed while it was.
     GameRead(Box<(GameInstance, ResourceIndex)>),
     OpenDocument(PathBuf),
+    OpenExample(PathBuf, crate::nav::Location),
     CloseDocument,
     NewDocument {
         dir: PathBuf,
@@ -71,11 +72,21 @@ impl BrowserApp {
     /// for a script, not saved to its file).
     pub(crate) fn unsaved_documents(&self) -> Vec<Unsaved> {
         let mut out = Vec::new();
+        // The edits of one resource are one document, also when two of its
+        // views have them in two places.
+        let mut seen: Vec<ResourceKey> = Vec::new();
         let mut add = |of: DraftOf, doc: &ResourceDoc| {
-            if doc.has_unsaved_edits() {
-                let title = self.doc_title(doc);
-                out.push(Unsaved { of, title });
+            if !doc.has_unsaved_edits() {
+                return;
             }
+            if let Some(key) = &doc.key {
+                if seen.contains(key) {
+                    return;
+                }
+                seen.push(key.clone());
+            }
+            let title = self.doc_title(doc);
+            out.push(Unsaved { of, title });
         };
         let mut tabs: Vec<_> = self.docs.iter().collect();
         tabs.sort_by_key(|(id, _)| **id);
@@ -108,13 +119,32 @@ impl BrowserApp {
         if self.script_editor.has_unsaved_edits() {
             out.push(Unsaved {
                 of: DraftOf::Script,
-                title: tr("script.title").to_owned(),
+                title: format!(
+                    "{} · {}",
+                    tr("script.title"),
+                    self.script_editor.graph().name
+                ),
             });
         }
         out
     }
 
-    fn draft_mut(&mut self, of: &DraftOf) -> Option<&mut ResourceDoc> {
+    pub(super) fn draft(&self, of: &DraftOf) -> Option<&ResourceDoc> {
+        let pinned = match of {
+            DraftOf::Tab(id) => return self.docs.get(id),
+            DraftOf::Details => return self.details.as_ref(),
+            DraftOf::Pinned(None) => &self.inspectors.main,
+            DraftOf::Pinned(Some(id)) => self.inspectors.copies.get(id)?,
+            DraftOf::Embedded(id) => self.inspectors.embedded.get(id)?,
+            DraftOf::Parked(_) | DraftOf::Script => return None,
+        };
+        match &pinned.pinned {
+            Some(Pinned::Resource(doc)) => Some(doc),
+            _ => None,
+        }
+    }
+
+    pub(super) fn draft_mut(&mut self, of: &DraftOf) -> Option<&mut ResourceDoc> {
         let pinned = match of {
             DraftOf::Tab(id) => return self.docs.get_mut(id),
             DraftOf::Details => return self.details.as_mut(),
@@ -130,7 +160,7 @@ impl BrowserApp {
     }
 
     /// Runs `work` on the document; `None` when it is not there.
-    fn with_draft<T>(
+    pub(super) fn with_draft<T>(
         &mut self,
         of: &DraftOf,
         work: impl FnOnce(&mut Self, &mut ResourceDoc) -> T,
@@ -171,6 +201,7 @@ impl BrowserApp {
         // A pinned panel is loaded when it is drawn.
         let prepared = self.with_draft(of, |app, doc| {
             app.catch_up(doc);
+            app.gather_draft(doc);
             if doc.conflict.is_some() {
                 return Err(tr("draft.choose").to_owned());
             }
@@ -205,7 +236,10 @@ impl BrowserApp {
             // The graph stays in the editor: its tab is closed over it.
             DraftOf::Script => {}
             of => {
-                self.with_draft(of, |app, doc| app.discard_edits(doc));
+                self.with_draft(of, |app, doc| {
+                    app.gather_draft(doc);
+                    app.discard_edits(doc);
+                });
             }
         }
     }
@@ -220,12 +254,64 @@ impl BrowserApp {
         }
     }
 
-    /// File → Save: records what is typed in, in every document. Returns
+    /// Resolve the target again on execution: the current view may have
+    /// handed its edits to a different representation since the last frame.
+    pub(super) fn active_unsaved(&self) -> Option<Unsaved> {
+        use super::details::{DocRef, Focus};
+        let primary = || match self.inspect {
+            Focus::Document(DocRef::Tab(id)) => Some(DraftOf::Tab(id)),
+            Focus::Document(DocRef::Script) => Some(DraftOf::Script),
+            Focus::Resource => Some(DraftOf::Details),
+            _ => None,
+        };
+        let explicit = self.save_inspector.as_ref().filter(|p| self.panel_shown(p));
+        let of = match explicit {
+            Some(Pane::DetailsCopy { id }) => DraftOf::Pinned(Some(*id)),
+            Some(Pane::Details) if self.inspectors.main.pinned.is_some() => DraftOf::Pinned(None),
+            Some(Pane::Details) => primary()?,
+            _ => match self.front_document() {
+                Some(Pane::Resource { id, .. }) => DraftOf::Tab(id),
+                Some(Pane::Script) => DraftOf::Script,
+                Some(Pane::Wizard { id, .. }) => DraftOf::Embedded(self.wizards.level_of_tab(id)?),
+                Some(
+                    Pane::Stream { .. }
+                    | Pane::Index
+                    | Pane::Search { .. }
+                    | Pane::ContentBrowser
+                    | Pane::ContentExtra { .. },
+                )
+                | None => primary()?,
+                _ => return None,
+            },
+        };
+        let key = self.draft(&of).and_then(|d| d.key.as_ref());
+        self.unsaved_documents().into_iter().find(|u| {
+            u.of == of || key.is_some() && self.draft(&u.of).and_then(|d| d.key.as_ref()) == key
+        })
+    }
+
+    pub(super) fn save_active(&mut self) {
+        let Some(active) = self.active_unsaved() else {
+            return;
+        };
+        self.windows.save_errors.clear();
+        match self.save_document(&active.of) {
+            Ok(()) => self.notify(
+                Level::Info,
+                trf("ux.saved_name", &[("name", &active.title)]),
+            ),
+            Err(error) => {
+                let text = format!("{}: {error}", active.title);
+                self.windows.save_errors.push(text.clone());
+                self.notify(Level::Warning, text);
+            }
+        }
+    }
+
+    /// File → Save all: records what is typed in, in every document. Returns
     /// what could not be recorded, one line each.
     pub(super) fn save_documents(&mut self) -> Vec<String> {
-        // The script editor saves to a file it asks for: with its own button.
-        let list = self.unsaved_documents();
-        self.save_all_of(list.into_iter().filter(|u| u.of != DraftOf::Script))
+        self.save_all_of(self.unsaved_documents().into_iter())
     }
 
     fn save_all_of(&mut self, list: impl Iterator<Item = Unsaved>) -> Vec<String> {
@@ -238,6 +324,17 @@ impl BrowserApp {
         errors
     }
 
+    /// The document a tab of the dock can have unsaved edits of.
+    fn draft_of_tile(&self, tile: TileId) -> Option<DraftOf> {
+        match super::dock::pane(self.dock.as_ref()?, tile)? {
+            Pane::Resource { id, .. } => Some(DraftOf::Tab(*id)),
+            Pane::DetailsCopy { id } => Some(DraftOf::Pinned(Some(*id))),
+            Pane::Wizard { id, .. } => self.wizards.level_of_tab(*id).map(DraftOf::Embedded),
+            Pane::Script => Some(DraftOf::Script),
+            _ => None,
+        }
+    }
+
     /// The unsaved edits that `to` would take away.
     fn unsaved_before(&self, to: &Leave) -> Vec<Unsaved> {
         let mut list = self.unsaved_documents();
@@ -246,22 +343,9 @@ impl BrowserApp {
             Leave::CloseTabs(tiles) => {
                 let closed: Vec<DraftOf> = tiles
                     .iter()
-                    .filter_map(|&t| {
-                        self.dock
-                            .as_ref()
-                            .and_then(|tree| super::dock::pane(tree, t))
-                    })
-                    .filter_map(|pane| match pane {
-                        Pane::Resource { id, .. } => Some(DraftOf::Tab(*id)),
-                        Pane::DetailsCopy { id } => Some(DraftOf::Pinned(Some(*id))),
-                        Pane::Wizard { id, .. } => {
-                            self.wizards.level_of_tab(*id).map(DraftOf::Embedded)
-                        }
-                        Pane::Script => Some(DraftOf::Script),
-                        _ => None,
-                    })
+                    .filter_map(|&t| self.draft_of_tile(t))
                     .collect();
-                list.retain(|u| closed.contains(&u.of));
+                list.retain(|u| closed.contains(&u.of) && !self.draft_outlives(&u.of, &closed));
             }
             // A script is a file: it stays open.
             _ => list.retain(|u| u.of != DraftOf::Script),
@@ -272,6 +356,15 @@ impl BrowserApp {
     /// Does `to`, after the user decided about the unsaved edits it takes
     /// away.
     pub(super) fn leave(&mut self, to: Leave, ctx: &egui::Context) {
+        // What a task gives back belongs to what is open now.
+        let stays = match to {
+            Leave::CloseTabs(_) => false,
+            Leave::Quit => self.quit_after_task(),
+            _ => !self.can_leave_task(),
+        };
+        if stays {
+            return;
+        }
         if self.unsaved_before(&to).is_empty() {
             self.go(to, ctx);
         } else {
@@ -286,9 +379,13 @@ impl BrowserApp {
     /// Closes tabs: the ones without unsaved edits at once, the others when
     /// the user has answered.
     pub(super) fn close_tabs(&mut self, mut tiles: Vec<TileId>) {
+        // Asked about all of them together: the edits of a resource that two
+        // of them show are lost with the second one.
+        let edited = self.unsaved_before(&Leave::CloseTabs(tiles.clone()));
         let ask: Vec<TileId> = tiles
             .extract_if(.., |t| {
-                !self.unsaved_before(&Leave::CloseTabs(vec![*t])).is_empty()
+                let of = self.draft_of_tile(*t);
+                of.is_some_and(|of| edited.iter().any(|u| u.of == of))
             })
             .collect();
         self.close_tabs_now(tiles);
@@ -324,6 +421,13 @@ impl BrowserApp {
                 self.game_opened(game, index, ctx);
             }
             Leave::OpenDocument(dir) => self.open_document_now(dir, ctx),
+            Leave::OpenExample(dir, loc) => {
+                self.open_document_now(dir.clone(), ctx);
+                if self.project_root().as_ref() == Some(&dir) && self.workspace.is_some() {
+                    self.open_resource_tab(loc);
+                    self.notify(Level::Info, tr("ux.starter_done").to_owned());
+                }
+            }
             Leave::CloseDocument => self.close_document_now(ctx),
             Leave::NewDocument {
                 dir,
@@ -346,8 +450,14 @@ impl BrowserApp {
             || self.quitting
             || self.capture.is_some()
             || self.selftest.is_some()
-            || self.unsaved_documents().is_empty()
         {
+            return;
+        }
+        if self.quit_after_task() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            return;
+        }
+        if self.unsaved_documents().is_empty() {
             return;
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);

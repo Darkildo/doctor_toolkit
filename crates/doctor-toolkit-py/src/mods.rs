@@ -4,10 +4,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use doctor_toolkit::game::GameInstance;
+use doctor_toolkit::mods::collection::{CollectionFile, CollectionOptions};
 use doctor_toolkit::mods::manager::{Clash, InstallReport, ModApplyOptions};
 use doctor_toolkit::mods::native::NativeSpec;
 use doctor_toolkit::mods::vpat::{self, VpatPatch};
-use doctor_toolkit::mods::{self, ModArchive, ModInfo, ModManager as LibModManager};
+use doctor_toolkit::mods::{self, Choice, ModArchive, ModInfo, ModManager as LibModManager};
 use doctor_toolkit::workspace::ResourceKey;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -51,6 +52,9 @@ impl ModAbout<'_> {
             relations,
             whole_resources: !self.deltas,
             script_texts: false,
+            variants: Vec::new(),
+            changes: String::new(),
+            saves: String::new(),
         };
         Ok((info, notes))
     }
@@ -84,6 +88,7 @@ fn install_dict<'py>(py: Python<'py>, report: &InstallReport) -> PyResult<Bound<
     dict.set_item("resources", report.resources)?;
     dict.set_item("added", report.added)?;
     dict.set_item("new_streams", report.new_streams)?;
+    dict.set_item("variants", &report.choice)?;
     dict.set_item("warnings", &report.warnings)?;
     let issues: Vec<String> = report.issues.iter().map(|i| i.describe()).collect();
     dict.set_item("issues", issues)?;
@@ -101,7 +106,8 @@ impl ModManager {
     /// Installed mods in load order, as dicts: `id`, `name`, `version`,
     /// `author`, `description`, `enabled`, `resources` (replaced and added),
     /// `added`, `new_streams` (names), `source`, `installed` (Unix seconds),
-    /// `problem` (why a damaged mod cannot be used, or `None`).
+    /// `problem` (why a damaged mod cannot be used, or `None`), `variants`
+    /// (the chosen variants: group → ids).
     #[getter]
     fn mods<'py>(&self, py: Python<'py>) -> PyResult<Vec<Bound<'py, PyDict>>> {
         self.manager
@@ -123,6 +129,7 @@ impl ModManager {
                 dict.set_item("source", &m.source)?;
                 dict.set_item("installed", m.installed)?;
                 dict.set_item("problem", &m.problem)?;
+                dict.set_item("variants", util::to_python(py, &m.choice)?)?;
                 Ok(dict)
             })
             .collect()
@@ -138,18 +145,23 @@ impl ModManager {
 
     /// Installs a mod (`.zip`) or an old toolkit patch (`.vpat`). A mod with
     /// the id of an installed one replaces it. Returns `id`, `name`,
-    /// `replaced_version`, `resources`, `warnings`, `issues` (how it fits the game).
-    #[pyo3(signature = (path, enable = true))]
+    /// `replaced_version`, `resources`, `warnings`, `issues` (how it fits the
+    /// game), `variants` (the chosen ones, in words). `variants` (group →
+    /// ids) chooses variants of the mod; groups it does not name keep what
+    /// they have, or their defaults.
+    #[pyo3(signature = (path, enable = true, variants = None))]
     fn install<'py>(
         &mut self,
         py: Python<'py>,
         path: PathBuf,
         enable: bool,
+        variants: Option<Choice>,
     ) -> PyResult<Bound<'py, PyDict>> {
         let game = &self.game;
         let manager = &mut self.manager;
+        let choice = variants.unwrap_or_default();
         let report = py
-            .detach(|| manager.install_file(game, &path, enable))
+            .detach(|| manager.install_file_with(game, &path, enable, &choice))
             .py()?;
         install_dict(py, &report)
     }
@@ -257,6 +269,96 @@ impl ModManager {
                 Ok(dict)
             })
             .collect()
+    }
+
+    /// The groups of variants of an installed mod, as dicts: `id`, `name`,
+    /// `description`, `pick` (`one`, `any`), `variants` (dicts `id`, `name`,
+    /// `description`, `chosen`).
+    fn variants<'py>(&self, py: Python<'py>, id: &str) -> PyResult<Bound<'py, PyAny>> {
+        let m = self.manager.get(id).ok_or_else(|| {
+            pyo3::exceptions::PyKeyError::new_err(format!("no mod `{id}` is installed"))
+        })?;
+        util::to_python(py, &mods::info::variants_of(m.package(), &m.choice))
+    }
+
+    /// Chooses variants of an installed mod: group → ids; the other groups
+    /// stay. Returns whether the choice is another one now.
+    fn choose(&mut self, py: Python<'_>, id: &str, variants: Choice) -> PyResult<bool> {
+        let manager = &mut self.manager;
+        py.detach(|| manager.choose(id, &variants)).py()
+    }
+
+    /// What installing the mod file would change of the installed version:
+    /// a dict (`direction`, `changes`, `new_resources`, `removed_resources`,
+    /// `code`, …), or `None` when no mod of its id is installed.
+    fn review<'py>(&self, py: Python<'py>, path: PathBuf) -> PyResult<Option<Bound<'py, PyAny>>> {
+        let manager = &self.manager;
+        let update = py.detach(|| manager.review_update(&path)).py()?;
+        update.map(|u| util::to_python(py, &u)).transpose()
+    }
+
+    /// Pairs of mods that put their own things into one place of the world,
+    /// as dicts: `mods`, `names`, `level`, `zone`, `center`, `size` (metres
+    /// along X and Z), `area`, `objects`, `more`.
+    #[pyo3(signature = (enabled_only = true))]
+    fn places<'py>(&self, py: Python<'py>, enabled_only: bool) -> PyResult<Bound<'py, PyAny>> {
+        let (game, manager) = (&self.game, &self.manager);
+        let found = py
+            .detach(|| manager.place_clashes(game, enabled_only))
+            .py()?;
+        util::to_python(py, &found)
+    }
+
+    /// Writes the mods as they are arranged now — order, versions, checksums
+    /// and chosen variants, and with `with_mods` the mods themselves — as one
+    /// file. Returns its size.
+    #[pyo3(signature = (out, name = "Mods", description = "", with_mods = false, all = false))]
+    fn export_set(
+        &self,
+        py: Python<'_>,
+        out: PathBuf,
+        name: &str,
+        description: &str,
+        with_mods: bool,
+        all: bool,
+    ) -> PyResult<u64> {
+        let manager = &self.manager;
+        py.detach(|| {
+            let set = manager.collection(name, description, all);
+            manager.export_collection(set, with_mods, &out)
+        })
+        .py()
+    }
+
+    /// Sets up the file of a set: installs its mods, from the file and from
+    /// `folders`, chooses their variants and puts them into its order.
+    /// Returns `installed` (as `install` gives) and `missing`; mods that are
+    /// nowhere are an error unless `without_missing`.
+    #[pyo3(signature = (path, folders = Vec::new(), without_missing = false))]
+    fn import_set<'py>(
+        &mut self,
+        py: Python<'py>,
+        path: PathBuf,
+        folders: Vec<PathBuf>,
+        without_missing: bool,
+    ) -> PyResult<Bound<'py, PyDict>> {
+        let options = CollectionOptions {
+            folders,
+            without_missing,
+            agreed_code_only: false,
+        };
+        let (game, manager) = (&self.game, &mut self.manager);
+        let report = py
+            .detach(|| {
+                let file = CollectionFile::open(&path)?;
+                manager.install_collection(game, &file, &options, &mut silent)
+            })
+            .py()?;
+        let installed = report.installed.iter().map(|i| install_dict(py, i));
+        let dict = PyDict::new(py);
+        dict.set_item("installed", installed.collect::<PyResult<Vec<_>>>()?)?;
+        dict.set_item("missing", report.missing)?;
+        Ok(dict)
     }
 
     /// What the installed mods `first` and `second` do to the resources both

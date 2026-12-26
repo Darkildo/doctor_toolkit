@@ -8,6 +8,7 @@ use doctor_toolkit_mods::i18n::{tr, trf};
 
 use crate::app::BrowserApp;
 use crate::app::shell::Level;
+use crate::app::tasks::{Ended, Touches};
 
 /// The other form the entry can have.
 fn other_form(entry: &Entry) -> Option<SourceForm> {
@@ -19,21 +20,37 @@ fn other_form(entry: &Entry) -> Option<SourceForm> {
 }
 
 /// Whether the project has raw entries that can be documents.
-fn has_raw(project: &Project) -> bool {
+pub(super) fn has_raw(project: &Project) -> bool {
     project
         .entries()
         .any(|(_, e, _)| other_form(e) == Some(SourceForm::Document))
 }
 
 impl BrowserApp {
-    /// Converts the entries named by `only` (all when empty). Returns how
-    /// many were converted.
-    pub(super) fn project_convert(&mut self, form: SourceForm, only: &[String]) -> Option<usize> {
-        let game = self.game.clone();
-        let mut project = self.project.project.clone()?;
-        match project.convert(game.as_deref(), form, only) {
-            Ok(report) => {
-                self.notify(
+    /// Converts the entries named by `only` (all when empty).
+    pub(super) fn project_convert(&mut self, form: SourceForm, only: &[String]) {
+        let Some(root) = self.project.dir() else {
+            return;
+        };
+        let (game, only) = (self.game.clone(), only.to_vec());
+        let dir = root.clone();
+        self.run_task(
+            tr("tasks.convert").to_owned(),
+            Touches::Nothing,
+            move || Project::open(&dir)?.convert(game.as_deref(), form, &only),
+            move |app, ended| {
+                app.project_changed(&root);
+                let report = match ended {
+                    Ended::Cancelled => return,
+                    Ended::Done(report) => report,
+                    Ended::Failed(error) => {
+                        return app.notify(
+                            Level::Error,
+                            trf("project.cannot_convert", &[("error", &error)]),
+                        );
+                    }
+                };
+                app.notify(
                     Level::Info,
                     trf(
                         "project.converted",
@@ -44,33 +61,26 @@ impl BrowserApp {
                     ),
                 );
                 for kept in report.kept.iter().take(20) {
-                    self.notify(Level::Warning, kept.clone());
+                    app.notify(Level::Warning, kept.clone());
                 }
-                let selected = self.project.selected.clone();
+                if !app.project_shows(&root) {
+                    return;
+                }
+                let selected = app.project.selected.clone();
                 if let Some((_, new)) = report
                     .converted
                     .iter()
                     .find(|(old, _)| Some(old) == selected.as_ref())
                 {
-                    self.project.selected = Some(new.clone());
+                    app.project.selected = Some(new.clone());
                 }
-                self.project.project = Some(project);
-                self.project.checked = None;
-                Some(report.converted.len())
-            }
-            Err(error) => {
-                self.notify(
-                    Level::Error,
-                    trf("project.cannot_convert", &[("error", &error)]),
-                );
-                None
-            }
-        }
+            },
+        );
     }
 
     /// The button for all raw entries, shown when there are any.
     pub(super) fn project_convert_all_button(&mut self, ui: &mut egui::Ui) {
-        if self.project.project.as_ref().is_some_and(has_raw)
+        if self.project.state.known.as_ref().is_some_and(|k| k.has_raw)
             && ui
                 .button(tr("project.convert"))
                 .on_hover_text(tr("project.convert_hint"))

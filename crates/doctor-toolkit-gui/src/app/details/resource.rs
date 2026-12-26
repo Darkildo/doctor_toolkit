@@ -30,7 +30,10 @@ impl BrowserApp {
         // An action may load the doc again: put it back first.
         let action = self.holding(
             doc,
-            |app, doc| app.doc_ui(ui, doc, false),
+            |app, doc| {
+                app.gather_draft(doc);
+                app.doc_ui(ui, doc, false)
+            },
             |app, doc| {
                 app.details.get_or_insert(doc);
             },
@@ -45,6 +48,7 @@ impl BrowserApp {
     pub(super) fn pinned_resource_details(&mut self, ui: &mut egui::Ui, doc: &mut ResourceDoc) {
         // What the panel shows may be older than an edit made elsewhere.
         self.catch_up(doc);
+        self.gather_draft(doc);
         let action = self.doc_ui(ui, doc, false);
         if let Some(action) = self.hold_conflict(doc, action) {
             self.doc_action(Some(doc.loc), action);

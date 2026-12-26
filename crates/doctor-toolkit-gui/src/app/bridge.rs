@@ -103,6 +103,10 @@ impl BrowserApp {
                         let _ = i
                             .reply
                             .send(Reply::error("another write waits for the user"));
+                    } else if self.tasks.lent {
+                        let _ = i.reply.send(Reply::error(
+                            "the editor is writing the workspace itself; ask again when it is done",
+                        ));
                     } else {
                         self.bridge.ask = Some(Ask {
                             client,
@@ -288,7 +292,10 @@ impl BrowserApp {
             return;
         };
         let ask = self.bridge.ask.take().expect("checked");
-        let reply = if yes {
+        let reply = if yes && self.tasks.lent {
+            // A task began while the question was on the screen.
+            Reply::error(tr("status.wait_for_job").to_owned())
+        } else if yes {
             // The other program takes the lock; the editor takes it back on Return.
             self.ws_lock = None;
             self.bridge.lent = true;

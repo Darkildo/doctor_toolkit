@@ -34,8 +34,9 @@ struct FitKey {
     context: Context,
     snap: Option<String>,
     changes: String,
-    marks: (bool, bool),
+    marks: (usize, bool, bool),
     running: bool,
+    play_label: &'static str,
     language: &'static str,
 }
 
@@ -64,22 +65,12 @@ pub enum Context {
 }
 
 impl BrowserApp {
-    /// The level tab in front: the active document when it is one, else a
-    /// level shown in the dock.
+    /// Only the active document supplies editing tools in a split dock.
     pub(super) fn front_level(&self) -> Option<u64> {
-        let tree = self.dock.as_ref()?;
-        let level_of = |t| match dock::pane(tree, t) {
-            Some(Pane::Level { id }) => Some(*id),
+        match self.front_document()? {
+            Pane::Level { id } => Some(id),
             _ => None,
-        };
-        if let Some(t) = self.maximized {
-            return level_of(t);
         }
-        let shown = dock::shown_documents(tree);
-        self.active_doc
-            .filter(|t| shown.contains(t))
-            .and_then(level_of)
-            .or_else(|| shown.iter().find_map(|&t| level_of(t)))
     }
 
     /// The document in front: the maximized tab, else the document used
@@ -130,8 +121,13 @@ impl BrowserApp {
                 _ => None,
             },
             changes: self.workspace_bar_text().0,
-            marks: (self.unsaved_documents().is_empty(), self.direct),
+            marks: (
+                self.unsaved_documents().len(),
+                self.direct,
+                self.settings.compact,
+            ),
             running: self.play.launched(),
+            play_label: self.play_label().0,
             language: tr("window.mods"),
         };
         if self.toolbar_fit.key.as_ref() != Some(&key) {
@@ -157,7 +153,7 @@ impl BrowserApp {
                 }
                 return false;
             }
-            self.command_button(ui, Icon::Save, Command::Save, "");
+            self.command_button(ui, Icon::Save, Command::SaveActive, "");
             theme::separator(ui);
             if let Context::Level(id) = context {
                 self.gizmo_buttons(ui, id, fit < 2);
@@ -234,22 +230,38 @@ impl BrowserApp {
         ui.spacing_mut().item_spacing.x = 4.0;
         self.play_button(ui);
         theme::separator(ui);
-        self.apply_menu(ui);
+        let (command, icon, label, hint) = if self.has_project_workspace() {
+            (
+                Command::WizardPackage,
+                Icon::Export,
+                tr("ux.package"),
+                tr("cmd.wizard_package"),
+            )
+        } else {
+            self.apply_menu(ui);
+            (
+                Command::ApplyToGame,
+                Icon::Apply,
+                tr("toolbar.apply"),
+                tr("toolbar.apply_hint"),
+            )
+        };
+        let reason = self.disabled_reason(command);
         let apply = ui
-            .add_enabled_ui(self.enabled(Command::ApplyToGame), |ui| {
+            .add_enabled_ui(reason.is_none(), |ui| {
                 theme::tool_button(
                     ui,
-                    Some(Icon::Apply),
-                    if texts { tr("toolbar.apply") } else { "" },
+                    Some(icon),
+                    if texts { label } else { "" },
                     false,
                     Tone::Primary,
                 )
             })
             .inner
-            .on_hover_text(tr("toolbar.apply_hint"))
-            .on_disabled_hover_text(tr("toolbar.apply_hint"));
+            .on_hover_text(hint)
+            .on_disabled_hover_text(reason.unwrap_or_default());
         if apply.clicked() {
-            self.pending.push(Command::ApplyToGame);
+            self.pending.push(command);
         }
         self.workspace_bar(ui, texts);
     }
@@ -257,17 +269,23 @@ impl BrowserApp {
     /// An icon button that runs a command, with its label and shortcut as
     /// the hint.
     fn command_button(&mut self, ui: &mut egui::Ui, icon: Icon, command: Command, text: &str) {
-        let hint = match command.shortcut_text(ui.ctx()) {
+        let mut hint = match command.shortcut_text(ui.ctx()) {
             Some(keys) => format!("{} ({keys})", command.label()),
             None => command.label().to_owned(),
         };
+        if command == Command::SaveActive
+            && let Some(u) = self.active_unsaved()
+        {
+            hint = format!("{hint} · {}", u.title);
+        }
+        let reason = self.disabled_reason(command);
         let response = ui
-            .add_enabled_ui(self.enabled(command), |ui| {
+            .add_enabled_ui(reason.is_none(), |ui| {
                 theme::tool_button(ui, Some(icon), text, false, Tone::Plain)
             })
             .inner
             .on_hover_text(&hint)
-            .on_disabled_hover_text(&hint);
+            .on_disabled_hover_text(reason.unwrap_or_default());
         if response.clicked() {
             self.pending.push(command);
         }
@@ -480,12 +498,23 @@ impl BrowserApp {
             ui.set_min_width(240.0);
             // A project is not written into the game by the editor.
             let project = self.has_project_workspace();
-            ui.add_enabled(
-                !project,
-                egui::Checkbox::new(&mut self.direct, tr("edits.direct")),
-            )
-            .on_hover_text(tr("edits.direct_hint"))
-            .on_disabled_hover_text(tr("document.not_written"));
+            let mut direct = self.direct;
+            if ui
+                .add_enabled(
+                    !project,
+                    egui::Checkbox::new(&mut direct, tr("edits.direct")),
+                )
+                .on_hover_text(tr("edits.direct_hint"))
+                .on_disabled_hover_text(tr("document.not_written"))
+                .changed()
+            {
+                if direct {
+                    self.review_write(super::write_review::Write::EnableDirect);
+                } else {
+                    self.direct = false;
+                }
+                ui.close();
+            }
             ui.separator();
             for command in [
                 Command::RevertGame,

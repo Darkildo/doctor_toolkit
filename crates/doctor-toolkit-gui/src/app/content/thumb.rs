@@ -366,6 +366,17 @@ pub fn model(
         return Err("empty model".to_owned());
     }
     scene.options.background = [0.0; 4];
+    // Neutral studio lights for the small preview only.
+    scene.options.environment = Some(crate::render::Environment {
+        sun: [0.5, 1., 0.6],
+        sun_color: [0.9; 3],
+        ambient: [1.45; 3],
+        camera_light: 1.15,
+        fog_color: [0.; 3],
+        fog_start: 0.,
+        fog_end: 1.,
+        fog_max: 0.,
+    });
     scene.options.frustum_culling = false;
     let camera = OrbitCamera::framing(&bounds);
     let view = camera.view(1.0);

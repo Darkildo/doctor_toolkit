@@ -107,6 +107,9 @@ pub enum ModState {
     Clash(Vec<String>),
     /// Changes the same resources as these mods; the later one is used.
     Conflict(Vec<Rival>),
+    /// Puts its things into the place where these mods put theirs: the
+    /// name and the words about each.
+    SamePlace(Vec<(String, String)>),
     /// On, but the game does not have it yet.
     NotWritten,
     /// On and in the game.
@@ -226,6 +229,16 @@ impl ModState {
         if !rivals.is_empty() {
             return Self::Conflict(rivals);
         }
+        let mut places: Vec<(String, String)> = Vec::new();
+        for clash in &overview.places {
+            if let Some(i) = clash.mods.iter().position(|id| *id == m.id) {
+                let words = crate::offer::place_words(clash);
+                places.push((clash.names[1 - i].clone(), words));
+            }
+        }
+        if !places.is_empty() {
+            return Self::SamePlace(places);
+        }
         let code_waits = overview
             .code
             .iter()
@@ -282,6 +295,11 @@ impl ModState {
                         .join(", "),
                 )],
             ),
+            Self::SamePlace(list) => {
+                let mut names: Vec<&str> = list.iter().map(|(n, _)| n.as_str()).collect();
+                names.dedup();
+                trf("modset.state_place", &[("mods", &names.join(", "))])
+            }
             Self::NotWritten => tr("mods.state_not_written").to_owned(),
             Self::Ready => tr("mods.state_ready").to_owned(),
         }
@@ -343,6 +361,11 @@ impl ModState {
                 })
                 .collect::<Vec<_>>()
                 .join("\n"),
+            Self::SamePlace(list) => list
+                .iter()
+                .map(|(_, words)| words.as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
             Self::NotWritten => tr("mods.state_not_written_hint").to_owned(),
             Self::Ready => tr("mods.state_ready_hint").to_owned(),
         }
@@ -358,7 +381,7 @@ impl ModState {
             | Self::CodeBlocked(_)
             | Self::WrongEdition { .. }
             | Self::Incompatible(_) => crate::BAD,
-            Self::Conflict(_) | Self::CodeWaiting { .. } => crate::WARN,
+            Self::Conflict(_) | Self::SamePlace(_) | Self::CodeWaiting { .. } => crate::WARN,
             Self::NotWritten => crate::theme::FOCUS,
             Self::Ready => crate::GOOD,
             Self::Off => Color32::GRAY,

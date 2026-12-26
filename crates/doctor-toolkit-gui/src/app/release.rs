@@ -5,7 +5,6 @@
 //! do about it.
 
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use doctor_toolkit::mods::{ModInfo, Preview};
 use doctor_toolkit::project::Project;
@@ -28,16 +27,6 @@ pub(crate) enum What {
         keys: Option<Vec<ResourceKey>>,
         preview: Option<Preview>,
     },
-}
-
-enum Message {
-    Step(String),
-    Done(Box<Result<Report, String>>),
-}
-
-/// The check at work.
-pub(crate) struct Job {
-    rx: Receiver<Message>,
 }
 
 fn row(issue: &Issue) -> Finding {
@@ -139,90 +128,59 @@ impl BrowserApp {
             ),
             What::Workspace { .. } => tr("release.title_workspace").to_owned(),
         };
-        self.findings.start_release(
-            trf("release.title", &[("what", &label)]),
-            trf("release.running", &[("step", &tr("release.starting"))]),
-        );
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            let steps = tx.clone();
-            let mut progress = |step: &str| {
-                let _ = steps.send(Message::Step(step.to_owned()));
-            };
-            let mut run = || -> Result<Report, String> {
-                let text = |e: doctor_toolkit::Error| e.to_string();
-                let mut params = Params::default();
-                if let What::File(path) = &what {
-                    let source = Source::Package(path);
-                    return release::check(&game, source, &params, &mut progress).map_err(text);
-                }
-                let dir = workspace.as_ref().ok_or(tr("findings.no_workspace"))?;
-                let ws = Workspace::open_read_only(dir).map_err(text)?;
-                let project;
-                let source = match &what {
-                    What::Project(dir) => {
-                        project = Project::open(dir).map_err(text)?;
-                        Source::Project {
-                            project: &project,
-                            ws: &ws,
-                        }
+        let title = trf("release.title", &[("what", &label)]);
+        let task = move || {
+            // The steps are told by the work itself.
+            let mut progress = |_: &str| {};
+            let mut params = Params::default();
+            if let What::File(path) = &what {
+                let source = Source::Package(path);
+                return release::check(&game, source, &params, &mut progress);
+            }
+            let dir = workspace.as_ref().ok_or_else(|| {
+                doctor_toolkit::Error::InvalidArgument(tr("findings.no_workspace").to_owned())
+            })?;
+            let ws = Workspace::open_read_only(dir)?;
+            let project;
+            let source = match &what {
+                What::Project(dir) => {
+                    project = Project::open(dir)?;
+                    Source::Project {
+                        project: &project,
+                        ws: &ws,
                     }
-                    What::Workspace {
+                }
+                What::Workspace {
+                    info,
+                    keys,
+                    preview,
+                } => {
+                    params.preview = preview.clone();
+                    Source::Workspace {
+                        ws: &ws,
                         info,
-                        keys,
-                        preview,
-                    } => {
-                        params.preview = preview.clone();
-                        Source::Workspace {
-                            ws: &ws,
-                            info,
-                            keys: keys.as_deref(),
-                        }
+                        keys: keys.as_deref(),
                     }
-                    What::File(_) => unreachable!("checked above"),
-                };
-                release::check(&game, source, &params, &mut progress).map_err(text)
+                }
+                What::File(_) => unreachable!("checked above"),
             };
-            let result = run();
-            let _ = tx.send(Message::Done(Box::new(result)));
+            release::check(&game, source, &params, &mut progress)
+        };
+        let started = self.start_check(title.clone(), title, task, |app, report| {
+            let Some(report) = report else { return };
+            let level = match (report.ok, report.warnings) {
+                (false, _) => Level::Error,
+                (true, 0) => Level::Info,
+                (true, _) => Level::Warning,
+            };
+            let text = summary(&report);
+            let rows = report.issues.iter().map(row).collect();
+            app.findings.end(Some(rows), text.clone());
+            app.notify(level, text);
         });
-        self.findings.release = Some(Job { rx });
-        self.dock_ops.push(DockOp::ShowPanel(Pane::Findings));
-    }
-
-    /// Takes the steps and the result of the release check.
-    pub(crate) fn poll_release(&mut self, ctx: &egui::Context) {
-        let Some(job) = &self.findings.release else {
-            return;
-        };
-        let result = loop {
-            match job.rx.try_recv() {
-                Ok(Message::Step(step)) => {
-                    self.findings.summary = trf("release.running", &[("step", &step)]);
-                }
-                Ok(Message::Done(result)) => break *result,
-                Err(TryRecvError::Empty) => {
-                    ctx.request_repaint_after(std::time::Duration::from_millis(100));
-                    return;
-                }
-                Err(TryRecvError::Disconnected) => break Err(tr("findings.stopped").to_owned()),
-            }
-        };
-        self.findings.release = None;
-        let (level, text) = match result {
-            Ok(report) => {
-                self.findings.rows = report.issues.iter().map(row).collect();
-                let level = match (report.ok, report.warnings) {
-                    (false, _) => Level::Error,
-                    (true, 0) => Level::Info,
-                    (true, _) => Level::Warning,
-                };
-                (level, summary(&report))
-            }
-            Err(error) => (Level::Error, trf("findings.cannot", &[("error", &error)])),
-        };
-        self.findings.summary = text.clone();
-        self.notify(level, text);
+        if started {
+            self.dock_ops.push(DockOp::ShowPanel(Pane::Findings));
+        }
     }
 
     /// The buttons of the check in the Findings panel.

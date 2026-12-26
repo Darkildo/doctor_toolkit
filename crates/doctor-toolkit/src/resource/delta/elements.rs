@@ -89,6 +89,14 @@ impl Operation {
                     if let Some(Value::String(data)) = fields.get_mut("data") {
                         *data = format!("{} bytes", data.len() / 2);
                     }
+                    // An emitter of a sound bank: how many ways it has to
+                    // sound, and how many sounds it brings.
+                    if let Some(emitter) = fields.remove("emitter") {
+                        let count = |field: &str| emitter[field].as_array().map_or(0, Vec::len);
+                        let (ways, new) = (count("variations"), count("new"));
+                        let text = format!("{ways} variations, {new} new sounds");
+                        fields.insert("sounds".into(), Value::String(text));
+                    }
                 }
                 match self.adds() {
                     true => format!("added: {}", text(&fields)),

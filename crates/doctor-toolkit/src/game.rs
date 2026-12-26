@@ -452,6 +452,8 @@ impl GameInstance {
 
     /// Opens stream `index`.
     pub fn open_stream(&self, index: usize) -> Result<StreamFile> {
+        // Whatever reads the game stream after stream can be cancelled here.
+        crate::work::check()?;
         let entry = self
             .streams
             .get(index)

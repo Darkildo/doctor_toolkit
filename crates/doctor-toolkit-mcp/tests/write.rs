@@ -21,7 +21,7 @@ use doctor_toolkit::workspace::{Workspace, WorkspaceLock};
 use doctor_toolkit_mcp::Config;
 use doctor_toolkit_mcp::game::XServer;
 
-const EDIT_TOOLS: [&str; 74] = [
+const EDIT_TOOLS: [&str; 75] = [
     "set_attribute",
     "move_object",
     "duplicate_object",
@@ -37,6 +37,7 @@ const EDIT_TOOLS: [&str; 74] = [
     "redo",
     "project_build",
     "mod_build",
+    "project_variants",
     "validate",
     "live_objects_to_workspace",
     "add_stream",

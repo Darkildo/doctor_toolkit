@@ -78,10 +78,11 @@ impl BrowserApp {
                 return;
             }
             LevelAction::OpenResource { group } => {
-                self.open_resource_tab(crate::nav::Location {
+                let doc = self.open_resource_tab(crate::nav::Location {
                     stream: group.stream,
                     resource: group.resource,
                 });
+                self.level_origins.insert(doc, tab);
                 return;
             }
             LevelAction::ShowLogic { group, object } => {
@@ -165,52 +166,52 @@ impl BrowserApp {
     /// several); the last one is the primary.
     pub(super) fn after_level_edit_selecting(&mut self, tab: u64, select: &[(Location, usize)]) {
         self.level_recorded(tab);
-        if self.direct {
-            let status = self.status.clone();
-            self.apply(false);
-            self.status = format!("{status}; {}", self.status);
-        } else {
-            // The edit may have changed the layout of a staged stream (a
-            // cloned model in a new zone): its SimGroups have other places.
-            let before = self.restage();
-            let select: Vec<(Location, usize)> = match (&before, &self.game) {
-                (Some(old), Some(new)) => select
-                    .iter()
-                    .filter_map(|&(at, object)| {
-                        let at = crate::nav::Location {
+        // The edit may have changed the layout of a staged stream (a
+        // cloned model in a new zone): its SimGroups have other places.
+        let before = self.restage();
+        let select: Vec<(Location, usize)> = match (&before, &self.game) {
+            (Some(old), Some(new)) => select
+                .iter()
+                .filter_map(|&(at, object)| {
+                    let at = crate::nav::Location {
+                        stream: at.stream,
+                        resource: at.resource,
+                    };
+                    let at = super::staging::remap(old, new, at)?;
+                    Some((
+                        Location {
                             stream: at.stream,
                             resource: at.resource,
-                        };
-                        let at = super::staging::remap(old, new, at)?;
-                        Some((
-                            Location {
-                                stream: at.stream,
-                                resource: at.resource,
-                            },
-                            object,
-                        ))
-                    })
-                    .collect(),
-                _ => select.to_vec(),
-            };
-            self.refresh_status();
-            for (&id, level) in &mut self.levels {
-                level.refresh(
-                    self.workspace.as_ref(),
-                    if id == tab {
-                        select.last().copied()
-                    } else {
-                        None
-                    },
-                );
-                if id == tab && (select.len() > 1 || before.is_some()) {
-                    level.select_when_loaded(&select);
-                }
+                        },
+                        object,
+                    ))
+                })
+                .collect(),
+            _ => select.to_vec(),
+        };
+        self.refresh_status();
+        for (&id, level) in &mut self.levels {
+            level.refresh(
+                self.workspace.as_ref(),
+                if id == tab {
+                    select.last().copied()
+                } else {
+                    None
+                },
+            );
+            if id == tab && (select.len() > 1 || before.is_some()) {
+                level.select_when_loaded(&select);
             }
-            for logic in self.logics.values_mut() {
-                logic.refresh();
-            }
-            self.reload_docs(None);
+        }
+        for logic in self.logics.values_mut() {
+            logic.refresh();
+        }
+        self.reload_docs(None);
+        if self.direct {
+            let status = self.status.clone();
+            self.apply_then(false, move |app, _| {
+                app.status = format!("{status}; {}", app.status);
+            });
         }
     }
 

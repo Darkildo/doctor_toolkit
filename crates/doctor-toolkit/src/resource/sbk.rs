@@ -1364,7 +1364,7 @@ fn pad_commands(track: &mut Track, commands: &mut Vec<Command>) {
     commands.splice(0..0, std::iter::repeat_n(Command::PAD, pad));
 }
 
-fn insert_sorted(table: &mut Vec<LookupItem>, item: LookupItem) {
+pub(crate) fn insert_sorted(table: &mut Vec<LookupItem>, item: LookupItem) {
     let at = table.partition_point(|i| i.key < item.key);
     table.insert(at, item);
 }

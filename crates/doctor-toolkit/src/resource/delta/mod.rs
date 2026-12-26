@@ -15,6 +15,7 @@
 //! | `wgi` | stream GUID | add and remove a cell of the world grid |
 //! | `variabledictionary` | hash of the record | add and remove a variable, set its kind and value |
 //! | `apx` | names of textures, texts and frames | replace a picture, point a reference at another text, add a name or a picture to clips of portraits, edit the movie |
+//! | `sbk` | number of a sound, name of an emitter | replace a sound, change or add an emitter ([`sbk`]) |
 //! | `bricknmortarres`, `trb`, `get`, `chv`, `smb`, `score` | table and id of the record ([`records`]) | add and remove a record, set one of its fields |
 //!
 //! # The exactness rule
@@ -45,6 +46,7 @@ pub mod elements;
 pub mod lh2;
 pub mod partsdb;
 pub mod records;
+pub mod sbk;
 pub mod simgroup;
 pub mod variables;
 pub mod wgi;
@@ -98,11 +100,14 @@ pub enum Kind {
     SpeechBank,
     /// The score document: prices, rewards.
     Score,
+    /// The sounds of a level (format version 9 of mods).
+    #[serde(rename = "sbk")]
+    SoundBank,
 }
 
 impl Kind {
     /// Every kind.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::SimGroup,
         Self::Lh2,
         Self::PartsDb,
@@ -115,6 +120,7 @@ impl Kind {
         Self::Chatter,
         Self::SpeechBank,
         Self::Score,
+        Self::SoundBank,
     ];
 
     /// The tag of the kind in a document, also the tag of the resource type.
@@ -132,6 +138,7 @@ impl Kind {
             Self::Chatter => "chv",
             Self::SpeechBank => "smb",
             Self::Score => "score",
+            Self::SoundBank => "sbk",
         }
     }
 
@@ -157,7 +164,8 @@ impl Kind {
             | Self::SpeechEvents
             | Self::Chatter
             | Self::SpeechBank
-            | Self::Score => sdbm(self.name().as_bytes()),
+            | Self::Score
+            | Self::SoundBank => sdbm(self.name().as_bytes()),
         }
     }
 }
@@ -271,6 +279,7 @@ pub enum Delta {
     Apx(apx::ApxDelta),
     /// Of the kinds that are tables of records.
     Records(records::RecordsDelta),
+    Sounds(sbk::SoundsDelta),
 }
 
 /// The fields every delta document starts with.
@@ -320,6 +329,7 @@ impl Delta {
                 let delta: records::RecordsDelta = serde_json::from_slice(bytes).map_err(bad)?;
                 Self::Records(delta.with_short_numbers())
             }
+            Kind::SoundBank => Self::Sounds(serde_json::from_slice(bytes).map_err(bad)?),
         })
     }
 
@@ -334,6 +344,7 @@ impl Delta {
             Self::Variables(d) => serde_json::to_vec(d),
             Self::Apx(d) => serde_json::to_vec(d),
             Self::Records(d) => serde_json::to_vec(d),
+            Self::Sounds(d) => serde_json::to_vec(d),
         };
         written.expect("a delta has no maps with other keys than strings and no failing values")
     }
@@ -348,6 +359,7 @@ impl Delta {
             Self::Variables(d) => d.format,
             Self::Apx(d) => d.format,
             Self::Records(d) => d.format,
+            Self::Sounds(d) => d.format,
         }
     }
 
@@ -360,6 +372,7 @@ impl Delta {
             Self::Variables(_) => Kind::Variables,
             Self::Apx(_) => Kind::Apx,
             Self::Records(d) => d.kind,
+            Self::Sounds(_) => Kind::SoundBank,
         }
     }
 
@@ -373,6 +386,7 @@ impl Delta {
             Self::Variables(d) => d.ops.len(),
             Self::Apx(d) => d.ops.len(),
             Self::Records(d) => d.ops.len(),
+            Self::Sounds(d) => d.ops.len(),
         }
     }
 
@@ -394,6 +408,7 @@ impl Delta {
             Self::Variables(d) => d.ops.iter().map(variables::Op::target).collect(),
             Self::Apx(d) => d.ops.iter().map(apx::Op::target).collect(),
             Self::Records(d) => d.ops.iter().map(records::Op::target).collect(),
+            Self::Sounds(d) => d.ops.iter().map(sbk::Op::target).collect(),
         }
     }
 
@@ -417,6 +432,7 @@ impl Delta {
             Self::Variables(d) => variables::apply(d, base),
             Self::Apx(d) => apx::apply(d, base),
             Self::Records(d) => records::apply(d, base),
+            Self::Sounds(d) => sbk::apply(d, base),
         }
     }
 }
@@ -434,6 +450,7 @@ pub fn diff_resource(type_id: u32, base: &[u8], mine: &[u8]) -> Result<Option<De
         Some(Kind::Wgi) => wgi::diff(base, mine)?.map(Delta::Wgi),
         Some(Kind::Variables) => variables::diff(base, mine)?.map(Delta::Variables),
         Some(Kind::Apx) => apx::diff(base, mine)?.map(Delta::Apx),
+        Some(Kind::SoundBank) => sbk::diff(base, mine)?.map(Delta::Sounds),
         Some(kind) => records::diff(kind, base, mine)?.map(Delta::Records),
     })
 }

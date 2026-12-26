@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::base::Base;
+use super::variants::GroupConfig;
 use crate::level::ZoneSet;
 use crate::{Error, Result};
 
@@ -19,8 +20,11 @@ pub const FORMAT: u32 = 1;
 /// mod without the dependencies, without a word — so the base needs a
 /// version that program refuses.
 pub const BASE_FORMAT: u32 = 2;
+/// The first version of `project.toml` with groups of variants
+/// (`[[variants]]`): an older program would build the mod without them.
+pub const VARIANTS_FORMAT: u32 = 3;
 /// The newest version of `project.toml` this program reads.
-pub const NEWEST_FORMAT: u32 = BASE_FORMAT;
+pub const NEWEST_FORMAT: u32 = VARIANTS_FORMAT;
 
 /// `project.toml`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -45,6 +49,11 @@ pub struct ProjectConfig {
     /// `.doctor/editor.json`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub zones: Vec<ZoneSet>,
+    /// Groups of variants the player of the mod chooses from
+    /// ([`super::variants`]), `[[variants]]`. With one, the file is written
+    /// as format [`VARIANTS_FORMAT`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<GroupConfig>,
 }
 
 /// Name and authorship; they become the metadata of the mod.
@@ -60,6 +69,12 @@ pub struct ProjectInfo {
     pub author: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
+    /// What is new in this version of the mod, for those who update it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub changes: String,
+    /// What the player should know about saves.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub saves: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub url: String,
 }
@@ -186,13 +201,17 @@ impl ProjectConfig {
         if let Some(base) = &config.base {
             base.validate(&config.project.id).map_err(at)?;
         }
+        super::variants::validate(&config.variants).map_err(at)?;
         Ok(config)
     }
 
-    /// The version of the format the file needs: [`BASE_FORMAT`] with a
-    /// base, else [`FORMAT`], which older programs read.
+    /// The version of the format the file needs: [`VARIANTS_FORMAT`] with
+    /// variants, [`BASE_FORMAT`] with a base, else [`FORMAT`], which older
+    /// programs read.
     pub fn required_format(&self) -> u32 {
-        if self.base.is_some() {
+        if !self.variants.is_empty() {
+            VARIANTS_FORMAT
+        } else if self.base.is_some() {
             BASE_FORMAT
         } else {
             FORMAT
@@ -218,16 +237,50 @@ impl ProjectConfig {
     /// it, like [`Self::write_zones`]. The file is rewritten whole only when
     /// it cannot be changed in place.
     pub fn write_base(root: &Path, base: Option<&Base>) -> Result<()> {
-        let path = root.join(PROJECT_FILE);
-        let text = std::fs::read_to_string(&path).map_err(|e| Error::io(&path, e))?;
+        #[derive(Serialize)]
+        struct Tables<'a> {
+            base: &'a Base,
+        }
         let mut config = Self::read(root)?;
         if let Some(base) = base {
             base.validate(&config.project.id)?;
         }
         config.base = base.cloned();
-        config.format = config.required_format();
-        // Every line of the tables of the base, up to the next table; the
-        // format, which is a key before the first table.
+        let tables = base.map(|base| toml::to_string_pretty(&Tables { base }));
+        config.write_tables(root, "base", tables.transpose())
+    }
+
+    /// Replaces the `[[variants]]` tables of `<root>/project.toml` and
+    /// leaves the rest as its author wrote it, like [`Self::write_base`].
+    pub fn write_variants(root: &Path, variants: &[GroupConfig]) -> Result<()> {
+        #[derive(Serialize)]
+        struct Tables<'a> {
+            variants: &'a [GroupConfig],
+        }
+        super::variants::validate(variants)?;
+        let mut config = Self::read(root)?;
+        config.variants = variants.to_vec();
+        let tables = (!variants.is_empty()).then(|| toml::to_string_pretty(&Tables { variants }));
+        config.write_tables(root, "variants", tables.transpose())
+    }
+
+    /// Writes this configuration, which differs from the file in the tables
+    /// `table` only: `tables` in their place, the format the file needs now,
+    /// every other line as it was. The file is rewritten whole when it
+    /// cannot be changed in place.
+    fn write_tables(
+        mut self,
+        root: &Path,
+        table: &str,
+        tables: std::result::Result<Option<String>, toml::ser::Error>,
+    ) -> Result<()> {
+        let tables = tables.map_err(|e| Error::InvalidArgument(e.to_string()))?;
+        let path = root.join(PROJECT_FILE);
+        let text = std::fs::read_to_string(&path).map_err(|e| Error::io(&path, e))?;
+        self.format = self.required_format();
+        let config = self;
+        // Every line of the tables, up to the next table; the format, which
+        // is a key before the first table.
         let mut kept = String::new();
         let (mut inside, mut top, mut format_set) = (false, true, false);
         for line in text.lines() {
@@ -240,7 +293,9 @@ impl ProjectConfig {
                     .next()
                     .unwrap_or_default()
                     .trim();
-                inside = name == "base" || name.starts_with("base.");
+                inside = name
+                    .strip_prefix(table)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('.'));
             }
             if inside {
                 continue;
@@ -259,14 +314,9 @@ impl ProjectConfig {
         }
         let mut new = kept.trim_end().to_owned();
         new.push('\n');
-        if let Some(base) = base {
-            #[derive(Serialize)]
-            struct Tables<'a> {
-                base: &'a Base,
-            }
+        if let Some(tables) = tables {
             new.push('\n');
-            new += &toml::to_string_pretty(&Tables { base })
-                .map_err(|e| Error::InvalidArgument(e.to_string()))?;
+            new += &tables;
         }
         if format_set && toml::from_str::<Self>(&new).is_ok_and(|read| read == config) {
             crate::atomic::write(&path, new.as_bytes())

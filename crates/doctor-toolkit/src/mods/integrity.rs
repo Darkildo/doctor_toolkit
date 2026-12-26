@@ -383,9 +383,12 @@ pub fn check(
         .chain(game.tocs().iter().map(|f| (f, false)))
         .collect();
     let done = AtomicUsize::new(0);
+    let task = crate::work::current().unwrap_or_default();
+    task.stage(crate::work::Stage::Checking, files.len());
     let mut reports: Vec<FileReport> = files
         .par_iter()
         .map(|&(file, is_stream)| {
+            task.check()?;
             let condition = condition_of(
                 game,
                 file,
@@ -395,6 +398,7 @@ pub fn check(
                 (&mods_held, &workspace_held),
             )?;
             progress(done.fetch_add(1, Ordering::Relaxed) + 1, files.len());
+            task.advance();
             Ok(FileReport {
                 rel_path: file.rel_path.clone(),
                 condition,

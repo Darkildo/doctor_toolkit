@@ -1213,6 +1213,8 @@ class Project:
         dir: Optional[StrPath] = None,
     ) -> dict[str, Any]:
         """Whether the project can be released (as `Workspace.release_check`)."""
+    def variants(self) -> list[dict[str, Any]]:
+        """The groups of variants of the mod and what each variant changes."""
     @property
     def base(self) -> Optional[dict[str, Any]]:
         """The mods the project is made on: `exclusive`, `mod`."""
@@ -1238,7 +1240,36 @@ class ModManager:
     @property
     def mods(self) -> list[dict[str, Any]]: ...
     def manifest(self, id: str) -> dict[str, Any]: ...
-    def install(self, path: StrPath, enable: bool = True) -> dict[str, Any]: ...
+    def install(
+        self,
+        path: StrPath,
+        enable: bool = True,
+        variants: Optional[Mapping[str, Sequence[str]]] = None,
+    ) -> dict[str, Any]: ...
+    def variants(self, id: str) -> list[dict[str, Any]]:
+        """What the player chooses in an installed mod: groups with their variants."""
+    def choose(self, id: str, variants: Mapping[str, Sequence[str]]) -> bool:
+        """Chooses variants (group → ids); whether the choice is another one now."""
+    def review(self, path: StrPath) -> Optional[dict[str, Any]]:
+        """What installing the mod file would change of the installed version."""
+    def places(self, enabled_only: bool = True) -> list[dict[str, Any]]:
+        """Pairs of mods that put their own things into one place of the world."""
+    def export_set(
+        self,
+        out: StrPath,
+        name: str = "Mods",
+        description: str = "",
+        with_mods: bool = False,
+        all: bool = False,
+    ) -> int:
+        """Writes the mods as they are arranged as one file; returns its size."""
+    def import_set(
+        self,
+        path: StrPath,
+        folders: Sequence[StrPath] = (),
+        without_missing: bool = False,
+    ) -> dict[str, Any]:
+        """Sets up the file of a set: `installed`, `missing`."""
     def install_workspace(
         self,
         workspace: Workspace,

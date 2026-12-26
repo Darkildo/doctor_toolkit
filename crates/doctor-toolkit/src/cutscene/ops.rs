@@ -1157,6 +1157,9 @@ mod tests {
             relations: Relations::default(),
             whole_resources: false,
             script_texts: false,
+            variants: Vec::new(),
+            changes: String::new(),
+            saves: String::new(),
         };
         let out = dir.path().join("late-line.zip");
         let report = build_from_workspace(&ws, &info, None, None, &out).unwrap();

@@ -8,7 +8,7 @@
 //! hold all of it, and [`super::Project::build`] makes the same changes
 //! again in another workspace.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -39,7 +39,7 @@ use crate::resource::{logic, logic_import};
 use crate::scene::{self, ModelFormat};
 use crate::workspace::store::sha256_hex;
 use crate::workspace::{Change, EditedAssets, ResourceKey, Source, Workspace};
-use crate::{Error, Result};
+use crate::{Error, Result, work};
 
 use super::cache::{self, BuildCache, Built};
 use super::config::{
@@ -471,6 +471,7 @@ pub fn create_with(
     };
     crate::mods::validate_id(&id)?;
     model_format_of(&options.settings)?;
+    let made = !root.exists();
     std::fs::create_dir_all(root).map_err(|e| Error::io(root, e))?;
 
     let inputs = inputs_of(game, &options.selection, additions);
@@ -486,6 +487,14 @@ pub fn create_with(
         progress,
         cancel,
     )?;
+    if exported.report.cancelled {
+        // The folder was new or empty: all of it was written just now.
+        remove_contents(root);
+        if made {
+            let _ = std::fs::remove_dir(root);
+        }
+        return Err(Error::Cancelled);
+    }
 
     // Manifests, project file and the state of the workspace.
     let mut report = exported.report;
@@ -512,6 +521,8 @@ pub fn create_with(
             version: "1.0".into(),
             author: options.author.clone(),
             description: String::new(),
+            changes: String::new(),
+            saves: String::new(),
             url: String::new(),
         },
         game: game_info(game),
@@ -519,6 +530,7 @@ pub fn create_with(
         base: None,
         build: options.settings.clone(),
         zones: Vec::new(),
+        variants: Vec::new(),
     };
     config.write(root)?;
     super::document::ensure_gitattributes(root)?;
@@ -536,6 +548,19 @@ pub fn create_with(
     let mut project = Project::open(root)?;
     project.describe_removals(&additions.removed)?;
     Ok((project, report))
+}
+
+/// Empties the folder `dir`, as far as it can be.
+fn remove_contents(dir: &Path) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        // A link is removed, not what it points at.
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            let _ = std::fs::remove_dir_all(&path);
+        } else {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
 }
 
 /// Records in `cache` that the entries of `manifest` (of folder `folder`)
@@ -581,6 +606,30 @@ pub(super) fn record(
 pub(super) struct Exported {
     pub manifests: BTreeMap<String, SourceManifest>,
     pub report: CreateReport,
+}
+
+impl Exported {
+    /// Removes the files that were written, when they are not wanted after
+    /// all, and the folders that are empty then. (Data in `.doctor/base/` is
+    /// named by its contents and stays.)
+    pub fn remove_files(&self, root: &Path) {
+        for (folder, manifest) in &self.manifests {
+            let dir = root.join(folder);
+            let mut dirs = BTreeSet::from([dir.clone()]);
+            for file in manifest.resources.iter().flat_map(|e| &e.files) {
+                let path = dir.join(file);
+                let _ = std::fs::remove_file(&path);
+                dirs.extend(path.parent().map(Path::to_owned));
+            }
+            for dir in dirs.iter().rev() {
+                for dir in dir.ancestors().take_while(|d| *d != root) {
+                    if std::fs::remove_dir(dir).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// Writes the source files of `inputs` under `root` and returns their
@@ -684,6 +733,10 @@ fn export(
                 .zip(maps.as_ref())
                 .map(|(index, maps)| IndexAssets::new(game, index, maps));
             for (u, unit) in plan.units.iter().enumerate() {
+                if cancel.load(Ordering::Relaxed) {
+                    output.cancelled = true;
+                    return Ok(output);
+                }
                 let count = unit.resources.len();
                 let (folder, stem, copies) = match places[p][u].as_ref().expect("placed") {
                     Place::Stream(stem) => (stream_dir(&plan.name), stem.clone(), Vec::new()),
@@ -773,7 +826,8 @@ fn export(
 
 /// Writes sources for what the workspace holds that no entry of `project`
 /// has yet (`selection`, `additions`) into the folders of the project,
-/// under names its files do not use. Returns the new entries by folder;
+/// under names its files do not use, nor those that are about to be written
+/// (`planned`, paths from the root). Returns the new entries by folder;
 /// the caller merges them into its manifests. Nothing is shared between
 /// streams here: `shared/` is made when a project is.
 pub(super) fn export_more(
@@ -783,10 +837,13 @@ pub(super) fn export_more(
     project: &Project,
     selection: &Selection,
     additions: &Additions,
+    planned: &[String],
 ) -> Result<Exported> {
     let root = project.root();
     let inputs = inputs_of(game, selection, additions);
-    export(
+    let task = work::current().unwrap_or_default();
+    task.stage(work::Stage::Building, 0);
+    let exported = export(
         game,
         ws,
         index,
@@ -800,14 +857,23 @@ pub(super) fn export_more(
             if dir.is_dir() {
                 let _ = super::collect_files(&dir, "", &mut files);
             }
+            files.extend(planned.iter().filter_map(|path| {
+                let rest = path.strip_prefix(folder)?;
+                rest.starts_with('/').then(|| rest.to_owned())
+            }));
             files
                 .into_iter()
                 .map(|f| f.trim_start_matches('/').to_owned())
                 .collect()
         },
-        &|_, _| {},
-        &AtomicBool::new(false),
-    )
+        &|done, total| task.set(done, total),
+        task.flag(),
+    )?;
+    if exported.report.cancelled {
+        exported.remove_files(root);
+        return Err(Error::Cancelled);
+    }
+    Ok(exported)
 }
 
 /// The data `ws` (or the game) has for the main resource of `entry`.

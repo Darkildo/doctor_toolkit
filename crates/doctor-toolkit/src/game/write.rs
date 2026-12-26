@@ -26,7 +26,7 @@ use sha2::{Digest, Sha256};
 use super::{BACKUP_DIR, GameFile};
 use crate::workspace::ledger::{Ledger, LedgerFile, WriterId};
 use crate::workspace::{Deployment, FileStamp, GameLock};
-use crate::{Error, Result};
+use crate::{Error, Result, work};
 
 /// Tool directory where a [`GameWrite`] keeps the files it replaces until
 /// it is done.
@@ -343,6 +343,7 @@ impl GameWrite {
         rel_path: &str,
         stage: impl FnOnce(&Path) -> Result<crate::atomic::Staged>,
     ) -> Result<crate::atomic::Staged> {
+        work::check()?;
         let path = self.root.join(rel_path);
         if let Some(parent) = path.parent() {
             crate::atomic::create_dirs(parent)?;
@@ -443,7 +444,14 @@ impl GameWrite {
             error,
             unchanged: true,
         };
-        let journal = match self.prepare() {
+        // A cancelled write ends here at the latest: what follows is a
+        // rename for each file, and a journal that says how to go back.
+        let prepared = self.prepare().and_then(|journal| {
+            work::no_return()?;
+            work::stage(work::Stage::Writing, self.steps.len());
+            Ok(journal)
+        });
+        let journal = match prepared {
             Ok(journal) => journal,
             Err(error) => {
                 let _ = fs::remove_dir_all(root.join(UNDO_DIR));
@@ -505,6 +513,7 @@ impl GameWrite {
         let mut steps = Vec::with_capacity(self.steps.len());
         let mut backups = Vec::new();
         for step in &self.steps {
+            work::check()?;
             let there = source(&moved, &step.path);
             let mut entry = JournalStep {
                 kind: StepKind::Delete,
@@ -639,6 +648,7 @@ impl GameWrite {
                 let error = std::io::Error::other("simulated failure");
                 return Err(Stop::Failed(Error::io(&step.path, error)));
             }
+            work::advance();
             match place(step, root) {
                 Ok(()) => {
                     if !matches!(step.action, WriteAction::Rename(_)) {

@@ -6,12 +6,45 @@ use doctor_toolkit_mods::i18n::tr;
 use super::commands::{COMMANDS, Menu};
 use super::{BrowserApp, Command};
 
+const TOOL_GROUPS: [&str; 5] = [
+    "ux.content",
+    "ux.world",
+    "ux.checks",
+    "ux.launch",
+    "ux.maintenance",
+];
+
+fn tool_group(command: Command) -> &'static str {
+    use Command::*;
+    match command {
+        LevelEditor | NewLevel | LogicEditor | ScriptEditor | NewStream | NewSimGroup
+        | ZoneCell | CloneResources | AddResource => "ux.world",
+        CheckEdits | ReleaseCheck | IntegrityCheck | Hashes | CrashReports => "ux.checks",
+        Mods | Play | PlayOptions | FindGames => "ux.launch",
+        ApplyToGame | RevertGame | RestoreOriginals | RebuildIndex => "ux.maintenance",
+        _ => "ux.content",
+    }
+}
+
 impl BrowserApp {
     pub(super) fn menu_bar(&mut self, ui: &mut egui::Ui) {
         egui::MenuBar::new().ui(ui, |ui| {
             for menu in Menu::ALL {
                 ui.menu_button(tr(menu.key()), |ui| {
                     ui.set_min_width(220.0);
+                    if menu == Menu::Tools {
+                        for group in TOOL_GROUPS {
+                            ui.menu_button(tr(group), |ui| {
+                                for spec in COMMANDS
+                                    .iter()
+                                    .filter(|s| s.menu == menu && tool_group(s.command) == group)
+                                {
+                                    self.menu_item(ui, spec.command);
+                                }
+                            });
+                        }
+                        return;
+                    }
                     for spec in COMMANDS.iter().filter(|s| s.menu == menu) {
                         if spec.separator {
                             ui.separator();
@@ -54,7 +87,13 @@ impl BrowserApp {
     }
 
     fn menu_item(&mut self, ui: &mut egui::Ui, command: Command) {
-        let label = command.label();
+        let mut label = command.label().to_owned();
+        if command == Command::SaveActive
+            && let Some(u) = self.active_unsaved()
+        {
+            let name: String = u.title.chars().take(36).collect();
+            label = format!("{label} · {name}");
+        }
         let mut button = match self.checked(command) {
             Some(checked) => egui::Button::selectable(checked, label),
             None => egui::Button::new(label),
@@ -62,7 +101,12 @@ impl BrowserApp {
         if let Some(text) = command.shortcut_text(ui.ctx()) {
             button = button.shortcut_text(text);
         }
-        if ui.add_enabled(self.enabled(command), button).clicked() {
+        let reason = self.disabled_reason(command);
+        if ui
+            .add_enabled(reason.is_none(), button)
+            .on_disabled_hover_text(reason.unwrap_or_default())
+            .clicked()
+        {
             self.pending.push(command);
         }
     }

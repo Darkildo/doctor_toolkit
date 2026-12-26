@@ -51,6 +51,9 @@ fn build(
         relations: Default::default(),
         whole_resources: false,
         script_texts: false,
+        variants: Vec::new(),
+        changes: String::new(),
+        saves: String::new(),
     };
     let path = out.join(format!("{id}.zip"));
     build_from_workspace(&ws, &info, None, None, &path).unwrap();
@@ -142,6 +145,33 @@ fn dropped_mod_files_install_and_others_are_refused() {
     frame(&ctx, &mut panel, &[]);
 }
 
+/// Cancel while several mods are installed: the ones before it stay, the
+/// one that was being read and the ones after it are not installed, and the
+/// message says so.
+#[cfg(unix)]
+#[test]
+fn a_cancelled_installation_keeps_what_was_installed() {
+    let (_dir, game) = game(false);
+    let temp = tempfile::tempdir().unwrap();
+    let a = build(&game, temp.path(), "a", LEVEL, MESH, vec![1; 300]);
+    let b = build(&game, temp.path(), "b", LEVEL, MESH, vec![2; 300]);
+    // The second file is read until the test writes into it.
+    let slow = temp.path().join("slow.zip");
+    let made = std::process::Command::new("mkfifo").arg(&slow).status();
+    assert!(made.unwrap().success());
+    let ctx = egui::Context::default();
+    let mut panel = panel(&game, &ctx);
+    panel.install_files(&ctx, vec![a, slow.clone(), b]);
+    let file = std::fs::File::options().write(true).open(&slow).unwrap();
+    assert!(panel.cancellable().expect("it can be cancelled").cancel());
+    drop(file);
+    panel.wait();
+    assert_eq!(order(&panel), pairs(&[("a", true)]));
+    let (message, _) = panel.message().unwrap();
+    assert!(message.contains(tr("mods.install_cancelled")), "{message}");
+    assert!(panel.cancellable().is_none());
+}
+
 /// The picture on the card of mod `id`, as the panel holds it.
 fn picture_of(panel: &ModsPanel, id: &str) -> Option<Option<egui::TextureHandle>> {
     let m = panel.manager().unwrap().get(id)?;
@@ -183,6 +213,9 @@ fn an_update_shows_the_picture_of_the_new_version() {
         relations: Default::default(),
         whole_resources: false,
         script_texts: false,
+        variants: Vec::new(),
+        changes: String::new(),
+        saves: String::new(),
     };
     let png = doctor_toolkit::resource::pixels::encode_png(2, 1, &[255; 8]).unwrap();
     let preview = doctor_toolkit::mods::Preview::from_image(png).unwrap();
@@ -671,6 +704,7 @@ fn cards_tell_what_a_mod_needs_and_the_order_keeps_it() {
     let entry = |id: &str| doctor_toolkit::mods::manager::SetEntry {
         id: id.into(),
         enabled: true,
+        choice: None,
     };
     manager.arrange(&[entry("patch"), entry("base")]).unwrap();
     panel.manager = Some(manager);
@@ -728,6 +762,9 @@ fn build_with_code(game: &GameInstance, out: &Path, id: &str, required: bool) ->
         },
         whole_resources: false,
         script_texts: false,
+        variants: Vec::new(),
+        changes: String::new(),
+        saves: String::new(),
     };
     let path = out.join(format!("{id}.zip"));
     build_from_workspace(&ws, &info, None, None, &path).unwrap();
@@ -875,7 +912,7 @@ fn a_mod_file_is_described_before_installing_and_saved_as_a_file() {
         panic!("the question is asked");
     };
     assert_eq!(paths.len(), 2);
-    assert!(matches!(&infos[0], Some(Ok(i)) if i.name == info.name));
+    assert!(matches!(&infos[0], Some(Ok(o)) if o.info.name == info.name));
     assert!(matches!(infos[1], Some(Err(_))));
     frame(&ctx, &mut panel, &[]);
     frame(&ctx, &mut panel, &[]);
@@ -1099,4 +1136,58 @@ fn mods_that_merge_tell_their_conflict_by_element() {
         group.attr(&group.objects[0], CLASS_ENTITY, 3),
         Some(&Value::Int(7))
     );
+}
+
+#[path = "offer_tests.rs"]
+mod offers;
+
+#[test]
+fn moving_an_overlapping_mod_previews_the_new_winner_before_committing() {
+    let (_dir, game) = game(false);
+    let temp = tempfile::tempdir().unwrap();
+    let ctx = egui::Context::default();
+    let mut panel = panel(&game, &ctx);
+    let a = build(&game, temp.path(), "a", LEVEL, MESH, vec![1; 300]);
+    let b = build(&game, temp.path(), "b", LEVEL, MESH, vec![2; 300]);
+    panel.install_files(&ctx, vec![a, b]);
+    panel.wait();
+    assert_eq!(panel.overview.conflicts[0].winner(), "b");
+    // Selecting either side must name the other one on the compare action.
+    for (chosen, other) in [("a", "Mod b"), ("b", "Mod a")] {
+        panel.selected = Some(chosen.to_owned());
+        let mut frame = ctx.run_ui(Default::default(), |ui| panel.selected_result(ui));
+        frame.textures_delta.clear();
+        let label = crate::i18n::trf("mods.compare_with", &[("name", &other)]);
+        assert!(
+            frame
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()==label))
+        );
+    }
+    panel.request_move(&ctx, "b", 0);
+    panel.wait();
+    assert_eq!(order(&panel), pairs(&[("a", true), ("b", true)]));
+    frame(&ctx, &mut panel, &[]);
+    let Some(crate::dialogs::Dialog::Move(preview)) = panel.dialog.take() else {
+        panic!("move preview")
+    };
+    assert_eq!(preview.conflicts[0].winner(), "a");
+    panel.accept_move(&ctx, preview);
+    panel.wait();
+    assert_eq!(panel.overview.conflicts[0].winner(), "a");
+    panel.undo(&ctx);
+    panel.wait();
+    assert_eq!(panel.overview.conflicts[0].winner(), "b");
+    panel.request_move(&ctx, "b", 0);
+    panel.wait();
+    let Some(crate::dialogs::Dialog::Move(preview)) = panel.dialog.take() else {
+        panic!("move preview")
+    };
+    panel.set_enabled(&ctx, "a", false);
+    panel.wait();
+    panel.accept_move(&ctx, preview);
+    panel.wait();
+    assert_eq!(order(&panel), pairs(&[("a", false), ("b", true)]));
+    assert!(matches!(panel.message, Some((_, true))));
 }

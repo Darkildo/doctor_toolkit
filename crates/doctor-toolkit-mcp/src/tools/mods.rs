@@ -13,6 +13,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use doctor_toolkit::mods::collection::{CollectionFile, CollectionOptions};
 use doctor_toolkit::mods::integrity::{self, Condition, IntegrityOptions};
 use doctor_toolkit::mods::manager::{InstallReport, ModApplyOptions, ModManager};
 use doctor_toolkit::mods::native::{self, Consent};
@@ -38,17 +39,21 @@ pub struct ModsParams {
     /// holds, checked, before it is installed), `native` (executable code
     /// of the installed mods: state, files in the game; with `id` what
     /// that mod would put into the game and the player's answer), `sets`
-    /// (the saved sets with their mods).
+    /// (the saved sets with their mods), `variants` (what the player can
+    /// choose in the installed mod `id`, and what is chosen), `review`
+    /// (what the mod file `file` changes of the installed mod of the same
+    /// id: version, the author's words, resources, code, saves), `set_file`
+    /// (the mods in the file of a set `file`, with those missing here).
     #[serde(default)]
     pub action: Option<String>,
-    /// With `info`: the mod file (an absolute path: `.zip`, or an old
-    /// `.vpat`); read only by a server with `--allow-edits` or `--allow-game`.
+    /// With `info` and `review`: the mod file (an absolute path: `.zip`, or
+    /// an old `.vpat`); with `set_file`, the file of a set (`.modset`); read only by a server with `--allow-edits` or `--allow-game`.
     #[serde(default)]
     pub file: Option<String>,
     /// With `info`: list every resource (at most 500).
     #[serde(default)]
     pub resources: Option<bool>,
-    /// With `native`: one installed mod.
+    /// With `native` and `variants`: one installed mod.
     #[serde(default)]
     pub id: Option<String>,
     /// With `compare` and `disputes`: the two installed mods.
@@ -58,6 +63,9 @@ pub struct ModsParams {
     /// all both mods have, at most 50].
     #[serde(default)]
     pub resource: Option<String>,
+    /// With `set_file`: folders to look for the mods of the set in.
+    #[serde(default)]
+    pub folders: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -75,7 +83,12 @@ pub struct ModsManageParams {
     /// the load order and which mods are enabled); `reconcile` (make and
     /// install a patch for the two mods `ids`: a mod that depends on both
     /// and gives each place they disagree about the side of `prefer` or
-    /// `take`; `mod` may name it: `name`, `id`, `version`).
+    /// `take`; `mod` may name it: `name`, `id`, `version`); `choose` (the
+    /// `variants` of the installed mod `ids[0]`); `export_set` (the mods as
+    /// they are arranged now, with their versions and chosen variants, as
+    /// one file in the output folder; `set` names it), `import_set` (set up
+    /// the file `files[0]` of `export_set`: installs its mods, chooses their
+    /// variants, takes its order).
     pub action: String,
     /// With `reconcile`: the mod whose side is taken where `take` says
     /// nothing.
@@ -101,6 +114,20 @@ pub struct ModsManageParams {
     /// For `move`: the new place in the load order, 1 first (later mods win).
     #[serde(default)]
     pub position: Option<usize>,
+    /// With `choose`, and with `install` of one file: group → the ids of the
+    /// variants chosen in it (an empty list: none). Groups left out keep
+    /// what they have, or their defaults.
+    #[serde(default)]
+    pub variants: std::collections::BTreeMap<String, Vec<String>>,
+    /// With `export_set`: put the mods themselves into the file.
+    #[serde(default)]
+    pub with_mods: Option<bool>,
+    /// With `import_set`: folders to look for the mods of the set in.
+    #[serde(default)]
+    pub folders: Vec<String>,
+    /// With `import_set`: set it up without the mods that are not here.
+    #[serde(default)]
+    pub without_missing: Option<bool>,
     /// With `install`: install disabled.
     #[serde(default)]
     pub disabled: Option<bool>,
@@ -173,6 +200,7 @@ fn list(mods: &ModManager) -> Value {
                 "source": m.source,
                 "problem": m.problem,
                 "code": code.get(&m.id),
+                "variants": m.choice_words(),
                 "relations": mods.relations(&m.id).iter().map(|r| json!({
                     "kind": format!("{:?}", r.kind),
                     "mod": r.id,
@@ -234,6 +262,9 @@ fn file_info(path: &std::path::Path, resources: bool) -> ToolResult<Value> {
         "version": m.version,
         "author": m.author,
         "description": m.description,
+        "what_is_new": m.changes,
+        "saves": m.saves,
+        "variants": doctor_toolkit::mods::info::variants_of(m, &m.default_choice()),
         "url": m.url,
         "game": m.game.profile,
         "requires_manager": m.requires_manager,
@@ -430,6 +461,26 @@ fn reconcile(kit: &Toolkit, mods: &mut ModManager, p: &ModsManageParams) -> Tool
 
 pub fn mods(kit: &Toolkit, p: ModsParams) -> ToolResult<Output> {
     let action = p.action.as_deref().unwrap_or("list");
+    if matches!(action, "review" | "set_file") {
+        let Some(file) = &p.file else {
+            return fail(format!("give `file` for `{action}`"));
+        };
+        if !kit.allow_edits && !kit.allow_game {
+            return fail(format!(
+                "a read-only server opens no file named by the client: `{action}` needs \
+                 --allow-edits or --allow-game"
+            ));
+        }
+        let path = input_file(file)?;
+        let mods = manager(kit)?;
+        return Ok(Output::Json(match action {
+            "review" => match mods.review_update(&path)? {
+                Some(update) => json!({ "in_words": update.describe(), "update": update }),
+                None => json!({ "note": "no version of this mod is installed" }),
+            },
+            _ => set_file(&mods, &path, &p.folders)?,
+        }));
+    }
     if action == "info" {
         // A file: the mod manager of the game is not needed. A server that
         // only reads takes no path of a file from the client; the servers
@@ -453,6 +504,18 @@ pub fn mods(kit: &Toolkit, p: ModsParams) -> ToolResult<Output> {
     Ok(Output::Json(match action {
         "native" => native_state(&mods, p.id.as_deref())?,
         "sets" => sets(&mods)?,
+        "variants" => {
+            let Some(id) = &p.id else {
+                return fail("give `id`: the installed mod");
+            };
+            let Some(m) = mods.get(id) else {
+                return fail(format!("no mod `{id}` is installed"));
+            };
+            json!({
+                "id": id,
+                "groups": doctor_toolkit::mods::info::variants_of(m.package(), &m.choice),
+            })
+        }
         "list" => json!({
             "mods": list(&mods),
             "sets": mods.sets()?.iter().map(|s| s.name.clone()).collect::<Vec<_>>(),
@@ -491,6 +554,8 @@ pub fn mods(kit: &Toolkit, p: ModsParams) -> ToolResult<Output> {
                 "fatal": c.is_fatal(),
                 "what": c.describe(),
             })).collect::<Vec<_>>(),
+            // Mods that stand in each other in the world.
+            "places": places(kit, &mods, None)?,
         }),
         "compare" => compare(kit, &mods, &p)?,
         "disputes" => {
@@ -512,12 +577,13 @@ pub fn mods(kit: &Toolkit, p: ModsParams) -> ToolResult<Output> {
                 "ok": issues.is_empty() && fatal.is_empty(),
                 "issues": issues.iter().map(|i| i.describe()).collect::<Vec<_>>(),
                 "cannot_be_applied_together": fatal,
+                "places": places(kit, &mods, None)?,
             })
         }
         other => {
             return fail(format!(
-                "`action` is list, status, conflicts, compare, disputes, check, info, native or \
-                 sets, not `{other}`"
+                "`action` is list, status, conflicts, compare, disputes, check, info, native, \
+                 sets, variants, review or set_file, not `{other}`"
             ));
         }
     }))
@@ -538,6 +604,45 @@ fn report(r: &ApplyReport) -> Value {
     })
 }
 
+/// The mods that put their things into one place, of `with` or all enabled.
+fn places(kit: &Toolkit, mods: &ModManager, with: Option<&str>) -> ToolResult<Value> {
+    let found = mods.place_clashes_of(&kit.game, true, with)?;
+    Ok(json!(
+        found
+            .iter()
+            .map(|c| json!({ "what": c.describe(), "place": c }))
+            .collect::<Vec<_>>()
+    ))
+}
+
+/// The folders a client names.
+fn folders(list: &[String]) -> ToolResult<Vec<std::path::PathBuf>> {
+    list.iter()
+        .map(|text| {
+            let path = std::path::PathBuf::from(text);
+            match path.is_absolute() && path.is_dir() {
+                true => Ok(path),
+                false => fail(format!("`{text}` is not a folder with an absolute path")),
+            }
+        })
+        .collect()
+}
+
+/// The mods of the file of a set: only reads.
+fn set_file(mods: &ModManager, path: &std::path::Path, from: &[String]) -> ToolResult<Value> {
+    let file = CollectionFile::open(path)?;
+    let plan = mods.plan_collection(&file, &folders(from)?)?;
+    Ok(json!({
+        "name": plan.name,
+        "description": plan.description,
+        "mods": plan.mods.iter().map(|(m, origin)| json!({
+            "mod": m, "here": origin,
+        })).collect::<Vec<_>>(),
+        "missing": plan.missing_lines(),
+        "would_be_switched_off": plan.switched_off,
+    }))
+}
+
 fn install_json(r: &InstallReport) -> Value {
     json!({
         "id": r.id,
@@ -546,6 +651,7 @@ fn install_json(r: &InstallReport) -> Value {
         "resources": r.resources,
         "added": r.added,
         "new_streams": r.new_streams,
+        "variants": r.choice,
         "warnings": r.warnings,
         "issues": r.issues.iter().map(|i| i.describe()).collect::<Vec<_>>(),
     })
@@ -617,6 +723,48 @@ pub fn mods_manage(kit: &Toolkit, p: ModsManageParams) -> ToolResult<Output> {
             })
         }
         "reconcile" => reconcile(kit, &mut mods, &p)?,
+        "choose" => {
+            let [id] = p.ids.as_slice() else {
+                return fail("give one id in `ids`");
+            };
+            if p.variants.is_empty() {
+                return fail("give `variants`: {\"group\": [\"variant\"]}");
+            }
+            let changed = mods.choose(id, &p.variants)?;
+            let chosen = mods.get(id).map(|m| m.choice_words());
+            json!({ "id": id, "changed": changed, "variants": chosen,
+                "places": places(kit, &mods, Some(id))? })
+        }
+        "export_set" => {
+            let name = p.set.as_deref().unwrap_or("Mods");
+            let set = mods.collection(name, "", false);
+            let listed = json!(set.mods);
+            let out = kit.output_path(&format!("mods/{}.modset", file_part(name)))?;
+            let bytes = mods.export_collection(set, p.with_mods.unwrap_or(false), &out)?;
+            json!({ "file": out, "bytes": bytes, "mods": listed })
+        }
+        "import_set" => {
+            let [file] = p.files.as_slice() else {
+                return fail("give the file of the set in `files`");
+            };
+            let file = CollectionFile::open(&input_file(file)?)?;
+            let options = CollectionOptions {
+                folders: folders(&p.folders)?,
+                without_missing: p.without_missing.unwrap_or(false),
+                // Other code is for the player to install.
+                agreed_code_only: true,
+            };
+            let r = mods.install_collection(&kit.game, &file, &options, &mut |_| {})?;
+            json!({
+                "installed": r.installed.iter().map(|i| {
+                    let mut out = install_json(i);
+                    out["code"] = code_after_install(&mods, &i.id);
+                    out
+                }).collect::<Vec<_>>(),
+                "missing": r.missing,
+                "places": places(kit, &mods, None)?,
+            })
+        }
         "export" => {
             let [id] = p.ids.as_slice() else {
                 return fail("give one id in `ids` to export");
@@ -669,6 +817,9 @@ pub fn mods_manage(kit: &Toolkit, p: ModsManageParams) -> ToolResult<Output> {
             if p.files.is_empty() {
                 return fail("give `files` to install");
             }
+            if !p.variants.is_empty() && p.files.len() > 1 {
+                return fail("`variants` goes with one mod file");
+            }
             let mut out = Vec::new();
             for file in &p.files {
                 let done = input_file(file).and_then(|path| {
@@ -682,10 +833,13 @@ pub fn mods_manage(kit: &Toolkit, p: ModsManageParams) -> ToolResult<Output> {
                             code.modules.iter().map(|m| m.payload.sha256.as_str()),
                         )?;
                     }
-                    Ok(mods.install_file(&kit.game, &path, !p.disabled.unwrap_or(false))?)
+                    let update = mods.review_update(&path)?;
+                    let on = !p.disabled.unwrap_or(false);
+                    let done = mods.install_file_with(&kit.game, &path, on, &p.variants)?;
+                    Ok((done, update))
                 });
-                let r = match done {
-                    Ok(r) => r,
+                let (r, update) = match done {
+                    Ok(done) => done,
                     Err(error) if out.is_empty() => return Err(error),
                     // The files before this one are installed: that is said too.
                     Err(error) => {
@@ -702,6 +856,8 @@ pub fn mods_manage(kit: &Toolkit, p: ModsManageParams) -> ToolResult<Output> {
                 };
                 let mut installed = install_json(&r);
                 installed["code"] = code_after_install(&mods, &r.id);
+                installed["update"] = json!(update.map(|u| u.describe()));
+                installed["places"] = places(kit, &mods, Some(&r.id))?;
                 out.push(installed);
             }
             json!({ "installed": out })
@@ -786,12 +942,17 @@ pub fn mods_manage(kit: &Toolkit, p: ModsManageParams) -> ToolResult<Output> {
             } else {
                 mods.unapply(&kit.game, force)?
             };
-            json!({ "report": report(&r) })
+            let places = match p.action.as_str() {
+                "apply" => places(kit, &mods, None)?,
+                _ => json!([]),
+            };
+            json!({ "report": report(&r), "places": places })
         }
         other => {
             return fail(format!(
                 "`action` is install, install_workspace, uninstall, enable, disable, move, sort, \
-                 apply, unapply, export, import_old, reconcile, save_set, use_set or delete_set, not `{other}`"
+                 apply, unapply, export, import_old, reconcile, save_set, use_set, delete_set, \
+                 choose, export_set or import_set, not `{other}`"
             ));
         }
     };

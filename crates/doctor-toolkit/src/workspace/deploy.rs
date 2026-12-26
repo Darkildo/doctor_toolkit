@@ -37,7 +37,7 @@ use crate::create::companions;
 use crate::game::write::Records;
 use crate::game::{GameInstance, GameWrite, WriteDone};
 use crate::toc::{self, Toc};
-use crate::{Error, Result};
+use crate::{Error, Result, work};
 
 /// `applied.json`: what one owner (a workspace or the mod manager) has
 /// written into the game.
@@ -552,7 +552,10 @@ impl Deployment {
         let tocs = TocView::for_records(game, self);
         let mut plan = Vec::new();
         let mut conflicts = Vec::new();
+        work::stage(work::Stage::Reading, names.len());
         for name in names {
+            work::check()?;
+            work::advance();
             let wanted_new = new_streams.get(name);
             let state = self.state_of(game, name, wanted_new)?;
             let wanted = desired(name);
@@ -635,6 +638,7 @@ impl Deployment {
         };
         let total = plan.iter().filter(|(_, _, _, write)| *write).count();
         let mut done = 0;
+        work::stage(work::Stage::Preparing, total);
         // Everything that can fail happens before the first game file
         // changes: each new file is built and staged next to its target.
         let mut write = game.begin_write()?;
@@ -666,6 +670,8 @@ impl Deployment {
                 total,
                 stream: &name,
             });
+            work::check()?;
+            work::item(&name);
             done += 1;
             let step = match created {
                 Some(stream) => self.prepare_new_stream(
@@ -699,6 +705,7 @@ impl Deployment {
                 ));
             }
             prepared.push(step);
+            work::advance();
         }
         // The records once everything is written: the entries of created
         // streams in the tables of contents come from them.

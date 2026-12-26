@@ -318,6 +318,7 @@ fn a_mod_is_of_version_8_only_with_a_delta_of_version_8() {
     for kind in Kind::ALL {
         for format in FORMAT_1..=FORMAT {
             let needed = match kind {
+                Kind::SoundBank => 9,
                 _ if format > 1 => 8,
                 Kind::SimGroup | Kind::Lh2 | Kind::PartsDb | Kind::Wgi => 6,
                 Kind::Variables => 7,

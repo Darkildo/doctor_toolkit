@@ -1,0 +1,747 @@
+//! What the Project panel shows, worked out beside the window: the state of
+//! every entry ([`StatusWatch`]) and the list of them. The window draws the
+//! rows that are on the screen and nothing else, so a project of a hundred
+//! thousand entries costs a frame as much as one of ten.
+
+use std::collections::HashMap;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
+use std::time::{Duration, Instant};
+
+use doctor_toolkit::project::{
+    Entry, EntryState, EntryStatus, Project, ProjectStatus, StatusWatch,
+};
+use doctor_toolkit::work::Work;
+use doctor_toolkit::workspace::Workspace;
+use doctor_toolkit_mods::i18n::trf;
+use egui::RichText;
+
+use super::{state_color, state_text};
+use crate::app::{BrowserApp, Level};
+
+/// The files are checked for changes this often while the panel is shown;
+/// less often when that takes long.
+const CHECK_EVERY: Duration = Duration::from_secs(2);
+
+/// The state of a project with what the panel asks of it in every frame.
+pub(super) struct Known {
+    pub project: Arc<Project>,
+    pub status: ProjectStatus,
+    /// Entries by state, in the order of the panel's line of counts.
+    pub counts: Vec<(EntryState, usize)>,
+    pub to_build: usize,
+    /// It has raw entries that can be documents.
+    pub has_raw: bool,
+    folders: Vec<FolderRows>,
+    /// The entries, by folder, then type; indices into `status.entries`.
+    order: Vec<u32>,
+    /// What the filter looks at, in lower case, by entry.
+    words: Vec<String>,
+}
+
+struct FolderRows {
+    /// In `order`.
+    entries: Range<usize>,
+    /// Runs of one type in `order`.
+    types: Vec<Range<usize>>,
+}
+
+impl Known {
+    fn of(project: Arc<Project>, status: ProjectStatus) -> Self {
+        let entries = &status.entries;
+        let mut order: Vec<u32> = (0..entries.len() as u32).collect();
+        let at = |i: u32| &entries[i as usize];
+        // The entries of a folder follow each other.
+        let mut folders = Vec::new();
+        let mut start = 0;
+        while start < order.len() {
+            let dir = &at(order[start]).dir;
+            let len = order[start..]
+                .iter()
+                .take_while(|&&i| at(i).dir == *dir)
+                .count();
+            let run = &mut order[start..start + len];
+            run.sort_by(|&a, &b| at(a).type_tag.cmp(&at(b).type_tag));
+            let mut types: Vec<Range<usize>> = Vec::new();
+            for i in start..start + len {
+                match types.last_mut() {
+                    Some(t) if at(order[t.start]).type_tag == at(order[i]).type_tag => {
+                        t.end = i + 1;
+                    }
+                    _ => types.push(i..i + 1),
+                }
+            }
+            folders.push(FolderRows {
+                entries: start..start + len,
+                types,
+            });
+            start += len;
+        }
+        let words = entries
+            .iter()
+            .map(|e| format!("{}\n{}\n{}", e.id, e.name, e.type_tag).to_lowercase())
+            .collect();
+        let counts = [
+            EntryState::Unchanged,
+            EntryState::Modified,
+            EntryState::Built,
+            EntryState::OutOfSync,
+            EntryState::Conflict,
+            EntryState::Removed,
+            EntryState::Missing(String::new()),
+            EntryState::ViewChanged,
+        ];
+        Self {
+            counts: counts.map(|s| (s.clone(), status.count(&s))).to_vec(),
+            to_build: status.to_build(),
+            has_raw: super::convert::has_raw(&project),
+            folders,
+            order,
+            words,
+            project,
+            status,
+        }
+    }
+
+    fn entry(&self, at: usize) -> &EntryStatus {
+        &self.status.entries[self.order[at] as usize]
+    }
+}
+
+/// What the worker needs again the next time.
+#[derive(Default)]
+struct Reader {
+    project: Option<Arc<Project>>,
+    watch: StatusWatch,
+    /// The workspace as read for the last look, and what it was then.
+    workspace: Option<(Mark, PathBuf, Workspace)>,
+}
+
+/// The state of the workspace a status is of.
+pub(super) type Mark = (usize, usize, u64);
+
+struct Looked {
+    reader: Reader,
+    known: Result<Arc<Known>, String>,
+}
+
+struct Look {
+    work: Work,
+    rx: Receiver<Looked>,
+    root: PathBuf,
+    mark: Mark,
+    started: Instant,
+    /// The panel asked for a newer one since.
+    outdated: bool,
+}
+
+impl Drop for Look {
+    fn drop(&mut self) {
+        // The user closed the project during a scan.
+        self.work.cancel();
+    }
+}
+
+/// The state of the project of the panel, and the look at the files that is
+/// under way.
+#[derive(Default)]
+pub(super) struct ProjectState {
+    pub known: Option<Arc<Known>>,
+    /// When it was worked out, and for which workspace state.
+    checked: Option<(Instant, Mark)>,
+    /// How long that took.
+    took: Duration,
+    look: Option<Look>,
+    paused: bool,
+    reveal: bool,
+    /// The manifests are read again by the next look.
+    read_again: bool,
+    /// Why the project could not be read the last time.
+    pub error: Option<String>,
+    reader: Reader,
+    /// Folders and types the user opened or closed.
+    open: HashMap<(String, Option<String>), bool>,
+    rows: Rows,
+}
+
+impl ProjectState {
+    /// The manifests, the files or the workspace may be others now.
+    pub fn read_again(&mut self) {
+        self.paused = false;
+        self.read_again = true;
+        self.checked = None;
+        if let Some(look) = &mut self.look {
+            look.outdated = true;
+            look.work.cancel();
+        }
+    }
+
+    fn stale(&self, mark: Mark) -> bool {
+        // A look that takes a second is not taken every two.
+        let every = CHECK_EVERY.max(self.took * 10);
+        !self.paused
+            && self
+                .checked
+                .is_none_or(|(at, seen)| seen != mark || at.elapsed() >= every)
+    }
+
+    pub fn progress(&self, ui: &mut egui::Ui) {
+        use doctor_toolkit_mods::i18n::tr;
+        if let Some(look) = &self.look {
+            if self.known.is_some() && look.started.elapsed() < Duration::from_millis(250) {
+                return;
+            }
+            ui.horizontal_wrapped(|ui| {
+                if look.work.is_cancelled() {
+                    ui.spinner();
+                    ui.label(tr("ux.project_stopping"));
+                    return;
+                }
+                let progress = look.work.progress();
+                ui.label(tr("project.reading"));
+                if let Some(value) = progress.fraction() {
+                    ui.add(
+                        egui::ProgressBar::new(value)
+                            .desired_width(140.0)
+                            .text(format!("{}/{}", progress.done, progress.total)),
+                    );
+                } else {
+                    ui.spinner();
+                }
+                if look.work.can_cancel() && ui.small_button(tr("status.cancel")).clicked() {
+                    look.work.cancel();
+                }
+            });
+        } else if self.paused {
+            ui.label(tr("ux.project_paused"));
+        } else if let Some(error) = &self.error {
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                trf("project.cannot_read", &[("error", error)]),
+            );
+        }
+    }
+
+    pub fn looking(&self) -> bool {
+        self.look.is_some()
+    }
+}
+
+/// The rows of the list, made again when what they show changes.
+#[derive(Default)]
+struct Rows {
+    of: Option<(Arc<Known>, String, bool)>,
+    rows: Vec<Row>,
+}
+
+enum Row {
+    Folder {
+        at: usize,
+        title: String,
+        open: bool,
+    },
+    Type {
+        at: usize,
+        title: String,
+        open: bool,
+    },
+    Entry(usize),
+    Unknown(usize),
+}
+
+fn rows(
+    known: &Known,
+    filter: &str,
+    only_changed: bool,
+    opened: &HashMap<(String, Option<String>), bool>,
+) -> Vec<Row> {
+    let unchanged = |at: usize| known.entry(at).state == EntryState::Unchanged;
+    let wanted = |at: &usize| {
+        (!only_changed || !unchanged(*at))
+            && (filter.is_empty() || known.words[known.order[*at] as usize].contains(filter))
+    };
+    let mut out = Vec::new();
+    for folder in &known.folders {
+        let first = folder.entries.start;
+        let dir = &known.entry(first).dir;
+        let shown = folder.entries.clone().filter(wanted).count();
+        if shown == 0 {
+            continue;
+        }
+        let changed = (folder.entries.clone().filter(wanted))
+            .filter(|&at| !unchanged(at))
+            .count();
+        let title = match changed {
+            0 => format!("{dir} ({shown})"),
+            _ => format!("{dir} ({shown} / {changed})"),
+        };
+        let open = (opened.get(&(dir.clone(), None)).copied())
+            .unwrap_or(!filter.is_empty() || changed > 0);
+        out.push(Row::Folder {
+            at: first,
+            title,
+            open,
+        });
+        if !open {
+            continue;
+        }
+        for of_type in &folder.types {
+            let entries: Vec<usize> = of_type.clone().filter(wanted).collect();
+            if entries.is_empty() {
+                continue;
+            }
+            let tag = &known.entry(of_type.start).type_tag;
+            let open = (opened.get(&(dir.clone(), Some(tag.clone()))).copied())
+                .unwrap_or(!filter.is_empty() || entries.iter().any(|&at| !unchanged(at)));
+            out.push(Row::Type {
+                at: of_type.start,
+                title: format!("{tag} ({})", entries.len()),
+                open,
+            });
+            if open {
+                out.extend(entries.into_iter().map(Row::Entry));
+            }
+        }
+    }
+    out.extend((0..known.status.unknown_files.len()).map(Row::Unknown));
+    out
+}
+
+/// The entry of `project` the status `entry` is of, found in its folder.
+pub(super) fn entry_of<'a>(project: &'a Project, entry: &EntryStatus) -> Option<&'a Entry> {
+    let file = entry.id.strip_prefix(&entry.dir)?.strip_prefix('/')?;
+    (project.folders.iter())
+        .filter(|f| f.dir == entry.dir)
+        .flat_map(|f| &f.manifest.resources)
+        .find(|e| e.files.first().is_some_and(|f| f == file))
+}
+
+impl BrowserApp {
+    /// The workspace state the status depends on.
+    fn project_ws_mark(&self) -> Mark {
+        let (head, last) = self.history_place();
+        let len = self.workspace.as_ref().map_or(0, Workspace::len);
+        (head, len, last)
+    }
+
+    /// Takes the state that was worked out, and looks again when it is time.
+    /// Call every frame the panel is shown.
+    pub(super) fn project_look(&mut self, ctx: &egui::Context) {
+        self.project_looked();
+        // A task changes the files or the workspace: after it.
+        let task = self.job.as_ref().is_some_and(|job| job.is_task);
+        if !task
+            && !self.project.state.looking()
+            && self.project.state.stale(self.project_ws_mark())
+        {
+            self.project_refresh(ctx);
+        }
+        let wait = match self.project.state.looking() {
+            true => Duration::from_millis(100),
+            false => CHECK_EVERY,
+        };
+        ctx.request_repaint_after(wait);
+    }
+
+    /// Looks at the files of the project on a worker thread.
+    pub(super) fn project_refresh(&mut self, ctx: &egui::Context) {
+        let Some(root) = self.project.dir() else {
+            return;
+        };
+        if self.project.state.looking() {
+            return;
+        }
+        let mark = self.project_ws_mark();
+        // The workspace is on the disk as it is here; one that is not saved
+        // yet is empty.
+        let (saved, own) = match &self.workspace {
+            Some(ws) if ws.is_saved() => (Some(ws.dir().to_owned()), None),
+            Some(ws) => (None, Some(ws.reader())),
+            None => match self.workspace_for_reading() {
+                Ok(ws) => (None, Some(ws)),
+                Err(_) => return,
+            },
+        };
+        let state = &mut self.project.state;
+        let mut reader = std::mem::take(&mut state.reader);
+        if std::mem::take(&mut state.read_again) {
+            reader.project = None;
+        }
+        let (tx, rx) = channel();
+        let wake = ctx.clone();
+        let dir = root.clone();
+        let work = Work::new();
+        let task = work.clone();
+        let previous = state.known.clone();
+        std::thread::spawn(move || {
+            let known = task.run(|| reader.look(&dir, mark, saved, own, previous));
+            let _ = tx.send(Looked { reader, known });
+            wake.request_repaint();
+        });
+        self.project.state.look = Some(Look {
+            work,
+            rx,
+            root,
+            mark,
+            started: Instant::now(),
+            outdated: false,
+        });
+        // Tests see the state at once, as they see the end of a task.
+        #[cfg(test)]
+        if !self.tasks.in_background {
+            while self.project.state.looking() {
+                self.project_looked();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+    }
+
+    fn project_looked(&mut self) {
+        let state = &mut self.project.state;
+        let Some(look) = &state.look else { return };
+        let looked = match look.rx.try_recv() {
+            Ok(looked) => looked,
+            Err(TryRecvError::Empty) => return,
+            // It panicked; the log has it. Not again at once.
+            Err(TryRecvError::Disconnected) => {
+                state.checked = Some((Instant::now(), look.mark));
+                state.look = None;
+                return;
+            }
+        };
+        let look = state.look.take().expect("checked above");
+        // The reader cache and results both belong to this project.
+        if self.project.dir().as_deref() != Some(look.root.as_path()) {
+            return;
+        }
+        let current = self.project_ws_mark();
+        let state = &mut self.project.state;
+        state.reader = looked.reader;
+        if look.outdated || current != look.mark {
+            state.checked = None;
+            return;
+        }
+        if look.work.is_cancelled() {
+            // A periodic refresh must not restart a scan just cancelled.
+            state.paused = true;
+            return;
+        }
+        state.took = look.started.elapsed();
+        state.checked = Some((Instant::now(), look.mark));
+        match looked.known {
+            Ok(known) => {
+                state.known = Some(known);
+                state.error = None;
+            }
+            // A task wrote what was being read: it is read again after it.
+            Err(_) if self.job.as_ref().is_some_and(|j| j.is_task) => {
+                self.project.state.read_again();
+            }
+            Err(error) => {
+                // Keep the previous selection and rows available after an error.
+                // Said once, however often it is tried.
+                if state.error.as_ref() != Some(&error) {
+                    state.error = Some(error.clone());
+                    self.notify(
+                        Level::Error,
+                        trf("project.cannot_read", &[("error", &error)]),
+                    );
+                }
+            }
+        }
+    }
+
+    /// Move to the next item with this status, including a missing file
+    /// whose name is carried by the state.
+    pub(super) fn project_next(&mut self, known: &Known, wanted: &EntryState) {
+        let entries = &known.status.entries;
+        let next = entries
+            .iter()
+            .position(|e| Some(&e.id) == self.project.selected.as_ref())
+            .map_or(0, |i| i + 1);
+        let same =
+            |e: &&EntryStatus| std::mem::discriminant(&e.state) == std::mem::discriminant(wanted);
+        let Some(entry) = entries[next..].iter().chain(&entries[..next]).find(same) else {
+            return;
+        };
+        self.project.selected = Some(entry.id.clone());
+        self.project.filter.clear();
+        self.project.only_changed = false;
+        let state = &mut self.project.state;
+        state.open.insert((entry.dir.clone(), None), true);
+        state
+            .open
+            .insert((entry.dir.clone(), Some(entry.type_tag.clone())), true);
+        state.rows.of = None;
+        state.reveal = true;
+    }
+
+    /// The folders, the types and the entries of the project. Returns the
+    /// entry that was clicked.
+    pub(super) fn project_rows(&mut self, ui: &mut egui::Ui, known: &Arc<Known>) -> Option<String> {
+        let filter = self.project.filter.to_lowercase();
+        let only_changed = self.project.only_changed;
+        let state = &mut self.project.state;
+        let same = state.rows.of.as_ref().is_some_and(|(of, words, only)| {
+            Arc::ptr_eq(of, known) && *words == filter && *only == only_changed
+        });
+        if !same {
+            state.rows.rows = rows(known, &filter, only_changed, &state.open);
+            state.rows.of = Some((known.clone(), filter, only_changed));
+        }
+        let mut clicked = None;
+        let mut turned = None;
+        let height = ui.spacing().interact_size.y;
+        let selected = self.project.selected.as_deref();
+        let list = &state.rows.rows;
+        let mut area = egui::ScrollArea::vertical().id_salt("project_tree");
+        if std::mem::take(&mut state.reveal)
+            && let Some(i) = list.iter().position(
+                |r| matches!(r,Row::Entry(at) if Some(known.entry(*at).id.as_str())==selected),
+            )
+        {
+            area = area.vertical_scroll_offset(
+                i.saturating_sub(1) as f32 * (height + ui.spacing().item_spacing.y),
+            );
+        }
+        area.auto_shrink([false, false])
+            .show_rows(ui, height, list.len(), |ui, range| {
+                for row in &list[range] {
+                    ui.horizontal(|ui| {
+                        ui.set_height(height);
+                        let (indent, title, open) = match row {
+                            Row::Folder { title, open, .. } => (0.0, title, *open),
+                            Row::Type { title, open, .. } => (1.0, title, *open),
+                            Row::Entry(at) => {
+                                let e = known.entry(*at);
+                                ui.add_space(3.0 * ui.spacing().indent);
+                                ui.label(RichText::new("●").color(state_color(&e.state)))
+                                    .on_hover_text(state_text(&e.state));
+                                let file = e.id.rsplit('/').next().unwrap_or(&e.id);
+                                let chosen = selected == Some(e.id.as_str());
+                                if ui.selectable_label(chosen, file).clicked() {
+                                    clicked = Some(e.id.clone());
+                                }
+                                return;
+                            }
+                            Row::Unknown(i) => {
+                                let path = &known.status.unknown_files[*i];
+                                let text = trf("project.unknown_file", &[("path", path)]);
+                                ui.label(RichText::new(text).weak());
+                                return;
+                            }
+                        };
+                        ui.add_space(indent * ui.spacing().indent);
+                        let sign = if open { "▼" } else { "▶" };
+                        let text = format!("{sign} {title}");
+                        if ui.selectable_label(false, text).clicked() {
+                            turned = Some((row, !open));
+                        }
+                    });
+                }
+            });
+        if let Some((row, open)) = turned {
+            let key = match row {
+                Row::Folder { at, .. } => (known.entry(*at).dir.clone(), None),
+                Row::Type { at, .. } => {
+                    let e = known.entry(*at);
+                    (e.dir.clone(), Some(e.type_tag.clone()))
+                }
+                Row::Entry(_) | Row::Unknown(_) => return clicked,
+            };
+            state.open.insert(key, open);
+            state.rows.of = None;
+        }
+        clicked
+    }
+}
+
+impl Reader {
+    fn look(
+        &mut self,
+        root: &Path,
+        mark: Mark,
+        saved: Option<PathBuf>,
+        own: Option<Workspace>,
+        previous: Option<Arc<Known>>,
+    ) -> Result<Arc<Known>, String> {
+        let text = |e: doctor_toolkit::Error| e.to_string();
+        let project = match &self.project {
+            Some(project) => project.clone(),
+            None => Arc::new(Project::open(root).map_err(text)?),
+        };
+        self.project = Some(project.clone());
+        let status = match (saved, own) {
+            (_, Some(ws)) => self.watch.status(&project, &ws),
+            (Some(dir), None) => {
+                let same = (self.workspace.take())
+                    .filter(|(at, of, _)| *at == mark && *of == dir)
+                    .map(|(_, _, ws)| ws);
+                let ws = match same {
+                    Some(ws) => ws,
+                    None => Workspace::open_read_only(&dir).map_err(text)?,
+                };
+                let status = self.watch.status(&project, &ws);
+                self.workspace = Some((mark, dir, ws));
+                status
+            }
+            (None, None) => unreachable!("one of them is given"),
+        };
+        let status = status.map_err(text)?;
+        // Compare on the worker. If the manifest and all entries are
+        // unchanged, avoid freeing a large result and rebuilding the
+        // filtered rows on the UI thread after each periodic scan.
+        if let Some(known) = previous
+            && Arc::ptr_eq(&known.project, &project)
+            && known.status == status
+        {
+            return Ok(known);
+        }
+        Ok(Arc::new(Known::of(project, status)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use doctor_toolkit::testing as mini;
+    use doctor_toolkit_mods::i18n::tr;
+
+    use super::*;
+    use crate::app::shell_tests::{Fixture, fixture, seen};
+
+    fn panel(f: &mut Fixture) -> egui::FullOutput {
+        let ctx = f.ctx.clone();
+        let mut output = ctx.run_ui(egui::RawInput::default(), |ui| f.app.project_pane(ui));
+        output.textures_delta.clear();
+        output
+    }
+
+    fn until_known(f: &mut Fixture) -> Arc<Known> {
+        let started = Instant::now();
+        loop {
+            panel(f);
+            if let (Some(known), false) = (
+                f.app.project.state.known.clone(),
+                f.app.project.state.looking(),
+            ) {
+                return known;
+            }
+            assert!(started.elapsed() < Duration::from_secs(60));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The panel is drawn while the project is read, follows an edit without
+    /// being told, and shows nothing of another project that is opened.
+    #[test]
+    fn the_state_comes_from_beside_the_window() {
+        let mut f = fixture("project-state");
+        let ctx = f.ctx.clone();
+        let (root, other) = (f.base.join("Mod"), f.base.join("Other"));
+        f.app.new_document(&other, false, &ctx).unwrap();
+        f.app.new_document(&root, false, &ctx).unwrap();
+        f.record_text(f.strings(), 1, "Of the mod");
+        assert_eq!(f.app.project_taken(BrowserApp::project_sources), Some(1));
+
+        f.app.tasks.in_background = true;
+        f.app.project = super::super::ProjectPanel::default();
+        f.app.project_open(root);
+        assert!(f.app.project.state.known.is_none());
+        let output = panel(&mut f);
+        if f.app.project.state.looking() {
+            assert_eq!(seen(&output, tr("project.reading")).len(), 1);
+        }
+        let known = until_known(&mut f);
+        assert_eq!(known.status.entries.len(), 1);
+        assert_eq!(known.status.entries[0].state, EntryState::Unchanged);
+        f.app.project_refresh(&ctx);
+        let same = until_known(&mut f);
+        assert!(Arc::ptr_eq(&known, &same));
+
+        // An edit made elsewhere: another state of the workspace.
+        f.record_text(f.strings(), 1, "Changed since");
+        panel(&mut f);
+        let known = until_known(&mut f);
+        assert_eq!(known.status.entries[0].state, EntryState::OutOfSync);
+
+        // The look at the first project is under way when another is shown.
+        f.app.project.state.read_again();
+        panel(&mut f);
+        f.app.project_open(other);
+        assert!(until_known(&mut f).status.entries.is_empty());
+    }
+
+    #[test]
+    fn cancelled_and_outdated_scans_do_not_replace_the_visible_rows() {
+        let mut f = fixture("project-pause");
+        f.app.project.new_streams = mini::LEVEL.to_owned();
+        f.app.project_new(f.base.join("Mod"));
+        let known = until_known(&mut f);
+        let ctx = f.ctx.clone();
+        f.app.tasks.in_background = true;
+        f.app.project_refresh(&ctx);
+        f.app.project.state.look.as_ref().unwrap().work.cancel();
+        let started = Instant::now();
+        while f.app.project.state.looking() {
+            assert!(started.elapsed() < Duration::from_secs(60));
+            f.app.project_looked();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        panel(&mut f);
+        assert!(f.app.project.state.paused && !f.app.project.state.looking());
+        assert!(Arc::ptr_eq(
+            &known,
+            f.app.project.state.known.as_ref().unwrap()
+        ));
+        f.app.project.state.read_again();
+        f.app.project_refresh(&ctx);
+        f.app.project.state.read_again();
+        while f.app.project.state.looking() {
+            assert!(started.elapsed() < Duration::from_secs(60));
+            f.app.project_looked();
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(Arc::ptr_eq(
+            &known,
+            f.app.project.state.known.as_ref().unwrap()
+        ));
+        assert!(!f.app.project.state.paused);
+        let fresh = until_known(&mut f);
+        assert!(!Arc::ptr_eq(&known, &fresh));
+        f.app.project.filter = "impossible filter".into();
+        f.app.project_next(&fresh, &EntryState::Unchanged);
+        let one = f.app.project.selected.clone();
+        assert!(one.is_some() && f.app.project.filter.is_empty());
+        f.app.project_next(&fresh, &EntryState::Unchanged);
+        assert_ne!(one, f.app.project.selected);
+        panel(&mut f);
+    }
+
+    /// The rows are those of the entries, by folder and type, and the filter
+    /// opens what it finds.
+    #[test]
+    fn rows_follow_the_filter_and_what_is_open() {
+        let mut f = fixture("project-rows");
+        f.app.project.new_streams = mini::LEVEL.to_owned();
+        f.app.project_new(f.base.join("Mod"));
+        let known = until_known(&mut f);
+        let count = known.status.entries.len();
+        assert!(count > 3);
+        let mut open = HashMap::new();
+        let closed = rows(&known, "", false, &open);
+        assert!(matches!(closed[..], [Row::Folder { open: false, .. }]));
+        assert!(rows(&known, "", true, &open).is_empty(), "nothing changed");
+        let entries = |rows: &[Row]| (rows.iter()).filter(|r| matches!(r, Row::Entry(_))).count();
+        // An empty filter that opens everything: every entry has a name.
+        let all = rows(&known, "\n", false, &open);
+        assert_eq!(entries(&all), count);
+        let one = &known.status.entries[0].id.to_lowercase();
+        assert_eq!(entries(&rows(&known, one, false, &open)), 1);
+        let dir = known.status.entries[0].dir.clone();
+        open.insert((dir, None), true);
+        let types = rows(&known, "", false, &open);
+        assert!(types.len() > 1 && entries(&types) == 0);
+    }
+}

@@ -23,7 +23,7 @@ use super::{Code, Issue, Place, Trial};
 use crate::container::ustream::ResourceHeader;
 use crate::game::{BACKUP_DIR, GameInstance};
 use crate::mods::manager::{ModApplyOptions, Problem, Subject};
-use crate::mods::{ModManager, ModManifest, native};
+use crate::mods::{Choice, ModManager, ModManifest, native};
 use crate::play::links::{self, LinkKind};
 use crate::play::overlay::{self, TOOLKIT_DIRS};
 use crate::workspace::ledger::{LEDGER_FILE, Ledger};
@@ -85,14 +85,11 @@ impl Drop for Work {
     }
 }
 
-/// What [`run`] found out.
-pub(super) struct Tried {
-    /// `None` when the mod could not be installed.
-    pub trial: Option<Trial>,
-    /// The copy — the original game with the dependencies of the mod — and a
-    /// workspace on it with what the mod changes.
-    pub content: Option<(GameInstance, Workspace)>,
-}
+/// Checks the content of the mod: on the copy — the original game with the
+/// dependencies of the mod — and a workspace on it with what the mod with
+/// the chosen variants changes.
+pub(super) type Content<'a> =
+    &'a mut dyn FnMut(&GameInstance, &Workspace, &ModManifest, &mut Vec<Issue>) -> Result<()>;
 
 /// A file of the game the copy has a link to, as it was when it was linked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -267,7 +264,10 @@ fn differences(copy: &Path, before: &BTreeMap<String, Was>) -> Result<Vec<(Strin
 }
 
 /// Installs, reads back and removes the mod in `package`; see the module.
-/// `None`: the game cannot be copied, which is said in `issues`.
+/// A mod with variants is tried with each of them
+/// ([`ModManifest::choices_to_try`]): what only some of them have is said
+/// with their names. `None`: the game cannot be copied, which is said in
+/// `issues`; without a trial inside, the mod could not be installed.
 pub(super) fn run(
     game: &GameInstance,
     work: &Work,
@@ -275,7 +275,8 @@ pub(super) fn run(
     manifest: &ModManifest,
     progress: &mut dyn FnMut(&str),
     issues: &mut Vec<Issue>,
-) -> Result<Option<Tried>> {
+    content: Content<'_>,
+) -> Result<Option<Option<Trial>>> {
     progress("copying the game (links)");
     let root = std::path::absolute(game.root()).map_err(|e| Error::io(game.root(), e))?;
     let copy = work.dir().join("game");
@@ -340,87 +341,189 @@ pub(super) fn run(
     let before = state(&copy, &linked)?;
     let staged = GameInstance::open(&copy)?;
     let unreadable = staged.build_index(|_| {}).1.len();
+    drop(manager);
 
-    progress("installing the mod into the copy");
-    let id = manifest.id.clone();
-    if let Err(error) = manager.install_file(&staged, package, true) {
-        issues.push(Issue::error(
-            Code::NotInstalled,
-            Place::Mod,
-            error.to_string(),
-        ));
-        return Ok(Some(Tried {
-            trial: None,
-            content: None,
-        }));
-    }
-    if manifest.native.is_some() {
-        native::set_consent(&manager, &id, Some(native::Answer::Code))?;
-    }
-    let contents = manager.contents_of(&staged, &id)?;
-    let fits = compatibility(game, &staged, &manager, &id, issues)?;
+    let copied = Copied {
+        game,
+        work,
+        copy: &copy,
+        ours: &ours,
+        before: &before,
+        unreadable,
+        with: &with,
+        package,
+    };
+    let choices = manifest.choices_to_try();
+    let count = choices.len();
     let mut trial = None;
-    if fits {
-        let options = ModApplyOptions {
-            ignore_compatibility: true,
-            ..Default::default()
+    let mut told: Vec<Issue> = Vec::new();
+    for (n, (choice, words)) in choices.into_iter().enumerate() {
+        let mut say = |what: &str| match count {
+            1 => progress(what),
+            _ => progress(&format!("{what} ({} of {count})", n + 1)),
         };
-        match manager.apply(&staged, options) {
-            Ok(report) => {
-                for warning in &report.warnings {
-                    issues.push(Issue::warning(Code::FitNote, Place::Mod, warning.clone()));
-                }
-                let mut done = Trial {
-                    with: with.clone(),
-                    files_written: differences(&copy, &before)?.len(),
-                    ..Trial::default()
-                };
-                progress("reading the mod back");
-                done.resources_read = read_back(&copy, unreadable, manifest, &contents, issues)?;
-                progress("removing the mod from the copy");
-                remove(&staged, &mut manager, &id, !with.is_empty())?;
-                let left = differences(&copy, &before)?;
-                done.files_compared = before.len();
-                done.restored = left.is_empty();
-                for (file, what) in left {
-                    issues.push(Issue::error(Code::NotRestored, Place::File { file }, what));
-                }
-                trial = Some(done);
+        let mut found = Vec::new();
+        let done = copied.try_choice(manifest, &choice, &mut say, &mut found, content)?;
+        // What the mod has with its default variants is said once.
+        found.retain(|issue| !told.contains(issue));
+        told.extend(found.iter().cloned());
+        for mut issue in found {
+            if !words.is_empty() {
+                issue.what = format!("\u{201c}{words}\u{201d}: {}", issue.what);
             }
-            Err(error) => issues.push(Issue::error(
+            issues.push(issue);
+        }
+        match (n, done) {
+            (0, done) => trial = done,
+            (_, None) => {
+                if let Some(all) = &mut trial {
+                    all.restored = false;
+                }
+            }
+            (_, Some(one)) => {
+                if let Some(all) = &mut trial {
+                    all.variants.push(words);
+                    all.resources_read += one.resources_read;
+                    all.restored &= one.restored;
+                }
+            }
+        }
+        if n == 0 && trial.is_none() {
+            break;
+        }
+    }
+    Ok(Some(trial))
+}
+
+/// The copy of the game with the mods the checked one needs.
+struct Copied<'a> {
+    game: &'a GameInstance,
+    work: &'a Work,
+    copy: &'a Path,
+    /// The toolkit's folder in the copy.
+    ours: &'a Path,
+    before: &'a BTreeMap<String, Was>,
+    unreadable: usize,
+    with: &'a [String],
+    package: &'a Path,
+}
+
+impl Copied<'_> {
+    /// Tries the mod with one choice of its variants. `None`: it could not
+    /// be installed.
+    fn try_choice(
+        &self,
+        package_manifest: &ModManifest,
+        choice: &Choice,
+        progress: &mut dyn FnMut(&str),
+        issues: &mut Vec<Issue>,
+        content: Content<'_>,
+    ) -> Result<Option<Trial>> {
+        let Self {
+            game,
+            work,
+            copy,
+            ours,
+            before,
+            unreadable,
+            with,
+            package,
+        } = *self;
+        let manifest = &package_manifest.chosen(choice);
+        let staged = GameInstance::open(copy)?;
+        let mut manager = ModManager::open(&staged)?;
+        crate::work::check()?;
+        progress("installing the mod into the copy");
+        let id = manifest.id.clone();
+        if let Err(error) = manager.install_file_with(&staged, package, true, choice) {
+            issues.push(Issue::error(
                 Code::NotInstalled,
                 Place::Mod,
                 error.to_string(),
-            )),
+            ));
+            return Ok(None);
         }
-    }
-
-    // The copy as the original for the check of the content: what the
-    // dependencies changed is the game the mod was made for.
-    drop(manager);
-    if trial.as_ref().is_some_and(|t| t.restored) || !fits {
-        if ours.exists() {
-            std::fs::remove_dir_all(&ours).map_err(|e| Error::io(&ours, e))?;
+        if manifest.native.is_some() {
+            native::set_consent(&manager, &id, Some(native::Answer::Code))?;
         }
-        let copy_game = GameInstance::open(&copy)?;
-        match workspace_of(&copy_game, work, package, manifest, contents) {
-            Ok(ws) => {
-                return Ok(Some(Tried {
-                    trial,
-                    content: Some((copy_game, ws)),
-                }));
+        let contents = manager.contents_of(&staged, &id)?;
+        let fits = compatibility(game, &staged, &manager, &id, issues)?;
+        let mut trial = None;
+        if fits {
+            let options = ModApplyOptions {
+                ignore_compatibility: true,
+                ..Default::default()
+            };
+            match manager.apply(&staged, options) {
+                Ok(report) => {
+                    for warning in &report.warnings {
+                        issues.push(Issue::warning(Code::FitNote, Place::Mod, warning.clone()));
+                    }
+                    let mut done = Trial {
+                        with: with.to_vec(),
+                        files_written: differences(copy, before)?.len(),
+                        ..Trial::default()
+                    };
+                    crate::work::check()?;
+                    progress("reading the mod back");
+                    done.resources_read = read_back(copy, unreadable, manifest, &contents, issues)?;
+                    crate::work::check()?;
+                    progress("removing the mod from the copy");
+                    remove(&staged, &mut manager, &id, !with.is_empty())?;
+                    let left = differences(copy, before)?;
+                    done.files_compared = before.len();
+                    done.restored = left.is_empty();
+                    for (file, what) in left {
+                        issues.push(Issue::error(Code::NotRestored, Place::File { file }, what));
+                    }
+                    trial = Some(done);
+                }
+                Err(error) => issues.push(Issue::error(
+                    Code::NotInstalled,
+                    Place::Mod,
+                    error.to_string(),
+                )),
             }
-            Err(error) => issues.push(Issue::warning(
-                Code::NotTried,
-                Place::Mod,
-                format!("the content of the mod could not be checked: {error}"),
-            )),
         }
+
+        // The copy as the original for the check of the content: what the
+        // dependencies changed is the game the mod was made for. The records of
+        // the mod manager come back for the next variant.
+        if trial.is_none() && manager.get(&id).is_some() {
+            let _ = manager.uninstall(&id);
+        }
+        drop(manager);
+        if trial.as_ref().is_some_and(|t| t.restored) || !fits {
+            let aside = work.dir().join("toolkit");
+            let had = ours.exists();
+            if had {
+                std::fs::rename(ours, &aside).map_err(|e| Error::io(ours, e))?;
+            }
+            let checked = (|| {
+                let copy_game = GameInstance::open(copy)?;
+                progress("checking the content");
+                match workspace_of(&copy_game, work, package, manifest, contents) {
+                    Ok(ws) => content(&copy_game, &ws, manifest, issues),
+                    Err(error) => {
+                        issues.push(Issue::warning(
+                            Code::NotTried,
+                            Place::Mod,
+                            format!("the content of the mod could not be checked: {error}"),
+                        ));
+                        Ok(())
+                    }
+                }
+            })();
+            if ours.exists() {
+                std::fs::remove_dir_all(ours).map_err(|e| Error::io(ours, e))?;
+            }
+            if had {
+                std::fs::rename(&aside, ours).map_err(|e| Error::io(ours, e))?;
+            }
+            checked?;
+        }
+        Ok(trial)
     }
-    Ok(Some(Tried {
-        trial,
-        content: None,
-    }))
 }
 
 /// Takes the mod out as a player does: uninstalled, then the other mods
@@ -662,7 +765,11 @@ fn workspace_of(
     contents: Vec<(Change, Vec<u8>)>,
 ) -> Result<Workspace> {
     const LABEL: &str = "the mod";
-    let mut ws = Workspace::create(work.dir().join("workspace"), game)?;
+    let dir = work.dir().join("workspace");
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).map_err(|e| Error::io(&dir, e))?;
+    }
+    let mut ws = Workspace::create(dir, game)?;
     // A stream of the mod may have another one of it as its parent.
     let mut left: Vec<&NewStream> = manifest.streams.iter().collect();
     while !left.is_empty() {

@@ -6,8 +6,9 @@ use std::path::Path;
 
 use serde::Serialize;
 
+use super::variants::{Pick, VariantGroup};
 use super::vpat::{self, VpatPatch};
-use super::{ModArchive, ModManifest};
+use super::{Choice, ModArchive, ModManifest};
 use crate::error::{Error, Result};
 
 /// The kind of a mod file.
@@ -29,6 +30,48 @@ pub struct CodeInfo {
     pub required: bool,
     /// File names of the modules.
     pub modules: Vec<String>,
+}
+
+/// A group of variants of a mod.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VariantGroupInfo {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    /// One of them, or any number.
+    pub pick: Pick,
+    pub variants: Vec<VariantInfo>,
+}
+
+/// A variant of a mod.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct VariantInfo {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    /// It is chosen: in the installed mod, else unless the player says so.
+    pub chosen: bool,
+}
+
+/// The groups of variants of `m` with those of `choice` marked.
+pub fn variants_of(m: &ModManifest, choice: &Choice) -> Vec<VariantGroupInfo> {
+    let group = |g: &VariantGroup| VariantGroupInfo {
+        id: g.id.clone(),
+        name: g.name.clone(),
+        description: g.description.clone(),
+        pick: g.pick,
+        variants: g
+            .variants
+            .iter()
+            .map(|v| VariantInfo {
+                id: v.id.clone(),
+                name: v.name.clone(),
+                description: v.description.clone(),
+                chosen: choice.get(&g.id).is_some_and(|c| c.contains(&v.id)),
+            })
+            .collect(),
+    };
+    m.variants.iter().map(group).collect()
 }
 
 /// What a mod file holds.
@@ -63,6 +106,11 @@ pub struct FileInfo {
     pub depends: Vec<String>,
     pub incompatible: Vec<String>,
     pub code: Option<CodeInfo>,
+    /// What the player chooses from (format version 9).
+    pub variants: Vec<VariantGroupInfo>,
+    /// What the author says is new in this version, and about saves.
+    pub changes: String,
+    pub saves: String,
     pub warnings: Vec<String>,
     /// Every payload was read and its checksum matched.
     pub verified: bool,
@@ -103,6 +151,9 @@ impl FileInfo {
                 required: code.required,
                 modules: code.modules.iter().map(|m| m.path()).collect(),
             }),
+            variants: variants_of(m, &m.default_choice()),
+            changes: m.changes.clone(),
+            saves: m.saves.clone(),
             warnings: m.warnings(),
             verified: false,
         }
@@ -146,6 +197,9 @@ pub fn file_info(path: &Path) -> Result<FileInfo> {
             depends: Vec::new(),
             incompatible: Vec::new(),
             code: None,
+            variants: Vec::new(),
+            changes: String::new(),
+            saves: String::new(),
             warnings: Vec::new(),
             verified: true,
         });

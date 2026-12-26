@@ -3,15 +3,19 @@
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
+use doctor_toolkit::work::Work;
 use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::tool::ToolCallContext;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
-    CallToolResult, ContentBlock, Implementation, ListResourcesResult, PaginatedRequestParams,
-    ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
-    ResourceContents, ServerCapabilities, ServerConfig,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    ListResourcesResult, PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse,
+    ReadResourceResult, Resource, ResourceContents, ServerCapabilities, ServerConfig,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler, tool, tool_handler, tool_router};
+
+use tokio_util::sync::CancellationToken;
 
 use crate::output::{fence, json_limited, limit};
 use crate::resources;
@@ -246,10 +250,24 @@ impl Server {
     {
         let kit = self.kit.clone();
         let max = kit.max_chars;
-        let joined = tokio::task::spawn_blocking(move || {
-            std::panic::catch_unwind(AssertUnwindSafe(|| f(&kit)))
-        })
-        .await;
+        // A client that gives the call up cancels the work of it, where the
+        // work can be: the files are as before it then.
+        let work = Work::new();
+        let shared = work.clone();
+        let mut running = tokio::task::spawn_blocking(move || {
+            shared.run(|| std::panic::catch_unwind(AssertUnwindSafe(|| f(&kit))))
+        });
+        let given_up = CALL.try_with(Clone::clone).ok();
+        let joined = match given_up {
+            None => running.await,
+            Some(call) => tokio::select! {
+                joined = &mut running => joined,
+                () = call.cancelled() => {
+                    work.cancel();
+                    running.await
+                }
+            },
+        };
         let result = match joined {
             Ok(Ok(result)) => result,
             Ok(Err(panic)) => {
@@ -1182,6 +1200,29 @@ impl Server {
     }
 
     #[tool(
+        description = "Variants of the project's mod (server started with --project): groups the \
+                       player chooses from when installing it (one of several, or any), each \
+                       variant with what it changes besides the mod. `edit` lays a variant on \
+                       the workspace, `save` takes what was edited into it. The game files are \
+                       not changed.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn project_variants(
+        &self,
+        params: Parameters<tools::variants::ProjectVariantsParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("project_variants", move |k| {
+            tools::variants::project_variants(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
         description = "Make a mod file (replaced and added resources, new streams, files of \
                        the archives; with `native` also executable code, format 5) of the \
                        workspace's changes — the project's, the ones named, or all — in the \
@@ -2062,8 +2103,23 @@ impl Server {
     }
 }
 
+tokio::task_local! {
+    /// Cancelled when the client gives up the call that runs.
+    static CALL: CancellationToken;
+}
+
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for Server {
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let call = context.ct.clone();
+        let context = ToolCallContext::new(self, request, context);
+        CALL.scope(call, self.tool_router.call(context)).await
+    }
+
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(
             ServerCapabilities::builder()
@@ -2123,3 +2179,6 @@ impl ServerHandler for Server {
         }
     }
 }
+
+#[cfg(test)]
+mod cancel_tests;

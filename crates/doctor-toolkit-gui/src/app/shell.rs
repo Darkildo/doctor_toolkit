@@ -4,7 +4,7 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use egui::{Color32, RichText};
@@ -227,6 +227,8 @@ impl Notes {
 /// Windows of the shell and whether they are open.
 #[derive(Default)]
 pub struct Windows {
+    pub save_errors: Vec<String>,
+    pub(super) write: Option<super::write_review::Review>,
     pub preferences: bool,
     pub about: bool,
     pub shortcuts: bool,
@@ -404,6 +406,24 @@ pub fn guide_path() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
+/// What Cancel of the status bar stops.
+#[derive(Clone, Copy)]
+enum Cancel<'a> {
+    Work(&'a doctor_toolkit::work::Work),
+    Flag(&'a AtomicBool),
+}
+
+impl Cancel<'_> {
+    fn press(self) {
+        match self {
+            Self::Work(work) => {
+                work.cancel();
+            }
+            Self::Flag(flag) => flag.store(true, Ordering::Relaxed),
+        }
+    }
+}
+
 /// The guide on the project page, when no copy is on disk.
 pub const GUIDE_URL: &str = "https://github.com/Darkildo/doctor_toolkit/tree/main/docs/guide";
 
@@ -416,7 +436,7 @@ impl BrowserApp {
             || self.game.is_none()
             || self.index.is_none()
             || self.nav.busy()
-            || self.findings.busy()
+            || self.job.is_some()
         {
             return;
         }
@@ -500,24 +520,18 @@ impl BrowserApp {
             self.drawer_buttons(ui);
             self.link_button(ui);
             ui.separator();
-            let mut jobs: Vec<(String, Option<f32>, Option<&std::sync::atomic::AtomicBool>)> =
-                Vec::new();
+            let mut jobs: Vec<(String, Option<f32>, Option<Cancel<'_>>)> = Vec::new();
             if let Some(job) = &self.job {
-                jobs.push((
-                    job.label.clone(),
-                    job.fraction(),
-                    job.cancellable.then_some(&job.progress.cancel),
-                ));
+                let cancel = job.can_cancel().then_some(Cancel::Work(&job.work));
+                jobs.push((job.text(), job.fraction(), cancel));
             }
             for (label, progress, cancellable) in self.nav.jobs() {
-                jobs.push((
-                    label.to_owned(),
-                    Some(progress.fraction()),
-                    cancellable.then_some(&progress.cancel),
-                ));
+                let cancel = cancellable.then_some(Cancel::Flag(&progress.cancel));
+                jobs.push((label.to_owned(), Some(progress.fraction()), cancel));
             }
             if let Some(label) = self.mods.busy_label() {
-                jobs.push((label.to_owned(), None, None));
+                let cancel = self.mods.cancellable().map(Cancel::Work);
+                jobs.push((label.to_owned(), None, cancel));
             }
             if self.levels.values().any(|l| l.busy()) {
                 jobs.push((tr("status.loading_level").to_owned(), None, None));
@@ -543,7 +557,7 @@ impl BrowserApp {
                 if let Some(cancel) = cancel
                     && ui.small_button(tr("status.cancel")).clicked()
                 {
-                    cancel.store(true, Ordering::Relaxed);
+                    cancel.press();
                 }
                 if jobs.len() > 1 {
                     let more = ui.small_button(format!("+{}", jobs.len() - 1));
@@ -567,7 +581,7 @@ impl BrowserApp {
                                     if let Some(cancel) = cancel
                                         && ui.small_button(tr("status.cancel")).clicked()
                                     {
-                                        cancel.store(true, Ordering::Relaxed);
+                                        cancel.press();
                                     }
                                 });
                             }
@@ -791,46 +805,50 @@ impl BrowserApp {
             .auto_shrink(false)
             .show(ui, |ui| {
                 egui::Frame::NONE.inner_margin(16).show(ui, |ui| {
-                    ui.vertical_centered(|ui| {
-                        ui.add_space(24.0);
+                    ui.horizontal(|ui| {
                         let icon = self.icon_texture(ui.ctx());
-                        ui.add(egui::Image::new(&icon).fit_to_exact_size(egui::vec2(96.0, 96.0)));
-                        ui.heading(RichText::new("doctor_toolkit").size(28.0));
-                        ui.label(RichText::new(tr("welcome.tagline")).weak());
-                        ui.label(
-                            RichText::new(doctor_toolkit::report::version_line(
-                                "doctor-toolkit-gui",
-                            ))
-                            .weak()
-                            .small(),
-                        );
-                        ui.add_space(16.0);
+                        ui.add(egui::Image::new(&icon).fit_to_exact_size(egui::vec2(44.0, 44.0)));
+                        ui.vertical(|ui| {
+                            ui.heading("doctor_toolkit").on_hover_text(
+                                doctor_toolkit::report::version_line("doctor-toolkit-gui"),
+                            );
+                            ui.label(RichText::new(tr("welcome.tagline")).weak());
+                        });
                     });
-                    ui.columns(2, |cols| {
+                    ui.add_space(12.);
+                    let columns = if ui.available_width() < 500. { 1 } else { 2 };
+                    ui.columns(columns, |cols| {
                         let ui = &mut cols[0];
                         ui.heading(tr("welcome.start"));
                         if let Some(game) = self.game.clone() {
                             ui.label(trf("welcome.game_open", &[("name", &game.profile().name)]));
-                            ui.label(
-                                RichText::new(game.root().display().to_string())
-                                    .weak()
-                                    .small(),
-                            );
+                            let path = game.root().display().to_string();
+                            ui.add(
+                                egui::Label::new(RichText::new(&path).weak().small()).truncate(),
+                            )
+                            .on_hover_text(&path);
                             for command in [
-                                Command::OpenStream,
-                                Command::Palette,
+                                Command::ProjectOpen,
+                                Command::ProjectNew,
                                 Command::NewSearch,
-                                Command::AllResources,
-                                Command::LevelEditor,
-                                Command::Mods,
                             ] {
                                 self.welcome_button(ui, command);
                             }
-                            ui.add_space(12.0);
-                            ui.heading(tr("wizard.start_title"));
-                            self.task_buttons(ui, false);
+                            self.starter_button(ui);
+                            ui.add_space(12.);
+                            ui.heading(tr("ux.frequent"));
+                            for command in [
+                                Command::WizardRetexture,
+                                Command::WizardModel,
+                                Command::WizardPlace,
+                                Command::WizardTexts,
+                                Command::Tasks,
+                            ] {
+                                self.welcome_button(ui, command);
+                            }
                         } else {
                             self.welcome_button(ui, Command::OpenGame);
+                            self.welcome_button(ui, Command::ProjectOpen);
                             ui.label(RichText::new(tr("welcome.open_hint")).weak());
                         }
                         if let Some(dir) = self.welcome_detected(ui) {
@@ -841,7 +859,41 @@ impl BrowserApp {
                         self.welcome_button(ui, Command::UserGuide);
                         self.welcome_button(ui, Command::Shortcuts);
                         self.welcome_button(ui, Command::Preferences);
-                        let ui = &mut cols[1];
+                        let ui = &mut cols[columns - 1];
+                        if columns == 1 {
+                            ui.add_space(12.);
+                        }
+                        ui.heading(tr("ux.continue_project"));
+                        if self.settings.recent_projects.is_empty() {
+                            ui.label(RichText::new(tr("document.no_recent")).weak());
+                        }
+                        let mut forget = None;
+                        for (i, dir) in self.settings.recent_projects.iter().enumerate() {
+                            ui.horizontal(|ui| {
+                                let name = dir.file_name().map_or_else(
+                                    || dir.display().to_string(),
+                                    |n| n.to_string_lossy().into_owned(),
+                                );
+                                let response = ui
+                                    .add_enabled(dir.is_dir(), egui::Link::new(name))
+                                    .on_hover_text(dir.display().to_string())
+                                    .on_disabled_hover_text(tr("welcome.missing"));
+                                if response.clicked() {
+                                    open_project = Some(dir.clone());
+                                }
+                                if ui
+                                    .small_button("×")
+                                    .on_hover_text(tr("welcome.forget"))
+                                    .clicked()
+                                {
+                                    forget = Some(i);
+                                }
+                            });
+                        }
+                        if let Some(i) = forget {
+                            self.settings.recent_projects.remove(i);
+                        }
+                        ui.add_space(12.);
                         ui.heading(tr("menu.recent"));
                         if self.settings.recent_games.is_empty() {
                             ui.label(RichText::new(tr("welcome.no_recent")).weak());
@@ -881,38 +933,6 @@ impl BrowserApp {
                         if let Some(i) = forget {
                             self.settings.recent_games.remove(i);
                         }
-                        // Projects opened as the document.
-                        ui.add_space(12.0);
-                        ui.heading(tr("document.recent"));
-                        if self.settings.recent_projects.is_empty() {
-                            ui.label(RichText::new(tr("document.no_recent")).weak());
-                        }
-                        let mut forget = None;
-                        for (i, dir) in self.settings.recent_projects.iter().enumerate() {
-                            ui.horizontal(|ui| {
-                                let name = dir.file_name().map_or_else(
-                                    || dir.display().to_string(),
-                                    |n| n.to_string_lossy().into_owned(),
-                                );
-                                let response = ui
-                                    .add_enabled(dir.is_dir(), egui::Link::new(name))
-                                    .on_hover_text(dir.display().to_string())
-                                    .on_disabled_hover_text(tr("welcome.missing"));
-                                if response.clicked() {
-                                    open_project = Some(dir.clone());
-                                }
-                                if ui
-                                    .small_button("×")
-                                    .on_hover_text(tr("welcome.forget"))
-                                    .clicked()
-                                {
-                                    forget = Some(i);
-                                }
-                            });
-                        }
-                        if let Some(i) = forget {
-                            self.settings.recent_projects.remove(i);
-                        }
                     });
                 });
             });
@@ -925,7 +945,14 @@ impl BrowserApp {
     }
 
     fn welcome_button(&mut self, ui: &mut egui::Ui, command: Command) {
-        let mut button = egui::Button::new(command.label()).min_size(egui::vec2(220.0, 0.0));
+        let label = if command == Command::Tasks {
+            tr("ux.all_wizards")
+        } else {
+            command.label()
+        };
+        let mut button = egui::Button::new(label)
+            .min_size(egui::vec2(ui.available_width().min(310.0), 28.0))
+            .wrap();
         if let Some(text) = command.shortcut_text(ui.ctx()) {
             button = button.shortcut_text(text);
         }
@@ -956,6 +983,23 @@ impl BrowserApp {
         self.about_window(ctx);
         self.shortcuts_window(ctx);
         self.confirm_restore_window(ctx);
+        self.show_write_review(ctx);
+        if !self.windows.save_errors.is_empty() {
+            let mut open = true;
+            egui::Window::new(tr("ux.save_errors"))
+                .open(&mut open)
+                .default_width(430.0)
+                .max_height((ctx.content_rect().height() - 80.0).max(170.0))
+                .vscroll(true)
+                .show(ctx, |ui| {
+                    for error in &self.windows.save_errors {
+                        ui.label(error);
+                    }
+                });
+            if !open {
+                self.windows.save_errors.clear();
+            }
+        }
     }
 
     fn preferences_window(&mut self, ctx: &egui::Context) {
@@ -982,6 +1026,11 @@ impl BrowserApp {
                                 }
                             }
                         });
+                        ui.end_row();
+                        ui.label(tr("ux.density"));
+                        if ui.checkbox(&mut s.compact, tr("ux.compact")).changed() {
+                            super::theme::density(ctx, s.compact);
+                        }
                         ui.end_row();
                         ui.label(tr("prefs.scale"));
                         let mut scale = ctx.zoom_factor();

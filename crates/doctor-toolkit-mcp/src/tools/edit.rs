@@ -310,6 +310,27 @@ pub struct UndoParams {}
 
 // ------------------------------------------------------------ helpers
 
+/// [`finish`] of an edit that can name variables of the story: those the
+/// game will not find are told with it.
+pub(crate) fn finish_logic(
+    kit: &Toolkit,
+    ws: &mut Workspace,
+    since: usize,
+    label: &str,
+    done: Value,
+) -> ToolResult<Output> {
+    let mut out = finish(ws, since, label, done)?;
+    if let Output::Json(json) = &mut out
+        && ws.head() > since
+    {
+        let found = doctor_toolkit::validate::variables::of_last_edit(&kit.game, ws)?;
+        if !found.is_empty() {
+            json["warnings"] = json!(found);
+        }
+    }
+    Ok(out)
+}
+
 /// The answer of a writing tool: what was done, the operation and the
 /// diff of the resources it changed.
 pub(crate) fn finish(
@@ -566,7 +587,7 @@ pub fn set_attribute(kit: &Toolkit, p: SetAttributeParams) -> ToolResult<Output>
         )?;
         result["also_changed"] = json!(changed);
     }
-    finish(ws, since, &label, result)
+    finish_logic(kit, ws, since, &label, result)
 }
 
 pub fn move_object(kit: &Toolkit, p: MoveObjectParams) -> ToolResult<Output> {
@@ -640,7 +661,8 @@ pub fn duplicate_object(kit: &Toolkit, p: DuplicateObjectParams) -> ToolResult<O
         &|g: &Guid| taken.contains(g),
     )?;
     let label = ws.operations()[ws.head() - 1].label.clone();
-    finish(
+    finish_logic(
+        kit,
         ws,
         since,
         &label,
@@ -705,7 +727,8 @@ fn add_empty_object(kit: &Toolkit, p: &AddObjectParams, class: &str) -> ToolResu
         &|g: &Guid| taken.contains(g),
     )?;
     let label = ws.operations()[ws.head() - 1].label.clone();
-    finish(
+    finish_logic(
+        kit,
         ws,
         since,
         &label,
@@ -771,7 +794,8 @@ pub fn add_object(kit: &Toolkit, p: AddObjectParams) -> ToolResult<Output> {
     )?;
     // Cloning a model and adding the object are two recordings: one operation.
     let label = ws.operations()[ws.head() - 1].label.clone();
-    finish(
+    finish_logic(
+        kit,
         ws,
         since,
         &label,

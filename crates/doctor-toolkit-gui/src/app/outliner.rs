@@ -70,6 +70,7 @@ pub enum Row {
 pub struct Outline {
     /// The level revision the tree is built from.
     built: Option<u64>,
+    has_names: bool,
     zones: Vec<ZoneNode>,
     /// Where each object is in the tree.
     places: HashMap<ObjRef, (usize, usize, usize)>,
@@ -97,7 +98,12 @@ pub struct Keys {
 
 impl Outline {
     /// Builds the tree of `groups` (zone names by stream) again.
-    pub fn build(&mut self, groups: &[LevelGroup], zone_name: &dyn Fn(usize) -> String) {
+    pub fn build(
+        &mut self,
+        groups: &[LevelGroup],
+        zone_name: &dyn Fn(usize) -> String,
+        mut model_name: impl FnMut(u32) -> String,
+    ) {
         let mut zones: Vec<ZoneNode> = Vec::new();
         let mut zone_of: HashMap<usize, usize> = HashMap::new();
         let mut class_of: HashMap<(usize, u32), usize> = HashMap::new();
@@ -124,14 +130,21 @@ impl Outline {
                     zones[z].classes.len() - 1
                 });
                 let class = &mut zones[z].classes[c];
-                let label = if o.name.is_empty() {
+                let mut label = if o.name.is_empty() {
                     format!("{} #{}", class.name, o.index)
                 } else {
                     o.name.clone()
                 };
+                if let Some(model) = o.model {
+                    let name = model_name(model);
+                    if name != label {
+                        label.push_str(" · ");
+                        label.push_str(&name);
+                    }
+                }
                 let search = format!(
                     "{} {} {:08x} {} #{}",
-                    o.name, class.name, o.class, o.guid, o.index
+                    label, class.name, o.class, o.guid, o.index
                 )
                 .to_lowercase();
                 class.objects.push(ObjEntry {
@@ -360,7 +373,7 @@ impl BrowserApp {
         let mut outline = self.outliners.remove(&id).unwrap_or_default();
         let actions = {
             let level = self.levels.get_mut(&id).expect("checked");
-            outliner_ui(ui, &mut outline, level, id)
+            outliner_ui(ui, &mut outline, level, id, self.nav.index.as_deref())
         };
         self.outliners.insert(id, outline);
         for action in actions {
@@ -379,6 +392,7 @@ fn outliner_ui(
     outline: &mut Outline,
     level: &mut LevelView,
     id: u64,
+    index: Option<&doctor_toolkit::navigation::GameIndex>,
 ) -> Vec<LevelAction> {
     let mut out = Vec::new();
     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
@@ -410,7 +424,8 @@ fn outliner_ui(
         ui.label(RichText::new(tr("outliner.no_zones")).weak());
         return out;
     };
-    if outline.built != Some(level.revision()) {
+    if outline.built != Some(level.revision()) || outline.has_names != index.is_some() {
+        outline.has_names = index.is_some();
         let game = level.game().map(|(g, _)| g.clone());
         let name = |stream: usize| {
             game.as_ref().map_or_else(
@@ -422,7 +437,27 @@ fn outliner_ui(
                 },
             )
         };
-        outline.build(groups, &name);
+        let mut labels = HashMap::new();
+        outline.build(groups, &name, |model| {
+            labels
+                .entry(model)
+                .or_insert_with(|| {
+                    let at = level
+                        .level()?
+                        .source
+                        .find(doctor_toolkit::level::TYPE_METAMODEL, model)?;
+                    let doctor_toolkit::level::Found::Game(loc, _) = at else {
+                        return None;
+                    };
+                    let index = index?;
+                    index
+                        .record(index.locate(loc.stream, loc.resource)?)
+                        .name()
+                        .map(str::to_owned)
+                })
+                .clone()
+                .unwrap_or_else(|| format!("{model:08x}"))
+        });
         outline.built = Some(level.revision());
         outline.seen = None;
     }
@@ -889,7 +924,9 @@ mod tests {
             ),
         ];
         let mut o = Outline::default();
-        o.build(&groups, &|s| ["gf2/a", "gf2/b"][s].to_owned());
+        o.build(&groups, &|s| ["gf2/a", "gf2/b"][s].to_owned(), |id| {
+            format!("{id:08x}")
+        });
         o
     }
 

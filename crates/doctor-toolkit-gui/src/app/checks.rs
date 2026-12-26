@@ -6,8 +6,6 @@
 //! Hashes panel: a name under every hash function of the engine, the names
 //! known for a hash and where the hash occurs.
 
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
-
 use doctor_toolkit::create::{ReferenceChecker, Target};
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::missing;
@@ -15,11 +13,13 @@ use doctor_toolkit::navigation::search::search;
 use doctor_toolkit::navigation::{HashFn, Query};
 use doctor_toolkit::resource::names::type_tags;
 use doctor_toolkit::validate::{self, Report};
+use doctor_toolkit::work::{self, Stage};
 use doctor_toolkit::workspace::ResourceKey;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::RichText;
 
 use super::dock::{DockOp, Pane};
+use super::tasks::{Ended, Later, Touches};
 use super::{BrowserApp, Level};
 use crate::nav::{Location, NavAction};
 
@@ -41,9 +41,6 @@ pub(crate) struct Finding {
     pub(super) at: Option<Location>,
 }
 
-/// What a check of references found.
-type RefsResult = Result<(Vec<Finding>, usize), String>;
-
 /// The Findings panel: what the last check found.
 #[derive(Default)]
 pub(crate) struct Findings {
@@ -52,10 +49,8 @@ pub(crate) struct Findings {
     pub rows: Vec<Finding>,
     /// The result in a few words.
     pub summary: String,
-    /// The check of references at work.
-    job: Option<(String, Receiver<RefsResult>)>,
-    /// The release check at work ([`super::release`]).
-    pub(super) release: Option<super::release::Job>,
+    /// A check of the panel is at work.
+    running: bool,
     /// Apply was held back by errors: the panel offers to apply anyway.
     pub apply_held: bool,
     /// Findings the panel can do something about: copies of what is missing
@@ -65,16 +60,25 @@ pub(crate) struct Findings {
 
 impl Findings {
     pub fn busy(&self) -> bool {
-        self.job.is_some() || self.release.is_some()
+        self.running
     }
 
-    /// Empties the panel for a release check that starts.
-    pub(super) fn start_release(&mut self, title: String, summary: String) {
+    /// Empties the panel for a check that starts.
+    pub(super) fn start(&mut self, title: String, summary: String) {
         *self = Self {
             title,
             summary,
+            running: true,
             ..Self::default()
         };
+    }
+
+    /// Takes the rows of the check that ended; `None` when it did not find
+    /// out: cancelled, or it failed.
+    pub(super) fn end(&mut self, rows: Option<Vec<Finding>>, summary: String) {
+        self.running = false;
+        self.rows = rows.unwrap_or_default();
+        self.summary = summary;
     }
 
     pub fn errors(&self) -> usize {
@@ -171,11 +175,14 @@ fn rows_of(report: &Report) -> Vec<Finding> {
 }
 
 /// Checks the references of `streams` of `game` (another thread).
-fn check_refs(game: &GameInstance, streams: &[usize]) -> RefsResult {
-    let mut checker = ReferenceChecker::new(game).map_err(|e| e.to_string())?;
+fn check_refs(game: &GameInstance, streams: &[usize]) -> doctor_toolkit::Result<Vec<Finding>> {
+    let mut checker = ReferenceChecker::new(game)?;
     let mut rows = Vec::new();
+    work::stage(Stage::Checking, streams.len());
     for &stream in streams {
-        for p in checker.check(stream).map_err(|e| e.to_string())? {
+        work::check()?;
+        work::item(&game.streams()[stream].stream_name());
+        for p in checker.check(stream)? {
             rows.push(Finding {
                 error: true,
                 advice: false,
@@ -194,61 +201,108 @@ fn check_refs(game: &GameInstance, streams: &[usize]) -> RefsResult {
                 }),
             });
         }
+        work::advance();
     }
-    Ok((rows, streams.len()))
+    Ok(rows)
 }
 
 impl BrowserApp {
     /// The report of the check of the workspace's edits; `None` without a
     /// workspace (nothing to check).
-    pub(crate) fn validate_edits(&self) -> Result<Option<Report>, String> {
-        let (Some(game), Some(index)) = (&self.game, &self.index) else {
+    pub(crate) fn validate_edits(&mut self) -> Result<Later<Option<Report>>, String> {
+        let (Some(game), Some(index)) = (self.game.clone(), self.index.clone()) else {
             return Err(tr("edits.no_game").to_owned());
         };
-        let Some(ws) = &self.workspace else {
-            return Ok(None);
-        };
+        let ws = self.workspace.as_ref().map(|ws| ws.reader());
         let params = validate::Params {
             filter: None,
             project: self.project_dir(),
         };
-        validate::validate(game, index, ws, &params)
-            .map(Some)
-            .map_err(|e| e.to_string())
+        self.run_for(tr("tasks.check_edits").to_owned(), move || {
+            ws.map(|ws| validate::validate(&game, &index, &ws, &params))
+                .transpose()
+        })
+        .ok_or_else(|| tr("status.wait_for_job").to_owned())
     }
 
     /// "Check edits": checks the workspace's edits and shows what was found
-    /// in the Findings panel. Returns whether there are no errors.
-    pub(crate) fn check_edits(&mut self) -> bool {
-        self.findings.apply_held = false;
-        self.findings.job = None;
-        self.findings.release = None;
-        self.findings.missing.clear();
-        self.findings.title = tr("findings.title_edits").to_owned();
-        let report = match self.validate_edits() {
-            Ok(Some(report)) => report,
-            Ok(None) => {
-                self.findings.rows.clear();
-                self.findings.summary = tr("findings.no_workspace").to_owned();
-                self.dock_ops.push(DockOp::ShowPanel(Pane::Findings));
-                self.notify(Level::Info, tr("findings.no_workspace").to_owned());
-                return true;
-            }
-            Err(error) => {
-                self.findings.rows.clear();
-                self.findings.summary = trf("findings.cannot", &[("error", &error)]);
-                self.dock_ops.push(DockOp::ShowPanel(Pane::Findings));
-                self.notify(Level::Error, trf("findings.cannot", &[("error", &error)]));
-                return false;
-            }
+    /// in the Findings panel.
+    pub(crate) fn check_edits(&mut self) {
+        self.check_edits_then(|_, _| {});
+    }
+
+    /// [`Self::check_edits`], then `then` with whether there are no errors;
+    /// `None` when the check did not say.
+    fn check_edits_then(&mut self, then: impl FnOnce(&mut Self, Option<bool>) + Send + 'static) {
+        if self.workspace.is_none() && self.game.is_some() {
+            self.findings.start(
+                tr("findings.title_edits").to_owned(),
+                tr("findings.no_workspace").to_owned(),
+            );
+            self.findings.running = false;
+            self.dock_ops.push(DockOp::ShowPanel(Pane::Findings));
+            self.notify(Level::Info, tr("findings.no_workspace").to_owned());
+            return then(self, Some(true));
+        }
+        let (Some(game), Some(index), Some(ws)) = (&self.game, &self.index, &self.workspace) else {
+            let error = tr("edits.no_game");
+            self.notify(Level::Error, trf("findings.cannot", &[("error", &error)]));
+            return then(self, None);
         };
-        self.findings.rows = rows_of(&report);
-        self.findings.missing = report
-            .errors
-            .iter()
-            .filter(|f| missing::can_bring(f))
-            .cloned()
-            .collect();
+        let (game, index, ws) = (game.clone(), index.clone(), ws.reader());
+        let params = validate::Params {
+            filter: None,
+            project: self.project_dir(),
+        };
+        let started = self.start_check(
+            tr("findings.title_edits").to_owned(),
+            tr("tasks.check_edits").to_owned(),
+            move || validate::validate(&game, &index, &ws, &params),
+            |app, report| {
+                let ok = report.map(|report| app.edits_checked(&report));
+                then(app, ok);
+            },
+        );
+        if started {
+            self.dock_ops.push(DockOp::ShowPanel(Pane::Findings));
+        }
+    }
+
+    /// Starts a check of the Findings panel. `then` takes what it found and
+    /// fills the panel; with `None` the panel says already why there is
+    /// nothing.
+    pub(super) fn start_check<T: Send + 'static>(
+        &mut self,
+        title: String,
+        label: String,
+        task: impl FnOnce() -> doctor_toolkit::Result<T> + Send + 'static,
+        then: impl FnOnce(&mut Self, Option<T>) + Send + 'static,
+    ) -> bool {
+        if !self.can_start_task() {
+            return false;
+        }
+        self.findings.start(title, label.clone());
+        self.run_task(label, Touches::Nothing, task, |app, ended| {
+            let found = match ended {
+                Ended::Done(found) => Some(found),
+                Ended::Cancelled => {
+                    app.findings.end(None, tr("findings.stopped").to_owned());
+                    None
+                }
+                Ended::Failed(error) => {
+                    let text = trf("findings.cannot", &[("error", &error)]);
+                    app.findings.end(None, text.clone());
+                    app.notify(Level::Error, text);
+                    None
+                }
+            };
+            then(app, found);
+        })
+    }
+
+    /// Shows the report of the check of the edits; returns whether it has no
+    /// errors.
+    fn edits_checked(&mut self, report: &Report) -> bool {
         let mut summary = trf(
             "findings.summary_edits",
             &[
@@ -269,8 +323,13 @@ impl BrowserApp {
         if report.game_running {
             summary += tr("findings.game_running");
         }
-        self.findings.summary = summary.clone();
-        self.dock_ops.push(DockOp::ShowPanel(Pane::Findings));
+        self.findings.end(Some(rows_of(report)), summary.clone());
+        self.findings.missing = report
+            .errors
+            .iter()
+            .filter(|f| missing::can_bring(f))
+            .cloned()
+            .collect();
         let level = if !report.ok {
             Level::Error
         } else if report.warnings.is_empty() {
@@ -286,57 +345,78 @@ impl BrowserApp {
     /// checked first, and errors hold the writing back until "Apply anyway"
     /// of the Findings panel.
     pub(crate) fn apply_checked(&mut self) {
-        match self.validate_edits() {
-            Ok(Some(report)) if !report.ok => {
-                self.check_edits();
-                self.findings.apply_held = true;
-                self.notify(
-                    Level::Error,
-                    trf("findings.apply_held", &[("errors", &report.errors.len())]),
-                );
-            }
-            // A check that cannot run does not stand in the way.
-            _ => self.apply(false),
-        }
+        let (Some(game), Some(index), Some(ws)) = (&self.game, &self.index, &self.workspace) else {
+            return self.review_write(super::write_review::Write::Apply { force: false });
+        };
+        let (game, index, ws) = (game.clone(), index.clone(), ws.reader());
+        let params = validate::Params {
+            filter: None,
+            project: self.project_dir(),
+        };
+        let place = self.history_place();
+        self.run_task(
+            tr("tasks.check_edits").to_owned(),
+            Touches::Nothing,
+            move || validate::validate(&game, &index, &ws, &params),
+            move |app, ended| match ended {
+                Ended::Cancelled => {}
+                // Edits recorded meanwhile were not checked.
+                _ if app.history_place() != place => app.apply_checked(),
+                Ended::Done(report) if !report.ok => {
+                    (app.findings).start(tr("findings.title_edits").to_owned(), String::new());
+                    app.edits_checked(&report);
+                    app.dock_ops.push(DockOp::ShowPanel(Pane::Findings));
+                    app.findings.apply_held = true;
+                    app.notify(
+                        Level::Error,
+                        trf("findings.apply_held", &[("errors", &report.errors.len())]),
+                    );
+                }
+                // A check that cannot run does not stand in the way.
+                _ => app.review_write(super::write_review::Write::Apply { force: false }),
+            },
+        );
     }
 
     /// "Add what is missing" of the Findings panel: copies of what the edits
     /// name and their streams do not reach, then the check again.
     pub(crate) fn bring_missing(&mut self) {
-        let findings = std::mem::take(&mut self.findings.missing);
+        let findings = self.findings.missing.clone();
         let held = self.findings.apply_held;
-        let (Some(game), Some(index)) = (self.game.clone(), self.index.clone()) else {
+        let Some(index) = self.index.clone() else {
             return;
         };
-        let result = self
-            .workspace_mut()
-            .and_then(|ws| missing::bring(&game, &index, ws, &findings).map_err(|e| e.to_string()));
-        match result {
-            Ok(brought) => {
-                self.after_edit(None);
-                let ok = self.check_edits();
-                self.findings.apply_held = held && !ok;
-                let streams = brought.streams.join(", ");
-                self.notify(
-                    if ok { Level::Info } else { Level::Warning },
-                    trf(
-                        if ok {
-                            "findings.brought_ok"
-                        } else {
-                            "findings.brought"
-                        },
-                        &[("n", &brought.resources), ("streams", &streams)],
-                    ),
-                );
-            }
-            Err(error) => {
-                self.findings.missing = findings;
-                self.notify(
+        self.run_on_workspace(
+            tr("tasks.bring_missing").to_owned(),
+            Touches::Nothing,
+            move |game, ws| missing::bring(game, &index, ws, &findings),
+            move |app, ended| match ended {
+                Ended::Cancelled => {}
+                Ended::Done(brought) => {
+                    app.after_edit(None);
+                    app.check_edits_then(move |app, ok| {
+                        let ok = ok == Some(true);
+                        app.findings.apply_held = held && !ok;
+                        let streams = brought.streams.join(", ");
+                        app.notify(
+                            if ok { Level::Info } else { Level::Warning },
+                            trf(
+                                if ok {
+                                    "findings.brought_ok"
+                                } else {
+                                    "findings.brought"
+                                },
+                                &[("n", &brought.resources), ("streams", &streams)],
+                            ),
+                        );
+                    });
+                }
+                Ended::Failed(error) => app.notify(
                     Level::Error,
                     trf("findings.bring_failed", &[("error", &error)]),
-                );
-            }
-        }
+                ),
+            },
+        );
     }
 
     /// "Check references" of streams of the game (the Content Browser: a
@@ -345,21 +425,32 @@ impl BrowserApp {
         let Some(game) = self.game.clone() else {
             return;
         };
-        self.findings.apply_held = false;
-        self.findings.release = None;
-        self.findings.missing.clear();
-        self.findings.rows.clear();
-        self.findings.title = trf("findings.title_refs", &[("what", &label)]);
-        self.findings.summary = trf(
-            "findings.checking",
-            &[("streams", &trn("count.streams", streams.len() as u64, &[]))],
+        let count = streams.len() as u64;
+        let started = self.start_check(
+            trf("findings.title_refs", &[("what", &label)]),
+            trf("tasks.check_refs", &[("what", &label)]),
+            move || check_refs(&game, &streams),
+            move |app, rows| {
+                let Some(rows) = rows else { return };
+                let summary = trf(
+                    "findings.summary_refs",
+                    &[
+                        ("streams", &trn("count.streams", count, &[])),
+                        ("unresolved", &rows.len()),
+                    ],
+                );
+                let level = if rows.is_empty() {
+                    Level::Info
+                } else {
+                    Level::Warning
+                };
+                app.findings.end(Some(rows), summary.clone());
+                app.notify(level, summary);
+            },
         );
-        let (tx, rx) = channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(check_refs(&game, &streams));
-        });
-        self.findings.job = Some((label, rx));
-        self.dock_ops.push(DockOp::ShowPanel(Pane::Findings));
+        if started {
+            self.dock_ops.push(DockOp::ShowPanel(Pane::Findings));
+        }
     }
 
     /// "Check references" of the stream or folder at `path` of the game
@@ -391,46 +482,6 @@ impl BrowserApp {
         };
         self.check_refs(streams, label);
         true
-    }
-
-    /// Takes the result of the check of references, when it is ready.
-    pub(crate) fn poll_findings(&mut self, ctx: &egui::Context) {
-        let Some((_, rx)) = &self.findings.job else {
-            return;
-        };
-        let result = match rx.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => {
-                ctx.request_repaint_after(std::time::Duration::from_millis(100));
-                return;
-            }
-            Err(TryRecvError::Disconnected) => Err(tr("findings.stopped").to_owned()),
-        };
-        self.findings.job = None;
-        match result {
-            Ok((rows, streams)) => {
-                let summary = trf(
-                    "findings.summary_refs",
-                    &[
-                        ("streams", &trn("count.streams", streams as u64, &[])),
-                        ("unresolved", &rows.len()),
-                    ],
-                );
-                let level = if rows.is_empty() {
-                    Level::Info
-                } else {
-                    Level::Warning
-                };
-                self.findings.rows = rows;
-                self.findings.summary = summary.clone();
-                self.notify(level, summary);
-            }
-            Err(error) => {
-                let text = trf("findings.cannot", &[("error", &error)]);
-                self.findings.summary = text.clone();
-                self.notify(Level::Error, text);
-            }
-        }
     }
 
     /// The Findings panel.
@@ -528,7 +579,7 @@ impl BrowserApp {
         }
         if apply {
             self.findings.apply_held = false;
-            self.apply(false);
+            self.review_write(super::write_review::Write::Apply { force: false });
         }
         if let Some(row) = open.and_then(|i| self.findings.rows.get(i).cloned()) {
             if let Some(key) = &row.key {

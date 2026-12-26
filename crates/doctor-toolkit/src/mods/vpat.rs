@@ -167,6 +167,12 @@ pub fn is_vpat(head: &[u8]) -> bool {
     head.starts_with(MAGIC)
 }
 
+/// Whether the file at `path` is a patch of the old toolkit.
+pub fn is_vpat_file(path: &std::path::Path) -> bool {
+    let mut head = [0u8; MAGIC.len()];
+    File::open(path).is_ok_and(|mut f| f.read_exact(&mut head).is_ok()) && is_vpat(&head)
+}
+
 /// A bounded reader over the patch file.
 struct Cursor {
     reader: std::io::BufReader<File>,
@@ -490,6 +496,9 @@ impl VpatPatch {
             relations: Default::default(),
             whole_resources: true,
             script_texts: false,
+            variants: Vec::new(),
+            changes: String::new(),
+            saves: String::new(),
         };
         let mut manifest = ModManifest::new(
             &info,

@@ -407,6 +407,10 @@ pub struct Trial {
     pub files_compared: usize,
     /// Every file of the copy was what it had been, byte for byte.
     pub restored: bool,
+    /// The variants the mod was tried with after the default ones, as
+    /// `Colour: Blue`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<String>,
 }
 
 /// The report.
@@ -448,7 +452,29 @@ impl Report {
 /// Checks `source` against `game` (see the module). The game folder, the
 /// workspace and the project are only read. `progress` is told what is being
 /// done, in a few words.
+///
+/// Everything is made in a folder of its own that is removed, so the check
+/// can be cancelled anywhere ([`crate::work`]).
 pub fn check(
+    game: &GameInstance,
+    source: Source<'_>,
+    params: &Params,
+    progress: &mut dyn FnMut(&str),
+) -> Result<Report> {
+    use crate::work;
+    work::stage(work::Stage::Checking, 0);
+    let report = work::on_copy(|| {
+        check_source(game, source, params, &mut |what| {
+            work::item(what);
+            progress(what);
+        })
+    });
+    // A step that was cancelled is an issue of the mod to the ones after it.
+    work::check()?;
+    report
+}
+
+fn check_source(
     game: &GameInstance,
     source: Source<'_>,
     params: &Params,
@@ -508,7 +534,15 @@ pub fn check(
         Source::Workspace { ws, .. } | Source::Project { ws, .. } => Some(ws),
     };
     let tried = if params.trial {
-        trial::run(game, &work, package, &manifest, progress, &mut issues)?
+        trial::run(
+            game,
+            &work,
+            package,
+            &manifest,
+            progress,
+            &mut issues,
+            &mut |copy, ws, chosen, issues| content::check(copy, ws, Some(game), chosen, issues),
+        )?
     } else {
         issues.push(Issue::warning(
             Code::NotTried,
@@ -517,22 +551,13 @@ pub fn check(
         ));
         None
     };
-    let mut trial = None;
-    match tried {
-        Some(tried) => {
-            trial = tried.trial;
-            if let Some((copy, ws)) = &tried.content {
-                progress("checking the content");
-                content::check(copy, ws, Some(game), &manifest, &mut issues)?;
-            }
-        }
-        None => {
-            if let Some(ws) = own {
-                progress("checking the content");
-                content::check(game, ws, None, &manifest, &mut issues)?;
-            }
-        }
+    if tried.is_none()
+        && let Some(ws) = own
+    {
+        progress("checking the content");
+        content::check(game, ws, None, &manifest, &mut issues)?;
     }
+    let trial = tried.flatten();
     Ok(Report::new(
         issues,
         Some(Checked::of(&manifest, size)),

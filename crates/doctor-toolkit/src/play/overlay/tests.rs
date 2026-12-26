@@ -260,6 +260,9 @@ fn enabled_mods_of_format_2_are_staged() {
         relations: Default::default(),
         whole_resources: false,
         script_texts: false,
+        variants: Vec::new(),
+        changes: String::new(),
+        saves: String::new(),
     };
     crate::mods::build_from_workspace(&ws, &info, None, None, &package).unwrap();
     let mut mods = ModManager::open(&game).unwrap();
@@ -549,6 +552,9 @@ fn enabled_mods_are_staged_as_resource_patches() {
         relations: Default::default(),
         whole_resources: false,
         script_texts: false,
+        variants: Vec::new(),
+        changes: String::new(),
+        saves: String::new(),
     };
     crate::mods::build_from_workspace(&ws, &info, None, None, &package).unwrap();
     let mut mods = ModManager::open(&game).unwrap();

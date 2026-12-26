@@ -145,12 +145,35 @@ pub(super) fn frame(
     app: &mut BrowserApp,
     events: Vec<egui::Event>,
 ) -> egui::FullOutput {
+    frame_of(ctx, app, events, egui::vec2(1280.0, 800.0))
+}
+
+/// Where `text` was drawn, as far as it can be seen.
+pub(super) fn seen(output: &egui::FullOutput, text: &str) -> Vec<egui::Rect> {
+    let mut out = Vec::new();
+    for clipped in &output.shapes {
+        if let egui::Shape::Text(shape) = &clipped.shape
+            && shape.galley.text() == text
+        {
+            let rect = shape.visual_bounding_rect().intersect(clipped.clip_rect);
+            if rect.is_positive() {
+                out.push(rect);
+            }
+        }
+    }
+    out
+}
+
+/// A frame of a window of this size.
+pub(super) fn frame_of(
+    ctx: &egui::Context,
+    app: &mut BrowserApp,
+    events: Vec<egui::Event>,
+    size: egui::Vec2,
+) -> egui::FullOutput {
     use eframe::App as _;
     let input = egui::RawInput {
-        screen_rect: Some(egui::Rect::from_min_size(
-            egui::Pos2::ZERO,
-            egui::vec2(1280.0, 800.0),
-        )),
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
         events,
         ..Default::default()
     };
@@ -178,11 +201,11 @@ pub(super) fn fixture(name: &str) -> Fixture {
     f
 }
 
-fn view_of(table: &StringTable) -> TextView {
+pub(super) fn view_of(table: &StringTable) -> TextView {
     TextView::from_table(Ok(table.clone()), None)
 }
 
-fn put_view(doc: &mut ResourceDoc, view: TextView) {
+pub(super) fn put_view(doc: &mut ResourceDoc, view: TextView) {
     let at = doc.views.iter().position(|(id, _)| *id == "text").unwrap();
     doc.views[at].1 = Box::new(view);
     assert!(doc.has_unsaved_edits());
@@ -742,9 +765,16 @@ fn only_some_jobs_can_be_cancelled() {
     let mut f = fixture("cancel");
     let ctx = f.ctx.clone();
     let folder = f.base.join("nothing");
-    f.app.pack_folder(folder, &ctx);
+    f.app.tasks.in_background = true;
+    f.app.pack_folder(folder);
     let job = f.app.job.as_ref().unwrap();
-    assert!(!job.cancellable && job.fraction().is_none());
+    assert!(job.cancellable && job.is_task);
+    f.wait();
+    // Reading a game has nothing to take back: another one is opened instead.
+    let game = f.app.game.as_ref().unwrap().root().to_owned();
+    let job = jobs::open_game(game, &ctx, &f.app.tx);
+    assert!(!job.cancellable && !job.can_cancel() && !job.is_task);
+    f.app.job = Some(job);
     f.wait();
     let (game, loc) = (f.app.game.clone().unwrap(), f.strings());
     let file = f.app.files.get(&game, loc.stream).unwrap();

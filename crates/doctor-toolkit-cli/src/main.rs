@@ -6,8 +6,10 @@ mod output;
 mod anim_cmd;
 mod balance_cmd;
 mod bones_cmd;
+mod cancel;
 mod car_cmd;
 mod class_cmd;
+mod collection_cmd;
 mod collision_cmd;
 mod crash_cmd;
 mod create_cmd;
@@ -58,6 +60,7 @@ mod state_cmd;
 mod text_cmd;
 mod tunables_cmd;
 mod types_cmd;
+mod variants_cmd;
 mod venue_cmd;
 mod video_cmd;
 mod voice_cmd;
@@ -1026,9 +1029,14 @@ fn main() -> std::process::ExitCode {
     {
         eprintln!("warning: {warning}");
     }
-    let result = run(cli.command);
+    let long = cli.command.is_long();
+    let (result, cancelled) = cancel::run(long, || run(cli.command));
     workspace_cmd::release_locks();
     match result {
+        Err(_) if cancelled => {
+            eprintln!("cancelled: what was being done is taken back");
+            std::process::ExitCode::from(cancel::EXIT_CODE)
+        }
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => std::process::ExitCode::from(report_error(&error)),
     }
@@ -1064,6 +1072,21 @@ impl Command {
             Self::Mcp(args) => args.allow_game,
             _ => direct,
         }
+    }
+
+    /// Whether the command is long work that asks whether it is cancelled.
+    fn is_long(&self) -> bool {
+        matches!(
+            self,
+            Self::ModelImport(_)
+                | Self::CheckEdits(_)
+                | Self::ReleaseCheck(_)
+                | Self::Restore { .. }
+                | Self::Workspace(_)
+                | Self::Mods(_)
+                | Self::Project(_)
+                | Self::Nav(nav_cmd::NavCommand::Unpack { .. } | nav_cmd::NavCommand::Pack { .. })
+        )
     }
 }
 

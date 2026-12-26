@@ -123,6 +123,12 @@ impl Default for GraphView {
     }
 }
 
+/// From here on the names of nodes and comments are drawn: a whole mission
+/// opens at about half size, and blocks without names tell nothing.
+const NAMES: f32 = 0.35;
+/// From here on also the badges in the header and the pins that are set.
+const TITLES: f32 = 0.72;
+const DETAILS: f32 = 1.;
 const MIN_ZOOM: f32 = 0.08;
 const MAX_ZOOM: f32 = 2.5;
 const MINIMAP: Vec2 = Vec2::new(200.0, 140.0);
@@ -619,6 +625,8 @@ impl GraphView {
             _ => None,
         };
         let related = |id: NodeId| self.selected.contains(&id);
+        let route = self.selected_wire.and_then(|i| graph.wires.get(i));
+        let endpoints = |id: NodeId| route.is_some_and(|w| w.from.0 == id || w.to.0 == id);
         for (i, w) in graph.wires.iter().enumerate() {
             let (Some(a), Some(b)) = (graph.node(w.from.0), graph.node(w.to.0)) else {
                 continue;
@@ -632,8 +640,16 @@ impl GraphView {
                 || self.selected_wire == Some(i)
                 || related(w.from.0)
                 || related(w.to.0);
-            let width = if hot { 3.0 } else { 1.6 } * self.zoom.clamp(0.5, 1.5);
-            let color = if a.ghost || b.ghost {
+            let width = if hot {
+                3.0 * self.zoom.clamp(0.85, 1.5)
+            } else {
+                1.6 * self.zoom.clamp(0.5, 1.5)
+            };
+            let color = if self.selected_wire == Some(i) {
+                Color32::from_rgb(255, 200, 80)
+            } else if route.is_some() && self.zoom < TITLES {
+                w.color.gamma_multiply(0.25)
+            } else if a.ghost || b.ghost {
                 w.color.gamma_multiply(0.4)
             } else if hot {
                 w.color
@@ -681,7 +697,7 @@ impl GraphView {
                 &painter,
                 canvas,
                 n,
-                self.selected.contains(&n.id),
+                self.selected.contains(&n.id) || endpoints(n.id),
                 hover_node == Some(n.id),
             );
         }
@@ -699,6 +715,34 @@ impl GraphView {
         }
         if let Some(r) = minimap {
             self.draw_minimap(&painter, canvas, r, graph);
+        }
+        // Labels for the selected route keep a fixed size over the overview.
+        if self.zoom < TITLES {
+            let caption = if let Some(w) = route {
+                graph
+                    .node(w.from.0)
+                    .zip(graph.node(w.to.0))
+                    .map(|(a, b)| format!("{} → {}", a.title, b.title))
+            } else {
+                self.selected
+                    .iter()
+                    .next()
+                    .and_then(|&id| graph.node(id))
+                    .map(|n| n.title.clone())
+            };
+            if let Some(caption) = caption {
+                let fit = ((canvas.width() - 30.) / 7.5).max(3.) as usize;
+                let label = ellipsize(&caption, fit);
+                let pos = canvas.min + Vec2::splat(10.);
+                let galley =
+                    painter.layout_no_wrap(label, FontId::proportional(14.), Color32::WHITE);
+                painter.rect_filled(
+                    Rect::from_min_size(pos, galley.size()).expand(4.),
+                    3.,
+                    Color32::from_black_alpha(230),
+                );
+                painter.galley(pos, galley, Color32::WHITE);
+            }
         }
         // Tooltips.
         match hovered {
@@ -719,10 +763,18 @@ impl GraphView {
             }
             Some(ContextTarget::Node(id)) => {
                 if let Some(n) = graph.node(id)
-                    && let Some(b) = n.badges.first()
-                    && self.zoom < 0.5
+                    && self.zoom < DETAILS
                 {
-                    response.clone().on_hover_text_at_pointer(b.tooltip.clone());
+                    let mut tip = n.title.clone();
+                    if !n.subtitle.is_empty() {
+                        tip.push('\n');
+                        tip.push_str(&n.subtitle);
+                    }
+                    for b in &n.badges {
+                        tip.push('\n');
+                        tip.push_str(&b.tooltip);
+                    }
+                    response.clone().on_hover_text_at_pointer(tip);
                 }
             }
             _ => {}
@@ -795,12 +847,16 @@ impl GraphView {
                 },
                 c.color.gamma_multiply(2.0),
             );
-            if self.zoom > 0.25 && self.editing.as_ref().is_none_or(|(id, _)| *id != c.id) {
+            if self.zoom >= NAMES && self.editing.as_ref().is_none_or(|(id, _)| *id != c.id) {
                 painter.text(
                     bar.left_center() + Vec2::new(6.0, 0.0),
                     Align2::LEFT_CENTER,
                     &c.text,
-                    FontId::proportional((13.0 * self.zoom).max(6.0)),
+                    FontId::proportional((13.0 * self.zoom).max(if self.zoom < TITLES {
+                        9.0
+                    } else {
+                        12.0
+                    })),
                     Color32::WHITE,
                 );
             }
@@ -865,17 +921,42 @@ impl GraphView {
             },
             n.header_color.gamma_multiply(alpha),
         );
-        let text = z >= 0.35;
-        if text {
-            let title_font = FontId::proportional(13.0 * z);
-            let small = FontId::proportional(10.5 * z);
+        if z < TITLES {
+            if z >= NAMES {
+                painter.with_clip_rect(header.intersect(canvas)).text(
+                    header.left_center() + Vec2::new(6.0 * z, 0.0),
+                    Align2::LEFT_CENTER,
+                    &n.title,
+                    FontId::proportional((13.0 * z).max(9.)),
+                    Color32::WHITE.gamma_multiply(alpha),
+                );
+            }
+            if let Some(b) = n.badges.first() {
+                let size = Vec2::new(8. + 7. * b.text.chars().count() as f32, 16.);
+                if r.width() >= size.x && r.height() >= size.y {
+                    let badge = Rect::from_center_size(r.center(), size);
+                    painter.rect_filled(badge, 3., b.color);
+                    painter.text(
+                        r.center(),
+                        Align2::CENTER_CENTER,
+                        &b.text,
+                        FontId::proportional(12.),
+                        Color32::BLACK,
+                    );
+                } else {
+                    painter.circle_filled(r.center(), 3., b.color);
+                }
+            }
+        } else {
+            let title_font = FontId::proportional((13.0 * z).max(12.));
+            let small = FontId::proportional((10.5 * z).max(11.));
             let mut badge_x = header.max.x - 4.0 * z;
             for b in n.badges.iter().rev() {
                 let galley = painter.layout_no_wrap(b.text.clone(), small.clone(), Color32::BLACK);
                 let w = galley.size().x + 8.0 * z;
                 let br = Rect::from_min_size(
                     Pos2::new(badge_x - w, header.min.y + 4.0 * z),
-                    Vec2::new(w, 14.0 * z),
+                    Vec2::new(w, (14.0 * z).max(15.)),
                 );
                 painter.rect_filled(br, 3.0 * z, b.color);
                 painter.galley(
@@ -895,7 +976,7 @@ impl GraphView {
                 title_font,
                 Color32::WHITE.gamma_multiply(alpha),
             );
-            if !n.subtitle.is_empty() {
+            if z >= DETAILS && !n.subtitle.is_empty() {
                 clip.text(
                     header.min + Vec2::new(8.0 * z, 19.0 * z),
                     Align2::LEFT_TOP,
@@ -905,7 +986,7 @@ impl GraphView {
                 );
             }
         }
-        let label_font = FontId::proportional(11.0 * z);
+        let label_font = FontId::proportional((11.0 * z).max(11.));
         let half = r.width() / 2.0 - 10.0 * z;
         for (output, pins) in [(false, &n.inputs), (true, &n.outputs)] {
             for (i, p) in pins.iter().enumerate() {
@@ -917,7 +998,7 @@ impl GraphView {
                 } else {
                     painter.circle_stroke(c, rad, Stroke::new(1.5, color));
                 }
-                if text {
+                if z >= DETAILS || (z >= TITLES && (p.set || selected || hovered)) {
                     let (pos, align) = if output {
                         (c - Vec2::new(10.0 * z, 0.0), Align2::RIGHT_CENTER)
                     } else {
@@ -934,7 +1015,7 @@ impl GraphView {
                             Pos2::new(r.min.x + half + 10.0 * z, c.y + 8.0 * z),
                         )
                     };
-                    let fit = ((half - 4.0 * z) / (6.2 * z)).max(3.0) as usize;
+                    let fit = ((half - 4.0 * z) / (6.2 * z.max(1.))).max(3.0) as usize;
                     let label = ellipsize(&p.label, fit);
                     painter.with_clip_rect(clip_rect.intersect(canvas)).text(
                         pos,
@@ -946,7 +1027,7 @@ impl GraphView {
                 }
             }
         }
-        if text {
+        if z >= DETAILS {
             let rows = n.inputs.len().max(n.outputs.len());
             for (k, line) in n.lines.iter().enumerate() {
                 let y = r.min.y + (m::HEADER + (rows + k) as f32 * m::ROW + 2.0) * z;

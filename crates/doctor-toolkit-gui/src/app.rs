@@ -48,6 +48,9 @@ mod docs;
 mod document;
 #[cfg(test)]
 mod document_tests;
+#[cfg(test)]
+mod draft_tests;
+mod drafts;
 mod drawer;
 mod edits;
 mod external;
@@ -65,6 +68,8 @@ mod live_state;
 mod resource_tests;
 #[cfg(test)]
 mod shell_tests;
+#[cfg(test)]
+mod task_tests;
 #[cfg(test)]
 mod view_tests;
 #[cfg(test)]
@@ -94,11 +99,14 @@ mod shell;
 mod sound;
 mod sound_tools;
 mod staging;
+mod starter;
 mod states;
+pub(crate) mod tasks;
 pub mod theme;
 mod toolbar;
 mod unsaved;
 mod wizard;
+mod write_review;
 mod zone;
 mod zone_sets;
 #[cfg(test)]
@@ -195,7 +203,11 @@ struct Capture {
 pub struct BrowserApp {
     tx: Sender<JobResult>,
     rx: Receiver<JobResult>,
+    /// The one long work that runs ([`tasks`]).
     job: Option<Job>,
+    tasks: tasks::Tasks,
+    /// To wake the window from a worker thread.
+    ctx: egui::Context,
     /// The latest message; every change is kept by `notes` too.
     status: String,
 
@@ -220,6 +232,7 @@ pub struct BrowserApp {
     panel_level: Option<u64>,
     /// The Outliner of each level view.
     outliners: HashMap<u64, outliner::Outline>,
+    level_origins: HashMap<u64, u64>,
     /// The Details panels.
     inspectors: details::Inspectors,
     /// What was selected last (Details follows it), and the selection of
@@ -235,6 +248,8 @@ pub struct BrowserApp {
     maximized: Option<egui_tiles::TileId>,
     /// The document tab used last; new documents open next to it.
     active_doc: Option<egui_tiles::TileId>,
+    /// Details was focused after the document, possibly pinned elsewhere.
+    save_inspector: Option<dock::Pane>,
     /// Ids of the panes in the dock, after the last frame.
     live_panes: HashSet<u64>,
     palette: palette::Palette,
@@ -413,6 +428,7 @@ impl BrowserApp {
     ) -> Self {
         let ctx = &cc.egui_ctx;
         theme::install(ctx);
+        theme::density(ctx, settings.compact);
         ctx.set_theme(settings.theme.preference());
         ctx.set_zoom_factor(settings.ui_scale);
         crate::render::set_game_look(settings.view.game_look);
@@ -435,6 +451,8 @@ impl BrowserApp {
             tx,
             rx,
             job: None,
+            tasks: tasks::Tasks::default(),
+            ctx: ctx.clone(),
             status: String::new(),
             settings,
             store,
@@ -450,6 +468,7 @@ impl BrowserApp {
             last_level: None,
             panel_level: None,
             outliners: HashMap::new(),
+            level_origins: HashMap::new(),
             inspectors: details::Inspectors::default(),
             inspect: details::Focus::default(),
             details_open: false,
@@ -457,6 +476,7 @@ impl BrowserApp {
             selection_seen: HashMap::new(),
             maximized: None,
             active_doc: None,
+            save_inspector: None,
             live_panes: HashSet::new(),
             palette: palette::Palette::default(),
             windows: shell::Windows::default(),
@@ -661,7 +681,17 @@ impl BrowserApp {
 
     fn handle_results(&mut self, ctx: &egui::Context) {
         while let Ok(result) = self.rx.try_recv() {
-            self.job = None;
+            self.job_ended(result, ctx);
+        }
+        if self.job.is_none() && std::mem::take(&mut self.tasks.quit) {
+            self.leave(unsaved::Leave::Quit, ctx);
+        }
+    }
+
+    /// The running job ended with `result`.
+    fn job_ended(&mut self, result: JobResult, ctx: &egui::Context) {
+        self.job = None;
+        {
             match result {
                 JobResult::GameOpened(Ok((game, index, errors))) => {
                     self.status = trf(
@@ -747,7 +777,7 @@ impl BrowserApp {
                         None => self.status = text,
                     }
                 }
-                JobResult::Packed(result) => self.packed(result),
+                JobResult::Task(end) => self.task_ended(end),
             }
         }
     }
@@ -975,7 +1005,6 @@ impl BrowserApp {
             || self.play.live.live_do_pending()
             || self.movies.busy()
             || self.content.previews.busy()
-            || self.findings.busy()
             || !self.checks_preset.is_empty()
             || self.mods_preset.is_some()
             || self.job.is_some()
@@ -1290,8 +1319,6 @@ impl eframe::App for BrowserApp {
         self.wizard_preset();
         self.resource_preset();
         self.checks_preset();
-        self.poll_findings(ui.ctx());
-        self.poll_release(ui.ctx());
         self.poll_knowledge(ui.ctx());
         self.poll_resource_requests(ui.ctx());
         for action in self.nav.poll() {
@@ -1528,8 +1555,18 @@ mod tests {
         );
         assert_eq!(
             app.checked(Command::ToggleLog),
+            Some(true),
+            "Ctrl+4 opens the log drawer"
+        );
+        frame(
+            &ctx,
+            &mut app,
+            vec![key(egui::Key::Num4, egui::Modifiers::COMMAND)],
+        );
+        assert_eq!(
+            app.checked(Command::ToggleLog),
             Some(false),
-            "Ctrl+4 hides the log"
+            "Ctrl+4 closes it"
         );
         frame(
             &ctx,
@@ -1570,7 +1607,8 @@ mod tests {
         let store = temp_store("restore");
         let (ctx, mut app) = headless(store.clone());
         frame(&ctx, &mut app, Vec::new());
-        app.pending.push(Command::ToggleDetails);
+        assert!(!app.panel_shown(&Pane::Details));
+        app.settings.content_queries.push("wall".into());
         app.pending.push(Command::ThemeSystem);
         app.settings
             .add_recent(std::path::Path::new("/nowhere/game"));
@@ -1582,6 +1620,10 @@ mod tests {
         frame(&ctx, &mut again, Vec::new());
         assert_eq!(again.checked(Command::ToggleDetails), Some(false));
         assert_eq!(again.checked(Command::ToggleFiles), Some(true));
+        assert_eq!(again.settings.content_queries, ["wall"]);
+        again.pending.push(Command::ToggleDetails);
+        frame(&ctx, &mut again, Vec::new());
+        assert_eq!(again.checked(Command::ToggleDetails), Some(true));
         assert_eq!(again.settings.theme, crate::settings::Theme::System);
         assert_eq!(
             again.settings.recent_games,
@@ -1595,6 +1637,9 @@ mod tests {
         let (ctx, mut app) = headless(Store { dir: None });
         frame(&ctx, &mut app, Vec::new());
         app.pending.push(Command::ToggleFiles);
+        app.pending.push(Command::ToggleDetails);
+        frame(&ctx, &mut app, Vec::new());
+        assert_eq!(app.checked(Command::ToggleDetails), Some(true));
         app.pending.push(Command::ToggleDetails);
         frame(&ctx, &mut app, Vec::new());
         assert_eq!(app.checked(Command::ToggleDetails), Some(false));
@@ -1718,9 +1763,37 @@ mod tests {
         // player would stand still, so Play asks before it starts anything.
         assert!(app.play.input_ask.is_some());
         assert!(!app.play.launched());
-        app.play.input_ask = None;
-        app.play_as(&ctx, false);
-        assert!(app.play.launched());
+        let click = |app: &mut BrowserApp, key: &str| {
+            for _ in 0..3 {
+                frame(&ctx, app, Vec::new());
+            }
+            let output = frame(&ctx, app, Vec::new());
+            let matches = super::shell_tests::seen(&output, doctor_toolkit_mods::i18n::tr(key));
+            assert_eq!(matches.len(), 1, "{key}: {}", app.status);
+            let pos = matches[0].center();
+            for pressed in [true, false] {
+                frame(
+                    &ctx,
+                    app,
+                    vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                );
+            }
+        };
+        click(&mut app, "live.input_anyway");
+        assert!(app.play.input_ask.is_none());
+        assert!(app.windows.write.is_some());
+        assert!(!app.play.launched() && !dir.join("cmd.txt").exists());
+        click(&mut app, "ux.confirm_play");
+        assert!(app.windows.write.is_none() && app.play.input_ask.is_none());
+        assert!(app.play.launched(), "{}", app.status);
         assert!(app.play.game_view.is_running());
         let seen = dir.join("seen.txt");
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -1827,7 +1900,8 @@ mod tests {
         let (ctx, mut app) = headless(store.clone());
         frame(&ctx, &mut app, Vec::new());
         assert_eq!(app.layouts.current, LayoutId::Builtin(Builtin::Resources));
-        assert!(in_tree(&app, &Pane::Log) && in_tree(&app, &Pane::Files));
+        assert!(app.drawers.contains(&Pane::Log) && in_tree(&app, &Pane::Files));
+        assert!(!app.panel_shown(&Pane::Details));
 
         // "Level Editor": Outliner over Details on the right, the bottom
         // panels are drawers.
@@ -2010,7 +2084,7 @@ mod tests {
         frame(&ctx, &mut app, Vec::new());
         assert_eq!(app.layouts.screen, Screen::Resources);
         assert_eq!(app.toolbar_context(), toolbar::Context::Other);
-        assert!(in_tree(&app, &Pane::Log) && !in_tree(&app, &Pane::Outliner));
+        assert!(app.drawers.contains(&Pane::Log) && !in_tree(&app, &Pane::Outliner));
         // ... and the level its own, as it was left (the Outliner hidden).
         app.pending.push(Command::LevelEditor);
         frame(&ctx, &mut app, Vec::new());

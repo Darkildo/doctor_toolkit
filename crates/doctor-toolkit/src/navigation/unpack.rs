@@ -42,7 +42,7 @@ use crate::resource::{audio, lua};
 use crate::scene::{self, ModelFormat};
 use crate::workspace::store::sha256_hex;
 use crate::workspace::{ResourceEdit, ResourceKey, StorageChoice, Workspace};
-use crate::{Error, Result};
+use crate::{Error, Result, work};
 
 use super::index::{Anchor, GameIndex, RecordId, Target};
 
@@ -900,7 +900,10 @@ pub fn changed_files(dir: &Path) -> Result<(Manifest, Vec<FileEntry>, usize)> {
     let mut changed = Vec::new();
     let mut unchanged = 0;
     let mut known: HashSet<String> = HashSet::from([MANIFEST.to_owned()]);
+    work::stage(work::Stage::Reading, manifest.files.len());
     for entry in &manifest.files {
+        work::check()?;
+        work::advance();
         known.insert(entry.path.clone());
         let path = dir.join(&entry.path);
         let bytes = match std::fs::read(&path) {
@@ -950,6 +953,10 @@ pub fn changed_files(dir: &Path) -> Result<(Manifest, Vec<FileEntry>, usize)> {
 /// documentation for what is an error. The manifest remembers what was
 /// recorded, so that a later pack tells its own data in the workspace from
 /// an edit made there. The caller holds the lock of the workspace.
+///
+/// Every file is an undoable operation of its own; they are written
+/// together. A file that fails keeps those before it; a cancelled pack
+/// ([`crate::work`]) records nothing.
 pub fn pack(game: &GameInstance, dir: &Path, options: &PackOptions) -> Result<PackReport> {
     let (mut manifest, mut changed, unchanged) = changed_files(dir)?;
     let mut report = PackReport {
@@ -981,6 +988,7 @@ pub fn pack(game: &GameInstance, dir: &Path, options: &PackOptions) -> Result<Pa
     // Model files must read before anything is recorded.
     let mut scenes: HashMap<String, scene::Scene> = HashMap::new();
     for entry in changed.iter().filter(|e| e.kind == FileKind::Model) {
+        work::check()?;
         let read = scene::read_file(&dir.join(&entry.path))
             .map_err(|e| Error::InvalidArgument(format!("{}: {e}", entry.path)))?;
         scenes.insert(entry.path.clone(), read);
@@ -996,6 +1004,7 @@ pub fn pack(game: &GameInstance, dir: &Path, options: &PackOptions) -> Result<Pa
     // Resolve every file before recording anything.
     let mut plans: Vec<PackPlan> = Vec::new();
     for entry in changed {
+        work::check()?;
         let at = |e: Error| Error::InvalidArgument(format!("{}: {e}", entry.path));
         let mut located = Vec::new();
         for (k, key) in entry.keys.iter().enumerate() {
@@ -1108,6 +1117,8 @@ pub fn pack(game: &GameInstance, dir: &Path, options: &PackOptions) -> Result<Pa
             let Some(model) = scenes.get(&entry.path) else {
                 continue;
             };
+            work::check()?;
+            work::item(&entry.path);
             let (stream, first) = located[0];
             let plan = crate::import::model::plan(
                 game,
@@ -1123,9 +1134,20 @@ pub fn pack(game: &GameInstance, dir: &Path, options: &PackOptions) -> Result<Pa
             model_plans.insert(entry.path.clone(), plan);
         }
     }
-    let result = plans
-        .into_iter()
-        .try_for_each(|plan| record(game, &mut ws, &model_plans, plan, &mut report));
+    work::stage(work::Stage::Building, plans.len());
+    ws.begin_batch()?;
+    let result = plans.into_iter().try_for_each(|plan| {
+        work::check()?;
+        work::advance();
+        work::item(&plan.0.path);
+        record(game, &mut ws, &model_plans, plan, &mut report)
+    });
+    // Given up: as if it was not begun.
+    if let Err(error) = work::no_return() {
+        ws.cancel_batch();
+        return Err(error);
+    }
+    ws.end_batch()?;
     // Also after an error: the files before it are recorded.
     for file in &report.changed {
         let digest = manifest

@@ -199,7 +199,7 @@ doctor-toolkit project base my_mod --apply    # привести моды к б�
 
 ## Создать проект
 
-В редакторе: **Tools → Project browser**, вкладка **Project** → **New
+В редакторе: **Tools → Content → Project browser**, вкладка **Project** → **New
 project**: перечислите потоки через запятую (`gf2/frontend,
 gf2/text/dd7d7050`) или отметьте **From the changes of the workspace** —
 тогда в проект попадёт всё, что вы уже сделали: правленые ресурсы,

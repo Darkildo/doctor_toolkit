@@ -138,7 +138,16 @@ impl BrowserApp {
 
     /// Details follow a document tab (a click into it, opening it).
     pub(super) fn focus_document(&mut self, pane: &Pane) {
-        if let Some(doc) = DocRef::of(pane) {
+        if matches!(pane, Pane::Details | Pane::DetailsCopy { .. }) {
+            self.save_inspector = Some(pane.clone());
+        } else if !pane.is_panel()
+            || matches!(pane, Pane::Files | Pane::ContentBrowser | Pane::Index)
+        {
+            self.save_inspector = None;
+        }
+        if let Pane::Level { id } = pane {
+            self.inspect = super::details::Focus::Level(*id);
+        } else if let Some(doc) = DocRef::of(pane) {
             self.inspect = super::details::Focus::Document(doc);
         }
     }
@@ -161,7 +170,7 @@ impl BrowserApp {
             AssetCmd::OpenInLevel => self.cine_open = Some(loc),
             AssetCmd::ShowInContent => {
                 if let Some(key) = self.key_of(loc) {
-                    self.content.reveal(&key);
+                    self.reveal_in_browser(&key);
                     self.dock_ops.push(DockOp::ShowPanel(Pane::ContentBrowser));
                 }
             }
@@ -252,6 +261,7 @@ impl BrowserApp {
         let (loc, action) = self.holding(
             doc,
             |app, doc| {
+                app.gather_draft(doc);
                 let action = ui
                     .push_id(("asset tab", id), |ui| app.asset_tab_ui(ui, id, doc))
                     .inner;
@@ -291,6 +301,12 @@ impl BrowserApp {
         let mut action = None;
         let mut cmds = Vec::new();
         theme::doc_bar(ui, |ui| {
+            if let Some(&level) = self.level_origins.get(&id)
+                && self.levels.contains_key(&level)
+                && theme::icon_button(ui, Icon::Object, tr("ux.return_level"))
+            {
+                self.dock_ops.push(DockOp::Focus(level));
+            }
             theme::menu_button(
                 ui,
                 Some(Icon::Object),
@@ -298,10 +314,8 @@ impl BrowserApp {
                 tr("doc.asset_hint"),
                 |ui| asset_menu(ui, true, doc.type_id, &mut cmds),
             );
-            if theme::icon_button(ui, Icon::Browse, tr("doc.show_in_content")) {
-                cmds.push(AssetCmd::ShowInContent);
-            }
-            if theme::icon_button(ui, Icon::Copy, tr("doc.copy_key")) {
+            let compact = ui.max_rect().width() < 680.0;
+            if !compact && theme::icon_button(ui, Icon::Copy, tr("doc.copy_key")) {
                 cmds.push(AssetCmd::CopyKey);
             }
             theme::separator(ui);
@@ -325,12 +339,19 @@ impl BrowserApp {
                 details,
                 cursor: Some(self.cine_cursor.clone()),
             };
-            for (_, view) in &mut doc.views {
-                if let Some(a) = view.toolbar(ui, &mut cx) {
-                    action = Some(DocAction::View(a));
+            let mut tools = |ui: &mut egui::Ui| {
+                for (_, view) in &mut doc.views {
+                    if let Some(a) = view.toolbar(ui, &mut cx) {
+                        action = Some(DocAction::View(a));
+                    }
                 }
+                theme::help_button(ui, &keys);
+            };
+            if compact {
+                theme::menu_button(ui, None, tr("ux.more"), "", tools);
+            } else {
+                tools(ui);
             }
-            theme::help_button(ui, &keys);
         });
         for cmd in cmds {
             self.asset_cmds.push((loc, cmd));
@@ -395,6 +416,7 @@ impl BrowserApp {
         let (loc, action) = self.holding(
             doc,
             |app, doc| {
+                app.gather_draft(doc);
                 let action = app.resource_tab_details_ui(ui, doc);
                 (doc.loc, app.hold_conflict(doc, action))
             },

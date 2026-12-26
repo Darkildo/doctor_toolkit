@@ -349,10 +349,8 @@ fn transform_of_several_objects_is_one_operation() {
         .map(|&o| Transform::from_matrix(&level.object(o).unwrap().transform.unwrap()))
         .collect();
     assert!(super::object::transforms_action(level, &objects, &values).is_none());
-    for v in &mut values {
-        v.position[1] = 5.0;
-        v.position[0] += 1.5;
-    }
+    super::object::update_axis(&mut values, 0, 1, 5., false);
+    super::object::update_axis(&mut values, 0, 0, 1.5, true);
     let action = super::object::transforms_action(level, &objects, &values).unwrap();
     assert!(matches!(
         action,
@@ -416,4 +414,34 @@ fn copied_objects_are_pasted_where_the_view_looks() {
     assert_eq!((x(2)[0], x(3)[0]), (90.0, 110.0));
     assert_eq!(x(2)[1], 5.0);
     assert_eq!(level.selection(), [r(2), r(3)].into());
+}
+
+#[test]
+fn back_from_level_resource_keeps_selection_and_wide_layout() {
+    use super::super::dock::DockOp;
+    use super::super::layouts::{Builtin, LayoutId};
+    let mut f = fixture("level-back");
+    f.app
+        .dock_ops
+        .push(DockOp::ApplyLayout(LayoutId::Builtin(Builtin::Wide)));
+    frame(&f.ctx, &mut f.app);
+    f.app
+        .levels
+        .get_mut(&f.id)
+        .unwrap()
+        .set_selection(Some(r(0)), [r(0), r(2)].into());
+    let objects = f.app.levels[&f.id].selection();
+    f.app.level_action(
+        f.id,
+        crate::level_view::LevelAction::OpenResource { group: f.group },
+    );
+    frame(&f.ctx, &mut f.app);
+    frame(&f.ctx, &mut f.app);
+    assert_eq!(f.app.return_level(), Some(f.id));
+    f.app.pending.push(Command::Back);
+    frame(&f.ctx, &mut f.app);
+    assert_eq!(f.app.front_document(), Some(Pane::Level { id: f.id }));
+    assert_eq!(f.app.layouts.current, LayoutId::Builtin(Builtin::Wide));
+    assert_eq!(f.app.levels[&f.id].selection(), objects);
+    assert!(f.app.panel_shown(&Pane::Outliner) && f.app.panel_shown(&Pane::Details));
 }

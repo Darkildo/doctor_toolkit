@@ -106,6 +106,53 @@ fn the_games_own_resources_are_no_errors() {
     assert_eq!(trial.resources_read, edits.len());
 }
 
+/// Every SimGroup of the game that names a story variable, as a new one of
+/// its stream: the check of the variables has no remark about any.
+#[test]
+fn the_variables_of_the_game_are_all_declared() {
+    use doctor_toolkit::resource::simgroup::SimGroup;
+    use doctor_toolkit::validate::{Check, Params, validate};
+
+    /// VariableSwitch, VariableWatcher, VariableOperator, VariableCombiner.
+    const USERS: [u32; 4] = [0x5555_e170, 0x2915_5ec0, 0x5ee8_ce40, 0xc7be_cb2f];
+    let Some(dir) = game_dir() else { return };
+    let game = GameInstance::open(&dir).unwrap();
+    let (index, _) = game.build_index(|_| {});
+    let temp = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::create(temp.path().join("ws"), &game).unwrap();
+    let mut edits = Vec::new();
+    let groups = (index.entries.iter()).filter(|e| e.header.type_id == TYPE_SIMGROUP);
+    for e in groups {
+        let file = game.open_stream(e.stream as usize).unwrap();
+        let data = file.resource_data(e.resource as usize).unwrap();
+        let Ok(group) = SimGroup::parse(&data) else {
+            continue;
+        };
+        if !group.objects.iter().any(|o| USERS.contains(&o.class)) {
+            continue;
+        }
+        let mut header = e.header;
+        header.ids = std::array::from_fn(|i| 0xd0c1_0000 + (edits.len() * 4 + i) as u32);
+        edits.push(NewResourceEdit {
+            stream: game.streams()[e.stream as usize].stream_name(),
+            header,
+            data,
+            storage: StorageChoice::Keep,
+            before: None,
+        });
+    }
+    println!("{} groups", edits.len());
+    assert!(edits.len() > 50);
+    ws.add_resources(&game, "copies", &edits).unwrap();
+    let report = validate(&game, &index, &ws, &Params::default()).unwrap();
+    let found: Vec<_> = (report.errors.iter())
+        .chain(&report.warnings)
+        .filter(|f| f.check == Check::Variables)
+        .map(|f| (&f.key, &f.what))
+        .collect();
+    assert!(found.is_empty(), "{}: {found:#?}", found.len());
+}
+
 /// A small edit of the game: the installation goes into the copy and out.
 #[test]
 fn a_mod_of_one_text_passes() {

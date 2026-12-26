@@ -69,7 +69,7 @@ pip install --target ~/doctor-toolkit-py target/wheels/doctor_toolkit-*.whl
 python3 tools/blender/build-extension.py -o dist
 ```
 
-Поставьте `dist/doctor_toolkit_blender-1.8.0-no-module.zip` так же и в
+Поставьте `dist/doctor_toolkit_blender-1.9.0-no-module.zip` так же и в
 настройках дополнения (Preferences → Add-ons → doctor_toolkit) укажите
 **Module folder** = `~/doctor-toolkit-py`. Там же видно, откуда загружен
 модуль, или почему он не загрузился. Своё колесо можно и вложить в пакет:

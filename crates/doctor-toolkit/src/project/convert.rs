@@ -8,7 +8,7 @@ use crate::game::GameInstance;
 use crate::resource::doc;
 use crate::resource::hkx::collision::CollisionMesh;
 use crate::workspace::store::sha256_hex;
-use crate::{Error, Result};
+use crate::{Error, Result, work};
 
 use super::cache::{self, BuildCache};
 use super::paths::Changes;
@@ -74,6 +74,7 @@ impl Project {
         let mut changes = Changes::default();
         let mut cache = BuildCache::read(&self.root);
         let mut fresh: Vec<Fresh> = Vec::new();
+        work::stage(work::Stage::Building, 0);
         let mut files = self.picture_files("", game);
         for (folder, f) in self.folders.iter().enumerate() {
             let mut names: BTreeSet<&str> = f
@@ -112,6 +113,8 @@ impl Project {
                     }
                     continue;
                 }
+                work::check()?;
+                work::item(&id);
                 match self.convert_entry(&f.dir, entry, &files, &names, &new_names, &mut changes) {
                     Ok((made, before)) => {
                         names.remove(entry.files[0].as_str());

@@ -63,6 +63,7 @@ use super::lock::{self, RegistryLock, mod_folder};
 use super::native::{self, NativeBlock, NativeHost, NativeReport};
 use super::order::{self, Rule, Strength};
 use super::package::ModArchive;
+use super::variants::{Choice, VariantGroup};
 use super::version::{self, Condition};
 use super::vpat::{self, VpatPatch};
 use super::{
@@ -161,6 +162,11 @@ struct RegistryEntry {
     /// ([`InstalledMod::workspace`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     workspace: Option<PathBuf>,
+    /// The chosen variants ([`InstalledMod::choice`]); written for every mod
+    /// that has variants, so that its absence says that an older program
+    /// wrote the registry since and dropped it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    choice: Option<Choice>,
 }
 
 /// An installed mod.
@@ -179,10 +185,20 @@ pub struct InstalledMod {
     /// on (`super::game_without_mod`, stage 111). `None` for a mod
     /// installed from a file.
     pub workspace: Option<PathBuf>,
+    /// The mod as it is installed: with the chosen variants and no others
+    /// ([`ModManifest::chosen`]). [`Self::package`] is all of it.
     pub manifest: ModManifest,
+    /// The chosen variants (format version 9); empty for a mod without any.
+    pub choice: Choice,
+    /// The registry did not say which variants were chosen although the mod
+    /// has some: an older program rewrote it. [`Self::choice`] is then the
+    /// default of the mod.
+    pub choice_lost: bool,
     /// Why the mod cannot be used, e.g. a damaged `mod.json`. Such a mod can
     /// only be uninstalled.
     pub problem: Option<String>,
+    /// The whole manifest of a mod with variants.
+    package: Option<std::sync::Arc<ModManifest>>,
     dir: PathBuf,
 }
 
@@ -190,6 +206,44 @@ impl InstalledMod {
     /// Directory of the installed mod.
     pub fn dir(&self) -> &Path {
         &self.dir
+    }
+
+    /// The mod as its file has it, with every variant.
+    pub fn package(&self) -> &ModManifest {
+        self.package.as_deref().unwrap_or(&self.manifest)
+    }
+
+    /// The groups of variants to choose from; empty for most mods.
+    pub fn variants(&self) -> &[VariantGroup] {
+        &self.package().variants
+    }
+
+    /// The names of the chosen variants, as `Colour: Red`, one text per
+    /// group.
+    pub fn choice_words(&self) -> Vec<String> {
+        self.variants()
+            .iter()
+            .map(|group| {
+                let chosen = self.choice.get(&group.id).map_or(&[][..], Vec::as_slice);
+                let names = group.names_of(chosen);
+                match names.is_empty() {
+                    true => format!("{}: \u{2014}", group.name),
+                    false => format!("{}: {}", group.name, names.join(", ")),
+                }
+            })
+            .collect()
+    }
+
+    /// The registry's entry of the mod.
+    fn entry(&self) -> RegistryEntry {
+        RegistryEntry {
+            id: self.id.clone(),
+            enabled: self.enabled,
+            installed: self.installed,
+            source: self.source.clone(),
+            workspace: self.workspace.clone(),
+            choice: (!self.choice.is_empty()).then(|| self.choice.clone()),
+        }
     }
 
     /// The payloads of the mod.
@@ -317,6 +371,9 @@ pub enum Problem {
         /// Each as `<what it addresses>: <what was there>`.
         elements: Vec<String>,
     },
+    /// Which variants were chosen is not known any more
+    /// ([`InstalledMod::choice_lost`]); the default ones are used. Only said.
+    ChoiceLost,
     /// The mod removes the resource (format version 7), and resources of the
     /// enabled mods still name it. Only said: what the game does without it
     /// depends on the resource.
@@ -343,6 +400,7 @@ impl Problem {
                 | Self::OperationsSkipped { .. }
                 | Self::ValuesDiffer { .. }
                 | Self::StillNamed { .. }
+                | Self::ChoiceLost
         )
     }
 
@@ -357,6 +415,7 @@ impl Problem {
                     | Self::OperationsSkipped { .. }
                     | Self::ValuesDiffer { .. }
                     | Self::StillNamed { .. }
+                    | Self::ChoiceLost
             ),
         }
     }
@@ -475,6 +534,10 @@ impl CompatIssue {
                 elements.len(),
                 list_some(elements)
             ),
+            Problem::ChoiceLost => "an older version of the program rewrote the list of mods and \
+                                    dropped the variants chosen for it: it has its default ones \
+                                    now; choose them again"
+                .to_owned(),
             Problem::StillNamed { users } => format!(
                 "the mod removes the resource, but {} resource(s) of the enabled mods name it: \
                  {}; what they need of it will not be in the game",
@@ -697,6 +760,23 @@ impl Conflict {
     }
 }
 
+/// Conflict report computed against an exact registry revision.
+#[derive(Debug)]
+pub struct MovePreview {
+    id: String,
+    position: usize,
+    seen: Seen,
+    pub conflicts: Vec<Conflict>,
+}
+impl MovePreview {
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+    pub fn position(&self) -> usize {
+        self.position
+    }
+}
+
 /// Result of an installation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallReport {
@@ -710,6 +790,8 @@ pub struct InstallReport {
     pub added: usize,
     /// Streams the mod creates.
     pub new_streams: usize,
+    /// The chosen variants, as `Colour: Red`; empty for a mod without any.
+    pub choice: Vec<String>,
     pub warnings: Vec<String>,
     /// How the new mod fits the game.
     pub issues: Vec<CompatIssue>,
@@ -1162,17 +1244,7 @@ impl ModManager {
         let registry = Registry {
             format: REGISTRY_FORMAT.to_owned(),
             version: REGISTRY_VERSION,
-            mods: self
-                .mods
-                .iter()
-                .map(|m| RegistryEntry {
-                    id: m.id.clone(),
-                    enabled: m.enabled,
-                    installed: m.installed,
-                    source: m.source.clone(),
-                    workspace: m.workspace.clone(),
-                })
-                .collect(),
+            mods: self.mods.iter().map(InstalledMod::entry).collect(),
         };
         fs::create_dir_all(&self.dir).map_err(|e| Error::io(&self.dir, e))?;
         let mut text = serde_json::to_vec_pretty(&registry)
@@ -1200,15 +1272,29 @@ impl ModManager {
         path: &Path,
         enable: bool,
     ) -> Result<InstallReport> {
-        self.changing(|manager| manager.install_file_locked(game, path, enable))
+        self.install_file_with(game, path, enable, &Choice::new())
     }
 
-    /// [`Self::install_file`], with the lock held.
+    /// [`Self::install_file`] with the variants `wanted` (format version 9).
+    /// A group `wanted` does not name keeps what is chosen in the installed
+    /// mod, or has the default of the mod.
+    pub fn install_file_with(
+        &mut self,
+        game: &GameInstance,
+        path: &Path,
+        enable: bool,
+        wanted: &Choice,
+    ) -> Result<InstallReport> {
+        self.changing(|manager| manager.install_file_locked(game, path, enable, wanted))
+    }
+
+    /// [`Self::install_file_with`], with the lock held.
     fn install_file_locked(
         &mut self,
         game: &GameInstance,
         path: &Path,
         enable: bool,
+        wanted: &Choice,
     ) -> Result<InstallReport> {
         let mut head = [0u8; 4];
         {
@@ -1236,15 +1322,17 @@ impl ModManager {
                 path.display()
             )))
         };
-        match result {
-            Ok((manifest, warnings)) => {
-                self.commit_staged(game, &staging, manifest, source, warnings, enable)
-            }
-            Err(error) => {
-                let _ = fs::remove_dir_all(&staging);
-                Err(error)
-            }
+        // The mod is taken over whole or, when the task was cancelled before,
+        // not at all.
+        let result = result.and_then(|(manifest, warnings)| {
+            crate::work::whole_step(|| {
+                self.commit_staged(game, &staging, manifest, source, warnings, enable, wanted)
+            })
+        });
+        if result.is_err() {
+            let _ = fs::remove_dir_all(&staging);
         }
+        result
     }
 
     /// Installs the changes of a workspace as a mod (all of them, or those in
@@ -1258,7 +1346,10 @@ impl ModManager {
         info: &ModInfo,
         keys: Option<&[ResourceKey]>,
     ) -> Result<InstallReport> {
-        self.install_workspace_with(game, ws, info, keys, Payloads::Copied)
+        let note = crate::project::variants::note_for(ws, info)?;
+        let mut report = self.install_workspace_with(game, ws, info, keys, Payloads::Copied)?;
+        report.warnings.extend(note);
+        Ok(report)
     }
 
     /// [`Self::install_workspace`], saying how the data gets into the
@@ -1313,7 +1404,7 @@ impl ModManager {
                 store.put(&data)?;
             }
             write_manifest(&staging, &manifest)?;
-            Ok(())
+            crate::work::no_return()
         })();
         if let Err(error) = result {
             let _ = fs::remove_dir_all(&staging);
@@ -1323,8 +1414,15 @@ impl ModManager {
         // Not silently: a mod of changes made on other data than it is
         // built on takes back what the mods below changed since.
         let warnings = built.stale_note().into_iter().collect();
-        let report =
-            self.commit_staged(game, &staging, manifest, "workspace".into(), warnings, true)?;
+        let report = self.commit_staged(
+            game,
+            &staging,
+            manifest,
+            "workspace".into(),
+            warnings,
+            true,
+            &Choice::new(),
+        )?;
         let index = self.position(&id)?;
         let mut m = self.mods.remove(index);
         m.enabled = true;
@@ -1377,7 +1475,10 @@ impl ModManager {
             .deltas()
             .map(|r| (r.payload.sha256.as_str(), r))
             .collect();
+        crate::work::stage(crate::work::Stage::Building, blobs.len());
         for blob in &blobs {
+            crate::work::check()?;
+            crate::work::advance();
             // Checked against its hash by the archive.
             let data = archive.read_payload(blob)?;
             if let Some(resource) = deltas.get(blob.sha256.as_str()) {
@@ -1429,6 +1530,7 @@ impl ModManager {
     /// version it replaces is kept aside until the registry is written, and
     /// comes back when that fails. A folder the registry does not know is
     /// never touched: nobody knows what is in it.
+    #[allow(clippy::too_many_arguments)]
     fn commit_staged(
         &mut self,
         game: &GameInstance,
@@ -1437,8 +1539,22 @@ impl ModManager {
         source: String,
         mut warnings: Vec<String>,
         enable: bool,
+        wanted: &Choice,
     ) -> Result<InstallReport> {
         let id = manifest.id.clone();
+        // What was chosen stays through an update; what the update does not
+        // have any more is said.
+        let before = self.get(&id).filter(|m| m.problem.is_none());
+        let (kept, notes) = manifest.settle_choice(before.map_or(&Choice::new(), |m| &m.choice));
+        let choice = match manifest.choose(&kept, wanted) {
+            Ok(choice) => choice,
+            Err(error) => {
+                let _ = fs::remove_dir_all(staging);
+                return Err(error);
+            }
+        };
+        warnings.extend(notes);
+        warnings.extend(new_variants(before, &manifest));
         if let Some(m) = self.get(&id).filter(|m| m.problem.is_none())
             && m.manifest.author != manifest.author
         {
@@ -1495,6 +1611,7 @@ impl ModManager {
             let _ = fs::remove_dir_all(staging);
             return Err(error);
         }
+        let (manifest, package) = as_chosen(manifest, &choice);
         let installed = InstalledMod {
             id: id.clone(),
             enabled: existing.map_or(enable, |i| self.mods[i].enabled),
@@ -1502,7 +1619,10 @@ impl ModManager {
             source,
             workspace: None,
             manifest,
+            choice,
+            choice_lost: false,
             problem: None,
+            package,
             dir: target.clone(),
         };
         match existing {
@@ -1536,9 +1656,41 @@ impl ModManager {
             resources: m.manifest.resources.len(),
             added: m.manifest.added().count(),
             new_streams: m.manifest.streams.len(),
+            choice: m.choice_words(),
             warnings,
             issues,
         })
+    }
+
+    /// Chooses variants of an installed mod (format version 9): `wanted`
+    /// names the groups to change, the others stay. The game is not changed
+    /// until [`Self::apply`]. Returns whether the choice is another one now.
+    pub fn choose(&mut self, id: &str, wanted: &Choice) -> Result<bool> {
+        self.changing(|manager| {
+            let index = manager.position(id)?;
+            let m = &manager.mods[index];
+            if let Some(problem) = &m.problem {
+                return Err(Error::mod_error(format!(
+                    "mod `{id}` is damaged: {problem}"
+                )));
+            }
+            let choice = m.package().choose(&m.choice, wanted)?;
+            let changed = choice != m.choice;
+            if !changed && !m.choice_lost {
+                return Ok(false);
+            }
+            manager.set_choice(index, choice);
+            manager.save_registry()?;
+            Ok(changed)
+        })
+    }
+
+    /// Gives mod `index` the choice, in memory.
+    fn set_choice(&mut self, index: usize, choice: Choice) {
+        let m = &mut self.mods[index];
+        m.manifest = m.package().chosen(&choice);
+        m.choice = choice;
+        m.choice_lost = false;
     }
 
     /// Writes an installed mod as a package, e.g. a converted `.vpat` patch.
@@ -1551,7 +1703,7 @@ impl ModManager {
             )));
         }
         let preview = m.preview();
-        let mut manifest = m.manifest.clone();
+        let mut manifest = m.package().clone();
         if preview.is_none() {
             manifest.preview = None;
         }
@@ -1620,6 +1772,40 @@ impl ModManager {
     /// warnings.
     pub fn move_mod(&mut self, id: &str, position: usize) -> Result<Vec<String>> {
         self.changing(|manager| manager.move_mod_locked(id, position))
+    }
+
+    /// Recompute conflicts (including per-element merges) without persisting an order.
+    /// Restore the original order even if reading a resource fails.
+    pub fn preview_move(
+        &mut self,
+        game: &GameInstance,
+        id: &str,
+        position: usize,
+    ) -> Result<MovePreview> {
+        let before = self.position(id)?;
+        self.move_to(id, position)?;
+        let conflicts = self.conflicts(game, true);
+        self.move_to(id, before)?;
+        let mut conflicts = conflicts?;
+        conflicts.retain(|c| c.mods.iter().any(|m| m == id) || c.settled_by.as_deref() == Some(id));
+        Ok(MovePreview {
+            id: id.to_owned(),
+            position,
+            seen: self.seen.clone(),
+            conflicts,
+        })
+    }
+
+    /// Recheck the revision under the registry lock and enforce normal order rules.
+    pub fn confirm_move(&mut self, preview: &MovePreview) -> Result<Vec<String>> {
+        self.changing(|manager| {
+            if manager.seen != preview.seen {
+                return Err(Error::mod_error(
+                    "the mods changed; review the new order again",
+                ));
+            }
+            manager.move_mod_locked(&preview.id, preview.position)
+        })
     }
 
     /// [`Self::move_mod`], with the lock held.
@@ -2029,6 +2215,9 @@ impl ModManager {
                 _ => {}
             }
         }
+        if m.choice_lost {
+            problems.push(Problem::ChoiceLost);
+        }
         if let Some(code) = &m.manifest.native {
             let block = if m.enabled {
                 native::blocks(self, self.native_host())
@@ -2079,7 +2268,8 @@ impl ModManager {
         for (key, chain) in chains.into_iter().filter(|(_, chain)| chain.len() > 1) {
             let removals = Removals::of(&chain);
             if removals.rest.len() < chain.len() {
-                let all: Vec<usize> = chain.iter().map(|(index, _)| *index).collect();
+                let mut all: Vec<usize> = chain.iter().map(|(index, _)| *index).collect();
+                all.dedup();
                 let (winner, others) = all.split_last().expect("more than one");
                 conflicts.push(Conflict {
                     key: key.clone(),
@@ -2102,14 +2292,15 @@ impl ModManager {
             let chain = removals.rest;
             let whole = chain.iter().rposition(|(_, r)| !r.is_delta());
             if let Some(w) = whole.filter(|w| *w > 0) {
-                let below: Vec<usize> = chain[..w].iter().map(|(index, _)| *index).collect();
+                let mut below: Vec<usize> = chain[..w].iter().map(|(index, _)| *index).collect();
+                below.dedup();
                 conflicts.push(Conflict {
                     key: key.clone(),
                     same_data: chain[..=w]
                         .iter()
                         .all(|(_, r)| !r.is_delta() && r.payload == chain[0].1.payload),
                     patch: needs(chain[w].0, &below),
-                    mods: chain[..=w].iter().map(|(index, _)| id(index)).collect(),
+                    mods: below.iter().chain([&chain[w].0]).map(id).collect(),
                     elements: Vec::new(),
                     removed_by: Vec::new(),
                     settled_by: None,
@@ -2131,8 +2322,9 @@ impl ModManager {
                 }
                 let sources = self.conflict_sources(&chain[..=at], &fold.steps[..=at], outcome)?;
                 let mut by_other: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+                // A variant may set what the rest of its mod sets.
                 for (element, source) in sources {
-                    if let Some(other) = source {
+                    if let Some(other) = source.filter(|other| *other != chain[at].0) {
                         by_other.entry(other).or_default().push(element);
                     }
                 }
@@ -2303,7 +2495,8 @@ impl ModManager {
             for (index, id, resource) in resources {
                 let key = &resource.key;
                 if resource.is_delta() {
-                    // On what the enabled mods below this one give it.
+                    // On what the enabled mods below this one give it, and
+                    // what the mod itself does below its variant.
                     let mut chain: Chain<'_> = enabled
                         .get(key)
                         .map(|chain| {
@@ -2311,6 +2504,12 @@ impl ModManager {
                             below.copied().collect()
                         })
                         .unwrap_or_default();
+                    let own = self.mods[index].manifest.resources.iter();
+                    chain.extend(
+                        own.take_while(|r| !std::ptr::eq(*r, resource))
+                            .filter(|r| r.key == *key)
+                            .map(|r| (index, r)),
+                    );
                     chain.push((index, resource));
                     let fold = self.fold(&mut originals, key, &chain, Want::Hash)?;
                     match fold.steps.last() {
@@ -2880,9 +3079,12 @@ impl ModManager {
             return Err(Error::mod_error(format!("no mod `{id}` is installed")));
         };
         let plan = self.folded_plan(game, Want::Data, |m| m.enabled && m.problem.is_none())?;
+        // A variant may have a second entry of a resource.
+        let mut seen = HashSet::new();
         m.manifest
             .resources
             .iter()
+            .filter(|r| seen.insert(&r.key))
             .filter_map(|r| plan.changes.get(&r.key))
             .map(|(change, _)| {
                 let data = match change.removed {
@@ -3203,6 +3405,7 @@ impl ModManager {
                     Problem::OperationsSkipped { .. }
                         | Problem::ValuesDiffer { .. }
                         | Problem::StillNamed { .. }
+                        | Problem::ChoiceLost
                 )
             })
             .map(CompatIssue::describe)
@@ -3399,6 +3602,7 @@ impl ModManager {
             .map(|m| SetEntry {
                 id: m.id.clone(),
                 enabled: m.enabled,
+                choice: (!m.choice.is_empty()).then(|| m.choice.clone()),
             })
             .collect()
     }
@@ -3416,6 +3620,11 @@ impl ModManager {
                 Some(m) => out.push(SetEntry {
                     id: m.id.clone(),
                     enabled: entry.enabled && m.problem.is_none(),
+                    // A set saved without a choice leaves it as it is.
+                    choice: (!m.choice.is_empty()).then(|| match &entry.choice {
+                        Some(choice) => m.package().settle_choice(choice).0,
+                        None => m.choice.clone(),
+                    }),
                 }),
                 None => missing.push(entry.id.clone()),
             }
@@ -3425,6 +3634,7 @@ impl ModManager {
                 out.push(SetEntry {
                     id: m.id.clone(),
                     enabled: false,
+                    choice: (!m.choice.is_empty()).then(|| m.choice.clone()),
                 });
             }
         }
@@ -3465,6 +3675,16 @@ impl ModManager {
                 .any(|e| e.id == was.id && e.enabled != was.enabled);
             if switched && let Some(m) = self.mods.iter_mut().find(|m| m.id == was.id) {
                 m.enabled = was.enabled && m.problem.is_none();
+            }
+            // The variants, when nobody has chosen others since.
+            if let (Some(choice), Some(after)) =
+                (&was.choice, change.after.iter().find(|e| e.id == was.id))
+                && after.choice != was.choice
+                && let Ok(index) = self.position(&was.id)
+                && after.choice.as_ref() == Some(&self.mods[index].choice)
+            {
+                let choice = self.mods[index].package().settle_choice(choice).0;
+                self.set_choice(index, choice);
             }
         }
         // The order of the mods the change knew that are still here.
@@ -3526,6 +3746,11 @@ impl ModManager {
                 let mut m = rest.remove(i);
                 m.enabled = entry.enabled;
                 self.mods.push(m);
+                if let Some(choice) = entry.choice
+                    && choice != self.mods[self.mods.len() - 1].choice
+                {
+                    self.set_choice(self.mods.len() - 1, choice);
+                }
             }
         }
         self.mods.append(&mut rest);
@@ -3702,13 +3927,7 @@ impl ModManager {
             id: m.id.clone(),
             name: m.manifest.name.clone(),
             position: index,
-            entry: RegistryEntry {
-                id: m.id,
-                enabled: m.enabled,
-                installed: m.installed,
-                source: m.source,
-                workspace: m.workspace,
-            },
+            entry: m.entry(),
             kept: moved.then_some(kept),
             _mark: mark.map(std::sync::Arc::new),
         })
@@ -3861,6 +4080,10 @@ pub struct Relation {
 pub struct SetEntry {
     pub id: String,
     pub enabled: bool,
+    /// The chosen variants of a mod that has some; a set saved by an older
+    /// program has none, and using it leaves the choice as it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub choice: Option<Choice>,
 }
 
 /// A named set of mods: which are enabled and in which order.
@@ -4059,6 +4282,46 @@ pub struct OldToolkitImport {
     pub installed: Vec<(String, std::result::Result<InstallReport, String>)>,
 }
 
+/// The mod with the chosen variants, and the whole manifest when that is
+/// something else.
+fn as_chosen(
+    manifest: ModManifest,
+    choice: &Choice,
+) -> (ModManifest, Option<std::sync::Arc<ModManifest>>) {
+    match manifest.variants.is_empty() {
+        true => (manifest, None),
+        false => {
+            let chosen = manifest.chosen(choice);
+            (chosen, Some(std::sync::Arc::new(manifest)))
+        }
+    }
+}
+
+/// What an update has to choose from that the installed version did not.
+fn new_variants(before: Option<&InstalledMod>, now: &ModManifest) -> Vec<String> {
+    let Some(before) = before else {
+        return Vec::new();
+    };
+    let mut notes = Vec::new();
+    for group in &now.variants {
+        match before.package().variant_group(&group.id) {
+            None => notes.push(format!("there is something new to choose: {}", group.name)),
+            Some(old) => {
+                let new: Vec<&str> = group
+                    .variants
+                    .iter()
+                    .filter(|v| old.variant(&v.id).is_none())
+                    .map(|v| v.name.as_str())
+                    .collect();
+                if !new.is_empty() {
+                    notes.push(format!("{}: new variants: {}", group.name, new.join(", ")));
+                }
+            }
+        }
+    }
+    notes
+}
+
 /// Reads an installed mod; a damaged one is kept with its problem.
 fn load_installed(dir: &Path, entry: RegistryEntry) -> InstalledMod {
     let mod_dir = mod_folder(dir, &entry.id);
@@ -4097,7 +4360,16 @@ fn load_installed(dir: &Path, entry: RegistryEntry) -> InstalledMod {
             Some(error.to_string()),
         ),
     };
+    let (choice, choice_lost) = match (&entry.choice, manifest.variants.is_empty()) {
+        (_, true) => (Choice::new(), false),
+        (Some(choice), false) => (manifest.settle_choice(choice).0, false),
+        (None, false) => (manifest.default_choice(), true),
+    };
+    let (manifest, package) = as_chosen(manifest, &choice);
     InstalledMod {
+        choice,
+        choice_lost,
+        package,
         enabled: entry.enabled && problem.is_none(),
         id: entry.id,
         installed: entry.installed,

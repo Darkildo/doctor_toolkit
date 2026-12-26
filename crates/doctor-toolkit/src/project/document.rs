@@ -178,7 +178,13 @@ impl Project {
         ws: &Workspace,
         payloads: Payloads,
     ) -> Result<InstallReport> {
-        let (info, keys) = self.mod_of(game, ws)?;
+        let (mut info, keys) = self.mod_of(game, ws)?;
+        match payloads {
+            // One launch of the game: with the variant being edited, which
+            // the workspace holds on top of the mod.
+            Payloads::Linked if self.open_variant_of(ws).is_some() => info.variants.clear(),
+            _ => self.no_open_variant(ws)?,
+        }
         manager.install_workspace_with(game, ws, &info, keys.as_deref(), payloads)
     }
 
@@ -328,6 +334,8 @@ pub fn create_document(game: &GameInstance, root: &Path, new: &NewDocument) -> R
             version: "1.0".into(),
             author: new.author.clone(),
             description: String::new(),
+            changes: String::new(),
+            saves: String::new(),
             url: String::new(),
         },
         game: game_info,
@@ -338,6 +346,7 @@ pub fn create_document(game: &GameInstance, root: &Path, new: &NewDocument) -> R
             ..Default::default()
         },
         zones: Vec::new(),
+        variants: Vec::new(),
     };
     config.write(root)?;
     LocalSettings { game: game_path }.write(root)?;

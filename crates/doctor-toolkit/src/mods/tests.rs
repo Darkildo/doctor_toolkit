@@ -26,6 +26,9 @@ fn info(id: &str) -> ModInfo {
         relations: Default::default(),
         whole_resources: false,
         script_texts: false,
+        variants: Vec::new(),
+        changes: String::new(),
+        saves: String::new(),
     }
 }
 
@@ -669,6 +672,7 @@ fn sets_of_mods_are_saved_and_switched() {
     );
     assert_eq!(
         mods.arrange(&[SetEntry {
+            choice: None,
             id: "d".into(),
             enabled: true
         }])
@@ -772,6 +776,7 @@ fn the_game_tells_which_mods_it_holds() {
     let entry = |id: &str, enabled| SetEntry {
         id: id.to_owned(),
         enabled,
+        choice: None,
     };
     let wanted = [entry("c", true), entry("b", true), entry("gone", true)];
     let (missing, report) = mods
@@ -3226,6 +3231,7 @@ fn the_load_order_follows_the_rules() {
     let entry = |id: &str, enabled| manager::SetEntry {
         id: id.into(),
         enabled,
+        choice: None,
     };
     mods.arrange(&[
         entry("e", false),

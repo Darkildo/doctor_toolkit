@@ -101,6 +101,13 @@ size = "M"
 why = "рендер делает программа редактора без окна; серверу нужна схема долгих задач"
 
 [[package]]
+key = "103-V"
+stage = 103
+title = "Варианты мода проекта в редакторе: группы, варианты, правка варианта"
+size = "S"
+why = "библиотека готова (project::variants); нужна форма на вкладке Project"
+
+[[package]]
 key = "104-P"
 stage = 104
 title = "База проекта (этап 108) в MCP: записать базу из модов игры и привести моды к базе"
@@ -149,6 +156,8 @@ edits = [
     # New venues and districts.
     "create_venue",
     "create_district",
+    # Variants of a mod.
+    "project_variants",
     # New cars.
     "create_car",
     # Making conversations.
@@ -2095,7 +2104,7 @@ id = "ws.save"
 area = "workspace"
 title = "Сохранить несохранённые правки открытых просмотрщиков в рабочее пространство"
 [cap.editor]
-use = ["cmd.save"]
+use = ["cmd.save", "cmd.save_active"]
 input = "menu"
 [cap.mcp]
 never = "у инструмента нет несохранённого состояния: каждый вызов сразу записан операцией"
@@ -2468,6 +2477,89 @@ at = "действия save_set, use_set, delete_set; mods: sets"
 use = ["cmd.mods"]
 at = "окно Mods: выбор набора, Save, удалить"
 input = "form"
+
+[[cap]]
+id = "mods.variants"
+area = "mods"
+title = "Варианты мода: что можно выбрать, выбрать при установке и поменять потом"
+[cap.mcp]
+use = ["mods", "mods_manage"]
+at = "действия variants и choose; install с variants"
+[cap.editor]
+use = ["cmd.mods"]
+at = "окно Mods: вопрос перед установкой и раздел выбранного мода"
+input = "mouse"
+[cap.cli]
+use = ["mods variants", "mods install"]
+at = "--variant ГРУППА=ВАРИАНТ[,ВАРИАНТ]"
+[cap.python]
+use = ["ModManager.variants", "ModManager.choose", "ModManager.install"]
+
+[[cap]]
+id = "mods.review"
+area = "mods"
+title = "Что изменит обновление мода: версия, слова автора, ресурсы, код, сохранения"
+[cap.mcp]
+use = ["mods"]
+at = "действие review"
+[cap.editor]
+use = ["cmd.mods"]
+at = "окно Mods → Install…: вопрос перед установкой"
+input = "form"
+[cap.cli]
+use = ["mods review"]
+[cap.python]
+use = ["ModManager.review"]
+
+[[cap]]
+id = "mods.places"
+area = "mods"
+title = "Моды, которые ставят своё на одно место мира: названия и место, до записи в игру"
+[cap.mcp]
+use = ["mods", "mods_manage"]
+at = "places в ответах conflicts, check, install, apply, choose"
+[cap.editor]
+use = ["cmd.mods"]
+at = "окно Mods: состояние мода и вопрос перед записью"
+input = "form"
+[cap.cli]
+use = ["mods conflicts", "mods check"]
+at = "и mods install, mods apply"
+[cap.python]
+use = ["ModManager.places"]
+
+[[cap]]
+id = "mods.set-file"
+area = "mods"
+title = "Набор модов одним файлом для другого компьютера: порядок, версии, варианты, по желанию сами моды"
+[cap.mcp]
+use = ["mods", "mods_manage"]
+at = "действия set_file, export_set, import_set"
+[cap.editor]
+use = ["cmd.mods"]
+at = "окно Mods → More → Save the set as a file…, Set up a set from a file…"
+input = "menu+form"
+[cap.cli]
+use = ["mods export-set", "mods import-set"]
+[cap.python]
+use = ["ModManager.export_set", "ModManager.import_set"]
+
+[[cap]]
+id = "project.variants"
+area = "workspace"
+title = "Варианты мода проекта: группы, варианты и правка варианта в рабочем пространстве"
+[cap.mcp]
+use = ["project_variants"]
+[cap.cli]
+use = ["project variants list", "project variants group", "project variants add", "project variants remove", "project variants edit", "project variants save", "project variants close"]
+[cap.python]
+use = ["Project.variants"]
+at = "только чтение; группы пишутся в project.toml"
+[cap.editor.gap]
+add = "вкладка Project: группы и варианты, кнопки Edit this variant, Save, Close"
+size = "S"
+why = "библиотека готова (Project::change_variants, edit_variant, save_variant); правки открытого варианта редактор уже делает как обычно"
+package = "103-V"
 
 [[cap]]
 id = "mods.native-state"
@@ -2959,6 +3051,18 @@ input = "menu"
 preset = "SHELL=prefs,about,shortcuts,welcome,log,layout=,drawer=,max,…; SHOT=<файл> — снимок окна и выход"
 [cap.mcp]
 never = "состояние окна человека — раскладка, тема, масштаб — к игре и правкам отношения не имеет"
+
+[[cap]]
+id = "shell.cancel"
+area = "shell"
+title = "Прервать долгую работу (запись в игру, сборка, импорт, pack, проверки, установка модов): игра, рабочее пространство и проект остаются как до неё"
+[cap.mcp]
+at = "отказ клиента от вызова (`notifications/cancelled`)"
+[cap.editor]
+at = "строка состояния и список задач → Cancel; окно модов → Cancel"
+input = "form"
+[cap.cli]
+at = "Ctrl+C; код выхода 130"
 
 [[cap]]
 id = "shell.bridge"

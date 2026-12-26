@@ -708,6 +708,7 @@ fn differences_of_a_base_follow_the_mods() {
         .map(|m| SetEntry {
             id: m.id.clone(),
             enabled: m.enabled,
+            choice: None,
         })
         .collect();
     let ids = |list: Vec<SetEntry>| -> Vec<(String, bool)> {
@@ -727,6 +728,7 @@ fn differences_of_a_base_follow_the_mods() {
         SetEntry {
             id: "y".into(),
             enabled: false,
+            choice: None,
         },
     );
     assert_eq!(

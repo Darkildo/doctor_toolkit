@@ -16,6 +16,7 @@ use doctor_toolkit::mods::{
 };
 use doctor_toolkit::workspace::{ApplyReport, ResourceKey, StreamAction, Workspace};
 
+use crate::collection_cmd::{ExportSet, ImportSet};
 use crate::reconcile_cmd::{self, CompareArgs, ReconcileArgs};
 
 /// Metadata of a mod being built.
@@ -34,6 +35,12 @@ pub struct MetaArgs {
     author: String,
     #[arg(long, default_value = "")]
     description: String,
+    /// What is new in this version: shown to those who update the mod
+    #[arg(long, default_value = "")]
+    changes: String,
+    /// What the player should know about saves, e.g. that the mod needs a new game
+    #[arg(long, default_value = "")]
+    saves: String,
     /// Home page, http:// or https://
     #[arg(long)]
     url: Option<String>,
@@ -179,6 +186,9 @@ impl MetaArgs {
             relations,
             whole_resources: self.no_deltas,
             script_texts: self.script_texts,
+            variants: Vec::new(),
+            changes: self.changes.replace("\\n", "\n"),
+            saves: self.saves.replace("\\n", "\n"),
         }
     }
 
@@ -246,7 +256,28 @@ pub enum ModsCommand {
         /// Install without enabling
         #[arg(long)]
         disabled: bool,
+        /// Choose the variants of a group of the mod: `GROUP=ID` or
+        /// `GROUP=ID,ID`, `GROUP=` for none (repeat for more groups). Without
+        /// it an update keeps the choice and a new mod has its defaults
+        #[arg(long = "variant", value_name = "GROUP=ID[,ID]")]
+        variants: Vec<String>,
     },
+    /// Show what a mod file would change of the installed mod of the same
+    /// id: version, the words of the author, resources, code, saves
+    Review { game_dir: PathBuf, file: PathBuf },
+    /// Show the variants of an installed mod, or choose others
+    Variants {
+        game_dir: PathBuf,
+        id: String,
+        /// `GROUP=ID`, `GROUP=ID,ID` or `GROUP=` for none (repeat for more groups)
+        #[arg(long = "variant", value_name = "GROUP=ID[,ID]")]
+        variants: Vec<String>,
+    },
+    /// Write the installed mods — order, versions, chosen variants — into one
+    /// file for another computer
+    ExportSet(ExportSet),
+    /// Set up a set of mods written by `export-set`; `apply` writes it into the game
+    ImportSet(ImportSet),
     /// Sort the load order by the rules of the mods (dependencies first,
     /// then load_after/load_before), keeping the present order where they allow
     Sort {
@@ -451,11 +482,18 @@ pub fn run(command: ModsCommand) -> Result<()> {
             game_dir,
             files,
             disabled,
+            variants,
         } => {
             let (game, mut mods) = open(&game_dir)?;
+            if !variants.is_empty() && files.len() > 1 {
+                bail!("--variant goes with one mod file");
+            }
+            let choice = mods::variants::parse_choice(&variants)?;
             for file in &files {
-                let report = mods.install_file(&game, file, !disabled)?;
+                crate::collection_cmd::review(&mods, file)?;
+                let report = mods.install_file_with(&game, file, !disabled, &choice)?;
                 print_install(&report);
+                print_places(&mods.place_clashes_of(&game, true, Some(&report.id))?);
                 ask_about_code(&game, &mods, &report.id)?;
             }
             out!(
@@ -463,6 +501,35 @@ pub fn run(command: ModsCommand) -> Result<()> {
                 quote(game.root())
             );
             Ok(())
+        }
+        ModsCommand::Review { game_dir, file } => {
+            let (_, mods) = open(&game_dir)?;
+            if !crate::collection_cmd::review(&mods, &file)? {
+                out!("no version of this mod is installed");
+            }
+            Ok(())
+        }
+        ModsCommand::Variants {
+            game_dir,
+            id,
+            variants,
+        } => {
+            let (game, mut mods) = open(&game_dir)?;
+            if crate::variants_cmd::choose(&mut mods, &id, &variants)? {
+                hint_apply(&game, &mods)?;
+            }
+            Ok(())
+        }
+        ModsCommand::ExportSet(args) => {
+            let (_, mods) = open(&args.game_dir)?;
+            crate::collection_cmd::export(&mods, &args)
+        }
+        ModsCommand::ImportSet(args) => {
+            let (game, mut mods) = open(&args.game_dir)?;
+            for id in crate::collection_cmd::import(&game, &mut mods, &args)? {
+                ask_about_code(&game, &mods, &id)?;
+            }
+            hint_apply(&game, &mods)
         }
         ModsCommand::InstallWorkspace {
             game_dir,
@@ -568,6 +635,7 @@ pub fn run(command: ModsCommand) -> Result<()> {
                 };
                 out!("{kind}: {}", clash.describe());
             }
+            print_places(&mods.place_clashes(&game, !all)?);
             for conflict in &conflicts {
                 out!(
                     "{}  {}  -> {} wins{}",
@@ -631,6 +699,7 @@ pub fn run(command: ModsCommand) -> Result<()> {
             for clash in &clashes {
                 out!("cannot be applied together: {}", clash.describe());
             }
+            print_places(&mods.place_clashes(&game, true)?);
             Ok(())
         }
         ModsCommand::Status { game_dir } => {
@@ -643,6 +712,7 @@ pub fn run(command: ModsCommand) -> Result<()> {
             ignore_compatibility,
         } => {
             let (game, mut mods) = open(&game_dir)?;
+            print_places(&mods.place_clashes(&game, true)?);
             let report = mods.apply(
                 &game,
                 ModApplyOptions {
@@ -1034,7 +1104,29 @@ fn info(file: &Path, resources: bool) -> Result<()> {
     for line in m.description.lines() {
         out!("  {line}");
     }
+    for (what, text) in [("what is new", &m.changes), ("saves", &m.saves)] {
+        if !text.is_empty() {
+            out!("{what}:");
+            for line in text.lines() {
+                out!("  {line}");
+            }
+        }
+    }
     out!("format   {}", m.format_version);
+    for group in &m.variants {
+        let of: Vec<String> = group
+            .variants
+            .iter()
+            .map(|v| format!("{} ({})", v.id, v.name))
+            .collect();
+        out!(
+            "choose {} {}: {}: {}",
+            group.pick.name(),
+            group.id,
+            group.name,
+            of.join(", ")
+        );
+    }
     relations(&m);
     let operations: std::collections::BTreeMap<_, _> =
         archive.delta_operations()?.into_iter().collect();
@@ -1205,6 +1297,9 @@ fn list(mods: &ModManager) {
                 .map(|p| format!(": {p}"))
                 .unwrap_or_default()
         );
+        for words in m.choice_words() {
+            out!("                {words}");
+        }
     }
 }
 
@@ -1236,6 +1331,9 @@ pub(crate) fn print_install(report: &InstallReport) {
             report.resources
         ),
     }
+    for words in &report.choice {
+        out!("  {words}");
+    }
     for warning in &report.warnings {
         out!("  warning: {warning}");
     }
@@ -1245,6 +1343,13 @@ pub(crate) fn print_install(report: &InstallReport) {
         } else {
             out!("  does not fit: {}", issue.describe());
         }
+    }
+}
+
+/// Mods that stand in each other in the world.
+fn print_places(clashes: &[mods::places::PlaceClash]) {
+    for clash in clashes {
+        out!("warning: {}", clash.describe());
     }
 }
 

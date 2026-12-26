@@ -278,7 +278,12 @@ impl ModArchive {
             .flat_map(|n| &n.modules)
             .map(|m| (m.payload.sha256.clone(), m.file.clone()))
             .collect();
-        let deltas: Vec<ModResource> = self.manifest.deltas().cloned().collect();
+        let deltas: Vec<ModResource> = self
+            .manifest
+            .all_resources()
+            .filter(|r| r.is_delta())
+            .cloned()
+            .collect();
         for blob in &blobs {
             let data = self.read_payload(blob)?;
             // A delta must be a document of the kind the manifest names.

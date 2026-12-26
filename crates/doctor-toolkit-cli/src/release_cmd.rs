@@ -190,6 +190,9 @@ fn print(report: &Report) {
                 false => "not all as before",
             }
         );
+        if !t.variants.is_empty() {
+            out!("the same with the variants: {}", t.variants.join("; "));
+        }
     }
     out!(
         "{} error(s), {} warning(s), {} advice",

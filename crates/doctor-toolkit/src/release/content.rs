@@ -1,13 +1,13 @@
 //! The content of a mod: what [`crate::validate`] says about its resources,
 //! and what only a release needs to know — names that lead nowhere
-//! (textures, objects, variables, texts), dialogues without a way out, and
+//! (textures, objects, texts), dialogues without a way out, and
 //! sizes the game's own files never reach.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::{Code, Issue, Level, Place};
 use crate::Result;
-use crate::create::{self, ReferenceChecker, TYPE_MATERIAL, TYPE_SIMGROUP, Target};
+use crate::create::{self, TYPE_MATERIAL, TYPE_SIMGROUP, Target};
 use crate::game::{GameInstance, ResourceIndex};
 use crate::game_types::SemanticType;
 use crate::game_types::message::MessageCatalog;
@@ -18,11 +18,8 @@ use crate::mods::{ModManager, ModManifest};
 use crate::path_limit;
 use crate::resource::dlg::{self, Dialogue, TYPE_DLG};
 use crate::resource::lh2::StringTable;
-use crate::resource::logic::TYPE_VARIABLE_DICTIONARY;
-use crate::resource::lua::{Chunk, Constant, Proto};
 use crate::resource::simgroup::{Guid, SimGroup, Value};
 use crate::resource::texture::TYPE_TG4H;
-use crate::resource::variabledictionary::VariableDictionary;
 use crate::text::TYPE_LH2;
 use crate::validate::{self, Check, Finding};
 use crate::workspace::{ResourceKey, Workspace};
@@ -34,16 +31,6 @@ pub const LARGEST_GAME_TEXTURE: u16 = 1024;
 /// Nothing smaller than this is told as large: the largest dictionary of the
 /// game is no limit for a dictionary.
 const LARGE: u64 = 1 << 20;
-
-/// Objects that name a variable by its hash: class, attributes, whether the
-/// game switches the object off when the variable is not found (VariableSwitch
-/// and VariableWatcher: exe `0x004420F0`, `0x004088C0`).
-const VARIABLE_USERS: [(u32, &str, std::ops::RangeInclusive<u16>, bool); 4] = [
-    (0x5555_e170, "VariableSwitch", 1..=1, true),
-    (0x2915_5ec0, "VariableWatcher", 4..=4, true),
-    (0x5ee8_ce40, "VariableOperator", 2..=2, false),
-    (0xc7be_cb2f, "VariableCombiner", 4..=11, false),
-];
 
 /// Checks the changes of `ws` on `game`. `installed` is the game whose mod
 /// manager may have a mod that holds what is missing (`None`: `game`).
@@ -163,6 +150,19 @@ fn of_finding(level: Level, f: &Finding, givers: &Givers) -> Option<Issue> {
         Check::Order => Code::WrongOrder,
         Check::Copies => Code::CopiesDiffer,
         Check::Removed => Code::MissingObject,
+        Check::Variables => {
+            // `object …: what`: the object is the place.
+            if let (Place::Resource { key, .. }, Some((object, what))) =
+                (&place, f.what.split_once(": "))
+            {
+                let place = Place::Resource {
+                    key: key.clone(),
+                    element: Some(object.to_owned()),
+                };
+                return Some(Issue::new(level, Code::UndeclaredVariable, place, what));
+            }
+            Code::UndeclaredVariable
+        }
         Check::Messages => Code::Message,
         Check::Venues if level == Level::Error => Code::BadData,
         Check::Venues | Check::People | Check::Times => Code::ContentNote,
@@ -224,13 +224,7 @@ struct Changed {
 
 impl Changed {
     fn read(ws: &Workspace) -> Self {
-        let wanted = [
-            TYPE_MATERIAL,
-            TYPE_DLG,
-            TYPE_LH2,
-            TYPE_SIMGROUP,
-            TYPE_VARIABLE_DICTIONARY,
-        ];
+        let wanted = [TYPE_MATERIAL, TYPE_DLG, TYPE_LH2, TYPE_SIMGROUP];
         let list = ws
             .changes()
             .filter(|c| !c.removed && wanted.contains(&c.key.type_id))
@@ -460,18 +454,6 @@ fn empty_texts(changed: &Changed, issues: &mut Vec<Issue>) {
     }
 }
 
-/// Every string of a script, also of its inner functions.
-fn script_strings(p: &Proto, f: &mut dyn FnMut(&[u8])) {
-    for c in &p.constants {
-        if let Constant::String(s) = c {
-            f(s);
-        }
-    }
-    for inner in &p.protos {
-        script_strings(inner, f);
-    }
-}
-
 /// `(object, attribute, named object, the class it should have)`.
 type ObjectRef = (Guid, String, Guid, &'static str);
 
@@ -496,26 +478,7 @@ fn object_references(schema: &LogicSchema, g: &SimGroup) -> Vec<ObjectRef> {
     out
 }
 
-/// `(object, class, attribute, variable, switched off without it)`.
-type VariableUse = (Guid, &'static str, u16, u32, bool);
-
-fn variable_uses(g: &SimGroup) -> Vec<VariableUse> {
-    let mut out = Vec::new();
-    for o in &g.objects {
-        for (class, name, attrs, off) in &VARIABLE_USERS {
-            for index in attrs.clone() {
-                if let Some(Value::Hash(hash)) = g.attr(o, *class, index)
-                    && hash.0 != 0
-                {
-                    out.push((o.guid, *name, index, hash.0, *off));
-                }
-            }
-        }
-    }
-    out
-}
-
-/// Objects and variables the changed SimGroups name that are nowhere.
+/// Objects the changed SimGroups name that are nowhere.
 fn logic(
     game: &GameInstance,
     ws: &Workspace,
@@ -525,7 +488,6 @@ fn logic(
 ) -> Result<()> {
     let schema = LogicSchema::gf2();
     let mut references: Vec<(&ResourceKey, ObjectRef)> = Vec::new();
-    let mut variables: Vec<(&ResourceKey, VariableUse)> = Vec::new();
     let mut objects: HashSet<Guid> = HashSet::new();
     for (key, data, before) in changed.of(TYPE_SIMGROUP) {
         let Ok(now) = SimGroup::parse(data) else {
@@ -543,17 +505,6 @@ fn logic(
                 .into_iter()
                 .filter(|(o, a, id, _)| !had.contains(&(*o, a.clone(), *id)))
                 .map(|r| (key, r)),
-        );
-        let had: HashSet<(Guid, u16, u32)> = before
-            .iter()
-            .flat_map(variable_uses)
-            .map(|(o, _, a, v, _)| (o, a, v))
-            .collect();
-        variables.extend(
-            variable_uses(&now)
-                .into_iter()
-                .filter(|(o, _, a, v, _)| !had.contains(&(*o, *a, *v)))
-                .map(|u| (key, u)),
         );
     }
 
@@ -597,105 +548,6 @@ fn logic(
                 Code::MissingObject,
                 at(key, format!("object {object}")),
                 format!("{attribute} names the object {id} ({class}), which is nowhere"),
-            ));
-        }
-    }
-
-    if variables.is_empty() {
-        return Ok(());
-    }
-    // Where each variable is declared, by stream.
-    let mut declared: BTreeMap<u32, HashSet<String>> = BTreeMap::new();
-    let mut declare = |stream: &str, data: &[u8]| {
-        if let Ok(d) = VariableDictionary::parse(data) {
-            for v in d.variables {
-                declared
-                    .entry(v.hash.0)
-                    .or_default()
-                    .insert(stream.to_owned());
-            }
-        }
-    };
-    for e in &index.entries {
-        if e.header.type_id == TYPE_VARIABLE_DICTIONARY
-            && let Ok(data) = ws.current_data(game, e.stream as usize, e.resource as usize)
-        {
-            declare(&game.streams()[e.stream as usize].stream_name(), &data);
-        }
-    }
-    for (key, data, before) in changed.of(TYPE_VARIABLE_DICTIONARY) {
-        if before.is_none() {
-            declare(&key.stream, data);
-        }
-    }
-    let unknown = variables
-        .iter()
-        .any(|(_, (.., v, _))| !declared.contains_key(v));
-    // `FindVariable` of a script makes a variable that is not there.
-    let mut by_scripts: HashSet<u32> = HashSet::new();
-    if unknown {
-        let lua = crate::hash::sdbm(b"lua");
-        let mut read = |data: &[u8]| {
-            if let Ok(chunk) = Chunk::parse(data) {
-                script_strings(&chunk.main, &mut |s| {
-                    if let Ok(s) = std::str::from_utf8(s) {
-                        by_scripts.insert(string_id(s));
-                    }
-                });
-            }
-        };
-        for c in ws.changes().filter(|c| c.key.type_id == lua) {
-            if let Ok(Some(data)) = ws.data(&c.key) {
-                read(&data);
-            }
-        }
-        each(game, index, lua, |_, data| read(data));
-    }
-    let parents = game.stream_parents().unwrap_or_default();
-    let mut checker = ReferenceChecker::new(game)?;
-    let mut scopes: HashMap<String, Vec<String>> = HashMap::new();
-    for (key, (object, class, attribute, variable, off)) in variables {
-        let place = at(key, format!("object {object}"));
-        let names = format!("{class} (attribute {attribute}) names the variable {variable:08x}");
-        let Some(streams) = declared.get(&variable) else {
-            let (level, why) = match (by_scripts.contains(&variable), off) {
-                (true, _) => (
-                    Level::Warning,
-                    "which only a script names: until the script runs the game does not find it",
-                ),
-                (false, true) => (
-                    Level::Error,
-                    "which no dictionary of the game or the mod declares",
-                ),
-                (false, false) => (
-                    Level::Warning,
-                    "which no dictionary of the game or the mod declares; what the game does \
-                     then in this object is not known",
-                ),
-            };
-            issues.push(Issue::new(
-                level,
-                Code::UndeclaredVariable,
-                place,
-                format!("{names}, {why}"),
-            ));
-            continue;
-        };
-        let scope = scopes.entry(key.stream.clone()).or_insert_with(|| {
-            let before = ws.load_scope(&parents, &key.stream);
-            let streams: Vec<usize> = before.iter().filter_map(|s| game.find_stream(s)).collect();
-            validate::load_scope(game, &mut checker, before, &streams)
-        });
-        if !scope.iter().any(|s| streams.contains(s)) {
-            let mut streams: Vec<&str> = streams.iter().map(String::as_str).collect();
-            streams.sort_unstable();
-            issues.push(Issue::warning(
-                Code::UndeclaredVariable,
-                place,
-                format!(
-                    "{names}, declared in {}: not loaded with this stream",
-                    streams.join(", ")
-                ),
             ));
         }
     }

@@ -102,6 +102,7 @@ pub fn everything(game: &GameInstance, changed: Changed) -> Result<Restored> {
 
 fn everything_with(game: &GameInstance, changed: Changed, running: bool) -> Result<Restored> {
     let mut out = Restored::default();
+    crate::work::stage(crate::work::Stage::Reading, 0);
     if changed == Changed::Accept {
         let report = originals::accept(game)?;
         out.files = report.restored;
@@ -113,6 +114,8 @@ fn everything_with(game: &GameInstance, changed: Changed, running: bool) -> Resu
         };
         out.files = restore_with(game, options)?;
     }
+    // The rest finishes also when no game file was to be put back.
+    crate::work::no_return()?;
     let root = game.root();
     let changed = out.files.changed.iter();
     out.left.extend(changed.map(|rel| Left {

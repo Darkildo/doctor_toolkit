@@ -173,6 +173,9 @@ pub struct NewStateReport {
     pub objects: Vec<String>,
     /// When the game shows it.
     pub shown: String,
+    /// Structured conditions for localized editor summaries. Keep the report format stable.
+    #[serde(skip)]
+    pub conditions: Vec<When>,
     /// The state its other parts come from.
     pub like: String,
     /// Its mesh (a workspace key).
@@ -644,6 +647,7 @@ pub(crate) fn apply(
             name: job.name.clone(),
             objects: job.objects.clone(),
             shown: shown(&meta, state),
+            conditions: meta.when(state),
             like: job.like_name.clone(),
             mesh: String::new(),
             collision: text,

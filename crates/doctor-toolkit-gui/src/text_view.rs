@@ -639,6 +639,30 @@ impl crate::views::ResourceViewer for TextView {
         }
     }
 
+    fn transfer_draft(&mut self, to: &mut dyn crate::views::ResourceViewer) -> bool {
+        let Some(other) = (to as &mut dyn Any).downcast_mut::<Self>() else {
+            return false;
+        };
+        // The text and its save scope travel together. The language, search
+        // and Add string form stay with the tab or inspector where set.
+        std::mem::swap(&mut self.table, &mut other.table);
+        std::mem::swap(&mut self.saved, &mut other.saved);
+        std::mem::swap(&mut self.game_original, &mut other.game_original);
+        std::mem::swap(&mut self.save_everywhere, &mut other.save_everywhere);
+        for view in [self, other] {
+            if let Ok(table) = &view.table {
+                view.language = view.language.min(table.strings.len().saturating_sub(1));
+                if view.changed_only
+                    || !view.filter.is_empty()
+                    || view.rows.len() != table.hashes.len()
+                {
+                    view.refilter();
+                }
+            }
+        }
+        true
+    }
+
     fn save_draft(&mut self) -> Result<Vec<ViewAction>, String> {
         let table = self.table.as_ref().map_err(Clone::clone)?;
         if self.save_everywhere {
@@ -707,6 +731,35 @@ mod draft_tests {
         let mut new = TextView::from_table(Ok(to), None);
         let carried = new.restore_draft(from.draft().expect("a draft"));
         (new, carried)
+    }
+
+    #[test]
+    fn two_languages_keep_their_own_views_of_one_draft() {
+        let mut data = table(&[(1, "one"), (2, "two")]);
+        data.languages.push("fr".into());
+        data.strings.push(vec!["un".into(), "deux".into()]);
+        let mut english = TextView::from_table(Ok(data.clone()), None);
+        let mut french = TextView::from_table(Ok(data), None);
+        french.language = 1;
+        french.filter = "un".into();
+        french.new_name = "another_line".into();
+        assert!(english.set_text(1, "Hello"));
+        assert!(english.transfer_draft(&mut french));
+        assert_eq!(french.language, 1);
+        assert_eq!(french.rows, [0]);
+        assert_eq!(french.text(1), Some("un"));
+        assert!(french.set_text(1, "Bonjour"));
+        assert!(french.transfer_draft(&mut english));
+        assert_eq!(french.new_name, "another_line");
+        assert_eq!(english.language, 0);
+        assert_eq!(english.text(1), Some("Hello"));
+        assert!(english.filter.is_empty());
+        let edits = english.save_draft().unwrap();
+        let [ViewAction::SaveStrings(saved)] = edits.as_slice() else {
+            panic!("one table")
+        };
+        assert_eq!(saved.strings[0][0], "Hello");
+        assert_eq!(saved.strings[1][0], "Bonjour");
     }
 
     #[test]

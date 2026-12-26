@@ -85,7 +85,7 @@ pub struct ViewEntry {
 }
 
 /// The view of one resource.
-pub trait ResourceViewer {
+pub trait ResourceViewer: Any {
     /// Draws the view. `cx.status` takes a message for the status bar.
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut ViewContext<'_>) -> Option<ViewAction>;
 
@@ -96,6 +96,13 @@ pub trait ResourceViewer {
 
     /// The view holds edits that are not recorded yet.
     fn has_unsaved_edits(&self) -> bool {
+        false
+    }
+
+    /// Transfer the editable data to another view of the same kind while
+    /// retaining view-local controls. Return false to transfer the whole
+    /// viewer instead.
+    fn transfer_draft(&mut self, _to: &mut dyn ResourceViewer) -> bool {
         false
     }
 

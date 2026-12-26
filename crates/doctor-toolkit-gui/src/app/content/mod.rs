@@ -132,6 +132,7 @@ struct ListingKey {
     names: bool,
     revision: u64,
     copies: bool,
+    modified: bool,
 }
 
 /// A search of the game index under way.
@@ -183,11 +184,25 @@ impl Preset {
     }
 }
 
+struct History {
+    place: Place,
+    filter: Filter,
+    search: String,
+    copies: bool,
+    modified: bool,
+    selected: Option<Selected>,
+    offset: f32,
+    mode: Mode,
+    tile: f32,
+}
+
 /// One Content Browser: where it is and how it shows it.
 pub struct ContentState {
     place: Place,
     /// Places left by Up or a click, for Back.
-    back: Vec<Place>,
+    back: Vec<History>,
+    modified: bool,
+    technical: bool,
     mode: Mode,
     tile: f32,
     filter: Filter,
@@ -204,7 +219,9 @@ pub struct ContentState {
     key: Option<ListingKey>,
     /// Open the tree down to the place in the next frame.
     reveal: bool,
-    scroll_top: bool,
+    offset: f32,
+    restore: Option<f32>,
+    scroll_selection: bool,
     /// Select the first asset whose name contains this (preset).
     select: Option<String>,
     /// List the same resource of every stream that has it (a folder or a
@@ -229,7 +246,11 @@ impl Default for ContentState {
             listing: Listing::default(),
             key: None,
             reveal: false,
-            scroll_top: false,
+            offset: 0.,
+            restore: None,
+            scroll_selection: false,
+            modified: false,
+            technical: false,
             select: None,
             copies: false,
         }
@@ -265,10 +286,73 @@ impl ContentState {
 
     fn go(&mut self, place: Place) {
         if place != self.place {
-            self.back.push(std::mem::replace(&mut self.place, place));
-            self.reveal = true;
-            self.scroll_top = true;
+            self.remember();
+            self.place = place;
+            self.selected = None;
+            self.refresh();
         }
+    }
+
+    fn remember(&mut self) {
+        if self.back.len() >= 100 {
+            self.back.remove(0);
+        }
+        self.back.push(History {
+            place: self.place.clone(),
+            filter: self.filter.clone(),
+            search: self.search.clone(),
+            copies: self.copies,
+            modified: self.modified,
+            selected: self.selected.clone(),
+            offset: self.offset,
+            mode: self.mode,
+            tile: self.tile,
+        });
+    }
+
+    fn back(&mut self) {
+        if let Some(old) = self.back.pop() {
+            self.place = old.place;
+            self.filter = old.filter;
+            self.search = old.search;
+            self.selected = old.selected;
+            self.copies = old.copies;
+            self.modified = old.modified;
+            self.mode = old.mode;
+            self.tile = old.tile;
+            self.refresh();
+            self.restore = Some(old.offset);
+        }
+    }
+
+    fn refresh(&mut self) {
+        self.job = None;
+        self.results = None;
+        self.key = None;
+        self.edited = (!self.search.trim().is_empty()).then(|| Instant::now() - SEARCH_DELAY);
+        self.reveal = true;
+        self.restore = Some(0.);
+        self.scroll_selection = false;
+    }
+
+    fn scroll_request(&mut self, columns: usize, row: f32) -> Option<f32> {
+        // A navigation action can happen after relist. Only consume the
+        // offset when the destination (including async search) is drawn.
+        self.key.as_ref()?;
+        if !self.search.trim().is_empty() && (self.job.is_some() || self.results.is_none()) {
+            return None;
+        }
+        if std::mem::take(&mut self.scroll_selection)
+            && let Some(i) = (0..self.listing.len()).find(|&i| {
+                self.listing
+                    .item(i)
+                    .is_some_and(|item| is_selected(&item, &self.selected))
+            })
+        {
+            self.restore = None;
+            return Some((i / columns) as f32 * row);
+        }
+        self.restore.take()
     }
 }
 
@@ -283,6 +367,7 @@ type Pcm = (Vec<i16>, u16, u32);
 /// tree, the marks of the workspace and the previews.
 pub struct Content {
     browsers: HashMap<u64, ContentState>,
+    active: Option<u64>,
     pub previews: Previews,
     tree: Arc<FolderTree>,
     marks: Arc<Marks>,
@@ -308,6 +393,7 @@ impl Content {
         previews.set_gpu(gpu);
         Self {
             browsers: HashMap::new(),
+            active: None,
             previews,
             tree: Arc::default(),
             marks: Arc::default(),
@@ -336,9 +422,20 @@ impl Content {
     /// Shows a resource in the main Content Browser: its stream, the
     /// resource selected (stage 56, "Show in Content Browser").
     pub fn reveal(&mut self, key: &ResourceKey) {
+        self.active = Some(0);
         let state = self.state(0);
-        state.go(Place::Stream(key.stream.clone()));
+        state.remember();
+        state.place = Place::Stream(key.stream.clone());
+        state.filter = Filter::default();
+        state.modified = false;
+        state.search.clear();
+        state.refresh();
         state.selected = Some(Selected::Asset(key.clone()));
+        state.scroll_selection = true;
+    }
+
+    pub(super) fn back(&mut self, id: u64) {
+        self.state(id).back();
     }
 
     fn state(&mut self, id: u64) -> &mut ContentState {
@@ -374,6 +471,7 @@ impl Content {
         self.revision += 1;
         self.previews.set_source(game.clone(), index.clone(), ws);
         if new_game {
+            self.active = None;
             let preset = self.preset.clone();
             for state in self.browsers.values_mut() {
                 let mut fresh = match &preset {
@@ -549,6 +647,23 @@ enum Act {
 }
 
 impl BrowserApp {
+    pub(super) fn reveal_in_browser(&mut self, key: &ResourceKey) {
+        if let (Some(game), Some(index)) = (&self.game, &self.index) {
+            self.content.sync(game, index, self.workspace.as_ref());
+        }
+        self.content.reveal(key);
+    }
+
+    pub(super) fn content_history(&self) -> Option<u64> {
+        let id = self.content.active?;
+        let pane = if id == 0 {
+            Pane::ContentBrowser
+        } else {
+            Pane::ContentExtra { id }
+        };
+        (self.panel_shown(&pane) && !self.content.browsers.get(&id)?.back.is_empty()).then_some(id)
+    }
+
     /// A Content Browser panel; `id` 0 is the main one (the drawer).
     pub(super) fn content_pane(&mut self, ui: &mut egui::Ui, id: u64) {
         let (Some(game), Some(index)) = (self.game.clone(), self.index.clone()) else {
@@ -561,6 +676,13 @@ impl BrowserApp {
         let marks = self.content.marks.clone();
         let revision = self.content.revision;
         self.content.state(id);
+        if ui.input(|i| i.pointer.any_pressed()) {
+            if ui.rect_contains_pointer(ui.max_rect()) {
+                self.content.active = Some(id);
+            } else if self.content.active == Some(id) {
+                self.content.active = None;
+            }
+        }
         let mut acts = Vec::new();
 
         let state = self.content.browsers.get_mut(&id).expect("made above");
@@ -589,7 +711,13 @@ impl BrowserApp {
 
         top_bar(ui, state, &tree, &mut acts);
         let state = self.content.browsers.get_mut(&id).expect("made above");
-        filter_bar(ui, state, names.is_some(), &mut acts);
+        filter_bar(
+            ui,
+            state,
+            names.is_some(),
+            &mut acts,
+            &mut self.settings.content_queries,
+        );
         ui.add_space(2.0);
         egui::Panel::left(egui::Id::unique(("content-tree", id)))
             .resizable(true)
@@ -946,6 +1074,7 @@ fn relist(state: &mut ContentState, source: &catalog::Source, tree: &FolderTree,
         names: source.names.is_some(),
         revision,
         copies: state.copies,
+        modified: state.modified,
     };
     if state.key.as_ref() == Some(&key) {
         return;
@@ -957,7 +1086,9 @@ fn relist(state: &mut ContentState, source: &catalog::Source, tree: &FolderTree,
                 let Some(asset) = source.record_asset(id) else {
                     continue;
                 };
-                if state.place.contains(&asset.key.stream) && state.filter.passes(asset.key.type_id)
+                if (!state.modified || asset.mark != Mark::None)
+                    && state.place.contains(&asset.key.stream)
+                    && state.filter.passes(asset.key.type_id)
                 {
                     listing.assets.push(asset);
                 }
@@ -965,6 +1096,30 @@ fn relist(state: &mut ContentState, source: &catalog::Source, tree: &FolderTree,
             catalog::sort(&mut listing.assets);
         }
         (Some(_), _) => {}
+        (None, _) if state.modified => {
+            // Visit only streams touched by the workspace, before limiting or folding copies.
+            let streams: std::collections::BTreeSet<_> = source
+                .marks
+                .by_key
+                .keys()
+                .filter(|k| state.place.contains(&k.stream))
+                .map(|k| k.stream.as_str())
+                .collect();
+            for stream in streams.into_iter().filter_map(|s| tree.stream(s)) {
+                listing.assets.extend(
+                    source
+                        .stream_assets(stream, &state.filter)
+                        .into_iter()
+                        .filter(|a| a.mark != Mark::None),
+                );
+                if listing.assets.len() > FOLDER_LIMIT {
+                    listing.assets.truncate(FOLDER_LIMIT);
+                    listing.truncated = true;
+                    break;
+                }
+            }
+            catalog::sort(&mut listing.assets);
+        }
         (None, _) => match &state.place {
             Place::Folder(path) => {
                 if let Some(folder) = tree.folder(path) {
@@ -1032,11 +1187,8 @@ fn top_bar(ui: &mut egui::Ui, state: &mut ContentState, tree: &FolderTree, acts:
             )
             .on_hover_text(tr("content.back_hint"))
             .clicked()
-            && let Some(place) = state.back.pop()
         {
-            state.place = place;
-            state.reveal = true;
-            state.scroll_top = true;
+            state.back();
         }
         if ui
             .add_enabled(parent.is_some(), egui::Button::new(tr("content.up")))
@@ -1095,8 +1247,14 @@ fn top_bar(ui: &mut egui::Ui, state: &mut ContentState, tree: &FolderTree, acts:
 
 /// The search box with the size of the tiles, the mode and a new browser;
 /// the category filters under it.
-fn filter_bar(ui: &mut egui::Ui, state: &mut ContentState, names: bool, acts: &mut Vec<Act>) {
-    ui.horizontal(|ui| {
+fn filter_bar(
+    ui: &mut egui::Ui,
+    state: &mut ContentState,
+    names: bool,
+    acts: &mut Vec<Act>,
+    favorites: &mut Vec<String>,
+) {
+    ui.horizontal_wrapped(|ui| {
         let search = ui
             .add(
                 egui::TextEdit::singleline(&mut state.search)
@@ -1114,6 +1272,51 @@ fn filter_bar(ui: &mut egui::Ui, state: &mut ContentState, names: bool, acts: &m
         if search.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
             state.edited = Some(Instant::now() - SEARCH_DELAY);
         }
+        ui.menu_button(tr("ux.favorites"), |ui| {
+            let query = state.search.trim().to_owned();
+            if ui
+                .add_enabled(
+                    !query.is_empty() && !favorites.contains(&query),
+                    egui::Button::new(tr("ux.save_query")),
+                )
+                .clicked()
+            {
+                favorites.push(query);
+                ui.close();
+            }
+            let mut remove = None;
+            egui::ScrollArea::vertical()
+                .max_height(240.)
+                .show(ui, |ui| {
+                    for (i, q) in favorites.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            if ui
+                                .small_button("×")
+                                .on_hover_text(tr("ux.remove_query"))
+                                .clicked()
+                            {
+                                remove = Some(i);
+                            }
+                            if ui.button(q).clicked() {
+                                state.remember();
+                                state.search.clone_from(q);
+                                state.refresh();
+                                ui.close();
+                            }
+                        });
+                    }
+                });
+            if let Some(i) = remove {
+                favorites.remove(i);
+            }
+        });
+        if ui
+            .checkbox(&mut state.modified, tr("ux.modified"))
+            .on_hover_text(tr("ux.modified_hint"))
+            .changed()
+        {
+            state.restore = Some(0.);
+        }
         if state.job.is_some() {
             ui.spinner();
         }
@@ -1125,7 +1328,7 @@ fn filter_bar(ui: &mut egui::Ui, state: &mut ContentState, names: bool, acts: &m
                 .on_hover_text(tr("content.copies_hint"));
         }
         ui.add_space(8.0);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui
                 .small_button("+")
                 .on_hover_text(super::Command::NewContentBrowser.label())
@@ -1144,6 +1347,10 @@ fn filter_bar(ui: &mut egui::Ui, state: &mut ContentState, names: bool, acts: &m
                 .clicked()
             {
                 state.mode = Mode::Grid;
+            }
+            if state.mode == Mode::List {
+                ui.checkbox(&mut state.technical, tr("ux.technical"));
+                return;
             }
             ui.spacing_mut().slider_width = 72.0;
             ui.add_enabled(
@@ -1346,10 +1553,11 @@ fn grid(
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt(("content-grid", id))
         .auto_shrink(false);
-    if std::mem::take(&mut state.scroll_top) {
-        scroll = scroll.vertical_scroll_offset(0.0);
+    ui.spacing_mut().item_spacing.y = GAP;
+    if let Some(y) = state.scroll_request(columns, size.y + GAP) {
+        scroll = scroll.vertical_scroll_offset(y);
     }
-    scroll.show_rows(ui, size.y + GAP, rows, |ui, range| {
+    let output = scroll.show_rows(ui, size.y, rows, |ui, range| {
         ui.spacing_mut().item_spacing = vec2(GAP, GAP);
         for row in range {
             ui.horizontal(|ui| {
@@ -1376,6 +1584,7 @@ fn grid(
             });
         }
     });
+    state.offset = output.state.clamped_offset().y;
     apply_selection(state, acts);
 }
 
@@ -1395,10 +1604,11 @@ fn list(
     let mut scroll = egui::ScrollArea::vertical()
         .id_salt(("content-list", id))
         .auto_shrink(false);
-    if std::mem::take(&mut state.scroll_top) {
-        scroll = scroll.vertical_scroll_offset(0.0);
+    ui.spacing_mut().item_spacing.y = 0.;
+    if let Some(y) = state.scroll_request(1, ROW) {
+        scroll = scroll.vertical_scroll_offset(y);
     }
-    scroll.show_rows(ui, ROW, n, |ui, range| {
+    let output = scroll.show_rows(ui, ROW, n, |ui, range| {
         ui.spacing_mut().item_spacing.y = 0.0;
         for i in range {
             let Some(item) = state.listing.item(i) else {
@@ -1445,6 +1655,9 @@ fn list(
                 Item::Asset(a) => {
                     match preview_job(a).map(|job| previews.get(&job)) {
                         Some(Shown::Ready(texture)) => {
+                            if a.category == Category::Model {
+                                ui.painter().rect_filled(icon, 2., Color32::from_gray(128));
+                            }
                             ui.painter().image(
                                 texture.id(),
                                 fit(icon, texture.size_vec2()),
@@ -1471,41 +1684,43 @@ fn list(
             let y = rect.center().y;
             let font = egui::FontId::proportional(13.0);
             let x0 = icon.right() + 6.0;
-            let columns = [
-                x0,
-                rect.left() + width * 0.45,
-                rect.left() + width * 0.58,
-                rect.left() + width * 0.88,
-            ];
-            painter.text(
-                pos2(x0, y),
-                egui::Align2::LEFT_CENTER,
-                &name,
-                font.clone(),
-                text_color,
-            );
-            painter.text(
-                pos2(columns[1], y),
-                egui::Align2::LEFT_CENTER,
-                &kind,
-                font.clone(),
-                color,
-            );
-            painter.text(
-                pos2(columns[2], y),
-                egui::Align2::LEFT_CENTER,
-                &place,
-                font.clone(),
-                weak,
-            );
-            let size_x = columns[3];
-            painter.text(
-                pos2(size_x, y),
-                egui::Align2::LEFT_CENTER,
-                &size,
-                font,
-                weak,
-            );
+            let technical = state.technical && width >= 450.;
+            let left = rect.left();
+            let columns = if technical {
+                [
+                    x0,
+                    left + width * 0.38,
+                    left + width * 0.56,
+                    left + width * 0.81,
+                    rect.right() - 24.,
+                ]
+            } else {
+                [x0, left + width * 0.68, rect.right() - 24., 0., 0.]
+            };
+            for (column, (value, color)) in [
+                (&name, text_color),
+                (&kind, color),
+                (&place, weak),
+                (&size, weak),
+            ]
+            .into_iter()
+            .take(if technical { 4 } else { 2 })
+            .enumerate()
+            {
+                let start = columns[column];
+                let end = columns[column + 1] - 5.;
+                if end > start {
+                    let clip =
+                        Rect::from_min_max(pos2(start, rect.top()), pos2(end, rect.bottom()));
+                    painter.with_clip_rect(clip).text(
+                        pos2(start, y),
+                        egui::Align2::LEFT_CENTER,
+                        value,
+                        font.clone(),
+                        color,
+                    );
+                }
+            }
             if mark != Mark::None {
                 badge(
                     &painter,
@@ -1517,6 +1732,7 @@ fn list(
             interact(&response, &item, acts);
         }
     });
+    state.offset = output.state.clamped_offset().y;
     apply_selection(state, acts);
 }
 
@@ -1629,6 +1845,9 @@ fn tile_ui(
             let shown = preview_job(a).map(|job| previews.get(&job));
             match shown {
                 Some(Shown::Ready(texture)) => {
+                    if a.category == Category::Model {
+                        painter.rect_filled(image, 3., Color32::from_gray(128));
+                    }
                     painter.image(
                         texture.id(),
                         fit(image, texture.size_vec2()),

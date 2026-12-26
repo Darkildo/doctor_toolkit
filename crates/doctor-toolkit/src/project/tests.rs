@@ -6,20 +6,20 @@ use crate::resource::lh2::StringTable;
 use crate::resource::simgroup::SimGroup;
 use crate::testing;
 
-pub(super) struct Fixture {
+pub(crate) struct Fixture {
     _dir: tempfile::TempDir,
     pub game: GameInstance,
     pub project: Project,
 }
 
-pub(super) fn fixture(settings: config::BuildSettings) -> Fixture {
+pub(crate) fn fixture(settings: config::BuildSettings) -> Fixture {
     let (f, report) = fixture_of(settings, |_| {});
     assert_eq!(report.resources, 10, "{report:?}");
     f
 }
 
 /// [`fixture`] of the miniature game with what `more` adds to it.
-pub(super) fn fixture_of(
+pub(crate) fn fixture_of(
     settings: config::BuildSettings,
     more: impl FnOnce(&Path),
 ) -> (Fixture, CreateReport) {
@@ -57,7 +57,7 @@ pub(super) fn fixture_of(
     (fixture, report)
 }
 
-pub(super) fn entry_of<'a>(
+pub(crate) fn entry_of<'a>(
     project: &'a Project,
     type_tag: &str,
     stream: &str,
@@ -69,7 +69,7 @@ pub(super) fn entry_of<'a>(
         .unwrap_or_else(|| panic!("no {type_tag} entry"))
 }
 
-pub(super) fn states(status: &ProjectStatus) -> Vec<(String, &'static str)> {
+pub(crate) fn states(status: &ProjectStatus) -> Vec<(String, &'static str)> {
     status
         .entries
         .iter()

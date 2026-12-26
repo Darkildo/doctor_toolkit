@@ -55,7 +55,7 @@ use crate::scene::rigmap::{BoneChoice, RigReport};
 use crate::workspace::{
     Change, NewResourceEdit, ResourceEdit, ResourceKey, StorageChoice, Workspace,
 };
-use crate::{Error, Result};
+use crate::{Error, Result, work};
 
 /// Options of [`plan`].
 #[derive(Debug, Clone, Default)]
@@ -1174,7 +1174,11 @@ pub fn plan(
         .filter(|_| options.new_name.is_none())
         .flat_map(material_counts)
         .collect();
+    // Pictures are packed here: the slow part.
+    work::stage(work::Stage::Building, model.parts.len());
     for (i, part) in model.parts.iter().enumerate() {
+        work::check()?;
+        work::advance();
         let slot = part.material.map_or(model.materials.len(), |m| m);
         // The materials of the mesh the part is for.
         let Some(own) = mesh_of(i) else {
@@ -1244,6 +1248,7 @@ pub fn plan(
     // Meshes.
     let mut built = Vec::new();
     for (template, chosen) in templates.iter().zip(&target.parts) {
+        work::check()?;
         let chosen: Vec<PartGeometry> = chosen.iter().map(|&i| parts[i].clone()).collect();
         let (image, warnings) = mesh_build::build(
             &chosen,

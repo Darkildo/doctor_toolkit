@@ -423,6 +423,18 @@ impl CutsceneView {
 
     fn toolbar(&mut self, ui: &mut egui::Ui, cutscene: &Cutscene) {
         ui.horizontal_wrapped(|ui| {
+            if ui
+                .selectable_label(self.preview_share > 0.5, tr("ux.screening"))
+                .clicked()
+            {
+                self.preview_share = 0.8;
+            }
+            if ui
+                .selectable_label(self.preview_share <= 0.5, tr("ux.editing"))
+                .clicked()
+            {
+                self.preview_share = 0.36;
+            }
             ui.strong(trf("cutscene.title", &[("name", &cutscene.name)]));
             ui.label(
                 RichText::new(trf(
@@ -450,7 +462,7 @@ impl CutsceneView {
                 );
             }
         });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             let play = if self.playing {
                 tr("cutscene.pause")
             } else {
@@ -975,6 +987,23 @@ impl ResourceViewer for CutsceneView {
     }
 }
 
+/// Budget for transport, slider and at least one complete track in the
+/// narrowest useful editor. The saved share stays independent of window size.
+fn preview_extent(size: egui::Vec2, share: f32) -> f32 {
+    let share = if share.is_finite() {
+        share.clamp(0.15, 0.9)
+    } else {
+        0.5
+    };
+    let keep = if share > 0.5 { 114. } else { 170. };
+    let max = (size.x * 0.6).min(size.y - keep).max(0.);
+    if max < 40. {
+        0.
+    } else {
+        (size.y * share).min(max).max(40.)
+    }
+}
+
 impl CutsceneView {
     fn show_cutscene(
         &mut self,
@@ -1041,51 +1070,84 @@ impl CutsceneView {
         if !available.y.is_finite() || available.y > 4000.0 {
             available.y = ui.ctx().content_rect().height() * 0.8;
         }
-        let preview_height = (available.y * self.preview_share).clamp(160.0, available.x * 0.6);
-        let inspector_width = 360.0f32.min(available.x * 0.4);
-        let preview_width = (available.x - inspector_width - 16.0).max(120.0);
-        ui.allocate_ui_with_layout(
-            egui::vec2(available.x, preview_height),
-            egui::Layout::left_to_right(egui::Align::Min),
-            |ui| {
-                ui.set_height(preview_height);
-                ui.allocate_ui_with_layout(
-                    egui::vec2(preview_width, preview_height),
-                    egui::Layout::top_down(egui::Align::Center),
-                    |ui| {
-                        ui.set_width(preview_width);
-                        self.preview.show(
-                            ui,
-                            cutscene,
-                            self.timeline.playhead,
-                            egui::vec2(preview_width, preview_height),
-                        );
-                    },
-                );
-                ui.add_space(8.0);
-                ui.allocate_ui_with_layout(
-                    egui::vec2(inspector_width, preview_height),
-                    egui::Layout::top_down(egui::Align::Min),
-                    |ui| {
-                        ui.set_width(inspector_width);
-                        egui::ScrollArea::vertical()
-                            .id_salt("cutscene inspector")
-                            .max_height(preview_height)
-                            .show(ui, |ui| {
-                                if self.timeline.selected.is_none() {
-                                    ui.label(RichText::new(tr("cutscene.select_hint")).weak());
-                                }
-                                action = self.inspector(ui, cutscene);
-                                if !self.message.is_empty() {
-                                    ui.colored_label(egui::Color32::YELLOW, &self.message);
-                                }
-                            });
-                    },
-                );
-            },
-        );
-        ui.separator();
-        let height = (available.y - preview_height - 90.0).max(140.0);
+        let preview_height = preview_extent(available, self.preview_share);
+        let origin = ui.cursor().min.y;
+        if preview_height > 0. {
+            let inspector_width = 360.0f32.min(available.x * 0.4);
+            let preview_width =
+                (available.x - inspector_width - 2. * ui.spacing().item_spacing.x - 8.).max(32.0);
+            ui.allocate_ui_with_layout(
+                egui::vec2(available.x, preview_height),
+                egui::Layout::left_to_right(egui::Align::Min),
+                |ui| {
+                    ui.set_height(preview_height);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(preview_width, preview_height),
+                        egui::Layout::top_down(egui::Align::Center),
+                        |ui| {
+                            ui.set_width(preview_width);
+                            self.preview.show(
+                                ui,
+                                cutscene,
+                                self.timeline.playhead,
+                                egui::vec2(preview_width, preview_height),
+                            );
+                        },
+                    );
+                    ui.add_space(8.0);
+                    ui.allocate_ui_with_layout(
+                        egui::vec2(inspector_width, preview_height),
+                        egui::Layout::top_down(egui::Align::Min),
+                        |ui| {
+                            ui.set_width(inspector_width);
+                            egui::ScrollArea::vertical()
+                                .id_salt("cutscene inspector")
+                                .max_height(preview_height)
+                                .show(ui, |ui| {
+                                    if self.timeline.selected.is_none() {
+                                        ui.label(RichText::new(tr("cutscene.select_hint")).weak());
+                                    }
+                                    action = self.inspector(ui, cutscene);
+                                    if !self.message.is_empty() {
+                                        ui.colored_label(egui::Color32::YELLOW, &self.message);
+                                    }
+                                });
+                        },
+                    );
+                },
+            );
+            let (bar, drag) = ui.allocate_exact_size(
+                egui::vec2(ui.available_width(), 8.),
+                egui::Sense::click_and_drag(),
+            );
+            let drag = drag
+                .on_hover_cursor(egui::CursorIcon::ResizeVertical)
+                .on_hover_text(tr("ux.split"));
+            let color = if drag.hovered() || drag.dragged() {
+                ui.visuals().selection.stroke.color
+            } else {
+                ui.visuals().widgets.inactive.fg_stroke.color
+            };
+            ui.painter()
+                .hline(bar.x_range(), bar.center().y, egui::Stroke::new(1., color));
+            ui.painter().rect_filled(
+                egui::Rect::from_center_size(bar.center(), egui::vec2(44., 4.)),
+                2.,
+                color,
+            );
+            if drag.double_clicked() {
+                self.preview_share = 0.5;
+            } else if drag.dragged()
+                && let Some(p) = drag.interact_pointer_pos()
+            {
+                self.preview_share = ((p.y - origin) / available.y.max(1.)).clamp(0.15, 0.9);
+            }
+        }
+        let height = (available.y
+            - (ui.cursor().min.y - origin)
+            - ui.spacing().interact_size.y
+            - ui.spacing().item_spacing.y)
+            .max(48.);
         let output = timeline::show(
             ui,
             &self.tracks,
@@ -1256,5 +1318,23 @@ impl TimelineEdits<'_> {
                 .map(Some);
         }
         Ok(None)
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+    #[test]
+    fn both_presets_reserve_space_for_tracks_at_small_sizes() {
+        for width in [140., 256., 520., 980.] {
+            for height in [128., 300., 690.] {
+                let size = egui::vec2(width, height);
+                let edit = preview_extent(size, 0.36);
+                let view = preview_extent(size, 0.8);
+                assert!(edit <= view && edit >= 0.);
+                assert!(height - view >= 114.);
+                assert!(preview_extent(size, f32::NAN).is_finite());
+            }
+        }
     }
 }
