@@ -78,6 +78,7 @@ pub mod place_file;
 pub(crate) mod point;
 mod presets;
 mod spot;
+mod template;
 pub use presets::{SavedSets, ZoneRequest};
 pub use spot::Spot;
 mod preview;
@@ -564,6 +565,7 @@ pub struct LevelView {
     show_collision: bool,
     overlays: overlays::Layers,
     arrangement: Option<arrange::Review>,
+    template: template::Preview,
     /// "Play from here" was clicked.
     play_here: bool,
     /// The point "Play from here" of the context menu starts below (the
@@ -691,6 +693,7 @@ impl LevelView {
             show_collision: false,
             overlays: overlays::Layers::default(),
             arrangement: None,
+            template: template::Preview::default(),
             play_here: false,
             play_here_at: None,
             collisions: HashMap::new(),
@@ -915,6 +918,7 @@ impl LevelView {
         self.scene.instances.clear();
         self.visible.clear();
         self.arrangement = None;
+        self.clear_template();
         self.overlays.invalidate();
         self.pending.clear();
         self.collisions.clear();
@@ -3185,6 +3189,7 @@ impl LevelView {
             action = Some(a);
         }
 
+        self.expire_template();
         let markers = self.markers_shown();
         if self.filter.markers != markers {
             self.filter.markers = markers;
@@ -3206,6 +3211,7 @@ impl LevelView {
             self.add_originals();
             self.add_ghosts();
             self.add_arranged();
+            self.add_template();
             self.base_instances = self.scene.instances.len();
             self.generation += 1;
         }

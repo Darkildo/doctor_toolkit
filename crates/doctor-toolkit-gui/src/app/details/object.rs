@@ -123,9 +123,14 @@ impl BrowserApp {
                 tr("object_templates.title"),
                 false,
                 |ui| {
-                    state
-                        .templates
-                        .ui(ui, project.as_deref(), level, r, &mut out)
+                    state.templates.ui(
+                        ui,
+                        project.as_deref(),
+                        level,
+                        self.workspace.as_ref(),
+                        r,
+                        &mut out,
+                    )
                 },
             );
         }

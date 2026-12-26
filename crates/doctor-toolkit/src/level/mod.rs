@@ -33,6 +33,7 @@ pub mod presets;
 pub mod reach;
 pub mod refs;
 pub mod roads;
+pub mod templates;
 pub mod venues;
 #[cfg(feature = "walk")]
 pub mod walk;

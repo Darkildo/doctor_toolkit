@@ -1,6 +1,7 @@
 //! Project-owned object templates. Only object data is captured, never
-//! models, scripts or an installation path. Keep external references in the
-//! original stream and remap internal links on every placement.
+//! models, scripts or an installation path. Resolve references again when
+//! placing a copy, including when source and target streams differ.
+mod placement;
 use super::{LevelAction, LevelView, ObjRef, tr, trf};
 use doctor_toolkit::{
     game::GameInstance, resource::simgroup::SimGroup, workspace::store::sha256_hex,
@@ -86,6 +87,39 @@ impl Folder {
                 names.push(name.to_owned());
             }
         }
+        names.sort();
+        Ok(names)
+    }
+
+    // Read filenames once, then match the original stream hash against
+    // this game. Never use a filename or template contents as a path.
+    fn sources(&self, game: &GameInstance) -> io::Result<Vec<String>> {
+        let mut prefixes = std::collections::HashSet::new();
+        match plain(&self.dir, true) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(vec![]),
+            check => check?,
+        }
+        for item in fs::read_dir(&self.dir)? {
+            let item = item?;
+            if let Some((id, name)) = item
+                .file_name()
+                .to_str()
+                .and_then(|f| f.strip_prefix("group-"))
+                .and_then(|f| f.strip_suffix(EXT))
+                .and_then(|f| f.split_once('-'))
+                && id.len() == 16
+                && valid(name)
+                && plain(&item.path(), false).is_ok()
+            {
+                prefixes.insert(id.to_owned());
+            }
+        }
+        let mut names = game
+            .streams()
+            .iter()
+            .map(|s| s.stream_name())
+            .filter(|s| prefixes.contains(&sha256_hex(s.as_bytes())[..16]))
+            .collect::<Vec<_>>();
         names.sort();
         Ok(names)
     }
@@ -193,6 +227,9 @@ pub(super) struct Library {
     name: String,
     at: [f32; 3],
     message: String,
+    source: String,
+    sources: Vec<String>,
+    preview: Option<placement::Placement>,
 }
 
 impl Library {
@@ -211,7 +248,8 @@ impl Library {
         &mut self,
         ui: &mut egui::Ui,
         project: Option<&Path>,
-        level: &LevelView,
+        level: &mut LevelView,
+        ws: Option<&doctor_toolkit::workspace::Workspace>,
         r: ObjRef,
         out: &mut Vec<LevelAction>,
     ) {
@@ -224,14 +262,19 @@ impl Library {
         };
         let stream = game.streams()[to.stream].stream_name();
         let scope = (project.to_owned(), stream.clone());
-        let folder = || Folder::new(game, project, &stream);
+        let game = game.clone();
+        let folder = |name: &str| Folder::new(&game, project, name);
         if self.scope.as_ref() != Some(&scope) {
             *self = Self {
                 scope: Some(scope),
+                source: stream.clone(),
                 at: level.in_front(),
                 ..Self::default()
             };
-            self.refresh(folder());
+            self.sources = folder(&stream)
+                .and_then(|f| f.sources(&game).map_err(|e| e.to_string()))
+                .unwrap_or_default();
+            self.refresh(folder(&stream));
         }
         ui.weak(trf("object_templates.hint", &[("stream", &stream)]));
         ui.horizontal_wrapped(|ui| {
@@ -247,14 +290,18 @@ impl Library {
                 .clicked()
             {
                 let name = self.name.trim().to_owned();
-                match capture(level, r)
-                    .and_then(|bytes| folder()?.save(&name, &bytes).map_err(|e| e.to_string()))
-                {
+                match capture(level, r).and_then(|bytes| {
+                    folder(&stream)?
+                        .save(&name, &bytes)
+                        .map_err(|e| e.to_string())
+                }) {
                     Ok(()) => {
                         self.selected = name;
                         self.name.clear();
                         self.message = tr("object_templates.saved").into();
-                        self.refresh(folder());
+                        self.source = stream.clone();
+                        self.preview = None;
+                        self.refresh(folder(&stream));
                     }
                     Err(e) => self.message = e,
                 }
@@ -262,9 +309,32 @@ impl Library {
         });
         if ui.small_button(tr("object_templates.refresh")).clicked() {
             self.message.clear();
-            self.refresh(folder());
+            self.preview = None;
+            self.sources = folder(&stream)
+                .and_then(|f| f.sources(&game).map_err(|e| e.to_string()))
+                .unwrap_or_default();
+            self.refresh(folder(&self.source));
+        }
+        let old = self.source.clone();
+        ui.label(tr("template_move.source"));
+        egui::ComboBox::from_id_salt("template-origin")
+            .selected_text(&self.source)
+            .width(ui.available_width().max(48.))
+            .show_ui(ui, |ui| {
+                ui.selectable_value(&mut self.source, stream.clone(), &stream);
+                for s in &self.sources {
+                    if *s != stream {
+                        ui.selectable_value(&mut self.source, s.clone(), s);
+                    }
+                }
+            });
+        if old != self.source {
+            self.preview = None;
+            self.message.clear();
+            self.refresh(folder(&self.source));
         }
         if !self.names.is_empty() {
+            let previous = self.selected.clone();
             egui::ComboBox::from_id_salt("object-templates")
                 .selected_text(&self.selected)
                 .show_ui(ui, |ui| {
@@ -281,20 +351,32 @@ impl Library {
                     self.at = level.in_front();
                 }
             });
-            if ui.button(tr("object_templates.place")).clicked() {
-                match folder()
-                    .and_then(|folder| folder.read(&self.selected).map_err(|e| e.to_string()))
+            if previous != self.selected
+                || self
+                    .preview
+                    .as_ref()
+                    .is_some_and(|p| !p.current(level, ws, to))
+            {
+                self.preview = None;
+                self.message.clear();
+                level.clear_template();
+            }
+            if self.preview.is_none() && ui.button(tr("template_move.inspect")).clicked() {
+                match folder(&self.source)
+                    .and_then(|f| f.read(&self.selected).map_err(|e| e.to_string()))
+                    .and_then(|data| placement::Placement::new(level, ws, to, &data))
                 {
-                    Ok(data) => {
+                    Ok(p) => {
+                        self.preview = Some(p);
                         self.message.clear();
-                        out.push(LevelAction::PlaceTemplate {
-                            data,
-                            to,
-                            at: self.at,
-                        });
                     }
-                    Err(e) => self.message = e.to_string(),
+                    Err(e) => self.message = e,
                 }
+            }
+            if let Some(p) = &mut self.preview
+                && !p.ui(ui, level, ws, self.at, out)
+            {
+                self.preview = None;
             }
         }
         if !self.message.is_empty() {

@@ -736,8 +736,13 @@ pub fn place_template(
     }
     let target = GroupAt::from(to);
     let stream = group_stream(game, ws, &target)?;
-    let before = current_group_at(game, ws, &target)?;
-    let mut group = before.clone();
+    let report = super::templates::inspect(game, index, Some(ws), &stream, template)?;
+    if let Some(problem) = report.problems.first() {
+        return Err(Error::InvalidArgument(format!(
+            "template dependencies in {stream}: {problem:?}"
+        )));
+    }
+    let mut group = current_group_at(game, ws, &target)?;
     let mut copies = Vec::new();
     let mut mapping = std::collections::HashMap::new();
     let prefix = group_seed(&stream, &target);
@@ -758,12 +763,6 @@ pub fn place_template(
         mapping.insert(object.guid, guid);
     }
     rewire(&mut group, &copies, &mapping)?;
-    if let Some(problem) = compat::check_edit(game, index, Some(ws), Some(&before), &group)?
-        .into_iter()
-        .next()
-    {
-        return Err(Error::InvalidArgument(problem));
-    }
     set_group(
         game,
         ws,
