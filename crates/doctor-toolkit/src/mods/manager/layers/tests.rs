@@ -394,3 +394,50 @@ fn texture_parts_can_come_from_different_layers_and_match_the_installed_pair() -
     assert_eq!(data.data, Some(game_data(&game, LEVEL, TEX_DATA)));
     Ok(())
 }
+
+#[test]
+fn profile_and_overlay_merge_both_edits_of_a_large_string_table() -> Result<()> {
+    use crate::play::overlay::{Overlay, Source};
+    use crate::play::profiles::{Review, TestProfile};
+
+    let (_dir, game) = town();
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mut mods = ModManager::open(&game)?;
+    let lower = install(&game, &mut mods, root, "lower", 0x100, false)?;
+    drop(mods);
+    let (p, mut ws) = project(&game, &root.join("project"))?;
+    let original = game_data(&game, LEVEL, STRINGS);
+    ws.set_resources(
+        &game,
+        "edit",
+        stream(&game, LEVEL),
+        &[edit(STRINGS, words(&original, 0x101, "mine"))],
+    )?;
+    let profile = TestProfile {
+        name: "Test".into(),
+        installation: game.root().to_path_buf(),
+        mods: vec!["lower".into()],
+        start: Default::default(),
+    };
+    let expected = words(&lower, 0x101, "mine");
+    let layers = Layers::with_mods(&game, Some(&ws), Some(&p), &profile.mods)?;
+    let preview = layers.read(&key(&game, LEVEL, STRINGS))?;
+    assert_eq!(preview.contributors, ["lower", "mine"]);
+    assert_eq!(preview.data, Some(expected.clone()));
+    let overlay = Overlay::build(
+        &game,
+        Some(&Source::Project(p.root().to_owned())),
+        None,
+        &root.join("overlay"),
+    )?;
+    let played = GameInstance::open(overlay.dir().join("game"))?;
+    assert_eq!(game_data(&played, LEVEL, STRINGS), expected);
+    overlay.remove()?;
+    let (copy, _) = town();
+    Review::read(&p, &profile)?.stage(&copy)?;
+    let staged = GameInstance::open(copy.path())?;
+    assert_eq!(game_data(&staged, LEVEL, STRINGS), expected);
+    assert_eq!(game_data(&game, LEVEL, STRINGS), original);
+    Ok(())
+}

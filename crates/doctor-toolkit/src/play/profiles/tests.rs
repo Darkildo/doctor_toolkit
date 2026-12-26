@@ -228,3 +228,70 @@ fn links_into_the_installation_are_refused_before_any_write() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn profile_and_play_agree_on_whole_replacements_and_reject_a_removed_mod() -> Result<()> {
+    use crate::mods::layers::Layers;
+    use crate::play::overlay::{Overlay, Source};
+
+    let dir = tempfile::tempdir().unwrap();
+    let game = setup(&dir.path().join("game"))?;
+    let text = game.find_stream(mini::TEXT).unwrap();
+    let mut lower = Workspace::for_project(&game, &dir.path().join("lower"))?;
+    lower.set_string_table(&game, text, 0, &mini::sample_table(["Mod", "No"]))?;
+    let mut mods = ModManager::open(&game)?;
+    mods.install_workspace(
+        &game,
+        &lower,
+        &ModInfo {
+            id: "lower".into(),
+            name: "Lower".into(),
+            version: "1.0".into(),
+            ..Default::default()
+        },
+        None,
+    )?;
+    drop(mods);
+
+    let doc = project(&game, &dir.path().join("project"))?;
+    let mut ws = doc.workspace(&game)?;
+    ws.set_string_table(&game, text, 0, &mini::sample_table(["Yes", "Project"]))?;
+    let key = &ws.changes().next().unwrap().key;
+    let mut p = profile(&game);
+    p.mods.push("lower".into());
+    let review = Review::read(&doc, &p)?;
+    let preview = Layers::with_mods(&game, Some(&ws), Some(&doc), &p.mods)?.read(key)?;
+    // A delta would be larger than this two-line resource. The project's
+    // whole replacement supersedes the earlier mod, including its first line.
+    let expected = mini::sample_table(["Yes", "Project"]).to_bytes()?;
+    assert_eq!(preview.contributors, ["project"]);
+    assert_eq!(preview.data.as_deref(), Some(expected.as_slice()));
+    let read = |folder: &Path| -> Result<Vec<u8>> {
+        let copy = GameInstance::open(folder)?;
+        copy.open_stream(copy.find_stream(mini::TEXT).unwrap())?
+            .resource_data(0)
+    };
+    let overlay = Overlay::build(
+        &game,
+        Some(&Source::Project(doc.root().to_path_buf())),
+        None,
+        &dir.path().join("overlay"),
+    )?;
+    assert_eq!(read(&overlay.dir().join("game"))?, expected);
+    overlay.remove()?;
+    let copy = tempfile::tempdir().unwrap();
+    mini::write_game(copy.path())?;
+    review.stage(&copy)?;
+    assert_eq!(read(copy.path())?, expected);
+
+    ModManager::open(&game)?.uninstall("lower")?;
+    let stale = tempfile::tempdir().unwrap();
+    mini::write_game(stale.path())?;
+    assert!(review.stage(&stale).is_err());
+    assert!(!stale.path().join("_doctor_toolkit").exists());
+    assert_eq!(
+        read(game.root())?,
+        mini::sample_table(["Yes", "No"]).to_bytes()?
+    );
+    Ok(())
+}
