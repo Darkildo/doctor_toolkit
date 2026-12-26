@@ -137,3 +137,68 @@ fn two_projects_compare_inspect_and_collect_one_version_without_rebinding() {
     assert!(Project::open(&known[1]).unwrap().game(None).is_err());
     assert!(f.unsaved(draft));
 }
+
+#[test]
+fn transfer_preview_opens_a_new_copy_without_switching_the_editor() {
+    let mut f = fixture("asset-transfer");
+    let game = f.game_dir();
+    let dir = f.base.join("Библиотека");
+    storage::create(&dir, "base", &GameInstance::open(&game).unwrap()).unwrap();
+    let other = f.base.join("other-game");
+    mini::write_game(&other).unwrap();
+    mini::write_extra_streams(&other).unwrap();
+    storage::add(&dir, "unified", &GameInstance::open(other).unwrap()).unwrap();
+    let (versions, _) = storage::overview(&dir).unwrap();
+    let base = GameInstance::from_database(versions[0].open().unwrap());
+    let root = f.base.join("from");
+    let project = create_document(
+        &base,
+        &root,
+        &NewDocument {
+            name: "Source".into(),
+            id: None,
+            author: String::new(),
+        },
+    )
+    .unwrap();
+    project
+        .workspace(&base)
+        .unwrap()
+        .set_string_table(
+            &base,
+            base.find_stream(mini::TEXT).unwrap(),
+            0,
+            &mini::sample_table(["Edited", "No"]),
+        )
+        .unwrap();
+    let draft = f.type_in_tab("pending");
+    f.app.asset_database.open = true;
+    f.app.asset_database.library.visible = true;
+    f.app
+        .run_database_action(Request::PlanTransfer(versions[1].clone(), root.clone()).action());
+    f.frame();
+    let output = frame(&f.ctx, &mut f.app, vec![]);
+    assert!(
+        !seen(&output, tr("migration.skip")).is_empty(),
+        "{}",
+        f.app.status
+    );
+    let migration = f.app.asset_database.library.migration.clone().unwrap();
+    let out = f.base.join("result");
+    f.app
+        .run_database_action(Request::Transfer(migration, out.clone()).action());
+    assert!(f.app.asset_database.error.is_none(), "{}", f.app.status);
+    assert!(f.app.asset_database.library.migration.is_none());
+    let active = f.app.asset_database.snapshot.as_ref().unwrap();
+    assert!(crate::app::document::same_folder(
+        active.project.as_ref().unwrap().root(),
+        &out
+    ));
+    assert_eq!(
+        active.game.database().unwrap().snapshot_sha256(),
+        versions[1].fingerprint
+    );
+    assert!(f.unsaved(draft));
+    assert_eq!(f.app.game.as_ref().unwrap().root(), game);
+    assert!(Project::open(root).unwrap().game(None).is_ok());
+}

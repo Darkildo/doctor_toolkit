@@ -1,0 +1,173 @@
+//! Preview and decisions contain no open database handles.
+use super::*;
+use doctor_toolkit::project::snapshot::{Decision, Match, Transfer};
+
+#[derive(Clone)]
+pub(in crate::app::asset_database) struct Migration {
+    target: String,
+    plan: Arc<Transfer>,
+    choices: Vec<Option<Decision>>,
+    selected: usize,
+    out: Option<PathBuf>,
+}
+
+fn label(status: Match) -> &'static str {
+    tr(match status {
+        Match::SameBase => "migration.same",
+        Match::AlreadyPresent => "migration.present",
+        Match::ChangedBase => "migration.changed",
+        Match::Moved => "migration.moved",
+        Match::Missing => "migration.missing",
+        Match::Ambiguous => "migration.ambiguous",
+    })
+}
+
+impl Migration {
+    pub(super) fn new(info: SnapshotInfo, root: &Path) -> Result<Self> {
+        let game = GameInstance::from_database(info.open()?);
+        let plan = Arc::new(Transfer::preview(root, &game)?);
+        let choices: Vec<_> = plan
+            .rows()
+            .iter()
+            .map(|row| row.default_decision())
+            .collect();
+        let selected = choices.iter().position(Option::is_none).unwrap_or(0);
+        Ok(Self {
+            target: info.name,
+            plan,
+            choices,
+            selected,
+            out: None,
+        })
+    }
+
+    pub(super) fn apply(&self, out: &Path) -> Result<Project> {
+        self.plan.apply(&self.choices, out)
+    }
+
+    pub(super) fn ui(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        let config = self.plan.project();
+        ui.strong(format!(
+            "{} · {} → {}",
+            config.project.name,
+            &config.game.database_sha256[..12],
+            self.target
+        ));
+        ui.label(self.plan.root().display().to_string());
+        ui.weak(tr("migration.scope"));
+        let pending = self.choices.iter().filter(|c| c.is_none()).count();
+        let count = self
+            .choices
+            .iter()
+            .filter(|c| **c == Some(Decision::Copy))
+            .count();
+        ui.horizontal_wrapped(|ui| {
+            ui.label(trf(
+                "migration.summary",
+                &[
+                    ("count", &count),
+                    ("total", &self.choices.len()),
+                    ("pending", &pending),
+                    ("lost", &self.plan.unavailable()),
+                ],
+            ));
+            if pending > 0 && ui.button(tr("migration.next")).clicked() {
+                let len = self.choices.len();
+                if let Some(i) = (1..=len)
+                    .map(|d| (self.selected + d) % len)
+                    .find(|&i| self.choices[i].is_none())
+                {
+                    self.selected = i;
+                }
+            }
+        });
+        let mut action = None;
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(tr("asset_db.parent")).clicked()
+                && let Some(parent) = rfd::FileDialog::new()
+                    .set_title(tr("asset_db.parent"))
+                    .pick_folder()
+            {
+                self.out = Some(parent.join(format!(
+                    "{}-{}",
+                    self.plan.project().project.id,
+                    self.target
+                )));
+            }
+            if let Some(out) = &self.out {
+                ui.label(out.display().to_string());
+                let valid = self.plan.validate(&self.choices).is_ok();
+                if ui
+                    .add_enabled(valid, egui::Button::new(tr("migration.apply")))
+                    .clicked()
+                {
+                    action = Some(Request::Transfer(self.clone(), out.clone()).action());
+                }
+                if !valid && pending == 0 {
+                    ui.colored_label(ui.visuals().warn_fg_color, tr("migration.invalid"));
+                }
+            }
+        });
+        ui.separator();
+        let row = &self.plan.rows()[self.selected];
+        ui.strong(format!("{} · {}", label(row.status), row.change.key));
+        if let Some(dest) = &row.destination
+            && dest != &row.change.key
+        {
+            ui.label(format!("→ {dest}"));
+        }
+        let base = row.change.made_on();
+        let target = row.base.as_ref().map_or("—", |b| &b.sha256[..12]);
+        ui.monospace(trf(
+            "migration.hashes",
+            &[
+                ("from", &&base.sha256[..12]),
+                ("to", &target),
+                ("edit", &&row.change.payload.sha256[..12]),
+                ("extra", &row.other_streams),
+            ],
+        ));
+        ui.horizontal_wrapped(|ui| {
+            let copy = if row
+                .base
+                .as_ref()
+                .is_some_and(|b| b != base && b != &row.change.payload)
+            {
+                tr("migration.replace")
+            } else {
+                tr("migration.copy")
+            };
+            let decision = &mut self.choices[self.selected];
+            ui.add_enabled_ui(row.destination.is_some(), |ui| {
+                ui.radio_value(decision, Some(Decision::Copy), copy);
+            });
+            ui.radio_value(decision, Some(Decision::Skip), tr("migration.skip"));
+        });
+        ui.separator();
+        egui::ScrollArea::vertical()
+            .id_salt("transfer-rows")
+            .show_rows(ui, ROW_HEIGHT, self.choices.len(), |ui, range| {
+                for i in range {
+                    let row = &self.plan.rows()[i];
+                    let decision = match self.choices[i] {
+                        None => "?",
+                        Some(Decision::Skip) => tr("migration.skip"),
+                        Some(Decision::Copy) => tr("migration.copy"),
+                    };
+                    let title =
+                        format!("{} · {} · {}", decision, label(row.status), row.change.key);
+                    if ui
+                        .add_sized(
+                            [ui.available_width(), ROW_HEIGHT],
+                            egui::Button::selectable(self.selected == i, &title).truncate(),
+                        )
+                        .on_hover_text(&title)
+                        .clicked()
+                    {
+                        self.selected = i;
+                    }
+                }
+            });
+        action
+    }
+}

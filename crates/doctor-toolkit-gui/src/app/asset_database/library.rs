@@ -2,6 +2,8 @@
 //! very reader lock we need to release before a collection.
 mod compare;
 mod review;
+mod transfer;
+use transfer::Migration;
 
 use std::collections::BTreeSet;
 
@@ -21,6 +23,7 @@ pub(super) struct Panel {
     import: Option<Import>,
     comparison: Option<Comparison>,
     review: Option<Arc<Review>>,
+    migration: Option<Migration>,
     confirm: bool,
     known: BTreeSet<PathBuf>,
 }
@@ -45,6 +48,8 @@ pub(super) enum Request {
     Scan(PathBuf),
     Import(Import),
     Browse(SnapshotInfo, Option<PathBuf>),
+    PlanTransfer(SnapshotInfo, PathBuf),
+    Transfer(Migration, PathBuf),
     Verify(PathBuf),
     Compare([SnapshotInfo; 2]),
     Preview(PathBuf, Vec<SnapshotInfo>, Vec<String>),
@@ -54,6 +59,7 @@ pub(super) enum Request {
 enum Reply {
     Listed(List, Option<String>),
     Opened(Arc<GameInstance>, Option<Arc<Project>>),
+    Planned(Migration),
     Compared(Comparison),
     Previewed(Arc<Review>),
 }
@@ -95,6 +101,11 @@ impl Request {
                 }
                 Reply::Opened(Arc::new(game), Some(Arc::new(project)))
             }
+            Self::PlanTransfer(info, root) => Reply::Planned(Migration::new(info, &root)?),
+            Self::Transfer(plan, out) => {
+                let project = plan.apply(&out)?;
+                Reply::Opened(Arc::new(project.game(None)?), Some(Arc::new(project)))
+            }
             Self::Verify(dir) => {
                 let list = List::read(dir)?;
                 for version in &list.versions {
@@ -129,6 +140,8 @@ impl BrowserApp {
         window.error = None;
         window.library.confirm = false;
         let label = match &request {
+            Request::PlanTransfer(..) => "migration.preview",
+            Request::Transfer(..) => "migration.apply",
             Request::Verify(_) => "asset_library.verify",
             Request::Compare(_) => "asset_library.compare",
             Request::Apply(_) => "asset_library.apply",
@@ -145,6 +158,7 @@ impl BrowserApp {
                 let panel = &mut window.library;
                 match end {
                     Ended::Done(Reply::Listed(list, notice)) => {
+                        panel.migration = None;
                         panel.list = Some(list);
                         panel.import = None;
                         panel.review = None;
@@ -157,10 +171,12 @@ impl BrowserApp {
                         if let Some(project) = &project {
                             panel.remember(project.root());
                         }
+                        panel.migration = None;
                         window.snapshot = Some(Snapshot::new(game, project));
                         panel.visible = false;
                         app.unique_assets = None;
                     }
+                    Ended::Done(Reply::Planned(result)) => panel.migration = Some(result),
                     Ended::Done(Reply::Compared(diff)) => panel.comparison = Some(diff),
                     Ended::Done(Reply::Previewed(result)) => panel.review = Some(result),
                     Ended::Failed(error) => {
@@ -186,10 +202,14 @@ impl Panel {
         error: &mut Option<String>,
     ) -> Option<Action> {
         let mut action = None;
-        let detail = self.import.is_some() || self.review.is_some() || self.comparison.is_some();
+        let detail = self.migration.is_some()
+            || self.import.is_some()
+            || self.review.is_some()
+            || self.comparison.is_some();
         ui.horizontal_wrapped(|ui| {
             if ui.button(tr("content.back")).clicked() {
                 if detail {
+                    self.migration = None;
                     self.import = None;
                     self.review = None;
                     self.comparison = None;
@@ -218,6 +238,9 @@ impl Panel {
             ui.colored_label(ui.visuals().error_fg_color, message);
         }
         ui.separator();
+        if let Some(plan) = &mut self.migration {
+            return plan.ui(ui);
+        }
         if let Some(import) = &mut self.import {
             return import.ui(ui);
         }
@@ -387,6 +410,17 @@ impl List {
                             {
                                 action =
                                     Some(Request::Browse(version.clone(), Some(path)).action());
+                            }
+                            if ui
+                                .button(tr("migration.start"))
+                                .on_hover_text(tr("migration.scope"))
+                                .clicked()
+                                && let Some(path) = rfd::FileDialog::new()
+                                    .set_title(tr("migration.source"))
+                                    .pick_folder()
+                            {
+                                action =
+                                    Some(Request::PlanTransfer(version.clone(), path).action());
                             }
                             let mut drop = self.remove.contains(&version.name);
                             if ui.checkbox(&mut drop, tr("asset_library.drop")).changed() {
