@@ -428,6 +428,35 @@ mod tests {
     }
 
     #[test]
+    fn stream_selection_waits_for_the_restored_pane_to_load() {
+        use doctor_toolkit::testing as mini;
+        let mut f = fixture("tabs-stream");
+        f.app.store.dir = Some(f.base.join("settings"));
+        let project = f.base.join("first");
+        f.app.new_document(&project, false, &f.ctx).unwrap();
+        let loc = f.at(mini::LEVEL, mini::MATERIAL);
+        f.app
+            .open_file(crate::app::FileSel::Stream(loc.stream), true);
+        f.app.apply_dock_ops();
+        let id = f.app.focus_stream.unwrap();
+        f.app.streams.get_mut(&id).unwrap().selected = Some(loc.resource);
+        f.app.save_settings();
+        f.app.close_document_now(&f.ctx);
+        f.app.open_document(project, &f.ctx);
+        f.wait();
+        f.app.apply_dock_ops();
+        assert_eq!(f.app.session.selected.len(), 1);
+        // Autosave before the first draw must keep the selection.
+        f.app.save_settings();
+        f.frame();
+        f.frame();
+        let restored = f.app.focus_stream.unwrap();
+        assert_ne!(restored, id);
+        assert_eq!(f.app.streams[&restored].selected, Some(loc.resource));
+        assert!(f.app.session.selected.is_empty());
+    }
+
+    #[test]
     fn replaced_bytes_block_old_positions_and_corrupt_state_is_preserved() {
         let mut f = fixture("tabs-replaced");
         f.app.store.dir = Some(f.base.join("settings"));

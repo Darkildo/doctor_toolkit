@@ -560,7 +560,7 @@ impl BrowserApp {
             place_file: Default::default(),
             zone: zone::ZoneForms::default(),
             script_editor: scripts::editor_from_env(),
-            sdk:Default::default(),
+            sdk: Default::default(),
             external: external::Links::new(ctx),
             index_type: None,
             index_rows: Vec::new(),
