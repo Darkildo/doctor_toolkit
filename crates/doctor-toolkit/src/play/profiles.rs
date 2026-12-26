@@ -2,6 +2,7 @@
 //! Only game start options are portable across launch methods. In particular
 //! no executable, launcher command or script is loaded from project files.
 mod session;
+pub mod restore;
 mod stage;
 pub use session::{Changed, Receipt};
 
