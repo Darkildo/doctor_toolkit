@@ -15,7 +15,7 @@ use crate::{Error, Result, work};
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 
-const TAG: &str = "resources-v1";
+use super::cache::RESOURCE_TAG as TAG;
 const ROW: usize = RESOURCE_HEADER_SIZE + 16 + 32;
 const MIN_RANGE: usize = BLOCK_HEADER_SIZE + RESOURCE_HEADER_SIZE;
 

@@ -2,6 +2,7 @@
 //! very reader lock we need to release before a collection.
 mod compare;
 mod review;
+mod statistics;
 mod transfer;
 use transfer::Migration;
 
@@ -20,6 +21,7 @@ use review::Review;
 pub(super) struct Panel {
     pub visible: bool,
     list: Option<List>,
+    statistics: Option<statistics::Report>,
     import: Option<Import>,
     comparison: Option<Comparison>,
     review: Option<Arc<Review>>,
@@ -46,6 +48,7 @@ pub(super) struct Import {
 
 pub(super) enum Request {
     Scan(PathBuf),
+    Statistics(PathBuf, Vec<SnapshotInfo>),
     Import(Import),
     Browse(SnapshotInfo, Option<PathBuf>),
     PlanTransfer(SnapshotInfo, PathBuf),
@@ -58,6 +61,7 @@ pub(super) enum Request {
 
 enum Reply {
     Listed(List, Option<String>),
+    Counted(statistics::Report),
     Opened(Arc<GameInstance>, Option<Arc<Project>>),
     Planned(Migration),
     Compared(Comparison),
@@ -72,6 +76,9 @@ impl Request {
     fn perform(self, known: &[PathBuf]) -> Result<Reply> {
         Ok(match self {
             Self::Scan(dir) => Reply::Listed(List::read(dir)?, None),
+            Self::Statistics(dir, versions) => {
+                Reply::Counted(statistics::Report::read(&dir, &versions)?)
+            }
             Self::Import(import) => {
                 let (dir, report) = import.run()?;
                 let message = trf(
@@ -142,6 +149,7 @@ impl BrowserApp {
         let label = match &request {
             Request::PlanTransfer(..) => "migration.preview",
             Request::Transfer(..) => "migration.apply",
+            Request::Statistics(..) => "library_stats.loading",
             Request::Verify(_) => "asset_library.verify",
             Request::Compare(_) => "asset_library.compare",
             Request::Apply(_) => "asset_library.apply",
@@ -157,7 +165,9 @@ impl BrowserApp {
                 let window = &mut app.asset_database;
                 let panel = &mut window.library;
                 match end {
+                    Ended::Done(Reply::Counted(report)) => panel.statistics = Some(report),
                     Ended::Done(Reply::Listed(list, notice)) => {
+                        panel.statistics = None;
                         panel.migration = None;
                         panel.list = Some(list);
                         panel.import = None;
@@ -202,13 +212,15 @@ impl Panel {
         error: &mut Option<String>,
     ) -> Option<Action> {
         let mut action = None;
-        let detail = self.migration.is_some()
+        let detail = self.statistics.is_some()
+            || self.migration.is_some()
             || self.import.is_some()
             || self.review.is_some()
             || self.comparison.is_some();
         ui.horizontal_wrapped(|ui| {
             if ui.button(tr("content.back")).clicked() {
                 if detail {
+                    self.statistics = None;
                     self.migration = None;
                     self.import = None;
                     self.review = None;
@@ -238,6 +250,10 @@ impl Panel {
             ui.colored_label(ui.visuals().error_fg_color, message);
         }
         ui.separator();
+        if let Some(report) = &mut self.statistics {
+            report.ui(ui);
+            return action;
+        }
         if let Some(plan) = &mut self.migration {
             return plan.ui(ui);
         }
@@ -361,6 +377,10 @@ impl List {
             }
             if ui.button(tr("asset_library.add")).clicked() {
                 *import = Import::choose(Some(&self.dir));
+            }
+            if ui.button(tr("library_stats.title")).clicked() {
+                action =
+                    Some(Request::Statistics(self.dir.clone(), self.versions.clone()).action());
             }
             if ui.button(tr("asset_library.verify")).clicked() {
                 action = Some(Request::Verify(self.dir.clone()).action());
