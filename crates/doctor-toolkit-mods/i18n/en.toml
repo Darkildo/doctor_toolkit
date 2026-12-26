@@ -6011,6 +6011,7 @@ external = "The game folder contains cmd.txt. It can change the start mode. Revi
 menu = "Start through the menu once"
 
 [migration]
+unavailable = "Show original placements without an exact match"
 start = "Transfer project here…"
 source = "Choose a built project on another snapshot"
 preview = "Checking transfer"

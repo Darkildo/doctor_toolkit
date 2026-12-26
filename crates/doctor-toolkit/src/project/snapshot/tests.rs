@@ -166,7 +166,7 @@ fn stale_preview_and_unbuilt_sources_leave_no_output_or_cache_writes() -> Result
 fn explicit_skip_and_cancellation_do_not_drop_unrelated_edits() -> Result<()> {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
-    let (project, source) = fixture(dir)?;
+    let (mut project, source) = fixture(dir)?;
     let mut ws = project.workspace(&source)?;
     ws.set_string_table(
         &source,
@@ -174,6 +174,7 @@ fn explicit_skip_and_cancellation_do_not_drop_unrelated_edits() -> Result<()> {
         5,
         &mini::sample_table(["New", "Text"]),
     )?;
+    project.export_workspace(&source, &ws, None)?;
     fs::remove_file(dir.join("install").join(TEXT)).unwrap();
     let target = snapshot(dir)?;
     let plan = Transfer::preview(project.root(), &target)?;
@@ -185,6 +186,10 @@ fn explicit_skip_and_cancellation_do_not_drop_unrelated_edits() -> Result<()> {
         .iter()
         .position(|row| row.status == Match::Missing)
         .unwrap();
+    assert_eq!(
+        plan.unavailable(),
+        std::slice::from_ref(&plan.rows()[missing].change.key)
+    );
     choices[missing] = Some(Decision::Skip);
     let cancel = work::Work::new();
     cancel.cancel();

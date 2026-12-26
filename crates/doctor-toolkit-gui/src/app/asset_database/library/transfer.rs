@@ -68,7 +68,7 @@ impl Migration {
                     ("count", &count),
                     ("total", &self.choices.len()),
                     ("pending", &pending),
-                    ("lost", &self.plan.unavailable()),
+                    ("lost", &self.plan.unavailable().len()),
                 ],
             ));
             if pending > 0 && ui.button(tr("migration.next")).clicked() {
@@ -81,6 +81,21 @@ impl Migration {
                 }
             }
         });
+        let unavailable = self.plan.unavailable();
+        if !unavailable.is_empty() {
+            ui.collapsing(tr("migration.unavailable"), |ui| {
+                egui::ScrollArea::vertical()
+                    .id_salt("transfer-unavailable")
+                    .max_height(4.0 * ROW_HEIGHT)
+                    .show_rows(ui, ROW_HEIGHT, unavailable.len(), |ui, range| {
+                        for key in &unavailable[range] {
+                            let name = key.to_string();
+                            ui.add(egui::Label::new(&name).truncate())
+                                .on_hover_text(&name);
+                        }
+                    });
+            });
+        }
         let mut action = None;
         ui.horizontal_wrapped(|ui| {
             if ui.button(tr("asset_db.parent")).clicked()

@@ -65,7 +65,7 @@ pub struct Transfer {
     texts: Vec<SourceText>,
     rows: Vec<Row>,
     selection: BTreeMap<usize, BTreeSet<usize>>,
-    unavailable: usize,
+    unavailable: Vec<ResourceKey>,
 }
 
 fn invalid(message: impl Into<String>) -> Error {
@@ -87,8 +87,8 @@ impl Transfer {
         &self.root
     }
     /// Original source placements that cannot be regenerated in place.
-    pub fn unavailable(&self) -> usize {
-        self.unavailable
+    pub fn unavailable(&self) -> &[ResourceKey] {
+        &self.unavailable
     }
 
     pub fn preview(root: &Path, target: &GameInstance) -> Result<Self> {
@@ -158,14 +158,16 @@ impl Transfer {
             texts: ws.sources().cloned().collect(),
             rows: Vec::new(),
             selection: BTreeMap::new(),
-            unavailable: 0,
+            unavailable: Vec::new(),
         };
         plan.resolve(&ws, target)?;
         Ok((plan, ws, source))
     }
 
     fn resolve(&mut self, ws: &Workspace, game: &GameInstance) -> Result<()> {
-        let (index, errors) = game.build_index(|_| {});
+        let task = work::current().unwrap_or_default();
+        task.stage(work::Stage::Checking, game.streams().len());
+        let (index, errors) = game.build_index(|_| task.advance());
         work::check()?;
         if let Some((_, e)) = errors.into_iter().next() {
             return Err(e);
@@ -204,9 +206,10 @@ impl Transfer {
             if let Some(&[(s, r)]) = positions.get(key).map(Vec::as_slice) {
                 self.selection.entry(s).or_default().insert(r);
             } else {
-                self.unavailable += 1;
+                self.unavailable.push(key.clone());
             }
         }
+        self.unavailable.sort();
         let mut by_stream = BTreeMap::<_, Vec<_>>::new();
         for change in ws.changes() {
             let key = &change.key;
