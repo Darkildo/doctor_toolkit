@@ -70,7 +70,7 @@ jobs:
       - name: Synthetic crash delivery and offline dashboard
         run: |
           cargo build --locked -p doctor-crash-server
-          DOCTOR_TEST_CRASH_SERVER="target/debug/doctor-crash-server" cargo test --locked -p doctor-toolkit-mods --test delivery -- --ignored --exact delivery_round_trip
+          DOCTOR_TEST_CRASH_SERVER="$PWD/target/debug/doctor-crash-server" cargo test --locked -p doctor-toolkit-mods --test delivery -- --ignored --exact delivery_round_trip
       # The knowledge base docs/kb: every note passes the lint and the
       # generated notes match data/gf2 (the tests above check the same; these
       # print the list). Changes of documentation alone are checked by kb.yml.
@@ -189,7 +189,7 @@ jobs:
       - name: Synthetic crash delivery and offline dashboard
         run: |
           cargo build --locked -p doctor-crash-server
-          DOCTOR_TEST_CRASH_SERVER="target/debug/doctor-crash-server.exe" cargo test --locked -p doctor-toolkit-mods --test delivery -- --ignored --exact delivery_round_trip
+          DOCTOR_TEST_CRASH_SERVER="$(cygpath -am target/debug/doctor-crash-server.exe)" cargo test --locked -p doctor-toolkit-mods --test delivery -- --ignored --exact delivery_round_trip
       - name: Python bindings
         run: |
           python -m pip install "maturin>=1.9.4,<2" pytest
