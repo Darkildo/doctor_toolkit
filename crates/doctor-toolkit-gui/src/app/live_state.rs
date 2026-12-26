@@ -379,7 +379,7 @@ impl BrowserApp {
             self.play.live.send(cmd);
         }
         if let Some(cmd) = ask {
-            self.play.live.confirm = Some(cmd);
+            self.play.live.request(cmd);
         }
     }
 }

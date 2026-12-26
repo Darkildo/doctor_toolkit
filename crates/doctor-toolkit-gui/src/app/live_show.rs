@@ -141,7 +141,7 @@ impl BrowserApp {
     pub(super) fn live_show(&mut self) {
         let job = self.show_job();
         match job {
-            Some(job) => self.play.live.confirm = Some(Cmd::Show(job)),
+            Some(job) => self.play.live.request(Cmd::Show(job)),
             None => self.notify(super::Level::Warning, tr("show.no_workspace").to_owned()),
         }
     }

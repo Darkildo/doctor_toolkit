@@ -942,6 +942,7 @@ impl BrowserApp {
     /// numbers of this game and record in the other workspace.
     pub(super) fn leave_workspace(&mut self, other_game: bool) {
         self.leave_project_tabs();
+        self.play.live.leave_edit_workspace();
         self.close_wizards();
         self.leave_external();
         self.movies.leave_workspace();

@@ -16,6 +16,8 @@
 //! runs the actions the panel asks for. Writes go out only after the
 //! confirmation window.
 
+mod review;
+
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
@@ -53,6 +55,7 @@ pub struct LiveMarks {
 #[derive(Default)]
 pub(super) struct Shared {
     connected: bool,
+    connection: u64,
     hello: Option<Hello>,
     status: Option<Status>,
     player: Option<Pose>,
@@ -182,7 +185,7 @@ impl Cmd {
 /// The live link of the editor.
 pub(super) struct LiveState {
     shared: Arc<Mutex<Shared>>,
-    tx: Option<Sender<Cmd>>,
+    tx: Option<Sender<(u64, Cmd)>>,
     stop: Arc<AtomicBool>,
     endpoint: Option<Endpoint>,
     /// The module installed for the running game.
@@ -193,7 +196,8 @@ pub(super) struct LiveState {
     target: String,
     lua: String,
     radius: f32,
-    pub(super) confirm: Option<Cmd>,
+    confirm: Option<(u64, Cmd)>,
+    review: review::Review,
     /// The ASI loader of the open game, looked up once.
     loader: Option<(PathBuf, Option<Loader>)>,
     /// Kinds of events the panel asks for ([`mask`]).
@@ -223,7 +227,8 @@ pub(super) struct LiveState {
     pub(super) world: super::live_state::WorldFields,
     /// The gizmo of the level tabs moves objects in the game without asking
     /// (allowed once for this link).
-    pub(super) gizmo_allowed: bool,
+    gizmo_connection: Option<u64>,
+    preset_connection: Option<u64>,
     /// The Profile section: walk the memory too, and how long to sample
     /// the threads (ms, empty: no sampling).
     profile_memory: bool,
@@ -259,6 +264,7 @@ impl Default for LiveState {
             lua: "return GetSimTime()".to_owned(),
             radius: 30.0,
             confirm: None,
+            review: Default::default(),
             loader: None,
             kinds: Arc::new(AtomicU8::new(mask::OUTPUT | mask::LUA_ERROR)),
             journal_filter: String::new(),
@@ -273,7 +279,8 @@ impl Default for LiveState {
             break_print: String::new(),
             hold_s: proto::debug::HOLD_DEFAULT_S,
             world: Default::default(),
-            gizmo_allowed: false,
+            gizmo_connection: None,
+            preset_connection: None,
             profile_memory: false,
             profile_sample: String::new(),
             todo: None,
@@ -502,7 +509,7 @@ fn poll_journal(
 fn worker(
     endpoint: Endpoint,
     s: Arc<Mutex<Shared>>,
-    rx: Receiver<Cmd>,
+    rx: Receiver<(u64, Cmd)>,
     stop: Arc<AtomicBool>,
     kinds: Arc<AtomicU8>,
     extra_kinds: Arc<AtomicU8>,
@@ -521,14 +528,29 @@ fn worker(
                 concat!("doctor-toolkit editor ", env!("CARGO_PKG_VERSION")),
                 Duration::from_secs(3),
             ) {
-                Ok(c) => {
+                Ok(mut c) => {
+                    let edits = if c.has_edits() {
+                        c.object_edits().unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    };
                     let mut sh = shared(&s);
-                    sh.connected = true;
+                    // A reconnect is a new permission boundary even when the
+                    // same address is reused by the next game process.
+                    static NEXT: std::sync::atomic::AtomicU64 =
+                        std::sync::atomic::AtomicU64::new(1);
+                    *sh = Shared {
+                        connection: NEXT.fetch_add(1, Ordering::Relaxed),
+                        connected: true,
+                        fresh: std::mem::take(&mut sh.fresh),
+                        ..Default::default()
+                    };
                     sh.hello = Some(c.hello().clone());
                     sh.journal_ok = c.has_journal();
                     sh.debug_ok = c.has_debug();
                     sh.state_ok = c.has_state();
                     sh.edits_ok = c.has_edits();
+                    sh.edits = edits;
                     sh.profile_ok = c.has_profile();
                     sh.show_ok = c.has_show();
                     sh.show_report = None;
@@ -545,9 +567,16 @@ fn worker(
             ctx.request_repaint();
         }
         let mut broken = false;
-        while let Ok(cmd) = rx.try_recv() {
-            let Some(c) = client.as_mut() else {
-                shared(&s).result = Some((false, tr("live.not_connected").to_owned()));
+        while !broken
+            && !stop.load(Ordering::Relaxed)
+            && let Ok((connection, cmd)) = rx.try_recv()
+        {
+            let Some(c) = client
+                .as_mut()
+                .filter(|_| shared(&s).accepts(connection, &cmd))
+            else {
+                shared(&s).result = Some((false, tr("live_review.expired").to_owned()));
+                ctx.request_repaint();
                 continue;
             };
             shared(&s).busy = true;
@@ -560,7 +589,7 @@ fn worker(
             match r {
                 Ok(text) => sh.result = Some((true, text)),
                 Err(e) => {
-                    broken |= matches!(e, live::LinkError::Io(_));
+                    broken |= !matches!(e, live::LinkError::Refused(_));
                     sh.result = Some((false, e.to_string()));
                 }
             }
@@ -601,7 +630,11 @@ fn worker(
         }
         if broken {
             client = None;
-            shared(&s).connected = false;
+            let mut sh = shared(&s);
+            sh.connected = false;
+            sh.object = None;
+            sh.edits.clear();
+            ctx.request_repaint();
         }
         std::thread::sleep(Duration::from_millis(250));
     }
@@ -678,6 +711,13 @@ impl LiveState {
 
     pub(super) fn disconnect(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        self.confirm = None;
+        self.gizmo_connection = None;
+        self.review = Default::default();
+        if self.preset_connection.take().is_some() {
+            self.todo = Some(VecDeque::new());
+            self.todo_waiting = false;
+        }
         self.tx = None;
         self.endpoint = None;
         shared(&self.shared).connected = false;
@@ -716,7 +756,7 @@ impl LiveState {
             state: s.object.clone(),
             edits: s.edits.len(),
             moves: proto::edit::moved(&s.edits).len(),
-            gizmo_allowed: self.gizmo_allowed,
+            gizmo_allowed: self.gizmo_connection == Some(s.connection),
         }
     }
 
@@ -726,9 +766,24 @@ impl LiveState {
         self.todo_waiting || self.todo.as_ref().is_some_and(|t| !t.is_empty())
     }
 
-    pub(super) fn send(&self, cmd: Cmd) {
+    fn connection(&self) -> Option<u64> {
+        let s = shared(&self.shared);
+        (self.tx.is_some() && s.connected).then_some(s.connection)
+    }
+
+    pub(super) fn request(&mut self, cmd: Cmd) {
+        self.confirm = self.connection().map(|id| (id, cmd));
+    }
+
+    fn send_for(&self, connection: u64, cmd: Cmd) {
         if let Some(tx) = &self.tx {
-            let _ = tx.send(cmd);
+            let _ = tx.send((connection, cmd));
+        }
+    }
+
+    pub(super) fn send(&self, cmd: Cmd) {
+        if let Some(id) = self.connection() {
+            self.send_for(id, cmd);
         }
     }
 
@@ -1277,7 +1332,9 @@ impl BrowserApp {
                     && let Some(p) = pos
                 {
                     let yaw = parse_f32(&self.play.live.yaw).map(f32::to_radians);
-                    self.play.live.confirm = Some(Cmd::Teleport([p[0], p[1], p[2]], yaw));
+                    self.play
+                        .live
+                        .request(Cmd::Teleport([p[0], p[1], p[2]], yaw));
                 }
             });
             ui.horizontal(|ui| {
@@ -1303,7 +1360,7 @@ impl BrowserApp {
                 .on_hover_text(tr("live.send_hint"))
                 .clicked()
             {
-                self.play.live.confirm = Some(Cmd::Send(
+                self.play.live.request(Cmd::Send(
                     MessageId::parse(&self.play.live.message),
                     target.flatten(),
                 ));
@@ -1316,7 +1373,7 @@ impl BrowserApp {
                     .desired_width(f32::INFINITY),
             );
             if ui.button(tr("live.run_lua")).clicked() {
-                self.play.live.confirm = Some(Cmd::Lua(self.play.live.lua.clone()));
+                self.play.live.request(Cmd::Lua(self.play.live.lua.clone()));
             }
         });
         self.live_show_section(ui, writes && !busy);
@@ -1340,9 +1397,14 @@ impl BrowserApp {
 
     /// Asks before a write goes to the game.
     pub(super) fn live_confirm(&mut self, ctx: &egui::Context) {
-        let Some(cmd) = self.play.live.confirm.clone() else {
+        let Some((connection, cmd)) = self.play.live.confirm.clone() else {
             return;
         };
+        if !shared(&self.play.live.shared).accepts(connection, &cmd) {
+            self.play.live.confirm = None;
+            self.notify(Level::Warning, tr("live_review.expired").to_owned());
+            return;
+        }
         debug_assert!(cmd.writes());
         let text = match &cmd {
             Cmd::Teleport(p, yaw) => trf(
@@ -1452,9 +1514,9 @@ impl BrowserApp {
             self.play.live.confirm = None;
             if yes {
                 if let Cmd::ObjectMove(_, _, true) = cmd {
-                    self.play.live.gizmo_allowed = true;
+                    self.play.live.gizmo_connection = Some(connection);
                 }
-                self.play.live.send(cmd);
+                self.play.live.send_for(connection, cmd);
             }
         }
     }
@@ -1465,19 +1527,21 @@ impl BrowserApp {
     /// once, writes are asked first — the gizmo's once for the link.
     pub(super) fn live_object_action(&mut self, tab: u64, action: crate::level_view::ObjectAction) {
         use crate::level_view::ObjectAction as A;
-        if !self.play.live.connected() {
+        let Some(connection) = self.play.live.connection() else {
             return;
-        }
+        };
         match action {
             A::Get(g) => self.play.live.send(Cmd::ObjectGet(g)),
-            A::Move(g, m, true) if self.play.live.gizmo_allowed => {
-                self.play.live.send(Cmd::ObjectMove(g, m, true));
+            A::Move(g, m, true) if self.play.live.gizmo_connection == Some(connection) => {
+                self.play
+                    .live
+                    .send_for(connection, Cmd::ObjectMove(g, m, true));
             }
-            A::Move(g, m, gizmo) => self.play.live.confirm = Some(Cmd::ObjectMove(g, m, gizmo)),
-            A::Enable(g, on) => self.play.live.confirm = Some(Cmd::ObjectEnable(g, on, false)),
-            A::Logic(g, on) => self.play.live.confirm = Some(Cmd::ObjectEnable(g, on, true)),
-            A::Undo(g) => self.play.live.confirm = Some(Cmd::ObjectUndo(g)),
-            A::ToWorkspace => self.live_to_workspace(tab),
+            A::Move(g, m, gizmo) => self.play.live.request(Cmd::ObjectMove(g, m, gizmo)),
+            A::Enable(g, on) => self.play.live.request(Cmd::ObjectEnable(g, on, false)),
+            A::Logic(g, on) => self.play.live.request(Cmd::ObjectEnable(g, on, true)),
+            A::Undo(g) => self.play.live.request(Cmd::ObjectUndo(g)),
+            A::ToWorkspace => self.live_to_workspace(tab, connection, None),
         }
     }
 
@@ -1495,8 +1559,22 @@ impl BrowserApp {
 
     /// "Move into the workspace": the moves of the link become the
     /// matrices of their SimGroup records, one operation.
-    fn live_to_workspace(&mut self, tab: u64) {
-        let moves = proto::edit::moved(&shared(&self.play.live.shared).edits);
+    fn live_to_workspace(
+        &mut self,
+        tab: u64,
+        connection: u64,
+        selection: Option<&std::collections::HashSet<u32>>,
+    ) {
+        let moves = {
+            let s = shared(&self.play.live.shared);
+            if !s.connected || s.connection != connection || !s.edits_ok {
+                return;
+            }
+            review::moves(&s.edits, selection)
+        };
+        if moves.is_empty() {
+            return;
+        }
         let (Some(game), Some(names)) = (self.game.clone(), self.play.live.names_now()) else {
             self.notify(Level::Warning, tr("live.names_not_ready").to_owned());
             return;
@@ -1513,6 +1591,11 @@ impl BrowserApp {
         };
         match live::commit::commit_moves(&game, ws, &names, &moves) {
             Ok(done) => {
+                let step = ws.head();
+                self.play
+                    .live
+                    .review
+                    .record(connection, &done, &moves, step);
                 let mut text = trf(
                     "live.kept",
                     &[
@@ -1642,10 +1725,19 @@ impl BrowserApp {
         if !self.play.live.live_do_pending() {
             return;
         }
-        let (connected, busy, result) = {
+        let (connected, connection, busy, result) = {
             let s = shared(&self.play.live.shared);
-            (s.connected, s.busy, s.result.clone())
+            (s.connected, s.connection, s.busy, s.result.clone())
         };
+        if self
+            .play
+            .live
+            .preset_connection
+            .is_some_and(|id| !connected || id != connection)
+        {
+            self.live_do_failed(tr("live_review.expired"));
+            return;
+        }
         if !connected || busy {
             return;
         }
@@ -1665,8 +1757,9 @@ impl BrowserApp {
         match live_do_cmd(&item) {
             Ok(cmd) => {
                 shared(&self.play.live.shared).result = None;
+                self.play.live.preset_connection = Some(connection);
                 self.play.live.todo_waiting = true;
-                self.play.live.send(cmd);
+                self.play.live.send_for(connection, cmd);
             }
             Err(why) => self.live_do_failed(&format!("{item}: {why}")),
         }
@@ -1677,45 +1770,6 @@ impl BrowserApp {
         self.play.live.todo = Some(VecDeque::new());
         self.play.live.todo_waiting = false;
         self.notify(Level::Error, format!("DOCTOR_TOOLKIT_GUI_LIVE_DO: {text}"));
-    }
-
-    /// The edits of the running game the link made (stage 47): undo there.
-    fn live_edits_section(&mut self, ui: &mut egui::Ui, writes: bool) {
-        let (ok, edits) = {
-            let s = shared(&self.play.live.shared);
-            (s.edits_ok, s.edits.clone())
-        };
-        if !ok {
-            return;
-        }
-        egui::CollapsingHeader::new(trf("live.edits", &[("count", &edits.len())]))
-            .id_salt("live-edits")
-            .show(ui, |ui| {
-                ui.label(RichText::new(tr("live.edits_hint")).weak().small());
-                for e in edits.iter().rev().take(50) {
-                    ui.label(
-                        RichText::new(format!("#{} {} {}", e.id, proto::guid_hex(&e.guid), e.note))
-                            .monospace()
-                            .small(),
-                    );
-                }
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(
-                            writes && !edits.is_empty(),
-                            egui::Button::new(tr("live.edits_undo")),
-                        )
-                        .clicked()
-                    {
-                        self.play.live.confirm = Some(Cmd::ObjectUndo(None));
-                    }
-                    if ui.button(tr("live.edits_read")).clicked()
-                        && let Some(e) = edits.last()
-                    {
-                        self.play.live.send(Cmd::ObjectGet(e.guid));
-                    }
-                });
-            });
     }
 
     /// Search of the running game by GUID or by name (names from the
@@ -1975,6 +2029,34 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         false
+    }
+
+    #[test]
+    fn old_confirmations_and_queued_writes_expire_when_reconnected() {
+        let game = FakeGame::start(live::Config {
+            port: 0,
+            token: "test".into(),
+            writes: true,
+            ..Default::default()
+        })
+        .unwrap();
+        let ctx = egui::Context::default();
+        let mut state = LiveState::default();
+        state.connect(game.endpoint("test"), &ctx);
+        assert!(wait_for(&state, |s| s.connected && s.player.is_some()));
+        let first = state.connection().unwrap();
+        let before = state.marks().unwrap().player;
+        let cmd = Cmd::Teleport([9., 8., 7.], None);
+        state.request(cmd.clone());
+        state.gizmo_connection = Some(first);
+        state.connect(game.endpoint("test"), &ctx);
+        assert!(wait_for(&state, |s| s.connected && s.player.is_some()));
+        assert_ne!(state.connection(), Some(first));
+        assert!(state.confirm.is_none() && !state.edit_info().gizmo_allowed);
+        state.send_for(first, cmd);
+        assert!(wait_for(&state, |s| matches!(s.result, Some((false, _)))));
+        assert_eq!(state.marks().unwrap().player, before);
+        state.disconnect();
     }
 
     #[test]

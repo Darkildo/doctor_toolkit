@@ -6459,3 +6459,16 @@ metrics = "{objects} objects · {triangles} triangles · {draws} calls · CPU {c
 
 [tile]
 retry = "Retry thumbnail"
+
+[live_review]
+expired = "The connection changed or the module does not permit this action. Check the link and try again."
+hint = "Select the latest transforms to transfer them in one workspace operation. In-game undo affects the most recent action for the object."
+version = "Object edits require protocol 6 or later. Connected protocol {version}."
+temporary = "In game"
+kept = "Transferred at workspace step {step}"
+runtime = "In game only"
+previous = "Earlier transform"
+undo = "Undo on this object"
+select = "Select all moves"
+keep = "Transfer selected ({count})"
+wait = "Wait for object names and a writable workspace."

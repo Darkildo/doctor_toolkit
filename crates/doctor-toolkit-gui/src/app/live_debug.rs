@@ -141,10 +141,10 @@ impl BrowserApp {
     pub(super) fn live_level_action(&mut self, action: LevelAction) {
         match action {
             LevelAction::LiveTeleport { position, yaw } => {
-                self.play.live.confirm = Some(Cmd::Teleport(position, Some(yaw)));
+                self.play.live.request(Cmd::Teleport(position, Some(yaw)));
             }
             LevelAction::LiveCamera(Some(c)) => {
-                self.play.live.confirm = Some(Cmd::Camera(Some(c)));
+                self.play.live.request(Cmd::Camera(Some(c)));
             }
             LevelAction::LiveCamera(None) => self.play.live.send(Cmd::Camera(None)),
             _ => {}
@@ -170,7 +170,7 @@ impl BrowserApp {
                 Ok(list) if list.is_empty() => {
                     self.notify(super::Level::Warning, tr("debug.no_textures").to_owned());
                 }
-                Ok(list) => self.play.live.confirm = Some(Cmd::Textures(list)),
+                Ok(list) => self.play.live.request(Cmd::Textures(list)),
                 Err(e) => self.notify(super::Level::Warning, e.to_string()),
             }
         }
