@@ -104,6 +104,7 @@ pub enum Command {
     RevertGame,
     RestoreOriginals,
     Play,
+    BuildPlay,
     PlayOptions,
     FindGames,
     // Tools: new zones (stage 103)
@@ -646,12 +647,13 @@ pub const COMMANDS: &[Spec] = &[
     spec(C::RevertGame, "cmd.revert_game", Menu::Tools, &[], Global),
     spec(C::RestoreOriginals, "cmd.restore", Menu::Tools, &[], Global),
     group(spec(
-        C::Play,
-        "cmd.play",
+        C::BuildPlay,
+        "pipeline.build_play",
         Menu::Tools,
         &[k(NONE, Key::F5)],
         Global,
     )),
+    spec(C::Play, "cmd.play", Menu::Tools, &[], Global),
     spec(C::PlayOptions, "cmd.play_options", Menu::Tools, &[], Global),
     spec(C::FindGames, "cmd.find_games", Menu::Tools, &[], Global),
     group(spec(
@@ -864,7 +866,11 @@ impl BrowserApp {
                 continue;
             }
             if ctx.input_mut(|i| i.consume_shortcut(&shortcut)) {
-                self.pending.push(spec.command);
+                let command = match spec.command {
+                    C::BuildPlay if !self.has_project_workspace() => C::Play,
+                    command => command,
+                };
+                self.pending.push(command);
             }
         }
     }
@@ -977,6 +983,7 @@ impl BrowserApp {
             | C::CrashReports => game,
             C::Project => true,
             C::RestoreOriginals => game && idle && self.play.running.is_empty(),
+            C::BuildPlay => game && self.profile_ready(),
             C::Play => game && idle && self.play.running.is_empty() && !self.play.launched(),
             C::PlayOptions => game,
             C::WizardRetexture
@@ -1045,12 +1052,16 @@ impl BrowserApp {
             | C::GizmoLocal
             | C::GizmoSnap => "ux.need_level",
             C::LevelPlaceFile => "ux.need_zone",
-            C::Play | C::RestoreOriginals | C::ApplyToGame if !self.play.running.is_empty() => {
+            C::BuildPlay | C::Play | C::RestoreOriginals | C::ApplyToGame
+                if !self.play.running.is_empty() =>
+            {
                 "ux.stop_game"
             }
             C::ApplyToGame | C::WizardPackage => "ux.need_changes",
             C::Unpack | C::Export => "ux.need_selection",
-            C::ProjectClose | C::ProjectBaseRecord | C::LogicSearch => "ux.need_project",
+            C::BuildPlay | C::ProjectClose | C::ProjectBaseRecord | C::LogicSearch => {
+                "ux.need_project"
+            }
             _ => "ux.unavailable",
         }))
     }
@@ -1312,6 +1323,7 @@ impl BrowserApp {
             }
             C::RevertGame => self.unapply(),
             C::RestoreOriginals => self.windows.confirm_restore = true,
+            C::BuildPlay => self.build_play(),
             C::Play => self.play(ctx),
             C::PlayOptions => self.play.options_open = true,
             C::FindGames => self.find_games(),
@@ -1587,6 +1599,7 @@ mod tests {
             C::RevertGame,
             C::RestoreOriginals,
             C::Play,
+            C::BuildPlay,
             C::PlayOptions,
             C::FindGames,
             C::NewStream,

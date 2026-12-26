@@ -5,7 +5,7 @@
 use super::{GameInstance, Placement, ResourceKey, Row};
 use crate::game::cache::{Cache, MAX_BYTES, take, word};
 
-pub(super) const TAG: &str = "catalog-v1";
+pub(super) use crate::game::cache::CATALOG_TAG as TAG;
 const SKIP: u32 = u32::MAX;
 const PAIRED: u32 = 1 << 31;
 

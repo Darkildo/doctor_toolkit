@@ -12,6 +12,17 @@ use std::path::PathBuf;
 
 pub(crate) const MAX_BYTES: usize = 128 << 20;
 const HEADER: usize = 64;
+pub(crate) const CATALOG_TAG: &str = "catalog-v1";
+pub(super) const RESOURCE_TAG: &str = "resources-v1";
+
+/// Only the local indices of this particular snapshot, never the entire
+/// cache directory (which also contains other projects' data).
+pub(crate) fn index_paths(game: &GameInstance) -> impl Iterator<Item = PathBuf> + '_ {
+    [CATALOG_TAG, RESOURCE_TAG]
+        .into_iter()
+        .filter_map(|tag| Cache::for_game(game, tag).map(|c| c.path))
+        .chain(default_cache_file(game.root()))
+}
 
 #[derive(Debug)]
 pub(crate) struct Cache {

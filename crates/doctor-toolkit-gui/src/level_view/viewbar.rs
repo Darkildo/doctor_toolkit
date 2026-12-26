@@ -322,8 +322,7 @@ impl LevelView {
             .on_hover_text(tr("level.trees_hint"));
         ui.checkbox(&mut self.filter.points, tr("level.ai_points"))
             .on_hover_text(tr("level.ai_points_hint"));
-        ui.checkbox(&mut self.show_collision, tr("level.collision"))
-            .on_hover_text(tr("level.collision_hint"));
+        self.layer_options(ui);
         ui.checkbox(&mut self.nav.visible, tr("view.navigation"))
             .on_hover_text(tr("view.navigation_hint"));
         if ui
@@ -337,6 +336,9 @@ impl LevelView {
         ui.checkbox(&mut self.bar.grid, tr("view.grid"));
         ui.checkbox(&mut self.bar.stats, tr("view.stats"))
             .on_hover_text(tr("view.stats_hint"));
+        if self.bar.stats {
+            self.profile_menu(ui);
+        }
         if !self.filter.hidden.is_empty() {
             ui.separator();
             if ui
@@ -454,6 +456,12 @@ impl LevelView {
                     ),
                 ],
             );
+            if self.gpu.is_none() {
+                text = tr("frame_stats.wait").into();
+            } else {
+                text += "\n";
+                text += &self.profile_text();
+            }
             if let Some(level) = &self.level {
                 for r in [self.filter.hovered, self.filter.selected]
                     .into_iter()

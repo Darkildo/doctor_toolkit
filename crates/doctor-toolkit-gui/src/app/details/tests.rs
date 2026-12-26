@@ -227,6 +227,9 @@ fn eye_and_lock_work_by_zone_class_and_object() {
     level.set_locked(Node::Object(r(2)), true);
     level.set_hidden(Node::Object(r(2)), true);
     level.set_selection(Some(r(0)), [r(0)].into());
+    assert!(level.edit_selection(true).is_none());
+    level.set_locked(Node::Object(r(0)), false);
+    level.set_selection(Some(r(0)), [r(0), r(2)].into());
     let remove = level.edit_selection(true).unwrap();
     f.app.level_action(f.id, remove);
     let level = &f.app.levels[&f.id];

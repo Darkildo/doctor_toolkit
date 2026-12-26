@@ -202,3 +202,29 @@ fn transfer_preview_opens_a_new_copy_without_switching_the_editor() {
     assert_eq!(f.app.game.as_ref().unwrap().root(), game);
     assert!(Project::open(root).unwrap().game(None).is_ok());
 }
+
+#[test]
+fn library_statistics_leave_no_readers_and_refuse_changed_lists() {
+    let mut f = fixture("library-statistics");
+    let game = f.app.game.clone().unwrap();
+    let dir = f.base.join("shared");
+    storage::create(&dir, "first", &game).unwrap();
+    let stale = storage::overview(&dir).unwrap().0;
+    storage::add(&dir, "second", &game).unwrap();
+    assert!(
+        Request::Statistics(dir.clone(), stale)
+            .perform(&[])
+            .is_err()
+    );
+    let versions = storage::overview(&dir).unwrap().0;
+    f.app.asset_database.open = true;
+    f.app.asset_database.library.visible = true;
+    f.app
+        .run_database_action(Request::Statistics(dir.clone(), versions).action());
+    f.wait();
+    assert!(f.app.asset_database.library.statistics.is_some());
+    f.frame();
+    let output = frame(&f.ctx, &mut f.app, vec![]);
+    assert!(!seen(&output, tr("library_stats.title")).is_empty());
+    storage::check_idle(&dir).unwrap();
+}

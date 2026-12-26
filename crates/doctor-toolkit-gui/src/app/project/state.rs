@@ -83,7 +83,7 @@ impl Known {
             });
             start += len;
         }
-        let words = entries
+        let mut words: Vec<String> = entries
             .iter()
             .map(|e| format!("{}\n{}\n{}", e.id, e.name, e.type_tag).to_lowercase())
             .collect();
@@ -103,6 +103,8 @@ impl Known {
             if let Some((f, e, row)) = by_path.get_mut(&status.id) {
                 *row = at;
                 for key in &project.folders[*f].manifest.resources[*e].keys {
+                    words[at].push('\n');
+                    words[at].push_str(&key.to_string().to_lowercase());
                     by_key.entry(key.clone()).or_insert(at);
                 }
             }
@@ -198,6 +200,7 @@ pub(super) struct ProjectState {
     /// Folders and types the user opened or closed.
     open: HashMap<(String, Option<String>), bool>,
     /// A collapsed branch in the main tree should not hide open documents.
+    outputs_open: HashMap<(String, Option<String>), bool>,
     docs_open: HashMap<(String, Option<String>), bool>,
     rows: Rows,
 }
@@ -269,6 +272,7 @@ pub(super) enum Scope {
     #[default]
     All,
     Changed,
+    Built,
     Tabs,
     Drafts,
 }
@@ -285,6 +289,8 @@ impl Documents {
     pub(super) fn select(&self, ui: &mut egui::Ui, scope: &mut Scope) {
         ui.selectable_value(scope, Scope::All, tr("project.all_sources"));
         ui.selectable_value(scope, Scope::Changed, tr("project.only_changed"));
+        ui.selectable_value(scope, Scope::Built, tr("project.outputs"))
+            .on_hover_text(tr("project.outputs_hint"));
         for (choice, title, count) in [
             (Scope::Tabs, "project.tab_count", self.tabs.len()),
             (Scope::Drafts, "ux.drafts", self.drafts.len()),
@@ -376,12 +382,13 @@ fn rows(
         let included = match scope {
             Scope::All => true,
             Scope::Changed => !unchanged(*at),
+            Scope::Built => known.entry(*at).state == EntryState::Built,
             Scope::Tabs => docs.tabs.contains_key(&row),
             Scope::Drafts => docs.drafts.contains_key(&row),
         };
         included && (filter.is_empty() || known.words[row].contains(filter))
     };
-    let subset = matches!(scope, Scope::Tabs | Scope::Drafts);
+    let subset = matches!(scope, Scope::Tabs | Scope::Drafts | Scope::Built);
     let mut out = Vec::new();
     for folder in &known.folders {
         let first = folder.entries.start;
@@ -601,7 +608,7 @@ impl BrowserApp {
         }
     }
 
-    pub(super) fn project_reveal_entry(&mut self, id: &str) {
+    pub(in crate::app) fn project_reveal_entry(&mut self, id: &str) {
         self.project.selected = Some(id.to_owned());
         self.project.filter.clear();
         self.project.scope = Scope::All;
@@ -651,6 +658,7 @@ impl BrowserApp {
         });
         let opened = match scope {
             Scope::Drafts | Scope::Tabs => &mut state.docs_open,
+            Scope::Built => &mut state.outputs_open,
             _ => &mut state.open,
         };
         if !same {
@@ -830,6 +838,40 @@ mod tests {
             assert!(started.elapsed() < Duration::from_secs(60));
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn built_results_follow_the_project_status_and_match_placement_keys() {
+        let mut f = fixture("project-results");
+        f.app.project.new_streams = mini::LEVEL.to_owned();
+        f.app.project_new(f.base.join("Mod"));
+        let known = until_known(&mut f);
+        let mut status = known.status.clone();
+        let (key, &row) = known.by_key.iter().next().unwrap();
+        status.entries[row].state = EntryState::Built;
+        status.unknown_files.push("unrelated.json".into());
+        let shown = |known: &Known, query: &str| {
+            rows(
+                known,
+                query,
+                Scope::Built,
+                &Documents::default(),
+                &HashMap::new(),
+            )
+            .into_iter()
+            .filter_map(|r| match r {
+                Row::Entry(i) => Some(known.order[i] as usize),
+                Row::Unknown(..) => panic!("a non-source file cannot be built"),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+        };
+        let result = Known::of(known.project.clone(), status.clone());
+        assert_eq!(shown(&result, &key.to_string().to_lowercase()), [row]);
+        assert!(shown(&result, "missing-output").is_empty());
+        status.entries[row].state = EntryState::OutOfSync;
+        let stale = Known::of(known.project.clone(), status);
+        assert!(shown(&stale, "").is_empty());
     }
 
     #[test]

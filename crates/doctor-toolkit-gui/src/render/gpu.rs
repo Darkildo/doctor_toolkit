@@ -1756,7 +1756,14 @@ impl SceneRenderer {
     /// returns the draw groups after frustum culling (and, for the game look
     /// with binding arrays, those of the shadow's cascades and the frame's
     /// lights). `pick`: for the id pass (no shadows, no lights).
-    fn prepare(&mut self, scene: &Scene, view: &View, size: [u32; 2], pick: bool) -> Prepared {
+    fn prepare(
+        &mut self,
+        scene: &Scene,
+        view: &View,
+        size: [u32; 2],
+        pick: bool,
+        submitted: Option<&mut Vec<u32>>,
+    ) -> Prepared {
         self.frame += 1;
         let aspect = size[0] as f32 / size[1].max(1) as f32;
         let view_proj = view.view_projection();
@@ -1882,6 +1889,10 @@ impl SceneRenderer {
                 continue;
             }
             visible.push((instance.mesh, index as u32));
+        }
+        if let Some(submitted) = submitted {
+            submitted.clear();
+            submitted.extend(visible.iter().map(|&(_, i)| i));
         }
         let mut raw = Vec::with_capacity(visible.len());
         let groups = |list: &mut Vec<(MeshKey, u32)>, raw: &mut Vec<InstanceRaw>| {
@@ -2241,13 +2252,25 @@ impl SceneRenderer {
 
     /// Renders a scene into a viewport of `size` pixels.
     pub fn render(&mut self, viewport: &mut Viewport, size: [u32; 2], scene: &Scene, view: &View) {
+        self.render_tracked(viewport, size, scene, view, None);
+    }
+
+    /// Optionally collect the scene indices surviving the same culling as the main pass.
+    pub fn render_tracked(
+        &mut self,
+        viewport: &mut Viewport,
+        size: [u32; 2],
+        scene: &Scene,
+        view: &View,
+        submitted: Option<&mut Vec<u32>>,
+    ) {
         let started = Instant::now();
         viewport.ensure(self, size);
         let size = viewport.size;
         let game_path = self.game_path(scene);
         let prepared = {
             let _profile = profile::scope("render: instances");
-            self.prepare(scene, view, size, false)
+            self.prepare(scene, view, size, false, submitted)
         };
         self.build_overlays(scene, &prepared.draws);
         let (mut commands, mut shadow_commands) = {
@@ -2550,7 +2573,7 @@ impl SceneRenderer {
             return None;
         }
         let stats = self.stats;
-        let draws = self.prepare(scene, view, viewport.size, true).draws;
+        let draws = self.prepare(scene, view, viewport.size, true, None).draws;
         let mut commands = self.prepare_commands(scene, &draws, &[None], false);
         self.upload_indirect(&mut [&mut commands]);
         self.stats = stats;
@@ -2950,13 +2973,29 @@ mod tests {
         let size = [64, 48];
         let view = camera.view(size[0] as f32 / size[1] as f32);
         let mut viewport = Viewport::new();
-        renderer.render(&mut viewport, size, &scene, &view);
+        let mut submitted = vec![99];
+        renderer.render_tracked(&mut viewport, size, &scene, &view, Some(&mut submitted));
+        assert_eq!(submitted, [0, 1]);
         assert_eq!(renderer.stats.instances, 2);
         assert_eq!(renderer.stats.triangles, 24);
         let (w, h, pixels) = renderer.read_pixels(&viewport).unwrap();
         assert_eq!((w, h), (64, 48));
         let lit = pixels.chunks_exact(4).filter(|p| p[0] > 20).count();
         assert!(lit > 100, "{lit} lit pixels");
+
+        // A fixed camera sees one fewer instance when the second cube
+        // leaves its frustum. The next frame recovers the original counts.
+        let second = scene.instances.pop().unwrap();
+        scene
+            .instances
+            .push(Instance::new(7, math::translation([3000., 0., 0.])));
+        renderer.render_tracked(&mut viewport, size, &scene, &view, Some(&mut submitted));
+        assert_eq!(submitted, [0]);
+        assert_eq!(renderer.stats.triangles, 12);
+        scene.instances[1] = second;
+        renderer.render_tracked(&mut viewport, size, &scene, &view, Some(&mut submitted));
+        assert_eq!(submitted, [0, 1]);
+        assert_eq!(renderer.stats.triangles, 24);
 
         // The centre of the left cube's top face, projected to pixels.
         let (uv, _) = view.project([0.0, 0.5, 0.0]).unwrap();

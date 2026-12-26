@@ -7,7 +7,7 @@
 //!   drop the ones nobody asked for in [`STALE`]: scrolling past thousands
 //!   of assets makes only the previews that stay on the screen.
 //! - A worker hashes the stored bytes of the resource (or takes the SHA-256
-//!   of the workspace's version), looks for `<hash>.png` in the disk cache
+//!   of the workspace's version), looks for a checked entry in the disk cache
 //!   and makes the image only when it is not there ([`super::thumb`]).
 //! - Images become textures of the window; the least recently drawn go
 //!   when they take more than [`MEMORY_BUDGET`].
@@ -18,8 +18,12 @@
 //! [`RENDER_VERSION`] leaves the old images behind; they are removed with
 //! the oldest files when the cache grows over [`DISK_BUDGET`].
 
+mod disk;
+pub use disk::DiskCache;
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
@@ -28,13 +32,15 @@ use doctor_toolkit::game::GameAssets;
 use doctor_toolkit::game::{GameInstance, ResourceIndex, StreamFile};
 use doctor_toolkit::level::{LevelSource, Lookup, Overrides, ShownAssets, Side};
 use doctor_toolkit::resource::texture::{TYPE_TG4D, TYPE_TG4H};
-use doctor_toolkit::workspace::{ResourceKey, Workspace};
+use doctor_toolkit::work::Work;
+use doctor_toolkit::workspace::{Blob, PayloadStore, ResourceKey, Workspace};
 
 use super::thumb::{self, GpuSlot, Thumbnail};
 use crate::nav::Location;
 
 /// Changes when the look of the previews changes: older images are not used.
-pub const RENDER_VERSION: u32 = 3;
+pub const RENDER_VERSION: u32 = 4;
+const DECODER_VERSION: u32 = 1;
 /// Previews in memory, in bytes of their pixels.
 pub const MEMORY_BUDGET: usize = 256 << 20;
 /// Previews on disk; over it, the oldest go until three quarters are left.
@@ -90,197 +96,44 @@ pub struct Stats {
     pub failed: usize,
 }
 
-/// A disk cache of preview images, one PNG per hash (and the bounds of a
-/// model next to it).
-#[derive(Debug, Clone)]
-pub struct DiskCache {
-    root: PathBuf,
-    version: u32,
-}
-
-impl DiskCache {
-    /// The cache under `root` (`…/previews`) for images of `version`.
-    pub fn new(root: impl Into<PathBuf>, version: u32) -> Self {
-        Self {
-            root: root.into(),
-            version,
-        }
-    }
-
-    /// `<cache dir>/doctor-toolkit/previews`, next to the index cache.
-    pub fn default_root() -> Option<PathBuf> {
-        // The index cache file of any folder: its folder is the cache dir.
-        let index = doctor_toolkit::navigation::index::default_cache_file(Path::new("/"))?;
-        Some(index.parent()?.join("previews"))
-    }
-
-    fn dir(&self) -> PathBuf {
-        self.root.join(format!("v{}", self.version))
-    }
-
-    pub fn path(&self, key: u64) -> PathBuf {
-        let name = format!("{key:016x}");
-        self.dir().join(&name[..2]).join(format!("{name}.png"))
-    }
-
-    /// The image of `key`, if cached; reading it marks it as used.
-    pub fn get(&self, key: u64) -> Option<Thumbnail> {
-        let path = self.path(key);
-        let file = std::fs::read(&path).ok()?;
-        let (width, height, rgba) = doctor_toolkit::resource::pixels::decode_png(&file).ok()?;
-        let bounds = std::fs::read(path.with_extension("box"))
-            .ok()
-            .and_then(|b| decode_bounds(&b));
-        if let Ok(f) = std::fs::File::options().write(true).open(&path) {
-            let _ = f.set_modified(std::time::SystemTime::now());
-        }
-        Some(Thumbnail {
-            width: width as u32,
-            height: height as u32,
-            rgba,
-            bounds,
-        })
-    }
-
-    /// Stores the image of `key`.
-    pub fn put(&self, key: u64, image: &Thumbnail) -> std::io::Result<()> {
-        let path = self.path(key);
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let png = doctor_toolkit::resource::pixels::encode_png(
-            image.width as usize,
-            image.height as usize,
-            &image.rgba,
-        )
-        .map_err(std::io::Error::other)?;
-        if let Some(bounds) = image.bounds {
-            crate::settings::write_atomic(&path.with_extension("box"), &encode_bounds(&bounds))?;
-        }
-        crate::settings::write_atomic(&path, &png)
-    }
-
-    /// Removes the images of other versions, then the least recently used
-    /// ones while the cache is larger than `budget`, down to three quarters
-    /// of it. Returns the files removed and the bytes left.
-    pub fn prune(&self, budget: u64) -> (usize, u64) {
-        let mut removed = 0;
-        let current = self.dir();
-        if let Ok(entries) = std::fs::read_dir(&self.root) {
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() && path != current {
-                    removed += files(&path).len();
-                    let _ = std::fs::remove_dir_all(&path);
-                }
-            }
-        }
-        let mut list: Vec<(std::time::SystemTime, u64, PathBuf)> = files(&current)
-            .into_iter()
-            .filter_map(|p| {
-                let meta = std::fs::metadata(&p).ok()?;
-                Some((meta.modified().ok()?, meta.len(), p))
-            })
-            .collect();
-        let mut total: u64 = list.iter().map(|(_, len, _)| len).sum();
-        if total > budget {
-            list.sort();
-            for (_, len, path) in list {
-                if total <= budget / 4 * 3 {
-                    break;
-                }
-                if std::fs::remove_file(&path).is_ok() {
-                    total -= len;
-                    removed += 1;
-                }
-            }
-        }
-        (removed, total)
-    }
-}
-
-/// Every file below `dir`.
-fn files(dir: &Path) -> Vec<PathBuf> {
-    let mut out = Vec::new();
-    let mut stack = vec![dir.to_owned()];
-    while let Some(d) = stack.pop() {
-        for entry in std::fs::read_dir(&d).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                stack.push(path);
-            } else {
-                out.push(path);
-            }
-        }
-    }
-    out
-}
-
-fn encode_bounds(b: &[[f32; 3]; 2]) -> Vec<u8> {
-    b.iter().flatten().flat_map(|v| v.to_le_bytes()).collect()
-}
-
-fn decode_bounds(bytes: &[u8]) -> Option<[[f32; 3]; 2]> {
-    let v: Vec<f32> = bytes
-        .chunks_exact(4)
-        .map(|c| f32::from_le_bytes(c.try_into().expect("four bytes")))
-        .collect();
-    (v.len() == 6).then(|| [[v[0], v[1], v[2]], [v[3], v[4], v[5]]])
-}
-
-/// A 64-bit hash of a byte stream, eight bytes at a time; stable across
-/// builds (it names files of the disk cache).
-#[derive(Debug, Clone, Copy)]
-pub struct DataHash(u64, u64);
-
-impl Default for DataHash {
-    fn default() -> Self {
-        Self(0x9e37_79b9_7f4a_7c15, 0)
-    }
-}
+/// SHA-256 for persisted entries. The shorter token compares model
+/// dependency versions in the in-memory preview list.
+#[derive(Default)]
+pub struct DataHash(Sha256);
 
 impl DataHash {
     pub fn write(&mut self, bytes: &[u8]) {
-        let mut chunks = bytes.chunks_exact(8);
-        for c in &mut chunks {
-            self.word(u64::from_le_bytes(c.try_into().expect("eight bytes")));
-        }
-        let rest = chunks.remainder();
-        if !rest.is_empty() {
-            let mut last = [0u8; 8];
-            last[..rest.len()].copy_from_slice(rest);
-            self.word(u64::from_le_bytes(last));
-        }
-        self.1 += bytes.len() as u64;
+        self.0.update(bytes);
     }
-
     pub fn word(&mut self, w: u64) {
-        self.0 = (self.0 ^ w)
-            .wrapping_mul(0xff51_afd7_ed55_8ccd)
-            .rotate_left(29);
+        self.write(&w.to_le_bytes());
     }
-
-    pub fn finish(mut self) -> u64 {
-        self.word(self.1);
-        let mut h = self.0;
-        h ^= h >> 33;
-        h = h.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-        h ^= h >> 33;
-        h
+    pub fn finish(self) -> u64 {
+        u64::from_le_bytes(self.digest()[..8].try_into().unwrap())
+    }
+    pub fn digest(self) -> disk::Key {
+        self.0.finalize().into()
     }
 }
 
-/// The cache key of a preview: what is drawn, how, and the data.
-pub fn cache_key(id: &PreviewId, kind: Kind, data: u64, version: u32) -> u64 {
+/// Texture pixels depend on the pair, not the project's stream or ids.
+/// Model lookups also depend on stream scope and the object identifier.
+fn cache_key(id: &PreviewId, kind: Kind, data: disk::Key, version: u32) -> disk::Key {
     let mut h = DataHash::default();
+    h.write(b"preview");
     h.word(version as u64);
+    h.word(DECODER_VERSION as u64);
+    h.word(thumb::SIZE as u64);
     h.word(kind as u64);
-    h.word(id.key.type_id as u64);
-    for i in id.key.ids {
-        h.word(i as u64);
+    if kind == Kind::Model {
+        h.word(id.key.type_id as u64);
+        for i in id.key.ids {
+            h.word(i as u64);
+        }
+        h.write(id.key.stream.as_bytes());
     }
-    h.word(data);
-    h.finish()
+    h.write(&data);
+    h.digest()
 }
 
 /// What the workers read: the game, its index, the workspace's versions
@@ -288,9 +141,14 @@ pub fn cache_key(id: &PreviewId, kind: Kind, data: u64, version: u32) -> u64 {
 pub struct PreviewSource {
     pub game: Arc<GameInstance>,
     pub index: Arc<ResourceIndex>,
-    /// Workspace data of textures.
-    pub ws: HashMap<ResourceKey, Arc<Vec<u8>>>,
-    pub overrides: Overrides,
+    /// Snapshots of workspace addresses only. The UI never reads payloads.
+    pub ws: HashMap<ResourceKey, Blob>,
+    store: Option<PayloadStore>,
+    workspace: Option<PathBuf>,
+    shown: doctor_toolkit::level::Shown,
+    overrides: OnceLock<Overrides>,
+    work: Work,
+    bytes: AtomicU64,
     pub cache: Option<DiskCache>,
     /// What of the game was read: an edit does not change it.
     read: Arc<Read>,
@@ -302,6 +160,7 @@ pub struct PreviewSource {
 /// workspace.
 #[derive(Default)]
 struct Read {
+    model_scope: OnceLock<disk::Key>,
     lookup: OnceLock<Arc<Lookup>>,
     parents: OnceLock<Arc<HashMap<String, Vec<String>>>>,
     streams: Mutex<HashMap<usize, Arc<StreamFile>>>,
@@ -325,26 +184,111 @@ impl PreviewSource {
     ) -> Self {
         let mut data = HashMap::new();
         for change in ws.iter().flat_map(|ws| ws.changes()) {
-            if [TYPE_TG4H, TYPE_TG4D].contains(&change.key.type_id)
-                && let Some(Ok(Some(bytes))) = ws.map(|ws| ws.data(&change.key))
-            {
-                data.insert(change.key.clone(), Arc::new(bytes));
+            if !change.removed && [TYPE_TG4H, TYPE_TG4D].contains(&change.key.type_id) {
+                data.insert(change.key.clone(), change.payload.clone());
             }
         }
-        let before =
-            before.filter(|b| Arc::ptr_eq(&b.game, &game) && Arc::ptr_eq(&b.index, &index));
-        let shown = before.map(|b| &b.overrides);
-        let overrides = Overrides::of(&game, ws, Side::Edited, &[], shown, |_| None);
+        let workspace = ws.map(|w| w.dir().to_owned());
+        let before = before.filter(|b| {
+            Arc::ptr_eq(&b.game, &game) && Arc::ptr_eq(&b.index, &index) && b.workspace == workspace
+        });
+        let shown = doctor_toolkit::level::Shown::of(
+            &game,
+            ws,
+            Side::Edited,
+            before.and_then(|b| b.overrides.get()),
+        );
         Self {
             game,
             index,
             ws: data,
-            overrides,
+            shown,
+            overrides: OnceLock::new(),
+            store: ws.map(|w| w.store().clone()),
+            workspace,
+            work: Work::new(),
+            bytes: AtomicU64::default(),
             cache,
             read: before.map_or_else(Arc::default, |b| b.read.clone()),
             levels: Mutex::default(),
             making: Mutex::default(),
         }
+    }
+
+    pub(super) fn bytes(&self) -> u64 {
+        self.bytes.load(Ordering::Relaxed)
+    }
+
+    pub(super) fn check(&self) -> Result<(), String> {
+        self.work.check().map_err(|e| e.to_string())
+    }
+
+    /// Models can read materials and textures from other streams. Bind
+    /// these dependencies to the snapshot, or the native game file stamps.
+    fn model_scope(&self) -> disk::Key {
+        *self.read.model_scope.get_or_init(|| {
+            let mut h = DataHash::default();
+            if let Some(db) = self.game.database() {
+                h.write(db.snapshot_sha256().as_bytes());
+            } else {
+                h.write(self.game.root().as_os_str().as_encoded_bytes());
+            }
+            for file in self.game.streams().iter().chain(self.game.tocs()) {
+                if self
+                    .game
+                    .database()
+                    .is_some_and(|db| db.entry(&file.rel_path).is_some())
+                {
+                    continue;
+                }
+                h.write(file.rel_path.as_bytes());
+                h.word(file.len);
+                if let Ok(when) = std::fs::metadata(&file.path).and_then(|m| m.modified())
+                    && let Ok(age) = when.duration_since(std::time::UNIX_EPOCH)
+                {
+                    h.word(age.as_secs());
+                    h.word(age.subsec_nanos() as u64);
+                }
+            }
+            h.digest()
+        })
+    }
+
+    pub(super) fn overrides(&self) -> &Overrides {
+        self.overrides
+            .get_or_init(|| self.shown.overrides(&self.game, &[], |_| None))
+    }
+
+    /// Only reconstruct the selected blocks in an indexed database. Native
+    /// and staged files keep using their read-only memory maps.
+    pub(super) fn resource(
+        &self,
+        stream: usize,
+        resource: usize,
+    ) -> Result<(Arc<StreamFile>, usize), String> {
+        self.check()?;
+        if let Some(part) = self
+            .game
+            .packed_resource(stream, resource)
+            .map_err(|e| e.to_string())?
+        {
+            self.bytes.fetch_add(
+                (part.data().len() - doctor_toolkit::container::ustream::FILE_HEADER_SIZE) as u64,
+                Ordering::Relaxed,
+            );
+            return Ok((Arc::new(part), 0));
+        }
+        let file = self.stream(stream)?;
+        let r = file
+            .layout()
+            .resources
+            .get(resource)
+            .ok_or("no such resource")?;
+        let first = file.layout().blocks[r.header_block].offset;
+        let last = file.layout().blocks[r.blocks.end - 1];
+        self.bytes
+            .fetch_add((last.offset + last.size - first) as u64, Ordering::Relaxed);
+        Ok((file, resource))
     }
 
     /// A stream file, opened once.
@@ -354,10 +298,16 @@ impl PreviewSource {
             return Ok(s.clone());
         }
         let stream = Arc::new(self.game.open_stream(index).map_err(|e| e.to_string())?);
-        if open.len() > 32 {
+        // In the fallback path an unindexed snapshot owns the entire STR.
+        let limit = 128 << 20;
+        if open.len() >= 32
+            || open.values().map(|s| s.data().len()).sum::<usize>() + stream.data().len() > limit
+        {
             open.clear();
         }
-        open.insert(index, stream.clone());
+        if stream.data().len() <= limit {
+            open.insert(index, stream.clone());
+        }
         Ok(stream)
     }
 
@@ -384,7 +334,7 @@ impl PreviewSource {
             .parents
             .get_or_init(|| Arc::new(self.game.stream_parents().unwrap_or_default()));
         let scope = doctor_toolkit::level::Scope::new(&self.game, parents, &[stream]);
-        let source = LevelSource::new(self.game.clone(), lookup, self.overrides.clone(), scope);
+        let source = LevelSource::new(self.game.clone(), lookup, self.overrides().clone(), scope);
         let context = Arc::new(LevelContext { source });
         let mut levels = lock(&self.levels);
         if levels.len() >= LEVEL_CONTEXTS {
@@ -400,12 +350,23 @@ impl PreviewSource {
     pub fn with_assets<T>(&self, stream: usize, f: impl FnOnce(&mut ShownAssets) -> T) -> T {
         let mut assets = lock(&self.read.assets);
         let game = assets.get_or_insert_with(|| GameAssets::new(self.game.clone(), &self.index));
-        f(&mut ShownAssets::new(&self.overrides, game, Some(stream)))
+        f(&mut ShownAssets::new(self.overrides(), game, Some(stream)))
     }
 
     /// The workspace's data of a resource.
-    pub fn ws_data(&self, key: &ResourceKey) -> Option<Arc<Vec<u8>>> {
-        self.ws.get(key).cloned()
+    pub fn ws_data(&self, key: &ResourceKey) -> Result<Option<Vec<u8>>, String> {
+        self.check()?;
+        let Some(blob) = self.ws.get(key) else {
+            return Ok(None);
+        };
+        let bytes = self
+            .store
+            .as_ref()
+            .ok_or("no payload store")?
+            .get(blob)
+            .map_err(|e| e.to_string())?;
+        self.bytes.fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        Ok(Some(bytes))
     }
 }
 
@@ -498,7 +459,12 @@ pub struct Previews {
 
 impl Drop for Previews {
     fn drop(&mut self) {
-        lock(&self.shared.queue).closed = true;
+        let mut queue = lock(&self.shared.queue);
+        queue.closed = true;
+        if let Some(source) = queue.source.take() {
+            source.work.cancel();
+        }
+        drop(queue);
         self.shared.wake.notify_all();
     }
 }
@@ -579,24 +545,22 @@ impl Previews {
             cache,
             before.as_deref(),
         ));
-        let same = |b: &Arc<PreviewSource>| {
-            Arc::ptr_eq(&b.game, &source.game) && b.overrides.same(&source.overrides)
-        };
-        if !before.as_ref().is_some_and(same) {
-            self.edits += 1;
-        }
+        let new_game = before
+            .as_ref()
+            .is_none_or(|old| !Arc::ptr_eq(&old.read, &source.read));
+        self.edits += 1;
         let mut queue = lock(&self.shared.queue);
-        if let Some(old) = &queue.source
-            && !Arc::ptr_eq(&old.game, &source.game)
-        {
-            queue.generation += 1;
-            queue.waiting.clear();
-            drop(queue);
-            self.forget();
-            queue = lock(&self.shared.queue);
+        if let Some(old) = queue.source.replace(source) {
+            old.work.cancel();
         }
-        queue.source = Some(source);
+        queue.generation += 1;
+        queue.running.clear();
+        queue.waiting.clear();
         queue.edits = self.edits;
+        drop(queue);
+        if new_game {
+            self.forget();
+        }
     }
 
     /// Closes the files the workers have open, before the game files are
@@ -612,8 +576,9 @@ impl Previews {
         let mut queue = lock(&self.shared.queue);
         queue.generation += 1;
         queue.waiting.clear();
-        if let Some(source) = &queue.source {
-            source.close();
+        queue.running.clear();
+        if let Some(source) = queue.source.take() {
+            source.work.cancel();
         }
         drop(queue);
         self.forget();
@@ -621,6 +586,8 @@ impl Previews {
 
     fn forget(&mut self) {
         self.entries.clear();
+        self.wanted.clear();
+        self.stats = Stats::default();
         self.bytes = 0;
     }
 
@@ -685,13 +652,13 @@ impl Previews {
         let generation = lock(&self.shared.queue).generation;
         let mut done = Vec::new();
         while let Ok(d) = self.rx.try_recv() {
-            done.push(d);
+            if d.generation == generation {
+                done.push(d);
+            }
         }
         let finished: Vec<PreviewId> = done.iter().map(|d| d.id.clone()).collect();
         for d in done {
-            if d.generation == generation {
-                self.finish(d);
-            }
+            self.finish(d);
         }
         let now = Instant::now();
         let wanted = std::mem::take(&mut self.wanted);
@@ -790,6 +757,15 @@ impl Previews {
         }
     }
 
+    /// Encoded source bytes selected by preview requests, excluding model
+    /// dependencies and operating system buffering.
+    pub fn read_bytes(&self) -> u64 {
+        lock(&self.shared.queue)
+            .source
+            .as_ref()
+            .map_or(0, |source| source.bytes())
+    }
+
     /// Bytes of the previews in memory.
     pub fn memory(&self) -> usize {
         self.bytes
@@ -843,18 +819,24 @@ fn worker(shared: &Shared, tx: &Sender<Done>, ctx: &egui::Context) {
         };
         let started = Instant::now();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let look = thumb::look(&source, &job);
-            if have == Some(look) {
-                return Ok(Made::Same);
-            }
-            let (image, from_disk) = make_as(&source, &job, &shared.gpu, look)?;
-            Ok(Made::New {
-                image,
-                from_disk,
-                look,
+            source.work.run(|| {
+                source.check()?;
+                let look = thumb::look(&source, &job);
+                if have == Some(look) {
+                    return Ok(Made::Same);
+                }
+                let (image, from_disk) = make_as(&source, &job, &shared.gpu, look)?;
+                Ok(Made::New {
+                    image,
+                    from_disk,
+                    look,
+                })
             })
         }))
         .unwrap_or_else(|_| Err("the preview failed".to_owned()));
+        if source.work.is_cancelled() {
+            continue;
+        }
         let done = Done {
             generation,
             edits,
@@ -887,7 +869,10 @@ fn make_as(
     look: u64,
 ) -> Result<(Thumbnail, bool), String> {
     let started = std::time::Instant::now();
-    let data = thumb::data_hash(source, job, look)?;
+    source.check()?;
+    let inputs = thumb::Inputs::read(source, job)?;
+    let scope = (job.kind == Kind::Model).then(|| source.model_scope());
+    let data = inputs.data_hash(look, scope);
     let key = cache_key(&job.id, job.kind, data, RENDER_VERSION);
     if let Some(cache) = &source.cache
         && let Some(image) = cache.get(key)
@@ -895,8 +880,9 @@ fn make_as(
         crate::profile::record("preview: from the disk cache", started.elapsed());
         return Ok((image, true));
     }
+    source.check()?;
     let image = match job.kind {
-        Kind::Texture => thumb::texture(source, job)?,
+        Kind::Texture => thumb::texture(inputs)?,
         Kind::Model => thumb::model(source, job, gpu)?,
     };
     crate::profile::record(
@@ -906,6 +892,7 @@ fn make_as(
         },
         started.elapsed(),
     );
+    source.check()?;
     if let Some(cache) = &source.cache
         && let Err(error) = cache.put(key, &image)
     {
@@ -951,7 +938,7 @@ mod tests {
         let data = |bytes: &[u8]| {
             let mut h = DataHash::default();
             h.write(bytes);
-            h.finish()
+            h.digest()
         };
         let key = cache_key(&id(1), Kind::Model, data(b"model data"), RENDER_VERSION);
         assert!(cache.get(key).is_none(), "a miss first");
@@ -975,7 +962,7 @@ mod tests {
         let newer = DiskCache::new(&root, RENDER_VERSION + 1);
         assert!(newer.get(key).is_none());
         let (removed, left) = newer.prune(DISK_BUDGET);
-        assert_eq!((removed, left), (2, 0), "the png and the bounds");
+        assert_eq!((removed, left), (1, 0), "pixels and bounds are one entry");
         assert!(cache.get(key).is_none());
         std::fs::remove_dir_all(&root).unwrap();
     }
@@ -988,20 +975,20 @@ mod tests {
         for k in 0..8u64 {
             let mut img = image(0);
             img.bounds = None;
-            cache.put(k, &img).unwrap();
+            cache.put([k as u8; 32], &img).unwrap();
             let f = std::fs::File::options()
                 .write(true)
-                .open(cache.path(k))
+                .open(cache.path([k as u8; 32]))
                 .unwrap();
             f.set_modified(old + Duration::from_secs(k)).unwrap();
         }
-        let size = std::fs::metadata(cache.path(0)).unwrap().len();
+        let size = std::fs::metadata(cache.path([0; 32])).unwrap().len();
         // A budget of four images: down to three, the newest.
         let (removed, left) = cache.prune(size * 4);
         assert_eq!(removed, 5);
         assert_eq!(left, size * 3);
-        assert!(cache.get(7).is_some() && cache.get(5).is_some());
-        assert!(cache.get(4).is_none() && cache.get(0).is_none());
+        assert!(cache.get([7; 32]).is_some() && cache.get([5; 32]).is_some());
+        assert!(cache.get([4; 32]).is_none() && cache.get([0; 32]).is_none());
         std::fs::remove_dir_all(&root).unwrap();
     }
 
@@ -1020,5 +1007,53 @@ mod tests {
         split.write(b"01234567");
         split.write(b"89");
         assert_eq!(split.finish(), hash(b"0123456789"));
+    }
+}
+
+#[cfg(test)]
+mod cancellation_tests {
+    use super::*;
+    #[test]
+    fn old_result_for_the_same_resource_cannot_complete_a_new_project_request() {
+        let dir = tempfile::tempdir().unwrap();
+        doctor_toolkit::testing::write_game(dir.path()).unwrap();
+        let game = Arc::new(GameInstance::open(dir.path()).unwrap());
+        let index = Arc::new(game.build_index(|_| {}).0);
+        let mut service = Previews::new(&egui::Context::default());
+        service.set_source(game.clone(), index.clone(), None);
+        let (old, generation) = {
+            let queue = lock(&service.shared.queue);
+            (queue.source.clone().unwrap(), queue.generation)
+        };
+        let row = index.entries[0];
+        let job = PreviewJob {
+            id: PreviewId {
+                key: ResourceKey::new("test", &row.header),
+                version: None,
+            },
+            kind: Kind::Texture,
+            at: None,
+        };
+        service.get(&job);
+        service.files_changed();
+        assert!(old.check().is_err());
+        assert!(!service.busy());
+        service.set_source(game, index, None);
+        service.get(&job);
+        lock(&service.shared.queue).running.insert(job.id.clone());
+        service
+            .tx
+            .send(Done {
+                generation,
+                id: job.id.clone(),
+                result: Err("obsolete".into()),
+                edits: 0,
+                elapsed: Duration::ZERO,
+            })
+            .unwrap();
+        service.end_frame();
+        assert_eq!(service.stats.failed, 0);
+        assert!(lock(&service.shared.queue).running.contains(&job.id));
+        assert!(matches!(service.get(&job), Shown::Pending));
     }
 }

@@ -309,7 +309,7 @@ impl BrowserApp {
 
     /// Whether the Project tab still shows the project in `root`: what a
     /// task did to it is shown there, and nowhere else.
-    fn project_shows(&self, root: &Path) -> bool {
+    pub(super) fn project_shows(&self, root: &Path) -> bool {
         self.project.dir().as_deref() == Some(root)
     }
 
@@ -360,12 +360,31 @@ impl BrowserApp {
         let Some(root) = self.project.dir() else {
             return;
         };
+        self.build_for_editor(root, options, false);
+    }
+
+    pub(super) fn build_for_editor(&mut self, root: PathBuf, options: BuildOptions, launch: bool) {
         let started = Instant::now();
         let dir = root.clone();
         self.run_on_workspace(
             tr("tasks.build").to_owned(),
             Touches::Nothing,
-            move |game, ws| Project::open(&dir)?.build(game, ws, &options),
+            move |game, ws| {
+                let project = Project::open(&dir)?;
+                if launch {
+                    project.no_open_variant(ws)?;
+                    if !project
+                        .workspace_dir()
+                        .is_some_and(|p| same_folder(&p, ws.dir()))
+                        || !same_folder(project.game(None)?.root(), game.root())
+                    {
+                        return Err(doctor_toolkit::Error::InvalidArgument(
+                            tr("diagnostic.stale").into(),
+                        ));
+                    }
+                }
+                project.build(game, ws, &options)
+            },
             move |app, ended| match ended {
                 Ended::Cancelled => {}
                 Ended::Done(report) => {
@@ -373,11 +392,15 @@ impl BrowserApp {
                     // the manifests.
                     app.project_changed(&root);
                     app.project_built(&root, &report, started.elapsed());
+                    if launch && report.errors.is_empty() && report.conflicts.is_empty() {
+                        app.after_profile_build(&root);
+                    }
                 }
                 Ended::Failed(error) => {
                     // What a failed build left is read again.
                     app.project_changed(&root);
-                    app.notify(
+                    app.log_step(
+                        super::shell::Phase::Build,
                         Level::Error,
                         trf("project.cannot_build", &[("error", &error)]),
                     );
@@ -388,10 +411,10 @@ impl BrowserApp {
 
     fn project_built(&mut self, root: &Path, report: &project::BuildReport, took: Duration) {
         for error in report.errors.iter().chain(&report.conflicts) {
-            self.notify(Level::Error, error.clone());
+            self.build_message(root, Level::Error, error);
         }
         for warning in &report.warnings {
-            self.notify(Level::Warning, warning.clone());
+            self.build_message(root, Level::Warning, warning);
         }
         for note in report.built.iter().flat_map(|b| &b.notes) {
             self.notes.push(Level::Info, note);
@@ -404,7 +427,8 @@ impl BrowserApp {
                 ("seconds", &format!("{:.2}", took.as_secs_f64())),
             ],
         );
-        self.notify(
+        self.log_step(
+            super::shell::Phase::Build,
             if report.errors.is_empty() && report.conflicts.is_empty() {
                 Level::Info
             } else {
@@ -709,6 +733,21 @@ impl BrowserApp {
                 .clicked()
             {
                 self.project_sources();
+            }
+            if has && own && self.project_root().is_some() {
+                if ui
+                    .add_enabled(
+                        self.profile_ready(),
+                        egui::Button::new(tr("pipeline.build_play")).shortcut_text("F5"),
+                    )
+                    .on_hover_text(tr("pipeline.hint"))
+                    .clicked()
+                {
+                    self.pending.push(super::Command::BuildPlay);
+                }
+                if ui.button(tr("profiles.title")).clicked() {
+                    self.open_profiles();
+                }
             }
             self.project_convert_all_button(ui);
             if ui

@@ -496,3 +496,169 @@ fn cover_points_are_edited() {
     assert_eq!(points(&y).len(), 1);
     assert!(y.view.cover.selected.is_none());
 }
+
+impl Yard {
+    fn draw_layers(&mut self) {
+        let start = Instant::now();
+        loop {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1024., 720.))),
+                ..Default::default()
+            };
+            let mut frame = self.ctx.run_ui(input, |ui| {
+                self.view.ui(ui, Some(&self.ws));
+            });
+            frame.textures_delta.clear();
+            if !self.view.overlays.grids.loading() {
+                break;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(8),
+                "WGI read timed out"
+            );
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+}
+
+#[test]
+fn view_layers_combine_respect_visibility_and_restore_after_comparison() {
+    let mut y = Yard::loaded("view-layers", None);
+    let primary = ObjRef {
+        group: 0,
+        object: 0,
+    };
+    let second = ObjRef {
+        group: 0,
+        object: 1,
+    };
+    let mut g = SimGroup::parse(
+        &y.game
+            .resource_data(y.group.stream, y.group.resource)
+            .unwrap(),
+    )
+    .unwrap();
+    let guid = doctor_toolkit::resource::simgroup_edit::new_object_guid("view-layers", |_| false);
+    g.duplicate_object(0, guid).unwrap();
+    g.set_position(1, [2., 3., 5.]).unwrap();
+    g.add_link(0, guid).unwrap();
+    y.ws.set_resource(
+        &y.game,
+        y.group.stream,
+        y.group.resource,
+        g.encode(),
+        "a linked copy",
+    )
+    .unwrap();
+    y.refresh();
+    y.wait();
+    y.view.select(Some(primary));
+    // The mini metamodel lists the HKX file but only defines a model
+    // part. Give its loaded description a placement for the real HKX.
+    let resource = y
+        .game
+        .open_stream(y.group.stream)
+        .unwrap()
+        .layout()
+        .resources[mini::YARD_HKX]
+        .header
+        .ids[3];
+    let level = y.view.level.as_mut().unwrap();
+    level
+        .models
+        .get_mut(&mini::CRATE_MODEL_ID)
+        .unwrap()
+        .desc
+        .collisions
+        .push(doctor_toolkit::level::Marker {
+            resource,
+            matrix: doctor_toolkit::level::IDENTITY,
+        });
+    y.view.show_collision = true;
+    y.view.overlays.options = overlays::Options {
+        paused: false,
+        zones: true,
+        streams: true,
+        edits: true,
+        links: true,
+    };
+    y.draw_layers();
+    let before = y.view.overlays.drawing.lines.clone();
+    assert_eq!(
+        before.len(),
+        24 * 4 + 2,
+        "zone, stream, both marks and a link"
+    );
+    let collider = |v: &LevelView| {
+        v.scene
+            .overlay_lines
+            .iter()
+            .any(|l| l.color == crate::collision_view::COLOR)
+    };
+    assert!(collider(&y.view));
+    y.view.overlays.options.paused = true;
+    y.draw_layers();
+    assert!(y.view.overlays.drawing.lines.is_empty());
+    assert!(!collider(&y.view));
+    y.view.overlays.options.paused = false;
+    y.view.select(Some(second));
+    y.draw_layers();
+    assert_eq!(
+        y.view.overlays.drawing.lines.len(),
+        before.len(),
+        "incoming link"
+    );
+    y.view.select(Some(primary));
+    y.view.set_hidden(Node::Object(second), true);
+    y.draw_layers();
+    assert_eq!(
+        y.view.overlays.drawing.lines.len(),
+        24 * 3,
+        "no hidden mark or link"
+    );
+    y.view.show_all();
+    let camera = y.view.camera;
+    y.view.show_side(Side::Game);
+    y.wait();
+    y.draw_layers();
+    assert_eq!(
+        y.view.overlays.drawing.lines.len(),
+        24 * 2,
+        "only zone and stream"
+    );
+    y.view.show_side(Side::Edited);
+    y.wait();
+    y.draw_layers();
+    assert_eq!(y.view.overlays.drawing.lines, before);
+    assert_eq!(y.view.camera, camera);
+}
+
+#[test]
+fn view_layers_zones_follow_workspace_edits_and_revert_on_the_game_side() {
+    use doctor_toolkit::resource::wgi::WorldGrid;
+    let mut y = Yard::loaded("view-grids", None);
+    y.view.overlays.options.zones = true;
+    y.draw_layers();
+    let before = y.view.overlays.drawing.lines.clone();
+    assert_eq!(before.len(), 24);
+    let stream = y.game.find_stream(mini::TOWN).unwrap();
+    let mut grid = WorldGrid::parse(&y.game.resource_data(stream, 0).unwrap()).unwrap();
+    grid.cells[0].box_min[0] = -54.;
+    y.ws.set_resource(&y.game, stream, 0, grid.to_bytes().unwrap(), "resize zone")
+        .unwrap();
+    y.refresh();
+    y.draw_layers();
+    assert!(
+        y.view.has_edits(),
+        "the original view is accessible for WGI-only edits"
+    );
+    assert_eq!(y.view.overlays.drawing.lines[0].position[0], -54.);
+    y.view.show_side(Side::Game);
+    y.draw_layers();
+    assert_eq!(y.view.overlays.drawing.lines, before);
+    y.view.show_side(Side::Edited);
+    y.ws.undo().unwrap();
+    y.refresh();
+    y.draw_layers();
+    assert_eq!(y.view.overlays.drawing.lines, before);
+}

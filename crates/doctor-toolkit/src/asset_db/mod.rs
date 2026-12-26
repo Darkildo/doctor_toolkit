@@ -4,6 +4,8 @@
 
 mod build;
 mod index;
+mod installation;
+pub use installation::InstallationCheck;
 pub mod library;
 mod live;
 pub(crate) mod ranges;

@@ -30,6 +30,7 @@
 
 pub mod catalog;
 pub mod preview;
+mod storage;
 #[cfg(test)]
 mod tests;
 pub mod thumb;
@@ -55,6 +56,15 @@ use crate::level_view::drop::{self as level_drop, Ghost};
 use crate::nav::Location;
 use catalog::{Asset, Category, Filter, FolderTree, Mark, Marks, Place, StreamEntry};
 use preview::{Kind, PreviewId, PreviewJob, Previews, Shown};
+
+/// Actual bytes of preview files shared by all projects. Scan on a worker.
+pub(in crate::app) fn thumbnail_bytes() -> doctor_toolkit::Result<u64> {
+    let Some(root) = preview::DiskCache::default_root() else {
+        return Ok(0);
+    };
+    let files = storage::inventory(&root).map_err(|e| doctor_toolkit::Error::io(&root, e))?;
+    Ok(files.iter().map(|(_, len, _)| len).sum())
+}
 
 /// Assets listed at most for a folder with a type filter.
 const FOLDER_LIMIT: usize = 5000;
@@ -359,7 +369,11 @@ impl ContentState {
 
 /// The game (its address) and the state of the workspace (head,
 /// operations, changes) the tree and the marks were made for.
-type MadeFor = (usize, Option<(usize, usize, usize)>);
+type MadeFor = (
+    usize,
+    usize,
+    Option<(std::path::PathBuf, usize, usize, usize)>,
+);
 
 /// Interleaved samples, channels and rate of a decoded sound.
 type Pcm = (Vec<i16>, u16, u32);
@@ -457,15 +471,20 @@ impl Content {
     ) {
         let made_for = (
             Arc::as_ptr(game) as usize,
-            ws.map(|w| (w.head(), w.operations().len(), w.len())),
+            Arc::as_ptr(index) as usize,
+            ws.map(|w| (w.dir().to_owned(), w.head(), w.operations().len(), w.len())),
         );
-        if self.made_for == Some(made_for) && !self.stale {
+        if self.made_for.as_ref() == Some(&made_for) && !self.stale {
             return;
         }
         self.stale = false;
         // The same game with its new streams staged again is not a new game.
         let restaged = std::mem::take(&mut self.restaged);
-        let new_game = self.made_for.is_none_or(|(g, _)| g != made_for.0) && !restaged;
+        let new_game = self
+            .made_for
+            .as_ref()
+            .is_none_or(|(g, _, _)| *g != made_for.0)
+            && !restaged;
         self.made_for = Some(made_for);
         self.tree = Arc::new(FolderTree::of_game(game, ws));
         self.marks = Arc::new(Marks::of(ws));
@@ -492,6 +511,19 @@ impl Content {
         self.files_changed();
     }
 
+    /// Stop pending previews and sound playback even when no content
+    /// browser is visible to notice a change of workspace.
+    pub(super) fn leave_workspace(&mut self) {
+        self.files_changed();
+        self.made_for = None;
+        self.sound = None;
+        self.dragging = None;
+        #[cfg(feature = "audio")]
+        {
+            self.playing = None;
+        }
+    }
+
     /// The game files changed: previews are made again.
     pub fn files_changed(&mut self) {
         self.previews.files_changed();
@@ -515,8 +547,7 @@ impl Content {
         self.sound = Some(rx);
         std::thread::spawn(move || {
             let result = game
-                .open_stream(at.stream)
-                .and_then(|s| s.resource_data(at.resource))
+                .resource_data(at.stream, at.resource)
                 .map_err(|e| e.to_string())
                 .and_then(|data| {
                     let sounds = doctor_toolkit::resource::audio::parse_sbk(&data)
@@ -729,6 +760,7 @@ impl BrowserApp {
         // The status line under the tiles.
         let stats = self.content.previews.stats;
         let memory = self.content.previews.memory();
+        let read = self.content.previews.read_bytes();
         let state = self.content.browsers.get_mut(&id).expect("made above");
         egui::Panel::bottom(egui::Id::unique(("content-status", id)))
             .show_separator_line(false)
@@ -770,7 +802,8 @@ impl BrowserApp {
                 if names.is_none() {
                     text += tr("content.names_pending");
                 }
-                ui.label(RichText::new(text).weak().small());
+                ui.label(RichText::new(text).weak().small())
+                    .on_hover_text(trf("preview_io.read", &[("bytes", &read)]));
             });
         let playing = self.content.playing_key();
         let state = self.content.browsers.get_mut(&id).expect("made above");

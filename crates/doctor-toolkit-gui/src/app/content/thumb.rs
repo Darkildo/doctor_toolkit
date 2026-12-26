@@ -11,14 +11,14 @@
 //!   offscreen target of [`SIZE`]² on a transparent background, then read
 //!   back.
 
+use doctor_toolkit::game::StreamFile;
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use doctor_toolkit::level::model::{self, Marker, MetaModels, Piece};
 use doctor_toolkit::level::{IDENTITY, LevelSource, TYPE_METAMODEL, TYPE_TREE};
 use doctor_toolkit::resource::texture::{self, TYPE_TG4D, TYPE_TG4H, Texture};
-use doctor_toolkit::resource::tg4::{Format, Tg4Header};
-use doctor_toolkit::workspace::ResourceKey;
+use doctor_toolkit::resource::tg4::Format;
 
 use super::preview::{DataHash, Kind, PreviewJob, PreviewSource};
 use crate::level_view::scene::flatten;
@@ -77,81 +77,117 @@ impl GpuSlot {
     }
 }
 
-/// The hash of what a preview shows: the stored bytes of the resource (and
-/// of a texture's data), or the workspace's version, and [`look`].
-pub fn data_hash(source: &PreviewSource, job: &PreviewJob, look: u64) -> Result<u64, String> {
-    let mut h = DataHash::default();
-    if look != 0 {
-        h.word(look);
-    }
-    if let Some(version) = &job.id.version {
-        h.write(version.as_bytes());
-        return Ok(h.finish());
-    }
-    let at = job.at.ok_or("no data")?;
-    let stream = source.stream(at.stream)?;
-    let layout = stream.layout();
-    let mut resources = vec![at.resource];
-    if job.kind == Kind::Texture
-        && let Some(pair) = texture::pair_of(layout, at.resource)
-    {
-        resources.push(pair.data);
-    }
-    for r in resources {
-        h.word(
-            layout
-                .resources
-                .get(r)
-                .ok_or("no such resource")?
-                .header
-                .data_size as u64,
-        );
-        for block in layout.data_blocks(r) {
-            h.write(&stream.data()[block.body()]);
+/// Keep the selected blocks only through lookup and decoding. A texture
+/// hit does not have to decompress the tg4d payload.
+enum Part {
+    Encoded(Arc<StreamFile>, usize),
+    Edited(Vec<u8>),
+    ModelVersion(String),
+}
+
+impl Part {
+    fn hash(&self, h: &mut DataHash) {
+        match self {
+            Self::Edited(bytes) => {
+                h.write(b"edit");
+                h.word(bytes.len() as u64);
+                h.write(bytes);
+            }
+            Self::ModelVersion(version) => {
+                h.write(b"model");
+                h.write(version.as_bytes());
+            }
+            Self::Encoded(file, index) => {
+                h.write(b"encoded");
+                let layout = file.layout();
+                h.word(layout.resources[*index].header.data_size as u64);
+                h.word(layout.endian as u64);
+                for block in layout.data_blocks(*index) {
+                    h.word(block.kind.subtype().unwrap_or_default() as u64);
+                    h.word(block.size as u64);
+                    h.write(&file.data()[block.body()]);
+                }
+            }
         }
     }
-    Ok(h.finish())
-}
 
-/// The key of a texture's data part in the workspace.
-fn data_key(source: &PreviewSource, header: &ResourceKey) -> Option<ResourceKey> {
-    source
-        .ws
-        .keys()
-        .find(|k| k.stream == header.stream && k.type_id == TYPE_TG4D && k.ids[3] == header.ids[3])
-        .cloned()
-}
-
-/// A texture as the workspace or the game has it.
-fn load_texture(source: &PreviewSource, job: &PreviewJob) -> Result<Texture, String> {
-    let key = &job.id.key;
-    let ws_header = source.ws_data(key);
-    let ws_data = data_key(source, key).and_then(|k| source.ws_data(&k));
-    let from_game = || -> Result<Texture, String> {
-        let at = job.at.ok_or("not in the game files")?;
-        let stream = source.stream(at.stream)?;
-        let pair = texture::pair_of(stream.layout(), at.resource).ok_or("no texture data")?;
-        Texture::load(stream.data(), stream.layout(), pair).map_err(|e| e.to_string())
-    };
-    if ws_header.is_none() && ws_data.is_none() {
-        return from_game();
+    fn decode(self) -> Result<Vec<u8>, String> {
+        match self {
+            Self::Encoded(file, index) => file.resource_data(index).map_err(|e| e.to_string()),
+            Self::Edited(bytes) => Ok(bytes),
+            Self::ModelVersion(_) => Err("expected texture".into()),
+        }
     }
-    let game = from_game().ok();
-    let header = match ws_header {
-        Some(bytes) => Tg4Header::parse(&bytes).map_err(|e| e.to_string())?,
-        None => game.as_ref().ok_or("no texture header")?.header.clone(),
-    };
-    let data = match ws_data {
-        Some(bytes) => bytes.to_vec(),
-        None => game.ok_or("no texture data")?.data,
-    };
-    Ok(Texture { header, data })
+}
+
+pub(super) struct Inputs {
+    primary: Part,
+    pixels: Option<Part>,
+}
+
+impl Inputs {
+    pub(super) fn read(source: &PreviewSource, job: &PreviewJob) -> Result<Self, String> {
+        let key = &job.id.key;
+        let primary = if job.kind == Kind::Model
+            && let Some(version) = &job.id.version
+        {
+            Part::ModelVersion(version.clone())
+        } else if let Some(bytes) = source.ws_data(key)? {
+            Part::Edited(bytes)
+        } else {
+            let at = job.at.ok_or("no data")?;
+            let (file, index) = source.resource(at.stream, at.resource)?;
+            Part::Encoded(file, index)
+        };
+        let pixels = if job.kind == Kind::Texture {
+            debug_assert_eq!(key.type_id, TYPE_TG4H);
+            let edited = source.ws.keys().find(|k| {
+                k.stream == key.stream && k.type_id == TYPE_TG4D && k.ids[3] == key.ids[3]
+            });
+            if let Some(data) = edited
+                && let Some(bytes) = source.ws_data(data)?
+            {
+                Some(Part::Edited(bytes))
+            } else {
+                let at = job.at.ok_or("no texture data")?;
+                let data = match source.game.packed_companion(at.stream, at.resource) {
+                    Some(pair) => pair,
+                    None => {
+                        texture::pair_of(source.stream(at.stream)?.layout(), at.resource)
+                            .ok_or("no texture data")?
+                            .data
+                    }
+                };
+                let (file, index) = source.resource(at.stream, data)?;
+                Some(Part::Encoded(file, index))
+            }
+        } else {
+            None
+        };
+        Ok(Self { primary, pixels })
+    }
+
+    pub(super) fn data_hash(&self, look: u64, scope: Option<[u8; 32]>) -> [u8; 32] {
+        let mut h = DataHash::default();
+        if let Some(scope) = scope {
+            h.write(&scope);
+        }
+        h.word(look);
+        self.primary.hash(&mut h);
+        if let Some(pixels) = &self.pixels {
+            pixels.hash(&mut h);
+        }
+        h.digest()
+    }
 }
 
 /// The preview of a texture.
-pub fn texture(source: &PreviewSource, job: &PreviewJob) -> Result<Thumbnail, String> {
-    debug_assert_eq!(job.id.key.type_id, TYPE_TG4H);
-    let texture = load_texture(source, job)?;
+pub(super) fn texture(inputs: Inputs) -> Result<Thumbnail, String> {
+    let texture = Texture::from_data(
+        &inputs.primary.decode()?,
+        inputs.pixels.ok_or("no texture data")?.decode()?,
+    )
+    .map_err(|e| e.to_string())?;
     let header = &texture.header;
     let (w, h) = (header.width as u32, header.height as u32);
     let count = header.mip_count();
@@ -240,7 +276,7 @@ fn pieces_of(
 /// nested metamodels, meshes, materials and textures. 0 when the workspace
 /// changes none of them.
 pub fn look(source: &PreviewSource, job: &PreviewJob) -> u64 {
-    if job.kind != Kind::Model || source.overrides.is_empty() {
+    if job.kind != Kind::Model || source.overrides().is_empty() {
         return 0;
     }
     let Some(stream) = stream_of(source, job) else {
@@ -297,6 +333,7 @@ pub fn model(
     let mut models = Vec::new();
     let mut failed = None;
     for piece in &pieces {
+        source.check()?;
         if models.iter().any(|(id, _)| *id == piece.mesh) || models.len() >= MAX_MESHES {
             continue;
         }
@@ -307,6 +344,7 @@ pub fn model(
     }
     let mut tree_models = Vec::new();
     for tree in &trees {
+        source.check()?;
         if tree_models.iter().any(|(id, _)| *id == tree.resource) || tree_models.len() >= MAX_MESHES
         {
             continue;
@@ -319,7 +357,9 @@ pub fn model(
     if models.is_empty() && tree_models.is_empty() {
         return Err(failed.unwrap_or_else(|| "no meshes".to_owned()));
     }
+    source.check()?;
     let mut slot = gpu.lock().unwrap_or_else(|e| e.into_inner());
+    source.check()?;
     let first_key = slot.next_key;
     slot.next_key += (models.len() + tree_models.len()) as u64;
     let renderer = slot.renderer().ok_or("no GPU for previews")?;

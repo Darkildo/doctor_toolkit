@@ -24,7 +24,7 @@ pub fn labels(root: &Path) -> Result<Labels> {
     let value: toml::Table = toml::from_str(&text)
         .map_err(|e| Error::InvalidArgument(format!("{EDITOR_TEXTS}: {e}")))?;
     let mut out = Labels::new();
-    for section in ["cmd", "project"] {
+    for section in ["cmd", "project", "pipeline"] {
         let Some(table) = value.get(section).and_then(|v| v.as_table()) else {
             continue;
         };

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::{BuildCache, CreateOptions, Folder, Project, ProjectConfig, document::WORKSPACE_DIR};
+use super::{CreateOptions, Folder, Project, ProjectConfig, document::WORKSPACE_DIR};
 use crate::game::GameInstance;
 use crate::resource::{
     mesh::{TYPE_MESH, TYPE_MESH_VOLATILE},
@@ -142,9 +142,7 @@ impl Transfer {
                 "only built single-resource replacements with matching source texts can be transferred",
             ));
         }
-        let mut cache = BuildCache::read(&root);
-        cache.forget_files();
-        if let Some(reason) = Project::unbuilt_from(project.status_with(&ws, &mut cache)?).first() {
+        if let Some(reason) = project.unbuilt_read_only(&ws)?.first() {
             return Err(invalid(format!("build the project first: {reason}")));
         }
         let mut plan = Self {

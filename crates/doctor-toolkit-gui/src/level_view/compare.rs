@@ -37,6 +37,28 @@ impl LevelAction {
 }
 
 impl LevelView {
+    /// The object's original packet values, matched by GUID even after
+    /// preceding objects have been removed from the group.
+    pub(crate) fn original_object(
+        &self,
+        r: ObjRef,
+    ) -> Option<(&doctor_toolkit::resource::simgroup::SimGroup, usize)> {
+        let group = &self.level.as_ref()?.groups.get(r.group)?.group;
+        let guid = group.objects.get(r.object)?.guid;
+        if !self
+            .level
+            .as_ref()?
+            .source
+            .overrides
+            .is_group_changed(self.level.as_ref()?.groups[r.group].location)
+        {
+            return Some((group, r.object));
+        }
+        let original = self.originals.get(&r.group)?.as_ref()?;
+        let i = original.objects.iter().position(|o| o.guid == guid)?;
+        Some((original, i))
+    }
+
     /// Which side is shown.
     pub fn side(&self) -> Side {
         self.side
@@ -55,7 +77,7 @@ impl LevelView {
 
     /// Whether the workspace changes anything the level shows.
     pub(super) fn has_edits(&self) -> bool {
-        !self.sides.edited.is_empty()
+        !self.sides.edited.is_empty() || self.overlays.options.zones && self.overlays.grids.edited
     }
 
     /// The button of the bar.

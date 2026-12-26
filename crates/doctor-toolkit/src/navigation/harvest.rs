@@ -546,6 +546,25 @@ fn is_word(s: &str) -> bool {
     s.len() >= 3 && s.chars().filter(char::is_ascii_alphabetic).count() >= 2
 }
 
+/// Formats for which harvest extracts outgoing references, and the two
+/// raw halves known to have none. Names-only parsers are not link parsers.
+pub(super) fn scans_links(kind: u32) -> bool {
+    matches!(
+        kind,
+        TYPE_TG4H
+            | TYPE_TG4D
+            | TYPE_MESH
+            | TYPE_MESH_VOLATILE
+            | TYPE_MATERIAL
+            | TYPE_METAMODEL
+            | TYPE_SIMGROUP
+            | TYPE_PARTSDB
+            | ffn::TYPE_FFN
+            | material_swap::TYPE_MATERIAL_SWAP_LIST
+            | treemodel::TYPE_TREE
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -290,4 +290,6 @@ pub fn add(dir: &Path, name: &str, game: &GameInstance) -> Result<Imported> {
 }
 
 mod gc;
+mod statistics;
 pub use gc::{Collection, collect, collect_reviewed};
+pub use statistics::{Breakdown, Counts, Statistics, statistics};

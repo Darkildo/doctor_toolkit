@@ -377,8 +377,7 @@ impl LevelView {
             ui.checkbox(&mut self.scene.options.lighting, tr("level.lighting"));
             ui.checkbox(&mut self.scene.options.backface_culling, tr("level.cull"));
             ui.checkbox(&mut self.scene.options.wireframe, tr("level.wireframe"));
-            ui.checkbox(&mut self.show_collision, tr("level.collision"))
-                .on_hover_text(tr("level.collision_hint"));
+            self.layer_options(ui);
         });
         if !self.filter.hidden.is_empty()
             && ui

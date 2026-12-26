@@ -1,6 +1,9 @@
 //! Workspace integration of the browser: edits are recorded in the workspace,
 //! views show the workspace version, and the Changes panel applies them.
 
+mod removal;
+pub(super) use removal::Removal;
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -750,45 +753,6 @@ impl BrowserApp {
             trn("edits.revert_changes", keys.len() as u64, &[])
         };
         self.reverted(&label, |ws| ws.revert(keys, &label));
-    }
-
-    /// Records that a resource is taken out of the game, and says what still
-    /// names it (when the index of the game is there).
-    pub(super) fn remove_from_game(&mut self, key: &ResourceKey) {
-        let Some(game) = self.game.clone() else {
-            return;
-        };
-        let label = trf("edits.remove_one", &[("key", key)]);
-        let keys = std::slice::from_ref(key);
-        let done = self.workspace_mut().and_then(|ws| {
-            ws.remove_resources(&game, &label, keys)
-                .map_err(|e| e.to_string())
-        });
-        match done {
-            Ok(Some(_)) => self.status = trf("edits.in_workspace", &[("label", &label)]),
-            Ok(None) => self.status = tr("edits.removed_already").to_owned(),
-            Err(error) => {
-                self.notify(
-                    Level::Error,
-                    trf("edits.cannot_remove", &[("error", &error)]),
-                );
-                return;
-            }
-        }
-        if let Some(index) = self.nav.index.clone() {
-            for user in doctor_toolkit::workspace::remove::users(&index, keys) {
-                let few: Vec<String> = user.users.iter().take(3).map(|k| k.to_string()).collect();
-                let count = trn("count.resources", user.count as u64, &[]);
-                self.notify(
-                    Level::Warning,
-                    trf(
-                        "edits.still_named",
-                        &[("key", key), ("count", &count), ("users", &few.join(", "))],
-                    ),
-                );
-            }
-        }
-        self.after_edit(None);
     }
 
     /// Takes every change out of the workspace — of resources, of files

@@ -66,9 +66,11 @@ pub use viewbar::Lighting;
 mod live;
 pub use live::{LiveEdit, ObjectAction};
 pub mod cover;
+mod frame_stats;
 pub mod loader;
 mod marks;
 pub mod nav;
+mod overlays;
 pub mod parts;
 pub mod place_file;
 pub(crate) mod point;
@@ -225,6 +227,12 @@ pub enum LevelAction {
         to: Location,
         at: [f32; 3],
     },
+    /// Place a frozen set of objects at its saved anchor.
+    PlaceTemplate {
+        data: Vec<u8>,
+        to: Location,
+        at: [f32; 3],
+    },
     /// Start a wizard (`retexture`, `place`) for a metamodel of the level.
     StartWizard {
         task: &'static str,
@@ -328,6 +336,7 @@ pub enum Node {
 /// Everything that changes the image.
 #[derive(Clone, PartialEq)]
 struct RenderKey {
+    collect_stats: bool,
     camera: FlyCamera,
     size: [u32; 2],
     generation: u64,
@@ -475,6 +484,7 @@ pub struct LevelView {
     generation: u64,
     refill: bool,
     stats: RenderStats,
+    frames: frame_stats::Frames,
     last_pick: Option<Pos2>,
     /// Picking a place with a click.
     point: point::PointTool,
@@ -550,6 +560,7 @@ pub struct LevelView {
     index_stale: bool,
     /// Draw the Havok collision of the selected object.
     show_collision: bool,
+    overlays: overlays::Layers,
     /// "Play from here" was clicked.
     play_here: bool,
     /// The point "Play from here" of the context menu starts below (the
@@ -636,6 +647,7 @@ impl LevelView {
             generation: 0,
             refill: true,
             stats: RenderStats::default(),
+            frames: Default::default(),
             last_pick: None,
             point: point::PointTool::default(),
             group_generation: Vec::new(),
@@ -674,6 +686,7 @@ impl LevelView {
             hide_tiny: true,
             markers_choice: None,
             show_collision: false,
+            overlays: overlays::Layers::default(),
             play_here: false,
             play_here_at: None,
             collisions: HashMap::new(),
@@ -822,6 +835,7 @@ impl LevelView {
         self.level = None;
         self.items.clear();
         self.lights.clear();
+        self.frames = Default::default();
         self.scene.instances.clear();
         self.clear_selection();
         self.catalog = Arc::new(Catalog::new(&game, &index));
@@ -893,8 +907,10 @@ impl LevelView {
         self.items.clear();
         self.lights.clear();
         self.by_object.clear();
+        self.frames = Default::default();
         self.scene.instances.clear();
         self.visible.clear();
+        self.overlays.invalidate();
         self.pending.clear();
         self.collisions.clear();
         self.check_missing = false;
@@ -1579,6 +1595,7 @@ impl LevelView {
     /// Reads the edited SimGroups (and cloned models) from the workspace and
     /// updates the scene. `select` selects an object afterwards.
     pub fn refresh(&mut self, ws: Option<&Workspace>, select: Option<(Location, usize)>) {
+        self.overlays.invalidate();
         if let Some(input) = &self.input {
             self.nav.reload(&input.game, ws);
         }
@@ -2410,11 +2427,46 @@ impl LevelView {
         self.filter.selected = primary;
     }
 
-    /// Duplicates (or removes) every selected object: one edit, or one
+    pub fn can_edit_object(&self, r: ObjRef) -> bool {
+        self.object(r).is_some() && !self.is_object_locked(r) && !self.is_object_hidden(r)
+    }
+
+    pub fn bookmark(&self) -> FlyCamera {
+        self.camera
+    }
+
+    pub fn goto_bookmark(&mut self, camera: FlyCamera) -> bool {
+        if self.level.is_none()
+            || self.drag.is_some()
+            || camera.eye.iter().any(|v| !v.is_finite() || v.abs() > 1e8)
+            || !camera.yaw.is_finite()
+            || camera.pitch.abs() > std::f32::consts::FRAC_PI_2
+            || !camera.pitch.is_finite()
+            || !(0.01..std::f32::consts::PI).contains(&camera.fov_y)
+            || !(0.001..=1e7).contains(&camera.ortho_half)
+            || !(0.001..=1e5).contains(&camera.speed)
+            || !(1.0..=1e8).contains(&camera.far)
+        {
+            return false;
+        }
+        if self.walk.active {
+            self.walk.exit();
+        }
+        self.camera = camera;
+        self.camera_moved = true;
+        self.refill = true;
+        true
+    }
+
+    /// Duplicates (or removes) every editable selected object: one edit, or one
     /// operation of several (removed from the last, so the numbers of the
     /// ones still to remove stay right).
     pub fn edit_selection(&self, remove: bool) -> Option<LevelAction> {
-        let mut objects: Vec<ObjRef> = self.selection().into_iter().collect();
+        let mut objects: Vec<ObjRef> = self
+            .selection()
+            .into_iter()
+            .filter(|&r| self.can_edit_object(r))
+            .collect();
         if remove {
             objects.reverse();
         }
@@ -2703,7 +2755,7 @@ impl LevelView {
             self.queue.push_back(a);
         }
         egui::CentralPanel::default().show(ui, |ui| {
-            if let Some(a) = self.scene_ui(ui) {
+            if let Some(a) = self.scene_ui(ui, ws) {
                 self.queue.push_back(a);
             }
         });
@@ -2769,7 +2821,7 @@ impl LevelView {
         }
     }
 
-    fn scene_ui(&mut self, ui: &mut egui::Ui) -> Option<LevelAction> {
+    fn scene_ui(&mut self, ui: &mut egui::Ui, ws: Option<&Workspace>) -> Option<LevelAction> {
         if self.level.is_none() {
             let mut zones = false;
             ui.vertical_centered(|ui| {
@@ -3175,10 +3227,11 @@ impl LevelView {
         }
         self.scene.overlay_lines.extend(self.nav.lines());
         self.scene.overlay_lines.extend(self.cover_lines());
+        self.draw_layers(ws);
         let collision = self
             .filter
             .selected
-            .filter(|_| self.show_collision)
+            .filter(|_| self.show_collision && !self.overlays.options.paused)
             .and_then(|r| Some((r, self.object_transform(r)?)));
         if let Some((r, m)) = collision {
             let lines = self.collision_lines(r, &m);
@@ -3218,6 +3271,7 @@ impl LevelView {
         match self.gpu.clone() {
             Some(gpu) => {
                 let key = RenderKey {
+                    collect_stats: self.bar.stats,
                     camera: self.camera,
                     size: pixels,
                     generation: self.generation,
@@ -3233,8 +3287,24 @@ impl LevelView {
                 if self.last_render.as_ref() != Some(&key) {
                     let _profile = crate::profile::scope("level: render");
                     let mut renderer = gpu.lock();
-                    renderer.render(&mut self.viewport, pixels, &self.scene, &view);
+                    renderer.render_tracked(
+                        &mut self.viewport,
+                        pixels,
+                        &self.scene,
+                        &view,
+                        self.bar.stats.then_some(&mut self.frames.indices),
+                    );
                     self.stats = renderer.stats;
+                    if self.bar.stats {
+                        self.frames.meshes = renderer.mesh_bytes();
+                        self.frames.textures = renderer.texture_bytes();
+                        drop(renderer);
+                        self.frames.record(
+                            &self.items,
+                            &self.visible,
+                            self.stats.cpu_time.as_secs_f64() * 1000.,
+                        );
+                    }
                     self.last_render = Some(key);
                 }
                 if let Some(id) = self.viewport.texture_id() {
@@ -3259,6 +3329,7 @@ impl LevelView {
                 );
             }
         }
+        self.layer_legend(ui, rect);
         self.hud(ui, rect);
         self.point_ui(ui, rect, &view);
         if let Some(a) = self.drop_ui(ui, &response, rect, &view) {

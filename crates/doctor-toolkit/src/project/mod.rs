@@ -453,6 +453,14 @@ impl Project {
         Ok(Self::unbuilt_from(self.status_verified(ws)?))
     }
 
+    /// As in [`Self::unbuilt`], verify every file but keep the workspace
+    /// and project untouched, including the build cache.
+    pub fn unbuilt_read_only(&self, ws: &Workspace) -> Result<Vec<String>> {
+        let mut cache = BuildCache::read(&self.root);
+        cache.forget_files();
+        Ok(Self::unbuilt_from(self.status_with(ws, &mut cache)?))
+    }
+
     fn unbuilt_from(status: ProjectStatus) -> Vec<String> {
         let entries = status.entries.iter().filter_map(|e| {
             let why = match &e.state {

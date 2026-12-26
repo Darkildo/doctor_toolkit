@@ -1,0 +1,785 @@
+//! Project-specific play configuration. Editing a profile never changes
+//! global Play options, the active game or the installed mod registry.
+mod pipeline;
+mod sessions;
+use doctor_toolkit::play::profiles::{StorageOptions, restore::Archive};
+pub(super) use sessions::Observation;
+use sessions::{Goal, Plan, SavedRuns};
+
+use super::{
+    BrowserApp, Ended, GameInstance, LaunchMethod, Level, PathBuf, Touches,
+    diagnostic::{copy, method_for},
+    play, tr, trf,
+};
+use crate::app::{gametab, shell::Phase};
+use doctor_toolkit::{
+    Error, Result,
+    play::profiles::{AvailableMod, Profiles, Review, TestProfile},
+    project::Project,
+};
+use std::path::Path;
+
+pub(super) struct Panel {
+    project: Project,
+    settings: PathBuf,
+    profiles: Profiles,
+    runs: SavedRuns,
+    available: Option<(PathBuf, Vec<AvailableMod>)>,
+    review: Option<Checked>,
+    levels: Vec<String>,
+    error: Option<String>,
+    dirty: bool,
+    closing: bool,
+}
+
+struct Checked {
+    plan: Plan,
+    profile: TestProfile,
+    storage: StorageOptions,
+    minimum: Option<u64>,
+    inventory: copy::Inventory,
+    parent: PathBuf,
+    free: u64,
+    method: LaunchMethod,
+}
+
+enum Action {
+    Refresh,
+    Repeat,
+    Restore(String),
+    Confirm(String),
+    Clear,
+    InspectCache,
+    ClearCache,
+    Save,
+    Check,
+    Run,
+    Close,
+}
+
+impl Panel {
+    fn new(
+        project: Project,
+        settings: PathBuf,
+        game: &GameInstance,
+        initial: play::start::StartOptions,
+    ) -> Result<Self> {
+        let profiles = Profiles::load(&project, &settings)?;
+        let mut panel = Self {
+            project,
+            settings,
+            profiles,
+            runs: SavedRuns::default(),
+            available: None,
+            review: None,
+            levels: play::start::level_streams(game),
+            error: None,
+            dirty: false,
+            closing: false,
+        };
+        if panel.profiles.active().is_none() {
+            panel.add(Some(initial));
+        }
+        panel.reload_runs();
+        Ok(panel)
+    }
+
+    fn add(&mut self, initial: Option<play::start::StartOptions>) {
+        let number = (1..)
+            .find(|i| {
+                !self
+                    .profiles
+                    .list()
+                    .iter()
+                    .any(|p| p.name == format!("{} {i}", tr("profiles.profile")))
+            })
+            .unwrap();
+        let name = format!("{} {number}", tr("profiles.profile"));
+        let mut profile = self
+            .profiles
+            .active()
+            .cloned()
+            .unwrap_or_else(|| TestProfile {
+                name: String::new(),
+                installation: if self.project.config.game.database_sha256.is_empty() {
+                    self.project.game_path().unwrap_or_default()
+                } else {
+                    PathBuf::new()
+                },
+                mods: Vec::new(),
+                start: initial.unwrap_or_default(),
+            });
+        profile.name = name;
+        self.profiles.add(profile);
+        self.dirty = true;
+    }
+
+    fn save(&mut self) -> Result<()> {
+        self.profiles.save()?;
+        self.dirty = false;
+        self.reload_runs();
+        self.error = None;
+        Ok(())
+    }
+
+    fn selected(&self) -> Option<&TestProfile> {
+        self.profiles.active()
+    }
+
+    fn path(&self) -> Option<&Path> {
+        self.selected()
+            .map(|p| p.installation.as_path())
+            .filter(|p| !p.as_os_str().is_empty())
+    }
+
+    fn mods_ui(ui: &mut egui::Ui, profile: &mut TestProfile, available: &[AvailableMod]) {
+        ui.strong(tr("profiles.order"));
+        let mut remove = None;
+        for (i, id) in profile.mods.iter().enumerate() {
+            ui.push_id(i, |ui| {
+                ui.horizontal_wrapped(|ui| {
+                    if ui
+                        .add_enabled(i > 0, egui::Button::new("↑"))
+                        .on_hover_text(tr("profiles.up"))
+                        .clicked()
+                    {
+                        remove = Some((i, Some(i - 1)));
+                    }
+                    if ui
+                        .add_enabled(i + 1 < profile.mods.len(), egui::Button::new("↓"))
+                        .on_hover_text(tr("profiles.down"))
+                        .clicked()
+                    {
+                        remove = Some((i, Some(i + 1)));
+                    }
+                    if ui
+                        .small_button("×")
+                        .on_hover_text(tr("profiles.exclude"))
+                        .clicked()
+                    {
+                        remove = Some((i, None));
+                    }
+                    ui.label(format!("{} · {id}", i + 1));
+                    if let Some(item) = available.iter().find(|m| m.id == *id && m.available) {
+                        ui.weak(format!("{} {}", item.name, item.version));
+                    } else {
+                        ui.colored_label(doctor_toolkit_mods::WARN, tr("profiles.missing"));
+                    }
+                });
+            });
+        }
+        if let Some((i, to)) = remove {
+            if let Some(j) = to {
+                profile.mods.swap(i, j);
+            } else {
+                profile.mods.remove(i);
+            }
+        }
+        ui.weak(tr("profiles.project_last"));
+        if available.is_empty() {
+            ui.weak(tr("profiles.empty"));
+            return;
+        }
+        egui::ScrollArea::vertical()
+            .id_salt("profile-mods")
+            .max_height(136.)
+            .show(ui, |ui| {
+                for item in available {
+                    let mut selected = profile.mods.contains(&item.id);
+                    let label = format!("{} {} · {}", item.name, item.version, item.id);
+                    if ui
+                        .add_enabled(item.available, egui::Checkbox::new(&mut selected, label))
+                        .on_disabled_hover_text(tr("profiles.missing"))
+                        .changed()
+                    {
+                        if selected {
+                            profile.mods.push(item.id.clone());
+                        } else {
+                            profile.mods.retain(|id| id != &item.id);
+                        }
+                    }
+                }
+            });
+    }
+
+    fn form(&mut self, ui: &mut egui::Ui, app: &mut BrowserApp) -> Option<Action> {
+        let mut action = None;
+        ui.label(self.project.config.project.name.as_str());
+        ui.weak(tr("profiles.hint"));
+        let mut index = self.profiles.selected();
+        ui.horizontal_wrapped(|ui| {
+            if let Some(profile) = self.selected() {
+                egui::ComboBox::from_id_salt("profile")
+                    .selected_text(&profile.name)
+                    .show_ui(ui, |ui| {
+                        for (i, item) in self.profiles.list().iter().enumerate() {
+                            ui.selectable_value(&mut index, i, &item.name);
+                        }
+                    });
+            }
+            if ui.button(tr("profiles.add")).clicked() {
+                self.add(None);
+                index = self.profiles.selected();
+            }
+            if self.selected().is_some() && ui.button(tr("profiles.remove")).clicked() {
+                self.profiles.remove_active();
+                self.dirty = true;
+                index = self.profiles.selected();
+                action = Some(Action::Refresh);
+            }
+        });
+        if index != self.profiles.selected() {
+            self.profiles.select(index);
+            self.dirty = true;
+            action = Some(Action::Refresh);
+        }
+        if let Some(profile) = self.profiles.active_mut() {
+            let before = profile.clone();
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr("profiles.name"));
+                ui.add(egui::TextEdit::singleline(&mut profile.name).char_limit(80));
+            });
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                if ui.button(tr("profiles.install")).clicked()
+                    && let Some(path) = rfd::FileDialog::new()
+                        .set_title(tr("profiles.install"))
+                        .pick_folder()
+                {
+                    profile.installation = path;
+                    action = Some(Action::Refresh);
+                }
+                if !profile.installation.as_os_str().is_empty() {
+                    ui.label(profile.installation.display().to_string());
+                    if ui.small_button(tr("profiles.refresh")).clicked() {
+                        action = Some(Action::Refresh);
+                    }
+                }
+            });
+            if let Some((_, items)) = &self
+                .available
+                .as_ref()
+                .filter(|(dir, _)| dir == &profile.installation)
+            {
+                Self::mods_ui(ui, profile, items);
+            }
+            ui.separator();
+            let stream = profile.start.streams.first().cloned();
+            let points = stream.as_deref().and_then(|s| app.spawns(s)).cloned();
+            if gametab::start_editor(
+                ui,
+                &mut profile.start,
+                None,
+                &self.levels,
+                points.as_ref(),
+                &Ok(String::new()),
+            ) && let Some(stream) = stream
+            {
+                app.play.spawns.remove(&stream);
+            }
+            self.dirty |= *profile != before;
+        }
+        ui.separator();
+        let validation = self.profiles.validate().err();
+        if let Some(error) = &validation {
+            let message = if self
+                .profiles
+                .list()
+                .iter()
+                .any(|p| p.installation.as_os_str().is_empty())
+            {
+                tr("profiles.choose_first").to_owned()
+            } else {
+                error.to_string()
+            };
+            ui.colored_label(doctor_toolkit_mods::WARN, message);
+        }
+        let drafts = !app.unsaved_documents().is_empty();
+        if let Some(next) = self.storage_ui(ui, app.profile_ready() && !drafts) {
+            action = Some(next);
+        }
+        if drafts {
+            ui.colored_label(doctor_toolkit_mods::WARN, tr("profiles.drafts"));
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui
+                .add_enabled(
+                    validation.is_none() && self.dirty,
+                    egui::Button::new(tr("profiles.save")),
+                )
+                .clicked()
+            {
+                action = Some(Action::Save);
+            }
+            if ui
+                .add_enabled(
+                    validation.is_none()
+                        && self.selected().is_some()
+                        && !drafts
+                        && app.profile_ready(),
+                    egui::Button::new(tr("profiles.check")),
+                )
+                .clicked()
+            {
+                action = Some(Action::Check);
+            }
+        });
+        action
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, app: &mut BrowserApp) -> Option<Action> {
+        if let Some(error) = &self.error {
+            ui.colored_label(doctor_toolkit_mods::BAD, error);
+        }
+        if self.closing {
+            ui.label(tr("profiles.discard"));
+            return ui
+                .horizontal_wrapped(|ui| {
+                    if ui.button(tr("profiles.leave")).clicked() {
+                        return Some(Action::Close);
+                    }
+                    if ui.button(tr("wizard.cancel")).clicked() {
+                        self.closing = false;
+                    }
+                    None
+                })
+                .inner;
+        }
+        if let Some(checked) = self.review.as_ref() {
+            let profile = &checked.profile;
+            if matches!(checked.plan, Plan::Restore(..)) {
+                ui.colored_label(doctor_toolkit_mods::WARN, tr("pipeline.restoring"));
+            }
+            ui.strong(&profile.name);
+            ui.label(profile.installation.display().to_string());
+            ui.label(tr("profiles.order"));
+            for (i, id) in profile.mods.iter().enumerate() {
+                ui.monospace(format!("{} · {id}", i + 1));
+            }
+            ui.label(format!("→ {}", self.project.config.project.name));
+            ui.label(gametab::describe_start(&profile.start, None));
+            ui.label(trf(
+                "diagnostic.cost",
+                &[
+                    ("size", &checked.inventory.size.div_ceil(1 << 20)),
+                    ("free", &(checked.free >> 20)),
+                    ("path", &checked.parent.display()),
+                    ("method", &checked.method.describe()),
+                ],
+            ));
+            ui.colored_label(doctor_toolkit_mods::WARN, tr("profiles.limits"));
+            let fits = checked.minimum.map_or_else(
+                || checked.inventory.fits(checked.free),
+                |bytes| bytes <= checked.free,
+            );
+            if let Some(bytes) = checked.minimum {
+                ui.label(trf(
+                    "pipeline.minimum",
+                    &[("size", &bytes.div_ceil(1 << 20))],
+                ));
+            }
+            if !fits {
+                ui.colored_label(doctor_toolkit_mods::BAD, tr("diagnostic.space"));
+            }
+            let ready = app.profile_ready() && app.unsaved_documents().is_empty();
+            if !ready {
+                ui.colored_label(doctor_toolkit_mods::BAD, tr("diagnostic.stale"));
+            }
+            if ui
+                .add_enabled(ready && fits, egui::Button::new(tr("diagnostic.start")))
+                .clicked()
+            {
+                return Some(Action::Run);
+            }
+            if ui.button(tr("content.back")).clicked() {
+                self.review = None;
+            }
+            None
+        } else {
+            self.form(ui, app)
+        }
+    }
+}
+
+impl BrowserApp {
+    pub(in crate::app) fn profile_ready(&self) -> bool {
+        self.project_root().is_some()
+            && self.job.is_none()
+            && !self.tasks.quit
+            && !self.play.launched()
+            && self.play.running.is_empty()
+            && !self.mods.is_busy()
+            && !self.play.tasks.iter().any(|t| t.writes_game)
+    }
+
+    pub(in crate::app) fn open_profiles(&mut self) {
+        if self.play.profiles.is_some() {
+            return;
+        }
+        let (Some(root), Some(game)) = (self.project_root(), self.game.as_ref()) else {
+            return;
+        };
+        let Some(settings) = self.store.dir.clone() else {
+            self.notify(Level::Warning, tr("profiles.unavailable").into());
+            return;
+        };
+        let mut initial = self.settings.game(game.root()).play.start;
+        if gametab::start_problem(&initial).is_some() {
+            initial = Default::default();
+        }
+        match Project::open_outline(&root).and_then(|p| Panel::new(p, settings, game, initial)) {
+            Ok(panel) => {
+                self.play.profiles = Some(panel);
+                self.refresh_profile_mods();
+            }
+            Err(error) => self.notify(Level::Error, error.to_string()),
+        }
+    }
+
+    pub(super) fn profiles_window(&mut self, ctx: &egui::Context) {
+        let Some(mut panel) = self.play.profiles.take() else {
+            return;
+        };
+        if self.project_root().as_deref() != Some(panel.project.root()) {
+            return;
+        }
+        let mut open = true;
+        let mut action = None;
+        egui::Window::new(tr("profiles.title"))
+            .open(&mut open)
+            .default_width(550.)
+            .default_height(580.)
+            .vscroll(true)
+            .show(ctx, |ui| {
+                ui.add_enabled_ui(self.job.is_none(), |ui| action = panel.ui(ui, self));
+            });
+        if matches!(action, Some(Action::Close)) || !open && (!panel.dirty || panel.closing) {
+            return;
+        }
+        if !open {
+            panel.closing = true;
+        }
+        self.play.profiles = Some(panel);
+        match action {
+            Some(Action::Refresh) => self.refresh_profile_mods(),
+            Some(Action::Repeat) => self.check_for_launch(Goal::Repeat),
+            Some(Action::Restore(id)) => self.check_for_launch(Goal::Restore(id)),
+            Some(
+                action @ (Action::Confirm(_)
+                | Action::Clear
+                | Action::InspectCache
+                | Action::ClearCache),
+            ) => self.manage_storage(action),
+            Some(Action::Run) => self.run_profile(),
+            Some(Action::Save | Action::Check) => {
+                let panel = self.play.profiles.as_mut().unwrap();
+                if let Err(error) = panel.save() {
+                    panel.error = Some(error.to_string());
+                } else if matches!(action, Some(Action::Check)) {
+                    self.check_profile();
+                } else {
+                    self.notify(Level::Info, tr("profiles.saved").into());
+                }
+            }
+            _ => (),
+        }
+    }
+
+    fn refresh_profile_mods(&mut self) {
+        let Some(panel) = self.play.profiles.as_mut() else {
+            return;
+        };
+        panel.available = None;
+        panel.error = None;
+        if panel.path().is_none() {
+            return;
+        }
+        let profile = panel.selected().unwrap().clone();
+        let id = panel.project.config.project.id.clone();
+        let dir = profile.installation.clone();
+        self.run_task(
+            tr("profiles.refresh").into(),
+            Touches::Nothing,
+            move || profile.available_mods(&id),
+            move |app, result| {
+                if let Some(panel) = app.play.profiles.as_mut()
+                    && panel.path() == Some(&dir)
+                {
+                    match result {
+                        Ended::Done(items) => panel.available = Some((dir, items)),
+                        Ended::Failed(error) => panel.error = Some(error),
+                        Ended::Cancelled => (),
+                    }
+                }
+            },
+        );
+    }
+
+    fn profile_method(&self, installation: &Path) -> Option<LaunchMethod> {
+        let method = match self.settings.game(installation).play.method {
+            LaunchMethod::Auto => play::auto_method(installation, &self.installs()),
+            m => m,
+        };
+        method_for(method)
+    }
+
+    fn check_profile(&mut self) {
+        self.check_for_launch(Goal::Review);
+    }
+
+    fn check_for_launch(&mut self, goal: Goal) {
+        if !self.profile_ready() || !self.unsaved_documents().is_empty() {
+            return;
+        }
+        let Some(panel) = self.play.profiles.as_ref() else {
+            return;
+        };
+        let Some(profile) = panel.selected().cloned() else {
+            return;
+        };
+        let Some(method) = self.profile_method(&profile.installation) else {
+            self.profile_error(tr("diagnostic.method").into());
+            return;
+        };
+        let project = panel.project.clone();
+        let settings = panel.settings.clone();
+        let storage = panel.profiles.storage();
+        let automatic = matches!(goal, Goal::Build | Goal::Repeat);
+        self.log_step(Phase::Check, Level::Info, tr("diagnostic.check").into());
+        self.run_task(
+            tr("diagnostic.check").into(),
+            Touches::Nothing,
+            move || {
+                let saved = Profiles::load(&project, &settings)?;
+                if saved.active() != Some(&profile) || saved.storage() != storage {
+                    return Err(Error::InvalidArgument(tr("diagnostic.stale").into()));
+                }
+                let game = GameInstance::open(&profile.installation)?;
+                let inventory = copy::Inventory::read(&game)?;
+                if !project.config.game.database_sha256.is_empty()
+                    && let Some(db) = project.game(None)?.database()
+                {
+                    inventory.check_snapshot(db)?;
+                }
+                let plan = Plan::check(
+                    goal, &project, &settings, &profile, &method, &inventory, &saved,
+                )?;
+                let (parent, minimum) = if storage.reuse {
+                    let bytes = inventory.reuse_space(&settings, &game)?;
+                    (settings, Some(bytes))
+                } else {
+                    (std::env::temp_dir(), None)
+                };
+                let free = copy::space(game.root(), &parent)?;
+                Ok(Checked {
+                    plan,
+                    storage,
+                    profile,
+                    minimum,
+                    inventory,
+                    parent,
+                    free,
+                    method,
+                })
+            },
+            move |app, result| match result {
+                Ended::Done(checked) => {
+                    if let Some(panel) = app.play.profiles.as_mut()
+                        && panel.selected() == Some(&checked.profile)
+                        && !panel.dirty
+                    {
+                        panel.error = None;
+                        panel.review = Some(checked);
+                        if automatic {
+                            app.run_profile();
+                        }
+                    }
+                }
+                Ended::Failed(error) => app.profile_error(error),
+                Ended::Cancelled => (),
+            },
+        );
+    }
+
+    fn profile_error(&mut self, error: String) {
+        self.profile_failure(Phase::Check, error);
+    }
+    fn profile_failure(&mut self, phase: Phase, error: String) {
+        if let Some(panel) = self.play.profiles.as_mut() {
+            panel.error = Some(error.clone());
+        }
+        self.log_step(phase, Level::Error, error);
+    }
+
+    fn run_profile(&mut self) {
+        if !self.profile_ready() || !self.unsaved_documents().is_empty() {
+            return;
+        }
+        let Some(panel) = self.play.profiles.as_mut() else {
+            return;
+        };
+        let Some(checked) = panel.review.take() else {
+            return;
+        };
+        let project = panel.project.clone();
+        let settings = panel.settings.clone();
+        let list = panel.profiles.clone();
+        let Checked {
+            plan,
+            storage,
+            profile,
+            inventory,
+            parent,
+            method,
+            ..
+        } = checked;
+        if self.profile_method(&profile.installation).as_ref() != Some(&method) {
+            self.profile_error(tr("diagnostic.stale").into());
+            return;
+        }
+        let root = project.root().to_owned();
+        self.log_step(Phase::Prepare, Level::Info, tr("diagnostic.copy").into());
+        self.run_task(
+            tr("diagnostic.copy").into(),
+            Touches::Nothing,
+            move || {
+                let current = || -> Result<()> {
+                    let saved = Profiles::load(&project, &settings)?;
+                    if saved.active() != Some(&profile)
+                        || saved.storage() != storage
+                        || !play::game_processes().is_empty()
+                    {
+                        return Err(Error::InvalidArgument(tr("diagnostic.stale").into()));
+                    }
+                    Ok(())
+                };
+                current()?;
+                let game = GameInstance::open(&profile.installation)?;
+                let (dir, lease) = if storage.reuse {
+                    let (dir, lease) = inventory.reuse(&game, &settings)?;
+                    (dir, Some(lease))
+                } else {
+                    (inventory.build(&game, &parent)?, None)
+                };
+                let observation =
+                    plan.stage(&dir, &inventory, list, storage.archive, &project, &settings)?;
+                current()?;
+                Ok((dir, lease, profile, observation))
+            },
+            move |app, result| match result {
+                Ended::Done((dir, lease, profile, observation)) => {
+                    if app.project_root() != Some(root)
+                        || !app.profile_ready()
+                        || !app.unsaved_documents().is_empty()
+                        || app.play.profiles.as_ref().and_then(Panel::selected) != Some(&profile)
+                        || app.profile_method(&profile.installation).as_ref() != Some(&method)
+                    {
+                        app.profile_error(tr("diagnostic.stale").into());
+                        return;
+                    }
+                    let result = match lease {
+                        Some(lease) => app.start_cached(dir, profile.installation, method, lease),
+                        None => app.start_copy(dir, profile.installation, method, true),
+                    };
+                    match result {
+                        Ok(()) => {
+                            app.play.observation = observation;
+                            app.play.profiles = None;
+                        }
+                        Err(error) => app.profile_failure(Phase::Launch, error.to_string()),
+                    }
+                }
+                Ended::Failed(error) => app.profile_failure(Phase::Prepare, error),
+                Ended::Cancelled => (),
+            },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::shell_tests::{fixture, frame, seen};
+    use crate::app::task_tests::game_files;
+    use doctor_toolkit::mods::integrity;
+
+    #[test]
+    fn editor_selection_survives_reopen_and_never_changes_play_or_another_project() {
+        let mut f = fixture("profile-separation");
+        let game = f.game_dir();
+        let settings = f.base.join("settings");
+        f.app.store.dir = Some(settings.clone());
+        let root = f.base.join("one");
+        f.app.new_document(&root, false, &f.ctx).unwrap();
+        let play = f.app.settings.game(&game).play;
+        f.app.open_profiles();
+        f.frame();
+        let output = frame(&f.ctx, &mut f.app, vec![]);
+        assert!(!seen(&output, tr("profiles.check")).is_empty());
+        let panel = f.app.play.profiles.as_mut().unwrap();
+        assert_eq!(panel.path(), Some(game.as_path()));
+        assert!(
+            Profiles::load(&panel.project, &settings)
+                .unwrap()
+                .active()
+                .is_none()
+        );
+        panel.add(None);
+        let selected = panel.profiles.active_mut().unwrap();
+        selected.start.windowed = Some(true);
+        selected.name = "Окно".into();
+        panel.save().unwrap();
+        f.app.play.profiles = None;
+        f.app.open_profiles();
+        let panel = f.app.play.profiles.as_ref().unwrap();
+        assert_eq!(panel.selected().unwrap().name, "Окно");
+        assert_eq!(panel.profiles.list().len(), 2);
+        assert_eq!(f.app.settings.game(&game).play, play);
+        f.app
+            .new_document(&f.base.join("two"), false, &f.ctx)
+            .unwrap();
+        f.frame();
+        assert!(f.app.play.profiles.is_none());
+        f.app.open_profiles();
+        let panel = f.app.play.profiles.as_ref().unwrap();
+        assert_eq!(panel.profiles.list().len(), 1);
+        assert_eq!(panel.selected().unwrap().start, play.start);
+    }
+
+    #[test]
+    fn profile_launch_refuses_drafts_and_changed_conditions_before_copying() {
+        let mut f = fixture("profile-launch");
+        let game = f.game_dir();
+        f.app.store.dir = Some(f.base.join("settings"));
+        f.app
+            .new_document(&f.base.join("project"), false, &f.ctx)
+            .unwrap();
+        integrity::save_reference(f.app.game.as_ref().unwrap(), |_, _| {}).unwrap();
+        let before = game_files(&f);
+        f.app.settings.game_mut(&game).play.method = LaunchMethod::Wine {
+            wine: Some("/bin/true".into()),
+            prefix: None,
+            dll_overrides: None,
+        };
+        f.app.open_profiles();
+        f.app.play.profiles.as_mut().unwrap().save().unwrap();
+        f.app.check_profile();
+        let panel = f.app.play.profiles.as_ref().unwrap();
+        assert!(panel.review.is_some(), "{:?}", panel.error);
+        f.frame();
+        let output = frame(&f.ctx, &mut f.app, vec![]);
+        assert!(!seen(&output, tr("diagnostic.start")).is_empty());
+        f.app.settings.game_mut(&game).play.method = LaunchMethod::Steam { app_id: 1 };
+        f.app.run_profile();
+        assert!(!f.app.play.launched());
+        assert_eq!(
+            f.app.play.profiles.as_ref().unwrap().error.as_deref(),
+            Some(tr("diagnostic.stale"))
+        );
+        let id = f.type_in_tab("draft");
+        f.app.check_profile();
+        assert!(f.app.play.profiles.as_ref().unwrap().review.is_none());
+        assert!(f.unsaved(id));
+        assert_eq!(game_files(&f), before);
+    }
+}

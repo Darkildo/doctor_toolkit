@@ -3646,6 +3646,10 @@ fn an_interrupted_update_gives_the_mod_back() {
     assert_eq!(hidden(&mods), Vec::<String>::new());
     // …a new one at once.
     fs::rename(dir.join("my-mod"), dir.join(".old-my-mod-4242")).unwrap();
+    let view = ModManager::open_read_only(&game).unwrap();
+    assert!(view.get("my-mod").unwrap().problem.is_some());
+    assert!(dir.join(".old-my-mod-4242").is_dir());
+    assert!(!dir.join("my-mod").exists());
     let mut mods = ModManager::open(&game).unwrap();
     assert!(mods.get("my-mod").unwrap().problem.is_none());
     // Stopped after the registry: the old version is the leftover.

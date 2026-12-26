@@ -2,10 +2,10 @@
 //! A bounded page on each side keeps common textures and global materials
 //! legible without discarding edges or choosing an arbitrary ID variant.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashSet;
 
 use doctor_toolkit::asset_catalog::Placement;
-use doctor_toolkit::navigation::RecordId;
+use doctor_toolkit::navigation::index::Coverage;
 use egui::Color32;
 
 use super::*;
@@ -21,6 +21,7 @@ const MISSING: Color32 = Color32::from_rgb(143, 81, 39);
 
 struct Link {
     source: bool,
+    placement: ResourceKey,
     key: Option<ResourceKey>,
     name: String,
     label: String,
@@ -30,6 +31,9 @@ struct Link {
 #[derive(Default)]
 pub(super) struct Panel {
     pub visible: bool,
+    pub coverage: Coverage,
+    missing: usize,
+    matches: usize,
     pub changed: HashSet<ResourceKey>,
     anchor: Option<(usize, usize, bool)>,
     all: bool,
@@ -67,56 +71,37 @@ fn placement_keys(p: &Placement) -> impl Iterator<Item = &ResourceKey> {
 impl Panel {
     fn collect(&mut self, selection: &Selection, catalog: &Catalog, nav: &GameIndex) {
         let group = &catalog.groups[selection.group];
-        let mut edges = BTreeMap::new();
-        for (i, p) in group.placements.iter().enumerate() {
-            if !self.all && i != selection.placement {
-                continue;
-            }
-            for key in placement_keys(p) {
-                let Some(id) = nav.find_key(key) else {
-                    continue;
-                };
-                for (reference, targets) in nav.uses(id) {
-                    if targets.is_empty() {
-                        edges
-                            .entry((false, None, reference.target.describe()))
-                            .or_insert(&reference.label);
-                    }
-                    for &target in targets {
-                        edges
-                            .entry((false, Some(target), String::new()))
-                            .or_insert(&reference.label);
-                    }
-                }
-                for &(source, reference) in nav.used_by(id) {
-                    edges
-                        .entry((true, Some(source), String::new()))
-                        .or_insert(&nav.record(source).refs[reference as usize].label);
-                }
-            }
-        }
-        self.links = edges
+        let keys = group
+            .placements
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| self.all || *i == selection.placement)
+            .flat_map(|(_, p)| placement_keys(p));
+        let paths = nav.dependencies(keys);
+        self.missing = paths.missing.len();
+        self.links = paths
+            .links
             .into_iter()
-            .filter_map(|((source, id, missing), label)| {
-                let key = id.map(|id: RecordId| nav.key(id));
-                if let Some(key) = &key
-                    && catalog.group_for(key) == Some(selection.group)
-                {
-                    return None;
-                }
-                let name = id.map_or(missing, |id| nav.label(id));
+            .map(|edge| {
+                let placement = nav.key(edge.placement);
+                let key = edge.other.map(|id| nav.key(id));
+                let name = edge
+                    .other
+                    .map_or_else(|| edge.reference.target.describe(), |id| nav.label(id));
+                let label = edge.reference.label.clone();
                 let search = format!(
-                    "{name} {label} {}",
+                    "{name} {label} {placement} {}",
                     key.as_ref().map(ToString::to_string).unwrap_or_default()
                 )
                 .to_lowercase();
-                Some(Link {
-                    source,
+                Link {
+                    source: edge.incoming,
+                    placement,
                     key,
                     name,
-                    label: label.clone(),
+                    label,
                     search,
-                })
+                }
             })
             .collect();
     }
@@ -149,6 +134,7 @@ impl Panel {
                 sides[usize::from(link.source)].push(i);
             }
         }
+        self.matches = sides[0].len() + sides[1].len();
         self.pages = sides
             .iter()
             .map(|v| v.len().div_ceil(PAGE))
@@ -182,7 +168,12 @@ impl Panel {
                 node.header_color = MISSING;
                 node.subtitle = tr("unique.graph_missing").into();
             }
-            let pin = Pin::new(short(&link.label), ANY).tooltip(&link.label);
+            if self.all {
+                node.lines
+                    .push(format!("↔ {}", short(&link.placement.stream)));
+            }
+            let pin = Pin::new(short(&link.label), ANY)
+                .tooltip(format!("{} · {}", link.label, link.placement));
             let mut wire = if link.source {
                 node.outputs.push(pin);
                 let idx = root.inputs.len();
@@ -228,6 +219,7 @@ impl Panel {
     ) -> Option<Action> {
         let group = &catalog.groups[selection.group];
         let current = &group.placements[selection.placement];
+        let mut action = None;
         let mut changed = false;
         ui.horizontal_wrapped(|ui| {
             for (direction, label) in [
@@ -242,6 +234,25 @@ impl Panel {
             }
             if group.placements.len() > 1 {
                 ui.checkbox(&mut self.all, tr("unique.graph_aliases"));
+                if !self.all {
+                    egui::ComboBox::from_id_salt("dependency_placement")
+                        .selected_text(format!(
+                            "{}/{}",
+                            selection.placement + 1,
+                            group.placements.len()
+                        ))
+                        .show_ui(ui, |ui| {
+                            for (i, p) in group.placements.iter().enumerate() {
+                                if ui
+                                    .selectable_label(i == selection.placement, p.key.to_string())
+                                    .clicked()
+                                    && i != selection.placement
+                                {
+                                    action = Some(Action::Jump(p.key.clone()));
+                                }
+                            }
+                        });
+                }
             }
         });
         let anchor = (selection.group, selection.placement, self.all);
@@ -286,6 +297,31 @@ impl Panel {
         if changed || redraw {
             self.rebuild(current, name);
         }
+        let c = self.coverage;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(trf(
+                "dependency_view.matches",
+                &[("n", &self.matches), ("total", &self.links.len())],
+            ));
+            let gaps = c.unreadable_streams
+                + c.unreadable_records
+                + c.unscanned_records
+                + c.unresolved
+                + self.missing;
+            if gaps != 0 {
+                ui.colored_label(ui.visuals().warn_fg_color, tr("dependency_view.partial"))
+                    .on_hover_text(trf(
+                        "dependency_view.coverage",
+                        &[
+                            ("streams", &c.unreadable_streams),
+                            ("records", &c.unreadable_records),
+                            ("unscanned", &c.unscanned_records),
+                            ("unresolved", &c.unresolved),
+                            ("missing", &self.missing),
+                        ],
+                    ));
+            }
+        });
         let selected = self
             .view
             .selection()
@@ -297,9 +333,24 @@ impl Panel {
                 .key
                 .as_ref()
                 .map_or_else(|| link.name.clone(), ToString::to_string);
-            let text = format!("{} · {target}", link.label);
-            ui.add(egui::Label::new(&text).truncate())
-                .on_hover_text(&text);
+            ui.horizontal(|ui| {
+                if self.all
+                    && link.placement.stream != current.key.stream
+                    && ui.small_button(tr("dependency_view.placement")).clicked()
+                {
+                    action = Some(Action::Jump(link.placement.clone()));
+                }
+                if let Some(key) = &link.key
+                    && catalog.group_for(key).is_some()
+                    && ui.small_button(tr("dependency_view.follow")).clicked()
+                {
+                    action = Some(Action::Jump(key.clone()));
+                }
+                let arrow = if link.source { "←" } else { "→" };
+                let text = format!("{} · {} {arrow} {target}", link.label, link.placement);
+                ui.add(egui::Label::new(&text).truncate())
+                    .on_hover_text(&text);
+            });
         } else if self.shown.is_empty() {
             ui.weak(tr("asset_db.no_results"));
         } else {
@@ -314,7 +365,7 @@ impl Panel {
                 return Some(Action::Jump(key.clone()));
             }
         }
-        None
+        action
     }
 }
 
@@ -384,5 +435,58 @@ mod tests {
         browser.jump(&mesh, true);
         assert_eq!(browser.key(), Some(&mesh));
         assert_eq!(browser.back.last(), Some(&mat));
+    }
+    #[test]
+    fn all_placements_keep_their_own_sources_and_filter_by_stream() {
+        let mut f = fixture("unique-graph-copies");
+        let dir = f.game_dir();
+        std::fs::copy(dir.join("gf2/level.str"), dir.join("gf2/other.str")).unwrap();
+        f.open(&dir);
+        let game = f.app.game.clone().unwrap();
+        f.app.open_unique_assets(game, None);
+        f.wait();
+        let browser = f.app.unique_assets.as_mut().unwrap();
+        let mat = browser
+            .nav
+            .ids()
+            .find(|&id| {
+                browser.nav.record(id).header.type_id == doctor_toolkit::hash::sdbm(b"material")
+            })
+            .unwrap();
+        browser.jump(&browser.nav.key(mat), false);
+        let selection = browser.selection.as_ref().unwrap();
+        let current = &browser.catalog.groups[selection.group].placements[selection.placement];
+        browser.graph.all = true;
+        browser
+            .graph
+            .collect(selection, &browser.catalog, &browser.nav);
+        assert!(
+            browser
+                .graph
+                .links
+                .iter()
+                .any(|e| e.placement.stream == "gf2/level")
+        );
+        assert!(
+            browser
+                .graph
+                .links
+                .iter()
+                .any(|e| e.placement.stream == "gf2/other")
+        );
+        browser.graph.direction = Direction::Users;
+        browser.graph.filter = "gf2/other".into();
+        browser.graph.rebuild(current, "material");
+        // The yard refers to both material aliases. Filtering by the
+        // destination must retain its cross-stream incoming link.
+        let mut sources = HashSet::new();
+        for &i in &browser.graph.shown {
+            let link = &browser.graph.links[i];
+            assert!(link.source);
+            assert_eq!(link.placement.stream, "gf2/other");
+            sources.insert(link.key.as_ref().unwrap().stream.as_str());
+        }
+        assert!(sources.contains("gf2/other"));
+        assert!(sources.contains("gf2/town/yard"));
     }
 }

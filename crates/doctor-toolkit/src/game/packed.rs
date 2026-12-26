@@ -15,7 +15,7 @@ use crate::{Error, Result, work};
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 
-const TAG: &str = "resources-v1";
+use super::cache::RESOURCE_TAG as TAG;
 const ROW: usize = RESOURCE_HEADER_SIZE + 16 + 32;
 const MIN_RANGE: usize = BLOCK_HEADER_SIZE + RESOURCE_HEADER_SIZE;
 
@@ -221,7 +221,9 @@ impl GameInstance {
         !self.is_staged(stream) && self.packed.get().is_some_and(|p| stream < p.streams.len())
     }
 
-    pub(crate) fn packed_companion(&self, stream: usize, resource: usize) -> Option<usize> {
+    /// Paired texture data or volatile mesh index for a verified packed
+    /// range. Without a packed index use the complete stream's layout.
+    pub fn packed_companion(&self, stream: usize, resource: usize) -> Option<usize> {
         if self.is_staged(stream) {
             return None;
         }
@@ -240,8 +242,19 @@ impl GameInstance {
     /// only the requested resource's verified STR range is reconstructed.
     /// Use open_stream instead when the entire file is needed.
     pub fn resource_data(&self, stream: usize, resource: usize) -> Result<Vec<u8>> {
+        match self.packed_resource(stream, resource)? {
+            Some(part) => part.resource_data(0),
+            None => self.open_stream(stream)?.resource_data(resource),
+        }
+    }
+
+    /// The verified, still encoded blocks of one indexed database resource
+    /// wrapped as a single-resource stream. The only valid index is 0.
+    /// Returns None for native, staged or not-yet-indexed files. A caller
+    /// checking a preview cache can avoid decompression on a hit.
+    pub fn packed_resource(&self, stream: usize, resource: usize) -> Result<Option<StreamFile>> {
         if !self.has_ranges(stream) {
-            return self.open_stream(stream)?.resource_data(resource);
+            return Ok(None);
         }
         let dir = self.packed.get().expect("checked above");
         let s = &dir.streams[stream];
@@ -269,6 +282,10 @@ impl GameInstance {
                 "invalid database resource range".into(),
             ));
         }
-        layout.resource_data(&data, 0)
+        Ok(Some(StreamFile {
+            path: self.streams[stream].path.clone(),
+            bytes: super::StreamBytes::Packed(data),
+            layout,
+        }))
     }
 }

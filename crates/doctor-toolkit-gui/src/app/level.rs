@@ -646,6 +646,16 @@ fn record(
                 .map_err(|e| e.to_string())?;
             Ok((trf("logic.recorded", &[("what", &label)]), Vec::new()))
         }
+        LevelAction::PlaceTemplate { data, to, at } => {
+            let template = SimGroup::parse(&data).map_err(|e| e.to_string())?;
+            let copies = edit::place_template(game, index, ws, to, &template, at, is_taken)
+                .map_err(|e| e.to_string())?;
+            let text = trn("level.pasted", copies.len() as u64, &[]);
+            Ok((
+                text,
+                copies.into_iter().map(|object| (to, object)).collect(),
+            ))
+        }
         LevelAction::Paste { objects, to, at } => {
             let (found, base) = crate::level_view::clipboard::find(game, ws, &objects)?;
             let offset = base.map_or([0.0; 3], |b| std::array::from_fn(|i| at[i] - b[i]));

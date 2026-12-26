@@ -81,6 +81,8 @@ use crate::workspace::{
 };
 use crate::{Error, Result};
 
+pub mod layers;
+
 pub(super) const REGISTRY_FILE: &str = "registry.json";
 const APPLIED_FILE: &str = "applied.json";
 const REGISTRY_FORMAT: &str = "doctor-toolkit-mods";
@@ -199,6 +201,9 @@ pub struct InstalledMod {
     pub problem: Option<String>,
     /// The whole manifest of a mod with variants.
     package: Option<std::sync::Arc<ModManifest>>,
+    /// For an uninstalled project preview, the workspace's ordinary
+    /// payloads and in-memory delta documents and variants.
+    preview_payloads: Option<Box<(PayloadStore, PayloadStore)>>,
     dir: PathBuf,
 }
 
@@ -249,6 +254,14 @@ impl InstalledMod {
     /// The payloads of the mod.
     pub fn store(&self) -> PayloadStore {
         PayloadStore::new(self.dir.join(PAYLOAD_DIR))
+    }
+
+    fn resource_store(&self, blob: &Blob) -> PayloadStore {
+        match self.preview_payloads.as_deref() {
+            Some((_, generated)) if generated.contains(blob) => generated.clone(),
+            Some((workspace, _)) => workspace.clone(),
+            None => self.store(),
+        }
     }
 
     /// The preview picture, if the mod has one.
@@ -886,6 +899,12 @@ pub(super) struct FoldedPlan {
     /// the mods in it, in load order — the mod of the whole resource the
     /// fold starts from, if one, and the mods whose deltas applied.
     pub folded: BTreeMap<ResourceKey, Vec<usize>>,
+    /// A removal covering an addition leaves no bytes to deploy. Keep the
+    /// identity of the removing mod for the inspector.
+    cancelled_additions: BTreeMap<ResourceKey, usize>,
+    /// A preview must not silently display the bytes below a failed
+    /// delta as the result of that delta.
+    rejected: BTreeMap<ResourceKey, String>,
     /// The steps of the folds the plan stands on.
     steps: HashSet<String>,
 }
@@ -952,14 +971,23 @@ impl ModManager {
     /// installed or applied, but for an update a stopped program left half
     /// done: the mod it was replacing gets its files back.
     pub fn open(game: &GameInstance) -> Result<Self> {
-        let root = game.root().to_owned();
-        let dir = mods_dir(&root);
+        let dir = mods_dir(game.root());
         if !replaced_versions(&dir).is_empty()
             // Held: another program is in the middle of that update.
             && let Ok(_lock) = RegistryLock::acquire(&dir, &lock::program_name())
         {
             let _ = Self::finish_updates(&dir);
         }
+        Self::open_read_only(game)
+    }
+
+    /// Read the registry and deployment as they stand, without taking a lock
+    /// or completing interrupted updates. A mod whose folder is still aside
+    /// appears with a problem. For inspection only, use [`Self::open`] before
+    /// issuing commands that change the registry or the installation.
+    pub fn open_read_only(game: &GameInstance) -> Result<Self> {
+        let root = game.root().to_owned();
+        let dir = mods_dir(&root);
         // Before the files are read: a change in between is then found
         // later, not missed.
         let seen = Seen::of(&dir);
@@ -1623,6 +1651,7 @@ impl ModManager {
             choice_lost: false,
             problem: None,
             package,
+            preview_payloads: None,
             dir: target.clone(),
         };
         match existing {
@@ -2119,7 +2148,7 @@ impl ModManager {
             .iter()
             .map(|(index, resource)| Entry {
                 resource,
-                store: self.mods[*index].store(),
+                store: self.mods[*index].resource_store(&resource.payload),
             })
             .collect();
         self.folds.fold(originals, key, &entries, want)
@@ -2144,7 +2173,9 @@ impl ModManager {
             if !matches!(&steps[at], Step::Delta(o) if o.data.is_some()) {
                 continue;
             }
-            let document = self.mods[*index].store().get(&resource.payload)?;
+            let document = self.mods[*index]
+                .resource_store(&resource.payload)
+                .get(&resource.payload)?;
             for target in (super::read_delta(resource, &document)?.names().into_iter()).flatten() {
                 set_by.insert(target, *index);
             }
@@ -2363,7 +2394,9 @@ impl ModManager {
                 continue;
             }
             let settles = conflict.elements.is_empty() || !resource.is_delta() || {
-                let document = self.mods[*index].store().get(&resource.payload)?;
+                let document = self.mods[*index]
+                    .resource_store(&resource.payload)
+                    .get(&resource.payload)?;
                 let targets = super::read_delta(resource, &document)?.names().concat();
                 conflict.elements.iter().all(|element| {
                     // The element itself, or a part of it (a variable that
@@ -2949,6 +2982,7 @@ impl ModManager {
             if let Some((index, resource)) = removals.by {
                 // What a mod adds is not there when no mod adds it.
                 if removals.rest.iter().any(|(_, r)| r.is_added()) {
+                    plan.cancelled_additions.insert(key.clone(), index);
                     continue;
                 }
                 // The data of the game, of which the write leaves nothing.
@@ -3032,9 +3066,19 @@ impl ModManager {
                         planned = Some((change, *index));
                         mods.push(*index);
                     }
-                    // A delta that is replaced, refused or has nothing to
-                    // be applied to gives the resource nothing.
-                    Some(_) => {}
+                    Some(Step::Replaced) => {}
+                    Some(step @ (Step::NoBase | Step::Delta(_))) => {
+                        let reason = match step {
+                            Step::Delta(outcome) => {
+                                outcome.error.as_deref().unwrap_or("delta refused")
+                            }
+                            _ => "no base resource for delta",
+                        };
+                        let id = &self.mods[*index].id;
+                        plan.rejected
+                            .entry(key.clone())
+                            .or_insert_with(|| format!("{id}: {key}: {reason}"));
+                    }
                 }
             }
             let Some((change, index)) = planned else {
@@ -3062,7 +3106,9 @@ impl ModManager {
             .ok_or_else(|| Error::mod_error(format!("{key} is not planned")))?;
         match plan.folded.contains_key(key) {
             true => self.folds.data(&change.payload),
-            false => self.mods[*index].store().get(&change.payload),
+            false => self.mods[*index]
+                .resource_store(&change.payload)
+                .get(&change.payload),
         }
     }
 
@@ -4377,6 +4423,7 @@ fn load_installed(dir: &Path, entry: RegistryEntry) -> InstalledMod {
         workspace: entry.workspace,
         manifest,
         problem,
+        preview_payloads: None,
         dir: mod_dir,
     }
 }

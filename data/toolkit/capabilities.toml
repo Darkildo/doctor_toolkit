@@ -2657,7 +2657,7 @@ title = "Запустить игру с правками (обычно или с
 [cap.mcp]
 use = ["play", "stop"]
 [cap.editor]
-use = ["cmd.play", "cmd.play_options"]
+use = ["cmd.play", "cmd.play_options", "pipeline.build_play"]
 at = "вкладка Game: Play, Stop, Restart; панель Zones → Play from here"
 input = "menu+form"
 preset = "SHELL=play только открывает окно параметров"
