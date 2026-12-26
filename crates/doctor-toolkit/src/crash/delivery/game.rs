@@ -217,24 +217,15 @@ pub(super) fn event(report: &Report, include_names: bool) -> Result<CrashEvent> 
     }
     // A missing physical cmd.txt may be redirected by Live. Do not infer a
     // menu launch from it, or a startup choice from the current main loop.
-    if let Some(cmd) = report.values("game", "cmd.txt").next()
-        && cmd.split_ascii_whitespace().any(|s| s == "-stream")
-    {
-        out.mode = if cmd.split_ascii_whitespace().any(|s| s == "-playerspawn") {
-            "point"
-        } else {
-            "level"
-        }
-        .into();
+    if let Some(mode) = crate::crash::launch::observed_mode(report) {
+        out.mode = mode.into();
     }
     for field in report
         .values("mods", "launch")
         .flat_map(str::split_ascii_whitespace)
     {
         match field.split_once('=') {
-            Some(("mode", mode @ ("menu" | "level" | "point" | "unknown"))) => {
-                out.mode = mode.into()
-            }
+            Some(("mode", mode @ ("menu" | "level" | "point"))) => out.mode = mode.into(),
             Some(("laa", v)) => out.laa = v.parse().ok(),
             Some(("live", v)) => out.live = v.parse().ok(),
             _ => {}

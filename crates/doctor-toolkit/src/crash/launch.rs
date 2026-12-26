@@ -52,6 +52,20 @@ fn mode(root: &Path, options: &StartOptions, staged: bool) -> (&'static str, &'s
     (choice, if staged { "redirect" } else { "toolkit" })
 }
 
+/// What the ASI actually saw on disk. A redirected launch may have no
+/// physical cmd.txt. Never persist its arbitrary arguments or infer a menu.
+pub(super) fn observed_mode(report: &Report) -> Option<&'static str> {
+    let cmd = report.values("game", "cmd.txt").next()?;
+    let has = |flag| cmd.split_ascii_whitespace().any(|arg| arg == flag);
+    has("-stream").then(|| {
+        if has("-playerspawn") {
+            "point"
+        } else {
+            "level"
+        }
+    })
+}
+
 fn asi(root: &Path) -> String {
     let mut names: Vec<_> = fs::read_dir(root.join(crate::live::SCRIPTS_DIR))
         .into_iter()
@@ -176,8 +190,13 @@ impl Trace {
         .into();
         if let Some(r) = super::last(&self.root)
             && let Ok(text) = fs::read_to_string(&r.path)
-            && belongs(&text, &self.entry.id)
+            && let Some(report) = Report::parse(&text)
+            && belongs(&report, &self.entry.id)
         {
+            self.entry.settings.insert(
+                "cmd.txt (ASI)".into(),
+                observed_mode(&report).unwrap_or("unknown").into(),
+            );
             self.entry.outcome = "crash".into();
             self.entry.report = Some(r.name);
         }
@@ -185,12 +204,11 @@ impl Trace {
     }
 }
 
-fn belongs(text: &str, id: &str) -> bool {
+fn belongs(report: &Report, id: &str) -> bool {
     let needle = format!("id={id}");
-    Report::parse(text).is_some_and(|r| {
-        r.values("mods", "launch")
-            .any(|s| s.split_ascii_whitespace().any(|w| w == needle))
-    })
+    report
+        .values("mods", "launch")
+        .any(|s| s.split_ascii_whitespace().any(|w| w == needle))
 }
 
 impl Drop for Trace {
@@ -221,8 +239,41 @@ mod tests {
     #[test]
     fn a_stale_report_cannot_decide_the_outcome() {
         let text = "doctor_crash 1.9.0 on PC 1.0.789.0\n[mods]\nlaunch: id=abc mode=menu";
-        assert!(belongs(text, "abc"));
-        assert!(!belongs(text, "ab"));
-        assert!(!belongs(text, "old"));
+        let report = Report::parse(text).unwrap();
+        assert!(belongs(&report, "abc"));
+        assert!(!belongs(&report, "ab"));
+        assert!(!belongs(&report, "old"));
+        assert_eq!(observed_mode(&report), None);
+        for (cmd, expected) in [
+            ("(none in the game folder when the game started)", None),
+            ("-stream gf2 queens", Some("level")),
+            ("-stream gf2 queens -playerspawn X", Some("point")),
+        ] {
+            let report = Report::parse(&format!("{text}\n[game]\ncmd.txt: {cmd}")).unwrap();
+            assert_eq!(observed_mode(&report), expected);
+        }
+    }
+
+    #[test]
+    fn cancelled_launch_restores_only_the_context_it_wrote() {
+        let d = tempfile::tempdir().unwrap();
+        let path = d.path().join(CONTEXT_FILE);
+        for (current, expected) in [("ours", "before"), ("updated", "updated")] {
+            let guard = Trace {
+                root: d.path().to_owned(),
+                entry: Entry {
+                    id: "test".into(),
+                    time: String::new(),
+                    settings: BTreeMap::new(),
+                    outcome: "started".into(),
+                    report: None,
+                    changes: vec![],
+                },
+                context: Some((path.clone(), b"before".to_vec(), b"ours".to_vec())),
+            };
+            fs::write(&path, current).unwrap();
+            drop(guard);
+            assert_eq!(fs::read_to_string(&path).unwrap(), expected);
+        }
     }
 }

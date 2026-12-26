@@ -137,6 +137,9 @@ fn report_parsing_preserves_evidence_but_never_forwards_free_text() {
     assert_eq!(older.resource_id, None);
     assert_eq!(older.mode, "level");
     assert_eq!(older.live, None);
+    let external = TEXT.replace("mode=point", "mode=unknown");
+    let summary = game::event(&Report::parse(&external).unwrap(), false).unwrap();
+    assert_eq!(summary.mode, "level");
     std::fs::write(&path, changed.replace("0xC0000005", "0xC0000002")).unwrap();
     assert_ne!(report_key(&path).unwrap(), key);
     assert!(game_event(&report, false).is_err());
@@ -159,7 +162,9 @@ fn automatic_requires_positive_new_consent_and_revoking_it_keeps_manual_sends() 
     grant_before_example(&q);
     q.dismiss("local").unwrap();
     assert!(!q.enqueue("local", example(), true).unwrap());
-    assert!(q.enqueue("local", example(), false).unwrap());
+    let manual = example();
+    assert!(q.enqueue("local", manual.clone(), false).unwrap());
+    assert_eq!(q.queued_event("local").unwrap(), Some(manual));
     assert!(q.enqueue("new", example(), true).unwrap());
     assert!(!q.enqueue("new", example(), false).unwrap());
     assert_eq!(q.status().unwrap().pending, 2);
