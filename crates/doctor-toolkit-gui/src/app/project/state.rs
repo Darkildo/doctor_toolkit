@@ -911,7 +911,10 @@ mod tests {
             .open
             .insert((target.dir.clone(), None), false);
         assert_eq!(rows_of(&mut f, Scope::Tabs).len(), 2);
-        assert_eq!(rows_of(&mut f, Scope::Drafts), [target.id.clone()]);
+        assert_eq!(
+            rows_of(&mut f, Scope::Drafts),
+            std::slice::from_ref(&target.id)
+        );
         let docs = f.app.project_documents(&known);
         assert_eq!(docs.target(Scope::Drafts, known.by_key[&key]), Some(&key));
         assert!(f.app.save_documents().is_empty());
