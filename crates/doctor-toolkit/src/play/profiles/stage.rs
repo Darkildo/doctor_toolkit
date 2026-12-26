@@ -272,7 +272,13 @@ fn check_copy(root: &Path) -> Result<()> {
             let path = entry.map_err(|e| Error::io(&dir, e))?.path();
             let meta = fs::symlink_metadata(&path).map_err(|e| Error::io(&path, e))?;
             #[cfg(windows)]
-            let linked = std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0;
+            let linked = std::os::windows::fs::MetadataExt::file_attributes(&meta) & 0x400 != 0
+                || (meta.is_file()
+                    && fs::File::open(&path)
+                        .and_then(winapi_util::file::information)
+                        .map_err(|e| Error::io(&path, e))?
+                        .number_of_links()
+                        > 1);
             #[cfg(unix)]
             let linked = meta.is_file() && std::os::unix::fs::MetadataExt::nlink(&meta) > 1;
             #[cfg(not(any(unix, windows)))]

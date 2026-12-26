@@ -199,7 +199,7 @@ fn ordered_mods_are_reinstalled_in_the_copy_without_touching_the_registry() -> R
     Ok(())
 }
 
-#[cfg(unix)]
+#[cfg(any(windows, unix))]
 #[test]
 fn links_into_the_installation_are_refused_before_any_write() -> Result<()> {
     let dir = tempfile::tempdir().unwrap();
@@ -207,6 +207,9 @@ fn links_into_the_installation_are_refused_before_any_write() -> Result<()> {
     let doc = project(&game, &dir.path().join("project"))?;
     let review = Review::read(&doc, &profile(&game))?;
     for hard in [false, true] {
+        if !cfg!(unix) && !hard {
+            continue;
+        }
         let copy = tempfile::tempdir().unwrap();
         mini::write_game(copy.path())?;
         if hard {
@@ -216,6 +219,7 @@ fn links_into_the_installation_are_refused_before_any_write() -> Result<()> {
             )
             .unwrap();
         } else {
+            #[cfg(unix)]
             std::os::unix::fs::symlink(game.root(), copy.path().join("linked")).unwrap();
         }
         assert!(review.stage(&copy).is_err());

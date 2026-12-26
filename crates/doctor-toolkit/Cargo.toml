@@ -42,6 +42,10 @@ getrandom = { version = "0.4", optional = true }
 schemars = { version = "1", optional = true }
 rapier3d = { version = "=0.36.1", optional = true }
 
+[target.'cfg(windows)'.dependencies]
+# Reject hard-linked files in the disposable project test directory.
+winapi-util = "0.1.11"
+
 [build-dependencies]
 serde = { version = "1", features = ["derive"] }
 toml = "1"
