@@ -8,6 +8,7 @@ pub(in crate::app::asset_database) struct Migration {
     plan: Arc<Transfer>,
     choices: Vec<Option<Decision>>,
     selected: usize,
+    structure_checked: bool,
     out: Option<PathBuf>,
 }
 
@@ -38,6 +39,7 @@ impl Migration {
             plan,
             choices,
             selected,
+            structure_checked: false,
             out: None,
         })
     }
@@ -97,6 +99,81 @@ impl Migration {
                     });
             });
         }
+        let group = self.plan.structure();
+        if !group.is_empty() {
+            ui.label(trf(
+                "migration.structure",
+                &[
+                    ("added", &group.added.len()),
+                    ("removed", &group.affected.len()),
+                    ("streams", &group.streams.len()),
+                ],
+            ));
+            if let Some(reason) = &group.conflict {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    format!("{} · {reason}", tr("migration.conflict")),
+                );
+            } else {
+                let coverage = group.coverage;
+                ui.weak(trf(
+                    "migration.coverage",
+                    &[
+                        ("links", &group.dependencies.len()),
+                        ("streams", &coverage.unreadable_streams),
+                        ("records", &coverage.unreadable_records),
+                        ("unknown", &coverage.unscanned_records),
+                    ],
+                ));
+                ui.collapsing(tr("migration.links"), |ui| {
+                    let add = group.added.len();
+                    let remove = add + group.affected.len();
+                    let streams = remove + group.streams.len();
+                    egui::ScrollArea::vertical()
+                        .id_salt("transfer-links")
+                        .max_height(6.0 * ROW_HEIGHT)
+                        .show_rows(
+                            ui,
+                            ROW_HEIGHT,
+                            streams + group.dependencies.len(),
+                            |ui, range| {
+                                for i in range {
+                                    let name = if i < add {
+                                        format!("+ {}", group.added[i].key)
+                                    } else if i < remove {
+                                        format!("− {}", group.affected[i - add])
+                                    } else if i < streams {
+                                        let stream = &group.streams[i - remove];
+                                        format!(
+                                            "+ {} · {} · {}",
+                                            stream.name,
+                                            stream.parent,
+                                            stream.tocs.join(", ")
+                                        )
+                                    } else {
+                                        let edge = &group.dependencies[i - streams];
+                                        let target = edge
+                                            .target
+                                            .as_ref()
+                                            .map(ToString::to_string)
+                                            .unwrap_or_else(|| {
+                                                format!(
+                                                    "? {}",
+                                                    edge.unresolved.as_deref().unwrap_or_default()
+                                                )
+                                            });
+                                        format!("{} · {} → {target}", edge.source, edge.field)
+                                    };
+                                    ui.add(egui::Label::new(&name).truncate())
+                                        .on_hover_text(&name);
+                                }
+                            },
+                        );
+                });
+                ui.checkbox(&mut self.structure_checked, tr("migration.accept"));
+            }
+        }
+        let approved = group.is_empty() || self.structure_checked;
         let mut action = None;
         ui.horizontal_wrapped(|ui| {
             if ui.button(tr("asset_db.parent")).clicked()
@@ -112,20 +189,22 @@ impl Migration {
             }
             if let Some(out) = &self.out {
                 ui.label(out.display().to_string());
-                let valid = self.plan.validate(&self.choices).is_ok();
+                let valid = self.plan.validate(&self.choices).is_ok() && approved;
                 if ui
                     .add_enabled(valid, egui::Button::new(tr("migration.apply")))
                     .clicked()
                 {
                     action = Some(Request::Transfer(self.clone(), out.clone()).action());
                 }
-                if !valid && pending == 0 {
+                if !valid && pending == 0 && approved {
                     ui.colored_label(ui.visuals().warn_fg_color, tr("migration.invalid"));
                 }
             }
         });
         ui.separator();
-        let row = &self.plan.rows()[self.selected];
+        let Some(row) = self.plan.rows().get(self.selected) else {
+            return action;
+        };
         ui.strong(format!("{} · {}", label(row.status), row.change.key));
         let decision = &mut self.choices[self.selected];
         let place = decision

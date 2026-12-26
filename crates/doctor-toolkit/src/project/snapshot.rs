@@ -2,6 +2,8 @@
 //! from the resulting bytes, so their bases, manifests and cache belong to
 //! the destination. The source project is only ever opened for reading.
 mod pairs;
+mod structure;
+pub use structure::{Link, Structure};
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -125,6 +127,7 @@ pub struct Transfer {
     head: usize,
     texts: Vec<SourceText>,
     rows: Vec<Row>,
+    structure: Structure,
     selection: BTreeMap<usize, BTreeSet<usize>>,
     unavailable: Vec<ResourceKey>,
 }
@@ -141,6 +144,10 @@ impl Transfer {
     pub fn rows(&self) -> &[Row] {
         &self.rows
     }
+    pub fn structure(&self) -> &Structure {
+        &self.structure
+    }
+
     pub fn project(&self) -> &ProjectConfig {
         &self.config
     }
@@ -187,14 +194,13 @@ impl Transfer {
         ws.check_snapshot(&source)?;
         if ws.is_empty()
             || ws.file_changes().next().is_some()
-            || !super::workspace_additions(&ws).is_empty()
             || ws.sources().any(|s| {
                 ws.change(&s.key)
                     .is_none_or(|c| c.payload.sha256 != s.compiled)
             })
         {
             return Err(invalid(
-                "only built replacements with matching source texts can be transferred",
+                "build the project and resolve loose files or mismatched script text before transfer",
             ));
         }
         if let Some(reason) = project.unbuilt_read_only(&ws)?.first() {
@@ -210,6 +216,7 @@ impl Transfer {
             head: ws.head(),
             texts: ws.sources().cloned().collect(),
             rows: pairs::changes(&ws, &source)?,
+            structure: Structure::preview(&ws, &source, target)?,
             selection: BTreeMap::new(),
             unavailable: Vec::new(),
         };
@@ -225,11 +232,19 @@ impl Transfer {
         if let Some((_, e)) = errors.into_iter().next() {
             return Err(e);
         }
+        let structural: HashSet<_> = self
+            .structure
+            .added
+            .iter()
+            .map(|c| &c.key)
+            .chain(&self.structure.affected)
+            .collect();
         let original: HashSet<_> = self
             .folders
             .iter()
             .flat_map(|f| &f.manifest.resources)
             .flat_map(|e| &e.keys)
+            .filter(|key| !structural.contains(key))
             .collect();
         let wanted: HashSet<_> = self
             .rows
@@ -339,7 +354,15 @@ impl Transfer {
         if choices.len() != self.rows.len() || choices.contains(&None) {
             return Err(invalid("resolve every conflict first"));
         }
-        let mut taken = HashSet::new();
+        if let Some(why) = &self.structure.conflict {
+            return Err(invalid(why));
+        }
+        let mut taken: HashSet<_> = self
+            .structure
+            .affected
+            .iter()
+            .chain(self.structure.added.iter().map(|c| &c.key))
+            .collect();
         for (row, choice) in self.rows.iter().zip(choices) {
             let Some(decision) = choice else {
                 return Err(invalid("missing decision"));
@@ -356,7 +379,7 @@ impl Transfer {
                 }
             }
         }
-        if taken.is_empty() {
+        if taken.is_empty() && self.structure.is_empty() {
             return Err(invalid("select at least one edit"));
         }
         Ok(())
@@ -443,6 +466,7 @@ impl Transfer {
                 ..Default::default()
             },
         )?;
+        self.structure.write(ws, game, &mut copy)?;
         let options = CreateOptions {
             name: self.config.project.name.clone(),
             id: Some(self.config.project.id.clone()),
@@ -458,12 +482,13 @@ impl Transfer {
         // progress counter and cancellation flag through the exporter.
         let task = work::current().unwrap_or_default();
         task.stage(work::Stage::Building, 0);
-        let (project, _) = super::create(
+        let (project, _) = super::create_with(
             game,
             &copy,
             None,
             root,
             &options,
+            &super::workspace_additions(&copy),
             &|done, total| task.set(done, total),
             task.flag(),
         )?;

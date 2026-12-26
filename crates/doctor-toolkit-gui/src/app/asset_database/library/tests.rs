@@ -228,3 +228,63 @@ fn library_statistics_leave_no_readers_and_refuse_changed_lists() {
     assert!(!seen(&output, tr("library_stats.title")).is_empty());
     storage::check_idle(&dir).unwrap();
 }
+
+#[test]
+fn transfer_with_only_additions_shows_review_without_selecting_a_replacement() {
+    use doctor_toolkit::workspace::{NewResourceEdit, StorageChoice};
+    let mut f = fixture("asset-transfer-structure");
+    let dir = f.base.join("versions");
+    storage::create(&dir, "base", &GameInstance::open(f.game_dir()).unwrap()).unwrap();
+    let other = f.base.join("other-game");
+    mini::write_game(&other).unwrap();
+    mini::write_extra_streams(&other).unwrap();
+    storage::add(&dir, "unified", &GameInstance::open(other).unwrap()).unwrap();
+    let (versions, _) = storage::overview(&dir).unwrap();
+    let base = GameInstance::from_database(versions[0].open().unwrap());
+    let root = f.base.join("from");
+    let project = create_document(
+        &base,
+        &root,
+        &NewDocument {
+            name: "Extra text".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    project
+        .workspace(&base)
+        .unwrap()
+        .add_resources(
+            &base,
+            "added",
+            &[NewResourceEdit {
+                stream: mini::TEXT.into(),
+                header: {
+                    let mut h = base
+                        .open_stream(base.find_stream(mini::TEXT).unwrap())
+                        .unwrap()
+                        .layout()
+                        .resources[0]
+                        .header;
+                    h.ids = [84; 4];
+                    h
+                },
+                data: mini::sample_table(["two", "words"]).to_bytes().unwrap(),
+                storage: StorageChoice::Keep,
+                before: None,
+            }],
+        )
+        .unwrap();
+    f.app.asset_database.open = true;
+    f.app.asset_database.library.visible = true;
+    f.app
+        .run_database_action(Request::PlanTransfer(versions[1].clone(), root).action());
+    f.frame();
+    let output = frame(&f.ctx, &mut f.app, vec![]);
+    assert!(
+        !seen(&output, tr("migration.accept")).is_empty(),
+        "{}",
+        f.app.status
+    );
+    assert!(seen(&output, tr("migration.skip")).is_empty());
+}

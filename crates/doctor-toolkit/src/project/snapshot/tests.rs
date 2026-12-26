@@ -372,3 +372,135 @@ fn moved_pairs_require_an_explicit_full_key_and_cannot_collide() -> Result<()> {
     assert!(ws.changes().all(|c| c.key.stream != "gf2/other"));
     Ok(())
 }
+
+const EXTRA: &str = "gf2/doctor/props";
+
+#[test]
+fn structural_group_keeps_pair_removals_additions_and_streams_together() -> Result<()> {
+    use crate::workspace::tests::{new_resource, new_stream};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (project, source) = fixture(dir)?;
+    let mut ws = project.workspace(&source)?;
+    let level = source.open_stream(source.find_stream(mini::LEVEL).unwrap())?;
+    let key = |i: usize| ResourceKey::new(mini::LEVEL, &level.layout().resources[i].header);
+    ws.remove_resources(&source, "remove texture and mesh", &[key(0), key(3)])?;
+    ws.add_stream(&source, new_stream(EXTRA, true))?;
+    let text = mini::sample_table(["one", "two"]).to_bytes()?;
+    ws.add_resources(
+        &source,
+        "add",
+        &[
+            new_resource(mini::LEVEL, b"lh2", 0xCA, &text),
+            new_resource(EXTRA, b"lh2", 0xCB, &text),
+            new_resource(
+                EXTRA,
+                b"material",
+                0xCC,
+                &mini::material("test", 0xDEADF00D),
+            ),
+        ],
+    )?;
+    mini::write_extra_streams(&dir.join("install"))?;
+    let game = snapshot(dir)?;
+    let plan = Transfer::preview(project.root(), &game)?;
+    let group = plan.structure();
+    assert!(group.conflict.is_none(), "{:?}", group.conflict);
+    assert_eq!(group.affected.len(), 4);
+    assert_eq!(group.added.len(), 3);
+    assert_eq!(group.streams.len(), 1);
+    assert!(
+        group
+            .dependencies
+            .iter()
+            .any(|d| d.source == key(2) && d.target.as_ref() == Some(&key(0)))
+    );
+    assert!(
+        group
+            .dependencies
+            .iter()
+            .any(|d| d.source.stream == EXTRA && d.unresolved.is_some())
+    );
+    assert!(group.coverage.unscanned_records > 0);
+    let choices: Vec<_> = plan.rows().iter().map(Row::default_decision).collect();
+    let out = dir.join("copy");
+    let copy = plan.apply(&choices, &out)?;
+    let mut data = copy.workspace(&game)?;
+    assert_eq!(data.head(), 1);
+    assert!(copy.unbuilt(&data)?.is_empty());
+    assert_eq!(data.removed(), ws.removed());
+    for c in ws.changes().filter(|c| c.is_added()) {
+        let other = data.change(&c.key).unwrap();
+        assert_eq!(other.payload, c.payload);
+        assert_eq!(other.added, c.added);
+    }
+    let built = dir.join("output");
+    copy.assemble(&game, &data, &built)?;
+    assert!(built.join(format!("{EXTRA}.str")).is_file());
+    assert_eq!(
+        data.new_stream(EXTRA).unwrap().hash,
+        ws.new_stream(EXTRA).unwrap().hash
+    );
+    data.undo()?;
+    assert!(data.is_empty());
+    data.redo()?;
+    assert!(Project::open(&out)?.unbuilt(&data)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn conflicting_or_cyclic_structure_never_publishes_or_mutates_the_source() -> Result<()> {
+    use crate::workspace::tests::{new_resource, new_stream};
+    for scenario in ["collision", "removal", "cycle", "pair"] {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let (project, source) = fixture(dir)?;
+        let mut ws = project.workspace(&source)?;
+        let install = dir.join("install");
+        mini::write_extra_streams(&install)?;
+        match scenario {
+            "collision" => {
+                let text = mini::sample_table(["one", "two"]).to_bytes()?;
+                ws.add_resources(
+                    &source,
+                    "add",
+                    &[new_resource(mini::TEXT, b"lh2", 7, &text)],
+                )?;
+                let mut stream = StreamWriter::new(&FileHeader::GF2_PC, Endian::Little);
+                stream.push_resource(&mini::header(b"lh2", [7; 4]), &text, Storage::Raw)?;
+                fs::write(install.join(TEXT), stream.finish()).unwrap();
+            }
+            "removal" => {
+                let key = ws.changes().next().unwrap().key.clone();
+                ws.remove_resources(&source, "remove", &[key])?;
+                let text = mini::sample_table(["other", "version"]).to_bytes()?;
+                let mut stream = StreamWriter::new(&FileHeader::GF2_PC, Endian::Little);
+                stream.push_resource(&mini::header(b"lh2", [2; 4]), &text, Storage::Raw)?;
+                fs::write(install.join(TEXT), stream.finish()).unwrap();
+            }
+            "cycle" => {
+                ws.add_stream(&source, new_stream(EXTRA, true))?;
+                let mut state = ws.state();
+                state.streams[0].parent = EXTRA.into();
+                ws.set_state(&state, "cyclic parent")?;
+            }
+            _ => {
+                ws.add_resources(
+                    &source,
+                    "half",
+                    &[new_resource(mini::LEVEL, b"tg4d", 42, &[0; 8])],
+                )?;
+            }
+        }
+        let game = snapshot(dir)?;
+        let before = ws.state();
+        let plan = Transfer::preview(project.root(), &game)?;
+        assert!(plan.structure().conflict.is_some(), "{scenario}");
+        let choices: Vec<_> = plan.rows().iter().map(Row::default_decision).collect();
+        let out = dir.join("copy");
+        assert!(plan.apply(&choices, &out).is_err());
+        assert!(!out.exists());
+        assert_eq!(project.workspace(&source)?.state(), before);
+    }
+    Ok(())
+}

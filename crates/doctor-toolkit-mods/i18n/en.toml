@@ -6084,6 +6084,11 @@ external = "The game folder contains cmd.txt. It can change the start mode. Revi
 menu = "Start through the menu once"
 
 [migration]
+structure = "Structure · additions {added} · removals including companions {removed} · new streams {streams}"
+conflict = "Transfer blocked. Fix the source project or choose another snapshot"
+coverage = "Review {links} links. The index could not read {streams} streams and {records} records. Links in {unknown} records are not scanned."
+links = "Show structure and links to review"
+accept = "I have reviewed dependencies and want to transfer all structural edits together"
 unavailable = "Show original placements without an exact match"
 start = "Transfer project here…"
 source = "Choose a built project on another snapshot"

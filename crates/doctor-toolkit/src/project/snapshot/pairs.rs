@@ -41,7 +41,7 @@ pub(super) fn changes(ws: &Workspace, game: &GameInstance) -> Result<Vec<Row>> {
     let mut rows = Vec::new();
     let mut file = None;
     let mut current = String::new();
-    for change in ws.changes() {
+    for change in ws.changes().filter(|c| !c.removed && !c.is_added()) {
         work::check()?;
         let key = &change.key;
         if !consumed.insert(key.clone()) {
