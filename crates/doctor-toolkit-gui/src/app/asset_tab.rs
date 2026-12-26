@@ -34,6 +34,7 @@ pub enum AssetCmd {
     ShowInContent,
     ShowInProject,
     ShowInStream,
+    Layers,
     CopyKey,
     Export,
     /// A cut-scene shot: open the cut-scene in the level view (stage 62).
@@ -84,6 +85,7 @@ pub fn asset_menu(
         item(ui, AssetCmd::ShowInProject, tr("project.show_entry"));
     }
     item(ui, AssetCmd::ShowInStream, tr("doc.reveal"));
+    item(ui, AssetCmd::Layers, tr("layers.title"));
     item(ui, AssetCmd::CopyKey, tr("doc.copy_key"));
     if type_id == doctor_toolkit::resource::trinity::TYPE_TRINITY_SEQ_MASTER {
         item(ui, AssetCmd::OpenInLevel, tr("cine.open_in_level"));
@@ -192,6 +194,11 @@ impl BrowserApp {
             AssetCmd::ShowInStream => {
                 self.nav.visit(loc);
                 self.open_location(loc);
+            }
+            AssetCmd::Layers => {
+                if let Some(key) = self.key_of(loc) {
+                    self.inspect_layers(key, false);
+                }
             }
             AssetCmd::CopyKey => {
                 if let Some(key) = self.key_of(loc) {

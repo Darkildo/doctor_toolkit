@@ -24,6 +24,7 @@
 //! - `wizard`: guided wizards for typical modding tasks.
 
 mod asset_database;
+mod asset_layers;
 mod asset_tab;
 #[cfg(test)]
 mod asset_tests;
@@ -364,6 +365,7 @@ pub struct BrowserApp {
     people: people::PeopleWindow,
     /// Tools → Crash reports (stage 103).
     asset_database: asset_database::Window,
+    asset_layers: Option<asset_layers::Report>,
     crashes: crashes::CrashWindow,
     /// The Movies window (`movies/*.vp6`).
     movies: crate::video_view::MoviesWindow,
@@ -544,6 +546,7 @@ impl BrowserApp {
             line_times: line_times::LineTimes::default(),
             people: people::PeopleWindow::default(),
             asset_database: asset_database::Window::default(),
+            asset_layers: None,
             crashes: crashes::CrashWindow::default(),
             movies: crate::video_view::MoviesWindow::new(),
             integrity_queued: false,
@@ -1411,6 +1414,7 @@ impl eframe::App for BrowserApp {
         self.show_line_times(&ctx);
         self.show_people(&ctx);
         self.asset_database_window(&ctx);
+        self.layers_window(&ctx);
         self.unique_assets_window(&ctx);
         self.logic_search_window(&ctx);
         self.crash_window(&ctx);
