@@ -9,6 +9,7 @@ use crate::{
     game::GameInstance,
     mods::{
         ModManager,
+        layers::Layers,
         manager::{ModApplyOptions, Payloads},
     },
     project::{Project, ProjectConfig},
@@ -69,7 +70,17 @@ impl Review {
         if current.config != project.config {
             return Err(invalid("project settings changed, reopen the project"));
         }
-        Ok(Self::inputs(&current, profile)?.0)
+        let (review, ws, source, _) = Self::inputs(&current, profile)?;
+        // Dependency constraints can reorder a selection that looks valid
+        // in isolation. Run the inspector's composition before copying the
+        // installation. Staging still verifies the actual installed order.
+        if source.is_database() {
+            let game = GameInstance::open(&profile.installation)?;
+            Layers::with_snapshot_mods(&source, Some(&ws), Some(&current), &game, &profile.mods)?;
+        } else {
+            Layers::with_mods(&source, Some(&ws), Some(&current), &profile.mods)?;
+        }
+        Ok(review)
     }
 
     fn inputs(
@@ -103,6 +114,7 @@ impl Review {
         } else {
             project.workspace(&source)?
         };
+        project.no_open_variant(&ws)?;
         if ws
             .file_changes()
             .any(|c| matches!(c.key, FileKey::Loose(_)))

@@ -156,24 +156,25 @@ fn ordered_mods_are_reinstalled_in_the_copy_without_touching_the_registry() -> R
             0,
             &mini::sample_table([id, "No"]),
         )?;
-        installed.install_workspace(
-            &game,
-            &ws,
-            &ModInfo {
-                name: id.into(),
-                id: id.into(),
-                version: "1.0".into(),
-                whole_resources: true,
-                ..Default::default()
-            },
-            None,
-        )?;
+        let mut info = ModInfo {
+            name: id.into(),
+            id: id.into(),
+            version: "1.0".into(),
+            whole_resources: true,
+            ..Default::default()
+        };
+        if id == "first" {
+            info.relations.load_after.push("second".into());
+        }
+        installed.install_workspace(&game, &ws, &info, None)?;
     }
     installed.set_enabled("second", false)?;
     let before = installed.arrangement();
     drop(installed);
     let mut p = profile(&game);
-    p.mods = vec!["second".into(), "first".into()];
+    p.mods = vec!["first".into(), "second".into()];
+    assert!(Review::read(&doc, &p).is_err());
+    p.mods.reverse();
     assert_eq!(p.available_mods("project")?.len(), 3);
     let copy = tempfile::tempdir().unwrap();
     mini::write_game(copy.path())?;
