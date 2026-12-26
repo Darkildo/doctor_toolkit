@@ -1020,13 +1020,14 @@ mod tests {
     fn narrow_source_filters_wrap_whole_buttons_even_when_disabled() {
         let ctx = egui::Context::default();
         for width in [245., 310., 380., 425., 460., 510.] {
-            let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let mut output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 ui.set_width(width);
                 ui.horizontal_wrapped(|ui| {
                     let mut scope = Scope::All;
                     Documents::default().select(ui, &mut scope);
                 });
             });
+            output.textures_delta.clear();
             for key in ["project.tab_count", "ux.drafts"] {
                 let text = trf(key, &[("n", &0)]);
                 let rects = seen(&output, &text);
