@@ -190,6 +190,7 @@ fn differences_words(differences: &[BaseDifference]) -> String {
 /// The project that is open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct OpenDocument {
+    pub id: String,
     pub root: PathBuf,
     pub name: String,
     /// It has a workspace of its own: the editor works with that one.
@@ -915,6 +916,7 @@ impl BrowserApp {
     fn set_document(&mut self, project: &Project) {
         self.workspace_at = project.workspace_dir();
         self.document = Some(OpenDocument {
+            id: project.config.project.id.clone(),
             root: project.root().to_owned(),
             name: project.config.project.name.clone(),
             own_workspace: project.has_own_workspace(),

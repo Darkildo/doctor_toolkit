@@ -2462,6 +2462,23 @@ take = "Take the recorded version"
 take_hint = "Gives up the unsaved edits of this resource"
 choose = "This resource was changed elsewhere since you edited it: choose at its top whose version to keep, then save"
 
+[recovery]
+title = "Recover unsaved edits?"
+hint = "The draft opens in a tab. Review and save it manually."
+conflict = "The source has changed, is unavailable or has unsaved edits. Copy the text you want to keep and merge it manually."
+current = "Current version"
+draft = "Draft"
+unavailable = "No version available for comparison"
+restore = "Open draft"
+copy = "Copy draft"
+discard = "Delete draft"
+later = "Ask next time"
+open = "Draft recovery is unavailable for this project. {error}"
+failed = "Could not update local drafts. {error}"
+large = "Drafts exceed 16 MiB."
+scope = "The drafts belong to another project or snapshot."
+worker = "The background draft writer stopped."
+
 [unsaved]
 title = "Save your edits?"
 close_tab = "The tab has edits that are not recorded in the workspace yet. They go with the tab:"

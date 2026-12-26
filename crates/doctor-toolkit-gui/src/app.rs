@@ -91,6 +91,7 @@ mod place_file;
 mod place_file_tests;
 mod play;
 mod project;
+mod recovery;
 mod release;
 mod resource_ops;
 pub(crate) mod rig_panel;
@@ -214,6 +215,7 @@ pub struct BrowserApp {
 
     settings: Settings,
     store: Store,
+    recovery: recovery::Recovery,
     /// When the settings and layout were saved last, and what was saved.
     saved: (Instant, String),
     notes: Notes,
@@ -459,6 +461,7 @@ impl BrowserApp {
             status: String::new(),
             settings,
             store,
+            recovery: recovery::Recovery::default(),
             saved: (Instant::now(), String::new()),
             notes: Notes::for_app(),
             dock: Some(loaded.tree),
@@ -1425,6 +1428,7 @@ impl eframe::App for BrowserApp {
         self.show_windows(&ctx);
         self.layouts_window(&ctx);
         self.palette_ui(&ctx);
+        self.recovery_window(&ctx);
         self.unsaved_window(&ctx);
         self.guard_close(&ctx);
         for command in std::mem::take(&mut self.pending) {

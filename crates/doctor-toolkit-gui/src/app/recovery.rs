@@ -1,0 +1,644 @@
+//! Local, opt-in recovery of unsaved text. A journal is owned by one open
+//! project at a time. Only the normal Save command can change the workspace.
+
+use std::fs::{self, File};
+use std::io::{ErrorKind, Read};
+use std::path::PathBuf;
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
+
+use doctor_toolkit::workspace::store::sha256_hex;
+use doctor_toolkit_mods::i18n::{tr, trf};
+use serde::{Deserialize, Serialize};
+
+use super::docs::ResourceDoc;
+use super::unsaved::DraftOf;
+use super::{BrowserApp, Level};
+use crate::views::RecoveryEdit;
+
+const INTERVAL: Duration = Duration::from_secs(3);
+const LIMIT: usize = 16 * 1024 * 1024;
+
+#[derive(PartialEq, Eq)]
+struct Scope {
+    settings: PathBuf,
+    game: PathBuf,
+    project: Option<PathBuf>,
+    project_id: String,
+    workspace: PathBuf,
+    snapshot: String,
+}
+
+impl Scope {
+    fn id(&self) -> String {
+        let mut bytes = Vec::new();
+        for path in [
+            Some(&self.game),
+            self.project.as_ref(),
+            Some(&self.workspace),
+        ] {
+            if let Some(path) = path {
+                let full = std::path::absolute(path).unwrap_or_else(|_| path.clone());
+                bytes.extend_from_slice(full.as_os_str().as_encoded_bytes());
+            }
+            bytes.push(0);
+        }
+        bytes.extend_from_slice(self.project_id.as_bytes());
+        bytes.push(0);
+        bytes.extend_from_slice(self.snapshot.as_bytes());
+        sha256_hex(&bytes)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Entry {
+    key: String,
+    viewer: String,
+    base: Option<String>,
+    edit: RecoveryEdit,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Journal {
+    scope: String,
+    entries: Vec<Entry>,
+}
+
+impl Journal {
+    fn write(self, path: PathBuf) -> Result<Vec<Entry>, String> {
+        if self.entries.is_empty() {
+            match fs::remove_file(path) {
+                Ok(()) => (),
+                Err(e) if e.kind() == ErrorKind::NotFound => (),
+                Err(e) => return Err(e.to_string()),
+            }
+        } else {
+            let bytes = serde_json::to_vec(&self).map_err(|e| e.to_string())?;
+            if bytes.len() > LIMIT {
+                return Err(tr("recovery.large").into());
+            }
+            doctor_toolkit::atomic::write(&path, &bytes).map_err(|e| e.to_string())?;
+        }
+        Ok(self.entries)
+    }
+}
+
+struct Session {
+    path: PathBuf,
+    id: String,
+    _lock: File,
+    saved: Vec<Entry>,
+    writing: Option<JoinHandle<Result<Vec<Entry>, String>>>,
+    /// Entries from an earlier process. Keep them on disk until individually resolved.
+    pending: Vec<Entry>,
+    preview: Option<Preview>,
+    later: bool,
+    next: Instant,
+    last_error: Option<String>,
+}
+
+impl Session {
+    fn open(scope: &Scope) -> Result<Self, String> {
+        let id = scope.id();
+        let dir = scope.settings.join("recovery-v1");
+        fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join(format!("{id}.json"));
+        let lock = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path.with_extension("lock"))
+            .map_err(|e| e.to_string())?;
+        lock.try_lock().map_err(|e| e.to_string())?;
+        let saved = match File::open(&path) {
+            Ok(file) => {
+                let mut bytes = Vec::new();
+                file.take((LIMIT + 1) as u64)
+                    .read_to_end(&mut bytes)
+                    .map_err(|e| e.to_string())?;
+                if bytes.len() > LIMIT {
+                    return Err(tr("recovery.large").into());
+                }
+                let journal: Journal = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                if journal.scope != id {
+                    return Err(tr("recovery.scope").into());
+                }
+                journal.entries
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(e.to_string()),
+        };
+        Ok(Self {
+            path,
+            id,
+            _lock: lock,
+            pending: saved.clone(),
+            saved,
+            writing: None,
+            preview: None,
+            later: false,
+            next: Instant::now() + INTERVAL,
+            last_error: None,
+        })
+    }
+
+    fn finish(&mut self) -> Result<(), String> {
+        if let Some(worker) = self.writing.take() {
+            self.saved = worker.join().map_err(|_| tr("recovery.worker"))??;
+        }
+        Ok(())
+    }
+
+    fn update(&mut self, mut edits: Vec<Entry>, wait: bool) -> Result<(), String> {
+        self.finish()?;
+        // Never replace a postponed draft with a newer edit of the same key.
+        edits.extend(self.pending.iter().cloned());
+        if edits == self.saved {
+            return Ok(());
+        }
+        let journal = Journal {
+            scope: self.id.clone(),
+            entries: edits,
+        };
+        let path = self.path.clone();
+        if wait {
+            self.saved = journal.write(path)?;
+        } else {
+            self.writing = Some(
+                std::thread::Builder::new()
+                    .name("draft-recovery".into())
+                    .spawn(move || journal.write(path))
+                    .map_err(|e| e.to_string())?,
+            );
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        // Never release this project's lock under an outstanding rename.
+        let _ = self.finish();
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Recovery {
+    scope: Option<Scope>,
+    session: Option<Session>,
+}
+
+struct Preview {
+    current: String,
+    editable: bool,
+    draft: String,
+    full_draft: String,
+}
+
+impl Preview {
+    /// Limit text layout even for a large script. Centre the excerpt near
+    /// the first difference; copying and recovery always use all the text.
+    fn new(current: String, full_draft: String, editable: bool) -> Self {
+        let common = current
+            .bytes()
+            .zip(full_draft.bytes())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let excerpt = |text: &str| {
+            const MAX: usize = 8192;
+            if text.len() <= MAX {
+                return text.to_owned();
+            }
+            let mut start = common.saturating_sub(1024);
+            while !text.is_char_boundary(start) {
+                start -= 1;
+            }
+            let mut end = (start + MAX).min(text.len());
+            while !text.is_char_boundary(end) {
+                end -= 1;
+            }
+            format!(
+                "{}{}{}",
+                if start == 0 { "" } else { "… " },
+                &text[start..end],
+                if end == text.len() { "" } else { " …" }
+            )
+        };
+        Self {
+            current: excerpt(&current),
+            draft: excerpt(&full_draft),
+            editable,
+            full_draft,
+        }
+    }
+}
+
+impl BrowserApp {
+    fn recovery_scope(&self) -> Option<Scope> {
+        let game = self.game.as_ref()?;
+        Some(Scope {
+            settings: self.store.dir.clone()?,
+            game: game.root().to_owned(),
+            project: self.document.as_ref().map(|d| d.root.clone()),
+            project_id: self
+                .document
+                .as_ref()
+                .map(|d| d.id.clone())
+                .unwrap_or_default(),
+            workspace: self.workspace_dir()?,
+            snapshot: game
+                .database()
+                .map_or("", |db| db.snapshot_sha256())
+                .to_owned(),
+        })
+    }
+
+    fn open_recovery(&mut self) {
+        let scope = self.recovery_scope();
+        if scope == self.recovery.scope {
+            return;
+        }
+        self.recovery = Recovery {
+            scope,
+            session: None,
+        };
+        if let Some(scope) = &self.recovery.scope {
+            match Session::open(scope) {
+                Ok(session) => self.recovery.session = Some(session),
+                Err(error) => {
+                    self.notify(Level::Warning, trf("recovery.open", &[("error", &error)]))
+                }
+            }
+        }
+    }
+
+    fn recovery_edits(&self) -> Vec<Entry> {
+        let mut entries = Vec::new();
+        for unsaved in self.unsaved_documents() {
+            let (key, base, views) = match &unsaved.of {
+                DraftOf::Parked(key) => {
+                    let Some(p) = self.parked.iter().find(|p| p.key == *key) else {
+                        continue;
+                    };
+                    (key, &p.recovery_base, &p.views)
+                }
+                of => {
+                    let Some(doc) = self.draft(of) else { continue };
+                    let Some(key) = &doc.key else { continue };
+                    let base = if doc.conflict.is_some() {
+                        &None
+                    } else {
+                        &doc.recovery_base
+                    };
+                    (key, base, &doc.views)
+                }
+            };
+            for (viewer, view) in views {
+                if view.has_unsaved_edits()
+                    && let Some(edit) = view.recovery_edit()
+                {
+                    entries.push(Entry {
+                        key: key.to_string(),
+                        viewer: (*viewer).into(),
+                        base: base.clone(),
+                        edit,
+                    });
+                }
+            }
+        }
+        entries
+    }
+
+    pub(super) fn checkpoint_drafts(&mut self, wait: bool) {
+        if self.recovery.session.is_none() || self.recovery.scope != self.recovery_scope() {
+            return;
+        }
+        let edits = self.recovery_edits();
+        let session = self.recovery.session.as_mut().unwrap();
+        session.next = Instant::now() + INTERVAL;
+        match session.update(edits, wait) {
+            Err(error) if session.last_error.as_ref() != Some(&error) => {
+                session.last_error = Some(error.clone());
+                self.notify(Level::Warning, trf("recovery.failed", &[("error", &error)]));
+            }
+            Ok(()) if session.writing.is_none() => session.last_error = None,
+            _ => (),
+        }
+    }
+
+    /// Build a separate, fresh view. Never consume a parked draft, replace
+    /// another unsaved edit or trust the comparison shown a frame earlier.
+    fn recovery_target(&mut self, entry: &Entry) -> Option<(ResourceDoc, String, bool)> {
+        if self.unsaved_documents().iter().any(|u| {
+            let key = match &u.of {
+                DraftOf::Parked(k) => Some(k),
+                of => self.draft(of).and_then(|d| d.key.as_ref()),
+            };
+            key.is_some_and(|k| k.to_string() == entry.key)
+        }) {
+            return None;
+        }
+        let loc = self.locate_key(&entry.key)?;
+        let doc = self.load_doc(loc, None);
+        if doc.key.as_ref()?.to_string() != entry.key {
+            return None;
+        }
+        let (_, view) = doc.views.iter().find(|(id, _)| *id == entry.viewer)?;
+        let (current, compatible) = view.recovery_compare(&entry.edit)?;
+        let editable = compatible && entry.base.is_some() && doc.recovery_base == entry.base;
+        Some((doc, current, editable))
+    }
+
+    fn resolve_recovery(&mut self, restore: bool) {
+        let Some(entry) = self
+            .recovery
+            .session
+            .as_ref()
+            .and_then(|s| s.pending.last())
+            .cloned()
+        else {
+            return;
+        };
+        self.recovery.session.as_mut().unwrap().preview = None;
+        if restore {
+            let Some((mut doc, _, true)) = self.recovery_target(&entry) else {
+                return;
+            };
+            let Some((_, view)) = doc.views.iter_mut().find(|(id, _)| *id == entry.viewer) else {
+                return;
+            };
+            if !view.recover(&entry.edit) {
+                return;
+            }
+            let id = self.open_resource_tab(doc.loc);
+            self.docs.insert(id, doc);
+        }
+        self.recovery.session.as_mut().unwrap().pending.pop();
+        self.checkpoint_drafts(true);
+    }
+
+    pub(super) fn recovery_window(&mut self, ctx: &egui::Context) {
+        if self.job.is_some()
+            || self.pending_document.is_some()
+            || self.quitting
+            || self.question.is_some()
+        {
+            return;
+        }
+        self.open_recovery();
+        let Some(session) = self.recovery.session.as_ref() else {
+            return;
+        };
+        let remaining = session.next.saturating_duration_since(Instant::now());
+        if remaining.is_zero() && session.writing.as_ref().is_none_or(|t| t.is_finished()) {
+            self.checkpoint_drafts(false);
+            ctx.request_repaint_after(INTERVAL);
+        } else {
+            ctx.request_repaint_after(remaining.max(Duration::from_millis(100)));
+        }
+        let session = self.recovery.session.as_ref().unwrap();
+        let Some(entry) = session.pending.last().filter(|_| !session.later) else {
+            return;
+        };
+        if session.preview.is_none() {
+            let entry = entry.clone();
+            let (current, editable) = self
+                .recovery_target(&entry)
+                .map(|(_, current, editable)| (current, editable))
+                .unwrap_or_else(|| (tr("recovery.unavailable").into(), false));
+            self.recovery.session.as_mut().unwrap().preview =
+                Some(Preview::new(current, entry.edit.preview(), editable));
+        }
+        let session = self.recovery.session.as_ref().unwrap();
+        let preview = session.preview.as_ref().unwrap();
+        let key = &session.pending.last().unwrap().key;
+        let mut choice = None;
+        let mut later = false;
+        let modal = egui::Modal::new(egui::Id::unique("recovery")).show(ctx, |ui| {
+            ui.set_width(640.0_f32.min(ctx.content_rect().width() * 0.88));
+            ui.heading(tr("recovery.title"));
+            ui.monospace(key);
+            if preview.editable {
+                ui.label(tr("recovery.hint"));
+            } else {
+                ui.colored_label(crate::changes_view::CONFLICT, tr("recovery.conflict"));
+            }
+            egui::ScrollArea::vertical()
+                .id_salt(key)
+                .max_height(ctx.content_rect().height() * 0.44)
+                .show(ui, |ui| {
+                    ui.columns(2, |cols| {
+                        cols[0].strong(tr("recovery.current"));
+                        cols[0].monospace(&preview.current);
+                        cols[1].strong(tr("recovery.draft"));
+                        cols[1].monospace(&preview.draft);
+                    });
+                });
+            ui.separator();
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(preview.editable, egui::Button::new(tr("recovery.restore")))
+                    .clicked()
+                {
+                    choice = Some(true);
+                }
+                if ui.button(tr("recovery.copy")).clicked() {
+                    ctx.copy_text(preview.full_draft.clone());
+                }
+                if ui.button(tr("recovery.discard")).clicked() {
+                    choice = Some(false);
+                }
+                later = ui.button(tr("recovery.later")).clicked();
+            });
+        });
+        if let Some(restore) = choice {
+            self.resolve_recovery(restore);
+        } else if later || modal.should_close() {
+            self.recovery.session.as_mut().unwrap().later = true;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::shell_tests::{Fixture, fixture, headless};
+    use crate::app::unsaved::{Answer, Leave};
+    use crate::settings::Store;
+
+    fn start(name: &str) -> Fixture {
+        let mut f = fixture(name);
+        f.app.store.dir = Some(f.base.join("settings"));
+        f.app
+            .new_document(&f.base.join("first"), false, &f.ctx)
+            .unwrap();
+        f.app.open_recovery();
+        f
+    }
+
+    fn interrupt(f: &mut Fixture) -> PathBuf {
+        f.type_in_tab("draft");
+        assert!(!f.app.recovery.session.as_ref().unwrap().path.exists());
+        f.app.recovery.session.as_mut().unwrap().next = Instant::now();
+        f.frame();
+        let session = f.app.recovery.session.as_mut().unwrap();
+        session.finish().unwrap();
+        let path = session.path.clone();
+        assert!(path.exists());
+        // Drop the entire editor without a Quit / Save / Discard decision.
+        let (ctx, app) = headless(Store {
+            dir: f.app.store.dir.clone(),
+        });
+        f.app = app;
+        f.ctx = ctx;
+        f.app.settings.game_mut(&f.game_dir()).skip_first_run = true;
+        f.app.level_preset_used = true;
+        f.open(&f.game_dir());
+        path
+    }
+
+    fn reopen(f: &mut Fixture) {
+        f.app.open_document(f.base.join("first"), &f.ctx);
+        f.wait();
+        f.frame();
+        assert_eq!(f.app.recovery.session.as_ref().unwrap().pending.len(), 1);
+    }
+
+    #[test]
+    fn interruption_offers_an_unsaved_tab_only_in_its_project() {
+        let mut f = start("recovery-open");
+        let before = f.table(f.strings());
+        let path = interrupt(&mut f);
+        f.app
+            .new_document(&f.base.join("second"), false, &f.ctx)
+            .unwrap();
+        f.frame();
+        assert!(f.app.recovery.session.as_ref().unwrap().pending.is_empty());
+        assert!(path.exists());
+        reopen(&mut f);
+        assert!(f.app.unsaved_documents().is_empty());
+        f.app.resolve_recovery(true);
+        f.app.apply_dock_ops();
+        let edits = f.app.recovery_edits();
+        assert_eq!(edits.len(), 1);
+        assert!(edits[0].edit.preview().contains("draft"));
+        assert_eq!(f.table(f.strings()), before);
+        assert!(f.labels().is_empty());
+        assert!(path.exists());
+        f.app.leave(Leave::CloseDocument, &f.ctx);
+        f.app.answer_unsaved(Answer::Save, &f.ctx);
+        assert!(!path.exists());
+        f.app.open_document(f.base.join("first"), &f.ctx);
+        f.wait();
+        let table = f.table(f.strings());
+        assert_eq!(table.strings[0][table.find(1).unwrap()], "draft");
+    }
+
+    #[test]
+    fn declining_does_not_change_the_original_or_leave_a_prompt() {
+        let mut f = start("recovery-decline");
+        let before = f.table(f.strings());
+        let path = interrupt(&mut f);
+        reopen(&mut f);
+        f.app.resolve_recovery(false);
+        assert!(!path.exists());
+        assert!(f.app.unsaved_documents().is_empty());
+        assert_eq!(f.table(f.strings()), before);
+        assert!(f.labels().is_empty());
+        f.app.recovery = Recovery::default();
+        f.frame();
+        assert!(f.app.recovery.session.as_ref().unwrap().pending.is_empty());
+    }
+
+    #[test]
+    fn rechecks_the_source_on_accept_and_preserves_a_deferred_conflict() {
+        let mut f = start("recovery-conflict");
+        let path = interrupt(&mut f);
+        reopen(&mut f);
+        let loc = f.strings();
+        let row = f.table(loc).find(1).unwrap();
+        f.record_text(loc, row, "elsewhere");
+        f.app.resolve_recovery(true);
+        f.frame();
+        let session = f.app.recovery.session.as_mut().unwrap();
+        let preview = session.preview.as_ref().unwrap();
+        assert!(!preview.editable);
+        assert!(preview.current.contains("elsewhere"));
+        assert!(preview.draft.contains("draft"));
+        session.later = true;
+        f.app.checkpoint_drafts(true);
+        assert!(path.exists());
+        assert!(f.app.unsaved_documents().is_empty());
+        assert_eq!(f.table(loc).strings[0][row], "elsewhere");
+        f.type_in_tab("new unsaved edit");
+        f.app.resolve_recovery(true);
+        assert!(
+            f.app.recovery_edits()[0]
+                .edit
+                .preview()
+                .contains("new unsaved edit")
+        );
+    }
+
+    #[test]
+    fn preview_bounds_layout_without_truncating_the_recovered_text() {
+        let prefix = "ю".repeat(10_000);
+        let source = format!("{prefix} old");
+        let draft = format!("{prefix} новое{}", "д".repeat(10_000));
+        let preview = Preview::new(source, draft.clone(), true);
+        assert!(preview.current.ends_with("old"));
+        assert!(preview.draft.contains("новое"));
+        assert!(preview.draft.len() < 8210);
+        assert_eq!(preview.full_draft, draft);
+    }
+
+    #[test]
+    fn parked_and_conflicted_edits_survive_for_manual_comparison() {
+        let mut f = start("recovery-parked");
+        let id = f.type_in_tab("mine");
+        let loc = f.strings();
+        let row = f.table(loc).find(1).unwrap();
+        f.record_text(loc, row, "elsewhere");
+        let doc = f.app.docs.remove(&id).unwrap();
+        assert!(doc.conflict.is_some());
+        f.app.park(doc);
+        f.app.checkpoint_drafts(true);
+        let saved = &f.app.recovery.session.as_ref().unwrap().saved;
+        assert_eq!(saved.len(), 1);
+        assert!(saved[0].edit.preview().contains("mine"));
+        assert!(saved[0].base.is_none());
+    }
+
+    #[test]
+    fn ordinary_discard_waits_for_the_writer_before_exit() {
+        let mut f = start("recovery-exit");
+        let path = f.app.recovery.session.as_ref().unwrap().path.clone();
+        f.type_in_tab("mine");
+        f.app.checkpoint_drafts(false);
+        f.app.leave(Leave::Quit, &f.ctx);
+        f.app.answer_unsaved(Answer::Discard, &f.ctx);
+        assert!(f.app.quitting);
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn a_second_writer_or_damaged_file_cannot_clobber_a_journal() {
+        let mut f = start("recovery-lock");
+        let mut scope = f.app.recovery_scope().unwrap();
+        assert!(Session::open(&scope).is_err());
+        let id = scope.id();
+        scope.snapshot = "other".into();
+        assert_ne!(scope.id(), id);
+        scope.snapshot.clear();
+        scope.project_id.push_str("-other");
+        assert_ne!(scope.id(), id);
+        let path = f.app.recovery.session.as_ref().unwrap().path.clone();
+        f.app.recovery = Recovery::default();
+        fs::write(&path, b"{").unwrap();
+        f.app.open_recovery();
+        assert!(f.app.recovery.session.is_none());
+        f.type_in_tab("do not overwrite the damaged journal");
+        f.app.checkpoint_drafts(true);
+        assert_eq!(fs::read(path).unwrap(), b"{");
+    }
+}

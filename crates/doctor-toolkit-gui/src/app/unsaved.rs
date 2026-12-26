@@ -424,6 +424,8 @@ impl BrowserApp {
     }
 
     fn go(&mut self, to: Leave, ctx: &egui::Context) {
+        // Clear resolved drafts before switching workspace or leaving the process.
+        self.checkpoint_drafts(true);
         match to {
             Leave::CloseTabs(tiles) => {
                 self.close_tabs_now(tiles);
@@ -477,6 +479,7 @@ impl BrowserApp {
             return;
         }
         if self.unsaved_documents().is_empty() {
+            self.checkpoint_drafts(true);
             return;
         }
         ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
