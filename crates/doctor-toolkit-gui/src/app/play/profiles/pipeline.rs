@@ -67,6 +67,7 @@ impl BrowserApp {
             return false;
         }
         panel.review = None;
+        panel.cancelled = false;
         panel.error = None;
         let current = Profiles::load(&panel.project, &panel.settings);
         if !current.is_ok_and(|saved| saved.active() == panel.selected()) {
@@ -84,6 +85,18 @@ impl BrowserApp {
             return false;
         }
         true
+    }
+
+    pub(in crate::app) fn stop_profile_build(&mut self, cancelled: bool) {
+        self.play
+            .timing
+            .stop(&mut self.notes, Phase::Build, cancelled);
+        if let Some(panel) = &mut self.play.profiles {
+            panel.cancelled = cancelled;
+            if !cancelled {
+                panel.error = Some(tr("preparation.build").into());
+            }
+        }
     }
 
     pub(in crate::app) fn after_profile_build(&mut self, root: &Path) {

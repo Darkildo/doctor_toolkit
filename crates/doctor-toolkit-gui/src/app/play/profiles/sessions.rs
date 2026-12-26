@@ -16,7 +16,7 @@ pub(super) enum Goal {
 
 pub(super) enum Plan {
     Stage(Box<Review>, Receipt),
-    Restore(Archive, String),
+    Restore(Archive, Build),
 }
 
 pub(in crate::app::play) struct Observation {
@@ -55,10 +55,12 @@ impl Plan {
     ) -> Result<Self> {
         if let Goal::Restore(id) = goal {
             let archive = Archive::open(project, settings, profile)?;
-            if archive.history()?.confirmed.is_none_or(|b| b.id != id) {
-                return Err(stale());
-            }
-            return Ok(Self::Restore(archive, id));
+            let build = archive
+                .history()?
+                .confirmed
+                .filter(|b| b.id == id)
+                .ok_or_else(stale)?;
+            return Ok(Self::Restore(archive, build));
         }
         let review = Review::read(project, profile)?;
         let receipt = Receipt::from_review(&review, method, inventory)?;
@@ -108,7 +110,9 @@ impl Plan {
                 let pending = if list.storage().archive {
                     Some(timing.measure(Phase::Archive, || {
                         let saved = Archive::open(project, settings, review.profile())?;
-                        let build = saved.prepare(dir, &base())?;
+                        let build = saved.prepare_checked(dir, &base(), |bytes| {
+                            space::check_archive(settings, bytes)
+                        })?;
                         Ok::<_, Error>((saved, build.id))
                     })?)
                 } else {
@@ -120,8 +124,8 @@ impl Plan {
                     pending,
                 }))
             }
-            Self::Restore(saved, id) => {
-                timing.measure(Phase::Archive, || saved.restore(dir, &base(), &id))?;
+            Self::Restore(saved, build) => {
+                timing.measure(Phase::Archive, || saved.restore(dir, &base(), &build.id))?;
                 Ok(None)
             }
         }

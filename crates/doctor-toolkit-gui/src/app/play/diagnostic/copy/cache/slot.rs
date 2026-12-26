@@ -213,14 +213,15 @@ impl Slot {
         Ok(())
     }
 
+    pub(super) fn tree(&self) -> Result<Tree> {
+        match &self.previous {
+            Some(record) => Tree::read(&record.locate(&self.base)?),
+            None => Ok(Tree::default()),
+        }
+    }
+
     pub(super) fn size(&self) -> Result<u64> {
-        let Some(record) = &self.previous else {
-            return Ok(0);
-        };
-        Ok(Tree::read(&record.locate(&self.base)?)?
-            .files
-            .values()
-            .fold(0u64, |sum, len| sum.saturating_add(*len)))
+        Ok(self.tree()?.bytes())
     }
 
     pub(super) fn clear(self) -> Result<()> {
@@ -333,6 +334,12 @@ pub(super) struct Tree {
 }
 
 impl Tree {
+    pub(super) fn bytes(&self) -> u64 {
+        self.files
+            .values()
+            .fold(0u64, |sum, len| sum.saturating_add(*len))
+    }
+
     pub(super) fn read(root: &Path) -> Result<Self> {
         let volume = directory(root)?.volume;
         let mut tree = Self::default();

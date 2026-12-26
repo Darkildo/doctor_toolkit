@@ -49,12 +49,17 @@ fn reuse_rewrites_only_changed_files_and_removes_all_old_outputs() {
     let f = Fixture::new();
     assert_eq!(inspect(&f.settings, &f.game).unwrap(), 0);
     assert_eq!(
-        f.inventory.reuse_space(&f.settings, &f.game).unwrap(),
-        f.inventory.size + RESERVE
+        f.inventory.reuse_plan(&f.settings, &f.game).unwrap(),
+        ReusePlan {
+            existing: 0,
+            updates: f.inventory.files().count(),
+            bytes: f.inventory.size
+        }
     );
     let (dir, lease) = f.prepare().unwrap();
     let root = dir.path();
     assert!(f.prepare().is_err());
+    assert!(f.inventory.reuse_plan(&f.settings, &f.game).is_err());
     assert!(f.clear().is_err());
     let file = root.join("godfather2.exe");
     File::options()
@@ -86,8 +91,12 @@ fn reuse_rewrites_only_changed_files_and_removes_all_old_outputs() {
     drop((dir, lease));
     assert!(inspect(&f.settings, &f.game).unwrap() > f.inventory.size);
     assert_eq!(
-        f.inventory.reuse_space(&f.settings, &f.game).unwrap(),
-        RESERVE
+        f.inventory.reuse_plan(&f.settings, &f.game).unwrap(),
+        ReusePlan {
+            existing: inspect(&f.settings, &f.game).unwrap(),
+            updates: 0,
+            bytes: 0
+        }
     );
     let (clean, lease) = f.prepare().unwrap();
     let root = clean.path();
@@ -104,8 +113,16 @@ fn reuse_rewrites_only_changed_files_and_removes_all_old_outputs() {
     for stale in ["cmd.txt", "_doctor_toolkit", "dinput8.dll"] {
         assert!(!root.join(stale).exists());
     }
+    let missing = fs::metadata(root.join("gf2/level.str")).unwrap().len();
     fs::remove_file(root.join("gf2/level.str")).unwrap();
     drop((clean, lease));
+    let plan = f.inventory.reuse_plan(&f.settings, &f.game).unwrap();
+    assert_eq!(plan.updates, 1);
+    assert_eq!(plan.bytes, missing);
+    let cancel = Work::new();
+    assert!(cancel.cancel());
+    assert!(matches!(cancel.run(|| f.prepare()), Err(Error::Cancelled)));
+    assert_eq!(f.inventory.reuse_plan(&f.settings, &f.game).unwrap(), plan);
     let (clean, lease) = f.prepare().unwrap();
     assert!(clean.path().join("gf2/level.str").is_file());
     drop((clean, lease));
@@ -190,7 +207,7 @@ fn unknown_program_rejected_even_on_cache_hit_and_partial_copies_recover() {
     drop((dir, lease));
     assert!(real.reuse(&f.game, &f.settings).is_err());
     f.inventory.size = LIMIT + 1;
-    assert!(f.inventory.reuse_space(&f.settings, &f.game).is_err());
+    assert!(f.inventory.reuse_plan(&f.settings, &f.game).is_err());
     f.clear().unwrap();
 }
 

@@ -20,7 +20,7 @@ use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 const CHUNK: usize = 1 << 20;
-const RESERVE: u64 = 128 << 20;
+pub(in crate::app::play) const RESERVE: u64 = 128 << 20;
 
 // DLLs checked on the PC 1.0.789.0 installations. No proxy DLLs, even
 // when renamed to one of these. Other editions need their own checks.
@@ -54,6 +54,17 @@ struct Item {
 
 fn invalid(message: impl Into<String>) -> Error {
     Error::InvalidArgument(message.into())
+}
+
+pub(in crate::app::play) fn shortfall(required: u64, free: u64) -> String {
+    trf(
+        "preparation.shortfall",
+        &[
+            ("required", &required.div_ceil(1 << 20)),
+            ("free", &(free >> 20)),
+            ("missing", &required.saturating_sub(free).div_ceil(1 << 20)),
+        ],
+    )
 }
 
 fn mismatch(rel: &str) -> Error {
@@ -263,7 +274,7 @@ impl Inventory {
         }
         let free = space(game.root(), parent)?;
         if !self.fits(free) {
-            return Err(invalid(tr("diagnostic.space")));
+            return Err(invalid(shortfall(self.size.saturating_add(RESERVE), free)));
         }
         let dir = self.write_copy(parent)?;
         if Self::read(game)? != *self {

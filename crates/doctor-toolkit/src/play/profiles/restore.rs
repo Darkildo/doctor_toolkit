@@ -101,6 +101,14 @@ impl Record {
     }
 }
 
+impl Index {
+    // The superseded pending build still occupies disk space during
+    // publication but no longer counts against the new payload budget.
+    fn capacity(&self) -> u64 {
+        MAX_BYTES - self.confirmed.as_ref().map_or(0, |r| r.build().bytes)
+    }
+}
+
 impl Archive {
     /// Like history(), this reads settings without creating any files. A
     /// profile name has two slots even if its options change. A slot made
@@ -146,6 +154,13 @@ impl Archive {
         })
     }
 
+    /// Maximum payload for the next build, excluding the existing
+    /// confirmed slot even if its options no longer match this profile.
+    /// This is a quota, not an estimate of free disk space.
+    pub fn remaining_capacity(&self) -> Result<u64> {
+        Ok(self.index()?.capacity())
+    }
+
     /// Call after Review::stage and before starting the game. Keys of base
     /// are exact relative filenames. Only media may lack a clean hash.
     pub fn prepare(
@@ -153,11 +168,22 @@ impl Archive {
         copy: &TempDir,
         base: &BTreeMap<String, Option<String>>,
     ) -> Result<Build> {
+        self.prepare_checked(copy, base, |_| Ok(()))
+    }
+
+    /// Like prepare, with a preflight check for the exact changed payload
+    /// size. Run it under the archive lock before writing the new build.
+    pub fn prepare_checked(
+        &self,
+        copy: &TempDir,
+        base: &BTreeMap<String, Option<String>>,
+        check: impl FnOnce(u64) -> Result<()>,
+    ) -> Result<Build> {
         self.check_copy(copy)?;
         let _lock = self.lock()?;
         let mut index = self.index()?;
         self.collect(&index)?;
-        let available = MAX_BYTES - index.confirmed.as_ref().map_or(0, |r| r.build().bytes);
+        let available = index.capacity();
         let (base, files) = self.inspect(copy.path(), base, Some(available))?;
         let manifest = Manifest {
             scope: self.scope.clone(),
@@ -174,8 +200,9 @@ impl Archive {
             status: Status::Prepared,
             manifest,
         };
-        self.pack(copy.path(), &record)?;
         let build = record.build();
+        check(build.bytes)?;
+        self.pack(copy.path(), &record)?;
         index.pending = Some(record);
         if let Err(e) = self.publish(&index) {
             let _ = fs::remove_file(self.payload(&build.id));

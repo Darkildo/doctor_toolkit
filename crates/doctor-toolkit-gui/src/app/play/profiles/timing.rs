@@ -28,10 +28,14 @@ impl Timing {
         }
     }
 
+    pub(super) fn preparing(&self) -> bool {
+        self.started.is_some() && self.waiting.is_none()
+    }
+
     /// Keep the caller's Work, including its cancellation flag. The
     /// synchronous save step on the UI thread needs a work of its own.
     pub(in crate::app) fn measure<T>(&self, phase: Phase, task: impl FnOnce() -> T) -> T {
-        if self.started.is_none() || self.waiting.is_some() {
+        if !self.preparing() {
             return task();
         }
         let work = work::current().unwrap_or_default();

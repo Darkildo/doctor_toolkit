@@ -396,11 +396,7 @@ impl BrowserApp {
                             if report.errors.is_empty() && report.conflicts.is_empty()
                     );
                     if !ok {
-                        app.play.timing.stop(
-                            &mut app.notes,
-                            Phase::Build,
-                            matches!(&ended, Ended::Cancelled),
-                        );
+                        app.stop_profile_build(matches!(&ended, Ended::Cancelled));
                     }
                 }
                 match ended {
@@ -427,7 +423,7 @@ impl BrowserApp {
             },
         );
         if launch && !started_task {
-            self.play.timing.stop(&mut self.notes, Phase::Build, false);
+            self.stop_profile_build(false);
         }
     }
 

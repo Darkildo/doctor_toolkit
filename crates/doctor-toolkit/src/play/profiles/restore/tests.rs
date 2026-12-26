@@ -385,3 +385,32 @@ fn checking_a_file_does_not_count_as_writing_a_build() {
         assert_eq!(task.io_bytes().since(checked).written, data.len() as u64);
     });
 }
+
+#[test]
+fn checking_room_for_new_payload_keeps_both_previous_slots() -> Result<()> {
+    let f = Fixture::new()?;
+    assert_eq!(f.archive.remaining_capacity()?, MAX_BYTES);
+    assert!(!f.root.path().join("settings").exists());
+    let confirmed = f.confirm("confirmed")?;
+    f.archive.prepare(&f.candidate("pending")?, &f.base)?;
+    let history = f.archive.history()?;
+    let used = snapshot(&f.archive.dir);
+    let mut changed = f.profile.clone();
+    changed.start.windowed = Some(false);
+    assert_eq!(
+        f.reopen(&changed)?.remaining_capacity()?,
+        MAX_BYTES - confirmed.bytes
+    );
+    let mut requested = None;
+    let refused = f
+        .archive
+        .prepare_checked(&f.candidate("new")?, &f.base, |n| {
+            requested = Some(n);
+            Err(invalid("no space"))
+        });
+    assert!(refused.is_err());
+    assert_eq!(requested, Some(3 + f.profile.start.cmd_txt()?.len() as u64));
+    assert_eq!(history, f.archive.history()?);
+    assert_eq!(used, snapshot(&f.archive.dir));
+    Ok(())
+}

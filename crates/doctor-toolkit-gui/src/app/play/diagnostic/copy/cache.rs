@@ -32,20 +32,35 @@ pub(in crate::app::play) fn clear(settings: &Path, game: &GameInstance) -> Resul
     Slot::lock(settings, game)?.clear()
 }
 
+/// A preview only. Even same-size files must pass the full comparison.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::app::play) struct ReusePlan {
+    pub existing: u64,
+    pub updates: usize,
+    pub bytes: u64,
+}
+
 impl Inventory {
-    /// Lower bound. Recheck after purging obsolete files, before writing.
-    pub(in crate::app::play) fn reuse_space(
+    pub(in crate::app::play) fn reuse_plan(
         &self,
         settings: &Path,
         game: &GameInstance,
-    ) -> Result<u64> {
+    ) -> Result<ReusePlan> {
         self.check_limit()?;
         let slot = Slot::lock(settings, game)?;
         slot.check_idle()?;
-        Ok(self
-            .size
-            .saturating_sub(slot.size()?)
-            .saturating_add(RESERVE))
+        let tree = slot.tree()?;
+        let mut plan = ReusePlan {
+            existing: tree.bytes(),
+            ..Default::default()
+        };
+        for (rel, _, len, _) in self.files() {
+            if tree.files.get(Path::new(rel)) != Some(&len) {
+                plan.updates += 1;
+                plan.bytes = plan.bytes.saturating_add(len);
+            }
+        }
+        Ok(plan)
     }
 
     fn check_limit(&self) -> Result<()> {
@@ -118,7 +133,7 @@ impl Inventory {
         tree.prune(root)?;
         let free = fs2::available_space(root).map_err(|e| Error::io(root, e))?;
         if free < missing + RESERVE {
-            return Err(invalid(tr("diagnostic.space")));
+            return Err(invalid(super::shortfall(missing + RESERVE, free)));
         }
         let mut buffer = vec![0; CHUNK];
         let exe = &self.items["godfather2.exe"];

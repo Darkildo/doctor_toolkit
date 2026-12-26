@@ -1,11 +1,16 @@
 //! Project-specific play configuration. Editing a profile never changes
 //! global Play options, the active game or the installed mod registry.
 mod pipeline;
+mod preparation;
 mod sessions;
+mod space;
 mod timing;
+
 use doctor_toolkit::play::profiles::{StorageOptions, restore::Archive};
+use preparation::Preparation;
 pub(super) use sessions::Observation;
 use sessions::{Goal, Plan, SavedRuns};
+use space::SpacePlan;
 pub(in crate::app) use timing::Timing;
 
 use super::{
@@ -28,6 +33,8 @@ pub(super) struct Panel {
     runs: SavedRuns,
     available: Option<(PathBuf, Vec<AvailableMod>)>,
     review: Option<Checked>,
+    preparation: Option<Preparation>,
+    cancelled: bool,
     levels: Vec<String>,
     error: Option<String>,
     dirty: bool,
@@ -38,15 +45,14 @@ struct Checked {
     plan: Plan,
     profile: TestProfile,
     storage: StorageOptions,
-    minimum: Option<u64>,
+    space: SpacePlan,
     inventory: copy::Inventory,
-    parent: PathBuf,
-    free: u64,
     method: LaunchMethod,
 }
 
 enum Action {
     Refresh,
+    Recheck,
     Repeat,
     Restore(String),
     Confirm(String),
@@ -74,6 +80,8 @@ impl Panel {
             runs: SavedRuns::default(),
             available: None,
             review: None,
+            preparation: None,
+            cancelled: false,
             levels: play::start::level_streams(game),
             error: None,
             dirty: false,
@@ -332,6 +340,8 @@ impl Panel {
     fn ui(&mut self, ui: &mut egui::Ui, app: &mut BrowserApp) -> Option<Action> {
         if let Some(error) = &self.error {
             ui.colored_label(doctor_toolkit_mods::BAD, error);
+        } else if self.cancelled {
+            ui.colored_label(doctor_toolkit_mods::WARN, tr("preparation.cancelled"));
         }
         if self.closing {
             ui.label(tr("profiles.discard"));
@@ -347,6 +357,18 @@ impl Panel {
                 })
                 .inner;
         }
+        let ready = app.profile_ready() && app.unsaved_documents().is_empty();
+        if self.review.is_none()
+            && (self.error.is_some() || self.cancelled)
+            && !self.dirty
+            && self.selected().is_some()
+            && ready
+        {
+            if ui.button(tr("preparation.recheck")).clicked() {
+                return Some(Action::Recheck);
+            }
+            ui.weak(tr("preparation.recover"));
+        }
         if let Some(checked) = self.review.as_ref() {
             let profile = &checked.profile;
             if matches!(checked.plan, Plan::Restore(..)) {
@@ -360,41 +382,37 @@ impl Panel {
             }
             ui.label(format!("→ {}", self.project.config.project.name));
             ui.label(gametab::describe_start(&profile.start, None));
-            ui.label(trf(
-                "diagnostic.cost",
-                &[
-                    ("size", &checked.inventory.size.div_ceil(1 << 20)),
-                    ("free", &(checked.free >> 20)),
-                    ("path", &checked.parent.display()),
-                    ("method", &checked.method.describe()),
-                ],
-            ));
+            ui.label(checked.method.describe());
+            checked.space.ui(ui, &self.settings);
             ui.colored_label(doctor_toolkit_mods::WARN, tr("profiles.limits"));
-            let fits = checked.minimum.map_or_else(
-                || checked.inventory.fits(checked.free),
-                |bytes| bytes <= checked.free,
-            );
-            if let Some(bytes) = checked.minimum {
-                ui.label(trf(
-                    "pipeline.minimum",
-                    &[("size", &bytes.div_ceil(1 << 20))],
-                ));
+            let missing = checked.space.shortage();
+            if let Some(message) = &missing {
+                if self.error.as_ref() != Some(message) {
+                    ui.colored_label(doctor_toolkit_mods::BAD, message);
+                }
+                ui.label(tr("preparation.cleanup"));
+                if ui
+                    .add_enabled(ready, egui::Button::new(tr("preparation.recheck")))
+                    .clicked()
+                {
+                    return Some(Action::Recheck);
+                }
             }
-            if !fits {
-                ui.colored_label(doctor_toolkit_mods::BAD, tr("diagnostic.space"));
-            }
-            let ready = app.profile_ready() && app.unsaved_documents().is_empty();
             if !ready {
                 ui.colored_label(doctor_toolkit_mods::BAD, tr("diagnostic.stale"));
             }
             if ui
-                .add_enabled(ready && fits, egui::Button::new(tr("diagnostic.start")))
+                .add_enabled(
+                    ready && missing.is_none(),
+                    egui::Button::new(tr("diagnostic.start")),
+                )
                 .clicked()
             {
                 return Some(Action::Run);
             }
             if ui.button(tr("content.back")).clicked() {
                 self.review = None;
+                self.error = None;
             }
             None
         } else {
@@ -447,14 +465,22 @@ impl BrowserApp {
         }
         let mut open = true;
         let mut action = None;
-        egui::Window::new(tr("profiles.title"))
-            .open(&mut open)
+        let busy =
+            self.job.is_some() && (panel.preparation.is_some() || self.play.timing.preparing());
+        let mut window = egui::Window::new(tr("profiles.title"))
             .default_width(550.)
             .default_height(580.)
-            .vscroll(true)
-            .show(ctx, |ui| {
+            .vscroll(true);
+        if !busy {
+            window = window.open(&mut open);
+        }
+        window.show(ctx, |ui| {
+            if busy && let Some(job) = &self.job {
+                panel.progress(ui, job);
+            } else {
                 ui.add_enabled_ui(self.job.is_none(), |ui| action = panel.ui(ui, self));
-            });
+            }
+        });
         if matches!(action, Some(Action::Close)) || !open && (!panel.dirty || panel.closing) {
             return;
         }
@@ -464,6 +490,14 @@ impl BrowserApp {
         self.play.profiles = Some(panel);
         match action {
             Some(Action::Refresh) => self.refresh_profile_mods(),
+            Some(Action::Recheck) => {
+                let previous = self.play.profiles.as_mut().and_then(|p| p.review.take());
+                let goal = match previous.map(|review| review.plan) {
+                    Some(Plan::Restore(_, build)) => Goal::Restore(build.id),
+                    _ => Goal::Review,
+                };
+                self.check_for_launch(goal);
+            }
             Some(Action::Repeat) => self.check_for_launch(Goal::Repeat),
             Some(Action::Restore(id)) => self.check_for_launch(Goal::Restore(id)),
             Some(
@@ -550,11 +584,9 @@ impl BrowserApp {
         let settings = panel.settings.clone();
         let storage = panel.profiles.storage();
         let automatic = matches!(goal, Goal::Build | Goal::Repeat);
-        self.log_step(Phase::Check, Level::Info, tr("diagnostic.check").into());
         let timing = self.play.timing.clone();
-        let started = self.run_task(
-            tr("diagnostic.check").into(),
-            Touches::Nothing,
+        self.profile_task(
+            Preparation::Checking,
             move || {
                 timing.measure(Phase::Check, || {
                     let saved = Profiles::load(&project, &settings)?;
@@ -571,21 +603,14 @@ impl BrowserApp {
                     let plan = Plan::check(
                         goal, &project, &settings, &profile, &method, &inventory, &saved,
                     )?;
-                    let (parent, minimum) = if storage.reuse {
-                        let bytes = inventory.reuse_space(&settings, &game)?;
-                        (settings, Some(bytes))
-                    } else {
-                        (std::env::temp_dir(), None)
-                    };
-                    let free = copy::space(game.root(), &parent)?;
+                    let space =
+                        SpacePlan::read(&inventory, &plan, storage, &project, &settings, &game)?;
                     Ok(Checked {
                         plan,
                         storage,
                         profile,
-                        minimum,
+                        space,
                         inventory,
-                        parent,
-                        free,
                         method,
                     })
                 })
@@ -598,6 +623,9 @@ impl BrowserApp {
                             && panel.selected() == Some(&checked.profile)
                             && !panel.dirty
                         {
+                            for line in checked.space.lines() {
+                                app.notes.metric(Phase::Check, line);
+                            }
                             panel.error = None;
                             panel.review = Some(checked);
                             if automatic {
@@ -612,9 +640,6 @@ impl BrowserApp {
                 }
             },
         );
-        if !started {
-            self.play.timing.stop(&mut self.notes, Phase::Check, false);
-        }
     }
 
     fn profile_error(&mut self, error: String) {
@@ -641,6 +666,14 @@ impl BrowserApp {
                 .stop(&mut self.notes, Phase::Prepare, false);
             return;
         };
+        if let Some(missing) = panel
+            .review
+            .as_ref()
+            .and_then(|review| review.space.shortage())
+        {
+            self.profile_error(missing);
+            return;
+        }
         let Some(checked) = panel.review.take() else {
             self.play
                 .timing
@@ -655,20 +688,18 @@ impl BrowserApp {
             storage,
             profile,
             inventory,
-            parent,
+            space,
             method,
-            ..
         } = checked;
         if self.profile_method(&profile.installation).as_ref() != Some(&method) {
             self.profile_error(tr("diagnostic.stale").into());
             return;
         }
         let root = project.root().to_owned();
-        self.log_step(Phase::Prepare, Level::Info, tr("diagnostic.copy").into());
         let timing = self.play.timing.clone();
-        let started = self.run_task(
-            tr("diagnostic.copy").into(),
-            Touches::Nothing,
+        let parent = space.parent.clone();
+        self.profile_task(
+            Preparation::Copying(space),
             move || {
                 let current = || -> Result<()> {
                     let saved = Profiles::load(&project, &settings)?;
@@ -736,11 +767,6 @@ impl BrowserApp {
                 }
             },
         );
-        if !started {
-            self.play
-                .timing
-                .stop(&mut self.notes, Phase::Prepare, false);
-        }
     }
 }
 
@@ -829,5 +855,74 @@ mod tests {
         assert!(f.app.play.profiles.as_ref().unwrap().review.is_none());
         assert!(f.unsaved(id));
         assert_eq!(game_files(&f), before);
+    }
+
+    #[test]
+    fn shortfall_stops_before_copying_and_cancelled_review_can_be_retried() {
+        fn contents(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+            let mut rows = Vec::new();
+            for entry in std::fs::read_dir(root).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    rows.extend(contents(&path));
+                } else {
+                    rows.push((path.clone(), std::fs::read(path).unwrap()));
+                }
+            }
+            rows.sort();
+            rows
+        }
+        let mut f = fixture("profile-space");
+        let game = f.game_dir();
+        f.app.store.dir = Some(f.base.join("settings"));
+        let other = f.base.join("other");
+        f.app.new_document(&other, false, &f.ctx).unwrap();
+        f.app
+            .new_document(&f.base.join("current"), false, &f.ctx)
+            .unwrap();
+        integrity::save_reference(f.app.game.as_ref().unwrap(), |_, _| {}).unwrap();
+        f.app.settings.game_mut(&game).play.method = LaunchMethod::Wine {
+            wine: Some("/bin/true".into()),
+            prefix: None,
+            dll_overrides: None,
+        };
+        f.app.open_profiles();
+        let panel = f.app.play.profiles.as_mut().unwrap();
+        panel.profiles.set_storage(StorageOptions {
+            reuse: true,
+            archive: true,
+        });
+        panel.save().unwrap();
+        let before = (contents(&game), contents(&other));
+        f.app.check_profile();
+        let panel = f.app.play.profiles.as_mut().unwrap();
+        let plan = &mut panel.review.as_mut().unwrap().space;
+        plan.free = 0;
+        let problem = plan.shortage().unwrap();
+        f.app.run_profile();
+        let panel = f.app.play.profiles.as_ref().unwrap();
+        assert_eq!(panel.error.as_ref(), Some(&problem));
+        assert!(panel.review.is_some());
+        assert!(!f.app.play.launched());
+        assert!(f.app.job.is_none());
+        f.frame();
+        let output = frame(&f.ctx, &mut f.app, vec![]);
+        assert!(!seen(&output, tr("preparation.plan")).is_empty());
+
+        f.app.tasks.in_background = true;
+        f.app.check_profile();
+        assert!(f.app.job.as_ref().unwrap().work.cancel());
+        f.wait();
+        let panel = f.app.play.profiles.as_ref().unwrap();
+        assert!(panel.cancelled);
+        assert!(panel.preparation.is_none() && panel.review.is_none());
+        assert!(!f.app.play.launched());
+
+        f.app.tasks.in_background = false;
+        f.app.check_profile();
+        let panel = f.app.play.profiles.as_ref().unwrap();
+        assert!(!panel.cancelled && panel.error.is_none());
+        assert!(panel.review.is_some());
+        assert_eq!((contents(&game), contents(&other)), before);
     }
 }
