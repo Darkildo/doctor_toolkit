@@ -1,0 +1,24 @@
+[Unit]
+Description=Doctor Toolkit crash report receiver
+After=network.target
+
+[Service]
+Type=simple
+User=doctor-crash
+Group=doctor-crash
+StateDirectory=doctor-crash
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/local/bin/doctor-crash-server --db /var/lib/doctor-crash/events.sqlite serve --port 8787 --days 90
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+RestrictAddressFamilies=AF_INET AF_UNIX
+CapabilityBoundingSet=
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,21 @@
+{
+  "schema": 1,
+  "event_id": "00000000000000000000000000000001",
+  "timestamp": "2026-01-02T03:04:05Z",
+  "source": "game",
+  "game_build": "1.0.789.0",
+  "toolkit_version": "1.9.0",
+  "os": "windows",
+  "code": "0xc0000005",
+  "module": "godfather2.exe",
+  "offset": 136075,
+  "frames": [{"module": "godfather2.exe", "offset": 136663}],
+  "messages": ["iMsgGameDatabaseLoading", "iMsgStreamBeginLoad"],
+  "mode": "level",
+  "streams": ["gf2/globals_global.str", "gf2/queens_global.str", "gf2/queens.str"],
+  "resource_id": 316299783,
+  "laa": true,
+  "live": true,
+  "mods": [],
+  "plugins": []
+}

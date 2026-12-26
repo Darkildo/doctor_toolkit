@@ -1,0 +1,21 @@
+[package]
+name = "doctor-crash-server"
+description = "Local HTTP receiver and SQLite triage tools for voluntary crash reports"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
+clap.workspace = true
+doctor-crash-protocol = { path = "../doctor-crash-protocol" }
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "net", "sync", "time"] }
+
+[dev-dependencies]
+tempfile = "3"

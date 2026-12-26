@@ -1,0 +1,190 @@
+//! Real loopback requests, a temporary SQLite file and a synthetic event.
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
+use std::time::Duration;
+
+use doctor_crash_protocol::{MAX_BYTES, Receipt};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+
+const BIN: &str = env!("CARGO_BIN_EXE_doctor-crash-server");
+const EVENT: &str = include_str!("event.json");
+
+struct Server {
+    process: Child,
+    addr: SocketAddr,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+impl Server {
+    fn start(db: &Path) -> Self {
+        let mut process = Command::new(BIN)
+            .arg("--db")
+            .arg(db)
+            .args(["serve", "--port", "0"])
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(process.stderr.as_mut().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let addr: SocketAddr = line
+            .trim()
+            .strip_prefix("listening on ")
+            .expect(&line)
+            .parse()
+            .unwrap();
+        assert!(addr.ip().is_loopback());
+        Self { process, addr }
+    }
+
+    fn request(&self, route: &str, body: &str) -> (u16, String) {
+        let mut stream = TcpStream::connect(self.addr).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(8)))
+            .unwrap();
+        write!(stream, "{route} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",body.len()).unwrap();
+        let mut reply = String::new();
+        stream.read_to_string(&mut reply).unwrap();
+        let (headers, body) = reply.split_once("\r\n\r\n").unwrap();
+        (
+            headers.split_whitespace().nth(1).unwrap().parse().unwrap(),
+            body.to_owned(),
+        )
+    }
+
+    fn post(&self, body: &str, status: u16) -> Receipt {
+        let (got, response) = self.request("POST /v1/crashes", body);
+        assert_eq!(got, status);
+        serde_json::from_str(&response).unwrap()
+    }
+}
+
+fn cli(db: &Path, args: &[&str]) -> String {
+    let output = Command::new(BIN)
+        .arg("--db")
+        .arg(db)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+#[test]
+fn restart_replay_and_second_event_make_one_group() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("crashes.sqlite");
+    let first = Server::start(&db).post(EVENT, 201);
+    let server = Server::start(&db);
+    let mut event: Value = serde_json::from_str(EVENT).unwrap();
+    assert_eq!(server.post(&event.to_string(), 200), first);
+    event["timestamp"] = json!("2026-01-02T03:05:06Z");
+    assert_eq!(
+        server.request("POST /v1/crashes", &event.to_string()).0,
+        409
+    );
+    event["event_id"] = json!(format!("{:032x}", 2));
+    event["toolkit_version"] = json!("1.9.1");
+    let second = server.post(&event.to_string(), 201);
+    assert_eq!(first.group_id, second.group_id);
+    assert_ne!(first.event_id, second.event_id);
+
+    let groups = cli(&db, &["groups"]);
+    assert_eq!(groups.lines().count(), 2);
+    assert!(groups.contains("\t0x2138b\t2\t"));
+    assert!(groups.contains("1.9.1"));
+    let ids = cli(&db, &["events", &first.group_id.to_string()]);
+    assert_eq!(ids.lines().count(), 3);
+    assert!(ids.contains(&first.event_id) && ids.contains(&second.event_id));
+    let detail = cli(&db, &["show", &second.event_id]);
+    assert_eq!(serde_json::from_str::<Value>(&detail).unwrap(), event);
+
+    event["source"] = json!("editor");
+    event["event_id"] = json!(format!("{:032x}", 3));
+    let editor = server.post(&event.to_string(), 201);
+    assert_ne!(editor.group_id, first.group_id);
+    event["event_id"] = json!(format!("{:032x}", 4));
+    event["toolkit_version"] = json!("1.9.2");
+    assert_ne!(
+        server.post(&event.to_string(), 201).group_id,
+        editor.group_id
+    );
+}
+
+#[test]
+fn rejects_bad_data_and_has_no_public_read_api() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("crashes.sqlite");
+    let server = Server::start(&db);
+    for (route, body, expected) in [
+        ("POST /v1/crashes", "{", 400),
+        ("GET /v1/crashes", "", 405),
+        ("GET /v1/crashes/1", "", 404),
+        ("POST /v1/crashes", &" ".repeat(MAX_BYTES + 1), 413),
+        (
+            "POST /v1/crashes",
+            &EVENT.replace("godfather2.exe", "private/path.exe"),
+            422,
+        ),
+        (
+            "POST /v1/crashes",
+            &EVENT.replace("\"schema\": 1", "\"schema\": 2"),
+            422,
+        ),
+        (
+            "POST /v1/crashes",
+            &EVENT.replace("\"mods\": []", "\"private\": []"),
+            422,
+        ),
+    ] {
+        let (status, response) = server.request(route, body);
+        assert_eq!(status, expected);
+        assert!(!response.contains("private"));
+    }
+    assert_eq!(cli(&db, &["groups"]).lines().count(), 1);
+    server.post(
+        &(EVENT.to_owned() + &" ".repeat(MAX_BYTES - EVENT.len())),
+        201,
+    );
+}
+
+#[test]
+fn failed_write_rolls_back_signature_and_expiry_uses_server_clock() {
+    let tmp = tempfile::tempdir().unwrap();
+    let db = tmp.path().join("crashes.sqlite");
+    let server = Server::start(&db);
+    let conn = Connection::open(&db).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER refusal BEFORE INSERT ON events BEGIN SELECT RAISE(FAIL, 'test'); END;",
+    )
+    .unwrap();
+    assert_eq!(server.request("POST /v1/crashes", EVENT).0, 503);
+    assert_eq!(
+        conn.query_row("SELECT count(*) FROM signatures", [], |r| r
+            .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+    conn.execute_batch("DROP TRIGGER refusal;").unwrap();
+    let before = server.post(EVENT, 201);
+    drop(server);
+    conn.execute_batch("UPDATE events SET received = unixepoch() - 91*86400;")
+        .unwrap();
+    let server = Server::start(&db);
+    assert_eq!(cli(&db, &["groups"]).lines().count(), 1);
+    assert_ne!(server.post(EVENT, 201).group_id, before.group_id);
+}
