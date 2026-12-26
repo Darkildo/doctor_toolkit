@@ -113,10 +113,13 @@ fn stream(line: &str) -> Option<String> {
         })?;
     let path = value.replace('\\', "/").to_ascii_lowercase();
     let name = path.strip_suffix(".str")?;
-    (name.len() <= 160
+    valid_stream(name).then(|| name.to_owned())
+}
+
+fn valid_stream(name: &str) -> bool {
+    name.len() <= 160
         && (name.starts_with("gf2/") || name.starts_with("mp_"))
-        && name.split('/').all(token))
-    .then(|| name.to_owned())
+        && name.split('/').all(token)
 }
 
 /// The legacy EDX pattern is specific to one loader instruction and build.
@@ -129,21 +132,85 @@ fn at_loader(s: &crate::crash::Summary) -> bool {
         && s.exception.split_ascii_whitespace().next().and_then(hex) == Some(0xc0000005)
 }
 
-/// Local evidence for a loading fault. A list of pending streams is not a
-/// list of launch arguments. No event ID, queue or upload is involved.
+/// Local evidence is intentionally kept separate from the event payload.
+/// The launch context describes the request. The ASI sees the physical
+/// cmd.txt and a snapshot of the loader, possibly after a redirection.
 #[derive(Debug)]
 pub struct LoadingEvidence {
     pub repeats: usize,
+    pub game_build: String,
+    pub reporter_version: String,
     pub resource: Option<u32>,
     pub inferred: bool,
     pub making: Option<String>,
+    /// First 48 recognized pending names, in report order.
     pub waiting: Vec<String>,
+    pub pending_count: Option<usize>,
+    pub loaded: Vec<String>,
+    pub loaded_count: Option<usize>,
+    pub partial: bool,
     pub latest_message: Option<String>,
     pub requested: Option<&'static str>,
     pub observed: Option<&'static str>,
+    pub requested_streams: Vec<String>,
+    pub observed_streams: Vec<String>,
+    pub origin: Option<&'static str>,
+    pub laa: Option<bool>,
+    pub live: Option<bool>,
+    /// ASI files and the loader from the module list at the fault, not
+    /// scripts present in the current installation or listed before launch.
+    pub modules: Vec<String>,
 }
 
 pub fn loading_evidence(text: &str, reports: &[CrashReport]) -> Option<LoadingEvidence> {
+    loading_evidence_with_history(text, reports, &[])
+}
+
+fn stream_list<'a>(names: impl Iterator<Item = &'a str>, folder: &str) -> Vec<String> {
+    // Keep an incomplete or malformed option from looking like a valid
+    // request for just the recognized subset of its names.
+    let mut list = Vec::new();
+    for name in names {
+        if list.len() == 48 || folder.len() + name.len() > 160 || name.starts_with('-') {
+            return Vec::new();
+        }
+        let raw = format!("{folder}{name}")
+            .replace('\\', "/")
+            .to_ascii_lowercase();
+        let name = raw.strip_suffix(".str").unwrap_or(&raw);
+        if !valid_stream(name) {
+            return Vec::new();
+        }
+        list.push(name.to_owned());
+    }
+    list
+}
+
+fn observed_streams(report: &Report) -> Vec<String> {
+    let Some(cmd) = report.values("game", "cmd.txt").next() else {
+        return Vec::new();
+    };
+    // A capture at the ASI's 400-character limit may end mid-name.
+    if cmd.chars().take(400).count() == 400 {
+        return Vec::new();
+    }
+    let mut args = cmd
+        .split_ascii_whitespace()
+        .skip_while(|a| *a != "-stream")
+        .skip(1);
+    let Some(folder) = args.next() else {
+        return Vec::new();
+    };
+    stream_list(args, &format!("{folder}/"))
+}
+
+/// Resolve the requested streams only from an exact, unique launch ID.
+/// Never guess from a timestamp, a nearby context.txt, or the queue.
+pub fn loading_evidence_with_history(
+    text: &str,
+    reports: &[CrashReport],
+    history: &[crate::crash::launch::Entry],
+) -> Option<LoadingEvidence> {
     let report = Report::parse(text)?;
     let summary = report.summary();
     if !at_loader(&summary) {
@@ -151,28 +218,107 @@ pub fn loading_evidence(text: &str, reports: &[CrashReport]) -> Option<LoadingEv
     }
     let streams = report.section("streams");
     let id = resource(&report, &summary);
+    let mut records = report.values("mods", "launch");
+    let record = records
+        .next()
+        .filter(|_| records.next().is_none())
+        .unwrap_or_default();
+    let field = |key| {
+        let mut values = record
+            .split_ascii_whitespace()
+            .filter_map(|s| s.strip_prefix(key));
+        values.next().filter(|_| values.next().is_none())
+    };
+    let requested = match field("mode=") {
+        Some("menu") => Some("menu"),
+        Some("level") => Some("level"),
+        Some("point") => Some("point"),
+        _ => None,
+    };
+    let requested_streams = field("id=")
+        .filter(|s| s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .and_then(|id| {
+            let mut matching = history.iter().filter(|e| e.id == id);
+            matching.next().filter(|_| matching.next().is_none())
+        })
+        .filter(|e| {
+            matches!(requested, Some("level" | "point"))
+                && e.settings.get("mode").map(String::as_str) == requested
+        })
+        .and_then(|e| e.settings.get("level"))
+        .map_or_else(Vec::new, |s| stream_list(s.split_ascii_whitespace(), ""));
+    let list = |prefix| {
+        streams
+            .iter()
+            .filter(|s| s.starts_with(prefix))
+            .filter_map(|s| stream(s))
+            .take(48)
+            .collect::<Vec<_>>()
+    };
+    let waiting = list("waiting: ");
+    let loaded = list("loaded: ");
+    let pending_count = report
+        .values("streams", "records")
+        .next()
+        .and_then(|s| s.split_once(", not loaded: ")?.1.parse().ok());
+    let loaded_count = report
+        .values("streams", "loaded streams")
+        .next()
+        .and_then(|s| s.parse().ok());
+    let partial = streams.iter().any(|s| s == "# (more)")
+        || pending_count.is_some_and(|n| n != waiting.len())
+        || loaded_count.is_some_and(|n| n != loaded.len())
+        || streams
+            .iter()
+            .filter(|s| s.starts_with("waiting: "))
+            .count()
+            != waiting.len()
+        || streams.iter().filter(|s| s.starts_with("loaded: ")).count() != loaded.len();
+    let modules = report
+        .section("modules")
+        .iter()
+        .filter_map(|s| s.split_once(' '))
+        .filter_map(|(range, name)| {
+            let (start, end) = range.split_once('-')?;
+            let name = name.trim();
+            let lower = name.to_ascii_lowercase();
+            (hex(start)? < hex(end)?
+                && token(name)
+                && (lower.ends_with(".asi") || lower == "dinput8.dll"))
+                .then(|| name.to_owned())
+        })
+        .take(64)
+        .collect();
     Some(LoadingEvidence {
         repeats: reports.iter().filter(|r| at_loader(&r.summary)).count(),
+        game_build: version(summary.module.split_ascii_whitespace().nth(4)),
+        reporter_version: version(summary.module.split_ascii_whitespace().nth(1)),
         resource: id,
         inferred: id.is_some() && explicit_resource(&report).is_none(),
         making: streams
             .iter()
             .filter(|s| s.starts_with("making objects of: "))
             .find_map(|s| stream(s)),
-        waiting: streams
-            .iter()
-            .filter(|s| s.starts_with("waiting: "))
-            .filter_map(|s| stream(s))
-            .take(48)
-            .collect(),
+        waiting,
+        pending_count,
+        loaded,
+        loaded_count,
+        partial,
         latest_message: messages(&report).next(),
-        requested: launch_fields(&report).find_map(|f| match f {
-            "mode=menu" => Some("menu"),
-            "mode=level" => Some("level"),
-            "mode=point" => Some("point"),
-            _ => None,
-        }),
+        requested,
+        requested_streams,
         observed: crate::crash::launch::observed_mode(&report),
+        observed_streams: observed_streams(&report),
+        origin: match field("origin=") {
+            Some("redirect") => Some("redirect"),
+            Some("external") => Some("external"),
+            Some("toolkit") => Some("toolkit"),
+            Some("none") => Some("none"),
+            _ => None,
+        },
+        laa: field("laa=").and_then(|s| s.parse().ok()),
+        live: field("live=").and_then(|s| s.parse().ok()),
+        modules,
     })
 }
 

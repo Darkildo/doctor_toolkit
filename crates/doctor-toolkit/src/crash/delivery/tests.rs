@@ -4,7 +4,7 @@ use std::net::TcpListener;
 use super::*;
 use crate::crash::{
     self, Report,
-    delivery::{game_event, loading_evidence, report_key},
+    delivery::{game_event, loading_evidence, loading_evidence_with_history, report_key},
 };
 
 const TEXT: &str = r"doctor_crash 1.9.0 on PC 1.0.789.0 (build of 2009-10-05)
@@ -344,4 +344,138 @@ fn legacy_loading_evidence_requires_the_right_module_build_and_fingerprint() {
     let e = loading_evidence(&explicit, &[]).unwrap();
     assert_eq!(e.resource, Some(0xdeadbeef));
     assert!(!e.inferred);
+}
+
+#[test]
+fn the_requested_streams_require_a_unique_matching_local_launch() {
+    let id = "0123456789abcdef0123456789abcdef";
+    let text = TEXT.replace(
+        "launch: mode=point",
+        &format!("launch: id={id} mode=point origin=redirect"),
+    );
+    let entry = crash::launch::Entry {
+        id: id.into(),
+        time: String::new(),
+        settings: [
+            ("mode".into(), "point".into()),
+            ("level".into(), "gf2\\Miami.str".into()),
+            ("spawn".into(), "private-player".into()),
+        ]
+        .into(),
+        outcome: "crash".into(),
+        report: None,
+        changes: vec![],
+    };
+    let resolve = |entries: &[crash::launch::Entry]| {
+        loading_evidence_with_history(&text, &[], entries).unwrap()
+    };
+    let e = resolve(std::slice::from_ref(&entry));
+    assert_eq!(e.game_build, "1.0.789.0");
+    assert_eq!(e.reporter_version, "1.9.0");
+    assert_eq!(e.origin, Some("redirect"));
+    assert_eq!(e.laa, Some(true));
+    assert_eq!(e.live, Some(false));
+    assert_eq!(e.requested_streams, ["gf2/miami"]);
+    assert_eq!(e.observed_streams, ["gf2/queens"]);
+    assert_eq!(e.modules, ["addon.asi", "doctor_live.asi"]);
+    assert_eq!(e.waiting.len(), 3);
+    assert!(e.partial);
+    assert!(!format!("{e:?}").contains("private-player"));
+    assert!(resolve(&[]).requested_streams.is_empty());
+    assert!(
+        resolve(&[entry.clone(), entry.clone()])
+            .requested_streams
+            .is_empty()
+    );
+    let mut other = entry.clone();
+    other.id = "different".into();
+    assert!(resolve(&[other]).requested_streams.is_empty());
+    let mut bad = entry;
+    bad.settings
+        .insert("level".into(), "gf2/miami C:\\secret".into());
+    assert!(resolve(&[bad]).requested_streams.is_empty());
+}
+
+#[test]
+fn an_old_report_does_not_infer_the_launch_from_the_current_loop_or_queue() {
+    let text = TEXT
+        .replace(
+            "-private-player -stream gf2 queens",
+            "(none in the game folder when the game started)",
+        )
+        .replace(
+            "launch: mode=point laa=true live=false",
+            "source: workspace staged outside the game",
+        )
+        .replace(
+            "loaded: gf2/../private-player.str\nloaded: C:\\private-player.str",
+            "records: 3, not loaded: 3\nloaded streams: 0",
+        );
+    let e = loading_evidence(&text, &[]).unwrap();
+    assert_eq!(e.requested, None);
+    assert_eq!(e.observed, None);
+    assert_eq!(e.origin, None);
+    assert_eq!(e.live, None);
+    assert!(e.requested_streams.is_empty() && e.observed_streams.is_empty());
+    assert_eq!(e.pending_count, Some(3));
+    assert_eq!(e.loaded_count, Some(0));
+    assert!(!e.partial);
+    assert_eq!(e.modules.len(), 2);
+
+    let ambiguous = text.replace("[mods]", "[mods]\nlaunch: mode=level\nlaunch: mode=menu");
+    assert_eq!(loading_evidence(&ambiguous, &[]).unwrap().requested, None);
+    let extra = text.replace(
+        "loaded streams: 0",
+        "loaded: gf2/queens.str\nloaded streams: 50",
+    );
+    let partial = loading_evidence(&extra, &[]).unwrap();
+    assert_eq!(partial.loaded, ["gf2/queens"]);
+    assert!(partial.partial);
+}
+
+#[test]
+fn the_same_queue_can_be_seen_with_different_launch_settings_and_modules() {
+    // Exercise the inspector with synthetic reports. This does not reproduce
+    // the crash or substitute for running the Windows game.
+    for (mode, cmd, observed) in [
+        (
+            "menu",
+            "(none in the game folder when the game started)",
+            None,
+        ),
+        ("level", "-stream gf2 queens", Some("level")),
+    ] {
+        for laa in [true, false] {
+            for fixes in [true, false] {
+                let mut text = TEXT
+                    .replace("-private-player -stream gf2 queens", cmd)
+                    .replace("mode=point laa=true", &format!("mode={mode} laa={laa}"));
+                if fixes {
+                    text = text.replace(
+                        "[modules]",
+                        "[modules]\n0x00001000-0x00002000 ModernFixes.asi",
+                    );
+                }
+                let evidence = loading_evidence(&text, &[]).unwrap();
+                assert_eq!(evidence.requested, Some(mode));
+                assert_eq!(evidence.observed, observed);
+                assert_eq!(evidence.laa, Some(laa));
+                assert_eq!(
+                    evidence.modules.iter().any(|m| m == "ModernFixes.asi"),
+                    fixes
+                );
+                assert_eq!(evidence.waiting.len(), 3);
+            }
+        }
+    }
+    let cut = TEXT.replace(
+        "-stream gf2 queens",
+        &format!("{} -stream gf2 queen", "a".repeat(396)),
+    );
+    assert!(
+        loading_evidence(&cut, &[])
+            .unwrap()
+            .observed_streams
+            .is_empty()
+    );
 }

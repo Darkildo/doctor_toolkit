@@ -61,8 +61,11 @@ impl BrowserApp {
             });
         match result {
             Ok((name, text)) => {
-                self.crashes.evidence =
-                    crash::delivery::loading_evidence(&text, &self.crashes.reports);
+                self.crashes.evidence = crash::delivery::loading_evidence_with_history(
+                    &text,
+                    &self.crashes.reports,
+                    &self.crashes.launches,
+                );
                 self.crashes.shown = Some((name, crash::annotate(&text)));
                 true
             }
@@ -256,40 +259,85 @@ fn loading_panel(ui: &mut egui::Ui, e: &crash::delivery::LoadingEvidence) {
             _ => "crashes.unknown",
         })
     };
+    let unknown = tr("crashes.unknown");
     let resource = e.resource.map(|v| format!("0x{v:08x}"));
+    let origin = tr(match e.origin {
+        Some("toolkit") => "crashes.toolkit",
+        Some("redirect") => "crashes.redirect",
+        Some("external") => "crashes.external",
+        Some("none") => "crashes.no_options",
+        _ => "crashes.unknown",
+    });
+    let enabled = |value| match value {
+        Some(true) => tr("crashes.yes"),
+        Some(false) => tr("crashes.no"),
+        None => unknown,
+    };
+    let flags = format!("LAA {} · Live {}", enabled(e.laa), enabled(e.live));
+    let reporter = if e.reporter_version == "unknown" {
+        unknown
+    } else {
+        &e.reporter_version
+    };
+    let version = format!("{} · doctor_crash {reporter}", e.game_build);
     egui::Grid::new("loading-evidence")
         .striped(true)
         .show(ui, |ui| {
             for (key, value) in [
-                ("crashes.requested", Some(mode(e.requested))),
-                ("crashes.observed", Some(mode(e.observed))),
-                ("crashes.making", e.making.as_deref()),
+                ("crashes.versions", version.as_str()),
+                ("crashes.requested", mode(e.requested)),
+                ("crashes.origin", origin),
+                ("crashes.flags", flags.as_str()),
+                ("crashes.observed", mode(e.observed)),
+                ("crashes.making", e.making.as_deref().unwrap_or(unknown)),
                 (
                     if e.inferred {
                         "crashes.inferred"
                     } else {
                         "crashes.resource"
                     },
-                    resource.as_deref(),
+                    resource.as_deref().unwrap_or(unknown),
                 ),
-                ("crashes.message", e.latest_message.as_deref()),
+                (
+                    "crashes.message",
+                    e.latest_message.as_deref().unwrap_or(unknown),
+                ),
             ] {
-                if let Some(value) = value {
-                    ui.label(tr(key));
-                    ui.monospace(value);
-                    ui.end_row();
-                }
+                ui.label(tr(key));
+                ui.monospace(value);
+                ui.end_row();
             }
         });
-    if !e.waiting.is_empty() {
-        ui.collapsing(
-            trf("crashes.waiting", &[("count", &e.waiting.len())]),
-            |ui| {
-                for name in &e.waiting {
+    if matches!((e.requested, e.observed), (Some(a), Some(b)) if a != b)
+        || (!e.requested_streams.is_empty()
+            && !e.observed_streams.is_empty()
+            && e.requested_streams != e.observed_streams)
+    {
+        ui.colored_label(doctor_toolkit_mods::WARN, tr("crashes.differ"));
+    }
+    for (key, names, count) in [
+        ("crashes.requested_names", &e.requested_streams, None),
+        ("crashes.observed_names", &e.observed_streams, None),
+        ("crashes.waiting", &e.waiting, e.pending_count),
+        ("crashes.loaded", &e.loaded, e.loaded_count),
+        ("crashes.modules", &e.modules, None),
+    ] {
+        let count = count
+            .or_else(|| (!names.is_empty()).then_some(names.len()))
+            .map_or_else(|| unknown.to_owned(), |n| n.to_string());
+        let title = trf(key, &[("count", &count)]);
+        if names.is_empty() {
+            ui.label(title);
+        } else {
+            ui.collapsing(title, |ui| {
+                for name in names {
                     ui.monospace(name);
                 }
-            },
-        );
+            });
+        }
+    }
+    if e.partial {
+        ui.weak(tr("crashes.partial"));
     }
     ui.add(egui::Label::new(tr("crashes.caution")).wrap());
 }
