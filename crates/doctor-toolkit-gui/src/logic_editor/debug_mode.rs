@@ -23,6 +23,7 @@ use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::{Color32, RichText};
 
 use super::LogicEditor;
+use super::scenario::{self, Quality};
 use crate::node_graph::{Badge, Graph};
 
 const PARTLY_COLOR: Color32 = Color32::from_rgb(220, 190, 90);
@@ -63,6 +64,9 @@ pub(super) struct DebugTools {
     asked: Option<Receiver<Answer>>,
     stop: Arc<AtomicBool>,
     recording: bool,
+    destination: Option<(PathBuf, Option<scenario::Context>)>,
+    quality: Option<Quality>,
+    link: String,
     versus: Option<Versus>,
     status: String,
 }
@@ -81,6 +85,8 @@ impl DebugTools {
         self.coverage = None;
         self.goals_at = None;
         self.versus = None;
+        self.quality = None;
+        self.link.clear();
         self.goals.clear();
         self.texts.clear();
         self.goals_live = false;
@@ -232,19 +238,38 @@ impl LogicEditor {
             self.name_goals(ws);
         }
         if let Some(mut t) = trace {
-            t.scope = Some(self.scope_text.trim().to_owned());
-            if let Some(r) = &self.runm.run {
+            let Some((path, context)) = self.runm.debug.destination.take() else {
+                return;
+            };
+            let current = self.runm.lab.current.as_ref();
+            let same = context
+                .as_ref()
+                .zip(current)
+                .is_some_and(|(a, b)| a.same_graph(b));
+            t.scope = context.as_ref().map(|c| c.scope.clone());
+            if same && let Some(r) = &self.runm.run {
                 for e in &mut t.events {
                     if e.name.is_none() {
                         e.name = r.message_name(e.hash).map(str::to_owned);
                     }
                 }
             }
-            let path = PathBuf::from(self.runm.debug.file.trim());
-            if let Err(e) = t.save(&path) {
-                self.runm.debug.status = e.to_string();
+            let bytes = t.to_text();
+            let quality = self
+                .graph
+                .as_ref()
+                .filter(|_| same)
+                .map(|g| Quality::count(&t, g));
+            if let Err(e) = scenario::export(&path, bytes.as_bytes(), context.as_ref(), quality) {
+                self.runm.debug.status = e;
             }
-            self.debug_compare(&t, ws);
+            if same {
+                self.debug_compare(&t, ws);
+                self.runm.debug.link =
+                    scenario::linked(&path, bytes.as_bytes(), self.runm.lab.current.as_ref());
+            } else {
+                self.runm.debug.status = tr("logic_check.other").into();
+            }
         }
     }
 
@@ -254,9 +279,12 @@ impl LogicEditor {
             return;
         };
         match run::load(game, index, ws, spec) {
-            Ok((input, _)) => {
+            Ok((input, errors)) => {
+                let context = self.runm.lab.source.capture(&input, errors.len(), ws);
+                self.runm.lab.begin(context, None);
                 let (v, run) = versus::versus(input, trace);
                 self.runm.set_run(run);
+                self.runm.debug.quality = self.graph.as_ref().map(|g| Quality::count(trace, g));
                 self.runm.debug.versus = Some(v);
                 self.runm.debug.tab = Tab::Game;
                 self.rebuild_shown_keep_positions();
@@ -288,19 +316,33 @@ impl LogicEditor {
     pub(super) fn debug_asked(&mut self, asked: Asked, ws: Option<&Workspace>) {
         match asked {
             Asked::Select(i) => self.run_select(i),
-            Asked::Compare => match GameTrace::open(&PathBuf::from(self.runm.debug.file.trim())) {
-                Ok(t) => {
-                    self.runm.debug.status.clear();
-                    self.debug_compare(&t, ws);
+            Asked::Compare => {
+                let path = PathBuf::from(self.runm.debug.file.trim());
+                match std::fs::read_to_string(&path)
+                    .map_err(|e| e.to_string())
+                    .and_then(|text| {
+                        GameTrace::parse(&text)
+                            .map(|trace| (trace, text))
+                            .map_err(|e| e.to_string())
+                    }) {
+                    Ok((t, text)) => {
+                        self.runm.debug.status.clear();
+                        self.debug_compare(&t, ws);
+                        self.runm.debug.link = scenario::linked(
+                            &path,
+                            text.as_bytes(),
+                            self.runm.lab.current.as_ref(),
+                        );
+                    }
+                    Err(e) => self.runm.debug.status = e,
                 }
-                Err(e) => self.runm.debug.status = e.to_string(),
-            },
-            Asked::Record => self.debug_record(),
+            }
+            Asked::Record => self.debug_record(ws),
             Asked::LiveGoals => self.debug_live_goals(ws),
         }
     }
 
-    fn debug_record(&mut self) {
+    fn debug_record(&mut self, ws: Option<&Workspace>) {
         if self.runm.debug.recording {
             self.runm.debug.stop.store(true, Ordering::Relaxed);
             return;
@@ -310,6 +352,13 @@ impl LogicEditor {
         if self.runm.debug.file.trim().is_empty() {
             self.runm.debug.file = self.trace_path();
         }
+        let mut context = self.runm.lab.current.clone();
+        if let Some(c) = &mut context
+            && let Err(e) = self.runm.lab.source.identify(c, ws)
+        {
+            self.runm.debug.status = e;
+            return;
+        }
         let d = &mut self.runm.debug;
         let seconds = f64::from(d.seconds.clamp(1.0, 600.0));
         d.stop = Arc::new(AtomicBool::new(false));
@@ -317,6 +366,7 @@ impl LogicEditor {
         let (tx, rx) = channel();
         d.asked = Some(rx);
         d.recording = true;
+        d.destination = Some((PathBuf::from(d.file.trim()), context));
         d.status = tr("logic_debug.connecting").to_owned();
         std::thread::spawn(move || {
             let mut client = match connect(&endpoint) {
@@ -677,16 +727,24 @@ fn game(ui: &mut egui::Ui, d: &mut DebugTools) -> Option<Asked> {
             ("noise", &v.noise),
         ],
     ));
-    if v.own().count() == 0 {
-        ui.label(RichText::new(tr("logic_debug.same")).strong());
-    }
-    if v.dropped > 0 {
-        ui.label(RichText::new(trf("logic_debug.dropped", &[("n", &v.dropped)])).small());
-    }
     egui::ScrollArea::vertical()
         .id_salt("run-versus")
         .auto_shrink(false)
         .show(ui, |ui| {
+            ui.small(&d.link);
+            if let Some(quality) = d.quality {
+                ui.small(quality.label());
+            }
+            if v.own().count() == 0
+                && v.dropped == 0
+                && v.folded.is_empty()
+                && !v.differences.iter().any(|d| d.unsure)
+            {
+                ui.label(RichText::new(tr("logic_debug.same")).strong());
+            }
+            if v.dropped > 0 && d.quality.is_none() {
+                ui.label(RichText::new(trf("logic_debug.dropped", &[("n", &v.dropped)])).small());
+            }
             for (n, x) in v.differences.iter().enumerate() {
                 let mut text = RichText::new(difference_text(x)).small();
                 if v.first == Some(n) {

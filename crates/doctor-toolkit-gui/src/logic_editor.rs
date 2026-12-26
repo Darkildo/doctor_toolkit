@@ -29,6 +29,7 @@ use egui::{Color32, Pos2, RichText};
 
 mod debug_mode;
 mod run_mode;
+mod scenario;
 
 use crate::node_graph::{
     self as ng, Badge, ContextTarget, Graph, GraphEvent, GraphView, LayoutStore, NodeId, Pin,
@@ -255,6 +256,15 @@ impl LogicEditor {
         }
     }
 
+    pub fn scenario_source(&mut self, root: Option<PathBuf>, settings: Option<PathBuf>) {
+        if self.runm.lab.source.root != root {
+            self.run_reset();
+            self.runm.lab.saved = None;
+            self.runm.lab.source.root = root;
+        }
+        self.runm.lab.source.settings = settings;
+    }
+
     /// The scope text, kept in the dock layout.
     pub fn scope(&self) -> &str {
         &self.scope_text
@@ -479,6 +489,7 @@ impl LogicEditor {
                 // objects, whatever their numbers are now; those of an
                 // object that is gone go with it.
                 self.follow_objects(&graph);
+                self.runm.lab.source.scope = self.scope_text.trim().to_owned();
                 self.spec = Some(spec);
                 self.live.graph_changed(&graph);
                 self.graph = Some(graph);

@@ -97,7 +97,9 @@ impl BrowserApp {
             self.logics.insert(id, editor);
         }
         let details = self.details_follow();
+        let root = self.project_root();
         let editor = self.logics.get_mut(&id).expect("just made");
+        editor.scenario_source(root, self.store.dir.clone());
         let action = editor.ui(ui, self.workspace.as_ref(), details);
         // The layout keeps the scope for the next start.
         if editor.scope() != scope.as_str() {

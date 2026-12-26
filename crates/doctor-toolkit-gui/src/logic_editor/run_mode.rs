@@ -9,8 +9,7 @@ use std::path::PathBuf;
 use doctor_toolkit::hash::string_id;
 use doctor_toolkit::logic_graph::NodeSource;
 use doctor_toolkit::logic_graph::run::{
-    self, Breakpoint, Comparison, Input, ManualOut, ManualReaction, Run, RunOptions, Stop, Took,
-    Until, What,
+    self, Breakpoint, Comparison, Input, ManualOut, Run, RunOptions, Stop, Took, Until, What,
 };
 use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf};
@@ -18,6 +17,7 @@ use egui::{Color32, RichText};
 
 use super::LogicEditor;
 use super::debug_mode::{self, Asked, DebugTools, Tab};
+use super::scenario::{self, Action, Lab, Script};
 use crate::node_graph::{Badge, Graph, NodeId};
 
 /// Messages sent in the last command.
@@ -32,6 +32,8 @@ const PARTLY_COLOR: Color32 = Color32::from_rgb(200, 200, 140);
 /// State of the run mode.
 pub(super) struct RunMode {
     pub on: bool,
+    failed_start: bool,
+    pub(super) lab: Lab,
     pub(super) run: Option<Run>,
     /// Coverage, goals and the game against the run.
     pub(super) debug: DebugTools,
@@ -62,6 +64,8 @@ impl Default for RunMode {
     fn default() -> Self {
         Self {
             on: false,
+            failed_start: false,
+            lab: Lab::default(),
             run: None,
             debug: DebugTools::default(),
             start: "load".into(),
@@ -99,7 +103,10 @@ enum Cmd {
     Restart,
     Go(Until),
     Input(String),
-    BreakMessage(String),
+    BreakMessage(u32),
+    SaveCheck,
+    OpenCheck,
+    Replay,
     BreakObject(usize),
     React,
     Export,
@@ -122,17 +129,29 @@ impl LogicEditor {
     /// The scope changed or the workspace did: the run starts again on use.
     pub(super) fn run_reset(&mut self) {
         self.runm.run = None;
+        self.runm.failed_start = false;
+        self.runm.lab.current = None;
+        self.runm.lab.script = None;
         self.runm.debug.reset();
         self.runm.comparison = None;
         self.runm.mark = 0;
     }
 
-    fn run_start(&mut self, ws: Option<&Workspace>) {
+    fn run_start(&mut self, ws: Option<&Workspace>) -> bool {
         let (Some(game), Some(index), Some(spec)) = (&self.game, &self.index, &self.spec) else {
-            return;
+            return false;
         };
+        self.runm.failed_start = true;
         match run::load(game, index, ws, spec) {
-            Ok((input, _errors)) => {
+            Ok((input, errors)) => {
+                let context = self.runm.lab.source.capture(&input, errors.len(), ws);
+                let script = Script {
+                    start: self.runm.start.clone(),
+                    seed: self.runm.seed,
+                    lua: self.runm.lua,
+                    until: self.runm.until.clone(),
+                    actions: Vec::new(),
+                };
                 let mut r = Run::new(
                     input,
                     RunOptions {
@@ -147,8 +166,13 @@ impl LogicEditor {
                             r.schedule(t, i);
                         }
                     }
-                    Err(e) => self.runm.status = e.to_string(),
+                    Err(e) => {
+                        self.runm.status = e.to_string();
+                        return false;
+                    }
                 }
+                self.runm.failed_start = false;
+                self.runm.lab.begin(context, Some(script));
                 let black = r.actors().iter().filter(|a| a.model.is_black_box()).count();
                 self.runm.status = trf(
                     "logic_run.started",
@@ -167,14 +191,43 @@ impl LogicEditor {
                         .display()
                         .to_string();
                 }
+                true
             }
-            Err(e) => self.runm.status = e.to_string(),
+            Err(e) => {
+                self.runm.status = e.to_string();
+                false
+            }
         }
+    }
+
+    fn replay_check(&mut self, ws: Option<&Workspace>) {
+        let Some(script) = self.runm.lab.saved.as_ref().map(|c| c.script.clone()) else {
+            return;
+        };
+        self.runm.start = script.start;
+        self.runm.until = script.until;
+        self.runm.lua = script.lua;
+        self.runm.seed = script.seed;
+        if !self.run_start(ws) {
+            return;
+        }
+        let Some(run) = &mut self.runm.run else {
+            return;
+        };
+        for action in script.actions {
+            if let Err(e) = action.apply(run) {
+                self.runm.status = e;
+                self.runm.lab.script = None;
+                return;
+            }
+            self.runm.lab.record(action);
+        }
+        self.runm.status = trf("logic_check.replayed", &[("n", &run.journal().len())]);
     }
 
     /// The panel under the graph.
     pub(super) fn run_panel(&mut self, ui: &mut egui::Ui, ws: Option<&Workspace>) {
-        if self.runm.run.is_none() && self.graph.is_some() {
+        if self.runm.run.is_none() && !self.runm.failed_start && self.graph.is_some() {
             self.run_start(ws);
             self.rebuild_shown_keep_positions();
         }
@@ -276,7 +329,7 @@ impl LogicEditor {
                     .hint_text(tr("logic_run.break_message")),
             );
             if ui.button("+").clicked() && !rm.break_message.trim().is_empty() {
-                cmd = Some(Cmd::BreakMessage(rm.break_message.trim().to_owned()));
+                cmd = Some(Cmd::BreakMessage(string_id(rm.break_message.trim())));
             }
             if let Some(r) = &rm.run {
                 let mut list: Vec<(String, Breakpoint)> = r
@@ -300,7 +353,7 @@ impl LogicEditor {
                         .clicked()
                     {
                         cmd = Some(match b {
-                            Breakpoint::Message(_) => Cmd::BreakMessage(text),
+                            Breakpoint::Message(h) => Cmd::BreakMessage(h),
                             Breakpoint::Object(i) => Cmd::BreakObject(i),
                         });
                     }
@@ -382,6 +435,58 @@ impl LogicEditor {
                 .clicked()
             {
                 cmd = Some(Cmd::Compare);
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            let enabled = rm.lab.source.root.is_some() && rm.lab.current.is_some();
+            let save = enabled && rm.lab.script.is_some();
+            if ui
+                .add_enabled(save, egui::Button::new(tr("logic_check.save")))
+                .on_hover_text(tr("logic_check.save_hint"))
+                .on_disabled_hover_text(tr("logic_check.no_project"))
+                .clicked()
+            {
+                cmd = Some(Cmd::SaveCheck);
+            }
+            if ui
+                .add_enabled(enabled, egui::Button::new(tr("logic_check.open")))
+                .on_disabled_hover_text(tr("logic_check.no_project"))
+                .clicked()
+            {
+                cmd = Some(Cmd::OpenCheck);
+            }
+            if let Some(saved) = &rm.lab.saved {
+                if ui
+                    .button(tr("logic_check.replay"))
+                    .on_hover_text(trf(
+                        "logic_check.replay_hint",
+                        &[
+                            ("start", &saved.script.start),
+                            ("actions", &saved.script.actions.len()),
+                            ("seed", &saved.script.seed),
+                            ("lua", &saved.script.lua),
+                        ],
+                    ))
+                    .clicked()
+                {
+                    cmd = Some(Cmd::Replay);
+                }
+                ui.small(trf("logic_check.baseline", &[("n", &saved.journal.len())]))
+                    .on_hover_text(saved.context.label());
+                if !rm.lab.changes.is_empty() {
+                    ui.menu_button(tr("logic_check.stale"), |ui| {
+                        egui::ScrollArea::vertical()
+                            .max_height(240.0)
+                            .show(ui, |ui| {
+                                for change in &rm.lab.changes {
+                                    ui.monospace(change);
+                                }
+                            });
+                    });
+                }
+            }
+            if let Some(context) = &rm.lab.current {
+                ui.small(context.label());
             }
         });
         if !rm.status.is_empty() {
@@ -489,16 +594,25 @@ impl LogicEditor {
     fn run_cmd(&mut self, cmd: Cmd, ws: Option<&Workspace>) {
         match cmd {
             Cmd::Restart => {
-                let breaks: Vec<Breakpoint> = self
+                let breaks: Vec<Action> = self
                     .runm
                     .run
                     .as_ref()
-                    .map(|r| r.breakpoints().iter().cloned().collect())
+                    .map(|r| {
+                        r.breakpoints()
+                            .iter()
+                            .map(|b| Action::toggle(r, b))
+                            .collect()
+                    })
                     .unwrap_or_default();
-                self.run_start(ws);
-                if let Some(r) = &mut self.runm.run {
+                if self.run_start(ws)
+                    && let Some(r) = &mut self.runm.run
+                {
                     for b in breaks {
-                        r.toggle_breakpoint(b);
+                        match b.apply(r) {
+                            Ok(()) => self.runm.lab.record(b),
+                            Err(e) => self.runm.status = e,
+                        }
                     }
                 }
             }
@@ -506,6 +620,7 @@ impl LogicEditor {
                 let Some(r) = &mut self.runm.run else { return };
                 self.runm.mark = r.journal().len();
                 let stop = r.run(until, 20_000);
+                self.runm.lab.record(Action::Advance(until));
                 self.runm.status = match stop {
                     Stop::Breakpoint(what) => trf("logic_run.stopped_break", &[("what", &what)]),
                     Stop::Idle => tr("logic_run.stopped_idle").to_owned(),
@@ -530,6 +645,7 @@ impl LogicEditor {
                     if let Some(r) = &mut self.runm.run {
                         let t = r.time();
                         r.schedule(t, input);
+                        self.runm.lab.record(Action::Input(text));
                         self.runm.now.clear();
                         self.runm.status = tr("logic_run.input_queued").to_owned();
                     }
@@ -538,13 +654,16 @@ impl LogicEditor {
             },
             Cmd::BreakMessage(m) => {
                 if let Some(r) = &mut self.runm.run {
-                    r.toggle_breakpoint(Breakpoint::Message(string_id(&m)));
+                    self.runm.lab.record(Action::ToggleMessage(m));
+                    r.toggle_breakpoint(Breakpoint::Message(m));
                     self.runm.break_message.clear();
                 }
             }
             Cmd::BreakObject(i) => {
                 if let Some(r) = &mut self.runm.run {
-                    r.toggle_breakpoint(Breakpoint::Object(i));
+                    let b = Breakpoint::Object(i);
+                    self.runm.lab.record(Action::toggle(r, &b));
+                    r.toggle_breakpoint(b);
                 }
             }
             Cmd::React => {
@@ -554,28 +673,44 @@ impl LogicEditor {
                 });
                 if let (Some(i), Some(r)) = (selected, &mut self.runm.run) {
                     let on = self.runm.react_on.trim();
-                    r.add_reaction(&ManualReaction {
-                        object: format!("#{i}"),
-                        on: (!on.is_empty()).then(|| on.to_owned()),
-                        send: vec![ManualOut {
+                    let action = Action::reaction(
+                        &r.actors()[i],
+                        (!on.is_empty()).then(|| on.to_owned()),
+                        ManualOut {
                             message: self.runm.react_send.trim().to_owned(),
                             delay: f64::from(self.runm.react_delay),
-                        }],
-                    });
-                    self.runm.react_send.clear();
+                        },
+                    );
+                    match action.apply(r) {
+                        Ok(()) => {
+                            self.runm.lab.record(action);
+                            self.runm.react_send.clear();
+                        }
+                        Err(e) => self.runm.status = e,
+                    }
                 }
             }
+            Cmd::SaveCheck => {
+                let Some(r) = &self.runm.run else { return };
+                self.runm.status = match self.runm.lab.save(r, &self.runm.until) {
+                    Ok(path) => trf("logic_run.exported", &[("path", &path.display())]),
+                    Err(e) => e,
+                };
+            }
+            Cmd::OpenCheck => {
+                self.runm.status = match self.runm.lab.open() {
+                    Ok(()) => tr("logic_check.opened").to_owned(),
+                    Err(e) => e,
+                };
+            }
+            Cmd::Replay => self.replay_check(ws),
             Cmd::Export => {
                 let Some(r) = &self.runm.run else { return };
                 let path = PathBuf::from(self.runm.file.trim());
-                let result = path
-                    .parent()
-                    .map_or(Ok(()), std::fs::create_dir_all)
-                    .and_then(|()| {
-                        std::fs::write(
-                            &path,
-                            serde_json::to_string_pretty(r.journal()).unwrap_or_default(),
-                        )
+                let result = serde_json::to_vec_pretty(r.journal())
+                    .map_err(|e| e.to_string())
+                    .and_then(|bytes| {
+                        scenario::export(&path, &bytes, self.runm.lab.current.as_ref(), None)
                     });
                 self.runm.status = match result {
                     Ok(()) => trf("logic_run.exported", &[("path", &path.display())]),
@@ -587,12 +722,19 @@ impl LogicEditor {
                 let path = PathBuf::from(self.runm.compare_file.trim());
                 match std::fs::read_to_string(&path)
                     .map_err(|e| e.to_string())
-                    .and_then(|t| run::parse_game_journal(&t).map_err(|e| e.to_string()))
-                {
-                    Ok(game) => {
+                    .and_then(|t| {
+                        run::parse_game_journal(&t)
+                            .map(|game| (game, t))
+                            .map_err(|e| e.to_string())
+                    }) {
+                    Ok((game, text)) => {
                         self.runm.comparison =
                             Some(run::compare(r.journal(), &game, &r.scope_messages()));
-                        self.runm.status.clear();
+                        self.runm.status = scenario::linked(
+                            &path,
+                            text.as_bytes(),
+                            self.runm.lab.current.as_ref(),
+                        );
                     }
                     Err(e) => self.runm.status = e,
                 }

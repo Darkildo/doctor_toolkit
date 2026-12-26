@@ -314,7 +314,7 @@ pub enum Breakpoint {
 }
 
 /// How far [`Run::run`] goes.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Until {
     /// This many steps.
     Steps(usize),
