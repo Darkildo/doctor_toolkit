@@ -35,7 +35,7 @@
 //! ([`Workspace::given`], `crate::mods::game_without_mod`; a project adds
 //! the mod of its id, `crate::project::Project::given`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{Blob, Change, ChangeDetail, Edit, ResourceKey, StorageChoice, Workspace, diff};
 use crate::game::{GameInstance, StreamFile};
@@ -435,6 +435,18 @@ impl Workspace {
         given: &Given,
         request: &RebaseRequest<'_>,
     ) -> Result<RebaseReport> {
+        self.rebase_selected(game, given, request, &BTreeMap::new())
+    }
+
+    /// The profile inspector can decline individual operations. Legacy
+    /// callers omit nothing and keep the original collision reporting.
+    pub(crate) fn rebase_selected(
+        &mut self,
+        game: &GameInstance,
+        given: &Given,
+        request: &RebaseRequest<'_>,
+        omitted: &BTreeMap<ResourceKey, BTreeSet<usize>>,
+    ) -> Result<RebaseReport> {
         let named = || {
             request
                 .keys
@@ -507,7 +519,15 @@ impl Workspace {
                 };
                 (RebaseOutcome::Kept, Some(after))
             } else {
-                match self.merged(change, &data)? {
+                match self.merged(change, &data, omitted.get(key))? {
+                    Ok(applied) if omitted.contains_key(key) && !applied.skipped.is_empty() => {
+                        return Err(Error::InvalidArgument(format!(
+                            "choice leaves unresolved fields for {key}"
+                        )));
+                    }
+                    Err(reason) if omitted.contains_key(key) => {
+                        return Err(Error::InvalidArgument(reason));
+                    }
                     Ok(applied) => {
                         let payload = Blob::of(&applied.data);
                         // Nothing of the author's is left, or the game has
@@ -566,6 +586,7 @@ impl Workspace {
         &self,
         change: &Change,
         now: &[u8],
+        omitted: Option<&BTreeSet<usize>>,
     ) -> Result<std::result::Result<delta::Applied, String>> {
         let type_id = change.key.type_id;
         if delta::kind_of(type_id).is_none() {
@@ -576,7 +597,7 @@ impl Workspace {
         }
         let made_on = self.store.get(change.made_on())?;
         let mine = self.store.get(&change.payload)?;
-        let operations = match delta::operations(type_id, &made_on, &mine) {
+        let mut operations = match delta::operations(type_id, &made_on, &mine) {
             Ok(Some(operations)) => operations,
             Ok(None) => {
                 return Ok(Err(
@@ -586,6 +607,9 @@ impl Workspace {
             }
             Err(error) => return Ok(Err(format!("the change does not read: {error}"))),
         };
+        if let Some(ignored) = omitted {
+            operations.omit(ignored);
+        }
         // An element the change adds that the game has now is refused: the
         // two cannot both be right, and which one is, the author knows.
         Ok(operations.apply(now).map_err(|error| error.to_string()))

@@ -411,3 +411,186 @@ fn strings_are_rebased_onto_the_update_of_the_mod_below() {
     assert_eq!(ws.rebase(&game, None).unwrap().seq, None);
     assert_eq!(ws.head(), head);
 }
+
+#[test]
+fn snapshot_profile_rebase_requires_field_decisions_and_rechecks_mod_order() -> crate::Result<()> {
+    use super::profile::{ProfileRebase, Resolution, Side};
+    use crate::{asset_db::Database, workspace::tests::snapshot};
+    let (_dir, game) = town();
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let db = GameInstance::from_database(Database::build(&game, &root.join("snapshot"))?);
+    let mut manager = ModManager::open(&game)?;
+    for (id, hash) in [("alpha", 0x100), ("beta", 0x101)] {
+        let changes = workspace(&game, &root.join(id), LEVEL, STRINGS, |data| {
+            edit_table(data, |table| set_text(table, hash, id))
+        });
+        manager.install_workspace(&game, &changes, &info(id, "1.0"), None)?;
+    }
+    drop(manager);
+    let address = key(&game, LEVEL, STRINGS);
+    let original = game_data(&game, LEVEL, STRINGS);
+    let project = create_document(
+        &db,
+        &root.join("project"),
+        &NewDocument {
+            name: "Profile".into(),
+            ..Default::default()
+        },
+    )?;
+    let mut ws = project.workspace(&db)?;
+    let mine = edit_table(&original, |t| {
+        set_text(t, 0x100, "collision");
+        set_text(t, 0x102, "mine");
+    });
+    ws.set_resource(&db, stream(&db, LEVEL), STRINGS, mine.clone(), "two edits")?;
+    let files = snapshot(project.root());
+    let mods = vec!["alpha".into(), "beta".into()];
+    let plan = ProfileRebase::preview(&project, &ws, game.root(), &mods)?;
+    let item = &plan.items()[0];
+    assert_eq!(item.fields.len(), 1);
+    let row = &item.fields[0];
+    assert_eq!(
+        row.previous.as_deref(),
+        Some("`The line number 0 of the game`")
+    );
+    assert_eq!(row.next.as_deref(), Some("`alpha`"));
+    assert_eq!(row.mine, "`collision`");
+    let unresolved = [item.initial()];
+    assert!(!plan.ready(&unresolved));
+    assert!(
+        plan.apply(&project, &mut ws, game.root(), &mods, &unresolved)
+            .is_err()
+    );
+    let choices = [Some(Resolution::Merge(
+        [(item.fields[0].op, Side::Base)].into(),
+    ))];
+    let reversed = vec!["beta".into(), "alpha".into()];
+    assert!(
+        plan.apply(&project, &mut ws, game.root(), &reversed, &choices)
+            .is_err()
+    );
+    assert!(ProfileRebase::preview(&project, &ws, game.root(), &["missing".into()]).is_err());
+    assert_eq!(snapshot(project.root()), files);
+    let expected = edit_table(&original, |t| {
+        set_text(t, 0x100, "alpha");
+        set_text(t, 0x101, "beta");
+        set_text(t, 0x102, "mine");
+    });
+    let head = ws.head();
+    let report = plan.apply(&project, &mut ws, game.root(), &mods, &choices)?;
+    assert!(report.seq.is_some());
+    assert_eq!(ws.head(), head + 1);
+    assert_eq!(ws.data(&address)?, Some(expected));
+    assert!(
+        ProfileRebase::preview(&project, &ws, game.root(), &mods)?
+            .items()
+            .is_empty()
+    );
+    assert!(
+        plan.apply(&project, &mut ws, game.root(), &mods, &choices)
+            .is_err()
+    );
+    ws.undo()?;
+    assert_eq!(ws.data(&address)?, Some(mine.clone()));
+    let keep = [Some(Resolution::Merge(
+        [(item.fields[0].op, Side::Mine)].into(),
+    ))];
+    plan.apply(&project, &mut ws, game.root(), &mods, &keep)?;
+    assert_eq!(
+        ws.data(&address)?,
+        Some(edit_table(&mine, |t| set_text(t, 0x101, "beta")))
+    );
+    let offline = ProfileRebase::preview(&project, &ws, Path::new("unused"), &[])?;
+    let offline_item = &offline.items()[0];
+    let keep = [Some(Resolution::Merge(
+        offline_item
+            .fields
+            .iter()
+            .map(|n| (n.op, Side::Mine))
+            .collect(),
+    ))];
+    offline.apply(&project, &mut ws, Path::new("unused"), &[], &keep)?;
+    assert_eq!(ws.data(&address)?, Some(mine));
+    assert_eq!(game_data(&game, LEVEL, STRINGS), original);
+    Ok(())
+}
+
+#[test]
+fn binary_profile_change_needs_a_whole_choice_and_an_open_variant_blocks_rebase()
+-> crate::Result<()> {
+    use super::profile::{ProfileRebase, Resolution, Side};
+    use crate::{
+        asset_db::Database,
+        project::variants::{GroupConfig, VariantConfig},
+        testing::TEX_DATA,
+    };
+    let (_dir, game) = town();
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let db = GameInstance::from_database(Database::build(&game, &root.join("snapshot"))?);
+    let mut project = create_document(
+        &db,
+        &root.join("project"),
+        &NewDocument {
+            name: "Binary".into(),
+            ..Default::default()
+        },
+    )?;
+    let mut ws = project.workspace(&db)?;
+    let address = key(&game, LEVEL, TEX_DATA);
+    let mut mine = game_data(&game, LEVEL, TEX_DATA);
+    mine[0] ^= 1;
+    ws.set_resource(
+        &db,
+        stream(&db, LEVEL),
+        TEX_DATA,
+        mine.clone(),
+        "edit texture",
+    )?;
+    let changes = workspace(&game, &root.join("tex"), LEVEL, TEX_DATA, |data| {
+        let mut bytes = data.to_vec();
+        bytes[0] ^= 2;
+        bytes
+    });
+    ModManager::open(&game)?.install_workspace(&game, &changes, &info("texture", "1.0"), None)?;
+    let mods = ["texture".to_owned()];
+    let plan = ProfileRebase::preview(&project, &ws, game.root(), &mods)?;
+    let item = &plan.items()[0];
+    assert!(item.whole_reason.is_some());
+    assert!(item.initial().is_none());
+    assert!(!plan.ready(&[Some(Resolution::Merge(Default::default()))]));
+    let choices = [Some(Resolution::Whole(Side::Base))];
+    plan.apply(&project, &mut ws, game.root(), &mods, &choices)?;
+    assert_eq!(ws.data(&address)?, None);
+    ws.undo()?;
+    assert_eq!(ws.data(&address)?, Some(mine.clone()));
+    let keep = [Some(Resolution::Whole(Side::Mine))];
+    plan.apply(&project, &mut ws, game.root(), &mods, &keep)?;
+    assert_eq!(ws.data(&address)?, Some(mine.clone()));
+    assert!(
+        ProfileRebase::preview(&project, &ws, game.root(), &mods)?
+            .items()
+            .is_empty()
+    );
+    project.set_variants(vec![GroupConfig {
+        id: "colours".into(),
+        name: "Colours".into(),
+        default: vec!["blue".into()],
+        variant: ["blue", "red"]
+            .into_iter()
+            .map(|name| VariantConfig {
+                id: name.into(),
+                name: name.into(),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    }])?;
+    project.edit_variant(&db, &mut ws, "colours", "blue")?;
+    assert!(ProfileRebase::preview(&project, &ws, game.root(), &mods).is_err());
+    project.close_variant(&mut ws)?;
+    ProfileRebase::preview(&project, &ws, game.root(), &mods)?;
+    assert_eq!(ws.data(&address)?, Some(mine));
+    Ok(())
+}

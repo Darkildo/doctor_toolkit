@@ -422,6 +422,28 @@ impl Delta {
         }
     }
 
+    /// Drop explicitly declined operations by their original document indices.
+    pub(crate) fn omit(&mut self, ignored: &std::collections::BTreeSet<usize>) {
+        fn filter<T>(ops: &mut Vec<T>, ignored: &std::collections::BTreeSet<usize>) {
+            let mut i = 0;
+            ops.retain(|_| {
+                let keep = !ignored.contains(&i);
+                i += 1;
+                keep
+            });
+        }
+        match self {
+            Self::SimGroup(d) => filter(&mut d.ops, ignored),
+            Self::Lh2(d) => filter(&mut d.ops, ignored),
+            Self::PartsDb(d) => filter(&mut d.ops, ignored),
+            Self::Wgi(d) => filter(&mut d.ops, ignored),
+            Self::Variables(d) => filter(&mut d.ops, ignored),
+            Self::Apx(d) => filter(&mut d.ops, ignored),
+            Self::Records(d) => filter(&mut d.ops, ignored),
+            Self::Sounds(d) => filter(&mut d.ops, ignored),
+        }
+    }
+
     /// Applies the delta to `base`: see [`apply_resource`].
     pub fn apply(&self, base: &[u8]) -> Result<Applied> {
         match self {

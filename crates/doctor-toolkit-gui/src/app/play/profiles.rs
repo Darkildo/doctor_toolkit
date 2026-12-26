@@ -2,6 +2,7 @@
 //! global Play options, the active game or the installed mod registry.
 mod pipeline;
 mod preparation;
+mod rebase;
 mod sessions;
 mod space;
 mod timing;
@@ -33,6 +34,7 @@ pub(super) struct Panel {
     runs: SavedRuns,
     available: Option<(PathBuf, Vec<AvailableMod>)>,
     review: Option<Checked>,
+    rebase: Option<Box<rebase::Decisions>>,
     preparation: Option<Preparation>,
     cancelled: bool,
     levels: Vec<String>,
@@ -52,6 +54,9 @@ struct Checked {
 
 enum Action {
     Refresh,
+    CompareBase,
+    ApplyBase,
+    CancelBase,
     Recheck,
     Repeat,
     Restore(String),
@@ -80,6 +85,7 @@ impl Panel {
             runs: SavedRuns::default(),
             available: None,
             review: None,
+            rebase: None,
             preparation: None,
             cancelled: false,
             levels: play::start::level_streams(game),
@@ -311,6 +317,21 @@ impl Panel {
         if drafts {
             ui.colored_label(doctor_toolkit_mods::WARN, tr("profiles.drafts"));
         }
+        if !self.project.config.game.database_sha256.is_empty()
+            && let Some(profile) = self.selected()
+        {
+            let offline = profile.installation.as_os_str().is_empty() && profile.mods.is_empty();
+            if ui
+                .add_enabled(
+                    !drafts && app.profile_ready() && (offline || !self.dirty),
+                    egui::Button::new(tr("profile_rebase.title")),
+                )
+                .on_disabled_hover_text(tr("profile_rebase.save"))
+                .clicked()
+            {
+                action = Some(Action::CompareBase);
+            }
+        }
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
@@ -358,6 +379,9 @@ impl Panel {
                 .inner;
         }
         let ready = app.profile_ready() && app.unsaved_documents().is_empty();
+        if let Some(rebase) = &mut self.rebase {
+            return rebase.ui(ui, ready);
+        }
         if self.review.is_none()
             && (self.error.is_some() || self.cancelled)
             && !self.dirty
@@ -489,6 +513,9 @@ impl BrowserApp {
         }
         self.play.profiles = Some(panel);
         match action {
+            Some(Action::CompareBase) => self.rebase_profile(false),
+            Some(Action::ApplyBase) => self.rebase_profile(true),
+            Some(Action::CancelBase) => self.play.profiles.as_mut().unwrap().rebase = None,
             Some(Action::Refresh) => self.refresh_profile_mods(),
             Some(Action::Recheck) => {
                 let previous = self.play.profiles.as_mut().and_then(|p| p.review.take());

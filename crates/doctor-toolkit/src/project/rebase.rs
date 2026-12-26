@@ -15,6 +15,8 @@
 //! is not what that change stands on. For those resources the game's data
 //! is taken as the other enabled mods give it ([`Project::given`]).
 
+pub mod profile;
+
 use crate::Result;
 use crate::game::GameInstance;
 use crate::workspace::{Given, RebaseReport, RebaseRequest, ResourceKey, Stale, Workspace};
