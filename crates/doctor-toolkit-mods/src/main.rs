@@ -116,6 +116,7 @@ struct Opening {
 
 struct ModsApp {
     panel: ModsPanel,
+    sharing: doctor_toolkit_mods::sharing::Sharing,
     opening: Option<Opening>,
     /// Locks writing into the game while it runs.
     watch: doctor_toolkit::play::GameWatch,
@@ -164,6 +165,7 @@ impl ModsApp {
                 )
             },
             panel: ModsPanel::standalone(),
+            sharing: Default::default(),
             opening: None,
             error: None,
             capture: std::env::var_os("DOCTOR_TOOLKIT_MODS_SHOT").map(|path| Capture {
@@ -488,6 +490,7 @@ impl ModsApp {
         {
             self.error = Some(error.to_string());
         }
+        self.sharing.button(ui);
         if let Some(game) = self.panel.game().cloned()
             && let Some(note) = doctor_toolkit_mods::crash::switch(ui, game.root())
         {
@@ -568,6 +571,12 @@ impl eframe::App for ModsApp {
         self.poll_opening(ui.ctx());
         let running = self.watch.running();
         self.player.poll(&running);
+        self.sharing.update(
+            ui.ctx(),
+            self.panel.game().map(|g| g.root()),
+            self.panel.last_report(),
+            !running.is_empty() || self.player.busy_label().is_some(),
+        );
         self.panel.set_write_lock((!running.is_empty()).then(|| {
             let pids = running
                 .iter()

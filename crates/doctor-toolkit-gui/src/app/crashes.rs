@@ -18,6 +18,7 @@ use super::shell::Level;
 #[derive(Default)]
 pub(crate) struct CrashWindow {
     pub open: bool,
+    sharing: doctor_toolkit_mods::sharing::Sharing,
     /// The reports of the game, newest first.
     pub reports: Vec<CrashReport>,
     /// Name of the report shown and its text.
@@ -67,6 +68,17 @@ impl BrowserApp {
 
     /// The window, when open.
     pub(super) fn crash_window(&mut self, ctx: &egui::Context) {
+        let disk = self.disk_game();
+        self.crashes.sharing.update(
+            ctx,
+            disk.as_ref().map(|g| g.root()),
+            self.play
+                .crash
+                .as_ref()
+                .and_then(|w| w.last())
+                .map(|r| r.path.as_path()),
+            self.play.launched() || !self.play.running.is_empty(),
+        );
         if !self.crashes.open {
             return;
         }
@@ -91,6 +103,13 @@ impl BrowserApp {
                         "crashes.head",
                         &[("count", &self.crashes.reports.len()), ("module", &module)],
                     ));
+                    self.crashes.sharing.button(ui);
+                    if let Some((name, _)) = &self.crashes.shown
+                        && ui.button(tr("share.review")).clicked()
+                        && let Some(report) = self.crashes.reports.iter().find(|r| &r.name == name)
+                    {
+                        self.crashes.sharing.show_report(report);
+                    }
                     if ui.button(tr("project.refresh")).clicked() {
                         reload = true;
                     }

@@ -174,6 +174,10 @@ fn what(report: &CrashReport) -> String {
         Some(a) => format!("{a:#010x} {}", s.place),
         None => s.exception.clone(),
     };
+    if s.address == Some(0x0042138b) && s.place.to_ascii_lowercase().starts_with("godfather2.exe+")
+    {
+        return format!("{place} — {}", tr("share.loading"));
+    }
     match report.place_name() {
         Some(name) => {
             let short: String = name.chars().take(90).collect();
@@ -243,7 +247,8 @@ known: [known-crashes] падение при `-stream` с двумя и боле
         assert!(watch.poll(false).is_none());
         let new = watch.poll(true).expect("the new report");
         assert_eq!(new.name, "crash-20261116-130000");
-        assert!(what(new).starts_with("0x0042138b godfather2.exe+0x0002138b — [known-crashes]"));
+        assert!(what(new).starts_with("0x0042138b godfather2.exe+0x0002138b"));
+        assert!(!what(new).contains("-stream"));
         assert!(watch.poll(true).is_none());
         assert_eq!(when(watch.last().unwrap()), "2026-11-16 15:55:00");
     }

@@ -20,6 +20,7 @@ pub mod launch;
 pub mod play;
 pub mod restored;
 pub mod saves;
+pub mod sharing;
 pub mod skin;
 pub mod state;
 pub mod theme;
@@ -448,6 +449,10 @@ impl ModsPanel {
                 kind: JobKind::Quiet,
             }
         });
+    }
+
+    pub fn last_report(&self) -> Option<&std::path::Path> {
+        self.crash.as_ref()?.last().map(|r| r.path.as_path())
     }
 
     pub fn game(&self) -> Option<&Arc<GameInstance>> {

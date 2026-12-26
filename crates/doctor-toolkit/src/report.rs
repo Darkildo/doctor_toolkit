@@ -7,6 +7,9 @@
 //! renamed to `log.old.txt` once it exceeds [`MAX_LOG_SIZE`]. Logging never
 //! fails loudly: a log that cannot be written is skipped.
 
+#[cfg(feature = "crash-delivery")]
+pub mod panic_summary;
+
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -147,7 +150,9 @@ pub fn game_summary(game: &GameInstance) -> String {
 fn install_panic_hook() {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let backtrace = std::backtrace::Backtrace::force_capture();
+        let backtrace = std::backtrace::Backtrace::force_capture().to_string();
+        #[cfg(feature = "crash-delivery")]
+        panic_summary::record(info, &backtrace);
         log(&format!("panic: {info}\n{backtrace}"));
         previous(info);
         if let Some(path) = log_path() {

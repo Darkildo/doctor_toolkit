@@ -12,7 +12,7 @@ name = "doctor-toolkit-gui"
 path = "src/main.rs"
 
 [dependencies]
-doctor-toolkit = { workspace = true, features = ["walk"] }
+doctor-toolkit = { workspace = true, features = ["walk", "crash-delivery"] }
 doctor-toolkit-mods.workspace = true
 eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "wgpu", "glow", "wayland", "x11"] }
 egui = "=0.37.0"
