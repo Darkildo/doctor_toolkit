@@ -11,7 +11,10 @@ pub(in crate::app) enum Phase {
     Build,
     Check,
     Prepare,
+    Apply,
+    Archive,
     Launch,
+    Wait,
 }
 
 impl Phase {
@@ -22,7 +25,10 @@ impl Phase {
             Self::Build => "console.build",
             Self::Check => "console.check",
             Self::Prepare => "console.prepare",
+            Self::Apply => "f5.apply",
+            Self::Archive => "f5.archive",
             Self::Launch => "console.launch",
+            Self::Wait => "f5.process",
         })
     }
 }
@@ -105,7 +111,10 @@ impl Filter {
                     Phase::Build,
                     Phase::Check,
                     Phase::Prepare,
+                    Phase::Apply,
+                    Phase::Archive,
                     Phase::Launch,
+                    Phase::Wait,
                 ] {
                     ui.selectable_value(&mut self.phase, Some(phase), phase.label());
                 }
@@ -152,6 +161,17 @@ pub(super) fn summary(rows: &[&Entry]) -> String {
         out.push('\n');
     }
     out
+}
+
+impl Notes {
+    /// Performance rows belong to the log only. Keep the actual error,
+    /// cancellation or running message visible in the status bar.
+    pub(in crate::app) fn metric(&mut self, phase: Phase, text: String) {
+        if !text.is_empty() {
+            self.push(Level::Info, &text);
+            self.entries.back_mut().unwrap().phase = phase;
+        }
+    }
 }
 
 impl BrowserApp {

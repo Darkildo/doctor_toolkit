@@ -92,7 +92,7 @@ impl Plan {
         dir: &tempfile::TempDir,
         inventory: &copy::Inventory,
         list: Profiles,
-        archive: bool,
+        timing: &Timing,
         project: &Project,
         settings: &Path,
     ) -> Result<Option<Observation>> {
@@ -104,11 +104,13 @@ impl Plan {
         };
         match self {
             Self::Stage(review, receipt) => {
-                review.stage(dir)?;
-                let pending = if archive {
-                    let saved = Archive::open(project, settings, review.profile())?;
-                    let build = saved.prepare(dir, &base())?;
-                    Some((saved, build.id))
+                timing.measure(Phase::Apply, || review.stage(dir))?;
+                let pending = if list.storage().archive {
+                    Some(timing.measure(Phase::Archive, || {
+                        let saved = Archive::open(project, settings, review.profile())?;
+                        let build = saved.prepare(dir, &base())?;
+                        Ok::<_, Error>((saved, build.id))
+                    })?)
                 } else {
                     None
                 };
@@ -119,7 +121,7 @@ impl Plan {
                 }))
             }
             Self::Restore(saved, id) => {
-                saved.restore(dir, &base(), &id)?;
+                timing.measure(Phase::Archive, || saved.restore(dir, &base(), &id))?;
                 Ok(None)
             }
         }

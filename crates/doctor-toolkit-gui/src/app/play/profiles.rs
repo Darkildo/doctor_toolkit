@@ -2,9 +2,11 @@
 //! global Play options, the active game or the installed mod registry.
 mod pipeline;
 mod sessions;
+mod timing;
 use doctor_toolkit::play::profiles::{StorageOptions, restore::Archive};
 pub(super) use sessions::Observation;
 use sessions::{Goal, Plan, SavedRuns};
+pub(in crate::app) use timing::Timing;
 
 use super::{
     BrowserApp, Ended, GameInstance, LaunchMethod, Level, PathBuf, Touches,
@@ -529,12 +531,15 @@ impl BrowserApp {
 
     fn check_for_launch(&mut self, goal: Goal) {
         if !self.profile_ready() || !self.unsaved_documents().is_empty() {
+            self.play.timing.stop(&mut self.notes, Phase::Check, false);
             return;
         }
         let Some(panel) = self.play.profiles.as_ref() else {
+            self.play.timing.stop(&mut self.notes, Phase::Check, false);
             return;
         };
         let Some(profile) = panel.selected().cloned() else {
+            self.play.timing.stop(&mut self.notes, Phase::Check, false);
             return;
         };
         let Some(method) = self.profile_method(&profile.installation) else {
@@ -546,62 +551,74 @@ impl BrowserApp {
         let storage = panel.profiles.storage();
         let automatic = matches!(goal, Goal::Build | Goal::Repeat);
         self.log_step(Phase::Check, Level::Info, tr("diagnostic.check").into());
-        self.run_task(
+        let timing = self.play.timing.clone();
+        let started = self.run_task(
             tr("diagnostic.check").into(),
             Touches::Nothing,
             move || {
-                let saved = Profiles::load(&project, &settings)?;
-                if saved.active() != Some(&profile) || saved.storage() != storage {
-                    return Err(Error::InvalidArgument(tr("diagnostic.stale").into()));
-                }
-                let game = GameInstance::open(&profile.installation)?;
-                let inventory = copy::Inventory::read(&game)?;
-                if !project.config.game.database_sha256.is_empty()
-                    && let Some(db) = project.game(None)?.database()
-                {
-                    inventory.check_snapshot(db)?;
-                }
-                let plan = Plan::check(
-                    goal, &project, &settings, &profile, &method, &inventory, &saved,
-                )?;
-                let (parent, minimum) = if storage.reuse {
-                    let bytes = inventory.reuse_space(&settings, &game)?;
-                    (settings, Some(bytes))
-                } else {
-                    (std::env::temp_dir(), None)
-                };
-                let free = copy::space(game.root(), &parent)?;
-                Ok(Checked {
-                    plan,
-                    storage,
-                    profile,
-                    minimum,
-                    inventory,
-                    parent,
-                    free,
-                    method,
+                timing.measure(Phase::Check, || {
+                    let saved = Profiles::load(&project, &settings)?;
+                    if saved.active() != Some(&profile) || saved.storage() != storage {
+                        return Err(Error::InvalidArgument(tr("diagnostic.stale").into()));
+                    }
+                    let game = GameInstance::open(&profile.installation)?;
+                    let inventory = copy::Inventory::read(&game)?;
+                    if !project.config.game.database_sha256.is_empty()
+                        && let Some(db) = project.game(None)?.database()
+                    {
+                        inventory.check_snapshot(db)?;
+                    }
+                    let plan = Plan::check(
+                        goal, &project, &settings, &profile, &method, &inventory, &saved,
+                    )?;
+                    let (parent, minimum) = if storage.reuse {
+                        let bytes = inventory.reuse_space(&settings, &game)?;
+                        (settings, Some(bytes))
+                    } else {
+                        (std::env::temp_dir(), None)
+                    };
+                    let free = copy::space(game.root(), &parent)?;
+                    Ok(Checked {
+                        plan,
+                        storage,
+                        profile,
+                        minimum,
+                        inventory,
+                        parent,
+                        free,
+                        method,
+                    })
                 })
             },
-            move |app, result| match result {
-                Ended::Done(checked) => {
-                    if let Some(panel) = app.play.profiles.as_mut()
-                        && panel.selected() == Some(&checked.profile)
-                        && !panel.dirty
-                    {
-                        panel.error = None;
-                        panel.review = Some(checked);
-                        if automatic {
-                            app.run_profile();
+            move |app, result| {
+                app.play.timing.flush(&mut app.notes);
+                match result {
+                    Ended::Done(checked) => {
+                        if let Some(panel) = app.play.profiles.as_mut()
+                            && panel.selected() == Some(&checked.profile)
+                            && !panel.dirty
+                        {
+                            panel.error = None;
+                            panel.review = Some(checked);
+                            if automatic {
+                                app.run_profile();
+                            }
+                        } else {
+                            app.profile_error(tr("diagnostic.stale").into());
                         }
                     }
+                    Ended::Failed(error) => app.profile_error(error),
+                    Ended::Cancelled => app.play.timing.stop(&mut app.notes, Phase::Check, true),
                 }
-                Ended::Failed(error) => app.profile_error(error),
-                Ended::Cancelled => (),
             },
         );
+        if !started {
+            self.play.timing.stop(&mut self.notes, Phase::Check, false);
+        }
     }
 
     fn profile_error(&mut self, error: String) {
+        self.play.timing.stop(&mut self.notes, Phase::Check, false);
         self.profile_failure(Phase::Check, error);
     }
     fn profile_failure(&mut self, phase: Phase, error: String) {
@@ -613,12 +630,21 @@ impl BrowserApp {
 
     fn run_profile(&mut self) {
         if !self.profile_ready() || !self.unsaved_documents().is_empty() {
+            self.play
+                .timing
+                .stop(&mut self.notes, Phase::Prepare, false);
             return;
         }
         let Some(panel) = self.play.profiles.as_mut() else {
+            self.play
+                .timing
+                .stop(&mut self.notes, Phase::Prepare, false);
             return;
         };
         let Some(checked) = panel.review.take() else {
+            self.play
+                .timing
+                .stop(&mut self.notes, Phase::Prepare, false);
             return;
         };
         let project = panel.project.clone();
@@ -639,7 +665,8 @@ impl BrowserApp {
         }
         let root = project.root().to_owned();
         self.log_step(Phase::Prepare, Level::Info, tr("diagnostic.copy").into());
-        self.run_task(
+        let timing = self.play.timing.clone();
+        let started = self.run_task(
             tr("diagnostic.copy").into(),
             Touches::Nothing,
             move || {
@@ -653,16 +680,19 @@ impl BrowserApp {
                     }
                     Ok(())
                 };
-                current()?;
-                let game = GameInstance::open(&profile.installation)?;
-                let (dir, lease) = if storage.reuse {
-                    let (dir, lease) = inventory.reuse(&game, &settings)?;
-                    (dir, Some(lease))
-                } else {
-                    (inventory.build(&game, &parent)?, None)
-                };
+                let (dir, lease) = timing.measure(Phase::Prepare, || {
+                    current()?;
+                    let game = GameInstance::open(&profile.installation)?;
+                    let staged = if storage.reuse {
+                        let (dir, lease) = inventory.reuse(&game, &settings)?;
+                        (dir, Some(lease))
+                    } else {
+                        (inventory.build(&game, &parent)?, None)
+                    };
+                    Ok::<_, Error>(staged)
+                })?;
                 let observation =
-                    plan.stage(&dir, &inventory, list, storage.archive, &project, &settings)?;
+                    plan.stage(&dir, &inventory, list, &timing, &project, &settings)?;
                 current()?;
                 Ok((dir, lease, profile, observation))
             },
@@ -677,22 +707,40 @@ impl BrowserApp {
                         app.profile_error(tr("diagnostic.stale").into());
                         return;
                     }
-                    let result = match lease {
+                    app.play.timing.ready(&mut app.notes);
+                    let timing = app.play.timing.clone();
+                    let result = timing.measure(Phase::Launch, || match lease {
                         Some(lease) => app.start_cached(dir, profile.installation, method, lease),
                         None => app.start_copy(dir, profile.installation, method, true),
-                    };
+                    });
                     match result {
                         Ok(()) => {
+                            app.play.timing.wait(&mut app.notes);
                             app.play.observation = observation;
                             app.play.profiles = None;
                         }
-                        Err(error) => app.profile_failure(Phase::Launch, error.to_string()),
+                        Err(error) => {
+                            app.play.timing.stop(&mut app.notes, Phase::Launch, false);
+                            app.profile_failure(Phase::Launch, error.to_string());
+                        }
                     }
                 }
-                Ended::Failed(error) => app.profile_failure(Phase::Prepare, error),
-                Ended::Cancelled => (),
+                Ended::Failed(error) => {
+                    let phase = app.play.timing.last_phase();
+                    app.play.timing.stop(&mut app.notes, phase, false);
+                    app.profile_failure(phase, error);
+                }
+                Ended::Cancelled => {
+                    let phase = app.play.timing.last_phase();
+                    app.play.timing.stop(&mut app.notes, phase, true);
+                }
             },
         );
+        if !started {
+            self.play
+                .timing
+                .stop(&mut self.notes, Phase::Prepare, false);
+        }
     }
 }
 

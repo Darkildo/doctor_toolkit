@@ -12,6 +12,25 @@ impl BrowserApp {
         let Some(root) = self.project_root() else {
             return;
         };
+        let timing = Timing::start();
+        self.play.timing = timing.clone();
+        if !timing.measure(Phase::Save, || self.save_for_profile_build(&root)) {
+            self.play.timing.stop(&mut self.notes, Phase::Save, false);
+            return;
+        }
+        self.play.timing.flush(&mut self.notes);
+        self.log_step(Phase::Build, Level::Info, tr("tasks.build").into());
+        self.build_for_editor(
+            root,
+            BuildOptions {
+                verify: true,
+                ..Default::default()
+            },
+            true,
+        );
+    }
+
+    fn save_for_profile_build(&mut self, root: &Path) -> bool {
         if self.play.profiles.is_none() {
             let Some(settings) = self.store.dir.clone() else {
                 self.log_step(
@@ -19,18 +38,18 @@ impl BrowserApp {
                     Level::Warning,
                     tr("profiles.unavailable").into(),
                 );
-                return;
+                return false;
             };
             let Some(game) = self.game.as_ref() else {
-                return;
+                return false;
             };
-            let panel = Project::open_outline(&root)
+            let panel = Project::open_outline(root)
                 .and_then(|p| Panel::new(p, settings, game, Default::default()));
             match panel {
                 Ok(panel) => self.play.profiles = Some(panel),
                 Err(error) => {
                     self.log_step(Phase::Save, Level::Error, error.to_string());
-                    return;
+                    return false;
                 }
             }
         }
@@ -45,14 +64,14 @@ impl BrowserApp {
                 self.refresh_profile_mods();
             }
             self.log_step(Phase::Save, Level::Warning, tr("pipeline.setup").into());
-            return;
+            return false;
         }
         panel.review = None;
         panel.error = None;
         let current = Profiles::load(&panel.project, &panel.settings);
         if !current.is_ok_and(|saved| saved.active() == panel.selected()) {
-            self.profile_error(tr("diagnostic.stale").into());
-            return;
+            self.profile_failure(Phase::Save, tr("diagnostic.stale").into());
+            return false;
         }
         self.log_step(Phase::Save, Level::Info, tr("pipeline.saving").into());
         let errors = self.save_documents();
@@ -61,18 +80,10 @@ impl BrowserApp {
             for error in errors {
                 self.log_step(Phase::Save, Level::Error, error);
             }
-            self.profile_error(tr("profiles.drafts").into());
-            return;
+            self.profile_failure(Phase::Save, tr("profiles.drafts").into());
+            return false;
         }
-        self.log_step(Phase::Build, Level::Info, tr("tasks.build").into());
-        self.build_for_editor(
-            root,
-            BuildOptions {
-                verify: true,
-                ..Default::default()
-            },
-            true,
-        );
+        true
     }
 
     pub(in crate::app) fn after_profile_build(&mut self, root: &Path) {
@@ -113,12 +124,29 @@ mod tests {
         assert!(f.unsaved(id));
         f.app.play.profiles.as_mut().unwrap().save().unwrap();
         f.app.play.profiles = None;
+        f.app.notes.entries.clear();
         f.app.settings.game_mut(&game).play.method = LaunchMethod::Steam { app_id: 1 };
         f.app.run(Command::BuildPlay, &f.ctx);
         assert!(!f.unsaved(id));
         assert_eq!(
             f.app.play.profiles.as_ref().unwrap().error.as_deref(),
             Some(tr("diagnostic.method"))
+        );
+        assert_eq!(
+            f.app
+                .notes
+                .entries
+                .iter()
+                .filter(|row| row.text.starts_with("F5"))
+                .count(),
+            3
+        );
+        assert!(
+            f.app
+                .notes
+                .entries
+                .iter()
+                .any(|row| row.text.contains(tr("f5.stopped")))
         );
         assert!(!f.app.play.launched());
         assert_eq!(game_files(&f), before);

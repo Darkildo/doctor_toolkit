@@ -28,7 +28,7 @@ mod state;
 use super::BrowserApp;
 use super::dock::{DockOp, Pane};
 use super::document::same_folder;
-use super::shell::Level;
+use super::shell::{Level, Phase};
 use super::tasks::{Ended, Touches};
 
 /// State of the project browser.
@@ -366,47 +366,69 @@ impl BrowserApp {
     pub(super) fn build_for_editor(&mut self, root: PathBuf, options: BuildOptions, launch: bool) {
         let started = Instant::now();
         let dir = root.clone();
-        self.run_on_workspace(
+        let timing = self.play.timing.clone();
+        let started_task = self.run_on_workspace(
             tr("tasks.build").to_owned(),
             Touches::Nothing,
             move |game, ws| {
-                let project = Project::open(&dir)?;
-                if launch {
-                    project.no_open_variant(ws)?;
-                    if !project
-                        .workspace_dir()
-                        .is_some_and(|p| same_folder(&p, ws.dir()))
-                        || !same_folder(project.game(None)?.root(), game.root())
-                    {
-                        return Err(doctor_toolkit::Error::InvalidArgument(
-                            tr("diagnostic.stale").into(),
-                        ));
+                timing.measure(Phase::Build, || {
+                    let project = Project::open(&dir)?;
+                    if launch {
+                        project.no_open_variant(ws)?;
+                        if !project
+                            .workspace_dir()
+                            .is_some_and(|p| same_folder(&p, ws.dir()))
+                            || !same_folder(project.game(None)?.root(), game.root())
+                        {
+                            return Err(doctor_toolkit::Error::InvalidArgument(
+                                tr("diagnostic.stale").into(),
+                            ));
+                        }
                     }
-                }
-                project.build(game, ws, &options)
+                    project.build(game, ws, &options)
+                })
             },
-            move |app, ended| match ended {
-                Ended::Cancelled => {}
-                Ended::Done(report) => {
-                    // A build takes the entries whose files are gone out of
-                    // the manifests.
-                    app.project_changed(&root);
-                    app.project_built(&root, &report, started.elapsed());
-                    if launch && report.errors.is_empty() && report.conflicts.is_empty() {
-                        app.after_profile_build(&root);
+            move |app, ended| {
+                if launch {
+                    app.play.timing.flush(&mut app.notes);
+                    let ok = matches!(&ended,
+                        Ended::Done(report)
+                            if report.errors.is_empty() && report.conflicts.is_empty()
+                    );
+                    if !ok {
+                        app.play.timing.stop(
+                            &mut app.notes,
+                            Phase::Build,
+                            matches!(&ended, Ended::Cancelled),
+                        );
                     }
                 }
-                Ended::Failed(error) => {
-                    // What a failed build left is read again.
-                    app.project_changed(&root);
-                    app.log_step(
-                        super::shell::Phase::Build,
-                        Level::Error,
-                        trf("project.cannot_build", &[("error", &error)]),
-                    );
+                match ended {
+                    Ended::Cancelled => {}
+                    Ended::Done(report) => {
+                        // A build takes the entries whose files are gone out of
+                        // the manifests.
+                        app.project_changed(&root);
+                        app.project_built(&root, &report, started.elapsed());
+                        if launch && report.errors.is_empty() && report.conflicts.is_empty() {
+                            app.after_profile_build(&root);
+                        }
+                    }
+                    Ended::Failed(error) => {
+                        // What a failed build left is read again.
+                        app.project_changed(&root);
+                        app.log_step(
+                            Phase::Build,
+                            Level::Error,
+                            trf("project.cannot_build", &[("error", &error)]),
+                        );
+                    }
                 }
             },
         );
+        if launch && !started_task {
+            self.play.timing.stop(&mut self.notes, Phase::Build, false);
+        }
     }
 
     fn project_built(&mut self, root: &Path, report: &project::BuildReport, took: Duration) {
