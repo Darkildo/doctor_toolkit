@@ -19,7 +19,7 @@ impl Drop for Running {
 #[ignore = "requires a built doctor-crash-server"]
 fn delivery_round_trip() {
     let dir = tempfile::tempdir().unwrap();
-    let db = dir.path().join("test.db");
+    let db = dir.path().join("Проверка доставки 1.db");
     let server = std::env::var_os("DOCTOR_TEST_CRASH_SERVER").expect("path to doctor-crash-server");
     let mut child = Running(
         Command::new(&server)
@@ -48,7 +48,7 @@ fn delivery_round_trip() {
         .unwrap();
     assert!(status.success());
     drop(child);
-    let groups = Command::new(server)
+    let groups = Command::new(&server)
         .arg("--db")
         .arg(&db)
         .arg("groups")
@@ -58,6 +58,17 @@ fn delivery_round_trip() {
     let output = String::from_utf8(groups.stdout).unwrap();
     assert!(output.contains("godfather2.exe"), "{output}");
     assert!(!output.contains("private"));
+    let html = Command::new(server)
+        .arg("--db")
+        .arg(&db)
+        .arg("dashboard")
+        .output()
+        .unwrap();
+    assert!(html.status.success());
+    let page = String::from_utf8(html.stdout).unwrap();
+    assert!(page.contains("Принято отчётов<strong>2</strong>"));
+    assert!(page.contains("Групп сбоев<strong>1</strong>"));
+    assert!(!page.contains("private"));
 }
 
 #[test]
