@@ -8,7 +8,7 @@ use super::{Choice, Conflict, FoldedPlan, InstalledMod, ModManager, Want, as_cho
 use crate::game::GameInstance;
 use crate::mods;
 use crate::project::Project;
-use crate::workspace::{FileKey, PayloadStore, ResourceKey, Workspace};
+use crate::workspace::{Blob, FileKey, PayloadStore, ResourceKey, Workspace};
 use crate::{Error, Result, work};
 
 /// The final source of a resource. For a removal it is the layer that
@@ -53,6 +53,13 @@ impl Resolved {
     }
 }
 
+// Do not clone the history, other edits, or file payloads to inspect a
+// stream. A tombstone and a resource with zero bytes are different.
+struct Direct {
+    payloads: PayloadStore,
+    edits: BTreeMap<ResourceKey, Option<Blob>>,
+}
+
 /// One saved resource state. The view owns the manifests and the plan.
 /// Ordinary payloads stay in their stores and are verified on read.
 pub struct Layers {
@@ -61,7 +68,7 @@ pub struct Layers {
     plan: FoldedPlan,
     conflicts: BTreeMap<ResourceKey, Vec<Conflict>>,
     project: Option<String>,
-    direct: Option<Workspace>,
+    direct: Option<Direct>,
     removed_with: BTreeMap<ResourceKey, ResourceKey>,
 }
 
@@ -121,10 +128,30 @@ impl Layers {
         let game = game.on_disk();
         if let Some(ws) = workspace {
             ws.check_snapshot(&game)?;
+            if ids.is_some()
+                && ws
+                    .file_changes()
+                    .any(|f| matches!(f.key, FileKey::Loose(_)))
+            {
+                return Err(Error::mod_error(
+                    "test profiles cannot stage loose file replacements",
+                ));
+            }
         }
         if let Some(p) = project {
             let ws =
                 workspace.ok_or_else(|| Error::mod_error("the project needs its workspace"))?;
+            if ids.is_some()
+                && !game.is_database()
+                && !p.game_path().is_some_and(|path| {
+                    path == game.root()
+                        || same_file::is_same_file(path, game.root()).unwrap_or(false)
+                })
+            {
+                return Err(Error::mod_error(
+                    "this project belongs to a different game folder",
+                ));
+            }
             if p.config.game.database_sha256
                 != game.database().map_or("", |db| db.snapshot_sha256())
                 || p.config.game.profile != game.profile().name
@@ -153,11 +180,26 @@ impl Layers {
                 // imported streams. A snapshot is its own complete base.
                 view.deployment = Default::default();
             }
+            let project_id = project.map(|p| &p.config.project.id);
             if let Some(ids) = ids {
-                view.select_layers(ids)?;
+                view.select_layers(ids, project_id)?;
             }
             if let (Some(p), Some(ws)) = (project, workspace) {
                 view.preview_project(&game, p, ws, ids.is_some())?;
+            }
+            if let Some(ids) = ids {
+                let draft = project_id.filter(|_| workspace.is_some_and(|ws| !ws.is_empty()));
+                if view
+                    .mods
+                    .iter()
+                    .filter(|m| m.enabled)
+                    .map(|m| &m.id)
+                    .ne(ids.iter().chain(draft))
+                {
+                    return Err(Error::mod_error(
+                        "load order or enabled mods differ from the profile",
+                    ));
+                }
             }
             work::check()?;
             plan = view.folded_plan(&game, Want::Data, |m| m.enabled && m.problem.is_none())?;
@@ -170,7 +212,13 @@ impl Layers {
             manager = Some(view);
         }
         let direct = if manager.is_none() || project.is_none() {
-            workspace.map(Workspace::reader)
+            workspace.map(|ws| Direct {
+                payloads: ws.store().clone(),
+                edits: ws
+                    .changes()
+                    .map(|c| (c.key.clone(), (!c.removed).then(|| c.payload.clone())))
+                    .collect(),
+            })
         } else {
             None
         };
@@ -204,11 +252,11 @@ impl Layers {
             }
         }
         if let Some(ws) = &self.direct {
-            for c in ws.changes() {
-                if c.removed {
-                    removed.insert(&c.key);
+            for (key, data) in &ws.edits {
+                if data.is_none() {
+                    removed.insert(key);
                 } else {
-                    removed.remove(&c.key);
+                    removed.remove(key);
                 }
             }
         }
@@ -245,13 +293,18 @@ impl Layers {
     /// or the fixed and volatile parts of a model, are independent keys.
     pub fn read(&self, key: &ResourceKey) -> Result<Resolved> {
         work::check()?;
+        if let Some(reason) = self.plan.rejected.get(key) {
+            return Err(Error::mod_error(reason));
+        }
         let requested = key;
         let key = self.removed_with.get(requested).unwrap_or(requested);
         let mut row = if let Some(ws) = &self.direct
-            && ws.change(key).is_some()
+            && let Some(data) = ws.edits.get(key)
         {
             let mut row = Resolved::new(
-                ws.data(key)?,
+                data.as_ref()
+                    .map(|blob| ws.payloads.get(blob))
+                    .transpose()?,
                 self.project
                     .clone()
                     .map_or(Origin::Workspace, Origin::Project),
@@ -307,11 +360,8 @@ impl Layers {
 }
 
 impl ModManager {
-    fn select_layers(&mut self, ids: &[String]) -> Result<()> {
+    fn select_layers(&mut self, ids: &[String], project_id: Option<&String>) -> Result<()> {
         let mut seen = HashSet::new();
-        for m in &mut self.mods {
-            m.enabled = false;
-        }
         for (i, id) in ids.iter().enumerate() {
             if !seen.insert(id) {
                 return Err(Error::mod_error(format!("duplicate mod {id}")));
@@ -321,10 +371,21 @@ impl ModManager {
             if let Some(problem) = &m.problem {
                 return Err(Error::mod_error(format!("{id}: {problem}")));
             }
+            if m.choice_lost || m.package().native.is_some() || Some(id) == project_id {
+                return Err(Error::mod_error(format!(
+                    "unavailable or unsupported mod: {id}"
+                )));
+            }
             m.enabled = true;
             self.mods.swap(i, at);
         }
-        self.mods.truncate(ids.len());
+        // A profile installs into a fresh copy. Each new install is
+        // positioned relative only to the mods staged before it.
+        for (m, id) in std::mem::take(&mut self.mods).into_iter().zip(ids) {
+            work::check()?;
+            self.mods.push(m);
+            self.place(id);
+        }
         Ok(())
     }
 
@@ -361,7 +422,10 @@ impl ModManager {
                 mods::add_suggested(&mut info, suggested);
             }
         }
-        if project.open_variant()?.is_some() {
+        if profile {
+            // Profile staging installs a copied mod or exports it as a zip.
+            project.no_open_variant(ws)?;
+        } else if project.has_own_workspace() && project.open_variant()?.is_some() {
             info.variants.clear();
         }
         let built = mods::mod_from_workspace(ws, &info, keys.as_deref())?;
@@ -392,3 +456,6 @@ impl ModManager {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

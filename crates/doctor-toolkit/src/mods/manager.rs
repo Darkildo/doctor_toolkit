@@ -902,6 +902,9 @@ pub(super) struct FoldedPlan {
     /// A removal covering an addition leaves no bytes to deploy. Keep the
     /// identity of the removing mod for the inspector.
     cancelled_additions: BTreeMap<ResourceKey, usize>,
+    /// A preview must not silently display the bytes below a failed
+    /// delta as the result of that delta.
+    rejected: BTreeMap<ResourceKey, String>,
     /// The steps of the folds the plan stands on.
     steps: HashSet<String>,
 }
@@ -3063,9 +3066,19 @@ impl ModManager {
                         planned = Some((change, *index));
                         mods.push(*index);
                     }
-                    // A delta that is replaced, refused or has nothing to
-                    // be applied to gives the resource nothing.
-                    Some(_) => {}
+                    Some(Step::Replaced) => {}
+                    Some(step @ (Step::NoBase | Step::Delta(_))) => {
+                        let reason = match step {
+                            Step::Delta(outcome) => {
+                                outcome.error.as_deref().unwrap_or("delta refused")
+                            }
+                            _ => "no base resource for delta",
+                        };
+                        let id = &self.mods[*index].id;
+                        plan.rejected
+                            .entry(key.clone())
+                            .or_insert_with(|| format!("{id}: {key}: {reason}"));
+                    }
                 }
             }
             let Some((change, index)) = planned else {
