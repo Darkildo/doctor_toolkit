@@ -59,6 +59,25 @@ fn tracked(p: &Pane) -> bool {
     )
 }
 
+// A user can rearrange tabs, so identifiers and the hash map iteration
+// order are both unsuitable for matching surviving level views.
+fn ordered_panes(tree: &egui_tiles::Tree<Pane>) -> Vec<(egui_tiles::TileId, &Pane)> {
+    let mut panes = Vec::new();
+    let mut stack: Vec<_> = tree.root().into_iter().collect();
+    while let Some(tile) = stack.pop() {
+        match tree.tiles.get(tile) {
+            Some(Tile::Container(c)) => {
+                let at = stack.len();
+                stack.extend(c.children().copied());
+                stack[at..].reverse();
+            }
+            Some(Tile::Pane(p)) => panes.push((tile, p)),
+            None => {}
+        }
+    }
+    panes
+}
+
 impl Session {
     pub(super) fn retain(&mut self, ids: &std::collections::HashSet<u64>) {
         self.waiting.retain(|id, _| ids.contains(id));
@@ -162,21 +181,12 @@ impl BrowserApp {
             placement: self.project_placement(),
             ..Default::default()
         };
-        let mut stack: Vec<_> = tree.root().into_iter().collect();
-        while let Some(tile) = stack.pop() {
-            match tree.tiles.get(tile) {
-                Some(Tile::Container(c)) => {
-                    let at = stack.len();
-                    stack.extend(c.children().copied());
-                    stack[at..].reverse();
+        for (tile, pane) in ordered_panes(&tree) {
+            if let Some(tab) = self.tab_snapshot(pane) {
+                if self.active_doc == Some(tile) {
+                    saved.active = Some(saved.tabs.len());
                 }
-                Some(Tile::Pane(p)) if let Some(tab) = self.tab_snapshot(p) => {
-                    if self.active_doc == Some(tile) {
-                        saved.active = Some(saved.tabs.len());
-                    }
-                    saved.tabs.push(tab);
-                }
-                _ => {}
+                saved.tabs.push(tab);
             }
         }
         self.dock = Some(tree);
@@ -251,21 +261,18 @@ impl BrowserApp {
         // Level and standalone tools stay alive across workspace switches.
         // Reuse them, including the script's independent undo stack. Level
         // zones and camera already have their own project persistence.
-        let mut levels: Vec<_> = self
+        let levels: Vec<_> = self
             .dock
-            .as_ref()
-            .map(dock::documents)
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|p| {
+            .iter()
+            .flat_map(ordered_panes)
+            .filter_map(|(_, p)| {
                 if let Pane::Level { id } = p {
-                    Some(id)
+                    Some(*id)
                 } else {
                     None
                 }
             })
             .collect();
-        levels.sort_unstable();
         let mut levels = levels.into_iter();
         let mut active = None;
         let mut skipped = 0;
@@ -486,8 +493,10 @@ mod tests {
         f.app.store.dir = Some(f.base.join("settings"));
         let project = f.base.join("first");
         f.app.new_document(&project, false, &f.ctx).unwrap();
+        let older = f.app.new_pane_id();
         let id = f.app.new_pane_id();
         f.app.dock_ops.push(DockOp::Open(Pane::Level { id }));
+        f.app.dock_ops.push(DockOp::Open(Pane::Level { id: older }));
         f.app.open_resource_tab(f.strings());
         f.app.dock_ops.push(DockOp::Focus(id));
         f.app.apply_dock_ops();
@@ -501,7 +510,7 @@ mod tests {
                 .iter()
                 .filter(|p| matches!(p, Pane::Level { .. }))
                 .count(),
-            1
+            2
         );
         assert!(
             matches!(dock::pane(tree,f.app.active_doc.unwrap()),Some(Pane::Level{id:restored}) if *restored==id)
