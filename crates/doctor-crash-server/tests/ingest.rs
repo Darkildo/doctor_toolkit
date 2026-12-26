@@ -259,3 +259,75 @@ fn dashboard_is_an_offline_snapshot_scoped_by_receipt_day_and_group() {
     assert!(html.contains("&lt;script&gt;&amp;"));
     assert_eq!(server.request("GET /dashboard", "").0, 404);
 }
+
+#[test]
+fn online_backup_restores_receipts_and_never_replaces_existing_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("live.sqlite");
+    let snapshot = dir.path().join("Копия базы.sqlite");
+    let restored = dir.path().join("restored.sqlite");
+    let server = Server::start(&db);
+    let first = server.post(EVENT, 201);
+    let mut event: Value = serde_json::from_str(EVENT).unwrap();
+    event["event_id"] = json!(format!("{:032x}", 2));
+    event["offset"] = json!(2048);
+    let body = event.to_string();
+    let second = server.post(&body, 201);
+    let groups = cli(&db, &["groups"]);
+    let output = snapshot.to_str().unwrap();
+    assert!(cli(&db, &["backup", output]).contains("2 events, 2 groups"));
+    event["event_id"] = json!(format!("{:032x}", 3));
+    server.post(&event.to_string(), 201);
+    assert_ne!(cli(&db, &["groups"]), groups);
+    let old = std::fs::read(&snapshot).unwrap();
+    assert!(
+        !Command::new(BIN)
+            .arg("--db")
+            .arg(&db)
+            .arg("backup")
+            .arg(output)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert_eq!(std::fs::read(&snapshot).unwrap(), old);
+    cli(&snapshot, &["backup", restored.to_str().unwrap()]);
+    let restarted = Server::start(&restored);
+    assert_eq!(restarted.post(EVENT, 200), first);
+    assert_eq!(restarted.post(&body, 200), second);
+    assert_eq!(cli(&restored, &["groups"]), groups);
+    assert_eq!(std::fs::read(&snapshot).unwrap(), old);
+}
+
+#[test]
+fn failed_backup_leaves_no_partial_file_or_new_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("absent.sqlite");
+    let out = dir.path().join("copy.sqlite");
+    let failed = || {
+        assert!(
+            !Command::new(BIN)
+                .arg("--db")
+                .arg(&src)
+                .arg("backup")
+                .arg(&out)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+        assert!(!out.exists());
+    };
+    failed();
+    assert!(!src.exists());
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+    std::fs::write(&src, b"not a database").unwrap();
+    failed();
+    assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+    std::fs::remove_file(&src).unwrap();
+    let server = Server::start(&src);
+    server.post(EVENT, 201);
+    std::fs::write(dir.path().join("copy.sqlite-wal"), b"old database").unwrap();
+    failed();
+}

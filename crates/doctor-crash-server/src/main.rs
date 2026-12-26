@@ -1,4 +1,5 @@
 //! An ingest-only HTTP port behind a TLS proxy, and a local read-only CLI.
+mod backup;
 mod dashboard;
 mod store;
 
@@ -63,6 +64,8 @@ enum Command {
     },
     /// Print one accepted JSON summary.
     Show { event_id: String },
+    /// Save a verified, consistent SQLite snapshot to a new local file.
+    Backup { output: PathBuf },
 }
 
 fn main() -> Result<()> {
@@ -96,6 +99,7 @@ fn main() -> Result<()> {
         Command::Groups { limit } => store::groups(&store::reader(&db)?, limit),
         Command::Events { group, limit } => store::events(&store::reader(&db)?, group, limit),
         Command::Show { event_id } => store::show(&store::reader(&db)?, &event_id),
+        Command::Backup { output } => backup::save(&db, &output),
     }
 }
 

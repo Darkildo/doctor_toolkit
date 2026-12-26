@@ -13,9 +13,7 @@ anyhow.workspace = true
 axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json"] }
 clap.workspace = true
 doctor-crash-protocol = { path = "../doctor-crash-protocol" }
-rusqlite = { version = "0.43", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled", "backup"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "net", "sync", "time"] }
-
-[dev-dependencies]
 tempfile = "3"
