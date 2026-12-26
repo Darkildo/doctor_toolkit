@@ -5,8 +5,8 @@
 
 mod anchor;
 mod pages;
-pub(super) use pages::Identity;
 use pages::Pages;
+pub(super) use pages::{BranchHistory, Identity};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::path::{Path, PathBuf};

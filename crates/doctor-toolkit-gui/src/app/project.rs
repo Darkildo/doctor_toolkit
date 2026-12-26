@@ -40,6 +40,7 @@ pub(crate) struct ProjectPanel {
     /// The state of its entries, worked out beside the window.
     state: state::ProjectState,
     identity: Option<state::Identity>,
+    branches: state::BranchHistory,
     search: Option<logic::Search>,
     filter: String,
     scope: state::Scope,
@@ -65,7 +66,8 @@ impl ProjectPanel {
     fn set(&mut self, project: Arc<Project>) {
         let identity = state::Identity::of(&project);
         if self.identity.as_ref() != Some(&identity) {
-            self.state = state::ProjectState::default();
+            self.branches.leave(self.identity.take(), &mut self.state);
+            self.state = self.branches.enter(&identity);
             self.selected = None;
             self.preview = None;
             self.last_build = None;
@@ -163,7 +165,11 @@ impl BrowserApp {
     /// The project in `root` was closed: the Project tab lets it go too.
     pub(super) fn project_forget(&mut self, root: &Path) {
         if self.project.dir().as_deref() == Some(root) {
+            self.project
+                .branches
+                .leave(self.project.identity.take(), &mut self.project.state);
             self.project = ProjectPanel {
+                branches: std::mem::take(&mut self.project.branches),
                 filter: std::mem::take(&mut self.project.filter),
                 ..Default::default()
             };

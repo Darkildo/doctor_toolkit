@@ -23,6 +23,37 @@ impl Identity {
     }
 }
 
+type Expanded = HashMap<(String, Option<String>), bool>;
+
+/// Keep only the explicit expand/collapse choices, never the manifests,
+/// selection or background tasks of another project.
+#[derive(Default)]
+pub(in crate::app::project) struct BranchHistory(Vec<(Identity, Expanded)>);
+
+impl BranchHistory {
+    pub(in crate::app::project) fn leave(
+        &mut self,
+        project: Option<Identity>,
+        state: &mut ProjectState,
+    ) {
+        if let Some(identity) = project
+            && !state.open.is_empty()
+        {
+            self.0
+                .insert(0, (identity, std::mem::take(&mut state.open)));
+            self.0.truncate(8);
+        }
+    }
+
+    pub(in crate::app::project) fn enter(&mut self, identity: &Identity) -> ProjectState {
+        let mut state = ProjectState::default();
+        if let Some(i) = self.0.iter().position(|(key, _)| key == identity) {
+            state.open = self.0.remove(i).1;
+        }
+        state
+    }
+}
+
 pub(super) struct Pages {
     pub identity: Identity,
     pub outline: Arc<Project>,
@@ -141,12 +172,17 @@ impl BrowserApp {
             preferred.push(stream(key));
         }
         if self.project_elsewhere().is_none() {
-            for (&id, doc) in &self.docs {
-                if self.live(id)
-                    && let Some(key) = &doc.key
-                {
-                    preferred.push(stream(key));
-                }
+            // Pane IDs increase as documents open. Use the most recently
+            // opened documents first, independent of hash table order.
+            let mut docs: Vec<_> = self
+                .docs
+                .iter()
+                .filter_map(|(&id, doc)| self.live(id).then_some((id, doc.key.as_ref()?)))
+                .collect();
+            docs.sort_unstable_by_key(|(id, _)| std::cmp::Reverse(*id));
+            preferred.extend(docs.iter().map(|(_, key)| stream(key)));
+            if !docs.is_empty() {
+                preferred.push(SHARED_DIR.to_owned());
             }
         }
         let mut opened = self
@@ -167,6 +203,25 @@ impl BrowserApp {
 mod tests {
     use super::*;
     use crate::app::{project::bench::add_entries, shell_tests::fixture};
+    #[test]
+    fn reopening_a_project_recovers_its_branches_only_for_the_same_snapshot() {
+        let mut f = fixture("tree-identity");
+        let project = f.base.join("project");
+        f.app.new_document(&project, false, &f.ctx).unwrap();
+        let key = ("src/gf2/level.str".into(), None);
+        f.app.project.state.open.insert(key.clone(), true);
+        f.app.project_forget(&project);
+        let original = Project::open_outline(&project).unwrap();
+        let mut other = original.clone();
+        other.config.game.database_sha256 = "b".repeat(64);
+        f.app.project.set(Arc::new(other));
+        assert!(f.app.project.state.open.is_empty());
+        f.app.project.state.open.insert(key.clone(), false);
+        f.app.project.set(Arc::new(original));
+        assert_eq!(f.app.project.state.open.get(&key), Some(&true));
+        assert_eq!(f.app.project_priority(), vec![key.0]);
+    }
+
     #[test]
     fn expanded_folder_is_actionable_before_full_index_and_keeps_its_anchor() {
         let mut f = fixture("first-page");
