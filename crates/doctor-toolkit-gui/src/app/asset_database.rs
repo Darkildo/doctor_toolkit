@@ -1,6 +1,7 @@
 //! A separate, read-only view of packed game data. Opening a database never
 //! replaces the working game, project, undo history or unsaved documents.
 
+mod library;
 mod publish;
 pub(super) use publish::checked_project;
 use publish::{Kind, Publish};
@@ -21,6 +22,7 @@ use super::{BrowserApp, FileSel, Level, ROW_HEIGHT, human_size};
 #[derive(Default)]
 pub(super) struct Window {
     pub open: bool,
+    library: library::Panel,
     snapshot: Option<Snapshot>,
     destination: Option<Destination>,
     error: Option<String>,
@@ -60,6 +62,13 @@ enum Target {
 }
 
 enum Action {
+    Library(Box<library::Request>),
+    Inspect(
+        Box<(
+            doctor_toolkit::asset_db::library::SnapshotInfo,
+            doctor_toolkit::workspace::ResourceKey,
+        )>,
+    ),
     Open(PathBuf),
     Edit(PathBuf),
     Publish(Publish, PathBuf),
@@ -94,6 +103,7 @@ pub(super) fn checked_snapshot(game: &GameInstance) -> Result<Database> {
 impl Action {
     fn label(&self) -> &'static str {
         tr(match self {
+            Self::Library(_) | Self::Inspect(_) => unreachable!("handled by the library"),
             Self::Open(_)
             | Self::Edit(_)
             | Self::Project(_)
@@ -110,7 +120,11 @@ impl Action {
 
     fn perform(self) -> Result<Outcome> {
         Ok(match self {
-            Self::Unique(..) | Self::Edit(_) | Self::Logic(..) => {
+            Self::Library(_)
+            | Self::Inspect(_)
+            | Self::Unique(..)
+            | Self::Edit(_)
+            | Self::Logic(..) => {
                 unreachable!("handled by the editor")
             }
             Self::Publish(request, path) => return request.run(&path),
@@ -185,6 +199,15 @@ impl BrowserApp {
     }
 
     fn run_database_action(&mut self, action: Action) {
+        if let Action::Library(request) = action {
+            self.run_library_request(*request);
+            return;
+        }
+        if let Action::Inspect(pair) = action {
+            let (snapshot, key) = *pair;
+            self.inspect_version(snapshot, key);
+            return;
+        }
         if let Action::Logic(game, dir) = action {
             self.asset_database.destination = None;
             self.create_logic_project(game, dir);
@@ -207,6 +230,10 @@ impl BrowserApp {
                 match result {
                     Outcome::Loaded(game, project) => {
                         window.destination = None;
+                        window.library.visible = false;
+                        if let Some(project) = &project {
+                            window.library.remember(project.root());
+                        }
                         window.snapshot = Some(Snapshot::new(game, project));
                         app.unique_assets = None;
                     }
@@ -277,11 +304,18 @@ impl BrowserApp {
 
 impl Window {
     fn ui(&mut self, ui: &mut egui::Ui, game_dir: Option<&Path>) -> Option<Action> {
+        if self.library.visible {
+            return self.library.ui(ui, &mut self.snapshot, &mut self.error);
+        }
         let mut action = None;
         let game = self.snapshot.as_ref().map(|s| s.game.clone());
         let configuring = self.destination.is_some();
         ui.add_enabled_ui(!configuring, |ui| {
             ui.horizontal_wrapped(|ui| {
+                if ui.button(tr("asset_library.title")).clicked() {
+                    self.library.visible = true;
+                    self.error = None;
+                }
                 if ui.button(tr("asset_db.open")).clicked()
                     && let Some(dir) = rfd::FileDialog::new()
                         .set_title(tr("asset_db.choose"))

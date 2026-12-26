@@ -1,0 +1,413 @@
+//! Browsing uses only metadata. A long-lived Database handle would hold the
+//! very reader lock we need to release before a collection.
+mod compare;
+mod review;
+
+use std::collections::BTreeSet;
+
+use doctor_toolkit::asset_db::{
+    INDEX_FILE,
+    library::{self as storage, SnapshotInfo},
+};
+
+use super::*;
+use compare::Comparison;
+use review::Review;
+
+#[derive(Default)]
+pub(super) struct Panel {
+    pub visible: bool,
+    list: Option<List>,
+    import: Option<Import>,
+    comparison: Option<Comparison>,
+    review: Option<Arc<Review>>,
+    confirm: bool,
+    known: BTreeSet<PathBuf>,
+}
+
+struct List {
+    dir: PathBuf,
+    versions: Vec<SnapshotInfo>,
+    pack_bytes: u64,
+    pair: [usize; 2],
+    remove: BTreeSet<String>,
+}
+
+#[derive(Clone)]
+pub(super) struct Import {
+    source: PathBuf,
+    parent: PathBuf,
+    folder: Option<String>,
+    name: String,
+}
+
+pub(super) enum Request {
+    Scan(PathBuf),
+    Import(Import),
+    Browse(SnapshotInfo, Option<PathBuf>),
+    Verify(PathBuf),
+    Compare([SnapshotInfo; 2]),
+    Preview(PathBuf, Vec<SnapshotInfo>, Vec<String>),
+    Apply(Arc<Review>),
+}
+
+enum Reply {
+    Listed(List, Option<String>),
+    Opened(Arc<GameInstance>, Option<Arc<Project>>),
+    Compared(Comparison),
+    Previewed(Arc<Review>),
+}
+
+impl Request {
+    fn action(self) -> Action {
+        Action::Library(Box::new(self))
+    }
+
+    fn perform(self, known: &[PathBuf]) -> Result<Reply> {
+        Ok(match self {
+            Self::Scan(dir) => Reply::Listed(List::read(dir)?, None),
+            Self::Import(import) => {
+                let (dir, report) = import.run()?;
+                let message = trf(
+                    "asset_library.imported",
+                    &[
+                        ("name", &import.name.trim()),
+                        ("files", &report.reused_files),
+                        ("size", &human_size(report.added_pack_bytes)),
+                    ],
+                );
+                Reply::Listed(List::read(dir)?, Some(message))
+            }
+            Self::Browse(snapshot, None) => Reply::Opened(
+                Arc::new(GameInstance::from_database(snapshot.open()?)),
+                None,
+            ),
+            Self::Browse(snapshot, Some(path)) => {
+                let project = Project::open(path)?;
+                let mismatch = || Error::InvalidArgument(tr("asset_library.mismatch").into());
+                if project.config.game.database_sha256 != snapshot.fingerprint {
+                    return Err(mismatch());
+                }
+                let game = project.game(None)?;
+                let db = game.database().ok_or_else(mismatch)?;
+                if !crate::app::document::same_folder(db.root(), &snapshot.path) {
+                    return Err(mismatch());
+                }
+                Reply::Opened(Arc::new(game), Some(Arc::new(project)))
+            }
+            Self::Verify(dir) => {
+                let list = List::read(dir)?;
+                for version in &list.versions {
+                    version.open()?.verify()?;
+                }
+                Reply::Listed(list, Some(tr("asset_library.verified").into()))
+            }
+            Self::Compare(pair) => Reply::Compared(Comparison::read(pair)?),
+            Self::Preview(dir, versions, dropped) => {
+                Reply::Previewed(Arc::new(Review::read(dir, &versions, &dropped, known)?))
+            }
+            Self::Apply(review) => {
+                review.apply(known)?;
+                Reply::Listed(
+                    List::read(review.dir.clone())?,
+                    Some(tr("asset_library.cleaned").into()),
+                )
+            }
+        })
+    }
+}
+
+impl BrowserApp {
+    pub(super) fn run_library_request(&mut self, request: Request) {
+        let mut known = self.settings.recent_projects.clone();
+        known.extend(self.settings.last_project.clone());
+        known.extend(self.project_root());
+        let window = &mut self.asset_database;
+        known.extend(window.library.known.iter().cloned());
+        known.sort();
+        known.dedup();
+        window.error = None;
+        window.library.confirm = false;
+        let label = match &request {
+            Request::Verify(_) => "asset_library.verify",
+            Request::Compare(_) => "asset_library.compare",
+            Request::Apply(_) => "asset_library.apply",
+            Request::Preview(..) => "asset_library.preview",
+            Request::Import(_) => "asset_library.import",
+            _ => "asset_db.reading",
+        };
+        self.run_task(
+            tr(label).to_owned(),
+            Touches::Nothing,
+            move || request.perform(&known),
+            |app, end| {
+                let window = &mut app.asset_database;
+                let panel = &mut window.library;
+                match end {
+                    Ended::Done(Reply::Listed(list, notice)) => {
+                        panel.list = Some(list);
+                        panel.import = None;
+                        panel.review = None;
+                        panel.comparison = None;
+                        if let Some(message) = notice {
+                            app.notify(Level::Info, message);
+                        }
+                    }
+                    Ended::Done(Reply::Opened(game, project)) => {
+                        if let Some(project) = &project {
+                            panel.remember(project.root());
+                        }
+                        window.snapshot = Some(Snapshot::new(game, project));
+                        panel.visible = false;
+                        app.unique_assets = None;
+                    }
+                    Ended::Done(Reply::Compared(diff)) => panel.comparison = Some(diff),
+                    Ended::Done(Reply::Previewed(result)) => panel.review = Some(result),
+                    Ended::Failed(error) => {
+                        window.error = Some(error.clone());
+                        app.notify(Level::Error, error);
+                    }
+                    Ended::Cancelled => {}
+                }
+            },
+        );
+    }
+}
+
+impl Panel {
+    pub(super) fn remember(&mut self, project: &Path) {
+        self.known.insert(project.to_owned());
+    }
+
+    pub(super) fn ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        snapshot: &mut Option<Snapshot>,
+        error: &mut Option<String>,
+    ) -> Option<Action> {
+        let mut action = None;
+        let detail = self.import.is_some() || self.review.is_some() || self.comparison.is_some();
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(tr("content.back")).clicked() {
+                if detail {
+                    self.import = None;
+                    self.review = None;
+                    self.comparison = None;
+                    self.confirm = false;
+                } else {
+                    self.visible = false;
+                }
+                *error = None;
+            }
+            ui.heading(tr("asset_library.title"));
+            if !detail {
+                if ui.button(tr("asset_library.open")).clicked()
+                    && let Some(path) = rfd::FileDialog::new().pick_folder()
+                {
+                    action = Some(Request::Scan(path).action());
+                }
+                if ui.button(tr("asset_library.create")).clicked() {
+                    self.import = Import::choose(None);
+                }
+            }
+            if snapshot.is_some() && ui.button(tr("asset_library.unload")).clicked() {
+                *snapshot = None;
+            }
+        });
+        if let Some(message) = error {
+            ui.colored_label(ui.visuals().error_fg_color, message);
+        }
+        ui.separator();
+        if let Some(import) = &mut self.import {
+            return import.ui(ui);
+        }
+        if let Some(comparison) = &mut self.comparison {
+            return comparison.ui(ui);
+        }
+        if let Some(review) = &self.review {
+            return review.ui(ui, &mut self.confirm);
+        }
+        if let Some(list) = &mut self.list {
+            action = action.or_else(|| list.ui(ui, &mut self.import));
+        } else {
+            ui.label(tr("asset_library.hint"));
+        }
+        action
+    }
+}
+
+impl Import {
+    fn choose(existing: Option<&Path>) -> Option<Self> {
+        let source = rfd::FileDialog::new()
+            .set_title(tr("asset_library.source"))
+            .pick_folder()?;
+        let parent = match existing {
+            Some(path) => path.to_owned(),
+            None => rfd::FileDialog::new()
+                .set_title(tr("asset_db.parent"))
+                .pick_folder()?,
+        };
+        Some(Self {
+            source,
+            parent,
+            folder: existing.is_none().then(|| "GameLibrary".into()),
+            name: String::new(),
+        })
+    }
+
+    fn destination(&self) -> Option<PathBuf> {
+        match self.folder.as_deref().map(str::trim) {
+            Some(s) if matches!(s, "" | "." | "..") || s.contains(['/', '\\', ':', '\0']) => None,
+            Some(s) => Some(self.parent.join(s)),
+            None => Some(self.parent.clone()),
+        }
+    }
+
+    fn run(&self) -> Result<(PathBuf, storage::Imported)> {
+        let dir = self
+            .destination()
+            .ok_or_else(|| Error::InvalidArgument(tr("asset_db.invalid_name").into()))?;
+        let game = if self.source.join(INDEX_FILE).is_file() {
+            GameInstance::open_database(&self.source)?
+        } else {
+            GameInstance::open(&self.source)?
+        };
+        let import = if self.folder.is_some() {
+            storage::create
+        } else {
+            storage::add
+        };
+        let report = import(&dir, self.name.trim(), &game)?;
+        Ok((dir, report))
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui) -> Option<Action> {
+        ui.strong(tr("asset_db.source"));
+        ui.label(self.source.display().to_string());
+        ui.weak(tr("asset_db.build_hint"));
+        if let Some(folder) = &mut self.folder {
+            ui.strong(tr("asset_db.destination"));
+            ui.text_edit_singleline(folder);
+        }
+        if let Some(path) = self.destination() {
+            ui.monospace(path.display().to_string());
+        } else {
+            ui.colored_label(ui.visuals().error_fg_color, tr("asset_db.invalid_name"));
+        }
+        ui.strong(tr("asset_library.name"));
+        ui.text_edit_singleline(&mut self.name);
+        ui.weak(tr("asset_library.naming"));
+        let valid = self.destination().is_some() && !self.name.trim().is_empty();
+        ui.add_enabled(valid, egui::Button::new(tr("asset_library.import")))
+            .clicked()
+            .then(|| Request::Import(self.clone()).action())
+    }
+}
+
+impl List {
+    fn read(dir: PathBuf) -> Result<Self> {
+        let (versions, pack_bytes) = storage::overview(&dir)?;
+        let second = usize::from(versions.len() > 1);
+        Ok(Self {
+            dir,
+            versions,
+            pack_bytes,
+            pair: [0, second],
+            remove: BTreeSet::new(),
+        })
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, import: &mut Option<Import>) -> Option<Action> {
+        let mut action = None;
+        let original: u64 = self.versions.iter().map(|s| s.original_bytes).sum();
+        let indices: u64 = self.versions.iter().map(|s| s.index_bytes).sum();
+        ui.label(self.dir.display().to_string());
+        ui.strong(trf(
+            "asset_library.summary",
+            &[
+                ("count", &self.versions.len()),
+                ("original", &human_size(original)),
+                ("packs", &human_size(self.pack_bytes)),
+                ("indices", &human_size(indices)),
+                ("total", &human_size(indices + self.pack_bytes)),
+            ],
+        ));
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(tr("unique.refresh")).clicked() {
+                action = Some(Request::Scan(self.dir.clone()).action());
+            }
+            if ui.button(tr("asset_library.add")).clicked() {
+                *import = Import::choose(Some(&self.dir));
+            }
+            if ui.button(tr("asset_library.verify")).clicked() {
+                action = Some(Request::Verify(self.dir.clone()).action());
+            }
+            if ui
+                .add_enabled(
+                    self.pair[0] != self.pair[1],
+                    egui::Button::new(tr("asset_library.compare")),
+                )
+                .clicked()
+            {
+                action =
+                    Some(Request::Compare(self.pair.map(|i| self.versions[i].clone())).action());
+            }
+            if ui
+                .add_enabled(
+                    self.remove.len() < self.versions.len(),
+                    egui::Button::new(tr("asset_library.preview")),
+                )
+                .clicked()
+            {
+                action = Some(
+                    Request::Preview(
+                        self.dir.clone(),
+                        self.versions.clone(),
+                        self.remove.iter().cloned().collect(),
+                    )
+                    .action(),
+                );
+            }
+        });
+        ui.weak(tr("asset_library.select"));
+        ui.separator();
+        egui::ScrollArea::vertical()
+            .id_salt("library-snapshots")
+            .show(ui, |ui| {
+                for (i, version) in self.versions.iter().enumerate() {
+                    ui.push_id(i, |ui| {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.radio_value(&mut self.pair[0], i, "A");
+                            ui.radio_value(&mut self.pair[1], i, "B");
+                            if ui.button(tr("asset_library.browse")).clicked() {
+                                action = Some(Request::Browse(version.clone(), None).action());
+                            }
+                            if ui.button(tr("cmd.project_open")).clicked()
+                                && let Some(path) = rfd::FileDialog::new().pick_folder()
+                            {
+                                action =
+                                    Some(Request::Browse(version.clone(), Some(path)).action());
+                            }
+                            let mut drop = self.remove.contains(&version.name);
+                            if ui.checkbox(&mut drop, tr("asset_library.drop")).changed() {
+                                if drop {
+                                    self.remove.insert(version.name.clone());
+                                } else {
+                                    self.remove.remove(&version.name);
+                                }
+                            }
+                            ui.strong(&version.name);
+                            ui.monospace(&version.fingerprint[..12])
+                                .on_hover_text(&version.fingerprint);
+                            ui.weak(human_size(version.original_bytes));
+                        });
+                    });
+                    ui.separator();
+                }
+            });
+        action
+    }
+}
+
+#[cfg(test)]
+mod tests;

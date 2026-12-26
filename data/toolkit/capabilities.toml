@@ -232,7 +232,7 @@ never = "изменение состава локальной библиотек
 [cap.editor]
 use = ["cmd.asset_database"]
 input = "menu+form"
-at = "Файл → База ресурсов открывает снимок из snapshots/ИМЯ. Создание библиотеки, добавление и очистка доступны в командной строке."
+at = "Файл → База ресурсов → Библиотека снимков. Создание и проверка библиотеки, добавление версий, сравнение A → B, открытие проекта и очистка с предварительным расчётом."
 [cap.cli]
 use = ["asset-db library create", "asset-db library add", "asset-db library list", "asset-db library verify", "asset-db library gc"]
 

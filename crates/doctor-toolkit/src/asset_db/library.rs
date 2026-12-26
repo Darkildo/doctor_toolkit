@@ -181,6 +181,61 @@ fn open_snapshot(dir: &Path, name: &str) -> Result<Database> {
     Ok(db)
 }
 
+/// Lightweight data for a library browser. Holding this after a scan must
+/// not keep a shared reader lock and thus prevent the user's own cleanup.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SnapshotInfo {
+    pub name: String,
+    pub path: PathBuf,
+    pub fingerprint: String,
+    pub original_bytes: u64,
+    pub index_bytes: u64,
+}
+
+impl SnapshotInfo {
+    fn read(name: &str, db: &Database) -> Result<Self> {
+        Ok(Self {
+            name: name.to_owned(),
+            path: db.root().to_owned(),
+            fingerprint: db.snapshot_sha256().to_owned(),
+            original_bytes: db.stats().original_bytes,
+            index_bytes: file_len(&db.root().join(INDEX_FILE))?,
+        })
+    }
+
+    /// Reject a stale selection even if a different snapshot reused its name.
+    pub fn open(&self) -> Result<Database> {
+        let db = Database::open(&self.path)?;
+        if !db.shared || db.snapshot_sha256() != self.fingerprint {
+            return Err(invalid("snapshot changed, refresh the library"));
+        }
+        Ok(db)
+    }
+}
+
+/// A consistent list and physical size of the shared packs, counted once.
+pub fn overview(dir: &Path) -> Result<(Vec<SnapshotInfo>, u64)> {
+    let dir = fs::canonicalize(dir).map_err(|e| Error::io(dir, e))?;
+    let _guard = lock(&dir, MARKER, true)?;
+    let names = names(&dir)?;
+    work::stage(work::Stage::Reading, names.len());
+    let mut list = Vec::with_capacity(names.len());
+    for name in names {
+        work::item(&name);
+        list.push(SnapshotInfo::read(&name, &open_snapshot(&dir, &name)?)?);
+        work::advance();
+    }
+    Ok((list, sizes(&dir)?.iter().sum()))
+}
+
+/// An advisory check for the confirmation screen. Collection still acquires
+/// both locks before changing anything.
+pub fn check_idle(dir: &Path) -> Result<()> {
+    let _guard = lock(dir, MARKER, false)?;
+    let _readers = lock(dir, READERS, false)?;
+    Ok(())
+}
+
 /// Open all published snapshots in name order.
 pub fn open(dir: &Path) -> Result<Vec<(String, Database)>> {
     let _guard = lock(dir, MARKER, true)?;
@@ -235,4 +290,4 @@ pub fn add(dir: &Path, name: &str, game: &GameInstance) -> Result<Imported> {
 }
 
 mod gc;
-pub use gc::{Collection, collect};
+pub use gc::{Collection, collect, collect_reviewed};

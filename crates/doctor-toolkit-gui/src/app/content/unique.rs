@@ -127,6 +127,32 @@ impl BrowserApp {
         );
     }
 
+    /// A comparison always reads the selected version without applying the
+    /// active project's workspace, even if the snapshot fingerprint matches.
+    pub(in crate::app) fn inspect_version(
+        &mut self,
+        snapshot: doctor_toolkit::asset_db::library::SnapshotInfo,
+        key: ResourceKey,
+    ) {
+        self.run_task(
+            tr("unique.loading").to_owned(),
+            Touches::Nothing,
+            move || {
+                let source = Source {
+                    game: Arc::new(GameInstance::from_database(snapshot.open()?)),
+                    project: None,
+                    editor_dir: None,
+                };
+                Browser::build(source, None, Some((String::new(), false, key, true)))
+            },
+            |app, end| match end {
+                Ended::Done(browser) => app.unique_assets = Some(browser),
+                Ended::Failed(error) => app.notify(Level::Error, error),
+                Ended::Cancelled => {}
+            },
+        );
+    }
+
     pub(in crate::app) fn open_dependencies(&mut self, key: ResourceKey) {
         let Some(game) = self.game.clone() else {
             return;
@@ -409,6 +435,14 @@ impl Browser {
                 action = Some(Action::Refresh);
             }
             ui.toggle_value(&mut self.graph.visible, tr("unique.graph"));
+            if let Some(db) = self.source.game.database()
+                && let Some(name) = db.root().file_name()
+            {
+                ui.strong(trf(
+                    "asset_library.version",
+                    &[("name", &name.to_string_lossy())],
+                ));
+            }
             let path = self
                 .source
                 .project

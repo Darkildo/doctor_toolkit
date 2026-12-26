@@ -2,8 +2,9 @@
 use super::*;
 use std::collections::BTreeSet;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Collection {
+    pub snapshots: Vec<SnapshotInfo>,
     pub kept: Vec<String>,
     pub dropped: Vec<String>,
     pub pack_bytes: u64,
@@ -41,10 +42,13 @@ fn plan(dir: &Path, names: &[String], remove: &[String]) -> Result<Collection> {
         pack_bytes: sizes(dir)?.iter().sum(),
         ..Default::default()
     };
+    work::stage(work::Stage::Checking, names.len());
     for name in names {
+        work::item(name);
         let db = open_snapshot(dir, name)?;
+        let info = SnapshotInfo::read(name, &db)?;
         if remove.contains(name) {
-            result.removed_index_bytes += file_len(&db.root().join(INDEX_FILE))?;
+            result.removed_index_bytes += info.index_bytes;
             result.dropped.push(name.clone());
         } else {
             result.kept.push(name.clone());
@@ -58,6 +62,8 @@ fn plan(dir: &Path, names: &[String], remove: &[String]) -> Result<Collection> {
                 })?;
             }
         }
+        result.snapshots.push(info);
+        work::advance();
     }
     if result.kept.is_empty() {
         return Err(invalid("at least one snapshot must remain"));
@@ -111,6 +117,21 @@ fn clean(dir: &Path, names: &[String]) -> std::io::Result<()> {
 /// Preview by default. Applying requires an exclusive reader lock and
 /// enough free space for the retained snapshots, packed together.
 pub fn collect(dir: &Path, remove: &[String], apply: bool) -> Result<Collection> {
+    collect_inner(dir, remove, apply, None)
+}
+
+/// Repeat the exact preview under the writer lock. This prevents a second
+/// process replacing one version or adding another between review and apply.
+pub fn collect_reviewed(dir: &Path, reviewed: &Collection) -> Result<Collection> {
+    collect_inner(dir, &reviewed.dropped, true, Some(reviewed))
+}
+
+fn collect_inner(
+    dir: &Path,
+    remove: &[String],
+    apply: bool,
+    reviewed: Option<&Collection>,
+) -> Result<Collection> {
     directory(dir)?;
     let dir = fs::canonicalize(dir).map_err(|e| Error::io(dir, e))?;
     let dir = dir.as_path();
@@ -118,6 +139,9 @@ pub fn collect(dir: &Path, remove: &[String], apply: bool) -> Result<Collection>
     let names = names(dir)?;
     inventory(dir, &names)?;
     let mut plan = plan(dir, &names, remove)?;
+    if reviewed.is_some_and(|previous| previous != &plan) {
+        return Err(invalid("library changed, review cleanup again"));
+    }
     if !apply || (plan.dropped.is_empty() && plan.reclaimable_pack_bytes == 0) {
         return Ok(plan);
     }

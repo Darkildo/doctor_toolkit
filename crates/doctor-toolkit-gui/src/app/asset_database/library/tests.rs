@@ -1,0 +1,139 @@
+use std::fs;
+
+use super::*;
+use crate::app::shell_tests::{fixture, frame, seen};
+use doctor_toolkit::testing as mini;
+use doctor_toolkit::workspace::ResourceKey;
+
+#[test]
+fn two_projects_compare_inspect_and_collect_one_version_without_rebinding() {
+    let mut f = fixture("asset-library-ui");
+    let game = f.game_dir();
+    let source = fs::read(game.join("gf2/level.str")).unwrap();
+    let other = f.base.join("other-game");
+    mini::write_game(&other).unwrap();
+    fs::copy(
+        other.join("gf2/text/abcd.str"),
+        other.join("gf2/text/extra.str"),
+    )
+    .unwrap();
+    let dir = f.base.join("Библиотека тест");
+    let draft = f.type_in_tab("pending");
+    f.app.asset_database.open = true;
+    f.app.asset_database.library.visible = true;
+
+    for (name, source, folder, parent) in [
+        (
+            "v1",
+            game.clone(),
+            Some("Библиотека тест".into()),
+            f.base.clone(),
+        ),
+        ("v2", other.clone(), None, dir.clone()),
+    ] {
+        f.app.run_database_action(
+            Request::Import(Import {
+                source,
+                parent,
+                folder,
+                name: name.into(),
+            })
+            .action(),
+        );
+        assert!(f.app.asset_database.error.is_none(), "{}", f.app.status);
+    }
+    f.app
+        .run_database_action(Request::Verify(dir.clone()).action());
+    f.frame();
+    let output = frame(&f.ctx, &mut f.app, vec![]);
+    assert!(!seen(&output, tr("asset_library.compare")).is_empty());
+    let list = f.app.asset_database.library.list.as_ref().unwrap();
+    let versions = list.versions.clone();
+    assert_eq!(versions.len(), 2);
+    let mut known = Vec::new();
+    for version in &versions {
+        f.app
+            .run_database_action(Request::Browse(version.clone(), None).action());
+        let snapshot = f.app.asset_database.snapshot.as_ref().unwrap();
+        let root = f.base.join(format!("project-{}", version.name));
+        f.app
+            .run_database_action(Action::CreateProject(snapshot.game.clone(), root.clone()));
+        f.app
+            .run_database_action(Request::Browse(version.clone(), Some(root.clone())).action());
+        assert_eq!(
+            f.app
+                .asset_database
+                .snapshot
+                .as_ref()
+                .unwrap()
+                .project
+                .as_ref()
+                .unwrap()
+                .root(),
+            root
+        );
+        known.push(root);
+    }
+    assert!(
+        Request::Browse(versions[1].clone(), Some(known[0].clone()))
+            .perform(&known)
+            .is_err()
+    );
+    f.app.asset_database.snapshot = None;
+    f.app.asset_database.library.visible = true;
+    f.app
+        .run_database_action(Request::Compare([versions[0].clone(), versions[1].clone()]).action());
+    assert!(
+        f.app.asset_database.library.comparison.is_some(),
+        "{}",
+        f.app.status
+    );
+    f.frame();
+    let output = frame(&f.ctx, &mut f.app, vec![]);
+    assert!(!seen(&output, tr("asset_library.inspect")).is_empty());
+    let key: ResourceKey = "gf2/text/extra:lh2:00000002".parse().unwrap();
+    f.app
+        .run_database_action(Action::Inspect(Box::new((versions[1].clone(), key))));
+    assert!(f.app.unique_assets.is_some(), "{}", f.app.status);
+    f.frame();
+    let output = frame(&f.ctx, &mut f.app, vec![]);
+    assert!(!seen(&output, &trf("asset_library.version", &[("name", &"v2")])).is_empty());
+    assert!(f.unsaved(draft));
+    assert_eq!(f.app.game.as_ref().unwrap().root(), game);
+    let drop = vec!["v2".to_owned()];
+    let busy = Review::read(dir.clone(), &versions, &drop, &known).unwrap();
+    assert!(busy.apply(&known).is_err());
+    f.app.unique_assets = None;
+    f.app.asset_database.library.comparison = None;
+    let mut review = Review::read(dir.clone(), &versions, &drop, &known).unwrap();
+    assert!(review.apply(&[]).is_err()); // project list changed since preview
+    review.available = 0;
+    assert!(review.apply(&known).is_err());
+    assert_eq!(storage::overview(&dir).unwrap().0.len(), 2);
+
+    f.app
+        .run_database_action(Request::Preview(dir.clone(), versions, drop).action());
+    let preview = f.app.asset_database.library.review.clone().unwrap();
+    assert_eq!(preview.projects, vec![known[1].clone()]);
+    assert!(!f.app.asset_database.library.confirm);
+    f.frame();
+    let output = frame(&f.ctx, &mut f.app, vec![]);
+    assert!(!seen(&output, tr("asset_library.apply")).is_empty());
+    f.app.run_database_action(Request::Apply(preview).action());
+    assert!(f.app.asset_database.error.is_none(), "{}", f.app.status);
+    let list = List::read(dir).unwrap();
+    assert_eq!(list.versions.len(), 1);
+    let retained = list.versions[0].open().unwrap();
+    retained.verify().unwrap();
+    for file in retained.files() {
+        assert_eq!(
+            retained.read(&file.rel_path).unwrap(),
+            fs::read(game.join(&file.rel_path)).unwrap()
+        );
+    }
+    assert_eq!(fs::read(game.join("gf2/level.str")).unwrap(), source);
+    assert_eq!(fs::read(other.join("gf2/level.str")).unwrap(), source);
+    assert!(Project::open(&known[0]).unwrap().game(None).is_ok());
+    assert!(Project::open(&known[1]).unwrap().game(None).is_err());
+    assert!(f.unsaved(draft));
+}

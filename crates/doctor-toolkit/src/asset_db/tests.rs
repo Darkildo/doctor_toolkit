@@ -343,3 +343,32 @@ fn cancelled_library_operations_leave_the_published_set_unchanged() {
         Database::open(&a.snapshot).unwrap().verify().unwrap();
     }
 }
+
+#[test]
+fn cleanup_rechecks_reviewed_versions_and_size_under_lock() {
+    let tmp = tempfile::tempdir().unwrap();
+    let game = game(tmp.path());
+    let dir = tmp.path().join("library");
+    library::create(&dir, "first", &game).unwrap();
+    library::add(&dir, "second", &game).unwrap();
+    let (list, packs) = library::overview(&dir).unwrap();
+    let remove = ["second".to_owned()];
+    let preview = library::collect(&dir, &remove, false).unwrap();
+    assert_eq!(list, preview.snapshots);
+    assert_eq!(packs, preview.pack_bytes);
+    let guard = list[0].open().unwrap();
+    assert!(library::check_idle(&dir).is_err());
+    assert!(library::collect_reviewed(&dir, &preview).is_err());
+    drop(guard);
+    library::check_idle(&dir).unwrap();
+    library::add(&dir, "third", &game).unwrap();
+    assert!(library::collect_reviewed(&dir, &preview).is_err());
+    assert_eq!(library::overview(&dir).unwrap().0.len(), 3);
+    let confirmed = library::collect(&dir, &remove, false).unwrap();
+    assert!(library::collect_reviewed(&dir, &confirmed).unwrap().applied);
+    assert!(list[1].open().is_err());
+    for (_, db) in library::open(&dir).unwrap() {
+        db.verify().unwrap();
+        assert_eq!(db.snapshot_sha256(), list[0].fingerprint);
+    }
+}
