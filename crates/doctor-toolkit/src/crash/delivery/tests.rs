@@ -4,7 +4,7 @@ use std::net::TcpListener;
 use super::*;
 use crate::crash::{
     self, Report,
-    delivery::{game_event, report_key},
+    delivery::{game_event, loading_evidence, report_key},
 };
 
 const TEXT: &str = r"doctor_crash 1.9.0 on PC 1.0.789.0 (build of 2009-10-05)
@@ -314,4 +314,34 @@ fn lost_receipt_reuses_exact_request_after_restart_and_no_redirects() {
     q.enqueue("two", example(), false).unwrap();
     assert_eq!(q.flush().unwrap().failed, 1);
     worker.join().unwrap();
+}
+
+#[test]
+fn legacy_loading_evidence_requires_the_right_module_build_and_fingerprint() {
+    let e = loading_evidence(TEXT, &[]).unwrap();
+    assert_eq!(e.requested, Some("point"));
+    assert_eq!(e.observed, Some("level"));
+    assert_eq!(e.latest_message.as_deref(), Some("iMsgStreamBeginLoad"));
+    assert_eq!(e.making.as_deref(), Some("gf2/globals_global"));
+    assert_eq!(e.waiting.len(), 3);
+    assert_eq!(e.resource, Some(0x12da5a07));
+    assert!(e.inferred);
+    for other in [
+        TEXT.replace("1.0.789.0", "1.0.790.0"),
+        TEXT.replace("godfather2.exe", "other.exe"),
+        TEXT.replace("0002138b", "0002138c"),
+        TEXT.replace("C0000005", "C0000006"),
+    ] {
+        assert!(loading_evidence(&other, &[]).is_none());
+        assert_eq!(
+            game::event(&Report::parse(&other).unwrap(), false)
+                .unwrap()
+                .resource_id,
+            None
+        );
+    }
+    let explicit = TEXT.replace("[mods]", "[mods]\nresource: deadbeef");
+    let e = loading_evidence(&explicit, &[]).unwrap();
+    assert_eq!(e.resource, Some(0xdeadbeef));
+    assert!(!e.inferred);
 }

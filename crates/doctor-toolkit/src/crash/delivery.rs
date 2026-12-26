@@ -13,7 +13,7 @@ pub use doctor_crash_protocol::{CrashEvent, Frame, Receipt, VERSION};
 use sha2::{Digest, Sha256};
 
 use crate::{Error, Result};
-pub use game::game_event;
+pub use game::{LoadingEvidence, game_event, loading_evidence};
 pub use queue::{Flush, MAX_PENDING, Queue, Status};
 pub use transport::endpoint;
 

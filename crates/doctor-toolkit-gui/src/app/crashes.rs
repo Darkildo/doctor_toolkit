@@ -22,6 +22,7 @@ pub(crate) struct CrashWindow {
     sharing: doctor_toolkit_mods::sharing::Sharing,
     /// The reports of the game, newest first.
     pub reports: Vec<CrashReport>,
+    evidence: Option<crash::delivery::LoadingEvidence>,
     /// Name of the report shown and its text.
     pub shown: Option<(String, String)>,
 }
@@ -35,6 +36,7 @@ impl BrowserApp {
         };
         self.crashes.reports = crash::reports(game.root());
         self.crashes.launches = crash::launch::history(game.root());
+        self.crashes.evidence = None;
         self.crashes.shown = None;
         self.crashes.open = true;
         self.crashes.reports.len()
@@ -49,7 +51,7 @@ impl BrowserApp {
             .ok_or_else(|| trf("crashes.none_such", &[("which", &which), ("count", &count)]))
             .and_then(|report| {
                 std::fs::read_to_string(&report.path)
-                    .map(|text| (report.name.clone(), crash::annotate(&text)))
+                    .map(|text| (report.name.clone(), text))
                     .map_err(|e| {
                         trf(
                             "crashes.cannot_read",
@@ -58,8 +60,10 @@ impl BrowserApp {
                     })
             });
         match result {
-            Ok(shown) => {
-                self.crashes.shown = Some(shown);
+            Ok((name, text)) => {
+                self.crashes.evidence =
+                    crash::delivery::loading_evidence(&text, &self.crashes.reports);
+                self.crashes.shown = Some((name, crash::annotate(&text)));
                 true
             }
             Err(error) => {
@@ -212,6 +216,10 @@ impl BrowserApp {
                     .auto_shrink([false, false])
                     .show(ui, |ui| match &self.crashes.shown {
                         Some((_, text)) => {
+                            if let Some(e) = &self.crashes.evidence {
+                                loading_panel(ui, e);
+                                ui.separator();
+                            }
                             ui.add(
                                 egui::Label::new(RichText::new(text).monospace().small())
                                     .selectable(true),
@@ -233,6 +241,54 @@ impl BrowserApp {
             self.show_crash_report(&name);
         }
     }
+}
+
+fn loading_panel(ui: &mut egui::Ui, e: &crash::delivery::LoadingEvidence) {
+    ui.strong(trf("crashes.repeated", &[("count", &e.repeats)]));
+    let mode = |value| {
+        tr(match value {
+            Some("level") => "crashes.level",
+            Some("menu") => "crashes.menu",
+            Some("point") => "crashes.point",
+            _ => "crashes.unknown",
+        })
+    };
+    let resource = e.resource.map(|v| format!("0x{v:08x}"));
+    egui::Grid::new("loading-evidence")
+        .striped(true)
+        .show(ui, |ui| {
+            for (key, value) in [
+                ("crashes.requested", Some(mode(e.requested))),
+                ("crashes.observed", Some(mode(e.observed))),
+                ("crashes.making", e.making.as_deref()),
+                (
+                    if e.inferred {
+                        "crashes.inferred"
+                    } else {
+                        "crashes.resource"
+                    },
+                    resource.as_deref(),
+                ),
+                ("crashes.message", e.latest_message.as_deref()),
+            ] {
+                if let Some(value) = value {
+                    ui.label(tr(key));
+                    ui.monospace(value);
+                    ui.end_row();
+                }
+            }
+        });
+    if !e.waiting.is_empty() {
+        ui.collapsing(
+            trf("crashes.waiting", &[("count", &e.waiting.len())]),
+            |ui| {
+                for name in &e.waiting {
+                    ui.monospace(name);
+                }
+            },
+        );
+    }
+    ui.add(egui::Label::new(tr("crashes.caution")).wrap());
 }
 
 #[cfg(test)]
@@ -288,6 +344,9 @@ address: 0x0042138b godfather2.exe+0x0002138b\n\n\
         assert_eq!(app.open_crash_reports(), 2);
         assert_eq!(app.crashes.reports[0].name, "crash-20261116-131000");
         assert!(app.show_crash_report("1"));
+        let evidence = app.crashes.evidence.as_ref().unwrap();
+        assert_eq!(evidence.repeats, 2);
+        assert!(evidence.requested.is_none() && evidence.observed.is_none());
         let (name, text) = app.crashes.shown.clone().unwrap();
         assert_eq!(name, "crash-20261116-131000");
         assert!(

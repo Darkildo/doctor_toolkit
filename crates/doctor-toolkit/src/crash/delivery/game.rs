@@ -119,18 +119,92 @@ fn stream(line: &str) -> Option<String> {
     .then(|| name.to_owned())
 }
 
-fn resource(report: &Report, address: Option<u32>) -> Option<u32> {
-    if let Some(id) = report
+/// The legacy EDX pattern is specific to one loader instruction and build.
+fn at_loader(s: &crate::crash::Summary) -> bool {
+    s.address == Some(0x0042138b)
+        && s.place.split_once('+').is_some_and(|(module, offset)| {
+            module.eq_ignore_ascii_case("godfather2.exe") && hex(offset) == Some(0x2138b)
+        })
+        && s.module.split_ascii_whitespace().nth(4) == Some("1.0.789.0")
+        && s.exception.split_ascii_whitespace().next().and_then(hex) == Some(0xc0000005)
+}
+
+/// Local evidence for a loading fault. A list of pending streams is not a
+/// list of launch arguments. No event ID, queue or upload is involved.
+#[derive(Debug)]
+pub struct LoadingEvidence {
+    pub repeats: usize,
+    pub resource: Option<u32>,
+    pub inferred: bool,
+    pub making: Option<String>,
+    pub waiting: Vec<String>,
+    pub latest_message: Option<String>,
+    pub requested: Option<&'static str>,
+    pub observed: Option<&'static str>,
+}
+
+pub fn loading_evidence(text: &str, reports: &[CrashReport]) -> Option<LoadingEvidence> {
+    let report = Report::parse(text)?;
+    let summary = report.summary();
+    if !at_loader(&summary) {
+        return None;
+    }
+    let streams = report.section("streams");
+    let id = resource(&report, &summary);
+    Some(LoadingEvidence {
+        repeats: reports.iter().filter(|r| at_loader(&r.summary)).count(),
+        resource: id,
+        inferred: id.is_some() && explicit_resource(&report).is_none(),
+        making: streams
+            .iter()
+            .filter(|s| s.starts_with("making objects of: "))
+            .find_map(|s| stream(s)),
+        waiting: streams
+            .iter()
+            .filter(|s| s.starts_with("waiting: "))
+            .filter_map(|s| stream(s))
+            .take(48)
+            .collect(),
+        latest_message: messages(&report).next(),
+        requested: launch_fields(&report).find_map(|f| match f {
+            "mode=menu" => Some("menu"),
+            "mode=level" => Some("level"),
+            "mode=point" => Some("point"),
+            _ => None,
+        }),
+        observed: crate::crash::launch::observed_mode(&report),
+    })
+}
+
+fn messages(report: &Report) -> impl Iterator<Item = String> + '_ {
+    report
+        .section("messages")
+        .iter()
+        .take_while(|l| !l.starts_with("# Each message once"))
+        .filter_map(|l| message(l))
+}
+
+fn launch_fields(report: &Report) -> impl Iterator<Item = &str> {
+    report
+        .values("mods", "launch")
+        .flat_map(str::split_ascii_whitespace)
+}
+
+fn explicit_resource(report: &Report) -> Option<u32> {
+    report
         .values("mods", "resource")
         .next()
         .filter(|s| s.len() == 8)
         .and_then(|s| u32::from_str_radix(s, 16).ok())
-    {
+}
+
+fn resource(report: &Report, summary: &crate::crash::Summary) -> Option<u32> {
+    if let Some(id) = explicit_resource(report) {
         return Some(id);
     }
     // Older reports have no resource field. The first mnl of globals_global
     // has size 82,632 and four identical GUID words. Only emit its known id.
-    if address == Some(0x0042138b)
+    if at_loader(summary)
         && report.section("streams").iter().any(|line| {
             line.starts_with("making objects of: ")
                 && stream(line).as_deref() == Some("gf2/globals_global")
@@ -196,15 +270,9 @@ pub(super) fn event(report: &Report, include_names: bool) -> Result<CrashEvent> 
             })
             .take(48)
             .collect(),
-        messages: report
-            .section("messages")
-            .iter()
-            .take_while(|l| !l.starts_with("# Each message once"))
-            .filter_map(|l| message(l))
-            .take(48)
-            .collect(),
+        messages: messages(report).take(48).collect(),
         mode: "unknown".into(),
-        resource_id: resource(report, s.address),
+        resource_id: resource(report, &s),
         ..Default::default()
     };
     for name in report.section("streams").iter().filter_map(|s| stream(s)) {
@@ -220,10 +288,7 @@ pub(super) fn event(report: &Report, include_names: bool) -> Result<CrashEvent> 
     if let Some(mode) = crate::crash::launch::observed_mode(report) {
         out.mode = mode.into();
     }
-    for field in report
-        .values("mods", "launch")
-        .flat_map(str::split_ascii_whitespace)
-    {
+    for field in launch_fields(report) {
         match field.split_once('=') {
             Some(("mode", mode @ ("menu" | "level" | "point"))) => out.mode = mode.into(),
             Some(("laa", v)) => out.laa = v.parse().ok(),
