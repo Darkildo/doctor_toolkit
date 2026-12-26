@@ -846,6 +846,7 @@ pub mod dxvk;
 pub(crate) mod launch_files;
 pub mod links;
 pub mod overlay;
+pub mod profiles;
 pub mod render;
 pub mod start;
 
