@@ -553,6 +553,27 @@ fn view_layers_combine_respect_visibility_and_restore_after_comparison() {
     y.refresh();
     y.wait();
     y.view.select(Some(primary));
+    // The mini metamodel lists the HKX file but only defines a model
+    // part. Give its loaded description a placement for the real HKX.
+    let resource = y
+        .game
+        .open_stream(y.group.stream)
+        .unwrap()
+        .layout()
+        .resources[mini::YARD_HKX]
+        .header
+        .ids[3];
+    let level = y.view.level.as_mut().unwrap();
+    level
+        .models
+        .get_mut(&mini::CRATE_MODEL_ID)
+        .unwrap()
+        .desc
+        .collisions
+        .push(doctor_toolkit::level::Marker {
+            resource,
+            matrix: doctor_toolkit::level::IDENTITY,
+        });
     y.view.show_collision = true;
     y.view.overlays.options = overlays::Options {
         paused: false,
