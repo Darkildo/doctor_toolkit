@@ -1075,3 +1075,55 @@ fn record_deltas_of_two_mods_fold_in_either_order() {
         );
     }
 }
+
+/// Every sound bank of the game: a mod that replaces a sound and adds an
+/// emitter, and one that gives another emitter a sound, are both heard.
+#[test]
+fn sound_bank_deltas_of_two_mods_fold_in_either_order() {
+    use doctor_toolkit::resource::sbk::SoundBank;
+
+    let type_id = Kind::SoundBank.type_id();
+    let count = check_every("sbk", |data| {
+        let e = |e: doctor_toolkit::Error| e.to_string();
+        let bank = SoundBank::parse(data).map_err(e)?;
+        let sound = bank.samples[0].bytes.clone();
+        let other = bank.samples[bank.samples.len() - 1].bytes.clone();
+        let last = bank.emitters.len() - 1;
+        let make = |n: u32| -> Result<Vec<u8>, String> {
+            let mut mine = bank.clone();
+            if n == 1 {
+                mine.samples[0].bytes = other.clone();
+                mine.add_emitter("doctor_bell", 0, vec![sound.clone()])
+                    .map_err(e)?;
+            } else {
+                mine.add_variation(last, sound.clone()).map_err(e)?;
+            }
+            Ok(mine.to_bytes())
+        };
+        for folded in two_mods(type_id, data, make)? {
+            let now = SoundBank::parse(&folded).map_err(e)?;
+            let problems = now.validate();
+            if problems.len() > bank.validate().len() {
+                return Err(format!("{problems:?}"));
+            }
+            if now.find_emitter("doctor_bell").is_none()
+                || now.samples[0].bytes != other
+                || now.samples.len() != bank.samples.len() + 2
+            {
+                return Err("the first mod is lost".into());
+            }
+            let id = bank.emitters[last].template_id;
+            let variations = |b: &SoundBank| {
+                let e = b.emitters.iter().find(|e| e.template_id == id);
+                e.map_or(0, |e| e.track.variations.len())
+            };
+            if variations(&now) != variations(&bank) + 1 {
+                return Err("the second mod is lost".into());
+            }
+        }
+        Ok(())
+    });
+    if count > 0 {
+        assert!(count >= 8, "{count} sound banks");
+    }
+}

@@ -4,7 +4,10 @@
 
 use std::path::PathBuf;
 
+use doctor_toolkit::work::Stage;
 use egui::{RichText, vec2};
+
+use doctor_toolkit::mods::variants::Choice;
 
 use crate::i18n::{tr, trf, trn};
 use crate::widgets::{Prominence, action_button};
@@ -12,6 +15,7 @@ use crate::{BAD, GOOD, JobKind, ModsPanel, Report};
 
 /// A window of the panel.
 pub(crate) enum Dialog {
+    Move(Box<crate::MovePreview>),
     /// Install these files? With what each of them holds, read and checked
     /// before the answer (stage 103); `None` while a file is read.
     Install(Vec<PathBuf>, Vec<Option<FileSummary>>),
@@ -42,6 +46,10 @@ pub(crate) enum Dialog {
     },
     /// The name to save the set of mods under.
     SaveSet(String),
+    /// The name to save the set in a file under, and whether with its mods.
+    SaveSetFile(String, bool),
+    /// Set up this set of a file?
+    SetFile(Box<crate::modset::SetOffer>),
     /// Forget this set?
     DeleteSet(String),
     /// The result of writing, restoring or checking.
@@ -50,19 +58,21 @@ pub(crate) enum Dialog {
     Code(Box<crate::native::CodeView>),
 }
 
-/// What a mod file holds, or why it cannot be read.
-pub(crate) type FileSummary = Result<doctor_toolkit::mods::FileInfo, String>;
+/// What a mod file holds and what to install of it, or why it cannot be read.
+pub(crate) type FileSummary = Result<crate::offer::Offer, String>;
 
 /// What a mod file holds, under its name in the question before installing.
-fn file_summary(ui: &mut egui::Ui, info: &FileSummary) {
-    let info = match info {
-        Ok(info) => info,
+fn file_summary(ui: &mut egui::Ui, file: &str, offer: &mut FileSummary) {
+    let offer = match offer {
+        Ok(offer) => offer,
         Err(error) => {
             ui.colored_label(BAD, trf("mods.info_unreadable", &[("error", error)]));
             return;
         }
     };
-    ui.indent(("mod-file-info", &info.name, &info.id), |ui| {
+    let info = &offer.info;
+    let salt = ("mod-file-info", info.name.clone(), info.id.clone());
+    ui.indent(salt, |ui| {
         let mut title = format!("{} {}", info.name, info.version);
         if !info.author.is_empty() {
             title += &trf("mods.info_by", &[("author", &info.author)]);
@@ -126,17 +136,21 @@ fn file_summary(ui: &mut egui::Ui, info: &FileSummary) {
             ui.colored_label(GOOD, tr("mods.info_verified"));
         }
     });
+    ui.indent(("mod-file-choice", file), |ui| {
+        crate::offer::offer_ui(ui, file, offer);
+    });
 }
 
 /// What the buttons of a window asked for.
 enum Answer {
-    Install(Vec<PathBuf>),
+    Install(Vec<(PathBuf, Choice)>),
     Write,
     Restore,
     RestoreWith(doctor_toolkit::restore::Changed),
     Remove(String),
     SaveSet(String),
     DeleteSet(String),
+    SaveSetFile(String, bool),
     /// Switch a mod on (with what it needs when `true`) or off.
     Switch(String, bool),
     EnableWith(String),
@@ -180,9 +194,44 @@ impl ModsPanel {
             .map_or(0, |m| m.mods().iter().filter(|m| m.enabled).count());
         let busy = self.running.is_some();
         let lock = self.write_lock.clone();
+        let places: Vec<String> = (self.overview.places.iter().take(5))
+            .map(crate::offer::place_words)
+            .collect();
+        let mut set_wish = None;
+        let mut move_confirmed = false;
         let response = crate::widgets::modal(ctx, "mods-dialog").show(ctx, |ui| {
             ui.set_width(440.0);
             match &mut dialog {
+                Dialog::Move(preview) => {
+                    let name = self.name_of(preview.id());
+                    let title = trf(
+                        "ux.order_result",
+                        &[("name", &name), ("n", &(preview.position() + 1))],
+                    );
+                    question(ui, &title, tr("ux.order_note"));
+                    egui::ScrollArea::vertical()
+                        .max_height((ctx.content_rect().height() - 240.).clamp(72., 360.))
+                        .show(ui, |ui| {
+                            ui.weak(tr("ux.current_order"));
+                            for c in self.overview.conflicts.iter().filter(|c| {
+                                c.mods.iter().any(|id| id == preview.id())
+                                    || c.settled_by.as_deref() == Some(preview.id())
+                            }) {
+                                self.winner_ui(ui, c);
+                            }
+                            ui.separator();
+                            ui.weak(tr("ux.proposed_order"));
+                            if preview.conflicts.is_empty() {
+                                ui.label(tr("ux.missing_conflict"));
+                            }
+                            for c in &preview.conflicts {
+                                self.winner_ui(ui, c);
+                            }
+                        });
+                    let (yes, no) = buttons(ui, tr("ux.confirm_move"), !busy);
+                    move_confirmed = yes;
+                    keep = !(yes || no);
+                }
                 Dialog::Code(view) => {
                     if let Some(pressed) = crate::native::question_ui(ui, view, busy) {
                         if pressed != crate::native::CodeAnswer::Later {
@@ -213,8 +262,8 @@ impl ModsPanel {
                         .show(ui, |ui| {
                             for (i, name) in names.iter().enumerate() {
                                 ui.label(RichText::new(format!("•  {name}")).strong());
-                                match infos.get(i) {
-                                    Some(Some(info)) => file_summary(ui, info),
+                                match infos.get_mut(i) {
+                                    Some(Some(info)) => file_summary(ui, name, info),
                                     _ => {
                                         ui.horizontal(|ui| {
                                             ui.spinner();
@@ -227,7 +276,16 @@ impl ModsPanel {
                     ui.add_space(10.0);
                     let (yes, no) = buttons(ui, tr("mods.install_now"), !busy && readable);
                     if yes {
-                        answer = Some(Answer::Install(paths.clone()));
+                        // A file that cannot be read is told about by the
+                        // installation too.
+                        let choice = |i: usize| match infos.get(i) {
+                            Some(Some(Ok(offer))) => offer.choice.clone(),
+                            _ => Choice::new(),
+                        };
+                        let files = paths.iter().cloned().enumerate();
+                        answer = Some(Answer::Install(
+                            files.map(|(i, p)| (p, choice(i))).collect(),
+                        ));
                     }
                     keep &= !(yes || no);
                 }
@@ -241,6 +299,11 @@ impl ModsPanel {
                             tr("mods.ask_write_note")
                         ),
                     );
+                    // Told before the game is changed.
+                    for line in &places {
+                        ui.add(egui::Label::new(RichText::new(line).color(crate::WARN)).wrap());
+                        ui.add_space(4.0);
+                    }
                     if let Some(reason) = &lock {
                         ui.colored_label(BAD, reason);
                     }
@@ -364,6 +427,19 @@ impl ModsPanel {
                     }
                     keep &= !(yes || no);
                 }
+                Dialog::SaveSetFile(name, with_mods) => {
+                    let (yes, stay) = crate::modset::save_ui(ui, name, with_mods, !busy);
+                    if yes {
+                        let name = name.trim().to_owned();
+                        answer = Some(Answer::SaveSetFile(name, *with_mods));
+                    }
+                    keep &= stay;
+                }
+                Dialog::SetFile(offer) => {
+                    let (wish, stay) = crate::modset::offer_ui(ui, offer, !busy);
+                    set_wish = wish;
+                    keep &= stay;
+                }
                 Dialog::DeleteSet(name) => {
                     question(
                         ui,
@@ -401,11 +477,39 @@ impl ModsPanel {
         if response.should_close() {
             keep = false;
         }
+        if move_confirmed && let Dialog::Move(preview) = dialog {
+            self.accept_move(ctx, preview);
+            return;
+        }
+        dialog = match (set_wish, dialog) {
+            (Some(wish), Dialog::SetFile(offer)) => {
+                use crate::modset::{SetAnswer, SetWish};
+                let folder = || {
+                    rfd::FileDialog::new()
+                        .set_title(tr("modset.look"))
+                        .pick_folder()
+                };
+                let asked = match wish {
+                    SetWish::SetUp(without) => SetAnswer::SetUp(offer, without),
+                    SetWish::Look => match folder() {
+                        Some(folder) => SetAnswer::Look(offer, folder),
+                        None => {
+                            self.dialog = Some(Dialog::SetFile(offer));
+                            return;
+                        }
+                    },
+                };
+                self.set_answered(ctx, asked);
+                return;
+            }
+            (_, dialog) => dialog,
+        };
         if keep {
             self.dialog = Some(dialog);
         }
         match answer {
-            Some(Answer::Install(paths)) => self.install_files(ctx, paths),
+            Some(Answer::Install(files)) => self.install_with_note(ctx, files, None),
+            Some(Answer::SaveSetFile(name, with)) => self.save_set_file(ctx, &name, with),
             Some(Answer::Write) => self.apply(ctx),
             Some(Answer::Restore) => self.unapply(ctx),
             Some(Answer::RestoreWith(choice)) => self.restore(ctx, choice),
@@ -425,24 +529,21 @@ impl ModsPanel {
         if running.kind != JobKind::Writing {
             return;
         }
-        let progress = running
-            .progress
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let progress = running.progress.progress();
         crate::widgets::modal(ctx, "mods-progress").show(ctx, |ui| {
             ui.set_width(420.0);
             ui.label(RichText::new(&running.label).size(18.0).strong());
             ui.add_space(8.0);
-            match progress {
-                Some((done, total, stream)) if total > 0 => {
+            match progress.fraction() {
+                Some(fraction) if progress.stage >= Stage::Preparing => {
+                    let (done, total) = (progress.done.min(progress.total), progress.total);
                     ui.add(
-                        egui::ProgressBar::new(done as f32 / total as f32)
+                        egui::ProgressBar::new(fraction)
                             .text(trf("mods.progress", &[("done", &done), ("total", &total)]))
                             .animate(true),
                     );
-                    if !stream.is_empty() {
-                        ui.label(RichText::new(stream).weak().small());
+                    if !progress.item.is_empty() {
+                        ui.label(RichText::new(&progress.item).weak().small());
                     }
                 }
                 _ => {
@@ -454,6 +555,16 @@ impl ModsPanel {
             }
             ui.add_space(4.0);
             ui.label(RichText::new(tr("mods.progress_note")).weak());
+            ui.add_space(4.0);
+            // Greyed out while the files are put in place: that is not cut
+            // in two.
+            let work = &running.progress;
+            if ui
+                .add_enabled(work.can_cancel(), egui::Button::new(tr("mods.cancel")))
+                .clicked()
+            {
+                work.cancel();
+            }
         });
     }
 }

@@ -252,7 +252,7 @@ impl ModsApp {
                     self.error = Some(error.to_string());
                 }
                 self.panel
-                    .offer_install(std::mem::take(&mut self.pending_mods));
+                    .offer_files(ctx, std::mem::take(&mut self.pending_mods));
                 None
             }
             Err(error) => {

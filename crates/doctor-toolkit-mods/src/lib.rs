@@ -29,7 +29,9 @@ mod build;
 mod cards;
 mod details;
 mod dialogs;
+mod modset;
 mod native;
+mod offer;
 mod settle;
 mod standalone;
 
@@ -38,8 +40,8 @@ pub use build::RelationsForm;
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::sync::{Arc, Mutex};
 
 use egui::{Color32, RichText};
 
@@ -47,12 +49,12 @@ use crate::i18n::{tr, trf, trn};
 
 use doctor_toolkit::edition::{self, Edition};
 use doctor_toolkit::game::GameInstance;
-use doctor_toolkit::mods::ModManager;
 use doctor_toolkit::mods::integrity::{self, Condition, IntegrityOptions, IntegrityReport};
 use doctor_toolkit::mods::manager::{
-    ArrangementChange, Clash, CompatIssue, Conflict, ModApplyOptions, RemovedMod,
+    ArrangementChange, Clash, CompatIssue, Conflict, ModApplyOptions, MovePreview, RemovedMod,
 };
 use doctor_toolkit::mods::order::{self, Rule, Strength};
+use doctor_toolkit::mods::{Choice, ModManager};
 use doctor_toolkit::project::Base;
 use doctor_toolkit::restore::Changed;
 use doctor_toolkit::workspace::{ApplyReport, DeployStatus, StreamAction, StreamState, Workspace};
@@ -83,12 +85,13 @@ pub fn config_dir() -> Option<PathBuf> {
     base.map(|b| b.join("doctor-toolkit"))
 }
 
-/// Whether `path` names a file the panel installs: a mod (`.zip`) or a
-/// patch of the old toolkit (`.vpat`).
+/// Whether `path` names a file the panel installs: a mod (`.zip`), a patch
+/// of the old toolkit (`.vpat`) or the file of a set of mods (`.modset`).
 pub fn is_mod_file(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("zip") || e.eq_ignore_ascii_case("vpat"))
+        || modset::is_set_file(path)
 }
 
 /// What the panel tells its host.
@@ -112,6 +115,8 @@ pub struct Overview {
     /// Clashes of mods that add resources or create streams.
     pub(crate) clashes: Vec<Clash>,
     pub(crate) all_clashes: Vec<Clash>,
+    /// Enabled mods that put their things into one place of the world.
+    pub(crate) places: Vec<doctor_toolkit::mods::places::PlaceClash>,
     /// Streams and files the editor's workspaces hold in the game, whatever
     /// folders they are in.
     pub(crate) workspace_held: Vec<String>,
@@ -190,15 +195,31 @@ pub(crate) struct Report {
 enum JobKind {
     /// In the status line.
     Quiet,
+    /// The same, but long: it installs mods or writes a set of them.
+    Installing,
     /// With a window of its progress and a window of its result.
     Writing,
     /// With a window of its result.
     Checking,
 }
 
+impl JobKind {
+    /// Whether the result has a window of its own.
+    fn has_window(self) -> bool {
+        matches!(self, Self::Writing | Self::Checking)
+    }
+
+    /// Whether the job can be cancelled, leaving everything as it was: a
+    /// quiet job is over in a moment.
+    fn can_cancel(self) -> bool {
+        self != Self::Quiet
+    }
+}
+
 /// What a job gives back besides the manager.
 #[derive(Default)]
 struct Outcome {
+    move_preview: Option<Box<MovePreview>>,
     message: String,
     integrity: Option<IntegrityReport>,
     undo: Option<Undo>,
@@ -207,6 +228,8 @@ struct Outcome {
     report: Option<Report>,
     /// Two mods compared: the window that settles what they disagree about.
     settle: Option<Box<settle::Settle>>,
+    /// The file of a set of mods, read: the question before setting it up.
+    set: Option<Box<modset::SetOffer>>,
     /// Files another program changed, left by a restore: the player is asked
     /// which are the originals.
     changed: Vec<String>,
@@ -244,8 +267,8 @@ struct Reading {
     left: HashSet<usize>,
 }
 
-/// How far a job is: done, total, what is done now.
-type Progress = Arc<Mutex<Option<(usize, usize, String)>>>;
+/// How far a job is, and the way to cancel it.
+type Progress = doctor_toolkit::work::Work;
 
 struct Running {
     label: String,
@@ -298,6 +321,8 @@ pub struct ModsPanel {
     note_shown: Option<(String, std::time::Instant)>,
     /// The edition of the game (version, whether it is the target one).
     edition: Option<(String, bool)>,
+    /// The file of a set to open once the mods are read.
+    set_waits: Option<PathBuf>,
 }
 
 impl Default for ModsPanel {
@@ -343,6 +368,7 @@ impl ModsPanel {
             art: skin::ArtLoader::default(),
             highlight: None,
             note_shown: None,
+            set_waits: None,
             edition: None,
         }
     }
@@ -436,6 +462,17 @@ impl ModsPanel {
     /// Whether a job is running.
     pub fn is_busy(&self) -> bool {
         self.running.is_some() || self.reading.is_some()
+    }
+
+    /// Whether the job that runs writes the files of the game.
+    pub fn is_writing(&self) -> bool {
+        (self.running.as_ref()).is_some_and(|r| r.kind == JobKind::Writing)
+    }
+
+    /// The running job, when it can be cancelled now.
+    pub fn cancellable(&self) -> Option<&doctor_toolkit::work::Work> {
+        let running = self.running.as_ref().filter(|r| r.kind.can_cancel())?;
+        running.progress.can_cancel().then_some(&running.progress)
     }
 
     /// Label of the running job.
@@ -613,6 +650,7 @@ impl ModsPanel {
         }
         let again = game.clone();
         let job = label.to_owned();
+        let named = job.trim_end_matches('…').to_owned();
         self.start(ctx, label, kind, move |shared| {
             let host = manager.native_host().clone();
             let done = catch_unwind(AssertUnwindSafe(move || {
@@ -621,6 +659,14 @@ impl ModsPanel {
                 let fresh = manager.reload_if_changed().map_err(|e| e.to_string());
                 let unread = fresh.as_ref().err().cloned();
                 let outcome = fresh.and_then(|_| work(&game, &mut manager, shared));
+                // Told to stop, it failed for no other reason.
+                let outcome = match outcome {
+                    Err(_) if shared.is_cancelled() => Ok(Outcome::message(trf(
+                        "mods.job_cancelled",
+                        &[("label", &named)],
+                    ))),
+                    outcome => outcome,
+                };
                 let mut overview = overview(&game, &manager);
                 // The mods in memory are not the ones on the disk.
                 overview.errors.extend(unread);
@@ -668,11 +714,11 @@ impl ModsPanel {
         work: impl FnOnce(&Progress) -> Done + Send + 'static,
     ) {
         let (tx, rx) = channel();
-        let progress: Progress = Arc::default();
+        let progress: Progress = Progress::new();
         let shared = progress.clone();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let _ = tx.send(work(&shared));
+            let _ = tx.send(shared.run(|| work(&shared)));
             ctx.request_repaint();
         });
         self.running = Some(Running {
@@ -798,19 +844,25 @@ impl ModsPanel {
                 if !outcome.message.is_empty() {
                     self.message = Some((outcome.message, outcome.warning));
                 }
+                if let Some(preview) = outcome.move_preview {
+                    self.dialog = Some(dialogs::Dialog::Move(preview));
+                }
                 if outcome.settle.is_some() {
                     self.settle = outcome.settle;
+                }
+                if let Some(set) = outcome.set {
+                    self.dialog = Some(dialogs::Dialog::SetFile(set));
                 }
                 if !outcome.changed.is_empty() {
                     self.dialog = Some(dialogs::Dialog::Changed(outcome.changed));
                 } else if let Some(report) = outcome.report
-                    && done.kind != JobKind::Quiet
+                    && done.kind.has_window()
                 {
                     self.dialog = Some(dialogs::Dialog::Report(report));
                 }
             }
             Err(error) => {
-                if done.kind != JobKind::Quiet {
+                if done.kind.has_window() {
                     self.dialog = Some(dialogs::Dialog::Report(Report {
                         title: tr("mods.failed_title").to_owned(),
                         text: error.clone(),
@@ -868,35 +920,41 @@ impl ModsPanel {
 
     /// Installs mod files (`.zip`, `.vpat`) at once.
     pub fn install_files(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>) {
-        self.install_with_note(ctx, paths, None);
+        let files = paths.into_iter().map(|p| (p, Choice::new())).collect();
+        self.install_with_note(ctx, files, None);
     }
 
-    /// Installs mod files; `note` (files refused) is told after the result.
+    /// Installs mod files with the variants chosen; `note` (files refused) is told after the result.
     fn install_with_note(
         &mut self,
         ctx: &egui::Context,
-        paths: Vec<PathBuf>,
+        files: Vec<(PathBuf, Choice)>,
         note: Option<String>,
     ) {
         self.run_job(
             ctx,
             tr("mods.job_installing"),
             false,
-            JobKind::Quiet,
-            move |game, manager, _| {
+            JobKind::Installing,
+            move |game, manager, work| {
                 let mut lines = Vec::new();
                 let mut failed = Vec::new();
                 let mut select = None;
                 let mut warning = note.is_some();
-                for path in &paths {
+                for (path, choice) in &files {
+                    // The mods before it are installed and told of.
+                    if work.is_cancelled() {
+                        break;
+                    }
                     let name = path.file_name().map_or_else(
                         || path.display().to_string(),
                         |n| n.to_string_lossy().into_owned(),
                     );
                     // One file that does not install does not stop the rest,
                     // and what was installed is told in any case.
-                    let report = match manager.install_file(game, path, true) {
+                    let report = match manager.install_file_with(game, path, true, choice) {
                         Ok(report) => report,
+                        Err(_) if work.is_cancelled() => break,
                         Err(e) => {
                             failed.push(trf(
                                 "mods.cannot_install",
@@ -918,6 +976,12 @@ impl ModsPanel {
                     }
                     lines.push(line + ".");
                     select = Some(report.id);
+                }
+                if work.is_cancelled() {
+                    lines.push(tr("mods.install_cancelled").to_owned());
+                    if select.is_none() {
+                        return Ok(Outcome::message(lines.join("\n")));
+                    }
                 }
                 warning |= !failed.is_empty();
                 lines.extend(failed);
@@ -943,15 +1007,18 @@ impl ModsPanel {
         if paths.is_empty() {
             return;
         }
+        let game = self.game.clone();
         // What each file holds is read and checked before the answer, by a
         // thread: a big mod takes a while.
         let (tx, rx) = channel();
         let files = paths.clone();
         std::thread::spawn(move || {
             for (i, path) in files.iter().enumerate() {
-                let info = catch_unwind(|| doctor_toolkit::mods::file_info(path))
-                    .map_err(|payload| guard::panic_text(payload.as_ref()))
-                    .and_then(|info| info.map_err(|e| e.to_string()));
+                let info = catch_unwind(AssertUnwindSafe(|| {
+                    offer::Offer::read(path, game.as_deref())
+                }))
+                .map_err(|payload| guard::panic_text(payload.as_ref()))
+                .and_then(|offer| offer);
                 if tx.send((i, info)).is_err() {
                     return;
                 }
@@ -963,6 +1030,22 @@ impl ModsPanel {
         });
         let infos = paths.iter().map(|_| None).collect();
         self.dialog = Some(dialogs::Dialog::Install(paths, infos));
+    }
+
+    /// [`Self::offer_install`], or the question about a set of mods when one
+    /// of the files is one ([`Self::offer_set`]).
+    pub fn offer_files(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>) {
+        match paths.iter().find(|p| modset::is_set_file(p)) {
+            // Opened from the system: once the mods are read.
+            Some(set) if self.is_busy() || self.manager.is_none() => {
+                self.set_waits = Some(set.clone());
+            }
+            Some(set) => {
+                let set = set.clone();
+                self.offer_set(ctx, &set, Vec::new());
+            }
+            None => self.offer_install(paths),
+        }
     }
 
     /// Installs the files dropped on the window; other files are refused
@@ -990,7 +1073,27 @@ impl ModsPanel {
             self.message = Some((tr("mods.busy_try_again").to_owned(), true));
             return;
         }
-        self.install_with_note(ctx, mods, note);
+        // A set is asked about; mods dropped with it are looked at in their
+        // folder.
+        if let Some(set) = mods.iter().find(|p| modset::is_set_file(p)) {
+            let folders: std::collections::BTreeSet<PathBuf> = mods
+                .iter()
+                .filter_map(|p| p.parent().map(Path::to_owned))
+                .collect();
+            self.offer_set(ctx, set, folders.into_iter().collect());
+            return;
+        }
+        // Nothing to choose and nothing replaced: installed at once.
+        let asks = |p: &PathBuf| self.manager.as_ref().is_some_and(|m| offer::asks(m, p));
+        if mods.iter().any(asks) {
+            if let Some(note) = note {
+                self.message = Some((note, true));
+            }
+            self.offer_install(mods);
+            return;
+        }
+        let files = mods.into_iter().map(|p| (p, Choice::new())).collect();
+        self.install_with_note(ctx, files, note);
     }
 
     /// Writes the enabled mods into the game, with progress and a result.
@@ -1004,13 +1107,8 @@ impl ModsPanel {
             tr("mods.job_applying"),
             true,
             JobKind::Writing,
-            move |game, manager, progress| {
-                let report = manager
-                    .apply_with_progress(game, options, &mut |p| {
-                        *progress.lock().unwrap_or_else(|e| e.into_inner()) =
-                            Some((p.done, p.total, p.stream.to_owned()));
-                    })
-                    .map_err(|e| e.to_string())?;
+            move |game, manager, _| {
+                let report = manager.apply(game, options).map_err(|e| e.to_string())?;
                 // The crash module and the list of mods for its reports.
                 for note in doctor_toolkit::crash::prepare(
                     game,
@@ -1062,13 +1160,10 @@ impl ModsPanel {
             tr("mods.job_base"),
             true,
             JobKind::Writing,
-            move |game, manager, progress| {
+            move |game, manager, _| {
                 let (brought, change) = manager
                     .rearranging(|manager| {
-                        base.bring(game, manager, &project, options, &mut |p| {
-                            *progress.lock().unwrap_or_else(|e| e.into_inner()) =
-                                Some((p.done, p.total, p.stream.to_owned()));
-                        })
+                        base.bring(game, manager, &project, options, &mut |_| {})
                     })
                     .map_err(|e| e.to_string())?;
                 let enabled = manager.mods().iter().filter(|m| m.enabled).count();
@@ -1240,6 +1335,33 @@ impl ModsPanel {
     /// a mod before a mod it needs is refused with the reason; one against
     /// a soft rule (`load_after`, `load_before`) is made with a warning.
     pub fn move_mod(&mut self, ctx: &egui::Context, id: &str, position: usize) {
+        self.start_move(ctx, id, position, false, None);
+    }
+
+    /// Cards, keyboard and standalone list share the same review.
+    fn request_move(&mut self, ctx: &egui::Context, id: &str, position: usize) {
+        if self.overview.conflicts.iter().any(|c| {
+            !c.same_data && (c.mods.iter().any(|m| m == id) || c.settled_by.as_deref() == Some(id))
+        }) {
+            self.start_move(ctx, id, position, true, None);
+        } else {
+            self.move_mod(ctx, id, position);
+        }
+    }
+
+    fn accept_move(&mut self, ctx: &egui::Context, preview: Box<MovePreview>) {
+        let id = preview.id().to_owned();
+        self.start_move(ctx, &id, preview.position(), false, Some(preview));
+    }
+
+    fn start_move(
+        &mut self,
+        ctx: &egui::Context,
+        id: &str,
+        position: usize,
+        review: bool,
+        preview: Option<Box<MovePreview>>,
+    ) {
         let mut warning = String::new();
         if let Some(manager) = &self.manager {
             let rules = manager.rules();
@@ -1270,8 +1392,30 @@ impl ModsPanel {
         }
         let label = trf("mods.undo_move", &[("name", &self.name_of(id))]);
         let id = id.to_owned();
+        if review {
+            self.run_job(
+                ctx,
+                tr("ux.reordered"),
+                false,
+                JobKind::Quiet,
+                move |game, m, _| {
+                    let report = m
+                        .preview_move(game, &id, position)
+                        .map_err(|e| e.to_string())?;
+                    Ok(Outcome {
+                        move_preview: Some(Box::new(report)),
+                        ..Outcome::default()
+                    })
+                },
+            );
+            return;
+        }
         self.rearrange(ctx, label, move |m| {
-            m.move_mod(&id, position)?;
+            if let Some(report) = preview {
+                m.confirm_move(&report)?;
+            } else {
+                m.move_mod(&id, position)?;
+            }
             let warns = !warning.is_empty();
             let text = if warns {
                 trf("mods.move_soft", &[("rules", &warning)])
@@ -1508,6 +1652,12 @@ impl ModsPanel {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
+        if !self.is_busy()
+            && self.manager.is_some()
+            && let Some(set) = self.set_waits.take()
+        {
+            self.offer_set(ui.ctx(), &set, Vec::new());
+        }
         if self.standalone {
             let dropped: Vec<PathBuf> = ui.ctx().input(|i| {
                 i.raw
@@ -1611,10 +1761,10 @@ impl ModsPanel {
                 .clicked()
                 && let Some(paths) = rfd::FileDialog::new()
                     .set_title(tr("mods.install_title"))
-                    .add_filter(tr("mods.filter_mods"), &["zip", "vpat"])
+                    .add_filter(tr("mods.filter_mods"), &["zip", "vpat", "modset"])
                     .pick_files()
             {
-                self.offer_install(paths);
+                self.offer_files(ui.ctx(), paths);
             }
             if has_mods
                 && action_button(ui, idle, tr("mods.sort"), Prominence::Normal)
@@ -1692,6 +1842,8 @@ impl ModsPanel {
                 self.import_old_toolkit(ui.ctx());
                 ui.close();
             }
+            ui.separator();
+            self.set_file_buttons(ui, idle, true);
             ui.separator();
             ui.label(RichText::new(tr("mods.advanced")).weak().small());
             ui.checkbox(&mut self.force, tr("mods.force"))
@@ -1798,6 +1950,11 @@ impl ModsPanel {
             if let Some(label) = running {
                 ui.spinner();
                 ui.label(label);
+                if let Some(work) = self.cancellable()
+                    && ui.small_button(tr("mods.cancel")).clicked()
+                {
+                    work.cancel();
+                }
             } else if let Some((message, error)) = &self.message {
                 let text = RichText::new(message).color(if *error { BAD } else { GOOD });
                 ui.add(egui::Label::new(text).wrap());
@@ -1844,13 +2001,13 @@ impl ModsPanel {
             let (id, enabled, damaged) = mods[i].clone();
             if pressed(Key::ArrowUp, Modifiers::ALT) {
                 if idle && i > 0 {
-                    self.move_mod(ctx, &id, i - 1);
+                    self.request_move(ctx, &id, i - 1);
                 }
                 return;
             }
             if pressed(Key::ArrowDown, Modifiers::ALT) {
                 if idle && i + 1 < mods.len() {
-                    self.move_mod(ctx, &id, i + 1);
+                    self.request_move(ctx, &id, i + 1);
                 }
                 return;
             }
@@ -1971,6 +2128,11 @@ fn overview(game: &GameInstance, manager: &ModManager) -> Overview {
         conflicts: or_told(e, manager.conflicts(game, true)),
         all_conflicts: or_told(e, manager.conflicts(game, false)),
         clashes: manager.clashes(true),
+        // A hint: what cannot be looked at is written down, not told.
+        places: manager.place_clashes(game, true).unwrap_or_else(|error| {
+            doctor_toolkit::report::log(&format!("places of the mods: {error}"));
+            Vec::new()
+        }),
         all_clashes: manager.clashes(false),
         workspace_held: or_told(e, held),
         interrupted: or_told(e, manager.interrupted(game)),

@@ -30,6 +30,8 @@ const MAX_CANDIDATES: usize = 5000;
 /// What a Details panel keeps about the object it shows.
 #[derive(Default)]
 pub struct ObjectState {
+    filter: String,
+    modified: bool,
     transform: Option<Draft>,
     /// The SimGroup editor of the object's group: level, group, revision.
     logic: Option<(u64, usize, u64, LogicView)>,
@@ -56,6 +58,7 @@ struct Draft {
     /// The revisions of their groups the stored values are from.
     revisions: Vec<u64>,
     stored: Vec<Transform>,
+    baseline: Vec<Transform>,
     values: Vec<Transform>,
 }
 
@@ -207,7 +210,39 @@ fn object_ui(
         ui.colored_label(Color32::from_rgb(230, 120, 80), &state.problem);
     }
 
-    if object.transform.is_some() {
+    let add_open = std::mem::take(&mut level.add.open);
+    if add_open {
+        state.filter.clear();
+        state.modified = false;
+    }
+    ui.horizontal_wrapped(|ui| {
+        ui.add(
+            egui::TextEdit::singleline(&mut state.filter)
+                .hint_text(tr("ux.properties"))
+                .desired_width(145.),
+        );
+        if !state.filter.is_empty() && ui.small_button("×").clicked() {
+            state.filter.clear();
+        }
+        ui.checkbox(&mut state.modified, tr("ux.only_modified"));
+    });
+    let query = state.filter.trim().to_lowercase();
+    let matches = |key: &str| tr(key).to_lowercase().contains(&query);
+    let modified = state.modified;
+    let marked = level.mark(r).is_some();
+    let mut any = false;
+    if object.transform.is_some()
+        && [
+            "details.transform",
+            "details.location",
+            "details.rotation",
+            "details.scale",
+        ]
+        .iter()
+        .any(|s| matches(s))
+        && (!modified || marked || selected > 1)
+    {
+        any = true;
         group(
             ui,
             "details-transform",
@@ -218,41 +253,67 @@ fn object_ui(
             },
         );
     }
-    group(ui, "details-model", tr("details.model"), true, |ui| {
-        model_ui(ui, state, id, level, r, location, names, out);
-    });
-    let add_open = std::mem::take(&mut level.add.open);
-    egui::CollapsingHeader::new(RichText::new(tr("level.add_object")).strong())
-        .id_salt("details-add")
-        .default_open(level.add.fixed)
-        .open(add_open.then_some(true))
-        .show(ui, |ui| add_ui(ui, level, r, location, out));
-    group(ui, "details-logic", tr("details.logic"), true, |ui| {
-        logic_ui(ui, state, id, level, r, location, out);
-    });
-    if level.live_edit.reads {
-        group(ui, "details-live", tr("level.live_title"), true, |ui| {
-            out.extend(level.live_section(ui, r));
+    let model_changed = marked
+        && level
+            .original_of(r)
+            .is_none_or(|(_, old)| old != object.model);
+    if (matches("details.model") || matches("details.model_field")) && (!modified || model_changed)
+    {
+        any = true;
+        group(ui, "details-model", tr("details.model"), true, |ui| {
+            model_ui(ui, state, id, level, r, location, names, out);
         });
     }
-    group(
-        ui,
-        "details-collision",
-        tr("details.collision"),
-        false,
-        |ui| {
-            collision_ui(ui, level, &object);
-        },
-    );
-    group(
-        ui,
-        "details-advanced",
-        tr("details.advanced"),
-        false,
-        |ui| {
-            advanced_ui(ui, state, id, level, r, location, out);
-        },
-    );
+    if !modified && matches("level.add_object") {
+        any = true;
+        egui::CollapsingHeader::new(RichText::new(tr("level.add_object")).strong())
+            .id_salt("details-add")
+            .default_open(level.add.fixed)
+            .open(add_open.then_some(true))
+            .show(ui, |ui| add_ui(ui, level, r, location, out));
+    }
+    if !modified
+        && [
+            "details.logic",
+            "logic.field_needs",
+            "details.components",
+            "details.refers_to",
+            "details.referred_by",
+            "details.packets",
+        ]
+        .iter()
+        .any(|k| matches(k))
+    {
+        any = true;
+        group(ui, "details-logic", tr("details.logic"), true, |ui| {
+            logic_ui(ui, state, id, level, r, location, out)
+        });
+    }
+    if !modified && matches("level.live_title") && level.live_edit.reads {
+        any = true;
+        group(ui, "details-live", tr("level.live_title"), true, |ui| {
+            out.extend(level.live_section(ui, r))
+        });
+    }
+    if !modified && matches("details.collision") {
+        any = true;
+        group(
+            ui,
+            "details-collision",
+            tr("details.collision"),
+            false,
+            |ui| collision_ui(ui, level, &object),
+        );
+    }
+    if !modified || marked {
+        let open = !query.is_empty() || modified;
+        egui::CollapsingHeader::new(RichText::new(tr("details.advanced")).strong())
+            .id_salt("details-advanced")
+            .open(open.then_some(true))
+            .show(ui, |ui| advanced_ui(ui, state, id, level, r, location, out));
+    } else if !any {
+        ui.weak(tr("ux.no_properties"));
+    }
 }
 
 /// A group of properties that folds.
@@ -303,6 +364,34 @@ fn shown(m: &RowMatrix) -> Transform {
     t
 }
 
+fn component(t: &Transform, field: usize, axis: usize) -> f32 {
+    match field {
+        0 => t.position[axis],
+        1 => t.rotation[axis],
+        _ => t.scale[axis],
+    }
+}
+fn component_mut(t: &mut Transform, field: usize, axis: usize) -> &mut f32 {
+    match field {
+        0 => &mut t.position[axis],
+        1 => &mut t.rotation[axis],
+        _ => &mut t.scale[axis],
+    }
+}
+pub(super) fn update_axis(
+    values: &mut [Transform],
+    field: usize,
+    axis: usize,
+    value: f32,
+    shift: bool,
+) {
+    let delta = value - component(&values[0], field, axis);
+    for t in values {
+        let v = component_mut(t, field, axis);
+        *v = if shift { *v + delta } else { value };
+    }
+}
+
 fn transform_ui(
     ui: &mut egui::Ui,
     state: &mut ObjectState,
@@ -336,6 +425,11 @@ fn transform_ui(
             objects: objects.clone(),
             revisions,
             values: stored.clone(),
+            baseline: objects
+                .iter()
+                .zip(&stored)
+                .map(|(&o, t)| level.original_of(o).map_or(*t, |(m, _)| shown(&m)))
+                .collect(),
             stored,
         });
     }
@@ -343,85 +437,112 @@ fn transform_ui(
     let many = draft.objects.len() > 1;
     let mut changed = false;
     let mut release = false;
+    if many {
+        ui.strong(trf("ux.shift_many", &[("n", &draft.objects.len())]));
+        ui.label(trf("ux.set_many", &[("n", &draft.objects.len())]));
+    }
+    let query = state.filter.trim().to_lowercase();
+    let show_all = tr("details.transform").to_lowercase().contains(&query);
+    let mut any = false;
     ui.add_enabled_ui(!locked, |ui| {
-        egui::Grid::new(("details-transform-grid", id))
-            .num_columns(4)
-            .spacing([4.0, 3.0])
-            .show(ui, |ui| {
-                // The names keep their width; the fields share the rest.
-                let font = egui::TextStyle::Body.resolve(ui.style());
-                let label_width = [
-                    tr("details.location"),
-                    tr("details.rotation"),
-                    tr("details.scale"),
-                ]
-                .iter()
-                .map(|t| {
-                    ui.painter()
-                        .layout_no_wrap((*t).to_owned(), font.clone(), Color32::WHITE)
-                        .size()
-                        .x
+        let narrow = ui.available_width() < 300.;
+        for (field, name, speed, decimals, suffix) in [
+            (0, tr("details.location"), 0.05, 3, ""),
+            (1, tr("details.rotation"), 0.5, 2, "°"),
+            (2, tr("details.scale"), 0.01, 3, ""),
+        ] {
+            if !show_all && !name.to_lowercase().contains(&query) {
+                continue;
+            }
+            let edited = |axis| {
+                draft.values.iter().zip(&draft.baseline).any(|(t, b)| {
+                    (component(t, field, axis) - component(b, field, axis)).abs() > 1e-4
                 })
-                .fold(0.0, f32::max)
-                    + 4.0;
-                let height = ui.spacing().interact_size.y;
-                let width = ((ui.available_width() - label_width) / 3.0 - 10.0).clamp(44.0, 140.0);
-                for (field, name, speed, decimals, suffix) in [
-                    (0, tr("details.location"), 0.05, 3, ""),
-                    (1, tr("details.rotation"), 0.5, 2, "°"),
-                    (2, tr("details.scale"), 0.01, 3, ""),
-                ] {
-                    ui.allocate_ui_with_layout(
-                        Vec2::new(label_width, height),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            ui.set_min_width(label_width);
-                            ui.add(egui::Label::new(name).wrap_mode(egui::TextWrapMode::Extend));
-                        },
-                    );
-                    for axis in 0..3 {
-                        let get = |t: &Transform| match field {
-                            0 => t.position[axis],
-                            1 => t.rotation[axis],
-                            _ => t.scale[axis],
-                        };
-                        let first = get(&draft.values[0]);
-                        let mixed = draft.values.iter().any(|t| (get(t) - first).abs() > 1e-4);
-                        let mut value = first;
-                        let response =
-                            axis_field(ui, axis, &mut value, speed, decimals, suffix, width, mixed);
-                        if response.changed() && value != first {
-                            // A drag moves every object by as much; a typed
-                            // value is given to all.
-                            let shift = response.dragged();
-                            for t in &mut draft.values {
-                                let v = match field {
-                                    0 => &mut t.position[axis],
-                                    1 => &mut t.rotation[axis],
-                                    _ => &mut t.scale[axis],
-                                };
-                                *v = if shift { *v + value - first } else { value };
-                            }
-                            changed = true;
-                        }
-                        release |= response.drag_stopped() || response.lost_focus();
+            };
+            let dirty = [edited(0), edited(1), edited(2)];
+            if state.modified
+                && !dirty.contains(&true)
+                && !draft
+                    .objects
+                    .iter()
+                    .any(|&o| level.mark(o) == Some(Mark::New))
+            {
+                continue;
+            }
+            any = true;
+            ui.label(name);
+            let width = if narrow {
+                (ui.available_width() - 62.).clamp(54., 160.)
+            } else {
+                (ui.available_width() / 3. - 44.).clamp(54., 140.)
+            };
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 3.;
+                for (axis, letter) in ["X", "Y", "Z"].into_iter().enumerate() {
+                    if state.modified
+                        && !dirty[axis]
+                        && !draft
+                            .objects
+                            .iter()
+                            .any(|&o| level.mark(o) == Some(Mark::New))
+                    {
+                        continue;
                     }
-                    ui.end_row();
+                    ui.push_id((field, axis), |ui| {
+                        ui.horizontal(|ui| {
+                            let first = component(&draft.values[0], field, axis);
+                            let mixed = draft
+                                .values
+                                .iter()
+                                .any(|t| (component(t, field, axis) - first).abs() > 1e-4);
+                            let mut value = first;
+                            let response = axis_field(
+                                ui, axis, &mut value, speed, decimals, suffix, width, mixed,
+                            );
+                            if response.changed() && value.is_finite() && (mixed || value != first)
+                            {
+                                update_axis(
+                                    &mut draft.values,
+                                    field,
+                                    axis,
+                                    value,
+                                    response.dragged(),
+                                );
+                                changed = true;
+                            }
+                            release |= response.drag_stopped() || response.lost_focus();
+                            let original = component(&draft.baseline[0], field, axis);
+                            let hint = trf(
+                                if many {
+                                    "ux.reset_group"
+                                } else {
+                                    "ux.reset_axis"
+                                },
+                                &[("axis", &letter), ("value", &original)],
+                            );
+                            if ui
+                                .add_enabled(dirty[axis], egui::Button::new("←").small())
+                                .on_hover_text(&hint)
+                                .on_disabled_hover_text(hint)
+                                .clicked()
+                            {
+                                for (t, base) in draft.values.iter_mut().zip(&draft.baseline) {
+                                    *component_mut(t, field, axis) = component(base, field, axis);
+                                }
+                                changed = true;
+                                release = true;
+                            }
+                        })
+                    });
+                    if narrow {
+                        ui.end_row();
+                    }
                 }
             });
+        }
     });
-    if many {
-        ui.add(
-            egui::Label::new(
-                RichText::new(trf(
-                    "details.transform_many",
-                    &[("count", &draft.objects.len())],
-                ))
-                .weak()
-                .small(),
-            )
-            .wrap(),
-        );
+    if !any {
+        ui.weak(tr("ux.no_properties"));
     }
     if locked {
         ui.label(RichText::new(tr("details.locked_hint")).weak().small());
@@ -542,6 +663,7 @@ fn axis_field(
         let height = ui.spacing().interact_size.y;
         let (bar, _) = ui.allocate_exact_size(Vec2::new(3.0, height), Sense::hover());
         ui.painter().rect_filled(bar, 1.0, color);
+        ui.label(egui::RichText::new(letter).strong());
         let mut field = egui::DragValue::new(value)
             .speed(speed)
             .max_decimals(decimals)
@@ -587,7 +709,7 @@ fn model_ui(
         egui::Frame::new().inner_margin(4).corner_radius(3),
         |ui| {
             ui.set_min_width(ui.available_width());
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.label(tr("details.model_field"));
                 ui.monospace(current.as_deref().unwrap_or(tr("details.no_model")));
             });
@@ -622,6 +744,21 @@ fn model_ui(
             ui.vertical(|ui| {
                 if let Some(info) = model_info(level, m) {
                     ui.add(egui::Label::new(RichText::new(info).small()).wrap());
+                }
+                if let Some(source) = level.level().map(|l| &l.source)
+                    && let Some(group) = match source.find(TYPE_METAMODEL, m) {
+                        Some(Found::Game(loc, _)) => Some(loc),
+                        Some(Found::Override(stream, _)) => source
+                            .lookup
+                            .locations(TYPE_METAMODEL, m)
+                            .iter()
+                            .copied()
+                            .find(|l| l.stream == stream),
+                        None => None,
+                    }
+                    && ui.button(tr("ux.model_tab")).clicked()
+                {
+                    out.push(LevelAction::OpenResource { group });
                 }
                 if ui
                     .button(tr("level.retexture"))
@@ -1218,46 +1355,47 @@ fn advanced_ui(
         return;
     };
     let guid = o.guid.to_string();
-    egui::Grid::new(("details-advanced-grid", id))
-        .num_columns(2)
-        .striped(true)
-        .show(ui, |ui| {
-            ui.label("GUID");
-            ui.horizontal(|ui| {
-                ui.monospace(&guid);
-                if ui.small_button(tr("outliner.copy_guid")).clicked() {
-                    ui.ctx().copy_text(guid.clone());
-                }
-            });
-            ui.end_row();
-            ui.label(tr("logic.field_class"));
-            ui.monospace(format!("{:08x}", o.class));
-            ui.end_row();
-            ui.label(tr("logic.field_flags"));
-            ui.monospace(format!("{:#04x} {:#04x}", o.flags, o.flags2));
-            ui.end_row();
-            ui.label(tr("details.offset"));
-            ui.monospace(format!("{:#x}", o.offset));
-            ui.end_row();
-            ui.label(tr("details.simgroup"));
-            ui.monospace(format!(
-                "#{} · {:08x} · v{}",
-                location.resource, lo.group.group_hash, lo.group.version
+    let query = state.filter.trim().to_lowercase();
+    let all = tr("details.advanced").to_lowercase().contains(&query);
+    if !state.modified {
+        let mut values = vec![
+            ("GUID", guid.clone()),
+            (tr("logic.field_class"), format!("{:08x}", o.class)),
+            (
+                tr("logic.field_flags"),
+                format!("{:#04x} {:#04x}", o.flags, o.flags2),
+            ),
+            (tr("details.offset"), format!("{:#x}", o.offset)),
+            (
+                tr("details.simgroup"),
+                format!(
+                    "#{} · {:08x} · v{}",
+                    location.resource, lo.group.group_hash, lo.group.version
+                ),
+            ),
+        ];
+        if let Some(m) = level.object(r).and_then(|o| o.transform) {
+            values.push((
+                tr("details.matrix"),
+                m.iter()
+                    .map(|row| format!("{:.3} {:.3} {:.3} {:.3}", row[0], row[1], row[2], row[3]))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
             ));
-            ui.end_row();
-            if let Some(m) = level.object(r).and_then(|o| o.transform) {
-                ui.label(tr("details.matrix"));
-                ui.vertical(|ui| {
-                    for row in m {
-                        ui.monospace(format!(
-                            "{:9.3} {:9.3} {:9.3} {:9.3}",
-                            row[0], row[1], row[2], row[3]
-                        ));
-                    }
-                });
-                ui.end_row();
+        }
+        for (key, value) in values {
+            if !all
+                && !key.to_lowercase().contains(&query)
+                && !value.to_lowercase().contains(&query)
+            {
+                continue;
             }
-        });
+            theme::property_row(ui, key, &value);
+            if key == "GUID" && ui.small_button(tr("outliner.copy_guid")).clicked() {
+                ui.ctx().copy_text(guid.clone());
+            }
+        }
+    }
     ui.label(RichText::new(tr("details.attributes")).strong());
     // The other selected objects of the class.
     let class = o.class;
@@ -1288,7 +1426,16 @@ fn advanced_ui(
     let Some((_, _, _, view)) = &mut state.logic else {
         return;
     };
-    let (jump, action) = view.object_attributes(ui, r.object);
+    let (jump, action) = view.object_attributes(
+        ui,
+        r.object,
+        if all || tr("details.attributes").to_lowercase().contains(&query) {
+            ""
+        } else {
+            &query
+        },
+        state.modified && level.mark(r) != Some(Mark::New),
+    );
     match action {
         Some(LogicAction::Save { data, label }) if state.for_all && !peers.is_empty() => {
             out.push(LevelAction::SaveMany {

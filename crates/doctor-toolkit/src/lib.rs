@@ -79,6 +79,7 @@ pub mod tunables;
 pub mod validate;
 pub mod voice;
 pub mod voice_table;
+pub mod work;
 pub mod workspace;
 pub mod zone_ops;
 

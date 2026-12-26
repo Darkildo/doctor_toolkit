@@ -51,6 +51,8 @@ pub(crate) mod paths;
 pub mod pull;
 pub mod rebase;
 mod removed;
+pub mod variants;
+mod watch;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -58,7 +60,7 @@ use std::str::FromStr;
 
 use crate::game::GameInstance;
 use crate::workspace::{ResourceKey, Workspace};
-use crate::{Error, Result};
+use crate::{Error, Result, work};
 
 pub use base::{Base, BaseDifference, BaseMod, Brought, Recorded};
 pub use cache::BuildCache;
@@ -77,6 +79,7 @@ pub use patch::SimGroupPatch;
 pub use pull::{PullOptions, PullReport, SourcesReport};
 pub use rebase::stale_warning;
 pub use removed::{RemovalState, RemovalStatus};
+pub use watch::StatusWatch;
 
 /// Folder of the stream folders.
 pub const SOURCE_DIR: &str = "src";
@@ -306,6 +309,18 @@ impl Project {
         })
     }
 
+    /// The project without its entries (`folders` is empty): its name, game
+    /// and workspace, for a program that shows them while [`Self::open`]
+    /// reads the manifests of a big project elsewhere.
+    pub fn open_outline(root: impl Into<PathBuf>) -> Result<Self> {
+        let root = root.into();
+        Ok(Self {
+            config: ProjectConfig::read(&root)?,
+            root,
+            folders: Vec::new(),
+        })
+    }
+
     /// Whether `dir` holds a project.
     pub fn exists(dir: &Path) -> bool {
         dir.join(PROJECT_FILE).is_file()
@@ -443,6 +458,8 @@ impl Project {
         let mut patches: BTreeSet<String> = BTreeSet::new();
         let gone = self.gone(ws);
         status.removals = self.removals(ws, cache);
+        let count = self.folders.iter().map(|f| f.manifest.resources.len());
+        work::stage(work::Stage::Reading, count.sum());
         for folder in &self.folders {
             let manifest_name = if folder.dir == SHARED_DIR {
                 manifest::SHARED_MANIFEST
@@ -451,6 +468,8 @@ impl Project {
             };
             known.insert(format!("{}/{manifest_name}", folder.dir));
             for entry in &folder.manifest.resources {
+                work::check()?;
+                work::advance();
                 let id = format!("{}/{}", folder.dir, entry.files[0]);
                 let mut shas = Vec::new();
                 let mut missing = None;
@@ -668,6 +687,17 @@ impl Project {
         ws: &mut Workspace,
         options: &BuildOptions,
     ) -> Result<BuildReport> {
+        if let Some(open) = self.open_variant_of(ws) {
+            // What the sources say belongs to the mod, not to the variant.
+            return Ok(BuildReport {
+                warnings: vec![format!(
+                    "{} is open for editing: the sources are not built until it is saved or \
+                     closed",
+                    open.describe()
+                )],
+                ..BuildReport::default()
+            });
+        }
         if options.dry_run {
             return self.build_entries(game, ws, options);
         }
@@ -675,11 +705,18 @@ impl Project {
         // not one per entry: a project of the whole game has a hundred
         // thousand entries (`docs/project.md` §7).
         ws.begin_batch()?;
-        let built = self.build_entries(game, ws, options);
-        let ended = ws.end_batch();
-        let report = built?;
-        ended?;
-        Ok(report)
+        match self.build_entries(game, ws, options) {
+            Ok(report) => {
+                ws.end_batch()?;
+                Ok(report)
+            }
+            // A build that is given up, or that cannot write its records,
+            // leaves nothing half done in the workspace.
+            Err(error) => {
+                ws.cancel_batch();
+                Err(error)
+            }
+        }
     }
 
     fn build_entries(
@@ -880,7 +917,11 @@ impl Project {
             .collect();
         let mut removed: Vec<String> = Vec::new();
         let gone = self.gone(ws);
+        work::stage(work::Stage::Building, work.len());
         for status_entry in work {
+            work::check()?;
+            work::advance();
+            work::item(&status_entry.id);
             let (entry, dir) = self
                 .entry(&status_entry.id)
                 .expect("the status lists entries of the project");
@@ -992,6 +1033,9 @@ impl Project {
                     .push(format!("{}: {}", status_entry.id, plain(&error))),
             }
         }
+        // The manifests, the build cache and the workspace change together.
+        work::no_return()?;
+        work::stage(work::Stage::Writing, 0);
         if ws.head() > since {
             let built = report
                 .built
@@ -1072,6 +1116,8 @@ impl Project {
             version: p.version.clone(),
             author: p.author.clone(),
             description: p.description.clone(),
+            changes: p.changes.clone(),
+            saves: p.saves.clone(),
             url: (!p.url.is_empty()).then(|| p.url.clone()),
             relations: crate::mods::Relations {
                 depends: self.config.mod_dependencies(),
@@ -1079,6 +1125,7 @@ impl Project {
             },
             whole_resources: !self.config.build.deltas,
             script_texts: self.config.build.script_texts,
+            variants: self.variant_sources(),
         }
     }
 
@@ -1094,6 +1141,7 @@ impl Project {
         out: &Path,
         preview: Option<&crate::mods::Preview>,
     ) -> Result<crate::mods::BuildReport> {
+        self.no_open_variant(ws)?;
         let (info, keys) = self.mod_of(game, ws)?;
         crate::mods::build_from_workspace(ws, &info, keys.as_deref(), preview, out)
     }
@@ -1109,6 +1157,7 @@ impl Project {
         out: &Path,
         preview: Option<&crate::mods::Preview>,
     ) -> Result<crate::mods::BuildReport> {
+        self.no_open_variant(ws)?;
         let keys = self.changed_keys(ws);
         if keys.is_empty() {
             return Err(Error::mod_error(
@@ -1265,4 +1314,4 @@ mod removed_tests;
 #[cfg(test)]
 mod sync_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

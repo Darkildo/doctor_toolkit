@@ -211,6 +211,7 @@ impl ModsPanel {
                         card.state,
                         ModState::Conflict(_)
                             | ModState::Clash(_)
+                            | ModState::SamePlace(_)
                             | ModState::Misfit(_)
                             | ModState::Damaged(_)
                             | ModState::NeedsUpdate(_)
@@ -350,7 +351,7 @@ impl ModsPanel {
             Some(CardAction::Toggle(id, on)) => self.set_enabled(&ctx, &id, on),
             Some(CardAction::Move(id, to)) => {
                 self.selected = Some(id.clone());
-                self.move_mod(&ctx, &id, to);
+                self.request_move(&ctx, &id, to);
             }
             Some(CardAction::Remove(id)) => self.ask_remove(&id),
             Some(CardAction::Export(id)) => {

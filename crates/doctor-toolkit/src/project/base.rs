@@ -401,6 +401,7 @@ impl Base {
             .map(|m| SetEntry {
                 id: m.id.clone(),
                 enabled: true,
+                choice: None,
             });
         if self.exclusive {
             let rest = now
@@ -409,6 +410,7 @@ impl Base {
                 .map(|e| SetEntry {
                     id: e.id.clone(),
                     enabled: false,
+                    choice: None,
                 });
             return base.chain(rest).collect();
         }

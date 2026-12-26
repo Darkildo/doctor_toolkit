@@ -10,6 +10,8 @@
 //! One function for every surface: the MCP tool `validate`, the command
 //! `doctor-toolkit check-edits` and the editor's "Check edits".
 
+pub mod variables;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -40,11 +42,12 @@ use crate::screens::check::Problem;
 use crate::screens::render::Library;
 use crate::script::check::{self as script_check, Globals};
 use crate::text::{FontCoverage, TYPE_LH2};
+use crate::work;
 use crate::workspace::store::Blob;
 use crate::workspace::{ChangeState, ResourceKey, StreamState, Workspace};
 
 /// What the check does, in words (part of the report).
-pub const CHECKS: [&str; 16] = [
+pub const CHECKS: [&str; 17] = [
     "every changed resource is read by its parser (SimGroup, string table, navigation graph, metamodel, Lua, dialogue, cut-scene shot, material, collision, effect, cover points)",
     "SimGroup objects can show their models (the game crashes otherwise)",
     "navigation graphs: what the file cannot hold or the game cannot use",
@@ -57,6 +60,7 @@ pub const CHECKS: [&str; 16] = [
     "copies of a changed resource (a material: the same name hash; else the same type and ids) left with other data in other streams (warnings: the game takes the copy it loads first)",
     "conflicts with the game files, streams changed outside the workspace",
     "messages of changed SimGroups: a new name with the hash of a game message (error), heard but never sent and sent but never heard (warnings)",
+    "variables of the story the logic names: one no variable dictionary has, where the game switches the object off (error); one of a dictionary that is not loaded with the stream, one only a script makes (warnings)",
     "new venues: a number two cities share (error), the building, the settings, the host to intimidate, the name in every language, the marker of Don's View, the interior (warnings)",
     "characters: those sent to a post or a scene point have a way there by the navigation graphs, nobody new is put into a wall, under the ground or into the air (warnings)",
     "voice lines and sounds of cut-scenes that were changed: texts too fast to be read, texts past the end of the sound, recordings longer than those of the game (warnings)",
@@ -103,6 +107,8 @@ pub enum Check {
     Removed,
     /// Messages of the logic.
     Messages,
+    /// Variables the logic names that no dictionary has.
+    Variables,
     /// A new venue that is not complete.
     Venues,
     /// Characters who do not get to their places.
@@ -347,7 +353,10 @@ pub fn validate(
     // What the scripts of the game and of the workspace set, read once.
     let mut script_globals: Option<Globals> = None;
     let mut checked = 0usize;
+    work::stage(work::Stage::Checking, ws.changes().count());
     for change in ws.changes() {
+        work::check()?;
+        work::advance();
         let key = &change.key;
         if !passes(filter.as_deref(), key) {
             continue;
@@ -471,6 +480,13 @@ pub fn validate(
     warnings.extend(copies.into_iter().map(from(Check::Copies)));
     let removed = removed_findings(game, ws, filter.as_deref())?;
     warnings.extend(removed.into_iter().map(from(Check::Removed)));
+    let passing = |key: &ResourceKey| passes(filter.as_deref(), key);
+    for (error, finding) in variables::findings(game, index, ws, passing)? {
+        match error {
+            true => errors.push(finding),
+            false => warnings.push(finding),
+        }
+    }
     if filter.is_none() {
         for (stream, fatal, what) in crate::level::new_venue::findings(game, index, ws)? {
             let item = Finding::stream(&stream, what).from(Check::Venues);

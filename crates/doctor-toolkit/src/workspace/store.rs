@@ -119,8 +119,10 @@ impl PayloadStore {
         self.dir.join(prefix).join(sha256)
     }
 
-    /// Stores `data` and returns its description.
+    /// Stores `data` and returns its description. A cancelled task stores
+    /// nothing more ([`crate::work`]).
     pub fn put(&self, data: &[u8]) -> Result<Blob> {
+        crate::work::check()?;
         let blob = Blob::of(data);
         if let Some(mut staged) = self.staged_map() {
             staged

@@ -218,6 +218,14 @@ fn clones_are_new_in_the_workspace_and_undone() {
         ws.changes()
             .any(|c| c.key.type_id == sdbm(b"tg4d") && c.is_added())
     );
+    let state = browser(&mut f.app);
+    state.go(Place::default());
+    state.filter.categories.clear();
+    state.modified = true;
+    frame(&mut f);
+    assert_eq!(types(&mut f.app), ["tg4h"]);
+    assert_eq!(browser(&mut f.app).listing.assets[0].mark, Mark::New);
+    browser(&mut f.app).back();
     f.app.undo();
     frame(&mut f);
     assert_eq!(browser(&mut f.app).listing.assets.len(), 1);
@@ -586,4 +594,48 @@ fn previews_of_a_large_stream() {
         sizes.iter().sum::<u64>() as f64 / (1 << 20) as f64
     );
     std::fs::remove_dir_all(&cache_dir).unwrap();
+}
+
+#[test]
+fn reveal_then_history_restores_query_filter_row_and_offset() {
+    let mut f = fixture("history");
+    frame(&mut f);
+    browser(&mut f.app).go(Place::Stream(mini::LEVEL.into()));
+    frame(&mut f);
+    let state = browser(&mut f.app);
+    let wall = state
+        .listing
+        .assets
+        .iter()
+        .find(|a| a.type_name() == "tg4h")
+        .unwrap()
+        .key
+        .clone();
+    let mesh = state
+        .listing
+        .assets
+        .iter()
+        .find(|a| a.type_name() == "mesh")
+        .unwrap()
+        .key
+        .clone();
+    state.filter.categories = vec![Category::Texture];
+    state.search = "wall".into();
+    state.selected = Some(Selected::Asset(wall.clone()));
+    state.offset = 150.;
+    state.mode = Mode::List;
+    f.app.reveal_in_browser(&mesh);
+    frame(&mut f);
+    assert_eq!(browser(&mut f.app).selected, Some(Selected::Asset(mesh)));
+    assert!(types(&mut f.app).iter().any(|t| t == "mesh"));
+    f.app.run(super::super::Command::Back, &f.ctx);
+    let state = browser(&mut f.app);
+    assert_eq!(state.mode, Mode::List);
+    assert_eq!(state.selected, Some(Selected::Asset(wall)));
+    assert_eq!(state.restore, Some(150.));
+    assert_eq!(state.search, "wall");
+    frame(&mut f);
+    frames_until(&mut f, |app| app.content.browsers[&0].results.is_some());
+    assert_eq!(types(&mut f.app), ["tg4h"]);
+    assert!(browser(&mut f.app).restore.is_none());
 }

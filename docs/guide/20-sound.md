@@ -68,7 +68,7 @@ doctor-toolkit mix "$GAME" global_f2f.mix --category MUSIC --volume 0.2
 
 ## Окно «Звук»
 
-**Tools → Sound: archives, speech, mixer** открывает окно с семью
+**Tools → Content → Sound: archives, speech, mixer** открывает окно с семью
 страницами — всё, что относится к звуку, но лежит не в банках `sbk`.
 Каждая правка — одна операция рабочего пространства (Ctrl+Z отменяет), та
 же, что записывает соответствующая команда.

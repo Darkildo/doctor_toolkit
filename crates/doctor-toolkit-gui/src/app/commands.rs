@@ -12,6 +12,7 @@ use egui::{Key, KeyboardShortcut, Modifiers};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 
 use super::dock::{DockOp, Pane};
+use super::tasks::{Ended, Touches};
 use super::{BrowserApp, Level};
 use crate::settings::Theme;
 
@@ -29,6 +30,7 @@ pub enum Command {
     ProjectRebase,
     ProjectClose,
     Save,
+    SaveActive,
     Export,
     Unpack,
     Pack,
@@ -299,7 +301,20 @@ pub const COMMANDS: &[Spec] = &[
         &[],
         Global,
     ),
-    spec(C::Save, "cmd.save", Menu::File, &[], Global),
+    spec(
+        C::SaveActive,
+        "cmd.save_active",
+        Menu::File,
+        &[k(CTRL, Key::S)],
+        Global,
+    ),
+    spec(
+        C::Save,
+        "cmd.save",
+        Menu::File,
+        &[k(CTRL_SHIFT, Key::S)],
+        Global,
+    ),
     group(spec(
         C::Export,
         "cmd.export",
@@ -822,6 +837,9 @@ fn shortcut_order() -> Vec<(KeyboardShortcut, &'static Spec)> {
 impl BrowserApp {
     /// Takes the shortcuts of this frame before any widget sees them.
     pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
+        if self.windows.write.is_some() {
+            return;
+        }
         let in_text = ctx.egui_wants_keyboard_input();
         for (shortcut, spec) in shortcut_order() {
             if spec.scope == Scope::NotInText && in_text {
@@ -838,6 +856,8 @@ impl BrowserApp {
         let game = self.game.is_some();
         let idle = self.job.is_none();
         match command {
+            C::SaveActive => idle && self.active_unsaved().is_some(),
+            C::Save => idle,
             C::OpenGame | C::ProjectOpen => idle,
             C::ProjectNew => game && idle,
             // Of the game's own workspace, when it has something to move.
@@ -884,7 +904,11 @@ impl BrowserApp {
                 .workspace
                 .as_ref()
                 .is_some_and(|ws| ws.redo_label().is_some()),
-            C::Back => self.nav.can_go(false),
+            C::Back => {
+                self.content_history().is_some()
+                    || self.return_level().is_some()
+                    || self.nav.can_go(false)
+            }
             C::CutscenePlay | C::CutsceneKeyFromView => {
                 self.cine.as_ref().is_some_and(|c| c.level.is_some())
             }
@@ -937,14 +961,16 @@ impl BrowserApp {
             C::WizardPackage => game && self.workspace.as_ref().is_some_and(|ws| !ws.is_empty()),
             C::RebuildIndex => game && !self.nav.busy(),
             C::ApplyToGame => {
-                self.play.running.is_empty()
+                idle && !self.has_project_workspace()
+                    && self.play.running.is_empty()
                     && self
                         .ws_status
                         .as_ref()
                         .is_some_and(|s| !s.is_up_to_date() || !s.conflicts().is_empty())
             }
             C::RevertGame => {
-                self.play.running.is_empty()
+                idle && !self.has_project_workspace()
+                    && self.play.running.is_empty()
                     && self.ws_status.as_ref().is_some_and(|s| {
                         s.streams
                             .iter()
@@ -953,6 +979,35 @@ impl BrowserApp {
             }
             _ => true,
         }
+    }
+
+    /// The same gate guards keyboard actions, menu items and palette results.
+    pub(super) fn disabled_reason(&self, command: Command) -> Option<&'static str> {
+        if self.enabled(command) {
+            return None;
+        }
+        Some(tr(match command {
+            C::SaveActive if self.job.is_none() => "ux.no_draft",
+            C::ApplyToGame | C::RevertGame if self.has_project_workspace() => {
+                "document.not_written"
+            }
+            _ if self.job.is_some() => "status.wait_for_job",
+            _ if self.game.is_none() => "ux.need_game",
+            C::GizmoMove
+            | C::GizmoSelect
+            | C::GizmoScale
+            | C::GizmoRotate
+            | C::GizmoLocal
+            | C::GizmoSnap => "ux.need_level",
+            C::LevelPlaceFile => "ux.need_zone",
+            C::Play | C::RestoreOriginals | C::ApplyToGame if !self.play.running.is_empty() => {
+                "ux.stop_game"
+            }
+            C::ApplyToGame | C::WizardPackage => "ux.need_changes",
+            C::Unpack | C::Export => "ux.need_selection",
+            C::ProjectClose | C::ProjectBaseRecord => "ux.need_project",
+            _ => "ux.unavailable",
+        }))
     }
 
     /// Whether a command is a switch that is on now (for check marks).
@@ -988,6 +1043,17 @@ impl BrowserApp {
             }
             _ => None,
         }
+    }
+
+    /// Level that opened the resource in front, if that level is still open.
+    pub(super) fn return_level(&self) -> Option<u64> {
+        let Pane::Resource { id, .. } = self.front_document()? else {
+            return None;
+        };
+        self.level_origins
+            .get(&id)
+            .copied()
+            .filter(|l| self.levels.contains_key(l))
     }
 
     /// Whether a panel is shown: its tile in front, or its drawer open.
@@ -1043,7 +1109,7 @@ impl BrowserApp {
                     self.nav.export(&game, self.workspace_dir(), list);
                 }
             }
-            C::Pack => self.pack_dialog(ctx),
+            C::Pack => self.pack_dialog(),
             C::CloseTab => self.dock_ops.push(DockOp::CloseActive),
             C::Quit => self.leave(super::unsaved::Leave::Quit, ctx),
             // The script editor in front has a history of its own (its graph
@@ -1057,7 +1123,11 @@ impl BrowserApp {
             C::Preferences => self.windows.preferences = true,
             C::Palette => self.palette.open(super::palette::Mode::All),
             C::Back => {
-                if let Some(action) = self.nav.go_back() {
+                if let Some(id) = self.content_history() {
+                    self.content.back(id);
+                } else if let Some(level) = self.return_level() {
+                    self.dock_ops.push(DockOp::Focus(level));
+                } else if let Some(action) = self.nav.go_back() {
                     self.nav_action(action);
                 }
             }
@@ -1091,6 +1161,7 @@ impl BrowserApp {
                     .push(DockOp::ShowPanel(Pane::ContentExtra { id }));
             }
             C::Save => self.save_all(),
+            C::SaveActive => self.save_active(),
             C::SaveLayout => {
                 let current = self.layouts.current.clone();
                 self.layout_window.show(&current);
@@ -1158,9 +1229,7 @@ impl BrowserApp {
             C::Project => self.open_project_tab(),
             C::Mods => self.mods_open = !self.mods_open,
             C::IntegrityCheck => self.integrity_check(),
-            C::CheckEdits => {
-                self.check_edits();
-            }
+            C::CheckEdits => self.check_edits(),
             C::ReleaseCheck => self.release_check(),
             C::Hashes => self.dock_ops.push(DockOp::ShowPanel(Pane::Hashes)),
             C::KnowledgeBase => self.open_knowledge(),
@@ -1187,7 +1256,7 @@ impl BrowserApp {
                     .is_some_and(|s| !s.conflicts().is_empty());
                 if force {
                     // Overwriting foreign changes needs the Changes panel's confirmation.
-                    self.dock_ops.push(DockOp::ShowPanel(Pane::Changes));
+                    self.show_comparison();
                     self.notify(Level::Warning, tr("status.apply_conflicts").to_owned());
                 } else {
                     self.apply_checked();
@@ -1272,6 +1341,7 @@ impl BrowserApp {
     /// kept where.
     fn save_all(&mut self) {
         let failed = self.save_documents();
+        self.windows.save_errors = failed.clone();
         self.saved.1.clear();
         let written = self.save_settings();
         for line in failed {
@@ -1294,7 +1364,7 @@ impl BrowserApp {
     }
 
     /// File → Pack…: records an unpacked, edited folder in the workspace.
-    fn pack_dialog(&mut self, ctx: &egui::Context) {
+    fn pack_dialog(&mut self) {
         let mut dialog = rfd::FileDialog::new().set_title(tr("dialog.pack_dir"));
         if let Some(dir) = self.settings.export_dirs.pack.as_ref().or(self
             .settings
@@ -1306,59 +1376,65 @@ impl BrowserApp {
         }
         if let Some(dir) = dialog.pick_folder() {
             self.settings.export_dirs.pack = Some(dir.clone());
-            self.pack_folder(dir, ctx);
+            self.pack_folder(dir);
         }
     }
 
     /// Records what changed in an unpacked folder, in the workspace the
     /// editor works with (the project's, when one is open).
-    pub(super) fn pack_folder(&mut self, dir: std::path::PathBuf, ctx: &egui::Context) {
-        let Some(game) = self.game.clone() else {
-            return;
-        };
-        self.job = Some(crate::jobs::pack(
-            game,
-            dir,
-            self.workspace_dir(),
-            ctx,
-            &self.tx,
-        ));
+    pub(super) fn pack_folder(&mut self, dir: std::path::PathBuf) {
+        use doctor_toolkit::navigation::unpack::{self, PackOptions};
+        use doctor_toolkit::workspace::Workspace;
+        let from = dir.clone();
+        self.run_on_workspace(
+            trf("jobs.packing", &[("dir", &dir.display())]),
+            Touches::Nothing,
+            move |game, ws| {
+                let options = PackOptions {
+                    workspace_dir: Some(ws.dir().to_owned()),
+                    ..PackOptions::default()
+                };
+                let result = unpack::pack(game, &from, &options);
+                // Recorded in the folder, also by a pack that failed at some
+                // file: read from there.
+                if !matches!(result, Err(doctor_toolkit::Error::Cancelled)) {
+                    *ws = Workspace::for_game(game, Some(ws.dir()))?;
+                }
+                result
+            },
+            move |app, ended| {
+                app.after_edit(None);
+                match ended {
+                    Ended::Cancelled => {}
+                    Ended::Done(report) => app.packed(&report, &dir),
+                    Ended::Failed(error) => {
+                        app.notify(Level::Error, trf("edits.cannot_pack", &[("error", &error)]));
+                    }
+                }
+            },
+        );
     }
 
-    /// The pack job finished: the workspace on disk changed.
-    pub(super) fn packed(
+    fn packed(
         &mut self,
-        result: Result<
-            (
-                doctor_toolkit::navigation::unpack::PackReport,
-                std::path::PathBuf,
-            ),
-            String,
-        >,
+        report: &doctor_toolkit::navigation::unpack::PackReport,
+        dir: &std::path::Path,
     ) {
-        // Also after an error: part of the files may be recorded.
-        self.open_workspace();
-        self.after_edit(None);
-        match result {
-            Ok((report, dir)) => {
-                let recorded = report.changed.iter().filter(|f| f.recorded).count();
-                let text = trf(
-                    "edits.packed",
-                    &[
-                        ("dir", &dir.display()),
-                        ("recorded", &trn("count.files", recorded as u64, &[])),
-                        ("unchanged", &report.unchanged),
-                    ],
-                );
-                match report.warnings.first() {
-                    Some(warning) => self.notify(
-                        Level::Warning,
-                        text + &trf("edits.applied_warning", &[("warning", warning)]),
-                    ),
-                    None => self.notify(Level::Info, text),
-                }
-            }
-            Err(error) => self.notify(Level::Error, trf("edits.cannot_pack", &[("error", &error)])),
+        let recorded = report.changed.iter().filter(|f| f.recorded).count();
+        let text = trf(
+            "edits.packed",
+            &[
+                ("dir", &dir.display()),
+                ("recorded", &trn("count.files", recorded as u64, &[])),
+                ("unchanged", &report.unchanged),
+            ],
+        );
+        match report.warnings.first() {
+            Some(warning) => self.notify(
+                Level::Warning,
+                text + &trf("edits.applied_warning", &[("warning", warning)]),
+            ),
+            None => self.notify(Level::Info, text),
         }
     }
 }
@@ -1393,6 +1469,7 @@ mod tests {
             C::ProjectRebase,
             C::ProjectClose,
             C::Save,
+            C::SaveActive,
             C::ToggleOutliner,
             C::ToggleZones,
             C::ToggleHistory,

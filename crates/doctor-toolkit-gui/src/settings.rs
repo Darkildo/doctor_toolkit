@@ -33,6 +33,8 @@ pub struct Settings {
     pub version: u32,
     /// `dark`, `light` or `system`.
     pub theme: Theme,
+    pub compact: bool,
+    pub content_queries: Vec<String>,
     /// Scale of the whole interface (Ctrl+Plus, Ctrl+Minus, Ctrl+0).
     pub ui_scale: f32,
     /// Interface language; empty for the system language (stage 20).
@@ -116,6 +118,8 @@ impl Default for Settings {
         Self {
             version: VERSION,
             theme: Theme::Dark,
+            compact: false,
+            content_queries: Vec::new(),
             ui_scale: 1.0,
             language: String::new(),
             renderer: Renderer::Auto,

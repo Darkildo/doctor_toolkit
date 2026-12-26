@@ -32,7 +32,7 @@ pub struct Target {
 }
 
 impl Target {
-    fn open(&self) -> Result<(Project, GameInstance, Workspace)> {
+    pub(crate) fn open(&self) -> Result<(Project, GameInstance, Workspace)> {
         let project = Project::open(&self.project)
             .with_context(|| format!("{} is not a project", self.project.display()))?;
         let game = project.game(self.game.as_deref())?;
@@ -40,6 +40,16 @@ impl Target {
             Some(dir) => Workspace::for_game(&game, Some(dir))?,
             None => project.workspace(&game)?,
         };
+        Ok((project, game, ws))
+    }
+
+    /// [`Self::open`] for a change of the workspace: locked and read anew.
+    pub(crate) fn open_to_edit(&self) -> Result<(Project, GameInstance, Workspace)> {
+        let (project, game, mut ws) = self.open()?;
+        if ws.is_saved() {
+            crate::workspace_cmd::lock(ws.dir())?;
+            ws.reload()?;
+        }
         Ok((project, game, ws))
     }
 }
@@ -232,6 +242,15 @@ pub enum ProjectCommand {
         #[command(flatten)]
         rebase: crate::workspace_cmd::RebaseArgs,
     },
+    /// Variants of the mod: groups the player chooses from when installing it
+    ///
+    /// A group has variants of which the player takes one, or any number:
+    /// the colour of a car, how hard the enemies are. What a variant changes
+    /// besides the mod is edited in the workspace of the project between
+    /// `edit` and `save`, or taken from a mod file. `project install` and the
+    /// mod file of the project carry them; release-check tries each.
+    #[command(subcommand)]
+    Variants(crate::variants_cmd::VariantsCommand),
     /// Show the base of the project — the mods it is made on — and how the game stands against it
     ///
     /// The base is `[base]` of project.toml: the mods of the mod manager the
@@ -385,6 +404,7 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             }
             Ok(())
         }
+        ProjectCommand::Variants(command) => crate::variants_cmd::run(command),
         ProjectCommand::Rebase {
             target,
             rebase: args,
@@ -541,6 +561,14 @@ pub fn run(command: ProjectCommand) -> Result<()> {
                 report.added,
                 report.file_size as f64 / (1 << 20) as f64
             );
+            if report.variants > 0 {
+                out!(
+                    "{} variant(s) in {} group(s) for the player to choose from: format {}",
+                    report.variants,
+                    report.variant_groups,
+                    report.format_version
+                );
+            }
             // The first note of a mod with stale changes is their warning.
             for (i, note) in report.notes.iter().enumerate() {
                 match i == 0 && !report.stale.is_empty() {

@@ -10,7 +10,7 @@ use std::path::{Component, Path, PathBuf};
 
 use rayon::prelude::*;
 
-use crate::{Error, Result};
+use crate::{Error, Result, work};
 
 /// Checks that `path` is a path below the folder it is relative to: not
 /// absolute, without `..`, without a drive (`C:x`) or a stream of a file
@@ -133,12 +133,23 @@ impl Changes {
         self.files[*self.places.get(rel)?].1.as_deref()
     }
 
+    /// The files these changes are about.
+    pub fn paths(&self) -> Vec<String> {
+        self.files.iter().map(|(rel, _)| rel.clone()).collect()
+    }
+
     /// Writes everything into the project in `root`: every new file is
     /// written next to its place first, then all are put in place. When that
     /// fails half way, the files already replaced get their old contents back.
     pub fn commit(self, root: &Path) -> Result<()> {
         type Plan = (PathBuf, Option<crate::atomic::Staged>, Option<Vec<u8>>);
+        let task = work::current();
+        work::stage(work::Stage::Preparing, self.files.len());
         let plan = |(rel, contents): (String, Option<Vec<u8>>)| -> Result<Plan> {
+            if let Some(task) = &task {
+                task.check()?;
+                task.advance();
+            }
             let path = inside(root, &rel)?;
             let staged = match contents {
                 Some(bytes) => {
@@ -169,6 +180,7 @@ impl Changes {
                 .map(plan)
                 .collect::<Result<_>>()?
         };
+        work::no_return()?;
         let mut folders = std::collections::BTreeSet::new();
         let mut done: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
         for (path, staged, old) in plans {

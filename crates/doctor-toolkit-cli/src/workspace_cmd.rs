@@ -538,6 +538,9 @@ pub fn finish_edit(
     mode: &EditMode,
     streams: Vec<String>,
 ) -> Result<()> {
+    for warning in doctor_toolkit::validate::variables::of_last_edit(game, ws)? {
+        out!("warning: {warning}");
+    }
     if mode.direct {
         let report = ws.apply(
             game,

@@ -15,13 +15,16 @@ use egui::{
 pub const ACCENT: Color32 = Color32::from_rgb(0xd9, 0xa4, 0x41);
 /// What is interactive or has the focus.
 pub const FOCUS: Color32 = Color32::from_rgb(0x3d, 0x8b, 0xfd);
+// Focus outlines need a brighter blue than a fill behind white text.
+const PRIMARY: Color32 = Color32::from_rgb(0x20, 0x60, 0xbd);
+const PRIMARY_HOVER: Color32 = Color32::from_rgb(0x26, 0x6a, 0xcb);
 /// Axis colours: X red, Y green, Z blue.
 pub const AXIS_X: Color32 = Color32::from_rgb(0xe5, 0x53, 0x4b);
 pub const AXIS_Y: Color32 = Color32::from_rgb(0x57, 0xab, 0x5a);
 pub const AXIS_Z: Color32 = Color32::from_rgb(0x53, 0x9b, 0xf5);
 /// The Play button.
 pub const PLAY: Color32 = Color32::from_rgb(0x2c, 0x6e, 0x3a);
-pub const PLAY_HOVER: Color32 = Color32::from_rgb(0x34, 0x84, 0x45);
+pub const PLAY_HOVER: Color32 = Color32::from_rgb(0x2d, 0x79, 0x40);
 
 // Greys of the dark theme, darkest first.
 const INK_0: Color32 = Color32::from_rgb(0x0b, 0x0c, 0x0e);
@@ -642,11 +645,7 @@ pub fn tool_button_if(
                 Color32::from_rgb(0xe8, 0xf5, 0xea),
             ),
             Tone::Primary => (
-                if hovered {
-                    Color32::from_rgb(0x55, 0x9b, 0xff)
-                } else {
-                    FOCUS
-                },
+                if hovered { PRIMARY_HOVER } else { PRIMARY },
                 Stroke::NONE,
                 Color32::WHITE,
             ),
@@ -691,6 +690,14 @@ pub fn tool_button_if(
             stroke,
             egui::StrokeKind::Inside,
         );
+        if enabled && response.has_focus() {
+            ui.painter().rect_stroke(
+                rect.expand(1.0),
+                4,
+                Stroke::new(1.5, visuals.text_color()),
+                egui::StrokeKind::Outside,
+            );
+        }
         let mut x = rect.left() + pad;
         if let Some(icon) = icon {
             let icon_rect = Rect::from_min_size(
@@ -771,6 +778,22 @@ mod tests {
                     .collect()
             });
             assert!(missing.is_empty(), "{font:?} has no {missing}");
+        }
+    }
+
+    #[test]
+    fn toolbar_text_contrast() {
+        let luminance = |c: Color32| {
+            let rgba = egui::Rgba::from(c);
+            0.2126 * rgba.r() + 0.7152 * rgba.g() + 0.0722 * rgba.b()
+        };
+        for (text, backgrounds) in [
+            (Color32::WHITE, [PRIMARY, PRIMARY_HOVER]),
+            (Color32::from_rgb(0xe8, 0xf5, 0xea), [PLAY, PLAY_HOVER]),
+        ] {
+            for bg in backgrounds {
+                assert!((luminance(text) + 0.05) / (luminance(bg) + 0.05) >= 4.5);
+            }
         }
     }
 

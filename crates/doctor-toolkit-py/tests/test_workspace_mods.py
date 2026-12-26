@@ -211,6 +211,17 @@ def test_mods_from_the_workspace(sample, tmp_path):
     assert snapshot(root) == original
     mods.uninstall("second")
     assert [m["id"] for m in mods.mods] == ["yes-mod"]
+    # What an update would change, variants and a set in a file.
+    review = mods.review(package)
+    assert review["direction"] == "same" and review["code"] is None
+    assert mods.variants("yes-mod") == [] and mods.places() == []
+    with pytest.raises(dt.ModError):
+        mods.choose("yes-mod", {"colour": ["red"]})
+    modset = tmp_path / "mine.modset"
+    assert mods.export_set(modset, "Mine", with_mods=True) > 0
+    mods.uninstall("yes-mod")
+    back = mods.import_set(modset)
+    assert back["missing"] == [] and back["installed"][0]["id"] == "yes-mod"
     exported = tmp_path / "again.zip"
     assert mods.export("yes-mod", exported) > 0
     assert dt.mod_info(exported)["id"] == "yes-mod"

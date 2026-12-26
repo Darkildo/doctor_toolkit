@@ -140,11 +140,13 @@ impl LogicView {
         &mut self,
         ui: &mut egui::Ui,
         index: usize,
+        filter: &str,
+        modified: bool,
     ) -> (Option<usize>, Option<LogicAction>) {
         match &mut self.kind {
             Kind_::Sim(view) if index < view.rows.len() => {
                 view.select(Some(index));
-                view.packets_ui(ui, index)
+                view.packets_ui(ui, index, filter, modified)
             }
             Kind_::Error(error) => {
                 ui.colored_label(Color32::RED, error.as_str());
@@ -578,7 +580,7 @@ impl SimView {
                 .collect();
             ui.label(trf("logic.components", &[("names", &names.join(", "))]));
         }
-        let (target, edit) = self.packets_ui(ui, index);
+        let (target, edit) = self.packets_ui(ui, index, "", false);
         (jump.or(target), action.or(edit))
     }
 
@@ -588,6 +590,8 @@ impl SimView {
         &mut self,
         ui: &mut egui::Ui,
         index: usize,
+        filter: &str,
+        modified: bool,
     ) -> (Option<usize>, Option<LogicAction>) {
         let object = self.group.objects[index].clone();
         let mut jump = None;
@@ -599,6 +603,22 @@ impl SimView {
             let class = packet
                 .class_name
                 .map_or_else(|| packet.class.to_string(), str::to_owned);
+            let matches = |attr| {
+                (!modified || self.edited_attrs.contains(&(index, slot, attr)))
+                    && (filter.is_empty()
+                        || class.to_lowercase().contains(filter)
+                        || attr.to_string() == filter
+                        || Schema::gf2()
+                            .get(packet.class.0, attr)
+                            .and_then(|i| i.name)
+                            .is_some_and(|s| s.to_lowercase().contains(filter)))
+            };
+            let attrs: Vec<_> = (0..packet.attr_count)
+                .filter(|&attr| matches(attr))
+                .collect();
+            if attrs.is_empty() {
+                continue;
+            }
             let shared = match self.group.packet_users(p) {
                 1 => String::new(),
                 n => trf(
@@ -618,12 +638,16 @@ impl SimView {
             egui::CollapsingHeader::new(header)
                 .id_salt(("simgroup-packet", index, slot))
                 .default_open(!packet.attrs.is_empty())
+                .open((modified || !filter.is_empty()).then_some(true))
                 .show(ui, |ui| {
-                    egui::Grid::new(("simgroup-attrs", index, slot))
-                        .num_columns(4)
+                    let compact = ui.available_width() < 480.;
+                    let width = ui.available_width();
+                    egui::Grid::new(("simgroup-attrs", index, slot, compact))
+                        .num_columns(if compact { 1 } else { 4 })
+                        .max_col_width(width)
                         .striped(true)
                         .show(ui, |ui| {
-                            for attr in 0..packet.attr_count {
+                            for &attr in &attrs {
                                 let current = packet.attrs.iter().find(|a| a.index == attr);
                                 if current.is_none() && !self.show_unset {
                                     continue;
@@ -641,9 +665,18 @@ impl SimView {
                                 if self.edited_attrs.contains(&key) {
                                     number = number.color(PENDING);
                                 }
-                                ui.label(number);
-                                ui.label(name);
-                                ui.label(RichText::new(kind.map_or("?", kind_name)).weak());
+                                if compact {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(number);
+                                        ui.label(name);
+                                        ui.weak(kind.map_or("?", kind_name));
+                                    });
+                                    ui.end_row();
+                                } else {
+                                    ui.label(number);
+                                    ui.label(name);
+                                    ui.label(RichText::new(kind.map_or("?", kind_name)).weak());
+                                }
                                 ui.horizontal(|ui| {
                                     let value = current.map(|a| &a.value);
                                     let (target, edit) =
@@ -687,7 +720,7 @@ impl SimView {
             _ => 140.0,
         };
         let mut edit = egui::TextEdit::singleline(draft)
-            .desired_width(width)
+            .desired_width(f32::min(width, ui.available_width().max(48.)))
             .font(egui::TextStyle::Monospace)
             .hint_text(tr("logic.default"));
         if self.errors.contains_key(&key) {

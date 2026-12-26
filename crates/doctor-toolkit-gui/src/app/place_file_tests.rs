@@ -214,3 +214,27 @@ fn a_preset_places_a_file_with_nobody_asked() {
     frames_until(&mut f, "the error", |app| app.preset_error().is_some());
     assert_eq!(head(&f.app), 1);
 }
+
+/// The window opens at once and says that the file is being read; a file
+/// that was cancelled before it was read has no window.
+#[test]
+fn reading_a_placed_file_can_be_cancelled() {
+    let mut f = fixture("cancel");
+    let tab = f.tab;
+    let file = model_file(&f.dir, "box.glb");
+    f.app.tasks.in_background = true;
+    f.app
+        .place_file_start(tab, file.clone(), [9.0, 0.0, 6.0], true, None);
+    assert!(f.app.place_file_open_for_test(), "{}", f.app.status);
+    // Cancelled before it can have ended: the result is not taken yet.
+    f.app.job.as_ref().expect("it is being read").work.cancel();
+    frames_until(&mut f, "the window is gone", |app| {
+        !app.place_file_open_for_test()
+    });
+    assert_eq!(head(&f.app), 0);
+    f.app.tasks.in_background = false;
+    f.app
+        .place_file_start(tab, file, [9.0, 0.0, 6.0], true, None);
+    f.app.place_file_confirm_for_test().unwrap();
+    assert_eq!(head(&f.app), 1);
+}

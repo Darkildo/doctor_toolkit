@@ -114,11 +114,12 @@ impl ResourceViewer for ExternalBar {
     /// linked file.
     fn toolbar(&mut self, ui: &mut egui::Ui, cx: &mut ViewContext<'_>) -> Option<ViewAction> {
         let mut action = None;
-        let text = format!(
-            "{} ({})",
-            tr("external.open"),
-            self.format.extension().to_uppercase()
-        );
+        let format = self.format.extension().to_uppercase();
+        let text = if ui.max_rect().width() < 1100.0 {
+            format
+        } else {
+            format!("{} ({format})", tr("external.open"))
+        };
         let open = crate::app::theme::tool_button(
             ui,
             Some(crate::app::theme::Icon::Export),

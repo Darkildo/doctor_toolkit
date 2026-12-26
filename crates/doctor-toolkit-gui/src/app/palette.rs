@@ -37,9 +37,19 @@ pub struct Palette {
     focus: bool,
     /// Resources found for a text, kept while the text stays the same.
     resources: Option<(String, Vec<(Location, String)>)>,
+    usages: Option<(Location, String, usize)>,
 }
 
 impl Palette {
+    fn back_or_close(&mut self) {
+        if let Some((_, text, selected)) = self.usages.take() {
+            self.text = text;
+            self.selected = selected;
+            self.focus = true;
+        } else {
+            self.open = false;
+        }
+    }
     pub fn open(&mut self, mode: Mode) {
         *self = Self {
             open: true,
@@ -104,13 +114,39 @@ pub fn fuzzy_score(pattern: &str, text: &str, scattered: bool) -> Option<i32> {
 impl BrowserApp {
     pub(super) fn palette_entries(&mut self, ctx: &egui::Context) -> Vec<Entry> {
         let text = self.palette.text.trim().to_owned();
+        if let Some((loc, _, _)) = &self.palette.usages {
+            let Some(index) = &self.nav.index else {
+                return Vec::new();
+            };
+            let Some(record) = index.locate(loc.stream, loc.resource) else {
+                return Vec::new();
+            };
+            return index
+                .used_by(record)
+                .iter()
+                .filter_map(|&(id, k)| {
+                    let label = format!(
+                        "{}  {}",
+                        index.label(id),
+                        index.stream_name(index.stream_of(id))
+                    );
+                    Some(Entry {
+                        item: Item::Resource(crate::nav::location_of(index, id)),
+                        score: fuzzy_score(&text, &label, true)?,
+                        label,
+                        detail: index.record(id).refs[k as usize].label.clone(),
+                    })
+                })
+                .take(LIMIT)
+                .collect();
+        }
         let mut groups: Vec<Vec<Entry>> = Vec::new();
         let scored = |label: &str| fuzzy_score(&text, label, true);
         if self.palette.mode == Mode::All {
             let mut commands = Vec::new();
             for spec in COMMANDS {
                 let command = spec.command;
-                if command == Command::Palette || !self.enabled(command) {
+                if command == Command::Palette {
                     continue;
                 }
                 let label = format!("{}: {}", tr(spec.menu.key()), command.label());
@@ -121,6 +157,15 @@ impl BrowserApp {
                     tr_in("en", spec.menu.key()),
                     tr_in("en", spec.key)
                 );
+                let reason = self.disabled_reason(command);
+                if reason.is_some()
+                    && (text.is_empty()
+                        || ![label.as_str(), english.as_str()]
+                            .iter()
+                            .any(|name| name.to_lowercase().contains(&text.to_lowercase())))
+                {
+                    continue;
+                }
                 if let Some(score) = scored(&label).max(scored(&english)) {
                     let detail = spec
                         .shortcuts
@@ -130,7 +175,7 @@ impl BrowserApp {
                     commands.push(Entry {
                         item: Item::Command(command),
                         label,
-                        detail,
+                        detail: reason.map(str::to_owned).unwrap_or(detail),
                         score,
                     });
                 }
@@ -250,16 +295,43 @@ impl BrowserApp {
             return;
         }
         let entries = self.palette_entries(ctx);
-        let (up, down, enter, escape) = ctx.input_mut(|i| {
+        let (up, down, enter, escape, browse, tab, usages) = ctx.input_mut(|i| {
+            let resource = entries
+                .get(self.palette.selected)
+                .is_some_and(|e| matches!(e.item, Item::Resource(_)));
+            let usages = resource
+                && self.palette.usages.is_none()
+                && i.consume_key(egui::Modifiers::SHIFT, Key::Enter);
+            let browse = resource && i.consume_key(egui::Modifiers::ALT, Key::Enter);
+            let tab = resource && i.consume_key(egui::Modifiers::COMMAND, Key::Enter);
             (
                 i.consume_key(egui::Modifiers::NONE, Key::ArrowUp),
                 i.consume_key(egui::Modifiers::NONE, Key::ArrowDown),
                 i.consume_key(egui::Modifiers::NONE, Key::Enter),
                 i.consume_key(egui::Modifiers::NONE, Key::Escape),
+                browse,
+                tab,
+                usages,
             )
         });
+        if usages
+            && let Some(Entry {
+                item: Item::Resource(loc),
+                ..
+            }) = entries.get(self.palette.selected)
+        {
+            self.palette.usages = Some((
+                *loc,
+                std::mem::take(&mut self.palette.text),
+                self.palette.selected,
+            ));
+            self.palette.selected = 0;
+            self.palette.focus = true;
+            ctx.request_repaint();
+            return;
+        }
         if escape {
-            self.palette.open = false;
+            self.palette.back_or_close();
             return;
         }
         if down && self.palette.selected + 1 < entries.len() {
@@ -269,7 +341,7 @@ impl BrowserApp {
             self.palette.selected = self.palette.selected.saturating_sub(1);
         }
         self.palette.selected = self.palette.selected.min(entries.len().saturating_sub(1));
-        let mut chosen = enter.then_some(self.palette.selected);
+        let mut chosen = (enter || browse || tab).then_some(self.palette.selected);
         let title = match self.palette.mode {
             Mode::All => tr("palette.title"),
             Mode::Streams => tr("palette.streams_title"),
@@ -287,6 +359,20 @@ impl BrowserApp {
                     Mode::All => tr("palette.hint"),
                     Mode::Streams => tr("palette.streams_hint"),
                 };
+                if let Some((loc, _, _)) = &self.palette.usages {
+                    let label = self.nav.index.as_ref().and_then(|index| {
+                        let id = index.locate(loc.stream, loc.resource)?;
+                        let count = index.used_by(id).len();
+                        let used = doctor_toolkit_mods::i18n::trf("nav.used_by", &[("n", &count)]);
+                        Some(format!("{} · {used}", index.label(id)))
+                    });
+                    if ui.button(tr("ux.usages_back")).clicked() {
+                        self.palette.back_or_close();
+                    }
+                    if let Some(label) = label {
+                        ui.strong(label);
+                    }
+                }
                 let response = ui.add(
                     egui::TextEdit::singleline(&mut self.palette.text)
                         .hint_text(hint)
@@ -298,6 +384,15 @@ impl BrowserApp {
                 if response.changed() {
                     self.palette.selected = 0;
                 }
+                if entries.get(self.palette.selected).is_some_and(|e|matches!(e.item,Item::Resource(_))) {
+                    ui.horizontal_wrapped(|ui|{
+                        ui.label(tr("ux.show_in"));
+                        ui.label(tr("ux.open_tab"));
+                        if self.palette.usages.is_none() {
+                            ui.label(tr("ux.find_usages"));
+                        }
+                    });
+                }
                 if entries.is_empty() {
                     ui.label(RichText::new(tr("palette.nothing")).weak());
                     if self.game.is_some() && self.nav.index.is_none() {
@@ -305,14 +400,15 @@ impl BrowserApp {
                     }
                 }
                 egui::ScrollArea::vertical()
-                    .max_height(420.0)
+                    .max_height(420.0_f32.min((ctx.content_rect().height()-190.0).max(80.0)))
                     .auto_shrink([false, true])
                     .show(ui, |ui| {
                         for (i, entry) in entries.iter().enumerate() {
                             let selected = i == self.palette.selected;
                             let response = ui
                                 .horizontal(|ui| {
-                                    let r = ui.selectable_label(selected, &entry.label);
+                                    let enabled = !matches!(entry.item,Item::Command(command) if !self.enabled(command));
+                                    let r = ui.add_enabled(enabled, egui::Button::selectable(selected, &entry.label));
                                     ui.with_layout(
                                         egui::Layout::right_to_left(egui::Align::Center),
                                         |ui| ui.label(RichText::new(&entry.detail).weak()),
@@ -333,8 +429,20 @@ impl BrowserApp {
             self.palette.open = false;
         }
         if let Some(entry) = chosen.and_then(|i| entries.get(i)) {
+            if matches!(entry.item,Item::Command(command) if !self.enabled(command)) {
+                return;
+            }
             self.palette.open = false;
-            self.run_palette_item(entry.item.clone(), ctx);
+            match entry.item {
+                Item::Resource(loc) if browse => {
+                    self.asset_cmd(loc, super::asset_tab::AssetCmd::ShowInContent, ctx)
+                }
+                Item::Resource(loc) if tab => {
+                    self.nav.visit(loc);
+                    self.open_resource_tab(loc);
+                }
+                _ => self.run_palette_item(entry.item.clone(), ctx),
+            }
         }
     }
 
@@ -355,6 +463,42 @@ impl BrowserApp {
 #[cfg(test)]
 mod tests {
     use super::fuzzy_score;
+    #[test]
+    fn shift_enter_from_search_and_escape_preserve_the_origin() {
+        use super::super::shell_tests::{fixture, frame};
+        use egui::{Key, Modifiers};
+        let mut f = fixture("usage-keys");
+        let loc = f.strings();
+        f.app.nav.index = Some(std::sync::Arc::new(
+            doctor_toolkit::navigation::GameIndex::build(f.app.game.as_ref().unwrap(), &|_, _| {}),
+        ));
+        let send = |key, modifiers| {
+            vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            }]
+        };
+        f.app.palette.open(super::Mode::All);
+        f.app.palette.text = "zzzxxy".into();
+        f.app.palette.resources = Some(("zzzxxy".into(), vec![(loc, "strings".into())]));
+        f.frame();
+        f.frame();
+        assert!(f.ctx.memory(|m| m.focused().is_some()));
+        frame(&f.ctx, &mut f.app, send(Key::Enter, Modifiers::SHIFT));
+        assert!(f.app.palette.usages.is_some());
+        f.frame();
+        frame(&f.ctx, &mut f.app, send(Key::Escape, Modifiers::NONE));
+        assert!(f.app.palette.open);
+        assert!(f.app.palette.usages.is_none());
+        assert_eq!(f.app.palette.text, "zzzxxy");
+        frame(&f.ctx, &mut f.app, send(Key::Enter, Modifiers::SHIFT));
+        assert!(f.app.palette.usages.is_some());
+        f.app.palette.open(super::Mode::All);
+        assert!(f.app.palette.usages.is_none());
+    }
 
     #[test]
     fn substrings_beat_scattered_letters() {

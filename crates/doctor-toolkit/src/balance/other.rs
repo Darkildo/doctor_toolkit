@@ -27,7 +27,9 @@ impl Other {
         let path = Path::new(what);
         if path.is_file() {
             let mut package = ModArchive::open(path)?;
-            let manifest = package.manifest().clone();
+            // A mod with variants: as it is installed when nothing is chosen.
+            let manifest = package.manifest();
+            let manifest = manifest.chosen(&manifest.default_choice());
             return Self::of_mod(game, ws, manifest.name, &manifest.resources, |blob| {
                 package.read_payload(blob)
             });
@@ -81,17 +83,18 @@ impl Other {
         mut payload: impl FnMut(&Blob) -> Result<Vec<u8>>,
     ) -> Result<Self> {
         Self::read(game, ws, title, |key, base| {
-            let Some(resource) = resources.iter().find(|r| r.key == *key) else {
-                return Ok(Some(base));
-            };
-            if resource.removed {
-                return Ok(None);
+            let mut data = base;
+            for resource in resources.iter().filter(|r| r.key == *key) {
+                if resource.removed {
+                    return Ok(None);
+                }
+                let given = payload(&resource.payload)?;
+                data = match resource.is_delta() {
+                    true => delta::apply_resource(key.type_id, &given, &data)?.data,
+                    false => given,
+                };
             }
-            let data = payload(&resource.payload)?;
-            Ok(Some(match resource.is_delta() {
-                true => delta::apply_resource(key.type_id, &data, &base)?.data,
-                false => data,
-            }))
+            Ok(Some(data))
         })
     }
 

@@ -763,7 +763,13 @@ impl BrowserApp {
             return None;
         }
         let mut action = None;
-        ui.horizontal(|ui| {
+        if let Some(name) = self.nav.index.as_ref().and_then(|n| {
+            n.locate(doc.loc.stream, index)
+                .and_then(|r| n.record(r).name())
+        }) {
+            ui.add(egui::Label::new(RichText::new(name).strong()).wrap());
+        }
+        ui.horizontal_wrapped(|ui| {
             ui.heading(trf("browse.resource", &[("index", &index)]));
             if pinned {
                 ui.label(RichText::new(&game.streams()[doc.loc.stream].rel_path).weak());
@@ -822,7 +828,7 @@ impl BrowserApp {
         action
     }
 
-    /// The header of a resource as a grid (type, policy, ids, sizes,
+    /// The header of a resource (type, policy, ids, sizes,
     /// offsets) with "Save data as…" and the hex view on request.
     pub(super) fn resource_header(
         &mut self,
@@ -834,55 +840,60 @@ impl BrowserApp {
         let layout = file.layout();
         let h = layout.resources.get(index)?.header;
         let mut action = None;
-        egui::Grid::new("details")
-            .num_columns(2)
-            .striped(true)
+        let rows = [
+            (
+                tr("browse.col_type"),
+                format!("{} ({:08x})", type_tags().display(h.type_id), h.type_id),
+            ),
+            (
+                tr("browse.memory_policy"),
+                format!(
+                    "{} ({:08x})",
+                    mem_policies().display(h.mem_policy),
+                    h.mem_policy
+                ),
+            ),
+            (tr("browse.alignment"), format!("{:#x}", h.alignment)),
+            (
+                tr("browse.ids"),
+                h.ids.map(|id| format!("{id:08x}")).join(" "),
+            ),
+            (
+                tr("browse.col_data_size"),
+                format!("{} ({})", h.data_size, human_size(h.data_size as u64)),
+            ),
+            (
+                tr("browse.stored_size"),
+                layout.stored_size(index).to_string(),
+            ),
+            (
+                tr("browse.blocks"),
+                layout.data_blocks(index).count().to_string(),
+            ),
+            (
+                tr("browse.header_offset"),
+                format!(
+                    "{:#x}",
+                    layout.blocks[layout.resources[index].header_block].offset
+                ),
+            ),
+        ];
+        super::theme::property_row(ui, rows[0].0, &rows[0].1);
+        if let Some(stream) = self
+            .game
+            .as_ref()
+            .and_then(|g| g.streams().get(doc.loc.stream))
+        {
+            super::theme::property_row(ui, tr("content.stream"), &stream.rel_path);
+        }
+        egui::CollapsingHeader::new(tr("ux.technical_data"))
+            .id_salt(("metadata", doc.loc))
             .show(ui, |ui| {
-                let rows = [
-                    (
-                        tr("browse.col_type"),
-                        format!("{} ({:08x})", type_tags().display(h.type_id), h.type_id),
-                    ),
-                    (
-                        tr("browse.memory_policy"),
-                        format!(
-                            "{} ({:08x})",
-                            mem_policies().display(h.mem_policy),
-                            h.mem_policy
-                        ),
-                    ),
-                    (tr("browse.alignment"), format!("{:#x}", h.alignment)),
-                    (
-                        tr("browse.ids"),
-                        h.ids.map(|id| format!("{id:08x}")).join(" "),
-                    ),
-                    (
-                        tr("browse.col_data_size"),
-                        format!("{} ({})", h.data_size, human_size(h.data_size as u64)),
-                    ),
-                    (
-                        tr("browse.stored_size"),
-                        layout.stored_size(index).to_string(),
-                    ),
-                    (
-                        tr("browse.blocks"),
-                        layout.data_blocks(index).count().to_string(),
-                    ),
-                    (
-                        tr("browse.header_offset"),
-                        format!(
-                            "{:#x}",
-                            layout.blocks[layout.resources[index].header_block].offset
-                        ),
-                    ),
-                ];
-                for (name, value) in rows {
-                    ui.label(name);
-                    ui.monospace(value);
-                    ui.end_row();
+                for (name, value) in &rows[1..] {
+                    super::theme::property_row(ui, name, value);
                 }
             });
-        ui.horizontal(|ui| {
+        ui.horizontal_wrapped(|ui| {
             if ui.button(tr("browse.save_data")).clicked() {
                 let mut dialog =
                     rfd::FileDialog::new().set_file_name(jobs::resource_file_name(file, index));

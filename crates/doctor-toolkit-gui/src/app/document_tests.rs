@@ -119,9 +119,13 @@ fn the_sources_of_a_document_are_written_from_the_project_tab() {
     let at = folders("sources");
     let (ctx, mut app) = open(&at.game);
     // No project: nothing to write the sources of.
-    assert_eq!(app.project_sources(), None);
+    assert_eq!(app.project_taken(BrowserApp::project_sources), None);
     app.new_document(&at.project, false, &ctx).unwrap();
-    assert_eq!(app.project_sources(), Some(0), "an empty workspace");
+    assert_eq!(
+        app.project_taken(BrowserApp::project_sources),
+        Some(0),
+        "an empty workspace"
+    );
 
     app.zone_action(new_zone()).unwrap();
     app.zone_action(ZoneAction::AddGroup(NewGroupParams {
@@ -129,14 +133,22 @@ fn the_sources_of_a_document_are_written_from_the_project_tab() {
         ..Default::default()
     }))
     .unwrap();
-    assert_eq!(app.project_sources(), Some(1), "the SimGroup of the zone");
+    assert_eq!(
+        app.project_taken(BrowserApp::project_sources),
+        Some(1),
+        "the SimGroup of the zone"
+    );
     let folder = at.project.join("src/gf2/town/doctor.str");
     let manifest = std::fs::read_to_string(folder.join("stream.toml")).unwrap();
     assert!(
         manifest.contains("[new]") && manifest.contains("[[resource.added]]"),
         "{manifest}"
     );
-    assert_eq!(app.project_sources(), Some(0), "nothing more to write");
+    assert_eq!(
+        app.project_taken(BrowserApp::project_sources),
+        Some(0),
+        "nothing more to write"
+    );
     assert_eq!(
         app.project_tab_root_for_test(),
         Some(at.project.clone()),
@@ -154,7 +166,7 @@ fn the_sources_of_a_document_are_written_from_the_project_tab() {
     // Undo brings the zone back; its sources are written again.
     app.undo();
     assert!(shows_zone(&app));
-    assert_eq!(app.project_sources(), Some(1));
+    assert_eq!(app.project_taken(BrowserApp::project_sources), Some(1));
     assert!(folder.join("stream.toml").is_file());
 }
 
@@ -816,7 +828,7 @@ fn the_project_tab_works_with_the_open_project_only() {
     let (ctx, mut app) = open(&at.game);
     app.new_document(&at.project, false, &ctx).unwrap();
     app.zone_action(new_zone()).unwrap();
-    app.project_sources().unwrap();
+    app.project_taken(BrowserApp::project_sources).unwrap();
     let second = at.base.join("Second");
     app.new_document(&second, false, &ctx).unwrap();
     assert!(!shows_zone(&app));
@@ -825,8 +837,8 @@ fn the_project_tab_works_with_the_open_project_only() {
     app.project_build(true);
     assert!(app.status.contains("Yard Mod"), "{}", app.status);
     assert!(!Workspace::exists(&second.join("workspace")));
-    assert_eq!(app.project_pull(), None);
-    assert_eq!(app.project_sources(), None);
+    assert_eq!(app.project_taken(BrowserApp::project_pull), None);
+    assert_eq!(app.project_taken(BrowserApp::project_sources), None);
     assert!(snapshot(&at.project) == files, "its files are as they were");
     // Opened, it works again.
     app.open_document(at.project.clone(), &ctx);
@@ -863,7 +875,7 @@ fn pack_records_in_the_open_project() {
     let path = dir.join(&file.path);
     let data = std::fs::read_to_string(&path).unwrap();
     std::fs::write(&path, data.replace("World", "Moon")).unwrap();
-    app.pack_folder(dir, &ctx);
+    app.pack_folder(dir);
     let started = Instant::now();
     while app.job.is_some() {
         assert!(started.elapsed() < Duration::from_secs(30));
@@ -1036,4 +1048,83 @@ fn a_history_jump_checks_the_base_of_the_edits() {
     app.go_to_history(head);
     assert_eq!(app.workspace.as_ref().unwrap().head(), head);
     assert_eq!(app.base.stale.len(), 1);
+}
+
+#[test]
+fn starter_project_changes_one_texture_in_isolation_and_opens_it() {
+    use doctor_toolkit::resource::texture::TYPE_TG4H;
+    let at = folders("starter");
+    let (ctx, mut app) = open(&at.game);
+    let game_before = snapshot(&at.game);
+    let existing = at.base.join("Texture Studio");
+    std::fs::create_dir(&existing).unwrap();
+    std::fs::write(existing.join("notes"), b"keep").unwrap();
+    app.direct = true;
+    app.start_example(at.base.clone());
+    frame(&ctx, &mut app);
+    frame(&ctx, &mut app);
+    assert_eq!(
+        app.project_root(),
+        Some(at.base.join("Texture Studio 2")),
+        "{}",
+        app.status
+    );
+    assert!(!app.direct);
+    assert_eq!(app.workspace.as_ref().unwrap().head(), 1);
+    let Some(super::dock::Pane::Resource { id, .. }) = app.front_document() else {
+        panic!("texture tab: {}", app.status);
+    };
+    assert_eq!(app.docs[&id].type_id, TYPE_TG4H);
+    let loc = app.docs[&id].loc;
+    let game = app.game.clone().unwrap();
+    let file = game.open_stream(loc.stream).unwrap();
+    let pair = doctor_toolkit::resource::texture::pair_of(file.layout(), loc.resource).unwrap();
+    let texture = |app: &BrowserApp| {
+        let ws = app.workspace.as_ref().unwrap();
+        let data = |i| ws.current_data(&game, loc.stream, i).unwrap();
+        doctor_toolkit::resource::texture::Texture::from_data(&data(pair.header), data(pair.data))
+            .unwrap()
+    };
+    let (w, h, pixels) = texture(&app).rgba(0).unwrap();
+    assert_eq!((w, h), (128, 128));
+    assert_ne!(pixels[..3], pixels[64..67]);
+    app.undo();
+    assert_eq!(texture(&app).data, file.resource_data(pair.data).unwrap());
+    assert_eq!(app.workspace.as_ref().unwrap().head(), 0);
+    app.redo();
+    assert_eq!(app.workspace.as_ref().unwrap().head(), 1);
+    assert_eq!(std::fs::read(existing.join("notes")).unwrap(), b"keep");
+    assert_eq!(snapshot(&at.game), game_before);
+    let current = app.project_root();
+    app.start_example(at.game.clone());
+    assert_eq!(app.project_root(), current);
+    assert_eq!(snapshot(&at.game), game_before);
+}
+
+#[test]
+fn first_start_shows_the_project_actions_and_four_tasks_without_scrolling() {
+    let at = folders("start-visible");
+    let (ctx, mut app) = open(&at.game);
+    let size = egui::vec2(1200., 760.);
+    let draw = |app: &mut BrowserApp| super::shell_tests::frame_of(&ctx, app, vec![], size);
+    draw(&mut app);
+    draw(&mut app);
+    let output = draw(&mut app);
+    for text in [
+        Command::ProjectOpen.label(),
+        Command::ProjectNew.label(),
+        Command::NewSearch.label(),
+        tr("ux.starter"),
+        Command::WizardRetexture.label(),
+        Command::WizardModel.label(),
+        Command::WizardPlace.label(),
+        Command::WizardTexts.label(),
+        tr("ux.all_wizards"),
+    ] {
+        let rects = super::shell_tests::seen(&output, text);
+        assert!(
+            rects.iter().any(|r| r.height() > 8.),
+            "not visible: {text} {rects:?}"
+        );
+    }
 }

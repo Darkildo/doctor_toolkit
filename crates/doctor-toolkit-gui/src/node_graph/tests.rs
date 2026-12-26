@@ -285,3 +285,45 @@ fn copying_nodes_puts_their_names_into_the_clipboard() {
         .any(|c| matches!(c, egui::OutputCommand::CopyText(t) if t.trim() == g.nodes[1].title));
     assert!(copied);
 }
+
+#[test]
+fn overview_keeps_selection_readable_and_defers_parameters_until_close() {
+    let ctx = egui::Context::default();
+    let mut graph = chain(1);
+    graph.nodes[0].subtitle = "Subtitle".into();
+    graph.nodes[0].lines.push("Parameters".into());
+    let mut view = GraphView::default();
+    view.set_selection([NodeId(0)]);
+    let mut render = |zoom| {
+        view.zoom = zoom;
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            view.show(ui, &mut graph, &mut |_, _| {});
+        });
+        output.textures_delta.clear();
+        let mut labels = Vec::new();
+        for shape in output.shapes {
+            if let egui::Shape::Text(t) = shape.shape {
+                assert!(
+                    t.galley
+                        .job
+                        .sections
+                        .iter()
+                        .all(|s| s.format.font_id.size >= 11.)
+                );
+                labels.push(t.galley.text().to_owned());
+            }
+        }
+        labels
+    };
+    let overview = render(0.5);
+    assert!(overview.iter().any(|t| t == "node 0"));
+    assert!(
+        !overview
+            .iter()
+            .any(|t| t == "Subtitle" || t == "Parameters" || t == "in")
+    );
+    let medium = render(0.85);
+    assert!(medium.iter().any(|t| t == "in"));
+    assert!(!medium.iter().any(|t| t == "Parameters"));
+    assert!(render(1.2).iter().any(|t| t == "Parameters"));
+}

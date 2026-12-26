@@ -173,6 +173,7 @@ pub struct LogicEditor {
     /// Widget wires → graph wires.
     wire_of: Vec<Option<usize>>,
     view: GraphView,
+    problem_origin: Option<(egui::Vec2, f32)>,
     filters: Filters,
     stale: bool,
     selected: Option<usize>,
@@ -217,6 +218,7 @@ impl LogicEditor {
             pins: HashMap::new(),
             wire_of: Vec::new(),
             view: GraphView::default(),
+            problem_origin: None,
             filters: Filters::default(),
             stale: !scope.is_empty(),
             selected: None,
@@ -468,6 +470,7 @@ impl LogicEditor {
                         self.status = trf("logic.layout_broken", &[("path", &aside.display())]);
                     }
                     self.selected = None;
+                    self.problem_origin = None;
                     self.view.set_selection([]);
                 } else {
                     self.capture_layout();
@@ -788,7 +791,7 @@ impl LogicEditor {
             let count = dangling.count();
             if count > 0 {
                 n.badges.push(Badge {
-                    text: "!".into(),
+                    text: format!("!{count}"),
                     color: DANGLING_COLOR,
                     tooltip: trn("logic.badge_dangling_n", count as u64, &[]),
                 });
@@ -1413,6 +1416,15 @@ impl LogicEditor {
 
     fn side_panel(&mut self, ui: &mut egui::Ui) -> Option<LogicAction> {
         let graph = self.graph.clone()?;
+        if let Some((pan, zoom)) = self.problem_origin
+            && ui.button(tr("ux.back_problem")).clicked()
+        {
+            self.view.set_selection([]);
+            self.view.pan = pan;
+            self.view.zoom = zoom;
+            self.selected = None;
+            self.problem_origin = None;
+        }
         let Some(n) = self.selected.filter(|&n| n < graph.nodes.len()) else {
             return self.overview_panel(ui, &graph);
         };
@@ -1685,25 +1697,29 @@ impl LogicEditor {
     fn overview_panel(&mut self, ui: &mut egui::Ui, graph: &LogicGraph) -> Option<LogicAction> {
         let o = graph.overview();
         ui.heading(tr("logic.overview"));
-        egui::Grid::new(ui.scope_id().with("overview"))
-            .num_columns(2)
-            .show(ui, |ui| {
-                for (k, v) in [
-                    (tr("logic.groups"), o.groups),
-                    (tr("logic.nodes"), o.nodes),
-                    (tr("logic.wires"), o.wires),
-                    (tr("logic.messages"), o.messages),
-                ] {
-                    ui.label(k);
-                    ui.label(v.to_string());
-                    ui.end_row();
-                }
-                for (state, n) in &o.states {
-                    ui.label(format!("  {}", state_label(state)));
-                    ui.label(n.to_string());
-                    ui.end_row();
-                }
+        let mut row = |name: &str, n: usize| {
+            let width = (ui.available_width() - 64.).max(60.);
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui(egui::vec2(width, 0.), |ui| {
+                    ui.set_min_width(width);
+                    ui.add(egui::Label::new(name).wrap());
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.monospace(n.to_string())
+                });
             });
+        };
+        for (name, value) in [
+            (tr("logic.groups"), o.groups),
+            (tr("logic.nodes"), o.nodes),
+            (tr("logic.wires"), o.wires),
+            (tr("logic.messages"), o.messages),
+        ] {
+            row(name, value);
+        }
+        for (state, n) in &o.states {
+            row(state_label(state), *n);
+        }
         ui.separator();
         ui.label(RichText::new(tr("logic.problems")).strong())
             .on_hover_text(tr("logic.problems_hint"));
@@ -1737,6 +1753,8 @@ impl LogicEditor {
                     .chain(&m.listeners)
                     .map(|p| NodeId(p.node as u64))
                     .collect();
+                self.problem_origin = Some((self.view.pan, self.view.zoom));
+                self.selected = ids.first().map(|id| id.0 as usize);
                 self.view.set_selection(ids);
                 self.view.frame_selection();
             }

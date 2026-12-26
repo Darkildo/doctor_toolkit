@@ -517,6 +517,12 @@ impl Project {
         util::to_python(py, &report)
     }
 
+    /// The groups of variants of the project's mod and what each variant
+    /// changes, as dicts.
+    fn variants<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+        util::to_python(py, &self.project.variants_view().py()?)
+    }
+
     /// The mods the project is made on, or `None`: a dict `exclusive`, `mod`
     /// (dicts `id`, `version`, `built_on`, `sha256`).
     #[getter]

@@ -75,6 +75,7 @@ impl Screen {
 pub enum Builtin {
     Resources,
     Level,
+    Wide,
     /// The asset editors (stage 56).
     Assets,
     /// A cut-scene in the level view (stage 62).
@@ -82,8 +83,9 @@ pub enum Builtin {
 }
 
 impl Builtin {
-    pub const ALL: [Builtin; 4] = [
+    pub const ALL: [Builtin; 5] = [
         Builtin::Level,
+        Builtin::Wide,
         Builtin::Cinematics,
         Builtin::Assets,
         Builtin::Resources,
@@ -93,6 +95,7 @@ impl Builtin {
         match self {
             Self::Resources => tr("layout.resources"),
             Self::Level => tr("layout.level"),
+            Self::Wide => tr("ux.level_wide"),
             Self::Assets => tr("layout.assets"),
             Self::Cinematics => tr("layout.cinematics"),
         }
@@ -104,7 +107,8 @@ impl Builtin {
                 tree: dock::default_tree(vec![Pane::Documents]),
                 drawers: vec![Pane::ContentBrowser],
             },
-            Self::Level => level_arrangement(),
+            Self::Level => level_arrangement(false),
+            Self::Wide => level_arrangement(true),
             Self::Assets => assets_arrangement(),
             Self::Cinematics => cinematics_arrangement(),
         }
@@ -167,6 +171,8 @@ pub struct Layouts {
     /// Switch to the screen's own layout when a document of another kind
     /// of screen is opened or its tab is clicked.
     pub remember: bool,
+    /// Only a fresh profile defers the resource inspector until first use.
+    pub defer_details: bool,
     pub screens: BTreeMap<Screen, Remembered>,
     pub user: Vec<Named>,
 }
@@ -177,6 +183,7 @@ impl Default for Layouts {
             current: LayoutId::default(),
             screen: Screen::Resources,
             remember: true,
+            defer_details: false,
             screens: BTreeMap::new(),
             user: Vec::new(),
         }
@@ -269,7 +276,7 @@ fn set_shares(tiles: &mut Tiles<Pane>, container: TileId, shares: &[(TileId, f32
 /// "Level Editor": the documents (the level view) large in the middle,
 /// Outliner (with Zones and Files behind it) over Details on the right; the
 /// Content Browser, the Log and Changes are drawers.
-fn level_arrangement() -> Arrangement {
+fn level_arrangement(wide: bool) -> Arrangement {
     let mut tiles = Tiles::default();
     let docs = tiles.insert_pane(Pane::Documents);
     let center = tiles.insert_tab_tile(vec![docs]);
@@ -279,10 +286,21 @@ fn level_arrangement() -> Arrangement {
     let top = tiles.insert_tab_tile(vec![outliner, zones, files]);
     let details = tiles.insert_pane(Pane::Details);
     let bottom = tiles.insert_tab_tile(vec![details]);
-    let right = tiles.insert_vertical_tile(vec![top, bottom]);
-    set_shares(&mut tiles, right, &[(top, 0.42), (bottom, 0.58)]);
-    let root = tiles.insert_horizontal_tile(vec![center, right]);
-    set_shares(&mut tiles, root, &[(center, 0.75), (right, 0.25)]);
+    let root = if wide {
+        let root = tiles.insert_horizontal_tile(vec![top, center, bottom]);
+        set_shares(
+            &mut tiles,
+            root,
+            &[(top, 0.2), (center, 0.56), (bottom, 0.24)],
+        );
+        root
+    } else {
+        let right = tiles.insert_vertical_tile(vec![top, bottom]);
+        set_shares(&mut tiles, right, &[(top, 0.42), (bottom, 0.58)]);
+        let root = tiles.insert_horizontal_tile(vec![center, right]);
+        set_shares(&mut tiles, root, &[(center, 0.75), (right, 0.25)]);
+        root
+    };
     Arrangement {
         tree: Tree::new(egui::Id::unique("dock"), root, tiles),
         drawers: vec![
@@ -471,12 +489,23 @@ pub struct Loaded {
 impl Loaded {
     /// A first start: the "Resources" layout.
     pub fn first_start() -> Self {
-        let (tree, drawers) = arrange(&Builtin::Resources.arrangement(), Vec::new());
+        let mut arrangement = Builtin::Resources.arrangement();
+        arrangement.drawers.extend([Pane::Log, Pane::Changes]);
+        let (mut tree, drawers) = arrange(&arrangement, Vec::new());
+        if let Some(tile) = dock::find(&tree, |p| *p == Pane::Details) {
+            tree.tiles.set_visible(tile, false);
+            if let Some(parent) = tree.tiles.parent_of(tile) {
+                tree.tiles.set_visible(parent, false);
+            }
+        }
         Self {
             tree,
             next_pane: 0,
             drawers,
-            layouts: Layouts::default(),
+            layouts: Layouts {
+                defer_details: true,
+                ..Layouts::default()
+            },
         }
     }
 }
@@ -773,6 +802,9 @@ impl BrowserApp {
         *tree = new;
         self.drawers.set(drawers);
         self.layouts.current = id;
+        if self.layouts.screen == Screen::Resources {
+            self.layouts.defer_details = false;
+        }
         self.maximized = None;
         self.active_doc = None;
     }
@@ -1376,7 +1408,7 @@ mod tests {
         }
         let mut names: Vec<&str> = Builtin::ALL.iter().map(|b| b.name()).collect();
         names.dedup();
-        assert_eq!(names.len(), 4);
+        assert_eq!(names.len(), Builtin::ALL.len());
     }
 
     #[test]

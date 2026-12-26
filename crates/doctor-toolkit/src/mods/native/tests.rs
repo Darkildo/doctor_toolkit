@@ -33,6 +33,9 @@ pub(in crate::mods) fn info(id: &str, version: &str, code: NativeBuild) -> ModIn
         },
         whole_resources: false,
         script_texts: false,
+        variants: Vec::new(),
+        changes: String::new(),
+        saves: String::new(),
     }
 }
 

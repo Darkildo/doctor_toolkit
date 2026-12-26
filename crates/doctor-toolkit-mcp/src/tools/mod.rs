@@ -42,6 +42,7 @@ pub mod search;
 pub mod show;
 pub mod sounds;
 pub mod types;
+pub mod variants;
 pub mod venue;
 pub mod wizards;
 pub mod workspace;

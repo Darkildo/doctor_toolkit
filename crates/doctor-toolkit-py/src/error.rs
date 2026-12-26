@@ -49,6 +49,8 @@ pub fn to_py(error: Error) -> PyErr {
             InvalidArgumentError::new_err(message)
         }
         Error::Mod(_) => ModError::new_err(message),
+        // Nothing of the bindings cancels; a base class error if it does.
+        Error::Cancelled => DoctorToolkitError::new_err(message),
     }
 }
 

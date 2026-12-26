@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::mods::{self, Incompatible, ModInfo, Preview, Relations};
+use doctor_toolkit::project::{Project, project_of_workspace};
 use doctor_toolkit::workspace::{ResourceKey, Workspace};
 
 use crate::ModsPanel;
@@ -283,6 +284,9 @@ impl BuildForm {
             relations: self.relations.relations(),
             whole_resources: self.relations.whole_resources,
             script_texts: self.relations.script_texts,
+            variants: Vec::new(),
+            changes: String::new(),
+            saves: String::new(),
         }
     }
 
@@ -292,6 +296,16 @@ impl BuildForm {
     /// the changes replace.
     fn info_for(&self, game: Option<&GameInstance>, ws: &Workspace) -> Result<ModInfo, String> {
         let mut info = self.info();
+        // What the form has no fields for, from the project of the workspace.
+        let project = project_of_workspace(ws.dir())
+            .and_then(|root| Project::open(&root).ok())
+            .map(|p| p.mod_info())
+            .filter(|own| own.id == info.id);
+        if let Some(own) = project {
+            info.variants = own.variants;
+            info.changes = own.changes;
+            info.saves = own.saves;
+        }
         let Some(game) = game else {
             return Ok(info);
         };

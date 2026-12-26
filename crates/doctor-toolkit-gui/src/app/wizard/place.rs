@@ -11,10 +11,11 @@ use doctor_toolkit::workspace::ResourceKey;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, RichText};
 
-use super::model::{make_plan, pick_model_file, plan_ui};
+use super::model::{pick_model_file, plan_later, plan_ui};
 use super::retexture::{TYPE_METAMODEL, find_metamodel};
 use super::{Picker, Start, Task, Tx};
 use crate::app::BrowserApp;
+use crate::app::tasks::{Ended, Later};
 use crate::nav::Location;
 
 pub(crate) struct Place {
@@ -25,6 +26,8 @@ pub(crate) struct Place {
     pub file: Option<PathBuf>,
     pub new_name: String,
     pub plan: Option<Result<ImportPlan, String>>,
+    /// The plan that is being made.
+    planning: Option<Later<ImportPlan>>,
     /// Clone the metamodel into the zone (needed when it is elsewhere).
     pub clone: bool,
     /// Give the clone its own collision built from its meshes.
@@ -55,6 +58,7 @@ impl Place {
             file: None,
             new_name: String::new(),
             plan: None,
+            planning: None,
             clone: true,
             collision: false,
             level,
@@ -92,15 +96,30 @@ impl Place {
     }
 
     fn plan(&mut self, app: &mut BrowserApp) {
+        self.plan = None;
+        self.planning = None;
         let (Some(loc), Some(path)) = (self.model, self.file.clone()) else {
-            self.plan = None;
             return;
         };
         let options = ImportOptions {
             new_name: Some(self.new_name.clone()),
             ..Default::default()
         };
-        self.plan = Some(make_plan(app, loc, &path, &options));
+        match plan_later(app, loc, path, options) {
+            Ok(planning) => self.planning = Some(planning),
+            Err(error) => self.plan = Some(Err(error)),
+        }
+        self.planned();
+    }
+
+    /// Takes the plan once it is made.
+    fn planned(&mut self) {
+        self.plan = Some(match Later::take(&mut self.planning) {
+            None => return,
+            Some(Ended::Done(plan)) => Ok(plan),
+            Some(Ended::Cancelled) => Err(tr("import.plan_cancelled").to_owned()),
+            Some(Ended::Failed(error)) => Err(error),
+        });
     }
 
     /// Id of the metamodel the new object shows: the new one of the import, or
@@ -146,6 +165,7 @@ impl Place {
                 if ui.small_button("×").clicked() {
                     self.file = None;
                     self.plan = None;
+                    self.planning = None;
                 }
             }
         });
@@ -157,6 +177,7 @@ impl Place {
                 }
             });
         }
+        let mut again = false;
         match &self.plan {
             Some(Ok(plan)) => {
                 egui::ScrollArea::vertical()
@@ -166,8 +187,18 @@ impl Place {
             }
             Some(Err(error)) => {
                 ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+                again = ui.button(tr("import.plan_again")).clicked();
+            }
+            None if self.planning.is_some() => {
+                ui.horizontal(|ui| {
+                    ui.spinner();
+                    ui.label(tr("tasks.model_plan"));
+                });
             }
             None => {}
+        }
+        if again {
+            self.plan(app);
         }
         ui.separator();
         ui.add_enabled_ui(self.file.is_none(), |ui| {
@@ -226,6 +257,7 @@ impl Task for Place {
     }
 
     fn ui(&mut self, step: usize, ui: &mut egui::Ui, app: &mut BrowserApp, _tx: &mut Tx) {
+        self.planned();
         match step {
             0 => self.model_step(ui, app),
             _ => self.place_step(ui, app),
@@ -237,6 +269,9 @@ impl Task for Place {
             0 => {
                 if self.model.is_none() {
                     return Err(tr("wizard.place.need_model").to_owned());
+                }
+                if self.planning.is_some() {
+                    return Err(tr("tasks.model_plan").to_owned());
                 }
                 if let Some(Err(e)) = &self.plan {
                     return Err(e.clone());

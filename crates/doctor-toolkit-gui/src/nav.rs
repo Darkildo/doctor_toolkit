@@ -898,7 +898,7 @@ fn more(ui: &mut egui::Ui, total: usize) {
     }
 }
 
-fn location_of(index: &GameIndex, id: RecordId) -> Location {
+pub(crate) fn location_of(index: &GameIndex, id: RecordId) -> Location {
     Location {
         stream: index.stream_of(id),
         resource: index.record(id).resource as usize,

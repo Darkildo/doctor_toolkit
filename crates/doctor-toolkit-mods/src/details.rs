@@ -22,6 +22,8 @@ enum Ask {
     Toggle(String, bool),
     Remove(String),
     EnableWith(String),
+    /// The variants of the mod.
+    Choose(String, doctor_toolkit::mods::Choice),
     /// The answer about the executable code of the mod.
     Code(
         Box<doctor_toolkit::mods::native::Question>,
@@ -147,6 +149,7 @@ impl ModsPanel {
     /// The folded "Details": streams and resources of the chosen mod,
     /// conflicts by resource, the files of the integrity check.
     pub(crate) fn technical_sections(&mut self, ui: &mut egui::Ui) {
+        self.selected_result(ui);
         let title = tr("mods.details");
         egui::CollapsingHeader::new(RichText::new(title).strong())
             .id_salt("mods-details")
@@ -209,6 +212,12 @@ impl ModsPanel {
                         if dependencies(ui, manager, m, idle) {
                             ask = Some(Ask::EnableWith(id.clone()));
                         }
+                        if !matches!(state, ModState::SamePlace(_)) {
+                            self.places_ui(ui, &id);
+                        }
+                        if let Some(choice) = crate::offer::installed_ui(ui, m, idle) {
+                            ask = Some(Ask::Choose(id.clone(), choice));
+                        }
                         if let Some(view) = self.overview.code.iter().find(|c| c.question.id == id)
                             && let Some(answer) = crate::native::section_ui(ui, view, idle)
                         {
@@ -242,6 +251,7 @@ impl ModsPanel {
         match ask {
             Some(Ask::Toggle(id, on)) => self.set_enabled(&ctx, &id, on),
             Some(Ask::Remove(id)) => self.ask_remove(&id),
+            Some(Ask::Choose(id, choice)) => self.choose_variants(&ctx, &id, choice),
             Some(Ask::EnableWith(id)) => self.enable_with_dependencies(&ctx, &id),
             Some(Ask::Code(question, answer)) => self.code_answered(&ctx, &question, answer),
             None => {}
@@ -358,6 +368,74 @@ impl ModsPanel {
         ui.separator();
     }
 
+    pub(crate) fn selected_result(&mut self, ui: &mut egui::Ui) {
+        let Some(id) = self.selected.as_deref() else {
+            return;
+        };
+        let Some(c) = self
+            .overview
+            .conflicts
+            .iter()
+            .find(|c| !c.same_data && c.mods.iter().any(|m| m == id))
+        else {
+            return;
+        };
+        self.winner_ui(ui, c);
+        let mut compare = None;
+        if !c.patch && c.settled_by.is_none() {
+            for rival in c
+                .mods
+                .iter()
+                .filter(|r| *r != c.winner() && (id == c.winner() || *r == id))
+                .take(3)
+            {
+                let other = if id == c.winner() {
+                    rival.as_str()
+                } else {
+                    c.winner()
+                };
+                let label = trf("mods.compare_with", &[("name", &self.name_of(other))]);
+                if ui
+                    .add_enabled(self.running.is_none(), egui::Button::new(label))
+                    .on_hover_text(tr("mods.compare_with_hint"))
+                    .clicked()
+                {
+                    compare = Some((rival.clone(), c.winner().to_owned()));
+                }
+            }
+        }
+        if let Some((a, b)) = compare {
+            self.compare_mods(ui.ctx(), &a, &b);
+        }
+    }
+
+    pub(crate) fn winner_ui(&self, ui: &mut egui::Ui, c: &crate::Conflict) {
+        let key = c.key.to_string();
+        ui.add(
+            egui::Label::new(RichText::new(key).monospace().small())
+                .wrap()
+                .selectable(true),
+        );
+        let title = if c.settled_by.is_some() {
+            "mods.settled_by"
+        } else if c.winner_removes() {
+            "ux.winner_removed"
+        } else if !c.elements.is_empty() {
+            "ux.winner_merged"
+        } else {
+            "ux.winner"
+        };
+        let name = self.name_of(c.settled_by.as_deref().unwrap_or_else(|| c.winner()));
+        let order = c
+            .mods
+            .iter()
+            .map(|id| self.name_of(id))
+            .collect::<Vec<_>>()
+            .join(" → ");
+        ui.add(egui::Label::new(order).wrap());
+        ui.strong(trf(title, &[("name", &name)]));
+    }
+
     fn conflicts_section(&mut self, ui: &mut egui::Ui) {
         let (list, clashes) = if self.show_all_conflicts {
             (&self.overview.all_conflicts, &self.overview.all_clashes)
@@ -366,7 +444,10 @@ impl ModsPanel {
         };
         let title = trf(
             "mods.conflicts",
-            &[("count", &(list.len() + clashes.len()))],
+            &[(
+                "count",
+                &(list.len() + clashes.len() + self.overview.places.len()),
+            )],
         );
         let mut show_all = self.show_all_conflicts;
         let idle = self.running.is_none();
@@ -386,7 +467,13 @@ impl ModsPanel {
                         ui.label(RichText::new(clash.describe()).small());
                     });
                 }
-                if list.is_empty() {
+                for place in &self.overview.places {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.colored_label(WARN, tr("mods.clash_note"));
+                        ui.label(RichText::new(crate::offer::place_words(place)).small());
+                    });
+                }
+                if list.is_empty() && self.overview.places.is_empty() {
                     ui.weak(tr("mods.no_conflicts"));
                 }
                 for conflict in list.iter().take(300) {

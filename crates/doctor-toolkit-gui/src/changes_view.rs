@@ -25,6 +25,7 @@ pub enum ChangesAction {
     Redo,
     /// Write the changes into the game; `true` overwrites foreign changes.
     Apply(bool),
+    Package,
     /// Put the original files back into the game.
     Unapply,
     /// Remove these changes from the workspace.
@@ -49,6 +50,7 @@ pub type BaseDetail<'a> = &'a dyn Fn(&ResourceKey) -> Result<Option<ChangeDetail
 
 /// The stale changes of the workspace, for the panel.
 pub struct StaleChanges<'a> {
+    pub project: bool,
     pub stale: &'a [Stale],
     pub detail: BaseDetail<'a>,
 }
@@ -62,6 +64,7 @@ impl StaleChanges<'_> {
 #[derive(Default)]
 pub struct ChangesWindow {
     selected: Option<ResourceKey>,
+    scroll_to_selected: bool,
     detail: Option<(ResourceKey, Result<ChangeDetail, String>)>,
     /// What the game changed under the selected stale change.
     base_detail: Option<(ResourceKey, Result<ChangeDetail, String>)>,
@@ -77,9 +80,9 @@ impl ChangesWindow {
     }
 
     /// Shows the change of `key` below the list, as a click on its row does.
-    #[cfg(test)]
     pub fn select(&mut self, key: ResourceKey) {
         self.selected = Some(key);
+        self.scroll_to_selected = true;
     }
 
     /// The changes as a panel of the main window.
@@ -120,14 +123,14 @@ impl ChangesWindow {
                     )],
                 ));
                 ui.colored_label(
-                    PENDING,
+                    crate::app::theme::status_color(ui, PENDING),
                     trf(
                         "changes.pending",
                         &[("count", &status.count(ChangeState::Pending))],
                     ),
                 );
                 ui.colored_label(
-                    APPLIED,
+                    crate::app::theme::status_color(ui, APPLIED),
                     trf(
                         "changes.applied",
                         &[("count", &status.count(ChangeState::Applied))],
@@ -136,23 +139,29 @@ impl ChangesWindow {
                 let conflicts = status.count(ChangeState::Conflict);
                 if conflicts > 0 {
                     ui.colored_label(
-                        CONFLICT,
+                        crate::app::theme::status_color(ui, CONFLICT),
                         trf("changes.in_conflict", &[("count", &conflicts)]),
                     );
                 }
                 let restores = status.pending_reverts.len() + status.pending_file_reverts.len();
                 if restores > 0 {
-                    ui.colored_label(PENDING, trf("changes.to_restore", &[("count", &restores)]));
+                    ui.colored_label(
+                        crate::app::theme::status_color(ui, PENDING),
+                        trf("changes.to_restore", &[("count", &restores)]),
+                    );
                 }
                 if !status.fingerprint_matches {
-                    ui.colored_label(CONFLICT, tr("changes.other_build"));
+                    ui.colored_label(
+                        crate::app::theme::status_color(ui, CONFLICT),
+                        tr("changes.other_build"),
+                    );
                 }
             });
         }
         if !stale.stale.is_empty() {
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(
-                    PENDING,
+                    crate::app::theme::status_color(ui, PENDING),
                     trn("changes.stale_total", stale.stale.len() as u64, &[]),
                 )
                 .on_hover_text(tr("changes.stale_hint"));
@@ -182,13 +191,18 @@ impl ChangesWindow {
                                     .map(|(_, st)| *st)
                             });
                             let (text, color) = match state {
-                                Some(ChangeState::Applied) => {
-                                    (tr("changes.state_applied"), APPLIED)
-                                }
-                                Some(ChangeState::Conflict) => {
-                                    (tr("changes.state_conflict"), CONFLICT)
-                                }
-                                _ => (tr("changes.state_pending"), PENDING),
+                                Some(ChangeState::Applied) => (
+                                    tr("changes.state_applied"),
+                                    crate::app::theme::status_color(ui, APPLIED),
+                                ),
+                                Some(ChangeState::Conflict) => (
+                                    tr("changes.state_conflict"),
+                                    crate::app::theme::status_color(ui, CONFLICT),
+                                ),
+                                _ => (
+                                    tr("changes.state_pending"),
+                                    crate::app::theme::status_color(ui, PENDING),
+                                ),
                             };
                             ui.colored_label(color, text);
                             if ui.small_button(tr("changes.revert")).clicked() {
@@ -238,29 +252,39 @@ impl ChangesWindow {
                 action = Some(ChangesAction::Redo);
             }
             ui.separator();
-            if conflicts > 0 {
-                if self
-                    .confirm_button(ui, "force", tr("changes.apply_force"))
-                    .on_hover_text(tr("changes.apply_force_hint"))
-                    .clicked_twice
+            if stale.project {
+                if ui
+                    .add_enabled(!ws.is_empty(), egui::Button::new(tr("ux.package")))
+                    .on_hover_text(tr("document.not_written"))
+                    .clicked()
                 {
-                    action = Some(ChangesAction::Apply(true));
+                    action = Some(ChangesAction::Package);
                 }
-            } else if ui
-                .add_enabled(!up_to_date, egui::Button::new(tr("changes.apply")))
-                .on_hover_text(tr("changes.apply_hint"))
-                .clicked()
-            {
-                action = Some(ChangesAction::Apply(false));
-            }
-            let in_game =
-                status.is_some_and(|s| s.streams.iter().any(|st| st.state == StreamState::Applied));
-            if ui
-                .add_enabled(in_game, egui::Button::new(tr("changes.unapply")))
-                .on_hover_text(tr("changes.unapply_hint"))
-                .clicked()
-            {
-                action = Some(ChangesAction::Unapply);
+            } else {
+                if conflicts > 0 {
+                    if self
+                        .confirm_button(ui, "force", tr("changes.apply_force"))
+                        .on_hover_text(tr("changes.apply_force_hint"))
+                        .clicked_twice
+                    {
+                        action = Some(ChangesAction::Apply(true));
+                    }
+                } else if ui
+                    .add_enabled(!up_to_date, egui::Button::new(tr("changes.apply")))
+                    .on_hover_text(tr("changes.apply_hint"))
+                    .clicked()
+                {
+                    action = Some(ChangesAction::Apply(false));
+                }
+                let in_game = status
+                    .is_some_and(|s| s.streams.iter().any(|st| st.state == StreamState::Applied));
+                if ui
+                    .add_enabled(in_game, egui::Button::new(tr("changes.unapply")))
+                    .on_hover_text(tr("changes.unapply_hint"))
+                    .clicked()
+                {
+                    action = Some(ChangesAction::Unapply);
+                }
             }
             ui.separator();
             if self
@@ -277,8 +301,15 @@ impl ChangesWindow {
         let mut clicked = None;
         let mut open_key = None;
         let height = (ui.available_height() * 0.45).max(120.0);
-        TableBuilder::new(ui)
-            .id_salt("changes")
+        let mut table = TableBuilder::new(ui).id_salt("changes");
+        if std::mem::take(&mut self.scroll_to_selected)
+            && let Some(i) = changes
+                .iter()
+                .position(|change| Some(&change.key) == self.selected.as_ref())
+        {
+            table = table.scroll_to_row(i, Some(egui::Align::Center));
+        }
+        table
             .striped(true)
             .sense(Sense::click())
             .max_scroll_height(height)
@@ -310,9 +341,18 @@ impl ChangesWindow {
                     let state = status.and_then(|s| s.state_of(key));
                     row.col(|ui| {
                         let (text, color) = match state {
-                            Some(ChangeState::Applied) => (tr("changes.state_applied"), APPLIED),
-                            Some(ChangeState::Conflict) => (tr("changes.state_conflict"), CONFLICT),
-                            Some(ChangeState::Pending) => (tr("changes.state_pending"), PENDING),
+                            Some(ChangeState::Applied) => (
+                                tr("changes.state_applied"),
+                                crate::app::theme::status_color(ui, APPLIED),
+                            ),
+                            Some(ChangeState::Conflict) => (
+                                tr("changes.state_conflict"),
+                                crate::app::theme::status_color(ui, CONFLICT),
+                            ),
+                            Some(ChangeState::Pending) => (
+                                tr("changes.state_pending"),
+                                crate::app::theme::status_color(ui, PENDING),
+                            ),
                             None => ("?", Color32::GRAY),
                         };
                         // A stale change says so first: it is what its
@@ -320,7 +360,7 @@ impl ChangesWindow {
                         let (text, color, hint) = match stale.get(key) {
                             Some(_) => (
                                 tr("changes.state_stale"),
-                                CONFLICT,
+                                crate::app::theme::status_color(ui, CONFLICT),
                                 Some(tr("changes.stale_hint")),
                             ),
                             None => (text, color, None),
@@ -375,7 +415,7 @@ impl ChangesWindow {
                             .join(", "),
                     )],
                 ))
-                .color(PENDING),
+                .color(crate::app::theme::status_color(ui, PENDING)),
             );
         }
         ui.separator();
@@ -460,7 +500,7 @@ impl ChangesWindow {
         let detail = match detail {
             Ok(detail) => detail,
             Err(error) => {
-                ui.colored_label(CONFLICT, error);
+                ui.colored_label(crate::app::theme::status_color(ui, CONFLICT), error);
                 return action;
             }
         };
@@ -478,7 +518,10 @@ impl ChangesWindow {
         compare: BaseDetail<'_>,
     ) -> Option<ChangesAction> {
         let mut action = None;
-        ui.colored_label(CONFLICT, tr("changes.stale_this"));
+        ui.colored_label(
+            crate::app::theme::status_color(ui, CONFLICT),
+            tr("changes.stale_this"),
+        );
         ui.horizontal_wrapped(|ui| {
             let merged = stale.kind.is_some();
             let hint = if merged {
@@ -517,7 +560,7 @@ impl ChangesWindow {
         match self.base_detail.as_ref().map(|(_, detail)| detail) {
             Some(Ok(detail)) => detail_body(ui, detail, "base"),
             Some(Err(error)) => {
-                ui.colored_label(CONFLICT, error);
+                ui.colored_label(crate::app::theme::status_color(ui, CONFLICT), error);
             }
             None => {}
         }
@@ -610,8 +653,14 @@ fn detail_body(ui: &mut egui::Ui, detail: &ChangeDetail, salt: &str) {
                                 for change in &strings.changed {
                                     ui.monospace(format!("{:08x}", change.hash));
                                     ui.label(RichText::new(&change.language_name).weak());
-                                    ui.label(RichText::new(&change.old).color(CONFLICT));
-                                    ui.label(RichText::new(&change.new).color(APPLIED));
+                                    ui.label(
+                                        RichText::new(&change.old)
+                                            .color(crate::app::theme::status_color(ui, CONFLICT)),
+                                    );
+                                    ui.label(
+                                        RichText::new(&change.new)
+                                            .color(crate::app::theme::status_color(ui, APPLIED)),
+                                    );
                                     ui.end_row();
                                 }
                             });
@@ -634,7 +683,7 @@ fn detail_body(ui: &mut egui::Ui, detail: &ChangeDetail, salt: &str) {
                     ],
                 ));
                 for line in &logic.other {
-                    ui.colored_label(PENDING, line);
+                    ui.colored_label(crate::app::theme::status_color(ui, PENDING), line);
                 }
                 egui::ScrollArea::vertical()
                     .id_salt(("logic-diff", salt))
@@ -645,8 +694,14 @@ fn detail_body(ui: &mut egui::Ui, detail: &ChangeDetail, salt: &str) {
                             .show(ui, |ui| {
                                 for change in &logic.values {
                                     ui.label(&change.place);
-                                    ui.label(RichText::new(&change.old).color(CONFLICT));
-                                    ui.label(RichText::new(&change.new).color(APPLIED));
+                                    ui.label(
+                                        RichText::new(&change.old)
+                                            .color(crate::app::theme::status_color(ui, CONFLICT)),
+                                    );
+                                    ui.label(
+                                        RichText::new(&change.new)
+                                            .color(crate::app::theme::status_color(ui, APPLIED)),
+                                    );
                                     ui.end_row();
                                 }
                             });

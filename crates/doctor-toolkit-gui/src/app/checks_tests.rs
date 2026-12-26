@@ -65,7 +65,7 @@ fn check_edits_fills_the_findings_panel_and_holds_apply_back() {
             "broken",
         )
         .unwrap();
-    assert!(!f.app.check_edits());
+    f.app.check_edits();
     assert_eq!(f.app.findings.errors(), 1, "{:?}", f.app.findings.rows);
     let row = &f.app.findings.rows[0];
     assert!(row.error && row.place.starts_with(mini::LEVEL), "{row:?}");
@@ -81,7 +81,7 @@ fn check_edits_fills_the_findings_panel_and_holds_apply_back() {
     frames(&mut f, 2);
     // The wizard that packages a mod tells the same error.
     let mut package = super::wizard::package_for_tests(&mut f.app);
-    package.run_checks(&f.app);
+    package.run_checks(&mut f.app);
     let checked = package.checked.clone().unwrap();
     assert!(
         checked.errors.iter().any(|e| e.contains("cannot be read")),
@@ -92,6 +92,7 @@ fn check_edits_fills_the_findings_panel_and_holds_apply_back() {
 #[test]
 fn check_references_of_a_stream_and_a_folder() {
     let mut f = fixture("check-refs");
+    f.app.tasks.in_background = true;
     assert!(f.app.check_refs_at(mini::LEVEL));
     assert!(f.app.findings.busy());
     wait_refs(&mut f);

@@ -12,13 +12,19 @@
 //! "Place" records the import and the object as one operation.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use doctor_toolkit::game::{GameAssets, GameInstance, ResourceIndex};
 use doctor_toolkit::import::model::ImportPlan;
 use doctor_toolkit::level::place::{self, Sample, SampleKind};
+use doctor_toolkit::resource::mesh::Model;
 use doctor_toolkit::scene::{self, Scene};
+use doctor_toolkit::work;
+use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::{Color32, RichText};
 
+use super::tasks::{Ended, Later, Touches};
 use super::{BrowserApp, Level};
 use crate::level_view::place_file::PlaceOptions;
 use crate::model_view::ModelPreview;
@@ -51,13 +57,8 @@ struct State {
     /// The level tab the file was placed in.
     tab: u64,
     path: PathBuf,
-    /// The file as it was read.
-    scene: Scene,
-    /// Longest side of its images, pixels (0: none).
-    largest: usize,
-    /// The file with its images scaled to a limit: the limit, the scene,
-    /// how many images changed.
-    scaled: Option<(usize, Scene, usize)>,
+    /// The file once it was read.
+    source: Option<Arc<Source>>,
     position: [f32; 3],
     /// The place is on the collision of the level.
     on_ground: bool,
@@ -66,10 +67,132 @@ struct State {
     sample: usize,
     /// A name of `CollisionKind` or empty (the collision of the sample's model).
     collision: String,
-    /// Longest side of the textures; 0 — as in the file.
-    limit: usize,
-    plan: Option<Result<ImportPlan, String>>,
+    /// Longest side of the textures; 0 — as in the file, `None` — as fits a
+    /// zone, until the file is read.
+    limit: Option<usize>,
+    /// Recorded without asking once it is planned (a preset).
+    auto: bool,
+    /// The plan that is being made.
+    planning: Option<Later<Planned>>,
+    /// It is made again: the choices were changed meanwhile.
+    outdated: bool,
+    plan: Option<Result<Arc<ImportPlan>, String>>,
     preview: Option<ModelPreview>,
+}
+
+/// A model file as it was read.
+struct Source {
+    scene: Scene,
+    /// Longest side of its images, pixels (0: none).
+    largest: usize,
+    /// The file with its images scaled to a limit: the limit, the scene,
+    /// how many images changed.
+    scaled: Option<(usize, Arc<Scene>, usize)>,
+}
+
+/// What a plan is made of.
+struct Ask {
+    path: PathBuf,
+    source: Option<Arc<Source>>,
+    name: String,
+    /// The samples to try, with their places in the list.
+    samples: Vec<(usize, Sample)>,
+    collision: String,
+    limit: Option<usize>,
+}
+
+struct Planned {
+    source: Arc<Source>,
+    sample: usize,
+    limit: usize,
+    plan: Result<Arc<ImportPlan>, String>,
+    /// The new mesh, for the preview.
+    model: Option<Model>,
+}
+
+impl Planned {
+    /// Reads the file, unless it was read, and works the import out with the
+    /// first sample that can be its template. For a worker thread.
+    fn make(
+        game: &Arc<GameInstance>,
+        index: &ResourceIndex,
+        ws: &Workspace,
+        ask: Ask,
+    ) -> doctor_toolkit::Result<Self> {
+        let mut source = match ask.source {
+            Some(source) => source,
+            None => {
+                work::stage(work::Stage::Reading, 0);
+                let scene = scene::read_file(&ask.path)?;
+                work::check()?;
+                Arc::new(Source {
+                    largest: place::largest_texture(&scene),
+                    scene,
+                    scaled: None,
+                })
+            }
+        };
+        let largest = source.largest;
+        let limit = ask.limit.unwrap_or(match largest > DEFAULT_LIMIT {
+            true => DEFAULT_LIMIT,
+            false => 0,
+        });
+        let wanted = Some(limit).filter(|&l| l > 0 && l < largest);
+        if wanted != source.scaled.as_ref().map(|s| s.0) {
+            let scaled = wanted.map(|limit| {
+                let mut scene = source.scene.clone();
+                let changed = place::limit_textures(&mut scene, limit);
+                (limit, Arc::new(scene), changed)
+            });
+            work::check()?;
+            source = Arc::new(Source {
+                scene: source.scene.clone(),
+                largest,
+                scaled,
+            });
+        }
+        let mut assets = GameAssets::new(game.clone(), index);
+        let mut plan_as = |sample: &Sample| {
+            let collision = doctor_toolkit::zone_ops::parse_collision(Some(&ask.collision))
+                .map_err(|e| e.to_string())?
+                .filter(|_| sample.collision);
+            let scene = (source.scaled.as_ref()).map_or(&source.scene, |(_, s, _)| s.as_ref());
+            place::plan(
+                game,
+                index,
+                ws,
+                &mut assets,
+                scene,
+                &ask.name,
+                sample,
+                collision,
+            )
+            .map(Arc::new)
+            .map_err(|e| e.to_string())
+        };
+        let mut chosen: Option<(usize, Result<Arc<ImportPlan>, String>)> = None;
+        for (at, sample) in &ask.samples {
+            work::check()?;
+            let plan = plan_as(sample);
+            let done = plan.is_ok();
+            // When none will do, the first one says why.
+            if done || chosen.is_none() {
+                chosen = Some((*at, plan));
+            }
+            if done {
+                break;
+            }
+        }
+        let (sample, plan) = chosen.unwrap_or_else(|| (0, Err(tr("place.no_sample").to_owned())));
+        let model = plan.as_ref().ok().and_then(|plan| plan.preview().ok());
+        Ok(Self {
+            source,
+            sample,
+            limit,
+            plan,
+            model,
+        })
+    }
 }
 
 fn kind_text(kind: SampleKind) -> &'static str {
@@ -108,19 +231,6 @@ impl BrowserApp {
         on_ground: bool,
         options: Option<PlaceOptions>,
     ) {
-        let scene = match scene::read_file(&path) {
-            Ok(scene) => scene,
-            Err(error) => {
-                self.notify(
-                    Level::Error,
-                    trf(
-                        "place.cannot_read",
-                        &[("file", &path.display()), ("error", &error)],
-                    ),
-                );
-                return;
-            }
-        };
         let samples = self
             .levels
             .get(&tab)
@@ -130,7 +240,6 @@ impl BrowserApp {
             self.notify(Level::Error, tr("place.no_sample").to_owned());
             return;
         }
-        let largest = place::largest_texture(&scene);
         let auto = options.is_some();
         let options = options.unwrap_or_default();
         let collision = match options.collision.as_deref() {
@@ -143,304 +252,380 @@ impl BrowserApp {
             tab,
             name: options.name.unwrap_or_else(|| place::name_from_file(&path)),
             path,
-            scene,
-            largest,
-            scaled: None,
+            source: None,
             position,
             on_ground,
-            samples,
             sample: 0,
+            samples,
             collision,
-            limit: options.limit.unwrap_or(if largest > DEFAULT_LIMIT {
-                DEFAULT_LIMIT
-            } else {
-                0
-            }),
+            limit: options.limit,
+            auto,
+            planning: None,
+            outdated: false,
             plan: None,
             preview: None,
         };
         // The first sample that can be the template of the import.
-        for sample in 0..state.samples.len().min(TRIED) {
-            state.sample = sample;
-            self.place_file_plan(&mut state);
-            if matches!(state.plan, Some(Ok(_))) {
-                break;
-            }
-        }
-        if !matches!(state.plan, Some(Ok(_))) {
-            state.sample = 0;
-            self.place_file_plan(&mut state);
-        }
-        if auto {
-            if let Err(error) = self.place_file_record(&state) {
-                self.notify(
-                    Level::Error,
-                    trf("place.cannot_place", &[("error", &error)]),
-                );
-            }
-            return;
-        }
+        let tried = state.samples.iter().take(TRIED).cloned();
+        let tried = tried.enumerate().collect();
+        self.place_file_plan(&mut state, tried);
         self.place_file.state = Some(state);
+        self.place_file_planned();
     }
 
-    /// Works the import of `state` out with its current choices.
-    fn place_file_plan(&mut self, state: &mut State) {
+    /// Works the import of `state` out with its current choices, like one of
+    /// `samples`.
+    fn place_file_plan(&mut self, state: &mut State, samples: Vec<(usize, Sample)>) {
+        state.outdated = false;
         state.preview = None;
-        let plan = self.place_file_make_plan(state);
-        if let Ok(plan) = &plan
-            && let Ok(parsed) = plan.preview()
-            && let Some(assets) = self.assets.as_mut()
-        {
-            self.place_file.previews += 1;
-            // Keys of previews of this window; the import window and the
-            // wizards count theirs from other ends.
-            let key = u64::MAX / 4 - self.place_file.previews;
-            state.preview = Some(ModelPreview::from_model(
-                &parsed,
-                key,
-                &mut plan.assets(assets),
-                self.gpu.as_ref(),
-            ));
+        state.plan = None;
+        match self.place_file_make_plan(state, samples) {
+            Ok(planning) => state.planning = Some(planning),
+            Err(error) => state.plan = Some(Err(error)),
         }
-        state.plan = Some(plan);
     }
 
-    fn place_file_make_plan(&mut self, state: &mut State) -> Result<ImportPlan, String> {
+    fn place_file_make_plan(
+        &mut self,
+        state: &State,
+        samples: Vec<(usize, Sample)>,
+    ) -> Result<Later<Planned>, String> {
         let (Some(game), Some(index)) = (self.game.clone(), self.index.clone()) else {
             return Err(tr("edits.no_game").to_owned());
         };
         // The plan reads the workspace: the materials an earlier import
         // added, the ids that are taken.
-        self.workspace_mut()?;
-        if state.limit > 0 && state.limit < state.largest {
-            if state.scaled.as_ref().map(|s| s.0) != Some(state.limit) {
-                let mut scene = state.scene.clone();
-                let changed = place::limit_textures(&mut scene, state.limit);
-                state.scaled = Some((state.limit, scene, changed));
-            }
-        } else {
-            state.scaled = None;
-        }
-        let scene = state.scaled.as_ref().map_or(&state.scene, |s| &s.1);
-        let sample = &state.samples[state.sample];
-        let collision = doctor_toolkit::zone_ops::parse_collision(Some(&state.collision))
-            .map_err(|e| e.to_string())?
-            .filter(|_| sample.collision);
-        let ws = self.workspace.as_ref().ok_or(tr("import.no_workspace"))?;
-        let assets = self
-            .assets
-            .get_or_insert_with(|| doctor_toolkit::game::GameAssets::new(game.clone(), &index));
-        place::plan(
-            &game,
-            &index,
-            ws,
-            assets,
-            scene,
-            &state.name,
-            sample,
-            collision,
-        )
-        .map_err(|e| e.to_string())
+        let ws = self.workspace_mut()?.reader();
+        let ask = Ask {
+            path: state.path.clone(),
+            source: state.source.clone(),
+            name: state.name.clone(),
+            samples,
+            collision: state.collision.clone(),
+            limit: state.limit,
+        };
+        self.run_for(tr("tasks.model_plan").to_owned(), move || {
+            Planned::make(&game, &index, &ws, ask)
+        })
+        .ok_or_else(|| tr("status.wait_for_job").to_owned())
     }
 
-    /// Records the import of `state` and the new object as one operation,
+    /// Takes the plan of the window once it is made.
+    fn place_file_planned(&mut self) {
+        let Some(mut state) = self.place_file.state.take() else {
+            return;
+        };
+        match Later::take(&mut state.planning) {
+            None => {}
+            Some(Ended::Done(planned)) => {
+                state.source = Some(planned.source);
+                state.sample = planned.sample;
+                state.limit = Some(planned.limit);
+                if let (Ok(plan), Some(model), Some(assets)) =
+                    (&planned.plan, &planned.model, self.assets.as_mut())
+                {
+                    self.place_file.previews += 1;
+                    // Keys of previews of this window; the import window and
+                    // the wizards count theirs from other ends.
+                    let key = u64::MAX / 4 - self.place_file.previews;
+                    state.preview = Some(ModelPreview::from_model(
+                        model,
+                        key,
+                        &mut plan.assets(assets),
+                        self.gpu.as_ref(),
+                    ));
+                }
+                state.plan = Some(planned.plan);
+            }
+            Some(Ended::Cancelled) if state.source.is_none() => return,
+            Some(Ended::Cancelled) => {
+                state.plan = Some(Err(tr("import.plan_cancelled").to_owned()));
+            }
+            // The file cannot be read.
+            Some(Ended::Failed(error)) => {
+                self.notify(
+                    Level::Error,
+                    trf(
+                        "place.cannot_read",
+                        &[("file", &state.path.display()), ("error", &error)],
+                    ),
+                );
+                return;
+            }
+        }
+        if state.outdated && state.planning.is_none() && self.job.is_none() {
+            let sample = vec![(state.sample, state.samples[state.sample].clone())];
+            self.place_file_plan(&mut state, sample);
+        }
+        let record = state.auto && state.planning.is_none();
+        self.place_file.state = Some(state);
+        if record {
+            self.place_file_record();
+            // A preset opens no window, whatever came of it.
+            self.place_file.state = None;
+        }
+    }
+
+    /// Records the import of the window and the new object as one operation,
     /// and shows the object selected in its level tab.
-    fn place_file_record(&mut self, state: &State) -> Result<(), String> {
-        let (Some(game), Some(index)) = (self.game.clone(), self.index.clone()) else {
-            return Err(tr("edits.no_game").to_owned());
+    fn place_file_record(&mut self) {
+        let refused = |app: &mut Self, error: &str| {
+            app.notify(
+                Level::Error,
+                trf("place.cannot_place", &[("error", &error)]),
+            );
+        };
+        let Some(state) = &self.place_file.state else {
+            return;
         };
         let plan = match &state.plan {
-            Some(Ok(plan)) => plan,
-            Some(Err(error)) => return Err(error.clone()),
-            None => return Err(tr("import.choose_file").to_owned()),
+            Some(Ok(plan)) => plan.clone(),
+            Some(Err(error)) => {
+                let error = error.clone();
+                return refused(self, &error);
+            }
+            None => return refused(self, tr("import.choose_file")),
         };
-        let sample = &state.samples[state.sample];
+        let Some(index) = self.index.clone() else {
+            return refused(self, tr("edits.no_game"));
+        };
+        let sample = state.samples[state.sample].clone();
+        let (tab, position, name) = (state.tab, state.position, state.name.clone());
         let taken = self
             .levels
-            .get(&state.tab)
+            .get(&tab)
             .map(|level| level.guids())
             .unwrap_or_default();
-        let ws = self.workspace_mut()?;
-        let placed = place::record(&game, &index, ws, plan, sample, state.position, &|guid| {
-            taken.contains(guid)
-        })
-        .map_err(|e| e.to_string())?;
-        self.status = trf(
-            "place.placed",
-            &[
-                ("name", &state.name),
-                ("object", &placed.object),
-                ("model", &format!("{:08x}", placed.model)),
-            ],
+        let made = plan.clone();
+        self.run_on_workspace(
+            tr("tasks.model_import").to_owned(),
+            Touches::Nothing,
+            move |game, ws| {
+                place::record(game, &index, ws, &plan, &sample, position, &|guid| {
+                    taken.contains(guid)
+                })
+            },
+            move |app, ended| {
+                let placed = match ended {
+                    Ended::Done(placed) => placed,
+                    // The window stays: it can be placed again.
+                    Ended::Cancelled => return,
+                    Ended::Failed(error) => return refused(app, &error),
+                };
+                let state = app.place_file.state.as_ref();
+                if state
+                    .is_some_and(|s| matches!(&s.plan, Some(Ok(plan)) if Arc::ptr_eq(plan, &made)))
+                {
+                    app.place_file.state = None;
+                }
+                app.status = trf(
+                    "place.placed",
+                    &[
+                        ("name", &name),
+                        ("object", &placed.object),
+                        ("model", &format!("{:08x}", placed.model)),
+                    ],
+                );
+                app.after_level_edit_selecting(tab, &[(placed.group, placed.object)]);
+            },
         );
-        self.after_level_edit_selecting(state.tab, &[(placed.group, placed.object)]);
-        Ok(())
     }
 
     /// The window of a placed model file.
     pub(super) fn show_place_file(&mut self, ctx: &egui::Context) {
+        self.place_file_planned();
+        if self.place_file.state.as_ref().is_none_or(|s| s.auto) {
+            return;
+        }
         let Some(mut state) = self.place_file.state.take() else {
             return;
         };
+        let largest = state.source.as_ref().map_or(0, |s| s.largest);
         let mut open = true;
         let (mut replan, mut place, mut cancel) = (false, false, false);
         egui::Window::new(tr("place.title"))
             .open(&mut open)
             .default_size([720.0, 680.0])
+            .max_height(super::model_import::window_height(ctx))
             .resizable(true)
             .show(ctx, |ui| {
-                egui::Grid::new("place file").num_columns(2).show(ui, |ui| {
-                    ui.label(tr("import.file"));
-                    ui.monospace(state.path.display().to_string());
-                    ui.end_row();
-
-                    ui.label(tr("place.where"));
-                    let [x, y, z] = state.position;
-                    let at = format!("{x:.1}, {y:.1}, {z:.1}");
-                    ui.label(if state.on_ground {
-                        trf("place.at_ground", &[("at", &at)])
-                    } else {
-                        trf("place.at_air", &[("at", &at)])
+                // Below everything, however long the lists above it are.
+                egui::Panel::bottom("place file actions").show(ui, |ui| {
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        let ready = matches!(state.plan, Some(Ok(_))) && !state.outdated;
+                        place = ui
+                            .add_enabled(
+                                ready,
+                                egui::Button::new(RichText::new(tr("place.place")).strong()),
+                            )
+                            .on_hover_text(tr("place.place_hint"))
+                            .clicked();
+                        cancel = ui.button(tr("dialog.cancel")).clicked();
+                        if state.planning.is_some() {
+                            ui.spinner();
+                            ui.label(tr("tasks.model_plan"));
+                        } else if matches!(state.plan, Some(Err(_))) {
+                            replan |= ui.button(tr("import.plan_again")).clicked();
+                        }
                     });
-                    ui.end_row();
+                });
+                egui::CentralPanel::default().show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("place file")
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            egui::Grid::new("place file").num_columns(2).show(ui, |ui| {
+                                ui.label(tr("import.file"));
+                                ui.monospace(state.path.display().to_string());
+                                ui.end_row();
 
-                    ui.label(tr("import.name"));
-                    replan |= ui
-                        .text_edit_singleline(&mut state.name)
-                        .on_hover_text(tr("place.name_hint"))
-                        .lost_focus();
-                    ui.end_row();
+                                ui.label(tr("place.where"));
+                                let [x, y, z] = state.position;
+                                let at = format!("{x:.1}, {y:.1}, {z:.1}");
+                                ui.label(if state.on_ground {
+                                    trf("place.at_ground", &[("at", &at)])
+                                } else {
+                                    trf("place.at_air", &[("at", &at)])
+                                });
+                                ui.end_row();
 
-                    ui.label(tr("place.like"))
-                        .on_hover_text(tr("place.like_hint"));
-                    egui::ComboBox::from_id_salt("place file sample")
-                        .width(420.0)
-                        .selected_text(sample_text(&state.samples[state.sample]))
-                        .show_ui(ui, |ui| {
-                            for (i, sample) in state.samples.iter().enumerate() {
+                                ui.label(tr("import.name"));
                                 replan |= ui
-                                    .selectable_value(&mut state.sample, i, sample_text(sample))
-                                    .on_hover_text(kind_text(sample.kind))
-                                    .changed();
-                            }
-                        })
-                        .response
-                        .on_hover_text(tr("place.like_hint"));
-                    ui.end_row();
+                                    .text_edit_singleline(&mut state.name)
+                                    .on_hover_text(tr("place.name_hint"))
+                                    .lost_focus();
+                                ui.end_row();
 
-                    ui.label("");
-                    ui.label(
-                        RichText::new(kind_text(state.samples[state.sample].kind))
-                            .weak()
-                            .small(),
-                    );
-                    ui.end_row();
-
-                    ui.label(tr("import.collision"));
-                    let label = |kind: &str| match kind.parse().ok() {
-                        None => tr("place.collision_none"),
-                        kind => super::model_options::collision_label(kind),
-                    };
-                    let can = state.samples[state.sample].collision;
-                    ui.add_enabled_ui(can, |ui| {
-                        egui::ComboBox::from_id_salt("place file collision")
-                            .selected_text(label(if can { &state.collision } else { "" }))
-                            .show_ui(ui, |ui| {
-                                for kind in ["hull", "parts", "simple", "mesh", "box", ""] {
-                                    replan |= ui
-                                        .selectable_value(
-                                            &mut state.collision,
-                                            kind.to_owned(),
-                                            label(kind),
-                                        )
-                                        .changed();
-                                }
-                            });
-                    })
-                    .response
-                    .on_disabled_hover_text(tr("place.no_collision_part"));
-                    ui.end_row();
-
-                    if state.largest > 0 {
-                        ui.label(tr("place.textures"));
-                        let label = |limit: usize| match limit {
-                            0 => trf("place.textures_as_file", &[("size", &state.largest)]),
-                            n => trf("place.textures_limit", &[("size", &n)]),
-                        };
-                        ui.horizontal(|ui| {
-                            egui::ComboBox::from_id_salt("place file textures")
-                                .selected_text(label(state.limit))
-                                .show_ui(ui, |ui| {
-                                    replan |= ui
-                                        .selectable_value(&mut state.limit, 0, label(0))
-                                        .changed();
-                                    for limit in LIMITS {
-                                        if limit < state.largest {
+                                ui.label(tr("place.like"))
+                                    .on_hover_text(tr("place.like_hint"));
+                                egui::ComboBox::from_id_salt("place file sample")
+                                    .width(420.0)
+                                    .selected_text(sample_text(&state.samples[state.sample]))
+                                    .show_ui(ui, |ui| {
+                                        for (i, sample) in state.samples.iter().enumerate() {
                                             replan |= ui
                                                 .selectable_value(
-                                                    &mut state.limit,
-                                                    limit,
-                                                    label(limit),
+                                                    &mut state.sample,
+                                                    i,
+                                                    sample_text(sample),
                                                 )
+                                                .on_hover_text(kind_text(sample.kind))
                                                 .changed();
                                         }
-                                    }
+                                    })
+                                    .response
+                                    .on_hover_text(tr("place.like_hint"));
+                                ui.end_row();
+
+                                ui.label("");
+                                ui.label(
+                                    RichText::new(kind_text(state.samples[state.sample].kind))
+                                        .weak()
+                                        .small(),
+                                );
+                                ui.end_row();
+
+                                ui.label(tr("import.collision"));
+                                let label = |kind: &str| match kind.parse().ok() {
+                                    None => tr("place.collision_none"),
+                                    kind => super::model_options::collision_label(kind),
+                                };
+                                let can = state.samples[state.sample].collision;
+                                ui.add_enabled_ui(can, |ui| {
+                                    egui::ComboBox::from_id_salt("place file collision")
+                                        .selected_text(label(if can {
+                                            &state.collision
+                                        } else {
+                                            ""
+                                        }))
+                                        .show_ui(ui, |ui| {
+                                            for kind in
+                                                ["hull", "parts", "simple", "mesh", "box", ""]
+                                            {
+                                                replan |= ui
+                                                    .selectable_value(
+                                                        &mut state.collision,
+                                                        kind.to_owned(),
+                                                        label(kind),
+                                                    )
+                                                    .changed();
+                                            }
+                                        });
                                 })
                                 .response
-                                .on_hover_text(tr("place.textures_hint"));
-                            if let Some((_, _, changed)) = &state.scaled {
-                                ui.label(
-                                    RichText::new(trf(
-                                        "place.textures_scaled",
-                                        &[("count", changed)],
-                                    ))
-                                    .weak()
-                                    .small(),
-                                );
+                                .on_disabled_hover_text(tr("place.no_collision_part"));
+                                ui.end_row();
+
+                                if largest > 0 {
+                                    ui.label(tr("place.textures"));
+                                    let label = |limit: usize| match limit {
+                                        0 => trf("place.textures_as_file", &[("size", &largest)]),
+                                        n => trf("place.textures_limit", &[("size", &n)]),
+                                    };
+                                    ui.horizontal(|ui| {
+                                        egui::ComboBox::from_id_salt("place file textures")
+                                            .selected_text(label(state.limit.unwrap_or(0)))
+                                            .show_ui(ui, |ui| {
+                                                replan |= ui
+                                                    .selectable_value(
+                                                        &mut state.limit,
+                                                        Some(0),
+                                                        label(0),
+                                                    )
+                                                    .changed();
+                                                for limit in LIMITS {
+                                                    if limit < largest {
+                                                        replan |= ui
+                                                            .selectable_value(
+                                                                &mut state.limit,
+                                                                Some(limit),
+                                                                label(limit),
+                                                            )
+                                                            .changed();
+                                                    }
+                                                }
+                                            })
+                                            .response
+                                            .on_hover_text(tr("place.textures_hint"));
+                                        if let Some((_, _, changed)) =
+                                            state.source.as_ref().and_then(|s| s.scaled.as_ref())
+                                        {
+                                            ui.label(
+                                                RichText::new(trf(
+                                                    "place.textures_scaled",
+                                                    &[("count", changed)],
+                                                ))
+                                                .weak()
+                                                .small(),
+                                            );
+                                        }
+                                    });
+                                    ui.end_row();
+                                }
+                            });
+                            ui.separator();
+                            match &state.plan {
+                                None => {}
+                                Some(Err(error)) => {
+                                    ui.colored_label(Color32::RED, error);
+                                }
+                                Some(Ok(plan)) => super::model_import::summary(ui, plan),
+                            }
+                            if let Some(preview) = &mut state.preview {
+                                ui.separator();
+                                preview.show(ui);
                             }
                         });
-                        ui.end_row();
-                    }
                 });
-                ui.separator();
-                match &state.plan {
-                    None => {}
-                    Some(Err(error)) => {
-                        ui.colored_label(Color32::RED, error);
-                    }
-                    Some(Ok(plan)) => super::model_import::summary(ui, plan),
-                }
-                ui.horizontal(|ui| {
-                    place = ui
-                        .add_enabled(
-                            matches!(state.plan, Some(Ok(_))),
-                            egui::Button::new(RichText::new(tr("place.place")).strong()),
-                        )
-                        .on_hover_text(tr("place.place_hint"))
-                        .clicked();
-                    cancel = ui.button(tr("dialog.cancel")).clicked();
-                });
-                if let Some(preview) = &mut state.preview {
-                    ui.separator();
-                    egui::ScrollArea::vertical()
-                        .id_salt("place file preview")
-                        .show(ui, |ui| preview.show(ui));
-                }
             });
-        if replan {
-            self.place_file_plan(&mut state);
-        }
-        if place {
-            match self.place_file_record(&state) {
-                Ok(()) => return,
-                Err(error) => self.notify(
-                    Level::Error,
-                    trf("place.cannot_place", &[("error", &error)]),
-                ),
-            }
-        }
+        // One plan at a time: the next one is made when this one has ended.
+        state.outdated |= replan;
         if open && !cancel {
             self.place_file.state = Some(state);
+        }
+        if place {
+            self.place_file_record();
         }
     }
 
@@ -470,7 +655,11 @@ impl BrowserApp {
     /// Presses "Place" of the open window.
     #[cfg(test)]
     pub(super) fn place_file_confirm_for_test(&mut self) -> Result<(), String> {
-        let state = self.place_file.state.take().ok_or("no window")?;
-        self.place_file_record(&state)
+        self.place_file.state.as_ref().ok_or("no window")?;
+        self.place_file_record();
+        match self.place_file.state {
+            Some(_) => Err(self.status.clone()),
+            None => Ok(()),
+        }
     }
 }

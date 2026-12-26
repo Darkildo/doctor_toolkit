@@ -255,6 +255,8 @@ pub fn unpack(kit: &Toolkit, p: UnpackParams) -> ToolResult<Output> {
         overwrite: p.overwrite.unwrap_or(false),
     };
     let selection = unpack::select(&kit.game, &p.streams, &types)?;
+    let work = doctor_toolkit::work::current();
+    let never = AtomicBool::new(false);
     let report = unpack::unpack(
         &kit.game,
         Some(kit.index()),
@@ -262,7 +264,7 @@ pub fn unpack(kit: &Toolkit, p: UnpackParams) -> ToolResult<Output> {
         &out,
         options,
         &|_, _| {},
-        &AtomicBool::new(false),
+        work.as_ref().map_or(&never, |work| work.flag()),
     )?;
     Ok(Output::Json(json!({
         "folder": out,

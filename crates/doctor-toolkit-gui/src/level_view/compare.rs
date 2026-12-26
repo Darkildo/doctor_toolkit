@@ -2,7 +2,7 @@
 //! where an edited object was: the button "With my edits" of the bar, the
 //! notice under it, the ghost of the original of a selected object.
 
-use doctor_toolkit::level::{LevelGroup, Side, compose};
+use doctor_toolkit::level::{Side, compose};
 use doctor_toolkit_mods::i18n::tr;
 use egui::{Color32, Rect, RichText, Vec2};
 
@@ -150,18 +150,25 @@ impl LevelView {
     }
 
     /// Transform and model an edited object has in the game.
-    pub(super) fn original_of(
+    pub(crate) fn original_of(
         &self,
         r: ObjRef,
     ) -> Option<(doctor_toolkit::level::RowMatrix, Option<u32>)> {
         let group = self.level.as_ref()?.groups.get(r.group)?;
         let guid = group.objects.get(r.object)?.guid;
         let original = self.originals.get(&r.group)?.as_ref()?;
-        let index = original.objects.iter().position(|o| o.guid == guid)?;
-        // One object of a SimGroup, read as the level reads it.
-        let mut one = (**original).clone();
-        one.objects = vec![original.objects[index].clone()];
-        let object = LevelGroup::new(group.location, one).objects.pop()?;
-        Some((object.transform?, object.model))
+        let object = original.objects.iter().find(|o| o.guid == guid)?;
+        // Same implicit placement as LevelGroup::new, without copying all packets.
+        let matrix = original.transform(object).or_else(|| {
+            object
+                .packets
+                .iter()
+                .any(|&p| {
+                    original.packets[p].class.0
+                        == doctor_toolkit::resource::simgroup::CLASS_SYSTEM_COMMANDS
+                })
+                .then_some(doctor_toolkit::level::IDENTITY)
+        })?;
+        Some((matrix, original.model(object)))
     }
 }

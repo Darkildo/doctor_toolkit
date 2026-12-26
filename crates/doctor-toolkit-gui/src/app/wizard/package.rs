@@ -6,12 +6,14 @@
 use std::path::PathBuf;
 
 use doctor_toolkit::mods::{self, ModInfo, Preview, manager::ModManager};
+use doctor_toolkit::validate::Report;
 use doctor_toolkit::workspace::ResourceKey;
 use doctor_toolkit_mods::RelationsForm;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Color32, RichText};
 
 use super::{Start, Task, Tx};
+use crate::app::tasks::{Ended, Later};
 use crate::app::{BrowserApp, Level};
 
 /// One change of the workspace to put in the mod or leave out.
@@ -40,6 +42,8 @@ pub(crate) struct Package {
     pub preview: Option<PathBuf>,
     pub preview_error: Option<String>,
     pub checked: Option<Checked>,
+    /// The check of the edits, which the rest of the checks waits for.
+    checking: Option<Later<Option<Report>>>,
     /// Where the ZIP goes; asked for when the mod is built.
     pub out: Option<PathBuf>,
     /// The file built and its size.
@@ -62,6 +66,7 @@ impl Package {
             preview: None,
             preview_error: None,
             checked: None,
+            checking: None,
             out: None,
             built: None,
             build_notes: Vec::new(),
@@ -149,7 +154,25 @@ impl Package {
     /// Checks the package: the manifest, the game it was made for, the
     /// state of the changes and the installed mods that change the same
     /// resources.
-    pub fn run_checks(&mut self, app: &BrowserApp) {
+    pub fn run_checks(&mut self, app: &mut BrowserApp) {
+        self.checked = None;
+        // The check of the edits themselves (stage 103; the same as "Check
+        // edits") takes the longest: beside the window.
+        match app.validate_edits() {
+            Ok(checking) => self.checking = Some(checking),
+            Err(error) => self.check_rest(app, Ended::Failed(error)),
+        }
+        self.edits_checked(app);
+    }
+
+    /// Goes on once the edits are checked.
+    fn edits_checked(&mut self, app: &BrowserApp) {
+        if let Some(ended) = Later::take(&mut self.checking) {
+            self.check_rest(app, ended);
+        }
+    }
+
+    fn check_rest(&mut self, app: &BrowserApp, edits: Ended<Option<Report>>) {
         let mut c = Checked::default();
         let (Some(game), Some(ws)) = (&app.disk_game(), &app.workspace) else {
             c.errors.push(tr("wizard.package.no_changes").to_owned());
@@ -157,10 +180,9 @@ impl Package {
             return;
         };
         let keys = self.keys();
-        // The check of the edits themselves (stage 103; the same as "Check
-        // edits"): what it finds about the chosen changes.
-        match app.validate_edits() {
-            Ok(Some(report)) => {
+        // What it finds about the chosen changes.
+        match edits {
+            Ended::Done(Some(report)) => {
                 let chosen = |f: &doctor_toolkit::validate::Finding| match (&f.key, &keys) {
                     (Some(key), Some(keys)) => keys.iter().any(|k| k.to_string() == *key),
                     _ => true,
@@ -181,8 +203,13 @@ impl Package {
                     }
                 }
             }
-            Ok(None) => {}
-            Err(error) => c.warnings.push(error),
+            Ended::Done(None) => {}
+            Ended::Failed(error) => c.warnings.push(error),
+            Ended::Cancelled => {
+                c.errors.push(tr("wizard.package.need_check").to_owned());
+                self.checked = Some(c);
+                return;
+            }
         }
         let info = match self.full_info(app) {
             Ok((info, added)) => {
@@ -387,10 +414,24 @@ impl Package {
     }
 
     fn check_step(&mut self, ui: &mut egui::Ui, app: &mut BrowserApp) {
-        if self.checked.is_none() {
+        self.edits_checked(app);
+        if self.checked.is_none() && self.checking.is_none() && app.job.is_none() {
             self.run_checks(app);
         }
-        if ui.button(tr("wizard.package.check_again")).clicked() {
+        if self.checked.is_none() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(tr("tasks.check_edits"));
+            });
+            return;
+        }
+        if ui
+            .add_enabled(
+                app.job.is_none(),
+                egui::Button::new(tr("wizard.package.check_again")),
+            )
+            .clicked()
+        {
             self.run_checks(app);
         }
         // The whole check of the mod these changes make: in the Findings panel.

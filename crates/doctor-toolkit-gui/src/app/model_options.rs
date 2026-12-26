@@ -32,7 +32,7 @@ pub(crate) struct Made {
     pub params: BTreeMap<String, String>,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(crate) struct ModelOptions {
     /// New collision, a name of [`CollisionKind`]; empty for the old one.
     pub collision: String,
@@ -712,6 +712,24 @@ pub(crate) fn object_lines(plan: &ImportPlan) -> Vec<String> {
 
 /// The states the import adds and when the game shows them, for the lines of
 /// a plan.
+fn condition_text(w: &doctor_toolkit::resource::metamodel_states::When) -> String {
+    use doctor_toolkit::resource::metamodel_states::{DISTANCE, FAR, HEALTH};
+    let (key, max) = if w.variable.eq_ignore_ascii_case(DISTANCE) {
+        ("ux.distance", FAR)
+    } else if w.variable.eq_ignore_ascii_case(HEALTH) {
+        ("ux.health", 100.0)
+    } else {
+        return w.to_string();
+    };
+    let end = if w.to.is_finite() { w.to } else { max };
+    let range = if end == w.from {
+        w.from.to_string()
+    } else {
+        format!("{}–{end}", w.from)
+    };
+    trf(key, &[("range", &range)])
+}
+
 pub(crate) fn state_lines(plan: &ImportPlan) -> Vec<String> {
     let mut out = plan.summary.made_levels.clone();
     for s in &plan.summary.new_states {
@@ -720,7 +738,16 @@ pub(crate) fn state_lines(plan: &ImportPlan) -> Vec<String> {
         } else {
             "model_options.state_added"
         };
-        out.push(trf(key, &[("state", &s.name), ("shown", &s.shown)]));
+        let shown = if s.conditions.is_empty() {
+            tr("ux.always").to_owned()
+        } else {
+            s.conditions
+                .iter()
+                .map(condition_text)
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        out.push(trf(key, &[("state", &s.name), ("shown", &shown)]));
         out.extend(s.changed.iter().map(|c| format!("  {c}")));
     }
     out

@@ -47,6 +47,7 @@ pub mod remove;
 pub mod restore;
 pub mod sources;
 pub mod stage;
+pub mod state;
 pub mod store;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -621,7 +622,7 @@ pub struct ChangeDetail {
 }
 
 /// An open workspace.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Workspace {
     dir: PathBuf,
     manifest: Manifest,
@@ -660,12 +661,15 @@ struct Memory {
 }
 
 /// An open batch.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Batch {
     /// The workspace when it began, as it is on disk.
     before: Memory,
     /// Whether something was recorded in it.
     changed: bool,
+    /// Whether the workspace was on disk when it began: the first operation
+    /// of a new one makes its folder, the manifest comes with the batch.
+    saved: bool,
 }
 
 /// Undone operations a new operation replaced.
@@ -2210,6 +2214,13 @@ impl Workspace {
                 "the history cannot be shortened while a batch is recorded".into(),
             ));
         }
+        if crate::project::variants::is_open_in(&self.dir) {
+            return Err(Error::InvalidArgument(
+                "a variant of the project is open for editing, and the history holds the mod \
+                 without it; save or close the variant first"
+                    .into(),
+            ));
+        }
         let size = self.store.size();
         let operations = self.log.head.saturating_sub(keep);
         if self.saved {
@@ -2243,19 +2254,53 @@ impl Workspace {
         self.batch = Some(Batch {
             before: self.memory(),
             changed: false,
+            saved: self.saved,
         });
         Ok(())
     }
 
     /// Ends the batch of [`Self::begin_batch`] and writes what it recorded.
-    /// When that fails, none of its operations is made.
+    /// When that fails, or the task was cancelled ([`crate::work`]), none of
+    /// its operations is made.
     pub fn end_batch(&mut self) -> Result<()> {
         let Some(batch) = self.batch.take().filter(|b| b.changed) else {
             return Ok(());
         };
-        self.save().inspect_err(|_| self.take_back(batch.before))?;
+        if let Err(error) = crate::work::check().and_then(|()| self.save()) {
+            self.drop_batch(batch);
+            return Err(error);
+        }
         self.tidy();
         Ok(())
+    }
+
+    /// Drops the batch of [`Self::begin_batch`]: the workspace is as it was
+    /// before it, in memory and on disk.
+    pub fn cancel_batch(&mut self) {
+        if let Some(batch) = self.batch.take() {
+            self.drop_batch(batch);
+        }
+    }
+
+    fn drop_batch(&mut self, batch: Batch) {
+        self.take_back(batch.before);
+        if batch.saved {
+            self.tidy();
+        } else if self.saved {
+            // The folder its first operation made, before the manifest.
+            let _ = fs::remove_dir_all(self.dir.join(PAYLOAD_DIR));
+            let _ = fs::remove_file(self.applied_path());
+            let _ = fs::remove_dir(&self.dir);
+            self.store = PayloadStore::staged(self.dir.join(PAYLOAD_DIR));
+            self.saved = false;
+        }
+    }
+
+    /// A copy to read while a task works on the workspace itself (the
+    /// editor shows the edits as they were meanwhile). It is not for
+    /// recording: what it would write replaces what the task wrote.
+    pub fn reader(&self) -> Self {
+        self.clone()
     }
 
     fn commit(
@@ -2275,6 +2320,7 @@ impl Workspace {
         file_edits: Vec<FileEdit>,
         source_edits: Vec<SourceEdit>,
     ) -> Result<u64> {
+        crate::work::check()?;
         if self.saved {
             self.check_not_changed_on_disk()?;
         } else {

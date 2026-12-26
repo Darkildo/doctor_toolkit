@@ -63,6 +63,11 @@ pub enum Error {
     /// A mod package is malformed, or a mod operation cannot be carried out safely.
     #[error("{0}")]
     Mod(String),
+
+    /// The user cancelled the task ([`crate::work`]); what it had begun is
+    /// undone.
+    #[error("cancelled")]
+    Cancelled,
 }
 
 impl Error {

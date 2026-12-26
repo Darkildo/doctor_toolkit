@@ -8,10 +8,12 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::thread;
 
 use doctor_toolkit::game::{GameInstance, ResourceIndex, StreamFile};
-use doctor_toolkit::navigation::unpack::{self, PackOptions, PackReport};
 use doctor_toolkit::resource::names::type_tags;
+use doctor_toolkit::work::{Stage, Work};
 use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
+
+use crate::app::BrowserApp;
 
 /// Results delivered to the interface thread.
 pub enum JobResult {
@@ -21,8 +23,9 @@ pub enum JobResult {
         failed: Vec<String>,
         dir: PathBuf,
     },
-    /// An unpacked folder was recorded in the workspace.
-    Packed(Result<(PackReport, PathBuf), String>),
+    /// A task of the editor ended; it takes over what the task did
+    /// (`app::tasks`).
+    Task(Box<dyn FnOnce(&mut BrowserApp) + Send>),
     /// The job panicked: a bug, logged by the panic hook.
     Failed {
         label: String,
@@ -30,7 +33,7 @@ pub enum JobResult {
     },
 }
 
-/// Progress of a running job, shared with the worker thread.
+/// Progress of the work of a panel, shared with its worker thread.
 #[derive(Default)]
 pub struct Progress {
     pub done: AtomicUsize,
@@ -52,50 +55,84 @@ impl Progress {
 /// A job shown in the status bar.
 pub struct Job {
     pub label: String,
-    pub progress: Arc<Progress>,
-    /// The job looks at [`Progress::cancel`].
+    pub work: Work,
+    /// The job asks whether it is cancelled.
     pub cancellable: bool,
+    /// It changes something (`app::tasks`): the window waits for its end
+    /// before it closes.
+    pub is_task: bool,
 }
 
 impl Job {
-    fn cancellable(mut self) -> Self {
-        self.cancellable = true;
-        self
+    /// A task of the editor.
+    pub fn task(label: String, work: Work) -> Self {
+        Self {
+            label,
+            work,
+            cancellable: true,
+            is_task: true,
+        }
     }
 
     /// How far it is; `None` for a job that does not tell.
     pub fn fraction(&self) -> Option<f32> {
-        (self.progress.total.load(Ordering::Relaxed) > 0).then(|| self.progress.fraction())
+        self.work.progress().fraction()
+    }
+
+    /// Whether Cancel is offered now: not while the result is put in place.
+    pub fn can_cancel(&self) -> bool {
+        self.cancellable && self.work.can_cancel()
+    }
+
+    /// What it does now, for the status bar: the stage and what it is at.
+    pub fn text(&self) -> String {
+        let progress = self.work.progress();
+        let mut text = self.label.clone();
+        if self.work.is_cancelled() {
+            text = trf("tasks.cancelling", &[("what", &self.label)]);
+        } else if self.is_task && progress.stage != Stage::Starting {
+            let stage = tr(&format!("tasks.stage_{}", progress.stage.name()));
+            text += &format!(" {stage}");
+            if progress.total > 0 {
+                text += &format!(" {}/{}", progress.done.min(progress.total), progress.total);
+            }
+            if !progress.item.is_empty() {
+                text += &format!(" — {}", progress.item);
+            }
+        }
+        text
     }
 }
 
 fn spawn(
     label: String,
+    cancellable: bool,
     ctx: &egui::Context,
     tx: &Sender<JobResult>,
-    work: impl FnOnce(&Progress) -> JobResult + Send + 'static,
+    work: impl FnOnce(&Work) -> JobResult + Send + 'static,
 ) -> Job {
-    let progress = Arc::new(Progress::default());
-    let (ctx, tx, shared) = (ctx.clone(), tx.clone(), Arc::clone(&progress));
-    let job_label = label.clone();
+    let shared = Work::new();
+    let job = Job {
+        label: label.clone(),
+        work: shared.clone(),
+        cancellable,
+        is_task: false,
+    };
+    let (ctx, tx) = (ctx.clone(), tx.clone());
     thread::spawn(move || {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&shared)))
             .unwrap_or_else(|payload| JobResult::Failed {
-                label: job_label,
+                label,
                 message: panic_message(payload.as_ref()),
             });
         // The receiver is gone only when the window was closed.
         let _ = tx.send(result);
         ctx.request_repaint();
     });
-    Job {
-        label,
-        progress,
-        cancellable: false,
-    }
+    job
 }
 
-fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
+pub fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     payload
         .downcast_ref::<&str>()
         .map(|s| (*s).to_owned())
@@ -127,7 +164,7 @@ pub fn background<T: Send + 'static>(
 pub fn open_game(dir: PathBuf, ctx: &egui::Context, tx: &Sender<JobResult>) -> Job {
     let label = trf("jobs.indexing", &[("dir", &dir.display())]);
     let repaint = ctx.clone();
-    spawn(label, ctx, tx, move |progress| {
+    spawn(label, false, ctx, tx, move |work| {
         let game = match GameInstance::open(&dir) {
             Ok(game) => game,
             Err(error) => {
@@ -136,11 +173,9 @@ pub fn open_game(dir: PathBuf, ctx: &egui::Context, tx: &Sender<JobResult>) -> J
             }
         };
         doctor_toolkit::report::log_game(&game);
-        progress
-            .total
-            .store(game.streams().len(), Ordering::Relaxed);
+        work.set(0, game.streams().len());
         let (index, errors) = game.build_index(|_| {
-            progress.done.fetch_add(1, Ordering::Relaxed);
+            work.advance();
             repaint.request_repaint();
         });
         let errors = errors
@@ -165,8 +200,8 @@ pub fn extract(
     tx: &Sender<JobResult>,
 ) -> Job {
     let label = trn("jobs.extracting", resources.len() as u64, &[]);
-    spawn(label, ctx, tx, move |progress| {
-        progress.total.store(resources.len(), Ordering::Relaxed);
+    spawn(label, true, ctx, tx, move |work| {
+        work.set(0, resources.len());
         let mut written = 0;
         let mut failed = Vec::new();
         let workspace = match workspace
@@ -184,7 +219,7 @@ pub fn extract(
             }
         };
         for index in resources {
-            if progress.cancel.load(Ordering::Relaxed) {
+            if work.is_cancelled() {
                 failed.push(tr("jobs.cancelled").to_owned());
                 break;
             }
@@ -199,38 +234,13 @@ pub fn extract(
                     &[("index", &index), ("error", &error)],
                 )),
             }
-            progress.done.fetch_add(1, Ordering::Relaxed);
+            work.advance();
         }
         JobResult::Extracted {
             written,
             failed,
             dir,
         }
-    })
-    .cancellable()
-}
-
-/// Records the files of an unpacked folder that changed in the workspace of
-/// the game in `workspace` (its own when `None`), as `doctor-toolkit pack`
-/// does.
-pub fn pack(
-    game: Arc<GameInstance>,
-    dir: PathBuf,
-    workspace: Option<PathBuf>,
-    ctx: &egui::Context,
-    tx: &Sender<JobResult>,
-) -> Job {
-    let label = trf("jobs.packing", &[("dir", &dir.display())]);
-    spawn(label, ctx, tx, move |_| {
-        let options = PackOptions {
-            workspace_dir: workspace,
-            ..PackOptions::default()
-        };
-        JobResult::Packed(
-            unpack::pack(&game, &dir, &options)
-                .map(|report| (report, dir))
-                .map_err(|e| e.to_string()),
-        )
     })
 }
 

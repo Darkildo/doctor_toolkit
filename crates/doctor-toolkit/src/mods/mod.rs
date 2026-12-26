@@ -36,6 +36,9 @@
 //! variable dictionaries too, version 8 for interface files, looks and sets of
 //! a parts database, and tables of venues, speech and prices.
 //!
+//! Format version 9 has groups of variants ([`variants`]): parts of the mod
+//! the player chooses from, such as the colour of a car.
+//!
 //! ```text
 //! example.zip
 //! ├── mod.json                 manifest: metadata and resources
@@ -59,6 +62,7 @@
 //! together with other mods by installing the workspace as a mod
 //! ([`manager::ModManager::install_workspace`]).
 
+pub mod collection;
 pub mod compare;
 pub mod fold;
 pub mod info;
@@ -68,7 +72,10 @@ pub mod manager;
 pub mod native;
 pub mod order;
 pub mod package;
+pub mod places;
 pub mod reconcile;
+pub mod update;
+pub mod variants;
 pub mod version;
 pub mod vpat;
 
@@ -91,6 +98,7 @@ pub use lock::RegistryLock;
 pub use manager::{InstalledMod, ModManager};
 pub use native::{ModNative, NativeModule};
 pub use package::ModArchive;
+pub use variants::{Choice, Pick, Variant, VariantGroup};
 
 /// Value of the `format` field of `mod.json`.
 pub const FORMAT: &str = "doctor-toolkit-mod";
@@ -100,8 +108,8 @@ pub const FORMAT: &str = "doctor-toolkit-mod";
 /// streams that load with their parent, 5 executable code (`native`), 6
 /// resources stored as deltas, 7 deltas of variable dictionaries and removed
 /// resources, 8 deltas of interface files and other resources many mods
-/// change.
-pub const FORMAT_VERSION: u32 = 8;
+/// change, 9 groups of variants and deltas of sound banks.
+pub const FORMAT_VERSION: u32 = 9;
 /// The first format version that can add resources and streams.
 pub const ADDING_VERSION: u32 = 2;
 /// The first format version with relations: dependencies, editions, load order.
@@ -133,6 +141,11 @@ pub const REMOVING_VERSION: u32 = 7;
 /// (doctor_toolkit 1.5.0) do not know them; the version makes them say
 /// "update". See [`ModDelta::required_version`].
 pub const SHARED_VERSION: u32 = 8;
+/// The first format version with groups of variants
+/// ([`ModManifest::variants`]) and with deltas of sound banks
+/// ([`delta::sbk`]). The managers before it skip the field and
+/// would install the mod without any of its variants, without a word.
+pub const VARIANTS_VERSION: u32 = 9;
 /// Name of the manifest inside a mod.
 pub const MANIFEST_NAME: &str = "mod.json";
 /// Directory of the payloads inside a mod.
@@ -155,7 +168,7 @@ pub const MAX_RESOURCES: usize = 250_000;
 pub const MAX_ENTRIES: usize = MAX_RESOURCES + 16;
 
 const MAX_ID: usize = 64;
-const MAX_NAME: usize = 200;
+pub(crate) const MAX_NAME: usize = 200;
 const MAX_VERSION: usize = 64;
 const MAX_DESCRIPTION: usize = 20_000;
 const MAX_URL: usize = 2_000;
@@ -194,6 +207,15 @@ pub struct ModManifest {
     pub author: String,
     #[serde(default)]
     pub description: String,
+    /// What is new in this version, in the author's words: shown before an
+    /// update ([`update`]). Older managers skip the field, and
+    /// [`Self::saves`]; any format version may carry them.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub changes: String,
+    /// What the player should know about saves, e.g. that the mod needs a
+    /// new game or must not be removed in the middle of one.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub saves: String,
     /// Home page of the mod, `http://` or `https://`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
@@ -250,6 +272,11 @@ pub struct ModManifest {
     /// the field and the files.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub script_texts: Vec<ModText>,
+    /// Groups of variants the player chooses from (format version 9). Every
+    /// other field is what the mod is without them; [`Self::chosen`] gives
+    /// the mod with a choice.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<VariantGroup>,
 }
 
 /// The Lua text of one script of a mod.
@@ -457,6 +484,7 @@ impl ModDelta {
             | Kind::Chatter
             | Kind::SpeechBank
             | Kind::Score => SHARED_VERSION,
+            Kind::SoundBank => VARIANTS_VERSION,
         }
     }
 }
@@ -544,6 +572,13 @@ pub struct ModInfo {
     pub whole_resources: bool,
     /// Puts the Lua texts the workspace keeps into the mod.
     pub script_texts: bool,
+    /// Groups of variants (format version 9), each variant a mod file of
+    /// its own ([`variants`]).
+    pub variants: Vec<variants::GroupSource>,
+    /// What is new in this version ([`ModManifest::changes`]).
+    pub changes: String,
+    /// What the player should know about saves ([`ModManifest::saves`]).
+    pub saves: String,
 }
 
 /// What a mod being built says about other mods and the game (format
@@ -621,6 +656,9 @@ pub struct BuiltMod {
     /// Scripts whose text was asked for and is not in the mod: the workspace
     /// keeps none of their bytecode.
     pub without_text: Vec<ResourceKey>,
+    /// What the author should know about the variants of the mod: made on
+    /// another state of it, hiding one another.
+    pub variant_notes: Vec<String>,
 }
 
 /// Why a resource of a kind that has deltas is in a mod whole
@@ -742,6 +780,7 @@ pub fn default_requires_manager(format_version: u32, native: bool) -> String {
         _ if native => format!(">={}", version::manager_version()),
         ..SHARED_VERSION => ">=1.5.0".to_owned(),
         SHARED_VERSION => ">=1.6.0".to_owned(),
+        VARIANTS_VERSION => ">=1.9.0".to_owned(),
         _ => format!(">={}", version::manager_version()),
     }
 }
@@ -768,6 +807,8 @@ impl ModManifest {
             version: info.version.clone(),
             author: info.author.clone(),
             description: info.description.clone(),
+            changes: info.changes.clone(),
+            saves: info.saves.clone(),
             url: info.url.clone().filter(|u| !u.is_empty()),
             preview: None,
             game,
@@ -784,6 +825,7 @@ impl ModManifest {
             files: Vec::new(),
             native: None,
             script_texts: Vec::new(),
+            variants: Vec::new(),
         }
     }
 
@@ -798,8 +840,12 @@ impl ModManifest {
     /// write the delta document into the game as the resource), 7 when a
     /// delta is one of a variable dictionary or a resource is removed, 8
     /// when a delta is one of a later kind or document
-    /// ([`ModDelta::required_version`]).
+    /// ([`ModDelta::required_version`]), 9 when there are variants to choose
+    /// from.
     pub fn required_version(&self) -> u32 {
+        if !self.variants.is_empty() {
+            return VARIANTS_VERSION;
+        }
         let of_resource = |r: &ModResource| match (&r.delta, r.removed) {
             (Some(delta), _) => Some(delta.required_version()),
             (None, true) => Some(REMOVING_VERSION),
@@ -959,6 +1005,8 @@ impl ModManifest {
         check_text("version", &self.version, MAX_VERSION, false)?;
         check_text("author", &self.author, MAX_NAME, true)?;
         check_text("description", &self.description, MAX_DESCRIPTION, true)?;
+        check_text("changes", &self.changes, MAX_DESCRIPTION, true)?;
+        check_text("saves", &self.saves, MAX_DESCRIPTION, true)?;
         if let Some(url) = &self.url {
             check_text("url", url, MAX_URL, false)?;
             if !(url.starts_with("https://") || url.starts_with("http://")) {
@@ -1012,43 +1060,7 @@ impl ModManifest {
             }
             native.validate()?;
         }
-        if self.files.len() > MAX_RESOURCES {
-            return bad(format!("more than {MAX_RESOURCES} files"));
-        }
-        let mut file_keys = HashSet::new();
-        for file in &self.files {
-            let FileKey::Archive(name) = &file.key else {
-                return bad(format!(
-                    "{}: only archive entries can be in a mod",
-                    file.key
-                ));
-            };
-            let safe = !name.is_empty()
-                && name.len() <= MAX_STREAM_NAME
-                && name.bytes().all(|b| b.is_ascii_graphic())
-                && *name == name.to_ascii_lowercase()
-                && !name.contains('/')
-                && !name.starts_with("_doctor_toolkit")
-                && name
-                    .split('\\')
-                    .all(|part| !part.is_empty() && part != ".." && part != ".");
-            if !safe {
-                return bad(format!("bad archive entry name `{}`", name.escape_debug()));
-            }
-            if !file_keys.insert(&file.key) {
-                return bad(format!("{} is listed twice", file.key));
-            }
-            if !is_sha256(&file.payload.sha256) {
-                return bad(format!("{}: the payload hash is not a SHA-256", file.key));
-            }
-            if file.payload.size > MAX_PAYLOAD_SIZE {
-                return bad(format!(
-                    "{}: the payload is {} bytes; at most {MAX_PAYLOAD_SIZE} are allowed",
-                    file.key, file.payload.size
-                ));
-            }
-            check_text("label", &file.label, MAX_NAME, true)?;
-        }
+        validate_files(&self.files)?;
         if self.format_version < RELATIONS_VERSION && self.has_relations() {
             return bad(format!(
                 "format version {} cannot have editions, dependencies or rules of the load \
@@ -1065,6 +1077,7 @@ impl ModManifest {
             && self.streams.is_empty()
             && self.native.is_none()
             && self.files.is_empty()
+            && self.variants.is_empty()
         {
             return bad("the mod replaces no resources".into());
         }
@@ -1096,17 +1109,59 @@ impl ModManifest {
                 self.streams.len()
             ));
         }
-        let new_streams = self.validate_streams()?;
-        if self.resources.len() > MAX_RESOURCES {
+        let new_streams = Self::validate_streams(&self.streams)?;
+        let mut total = self.validate_resources(&self.resources, &new_streams)?;
+        for file in &self.files {
+            total = total.saturating_add(file.payload.size);
+        }
+        for module in self.native.iter().flat_map(|n| &n.modules) {
+            total = total.saturating_add(module.payload.size);
+        }
+        if self.script_texts.len() > self.resources.len() {
+            return bad("more texts of scripts than resources".into());
+        }
+        let mut files = HashSet::new();
+        for text in &self.script_texts {
+            if !is_text_file(&text.file) || !files.insert(&text.file) {
+                return bad(format!(
+                    "bad name of the text of a script `{}`",
+                    text.file.escape_debug()
+                ));
+            }
+            if !is_sha256(&text.text.sha256)
+                || text.text.size > crate::workspace::sources::MAX_SOURCE as u64
+            {
+                return bad(format!("{}: bad size or hash of the text", text.file));
+            }
+            total = total.saturating_add(text.text.size);
+        }
+        total = total.saturating_add(self.validate_variants(&new_streams)?);
+        if total > MAX_TOTAL_SIZE {
+            return bad(format!(
+                "the payloads add up to {total} bytes; at most {MAX_TOTAL_SIZE} are allowed"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Checks the resources of the mod, or of one variant of it; returns the
+    /// sum of the sizes of their payloads.
+    fn validate_resources(
+        &self,
+        resources: &[ModResource],
+        new_streams: &HashSet<&str>,
+    ) -> Result<u64> {
+        let bad = |why: String| Err(Error::mod_error(format!("mod.json: {why}")));
+        if resources.len() > MAX_RESOURCES {
             return bad(format!(
                 "{} resources; at most {MAX_RESOURCES} are allowed",
-                self.resources.len()
+                resources.len()
             ));
         }
         let mut keys = HashSet::new();
         let mut guids: HashMap<[u32; 4], &ModResource> = HashMap::new();
         let mut total = 0u64;
-        for resource in &self.resources {
+        for resource in resources {
             let key = &resource.key;
             if !keys.insert(key) {
                 return bad(format!("{key} is listed twice"));
@@ -1156,7 +1211,7 @@ impl ModManifest {
                 self.validate_delta(resource, delta)?;
             }
             if let Some(added) = &resource.added {
-                validate_added(resource, added, &new_streams)?;
+                validate_added(resource, added, new_streams)?;
                 if key.ids != [0; 4]
                     && let Some(other) = guids.insert(key.ids, resource)
                     && other.payload != resource.payload
@@ -1176,36 +1231,7 @@ impl ModManifest {
             }
             total = total.saturating_add(resource.payload.size);
         }
-        for file in &self.files {
-            total = total.saturating_add(file.payload.size);
-        }
-        for module in self.native.iter().flat_map(|n| &n.modules) {
-            total = total.saturating_add(module.payload.size);
-        }
-        if self.script_texts.len() > self.resources.len() {
-            return bad("more texts of scripts than resources".into());
-        }
-        let mut files = HashSet::new();
-        for text in &self.script_texts {
-            if !is_text_file(&text.file) || !files.insert(&text.file) {
-                return bad(format!(
-                    "bad name of the text of a script `{}`",
-                    text.file.escape_debug()
-                ));
-            }
-            if !is_sha256(&text.text.sha256)
-                || text.text.size > crate::workspace::sources::MAX_SOURCE as u64
-            {
-                return bad(format!("{}: bad size or hash of the text", text.file));
-            }
-            total = total.saturating_add(text.text.size);
-        }
-        if total > MAX_TOTAL_SIZE {
-            return bad(format!(
-                "the payloads add up to {total} bytes; at most {MAX_TOTAL_SIZE} are allowed"
-            ));
-        }
-        Ok(())
+        Ok(total)
     }
 
     /// Checks a resource that is a delta (format version 6).
@@ -1343,12 +1369,12 @@ impl ModManifest {
         Ok(())
     }
 
-    /// Checks the new streams; returns their names.
-    fn validate_streams(&self) -> Result<HashSet<&str>> {
+    /// Checks new streams; returns their names.
+    fn validate_streams(streams: &[NewStream]) -> Result<HashSet<&str>> {
         let bad = |why: String| Err(Error::mod_error(format!("mod.json: {why}")));
         let mut names = HashSet::new();
         let mut hashes = HashSet::new();
-        for stream in &self.streams {
+        for stream in streams {
             let name = &stream.name;
             if !is_new_stream_name(name) {
                 return bad(format!(
@@ -1405,7 +1431,7 @@ impl ModManifest {
         }
         // A parent must be a stream of the game: tables of contents receive
         // the entries of new streams in no particular order.
-        for stream in &self.streams {
+        for stream in streams {
             let parents = std::iter::once(&stream.parent).chain(stream.toc_parents.values());
             for parent in parents {
                 if names.contains(parent.as_str()) {
@@ -1417,6 +1443,14 @@ impl ModManifest {
             }
         }
         Ok(names)
+    }
+
+    /// The resources of the mod and those of its variants.
+    pub fn all_resources(&self) -> impl Iterator<Item = &ModResource> {
+        let variants = self.variants.iter().flat_map(|group| &group.variants);
+        self.resources
+            .iter()
+            .chain(variants.flat_map(|v| &v.resources))
     }
 
     /// Resources the mod adds.
@@ -1445,14 +1479,18 @@ impl ModManifest {
         self.streams.iter().find(|s| s.name == name)
     }
 
-    /// Distinct payloads of resources, files and modules of code, each once.
+    /// Distinct payloads of resources, files and modules of code, each once;
+    /// of every variant too.
     pub fn payloads(&self) -> Vec<&Blob> {
         let mut seen = HashSet::new();
+        let variants = || self.variants.iter().flat_map(|group| &group.variants);
         self.resources
             .iter()
+            .chain(variants().flat_map(|v| &v.resources))
             .filter(|r| !r.removed)
             .map(|r| &r.payload)
             .chain(self.files.iter().map(|f| &f.payload))
+            .chain(variants().flat_map(|v| v.files.iter().map(|f| &f.payload)))
             .chain(
                 self.native
                     .iter()
@@ -1479,6 +1517,49 @@ impl ModManifest {
         streams.dedup();
         streams
     }
+}
+
+/// Checks the files of the archives of a mod, or of one variant of it.
+fn validate_files(files: &[ModFile]) -> Result<()> {
+    let bad = |why: String| Err(Error::mod_error(format!("mod.json: {why}")));
+    if files.len() > MAX_RESOURCES {
+        return bad(format!("more than {MAX_RESOURCES} files"));
+    }
+    let mut file_keys = HashSet::new();
+    for file in files {
+        let FileKey::Archive(name) = &file.key else {
+            return bad(format!(
+                "{}: only archive entries can be in a mod",
+                file.key
+            ));
+        };
+        let safe = !name.is_empty()
+            && name.len() <= MAX_STREAM_NAME
+            && name.bytes().all(|b| b.is_ascii_graphic())
+            && *name == name.to_ascii_lowercase()
+            && !name.contains('/')
+            && !name.starts_with("_doctor_toolkit")
+            && name
+                .split('\\')
+                .all(|part| !part.is_empty() && part != ".." && part != ".");
+        if !safe {
+            return bad(format!("bad archive entry name `{}`", name.escape_debug()));
+        }
+        if !file_keys.insert(&file.key) {
+            return bad(format!("{} is listed twice", file.key));
+        }
+        if !is_sha256(&file.payload.sha256) {
+            return bad(format!("{}: the payload hash is not a SHA-256", file.key));
+        }
+        if file.payload.size > MAX_PAYLOAD_SIZE {
+            return bad(format!(
+                "{}: the payload is {} bytes; at most {MAX_PAYLOAD_SIZE} are allowed",
+                file.key, file.payload.size
+            ));
+        }
+        check_text("label", &file.label, MAX_NAME, true)?;
+    }
+    Ok(())
 }
 
 /// The manifest of a mod made of the changes of a workspace: all of them, or
@@ -1657,6 +1738,7 @@ pub fn mod_from_workspace(
         && manifest.streams.is_empty()
         && manifest.files.is_empty()
         && manifest.native.is_none()
+        && info.variants.is_empty()
     {
         return Err(Error::mod_error(
             "the workspace has no changes to put into a mod",
@@ -1683,6 +1765,17 @@ pub fn mod_from_workspace(
             }
         }
     }
+    let mut variant_notes = Vec::new();
+    for group in &info.variants {
+        manifest.variants.push(read_group(
+            ws,
+            info,
+            group,
+            &mut deltas,
+            &mut variant_notes,
+        )?);
+    }
+    variant_notes.extend(manifest.variants_that_hide_others());
     manifest.set_version(&info.relations);
     manifest.validate()?;
     Ok(BuiltMod {
@@ -1691,7 +1784,90 @@ pub fn mod_from_workspace(
         kept_whole,
         stale,
         without_text,
+        variant_notes,
     })
+}
+
+/// A group of variants for the mod `info` of the workspace `ws`, read from
+/// its files; their payloads go into `payloads`.
+fn read_group(
+    ws: &Workspace,
+    info: &ModInfo,
+    group: &variants::GroupSource,
+    payloads: &mut HashMap<String, Vec<u8>>,
+    notes: &mut Vec<String>,
+) -> Result<VariantGroup> {
+    let mut out = VariantGroup {
+        id: group.id.clone(),
+        name: group.name.clone(),
+        description: group.description.clone(),
+        pick: group.pick,
+        default: group.default.clone(),
+        variants: Vec::new(),
+    };
+    for source in &group.variants {
+        let mut variant = Variant {
+            id: source.id.clone(),
+            name: source.name.clone(),
+            description: source.description.clone(),
+            ..Variant::default()
+        };
+        let Some(file) = &source.file else {
+            out.variants.push(variant);
+            continue;
+        };
+        let at = format!("the variant `{}` of `{}`", source.id, group.id);
+        let mut archive = ModArchive::open(file)?;
+        let of = archive.manifest().clone();
+        if of.native.is_some() || !of.variants.is_empty() {
+            return Err(Error::mod_error(format!(
+                "{at}: {} carries executable code or variants of its own; a variant has \
+                 resources, streams and files only",
+                file.display()
+            )));
+        }
+        for id in of.depends.keys() {
+            if *id != info.id && !info.relations.depends.contains_key(id) {
+                return Err(Error::mod_error(format!(
+                    "{at}: {} needs the mod `{id}`; name it in the dependencies of the mod \
+                     itself, a variant has none of its own",
+                    file.display()
+                )));
+            }
+        }
+        for blob in of.payloads() {
+            payloads.insert(blob.sha256.clone(), archive.read_payload(blob)?);
+        }
+        // A delta merges with what the mod does since; a whole resource takes
+        // it back.
+        let older: Vec<String> = of
+            .replaced()
+            .filter(|r| {
+                !r.is_delta()
+                    && ws
+                        .change(&r.key)
+                        .is_some_and(|c| !c.removed && c.payload != r.original)
+            })
+            .map(|r| r.key.to_string())
+            .collect();
+        if !older.is_empty() {
+            notes.push(format!(
+                "{at} was made on another state of the mod ({}): what the mod changed there \
+                 since may be lost with this variant. Open the variant, look at it and save it \
+                 again",
+                list_some(&older)
+            ));
+        }
+        variant.resources = of.resources;
+        variant.streams = of.streams;
+        variant.files = of.files;
+        variant.messages = of.messages;
+        if variant.resources.len() + variant.files.len() + variant.streams.len() == 0 {
+            notes.push(format!("{at} changes nothing"));
+        }
+        out.variants.push(variant);
+    }
+    Ok(out)
 }
 
 /// Folder of the Lua texts in a package.
@@ -1700,7 +1876,7 @@ pub const TEXT_DIR: &str = "scripts";
 const MAX_TEXT_FILE: usize = 256;
 
 /// The file of the text of script `key` with the bytecode `data`.
-fn text_file(key: &ResourceKey, data: &[u8]) -> String {
+pub(crate) fn text_file(key: &ResourceKey, data: &[u8]) -> String {
     use crate::resource::lua::{LuaChunk, file_name};
     let source = LuaChunk::parse(data).map(|c| c.source).unwrap_or_default();
     let name: String = file_name(&source)
@@ -2057,6 +2233,9 @@ pub struct BuildReport {
     /// ([`BuiltMod::stale`]): the mod takes back what the mods below
     /// changed since. Told in [`Self::notes`] as well.
     pub stale: Vec<ResourceKey>,
+    /// Groups of variants, and the variants in them.
+    pub variant_groups: usize,
+    pub variants: usize,
 }
 
 /// Reads the payload `data` of the resource `resource` of a mod as the
@@ -2150,6 +2329,7 @@ pub fn build_from_workspace(
     preview: Option<&Preview>,
     out: &Path,
 ) -> Result<BuildReport> {
+    let without_variants = crate::project::variants::note_for(ws, info)?;
     let mut built = mod_from_workspace(ws, info, keys)?;
     built.manifest.preview = preview.map(|p| p.name.clone());
     built.manifest.validate()?;
@@ -2159,6 +2339,7 @@ pub fn build_from_workspace(
             built.payload(ws, info, blob)
         })?;
     let mut notes: Vec<String> = built.stale_note().into_iter().collect();
+    notes.extend(without_variants);
     notes.extend(whole_sound_notes(ws, manifest));
     notes.extend(built.delta_notes());
     notes.extend(built.without_text.iter().map(|key| {
@@ -2167,7 +2348,10 @@ pub fn build_from_workspace(
              its bytecode"
         )
     }));
+    notes.extend(built.variant_notes.iter().cloned());
     Ok(BuildReport {
+        variant_groups: manifest.variants.len(),
+        variants: manifest.variants.iter().map(|g| g.variants.len()).sum(),
         format_version: manifest.format_version,
         resources: manifest.resources.len(),
         added: manifest.added().count(),
@@ -2256,7 +2440,10 @@ pub(crate) fn check_text(field: &str, value: &str, max: usize, may_be_empty: boo
     if !may_be_empty && value.trim().is_empty() {
         return Err(Error::mod_error(format!("mod.json: `{field}` is empty")));
     }
-    let allowed = |c: char| !c.is_control() || (field == "description" && (c == '\n' || c == '\t'));
+    let allowed = |c: char| {
+        !c.is_control()
+            || (matches!(field, "description" | "changes" | "saves") && (c == '\n' || c == '\t'))
+    };
     if !value.chars().all(allowed) {
         return Err(Error::mod_error(format!(
             "mod.json: `{field}` contains control characters"

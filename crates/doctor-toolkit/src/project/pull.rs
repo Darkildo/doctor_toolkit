@@ -12,7 +12,7 @@ use crate::export::gltf::AssetSource;
 use crate::game::GameInstance;
 use crate::resource::simgroup::{Object, Packet, SimGroup};
 use crate::workspace::{ResourceKey, Workspace};
-use crate::{Error, Result};
+use crate::{Error, Result, work};
 
 use super::cache::{self, BuildCache};
 use super::paths::{self, Changes};
@@ -160,6 +160,7 @@ impl Project {
         options: &PullOptions,
         strict: bool,
     ) -> Result<PullReport> {
+        self.no_open_variant(ws)?;
         let mut cache = BuildCache::read(&self.root);
         let status = self.status_with(ws, &mut cache)?;
         let mut report = PullReport::default();
@@ -196,6 +197,7 @@ impl Project {
         report.removals = prepared.removals.clone();
         report.errors = prepared.errors.clone();
         report.notes = prepared.notes.clone();
+        work::check()?;
         if strict && !(report.errors.is_empty() && report.conflicts.is_empty()) {
             let all: Vec<&str> = report
                 .errors
@@ -208,6 +210,7 @@ impl Project {
                 many => format!("nothing is written:\n  {}", many.join("\n  ")),
             }));
         }
+        work::check()?;
         document::ensure_gitattributes(&self.root)?;
         (report.pulled, report.removed) = self.commit_pull(ws, &mut cache, prepared)?;
         Ok(report)
@@ -224,7 +227,14 @@ impl Project {
     ) -> Prepared {
         let mut all = Prepared::default();
         let gone = self.gone(ws);
+        work::stage(work::Stage::Building, wanted.len());
         for status in wanted {
+            // The one who puts the pull in place asks as well.
+            if work::check().is_err() {
+                break;
+            }
+            work::advance();
+            work::item(&status.id);
             let (folder, index) = self
                 .locate_entry(&status.id)
                 .expect("the status lists entries of the project");
@@ -460,6 +470,7 @@ impl Project {
         index: Option<&crate::navigation::GameIndex>,
     ) -> Result<SourcesReport> {
         use crate::navigation::unpack::{AssetMaps, IndexAssets};
+        self.no_open_variant(ws)?;
         if !self.has_own_workspace() {
             return Err(Error::InvalidArgument(
                 "the project builds into the workspace of the game, which may hold other work; \
@@ -474,6 +485,7 @@ impl Project {
 
         // 1. Entries that are out of sync follow the workspace.
         let status = self.status_with(ws, &mut cache)?;
+        work::check()?;
         for entry in &status.entries {
             if entry.state == EntryState::Conflict {
                 report.notes.push(format!(
@@ -506,9 +518,9 @@ impl Project {
         report.removals = prepared.removals.clone();
         report.notes.extend(prepared.errors.iter().cloned());
         report.notes.extend(prepared.notes.iter().cloned());
-        (report.pulled, report.removed) = self.commit_pull(ws, &mut cache, prepared)?;
 
-        // 2. What no entry has yet.
+        // 2. What no entry has yet: new files, next to the others. Until
+        // they are written the project is as it was.
         let covered: BTreeSet<ResourceKey> = self
             .entries()
             .flat_map(|(_, e, _)| e.keys.clone())
@@ -535,6 +547,29 @@ impl Project {
                     .push(format!("{} is not in the game; no sources", change.key)),
             }
         }
+        for stream in ws.new_streams() {
+            let dir = create::stream_dir(&stream.name);
+            if !self.folders.iter().any(|f| f.dir == dir) {
+                additions.streams.push(stream.name.clone());
+            }
+        }
+        let selection: Vec<(usize, Vec<usize>)> = selection.into_iter().collect();
+        let exported = match selection.is_empty() && additions.is_empty() {
+            true => None,
+            false => {
+                let planned = prepared.changes.paths();
+                Some(create::export_more(
+                    game, ws, index, self, &selection, &additions, &planned,
+                )?)
+            }
+        };
+        (report.pulled, report.removed) = work::no_return()
+            .and_then(|()| self.commit_pull(ws, &mut cache, prepared))
+            .inspect_err(|_| {
+                if let Some(exported) = &exported {
+                    exported.remove_files(&self.root);
+                }
+            })?;
         for stream in ws.new_streams() {
             let dir = create::stream_dir(&stream.name);
             let described = NewStreamSource::of(stream);
@@ -573,12 +608,11 @@ impl Project {
                     report.streams.push(stream.name.clone());
                     cache.streams.insert(dir, recorded);
                 }
-                None => additions.streams.push(stream.name.clone()),
+                // Its description comes with its resources.
+                None => {}
             }
         }
-        let selection: Vec<(usize, Vec<usize>)> = selection.into_iter().collect();
-        if !selection.is_empty() || !additions.is_empty() {
-            let exported = create::export_more(game, ws, index, self, &selection, &additions)?;
+        if let Some(exported) = exported {
             report.files = exported.report.files;
             report.bytes = exported.report.bytes;
             report.notes.extend(exported.report.notes);

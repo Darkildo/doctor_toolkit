@@ -4,6 +4,7 @@
 //! and record it (`doctor_toolkit::import::model`, `docs/model-import.md`).
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use doctor_toolkit::external::{self, EditorRole, Format, Target};
@@ -17,7 +18,9 @@ use egui::{Color32, RichText};
 use super::retexture::{TYPE_METAMODEL, find_metamodel};
 use super::{Picker, Start, Task, Tx, Watched};
 use crate::app::BrowserApp;
+use crate::app::model_import::{Ask, Planned};
 use crate::app::model_options::{ModelOptions, collision_combo, collision_label, object_lines};
+use crate::app::tasks::{Ended, Later};
 use crate::model_view::ModelPreview;
 use crate::nav::Location;
 
@@ -151,7 +154,9 @@ pub(crate) struct ReplaceModel {
     pub file: Option<PathBuf>,
     /// Objects, size, collision and materials of the file.
     pub options: ModelOptions,
-    pub plan: Option<Result<ImportPlan, String>>,
+    pub plan: Option<Result<Arc<ImportPlan>, String>>,
+    /// The plan is being made; its choices wait.
+    planning: Option<Later<Planned>>,
     preview: Option<ModelPreview>,
     pub message: Option<String>,
 }
@@ -172,6 +177,7 @@ impl ReplaceModel {
             file: None,
             options: ModelOptions::default(),
             plan: None,
+            planning: None,
             preview: None,
             message: None,
         }
@@ -215,37 +221,42 @@ impl ReplaceModel {
     /// Works the import out with the current options.
     pub fn plan(&mut self, app: &mut BrowserApp) {
         self.preview = None;
+        self.plan = None;
+        self.planning = None;
         let (Some(loc), Some(path)) = (self.target, self.file.clone()) else {
-            self.plan = None;
             return;
         };
-        let result = self.make_plan(app, loc, &path);
-        if let Ok(plan) = &result {
-            self.preview = preview(app, plan);
+        let ask = Ask {
+            stream: loc.stream,
+            resource: loc.resource,
+            path,
+            options: self.options.clone(),
+            import: ImportOptions::default(),
+            into: None,
+        };
+        match app.plan_model(ask) {
+            Ok(planning) => self.planning = Some(planning),
+            Err(error) => self.plan = Some(Err(error)),
         }
-        self.plan = Some(result);
+        self.planned(app);
     }
 
-    fn make_plan(
-        &mut self,
-        app: &mut BrowserApp,
-        loc: Location,
-        path: &Path,
-    ) -> Result<ImportPlan, String> {
-        let scene = read_model(path)?;
-        let slots = if app.type_of(loc) == Some(TYPE_METAMODEL) {
-            app.current_data(loc)
-                .and_then(|data| {
-                    doctor_toolkit::import::objects::slots_of(&data).map_err(|e| e.to_string())
-                })
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        self.options.read(&scene, slots);
-        let mut options = ImportOptions::default();
-        self.options.fill(&mut options)?;
-        plan_scene(app, loc, &scene, &options)
+    /// Takes the plan once it is made.
+    fn planned(&mut self, app: &mut BrowserApp) {
+        match Later::take(&mut self.planning) {
+            None => {}
+            Some(Ended::Done(planned)) => {
+                self.preview = app
+                    .plan_preview(&planned, preview_key())
+                    .unwrap_or_default();
+                self.options = planned.options;
+                self.plan = Some(planned.plan);
+            }
+            Some(Ended::Cancelled) => {
+                self.plan = Some(Err(tr("import.plan_cancelled").to_owned()));
+            }
+            Some(Ended::Failed(error)) => self.plan = Some(Err(error)),
+        }
     }
 
     fn target_step(&mut self, ui: &mut egui::Ui, app: &mut BrowserApp) {
@@ -366,6 +377,13 @@ impl ReplaceModel {
                 ui.monospace(file.display().to_string());
             }
         });
+        if self.planning.is_some() {
+            ui.horizontal(|ui| {
+                ui.spinner();
+                ui.label(tr("tasks.model_plan"));
+            });
+            return;
+        }
         let is_metamodel = self.target.and_then(|l| app.type_of(l)) == Some(TYPE_METAMODEL);
         let mut changed = false;
         ui.add_enabled_ui(is_metamodel, |ui| {
@@ -384,6 +402,7 @@ impl ReplaceModel {
         }
         if let Some(Err(error)) = &self.plan {
             ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+            changed |= self.file.is_some() && ui.button(tr("import.plan_again")).clicked();
         }
         if self.plan.is_some() {
             let (sizes, rig) = match &self.plan {
@@ -431,6 +450,36 @@ pub(super) fn make_plan(
     plan_scene(app, loc, &read_model(path)?, options)
 }
 
+/// [`make_plan`] beside the window.
+pub(super) fn plan_later(
+    app: &mut BrowserApp,
+    loc: Location,
+    path: PathBuf,
+    options: ImportOptions,
+) -> Result<Later<ImportPlan>, String> {
+    let (Some(game), Some(index)) = (app.game.clone(), app.index.clone()) else {
+        return Err(tr("edits.no_game").into());
+    };
+    let ws = app.workspace_mut()?.reader();
+    app.run_for(tr("tasks.model_plan").to_owned(), move || {
+        let scene = doctor_toolkit::scene::read_file(&path)?;
+        doctor_toolkit::work::check()?;
+        let mut assets = doctor_toolkit::game::GameAssets::new(game.clone(), &index);
+        let (stream, resource) = (loc.stream, loc.resource);
+        model::plan(
+            &game,
+            &ws,
+            &index,
+            &mut assets,
+            stream,
+            resource,
+            &scene,
+            &options,
+        )
+    })
+    .ok_or_else(|| tr("status.wait_for_job").to_owned())
+}
+
 /// [`make_plan`] for a file that is read.
 fn plan_scene(
     app: &mut BrowserApp,
@@ -460,20 +509,6 @@ fn plan_scene(
     .map_err(|e| e.to_string())
 }
 
-/// A preview of the new mesh of a plan, with its new materials.
-pub(super) fn preview(app: &mut BrowserApp, plan: &ImportPlan) -> Option<ModelPreview> {
-    let parsed = plan.preview().ok()?;
-    let gpu = app.gpu.clone();
-    let assets = app.assets.as_mut()?;
-    let mut assets = plan.assets(assets);
-    Some(ModelPreview::from_model(
-        &parsed,
-        preview_key(),
-        &mut assets,
-        gpu.as_ref(),
-    ))
-}
-
 impl Task for ReplaceModel {
     fn steps(&self) -> &'static [&'static str] {
         &[
@@ -485,6 +520,7 @@ impl Task for ReplaceModel {
     }
 
     fn ui(&mut self, step: usize, ui: &mut egui::Ui, app: &mut BrowserApp, _tx: &mut Tx) {
+        self.planned(app);
         match step {
             0 => self.target_step(ui, app),
             1 => self.reference_step(ui, app),
@@ -496,6 +532,7 @@ impl Task for ReplaceModel {
     fn check(&self, step: usize, _app: &BrowserApp) -> Result<(), String> {
         match step {
             0 if self.target.is_none() => Err(tr("wizard.model.need_target").to_owned()),
+            2 if self.planning.is_some() => Err(tr("tasks.model_plan").to_owned()),
             2 => match &self.plan {
                 None => Err(tr("wizard.model.need_file").to_owned()),
                 Some(Err(e)) => Err(e.clone()),

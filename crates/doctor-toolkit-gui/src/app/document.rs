@@ -38,7 +38,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use doctor_toolkit::game::GameInstance;
 use doctor_toolkit::mods::ModManager;
-use doctor_toolkit::mods::manager::Payloads;
+use doctor_toolkit::mods::manager::{InstallReport, Payloads};
 use doctor_toolkit::project::{self, Base, BaseDifference, NewDocument, Project, ProjectConfig};
 use doctor_toolkit::workspace::{
     Given, RebaseOutcome, RebaseReport, RebaseRequest, ResourceKey, Stale, Workspace,
@@ -46,6 +46,7 @@ use doctor_toolkit::workspace::{
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::RichText;
 
+use super::tasks::{Ended, Touches};
 use super::unsaved::Leave;
 use super::{BrowserApp, Level};
 
@@ -257,19 +258,19 @@ impl BrowserApp {
     /// load order; installed before, it is updated. The game files change
     /// only when the mods are written (the Mods window, which opens).
     pub(super) fn install_document(&mut self, ctx: &egui::Context) {
-        match self.install_document_now(ctx) {
-            Ok(message) => {
-                self.mods_open = true;
-                self.notify(Level::Info, message);
-            }
-            Err(error) => self.notify(
-                Level::Error,
-                trf("document.cannot_install", &[("error", &error)]),
-            ),
+        if let Err(error) = self.start_install_document(ctx) {
+            self.document_not_installed(&error);
         }
     }
 
-    fn install_document_now(&mut self, ctx: &egui::Context) -> Result<String, String> {
+    fn document_not_installed(&mut self, error: &str) {
+        self.notify(
+            Level::Error,
+            trf("document.cannot_install", &[("error", &error)]),
+        );
+    }
+
+    fn start_install_document(&mut self, ctx: &egui::Context) -> Result<(), String> {
         // The mod of stale edits takes back what its base changed since:
         // installed all the same, and said (`docs/project.md` §0.3).
         let game = self.disk_game().ok_or(tr("edits.no_game"))?;
@@ -282,20 +283,48 @@ impl BrowserApp {
             .workspace
             .as_ref()
             .filter(|ws| ws.is_saved())
-            .ok_or(tr("document.nothing_to_install"))?;
-        let project = Project::open(&root).map_err(|e| e.to_string())?;
-        // The mod is what the workspace has: files not built are not in it.
-        let left = project.unbuilt(ws).map_err(|e| e.to_string())?;
-        if !left.is_empty() {
-            return Err(trf(
-                "project.mod_unbuilt",
-                &[("count", &left.len()), ("list", &project::listed(&left))],
-            ));
-        }
-        let mut manager = ModManager::open(&game).map_err(|e| e.to_string())?;
-        let report = project
-            .install_into(&game, &mut manager, ws, Payloads::Copied)
-            .map_err(|e| e.to_string())?;
+            .ok_or(tr("document.nothing_to_install"))?
+            .reader();
+        let ctx = ctx.clone();
+        let task = move || {
+            let project = Project::open(&root)?;
+            // The mod is what the workspace has: files not built are not in it.
+            let left = project.unbuilt(&ws)?;
+            if !left.is_empty() {
+                return Ok(Err(trf(
+                    "project.mod_unbuilt",
+                    &[("count", &left.len()), ("list", &project::listed(&left))],
+                )));
+            }
+            let mut manager = ModManager::open(&game)?;
+            let report = project.install_into(&game, &mut manager, &ws, Payloads::Copied)?;
+            Ok(Ok((report, project.config.project.version.clone())))
+        };
+        self.run_task(
+            tr("tasks.install_project").to_owned(),
+            Touches::Nothing,
+            task,
+            move |app, ended| match ended {
+                Ended::Cancelled => {}
+                Ended::Failed(error) | Ended::Done(Err(error)) => {
+                    app.document_not_installed(&error);
+                }
+                Ended::Done(Ok((report, version))) => {
+                    let message = app.document_installed(&report, &version, &ctx);
+                    app.mods_open = true;
+                    app.notify(Level::Info, message);
+                }
+            },
+        );
+        Ok(())
+    }
+
+    fn document_installed(
+        &mut self,
+        report: &InstallReport,
+        version: &str,
+        ctx: &egui::Context,
+    ) -> String {
         // The Mods window reads the mods again and shows the project's.
         self.mods.select(&report.id);
         self.mods.refresh(ctx);
@@ -303,7 +332,7 @@ impl BrowserApp {
             "document.installed",
             &[
                 ("name", &report.name),
-                ("version", &project.config.project.version),
+                ("version", &version),
                 (
                     "resources",
                     &trn("count.resources", report.resources as u64, &[]),
@@ -329,7 +358,7 @@ impl BrowserApp {
                 &[("what", &differences_words(&self.base.differences))],
             ));
         }
-        Ok(message)
+        message
     }
 
     // ------------------------------------------------- the base (stage 108)
@@ -494,25 +523,37 @@ impl BrowserApp {
             Rebase::KeepMine(keys) => (Some(Vec::new()), keys, Vec::new()),
             Rebase::TakeBase(keys) => (Some(Vec::new()), Vec::new(), keys),
         };
-        let result = self.workspace_mut().and_then(|ws| {
-            let given = given_of(&game, ws, own.as_deref())?;
+        let task = move |_: &GameInstance, ws: &mut Workspace| {
+            let given = match given_of(&game, ws, own.as_deref()) {
+                Ok(given) => given,
+                Err(error) => return Ok(Err(error)),
+            };
             let request = RebaseRequest {
                 keys: keys.as_deref(),
                 keep: &keep,
                 take_base: &take_base,
             };
-            ws.rebase_given(&game, &given, &request)
-                .map_err(|e| e.to_string())
-        });
-        match result {
-            Ok(report) => {
-                let (level, text) = rebase_words(&report);
-                self.notify(level, text);
-            }
-            Err(error) => self.notify(Level::Error, trf("rebase.cannot", &[("error", &error)])),
-        }
-        self.after_edit(None);
-        self.check_stale();
+            ws.rebase_given(&game, &given, &request).map(Ok)
+        };
+        self.run_on_workspace(
+            tr("tasks.rebase").to_owned(),
+            Touches::Nothing,
+            task,
+            |app, ended| {
+                match ended {
+                    Ended::Cancelled => return,
+                    Ended::Done(Ok(report)) => {
+                        let (level, text) = rebase_words(&report);
+                        app.notify(level, text);
+                    }
+                    Ended::Done(Err(error)) | Ended::Failed(error) => {
+                        app.notify(Level::Error, trf("rebase.cannot", &[("error", &error)]));
+                    }
+                }
+                app.after_edit(None);
+                app.check_stale();
+            },
+        );
     }
 
     /// File → Take the base from the mods in the game: the mods the mod
@@ -1014,6 +1055,9 @@ impl BrowserApp {
         from_workspace: bool,
         ctx: &egui::Context,
     ) -> Result<(), String> {
+        if !self.can_leave_task() {
+            return Err(tr("status.wait_for_job").to_owned());
+        }
         let game = self.disk_game().ok_or(tr("edits.no_game"))?;
         let name = dir
             .file_name()

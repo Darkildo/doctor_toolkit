@@ -166,8 +166,8 @@ impl ModManager {
         for id in ids {
             let index = self.position(id)?;
             let m = &self.mods()[index];
-            let entry = m.manifest.resources.iter().find(|r| r.key == *key);
-            chain.extend(entry.map(|r| (index, r)));
+            let entries = m.manifest.resources.iter().filter(|r| r.key == *key);
+            chain.extend(entries.map(|r| (index, r)));
         }
         let removals = Removals::of(&chain);
         if removals.by.is_some() {
@@ -242,6 +242,7 @@ impl ModManager {
             .cloned()
             .collect();
         shared.sort();
+        shared.dedup();
         Ok(shared)
     }
 

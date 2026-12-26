@@ -40,7 +40,9 @@ pub(crate) enum Filter {
 pub(crate) fn attention(state: &ModState) -> Option<(Glyph, Color32)> {
     match state {
         ModState::Ready | ModState::NotWritten | ModState::Off => None,
-        ModState::Conflict(_) | ModState::Clash(_) => Some((Glyph::Bolt, skin::MUSTARD)),
+        ModState::Conflict(_) | ModState::Clash(_) | ModState::SamePlace(_) => {
+            Some((Glyph::Bolt, skin::MUSTARD))
+        }
         ModState::CodeWaiting { .. } | ModState::CodeBlocked(_) => {
             Some((Glyph::Shield, skin::BLOOD))
         }
@@ -251,7 +253,7 @@ impl ModsPanel {
                     .on_hover_text(tr("mods.install_hint"))
                     .clicked()
                 {
-                    self.pick_and_install();
+                    self.pick_and_install(&ui.ctx().clone());
                 }
             });
         });
@@ -287,13 +289,13 @@ impl ModsPanel {
         response
     }
 
-    fn pick_and_install(&mut self) {
+    fn pick_and_install(&mut self, ui_ctx: &egui::Context) {
         if let Some(paths) = rfd::FileDialog::new()
             .set_title(tr("mods.install_title"))
-            .add_filter(tr("mods.filter_mods"), &["zip", "vpat"])
+            .add_filter(tr("mods.filter_mods"), &["zip", "vpat", "modset"])
             .pick_files()
         {
-            self.offer_install(paths);
+            self.offer_files(ui_ctx, paths);
         }
     }
 
@@ -308,6 +310,7 @@ impl ModsPanel {
                 let rivals = match &state {
                     ModState::Conflict(r) => r.iter().map(|r| r.name.clone()).collect(),
                     ModState::Clash(names) => names.clone(),
+                    ModState::SamePlace(list) => list.iter().map(|(n, _)| n.clone()).collect(),
                     _ => Vec::new(),
                 };
                 let mut line = m.manifest.version.clone();
@@ -605,7 +608,7 @@ impl ModsPanel {
             Some(Act::Toggle(id, on)) => self.set_enabled(&ctx, &id, on),
             Some(Act::Move(id, to)) => {
                 self.selected = Some(id.clone());
-                self.move_mod(&ctx, &id, to);
+                self.request_move(&ctx, &id, to);
             }
             Some(Act::Remove(id)) => self.ask_remove(&id),
             Some(Act::Export(id)) => {
@@ -689,6 +692,7 @@ impl ModsPanel {
             {
                 self.dialog = Some(dialogs::Dialog::DeleteSet(name.clone()));
             }
+            self.set_file_buttons(ui, idle, false);
         });
     }
 
@@ -722,6 +726,7 @@ impl ModsPanel {
         let mut ask: Option<Act> = None;
         let mut with_deps = false;
         let mut code = None;
+        let mut choice = None;
         ui.horizontal(|ui| {
             skin::caps_label(ui, tr("gf2.mod"), skin::SEPIA);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -796,6 +801,14 @@ impl ModsPanel {
         {
             with_deps = true;
         }
+        if !matches!(state, ModState::SamePlace(_)) {
+            self.places_ui(ui, id);
+        }
+        if let Some(manager) = &self.manager
+            && let Some(m) = manager.get(id)
+        {
+            choice = crate::offer::installed_ui(ui, m, idle);
+        }
         if let Some(view) = self.overview.code.iter().find(|c| c.question.id == id)
             && let Some(answer) = crate::native::section_ui(ui, view, idle)
         {
@@ -847,6 +860,9 @@ impl ModsPanel {
         let ctx = ui.ctx().clone();
         if close {
             self.selected = None;
+        }
+        if let Some(choice) = choice {
+            self.choose_variants(&ctx, id, choice);
         }
         if with_deps {
             self.enable_with_dependencies(&ctx, id);
@@ -971,7 +987,9 @@ impl ModsPanel {
             for m in manager.mods() {
                 let state = ModState::of(m, manager, &self.overview);
                 match state {
-                    ModState::Conflict(_) | ModState::Clash(_) => conflicts.push(m),
+                    ModState::Conflict(_) | ModState::Clash(_) | ModState::SamePlace(_) => {
+                        conflicts.push(m);
+                    }
                     ModState::CodeWaiting { .. } | ModState::CodeBlocked(_) => code.push(m),
                     s if attention(&s).is_some() => other.push(m),
                     _ => {}
@@ -1103,7 +1121,7 @@ impl ModsPanel {
             },
         );
         if install {
-            self.pick_and_install();
+            self.pick_and_install(&ui.ctx().clone());
         }
         if let Some(right) = right {
             ui.painter()
@@ -1193,6 +1211,20 @@ impl ModsPanel {
                             if let Some(label) = &running {
                                 ui.spinner();
                                 ui.label(RichText::new(label).color(skin::BONE));
+                                if let Some(work) = self.cancellable()
+                                    && ui
+                                        .add(
+                                            egui::Button::new(
+                                                RichText::new(tr("mods.cancel").to_uppercase())
+                                                    .font(skin::caps(ui.ctx(), 12.5))
+                                                    .color(Color32::from_rgb(0xff, 0xe0, 0x8a)),
+                                            )
+                                            .frame(false),
+                                        )
+                                        .clicked()
+                                {
+                                    work.cancel();
+                                }
                             } else if let Some((text, _)) = &message {
                                 ui.add(
                                     egui::Label::new(RichText::new(text).color(skin::CREAM)).wrap(),

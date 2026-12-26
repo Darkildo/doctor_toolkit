@@ -382,11 +382,10 @@ struct DockBehavior<'a> {
 
 impl Behavior<Pane> for DockBehavior<'_> {
     fn pane_ui(&mut self, ui: &mut egui::Ui, tile_id: TileId, pane: &mut Pane) -> UiResponse {
-        if !pane.is_panel()
-            && ui.input(|i| i.pointer.any_pressed())
-            && ui.rect_contains_pointer(ui.max_rect())
-        {
-            self.app.active_doc = Some(tile_id);
+        if ui.input(|i| i.pointer.any_pressed()) && ui.rect_contains_pointer(ui.max_rect()) {
+            if !pane.is_panel() {
+                self.app.active_doc = Some(tile_id);
+            }
             self.app.focus_document(pane);
         }
         let _profile = crate::profile::scope(match pane {
@@ -458,6 +457,9 @@ impl Behavior<Pane> for DockBehavior<'_> {
         if response.clicked()
             && let Some(p) = &pane
         {
+            if !p.is_panel() {
+                self.app.active_doc = Some(tile_id);
+            }
             self.app.focus_document(p);
         }
         // A resource tab: the commands of its asset.
@@ -466,7 +468,13 @@ impl Behavior<Pane> for DockBehavior<'_> {
             _ => None,
         };
         // The tab in front of a document group: a line of the accent on top.
-        if self.shown.contains(&tile_id) && pane.as_ref().is_some_and(|p| !p.is_panel()) {
+        if self.shown.contains(&tile_id)
+            && self
+                .app
+                .active_doc
+                .is_none_or(|t| t == tile_id || !self.shown.contains(&t))
+            && pane.as_ref().is_some_and(|p| !p.is_panel())
+        {
             let rect = response.rect;
             response.ctx.layer_painter(response.layer_id).hline(
                 rect.x_range(),
@@ -648,6 +656,21 @@ impl BrowserApp {
                 }
             }
         }
+        if self.layouts.defer_details
+            && self.layouts.screen == super::layouts::Screen::Resources
+            && let Some(tree) = self.dock.as_mut()
+        {
+            if let Some(tile) = find(tree, |p| *p == Pane::Details) {
+                if self.details.is_some() && self.maximized.is_none() {
+                    focus(tree, tile);
+                }
+                if is_shown(tree, tile) {
+                    self.layouts.defer_details = false;
+                }
+            } else {
+                self.layouts.defer_details = false;
+            }
+        }
         self.forget_closed_tabs();
     }
 
@@ -658,7 +681,8 @@ impl BrowserApp {
         // Forget the tabs that were closed.
         let ids = pane_ids(&tree);
         self.streams.retain(|id, _| ids.contains(id));
-        self.docs.retain(|id, _| ids.contains(id));
+        self.level_origins
+            .retain(|doc, level| ids.contains(doc) && ids.contains(level));
         self.searches.retain(|id, _| ids.contains(id));
         self.drop_closed_wizards(|id| ids.contains(&id));
         let wizard_levels = self.wizards.levels();
@@ -672,11 +696,8 @@ impl BrowserApp {
         if self.movies.open && !has(&Pane::Movies) {
             self.movies.close();
         }
-        self.inspectors.copies.retain(|id, _| ids.contains(id));
+        self.forget_docs(|id| ids.contains(&id));
         let levels = &self.levels;
-        self.inspectors
-            .embedded
-            .retain(|id, _| levels.contains_key(id));
         self.outliners.retain(|id, _| levels.contains_key(id));
         if self.live_panes != ids {
             self.live_panes = ids;

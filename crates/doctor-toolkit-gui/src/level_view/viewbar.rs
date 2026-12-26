@@ -10,8 +10,8 @@ use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::{Color32, Rect, RichText, Vec2};
 
 use super::camera::{Projection, SPEED_RANGE};
-use super::{LevelView, SNAP_ANGLES, SNAP_SCALES, SNAP_STEPS, math, scene::LodMode};
-use crate::app::theme::{self, Icon, Tone};
+use super::{LevelView, math, scene::LodMode};
+use crate::app::theme::{self, Tone};
 
 /// Switches of the bar that are not elsewhere.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -391,64 +391,10 @@ impl LevelView {
             }
         });
 
-        let mut snap = self.snap;
-        let mut changed = false;
-        for (kind, text) in [
-            (2, format!("×{} ▾", snap.scale)),
-            (1, format!("{}° ▾", snap.angle)),
-            (
-                0,
-                format!("{} ▾", trf("toolbar.metres", &[("m", &snap.step)])),
-            ),
-        ] {
-            let button = theme::tool_button(ui, None, &text, false, Tone::Flat).on_hover_text(tr(
-                match kind {
-                    0 => "toolbar.snap_move",
-                    1 => "toolbar.snap_rotate",
-                    _ => "toolbar.snap_scale",
-                },
-            ));
-            egui::Popup::menu(&button).show(|ui| match kind {
-                0 => {
-                    changed |= ui
-                        .checkbox(&mut snap.ground, tr("toolbar.snap_ground"))
-                        .on_hover_text(tr("toolbar.snap_ground_hint"))
-                        .changed();
-                    for step in SNAP_STEPS {
-                        changed |= ui
-                            .selectable_value(
-                                &mut snap.step,
-                                step,
-                                trf("toolbar.metres", &[("m", &step)]),
-                            )
-                            .changed();
-                    }
-                }
-                1 => {
-                    for angle in SNAP_ANGLES {
-                        changed |= ui
-                            .selectable_value(&mut snap.angle, angle, format!("{angle}°"))
-                            .changed();
-                    }
-                }
-                _ => {
-                    for scale in SNAP_SCALES {
-                        changed |= ui
-                            .selectable_value(&mut snap.scale, scale, format!("×{scale}"))
-                            .changed();
-                    }
-                }
-            });
-        }
-        if theme::tool_button(ui, Some(Icon::Snap), "", snap.on, Tone::Flat)
-            .on_hover_text(tr("toolbar.snap_hint"))
-            .clicked()
-        {
-            snap.on = !snap.on;
-            changed = true;
-        }
-        if changed {
-            self.snap = snap;
+        // A compact readout. The steps are edited in the level toolbar.
+        if self.snap.on {
+            ui.small(trf("toolbar.metres", &[("m", &self.snap.step)]))
+                .on_hover_text(tr("toolbar.snap_hint"));
         }
     }
 
