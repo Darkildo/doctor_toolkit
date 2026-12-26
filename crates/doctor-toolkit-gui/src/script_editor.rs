@@ -1741,6 +1741,33 @@ mod tests {
         (e, id, param)
     }
 
+    #[test]
+    fn unfinished_pins_survive_and_file_changes_block_recovery() {
+        let (mut original, id, param) = pins_node();
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("graph.json");
+        assert!(original.save_to(path.clone()));
+        original.pins_text = Some(PinsText {
+            node: id,
+            param,
+            text: "speed:num".into(),
+        });
+        let draft = original.recovery_edit().unwrap();
+        let mut current = ScriptEditor::default();
+        current.load(original.recorded.clone(), Some(path.clone()));
+        let (_, editor) = current.recovery_target(&draft).unwrap();
+        let recovered = editor.unwrap();
+        assert_eq!(recovered.pins_text.as_ref().unwrap().text, "speed:num");
+        assert_eq!(recovered.selected, Some(id));
+        assert!(recovered.path.is_none());
+        let changed = ScriptGraph::new("changed_externally").to_json();
+        std::fs::write(&path, &changed).unwrap();
+        let (comparison, replacement) = current.recovery_target(&draft).unwrap();
+        assert!(replacement.is_none());
+        assert_eq!(comparison, changed);
+        assert_eq!(std::fs::read_to_string(path).unwrap(), changed);
+    }
+
     /// Pins of a Lua node are typed a letter at a time.
     #[test]
     fn a_list_of_pins_can_be_typed() {
