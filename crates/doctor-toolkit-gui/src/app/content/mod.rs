@@ -30,6 +30,7 @@
 
 pub mod catalog;
 pub mod preview;
+mod storage;
 #[cfg(test)]
 mod tests;
 pub mod thumb;
@@ -55,6 +56,15 @@ use crate::level_view::drop::{self as level_drop, Ghost};
 use crate::nav::Location;
 use catalog::{Asset, Category, Filter, FolderTree, Mark, Marks, Place, StreamEntry};
 use preview::{Kind, PreviewId, PreviewJob, Previews, Shown};
+
+/// Actual bytes of preview files shared by all projects. Scan on a worker.
+pub(in crate::app) fn thumbnail_bytes() -> doctor_toolkit::Result<u64> {
+    let Some(root) = preview::DiskCache::default_root() else {
+        return Ok(0);
+    };
+    let files = storage::inventory(&root).map_err(|e| doctor_toolkit::Error::io(&root, e))?;
+    Ok(files.iter().map(|(_, len, _)| len).sum())
+}
 
 /// Assets listed at most for a folder with a type filter.
 const FOLDER_LIMIT: usize = 5000;
