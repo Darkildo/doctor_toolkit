@@ -516,16 +516,16 @@ impl Project {
                 manifest::STREAM_MANIFEST
             };
             known.insert(format!("{}/{manifest_name}", folder.dir));
-            for entry in &folder.manifest.resources {
+            let entries = &folder.manifest.resources;
+            let sources = cache.source_files(&self.root, &folder.dir, entries)?;
+            for (entry, files) in entries.iter().zip(sources) {
                 work::check()?;
-                work::advance();
                 let id = format!("{}/{}", folder.dir, entry.files[0]);
                 let mut shas = Vec::new();
                 let mut missing = None;
-                for file in &entry.files {
-                    let rel = format!("{}/{file}", folder.dir);
+                for (rel, sha) in files {
                     known.insert(rel.clone());
-                    match cache.file_sha(&self.root, &rel)? {
+                    match sha {
                         Some(sha) => shas.push(sha),
                         None => {
                             missing.get_or_insert(rel);

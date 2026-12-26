@@ -305,6 +305,8 @@ pub struct BuildCache {
     pub removed: BTreeSet<ResourceKey>,
 }
 
+type SourceFiles = Vec<Vec<(String, Option<String>)>>;
+
 impl BuildCache {
     pub fn path(root: &Path) -> PathBuf {
         root.join(TOOL_DIR).join(CACHE_FILE)
@@ -324,16 +326,85 @@ impl BuildCache {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| Error::io(dir, e))?;
         }
-        let mut copy = self.clone();
-        copy.format = super::config::FORMAT;
-        let text = serde_json::to_string_pretty(&copy)
-            .map_err(|e| Error::InvalidArgument(e.to_string()))?;
+        let text = if self.format == super::config::FORMAT {
+            serde_json::to_string_pretty(self)
+        } else {
+            let mut copy = self.clone();
+            copy.format = super::config::FORMAT;
+            serde_json::to_string_pretty(&copy)
+        }
+        .map_err(|e| Error::InvalidArgument(e.to_string()))?;
         crate::atomic::write(&path, (text + "\n").as_bytes())
     }
 
     /// SHA-256 of `root/rel`; read only when its size or time changed since
     /// it was last hashed. `None` when the file does not exist.
     pub fn file_sha(&mut self, root: &Path, rel: &str) -> Result<Option<String>> {
+        let stamp = self.stamp(root, rel)?;
+        Ok(self.remember(rel, stamp))
+    }
+
+    fn remember(&mut self, rel: &str, stamp: Option<FileStamp>) -> Option<String> {
+        let stamp = stamp?;
+        let sha = stamp.sha256.clone();
+        if self.files.get(rel) != Some(&stamp) {
+            self.files.insert(rel.to_owned(), stamp);
+        }
+        Some(sha)
+    }
+
+    /// Hash in parallel without holding a lock across IO. Apply stamps in
+    /// manifest order on the caller thread so diagnostics are deterministic.
+    pub(super) fn source_files(
+        &mut self,
+        root: &Path,
+        dir: &str,
+        entries: &[Entry],
+    ) -> Result<SourceFiles> {
+        use rayon::prelude::*;
+        let current = crate::work::current().unwrap_or_default();
+        let scan = |entry: &Entry| {
+            current.run(|| -> Result<Vec<_>> {
+                crate::work::check()?;
+                let row = entry
+                    .files
+                    .iter()
+                    .map(|name| {
+                        let rel = format!("{dir}/{name}");
+                        let stamp = self.stamp(root, &rel)?;
+                        Ok((rel, stamp))
+                    })
+                    .collect::<Result<Vec<_>>>()?;
+                crate::work::advance();
+                Ok(row)
+            })
+        };
+        let rows: Vec<_> = if entries.len() < 32 {
+            entries.iter().map(scan).collect()
+        } else {
+            // At most eight concurrent batches, even for a very wide pool.
+            entries
+                .par_iter()
+                .with_min_len(entries.len().div_ceil(8))
+                .map(scan)
+                .collect()
+        };
+        rows.into_iter()
+            .map(|row| {
+                Ok(row?
+                    .into_iter()
+                    .map(|(rel, stamp)| {
+                        let sha = self.remember(&rel, stamp);
+                        (rel, sha)
+                    })
+                    .collect())
+            })
+            .collect()
+    }
+
+    fn stamp(&self, root: &Path, rel: &str) -> Result<Option<FileStamp>> {
+        use sha2::{Digest, Sha256};
+        use std::io::Read;
         let path = root.join(rel);
         let metadata = match std::fs::metadata(&path) {
             Ok(m) if m.is_file() => m,
@@ -355,24 +426,31 @@ impl BuildCache {
             && mtime_ns != 0
             && stamp.hashed_ns > mtime_ns.saturating_add(RACY_NS)
         {
-            return Ok(Some(stamp.sha256.clone()));
+            return Ok(Some(stamp.clone()));
         }
-        let bytes = std::fs::read(&path).map_err(|e| Error::io(&path, e))?;
-        crate::work::read_bytes(bytes.len());
-        let sha256 = sha256_hex(&bytes);
-        crate::work::checked_bytes(bytes.len());
-        self.files.insert(
-            rel.to_owned(),
-            FileStamp {
-                size: bytes.len() as u64,
-                mtime_ns,
-                hashed_ns: now_ns(),
-                ctime_ns,
-                file_id,
-                sha256: sha256.clone(),
-            },
-        );
-        Ok(Some(sha256))
+        let mut file = std::fs::File::open(&path).map_err(|e| Error::io(&path, e))?;
+        let mut digest = Sha256::new();
+        let mut size = 0;
+        let mut buf = vec![0; metadata.len().clamp(4096, 256 << 10) as usize];
+        loop {
+            crate::work::check()?;
+            let n = file.read(&mut buf).map_err(|e| Error::io(&path, e))?;
+            if n == 0 {
+                break;
+            }
+            digest.update(&buf[..n]);
+            crate::work::read_bytes(n);
+            crate::work::checked_bytes(n);
+            size += n as u64;
+        }
+        Ok(Some(FileStamp {
+            size,
+            mtime_ns,
+            hashed_ns: now_ns(),
+            ctime_ns,
+            file_id,
+            sha256: format!("{:x}", digest.finalize()),
+        }))
     }
 
     /// Forgets the times of the files, so that every one is read again: for
@@ -474,9 +552,8 @@ pub fn get_base(root: &Path, sha: &str) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn cli_and_editor_share_parameter_digests_and_read_legacy_caches() {
-        let mut entry: Entry = toml::from_str(
+    fn sample() -> Entry {
+        toml::from_str(
             r#"
 name = "example"
 kind = "document"
@@ -487,7 +564,54 @@ files = ["example.json"]
 keys = ["gf2/test:chv:12345678"]
 "#,
         )
-        .unwrap();
+        .unwrap()
+    }
+
+    #[test]
+    fn parallel_scan_preserves_order_checks_large_files_and_honours_cancel() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir(root.join("shared")).unwrap();
+        let mut entries = vec![sample(); 65];
+        let mut expected = Vec::new();
+        let mut total = 0;
+        for (i, entry) in entries.iter_mut().enumerate() {
+            entry.files = vec![format!("{i}.json"), "missing".into()];
+            let data = vec![i as u8; if i == 42 { 600_000 } else { i }];
+            total += data.len() as u64;
+            let name = format!("shared/{i}.json");
+            std::fs::write(root.join(&name), &data).unwrap();
+            expected.push(vec![
+                (name, Some(sha256_hex(&data))),
+                ("shared/missing".into(), None),
+            ]);
+        }
+        let mut cache = BuildCache::default();
+        let work = crate::work::Work::default();
+        let scan = work
+            .run(|| cache.source_files(root, "shared", &entries))
+            .unwrap();
+        assert_eq!(scan, expected);
+        assert_eq!(work.io_bytes().checked, total);
+        assert_eq!(work.io_bytes().read, total);
+        cache.forget_files();
+        assert!(work.cancel());
+        assert!(matches!(
+            work.run(|| cache.source_files(root, "shared", &entries)),
+            Err(Error::Cancelled)
+        ));
+        assert!(cache.files.is_empty());
+        std::fs::write(root.join("shared/3.json"), b"new").unwrap();
+        expected[3][0].1 = Some(sha256_hex(b"new"));
+        assert_eq!(
+            cache.source_files(root, "shared", &entries).unwrap(),
+            expected
+        );
+    }
+
+    #[test]
+    fn cli_and_editor_share_parameter_digests_and_read_legacy_caches() {
+        let mut entry = sample();
         let ordered = sha256_hex(br#"{"converter":1,"kind":"document","type":"chv","keys":["gf2/test:chv:12345678"],"base":null,"template":[],"storage":["keep"],"added":[],"project":null}"#);
         let sorted = sha256_hex(br#"{"added":[],"base":null,"converter":1,"keys":["gf2/test:chv:12345678"],"kind":"document","project":null,"storage":["keep"],"template":[],"type":"chv"}"#);
         assert_eq!(params(&entry, false, ""), ordered);
