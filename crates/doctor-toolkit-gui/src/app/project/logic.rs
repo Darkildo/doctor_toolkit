@@ -464,9 +464,7 @@ impl BrowserApp {
                     return;
                 }
                 Action::Entry => {
-                    self.project.selected = Some(hit.entry.clone());
-                    self.project.filter = hit.entry.clone();
-                    self.project.only_changed = false;
+                    self.project_reveal_entry(&hit.entry);
                     self.open_project_tab();
                     return;
                 }

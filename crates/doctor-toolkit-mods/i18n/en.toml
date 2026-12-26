@@ -3811,6 +3811,8 @@ compiles = "Compiles; not saved yet"
 error = "Line {line}: {message}"
 
 [project]
+no_source = "There is no source in this project for resource {key}."
+tab_hint = "Double-click to open the workspace resource in a tab."
 logic_hint = "Export logic, scripts, dialogue and text into a separate project. Uses the original source without workspace edits, meshes or textures."
 logic_destination = "Choose an empty directory for the game logic project"
 search_hint = "External edits to source files and patches appear automatically."

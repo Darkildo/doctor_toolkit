@@ -32,6 +32,7 @@ use crate::views::{Place, TabBody, ViewContext};
 pub enum AssetCmd {
     OpenTab,
     ShowInContent,
+    ShowInProject,
     ShowInStream,
     CopyKey,
     Export,
@@ -62,7 +63,13 @@ pub const COMMON_KEYS: &[(&str, &str)] = &[
 ];
 
 /// The items of an asset's menu; what is clicked goes to `out`.
-pub fn asset_menu(ui: &mut egui::Ui, in_tab: bool, type_id: u32, out: &mut Vec<AssetCmd>) {
+pub fn asset_menu(
+    ui: &mut egui::Ui,
+    in_tab: bool,
+    has_project: bool,
+    type_id: u32,
+    out: &mut Vec<AssetCmd>,
+) {
     let mut item = |ui: &mut egui::Ui, cmd: AssetCmd, text: &str| {
         if ui.button(text).clicked() {
             out.push(cmd);
@@ -73,6 +80,9 @@ pub fn asset_menu(ui: &mut egui::Ui, in_tab: bool, type_id: u32, out: &mut Vec<A
         item(ui, AssetCmd::OpenTab, tr("doc.open_tab"));
     }
     item(ui, AssetCmd::ShowInContent, tr("doc.show_in_content"));
+    if has_project {
+        item(ui, AssetCmd::ShowInProject, tr("project.show_entry"));
+    }
     item(ui, AssetCmd::ShowInStream, tr("doc.reveal"));
     item(ui, AssetCmd::CopyKey, tr("doc.copy_key"));
     if type_id == doctor_toolkit::resource::trinity::TYPE_TRINITY_SEQ_MASTER {
@@ -172,6 +182,11 @@ impl BrowserApp {
                 if let Some(key) = self.key_of(loc) {
                     self.reveal_in_browser(&key);
                     self.dock_ops.push(DockOp::ShowPanel(Pane::ContentBrowser));
+                }
+            }
+            AssetCmd::ShowInProject => {
+                if let Some(key) = self.key_of(loc) {
+                    self.project_reveal_key(key);
                 }
             }
             AssetCmd::ShowInStream => {
@@ -312,7 +327,15 @@ impl BrowserApp {
                 Some(Icon::Object),
                 tr("doc.asset"),
                 tr("doc.asset_hint"),
-                |ui| asset_menu(ui, true, doc.type_id, &mut cmds),
+                |ui| {
+                    asset_menu(
+                        ui,
+                        true,
+                        self.project.dir().is_some(),
+                        doc.type_id,
+                        &mut cmds,
+                    )
+                },
             );
             let compact = ui.max_rect().width() < 680.0;
             if !compact && theme::icon_button(ui, Icon::Copy, tr("doc.copy_key")) {

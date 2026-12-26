@@ -14,8 +14,8 @@ use doctor_toolkit::project::{
     Entry, EntryState, EntryStatus, Project, ProjectStatus, StatusWatch,
 };
 use doctor_toolkit::work::Work;
-use doctor_toolkit::workspace::Workspace;
-use doctor_toolkit_mods::i18n::trf;
+use doctor_toolkit::workspace::{ResourceKey, Workspace};
+use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::RichText;
 
 use super::{state_color, state_text};
@@ -39,6 +39,10 @@ pub(super) struct Known {
     order: Vec<u32>,
     /// What the filter looks at, in lower case, by entry.
     words: Vec<String>,
+    /// Both directions are indexed off the UI thread, including all
+    /// placements of an entry shared between streams.
+    by_key: HashMap<ResourceKey, usize>,
+    by_path: HashMap<String, (usize, usize, usize)>,
 }
 
 struct FolderRows {
@@ -83,6 +87,26 @@ impl Known {
             .iter()
             .map(|e| format!("{}\n{}\n{}", e.id, e.name, e.type_tag).to_lowercase())
             .collect();
+        let mut by_key = HashMap::new();
+        let mut by_path = HashMap::with_capacity(entries.len());
+        // Resolve paths explicitly so changes in status order cannot
+        // misdirect edits to another entry.
+        for (f, folder) in project.folders.iter().enumerate() {
+            for (e, entry) in folder.manifest.resources.iter().enumerate() {
+                by_path.insert(
+                    format!("{}/{}", folder.dir, entry.files[0]),
+                    (f, e, usize::MAX),
+                );
+            }
+        }
+        for (at, status) in entries.iter().enumerate() {
+            if let Some((f, e, row)) = by_path.get_mut(&status.id) {
+                *row = at;
+                for key in &project.folders[*f].manifest.resources[*e].keys {
+                    by_key.entry(key.clone()).or_insert(at);
+                }
+            }
+        }
         let counts = [
             EntryState::Unchanged,
             EntryState::Modified,
@@ -100,9 +124,17 @@ impl Known {
             folders,
             order,
             words,
+            by_key,
+            by_path,
             project,
             status,
         }
+    }
+
+    pub(super) fn details(&self, id: &str) -> Option<(&EntryStatus, &Entry)> {
+        let &(f, e, row) = self.by_path.get(id)?;
+        let state = self.status.entries.get(row)?;
+        (state.id == id).then(|| (state, &self.project.folders[f].manifest.resources[e]))
     }
 
     fn entry(&self, at: usize) -> &EntryStatus {
@@ -156,6 +188,8 @@ pub(super) struct ProjectState {
     look: Option<Look>,
     paused: bool,
     reveal: bool,
+    /// The project may still be loading when a tab asks to reveal a key.
+    pending: Option<ResourceKey>,
     /// The manifests are read again by the next look.
     read_again: bool,
     /// Why the project could not be read the last time.
@@ -188,7 +222,6 @@ impl ProjectState {
     }
 
     pub fn progress(&self, ui: &mut egui::Ui) {
-        use doctor_toolkit_mods::i18n::tr;
         if let Some(look) = &self.look {
             if self.known.is_some() && look.started.elapsed() < Duration::from_millis(250) {
                 return;
@@ -307,15 +340,6 @@ fn rows(
     }
     out.extend((0..known.status.unknown_files.len()).map(Row::Unknown));
     out
-}
-
-/// The entry of `project` the status `entry` is of, found in its folder.
-pub(super) fn entry_of<'a>(project: &'a Project, entry: &EntryStatus) -> Option<&'a Entry> {
-    let file = entry.id.strip_prefix(&entry.dir)?.strip_prefix('/')?;
-    (project.folders.iter())
-        .filter(|f| f.dir == entry.dir)
-        .flat_map(|f| &f.manifest.resources)
-        .find(|e| e.files.first().is_some_and(|f| f == file))
 }
 
 impl BrowserApp {
@@ -466,21 +490,57 @@ impl BrowserApp {
         let Some(entry) = entries[next..].iter().chain(&entries[..next]).find(same) else {
             return;
         };
-        self.project.selected = Some(entry.id.clone());
+        self.project_reveal_entry(&entry.id);
+    }
+
+    pub(in crate::app) fn project_reveal_key(&mut self, key: ResourceKey) {
+        if self.project_refused() || self.project.project.is_none() {
+            return;
+        }
+        self.project.state.pending = Some(key);
+        self.open_project_tab();
+    }
+
+    pub(super) fn project_pending(&mut self, known: &Known) {
+        if let Some(key) = self.project.state.pending.take() {
+            if let Some(&row) = known.by_key.get(&key) {
+                self.project_reveal_entry(&known.status.entries[row].id);
+            } else {
+                self.notify(Level::Warning, trf("project.no_source", &[("key", &key)]));
+            }
+        }
+    }
+
+    pub(super) fn project_reveal_entry(&mut self, id: &str) {
+        self.project.selected = Some(id.to_owned());
         self.project.filter.clear();
         self.project.only_changed = false;
+        self.project.state.reveal = true;
+    }
+
+    fn expand_selected(&mut self, known: &Known) {
+        let Some((entry, _)) = self
+            .project
+            .selected
+            .as_deref()
+            .and_then(|id| known.details(id))
+        else {
+            return;
+        };
         let state = &mut self.project.state;
         state.open.insert((entry.dir.clone(), None), true);
         state
             .open
             .insert((entry.dir.clone(), Some(entry.type_tag.clone())), true);
         state.rows.of = None;
-        state.reveal = true;
     }
 
     /// The folders, the types and the entries of the project. Returns the
     /// entry that was clicked.
     pub(super) fn project_rows(&mut self, ui: &mut egui::Ui, known: &Arc<Known>) -> Option<String> {
+        if self.project.state.reveal {
+            self.expand_selected(known);
+        }
         let filter = self.project.filter.to_lowercase();
         let only_changed = self.project.only_changed;
         let state = &mut self.project.state;
@@ -492,6 +552,7 @@ impl BrowserApp {
             state.rows.of = Some((known.clone(), filter, only_changed));
         }
         let mut clicked = None;
+        let mut open_tab = None;
         let mut turned = None;
         let height = ui.spacing().interact_size.y;
         let selected = self.project.selected.as_deref();
@@ -521,8 +582,16 @@ impl BrowserApp {
                                     .on_hover_text(state_text(&e.state));
                                 let file = e.id.rsplit('/').next().unwrap_or(&e.id);
                                 let chosen = selected == Some(e.id.as_str());
-                                if ui.selectable_label(chosen, file).clicked() {
+                                let item = ui
+                                    .add(egui::Button::selectable(chosen, file).truncate())
+                                    .on_hover_text(format!("{}\n{}", e.id, tr("project.tab_hint")));
+                                if item.clicked() {
                                     clicked = Some(e.id.clone());
+                                    if item.double_clicked() {
+                                        open_tab = known
+                                            .details(&e.id)
+                                            .and_then(|(_, entry)| entry.keys.first());
+                                    }
                                 }
                                 return;
                             }
@@ -554,7 +623,21 @@ impl BrowserApp {
             state.open.insert(key, open);
             state.rows.of = None;
         }
+        if let Some(key) = open_tab {
+            self.project_open_tab(key);
+        }
         clicked
+    }
+
+    pub(super) fn project_open_tab(&mut self, key: &ResourceKey) {
+        if self.project_refused() || self.project.project.is_none() {
+            return;
+        }
+        if let Some(loc) = self.locate_key(&key.to_string()) {
+            self.open_resource_tab(loc);
+        } else {
+            self.notify(Level::Warning, trf("project.no_asset", &[("key", key)]));
+        }
     }
 }
 
@@ -606,7 +689,6 @@ impl Reader {
 #[cfg(test)]
 mod tests {
     use doctor_toolkit::testing as mini;
-    use doctor_toolkit_mods::i18n::tr;
 
     use super::*;
     use crate::app::shell_tests::{Fixture, fixture, seen};
@@ -631,6 +713,57 @@ mod tests {
             assert!(started.elapsed() < Duration::from_secs(60));
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    #[test]
+    fn tab_navigation_reveals_nested_entries_and_preserves_a_draft() {
+        use crate::app::asset_tab::AssetCmd;
+
+        let mut f = fixture("project-tab-navigation");
+        let game = f.app.base_game().unwrap();
+        let db = doctor_toolkit::asset_db::Database::build(&game, &f.base.join("db")).unwrap();
+        let source = doctor_toolkit::game::GameInstance::from_database(db);
+        f.app
+            .create_logic_project(Arc::new(source), f.base.join("Logic"));
+        f.wait();
+        let known = until_known(&mut f);
+        let id = f.type_in_tab("Draft");
+        let key = f.app.key_of(f.strings()).unwrap();
+        let target = &known.status.entries[known.by_key[&key]];
+        let (status, entry) = known.details(&target.id).unwrap();
+        assert_eq!(status.id, target.id);
+        assert!(entry.keys.contains(&key));
+
+        // A collapsed group and a restrictive filter must not hide a reveal.
+        f.app.project.filter = "no such entry".into();
+        f.app.project.only_changed = true;
+        f.app
+            .project
+            .state
+            .open
+            .insert((target.dir.clone(), None), false);
+        f.app
+            .asset_cmd(f.strings(), AssetCmd::ShowInProject, &f.ctx);
+        panel(&mut f);
+        assert_eq!(f.app.project.selected.as_ref(), Some(&target.id));
+        assert!(
+            f.app
+                .project
+                .state
+                .rows
+                .rows
+                .iter()
+                .any(|r| { matches!(r, Row::Entry(i) if known.entry(*i).id == target.id) })
+        );
+        let other = known.by_key.keys().find(|k| **k != key).unwrap();
+        f.app.project_open_tab(other);
+        f.app.apply_dock_ops();
+        assert_eq!(f.app.docs.len(), 2);
+        f.app.project_open_tab(&key);
+        f.app.apply_dock_ops();
+        assert_eq!(f.app.docs.len(), 2);
+        assert!(f.unsaved(id));
+        assert!(f.labels().is_empty());
     }
 
     /// The panel is drawn while the project is read, follows an edit without

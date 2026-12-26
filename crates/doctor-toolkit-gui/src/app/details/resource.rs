@@ -21,7 +21,13 @@ impl BrowserApp {
         // The commands of the asset, as on the bar of its tab (stage 103).
         let mut cmds = Vec::new();
         ui.menu_button(tr("doc.asset"), |ui| {
-            super::super::asset_tab::asset_menu(ui, false, doc.type_id, &mut cmds);
+            super::super::asset_tab::asset_menu(
+                ui,
+                false,
+                self.project.dir().is_some(),
+                doc.type_id,
+                &mut cmds,
+            );
         })
         .response
         .on_hover_text(tr("doc.asset_hint"));

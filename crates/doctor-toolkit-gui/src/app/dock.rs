@@ -501,7 +501,13 @@ impl Behavior<Pane> for DockBehavior<'_> {
             if let Some((loc, type_id)) = asset {
                 ui.separator();
                 let mut cmds = Vec::new();
-                super::asset_tab::asset_menu(ui, true, type_id, &mut cmds);
+                super::asset_tab::asset_menu(
+                    ui,
+                    true,
+                    self.app.project.dir().is_some(),
+                    type_id,
+                    &mut cmds,
+                );
                 self.app
                     .asset_cmds
                     .extend(cmds.into_iter().map(|c| (loc, c)));

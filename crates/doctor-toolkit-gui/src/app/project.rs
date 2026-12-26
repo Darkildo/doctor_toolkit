@@ -64,6 +64,8 @@ impl ProjectPanel {
     fn set(&mut self, project: Arc<Project>) {
         if self.dir().as_deref() != Some(project.root()) {
             self.state = state::ProjectState::default();
+            self.filter.clear();
+            self.only_changed = false;
         }
         self.search = None;
         self.project = Some(project);
@@ -741,7 +743,7 @@ impl BrowserApp {
             self.project_new_form(ui);
             return;
         }
-        if let Some(reason) = elsewhere {
+        if let Some(reason) = &elsewhere {
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(Color32::from_rgb(220, 160, 40), reason);
                 if ui.button(tr("cmd.project_open_this")).clicked()
@@ -772,6 +774,9 @@ impl BrowserApp {
         let Some(known) = self.project.state.known.clone() else {
             return;
         };
+        if elsewhere.is_none() {
+            self.project_pending(&known);
+        }
         let status = &known.status;
         ui.horizontal_wrapped(|ui| {
             for (state, count) in &known.counts {
@@ -856,7 +861,10 @@ impl BrowserApp {
             });
             ui.separator();
             ui.vertical(|ui| {
-                self.project_details(ui, &known);
+                egui::ScrollArea::vertical()
+                    .id_salt(("project-details", self.project.selected.clone()))
+                    .max_height(available)
+                    .show(ui, |ui| self.project_details(ui, &known));
             });
         });
         if let Some(id) = clicked {
@@ -911,10 +919,7 @@ impl BrowserApp {
             return;
         };
         let project = &known.project;
-        let Some(state) = known.status.entries.iter().find(|e| e.id == id) else {
-            return;
-        };
-        let Some(entry) = state::entry_of(project, state) else {
+        let Some((state, entry)) = known.details(&id) else {
             return;
         };
         let dir = &state.dir;
@@ -951,11 +956,25 @@ impl BrowserApp {
             });
         ui.label(tr("project.resources"));
         let mut open: Option<ResourceKey> = None;
-        for key in &entry.keys {
-            if ui.link(key.to_string()).clicked() {
-                open = Some(key.clone());
-            }
-        }
+        let h = ui.spacing().interact_size.y;
+        egui::ScrollArea::vertical()
+            .id_salt(("placements", &id))
+            .max_height(140.)
+            .show_rows(ui, h, entry.keys.len(), |ui, range| {
+                for key in &entry.keys[range] {
+                    ui.horizontal(|ui| {
+                        ui.set_height(h);
+                        if ui.small_button(tr("doc.open_tab")).clicked() {
+                            self.project_open_tab(key);
+                        }
+                        let label = key.to_string();
+                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                        if ui.link(&label).on_hover_text(&label).clicked() {
+                            open = Some(key.clone());
+                        }
+                    });
+                }
+            });
         let main = project.root().join(dir).join(&entry.files[0]);
         // Edited in the workspace since the last build: a build and a pull
         // leave it alone until one of the sides is chosen here.
@@ -999,7 +1018,9 @@ impl BrowserApp {
             }
             self.project_convert_button(ui, &id, entry);
         });
-        if let Some(key) = open {
+        if let Some(key) = open
+            && !self.project_refused()
+        {
             self.open_key(&key);
         }
         // A preview of a PNG texture.
