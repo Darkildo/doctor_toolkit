@@ -44,6 +44,7 @@ pub struct PlayState {
     session: Option<Launched>,
     diagnostic: Option<diagnostic::Review>,
     profiles: Option<profiles::Panel>,
+    observation: Option<profiles::Observation>,
     detection: Detection,
     /// The edition of the open game, by its directory.
     edition: Option<(PathBuf, Edition)>,
@@ -185,6 +186,7 @@ impl PlayState {
             session: None,
             diagnostic: None,
             profiles: None,
+            observation: None,
             detection: Detection::Idle,
             edition: None,
             checks: None,
@@ -1125,10 +1127,14 @@ impl BrowserApp {
             SessionState::Running(_) => {
                 if !launched.announced {
                     launched.announced = true;
+                    if let Some(record) = self.play.observation.take() {
+                        record.running(self);
+                    }
                     self.notify(Level::Info, tr("play.is_running").to_owned());
                 }
             }
             SessionState::Exited | SessionState::NotStarted(_) => {
+                self.play.observation = None;
                 let mut launched = self.play.session.take().expect("checked above");
                 if let Some(file) = launched.cmd_file.take()
                     && let Err(error) = file.restore()

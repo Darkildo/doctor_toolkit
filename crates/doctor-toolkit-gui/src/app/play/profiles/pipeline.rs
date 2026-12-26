@@ -83,7 +83,7 @@ impl BrowserApp {
             self.profile_error(tr("diagnostic.stale").into());
             return;
         }
-        self.check_for_launch(true);
+        self.check_for_launch(Goal::Build);
     }
 }
 

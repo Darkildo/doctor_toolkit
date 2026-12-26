@@ -1,6 +1,10 @@
 //! Project-specific play configuration. Editing a profile never changes
 //! global Play options, the active game or the installed mod registry.
 mod pipeline;
+mod sessions;
+use doctor_toolkit::play::profiles::{StorageOptions, restore::Archive};
+pub(super) use sessions::Observation;
+use sessions::{Goal, Plan, SavedRuns};
 
 use super::{
     BrowserApp, Ended, GameInstance, LaunchMethod, Level, PathBuf, Touches,
@@ -19,6 +23,7 @@ pub(super) struct Panel {
     project: Project,
     settings: PathBuf,
     profiles: Profiles,
+    runs: SavedRuns,
     available: Option<(PathBuf, Vec<AvailableMod>)>,
     review: Option<Checked>,
     levels: Vec<String>,
@@ -28,7 +33,10 @@ pub(super) struct Panel {
 }
 
 struct Checked {
-    review: Review,
+    plan: Plan,
+    profile: TestProfile,
+    storage: StorageOptions,
+    minimum: Option<u64>,
     inventory: copy::Inventory,
     parent: PathBuf,
     free: u64,
@@ -37,6 +45,12 @@ struct Checked {
 
 enum Action {
     Refresh,
+    Repeat,
+    Restore(String),
+    Confirm(String),
+    Clear,
+    InspectCache,
+    ClearCache,
     Save,
     Check,
     Run,
@@ -55,6 +69,7 @@ impl Panel {
             project,
             settings,
             profiles,
+            runs: SavedRuns::default(),
             available: None,
             review: None,
             levels: play::start::level_streams(game),
@@ -65,6 +80,7 @@ impl Panel {
         if panel.profiles.active().is_none() {
             panel.add(Some(initial));
         }
+        panel.reload_runs();
         Ok(panel)
     }
 
@@ -101,6 +117,7 @@ impl Panel {
     fn save(&mut self) -> Result<()> {
         self.profiles.save()?;
         self.dirty = false;
+        self.reload_runs();
         self.error = None;
         Ok(())
     }
@@ -278,6 +295,9 @@ impl Panel {
             ui.colored_label(doctor_toolkit_mods::WARN, message);
         }
         let drafts = !app.unsaved_documents().is_empty();
+        if let Some(next) = self.storage_ui(ui, app.profile_ready() && !drafts) {
+            action = Some(next);
+        }
         if drafts {
             ui.colored_label(doctor_toolkit_mods::WARN, tr("profiles.drafts"));
         }
@@ -326,7 +346,10 @@ impl Panel {
                 .inner;
         }
         if let Some(checked) = self.review.as_ref() {
-            let profile = checked.review.profile();
+            let profile = &checked.profile;
+            if matches!(checked.plan, Plan::Restore(..)) {
+                ui.colored_label(doctor_toolkit_mods::WARN, tr("pipeline.restoring"));
+            }
             ui.strong(&profile.name);
             ui.label(profile.installation.display().to_string());
             ui.label(tr("profiles.order"));
@@ -345,7 +368,16 @@ impl Panel {
                 ],
             ));
             ui.colored_label(doctor_toolkit_mods::WARN, tr("profiles.limits"));
-            let fits = checked.inventory.fits(checked.free);
+            let fits = checked.minimum.map_or_else(
+                || checked.inventory.fits(checked.free),
+                |bytes| bytes <= checked.free,
+            );
+            if let Some(bytes) = checked.minimum {
+                ui.label(trf(
+                    "pipeline.minimum",
+                    &[("size", &bytes.div_ceil(1 << 20))],
+                ));
+            }
             if !fits {
                 ui.colored_label(doctor_toolkit_mods::BAD, tr("diagnostic.space"));
             }
@@ -430,6 +462,14 @@ impl BrowserApp {
         self.play.profiles = Some(panel);
         match action {
             Some(Action::Refresh) => self.refresh_profile_mods(),
+            Some(Action::Repeat) => self.check_for_launch(Goal::Repeat),
+            Some(Action::Restore(id)) => self.check_for_launch(Goal::Restore(id)),
+            Some(
+                action @ (Action::Confirm(_)
+                | Action::Clear
+                | Action::InspectCache
+                | Action::ClearCache),
+            ) => self.manage_storage(action),
             Some(Action::Run) => self.run_profile(),
             Some(Action::Save | Action::Check) => {
                 let panel = self.play.profiles.as_mut().unwrap();
@@ -484,10 +524,10 @@ impl BrowserApp {
     }
 
     fn check_profile(&mut self) {
-        self.check_for_launch(false);
+        self.check_for_launch(Goal::Review);
     }
 
-    fn check_for_launch(&mut self, automatic: bool) {
+    fn check_for_launch(&mut self, goal: Goal) {
         if !self.profile_ready() || !self.unsaved_documents().is_empty() {
             return;
         }
@@ -502,11 +542,18 @@ impl BrowserApp {
             return;
         };
         let project = panel.project.clone();
+        let settings = panel.settings.clone();
+        let storage = panel.profiles.storage();
+        let automatic = matches!(goal, Goal::Build | Goal::Repeat);
+        self.notify(Level::Info, tr("diagnostic.check").into());
         self.run_task(
             tr("diagnostic.check").into(),
             Touches::Nothing,
             move || {
-                let review = Review::read(&project, &profile)?;
+                let saved = Profiles::load(&project, &settings)?;
+                if saved.active() != Some(&profile) || saved.storage() != storage {
+                    return Err(Error::InvalidArgument(tr("diagnostic.stale").into()));
+                }
                 let game = GameInstance::open(&profile.installation)?;
                 let inventory = copy::Inventory::read(&game)?;
                 if !project.config.game.database_sha256.is_empty()
@@ -514,10 +561,21 @@ impl BrowserApp {
                 {
                     inventory.check_snapshot(db)?;
                 }
-                let parent = std::env::temp_dir();
+                let plan = Plan::check(
+                    goal, &project, &settings, &profile, &method, &inventory, &saved,
+                )?;
+                let (parent, minimum) = if storage.reuse {
+                    let bytes = inventory.reuse_space(&settings, &game)?;
+                    (settings, Some(bytes))
+                } else {
+                    (std::env::temp_dir(), None)
+                };
                 let free = copy::space(game.root(), &parent)?;
                 Ok(Checked {
-                    review,
+                    plan,
+                    storage,
+                    profile,
+                    minimum,
                     inventory,
                     parent,
                     free,
@@ -527,8 +585,10 @@ impl BrowserApp {
             move |app, result| match result {
                 Ended::Done(checked) => {
                     if let Some(panel) = app.play.profiles.as_mut()
-                        && panel.selected() == Some(checked.review.profile())
+                        && panel.selected() == Some(&checked.profile)
+                        && !panel.dirty
                     {
+                        panel.error = None;
                         panel.review = Some(checked);
                         if automatic {
                             app.run_profile();
@@ -543,10 +603,9 @@ impl BrowserApp {
 
     fn profile_error(&mut self, error: String) {
         if let Some(panel) = self.play.profiles.as_mut() {
-            panel.error = Some(error);
-        } else {
-            self.notify(Level::Error, error);
+            panel.error = Some(error.clone());
         }
+        self.notify(Level::Error, error);
     }
 
     fn run_profile(&mut self) {
@@ -561,25 +620,30 @@ impl BrowserApp {
         };
         let project = panel.project.clone();
         let settings = panel.settings.clone();
+        let list = panel.profiles.clone();
         let Checked {
-            review,
+            plan,
+            storage,
+            profile,
             inventory,
             parent,
             method,
             ..
         } = checked;
-        let profile = review.profile().clone();
         if self.profile_method(&profile.installation).as_ref() != Some(&method) {
             self.profile_error(tr("diagnostic.stale").into());
             return;
         }
         let root = project.root().to_owned();
+        self.notify(Level::Info, tr("diagnostic.copy").into());
         self.run_task(
             tr("diagnostic.copy").into(),
             Touches::Nothing,
             move || {
                 let current = || -> Result<()> {
-                    if Profiles::load(&project, &settings)?.active() != Some(&profile)
+                    let saved = Profiles::load(&project, &settings)?;
+                    if saved.active() != Some(&profile)
+                        || saved.storage() != storage
                         || !play::game_processes().is_empty()
                     {
                         return Err(Error::InvalidArgument(tr("diagnostic.stale").into()));
@@ -588,13 +652,19 @@ impl BrowserApp {
                 };
                 current()?;
                 let game = GameInstance::open(&profile.installation)?;
-                let dir = inventory.build(&game, &parent)?;
-                review.stage(&dir)?;
+                let (dir, lease) = if storage.reuse {
+                    let (dir, lease) = inventory.reuse(&game, &settings)?;
+                    (dir, Some(lease))
+                } else {
+                    (inventory.build(&game, &parent)?, None)
+                };
+                let observation =
+                    plan.stage(&dir, &inventory, list, storage.archive, &project, &settings)?;
                 current()?;
-                Ok((dir, profile))
+                Ok((dir, lease, profile, observation))
             },
             move |app, result| match result {
-                Ended::Done((dir, profile)) => {
+                Ended::Done((dir, lease, profile, observation)) => {
                     if app.project_root() != Some(root)
                         || !app.profile_ready()
                         || !app.unsaved_documents().is_empty()
@@ -604,8 +674,15 @@ impl BrowserApp {
                         app.profile_error(tr("diagnostic.stale").into());
                         return;
                     }
-                    match app.start_copy(dir, profile.installation, method, true) {
-                        Ok(()) => app.play.profiles = None,
+                    let result = match lease {
+                        Some(lease) => app.start_cached(dir, profile.installation, method, lease),
+                        None => app.start_copy(dir, profile.installation, method, true),
+                    };
+                    match result {
+                        Ok(()) => {
+                            app.play.observation = observation;
+                            app.play.profiles = None;
+                        }
                         Err(error) => app.profile_error(error.to_string()),
                     }
                 }

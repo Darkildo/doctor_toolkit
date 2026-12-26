@@ -1,8 +1,8 @@
 //! Test profiles belong to one local project and database snapshot.
 //! Only game start options are portable across launch methods. In particular
 //! no executable, launcher command or script is loaded from project files.
-mod session;
 pub mod restore;
+mod session;
 mod stage;
 pub use session::{Changed, Receipt};
 
@@ -58,8 +58,15 @@ impl TestProfile {
     }
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StorageOptions {
+    pub reuse: bool,
+    pub archive: bool,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Saved {
+    #[serde(default)]
+    storage: StorageOptions,
     scope: String,
     profiles: Vec<TestProfile>,
     selected: usize,
@@ -92,6 +99,7 @@ impl Profiles {
         let before = read(&path)?;
         let saved = match &before {
             None => Saved {
+                storage: StorageOptions::default(),
                 scope,
                 profiles: Vec::new(),
                 selected: 0,
@@ -112,6 +120,14 @@ impl Profiles {
         };
         profiles.validate()?;
         Ok(profiles)
+    }
+
+    pub fn storage(&self) -> StorageOptions {
+        self.saved.storage
+    }
+
+    pub fn set_storage(&mut self, storage: StorageOptions) {
+        self.saved.storage = storage;
     }
 
     pub fn list(&self) -> &[TestProfile] {
