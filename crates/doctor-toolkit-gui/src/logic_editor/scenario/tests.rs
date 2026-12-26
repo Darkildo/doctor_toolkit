@@ -194,3 +194,63 @@ fn scenarios_cannot_follow_a_project_link_to_an_external_directory() {
     assert!(source.path(true).is_err());
     assert!(source.path(false).is_err());
 }
+
+#[test]
+fn first_delay_change_is_navigable_and_old_indices_are_not_trusted() {
+    use crate::logic_editor::{LogicEditor, comparison::Report};
+    let simulate = |delay| {
+        let mut run = Run::new(mission(delay), RunOptions::default());
+        run.schedule(0., Input::Message("start".into()));
+        run.run(Until::Idle, 1000);
+        run
+    };
+    let input = mission(5.);
+    let g = &input.groups[0];
+    let mut builder = GraphBuilder::new(LogicSchema::gf2());
+    builder.add_group(g.location, &g.stream, &g.group);
+    let mut editor = LogicEditor::new("mission:example");
+    editor.graph = Some(builder.build(Default::default()));
+    let old = simulate(2.);
+    let new = simulate(5.);
+    let report = Report::new(
+        old.journal(),
+        &new,
+        editor.graph.as_ref(),
+        String::new(),
+        false,
+    );
+    let (selected, before, after) = report.detail().unwrap();
+    assert!(before.contains("signal (+2 s)"));
+    assert!(after.contains("signal (+5 s)"));
+    editor.runm.set_run(new);
+    editor.run_select(selected.unwrap());
+    assert_eq!(
+        editor.graph.as_ref().unwrap().nodes[editor.selected.unwrap()].object(),
+        Some((g.location, 0))
+    );
+
+    let mut entry = old
+        .journal()
+        .iter()
+        .find(|e| {
+            matches!(
+                e.what,
+                doctor_toolkit::logic_graph::run::What::Deliver { .. }
+            )
+        })
+        .unwrap()
+        .clone();
+    if let doctor_toolkit::logic_graph::run::What::Deliver { to, .. } = &mut entry.what {
+        to.actor = Some(1);
+        to.guid = Some("#1".into());
+    }
+    let empty = Run::new(mission(5.), RunOptions::default());
+    let report = Report::new(
+        &[entry],
+        &empty,
+        editor.graph.as_ref(),
+        String::new(),
+        false,
+    );
+    assert_eq!(report.detail().unwrap().0, None);
+}

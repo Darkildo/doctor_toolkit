@@ -16,6 +16,7 @@ use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::{Color32, RichText};
 
 use super::LogicEditor;
+use super::comparison::Report;
 use super::debug_mode::{self, Asked, DebugTools, Tab};
 use super::scenario::{self, Action, Lab, Script};
 use crate::node_graph::{Badge, Graph, NodeId};
@@ -107,6 +108,7 @@ enum Cmd {
     SaveCheck,
     OpenCheck,
     Replay,
+    CompareBaseline,
     BreakObject(usize),
     React,
     Export,
@@ -223,6 +225,22 @@ impl LogicEditor {
             self.runm.lab.record(action);
         }
         self.runm.status = trf("logic_check.replayed", &[("n", &run.journal().len())]);
+    }
+
+    fn compare_baseline(&mut self) {
+        let rm = &mut self.runm;
+        if let (Some(run), Some(check)) = (&rm.run, &rm.lab.saved) {
+            rm.comparison = None;
+            rm.debug.report = Some(Report::new(
+                &check.journal,
+                run,
+                self.graph.as_ref(),
+                check.context.label(),
+                check.context.unreadable > 0
+                    || rm.lab.current.as_ref().is_none_or(|c| c.unreadable > 0),
+            ));
+            rm.debug.tab = Tab::Compare;
+        }
     }
 
     /// The panel under the graph.
@@ -471,6 +489,9 @@ impl LogicEditor {
                 {
                     cmd = Some(Cmd::Replay);
                 }
+                if ui.button(tr("logic_check.compare")).clicked() {
+                    cmd = Some(Cmd::CompareBaseline);
+                }
                 ui.small(trf("logic_check.baseline", &[("n", &saved.journal.len())]))
                     .on_hover_text(saved.context.label());
                 if !rm.lab.changes.is_empty() {
@@ -619,6 +640,8 @@ impl LogicEditor {
             Cmd::Go(until) => {
                 let Some(r) = &mut self.runm.run else { return };
                 self.runm.mark = r.journal().len();
+                self.runm.debug.report = None;
+                self.runm.comparison = None;
                 let stop = r.run(until, 20_000);
                 self.runm.lab.record(Action::Advance(until));
                 self.runm.status = match stop {
@@ -691,6 +714,7 @@ impl LogicEditor {
                 }
             }
             Cmd::SaveCheck => {
+                self.runm.debug.report = None;
                 let Some(r) = &self.runm.run else { return };
                 self.runm.status = match self.runm.lab.save(r, &self.runm.until) {
                     Ok(path) => trf("logic_run.exported", &[("path", &path.display())]),
@@ -698,12 +722,19 @@ impl LogicEditor {
                 };
             }
             Cmd::OpenCheck => {
+                self.runm.debug.report = None;
                 self.runm.status = match self.runm.lab.open() {
                     Ok(()) => tr("logic_check.opened").to_owned(),
                     Err(e) => e,
                 };
             }
-            Cmd::Replay => self.replay_check(ws),
+            Cmd::Replay => {
+                self.replay_check(ws);
+                if self.runm.lab.script.is_some() && !self.runm.failed_start {
+                    self.compare_baseline();
+                }
+            }
+            Cmd::CompareBaseline => self.compare_baseline(),
             Cmd::Export => {
                 let Some(r) = &self.runm.run else { return };
                 let path = PathBuf::from(self.runm.file.trim());
@@ -720,23 +751,34 @@ impl LogicEditor {
             Cmd::Compare => {
                 let Some(r) = &self.runm.run else { return };
                 let path = PathBuf::from(self.runm.compare_file.trim());
-                match std::fs::read_to_string(&path)
-                    .map_err(|e| e.to_string())
-                    .and_then(|t| {
-                        run::parse_game_journal(&t)
-                            .map(|game| (game, t))
-                            .map_err(|e| e.to_string())
-                    }) {
-                    Ok((game, text)) => {
-                        self.runm.comparison =
-                            Some(run::compare(r.journal(), &game, &r.scope_messages()));
-                        self.runm.status = scenario::linked(
-                            &path,
-                            text.as_bytes(),
-                            self.runm.lab.current.as_ref(),
-                        );
+                self.runm.comparison = None;
+                self.runm.debug.report = None;
+                match std::fs::read_to_string(&path) {
+                    Ok(text) => {
+                        let current = self.runm.lab.current.as_ref();
+                        let link = scenario::linked(&path, text.as_bytes(), current);
+                        if let Ok(expected) = serde_json::from_str::<Vec<run::Entry>>(&text) {
+                            self.runm.debug.report = Some(Report::new(
+                                &expected,
+                                r,
+                                self.graph.as_ref(),
+                                link,
+                                current.is_none_or(|c| c.unreadable > 0),
+                            ));
+                            self.runm.debug.tab = Tab::Compare;
+                            self.runm.status.clear();
+                        } else {
+                            match run::parse_game_journal(&text) {
+                                Ok(game) => {
+                                    self.runm.comparison =
+                                        Some(run::compare(r.journal(), &game, &r.scope_messages()));
+                                    self.runm.status = link;
+                                }
+                                Err(e) => self.runm.status = e.to_string(),
+                            }
+                        }
                     }
-                    Err(e) => self.runm.status = e,
+                    Err(e) => self.runm.status = e.to_string(),
                 }
             }
             Cmd::Select(i) => self.run_select(i),

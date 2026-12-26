@@ -39,6 +39,7 @@ pub(super) enum Tab {
     Coverage,
     Goals,
     Game,
+    Compare,
 }
 
 /// What a thread that talks to the game answers.
@@ -52,6 +53,7 @@ enum Answer {
 #[derive(Default)]
 pub(super) struct DebugTools {
     pub tab: Tab,
+    pub report: Option<super::comparison::Report>,
     coverage: Option<Coverage>,
     /// Steps of the run the goals were asked at.
     goals_at: Option<u64>,
@@ -85,6 +87,7 @@ impl DebugTools {
         self.coverage = None;
         self.goals_at = None;
         self.versus = None;
+        self.report = None;
         self.quality = None;
         self.link.clear();
         self.goals.clear();
@@ -473,6 +476,7 @@ pub(super) fn tabs(ui: &mut egui::Ui, d: &mut DebugTools) {
             (Tab::Coverage, "logic_debug.tab_coverage"),
             (Tab::Goals, "logic_debug.tab_goals"),
             (Tab::Game, "logic_debug.tab_game"),
+            (Tab::Compare, "logic_check.tab"),
         ] {
             ui.selectable_value(&mut d.tab, tab, tr(key))
                 .on_hover_text(tr(&format!("{key}_hint")));
@@ -487,6 +491,14 @@ pub(super) fn body(ui: &mut egui::Ui, d: &mut DebugTools, r: &Run) -> Option<Ask
         Tab::Coverage => coverage(ui, d, r),
         Tab::Goals => goals(ui, d),
         Tab::Game => game(ui, d),
+        Tab::Compare => {
+            if let Some(report) = &d.report {
+                report.ui(ui, r)
+            } else {
+                ui.small(tr("logic_check.tab_hint"));
+                None
+            }
+        }
     }
 }
 

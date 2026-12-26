@@ -46,7 +46,7 @@ pub(super) struct Context {
     last_launched_build: Option<String>,
     graph: String,
     nodes: BTreeMap<String, String>,
-    unreadable: usize,
+    pub unreadable: usize,
 }
 
 fn node_key(stream: &str, resource: usize, guid: impl std::fmt::Display) -> String {
@@ -210,7 +210,7 @@ impl Context {
     fn changes(&self, new: &Self) -> Vec<String> {
         let mut list = Vec::new();
         if self.project != new.project || self.snapshot != new.snapshot || self.scope != new.scope {
-            list.push(tr("logic_check.other").into());
+            list.push(tr("logic_check.different_scope").into());
         }
         if self.profile_sha256 != new.profile_sha256
             || self.last_launched_build != new.last_launched_build

@@ -15,6 +15,8 @@
 //! See `docs/logic-graph.md` §9.
 
 pub mod coverage;
+mod difference;
+pub use difference::{RunComparison, compare_runs};
 pub mod journal;
 mod model;
 mod spec;

@@ -1067,3 +1067,89 @@ fn the_last_to_come_is_called_first_and_coverage_counts() {
     assert_eq!(c.objects, 3, "{c:?}");
     assert_eq!(c.modelled, 2, "{c:?}");
 }
+
+#[test]
+fn the_first_schedule_difference_leads_to_the_changed_mission_actor() {
+    fn mission(delay: f32) -> Run {
+        let mut b = Builder::new();
+        mm(&mut b, "start", &[("signal", delay)]);
+        mm(&mut b, "signal", &[("finish", 0.)]);
+        let mut run = b.run();
+        run.schedule(0., Input::Message("start".into()));
+        assert_eq!(run.run(Until::Idle, 1000), Stop::Idle);
+        run
+    }
+    let old = mission(2.);
+    let new = mission(5.);
+    let result = compare_runs(old.journal(), new.journal());
+    assert!(!result.uncertain);
+    let at = result.first.unwrap();
+    let expected = &old.journal()[at];
+    let actual = &new.journal()[at];
+    assert_eq!(actual.subject().unwrap().actor, Some(0));
+    assert_eq!(actual.subject().unwrap().guid, Some(guid(1).to_string()));
+    assert_ne!(expected.line(), actual.line());
+    assert!(expected.line().contains("signal (+2 s)"));
+    assert!(actual.line().contains("signal (+5 s)"));
+    assert_eq!(
+        compare_runs(old.journal(), old.journal()),
+        RunComparison::default()
+    );
+    assert_eq!(
+        compare_runs(old.journal(), &old.journal()[..at]).first,
+        Some(at)
+    );
+    assert_eq!(
+        compare_runs(&old.journal()[..at], old.journal()).first,
+        Some(at)
+    );
+}
+
+#[test]
+fn comparison_does_not_infer_a_reaction_of_a_black_box() {
+    let mut b = Builder::new();
+    b.add("FuncSpawn", &[("FuncSpawn", 0, V::S("spawn"))]);
+    let mut run = b.run();
+    run.schedule(0., Input::Message("spawn".into()));
+    run.run(Until::Idle, 100);
+    let journal = run.journal();
+    assert_eq!(
+        compare_runs(journal, journal),
+        RunComparison {
+            first: None,
+            uncertain: true
+        }
+    );
+    let mut other = journal.to_vec();
+    let index = other
+        .iter()
+        .position(|e| {
+            matches!(
+                e.what,
+                What::Deliver {
+                    took: Took::Unknown,
+                    ..
+                }
+            )
+        })
+        .unwrap();
+    if let What::Deliver { reaction, .. } = &mut other[index].what {
+        reaction.push('?');
+    }
+    assert_eq!(
+        compare_runs(journal, &other),
+        RunComparison {
+            first: Some(index),
+            uncertain: true
+        }
+    );
+    if let What::Deliver { to, .. } = &mut other[index].what {
+        to.actor = Some(88);
+        to.label = "same GUID, shifted placement".into();
+    }
+    assert_eq!(compare_runs(journal, &other).first, Some(index));
+    if let What::Deliver { reaction, .. } = &mut other[index].what {
+        reaction.pop();
+    }
+    assert_eq!(compare_runs(journal, &other).first, None);
+}
