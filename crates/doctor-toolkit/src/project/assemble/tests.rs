@@ -159,7 +159,8 @@ fn rejects_stale_workspaces_foreign_outputs_and_changed_files() -> Result<()> {
 fn failed_write_keeps_previous_outputs_and_manifest() -> Result<()> {
     let tmp = tempfile::tempdir().unwrap();
     let (p, g, mut ws, _) = fixture(tmp.path())?;
-    let out = tmp.path().join("out");
+    // The writes go to the real path: the refused one has to be the same.
+    let out = fs::canonicalize(tmp.path()).unwrap().join("out");
     change_text(&g, &mut ws)?;
     let result = p.assemble(&g, &ws, &out)?;
     let snapshot = || {
@@ -185,7 +186,8 @@ fn failed_write_keeps_previous_outputs_and_manifest() -> Result<()> {
 fn retry_after_first_staging_failure_and_refuse_unrelated_stream() -> Result<()> {
     let tmp = tempfile::tempdir().unwrap();
     let (p, g, mut ws, _) = fixture(tmp.path())?;
-    let out = tmp.path().join("out");
+    // The writes go to the real path: the refused one has to be the same.
+    let out = fs::canonicalize(tmp.path()).unwrap().join("out");
     change_text(&g, &mut ws)?;
     let blocked = atomic::refuse_writes(&out.join(MANIFEST));
     assert!(p.assemble(&g, &ws, &out).is_err());

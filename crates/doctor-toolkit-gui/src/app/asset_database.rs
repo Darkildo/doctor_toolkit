@@ -663,6 +663,7 @@ impl Page {
 mod tests {
     use super::*;
     use crate::app::Command;
+    use crate::app::document::same_folder;
     use crate::app::shell_tests::{fixture, frame, frame_of, headless, seen};
     use crate::settings::Store;
     use doctor_toolkit::testing as mini;
@@ -764,7 +765,7 @@ mod tests {
             snapshot.project.as_ref().unwrap().config.project.name,
             "Offline"
         );
-        assert_eq!(snapshot.game.root(), packed.root());
+        assert!(same_folder(snapshot.game.root(), packed.root()));
         assert_eq!(f.app.project_root().as_ref(), Some(&active));
         assert_eq!(f.app.game.as_ref().unwrap().root(), game.root());
         assert_eq!(Project::open(&project_path).unwrap().game_path(), saved);
