@@ -6257,3 +6257,13 @@ limit = "Only known references are listed. Unrecognised links may break even if 
 direct = "Direct mode will apply this removal to the game. Open a reference to inspect it without removing anything."
 workspace = "The removal will be one undoable workspace change. Open a reference to inspect it without removing anything."
 stale = "The project or its files changed. Check the removal again."
+
+[frame_stats]
+hint = "Main pass after filtering and frustum culling, before pixel occlusion. CPU measures recording and submission. GPU is the last available scene timing. Memory estimates cover the shared renderer."
+wait = "Waiting for a rendered 3D frame"
+none = "—"
+metrics = "Objects {objects} · triangles {triangles} · GPU {gpu} ms\nCPU p95 {cpu} ms · {n} submitted frames\nShared buffers ≈ {mesh} MiB · textures ≈ {textures} MiB"
+pin = "Pin frame"
+clear = "Clear comparison"
+diff = "Change · objects {objects} · triangles {triangles} · CPU {cpu} ms"
+moved = "Restore the pinned camera and viewport size to compare."

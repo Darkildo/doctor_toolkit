@@ -66,6 +66,7 @@ pub use viewbar::Lighting;
 mod live;
 pub use live::{LiveEdit, ObjectAction};
 pub mod cover;
+mod frame_stats;
 pub mod loader;
 mod marks;
 pub mod nav;
@@ -328,6 +329,7 @@ pub enum Node {
 /// Everything that changes the image.
 #[derive(Clone, PartialEq)]
 struct RenderKey {
+    collect_stats: bool,
     camera: FlyCamera,
     size: [u32; 2],
     generation: u64,
@@ -475,6 +477,7 @@ pub struct LevelView {
     generation: u64,
     refill: bool,
     stats: RenderStats,
+    frames: frame_stats::Frames,
     last_pick: Option<Pos2>,
     /// Picking a place with a click.
     point: point::PointTool,
@@ -636,6 +639,7 @@ impl LevelView {
             generation: 0,
             refill: true,
             stats: RenderStats::default(),
+            frames: Default::default(),
             last_pick: None,
             point: point::PointTool::default(),
             group_generation: Vec::new(),
@@ -822,6 +826,7 @@ impl LevelView {
         self.level = None;
         self.items.clear();
         self.lights.clear();
+        self.frames = Default::default();
         self.scene.instances.clear();
         self.clear_selection();
         self.catalog = Arc::new(Catalog::new(&game, &index));
@@ -893,6 +898,7 @@ impl LevelView {
         self.items.clear();
         self.lights.clear();
         self.by_object.clear();
+        self.frames = Default::default();
         self.scene.instances.clear();
         self.visible.clear();
         self.pending.clear();
@@ -3253,6 +3259,7 @@ impl LevelView {
         match self.gpu.clone() {
             Some(gpu) => {
                 let key = RenderKey {
+                    collect_stats: self.bar.stats,
                     camera: self.camera,
                     size: pixels,
                     generation: self.generation,
@@ -3268,8 +3275,24 @@ impl LevelView {
                 if self.last_render.as_ref() != Some(&key) {
                     let _profile = crate::profile::scope("level: render");
                     let mut renderer = gpu.lock();
-                    renderer.render(&mut self.viewport, pixels, &self.scene, &view);
+                    renderer.render_tracked(
+                        &mut self.viewport,
+                        pixels,
+                        &self.scene,
+                        &view,
+                        self.bar.stats.then_some(&mut self.frames.indices),
+                    );
                     self.stats = renderer.stats;
+                    if self.bar.stats {
+                        self.frames.meshes = renderer.mesh_bytes();
+                        self.frames.textures = renderer.texture_bytes();
+                        drop(renderer);
+                        self.frames.record(
+                            &self.items,
+                            &self.visible,
+                            self.stats.cpu_time.as_secs_f64() * 1000.,
+                        );
+                    }
                     self.last_render = Some(key);
                 }
                 if let Some(id) = self.viewport.texture_id() {
