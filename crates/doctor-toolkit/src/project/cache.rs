@@ -358,7 +358,9 @@ impl BuildCache {
             return Ok(Some(stamp.sha256.clone()));
         }
         let bytes = std::fs::read(&path).map_err(|e| Error::io(&path, e))?;
+        crate::work::read_bytes(bytes.len());
         let sha256 = sha256_hex(&bytes);
+        crate::work::checked_bytes(bytes.len());
         self.files.insert(
             rel.to_owned(),
             FileStamp {
@@ -457,6 +459,8 @@ pub fn get_base(root: &Path, sha: &str) -> Result<Vec<u8>> {
             path.display()
         ))
     })?;
+    crate::work::read_bytes(data.len());
+    crate::work::checked_bytes(data.len());
     if sha256_hex(&data) != sha {
         return Err(Error::InvalidArgument(format!(
             "{} is damaged (its SHA-256 does not match)",

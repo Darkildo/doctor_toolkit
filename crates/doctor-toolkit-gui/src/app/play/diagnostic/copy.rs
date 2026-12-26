@@ -332,10 +332,13 @@ impl Item {
             input
                 .read_exact(bytes)
                 .map_err(|e| Error::io(&self.path, e))?;
+            work::read_bytes(bytes.len());
             if let Some(hash) = &mut hash {
                 hash.update(&*bytes);
+                work::checked_bytes(bytes.len());
             }
             output.write_all(bytes).map_err(|e| Error::io(&target, e))?;
+            work::written_bytes(bytes.len());
             remaining -= bytes.len() as u64;
             work::advance();
         }

@@ -98,11 +98,16 @@ impl PayloadStore {
     fn write(&self, sha256: &str, data: &[u8]) -> Result<()> {
         let path = self.path(sha256);
         let stored = fs::metadata(&path).is_ok_and(|m| m.is_file() && m.len() == data.len() as u64)
-            && fs::read(&path).is_ok_and(|on_disk| on_disk == data);
+            && fs::read(&path).is_ok_and(|on_disk| {
+                crate::work::read_bytes(on_disk.len());
+                crate::work::checked_bytes(on_disk.len());
+                on_disk == data
+            });
         if !stored {
             let parent = path.parent().expect("payload paths have a parent");
             fs::create_dir_all(parent).map_err(|e| Error::io(parent, e))?;
             crate::atomic::write(&path, data)?;
+            crate::work::written_bytes(data.len());
         }
         Ok(())
     }
@@ -160,7 +165,12 @@ impl PayloadStore {
             Some(staged) => staged.get(&blob.sha256).cloned().ok_or_else(|| {
                 Error::InvalidArgument(format!("payload {} is not stored", blob.sha256))
             })?,
-            None => fs::read(&path).map_err(|e| Error::io(&path, e))?,
+            None => {
+                let data = fs::read(&path).map_err(|e| Error::io(&path, e))?;
+                crate::work::read_bytes(data.len());
+                crate::work::checked_bytes(data.len());
+                data
+            }
         };
         if data.len() as u64 != blob.size || sha256_hex(&data) != blob.sha256 {
             return Err(Error::InvalidArgument(format!(
@@ -242,7 +252,9 @@ impl FileStamp {
             if n == 0 {
                 break;
             }
+            crate::work::read_bytes(n);
             hasher.update(&buffer[..n]);
+            crate::work::checked_bytes(n);
             size += n as u64;
         }
         Ok(Self {

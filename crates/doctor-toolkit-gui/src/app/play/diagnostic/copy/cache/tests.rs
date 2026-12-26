@@ -340,3 +340,29 @@ fn reused_copy_matches_a_clean_build_after_reordering_and_removing_mods() -> Res
     );
     Ok(())
 }
+
+#[test]
+fn measurements_separate_initial_writes_from_verified_reuse() {
+    let f = Fixture::new();
+    let task = Work::new();
+    let dir = task.run(|| f.inventory.write_copy(f._temp.path())).unwrap();
+    let bytes = task.io_bytes();
+    assert_eq!(bytes.read, f.inventory.size);
+    assert_eq!(bytes.written, f.inventory.size);
+    assert_eq!(
+        bytes.checked,
+        f.inventory
+            .files()
+            .filter(|(_, _, _, sha)| sha.is_some())
+            .map(|(_, _, size, _)| size)
+            .sum::<u64>()
+    );
+    drop(dir);
+
+    drop(f.prepare().unwrap());
+    drop(task.run(|| f.prepare()).unwrap());
+    let repeat = task.io_bytes().since(bytes);
+    assert!(repeat.read >= f.inventory.size);
+    assert!(repeat.checked >= f.inventory.size);
+    assert_eq!(repeat.written, 0);
+}

@@ -24,7 +24,7 @@
 //! threads (`rayon`) takes a copy with [`current`] and asks that.
 
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use crate::{Error, Result};
@@ -88,6 +88,9 @@ struct State {
     total: AtomicUsize,
     /// What is worked on: a stream, a file.
     item: Mutex<String>,
+    read: AtomicU64,
+    checked: AtomicU64,
+    written: AtomicU64,
     /// Tests: how many times it may still be asked before it is cancelled.
     #[cfg(test)]
     fuse: Mutex<Option<usize>>,
@@ -100,6 +103,27 @@ pub struct Work {
     /// It works on a copy that is thrown away ([`on_copy`]): nothing it puts
     /// in place there is a point of no return.
     copy: bool,
+}
+
+/// Logical bytes processed by instrumented operations. Each completed chunk
+/// counts, including repeated passes and work later discarded on cancellation.
+/// Checks count a comparison once regardless of how many inputs it reads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct IoBytes {
+    pub read: u64,
+    pub checked: u64,
+    pub written: u64,
+}
+
+impl IoBytes {
+    /// Delta between two observations of the same work.
+    pub fn since(self, before: Self) -> Self {
+        Self {
+            read: self.read.saturating_sub(before.read),
+            checked: self.checked.saturating_sub(before.checked),
+            written: self.written.saturating_sub(before.written),
+        }
+    }
 }
 
 /// How far a [`Work`] is.
@@ -240,6 +264,16 @@ impl Work {
         }
     }
 
+    /// Includes workers that inherited this task through [`current`].
+    /// Read after a step's workers have joined for a consistent total.
+    pub fn io_bytes(&self) -> IoBytes {
+        IoBytes {
+            read: self.state.read.load(Ordering::Relaxed),
+            checked: self.state.checked.load(Ordering::Relaxed),
+            written: self.state.written.load(Ordering::Relaxed),
+        }
+    }
+
     pub fn progress(&self) -> Progress {
         let stage = usize::from(self.state.stage.load(Ordering::Relaxed));
         Progress {
@@ -314,6 +348,27 @@ pub fn on_copy<T>(task: impl FnOnce() -> T) -> T {
     }
 }
 
+/// Record a completed read of payload data.
+pub fn read_bytes(n: usize) {
+    with(|work| {
+        work.state.read.fetch_add(n as u64, Ordering::Relaxed);
+    });
+}
+
+/// Record bytes hashed or compared for integrity.
+pub fn checked_bytes(n: usize) {
+    with(|work| {
+        work.state.checked.fetch_add(n as u64, Ordering::Relaxed);
+    });
+}
+
+/// Record a completed payload write.
+pub fn written_bytes(n: usize) {
+    with(|work| {
+        work.state.written.fetch_add(n as u64, Ordering::Relaxed);
+    });
+}
+
 /// [`Work::stage`] of the work of this thread.
 pub fn stage(stage: Stage, total: usize) {
     with(|work| work.stage(stage, total));
@@ -374,6 +429,40 @@ mod tests {
         });
         whole_step(|| Ok(())).unwrap();
         on_copy(|| ());
+    }
+
+    #[test]
+    fn bytes_survive_stage_changes_and_cancellation_but_not_another_task() {
+        let w = Work::new();
+        w.run(|| {
+            read_bytes(8);
+            let before = w.io_bytes();
+            stage(Stage::Preparing, 2);
+            on_copy(|| {
+                let worker = current().unwrap();
+                std::thread::spawn(move || {
+                    worker.run(|| {
+                        read_bytes(10);
+                        checked_bytes(5);
+                        written_bytes(3);
+                    })
+                })
+                .join()
+                .unwrap();
+            });
+            Work::new().run(|| read_bytes(200));
+            assert!(w.cancel());
+            assert_eq!(
+                w.io_bytes().since(before),
+                IoBytes {
+                    read: 10,
+                    checked: 5,
+                    written: 3
+                }
+            );
+        });
+        read_bytes(10);
+        assert_eq!(w.io_bytes().read, 18);
     }
 
     #[test]

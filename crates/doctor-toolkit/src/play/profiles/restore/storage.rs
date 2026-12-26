@@ -186,7 +186,7 @@ impl Archive {
                 let source = root.join(name);
                 physical(&source).map_err(io::Error::other)?;
                 let input = File::open(&source)?.take(expected.len + 1);
-                if transfer(input, &mut *out, &mut buffer)? != *expected {
+                if transfer(input, Some(out), &mut buffer)? != *expected {
                     return Err(io::Error::other(format!(
                         "{name} changed during test build"
                     )));
@@ -208,7 +208,7 @@ impl Archive {
         for (name, expected) in &record.manifest.files {
             work::check()?;
             work::item(name);
-            let mut extract = |out: &mut dyn Write| {
+            let mut extract = |out: Option<&mut dyn Write>| {
                 let part = transfer((&mut input).take(expected.len), out, &mut buffer)?;
                 if part != *expected {
                     return Err(io::Error::other(format!("damaged saved test file: {name}")));
@@ -218,9 +218,9 @@ impl Archive {
             if let Some(root) = destination {
                 let target = root.join(name);
                 atomic::create_dirs(target.parent().unwrap())?;
-                staged.push(atomic::stage_with(&target, |file| extract(file))?);
+                staged.push(atomic::stage_with(&target, |file| extract(Some(file)))?);
             } else {
-                extract(&mut io::sink()).map_err(|e| Error::io(&path, e))?;
+                extract(None).map_err(|e| Error::io(&path, e))?;
             }
             work::advance();
         }

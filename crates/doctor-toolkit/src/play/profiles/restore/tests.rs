@@ -366,3 +366,22 @@ fn publication_survives_process_death_at_every_write() -> Result<()> {
     assert_eq!(fs::read_dir(&f.archive.dir).unwrap().count(), 1);
     Ok(())
 }
+
+#[test]
+fn checking_a_file_does_not_count_as_writing_a_build() {
+    let task = crate::work::Work::new();
+    task.run(|| {
+        let data = b"test data";
+        let mut buffer = [0; 3];
+        let first = super::files::transfer(&data[..], None, &mut buffer).unwrap();
+        let checked = task.io_bytes();
+        assert_eq!(checked.read, data.len() as u64);
+        assert_eq!(checked.checked, checked.read);
+        assert_eq!(checked.written, 0);
+        let mut target = Vec::new();
+        let second = super::files::transfer(&data[..], Some(&mut target), &mut buffer).unwrap();
+        assert_eq!(first, second);
+        assert_eq!(target, data);
+        assert_eq!(task.io_bytes().since(checked).written, data.len() as u64);
+    });
+}

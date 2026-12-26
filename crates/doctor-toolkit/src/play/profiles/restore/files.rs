@@ -75,7 +75,7 @@ pub(super) fn hash_ok(hash: &str) -> bool {
 /// Hash the same bytes we copy and check cancellation even in large movies.
 pub(super) fn transfer(
     mut source: impl Read,
-    mut target: impl Write,
+    mut target: Option<&mut dyn Write>,
     buffer: &mut [u8],
 ) -> io::Result<Part> {
     let mut sha = Sha256::new();
@@ -87,8 +87,13 @@ pub(super) fn transfer(
             break;
         }
         len += n as u64;
+        work::read_bytes(n);
         sha.update(&buffer[..n]);
-        target.write_all(&buffer[..n])?;
+        work::checked_bytes(n);
+        if let Some(output) = target.as_mut() {
+            output.write_all(&buffer[..n])?;
+            work::written_bytes(n);
+        }
     }
     Ok(Part {
         len,
@@ -209,7 +214,7 @@ impl Archive {
             work::item(&rel);
             let path = root.join(&rel);
             let part = File::open(&path)
-                .and_then(|f| transfer(f, io::sink(), &mut buffer))
+                .and_then(|f| transfer(f, None, &mut buffer))
                 .map_err(|e| Error::io(&path, e))?;
             match clean.get_mut(&rel) {
                 Some(hash @ None) => *hash = Some(part.sha256),

@@ -284,6 +284,7 @@ impl GameWrite {
 
     fn put(&mut self, rel_path: &str, contents: &[u8], backup: bool) -> Result<()> {
         let staged = self.stage(rel_path, |path| crate::atomic::stage(path, contents))?;
+        crate::work::written_bytes(contents.len());
         let stamp = Some(FileStamp::of_data(contents));
         self.push(rel_path, WriteAction::Put(Some(staged)), stamp, backup)
     }
@@ -855,6 +856,8 @@ impl<'f> Hashing<'f> {
 impl std::io::Write for Hashing<'_> {
     fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
         let n = self.out.write(data)?;
+        crate::work::read_bytes(n);
+        crate::work::written_bytes(n);
         self.hasher.update(&data[..n]);
         self.size += n as u64;
         Ok(n)

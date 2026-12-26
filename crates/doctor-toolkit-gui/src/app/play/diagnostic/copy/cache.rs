@@ -171,8 +171,11 @@ impl Item {
             let n = remaining.min(CHUNK as u64) as usize;
             base.read_exact(&mut source[..n])
                 .map_err(|e| Error::io(&self.path, e))?;
+            work::read_bytes(n);
             copy.read_exact(&mut cached[..n])
                 .map_err(|e| Error::io(&path, e))?;
+            work::read_bytes(n);
+            work::checked_bytes(n);
             if source[..n] != cached[..n] {
                 return Ok(false);
             }
