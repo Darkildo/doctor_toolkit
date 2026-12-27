@@ -24,6 +24,7 @@ pub mod connections;
 mod junctions;
 pub mod land;
 mod map;
+mod minimap;
 #[cfg(test)]
 mod tests;
 pub mod walks;
@@ -538,6 +539,7 @@ fn make(
         ground: None,
         notes: Vec::new(),
     };
+    made.notes.push(minimap::add(game, ws, plan, land)?);
     let mut ids = Ids { index, seed: &to };
     let (for_cars, for_people) = split(game, ws, plan)?;
     if !plan.roads.is_empty() {
