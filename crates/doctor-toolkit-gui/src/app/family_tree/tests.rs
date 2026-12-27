@@ -178,3 +178,37 @@ fn starting_properties_are_staged_only_after_an_explicit_confirmation() {
             .is_none_or(|ws| ws.operations().is_empty())
     );
 }
+
+#[test]
+fn family_editor_in_both_languages() {
+    // Translation state is process-wide. The normal GUI tests run without
+    // main(), so setting DOCTOR_TOOLKIT_LANG alone would not switch it.
+    const LANG: &str = "DOCTOR_TOOLKIT_TEST_FAMILY_LANGUAGE";
+    if let Ok(code) = std::env::var(LANG) {
+        assert_eq!(
+            doctor_toolkit_mods::i18n::choose_language(Some(&code)),
+            code
+        );
+        card_drag_changes_only_the_draft_and_participates_in_the_unsaved_prompt();
+        family_inspector_fits_small_windows_and_keeps_unresolved_templates();
+        unsupported_json_place_and_rank_remain_visible_without_truncation();
+        starting_properties_are_staged_only_after_an_explicit_confirmation();
+        return;
+    }
+    for code in ["en", "ru"] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "app::family_tree::tests::family_editor_in_both_languages",
+            ])
+            .env(LANG, code)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{code}: {} {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
