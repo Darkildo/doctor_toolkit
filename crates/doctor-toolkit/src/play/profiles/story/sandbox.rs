@@ -63,6 +63,18 @@ impl Sandbox {
         verified_copy_data(root).map(drop)
     }
 
+    /// Diagnostic after a failed [Self::supported] check. A missing path,
+    /// unreadable file or unsupported version is not evidence of a link.
+    /// Always use the full check to decide whether to create a sandbox.
+    pub fn linked_executable(root: &Path) -> Option<PathBuf> {
+        let path = crate::play::find_executable(root)?;
+        matches!(
+            super::super::restore::files::physical(&path),
+            Err(Error::InvalidArgument(_))
+        )
+        .then_some(path)
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         if !self.local.is_absolute()
             || !self.name.starts_with("DT")

@@ -146,11 +146,13 @@ impl Panel {
             binding.live = Default::default();
         }
         self.profiles.add(profile);
+        self.story = Default::default();
         self.dirty = true;
     }
 
     fn remove(&mut self) {
         self.profiles.remove_active();
+        self.story = Default::default();
         self.dirty = true;
         self.builds.deleted = true;
     }
@@ -279,6 +281,7 @@ impl Panel {
         });
         if index != self.profiles.selected() {
             self.profiles.select(index);
+            self.story = Default::default();
             self.dirty = true;
             action = Some(Action::Refresh);
         }
@@ -296,6 +299,7 @@ impl Panel {
                         .pick_folder()
                 {
                     profile.installation = path;
+                    self.story = Default::default();
                     action = Some(Action::Refresh);
                 }
                 if !profile.installation.as_os_str().is_empty() {
@@ -344,9 +348,7 @@ impl Panel {
                 ));
             }
             ui.collapsing(tr("story.title"), |ui| {
-                if let Err(error) = self.story.ui(ui, app, profile) {
-                    self.error = Some(error.to_string());
-                }
+                self.story.ui(ui, app, profile);
             });
             self.dirty |= *profile != before;
         }
