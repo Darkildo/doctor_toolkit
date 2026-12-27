@@ -1,8 +1,5 @@
 //! Both views show the exact same lots, entrances and streets as the plan.
-use doctor_toolkit::level::{
-    block::{BlockPlan, BlockSpec, Lot},
-    new_district::Surface,
-};
+use doctor_toolkit::level::block::{BlockPlan, BlockSpec, Lot};
 use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::{Color32, FontId, Rect, Sense, Stroke, StrokeKind, Ui, vec2};
 
@@ -187,17 +184,34 @@ fn geometry(plan: &BlockPlan, new_land: bool) -> doctor_toolkit::Result<(Geometr
     let mut parts = 0;
     let mut vertices = 0;
     if new_land {
-        for (surface, sheet) in plan.spec.district()?.build_land()?.sheets {
-            vertices += sheet.positions.len();
-            let rgb = match surface {
-                Surface::Road => [65, 75, 90],
-                _ => [192, 192, 176],
+        let street = plan.street_model()?;
+        for part in street.parts {
+            let name = part
+                .material
+                .map(|i| street.materials[i].name.as_str())
+                .unwrap_or_default();
+            let rgb = match name {
+                "road" | "queens_parking_asphalt02" | "archie_asphalt02" => [65, 75, 90],
+                "grass" | "queens_grass_weedy01" => [118, 147, 87],
+                "paving" => [192, 192, 176],
+                "cobblestone01" | "queens_cobblestone04" => [164, 151, 129],
+                "queens_roadlines_white_01" | "Lit_sign_static_01_white_bright" => [242, 244, 227],
+                "LuciousEntVenue_yellowmark" => [249, 190, 57],
+                "ship_container_01_green" => [60, 108, 97],
+                "ship_container_01_red"
+                | "filler_119_v1_awningCloth"
+                | "filler_117_v1_brick_01" => [160, 77, 59],
+                "business_015_v1_awningCloth" => [76, 113, 159],
+                "tree_generic01_trunk" | "counter_wood" | "bench_park_wood01" => [133, 99, 68],
+                name if name.starts_with("tree_") || name.starts_with("grass_") => [57, 118, 81],
+                _ => [102, 111, 125],
             };
+            let mesh = part.geometry;
+            vertices += mesh.positions.len();
             triangles.extend(
-                sheet
-                    .triangles
+                mesh.triangles
                     .into_iter()
-                    .map(|t| (t.map(|i| sheet.positions[i as usize]), rgb)),
+                    .map(|t| (t.map(|i| mesh.positions[i as usize]), rgb)),
             );
             parts += 1;
         }
@@ -238,6 +252,34 @@ fn geometry(plan: &BlockPlan, new_land: bool) -> doctor_toolkit::Result<(Geometr
 mod tests {
     use super::*;
     use doctor_toolkit::level::block::{Facing, generate};
+
+    #[test]
+    fn street_kit_adds_visible_geometry_to_new_land_only() {
+        let base = BlockSpec {
+            density: 0,
+            businesses: 0,
+            ..Default::default()
+        };
+        let bare = generate(&base).unwrap();
+        let decorated = generate(&BlockSpec {
+            streetscape: Some(doctor_toolkit::level::building::Architecture::Park),
+            ..base
+        })
+        .unwrap();
+        let street = decorated.street_model().unwrap();
+        assert!(
+            !street
+                .parts
+                .iter()
+                .any(|p| p.object.ends_with("@collision"))
+        );
+        assert!(street.parts.iter().any(|p| p.object == "waterfront"));
+        assert!(geometry(&decorated, true).unwrap().1 > geometry(&bare, true).unwrap().1);
+        assert_eq!(
+            geometry(&decorated, false).unwrap().1,
+            geometry(&bare, false).unwrap().1
+        );
+    }
 
     #[test]
     fn block_preview_places_the_door_on_the_selected_face() {

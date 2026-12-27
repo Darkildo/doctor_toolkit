@@ -202,7 +202,7 @@ impl Site {
         }
     }
 
-    pub(super) fn apply(&self, scene: &mut Scene, origin: [f32; 3]) {
+    pub(in crate::level) fn apply(&self, scene: &mut Scene, origin: [f32; 3]) {
         if self.paint.is_empty() {
             return;
         }
