@@ -239,6 +239,15 @@ impl Building {
         for a in [-x - 0.11, x - 0.23] {
             f.bar(trim, [a, roof + 1., -z + 0.25], [a + 0.34, roof + 1.11, z]);
         }
+        // A shallow lit transom fits under the marquee without reducing
+        // the opening or extending the footprint. Its glow is independent
+        // of the point light budget of the district.
+        let lamp = (half * 0.82).min(1.1);
+        f.bar(
+            "Lit_sign_static_01_white_bright",
+            [-lamp, 2.54, -z - 0.26],
+            [lamp, 2.68, -z - 0.226],
+        );
         // The last flight arrives on the right, crosses the rear of
         // the roof at Z = depth/2 - 1.5 and reaches its centre.
         let monitor = |f: &mut Finish| {

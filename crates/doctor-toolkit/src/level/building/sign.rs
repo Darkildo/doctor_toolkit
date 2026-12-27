@@ -119,7 +119,7 @@ impl Building {
                 [half + 0.39, y + dy + 0.043, face],
             );
         }
-        let paint = "airport_white_concrete";
+        let paint = "Lit_sign_static_01_white_bright";
         for (i, c) in text.bytes().enumerate() {
             letter(
                 f.mesh(paint),
