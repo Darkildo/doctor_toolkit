@@ -1,0 +1,109 @@
+use super::*;
+use crate::app::{
+    shell_tests::{fixture, frame_of, seen},
+    unsaved::DraftOf,
+};
+use doctor_toolkit::{
+    npc::families::{Family, Person},
+    resource::simgroup::Guid,
+};
+
+fn populated() -> FamilyWindow {
+    let mut w = FamilyWindow::default();
+    w.catalog.families.push(Family {
+        hash: CORLEONE,
+        kind: Kind::Player,
+        name: "corleone".into(),
+    });
+    w.catalog.people.push(Person {
+        sim: Guid([1; 16]),
+        template: Guid([2; 16]),
+        family: CORLEONE,
+        name: "First recruit".into(),
+        designer: "NPC_CRW_0001".into(),
+        rank: Some(1),
+        kind: BaseKind::Recruit,
+        specialties: 8,
+        weapon: None,
+    });
+    let mut tree = w.catalog.draft(CORLEONE);
+    tree.add(&w.catalog.people[0]);
+    w.set_draft(tree);
+    w.open = true;
+    w
+}
+
+#[test]
+fn card_drag_changes_only_the_draft_and_participates_in_the_unsaved_prompt() {
+    let mut f = fixture("family-slots");
+    f.app.family_tree = populated();
+    let size = egui::vec2(1280., 800.);
+    for _ in 0..3 {
+        f.frame();
+    }
+    let before = frame_of(&f.ctx, &mut f.app, vec![], size);
+    let from = seen(&before, &format!("{}\nFirst recruit", tr("family.soldier")))[0].center();
+    let to = seen(
+        &before,
+        &format!("{}\n{}", tr("family.underboss"), tr("family.empty")),
+    )[0]
+    .center();
+    let press = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        pressed,
+        button: egui::PointerButton::Primary,
+        modifiers: egui::Modifiers::NONE,
+    };
+    for events in [
+        vec![egui::Event::PointerMoved(from)],
+        vec![press(from, true)],
+        vec![egui::Event::PointerMoved(from + egui::vec2(12., 2.))],
+        vec![egui::Event::PointerMoved(to)],
+        vec![press(to, false)],
+    ] {
+        frame_of(&f.ctx, &mut f.app, events, size);
+    }
+    let member = &f.app.family_tree.draft.as_ref().unwrap().members[0];
+    assert_eq!((member.rank, member.place), (5, Some(6)));
+    assert!(
+        f.app
+            .unsaved_documents()
+            .iter()
+            .any(|d| d.of == DraftOf::FamilyTree)
+    );
+    f.app.discard_document(&DraftOf::FamilyTree);
+    assert!(!f.app.family_tree.dirty());
+    assert_eq!(
+        f.app.family_tree.draft.as_ref().unwrap().members[0].place,
+        Some(0)
+    );
+    assert!(
+        f.app
+            .workspace
+            .as_ref()
+            .is_none_or(|ws| ws.operations().is_empty())
+    );
+}
+
+#[test]
+fn family_inspector_fits_small_windows_and_keeps_unresolved_templates() {
+    let mut f = fixture("family-small");
+    f.app.family_tree = populated();
+    f.app.family_tree.catalog.people.clear();
+    f.app.family_tree.selected = Some(0);
+    let size = egui::vec2(1024., 680.);
+    for _ in 0..3 {
+        frame_of(&f.ctx, &mut f.app, vec![], size);
+    }
+    let out = frame_of(&f.ctx, &mut f.app, vec![], size);
+    for text in [
+        tr("family.recruit"),
+        tr("family.active"),
+        tr("family.tree"),
+        tr("family.export"),
+    ] {
+        assert!(!seen(&out, text).is_empty(), "missing {text}");
+    }
+    assert_eq!(f.app.family_tree.draft.as_ref().unwrap().members.len(), 1);
+    assert!(!f.app.family_tree.dirty());
+}

@@ -38,6 +38,7 @@ pub(crate) enum DraftOf {
     /// The test profiles of the project, edited in their window. Only
     /// leaving the project takes them away; their window asks by itself.
     Profiles,
+    FamilyTree,
 }
 
 /// Unsaved edits: where they are and what to call them.
@@ -123,6 +124,12 @@ impl BrowserApp {
             of: DraftOf::Parked(p.key.clone()),
             title: p.title.clone(),
         }));
+        if self.family_tree.dirty() {
+            out.push(Unsaved {
+                of: DraftOf::FamilyTree,
+                title: tr("cmd.family_tree").to_owned(),
+            });
+        }
         if self.script_editor.has_unsaved_edits() {
             out.push(Unsaved {
                 of: DraftOf::Script,
@@ -143,7 +150,9 @@ impl BrowserApp {
             DraftOf::Pinned(None) => &self.inspectors.main,
             DraftOf::Pinned(Some(id)) => self.inspectors.copies.get(id)?,
             DraftOf::Embedded(id) => self.inspectors.embedded.get(id)?,
-            DraftOf::Parked(_) | DraftOf::Script | DraftOf::Profiles => return None,
+            DraftOf::Parked(_) | DraftOf::Script | DraftOf::FamilyTree | DraftOf::Profiles => {
+                return None;
+            }
         };
         match &pinned.pinned {
             Some(Pinned::Resource(doc)) => Some(doc),
@@ -158,7 +167,9 @@ impl BrowserApp {
             DraftOf::Pinned(None) => &mut self.inspectors.main,
             DraftOf::Pinned(Some(id)) => self.inspectors.copies.get_mut(id)?,
             DraftOf::Embedded(id) => self.inspectors.embedded.get_mut(id)?,
-            DraftOf::Parked(_) | DraftOf::Script | DraftOf::Profiles => return None,
+            DraftOf::Parked(_) | DraftOf::Script | DraftOf::FamilyTree | DraftOf::Profiles => {
+                return None;
+            }
         };
         match &mut pinned.pinned {
             Some(Pinned::Resource(doc)) => Some(doc),
@@ -188,6 +199,7 @@ impl BrowserApp {
         match of {
             DraftOf::Script => return self.save_script_graph(),
             DraftOf::Profiles => return self.save_profiles(),
+            DraftOf::FamilyTree => return self.family_tree.export(),
             DraftOf::Parked(key) => {
                 // The resource takes its edits back, then is recorded.
                 let loc = self
@@ -243,6 +255,7 @@ impl BrowserApp {
             DraftOf::Parked(key) => self.parked.retain(|p| p.key != *key),
             DraftOf::Script => self.script_editor.discard_draft(),
             DraftOf::Profiles => self.play.discard_profiles(),
+            DraftOf::FamilyTree => self.family_tree.discard(),
             of => {
                 self.with_draft(of, |app, doc| {
                     app.gather_draft(doc);

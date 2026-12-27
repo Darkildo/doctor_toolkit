@@ -16,6 +16,7 @@
 
 pub(crate) mod check;
 pub(crate) mod create;
+pub mod families;
 mod look;
 mod portrait;
 mod talk;
