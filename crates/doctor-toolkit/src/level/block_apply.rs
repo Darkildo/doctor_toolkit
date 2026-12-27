@@ -129,7 +129,13 @@ pub(super) fn create_checked(
         .ok_or_else(|| bad("missing block SimGroup"))?
         .key
         .clone();
-    buildings(&game, index, ws, plan, GroupAt::Added(key), taken)?;
+    let target = GroupAt::Added(key);
+    buildings(&game, index, ws, plan, target.clone(), taken)?;
+    if let Some(profile) = plan.spec.population {
+        profile.install(&game, ws, &plan.spec, &target, taken)?;
+        made.notes
+            .push("Local population limits set. Verify effective counts in game.".into());
+    }
     let check = new_district::check(&game, index, ws, &made.stream, true)?;
     for item in check.items {
         if item.status == crate::npc::Status::Problem {
@@ -201,6 +207,9 @@ pub fn apply(
     stream: &str,
 ) -> Result<Vec<Placed>> {
     record(ws, plan, |ws| {
+        if plan.spec.population.is_some() {
+            return Err(bad("local population profiles require new land"));
+        }
         if !plan.spec.connect.is_empty() {
             return Err(bad("city connections require the new land mode"));
         }
