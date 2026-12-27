@@ -200,7 +200,7 @@ impl<'a> Span<'a> {
                 let [x, z] = post(side);
                 let y = self.height(at);
                 let min = [x - 0.22, y, z - 0.22];
-                let max = [x + 0.22, y + 6.85, z + 0.22];
+                let max = [x + 0.22, y + 6.94, z + 0.22];
                 site.structures.bar(STEEL, min, max);
                 site.collider(min, max);
                 site.occupied
@@ -224,7 +224,7 @@ impl<'a> Span<'a> {
                 [edge + 0.21, y + 0.15, 0.21],
             );
         }
-        let size = (9.5 / (6 * text.len() - 2) as f32).min(0.135);
+        let size = (9.5 / (6 * text.len() - 2) as f32).min(0.118);
         let half = (6 * text.len() - 2) as f32 * size * 0.5;
         let board = half + 0.7;
         f.bar(BOARD, [-board, 6.1, -0.19], [board, 6.97, 0.19]);
