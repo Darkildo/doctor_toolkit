@@ -23,14 +23,19 @@ fn area([x, _, z]: V, [w, h]: Point) -> Rect {
 /// present because the imported model uses the game's backface culling.
 fn foliage(m: &mut PartGeometry, [x, y, z]: V, width: f32, height: f32, angle: f32) {
     for i in 0..4 {
-        let (s, c) = (angle + i as f32 * std::f32::consts::FRAC_PI_2).sin_cos();
+        let (s, c) = (angle + (i % 2) as f32 * std::f32::consts::FRAC_PI_2).sin_cos();
+        let side = if i >= 2 { -1. } else { 1. };
         let k = m.positions.len() as u32;
         for (u, v) in [(0., 1.), (1., 1.), (1., 0.), (0., 0.)] {
-            let r = width * (u - 0.5);
+            let r = width * (u - 0.5) * side;
             m.positions
                 .push([x + r * c, y + height * (1. - v), z + r * s]);
-            m.normals.get_or_insert_default().push([-s, 0., c]);
-            m.uv0.get_or_insert_default().push([u, v]);
+            m.normals
+                .get_or_insert_default()
+                .push([-s * side, 0., c * side]);
+            m.uv0
+                .get_or_insert_default()
+                .push([if side < 0. { 1. - u } else { u }, v]);
         }
         m.triangles.extend([[k, k + 1, k + 2], [k, k + 2, k + 3]]);
     }
@@ -155,13 +160,9 @@ impl Site {
             [x + 1.62, y + 0.37, z + 1.22],
         );
         let scale = 0.82 + (variant % 7) as f32 * 0.043;
-        f.post(
-            "tree_generic01_trunk",
-            [x, y + 0.37, z],
-            3.7 * scale,
-            [0.19, 0.085],
-            7,
-        );
+        // Both cutouts include their own trunks. The game trunk shader
+        // places a separate mesh relative to a tree pivot and would move
+        // it away from the crown on a shared district mesh.
         let card = if variant & 1 == 0 {
             "tree_generic04_card"
         } else {
