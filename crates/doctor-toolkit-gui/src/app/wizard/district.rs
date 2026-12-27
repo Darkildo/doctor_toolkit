@@ -354,6 +354,47 @@ impl NewDistrict {
         }
     }
 
+    pub(super) fn frame_site(&mut self) {
+        self.view = None;
+        self.corner = None;
+    }
+
+    /// Reuse the district map to replace a single site instead of adding
+    /// adjacent pieces. Changing the city discards the old map and camera.
+    pub(super) fn pick_site(
+        &mut self,
+        ui: &mut egui::Ui,
+        app: &BrowserApp,
+        level: &str,
+        site: Piece,
+    ) -> Option<Piece> {
+        if self.plan.level != level {
+            self.plan.level = level.to_owned();
+            self.city.clear();
+            self.error = None;
+            self.corner = None;
+            self.view = None;
+        }
+        self.read_city(app);
+        if let Some(error) = &self.error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+        self.plan.land.clear();
+        let size = ui.available_size().max(egui::vec2(200., 200.));
+        ui.horizontal_wrapped(|ui| {
+            self.tools(ui, &[Tool::Hand, Tool::Land]);
+            if ui.button(tr("wizard.block.city")).clicked() {
+                self.view = Some(self.whole(size));
+            }
+            if ui.button(tr("wizard.block.focus")).clicked() {
+                self.view = None;
+            }
+        });
+        self.plan.land.push(site);
+        self.canvas(ui, app);
+        (self.plan.land.len() > 1).then(|| self.plan.land.remove(1))
+    }
+
     /// The plan from above, north up as the maps of the game: +Z is north,
     /// +X is west.
     fn canvas(&mut self, ui: &mut egui::Ui, app: &BrowserApp) {

@@ -1,0 +1,629 @@
+//! A block is previewed from its portable recipe. The wizard never edits
+//! streams before the user accepts the summary.
+mod view;
+
+use std::path::Path;
+
+use doctor_toolkit::level::{
+    TYPE_SIMGROUP,
+    block::{self, BlockPlan, BlockSpec, Facing, Lot, Style},
+    block_apply,
+    new_district::{Piece, Surface},
+};
+use doctor_toolkit_mods::i18n::{tr, trf};
+use egui::{DragValue, Ui};
+
+use super::{Start, Task, Tx, district::NewDistrict, venue::CITIES};
+use crate::app::{
+    BrowserApp, Level,
+    tasks::{Ended, Later, Touches},
+};
+use doctor_toolkit::{
+    game::{GameInstance, ResourceIndex},
+    workspace::Workspace,
+};
+
+pub(crate) struct NewBlock {
+    spec: BlockSpec,
+    seed: String,
+    site: NewDistrict,
+    new_land: bool,
+    stream: String,
+    selected: Option<u32>,
+    perspective: bool,
+    preview: Option<view::Preview>,
+    error: Option<String>,
+    notes: Vec<String>,
+    pending: Option<Later<Vec<String>>>,
+}
+
+/// Everything needed to build the exact preview the user confirmed.
+struct Placement {
+    plan: BlockPlan,
+    index: std::sync::Arc<ResourceIndex>,
+    stream: Option<String>,
+}
+
+impl Placement {
+    fn record(
+        self,
+        game: &GameInstance,
+        ws: &mut Workspace,
+    ) -> doctor_toolkit::Result<Vec<String>> {
+        if let Some(stream) = self.stream {
+            block_apply::apply(game, &self.index, ws, &self.plan, &stream)?;
+            return Ok(vec![stream]);
+        }
+        let district = block_apply::create(game, &self.index, ws, &self.plan)?;
+        let mut notes = vec![district.stream];
+        notes.extend(district.notes);
+        Ok(notes)
+    }
+}
+
+fn save(spec: &BlockSpec, path: &Path) -> Result<(), String> {
+    block::generate(spec).map_err(|e| e.to_string())?;
+    let bytes = serde_json::to_vec_pretty(spec).map_err(|e| e.to_string())?;
+    doctor_toolkit::atomic::write(path, &bytes).map_err(|e| e.to_string())
+}
+
+/// Keep hand-edited lots relative to the site when moving a template.
+fn relocate(spec: &mut BlockSpec, min: [f32; 2], height: f32) {
+    for pin in &mut spec.pins {
+        pin.position[0] += min[0] - spec.min[0];
+        pin.position[1] = height;
+        pin.position[2] += min[1] - spec.min[1];
+    }
+    spec.height = height;
+    spec.min = min;
+}
+
+impl NewBlock {
+    pub fn new(app: &mut BrowserApp, start: &Start) -> Self {
+        let spec = BlockSpec::default();
+        Self {
+            seed: spec.seed.to_string(),
+            spec,
+            site: NewDistrict::new(app, start),
+            new_land: true,
+            stream: String::new(),
+            selected: None,
+            perspective: false,
+            preview: None,
+            error: None,
+            notes: Vec::new(),
+            pending: None,
+        }
+    }
+
+    fn open(&mut self, path: &Path) {
+        match block::load(path) {
+            Ok(plan) => {
+                let spec = plan.spec;
+                self.seed = spec.seed.to_string();
+                self.spec = spec;
+                self.selected = None;
+                self.preview = None;
+                self.site.frame_site();
+                self.error = None;
+                self.stream.clear();
+                self.new_land = true;
+            }
+            Err(e) => self.error = Some(format!("{} — {e}", path.display())),
+        }
+    }
+
+    pub fn preset(&mut self, key: &str, value: &str) {
+        match key {
+            "plan" => self.open(Path::new(value)),
+            "id" => self.spec.id = value.to_owned(),
+            "seed" => self.set_seed(value.to_owned()),
+            "stream" => {
+                self.new_land = false;
+                self.stream = value.to_owned();
+            }
+            "3d" => self.perspective = true,
+            _ => {}
+        }
+    }
+
+    fn set_seed(&mut self, value: String) {
+        self.seed = value;
+        if let Ok(seed) = self.seed.parse() {
+            self.spec.seed = seed;
+        }
+    }
+
+    fn site_ui(&mut self, ui: &mut Ui, app: &BrowserApp) {
+        ui.horizontal_wrapped(|ui| {
+            for (city, name) in CITIES {
+                if ui.radio(self.spec.level == city, tr(name)).clicked() && self.spec.level != city
+                {
+                    self.spec.level = city.to_owned();
+                    self.stream.clear();
+                }
+            }
+            ui.separator();
+            ui.label(tr("wizard.district.id"))
+                .on_hover_text(tr("wizard.district.id_hint"));
+            ui.add(egui::TextEdit::singleline(&mut self.spec.id).desired_width(135.));
+            if ui.button(tr("house.load")).clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .add_filter("JSON", &["json"])
+                    .pick_file()
+            {
+                self.open(&path);
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            ui.radio_value(&mut self.new_land, true, tr("wizard.block.land"));
+            ui.radio_value(&mut self.new_land, false, tr("wizard.block.existing"));
+        });
+        if self.new_land {
+            ui.small(tr("wizard.block.land_hint"));
+        } else {
+            ui.small(tr("wizard.block.existing_hint"));
+            self.stream_ui(ui, app);
+        }
+        if !self.spec.pins.is_empty() && ui.button(tr("wizard.block.unpin")).clicked() {
+            self.spec.pins.clear();
+            self.error = None;
+        }
+        let spec = &mut self.spec;
+        let mut min = spec.min;
+        let mut height = spec.height;
+        ui.horizontal_wrapped(|ui| {
+            for (label, v) in ["X min ", "Z min "].into_iter().zip(&mut min) {
+                ui.add(
+                    DragValue::new(v)
+                        .prefix(label)
+                        .speed(0.5)
+                        .range(-10_000.0..=10_000.0),
+                );
+            }
+            ui.add(
+                DragValue::new(&mut height)
+                    .prefix("Y ")
+                    .speed(0.1)
+                    .range(-500.0..=500.0),
+            );
+            for (key, v) in ["house.width", "house.depth"]
+                .into_iter()
+                .zip(&mut spec.size)
+            {
+                ui.label(tr(key));
+                ui.add(DragValue::new(v).range(64.0..=300.0));
+            }
+        });
+        relocate(spec, min, height);
+        let piece = Piece {
+            min,
+            max: [min[0] + spec.size[0], min[1] + spec.size[1]],
+            height,
+            bottom: None,
+            surface: Surface::Paving,
+        };
+        let h = (ui.clip_rect().bottom() - ui.cursor().top() - 8.).max(260.);
+        let next = ui
+            .allocate_ui(egui::vec2(ui.available_width(), h), |ui| {
+                self.site.pick_site(ui, app, &spec.level, piece)
+            })
+            .inner;
+        if let Some(next) = next {
+            relocate(spec, next.min, height);
+            spec.size = [0, 1].map(|i| (next.max[i] - next.min[i]).clamp(64., 300.));
+        }
+    }
+
+    fn stream_ui(&mut self, ui: &mut Ui, app: &BrowserApp) {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr("wizard.character.stream"));
+            ui.add(egui::TextEdit::singleline(&mut self.stream).desired_width(300.));
+            egui::ComboBox::from_id_salt("block-stream")
+                .selected_text(tr("wizard.block.streams"))
+                .show_ui(ui, |ui| {
+                    let (Some(game), Some(index)) = (&app.game, &app.index) else {
+                        return;
+                    };
+                    let prefix = format!("{}/", self.spec.level);
+                    let names: std::collections::BTreeSet<_> = index
+                        .entries
+                        .iter()
+                        .filter(|e| e.header.type_id == TYPE_SIMGROUP)
+                        .map(|e| game.streams()[e.stream as usize].stream_name())
+                        .filter(|s| s.starts_with(&prefix))
+                        .collect();
+                    for name in names {
+                        ui.selectable_value(&mut self.stream, name.clone(), name);
+                    }
+                });
+        });
+    }
+
+    fn parameters(&mut self, ui: &mut Ui) {
+        ui.horizontal_wrapped(|ui| {
+            for (style, key) in [
+                (Style::Residential, "wizard.block.residential"),
+                (Style::Commercial, "wizard.block.commercial"),
+                (Style::Industrial, "wizard.block.industrial"),
+            ] {
+                ui.selectable_value(&mut self.spec.style, style, tr(key));
+            }
+            ui.separator();
+            ui.label(tr("wizard.block.seed"));
+            if ui
+                .add(egui::TextEdit::singleline(&mut self.seed).desired_width(88.))
+                .changed()
+                && let Ok(v) = self.seed.parse()
+            {
+                self.spec.seed = v;
+            }
+            if ui
+                .button("‹")
+                .on_hover_text(tr("wizard.block.previous"))
+                .clicked()
+            {
+                self.set_seed(self.spec.seed.wrapping_sub(1).to_string());
+            }
+            if ui.button(tr("wizard.block.next")).clicked() {
+                self.set_seed(self.spec.seed.wrapping_add(1).to_string());
+            }
+        });
+        let s = &mut self.spec;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr("wizard.block.density"));
+            ui.add(DragValue::new(&mut s.density).range(0..=100).suffix("%"));
+            ui.label(tr("house.storeys"));
+            ui.add(DragValue::new(&mut s.min_storeys).range(1..=4));
+            ui.label("–");
+            s.max_storeys = s.max_storeys.max(s.min_storeys);
+            ui.add(DragValue::new(&mut s.max_storeys).range(s.min_storeys..=4));
+            ui.label(tr("wizard.block.business"));
+            ui.add(DragValue::new(&mut s.businesses).range(0..=64));
+            ui.label(tr("wizard.block.sidewalk"));
+            ui.add(
+                DragValue::new(&mut s.sidewalk)
+                    .range(2.0..=8.0)
+                    .speed(0.1)
+                    .suffix(" m"),
+            );
+            ui.label(tr("wizard.block.setback"));
+            ui.add(
+                DragValue::new(&mut s.setback)
+                    .range(0.0..=8.0)
+                    .speed(0.1)
+                    .suffix(" m"),
+            );
+        });
+    }
+
+    fn edit_lot(&mut self, ui: &mut Ui, mut lot: Lot) {
+        let pinned = self.spec.pins.iter().any(|p| p.id == lot.id);
+        let before = lot.clone();
+        let mut keep = pinned;
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(format!("#{}", lot.id));
+            ui.checkbox(&mut keep, tr("wizard.block.pin"));
+            ui.checkbox(&mut lot.business, tr("wizard.block.business_lot"));
+            ui.label(tr("house.storeys"));
+            ui.add(DragValue::new(&mut lot.building.storeys).range(1..=4));
+            ui.label(tr("house.door"));
+            ui.add(
+                DragValue::new(&mut lot.building.door)
+                    .speed(0.1)
+                    .range(1.2..=5.),
+            );
+            ui.label(tr("wizard.block.facing"));
+            for dir in [Facing::North, Facing::East, Facing::South, Facing::West] {
+                let arrow = match dir.direction() {
+                    [0., 1.] => "↑",
+                    [0., -1.] => "↓",
+                    [1., 0.] => "←",
+                    _ => "→",
+                };
+                ui.selectable_value(&mut lot.facing, dir, arrow);
+            }
+            for (k, label) in [(0, "X "), (2, "Z ")] {
+                ui.add(
+                    DragValue::new(&mut lot.position[k])
+                        .prefix(label)
+                        .speed(0.1),
+                );
+            }
+        });
+        if lot != before || keep != pinned {
+            let mut candidate = self.spec.clone();
+            candidate.pins.retain(|p| p.id != lot.id);
+            if keep || lot != before {
+                candidate.pins.push(lot);
+            }
+            match block::generate(&candidate) {
+                Ok(_) => {
+                    self.spec = candidate;
+                    self.error = None;
+                }
+                Err(e) => self.error = Some(e.to_string()),
+            }
+        }
+    }
+
+    fn plan(&self) -> Result<BlockPlan, String> {
+        if self.seed.parse::<u64>() != Ok(self.spec.seed) {
+            return Err(tr("wizard.block.bad_seed").into());
+        }
+        block::generate(&self.spec).map_err(|e| e.to_string())
+    }
+
+    fn preview_ui(&mut self, ui: &mut Ui) {
+        self.parameters(ui);
+        let plan = self.plan();
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut self.perspective, false, tr("wizard.block.top"));
+            ui.selectable_value(&mut self.perspective, true, "3D");
+            if ui
+                .add_enabled(
+                    !self.spec.pins.is_empty(),
+                    egui::Button::new(tr("wizard.block.unpin")),
+                )
+                .clicked()
+            {
+                self.spec.pins.clear();
+                ui.ctx().request_repaint();
+                self.error = None;
+            }
+            if ui
+                .add_enabled(plan.is_ok(), egui::Button::new(tr("house.save")))
+                .clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .add_filter("JSON", &["json"])
+                    .set_file_name("block.json")
+                    .save_file()
+            {
+                self.error = save(&self.spec, &path).err();
+            }
+        });
+        let Ok(plan) = plan else { return };
+        if let Some(lot) = plan.lots.iter().find(|l| Some(l.id) == self.selected) {
+            self.edit_lot(ui, lot.clone());
+        }
+        if self.spec != plan.spec {
+            ui.ctx().request_repaint();
+            return;
+        }
+        ui.small(tr("wizard.block.legend"));
+        ui.small(tr("wizard.block.reserved"));
+        ui.label(counts(&plan));
+        for w in &plan.warnings {
+            ui.colored_label(ui.visuals().warn_fg_color, w);
+        }
+        if self.perspective {
+            if self
+                .preview
+                .as_ref()
+                .is_none_or(|v| v.spec != plan.spec || v.new_land != self.new_land)
+            {
+                self.preview = Some(view::Preview::new(&plan, self.new_land));
+            }
+            if let Some(v) = &mut self.preview {
+                v.show(ui);
+            }
+        } else {
+            view::top(ui, &plan, self.new_land, &mut self.selected);
+        }
+    }
+
+    fn prepare(&self, app: &BrowserApp) -> Result<Placement, String> {
+        self.check(1, app)?;
+        Ok(Placement {
+            plan: self.plan()?,
+            index: app.index.clone().ok_or(tr("edits.no_game"))?,
+            stream: (!self.new_land).then(|| self.stream.clone()),
+        })
+    }
+
+    fn label(&self) -> String {
+        format!("{} · {}", tr("wizard.block.title"), self.spec.id)
+    }
+
+    /// The block API itself makes one undo step. Keep the window responsive
+    /// while the district is checked and the building models are imported.
+    pub(super) fn submit(&mut self, app: &mut BrowserApp) -> Result<(), String> {
+        if self.pending.is_some() || !app.can_start_task() {
+            return Err(tr("status.wait_for_job").into());
+        }
+        let placement = self.prepare(app)?;
+        let label = self.label();
+        let (tx, later) = Later::channel();
+        app.run_on_workspace(
+            label.clone(),
+            Touches::Nothing,
+            move |game, ws| placement.record(game, ws),
+            move |app, ended| {
+                match &ended {
+                    Ended::Done(_) => {
+                        app.after_edit(None);
+                        app.notify(Level::Info, trf("wizard.recorded", &[("label", &label)]));
+                    }
+                    Ended::Failed(error) => {
+                        app.notify(Level::Error, trf("wizard.failed", &[("error", error)]))
+                    }
+                    Ended::Cancelled => {}
+                }
+                let _ = tx.send(ended);
+            },
+        );
+        self.pending = Some(later);
+        Ok(())
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub(super) fn poll(&mut self) -> Option<Ended<String>> {
+        Some(match Later::take(&mut self.pending)? {
+            Ended::Done(notes) => {
+                self.notes = notes;
+                Ended::Done(self.label())
+            }
+            Ended::Failed(error) => Ended::Failed(error),
+            Ended::Cancelled => Ended::Cancelled,
+        })
+    }
+
+    pub(super) fn done_ui(&self, ui: &mut Ui) {
+        for note in &self.notes {
+            ui.label(note);
+        }
+    }
+}
+
+fn counts(plan: &BlockPlan) -> String {
+    trf(
+        "wizard.block.counts",
+        &[
+            ("lots", &plan.lots.len()),
+            ("pins", &plan.spec.pins.len()),
+            ("business", &plan.lots.iter().filter(|l| l.business).count()),
+        ],
+    )
+}
+
+impl Task for NewBlock {
+    fn steps(&self) -> &'static [&'static str] {
+        &["wizard.block.site", "wizard.block.layout"]
+    }
+
+    fn ui(&mut self, step: usize, ui: &mut Ui, app: &mut BrowserApp, _tx: &mut Tx) {
+        if let Some(error) = &self.error {
+            let mut clear = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+                clear = ui.button(tr("wizard.block.keep")).clicked();
+            });
+            if clear {
+                self.error = None;
+            }
+        }
+        egui::ScrollArea::vertical()
+            .id_salt(("block", step))
+            .show(ui, |ui| {
+                if step == 0 {
+                    self.site_ui(ui, app);
+                } else {
+                    self.preview_ui(ui);
+                }
+            });
+    }
+
+    fn check(&self, step: usize, app: &BrowserApp) -> Result<(), String> {
+        if self.error.is_some() {
+            return Err(tr("wizard.block.resolve").into());
+        }
+        let game = app.game.as_ref().ok_or(tr("edits.no_game"))?;
+        if !self.new_land
+            && (!self.stream.starts_with(&format!("{}/", self.spec.level))
+                || game.find_stream(&self.stream).is_none()
+                || app
+                    .workspace
+                    .as_ref()
+                    .is_some_and(|ws| ws.new_stream(&self.stream).is_some()))
+        {
+            return Err(tr("wizard.block.bad_stream").into());
+        }
+        if step == 0 {
+            self.spec.district().map_err(|e| e.to_string())?;
+        } else {
+            let plan = self.plan()?;
+            if !self.new_land && plan.lots.is_empty() {
+                return Err(tr("wizard.block.empty").into());
+            }
+        }
+        Ok(())
+    }
+
+    fn summary(&self, _app: &BrowserApp) -> Vec<String> {
+        let Ok(plan) = self.plan() else {
+            return Vec::new();
+        };
+        let spec = &plan.spec;
+        let mut lines = vec![
+            trf(
+                "wizard.block.title_line",
+                &[("id", &spec.id), ("level", &spec.level)],
+            ),
+            trf(
+                "wizard.district.summary.land",
+                &[
+                    ("x", &spec.size[0]),
+                    ("z", &spec.size[1]),
+                    ("at_x", &(spec.min[0] + spec.size[0] / 2.)),
+                    ("at_z", &(spec.min[1] + spec.size[1] / 2.)),
+                ],
+            ),
+            format!(
+                "{} {}   ·   Y {} m",
+                tr("wizard.block.seed"),
+                spec.seed,
+                spec.height
+            ),
+            counts(&plan),
+            tr("wizard.block.reserved").to_owned(),
+        ];
+        if self.new_land {
+            lines.push(format!(
+                "{} · {}/new/{}",
+                tr("wizard.block.land"),
+                spec.level,
+                spec.id
+            ));
+            lines.push(tr("wizard.block.land_hint").to_owned());
+            lines.push(tr("wizard.district.map_note").to_owned());
+            lines.push(tr("wizard.block.isolated").to_owned());
+        } else {
+            lines.push(format!("{} · {}", tr("wizard.block.existing"), self.stream));
+            lines.push(tr("wizard.block.existing_hint").to_owned());
+        }
+        lines.extend(plan.warnings);
+        lines
+    }
+
+    fn record(&mut self, app: &mut BrowserApp, _tx: &mut Tx) -> Result<String, String> {
+        // A non-interactive wizard preset runs straight through all steps.
+        let placement = self.prepare(app)?;
+        let game = app.game.clone().ok_or(tr("edits.no_game"))?;
+        self.notes = placement
+            .record(&game, app.workspace_mut()?)
+            .map_err(|e| e.to_string())?;
+        Ok(self.label())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn block_recipe_moves_pinned_buildings_without_changing_their_entrances() {
+        let mut spec = BlockSpec::default();
+        let mut pin = block::generate(&spec).unwrap().lots.remove(0);
+        pin.building.door = 3.2;
+        spec.pins.push(pin.clone());
+        let target = [spec.min[0] + 8., spec.min[1] - 4.];
+        relocate(&mut spec, target, 11.);
+        spec.density = 0;
+        spec.seed = u64::MAX;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("block.json");
+        save(&spec, &file).unwrap();
+        let actual = block::load(&file).unwrap();
+        assert_eq!(actual.lots.len(), 1);
+        assert_eq!(actual.lots[0].building, pin.building);
+        let [x, _, z] = pin.entrance();
+        assert_eq!(actual.lots[0].entrance(), [x + 8., 11., z - 4.]);
+
+        spec.pins[0].position = [0.; 3];
+        assert!(save(&spec, &file).is_err());
+        assert_eq!(block::load(&file).unwrap(), actual);
+    }
+}

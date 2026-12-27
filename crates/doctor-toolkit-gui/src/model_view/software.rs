@@ -41,12 +41,8 @@ pub struct ModelPreview {
 }
 
 impl ModelPreview {
-    /// Loads mesh resource `index`, or returns `None` if it is not a mesh.
-    pub fn load(stream: &StreamFile, index: usize, assets: &mut dyn AssetSource) -> Option<Self> {
-        if stream.layout().resources[index].header.type_id != TYPE_MESH {
-            return None;
-        }
-        let mut preview = Self {
+    fn empty() -> Self {
+        Self {
             name: String::new(),
             error: None,
             triangles: Vec::new(),
@@ -59,7 +55,58 @@ impl ModelPreview {
             textured: true,
             handle: None,
             stats: [0; 3],
-        };
+        }
+    }
+
+    /// Preview generated geometry without committing any resources to the workspace.
+    /// Each distinct colour uses a single texel so the normal depth and lighting
+    /// code also works on machines without a GPU.
+    pub(crate) fn from_coloured_triangles(
+        name: String,
+        parts: usize,
+        triangles: impl IntoIterator<Item = ([[f32; 3]; 3], [u8; 3])>,
+    ) -> Self {
+        let mut view = Self::empty();
+        view.name = name;
+        view.pitch = 0.75;
+        view.zoom = 1.15;
+        let mut colours = HashMap::new();
+        let mut min = [f32::INFINITY; 3];
+        let mut max = [f32::NEG_INFINITY; 3];
+        for (positions, rgb) in triangles {
+            let texture = *colours.entry(rgb).or_insert_with(|| {
+                let slot = view.images.len();
+                view.images.push(Image {
+                    width: 1,
+                    height: 1,
+                    rgba: vec![rgb[0], rgb[1], rgb[2], 255],
+                });
+                slot
+            });
+            for p in positions {
+                for k in 0..3 {
+                    min[k] = min[k].min(p[k]);
+                    max[k] = max[k].max(p[k]);
+                }
+            }
+            view.triangles.push(Triangle {
+                positions,
+                uvs: [[0.; 2]; 3],
+                texture: Some(texture),
+            });
+        }
+        if !view.triangles.is_empty() {
+            view.frame(min, max, parts);
+        }
+        view
+    }
+
+    /// Loads mesh resource `index`, or returns `None` if it is not a mesh.
+    pub fn load(stream: &StreamFile, index: usize, assets: &mut dyn AssetSource) -> Option<Self> {
+        if stream.layout().resources[index].header.type_id != TYPE_MESH {
+            return None;
+        }
+        let mut preview = Self::empty();
         if let Err(error) = mesh::load(stream, index).and_then(|m| preview.fill(&m, assets)) {
             preview.error = Some(error.to_string());
         }
@@ -68,20 +115,7 @@ impl ModelPreview {
 
     /// A preview of a model that is not in a stream (an import).
     pub fn from_model(model: &Model, assets: &mut dyn AssetSource) -> Self {
-        let mut preview = Self {
-            name: String::new(),
-            error: None,
-            triangles: Vec::new(),
-            images: Vec::new(),
-            center: [0.0; 3],
-            radius: 1.0,
-            yaw: 0.6,
-            pitch: 0.35,
-            zoom: 1.0,
-            textured: true,
-            handle: None,
-            stats: [0; 3],
-        };
+        let mut preview = Self::empty();
         if let Err(error) = preview.fill(model, assets) {
             preview.error = Some(error.to_string());
         }
@@ -125,15 +159,19 @@ impl ModelPreview {
                 });
             }
         }
-        self.center = [0, 1, 2].map(|i| (model.aabb_min[i] + model.aabb_max[i]) / 2.0);
+        self.frame(model.aabb_min, model.aabb_max, model.records.len());
+        Ok(())
+    }
+
+    fn frame(&mut self, min: [f32; 3], max: [f32; 3], parts: usize) {
+        self.center = [0, 1, 2].map(|i| (min[i] + max[i]) / 2.0);
         self.radius = (0..3)
-            .map(|i| (model.aabb_max[i] - model.aabb_min[i]).powi(2))
+            .map(|i| (max[i] - min[i]).powi(2))
             .sum::<f32>()
             .sqrt()
             .max(1e-3)
             / 2.0;
-        self.stats = [model.records.len(), self.triangles.len(), self.images.len()];
-        Ok(())
+        self.stats = [parts, self.triangles.len(), self.images.len()];
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui) {

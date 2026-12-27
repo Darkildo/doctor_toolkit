@@ -61,6 +61,13 @@ pub(crate) struct Tasks {
 pub(crate) struct Later<T>(Receiver<Ended<T>>);
 
 impl<T> Later<T> {
+    /// A workspace task can update the editor even when the panel that
+    /// requested it is closed. Forward the result to the panel if present.
+    pub(crate) fn channel() -> (std::sync::mpsc::Sender<Ended<T>>, Self) {
+        let (tx, rx) = channel();
+        (tx, Self(rx))
+    }
+
     /// What came of the task, once it has ended.
     pub fn take(slot: &mut Option<Self>) -> Option<Ended<T>> {
         let ended = match slot.as_ref()?.0.try_recv() {
@@ -81,11 +88,11 @@ impl BrowserApp {
         label: String,
         task: impl FnOnce() -> doctor_toolkit::Result<T> + Send + 'static,
     ) -> Option<Later<T>> {
-        let (tx, rx) = channel();
+        let (tx, later) = Later::channel();
         self.run_task(label, Touches::Nothing, task, move |_, ended| {
             let _ = tx.send(ended);
         })
-        .then_some(Later(rx))
+        .then_some(later)
     }
 
     /// Whether a task can start; says so when it cannot.

@@ -242,3 +242,104 @@ fn venue_copy_previews_links_and_moves_both_zones_as_one_edit() {
     app.undo();
     assert!(app.workspace.as_ref().unwrap().is_empty());
 }
+
+fn block_of(w: &mut Wizard) -> &mut block::NewBlock {
+    match &mut w.state {
+        State::Block(b) => b,
+        _ => panic!(),
+    }
+}
+
+#[test]
+fn block_wizard_previews_both_views_and_rejects_a_broken_preset() {
+    let mut f = fixture("block");
+    let app = &mut f.app;
+    let mut w = app.new_wizard(Kind::Block, &Start::default());
+    let path = f.dir.join("block.json");
+    block_of(&mut w).preset("stream", "gf2/miami/local");
+    stays(app, &mut w);
+    let mut plan = doctor_toolkit::level::block::generate(&Default::default()).unwrap();
+    let mut forged = plan.clone();
+    forged.lots.pop();
+    std::fs::write(&path, serde_json::to_vec(&forged).unwrap()).unwrap();
+    block_of(&mut w).preset("plan", path.to_str().unwrap());
+    stays(app, &mut w);
+    plan.spec.id = "preview_42".into();
+    std::fs::write(&path, serde_json::to_vec(&plan).unwrap()).unwrap();
+    block_of(&mut w).preset("plan", path.to_str().unwrap());
+    next(app, &mut w);
+    block_of(&mut w).preset("seed", "not a number");
+    stays(app, &mut w);
+    block_of(&mut w).preset("seed", &u64::MAX.to_string());
+    next(app, &mut w);
+    let summary = w.state.task_ref().summary(app).join("\n");
+    assert!(summary.contains("preview_42"), "{summary}");
+    assert!(summary.contains(&u64::MAX.to_string()), "{summary}");
+    assert!(app.workspace.is_none());
+
+    let id = app.new_pane_id();
+    app.wizards.tabs.insert(id, w);
+    app.dock_ops.push(DockOp::Open(Pane::Wizard {
+        id,
+        kind: Kind::Block,
+    }));
+    for step in [0, 1, 1, 2] {
+        let w = f.app.wizards.tabs.get_mut(&id).unwrap();
+        if w.step == 1 && step == 1 {
+            block_of(w).preset("3d", "true");
+        }
+        w.step = step;
+        frame(&f.ctx, &mut f.app);
+        frame(&f.ctx, &mut f.app);
+        assert!(f.app.wizards.tabs.contains_key(&id));
+    }
+    assert!(f.app.workspace.as_ref().is_none_or(|ws| ws.is_empty()));
+    // The miniature game has no source for the new district.
+    let mut w = f.app.wizards.tabs.remove(&id).unwrap();
+    f.app.tasks.in_background = true;
+    block_of(&mut w).submit(&mut f.app).unwrap();
+    assert!(f.app.tasks.lent);
+    assert!(block_of(&mut w).busy());
+    assert!(block_of(&mut w).submit(&mut f.app).is_err());
+    assert!(f.app.workspace_mut().is_err());
+    f.app.wait_for_task();
+    assert!(!f.app.tasks.lent);
+    assert!(matches!(
+        block_of(&mut w).poll(),
+        Some(crate::app::tasks::Ended::Failed(_))
+    ));
+    assert!(!block_of(&mut w).busy());
+    assert!(f.app.workspace.as_ref().is_none_or(|ws| ws.is_empty()));
+}
+
+#[test]
+#[ignore = "requires a local clean PC game directory in DOCTOR_TOOLKIT_TEST_GAME"]
+fn block_wizard_places_and_undoes_one_queens_block() {
+    let mut f = fixture("block-queens");
+    let app = &mut f.app;
+    let path = PathBuf::from(std::env::var_os("DOCTOR_TOOLKIT_TEST_GAME").unwrap());
+    let game = Arc::new(GameInstance::open(&path).unwrap());
+    let (index, errors) = game.build_index(|_| {});
+    assert!(errors.is_empty(), "{errors:?}");
+    app.workspace_at = Some(f.dir.join("draft"));
+    app.game = Some(game);
+    app.index = Some(Arc::new(index));
+    app.open_workspace();
+    let mut w = app.new_wizard(Kind::Block, &Start::default());
+    next(app, &mut w);
+    next(app, &mut w);
+    assert!(app.workspace.as_ref().is_none_or(|ws| ws.is_empty()));
+    app.tasks.in_background = true;
+    block_of(&mut w).submit(app).unwrap();
+    assert!(app.tasks.lent);
+    app.wait_for_task();
+    assert!(!app.tasks.lent);
+    let result = block_of(&mut w).poll();
+    assert!(
+        matches!(result, Some(crate::app::tasks::Ended::Done(_))),
+        "{result:?}"
+    );
+    assert_eq!(app.workspace.as_ref().unwrap().head(), 1);
+    app.undo();
+    assert!(app.workspace.as_ref().unwrap().is_empty());
+}
