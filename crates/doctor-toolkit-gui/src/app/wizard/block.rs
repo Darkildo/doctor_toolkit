@@ -310,6 +310,7 @@ impl NewBlock {
             ] {
                 ui.selectable_value(&mut self.spec.style, style, tr(key));
             }
+            crate::level_view::architecture_selector(ui, &mut self.spec.streetscape, true);
             ui.separator();
             ui.label(tr("wizard.block.seed"));
             if ui
@@ -366,7 +367,18 @@ impl NewBlock {
             ui.strong(format!("#{}", lot.id));
             ui.checkbox(&mut keep, tr("wizard.block.pin"));
             ui.label(tr("house.storeys"));
-            ui.add(DragValue::new(&mut lot.building.storeys).range(1..=4));
+            let min_storeys = lot
+                .building
+                .furnishing
+                .items
+                .iter()
+                .map(|item| item.floor + 1)
+                .max()
+                .unwrap_or(1);
+            let floors = ui.add(DragValue::new(&mut lot.building.storeys).range(min_storeys..=4));
+            if min_storeys > 1 {
+                floors.on_hover_text(tr("house.occupied_floors"));
+            }
             ui.label(tr("house.door"));
             ui.add(
                 DragValue::new(&mut lot.building.door)
@@ -396,6 +408,10 @@ impl NewBlock {
         life::access(ui, &mut lot);
         if let Err(e) = house::template(ui, &mut lot) {
             self.error = Some(e);
+            return;
+        }
+        if !lot.building.valid_sign() {
+            self.error = Some(tr("house.sign_hint").to_owned());
             return;
         }
         if lot != before || keep != pinned {
