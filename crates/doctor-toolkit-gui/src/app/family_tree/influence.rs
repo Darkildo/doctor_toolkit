@@ -39,6 +39,7 @@ pub(super) struct View {
     family: Option<u32>,
     request: Option<Request>,
     defense: defense::Form,
+    pub(super) mission: Option<doctor_toolkit::mission::MissionSpec>,
     pub(super) roads: [doctor_toolkit::npc::families::influence::roads::Roads; 3],
     camera: Camera,
 }
@@ -367,6 +368,12 @@ impl View {
                             );
                             if let Some(s) = shown.iter().find(|s| Some(s.id) == self.selected) {
                                 details(ui, catalog, s, owners);
+                                if s.starting_defense().is_some() && s.entrance.is_some() {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label(tr("wizard.mission.from_site"));
+                                        self.mission = crate::app::wizard::site_mission(ui, s);
+                                    });
+                                }
                                 self.defense.show(
                                     ui,
                                     catalog,
@@ -579,6 +586,7 @@ fn saves_do_not_fall_back_to_city_owners_and_missing_positions_are_listed() {
         name: None,
         level: CITIES[0].into(),
         point: None,
+        entrance: None,
         guid: "mock".into(),
         kind: 6,
         city_owner: 42,
@@ -643,6 +651,7 @@ fn assigning_a_capo_and_returning_to_their_card_keeps_the_saved_owner() {
         name: None,
         level: CITIES[2].into(),
         point: None,
+        entrance: None,
         guid: "mock".into(),
         kind: 6,
         city_owner: 42,

@@ -431,3 +431,20 @@ fn bank_rescue_edits_the_spawn_inside_the_vault_without_writing() {
     });
     assert_eq!(head(&f), 0);
 }
+
+#[test]
+fn a_mission_from_the_map_keeps_the_existing_draft_untouched() {
+    let mut f = fixture("map-mission");
+    let previous = open(&mut f);
+    with(&mut f, previous, |m| m.spec.title = "In progress".into());
+    let spec = MissionSpec::example(true);
+    f.app.start_mission_draft(spec.clone());
+    let opened = *f.app.wizards.tabs.keys().max().unwrap();
+    assert_ne!(opened, previous);
+    frame(&mut f);
+    with(&mut f, previous, |m| {
+        assert_eq!(m.spec.title, "In progress")
+    });
+    with(&mut f, opened, |m| assert_eq!(m.description(), spec));
+    assert_eq!(head(&f), 0);
+}

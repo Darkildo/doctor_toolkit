@@ -59,6 +59,7 @@ mod lua_script;
 #[cfg(test)]
 mod lua_script_tests;
 mod mission;
+pub(super) use mission::site_mission;
 #[cfg(test)]
 mod mission_tests;
 mod model;
@@ -484,6 +485,19 @@ impl BrowserApp {
         self.wizards.tabs.insert(id, wizard);
         self.dock_ops.push(DockOp::Open(Pane::Wizard { id, kind }));
         self.dock_ops.push(DockOp::Focus(id));
+    }
+
+    /// Open a fresh draft from the map, leaving other mission tabs alone.
+    pub(super) fn start_mission_draft(&mut self, spec: doctor_toolkit::mission::MissionSpec) {
+        if self.game.is_none() {
+            return;
+        }
+        self.start_wizard(Kind::NewMission, Start::default());
+        if let Some((_, w)) = self.wizards.tabs.iter_mut().max_by_key(|(id, _)| **id)
+            && let State::Mission(mission) = &mut w.state
+        {
+            mission.set_spec(spec);
+        }
     }
 
     /// Open the existing character wizard in recruitment mode. The draft
