@@ -43,6 +43,7 @@ impl Tool {
 
 pub(crate) struct NewDistrict {
     pub plan: DistrictPlan,
+    joins: super::connections::Picker,
     /// Path of the model of the land; the pieces are used when empty.
     pub model: String,
     /// Boxes of the zones of the city (X, Z), read once for `city_of`.
@@ -77,6 +78,7 @@ fn numbers(text: &str) -> Vec<f32> {
 impl NewDistrict {
     pub fn new(_app: &mut BrowserApp, _start: &Start) -> Self {
         Self {
+            joins: Default::default(),
             plan: DistrictPlan {
                 level: CITIES[0].0.to_owned(),
                 id: String::new(),
@@ -153,6 +155,7 @@ impl NewDistrict {
                     }
                     self.model = m.file.display().to_string();
                 }
+                self.joins = Default::default();
                 self.plan = plan;
                 self.view = None;
                 self.error = None;
@@ -551,7 +554,7 @@ impl NewDistrict {
         )
     }
 
-    fn zone_step(&mut self, ui: &mut egui::Ui) {
+    fn zone_step(&mut self, ui: &mut egui::Ui, app: &mut BrowserApp) {
         ui.label(tr("wizard.district.lod"));
         for (lod, name) in [
             ("high", "wizard.district.lod_high"),
@@ -565,7 +568,9 @@ impl NewDistrict {
         }
         ui.add_space(8.0);
         ui.label(RichText::new(tr("wizard.district.map_note")).weak());
-        ui.label(RichText::new(tr("wizard.district.connect_note")).weak());
+        let mut plan = self.full();
+        self.joins.ui(ui, app, &mut plan);
+        self.plan.connect = plan.connect;
     }
 
     /// After the record: what was made and what the check says.
@@ -619,11 +624,19 @@ impl Task for NewDistrict {
     }
 
     fn ui(&mut self, step: usize, ui: &mut egui::Ui, app: &mut BrowserApp, _tx: &mut Tx) {
+        let before = self.full();
         match step {
             0 => self.land_step(ui, app),
             1 => self.roads_step(ui, app),
-            _ => self.zone_step(ui),
+            _ => {
+                egui::ScrollArea::vertical()
+                    .id_salt("district-zone")
+                    .show(ui, |ui| self.zone_step(ui, app));
+            }
         }
+        let mut after = self.full();
+        self.joins.geometry_changed(&before, &mut after);
+        self.plan.connect = after.connect;
     }
 
     fn check(&self, step: usize, app: &BrowserApp) -> Result<(), String> {
@@ -665,6 +678,7 @@ impl Task for NewDistrict {
                 "wizard.district.summary.roads",
                 &[("roads", &plan.roads.len()), ("walks", &plan.walks.len())],
             ),
+            super::connections::summary(&plan.connect),
         ]
     }
 

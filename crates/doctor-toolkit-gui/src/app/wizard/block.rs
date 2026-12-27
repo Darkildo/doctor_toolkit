@@ -27,6 +27,7 @@ pub(crate) struct NewBlock {
     spec: BlockSpec,
     seed: String,
     site: NewDistrict,
+    joins: super::connections::Picker,
     new_land: bool,
     stream: String,
     selected: Option<u32>,
@@ -85,6 +86,7 @@ impl NewBlock {
             seed: spec.seed.to_string(),
             spec,
             site: NewDistrict::new(app, start),
+            joins: Default::default(),
             new_land: true,
             stream: String::new(),
             selected: None,
@@ -102,6 +104,7 @@ impl NewBlock {
                 let spec = plan.spec;
                 self.seed = spec.seed.to_string();
                 self.spec = spec;
+                self.joins = Default::default();
                 self.selected = None;
                 self.preview = None;
                 self.site.frame_site();
@@ -135,6 +138,9 @@ impl NewBlock {
     }
 
     fn site_ui(&mut self, ui: &mut Ui, app: &BrowserApp) {
+        let geometry = |s: &BlockSpec| (s.level.clone(), s.min, s.size, s.height);
+        let before = geometry(&self.spec);
+        let links = self.spec.connect.clone();
         ui.horizontal_wrapped(|ui| {
             for (city, name) in CITIES {
                 if ui.radio(self.spec.level == city, tr(name)).clicked() && self.spec.level != city
@@ -212,6 +218,9 @@ impl NewBlock {
         if let Some(next) = next {
             relocate(spec, next.min, height);
             spec.size = [0, 1].map(|i| (next.max[i] - next.min[i]).clamp(64., 300.));
+        }
+        if (!self.new_land || before != geometry(&self.spec)) && self.spec.connect == links {
+            self.joins.invalidate(&mut self.spec.connect);
         }
     }
 
@@ -354,8 +363,18 @@ impl NewBlock {
         block::generate(&self.spec).map_err(|e| e.to_string())
     }
 
-    fn preview_ui(&mut self, ui: &mut Ui) {
+    fn preview_ui(&mut self, ui: &mut Ui, app: &mut BrowserApp) {
+        let width = self.spec.sidewalk;
         self.parameters(ui);
+        if self.spec.sidewalk != width {
+            self.joins.invalidate(&mut self.spec.connect);
+        }
+        if self.new_land
+            && let Ok(mut plan) = self.spec.district()
+        {
+            self.joins.ui(ui, app, &mut plan);
+            self.spec.connect = plan.connect;
+        }
         let plan = self.plan();
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.perspective, false, tr("wizard.block.top"));
@@ -511,7 +530,7 @@ impl Task for NewBlock {
                 if step == 0 {
                     self.site_ui(ui, app);
                 } else {
-                    self.preview_ui(ui);
+                    self.preview_ui(ui, app);
                 }
             });
     }
@@ -579,7 +598,7 @@ impl Task for NewBlock {
             ));
             lines.push(tr("wizard.block.land_hint").to_owned());
             lines.push(tr("wizard.district.map_note").to_owned());
-            lines.push(tr("wizard.block.isolated").to_owned());
+            lines.push(super::connections::summary(&spec.connect));
         } else {
             lines.push(format!("{} · {}", tr("wizard.block.existing"), self.stream));
             lines.push(tr("wizard.block.existing_hint").to_owned());
