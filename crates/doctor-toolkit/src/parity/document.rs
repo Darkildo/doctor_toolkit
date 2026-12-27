@@ -470,6 +470,10 @@ pub fn document(table: &Table, labels: &Labels) -> String {
     }
     out.push('\n');
 
+    if table.packages.is_empty() {
+        out.push_str("## Открытые задачи\n\nВ таблице нет незакрытых задач по переносу возможностей между редактором и MCP.\n");
+        return out;
+    }
     out.push_str("## Что нужно, чтобы закрыть дыры\n\n");
     out.push_str(
         "Оценка объёма: малая — до дня работы над готовой функцией библиотеки; средняя — \

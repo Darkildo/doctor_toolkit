@@ -19,6 +19,7 @@ use crate::{BAD, GOOD, ModsPanel, WARN, cards, condition_text, widgets};
 
 /// What the buttons of the selected mod ask for.
 enum Ask {
+    World,
     Toggle(String, bool),
     Remove(String),
     EnableWith(String),
@@ -205,7 +206,16 @@ impl ModsPanel {
                             egui::Label::new(RichText::new(state.hint()).color(state.color()))
                                 .wrap(),
                         );
-                        if !m.manifest.description.is_empty() {
+                        if let Some(text) = crate::world::profile_details(m) {
+                            ui.add_space(4.0);
+                            ui.add(egui::Label::new(text).wrap());
+                            if ui
+                                .add_enabled(idle, egui::Button::new(tr("player_world.title")))
+                                .clicked()
+                            {
+                                ask = Some(Ask::World);
+                            }
+                        } else if !m.manifest.description.is_empty() {
                             ui.add_space(4.0);
                             ui.add(egui::Label::new(&m.manifest.description).wrap());
                         }
@@ -249,6 +259,7 @@ impl ModsPanel {
         ui.add_space(6.0);
         let ctx = ui.ctx().clone();
         match ask {
+            Some(Ask::World) => self.open_world_settings(),
             Some(Ask::Toggle(id, on)) => self.set_enabled(&ctx, &id, on),
             Some(Ask::Remove(id)) => self.ask_remove(&id),
             Some(Ask::Choose(id, choice)) => self.choose_variants(&ctx, &id, choice),

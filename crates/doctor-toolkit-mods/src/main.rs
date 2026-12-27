@@ -11,9 +11,9 @@
 //! loaded and exits; `DOCTOR_TOOLKIT_MODS_SELECT=<id>` selects a mod first,
 //! `DOCTOR_TOOLKIT_MODS_INTEGRITY=1` runs the integrity check first,
 //! `DOCTOR_TOOLKIT_MODS_ASK=write` opens the question before writing
-//! (`later` closes the question about the executable code of a mod, which
-//! opens by itself) and `DOCTOR_TOOLKIT_MODS_SIZE=<w>x<h>` sets the size of
-//! the window.
+//! (`world` opens city settings, `later` closes the automatic question about
+//! executable code in a mod). `DOCTOR_TOOLKIT_MODS_SIZE=<w>x<h>` sets the
+//! size of the window.
 
 // On Windows a program for players has no console window; closing it would
 // stop the program in the middle of a write.
@@ -297,6 +297,9 @@ impl ModsApp {
             capture.ask_write = false;
             self.panel.ask_apply();
         }
+        if std::env::var("DOCTOR_TOOLKIT_MODS_ASK").as_deref() == Ok("world") {
+            self.panel.open_world_settings();
+        }
         if std::env::var("DOCTOR_TOOLKIT_MODS_ASK").as_deref() == Ok("later") {
             self.panel.close_code_question();
         }
@@ -466,6 +469,16 @@ impl ModsApp {
     /// folder.
     fn settings_menu(&mut self, ui: &mut egui::Ui) {
         ui.set_min_width(280.0);
+        if menu_item(
+            ui,
+            self.panel.manager().is_some(),
+            tr("player_world.title"),
+            tr("player_world.hint"),
+        ) {
+            self.panel.open_world_settings();
+            ui.close();
+        }
+        ui.separator();
         ui.horizontal(|ui| {
             ui.label(tr("gf2.language"));
             if doctor_toolkit_mods::i18n::language_choice(ui, &mut self.language)

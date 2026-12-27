@@ -72,6 +72,8 @@ async fn variants_and_sets_through_the_server() {
         .await;
     let variants = &made["groups"][0]["variants"];
     assert_eq!(variants.as_array().unwrap().len(), 2, "{made}");
+    let plan = c.json("preview_forget_history", json!({"keep":0})).await;
+    assert!(plan["preview_id"].is_string());
     // Laid on the workspace and given up; no mod is built meanwhile.
     let open = c
         .json(
@@ -80,6 +82,17 @@ async fn variants_and_sets_through_the_server() {
         )
         .await;
     assert_eq!(open["open_for_editing"]["variant"], "blue", "{open}");
+    // A variant depends on its history. Neither a fresh calculation nor
+    // confirmation of a preview from before opening it may cut that log.
+    let (why, error) = c
+        .call(
+            "forget_history",
+            json!({"preview_id":plan["preview_id"],"confirm":true}),
+        )
+        .await;
+    assert!(error && why.contains("variant"), "{why}");
+    let (why, error) = c.call("preview_forget_history", json!({"keep":0})).await;
+    assert!(error && why.contains("variant"), "{why}");
     let (why, error) = c.call("mod_build", json!({})).await;
     assert!(error && why.contains("variant"), "{why}");
     c.json(tool, json!({ "action": "close" })).await;

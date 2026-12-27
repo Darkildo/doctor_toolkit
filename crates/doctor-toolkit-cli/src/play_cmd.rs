@@ -196,6 +196,15 @@ pub struct GraphicsArgs {
     /// asked for
     #[arg(long, help_heading = "Graphics")]
     draw_merge: bool,
+    /// Experimental: omit the far shadow tile on matching PC passes
+    #[arg(long, conflicts_with = "draw_merge", help_heading = "Graphics")]
+    reduce_shadows: bool,
+    /// Experimental PC partition radii in metres, HIGH,MEDIUM,LOW (stock 200,500,2000)
+    #[arg(long, value_name="H,M,L", value_parser=parse_radius, help_heading="Graphics")]
+    world_radius: Option<[u32; 3]>,
+    /// Resident priority bonus across partitions (5 stock, up to 9)
+    #[arg(long, value_parser=clap::value_parser!(u32).range(5..=9), help_heading="Graphics")]
+    world_keep: Option<u32>,
     /// Keep the game's own pacing: no time-of-day fix, vsync at 30, the
     /// limiter spinning (with --render, to compare)
     #[arg(long, help_heading = "Graphics")]
@@ -217,6 +226,11 @@ pub struct GraphicsArgs {
     vulkan_driver: Option<String>,
 }
 
+fn parse_radius(s: &str) -> std::result::Result<[u32; 3], String> {
+    doctor_toolkit::play::render::streaming::parse(s)
+        .ok_or_else(|| "expected three radii in 150–250,375–625,1500–2500 m".to_owned())
+}
+
 impl GraphicsArgs {
     /// The options of a launch.
     pub fn options(&self) -> doctor_toolkit::play::render::GraphicsOptions {
@@ -226,6 +240,9 @@ impl GraphicsArgs {
                 || self.fov.is_some()
                 || self.fxaa
                 || self.sharpen.is_some()
+                || self.world_radius.is_some()
+                || self.world_keep.is_some()
+                || self.reduce_shadows
                 || self.draw_merge
                 || self.low_memory.is_some()
                 || self.no_render_fixes,
@@ -234,6 +251,13 @@ impl GraphicsArgs {
             fxaa: self.fxaa,
             sharpen: self.sharpen.unwrap_or(0),
             draw_merge: self.draw_merge,
+            reduce_shadows: self.reduce_shadows,
+            world_radius: self
+                .world_radius
+                .unwrap_or(doctor_toolkit::play::render::streaming::STOCK),
+            world_keep: self
+                .world_keep
+                .unwrap_or(doctor_toolkit::play::render::streaming::KEEP),
             laa: self.laa,
             low_memory: self.low_memory.unwrap_or(0),
             vulkan_driver: self.vulkan_driver.clone().unwrap_or_default(),

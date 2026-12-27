@@ -32,7 +32,9 @@ mod fov;
 mod memory;
 mod pace;
 mod post;
+use doctor_toolkit_live::render::shadow;
 mod win;
+mod world;
 
 use std::ffi::c_void;
 use std::io::Write;
@@ -106,6 +108,7 @@ fn install(config: &RenderConfig) -> Result<Vec<String>, String> {
     })
     .map_err(|e| e.to_string())?;
     let mut done = Vec::new();
+    world::install(config, &mut done);
     pace::install(config, &mut done);
     fov::install(config, &mut done);
     post::install(config, &mut done);

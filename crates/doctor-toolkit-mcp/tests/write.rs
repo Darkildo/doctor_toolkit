@@ -21,7 +21,7 @@ use doctor_toolkit::workspace::{Workspace, WorkspaceLock};
 use doctor_toolkit_mcp::Config;
 use doctor_toolkit_mcp::game::XServer;
 
-const EDIT_TOOLS: [&str; 79] = [
+const EDIT_TOOLS: [&str; 81] = [
     "set_attribute",
     "move_object",
     "duplicate_object",
@@ -35,6 +35,8 @@ const EDIT_TOOLS: [&str; 79] = [
     "graph_roads",
     "undo",
     "redo",
+    "forget_history",
+    "set_traffic_density",
     "project_build",
     "mod_build",
     "mod_universal",
@@ -106,7 +108,7 @@ const EDIT_TOOLS: [&str; 79] = [
 ];
 
 /// Tools of a server without flags (reading, the live link, the editor).
-const READ_TOOLS: usize = 77;
+const READ_TOOLS: usize = 79;
 
 const GAME_TOOLS: [&str; 26] = [
     "saves_manage",
@@ -262,6 +264,9 @@ async fn the_flags_turn_the_writing_tools_on() {
                 .contains(&name)
             || name == "workspace_diff";
         assert_eq!(t["annotations"]["readOnlyHint"], read_only, "{t}");
+        if name == "forget_history" {
+            assert_eq!(t["annotations"]["destructiveHint"], true, "{t}");
+        }
         assert_eq!(t["annotations"]["openWorldHint"], false, "{t}");
     }
 
@@ -1592,4 +1597,89 @@ async fn quality_settings_require_a_city_and_an_explicit_edit() {
         .call("set_world_grid_quality", json!({"city":"gf2/cuba"}))
         .await;
     assert!(error && why.contains("preset"), "{why}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn history_cleanup_checks_the_exact_preview_and_keeps_redo() {
+    let f = fixture();
+    let files = game_files(&f.game);
+    let mut read = start(&configured(&f, false, false));
+    read.initialize().await;
+    let preview = "preview_forget_history";
+    let apply = "forget_history";
+    let before = snapshot(&f.workspace);
+    let report = read.json(preview, json!({"keep":0})).await;
+    assert_eq!(report["operations"], 1);
+    assert!(report["preview_id"].is_null());
+    assert_eq!(snapshot(&f.workspace), before);
+
+    // Permission and a preview in this very connection are both needed.
+    let kit = doctor_toolkit_mcp::open(&configured(&f, true, false)).unwrap();
+    let mut c = Client::start(kit.clone());
+    let mut other = Client::start(kit);
+    c.initialize().await;
+    other.initialize().await;
+    let confirmation = |p: &Value| json!({"preview_id":p["preview_id"], "confirm":true});
+    let p = c.json(preview, json!({"keep":0})).await;
+    assert!(other.call(apply, confirmation(&p)).await.1);
+    let cancel = c
+        .json(apply, json!({"preview_id":p["preview_id"],"confirm":false}))
+        .await;
+    assert_eq!(cancel["cancelled"], true);
+    assert!(c.call(apply, confirmation(&p)).await.1);
+    assert_eq!(snapshot(&f.workspace), before);
+    let p = c.json(preview, json!({"keep":0})).await;
+    let editor = WorkspaceLock::acquire(&f.workspace, "another program").unwrap();
+    assert!(c.call(apply, confirmation(&p)).await.1);
+    drop(editor);
+
+    // Same revision and estimate, but a different operation in a restored log.
+    let p = c.json(preview, json!({"keep":0})).await;
+    let log = f.workspace.join("log.json");
+    let original = std::fs::read_to_string(&log).unwrap();
+    let changed = original.replace("New logic", "Old logic");
+    assert_ne!(original, changed);
+    std::fs::write(&log, &changed).unwrap();
+    assert!(c.call(apply, confirmation(&p)).await.1);
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), changed);
+    std::fs::write(&log, original).unwrap();
+
+    let p = c.json(preview, json!({"keep":0})).await;
+    for _ in 0..4 {
+        c.json(
+            "move_object",
+            json!({"object":"gf2/level#4:0","offset":[1.0,0.0,0.0]}),
+        )
+        .await;
+    }
+    assert!(c.call(apply, confirmation(&p)).await.1);
+    c.json("undo", json!({})).await;
+    let diff = c.json("workspace_diff", json!({})).await;
+    let p = c.json(preview, json!({"keep":0})).await;
+    let page = c.json(preview, json!({"keep":1,"limit":2})).await;
+    assert_eq!(page["more"], true);
+    assert_eq!(page["groups"][0]["seq"], page["first_seq"]);
+    let latest = c.json(preview, json!({"keep":1,"offset":2})).await;
+    assert_eq!(latest["more"], false);
+    assert_eq!(latest["groups"][0]["seq"], latest["last_seq"]);
+    assert_eq!(page["operations"], latest["operations"]);
+    assert!(c.call(apply, confirmation(&page)).await.1);
+    assert!(c.call(apply, confirmation(&p)).await.1);
+    assert_eq!(latest["operations"], 3);
+    assert_eq!(latest["redo_preserved"], 1);
+    assert!(latest["bytes"].as_u64().unwrap() > 0);
+    let result = c.json(apply, confirmation(&latest)).await;
+    for key in [
+        "operations",
+        "bytes",
+        "payloads",
+        "undo_remaining",
+        "redo_preserved",
+    ] {
+        assert_eq!(result[key], latest[key], "{key}");
+    }
+    assert!(c.call(apply, confirmation(&latest)).await.1);
+    assert_eq!(c.json("workspace_diff", json!({})).await, diff);
+    assert_eq!(c.json("redo", json!({})).await["changed"], true);
+    assert_eq!(game_files(&f.game), files);
 }

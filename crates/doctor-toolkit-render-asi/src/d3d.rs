@@ -73,6 +73,13 @@ pub struct SurfaceDesc {
     pub height: u32,
 }
 
+#[repr(C)]
+#[derive(Default)]
+pub struct LockedRect {
+    pub pitch: i32,
+    pub data: *const u32,
+}
+
 /// The function at slot `index` of the vtable of `object`.
 ///
 /// # Safety
@@ -102,6 +109,8 @@ com!(release, 2, ());
 // IDirect3DDevice9
 com!(get_back_buffer, 18, (swap: u32, index: u32, kind: u32, out: *mut Object));
 com!(create_texture, 23, (w: u32, h: u32, levels: u32, usage: u32, format: u32, pool: u32, out: *mut Object, shared: *mut c_void));
+com!(get_render_target_data, 32, (source: Object, destination: Object));
+com!(create_offscreen_plain_surface, 36, (w: u32, h: u32, format: u32, pool: u32, out: *mut Object, shared: *mut c_void));
 com!(set_render_target, 37, (index: u32, surface: Object));
 com!(get_render_target, 38, (index: u32, out: *mut Object));
 com!(set_depth_stencil, 39, (surface: Object));
@@ -127,6 +136,8 @@ com!(texture_level_desc, 17, (level: u32, out: *mut SurfaceDesc));
 com!(texture_surface, 18, (level: u32, out: *mut Object));
 // IDirect3DSurface9
 com!(surface_desc, 12, (out: *mut SurfaceDesc));
+com!(lock_rect, 13, (out: *mut LockedRect, rect: *const i32, flags: u32));
+com!(unlock_rect, 14, ());
 // IDirect3DStateBlock9
 com!(capture, 4, ());
 com!(apply, 5, ());

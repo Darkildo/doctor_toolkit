@@ -83,6 +83,7 @@ pub mod voice;
 pub mod voice_table;
 pub mod work;
 pub mod workspace;
+pub mod world_settings;
 pub mod zone_ops;
 
 pub use error::{Error, Result};

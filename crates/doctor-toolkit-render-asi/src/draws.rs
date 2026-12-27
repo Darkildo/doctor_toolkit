@@ -112,6 +112,7 @@ fn state_raw() -> Option<&'static mut State> {
             FORGET.store(false, Ordering::Relaxed);
             state.flush();
             state.filter.forget();
+            state.shadow.forget();
         }
         Some(state)
     }
@@ -148,6 +149,8 @@ pub struct Counters {
 
 struct State {
     counters: Counters,
+    shadow: crate::shadow::Shadow,
+    timing: timing::Window,
     /// Counter, thread and process times at the last line.
     stamp: u64,
     thread_cpu: u64,
@@ -196,7 +199,7 @@ impl State {
     /// everything off (and no frame being written) they go straight on.
     #[inline(always)]
     fn busy(&self) -> bool {
-        self.active || self.trace.on
+        (self.active && !self.shadow.enabled()) || self.trace.on
     }
 
     fn apply(&mut self, active: bool) {
@@ -257,10 +260,14 @@ pub fn frame() {
     let Some(s) = state() else {
         return;
     };
+    s.shadow.forget();
     s.counters.frames += 1;
     s.frame += 1;
     let now = win::now();
     let freq = win::frequency();
+    if s.log_every != 0 || s.alternate != 0 {
+        s.timing.frame(now, freq, s.trace.on);
+    }
     s.trace.frame_end(s.frame, &s.counters);
     if s.frame % 2 == 0 && crate::config().draw_trace {
         s.trace.poll();
@@ -281,6 +288,10 @@ pub fn frame() {
         let c = s.counters;
         if c.frames > 0 && window > 0 {
             let n = c.frames as f64;
+            if s.shadow.enabled() {
+                crate::log(&s.shadow.report(s.active, c.frames));
+            }
+            crate::log(&s.timing.report(s.active));
             crate::log(&format!(
                 "draws: {}; {} frames in {:.2} s ({:.3} ms a frame); a frame: {:.0} draws ({:.0} to the device, {:.0} joined into {:.0}), {:.0} primitives, {:.0} calls ({:.0} dropped); render thread {:.3} ms, process {:.3} ms of processor",
                 match (s.merge.on, s.filter.on) {
@@ -358,8 +369,11 @@ unsafe fn install_hooks() {
         }
         let config = crate::config();
         let now = win::now();
+        runtime::log(table[82]);
         let mut state = State {
             counters: Counters::default(),
+            shadow: crate::shadow::Shadow::new(config.shadow_test, device as usize),
+            timing: timing::Window::default(),
             stamp: now,
             thread_cpu: thread_cpu(),
             process_cpu: process_cpu(),
@@ -452,6 +466,12 @@ pub fn install(config: &RenderConfig, done: &mut Vec<String>) {
     if config.draw_filter || config.draw_merge > 0 {
         what.push("calls that change nothing are dropped".to_owned());
     }
+    let mode = config.shadow_test;
+    if mode != crate::shadow::Mode::Off {
+        what.push(format!(
+            "experimental shadow_test={mode:?}, NULL and D24X8 832x2496 only"
+        ));
+    }
     if config.draw_trace {
         what.push("test: a frame is written on request".to_owned());
     }
@@ -479,8 +499,14 @@ unsafe fn callers(from: *const u32, out: &mut [u32; 8]) -> usize {
         core::arch::asm!("mov {}, fs:[4]", out(reg) base, options(nostack, readonly));
         let base = base as usize as *const u32;
         let mut p = from;
-        let end = from.add(160).min(base);
+        let end = from.wrapping_add(160).min(base);
         while p < end && n < out.len() {
+            // The output may live in the very stack window we scan.
+            // Never chase our own samples as additional callers.
+            if out.as_ptr_range().contains(&p) {
+                p = p.add(1);
+                continue;
+            }
             let v = *p;
             if (0x0040_1010..0x00D5_4000).contains(&v) {
                 let b = |back: u32| *((v - back) as usize as *const u8);
@@ -532,12 +558,19 @@ pub mod trace {
     /// The draws recorded before went to the device as one: their number,
     /// the primitive type, the indices and the primitives of the one draw.
     pub const MERGED: u32 = 0x10B;
+    /// Draw of the third shadow tile omitted by an explicit A/B test.
+    pub const SHADOW_SKIP: u32 = 0x10C;
 
     const MAGIC: [u32; 2] = [0x4432_4647, 0x3157_4152]; // "GF2DRAW1"
 
     pub struct Trace {
         pub on: bool,
         armed: bool,
+        pub(super) hud: hud::Probe,
+        pub(super) ordinal: u32,
+        ids: HashMap<(u32, u32), u64>,
+        pub(super) vs_id: u64,
+        pub(super) decl_id: u64,
         name: String,
         buf: Vec<u32>,
         seen: HashSet<(u32, usize)>,
@@ -548,6 +581,11 @@ pub mod trace {
             Self {
                 on: false,
                 armed: false,
+                hud: hud::Probe::Off,
+                ordinal: 0,
+                ids: HashMap::new(),
+                vs_id: 0,
+                decl_id: 0,
                 name: String::new(),
                 buf: Vec::new(),
                 seen: HashSet::new(),
@@ -578,6 +616,11 @@ pub mod trace {
             }
             self.armed = false;
             self.on = true;
+            self.ordinal = 0;
+            self.ids.clear();
+            self.vs_id = 0;
+            self.decl_id = 0;
+            self.hud.arm(&self.name);
             self.buf.clear();
             self.buf.reserve(8 << 20);
             self.seen.clear();
@@ -600,7 +643,15 @@ pub mod trace {
                 return;
             }
             self.on = false;
+            self.hud.finish();
             self.record(FRAME_END, &[frame, counters.frames]);
+            if let Some(lines) = survey::summarize(&self.buf) {
+                for line in lines {
+                    crate::log(&line);
+                }
+            } else {
+                crate::log("draws: incomplete frame; no survey");
+            }
             let file = if self.name.is_empty() {
                 "doctor_render_trace.bin".to_owned()
             } else {
@@ -624,6 +675,20 @@ pub mod trace {
             self.buf.push(op);
             self.buf.push(words.len() as u32);
             self.buf.extend_from_slice(words);
+            match (op, words) {
+                (92, [ptr, _]) => {
+                    self.vs_id = self.ids.get(&(SHADER, *ptr)).copied().unwrap_or_default()
+                }
+                (87, [ptr, _]) => {
+                    self.decl_id = self
+                        .ids
+                        .get(&(DECLARATION, *ptr))
+                        .copied()
+                        .unwrap_or_default()
+                }
+                (89, _) => self.decl_id = 0,
+                _ => (),
+            }
         }
 
         /// A call with the words `head` and then `count` words at `data`.
@@ -646,6 +711,14 @@ pub mod trace {
                     .extend_from_slice(unsafe { std::slice::from_raw_parts(data, count) });
             } else {
                 self.buf.extend(std::iter::repeat_n(0, count));
+            }
+            if matches!(op, SHADER | DECLARATION)
+                && let [ptr] = head
+            {
+                self.ids.insert(
+                    (op, *ptr),
+                    survey::fingerprint(&self.buf[self.buf.len() - count..]),
+                );
             }
         }
 
@@ -1699,6 +1772,10 @@ pub mod merge {
 }
 
 /// The hooks: one per method of the device the module stands in.
+mod hud;
+mod runtime;
+mod survey;
+mod timing;
 mod hooks {
     use super::trace::{
         CALLERS, DECLARATION, INDEX_BUFFER, SHADER, SURFACE, TEXTURE, VERTEX_BUFFER,
@@ -1718,7 +1795,7 @@ mod hooks {
 
     /// Counts a draw of the game.
     #[inline(always)]
-    fn drawn(s: &mut State, primitives: u32) {
+    fn drawn(s: &mut State, primitives: u32, primitive_device: Option<Object>) {
         s.counters.calls += 1;
         s.counters.draws += 1;
         s.counters.primitives += u64::from(primitives);
@@ -1726,6 +1803,12 @@ mod hooks {
             let mut found = [0u32; 8];
             // SAFETY: the stack of this thread.
             let n = unsafe { callers(stack(), &mut found) };
+            s.trace.ordinal += 1;
+            if let Some(device) = primitive_device
+                && survey::candidate(&found[..n], s.trace.vs_id, s.trace.decl_id)
+            {
+                s.trace.hud.draw(device, s.trace.ordinal);
+            }
             s.trace.record(CALLERS, &found[..n]);
         }
     }
@@ -1759,6 +1842,22 @@ mod hooks {
     plain!(set_stream_freq, 102, (stream: u32, setting: u32));
     plain!(stretch_rect, 34, (source: Object, source_rect: *const c_void, target: Object, target_rect: *const c_void, filter: u32));
 
+    // Only read the descriptor during the Set call. Never retain a COM
+    // pointer across calls or query mutable state on a PUREDEVICE.
+    fn surface_result(device: Object, colour: bool, surface: Object, hr: i32) {
+        if let Some(s) = state_raw()
+            && s.shadow.enabled()
+        {
+            let mut d = crate::d3d::SurfaceDesc::default();
+            // SAFETY: the successful Set accepted this non-null surface.
+            let desc = (hr >= 0
+                && !surface.is_null()
+                && unsafe { crate::d3d::surface_desc(surface, &mut d) } >= 0)
+                .then_some([d.format, d.width, d.height]);
+            s.shadow.surface(device as usize, colour, desc);
+        }
+    }
+
     unsafe extern "system" fn set_render_target(
         device: Object,
         index: u32,
@@ -1776,7 +1875,15 @@ mod hooks {
                 unsafe { s.merge.watch(surface, 13) };
             }
         }
-        call!(37, (u32, Object), (device, index, surface))
+        let hr = call!(37, (u32, Object), (device, index, surface));
+        if index == 0 {
+            surface_result(device, true, surface, hr);
+        } else if !surface.is_null()
+            && let Some(s) = state_raw()
+        {
+            s.shadow.forget();
+        }
+        hr
     }
 
     unsafe extern "system" fn set_depth_stencil(device: Object, surface: Object) -> i32 {
@@ -1792,7 +1899,9 @@ mod hooks {
                 unsafe { s.merge.watch(surface, 13) };
             }
         }
-        call!(39, (Object), (device, surface))
+        let hr = call!(39, (Object), (device, surface));
+        surface_result(device, false, surface, hr);
+        hr
     }
 
     unsafe extern "system" fn clear(
@@ -1811,11 +1920,20 @@ mod hooks {
                     .record(43, &[count, flags, colour, z.to_bits(), stencil]);
             }
         }
-        call!(
+        let hr = call!(
             43,
             (u32, *const c_void, u32, u32, f32, u32),
             (device, count, rects, flags, colour, z, stencil)
-        )
+        );
+        if let Some(s) = state_raw()
+            && s.shadow.enabled()
+        {
+            let valid = hr >= 0 && flags == 2 && z == 1.0 && count == 1 && !rects.is_null();
+            // SAFETY: the successful Clear consumed a D3DRECT.
+            let rect = valid.then(|| unsafe { rects.cast::<[i32; 4]>().read_unaligned() });
+            s.shadow.clear(device as usize, valid, rect);
+        }
+        hr
     }
 
     unsafe extern "system" fn set_viewport(device: Object, viewport: *const u32) -> i32 {
@@ -1826,7 +1944,16 @@ mod hooks {
                 unsafe { s.trace.record_data(47, &[], viewport, 6) };
             }
         }
-        call!(47, (*const u32), (device, viewport))
+        let hr = call!(47, (*const u32), (device, viewport));
+        if let Some(s) = state_raw()
+            && s.shadow.enabled()
+        {
+            // SAFETY: the successful call consumed one D3DVIEWPORT9.
+            let v = (hr >= 0 && !viewport.is_null())
+                .then(|| unsafe { viewport.cast::<[u32; 6]>().read_unaligned() });
+            s.shadow.viewport(device as usize, v);
+        }
+        hr
     }
 
     unsafe extern "system" fn set_scissor(device: Object, rect: *const u32) -> i32 {
@@ -1908,7 +2035,8 @@ mod hooks {
         count: u32,
     ) -> i32 {
         if let Some(s) = state() {
-            drawn(s, count);
+            drawn(s, count, Some(device));
+            s.shadow.forget();
             s.counters.draws_out += 1;
             if s.trace.on {
                 s.trace.record(81, &[kind, start, count]);
@@ -1927,10 +2055,16 @@ mod hooks {
         count: u32,
     ) -> i32 {
         if let Some(s) = state_raw() {
-            drawn(s, count);
+            drawn(s, count, None);
             if s.trace.on {
                 s.trace
                     .record(82, &[kind, base as u32, min, vertices, start, count]);
+            }
+            if s.shadow.enabled() && s.shadow.indexed(device as usize, kind, count, s.active) {
+                if s.trace.on {
+                    s.trace.record(trace::SHADOW_SKIP, &[]);
+                }
+                return 0;
             }
             let indices = s.filter.current_indices();
             // SAFETY: on the drawing thread, the game's device.
@@ -1965,7 +2099,8 @@ mod hooks {
         stride: u32,
     ) -> i32 {
         if let Some(s) = state() {
-            drawn(s, count);
+            drawn(s, count, None);
+            s.shadow.forget();
             s.counters.draws_out += 1;
             // Stream 0 is unset after a draw from user memory.
             s.filter.stream(0, 0, 0, 0);
@@ -1992,7 +2127,8 @@ mod hooks {
         stride: u32,
     ) -> i32 {
         if let Some(s) = state() {
-            drawn(s, count);
+            drawn(s, count, None);
+            s.shadow.forget();
             s.counters.draws_out += 1;
             // Stream 0 and the indices are unset after it.
             s.filter.stream(0, 0, 0, 0);
@@ -2229,6 +2365,7 @@ mod hooks {
         if let Some(s) = state()
             && !OWN_STATE_BLOCK.load(Ordering::Relaxed)
         {
+            s.shadow.stop();
             s.filter.poison("the game made a state block");
             s.merge.failed = true;
             s.merge.on = false;
@@ -2238,6 +2375,7 @@ mod hooks {
 
     unsafe extern "system" fn begin_state_block(device: Object) -> i32 {
         if let Some(s) = state() {
+            s.shadow.stop();
             s.filter.poison("the game recorded a state block");
             s.merge.failed = true;
             s.merge.on = false;

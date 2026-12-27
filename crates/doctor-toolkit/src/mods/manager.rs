@@ -1310,6 +1310,26 @@ impl ModManager {
         self.install_file_with(game, path, enable, &Choice::new())
     }
 
+    /// Like [`Self::install_file`], but refuse a stale preview if the registry
+    /// or deployment changed since this manager last read it. Compare under
+    /// the same lock as the replacement, after reloading the registry.
+    pub fn install_file_if_current(
+        &mut self,
+        game: &GameInstance,
+        path: &Path,
+        enable: bool,
+    ) -> Result<InstallReport> {
+        let expected = self.seen.clone();
+        self.changing(|manager| {
+            if manager.seen != expected {
+                return Err(Error::mod_error(
+                    "another program changed the mods meanwhile; read them again and repeat",
+                ));
+            }
+            manager.install_file_locked(game, path, enable, &Choice::new())
+        })
+    }
+
     /// [`Self::install_file`] with the variants `wanted` (format version 9).
     /// A group `wanted` does not name keeps what is chosen in the installed
     /// mod, or has the default of the mod.

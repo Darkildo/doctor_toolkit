@@ -262,3 +262,42 @@ fn a_mirror_of_hard_links_keeps_the_originals_and_gives_settings_back() {
     assert_eq!(read(reports.join("crash-2.txt")), "new");
     assert_eq!(read(root.join("scripts/doctor_live.asi")), "live");
 }
+
+#[test]
+fn old_launch_settings_and_explicit_radii() {
+    let mut o: GraphicsOptions = serde_json::from_str(r#"{"module":true}"#).unwrap();
+    assert_eq!(o.config().world_radius, streaming::STOCK);
+    assert_eq!(o.config().world_keep, streaming::KEEP);
+    o.world_radius = [250, 400, 1500];
+    o.world_keep = 8;
+    assert_eq!(o.config().world_radius, o.world_radius);
+    assert_eq!(o.config().world_keep, 8);
+    o.world_radius[0] = 255;
+    o.world_keep = 11;
+    assert_eq!(o.config().world_radius, streaming::STOCK);
+    assert_eq!(o.config().world_keep, streaming::KEEP);
+}
+
+#[test]
+fn distant_shadow_experiment_runs_only_without_merging() {
+    use doctor_toolkit_live::render::shadow::Mode;
+    let mut o = GraphicsOptions {
+        module: true,
+        reduce_shadows: true,
+        ..Default::default()
+    };
+    let c = o.config();
+    assert!(c.draws() && c.draw_log > 0);
+    assert_eq!(c.shadow_test, Mode::Last);
+    assert_eq!(RenderConfig::parse(&c.to_text()), c);
+    o.draw_merge = true;
+    assert_eq!(o.config().shadow_test, Mode::Off);
+    assert_eq!(
+        RenderConfig::parse("shadow_test=last").shadow_test,
+        Mode::Off
+    );
+    assert_eq!(
+        RenderConfig::parse("shadow_test=last\ndraw_log=8\ndraw_filter=1").shadow_test,
+        Mode::Off
+    );
+}

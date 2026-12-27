@@ -91,26 +91,12 @@ title = "База знаний и справочные данные"
 key = "shell"
 title = "Окно редактора и служебное"
 
-[[package]]
-key = "104-R"
-stage = 104
-title = "Предпросмотр и подтверждение очистки истории через MCP"
-size = "S"
-why = "в редакторе и CLI очистка доступна, для MCP нужно связать подтверждение с просмотром"
-
-[[package]]
-key = "104-S"
-stage = 104
-title = "Лимиты движения в районе через MCP"
-size = "S"
-why = "редактор и CLI уже учитывают выключенные и унаследованные значения"
-
 # --- MCP tools by the flag of the server ------------------------------------
 
 [mcp_gates]
 edits = [
     "set_attribute", "move_object", "duplicate_object", "add_object", "remove_object",
-    "edit_string", "add_string", "edit_script", "scripts", "graph_edit", "graph_roads", "undo", "redo",
+    "edit_string", "add_string", "edit_script", "scripts", "graph_edit", "graph_roads", "undo", "redo", "forget_history",
     "project_build", "mod_build", "mod_universal", "validate", "live_objects_to_workspace", "add_stream",
     "remove_stream", "add_zone_cell", "add_simgroup", "add_resource", "clone_resource",
     "place_model", "import_model", "import_texture", "collision_build", "edit_states", "material_shaders", "import_file",
@@ -119,7 +105,7 @@ edits = [
     # Stage 104 (packages B, D, E, G).
     "set_tunables", "set_balance", "edit_document", "project_convert",
     "voice_add", "partsdb_add_part", "partsdb_allow", "set_material", "pack",
-    "project_base_record", "project_pull", "revert", "remove_resources", "remove_zone_cell", "set_world_grid_quality", "sbk_edit", "sound_add", "set_speech_events",
+    "project_base_record", "project_pull", "revert", "remove_resources", "remove_zone_cell", "set_world_grid_quality", "set_traffic_density", "sbk_edit", "sound_add", "set_speech_events",
     "set_mix", "apx_edit", "import_animation", "clip_events", "set_animation_graph",
     "cutscene_camera", "cutscene_actor", "cutscene_command",
     # Stage 111.
@@ -1049,7 +1035,7 @@ title = "Профили стриминга города, бюджеты памя
 use = ["world_grid_quality", "set_world_grid_quality", "live_compare"]
 at = "Проверка и запись профиля города в workspace. live_compare сохраняет два замера до завершения сервера, сравнивает только подходящие условия"
 [cap.editor]
-at = "Игра → Связь → Стриминг, LOD и дальность прорисовки. Настройки проекта, замеры A и B с подключённым модулем"
+at = "Игра → Связь → Стриминг, LOD и дальность прорисовки. Настройки проекта, замеры A и B с подключённым модулем. Моды → Мир и графика для профиля города. Графический модуль → Дальность загрузки мира для радиусов запуска"
 input = "form+mouse"
 [cap.cli]
 use = ["world-grid quality"]
@@ -1182,13 +1168,11 @@ use = ["Workspace.cars", "Workspace.create_car", "Workspace.check_car"]
 id = "level.density"
 area = "level"
 title = "Лимиты транспорта и пешеходов для дня, ночи и непогоды"
-[cap.mcp.gap]
-package = "104-S"
-add = "Просмотр и изменение пределов DemographicRegion по времени и погоде"
-size = "S"
-why = "нужна проверка выбранного района и состояния наследования перед записью"
+[cap.mcp]
+use = ["traffic_density", "set_traffic_density"]
+at = "level для поиска, region для выбора GUID, period, cars и pedestrians для расчёта. Подтверждение preview_id и confirm записывает район одной операцией"
 [cap.editor]
-at = "SimGroup → DemographicRegion → Плотность движения в районе"
+at = "SimGroup → DemographicRegion → Плотность движения в районе. Моды → Мир и графика для всего города и расстояний появления"
 input = "mouse+form"
 [cap.cli]
 use = ["car density"]
@@ -2086,11 +2070,9 @@ use = ["Workspace.undo", "Workspace.redo"]
 id = "ws.forget-history"
 area = "workspace"
 title = "Забыть старые операции и освободить место"
-[cap.mcp.gap]
-package = "104-R"
-add = "Расчёт объёма и отдельное подтверждаемое удаление старых групп истории"
-size = "S"
-why = "нужна повторная сверка ревизии и состава групп между расчётом и удалением"
+[cap.mcp]
+use = ["preview_forget_history", "forget_history"]
+at = "keep задаёт оставшиеся шаги отмены. Отдельное подтверждение preview_id и confirm после повторной сверки журнала под блокировкой"
 [cap.editor]
 use = ["cmd.toggle_history"]
 at = "История отмены → Очистка истории… → Рассчитать → Удалить группы"

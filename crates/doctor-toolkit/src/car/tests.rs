@@ -489,3 +489,27 @@ fn density_preview_caps_and_undo_preserve_other_attributes() {
     ws.undo().unwrap();
     assert_eq!(ws.current_data(game, stream, 0).unwrap(), data);
 }
+
+#[test]
+fn density_rechecks_inheritance_and_cancellation_before_recording() {
+    use super::density::{Caps, Period, districts, record_preview};
+    let mut m = mini();
+    let ws = &mut m.ws;
+    let game = &m.game;
+    let caps = Caps {
+        cars: Some(12),
+        pedestrians: None,
+    };
+    let mut preview = districts(game, ws, DISTRICT, None, &Period::ALL, caps, false).unwrap();
+    let guid = preview.districts[0].guid;
+    let before = ws.head();
+    let record = |ws: &mut Workspace, rows: &[_]| {
+        record_preview(game, ws, DISTRICT, guid, &Period::ALL, caps, rows)
+    };
+    let task = crate::work::Work::new();
+    task.cancel();
+    assert!(task.run(|| record(ws, &preview.districts)).is_err());
+    preview.districts[2].before.cars.max = 0;
+    assert!(record(ws, &preview.districts).is_err());
+    assert_eq!(ws.head(), before);
+}

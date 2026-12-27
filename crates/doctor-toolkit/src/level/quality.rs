@@ -18,7 +18,8 @@ pub const CITIES: [&str; 3] = ["gf2/queens", "gf2/miami", "gf2/cuba"];
 pub const REQUEST: [u32; 3] = [180, 450, 1800];
 pub const LODS: [&str; 3] = ["High", "Medium", "Low"];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Settings {
     /// MB, high, medium and low.
     pub mb: [u32; 3],

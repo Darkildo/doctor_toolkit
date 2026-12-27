@@ -29,6 +29,9 @@
 
 use crate::edition::Check;
 
+pub mod shadow;
+pub mod streaming;
+
 /// File name of the module in the game folder (under `scripts/`).
 pub const MODULE_FILE: &str = "doctor_render.asi";
 /// File name of its configuration, next to it.
@@ -182,6 +185,11 @@ pub struct RenderConfig {
     /// N of 2 and more — runs of N draws and more. It turns `draw_filter`
     /// on too.
     pub draw_merge: u32,
+    pub shadow_test: shadow::Mode,
+    /// Partition radii in metres, HIGH, MEDIUM, LOW. Applied at world setup.
+    pub world_radius: [u32; 3],
+    /// Priority bonus of already requested cells. Does not pin resources.
+    pub world_keep: u32,
     /// Calls of Direct3D that set what is already set do not reach the
     /// device. Off unless the file says `draw_filter=1` (or `draw_merge`).
     pub draw_filter: bool,
@@ -217,6 +225,9 @@ impl Default for RenderConfig {
             force_vsync: false,
             fov_trace: false,
             draw_merge: 0,
+            shadow_test: shadow::Mode::Off,
+            world_radius: streaming::STOCK,
+            world_keep: streaming::KEEP,
             draw_filter: false,
             draw_log: 0,
             draw_trace: false,
@@ -249,6 +260,16 @@ impl RenderConfig {
             };
             let number = value.parse::<u32>().ok();
             match key.trim() {
+                "world_radius" => {
+                    if let Some(radii) = streaming::parse(value) {
+                        out.world_radius = radii;
+                    }
+                }
+                "world_keep" => {
+                    if let Some(keep @ 5..=9) = number {
+                        out.world_keep = keep;
+                    }
+                }
                 "time_of_day" => out.time_of_day = flag(out.time_of_day),
                 "vsync_one" => out.vsync_one = flag(out.vsync_one),
                 "limiter_sleep" => out.limiter_sleep = flag(out.limiter_sleep),
@@ -313,6 +334,9 @@ impl RenderConfig {
                 _ => {}
             }
         }
+        if out.draw_log > 0 && out.draw_merge == 0 && !out.draw_filter {
+            out.shadow_test = shadow::Mode::parse(text);
+        }
         out
     }
 
@@ -359,6 +383,15 @@ impl RenderConfig {
             b(self.draw_filter),
             self.draw_log,
         );
+        match self.shadow_test {
+            shadow::Mode::Off => {}
+            shadow::Mode::Last => text.push_str("shadow_test=last\r\n"),
+            shadow::Mode::Observe => text.push_str("shadow_test=observe\r\n"),
+        }
+        if self.world_radius != streaming::STOCK || self.world_keep != streaming::KEEP {
+            let [h, m, l] = self.world_radius;
+            text.push_str(&format!("# Experimental world streaming radii (m) and resident priority bonus (5-9)\r\nworld_radius={h},{m},{l}\r\nworld_keep={}\r\n", self.world_keep));
+        }
         if self.draw_trace {
             text.push_str(
                 "# test: doctor_render_trace.go makes the module write one frame of calls\r\ndraw_trace=1\r\n",
@@ -443,6 +476,15 @@ impl RenderConfig {
             parts.push("draws merged".to_owned());
         } else if self.draw_filter {
             parts.push("draw filter".to_owned());
+        }
+        if self.world_radius != streaming::STOCK || self.world_keep != streaming::KEEP {
+            parts.push(format!(
+                "streaming {:?} m, keep +{}",
+                self.world_radius, self.world_keep
+            ));
+        }
+        if self.shadow_test != shadow::Mode::Off {
+            parts.push(format!("shadow test {:?}", self.shadow_test));
         }
         if parts.is_empty() {
             "nothing".to_owned()
@@ -665,11 +707,14 @@ mod tests {
             force_vsync: true,
             fov_trace: true,
             draw_merge: 4,
+            shadow_test: shadow::Mode::Off,
             draw_filter: true,
             draw_log: 7,
             draw_trace: true,
             draw_ab: 15,
             draw_debug: 3,
+            world_radius: [220, 550, 1800],
+            world_keep: 7,
         };
         assert_eq!(RenderConfig::parse(&c.to_text()), c);
         assert_eq!(RenderConfig::parse(""), RenderConfig::default());

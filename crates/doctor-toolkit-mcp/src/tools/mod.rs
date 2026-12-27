@@ -10,6 +10,7 @@ pub mod balance;
 pub mod build;
 pub mod capture;
 pub mod car;
+pub(crate) mod confirmed;
 pub mod create;
 pub mod cutscene;
 pub mod cutscene_make;

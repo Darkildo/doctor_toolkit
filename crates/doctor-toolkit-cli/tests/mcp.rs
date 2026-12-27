@@ -63,11 +63,15 @@ fn mcp_serves_over_stdio_and_prints_only_protocol_messages() {
         json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" }),
     );
     let tools = read(2);
-    assert_eq!(
-        tools["result"]["tools"].as_array().unwrap().len(),
-        77,
-        "{tools}"
-    );
+    let names: Vec<_> = tools["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names.len(), 79, "{names:?}");
+    assert!(names.contains(&"preview_forget_history") && names.contains(&"traffic_density"));
+    assert!(!names.contains(&"forget_history") && !names.contains(&"set_traffic_density"));
     send(
         &mut stdin,
         json!({

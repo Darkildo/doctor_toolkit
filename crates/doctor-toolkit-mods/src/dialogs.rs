@@ -15,6 +15,7 @@ use crate::{BAD, GOOD, JobKind, ModsPanel, Report};
 
 /// A window of the panel.
 pub(crate) enum Dialog {
+    World(Box<crate::world::Window>),
     Move(Box<crate::MovePreview>),
     /// Install these files? With what each of them holds, read and checked
     /// before the answer (stage 103); `None` while a file is read.
@@ -194,6 +195,10 @@ impl ModsPanel {
         let Some(mut dialog) = self.dialog.take() else {
             return;
         };
+        if let Dialog::World(window) = dialog {
+            self.world_dialog(ctx, window);
+            return;
+        }
         let mut keep = true;
         let mut answer = None;
         let enabled = self
@@ -210,6 +215,7 @@ impl ModsPanel {
         let response = crate::widgets::modal(ctx, "mods-dialog").show(ctx, |ui| {
             ui.set_width(440.0);
             match &mut dialog {
+                Dialog::World(_) => unreachable!("world settings have a responsive modal"),
                 Dialog::Move(preview) => {
                     let name = self.name_of(preview.id());
                     let title = trf(

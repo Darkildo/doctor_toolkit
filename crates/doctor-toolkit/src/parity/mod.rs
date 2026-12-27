@@ -216,7 +216,7 @@ pub struct McpGates {
 pub struct Table {
     #[serde(rename = "area")]
     pub areas: Vec<Area>,
-    #[serde(rename = "package")]
+    #[serde(default, rename = "package")]
     pub packages: Vec<Package>,
     pub mcp_gates: McpGates,
     #[serde(rename = "cap")]

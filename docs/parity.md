@@ -18,13 +18,13 @@
 
 | Поверхность | Полностью | Частично | Нет | Намеренно нет |
 |---|---|---|---|---|
-| MCP | 186 | 0 | 4 | 16 |
+| MCP | 188 | 0 | 2 | 16 |
 | Редактор | 196 | 0 | 2 | 8 |
 | CLI | 188 | 5 | 13 | 0 |
 | Python | 120 | 3 | 83 | 0 |
 
 - Есть в MCP, нет в редакторе: **0**.
-- Есть в редакторе, нет в MCP: **2**.
+- Есть в редакторе, нет в MCP: **0**.
 - Есть в обоих, но в редакторе частично: **0**; в MCP частично: **0**.
 - Нет ни в MCP, ни в редакторе — только командная строка: **2**.
 - Строк с «намеренно нет»: **17**.
@@ -109,7 +109,7 @@
 | Добавить в поток новую SimGroup: пустую или с копиями объектов другой | `add_simgroup`ᴱ | «New SimGroup», «New zone»; форма New SimGroup: пустая или копия объектов другой; мастер New zone; Content Browser → контекстное меню потока. Без рук: `ZONE=simgroup:stream=[,copy=<поток>#<ресурс>][,objects=0+1]` | `add-simgroup` | `Workspace.add_simgroup` |
 | Добавить поток в мировую сетку уровня (wgi): игра грузит его у игрока | `add_zone_cell`ᴱ | «World grid cell», «New zone»; форма World grid cell: уровень, поток, коробка, сетка, имя ZoneStreamEnable; мастер New zone, шаг World grid. Без рук: `ZONE=cell:level=,stream=,min=X/Y/Z,max=X/Y/Z[,lod=][,name=][,on_enable]` | `world-grid add` | `Workspace.add_grid_cell` |
 | Мировая сетка уровня: показать ячейки, убрать ячейку потока | `zone_cells`, `remove_zone_cell`ᴱ | «World grid cell»; форма World grid cell → List the cells: ячейки уровня с кнопкой Remove у каждой. Без рук: `ZONE=remove-cell:level=,stream= (список — только в окне)` | `world-grid info`, `world-grid remove` | `Workspace.grid_cells`, `Workspace.remove_grid_cell` |
-| Профили стриминга города, бюджеты памяти и ограничения дальности по LOD | `world_grid_quality`, `set_world_grid_quality`ᴱ, `live_compare`; Проверка и запись профиля города в workspace. live_compare сохраняет два замера до завершения сервера, сравнивает только подходящие условия | Игра → Связь → Стриминг, LOD и дальность прорисовки. Настройки проекта, замеры A и B с подключённым модулем | `world-grid quality`; Просмотр и изменение профиля, бюджетов и пределов. Параметр --dry-run показывает результат без записи | — |
+| Профили стриминга города, бюджеты памяти и ограничения дальности по LOD | `world_grid_quality`, `set_world_grid_quality`ᴱ, `live_compare`; Проверка и запись профиля города в workspace. live_compare сохраняет два замера до завершения сервера, сравнивает только подходящие условия | Игра → Связь → Стриминг, LOD и дальность прорисовки. Настройки проекта, замеры A и B с подключённым модулем. Моды → Мир и графика для профиля города. Графический модуль → Дальность загрузки мира для радиусов запуска | `world-grid quality`; Просмотр и изменение профиля, бюджетов и пределов. Параметр --dry-run показывает результат без записи | — |
 | Заведения города (bricknmortarres): список, новое заведение по образцу, владелец, тип, место | — | — | `venue list`, `venue add`, `venue set`, `venue remove` | `Workspace.venues`, `Workspace.add_venue`, `Workspace.set_venue`, `Workspace.remove_venue` |
 | Копия места игры на новом месте: потоки заведения с интерьером и оболочкой, свои клоны ресурсов, сдвиг, новый номер заведения с записью, ячейки мировой сетки | `create_venue`ᴱ; Копирование заведения с интерьером, внешней частью и привязками по образцу через new_venue | «New venue»; Новое заведение → Копия места. Потоки заведения и объекты общих зон берутся по образцу, создаётся собственный хозяин. Без рук: `WIZARD=venue,copy=1,level=,like=,name=,stream=,at=` | `level copy-zone` | `Workspace.copy_zone` |
 | Править навигационный граф (пути ИИ): узлы, связи, флаги, R-дерево; добавить дороги для трафика и места припаркованных машин | `graph_edit`ᴱ, `graph_roads`ᴱ | панель Zones → Navigation graphs: Pick nodes, Add node in front, Connect selected object, панель узла (тип графа, Rebuild R-tree), Roads from a file…; перетаскивание узла. Без рук: `LEVEL=…;nav=G:N;act=nav-rtree \| act=nav-flags:<hex> \| act=nav-roads:<файл> (узлы и связи — только мышью и полями)` | `graph-edit`, `graph-roads`, `graph-info`, `graph-export`, `graph-import` | `navigation_graph`, `navigation_graph_bytes` |
@@ -119,7 +119,7 @@
 | Новое заведение по образцу игры: здание с интерьером и людьми, маркер, название на языках, владелец, доход, охрана, кольцо, соседи, хозяин для запугивания и его разговор; проверка | `venue_patterns`, `create_venue`ᴱ, `check_venue` | «New venue». Без рук: `WIZARD=venue,level=,like=,name=,income=,owner=,at=` | `venue patterns`, `venue create`, `venue check` | — |
 | Новый район: земля с коллизией, дороги с машинами, тротуары и сетка для людей, ячейка мировой сетки; проверка | `create_district`ᴱ, `check_district` | «New district». Без рук: `WIZARD=district,level=,id=,land=,road=,walk= \| plan=<файл>` | `district create`, `district check` | — |
 | Новая машина по образцу игры и своей модели: части, колёса, двери, сиденья, коллизия, поток, трафик района и место; проверка | `car_bases`, `create_car`ᴱ, `check_car` | «New car». Без рук: `WIZARD=car,base=,id=,file=,traffic=,at=,stream=` | `car list`, `car create`, `car check` | `Workspace.cars`, `Workspace.create_car`, `Workspace.check_car` |
-| Лимиты транспорта и пешеходов для дня, ночи и непогоды | — | SimGroup → DemographicRegion → Плотность движения в районе | `car density` | — |
+| Лимиты транспорта и пешеходов для дня, ночи и непогоды | `traffic_density`, `set_traffic_density`ᴱ; level для поиска, region для выбора GUID, period, cars и pedestrians для расчёта. Подтверждение preview_id и confirm записывает район одной операцией | SimGroup → DemographicRegion → Плотность движения в районе. Моды → Мир и графика для всего города и расстояний появления | `car density` | — |
 | Доходят ли персонажи: графы навигации и коллизия, путь между двумя местами | `check_people` | панель Zones → Navigation graphs → Do people get there?, Way from the object here | `people` | — |
 
 ### Логика
@@ -215,7 +215,7 @@
 | Состояние рабочего пространства: изменения, новые потоки, история операций | `workspace_status` | «Changes panel», «Undo history panel». Без рук: `CHANGES=1; SHELL=drawer=history` | `workspace status`, `workspace log`, `workspace init` | `Game.workspace`, `Game.init_workspace`, `Workspace.status`, `Workspace.changes`, `Workspace.history` |
 | Что каждое изменение делает против оригинала | `workspace_diff` | «Changes panel»; панель Changes: строка изменения → диапазоны и строки | `workspace diff` | `Workspace.diff` |
 | Отменить и вернуть операцию | `undo`ᴱ, `redo`ᴱ | «Undo», «Redo»; панель History: щелчок по операции | `workspace undo`, `workspace redo` | `Workspace.undo`, `Workspace.redo` |
-| Забыть старые операции и освободить место | — | «Undo history panel»; История отмены → Очистка истории… → Рассчитать → Удалить группы | `workspace forget-history` | `Workspace.forget_history` |
+| Забыть старые операции и освободить место | `preview_forget_history`, `forget_history`ᴱ; keep задаёт оставшиеся шаги отмены. Отдельное подтверждение preview_id и confirm после повторной сверки журнала под блокировкой | «Undo history panel»; История отмены → Очистка истории… → Рассчитать → Удалить группы | `workspace forget-history` | `Workspace.forget_history` |
 | Убрать одно изменение или все из рабочего пространства | `revert`ᴱ | панель Changes → Revert this change, Discard all changes | `workspace revert` | `Workspace.revert`, `Workspace.revert_files`, `Workspace.revert_all` |
 | Удалить ресурс игры (правка рабочего пространства и мода) с предупреждением о ссылках на него | `remove_resources`ᴱ | Content Browser → меню ресурса → Remove from the game | `workspace remove` | `Workspace.remove_resources`, `Index.users` |
 | Сохранить несохранённые правки открытых просмотрщиков в рабочее пространство | **намеренно нет**: у инструмента нет несохранённого состояния: каждый вызов сразу записан операцией | «Save all», «Save active document» | — | — |
@@ -333,8 +333,7 @@
 
 ## Есть в редакторе, нет в MCP
 
-- **Лимиты транспорта и пешеходов для дня, ночи и непогоды** (`level.density`): SimGroup → DemographicRegion → Плотность движения в районе.
-- **Забыть старые операции и освободить место** (`ws.forget-history`): «Undo history panel»; История отмены → Очистка истории… → Рассчитать → Удалить группы.
+Нет.
 
 ### В MCP есть только часть
 
@@ -486,26 +485,6 @@
 - **Типизированные данные игры: списки значений, сведения о сообщении, смысл атрибутов класса** (`kb.game-types`): `SHELL=types=<список> | types=message:<текст> | types=class:<имя>`.
 - **Окно редактора: панели, вкладки, раскладки, темы, масштаб, настройки, справка по клавишам** (`shell.window`): `SHELL=prefs,about,shortcuts,welcome,log,layout=,drawer=,max,…; SHOT=<файл> — снимок окна и выход`.
 
-## Что нужно, чтобы закрыть дыры
+## Открытые задачи
 
-Оценка объёма: малая — до дня работы над готовой функцией библиотеки; средняя — несколько дней, новая панель или перенос логики в библиотеку; большая — затрагивает устройство библиотеки или редактора. Причины блокирующих находок и разбор общего слоя операций — в [разборе паритета](analysis/parity.md).
-
-### Редактор догоняет MCP (этап 103)
-
-| Пакет | Что | Объём | Почему | Зависит от | Стенд | Дыр |
-|---|---|---|---|---|---|---|
-
-### MCP догоняет редактор (этап 104)
-
-| Пакет | Что | Объём | Почему | Зависит от | Стенд | Дыр |
-|---|---|---|---|---|---|---|
-| 104-R | Предпросмотр и подтверждение очистки истории через MCP | малая | в редакторе и CLI очистка доступна, для MCP нужно связать подтверждение с просмотром | — | нет | 1 |
-| 104-S | Лимиты движения в районе через MCP | малая | редактор и CLI уже учитывают выключенные и унаследованные значения | — | нет | 1 |
-
-**104-R — Предпросмотр и подтверждение очистки истории через MCP**
-
-- **Забыть старые операции и освободить место** (`ws.forget-history`). Добавить: Расчёт объёма и отдельное подтверждаемое удаление старых групп истории. Объём: малая — нужна повторная сверка ревизии и состава групп между расчётом и удалением. Стенд игры: нет.
-
-**104-S — Лимиты движения в районе через MCP**
-
-- **Лимиты транспорта и пешеходов для дня, ночи и непогоды** (`level.density`). Добавить: Просмотр и изменение пределов DemographicRegion по времени и погоде. Объём: малая — нужна проверка выбранного района и состояния наследования перед записью. Стенд игры: нет.
+В таблице нет незакрытых задач по переносу возможностей между редактором и MCP.

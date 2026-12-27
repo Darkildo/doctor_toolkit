@@ -16,7 +16,7 @@ use doctor_toolkit::project::{self, CreateOptions};
 use doctor_toolkit::testing::{self, LEVEL, SIMGROUP, TEXT};
 use doctor_toolkit::workspace::Workspace;
 
-const TOOLS: [&str; 77] = [
+const TOOLS: [&str; 79] = [
     "balance",
     "game_info",
     "list_streams",
@@ -33,6 +33,8 @@ const TOOLS: [&str; 77] = [
     "logic_graph",
     "level_objects",
     "workspace_status",
+    "preview_forget_history",
+    "traffic_density",
     "workspace_diff",
     "project_status",
     "check_refs",

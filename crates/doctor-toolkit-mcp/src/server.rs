@@ -22,6 +22,7 @@ use crate::resources;
 use crate::state::{ToolResult, Toolkit};
 use crate::tools::{self, Output};
 
+mod confirmed;
 mod cutscene;
 mod debug;
 mod dialogue;
@@ -46,7 +47,7 @@ variabledictionary variables by name) read its state; live_profile measures it f
 (frame and present times, file reads, CPU, textures, where its threads stand). \
 export writes a resource as files (model, texture, sound, JSON, ...) and media lists and \
 exports the game's movies and streamed sounds, into the folder given with --output-dir. \
-mods shows the mod manager, integrity checks the game files against their originals. \
+traffic_density lists district traffic limits. mods shows the mod manager, integrity checks the game files against their originals. \
 cutscenes lists the in-engine cut-scenes and shows a shot: actors, commands, camera keys; \
 cutscene_check looks one over. \
 screens lists, shows, draws and checks the menus, screens and the HUD. \
@@ -89,7 +90,7 @@ edit_music (music and radio: `music` lists them), voice_import (a table of voice
 voice_table), import_texture with all_copies, mission_create (a mission: goals, \
 texts, reward, failure), create_character (a new character made after one of the game: \
 character_bases, check_character), create_car (a new car with its own model: car_bases, \
-check_car), create_venue (a venue made after one of the game: \
+check_car), set_traffic_density (after a traffic_density preview for one region), create_venue (a venue made after one of the game: \
 venue_patterns, check_venue), create_district (new land with roads and pavements: \
 check_district). Sound and animation: sbk_edit, \
 sound_add, set_speech_events, set_mix, import_animation, clip_events, set_animation_graph, \
@@ -104,7 +105,9 @@ from a description (shots, camera, actors, sound, subtitles, what starts it), cu
 adds, removes and moves shots, actors, commands and messages. Each call is one operation: undo takes it back, redo \
 again; every answer has the diff of what changed. project_build builds the mod project into the \
 workspace, mod_build makes a mod file, validate checks the edits. The workspace is written by \
-one program at a time: while the editor has it open, writes are refused with its name.";
+one program at a time: while the editor has it open, writes are refused with its name. \
+Exception: forget_history permanently removes undo steps. Always show the preview_forget_history \
+summary and ask the user before confirming.";
 
 /// Added with `--allow-game`.
 const GAME: &str = "\n\nGame (--allow-game): apply writes the workspace into the game files \
@@ -126,6 +129,7 @@ mod manager. Ask the user before acting in their game.";
 #[derive(Clone)]
 pub struct Server {
     kit: Arc<Toolkit>,
+    previews: Arc<tools::confirmed::Previews>,
     tool_router: ToolRouter<Self>,
 }
 
@@ -150,6 +154,7 @@ impl Server {
             + Self::export_router()
             + Self::project_ops_read_router()
             + Self::quality_read_router()
+            + Self::preview_router()
             + Self::mods_router()
             + Self::authoring_read_router()
             + Self::cutscene_read_router()
@@ -167,6 +172,7 @@ impl Server {
             + Self::create_router()
             + Self::project_ops_edit_router()
             + Self::quality_edit_router()
+            + Self::confirm_router()
             + Self::import_router()
             + Self::authoring_edit_router()
             + Self::cutscene_edit_router()
@@ -202,6 +208,7 @@ impl Server {
             + Self::export_router()
             + Self::project_ops_read_router()
             + Self::quality_read_router()
+            + Self::preview_router()
             + Self::mods_router()
             + Self::authoring_read_router()
             + Self::cutscene_read_router()
@@ -220,6 +227,7 @@ impl Server {
                 + Self::create_router()
                 + Self::project_ops_edit_router()
                 + Self::quality_edit_router()
+                + Self::confirm_router()
                 + Self::import_router();
             tool_router += Self::authoring_edit_router() + Self::cutscene_edit_router();
             tool_router += Self::characters_edit_router() + Self::dialogue_edit_router();
@@ -236,7 +244,11 @@ impl Server {
                 + Self::debug_game_router();
             tool_router += Self::release_game_router();
         }
-        Self { kit, tool_router }
+        Self {
+            kit,
+            previews: Default::default(),
+            tool_router,
+        }
     }
 
     /// The instructions for the model, with what the flags turn on.

@@ -35,6 +35,7 @@ mod native;
 mod offer;
 mod settle;
 mod standalone;
+mod world;
 
 pub use build::RelationsForm;
 
@@ -220,6 +221,7 @@ impl JobKind {
 /// What a job gives back besides the manager.
 #[derive(Default)]
 struct Outcome {
+    world: Option<Box<world::Window>>,
     move_preview: Option<Box<MovePreview>>,
     message: String,
     integrity: Option<IntegrityReport>,
@@ -848,6 +850,9 @@ impl ModsPanel {
                 }
                 if !outcome.message.is_empty() {
                     self.message = Some((outcome.message, outcome.warning));
+                }
+                if let Some(window) = outcome.world {
+                    self.dialog = Some(dialogs::Dialog::World(window));
                 }
                 if let Some(preview) = outcome.move_preview {
                     self.dialog = Some(dialogs::Dialog::Move(preview));
@@ -1770,6 +1775,12 @@ impl ModsPanel {
                     .pick_files()
             {
                 self.offer_files(ui.ctx(), paths);
+            }
+            if action_button(ui, idle, tr("player_world.title"), Prominence::Normal)
+                .on_hover_text(tr("player_world.hint"))
+                .clicked()
+            {
+                self.open_world_settings();
             }
             if has_mods
                 && action_button(ui, idle, tr("mods.sort"), Prominence::Normal)

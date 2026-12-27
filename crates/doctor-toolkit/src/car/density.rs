@@ -148,7 +148,7 @@ pub fn adjust(group: &mut SimGroup, object: usize, period: Period, caps: Caps) -
     Ok(before != after)
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct District {
     pub resource: ResourceKey,
     pub object: usize,
@@ -176,6 +176,53 @@ pub fn districts(
     caps: Caps,
     record: bool,
 ) -> Result<Report> {
+    let mode = if record { Mode::Record } else { Mode::Preview };
+    run(game, ws, level, region, periods, caps, mode)
+}
+
+/// Record one district only if it still has exactly the previewed identity,
+/// attributes and effective changes. Compare against the same group data
+/// used to construct the edit, before recording anything.
+pub fn record_preview(
+    game: &GameInstance,
+    ws: &mut Workspace,
+    level: &str,
+    region: Guid,
+    periods: &[Period],
+    caps: Caps,
+    expected: &[District],
+) -> Result<Report> {
+    if region.is_nil() || expected.len() != periods.len() {
+        return Err(bad("expected one uniquely identified DemographicRegion"));
+    }
+    run(
+        game,
+        ws,
+        level,
+        Some(region),
+        periods,
+        caps,
+        Mode::Confirm(expected),
+    )
+}
+
+enum Mode<'a> {
+    Preview,
+    Record,
+    Confirm(&'a [District]),
+}
+
+fn run(
+    game: &GameInstance,
+    ws: &mut Workspace,
+    level: &str,
+    region: Option<Guid>,
+    periods: &[Period],
+    caps: Caps,
+    mode: Mode<'_>,
+) -> Result<Report> {
+    let record = !matches!(mode, Mode::Preview);
+    crate::work::check()?;
     caps.check()?;
     let prefix = normalize_stream(level.trim().trim_end_matches(['/', '\\']));
     if prefix.is_empty() || periods.is_empty() || (record && caps == Caps::default()) {
@@ -191,6 +238,7 @@ pub fn districts(
     };
     let mut districts = Vec::new();
     let mut update = |key: &ResourceKey, data: Vec<u8>| -> Result<Option<Vec<u8>>> {
+        crate::work::check()?;
         let mut group = SimGroup::parse(&data).map_err(|e| bad(format!("{key}: {e}")))?;
         let mut changed = false;
         for object in 0..group.objects.len() {
@@ -231,6 +279,7 @@ pub fn districts(
         if !under(&name) {
             continue;
         }
+        crate::work::check()?;
         let opened = game.open_stream(stream)?;
         let mut resources = Vec::new();
         for (index, entry) in opened.layout().resources.iter().enumerate() {
@@ -267,6 +316,14 @@ pub fn districts(
     if districts.is_empty() {
         return Err(bad(format!("no matching DemographicRegion under {prefix}")));
     }
+    if let Mode::Confirm(expected) = mode
+        && districts.as_slice() != expected
+    {
+        return Err(bad(
+            "DemographicRegion or traffic limits changed. Preview the district again",
+        ));
+    }
+    crate::work::check()?;
     let seq = if edits.is_empty() && added.is_empty() {
         None
     } else {

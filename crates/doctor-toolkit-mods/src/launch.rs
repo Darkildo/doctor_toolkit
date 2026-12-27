@@ -270,8 +270,53 @@ pub fn graphics_ui(
                     .on_hover_text(tr("graphics.post_hint"));
                 ui.add(egui::Slider::new(&mut g.sharpen, 0..=100));
             });
-            ui.checkbox(&mut g.draw_merge, tr("graphics.draw_merge"))
-                .on_hover_text(tr("graphics.draw_merge_hint"));
+            if ui
+                .checkbox(&mut g.draw_merge, tr("graphics.draw_merge"))
+                .on_hover_text(tr("graphics.draw_merge_hint"))
+                .changed()
+                && g.draw_merge
+            {
+                g.reduce_shadows = false;
+            }
+            if ui
+                .checkbox(&mut g.reduce_shadows, tr("graphics.reduce_shadows"))
+                .on_hover_text(tr("graphics.reduce_hint"))
+                .changed()
+                && g.reduce_shadows
+            {
+                g.draw_merge = false;
+            }
+            if g.reduce_shadows {
+                ui.weak(tr("graphics.reduce_hint"));
+            }
+            ui.collapsing(tr("graphics.world_radius"), |ui| {
+                use play::render::streaming::{KEEP, MAX, MIN, STOCK};
+                ui.label(tr("graphics.world_help"));
+                ui.add_enabled_ui(!play::render::permanent(root), |ui| {
+                    for (i, name) in ["HIGH", "MEDIUM", "LOW"].iter().enumerate() {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(*name);
+                            ui.add(
+                                egui::Slider::new(&mut g.world_radius[i], MIN[i]..=MAX[i])
+                                    .suffix(tr("graphics.world_metres")),
+                            );
+                        });
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(tr("graphics.world_keep"));
+                        ui.add(egui::Slider::new(&mut g.world_keep, KEEP..=9));
+                    });
+                    ui.weak(tr("graphics.world_thresholds"));
+                    if g.world_radius.iter().zip(STOCK).any(|(r, s)| *r > s) || g.world_keep > KEEP
+                    {
+                        ui.colored_label(crate::WARN, tr("graphics.world_cost"));
+                    }
+                    if ui.button(tr("graphics.world_reset")).clicked() {
+                        g.world_radius = STOCK;
+                        g.world_keep = KEEP;
+                    }
+                });
+            });
         });
     }
     ui.checkbox(&mut g.laa, tr("graphics.laa"))

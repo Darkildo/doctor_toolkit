@@ -719,7 +719,8 @@ impl ModsPanel {
         let version = m.manifest.version.clone();
         let author = m.manifest.author.clone();
         let url = m.manifest.url.clone();
-        let description = m.manifest.description.clone();
+        let world = crate::world::profile_details(m);
+        let description = world.as_deref().unwrap_or(&m.manifest.description);
         let enabled = m.enabled;
         let damaged = m.problem.is_some();
         let mut close = false;
@@ -790,10 +791,13 @@ impl ModsPanel {
             ui.add_space(6.0);
             ui.add(
                 egui::Label::new(
-                    RichText::new(&description).color(Color32::from_rgb(0xd8, 0xcf, 0xba)),
+                    RichText::new(description).color(Color32::from_rgb(0xd8, 0xcf, 0xba)),
                 )
                 .wrap(),
             );
+        }
+        if world.is_some() && skin::button(ui, tr("player_world.title"), idle, false).clicked() {
+            self.open_world_settings();
         }
         if let Some(manager) = &self.manager
             && let Some(m) = manager.get(id)
@@ -1086,20 +1090,27 @@ impl ModsPanel {
         let drop = Rect::from_min_size(drop.min, vec2(drop.width(), drop.height().min(380.0)));
         let p = ui.painter().clone();
         skin::dashed_frame(&p, drop, skin::RULE);
-        let card =
-            Rect::from_center_size(pos2(drop.center().x, drop.top() + 86.0), vec2(84.0, 84.0));
-        p.rect_filled(
-            card.expand(4.0).translate(vec2(0.0, 4.0)),
-            CornerRadius::ZERO,
-            skin::OXBLOOD,
-        );
-        p.rect_filled(card.expand(4.0), CornerRadius::ZERO, skin::RUST);
-        skin::paint_card(&p, card, art);
+        // At the minimum height the header already takes 116 points.
+        // Leave the rest for the text and both actions before adding art.
+        let content_top = if drop.height() >= 350.0 {
+            let card =
+                Rect::from_center_size(pos2(drop.center().x, drop.top() + 86.0), vec2(84.0, 84.0));
+            p.rect_filled(
+                card.expand(4.0).translate(vec2(0.0, 4.0)),
+                CornerRadius::ZERO,
+                skin::OXBLOOD,
+            );
+            p.rect_filled(card.expand(4.0), CornerRadius::ZERO, skin::RUST);
+            skin::paint_card(&p, card, art);
+            card.bottom() + 18.0
+        } else {
+            drop.top() + 16.0
+        };
         let mut install = false;
         ui.scope_builder(
             UiBuilder::new()
                 .max_rect(Rect::from_min_max(
-                    pos2(drop.left() + 20.0, card.bottom() + 18.0),
+                    pos2(drop.left() + 20.0, content_top),
                     drop.max - vec2(20.0, 10.0),
                 ))
                 .layout(Layout::top_down(Align::Center)),
@@ -1117,6 +1128,12 @@ impl ModsPanel {
                 ui.add_space(12.0);
                 if skin::button(ui, tr("mods.install"), self.running.is_none(), true).clicked() {
                     install = true;
+                }
+                if skin::button(ui, tr("player_world.title"), self.running.is_none(), false)
+                    .on_hover_text(tr("player_world.hint"))
+                    .clicked()
+                {
+                    self.open_world_settings();
                 }
             },
         );

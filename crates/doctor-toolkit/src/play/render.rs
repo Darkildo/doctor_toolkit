@@ -22,7 +22,9 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-pub use doctor_toolkit_live::render::{CONFIG_FILE, LOG_FILE, MODULE_FILE, RenderConfig};
+pub use doctor_toolkit_live::render::{
+    CONFIG_FILE, LOG_FILE, MODULE_FILE, RenderConfig, streaming,
+};
 
 use super::launch_files::LaunchFiles;
 use super::{LaunchMethod, LaunchPlan};
@@ -53,6 +55,11 @@ pub struct GraphicsOptions {
     /// Fewer draw calls (stage 101): draws that follow each other with
     /// nothing changed between them go to Direct3D as one.
     pub draw_merge: bool,
+    /// Omit the third tile of the PC sun atlas on an exact match.
+    pub reduce_shadows: bool,
+    /// Optional PC streaming module, stored in metres.
+    pub world_radius: [u32; 3],
+    pub world_keep: u32,
     /// Start a copy of the executable with Large Address Aware.
     pub laa: bool,
     /// The memory test of LAA: megabytes left free below 2 GB; 0 — off.
@@ -75,6 +82,9 @@ impl Default for GraphicsOptions {
             fxaa: c.fxaa,
             sharpen: c.sharpen,
             draw_merge: false,
+            reduce_shadows: false,
+            world_radius: c.world_radius,
+            world_keep: c.world_keep,
             laa: false,
             low_memory: 0,
             vulkan_driver: String::new(),
@@ -89,6 +99,7 @@ impl GraphicsOptions {
 
     /// The module's configuration.
     pub fn config(&self) -> RenderConfig {
+        let shadows = self.reduce_shadows && !self.draw_merge;
         // Through the text: the module's clamping applies.
         RenderConfig::parse(
             &RenderConfig {
@@ -100,6 +111,14 @@ impl GraphicsOptions {
                 fxaa: self.fxaa,
                 sharpen: self.sharpen,
                 draw_merge: u32::from(self.draw_merge),
+                shadow_test: if shadows {
+                    doctor_toolkit_live::render::shadow::Mode::Last
+                } else {
+                    Default::default()
+                },
+                draw_log: if shadows { 60 } else { 0 },
+                world_radius: self.world_radius,
+                world_keep: self.world_keep,
                 low_memory: self.low_memory,
                 memory_log: if self.laa { 30 } else { 0 },
                 force_vsync: false,

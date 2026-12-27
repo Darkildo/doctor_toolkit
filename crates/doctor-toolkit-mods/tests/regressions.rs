@@ -115,6 +115,30 @@ fn build_with_code(game: &GameInstance, out: &Path, id: &str, required: bool) ->
 }
 
 #[test]
+fn guarded_install_refuses_a_mod_added_after_preview() {
+    let (dir, game) = game(false);
+    let path = build(&game, dir.path(), "city", LEVEL, MESH, vec![4u8; 220]);
+    let mut before = ModManager::open(&game).unwrap();
+    let mut other = ModManager::open(&game).unwrap();
+    other.install_file(&game, &path, false).unwrap();
+    let error = before
+        .install_file_if_current(&game, &path, true)
+        .unwrap_err();
+    assert!(error.to_string().contains("another program"));
+    assert!(!before.get("city").unwrap().enabled);
+    // A reviewed update still keeps the disabled state.
+    let report = before.install_file_if_current(&game, &path, true).unwrap();
+    assert!(report.replaced_version.is_some());
+    assert!(
+        !ModManager::open(&game)
+            .unwrap()
+            .get("city")
+            .unwrap()
+            .enabled
+    );
+}
+
+#[test]
 fn unmanaged_directory_is_preserved() {
     let (dir, game) = game(false);
     let m = build(&game, dir.path(), "test", LEVEL, MESH, vec![4u8; 220]);

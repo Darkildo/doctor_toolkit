@@ -107,7 +107,11 @@ impl ModsPanel {
                 name: m.manifest.name.clone(),
                 version: m.manifest.version.clone(),
                 author: m.manifest.author.clone(),
-                summary: summary(&m.manifest.description),
+                summary: summary(
+                    crate::world::profile_details(m)
+                        .as_deref()
+                        .unwrap_or(&m.manifest.description),
+                ),
                 enabled: m.enabled,
                 damaged: m.problem.is_some(),
                 state: ModState::of(m, manager, &self.overview),
