@@ -3,8 +3,8 @@
 use super::{Item, Kind};
 use crate::level::building::details::{Finish, STEEL, TIN, WOOD};
 
-const CLOTH: &str = "airport_white_concrete";
-const HARDWOOD: &str = "diner_counterwood01_red";
+const CLOTH: &str = "bed_cushion_02";
+const HARDWOOD: &str = "bench_park_wood01";
 const BRASS: &str = "LuciousEntVenue_yellowmark";
 const PANEL: &str = "diner_counterwood01_red";
 const WINDOW: &str = "airport_white_concrete";
