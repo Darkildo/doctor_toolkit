@@ -6,6 +6,7 @@ use crate::scene::{Scene, SceneMaterial, ScenePart, math::normalize3};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 
+pub(super) mod details;
 type V = [f32; 3];
 
 /// A shell and the frame its door, graph and furniture share. The group may
@@ -220,21 +221,10 @@ impl Building {
                 .all(|s| !s.trim().is_empty() && s.len() <= 128 && !s.chars().any(char::is_control))
     }
 
-    /// Lay out matching bays on either side of the door. Sills and lintels
-    /// are solid, in the slab material. Everything stays within the wall
-    /// thickness so the block footprint and entrance clearance still hold.
-    fn frontage(
-        &self,
-        walls: &mut PartGeometry,
-        decks: &mut PartGeometry,
-        ground: bool,
-        y: f32,
-        t: f32,
-    ) {
+    /// One half of the elevation, shared by openings and their frames.
+    fn bays(&self, ground: bool, y: f32, start: f32) -> impl Iterator<Item = (f32, f32, f32, f32)> {
         let shop = ground && self.facade == Facade::Shopfront;
         let x = self.width * 0.5;
-        let z = -self.depth * 0.5;
-        let top = y + self.height - t;
         let half = self.door * 0.5;
         let span = x - half;
         let bays = (span / if shop { 4.5 } else { 3. }).round().max(1.) as usize;
@@ -246,15 +236,35 @@ impl Building {
         };
         let sill = y + if shop { 0.53 } else { 0.96 };
         let head = y + if shop { 2.42 } else { 2.30 };
+        (0..bays).map(move |k| {
+            let centre = start + (k as f32 + 0.5) * pitch;
+            (centre - width * 0.5, centre + width * 0.5, sill, head)
+        })
+    }
+
+    /// Lay out matching bays on either side of the door. Sills and lintels
+    /// are solid, in the slab material. Everything stays within the wall
+    /// thickness so the block footprint and entrance clearance still hold.
+    fn frontage(
+        &self,
+        walls: &mut PartGeometry,
+        decks: &mut PartGeometry,
+        ground: bool,
+        y: f32,
+        t: f32,
+    ) {
+        let x = self.width * 0.5;
+        let z = -self.depth * 0.5;
+        let top = y + self.height - t;
+        let half = self.door * 0.5;
+        let span = x - half;
         let panel = |mesh: &mut PartGeometry, a, b, low, high| {
             solid(mesh, [a, low, z], [b, high, z + t], 0.);
         };
         panel(walls, -half, half, if ground { y + 2.42 } else { y }, top);
         for start in [-x, half] {
             let mut cursor = start;
-            for k in 0..bays {
-                let centre = start + (k as f32 + 0.5) * pitch;
-                let (l, r) = (centre - width * 0.5, centre + width * 0.5);
+            for (l, r, sill, head) in self.bays(ground, y, start) {
                 panel(walls, cursor, l, y, top);
                 panel(walls, l, r, y, sill - 0.12);
                 panel(decks, l, r, sill - 0.12, sill);
@@ -420,6 +430,9 @@ impl Building {
             });
         }
         self.furnishing.append(self, &mut scene);
+        if let Some(style) = self.architecture {
+            self.details(style, &mut scene);
+        }
         Ok(scene)
     }
 }
