@@ -1687,6 +1687,13 @@ gap = "No confirmed support near X {x}, Z {z}. Check the shore, height and appro
 sampled = "Support found on the centre line at intervals of up to 1 m. Check width, obstacles and travel in game."
 
 [wizard.district]
+nodes = "Move nodes"
+join = "Join intersections"
+join_hint = "Insert common nodes at all road crossings on this level. Skip this for overpasses."
+inserted = "Added {n} points"
+speed = "Speed"
+speed_hint = "Metres per second. Zero means the default speed for this lane count."
+reverse = "Reverse direction"
 flat = "Level"
 ramp_x = "Ramp X"
 ramp_z = "Ramp Z"

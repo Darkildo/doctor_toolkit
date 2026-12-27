@@ -21,6 +21,7 @@
 
 mod check;
 pub mod connections;
+mod junctions;
 pub mod land;
 mod map;
 #[cfg(test)]
@@ -405,6 +406,14 @@ impl DistrictPlan {
             }
         }
         for (n, r) in self.roads.iter().enumerate() {
+            if !(1..=crate::resource::graph::road::MAX_LANES).contains(&r.lanes)
+                || !r.speed.is_finite()
+                || r.speed < 0.
+            {
+                return Err(bad(format!(
+                    "road {n} needs 1–3 lanes and a non-negative speed in m/s"
+                )));
+            }
             if r.points.len() < 2 || (r.closed && r.points.len() < 3) {
                 return Err(bad(format!(
                     "road {n} needs two points, three when it is closed"
