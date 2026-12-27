@@ -44,7 +44,12 @@ pub(super) fn toolbar(ui: &mut Ui, state: &mut ContentState) {
         {
             state.restore = Some(0.);
         }
-        ui.small(tr("architecture.guide"));
+        let guide = tr("architecture.guide");
+        if ui.available_size_before_wrap().x >= 460. {
+            ui.small(guide);
+        } else {
+            ui.label("?").on_hover_text(guide);
+        }
     });
 }
 
@@ -139,12 +144,16 @@ pub(super) fn inspect(
         return;
     };
     let inspector = &mut state.inspector;
+    let max_width = (ui.available_width() - 132.).clamp(150., 480.);
     egui::Panel::right(egui::Id::unique(("architecture", id)))
-        .default_size(275.)
-        .min_size(160.)
+        .default_size(275.0f32.min(max_width))
+        .min_size(150.)
+        .max_size(max_width)
         .resizable(true)
         .show(ui, |ui| {
             egui::ScrollArea::vertical().show(ui, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+                ui.set_max_width(ui.available_width());
                 ui.strong(&asset.name);
                 ui.small(format!("{:08x} · {}", key.ids[3], key.stream));
                 // One in-flight analysis per pane, even when keyboard navigation
@@ -267,6 +276,61 @@ mod tests {
     use crate::app::content::{Preset, preview::PreviewSource};
     use doctor_toolkit::{game::GameInstance, level::TYPE_METAMODEL, navigation::GameIndex};
     use std::sync::Arc;
+
+    #[test]
+    fn architecture_inspector_fits_a_docked_drawer() {
+        let ctx = egui::Context::default();
+        let previews = Previews::new(&ctx);
+        let mut state = ContentState::default();
+        open(&mut state);
+        let key = ResourceKey {
+            stream: "gf2/queens/local/ham/low/zone1".into(),
+            type_id: TYPE_METAMODEL,
+            ids: [1; 4],
+        };
+        let name = "filler_113_v1_brick_01_buildingFront";
+        state.selected = Some(Selected::Asset(key.clone()));
+        state.inspector.current = Some((key.clone(), 1));
+        state.inspector.result = Some(Report {
+            size: Some([64.8, 20., 68.9]),
+            materials: [name.into()].into(),
+            ..Default::default()
+        });
+        state.listing.assets.push(Asset {
+            key,
+            at: None,
+            name: name.into(),
+            category: catalog::Category::Model,
+            mark: Mark::None,
+            size: 123,
+            version: None,
+        });
+        for width in [650., 460.] {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(width, 500.),
+                )),
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                super::super::filter_bar(ui, &mut state, true, &mut vec![], &mut vec![]);
+                toolbar(ui, &mut state);
+                assert!(ui.min_rect().width() <= width + 1., "{:?}", ui.min_rect());
+                if width > 540. {
+                    egui::Panel::left("folders")
+                        .default_size(185.)
+                        .show(ui, |ui| {
+                            ui.label("Queens");
+                        });
+                }
+                inspect(ui, 0, &mut state, &previews, 1);
+                assert!(ui.available_width() >= 125., "{}", ui.available_width());
+                assert!(ui.min_rect().width() <= width + 1., "{:?}", ui.min_rect());
+            });
+            output.textures_delta.clear();
+        }
+    }
 
     #[test]
     fn architecture_preserves_folders_and_offers_a_city_from_the_root() {
