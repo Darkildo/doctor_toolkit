@@ -215,3 +215,39 @@ fn pinning_street_and_group_preserves_exact_edits_between_seeds() {
             .all(|l| new.pins.contains(l))
     );
 }
+
+#[test]
+fn hours_group_and_period_profiles_survive_repeated_rerolls_and_imports() {
+    use block::{Purpose, Usage, population::PopulationProfile};
+    let initial = block::generate(&BlockSpec::default()).unwrap();
+    let mut spec = pin(&initial, |l| initial.lots[..3].contains(l)).unwrap();
+    let hours = Usage {
+        purpose: Purpose::Story,
+        opens: 19,
+        closes: 4,
+    };
+    spec.pins[0].usage = Some(hours);
+    spec.pins[0].business = false;
+    let mut profile = PopulationProfile::default();
+    profile.night.cars = 11;
+    profile.day.pedestrians = 22;
+    profile.weather.cars = 1;
+    spec.population = Some(profile);
+    let pins = spec.pins.clone();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("pins.json");
+    for seed in [11, 98, 1] {
+        spec.seed = seed;
+        let rerolled = block::generate(&spec).unwrap();
+        save(&spec, &file).unwrap();
+        let imported = block::load(&file).unwrap();
+        assert_eq!(imported, rerolled);
+        assert!(pins.iter().all(|l| imported.lots.contains(l)));
+        assert_eq!(imported.spec.pins, pins);
+        assert_eq!(imported.spec.pins[0].usage, Some(hours));
+        assert_eq!(imported.spec.population, Some(profile));
+        std::fs::write(&file, serde_json::to_vec(&imported).unwrap()).unwrap();
+        assert_eq!(block::load(&file).unwrap(), rerolled);
+        spec = imported.spec;
+    }
+}
