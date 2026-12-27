@@ -1,5 +1,15 @@
 {
   "version": 1,
+  "story": {
+    "bank": { "block": "bk_market", "lot": 1 },
+    "residence": { "block": "bk_park", "lot": 1 },
+    "market": [710, 711],
+    "warehouse": [712, 713],
+    "square": [714, 715],
+    "port": [716, 717],
+    "foundry": [718, 719],
+    "rewards": [1500, 5000, 2500, 4000, 5000, 7500]
+  },
   "shelters": [
     { "block": "bk_square", "lot": 3 },
     { "block": "bk_park", "lot": 2 }

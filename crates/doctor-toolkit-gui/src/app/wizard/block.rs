@@ -49,7 +49,10 @@ pub(crate) struct NewBlock {
 /// Everything needed to build the exact preview the user confirmed.
 enum Draft {
     Block(Box<BlockPlan>),
-    City(doctor_toolkit::level::city::Project),
+    City(
+        doctor_toolkit::level::city::Project,
+        Option<Box<doctor_toolkit::level::city::campaign::Campaign>>,
+    ),
 }
 struct Placement {
     plan: Draft,
@@ -64,7 +67,20 @@ impl Placement {
         ws: &mut Workspace,
     ) -> doctor_toolkit::Result<Vec<String>> {
         let plan = match self.plan {
-            Draft::City(project) => {
+            Draft::City(project, Some(recipe)) => {
+                let report = recipe.install(&project, game, &self.index, ws, false)?;
+                let mut notes = vec![trf(
+                    "wizard.campaign.done",
+                    &[
+                        ("sites", &report.businesses.len()),
+                        ("shelters", &report.shelters.len()),
+                        ("jobs", &report.missions.len()),
+                    ],
+                )];
+                notes.extend(report.notes);
+                return Ok(notes);
+            }
+            Draft::City(project, None) => {
                 let made = project.create(game, &self.index, ws)?;
                 let mut notes = vec![trf(
                     "wizard.city.done",
@@ -161,6 +177,11 @@ impl NewBlock {
                 }
                 Err(e) => self.error = Some(e),
             },
+            "campaign" => {
+                if let Some(city) = &mut self.city {
+                    self.error = city.load_recipe(Path::new(value)).err();
+                }
+            }
             "plan" => {
                 self.multiple = false;
                 self.open(Path::new(value))
@@ -506,7 +527,7 @@ impl NewBlock {
         self.check(1, app)?;
         Ok(Placement {
             plan: if let Some(city) = self.active_city() {
-                Draft::City(city.project.clone())
+                Draft::City(city.project.clone(), city.recipe())
             } else {
                 Draft::Block(Box::new(self.plan()?))
             },

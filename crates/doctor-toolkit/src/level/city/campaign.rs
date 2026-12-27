@@ -19,6 +19,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::Path;
 
+mod story;
+pub use story::Story;
+
 pub const VERSION: u32 = 1;
 pub const EXAMPLE: &str = include_str!("../../../../../examples/cities/brooklyn-campaign.json");
 
@@ -30,6 +33,8 @@ pub struct Campaign {
     /// Points to enter on foot for first aid and stolen cash transfer.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shelters: Vec<Pin>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story: Option<Story>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -69,6 +74,7 @@ pub struct Site {
 pub struct Installed {
     pub businesses: Vec<Site>,
     pub shelters: Vec<[f32; 3]>,
+    pub missions: Vec<crate::mission::MissionSpec>,
     pub notes: Vec<String>,
 }
 
@@ -121,7 +127,22 @@ impl Campaign {
         serde_json::from_slice(&data).map_err(|e| bad(format!("{}: {e}", path.display())))
     }
 
-    pub fn preview(&self, project: &Project) -> Result<Vec<Site>> {
+    pub fn preview(&self, project: &Project) -> Result<Installed> {
+        let businesses = self.sites(project)?;
+        let shelters = self.shelter_points(project)?;
+        let missions = match &self.story {
+            Some(story) => story.missions(project, self, &businesses)?,
+            None => Vec::new(),
+        };
+        Ok(Installed {
+            businesses,
+            shelters,
+            missions,
+            notes: Vec::new(),
+        })
+    }
+
+    fn sites(&self, project: &Project) -> Result<Vec<Site>> {
         if self.version != VERSION
             || project.level != "gf2/queens"
             || !(1..=10).contains(&self.businesses.len())
@@ -177,7 +198,6 @@ impl Campaign {
                 guards: b.guards,
             });
         }
-        self.shelter_points(project)?;
         Ok(sites)
     }
 
@@ -204,6 +224,27 @@ impl Campaign {
             .collect()
     }
 
+    /// Also reject IDs used by the game or by another local mod.
+    pub fn check(
+        &self,
+        project: &Project,
+        game: &GameInstance,
+        ws: &Workspace,
+    ) -> Result<Installed> {
+        let report = self.preview(project)?;
+        let sites = &report.businesses;
+        let rows = crate::level::economy::strategy_table(game, Some(ws))?.table;
+        let cities = venues::all_venue_tables(game, ws)?;
+        for site in sites {
+            if rows.venue(site.id).is_some()
+                || cities.iter().any(|(_, c)| c.table.find(site.id).is_some())
+            {
+                return Err(bad(format!("venue {} is already in use", site.id)));
+            }
+        }
+        Ok(report)
+    }
+
     /// Build everything as one undoable operation or attach to a matching
     /// district already present in this workspace.
     pub fn install(
@@ -214,16 +255,8 @@ impl Campaign {
         ws: &mut Workspace,
         existing: bool,
     ) -> Result<Installed> {
-        let sites = self.preview(project)?;
-        let rows = crate::level::economy::strategy_table(game, Some(ws))?.table;
-        let cities = venues::all_venue_tables(game, ws)?;
-        for site in &sites {
-            if rows.venue(site.id).is_some()
-                || cities.iter().any(|(_, c)| c.table.find(site.id).is_some())
-            {
-                return Err(bad(format!("venue {} is already in use", site.id)));
-            }
-        }
+        let mut report = self.check(project, game, ws)?;
+        let sites = &report.businesses;
         let label = format!("Campaign in {} ({} businesses)", project.level, sites.len());
         block_apply::batch(ws, label, |ws| {
             if existing {
@@ -235,12 +268,25 @@ impl Campaign {
                 project.create(game, index, ws)?;
             }
             let ids = edit::game_guids(game, index);
-            let notes = fronts::install(game, index, ws, project, self, &sites, &ids)?;
-            Ok(Installed {
-                businesses: sites,
-                shelters: self.shelter_points(project)?,
-                notes,
-            })
+            report.notes =
+                fronts::install(game, index, ws, project, self, &report.businesses, &ids)?;
+            let mut previous = None;
+            for spec in &report.missions {
+                crate::work::check()?;
+                let created = crate::mission::build::create_after(
+                    game,
+                    index,
+                    ws,
+                    spec,
+                    &|g| ids.contains(g),
+                    previous.as_ref(),
+                )?;
+                report.notes.extend(created.warnings.iter().cloned());
+                previous = Some(created);
+            }
+            report.notes.sort();
+            report.notes.dedup();
+            Ok(report)
         })
     }
 }
@@ -249,7 +295,7 @@ impl Campaign {
 fn pins_are_checked_before_writing() {
     let project = Project::brooklyn().unwrap();
     let demo = Campaign::brooklyn().unwrap();
-    let sites = demo.preview(&project).unwrap();
+    let sites = demo.preview(&project).unwrap().businesses;
     assert_eq!(sites.len(), 10);
     assert_eq!(sites[0].host, [-566., 6.24, 201.]);
     assert_eq!(demo.shelter_points(&project).unwrap().len(), 2);
@@ -272,4 +318,46 @@ fn pins_are_checked_before_writing() {
     invalid(|b| b.guards = 3);
     invalid(|b| b.owner = "unknown".into());
     invalid(|b| b.like = 0);
+}
+
+#[test]
+fn the_six_jobs_use_saved_flags_without_story_checkpoints() {
+    use crate::mission::{Repeat, Trial, rehearse};
+    let project = Project::brooklyn().unwrap();
+    let mut recipe = Campaign::brooklyn().unwrap();
+    let jobs = recipe.preview(&project).unwrap().missions;
+    assert_eq!(jobs.len(), 6);
+    for (n, job) in jobs.iter().enumerate() {
+        assert_eq!(job.next, jobs.get(n + 1).map(|j| j.message("unlock")));
+        assert!(job.checkpoint.is_none());
+        assert_eq!(job.repeat, Repeat::Once);
+        let trial = rehearse(job, Trial::default()).unwrap();
+        assert!(trial.reached, "{} stopped at {}", job.id, trial.goal);
+    }
+    assert!(
+        rehearse(
+            &jobs[1],
+            Trial {
+                left_behind: true,
+                ..Trial::default()
+            }
+        )
+        .unwrap()
+        .failed
+    );
+    assert!(
+        rehearse(
+            &jobs[4],
+            Trial {
+                wait: 110,
+                ..Trial::default()
+            }
+        )
+        .unwrap()
+        .failed
+    );
+    recipe.story.as_mut().unwrap().market = [710, 710];
+    assert!(recipe.preview(&project).is_err());
+    recipe.story = None;
+    assert!(recipe.preview(&project).unwrap().missions.is_empty());
 }
