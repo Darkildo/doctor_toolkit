@@ -7,7 +7,7 @@ use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 pub(super) mod details;
-mod sign;
+pub(super) mod sign;
 type V = [f32; 3];
 
 /// A shell and the frame its door, graph and furniture share. The group may

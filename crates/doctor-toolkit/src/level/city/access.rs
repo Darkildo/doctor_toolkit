@@ -13,6 +13,10 @@ pub struct Approach {
     pub block: String,
     /// Point on the edge of the destination block, X and Z in metres.
     pub point: [f32; 2],
+    /// Optional bridge railings and lights, with this destination over
+    /// the carriageway on the last suitable straight span.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub gateway: String,
     pub district: DistrictPlan,
 }
 
@@ -50,6 +54,13 @@ impl Project {
         }
         for (i, a) in self.approaches.iter().enumerate() {
             let d = &a.district;
+            if !crate::level::building::sign::allowed(&a.gateway)
+                || (!a.gateway.is_empty() && a.gateway.trim().is_empty())
+            {
+                return Err(bad(
+                    "gateway: up to 24 Latin letters, digits, spaces, apostrophes, full stops or dashes",
+                ));
+            }
             if d.level != self.level
                 || d.model.is_some()
                 || d.stream.is_some()
@@ -151,11 +162,18 @@ impl Project {
                 at: [x, b.height, z],
                 axis,
             });
-            report.triangles += land.triangles();
+            let site = crate::level::new_district::streetscape::Site::approach(
+                d,
+                a.point,
+                &a.gateway,
+                &self.bays(d),
+            )?;
+            let triangles = land.triangles() + site.visible_triangles();
+            report.triangles += triangles;
             report.approaches.push(ApproachInfo {
                 stream: format!("{}/new/{}", self.level, d.id),
                 block: a.block.clone(),
-                triangles: land.triangles(),
+                triangles,
                 links: d.connect.len(),
             });
         }

@@ -7,7 +7,7 @@ use crate::scene::{Scene, SceneMaterial, ScenePart, math::normalize3};
 
 pub(in crate::level) const STEEL: &str = "filler_117_v1_fire_escape_metal01";
 pub(in crate::level) const TIN: &str = "corrugated_metal01";
-pub(in crate::level) const WOOD: &str = "bench_park_wood01";
+pub(in crate::level) const WOOD: &str = "counter_wood";
 const TILE: &str = "water_tower_v1_roof01";
 const LIMESTONE: &str = "airport_white_concrete";
 const NAVY: &str = "business_015_v1_awningCloth";
