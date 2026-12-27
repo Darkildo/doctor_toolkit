@@ -711,7 +711,16 @@ fn add_model(
     })?;
     let template = find_model(game, city.ground)?;
     let name = format!("{}_land", plan.id);
-    let mut planned = plan_model(game, index, ws, template, &scene, name, true)?;
+    let mut planned = plan_model(
+        game,
+        index,
+        ws,
+        &mut GameAssets::new(game.clone(), index),
+        template,
+        &scene,
+        name,
+        true,
+    )?;
     planned.put_into(game, ws, to)?;
     let model = planned
         .new_metamodel()
@@ -721,10 +730,12 @@ fn add_model(
 }
 
 /// A new model set after the metamodel `template`, not recorded yet.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn plan_model(
     game: &Arc<GameInstance>,
     index: &ResourceIndex,
     ws: &Workspace,
+    assets: &mut GameAssets,
     template: (usize, usize),
     scene: &crate::scene::Scene,
     name: String,
@@ -734,7 +745,7 @@ pub(super) fn plan_model(
         game,
         ws,
         index,
-        &mut GameAssets::new(game.clone(), index),
+        assets,
         template.0,
         template.1,
         scene,

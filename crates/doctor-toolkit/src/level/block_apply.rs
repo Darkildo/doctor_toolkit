@@ -258,6 +258,8 @@ fn buildings(
     let stream = edit::group_stream(game, ws, &group)?;
     let mut objects = edit::current_group_at(game, ws, &group)?;
     let mut added = Vec::new();
+    // Reuse material and texture lookups across every shell in this block.
+    let mut assets = crate::game::GameAssets::new(game.clone(), index);
     for lot in &plan.lots {
         crate::work::check()?;
         let name = format!("{}_lot_{}", plan.spec.id, lot.id);
@@ -265,6 +267,7 @@ fn buildings(
             game,
             index,
             ws,
+            &mut assets,
             (template.stream, template.resource),
             &lot.building.scene()?,
             name.clone(),
