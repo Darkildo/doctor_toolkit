@@ -850,12 +850,34 @@ fn bank_rescue_rehearses_open_entry_spawn_release_and_side_exit() {
         serde_json::from_str(include_str!("../../../../examples/blocks/bank.json")).unwrap();
     let spec = templates::bank_rescue(&block::generate(&recipe).unwrap(), 1).unwrap();
     assert_eq!(spec.goals[1].marker(), Some([-465.5, 6.24, 86.]));
-    assert_eq!(spec.goals[2].marker(), Some([-450., 6.24, 86.]));
+    assert_eq!(spec.goals[2].marker(), Some([-448.5, 6.24, 86.]));
     let json = serde_json::to_string(&spec).unwrap();
     assert_eq!(MissionSpec::from_json(&json).unwrap(), spec);
+    assert_eq!(spec.goals[0].marker(), Some([-460., 6.24, 81.]));
+    let mut legacy = serde_json::to_value(&spec).unwrap();
+    legacy["rescue"]["bank"]
+        .as_object_mut()
+        .unwrap()
+        .remove("escort");
+    legacy["goals"][0]["position"][2] = serde_json::json!(79.0);
+    legacy["goals"][2]["position"][0] = serde_json::json!(-450.0);
+    legacy["goals"][2]["size"] = serde_json::json!([1.6, 3., 1.6]);
+    let legacy = MissionSpec::from_json(&legacy.to_string()).unwrap();
+    assert!(!plan(&legacy).unwrap().objects.contains(&"HireCrewRelay"));
+    assert!(
+        rehearse(
+            &legacy,
+            Trial {
+                left_behind: true,
+                ..Default::default()
+            }
+        )
+        .unwrap()
+        .reached
+    );
     let mut bad = spec.clone();
     if let GoalKind::Reach(place) = &mut bad.goals[2].kind {
-        place.size[0] = 4.;
+        place.size[0] = 5.;
     }
     assert!(bad.validate().is_err());
     let mut bad = spec.clone();
@@ -870,6 +892,8 @@ fn bank_rescue_rehearses_open_entry_spawn_release_and_side_exit() {
         "vault_request",
         "vault_host_spawned",
         "vault_freed",
+        "vault_player_out",
+        "vault_host_out",
         "vault_exit",
         "vault_payout",
         "vault_host_join",
@@ -878,6 +902,10 @@ fn bank_rescue_rehearses_open_entry_spawn_release_and_side_exit() {
     }
     assert!(!messages.contains(&"vault_opened"));
     for trial in [
+        Trial {
+            left_behind: true,
+            ..Default::default()
+        },
         Trial {
             hostage_dead: true,
             ..Default::default()
@@ -906,7 +934,7 @@ fn bank_rescue_rehearses_open_entry_spawn_release_and_side_exit() {
         );
         assert_eq!(
             bank.goals[2].marker(),
-            Some([-460. - dz * 10., 6.24, 140. + dx * 10.])
+            Some([-460. - dz * 11.5, 6.24, 140. + dx * 11.5])
         );
     }
 }

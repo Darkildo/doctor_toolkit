@@ -144,7 +144,11 @@ impl NewMission {
         });
         if let Some(bank) = &rescue.bank {
             ui.monospace(bank.stream(&self.spec.level));
-            ui.label(tr("wizard.mission.bank_hint"));
+            ui.label(tr(if bank.escort {
+                "wizard.mission.bank_escort"
+            } else {
+                "wizard.mission.bank_hint"
+            }));
             return;
         }
         ui.label(tr("wizard.mission.rescue_hint"));
@@ -454,6 +458,17 @@ impl Timeline {
             ui.checkbox(&mut self.trial.retake, tr("wizard.mission.retake"));
             if spec.rescue.is_some() {
                 ui.checkbox(&mut self.trial.hostage_dead, tr("wizard.mission.host_dead"));
+            }
+            if spec
+                .rescue
+                .as_ref()
+                .and_then(|r| r.bank.as_ref())
+                .is_some_and(|bank| bank.escort)
+            {
+                ui.checkbox(
+                    &mut self.trial.left_behind,
+                    tr("wizard.mission.left_behind"),
+                );
             }
             ui.label(tr("wizard.mission.wait"));
             ui.add(egui::DragValue::new(&mut self.trial.wait).range(0..=36000));
