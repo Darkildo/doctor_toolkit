@@ -248,7 +248,8 @@ use = ["cmd.asset_database"]
 input = "menu+form"
 at = "Файл → База ресурсов → Библиотека снимков. Создание и проверка библиотеки, добавление версий, сравнение A → B, открытие проекта и очистка с предварительным расчётом."
 [cap.cli]
-use = ["asset-db library create", "asset-db library add", "asset-db library list", "asset-db library verify", "asset-db library gc"]
+use = ["asset-db library create", "asset-db library add", "asset-db library list", "asset-db library verify", "asset-db library gc", "asset-db library recover"]
+at = "Команда recover показывает варианты восстановления после прерванной операции. Для записи укажите --apply."
 
 [[cap]]
 id = "game.streams"
@@ -2715,7 +2716,8 @@ at = "вкладка Game: Play, Stop, Restart; панель Zones → Play from
 input = "menu+form"
 preset = "SHELL=play только открывает окно параметров"
 [cap.cli]
-use = ["play"]
+use = ["play", "project test-builds"]
+at = "Команда project test-builds показывает архивы тестовых сборок. Параметр --remove ID удаляет выбранный архив без активного профиля."
 
 [[cap]]
 id = "play.options"
