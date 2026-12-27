@@ -6,6 +6,7 @@ mod output;
 mod anim_cmd;
 mod asset_db_cmd;
 mod balance_cmd;
+mod block_cmd;
 mod bones_cmd;
 mod cancel;
 mod car_cmd;
@@ -175,6 +176,9 @@ enum Command {
     /// for people, a zone of the world grid
     #[command(subcommand)]
     District(district_cmd::DistrictCommand),
+    /// Plan a city block, inspect its buildings and record it in the workspace
+    #[command(subcommand)]
+    Block(block_cmd::BlockCommand),
 
     /// New characters: a passer-by, a trader, an armed enemy, a made man of
     /// the crew, made after a character of the game
@@ -1271,6 +1275,7 @@ fn run(command: Command) -> Result<()> {
         Command::WorldGrid(command) => create_cmd::world_grid(command),
         Command::Venue(command) => venue_cmd::venue(command),
         Command::District(command) => district_cmd::district(command),
+        Command::Block(command) => block_cmd::run(command),
         Command::Npc(command) => npc_cmd::npc(command),
         Command::Car(command) => car_cmd::car(command),
         Command::Screens(command) => screens_cmd::screens(command),
