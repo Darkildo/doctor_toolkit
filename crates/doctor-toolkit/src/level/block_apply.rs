@@ -153,7 +153,8 @@ pub(super) fn create_checked(
     let mut occupied = plan.lots.iter().map(Lot::bounds).collect::<Vec<_>>();
     // Ground navigation must not take shortcuts through parked vehicles.
     occupied.extend(parking.iter().map(parking_bounds));
-    let mut made = new_district::create_around(&game, index, ws, district, taken, &occupied)?;
+    let site = new_district::streetscape::Site::new(plan, district, parking, occupied);
+    let mut made = new_district::create_around(&game, index, ws, district, taken, &site)?;
     let key = ws
         .new_stream_resources(&made.stream)
         .into_iter()
