@@ -742,12 +742,37 @@ Goal = Union["GoalReach", "GoalOwn", "GoalHold", "GoalSignal"]
 Repeat = Literal['once', 'always']
 
 
+# Bind an otherwise ordinary three-place side mission to a locked building and a new crew
+# member modelled on a character of the game.
+class Rescue(TypedDict):
+    base: str
+    house: str
+
+
 # What the player gets.
 class Reward(TypedDict, total=False):
     # Dollars.
     money: Union[int, None]
     # GUIDs of `Gun` objects.
     weapons: List[str]
+
+
+_RouteRequired = TypedDict("_RouteRequired", {
+    'from': int,
+    'to': int,
+})
+
+
+_RouteOptional = TypedDict("_RouteOptional", {
+    'when': Union[str, None],
+}, total=False)
+
+
+# A forward edge between one-based objective numbers. An edge without `when` replaces
+# normal completion. An edge with `when` is a second way out while the objective is
+# active, bypassing its completion effects.
+class Route(_RouteRequired, _RouteOptional):
+    pass
 
 
 class _MissionStartLoadRequired(TypedDict):
@@ -774,7 +799,7 @@ MissionStart = Union["MissionStartLoad", "Signal", "MissionStartPlace"]
 
 
 class _MissionSpecRequired(TypedDict):
-    # One to six goals, one after another.
+    # One to six goals. Without routes they run one after another.
     goals: List["Goal"]
     # Short name, the start of every message, string and variable of the mission: letters,
     # digits and `_`, e.g. `dq`.
@@ -798,7 +823,9 @@ class MissionSpec(_MissionSpecRequired, total=False):
     # The message sent five seconds after the end, e.g. the `load` of the next checkpoint.
     next: Union[str, None]
     repeat: "Repeat"
+    rescue: Union["Rescue", None]
     reward: "Reward"
+    routes: List["Route"]
     # Puts the objects into a new stream of this name, loaded with the level (the
     # checkpoint itself stays in the level); into the level when left out.
     stream: Union[str, None]
@@ -840,10 +867,9 @@ class NativeModules(TypedDict, total=False):
 
 
 class _NewPartRequired(TypedDict):
-    # The mesh of each level of detail (at most three: the model, `_lod1`, `_lod2`): a
-    # resource id (hexadecimal, the last id of the `mesh` resource) or the name of a mesh
-    # in the stream of the database. A mesh made by `import_model` with `name` is given by
-    # its id.
+    # Meshes in LOD order. Use the model name in the database stream or the workspace,
+    # including new imports. Use 0x followed by the last resource id in hex to
+    # disambiguate names.
     meshes: List[str]
     # Name of the new part, e.g. `mod_fedora`.
     name: str
