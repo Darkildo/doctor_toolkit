@@ -2,6 +2,7 @@
 //! may have no owner while the strategy table names one. The two can also
 //! disagree. Neither table is a substitute for the current owner in a save.
 pub mod defense;
+pub mod roads;
 use crate::{
     Result,
     game::GameInstance,

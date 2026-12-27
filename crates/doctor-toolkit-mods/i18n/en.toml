@@ -730,6 +730,10 @@ how = "Choose an empty slot, then click + by a character. Without a selection, +
 fill = "Click + by a character to assign this slot."
 
 [influence]
+roads = "Vehicle routes"
+fit = "Fit"
+skipped = "Skipped graphs or links · {n}"
+no_roads = "No vehicle routes · site markers only"
 start = "Starting owner and guards"
 scope = "For a new campaign. Applying synchronizes the city owner with TRB, even if only guards change."
 owner = "Starting family"

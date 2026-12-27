@@ -39,6 +39,55 @@ pub(super) struct View {
     family: Option<u32>,
     request: Option<Request>,
     defense: defense::Form,
+    pub(super) roads: [doctor_toolkit::npc::families::influence::roads::Roads; 3],
+    camera: Camera,
+}
+
+struct Camera {
+    roads: bool,
+    pan: egui::Vec2,
+    zoom: f32,
+}
+impl Default for Camera {
+    fn default() -> Self {
+        Self {
+            roads: true,
+            pan: egui::Vec2::ZERO,
+            zoom: 1.,
+        }
+    }
+}
+impl Camera {
+    fn reset(&mut self) {
+        self.zoom = 1.;
+        self.pan = egui::Vec2::ZERO;
+    }
+    fn controls(&mut self, ui: &mut Ui, available: bool, skipped: usize) {
+        if available {
+            if ui
+                .checkbox(&mut self.roads, tr("influence.roads"))
+                .changed()
+            {
+                self.reset();
+            }
+            if skipped > 0 {
+                ui.weak(trf("influence.skipped", &[("n", &skipped)]));
+            }
+        } else {
+            ui.weak(tr("influence.no_roads"));
+        }
+        let old = self.zoom;
+        if ui.small_button("−").clicked() {
+            self.zoom = (old / 1.5).max(1.);
+        }
+        if ui.small_button("+").clicked() {
+            self.zoom = (old * 1.5).min(12.);
+        }
+        self.pan *= self.zoom / old;
+        if ui.small_button(tr("influence.fit")).clicked() {
+            self.reset();
+        }
+    }
 }
 
 enum Request {
@@ -146,6 +195,9 @@ impl View {
                 ui.selectable_value(&mut self.layer, Layer::Save, tr("influence.saved"));
             });
         });
+        if prior.0 != self.city {
+            self.camera.reset();
+        }
         if prior != (self.city, self.layer) {
             self.family = None;
             self.selected = None;
@@ -170,7 +222,11 @@ impl View {
                 *totals.entry(h).or_insert(0usize) += 1;
             }
         }
+        let roads = &self.roads[self.city];
         ui.horizontal_wrapped(|ui| {
+            self.camera
+                .controls(ui, !roads.segments.is_empty(), roads.skipped);
+            ui.separator();
             ui.selectable_value(&mut self.family, None, tr("influence.all"));
             for (hash, count) in totals {
                 let text = format!("● {} · {count}", name(catalog, Some(hash)));
@@ -200,7 +256,8 @@ impl View {
             if !shown.iter().any(|s| Some(s.id) == self.selected) {
                 self.selected = shown.first().map(|s| s.id);
             }
-            let (response, paint) = ui.allocate_painter(vec2(width, height), Sense::click());
+            let (response, paint) =
+                ui.allocate_painter(vec2(width, height), Sense::click_and_drag());
             let rect = response.rect;
             paint.rect_filled(rect, 6., Color32::from_rgb(25, 33, 45));
             for i in 1..10 {
@@ -210,6 +267,28 @@ impl View {
                 paint.vline(x, rect.y_range(), stroke);
                 paint.hline(rect.x_range(), y, stroke);
             }
+            let limit = rect.size() * (self.camera.zoom - 1.) * 0.5;
+            self.camera.pan = (self.camera.pan + response.drag_delta()).clamp(-limit, limit);
+            let area = Rect::from_center_size(
+                rect.center() + self.camera.pan,
+                rect.shrink(27.).size() * self.camera.zoom,
+            );
+            let segments = if self.camera.roads {
+                roads.segments.as_slice()
+            } else {
+                &[]
+            };
+            let project = projection(&city, segments, area);
+            let stroke = Stroke::new(
+                (self.camera.zoom.sqrt() * 1.25).min(4.),
+                Color32::from_rgb(73, 91, 112),
+            );
+            for segment in segments {
+                let [a, b] = segment.map(&project);
+                if rect.intersects(Rect::from_two_pos(a, b)) {
+                    paint.line_segment([a, b], stroke);
+                }
+            }
             paint.text(
                 rect.left_top() + vec2(12., 9.),
                 Align2::LEFT_TOP,
@@ -217,7 +296,6 @@ impl View {
                 FontId::proportional(14.),
                 Color32::LIGHT_GRAY,
             );
-            let project = projection(&city, rect.shrink(35.));
             if let Some(row) = shown
                 .iter()
                 .find(|s| Some(s.id) == self.selected)
@@ -380,6 +458,7 @@ impl View {
             return;
         };
         self.city = city;
+        self.camera.reset();
         if self.layer == Layer::Strategy && site.strategy.is_none() {
             self.layer = Layer::City;
         }
@@ -465,12 +544,20 @@ fn details(ui: &mut Ui, c: &Catalog, s: &Site, owners: Option<&Owners>) {
     }
 }
 
-fn projection(city: &[&Site], rect: Rect) -> impl Fn([f32; 2]) -> Pos2 + use<> {
+fn projection(
+    city: &[&Site],
+    segments: &[[[f32; 2]; 2]],
+    rect: Rect,
+) -> impl Fn([f32; 2]) -> Pos2 + use<> {
     // Match the district editor: +X west, +Z north. Compute bounds in
     // double precision to avoid overflow on extreme mod coordinates.
     let mut min = [f64::INFINITY; 2];
     let mut max = [f64::NEG_INFINITY; 2];
-    for point in city.iter().filter_map(|s| s.point) {
+    for point in city
+        .iter()
+        .filter_map(|s| s.point)
+        .chain(segments.iter().flatten().copied())
+    {
         for k in 0..2 {
             min[k] = min[k].min(point[k] as f64);
             max[k] = max[k].max(point[k] as f64);
@@ -582,4 +669,13 @@ fn assigning_a_capo_and_returning_to_their_card_keeps_the_saved_owner() {
     assert_eq!(w.selected, Some(0));
     assert!(!w.map.open);
     assert_eq!(w.map.owners.unwrap().unwrap()[&19].current, 23);
+}
+
+#[test]
+fn streets_and_venues_use_the_same_north_and_west_axes() {
+    let roads = [[[250., 0.], [-100., 0.]], [[0., 160.], [0., -50.]]];
+    let frame = Rect::from_min_size(Pos2::ZERO, vec2(350., 210.));
+    let project = projection(&[], &roads, frame);
+    assert_eq!(project([250., 160.]), frame.left_top());
+    assert_eq!(project([-100., -50.]), frame.right_bottom());
 }

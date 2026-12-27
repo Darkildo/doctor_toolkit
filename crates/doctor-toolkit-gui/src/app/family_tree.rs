@@ -20,6 +20,7 @@ use std::sync::mpsc::{self, Receiver};
 struct Loaded {
     catalog: Catalog,
     map: Result<families::influence::Map, String>,
+    roads: [families::influence::roads::Roads; 3],
     stamp: (usize, u64),
 }
 
@@ -80,6 +81,7 @@ impl BrowserApp {
                 Catalog::read(&game, &index, &ws, language)
                     .map(|catalog| Loaded {
                         catalog,
+                        roads: families::influence::roads::read(&game, &index, &ws),
                         map: families::influence::Map::read(&game, &ws).map_err(|e| e.to_string()),
                         stamp,
                     })
@@ -111,6 +113,7 @@ impl BrowserApp {
                     match rx.try_recv() {
                         Ok(Ok(loaded)) => {
                             w.catalog = loaded.catalog;
+                            w.map.roads = loaded.roads;
                             w.map.loaded = Some((loaded.stamp, loaded.map));
                             w.error = None;
                             if w.draft.is_none() {
