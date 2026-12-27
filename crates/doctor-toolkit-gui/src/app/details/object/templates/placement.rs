@@ -219,6 +219,7 @@ impl Placement {
 
 fn problem(issue: &Problem) -> String {
     match issue {
+        Problem::IncompleteEntrance(id) => format!("{} {id}", tr("object_templates.entrance")),
         Problem::MissingModel(id) => format!("{} {id:08x}", tr("template_move.missing_model")),
         Problem::MissingResource(kind, id) => format!(
             "{} {kind:08x} / {id:08x}",

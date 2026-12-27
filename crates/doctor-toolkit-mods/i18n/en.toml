@@ -6978,6 +6978,11 @@ bounds = "Model bounds overlap"
 anchor = "Nearby anchors"
 
 [object_templates]
+export = "Export group…"
+import = "Import group…"
+transfer = "A .dtgroup file carries up to 512 objects from one stream. Model resources, collisions and navigation are not copied. Dependencies are checked before placement. Enter a free name above or leave it blank to use the file name."
+entrance = "Incomplete entrance. Select shell, door and any trigger and MultiManager together. Shell GUID"
+unknown = "Could not uniquely identify the source stream in this game."
 title = "Object templates"
 project = "Open a project with its own workspace."
 hint = "Stream {stream}. The primary selection is the template origin. Copies enter the selected object's group."
