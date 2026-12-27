@@ -91,6 +91,15 @@ pub struct EditArgs {
     pub link: Vec<String>,
     #[arg(long)]
     pub two_way: bool,
+    /// Preview ordinary traffic on consecutive nodes. With --two-way include return links.
+    #[arg(long, value_delimiter=',',value_name="N,N,...",conflicts_with_all=["move_node","add_node","attach","remove_node","link","unlink","link_flags","node_flags","graph_flags","rebuild_rtree"])]
+    pub traffic_route: Vec<u16>,
+    /// Confirm allowing traffic on --traffic-route. Spawning stays unchanged.
+    #[arg(long, requires = "traffic_route")]
+    pub enable_traffic: bool,
+    /// Also allow new cars to appear along the selected route.
+    #[arg(long, requires = "enable_traffic")]
+    pub enable_spawn: bool,
     /// Remove the link `A:B`
     #[arg(long, value_name = "A:B")]
     pub unlink: Vec<String>,
@@ -361,6 +370,29 @@ pub fn edit(args: &EditArgs) -> Result<()> {
     let (key, mut g) = load(&game, &ws, &args.key)?;
     let graph = &mut g.graph;
     let mut done: Vec<String> = Vec::new();
+    if !args.traffic_route.is_empty() {
+        let n = graph.permit_traffic(&args.traffic_route, args.two_way, args.enable_spawn)?;
+        let action = if args.enable_spawn {
+            "through traffic and spawning"
+        } else {
+            "through traffic only"
+        };
+        let label = format!(
+            "{action} along {:?}, {} directed link(s) changed",
+            args.traffic_route, n
+        );
+        if !args.enable_traffic || n == 0 {
+            out!("Preview {key}: {label}. No changes recorded.");
+            if !args.enable_traffic {
+                let extra = graph.permit_traffic(&args.traffic_route, args.two_way, true)?;
+                out!(
+                    "Confirm with --enable-traffic. To also permit spawning on {extra} link(s), add --enable-spawn."
+                );
+            }
+            return Ok(());
+        }
+        done.push(label);
+    }
     for text in &args.move_node {
         let (n, p) = text
             .split_once(':')
