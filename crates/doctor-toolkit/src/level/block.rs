@@ -497,9 +497,29 @@ fn candidates(spec: &BlockSpec) -> Vec<Lot> {
     out
 }
 
+/// Why a candidate frontage was not built by the generator. A conflicting
+/// building may subsequently be removed by the density pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Omission {
+    Pinned,
+    Occupied(u32),
+    Approach(u32),
+    Capacity,
+    Density,
+}
+
 /// Resolve pinned lots first. Fill the remaining perimeter by seeded
 /// priority, then vary density without moving any surviving lot.
 pub fn generate(spec: &BlockSpec) -> Result<BlockPlan> {
+    generate_explained(spec, |_, _| {})
+}
+
+/// Same calculation and output as [`generate`], reporting each omitted
+/// generated lot without changing the saved plan format.
+pub fn generate_explained(
+    spec: &BlockSpec,
+    mut skipped: impl FnMut(u32, Omission),
+) -> Result<BlockPlan> {
     spec.validate()?;
     let mut lots = spec.pins.clone();
     let mut warnings = Vec::new();
@@ -518,24 +538,35 @@ pub fn generate(spec: &BlockSpec) -> Result<BlockPlan> {
     {
         warnings.push("pinned buildings retain their previous storey counts".into());
     }
+    let mut full = false;
     for candidate in candidates(spec) {
-        if lots
-            .iter()
-            .any(|l| l.id == candidate.id || conflict(l, &candidate))
-        {
-            continue;
-        }
-        if lots.len() == MAX_LOTS {
+        let id = candidate.id;
+        if full {
+            skipped(id, Omission::Capacity);
+        } else if spec.pins.iter().any(|pin| pin.id == id) {
+            skipped(id, Omission::Pinned);
+        } else if let Some(other) = lots.iter().find(|l| conflict(l, &candidate)) {
+            let reason = if overlaps(candidate.bounds(), other.bounds(), GAP) {
+                Omission::Occupied(other.id)
+            } else {
+                Omission::Approach(other.id)
+            };
+            skipped(id, reason);
+        } else if lots.len() == MAX_LOTS {
             warnings.push(format!("block reached its {MAX_LOTS} lot limit"));
-            break;
+            skipped(id, Omission::Capacity);
+            full = true;
+        } else {
+            lots.push(candidate);
         }
-        lots.push(candidate);
     }
     let count = (lots.len() * usize::from(spec.density)).div_ceil(100);
     if count < spec.pins.len() {
         warnings.push("pinned buildings exceed the requested density".into());
     }
-    lots.truncate(count.max(spec.pins.len()));
+    for lot in lots.drain(count.max(spec.pins.len())..) {
+        skipped(lot.id, Omission::Density);
+    }
     let wanted = usize::from(spec.businesses);
     let reserved = spec.pins.iter().filter(|l| l.business).count();
     let free = &mut lots[spec.pins.len()..];

@@ -236,7 +236,14 @@ fn the_bank_shows_emergency_access_paths_and_schedule_without_editing_the_plan()
     let mut output = ctx.run_ui(Default::default(), |ui| {
         schedule(ui, &mut lot);
         routes(ui, &lot);
-        super::view::top(ui, &plan, true, &mut Some(lot.id), 18);
+        super::view::top(
+            ui,
+            &plan,
+            true,
+            &mut Some(lot.id),
+            18,
+            &mut Default::default(),
+        );
     });
     output.textures_delta.clear();
     assert_eq!(lot, plan.lots[0]);
