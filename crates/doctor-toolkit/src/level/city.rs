@@ -3,7 +3,7 @@
 mod access;
 pub mod campaign;
 pub use access::{Approach, ApproachInfo};
-mod parking;
+pub(super) mod parking;
 mod streets;
 use super::{
     block::{self, BlockPlan, BlockSpec, Purpose},
@@ -310,12 +310,12 @@ impl Project {
                     crate::work::check()?;
                     let mut district = a.district.clone();
                     self.restrict(&mut district);
-                    let mut site = super::new_district::streetscape::Site::default();
-                    site.occupied = self
-                        .bays(&district)
-                        .iter()
-                        .map(block_apply::parking_bounds)
-                        .collect::<Vec<_>>();
+                    let site = super::new_district::streetscape::Site::approach(
+                        &district,
+                        a.point,
+                        &a.gateway,
+                        &self.bays(&district),
+                    )?;
                     let made = super::new_district::create_around(
                         &game,
                         index,

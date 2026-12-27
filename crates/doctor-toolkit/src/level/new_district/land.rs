@@ -11,7 +11,7 @@ use super::{Piece, Street, Surface};
 /// out per vertex and the collision stays fine enough for the wheels.
 const SQUARE: f32 = 10.0;
 /// Longest stretch of a road between two rows of its vertices.
-const STRETCH: f32 = 4.0;
+pub(super) const STRETCH: f32 = 4.0;
 /// How far a road lies above the ground, and one road above another where
 /// they cross: two faces at one height flicker.
 const ABOVE: f32 = 0.03;

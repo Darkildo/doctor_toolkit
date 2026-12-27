@@ -8,7 +8,7 @@ use super::{
 use crate::resource::mesh_build::PartGeometry;
 use crate::scene::Scene;
 
-pub(super) fn allowed(text: &str) -> bool {
+pub(in crate::level) fn allowed(text: &str) -> bool {
     text.len() <= 24
         && text
             .bytes()
@@ -62,7 +62,7 @@ fn glyph(c: u8) -> &'static [&'static [u8]] {
     }
 }
 
-fn letter(mesh: &mut PartGeometry, c: u8, [x, y, z]: V, scale: f32) {
+pub(in crate::level) fn letter(mesh: &mut PartGeometry, c: u8, [x, y, z]: V, scale: f32) {
     for line in glyph(c) {
         for pair in line.windows(2) {
             let at = |value: u8| {
