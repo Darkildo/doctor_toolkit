@@ -1076,6 +1076,11 @@ impl<'a> ReferenceChecker<'a> {
             || self.provided_elsewhere(stream_index, target)?)
     }
 
+    /// What the stream itself supplies before any SimGroup requests load.
+    pub(crate) fn provides_here(&mut self, stream: usize, target: &Target) -> Result<bool> {
+        Ok(self.load(stream)?.provided.provides(target))
+    }
+
     /// Whether a stream loaded with stream `stream_index` ([`Self::reach`])
     /// provides `target`; the stream itself does not count.
     pub fn provided_elsewhere(&mut self, stream_index: usize, target: &Target) -> Result<bool> {

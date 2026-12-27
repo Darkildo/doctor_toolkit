@@ -147,13 +147,17 @@ impl<'a, 'b> Search<'a, 'b> {
         crate::validate::load_scope(self.game, self.checker, names, &of_game)
     }
 
-    fn provided(&mut self, scope: &[String], target: &Target) -> bool {
+    fn provided(&mut self, scope: &[String], target: &Target, local_only: bool) -> bool {
         scope.iter().any(|s| {
             self.added.get(s).is_some_and(|p| p.provides(target))
-                || self
-                    .game
-                    .find_stream(s)
-                    .is_some_and(|i| self.checker.provides(i, target).unwrap_or(false))
+                || self.game.find_stream(s).is_some_and(|i| {
+                    if local_only {
+                        self.checker.provides_here(i, target)
+                    } else {
+                        self.checker.provides(i, target)
+                    }
+                    .unwrap_or(false)
+                })
         })
     }
 
@@ -277,12 +281,25 @@ impl<'a, 'b> Search<'a, 'b> {
         before: Option<&ResourceKey>,
     ) -> Result<Copies> {
         let scope = self.scope(into);
+        // A zone mesh can enter the render list before optional streams
+        // requested by SimGroups. Its materials and textures must be present
+        // in the zone or one of its direct TOC prerequisites at that point.
+        let resident = self
+            .ws
+            .new_stream(into)
+            .map(|_| self.ws.load_scope(self.checker.parents(), into));
         let mut out = Copies::default();
         // What is not checked elsewhere is not told of when it is nowhere.
         let mut todo: Vec<(Target, bool)> = wanted.into_iter().map(|t| (t, true)).collect();
         let mut seen: HashSet<Target> = HashSet::new();
         while let Some((target, told)) = todo.pop() {
-            if !seen.insert(target) || given.provides(&target) || self.provided(&scope, &target) {
+            let strict = resident
+                .as_ref()
+                .filter(|_| matches!(target, Target::Material(_) | Target::Texture(_)));
+            if !seen.insert(target)
+                || given.provides(&target)
+                || self.provided(strict.unwrap_or(&scope), &target, strict.is_some())
+            {
                 continue;
             }
             let streams = from(&target);
