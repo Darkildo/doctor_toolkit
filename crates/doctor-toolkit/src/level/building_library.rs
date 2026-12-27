@@ -1,6 +1,8 @@
 //! Reusable local-space interiors. Only dimensions, item kinds and positions
 //! are serialized. Installation creates new entity, light and cover IDs.
 //! Static furniture is part of the shell for both render and triangle collision.
+mod fixtures;
+
 use super::{
     IDENTITY, TYPE_METAMODEL,
     building::{Building, Placement, solid, world},
@@ -37,6 +39,17 @@ pub enum Kind {
     Shelf,
     Light,
     Cover,
+    Teller,
+    Display,
+    FishTray,
+    Pallet,
+    Casks,
+    Press,
+    Locker,
+    Dining,
+    Billiards,
+    Sofa,
+    Bed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -124,6 +137,15 @@ impl Item {
             Kind::Shelf => [0.8, 0.34],
             Kind::Cover => [0.88, 0.92],
             Kind::Light => [0.2; 2],
+            Kind::Teller | Kind::Display | Kind::FishTray => [1.32, 0.54],
+            Kind::Pallet => [1.02, 0.63],
+            Kind::Casks => [0.92, 0.46],
+            Kind::Press => [0.97, 0.56],
+            Kind::Locker => [0.84, 0.38],
+            Kind::Dining => [1.22, 0.68],
+            Kind::Billiards => [1.48, 0.83],
+            Kind::Sofa => [1.11, 0.5],
+            Kind::Bed => [0.9, 1.08],
         }
     }
 
@@ -202,6 +224,7 @@ impl Furnishing {
             name: "interior".into(),
             ..Default::default()
         };
+        let mut fixtures = super::building::details::Finish::default();
         for item in &self.items {
             let (x, y, z) = (item.x, 0.04 + f32::from(item.floor) * b.height, item.z);
             let mut block = |a, c, d, e, f, g| {
@@ -232,8 +255,10 @@ impl Furnishing {
                     let h = b.height - 0.22;
                     block(-0.2, h - 0.08, -0.2, 0.2, h, 0.2);
                 }
+                _ => item.fixture(&mut fixtures, y),
             }
         }
+        fixtures.push(scene, "furnishings");
         if !mesh.positions.is_empty() {
             scene.parts.push(ScenePart {
                 name: mesh.name.clone(),

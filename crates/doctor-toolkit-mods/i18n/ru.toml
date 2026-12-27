@@ -4575,6 +4575,17 @@ no_graph = "Нет показанного навигационного граф�
 others_renumbered = "; рёбер других графов перенумеровано: {count}"
 
 [house]
+fixture_teller = "Касса банка"
+fixture_display = "Прилавок"
+fixture_fishtray = "Рыбный лоток"
+fixture_pallet = "Ящики"
+fixture_casks = "Бочки"
+fixture_press = "Пресс"
+fixture_locker = "Шкафчики"
+fixture_dining = "Столик кафе"
+fixture_billiards = "Бильярд"
+fixture_sofa = "Диван"
+fixture_bed = "Кровать"
 facade = "Фасад"
 plain = "Глухой"
 front_windows = "Окна"
