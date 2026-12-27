@@ -2,6 +2,7 @@
 //! SimNpc, never a CommonNPC template or a display name. Multiple story
 //! doubles may share the same name and appearance.
 
+pub mod influence;
 pub mod recruit;
 mod tree;
 pub use tree::{Assignment, Finding, PLACES, Problem, Tree};
@@ -191,8 +192,18 @@ impl Links {
     }
 }
 
-/// A snapshot never retains the path of a save or writes into it.
+/// A snapshot never retains the path of a save or writes into it. If the
+/// building list is absent, a valid roster remains available.
+pub struct Snapshot {
+    pub roster: Families,
+    pub owners: Result<influence::Owners>,
+}
+
 pub fn read_save(path: &Path) -> Result<Families> {
+    Ok(read_snapshot(path)?.roster)
+}
+
+pub fn read_snapshot(path: &Path) -> Result<Snapshot> {
     use std::io::Read;
     let mut bytes = Vec::new();
     std::fs::File::open(path)
@@ -208,7 +219,10 @@ pub fn read_save(path: &Path) -> Result<Families> {
     let chunk = file
         .chunk_named("families")
         .ok_or_else(|| Error::InvalidArgument("save has no family roster".into()))?;
-    save::families(&chunk.data)
+    Ok(Snapshot {
+        roster: save::families(&chunk.data)?,
+        owners: influence::owners(&file),
+    })
 }
 
 #[cfg(test)]
