@@ -201,10 +201,46 @@ impl Land {
             .max_by(f32::total_cmp)
     }
 
+    /// A valid slope on each piece does not guarantee a continuous joint:
+    /// two independent pieces may disagree on the height of their seam.
+    fn check_approach(&self, road: usize, line: &[[f32; 2]]) -> Result<()> {
+        let mut previous = None;
+        for here in resample(line, false, 1.) {
+            let [x, z] = here;
+            let y = self.height(x, z).ok_or_else(|| {
+                bad(format!(
+                    "road {road} crosses a gap at X {x:.1}, Z {z:.1}: extend the approach"
+                ))
+            })?;
+            if let Some((point, height)) = previous {
+                let step: f32 = y - height;
+                if step.abs() > super::MAX_GRADE * far(point, here) + 0.01 {
+                    return Err(bad(format!(
+                        "road {road} has a height step of {step:.2} m at X {x:.1}, Z {z:.1}: match the heights of adjoining pieces"
+                    )));
+                }
+            }
+            previous = Some((here, y));
+        }
+        Ok(())
+    }
+
     /// Lays the roads over the ground. A road that leaves it is refused.
     pub fn pave(&mut self, streets: &[Street]) -> Result<()> {
         let mut road = Sheet::default();
         for (r, street) in streets.iter().enumerate() {
+            // Refuse an oversized segment before allocating its subdivisions.
+            let rows = street
+                .stretches()
+                .map(|(a, b)| (far(a, b) / STRETCH).ceil().max(1.))
+                .sum::<f32>();
+            if !rows.is_finite()
+                || rows > (MOST_VERTICES.saturating_sub(road.positions.len()) / 2) as f32
+            {
+                return Err(bad(format!(
+                    "road {r} exceeds the road surface vertex budget"
+                )));
+            }
             let line = resample(&street.points, street.closed, STRETCH);
             let up = ABOVE + NEXT_ABOVE * (r % 8) as f32;
             let half = street.width() / 2.0;
@@ -212,6 +248,11 @@ impl Land {
                 offset(&line, street.closed, -half),
                 offset(&line, street.closed, half),
             ];
+            if self.has_slopes {
+                for trace in [&line, &sides[0], &sides[1]] {
+                    self.check_approach(r, trace)?;
+                }
+            }
             let base = road.positions.len() as u32;
             let mut along = 0.0;
             for (i, p) in line.iter().enumerate() {
@@ -416,6 +457,28 @@ mod tests {
         assert!(plan.build_land().is_err());
         plan.land[0].slope = Some(Slope::Z(f32::NAN));
         assert!(plan.build_land().is_err());
+    }
+
+    #[test]
+    fn joining_ramps_need_matching_heights_and_continuous_support() {
+        use crate::level::new_district::Slope;
+        let mut approach = piece();
+        approach.slope = Some(Slope::X(8.));
+        let mut next = piece();
+        next.min[0] = 40.;
+        next.max[0] = 80.;
+        let roads = [Street::new(vec![[5., 10.], [75., 10.]])];
+        let pave = |p: Piece| Land::flat(&[approach.clone(), p]).pave(&roads);
+        assert!(
+            pave(next.clone())
+                .unwrap_err()
+                .to_string()
+                .contains("height step")
+        );
+        next.height = 8.;
+        pave(next.clone()).unwrap();
+        next.min[0] = 42.;
+        assert!(pave(next).unwrap_err().to_string().contains("gap"));
     }
 
     #[test]
