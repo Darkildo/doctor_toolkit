@@ -2,6 +2,8 @@
 
 import ast
 import inspect
+import json
+import runpy
 import shutil
 import subprocess
 import sys
@@ -137,6 +139,18 @@ def test_params_are_generated():
         pytest.skip("not the source tree")
     done = subprocess.run([sys.executable, str(script), "--check"], capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
+
+
+def test_params_ignore_object_key_order():
+    script = ROOT / "tools" / "gen_params.py"
+    if not script.exists():
+        pytest.skip("not the source tree")
+    generate = runpy.run_path(str(script))["generate"]
+    schemas = dt.param_schemas()
+    reversed_keys = json.loads(
+        json.dumps(schemas), object_pairs_hook=lambda pairs: dict(reversed(pairs))
+    )
+    assert generate(reversed_keys) == generate(schemas)
 
 
 def test_params_are_types():
