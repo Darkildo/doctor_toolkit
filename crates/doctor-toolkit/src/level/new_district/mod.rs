@@ -397,10 +397,22 @@ pub fn create(
     plan: &DistrictPlan,
     taken: &dyn Fn(&Guid) -> bool,
 ) -> Result<CreatedDistrict> {
+    create_around(game, index, ws, plan, taken, &[])
+}
+
+/// Keep ground navigation clear of the planned buildings.
+pub(super) fn create_around(
+    game: &Arc<GameInstance>,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    plan: &DistrictPlan,
+    taken: &dyn Fn(&Guid) -> bool,
+    occupied: &[[[f32; 2]; 2]],
+) -> Result<CreatedDistrict> {
     let land = plan.build_land()?;
     as_one(
         ws,
-        |ws| make(game, index, ws, plan, &land, taken),
+        |ws| make(game, index, ws, plan, &land, taken, occupied),
         |made| format!("New district {} ({})", plan.id, made.stream),
     )
 }
@@ -412,6 +424,7 @@ fn make(
     plan: &DistrictPlan,
     land: &Land,
     taken: &dyn Fn(&Guid) -> bool,
+    occupied: &[[[f32; 2]; 2]],
 ) -> Result<CreatedDistrict> {
     let level = normalize_stream(plan.level.trim());
     let city = city(&level)?;
@@ -475,7 +488,7 @@ fn make(
         ));
     }
     let guid = ids.next(ws, "ground");
-    if let Some(graph) = walks::ground(guid.1, land)? {
+    if let Some(graph) = walks::ground_around(guid.1, land, occupied)? {
         made.ground = Some(add_graph(game, ws, &to, guid.0, &graph)?);
     }
 
