@@ -1,0 +1,10 @@
+{
+  "parking": [
+    { "position": [-616, 6.6, 23], "heading": 90 },
+    { "position": [-616, 6.6, 28], "heading": 90 },
+    { "position": [-616, 6.6, 33], "heading": 90 },
+    { "position": [-616, 6.6, 38], "heading": 90 },
+    { "position": [-616, 6.6, 54], "heading": 90 },
+    { "position": [-616, 6.6, 59], "heading": 90 }
+  ]
+}

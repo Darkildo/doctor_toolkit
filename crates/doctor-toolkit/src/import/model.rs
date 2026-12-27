@@ -987,6 +987,31 @@ pub fn plan(
     model: &GltfModel,
     options: &ImportOptions,
 ) -> Result<ImportPlan> {
+    plan_with_checker(
+        &mut ReferenceChecker::new(game)?,
+        workspace,
+        index,
+        assets,
+        stream,
+        resource,
+        model,
+        options,
+    )
+}
+
+/// Reuse the game's read-only dependency graph over a batch of model imports.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn plan_with_checker(
+    checker: &mut ReferenceChecker<'_>,
+    workspace: &Workspace,
+    index: &ResourceIndex,
+    assets: &mut GameAssets,
+    stream: usize,
+    resource: usize,
+    model: &GltfModel,
+    options: &ImportOptions,
+) -> Result<ImportPlan> {
+    let game = checker.game();
     if model.parts.is_empty() {
         return Err(Error::InvalidArgument(
             "the model file has no triangle meshes".into(),
@@ -1161,7 +1186,6 @@ pub fn plan(
             )));
         }
     }
-    let mut checker = ReferenceChecker::new(game)?;
     let seed = format!(
         "{}:{}:{}",
         target.stream_name,
@@ -1224,7 +1248,7 @@ pub fn plan(
             game,
             workspace,
             assets,
-            &mut checker,
+            checker,
             stream,
             &template_materials,
             gltf_material,
@@ -1470,7 +1494,7 @@ pub fn plan(
                     game,
                     workspace,
                     index,
-                    &mut checker,
+                    checker,
                     stream,
                     &mut copy_edits,
                     &mut new_edits,
@@ -1858,6 +1882,20 @@ impl ImportPlan {
         workspace: &Workspace,
         into: &str,
     ) -> Result<()> {
+        if crate::workspace::key::normalize_stream(into) == self.stream {
+            return Ok(());
+        }
+        self.put_into_checked(&mut ReferenceChecker::new(game)?, workspace, into, None)
+    }
+
+    pub(crate) fn put_into_checked(
+        &mut self,
+        checker: &mut ReferenceChecker<'_>,
+        workspace: &Workspace,
+        into: &str,
+        mut assets: Option<&mut GameAssets>,
+    ) -> Result<()> {
+        let game = checker.game();
         let into = crate::workspace::key::normalize_stream(into);
         let from = self.stream.clone();
         if into == from {
@@ -1921,7 +1959,7 @@ impl ImportPlan {
                 *m = key.to_string();
             }
         }
-        let mut search = crate::missing::Search::new(game, workspace)?;
+        let mut search = crate::missing::Search::new(checker, workspace);
         let mut wanted = Vec::new();
         let mut given = create::Provided::default();
         for e in &self.additions {
@@ -1933,7 +1971,20 @@ impl ImportPlan {
             &into,
             wanted,
             given,
-            &mut |_| sources.clone(),
+            &mut |target| {
+                // District imports have already indexed the stock assets.
+                // Reuse the material chosen by the planner. Searching all
+                // optional SimGroup streams costs a full city scan per lot.
+                let known = assets.as_deref_mut().and_then(|a| match target {
+                    RefTarget::Material(h) => a.material_location(*h),
+                    RefTarget::Texture(h) => a.texture_location(*h),
+                    RefTarget::Guid(_) => None,
+                });
+                if let Some((stream, _)) = known {
+                    return vec![game.streams()[stream].stream_name()];
+                }
+                sources.clone()
+            },
             before.as_ref(),
         )?;
         if !copies.left.is_empty() {

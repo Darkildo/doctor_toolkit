@@ -6,6 +6,8 @@ use crate::scene::{Scene, SceneMaterial, ScenePart, math::normalize3};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 
+pub(super) mod details;
+mod sign;
 type V = [f32; 3];
 
 /// A shell and the frame its door, graph and furniture share. The group may
@@ -106,6 +108,9 @@ pub struct Building {
     pub facade: Facade,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub architecture: Option<Architecture>,
+    /// Original block lettering. Empty keeps the cornice clear.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sign: String,
     /// Open strong room on the ground floor with an emergency exit
     /// on the opposite side. No story triggers or NPCs are implied.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -130,6 +135,7 @@ impl Default for Building {
             windows: true,
             facade: Facade::Windows,
             architecture: None,
+            sign: String::new(),
             vault: false,
             roof_access: true,
             flight: Flight::Ramp,
@@ -214,10 +220,32 @@ impl Building {
             && (3.0..=4.0).contains(&self.height)
             && (1.2..=5.).contains(&self.door)
             && (!self.vault || self.depth >= 10.)
+            && sign::allowed(&self.sign)
             && self.furnishing.fits(self)
             && [&self.wall_material, &self.slab_material]
                 .iter()
                 .all(|s| !s.trim().is_empty() && s.len() <= 128 && !s.chars().any(char::is_control))
+    }
+
+    /// One half of the elevation, shared by openings and their frames.
+    fn bays(&self, ground: bool, y: f32, start: f32) -> impl Iterator<Item = (f32, f32, f32, f32)> {
+        let shop = ground && self.facade == Facade::Shopfront;
+        let x = self.width * 0.5;
+        let half = self.door * 0.5;
+        let span = x - half;
+        let bays = (span / if shop { 4.5 } else { 3. }).round().max(1.) as usize;
+        let pitch = span / bays as f32;
+        let width = if shop {
+            pitch - 0.84
+        } else {
+            (pitch * 0.55).min(1.7)
+        };
+        let sill = y + if shop { 0.53 } else { 0.96 };
+        let head = y + if shop { 2.42 } else { 2.30 };
+        (0..bays).map(move |k| {
+            let centre = start + (k as f32 + 0.5) * pitch;
+            (centre - width * 0.5, centre + width * 0.5, sill, head)
+        })
     }
 
     /// Lay out matching bays on either side of the door. Sills and lintels
@@ -231,30 +259,18 @@ impl Building {
         y: f32,
         t: f32,
     ) {
-        let shop = ground && self.facade == Facade::Shopfront;
         let x = self.width * 0.5;
         let z = -self.depth * 0.5;
         let top = y + self.height - t;
         let half = self.door * 0.5;
         let span = x - half;
-        let bays = (span / if shop { 4.5 } else { 3. }).round().max(1.) as usize;
-        let pitch = span / bays as f32;
-        let width = if shop {
-            pitch - 0.84
-        } else {
-            (pitch * 0.55).min(1.7)
-        };
-        let sill = y + if shop { 0.53 } else { 0.96 };
-        let head = y + if shop { 2.42 } else { 2.30 };
         let panel = |mesh: &mut PartGeometry, a, b, low, high| {
             solid(mesh, [a, low, z], [b, high, z + t], 0.);
         };
         panel(walls, -half, half, if ground { y + 2.42 } else { y }, top);
         for start in [-x, half] {
             let mut cursor = start;
-            for k in 0..bays {
-                let centre = start + (k as f32 + 0.5) * pitch;
-                let (l, r) = (centre - width * 0.5, centre + width * 0.5);
+            for (l, r, sill, head) in self.bays(ground, y, start) {
                 panel(walls, cursor, l, y, top);
                 panel(walls, l, r, y, sill - 0.12);
                 panel(decks, l, r, sill - 0.12, sill);
@@ -420,6 +436,10 @@ impl Building {
             });
         }
         self.furnishing.append(self, &mut scene);
+        if let Some(style) = self.architecture {
+            self.details(style, &mut scene);
+        }
+        self.sign(&mut scene);
         Ok(scene)
     }
 }

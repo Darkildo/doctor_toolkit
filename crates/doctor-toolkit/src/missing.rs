@@ -43,7 +43,13 @@ pub(crate) fn added_provided(ws: &Workspace) -> HashMap<String, Provided> {
     let mut out: HashMap<String, Provided> = HashMap::new();
     for c in ws.changes() {
         let Some(added) = &c.added else { continue };
-        let data = ws.data(&c.key).ok().flatten();
+        // GUIDs and texture names are in the headers. Do not fetch every
+        // earlier mesh and collision in the project for every new model.
+        let data = if c.key.type_id == TYPE_MATERIAL {
+            ws.data(&c.key).ok().flatten()
+        } else {
+            None
+        };
         out.entry(c.key.stream.clone())
             .or_default()
             .add(&added.header(&c.key, c.payload.size), data.as_deref());
@@ -109,11 +115,10 @@ struct Source {
 
 /// Finds what a stream lacks. Made once for several streams: what it reads
 /// is kept.
-pub(crate) struct Search<'a> {
+pub(crate) struct Search<'a, 'b> {
     game: &'a GameInstance,
-    ws: &'a Workspace,
-    checker: ReferenceChecker<'a>,
-    parents: HashMap<String, Vec<String>>,
+    ws: &'b Workspace,
+    checker: &'b mut ReferenceChecker<'a>,
     added: HashMap<String, Provided>,
     sources: HashMap<String, Source>,
 }
@@ -125,35 +130,40 @@ pub(crate) struct Copies {
     pub left: Vec<Target>,
 }
 
-impl<'a> Search<'a> {
-    pub fn new(game: &'a GameInstance, ws: &'a Workspace) -> Result<Self> {
-        Ok(Self {
-            game,
+impl<'a, 'b> Search<'a, 'b> {
+    /// Stock references only depend on the open game. Always take a fresh
+    /// snapshot of the workspace, including additions from earlier imports.
+    pub fn new(checker: &'b mut ReferenceChecker<'a>, ws: &'b Workspace) -> Self {
+        Self {
+            game: checker.game(),
             ws,
-            checker: ReferenceChecker::new(game)?,
-            parents: game.stream_parents().unwrap_or_default(),
+            checker,
             added: added_provided(ws),
             sources: HashMap::new(),
-        })
+        }
     }
 
     /// `stream` and the streams loaded with it.
     pub fn scope(&mut self, stream: &str) -> Vec<String> {
-        let names = self.ws.load_scope(&self.parents, stream);
+        let names = self.ws.load_scope(self.checker.parents(), stream);
         let of_game: Vec<usize> = names
             .iter()
             .filter_map(|s| self.game.find_stream(s))
             .collect();
-        crate::validate::load_scope(self.game, &mut self.checker, names, &of_game)
+        crate::validate::load_scope(self.game, self.checker, names, &of_game)
     }
 
-    fn provided(&mut self, scope: &[String], target: &Target) -> bool {
+    fn provided(&mut self, scope: &[String], target: &Target, local_only: bool) -> bool {
         scope.iter().any(|s| {
             self.added.get(s).is_some_and(|p| p.provides(target))
-                || self
-                    .game
-                    .find_stream(s)
-                    .is_some_and(|i| self.checker.provides(i, target).unwrap_or(false))
+                || self.game.find_stream(s).is_some_and(|i| {
+                    if local_only {
+                        self.checker.provides_here(i, target)
+                    } else {
+                        self.checker.provides(i, target)
+                    }
+                    .unwrap_or(false)
+                })
         })
     }
 
@@ -277,12 +287,25 @@ impl<'a> Search<'a> {
         before: Option<&ResourceKey>,
     ) -> Result<Copies> {
         let scope = self.scope(into);
+        // A zone mesh can enter the render list before optional streams
+        // requested by SimGroups. Its materials and textures must be present
+        // in the zone or one of its direct TOC prerequisites at that point.
+        let resident = self
+            .ws
+            .new_stream(into)
+            .map(|_| self.ws.load_scope(self.checker.parents(), into));
         let mut out = Copies::default();
         // What is not checked elsewhere is not told of when it is nowhere.
         let mut todo: Vec<(Target, bool)> = wanted.into_iter().map(|t| (t, true)).collect();
         let mut seen: HashSet<Target> = HashSet::new();
         while let Some((target, told)) = todo.pop() {
-            if !seen.insert(target) || given.provides(&target) || self.provided(&scope, &target) {
+            let strict = resident
+                .as_ref()
+                .filter(|_| matches!(target, Target::Material(_) | Target::Texture(_)));
+            if !seen.insert(target)
+                || given.provides(&target)
+                || self.provided(strict.unwrap_or(&scope), &target, strict.is_some())
+            {
                 continue;
             }
             let streams = from(&target);
@@ -397,7 +420,8 @@ pub fn bring(
     let mut edits = Vec::new();
     let mut out = Brought::default();
     {
-        let mut search = Search::new(game, ws)?;
+        let mut checker = ReferenceChecker::new(game)?;
+        let mut search = Search::new(&mut checker, ws);
         for (into, targets) in wanted {
             let before = first_model(game, ws, &into)?;
             let copies = search.collect(

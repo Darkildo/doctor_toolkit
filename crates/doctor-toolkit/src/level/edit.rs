@@ -645,7 +645,8 @@ fn shared_copies(
         given.add(&c.header, Some(&c.data));
         wanted.extend(create::references(c.header.type_id, &c.data)?);
     }
-    let mut search = crate::missing::Search::new(game, ws)?;
+    let mut checker = create::ReferenceChecker::new(game)?;
+    let mut search = crate::missing::Search::new(&mut checker, ws);
     let near = search.scope(&game.streams()[source].stream_name());
     let added = crate::missing::added_provided(ws);
     let mut materials = None;

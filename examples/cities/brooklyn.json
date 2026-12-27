@@ -78,7 +78,8 @@
                 }
               ]
             },
-            "architecture": "estate"
+            "architecture": "estate",
+            "sign": "BROOKLYN BANK"
           }
         },
         {
@@ -111,7 +112,8 @@
               "leaf": "none",
               "navigation": true
             },
-            "architecture": "market"
+            "architecture": "market",
+            "sign": "FULTON FISH EXCHANGE"
           }
         },
         {
@@ -144,7 +146,8 @@
               "leaf": "none",
               "navigation": true
             },
-            "architecture": "market"
+            "architecture": "park",
+            "sign": "BLUE CUP COFFEE"
           }
         }
       ],
@@ -202,7 +205,8 @@
               "leaf": "none",
               "navigation": true
             },
-            "architecture": "depot"
+            "architecture": "depot",
+            "sign": "ATLANTIC IMPORTS"
           }
         },
         {
@@ -235,7 +239,8 @@
               "leaf": "none",
               "navigation": true
             },
-            "architecture": "depot"
+            "architecture": "depot",
+            "sign": "BOURBON ROW"
           }
         }
       ],
@@ -293,7 +298,8 @@
               "leaf": "none",
               "navigation": true
             },
-            "architecture": "square"
+            "architecture": "square",
+            "sign": "PEARL STREET JEWELERS"
           }
         },
         {
@@ -326,7 +332,8 @@
               "leaf": "none",
               "navigation": true
             },
-            "architecture": "square"
+            "architecture": "square",
+            "sign": "CORNER POCKET"
           }
         },
         {
@@ -359,7 +366,8 @@
               "leaf": "none",
               "navigation": true
             },
-            "architecture": "square"
+            "architecture": "estate",
+            "sign": "UNION HALL"
           }
         }
       ],
@@ -417,7 +425,8 @@
               "leaf": "none",
               "navigation": true
             },
-            "architecture": "estate"
+            "architecture": "estate",
+            "sign": "THE OVERLOOK"
           }
         },
         {
@@ -450,7 +459,8 @@
               "leaf": "none",
               "navigation": true
             },
-            "architecture": "park"
+            "architecture": "park",
+            "sign": "GARDEN FLAT"
           }
         }
       ],
@@ -462,11 +472,11 @@
       "id": "bk_port",
       "min": [
         -900,
-        180
+        183
       ],
       "size": [
         140,
-        110
+        107
       ],
       "height": 6.2,
       "style": "industrial",
@@ -508,7 +518,8 @@
               "leaf": "none",
               "navigation": true
             },
-            "architecture": "port"
+            "architecture": "port",
+            "sign": "RED HOOK SHIPPING"
           }
         },
         {
@@ -541,7 +552,8 @@
               "leaf": "none",
               "navigation": true
             },
-            "architecture": "port"
+            "architecture": "depot",
+            "sign": "PIER EIGHT CUSTOMS"
           }
         }
       ],
@@ -599,7 +611,8 @@
               "leaf": "none",
               "navigation": true
             },
-            "architecture": "foundry"
+            "architecture": "workshop",
+            "sign": "LIBERTY SALVAGE"
           }
         },
         {
@@ -632,7 +645,8 @@
               "leaf": "none",
               "navigation": true
             },
-            "architecture": "foundry"
+            "architecture": "foundry",
+            "sign": "BROOKLYN IRON WORKS"
           }
         }
       ],
@@ -796,6 +810,88 @@
                 75
               ]
             ]
+          }
+        ]
+      }
+    },
+    {
+      "block": "bk_port",
+      "point": [
+        -780,
+        183
+      ],
+      "district": {
+        "id": "bk_pier",
+        "level": "gf2/queens",
+        "lod": "medium",
+        "land": [
+          {
+            "min": [
+              -787,
+              147.25
+            ],
+            "max": [
+              -773,
+              162
+            ],
+            "height": 6.59,
+            "slope": {
+              "z": 7.74
+            }
+          },
+          {
+            "min": [
+              -787,
+              162
+            ],
+            "max": [
+              -773,
+              182
+            ],
+            "height": 7.74,
+            "slope": {
+              "z": 6.2
+            }
+          },
+          {
+            "min": [
+              -787,
+              182
+            ],
+            "max": [
+              -773,
+              183
+            ],
+            "height": 6.2
+          }
+        ],
+        "roads": [
+          {
+            "points": [
+              [
+                -780,
+                147.25
+              ],
+              [
+                -780,
+                162
+              ],
+              [
+                -780,
+                182.75
+              ]
+            ]
+          }
+        ],
+        "connect": [
+          {
+            "point": [
+              -780,
+              6.59,
+              147.25
+            ],
+            "graph": "gf2/queens/local/genna/low/zone2:graph:58c92a55.1a8db69f.44574f44.31303936",
+            "node": 18
           }
         ]
       }

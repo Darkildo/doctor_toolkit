@@ -532,11 +532,25 @@ fn make(
     )?
     .hash;
 
-    let names = copy_materials(game, index, ws, &level, city, land, &to)?;
+    let mut finishes = city.materials;
+    if level == "gf2/queens" && site.dressed() {
+        // The Queens concrete slab, independently tiled under the kerbs.
+        finishes[0] = 0x1da5_9fca; // queens_sidewalk01_nolines_tiling
+    }
+    let names = copy_materials(game, index, ws, &level, finishes, land, &to)?;
     let (min, max) = land.bounds();
     let origin = [(min[0] + max[0]) / 2.0, max[1], (min[2] + max[2]) / 2.0];
     let model = add_model(game, index, ws, city, land, plan, origin, &to, &names, site)?;
     add_object(game, index, ws, city, &to, hash, model, origin, taken)?;
+    super::building_library::install_lights(
+        game,
+        ws,
+        &to,
+        model,
+        site.lights
+            .iter()
+            .map(|p| std::array::from_fn(|k| p[k] - origin[k])),
+    )?;
     map::add(game, index, ws, city, land, &plan.id, origin, taken)?;
 
     let mut made = CreatedDistrict {
@@ -747,7 +761,7 @@ fn copy_materials(
     index: &ResourceIndex,
     ws: &mut Workspace,
     level: &str,
-    city: &City,
+    materials: [u32; 3],
     land: &Land,
     to: &str,
 ) -> Result<Vec<String>> {
@@ -758,7 +772,7 @@ fn copy_materials(
         if !land.sheets.iter().any(|(s, _)| *s == surface) {
             continue;
         }
-        let id = city.materials[n];
+        let id = materials[n];
         // A stream with the textures of the material too, if there is one.
         let mut best: Option<(usize, Vec<NewResourceEdit>, String)> = None;
         let streams = index.entries.iter().filter(|e| {
@@ -835,17 +849,19 @@ fn add_model(
     site.apply(&mut scene, origin);
     let template = find_model(game, city.ground)?;
     let name = format!("{}_land", plan.id);
+    let mut checker = crate::create::ReferenceChecker::new(game)?;
+    let mut assets = GameAssets::new(game.clone(), index);
     let mut planned = plan_model(
-        game,
+        &mut checker,
         index,
         ws,
-        &mut GameAssets::new(game.clone(), index),
+        &mut assets,
         template,
         &scene,
         name,
         true,
     )?;
-    planned.put_into(game, ws, to)?;
+    planned.put_into_checked(&mut checker, ws, to, Some(&mut assets))?;
     let model = planned
         .new_metamodel()
         .ok_or_else(|| bad("the ground of the city is no metamodel: is this the PC game?"))?;
@@ -856,7 +872,7 @@ fn add_model(
 /// A new model set after the metamodel `template`, not recorded yet.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn plan_model(
-    game: &Arc<GameInstance>,
+    checker: &mut crate::create::ReferenceChecker<'_>,
     index: &ResourceIndex,
     ws: &Workspace,
     assets: &mut GameAssets,
@@ -865,8 +881,8 @@ pub(super) fn plan_model(
     name: String,
     collision: bool,
 ) -> Result<import::ImportPlan> {
-    import::plan(
-        game,
+    import::plan_with_checker(
+        checker,
         ws,
         index,
         assets,
