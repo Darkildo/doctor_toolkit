@@ -120,5 +120,20 @@ async fn block_preview_neither_writes_nor_enables_creation() {
     city["blocks"][1] = city["blocks"][0].clone();
     let preview = c.json("preview_city", city).await;
     assert_eq!(preview["conflicts"].as_array().unwrap().len(), 2);
+    use doctor_toolkit::level::city::{Project, campaign::Campaign};
+    let mut pair = json!({ "project": Project::brooklyn().unwrap(), "campaign": Campaign::brooklyn().unwrap() });
+    let campaign = c.json("preview_city_campaign", pair.clone()).await;
+    assert_eq!(campaign["strategy_checked"], false);
+    assert_eq!(
+        campaign["campaign"]["businesses"].as_array().unwrap().len(),
+        10
+    );
+    assert_eq!(
+        campaign["campaign"]["missions"].as_array().unwrap().len(),
+        6
+    );
+    pair["campaign"]["businesses"][0]["id"] = json!(711);
+    let (text, error) = c.call("preview_city_campaign", pair).await;
+    assert!(error && text.contains("unique"), "{text}");
     assert!(!Workspace::exists(&ws));
 }

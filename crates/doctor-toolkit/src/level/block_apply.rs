@@ -220,6 +220,69 @@ pub(crate) fn added_bounds(
 ) -> Result<[[f32; 3]; 2]> {
     let mut min = [matrix[3][0], matrix[3][1], matrix[3][2]];
     let mut max = min;
+    visit_added_meshes(ws, stream, model, |mesh| {
+        for x in [mesh.aabb_min[0], mesh.aabb_max[0]] {
+            for y in [mesh.aabb_min[1], mesh.aabb_max[1]] {
+                for z in [mesh.aabb_min[2], mesh.aabb_max[2]] {
+                    let p = super::building::world(matrix, [x, y, z]);
+                    for i in 0..3 {
+                        min[i] = min[i].min(p[i]);
+                        max[i] = max[i].max(p[i]);
+                    }
+                }
+            }
+        }
+        Ok(())
+    })?;
+    Ok([min, max])
+}
+
+/// Match the eight local corners of a single structural ground slab.
+/// A whole-model box includes stairs, overhanging trim and projecting signs.
+/// Those extras must neither exclude a match nor hide a smaller footprint.
+pub(crate) fn matches_floor(
+    ws: &Workspace,
+    stream: &str,
+    model: u32,
+    width: f32,
+    depth: f32,
+) -> Result<bool> {
+    let mut found = false;
+    visit_added_meshes(ws, stream, model, |mesh| {
+        for record in &mesh.records {
+            if floor_corners(&mesh.vertices(record)?.positions, width, depth) {
+                found = true;
+                break;
+            }
+        }
+        Ok(())
+    })?;
+    Ok(found)
+}
+
+fn floor_corners(points: &[[f32; 3]], width: f32, depth: f32) -> bool {
+    // Building::scene places the floor at +4 cm, with a 22 cm slab.
+    // 2 cm per side allows half-float vertices while remaining stricter
+    // than the old 10 cm whole-width tolerance.
+    let mut mask = 0u8;
+    for &[x, y, z] in points {
+        if (x.abs() - width * 0.5).abs() < 0.02
+            && (z.abs() - depth * 0.5).abs() < 0.02
+            && ((y + 0.18).abs() < 0.02 || (y - 0.04).abs() < 0.02)
+        {
+            let corner = u8::from(x > 0.) | (u8::from(y > 0.) << 1) | (u8::from(z > 0.) << 2);
+            mask |= 1 << corner;
+        }
+    }
+    mask == u8::MAX
+}
+
+fn visit_added_meshes(
+    ws: &Workspace,
+    stream: &str,
+    model: u32,
+    mut visit: impl FnMut(&crate::resource::mesh::Model) -> Result<()>,
+) -> Result<()> {
     let data = |kind, id| {
         let c = ws.changes().find(|c| {
             c.is_added() && c.key.stream == stream && c.key.type_id == kind && c.key.ids[3] == id
@@ -236,21 +299,11 @@ pub(crate) fn added_bounds(
             {
                 let v = data(super::TYPE_MESH_VOLATILE, !r.target_id())?.unwrap_or_default();
                 let mesh = crate::resource::mesh::Model::parse(&bytes, &v)?;
-                for x in [mesh.aabb_min[0], mesh.aabb_max[0]] {
-                    for y in [mesh.aabb_min[1], mesh.aabb_max[1]] {
-                        for z in [mesh.aabb_min[2], mesh.aabb_max[2]] {
-                            let p = super::building::world(matrix, [x, y, z]);
-                            for i in 0..3 {
-                                min[i] = min[i].min(p[i]);
-                                max[i] = max[i].max(p[i]);
-                            }
-                        }
-                    }
-                }
+                visit(&mesh)?;
             }
         }
     }
-    Ok([min, max])
+    Ok(())
 }
 
 /// Place only the shells on an existing, flat and empty plot. The
@@ -439,6 +492,28 @@ fn buildings(
 #[cfg(test)]
 mod tests {
     use crate::level::block::{BlockSpec, generate};
+
+    #[test]
+    fn storefront_trim_and_bank_signs_do_not_change_the_installed_floor() {
+        let project = crate::level::city::Project::brooklyn().unwrap();
+        let mut oversized = false;
+        for lot in project.blocks.iter().flat_map(|b| &b.pins) {
+            let b = &lot.building;
+            let scene = b.scene().unwrap();
+            let (lo, hi) = crate::import::placement::bounds(&scene.parts, |_| true).unwrap();
+            oversized |= hi[0] - lo[0] > b.width + 0.1;
+            let has = |w, d| {
+                scene
+                    .parts
+                    .iter()
+                    .any(|p| super::floor_corners(&p.geometry.positions, w, d))
+            };
+            assert!(has(b.width, b.depth));
+            assert!(!has(b.width + 0.1, b.depth));
+            assert!(!has(b.width, b.depth - 0.1));
+        }
+        assert!(oversized, "exercise a model wider than its structural slab");
+    }
 
     #[test]
     fn large_block_preview_warns_about_the_corners() {

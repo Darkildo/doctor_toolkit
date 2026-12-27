@@ -1,7 +1,11 @@
 //! Portable city expansion recipes. Never deploy into a game directory.
 use anyhow::{Result, bail};
 use clap::Subcommand;
-use doctor_toolkit::{game::GameInstance, level::city::Project, workspace::Workspace};
+use doctor_toolkit::{
+    game::GameInstance,
+    level::city::{Project, campaign::Campaign},
+    workspace::Workspace,
+};
 use std::path::PathBuf;
 
 #[derive(Subcommand)]
@@ -14,10 +18,16 @@ pub enum CityCommand {
         /// Brooklyn waterfront with its own approach to Queens
         #[arg(long, conflicts_with = "connected")]
         brooklyn: bool,
+        /// Print the companion Brooklyn campaign instead of a city
+        #[arg(long, conflicts_with_all = ["connected", "brooklyn"])]
+        campaign: bool,
     },
     /// Inspect plots, shared edges, reservations and geometry cost, optionally against a workspace
     Check {
         file: PathBuf,
+        /// Resolve and preview businesses, shelters and missions
+        #[arg(long, value_name = "RECIPE")]
+        campaign: Option<PathBuf>,
         #[arg(long, value_name = "GAME")]
         game: Option<PathBuf>,
         #[arg(long, requires = "game", value_name = "DIR")]
@@ -48,7 +58,12 @@ pub fn run(command: CityCommand) -> Result<()> {
         CityCommand::Template {
             connected,
             brooklyn,
+            campaign,
         } => {
+            if campaign {
+                out!("{}", serde_json::to_string_pretty(&Campaign::brooklyn()?)?);
+                return Ok(());
+            }
             let project = if brooklyn {
                 Project::brooklyn()?
             } else {
@@ -58,18 +73,32 @@ pub fn run(command: CityCommand) -> Result<()> {
         }
         CityCommand::Check {
             file,
+            campaign,
             game,
             workspace_dir,
         } => {
             let project = Project::load(&file)?;
-            let report = if let Some(path) = game {
+            let recipe = campaign.as_deref().map(Campaign::load).transpose()?;
+            let (report, story) = if let Some(path) = game {
                 let game = GameInstance::open(path)?;
                 let ws = Workspace::for_game(&game, workspace_dir.as_deref())?;
-                project.check(&game, &ws)?
+                (
+                    project.check(&game, &ws)?,
+                    recipe.map(|r| r.check(&project, &game, &ws)).transpose()?,
+                )
             } else {
-                project.preview()?
+                (
+                    project.preview()?,
+                    recipe.map(|r| r.preview(&project)).transpose()?,
+                )
             };
-            out!("{}", serde_json::to_string_pretty(&report)?);
+            if let Some(story) = story {
+                let mut value = serde_json::to_value(&report)?;
+                value["campaign"] = serde_json::to_value(story)?;
+                out!("{}", serde_json::to_string_pretty(&value)?);
+            } else {
+                out!("{}", serde_json::to_string_pretty(&report)?);
+            }
             if !report.conflicts.is_empty() {
                 bail!("city has {} conflict(s)", report.conflicts.len());
             }
@@ -82,7 +111,7 @@ pub fn run(command: CityCommand) -> Result<()> {
             workspace_dir,
         } => {
             let project = Project::load(&file)?;
-            let campaign = doctor_toolkit::level::city::campaign::Campaign::load(&recipe)?;
+            let campaign = Campaign::load(&recipe)?;
             let game = GameInstance::open(game_dir)?;
             let dir = workspace_dir.unwrap_or_else(|| Workspace::default_dir(game.root()));
             crate::workspace_cmd::lock(&dir)?;

@@ -121,6 +121,7 @@ edits = [
     "create_district",
     "create_block",
     "create_city",
+    "create_city_campaign",
     # Variants of a mod.
     "project_variants",
     # New cars.
@@ -1177,6 +1178,19 @@ input = "form+mouse"
 preset = "WIZARD=block,city=<файл>"
 [cap.cli]
 use = ["city template", "city check", "city create"]
+
+[[cap]]
+id = "level.city-campaign"
+area = "level"
+title = "Кампания города с привязкой к участкам, заведениями, доходами, охраной, убежищами и шестью заданиями"
+[cap.mcp]
+use = ["preview_city_campaign", "create_city_campaign"]
+[cap.editor]
+use = ["cmd.wizard_block", "wizard.block"]
+input = "form+mouse"
+preset = "WIZARD=block,city=<проект>,campaign=<кампания>"
+[cap.cli]
+use = ["city campaign"]
 
 [[cap]]
 id = "level.new-car"
