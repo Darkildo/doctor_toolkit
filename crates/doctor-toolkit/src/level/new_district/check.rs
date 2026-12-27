@@ -153,9 +153,28 @@ pub fn check(
         trouble.extend(g.problems());
         if ws.new_stream(&stream).is_some()
             && g.flags & (graph_flags::VEHICULAR | graph_flags::PED) != 0
-            && let Err(e) = super::connections::verify(game, index, ws, &level, &g)
         {
-            trouble.push(e.to_string());
+            let kind = if g.flags & graph_flags::VEHICULAR != 0 {
+                "roads"
+            } else {
+                "pavements"
+            };
+            match super::connections::verify(game, index, ws, &level, &g) {
+                Err(e) => trouble.push(e.to_string()),
+                Ok(0) => say(
+                    "connections",
+                    Status::Ok,
+                    format!("{kind}: local only, no links to the city"),
+                ),
+                Ok(n) => say(
+                    "connections",
+                    Status::Ok,
+                    format!(
+                        "{kind}: {n} two-way city link(s). {}",
+                        super::connections::coverage(&g)
+                    ),
+                ),
+            }
         }
         if let Some((min, max)) = bounds {
             let out = |p: &[f32; 3]| {
@@ -217,10 +236,9 @@ pub fn check(
             "way",
             Status::Ok,
             if joined {
-                "the graph of people is joined to those of the city".to_owned()
+                "the sampled open ground joins a larger walking network".to_owned()
             } else {
-                "the graph of people is not joined to those of the city: nobody comes here on \
-                 foot, whoever appears here stays (graph-edit --link)"
+                "the sampled open ground has no route into a larger network. Pavement links are checked separately."
                     .to_owned()
             },
         );

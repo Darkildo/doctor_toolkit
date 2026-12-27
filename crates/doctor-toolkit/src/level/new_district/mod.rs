@@ -496,7 +496,7 @@ fn make(
             made.notes.push(if n == 0 {
                 format!("{kind}: local only, no links to the city")
             } else {
-                format!("{kind}: {n} two-way city link(s) checked. Links do not build a bridge or extend the ground.")
+                format!("{kind}: {n} two-way city link(s) checked. {}. Links do not build a bridge or extend the ground.",connections::coverage(&graph))
             });
         }
     }

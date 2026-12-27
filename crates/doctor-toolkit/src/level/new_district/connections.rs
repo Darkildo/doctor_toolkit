@@ -4,7 +4,7 @@ mod preview;
 use super::{Connection, Graph, TYPE_GRAPH, bad, graph_flags, roads};
 use crate::Result;
 use crate::game::{GameInstance, ResourceIndex};
-use crate::resource::graph::distance;
+use crate::resource::graph::{distance, node_flags};
 use crate::workspace::{ResourceKey, Workspace};
 #[cfg(feature = "walk")]
 pub use preview::{Options, Site, Support, scan};
@@ -75,6 +75,12 @@ fn verify_pair(a: &Graph, b: &Graph) -> Result<()> {
                 .nodes
                 .get(dst)
                 .ok_or_else(|| bad(format!("missing node {dst} in {}", b.guid)))?;
+            if (n.flags | target.flags) & (node_flags::DISABLED | node_flags::BLOCKED) != 0 {
+                return Err(bad(format!(
+                    "blocked endpoint of city link {} #{src} to {} #{dst}",
+                    a.guid, b.guid
+                )));
+            }
             let d = distance(n.position, target.position);
             let reverse = target.neighbour_links.iter().find(|r| {
                 r.node as usize == src && b.neighbours.get(r.neighbour as usize) == Some(&a.guid)
@@ -136,10 +142,89 @@ pub(super) fn verify(
     )))
 }
 
+/// Follow authored directions from every verified boundary crossing, then
+/// follow the reversed graph to see which nodes can get back to the city.
+/// An isolated walk or loop can be intentional, so these are advisory.
+pub(super) fn coverage(graph: &Graph) -> String {
+    let count = graph.nodes.len();
+    let mut next = vec![Vec::new(); count];
+    let mut prev = vec![Vec::new(); count];
+    let mut gates = Vec::new();
+    let enabled = |i: usize| {
+        graph
+            .nodes
+            .get(i)
+            .is_some_and(|n| n.flags & (node_flags::DISABLED | node_flags::BLOCKED) == 0)
+    };
+    for (i, n) in graph.nodes.iter().enumerate() {
+        if !enabled(i) {
+            continue;
+        }
+        if n.neighbour_links
+            .iter()
+            .any(|e| graph.neighbours.get(e.neighbour as usize).is_some())
+        {
+            gates.push(i);
+        }
+        for edge in &n.links {
+            let j = edge.to as usize;
+            if enabled(j) {
+                next[i].push(j);
+                prev[j].push(i);
+            }
+        }
+    }
+    let reachable = |edges: &[Vec<usize>]| {
+        let mut visited = vec![false; count];
+        let mut pending = gates.clone();
+        while let Some(i) = pending.pop() {
+            if !visited[i] {
+                visited[i] = true;
+                pending.extend_from_slice(&edges[i]);
+            }
+        }
+        visited
+    };
+    let from = reachable(&next);
+    let to = reachable(&prev);
+    let mut text = format!(
+        "{} of {count} local nodes have routes both ways",
+        (0..count).filter(|&i| from[i] && to[i]).count()
+    );
+    for (problem, visited) in [("unreachable from city", from), ("no return to city", to)] {
+        if let Some(i) = visited.iter().position(|v| !*v) {
+            let [x, _, z] = graph.nodes[i].position;
+            text.push_str(&format!(
+                ". {problem}: {} (first #{i} at X {x:.1}, Z {z:.1})",
+                visited.iter().filter(|v| !**v).count()
+            ));
+        }
+    }
+    text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::resource::simgroup::Guid;
+
+    #[test]
+    fn one_way_junction_reports_only_the_missing_direction() {
+        let mut a = Graph::new(Guid([1; 16]), graph_flags::VEHICULAR);
+        for x in [0., 10., 20.] {
+            a.add_node([x, 0., 0.], 2.).unwrap();
+        }
+        a.add_neighbour_link(0, Guid([2; 16]), 0, [-10., 0., 0.], None)
+            .unwrap();
+        a.add_link(0, 1, 0).unwrap();
+        a.add_link(1, 2, 0).unwrap();
+        assert!(coverage(&a).contains("no return to city: 2"));
+        assert!(!coverage(&a).contains("unreachable from city"));
+        a.add_link(2, 0, 0).unwrap();
+        assert!(coverage(&a).starts_with("3 of 3"));
+        a.nodes[1].flags |= node_flags::BLOCKED;
+        assert!(coverage(&a).contains("unreachable from city: 2"));
+    }
 
     #[test]
     fn both_ends_must_agree_on_the_node_and_the_distance() {
