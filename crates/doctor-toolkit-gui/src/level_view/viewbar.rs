@@ -20,6 +20,7 @@ pub struct Bar {
     pub stats: bool,
     /// A grid on the ground.
     pub grid: bool,
+    pub polygon: bool,
 }
 
 /// How the scene is lit.
@@ -323,6 +324,14 @@ impl LevelView {
         ui.checkbox(&mut self.filter.points, tr("level.ai_points"))
             .on_hover_text(tr("level.ai_points_hint"));
         self.layer_options(ui);
+        if ui
+            .checkbox(&mut self.bar.polygon, tr("view.polygon"))
+            .on_hover_text(tr("view.polygon_hint"))
+            .changed()
+            && self.bar.polygon
+        {
+            self.set_gizmo_mode(super::gizmo::Mode::Select);
+        }
         self.arrange_button(ui);
         ui.checkbox(&mut self.nav.visible, tr("view.navigation"))
             .on_hover_text(tr("view.navigation_hint"));
@@ -434,14 +443,19 @@ impl LevelView {
     pub(super) fn hud(&self, ui: &egui::Ui, rect: Rect) {
         let painter = ui.painter_at(rect);
         if let Some(m) = &self.marquee {
-            let frame = m.rect();
-            painter.rect_filled(frame, 0.0, theme::FOCUS.gamma_multiply(0.15));
-            painter.rect_stroke(
-                frame,
-                0.0,
-                egui::Stroke::new(1.0, theme::FOCUS),
-                egui::StrokeKind::Inside,
-            );
+            if let Some(mut contour) = m.outline() {
+                contour.push(m.start);
+                painter.line(contour, egui::Stroke::new(2., theme::FOCUS));
+            } else {
+                let frame = m.rect();
+                painter.rect_filled(frame, 0.0, theme::FOCUS.gamma_multiply(0.15));
+                painter.rect_stroke(
+                    frame,
+                    0.0,
+                    egui::Stroke::new(1.0, theme::FOCUS),
+                    egui::StrokeKind::Inside,
+                );
+            }
         }
         let mut text = String::new();
         if self.bar.stats {
