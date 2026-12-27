@@ -158,13 +158,13 @@ pub(super) fn install(
         &npc::CharacterSpec {
             id: spec.message("host"),
             base: rescue.base.clone(),
-            name: None,
+            name: rescue.profile.as_ref().map(|p| p.name.clone()),
             look: Default::default(),
             role: npc::Role::Crew(npc::Crew {
                 specialties: vec!["medic".into()],
                 rank: 3,
                 licence: 1,
-                biography: None,
+                biography: rescue.profile.as_ref().map(|p| p.biography.clone()),
                 portrait: None,
                 join_after: None,
             }),

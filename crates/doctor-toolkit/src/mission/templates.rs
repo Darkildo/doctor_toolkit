@@ -311,6 +311,7 @@ pub fn bank_rescue(plan: &BlockPlan, lot_id: u32) -> Result<MissionSpec> {
         rescue: Some(Rescue {
             house: String::new(),
             bank: Some(bank),
+            profile: None,
             base: "NPC_CRW_0001".into(),
         }),
         complete: Some(line("Rescue complete", "Спасение завершено")),

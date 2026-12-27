@@ -301,6 +301,16 @@ pub struct Route {
     pub when: Option<String>,
 }
 
+/// Optional personal details. Both use a private string key. The game
+/// resolves a biography and a portrait frame through the recruit's name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct RescueProfile {
+    pub name: crate::npc::Text,
+    pub biography: crate::npc::Text,
+}
+
 /// A new recruit in a locked house or a bank with an open entrance.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -311,6 +321,8 @@ pub struct Rescue {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bank: Option<templates::Bank>,
     pub base: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile: Option<RescueProfile>,
 }
 
 /// A mission.
@@ -605,6 +617,25 @@ impl MissionSpec {
         }
         self.check_routes()?;
         if let Some(rescue) = &self.rescue {
+            if let Some(profile) = &rescue.profile {
+                for (field, text, limit) in [
+                    ("name", &profile.name, 64),
+                    ("biography", &profile.biography, 512),
+                ] {
+                    if std::iter::once(&text.text)
+                        .chain(text.translations.values())
+                        .any(|s| {
+                            s.trim().is_empty()
+                                || s.chars().any(char::is_control)
+                                || s.chars().count() > limit
+                        })
+                    {
+                        return Err(bad(format!(
+                            "invalid rescue {field}, use a single line of 1–{limit} characters"
+                        )));
+                    }
+                }
+            }
             if !rescue.base.starts_with("NPC_CRW_") || !valid_name(&rescue.base) {
                 return Err(bad("select a crew template (NPC_CRW_…)"));
             }
