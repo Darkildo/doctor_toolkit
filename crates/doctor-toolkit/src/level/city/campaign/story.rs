@@ -128,7 +128,10 @@ impl Story {
                 .and_then(|b| b.name.translations.get("ru"))
                 .unwrap_or(&b.name);
             Ok(goal(
-                line(&format!("Take over {}", b.name), &format!("Захватите {ru}")),
+                line(
+                    &format!("Take over {}", b.name),
+                    &format!("Цель захвата — {ru}"),
+                ),
                 GoalKind::Own {
                     venue: id,
                     family: mission::PLAYER_FAMILY.into(),
