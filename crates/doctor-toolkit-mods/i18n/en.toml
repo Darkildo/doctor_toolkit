@@ -1773,6 +1773,7 @@ made = "Venue {id} is made, its host is {host}."
 new_game = "Income and guards of a new venue show in a new game."
 
 [wizard.city]
+remove = "Remove block"
 single = "One block"
 title = "City project"
 example = "Load 300 × 300 m example"

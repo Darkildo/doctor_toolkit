@@ -236,7 +236,7 @@ impl Draft {
                 )
                 .clicked();
             remove = ui
-                .add_enabled(total > 1, egui::Button::new(tr("wizard.district.remove")))
+                .add_enabled(total > 1, egui::Button::new(tr("wizard.city.remove")))
                 .clicked();
         });
         ui.horizontal_wrapped(|ui| {
