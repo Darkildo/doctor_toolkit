@@ -742,10 +742,26 @@ Goal = Union["GoalReach", "GoalOwn", "GoalHold", "GoalSignal"]
 Repeat = Literal['once', 'always']
 
 
-# Bind an otherwise ordinary three-place side mission to a locked building and a new crew
-# member modelled on a character of the game.
-class Rescue(TypedDict):
+Facing = Literal['north', 'east', 'south', 'west']
+
+
+# Remember the bank's frame in the description, so a stale mission does not silently place
+# a recruit in empty space or in another district.
+class Bank(TypedDict):
+    block: str
+    centre: List[float]
+    depth: float
+    facing: "Facing"
+    width: float
+
+
+class _RescueRequired(TypedDict):
     base: str
+
+
+# A new recruit in a locked house or a bank with an open entrance.
+class Rescue(_RescueRequired, total=False):
+    bank: Union["Bank", None]
     house: str
 
 
