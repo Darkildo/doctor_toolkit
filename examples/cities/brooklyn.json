@@ -1190,6 +1190,20 @@
             "graph": "gf2/queens/local/genna/low/zone2:graph:58c92a55.1a8db69f.44574f44.31303936",
             "node": 18
           }
+        ],
+        "walks": [
+          {
+            "points": [
+              [
+                -785.5,
+                150
+              ],
+              [
+                -774.5,
+                150
+              ]
+            ]
+          }
         ]
       }
     }

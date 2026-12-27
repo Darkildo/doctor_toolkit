@@ -145,3 +145,6 @@ fn queens_approach_reaches_the_market() {
 
 #[path = "city/brooklyn.rs"]
 mod brooklyn;
+
+#[path = "city/routes.rs"]
+mod routes;
