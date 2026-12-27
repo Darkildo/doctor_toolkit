@@ -32,6 +32,7 @@ pub(super) struct View {
     pub(super) open: bool,
     pub(super) loaded: Option<Loaded>,
     owners: Option<Result<Owners, String>>,
+    pub(super) venue_names: BTreeMap<i32, String>,
     pub(super) journal: Option<Result<doctor_toolkit::level::city::campaign::Journal, String>>,
     pub(super) flags: Option<Result<Vec<doctor_toolkit::save::SavedVariable>, String>>,
     city: usize,
@@ -163,11 +164,15 @@ fn color(c: &Catalog, owner: Option<u32>) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
 
-fn title(site: &Site) -> String {
+fn title(site: &Site, names: &BTreeMap<i32, String>) -> String {
     format!(
         "#{} · {}",
         site.id,
-        site.name.unwrap_or(tr("influence.site"))
+        names
+            .get(&site.id)
+            .map(String::as_str)
+            .or(site.name)
+            .unwrap_or(tr("influence.site"))
     )
 }
 
@@ -306,7 +311,7 @@ impl View {
                 .collect();
             let query = self.query.trim().to_lowercase();
             if !query.is_empty() {
-                shown.retain(|s| title(s).to_lowercase().contains(&query));
+                shown.retain(|s| title(s, &self.venue_names).to_lowercase().contains(&query));
             }
             if !shown.iter().any(|s| Some(s.id) == self.selected) {
                 self.selected = shown.first().map(|s| s.id);
@@ -402,7 +407,11 @@ impl View {
                 if response.clicked() {
                     self.selected = Some(site.id);
                 }
-                response.on_hover_text(format!("{}\n{}", title(site), name(catalog, owner(site))));
+                response.on_hover_text(format!(
+                    "{}\n{}",
+                    title(site, &self.venue_names),
+                    name(catalog, owner(site))
+                ));
             }
             ui.separator();
             let side = ui.available_width().max(230.);
@@ -421,6 +430,7 @@ impl View {
                                     .hint_text(tr("influence.search")),
                             );
                             if let Some(s) = shown.iter().find(|s| Some(s.id) == self.selected) {
+                                ui.strong(title(s, &self.venue_names));
                                 details(ui, catalog, s, owners);
                                 if s.starting_defense().is_some() && s.entrance.is_some() {
                                     ui.horizontal_wrapped(|ui| {
@@ -442,7 +452,7 @@ impl View {
                             ui.separator();
                             ui.label(trf("influence.count", &[("n", &shown.len())]));
                             for s in shown {
-                                let label = format!("● {}", title(s));
+                                let label = format!("● {}", title(s, &self.venue_names));
                                 ui.selectable_value(
                                     &mut self.selected,
                                     Some(s.id),
@@ -550,7 +560,7 @@ impl View {
                     .and_then(|(_, m)| m.as_ref().ok())
                     .and_then(|m| m.sites.iter().find(|s| s.id == *id));
                 if let Some(site) = site {
-                    if ui.link(title(site)).clicked() {
+                    if ui.link(title(site, &self.venue_names)).clicked() {
                         focus = Some(*id);
                     }
                 } else {
@@ -574,7 +584,6 @@ impl View {
 }
 
 fn details(ui: &mut Ui, c: &Catalog, s: &Site, owners: Option<&Owners>) {
-    ui.strong(title(s));
     if let Some([x, z]) = s.point {
         ui.small(format!("X {x:.1}  Z {z:.1}"));
     } else {

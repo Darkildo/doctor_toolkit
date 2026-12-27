@@ -436,6 +436,11 @@ async fn a_save_is_read_and_never_written() {
     assert_eq!(info["profile"], "Don", "{info}");
     assert_eq!(info["play_seconds"], 3723);
     assert_eq!(info["loads_in_game"], true);
+    assert!(info.get("campaign").is_none());
+    let (text, error) = c
+        .call("save_info", json!({ "path": file, "campaign": true }))
+        .await;
+    assert!(error && text.contains("Brooklyn"), "{text}");
     assert_eq!(std::fs::read(&file).unwrap(), bytes);
     // Not over the network: naming a share signs in to it on Windows.
     for (tool, args) in [
