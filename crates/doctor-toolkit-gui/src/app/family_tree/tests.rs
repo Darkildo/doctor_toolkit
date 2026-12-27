@@ -107,3 +107,26 @@ fn family_inspector_fits_small_windows_and_keeps_unresolved_templates() {
     assert_eq!(f.app.family_tree.draft.as_ref().unwrap().members.len(), 1);
     assert!(!f.app.family_tree.dirty());
 }
+
+#[test]
+fn unsupported_json_place_and_rank_remain_visible_without_truncation() {
+    let mut f = fixture("family-import");
+    let mut w = populated();
+    let mut draft = w.draft.take().unwrap();
+    draft.members[0].rank = u32::MAX;
+    draft.members[0].place = Some(u32::MAX);
+    let path = f.base.join("import.json");
+    draft.export(&path).unwrap();
+    w.set_draft(Tree::load(&path).unwrap());
+    w.selected = Some(0);
+    f.app.family_tree = w;
+    for _ in 0..3 {
+        f.frame();
+    }
+    let unchanged = f.app.family_tree.draft.as_ref().unwrap();
+    assert_eq!(unchanged, &draft);
+    assert_eq!(
+        unchanged.check(&f.app.family_tree.catalog, None)[0].problem,
+        Problem::MissingPlace
+    );
+}
