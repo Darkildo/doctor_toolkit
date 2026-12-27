@@ -92,6 +92,7 @@ const TOOLS: [&str; 79] = [
     "venue_patterns",
     "check_venue",
     "check_district",
+    "preview_block",
     "music",
     "voice_table",
     "car_bases",

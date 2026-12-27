@@ -87,15 +87,15 @@ pub fn create(
             }
         }
         let taken = edit::game_guids(&game, index);
-        let made = new_district::create(&game, index, ws, &district, &|g| taken.contains(g))?;
-        let check = new_district::check(&game, index, ws, &made.stream, true)?;
-        if let Some(problem) = check
-            .items
-            .into_iter()
-            .find(|i| i.status == crate::npc::Status::Problem)
-        {
-            return Err(bad(problem.text));
-        }
+        let occupied = plan.lots.iter().map(Lot::bounds).collect::<Vec<_>>();
+        let mut made = new_district::create_around(
+            &game,
+            index,
+            ws,
+            &district,
+            &|g| taken.contains(g),
+            &occupied,
+        )?;
         let key = ws
             .new_stream_resources(&made.stream)
             .into_iter()
@@ -106,8 +106,70 @@ pub fn create(
         buildings(&game, index, ws, plan, GroupAt::Added(key), &|g| {
             taken.contains(g)
         })?;
+        let check = new_district::check(&game, index, ws, &made.stream, true)?;
+        for item in check.items {
+            if item.status == crate::npc::Status::Problem {
+                return Err(bad(item.text));
+            }
+            if item.what == "place" {
+                made.notes.push(item.text);
+            }
+        }
+        made.notes.push(
+            "Land overlap is sampled. Check the full coastline and all approaches in the editor."
+                .into(),
+        );
+        made.notes.push(
+            "The road and pedestrian networks are local. Connect them to the city with graph-edit."
+                .into(),
+        );
         Ok(made)
     })
+}
+
+// A newly added building can overlap the proposed site even if its centre
+// is outside. Use its actual mesh bounds (including stairs) in world space.
+// Original city meshes often contain an entire street or the ground. Their
+// AABBs would block every placement, so only check original object origins.
+fn added_bounds(
+    ws: &Workspace,
+    stream: &str,
+    model: u32,
+    matrix: &RowMatrix,
+) -> Result<[[f32; 3]; 2]> {
+    let mut min = [matrix[3][0], matrix[3][1], matrix[3][2]];
+    let mut max = min;
+    let data = |kind, id| {
+        let c = ws.changes().find(|c| {
+            c.is_added() && c.key.stream == stream && c.key.type_id == kind && c.key.ids[3] == id
+        });
+        match c {
+            Some(c) => ws.data(&c.key),
+            None => Ok(None),
+        }
+    };
+    if let Some(mm) = data(super::TYPE_METAMODEL, model)? {
+        for r in crate::resource::metamodel::resource_refs(&mm)? {
+            if r.type_id.0 == super::TYPE_MESH
+                && let Some(bytes) = data(super::TYPE_MESH, r.target_id())?
+            {
+                let v = data(super::TYPE_MESH_VOLATILE, !r.target_id())?.unwrap_or_default();
+                let mesh = crate::resource::mesh::Model::parse(&bytes, &v)?;
+                for x in [mesh.aabb_min[0], mesh.aabb_max[0]] {
+                    for y in [mesh.aabb_min[1], mesh.aabb_max[1]] {
+                        for z in [mesh.aabb_min[2], mesh.aabb_max[2]] {
+                            let p = super::building::world(matrix, [x, y, z]);
+                            for i in 0..3 {
+                                min[i] = min[i].min(p[i]);
+                                max[i] = max[i].max(p[i]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok([min, max])
 }
 
 /// Place only the shells on an existing, flat and empty plot. The
@@ -143,22 +205,22 @@ pub fn apply(
             };
             let group = edit::current_group(game, ws, location)?;
             for (i, o) in group.objects.iter().enumerate() {
-                if group.model(o).is_some()
+                if let Some(model) = group.model(o)
                     && let Some(matrix) = group.transform(o)
                 {
-                    let [x, y, z, _] = matrix[3];
+                    let [min, max] = added_bounds(ws, &stream, model, &matrix)?;
                     if let Some(lot) = plan.lots.iter().find(|l| {
                         let [lo, hi] = l.bounds();
-                        x >= lo[0]
-                            && z >= lo[1]
-                            && x <= hi[0]
-                            && z <= hi[1]
-                            && y >= l.position[1] - 1.
-                            && y <= l.position[1]
-                                + l.building.height * f32::from(l.building.storeys)
+                        max[0] >= lo[0]
+                            && max[2] >= lo[1]
+                            && min[0] <= hi[0]
+                            && min[2] <= hi[1]
+                            && max[1] >= l.position[1] - 1.
+                            && min[1]
+                                <= l.position[1] + l.building.height * f32::from(l.building.storeys)
                     }) {
                         return Err(bad(format!(
-                            "building {} covers the origin of object {i} in {stream}#{resource}",
+                            "building {} overlaps object {i} in {stream}#{resource}",
                             lot.id
                         )));
                     }

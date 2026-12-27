@@ -69,6 +69,7 @@ const EDIT_TOOLS: [&str; 81] = [
     "create_character",
     "create_venue",
     "create_district",
+    "create_block",
     "create_car",
     "edit_screens",
     "partsdb_add_part",
