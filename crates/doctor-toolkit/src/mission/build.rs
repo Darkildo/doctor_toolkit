@@ -309,7 +309,7 @@ impl Builder<'_> {
 
     /// The objects of the start. In a mission that remembers its state every
     /// start is an offer: it works while the mission is not done and not on.
-    fn start(&mut self, plain: bool, done: u32, state: u32) {
+    fn start(&mut self, plain: bool, done: u32, state: u32, after: Option<u32>) {
         let spec = self.spec;
         let offer = if plain {
             self.msg("start")
@@ -325,7 +325,15 @@ impl Builder<'_> {
                 self.relay(signal.message.clone(), fires, &[(offer, 1.0)]);
             }
             Start::Place(_) => {
-                self.add("TriggerAuto", vec![(0, s(offer)), (1, f(2.0))]);
+                let on_load = if let Some(previous) = after {
+                    // Same check when entering the city from a save and
+                    // when the previous job fires its completion relay.
+                    self.switch(self.msg("unlock"), previous, &[(1, offer)]);
+                    self.msg("unlock")
+                } else {
+                    offer
+                };
+                self.add("TriggerAuto", vec![(0, s(on_load)), (1, f(2.0))]);
             }
         }
         if plain {
@@ -698,14 +706,32 @@ fn variable_hashes(spec: &MissionSpec, used: &dyn Fn(u32) -> bool) -> Result<(u3
 }
 
 fn planned(spec: &MissionSpec, done: u32, state: u32) -> Result<Vec<Planned>> {
+    planned_after(spec, done, state, None)
+}
+
+fn planned_after(
+    spec: &MissionSpec,
+    done: u32,
+    state: u32,
+    after: Option<u32>,
+) -> Result<Vec<Planned>> {
     let plain = spec.is_plain();
+    if after.is_some()
+        && (spec.checkpoint.is_some()
+            || spec.repeat != Repeat::Once
+            || !matches!(spec.start, Start::Place(_)))
+    {
+        return Err(bad(
+            "a chained job must start at a place, run once and have no checkpoint",
+        ));
+    }
     let mut b = Builder {
         spec,
         out: Vec::new(),
     };
     let (start, ready) = (spec.message("start"), spec.message("ready"));
     let checkpoint = spec.checkpoint.map(|cp| b.checkpoint(cp));
-    b.start(plain, done, state);
+    b.start(plain, done, state, after);
     let autosave = || (AUTOSAVE.to_owned(), 4.0);
     if checkpoint.is_some() {
         let (started, restarted) = (spec.message("started"), spec.message("restarted"));
@@ -1009,6 +1035,19 @@ pub fn create(
     spec: &MissionSpec,
     taken: &dyn Fn(&Guid) -> bool,
 ) -> Result<Created> {
+    create_after(game, index, ws, spec, taken, None)
+}
+
+/// The immediately preceding job must have been installed in this batch.
+/// Use its actual key, including any collision resolved by the dictionary.
+pub(crate) fn create_after(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    spec: &MissionSpec,
+    taken: &dyn Fn(&Guid) -> bool,
+    previous: Option<&Created>,
+) -> Result<Created> {
     let checked = plan(spec)?;
     let level = normalize_stream(spec.level.trim());
     let (at, has_checkpoints) = level_group(game, index, ws, &level)?;
@@ -1042,7 +1081,8 @@ pub fn create(
         )));
     }
     let (done, state) = variable_hashes(spec, &|h| used_hashes.contains(&h))?;
-    let objects = planned(spec, done, state)?;
+    let after = previous.map(|p| parse_hash(&p.variable.1)).transpose()?;
+    let objects = planned_after(spec, done, state, after)?;
     let cash = objects
         .iter()
         .any(|o| o.make == Make::Cash)

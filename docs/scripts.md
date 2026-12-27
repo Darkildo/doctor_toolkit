@@ -153,8 +153,8 @@ JSON пишется детерминированно (узлы по id, пров
 | `game.position_xyz` | `GetPositionValues(p)` | x, y (вверх), z |
 | `game.distance`, `game.distance_to` | — | расстояние между позициями / до точки (прелюдия) |
 | `game.foot_police`, `game.car_police` | `GetFootPoliceIntensity()`, `GetCarPoliceIntensity()` | по коду обе дают только `nil` или 0 (силы погони не возвращают); без погони — `nil`; с погоней не проверено |
-| `game.vehicle_speed`, `game.vehicle_type` | `GetVehicleSpeed()`, `GetVehicleType()` | пешком 0 (проверено); за рулём не проверено |
-| `game.in_vehicle` | второй результат `GetVehicleSpeed()` | пешком `false` (проверено) |
+| `game.vehicle_speed`, `game.vehicle_type` | `GetVehicleSpeed()`, `GetVehicleType()` | пешком оба 0, в седане тип 3 при остановке |
+| `game.in_vehicle` | тип машины выше 0. Если тип недоступен, запасная проверка — здоровье машины выше 0 | пешком `false`, в седане `true` даже на остановке. Второй результат `GetVehicleSpeed()` показывает задний ход |
 | `game.vehicle_speed_delta`, `game.vehicle_acceleration`, `game.vehicle_skid`, `game.vehicle_health` | `GetVehicleSpeedDelta()`, `GetVehicleAcceleration()`, `GetVehicleSkidEnergy()`, `GetVehicleHealth()` | пешком 0 (проверено) |
 | `object.from_guid`, `object.valid`, `object.guid` | `Base(guid)`, `tostring(object) ~= nil`, `tostring(object)` | ссылка на объект по GUID `{xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx}`. В игре разбор GUID сломан (`lua-api.md` §3): объекты игры не находятся, ссылка пустая, `object.valid` — `false` |
 | `game.platform` | `GetPlatform()` | в игре — `"windows"` |
