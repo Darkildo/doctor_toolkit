@@ -343,3 +343,101 @@ fn block_wizard_places_and_undoes_one_queens_block() {
     app.undo();
     assert!(app.workspace.as_ref().unwrap().is_empty());
 }
+
+#[test]
+fn forecast_and_family_rate_go_with_the_venue_and_undo_together() {
+    use doctor_toolkit::{
+        level::{
+            economy::{self, forecast::GuardUpkeep},
+            venues::family_hash,
+        },
+        resource::trb::family,
+    };
+    let mut f = fixture("daily");
+    let app = &mut f.app;
+    let mut w = app.new_wizard(Kind::Venue, &Start::default());
+    let v = of(&mut w);
+    for (key, value) in [
+        ("level", VENUE_CITY),
+        ("like", &VENUE.to_string()),
+        ("name", "Laundry"),
+        ("at", "110/1/10"),
+        ("income", "700"),
+        ("owner", "corleone"),
+        ("guards", "3"),
+        ("ring", "0"),
+    ] {
+        v.preset(key, value, app);
+    }
+    let owner = family_hash("corleone");
+    v.upkeep = Some(GuardUpkeep { owner, daily: 11. });
+    let forecast = v.projection(app).unwrap();
+    let (b, a) = forecast
+        .families
+        .iter()
+        .find(|(b, _)| b.family == owner)
+        .unwrap();
+    assert_eq!((b.net(), a.net()), (0., 667.));
+    assert!(v.summary(app).join("\n").contains("667"));
+    assert!(app.workspace.is_none());
+    v.upkeep.as_mut().unwrap().owner = family_hash("rosato_carmine");
+    assert!(v.projection(app).is_err());
+    assert!(v.record(app, &mut Default::default()).is_err());
+    assert!(app.workspace.as_ref().is_none_or(|ws| ws.head() == 0));
+    v.upkeep.as_mut().unwrap().owner = owner;
+    v.record(app, &mut Default::default()).unwrap();
+    let rate = |ws: &doctor_toolkit::workspace::Workspace| {
+        let data = economy::strategy_table(app.game.as_ref().unwrap(), Some(ws)).unwrap();
+        data.table
+            .families
+            .iter()
+            .find(|f| f.id() == owner)
+            .unwrap()
+            .float(family::GUARD_UPKEEP)
+    };
+    let ws = app.workspace.as_mut().unwrap();
+    assert_eq!((ws.head(), rate(ws)), (1, 11.));
+    ws.undo().unwrap();
+    assert_eq!(rate(ws), 0.);
+}
+
+#[test]
+#[ignore = "requires DOCTOR_TOOLKIT_TEST_GAME"]
+fn forecast_real_strategy_table() {
+    use doctor_toolkit::{
+        level::{
+            economy::{VenueEconomy, forecast::Snapshot},
+            venues::family_hash,
+        },
+        workspace::Workspace,
+    };
+    let game = GameInstance::open(std::env::var_os("DOCTOR_TOOLKIT_TEST_GAME").unwrap()).unwrap();
+    let dir = std::env::temp_dir().join(format!("dt-venue-real-forecast-{}", std::process::id()));
+    let ws = Workspace::create(&dir, &game).unwrap();
+    let snapshot = Snapshot::read(&game, &ws).unwrap();
+    let forecast = snapshot
+        .adding(
+            115,
+            &VenueEconomy {
+                owner: Some("corleone".into()),
+                income: Some(700),
+                guards: Some(3),
+                ring: Some(0),
+                ..Default::default()
+            },
+            None,
+        )
+        .unwrap();
+    assert_eq!(forecast.families.len(), 6);
+    let (b, a) = forecast
+        .families
+        .iter()
+        .find(|(b, _)| b.family == family_hash("corleone"))
+        .unwrap();
+    eprintln!("{:?}", forecast.families);
+    assert_eq!(a.base - b.base, 700.);
+    assert_eq!(a.guards - b.guards, 3);
+    assert!(ws.is_empty());
+    drop(ws);
+    std::fs::remove_dir_all(dir).unwrap();
+}
