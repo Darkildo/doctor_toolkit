@@ -1,9 +1,13 @@
 //! Two-way joins of new road and pavement graphs to the city.
+#[cfg(feature = "walk")]
+mod preview;
 use super::{Connection, Graph, TYPE_GRAPH, bad, graph_flags, roads};
 use crate::Result;
 use crate::game::{GameInstance, ResourceIndex};
 use crate::resource::graph::distance;
 use crate::workspace::{ResourceKey, Workspace};
+#[cfg(feature = "walk")]
+pub use preview::{Options, Site, Support, scan};
 
 /// Maximum number of joins edited as one district.
 pub const MAX_LINKS: usize = 64;
