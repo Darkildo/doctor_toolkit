@@ -19,6 +19,8 @@ use doctor_toolkit::toc::Toc;
 
 #[path = "corpus/cars.rs"]
 mod cars;
+#[path = "corpus/city.rs"]
+mod city;
 #[path = "corpus/copies.rs"]
 mod copies;
 #[path = "corpus/crew.rs"]
@@ -27,8 +29,6 @@ mod crew;
 mod cutscene_create;
 #[path = "corpus/delta.rs"]
 mod delta;
-#[path = "corpus/city.rs"]
-mod city;
 #[path = "corpus/district.rs"]
 mod district;
 #[path = "corpus/documents.rs"]
