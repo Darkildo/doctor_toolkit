@@ -202,13 +202,7 @@ impl Bank {
                 {
                     continue;
                 }
-                let [min, max] = block_apply::added_bounds(ws, &stream, model, &m)?;
-                let width = dz.abs() * (max[0] - min[0]) + dx.abs() * (max[2] - min[2]);
-                let depth = dx.abs() * (max[0] - min[0]) + dz.abs() * (max[2] - min[2]);
-                // A stair projects 2.4 m beyond the back of a taller bank.
-                if (width - self.width).abs() < 0.1
-                    && (self.depth - 0.1..=self.depth + 2.5).contains(&depth)
-                {
+                if block_apply::matches_floor(ws, &stream, model, self.width, self.depth)? {
                     shell = true;
                 }
             }
