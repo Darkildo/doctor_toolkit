@@ -127,17 +127,27 @@ impl Queue {
         lock.lock().map_err(|e| Error::io(&self.dir, e))?;
         let path = self.dir.join("queue-v1.json");
         let mut state: State = match std::fs::read(&path) {
-            Ok(raw) => {
-                serde_json::from_slice(&raw).map_err(|_| invalid("damaged crash report queue"))?
-            }
+            // Nothing in a damaged file can be trusted, the grant least of
+            // all: keep it aside and start without consent.
+            Ok(raw) => match serde_json::from_slice(&raw) {
+                Ok(state) => state,
+                Err(_) => {
+                    crate::atomic::rename(&path, &self.dir.join("queue-v1.damaged.json"))
+                        .map_err(|e| Error::io(&path, e))?;
+                    State::default()
+                }
+            },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => State::default(),
             Err(e) => return Err(Error::io(&path, e)),
         };
         // Consent and outstanding requests are specific to the origin
         // shown when the player made the choice. Never retarget a report.
-        let destination = self.destination.as_deref().unwrap_or_default();
-        if destination != state.destination {
-            state.destination = destination.into();
+        // A build without a receiver shares this folder: it sends nothing,
+        // and leaves both as the build that has one wrote them.
+        if let Some(destination) = &self.destination
+            && *destination != state.destination
+        {
+            state.destination.clone_from(destination);
             state.automatic_after = None;
             state.pending.clear();
         }
@@ -211,6 +221,19 @@ impl Queue {
             s.pending.retain(|j| j.key != key);
             if s.acknowledged(key).is_none() {
                 s.remember(key.into(), None);
+            }
+            Ok(())
+        })
+    }
+
+    /// The offer to send was closed without an answer: none of these reports
+    /// is offered again. What already waits for delivery is left alone.
+    pub fn put_off(&self, keys: &[String]) -> Result<()> {
+        self.with_state(true, |s| {
+            for key in keys {
+                if !s.pending(key) && s.acknowledged(key).is_none() {
+                    s.remember(key.clone(), None);
+                }
             }
             Ok(())
         })

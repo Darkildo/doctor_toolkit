@@ -15,6 +15,10 @@ use std::path::{Path, PathBuf};
 
 pub use stage::{AvailableMod, Review};
 
+/// Lists of profiles and archives of builds, in the settings.
+const LISTS_DIR: &str = "test-profiles-v1";
+const BUILDS_DIR: &str = "test-builds-v1";
+
 fn invalid(message: impl Into<String>) -> Error {
     Error::InvalidArgument(message.into())
 }
@@ -70,6 +74,62 @@ struct Saved {
     scope: String,
     profiles: Vec<TestProfile>,
     selected: usize,
+    /// The name each profile's archive of builds was made under
+    /// ([`restore::Archive`]). It stays when the profile is renamed, so the
+    /// builds go along without being written again. Left out while every
+    /// one is the name of its profile.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    archives: Vec<String>,
+    /// Folder of the project, to tell whose archives take space.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    project: Option<String>,
+}
+
+fn folded(name: &str) -> String {
+    name.trim().to_lowercase()
+}
+
+impl Saved {
+    /// Fills in what a file without renamed profiles leaves out. Names that
+    /// do not fit the list, or are given twice, are not believed.
+    fn name_archives(&mut self) {
+        let unique: BTreeSet<_> = self.archives.iter().map(|name| folded(name)).collect();
+        if self.archives.len() != self.profiles.len() || unique.len() != self.archives.len() {
+            self.archives = self.profiles.iter().map(|p| p.name.clone()).collect();
+        }
+    }
+
+    /// The archive of the profile `name`, also of one not yet in the list.
+    fn archive_of(&self, name: &str) -> String {
+        if let Some(i) = self
+            .profiles
+            .iter()
+            .position(|p| folded(&p.name) == folded(name))
+        {
+            return self.archives[i].clone();
+        }
+        self.free_archive(name)
+    }
+
+    /// `name`, or one like it when a renamed profile holds that archive.
+    fn free_archive(&self, name: &str) -> String {
+        let free = |name: &String| self.archives.iter().all(|a| folded(a) != folded(name));
+        std::iter::once(name.to_owned())
+            .chain((2..).map(|n| format!("{name} ({n})")))
+            .find(free)
+            .expect("names do not run out")
+    }
+}
+
+/// Identity of the list of profiles of `project`: its folder, id and snapshot.
+fn scope_of(project: &Project) -> Result<String> {
+    let root = fs::canonicalize(project.root()).map_err(|e| Error::io(project.root(), e))?;
+    let mut key = root.as_os_str().as_encoded_bytes().to_vec();
+    key.push(0);
+    key.extend_from_slice(project.config.project.id.as_bytes());
+    key.push(0);
+    key.extend_from_slice(project.config.game.database_sha256.as_bytes());
+    Ok(sha256_hex(&key))
 }
 
 /// A named list and selected profile, stored in the user's settings.
@@ -86,23 +146,17 @@ impl Profiles {
         if !project.has_own_workspace() {
             return Err(invalid("a test profile requires a project workspace"));
         }
-        let root = fs::canonicalize(project.root()).map_err(|e| Error::io(project.root(), e))?;
-        let mut key = root.as_os_str().as_encoded_bytes().to_vec();
-        key.push(0);
-        key.extend_from_slice(project.config.project.id.as_bytes());
-        key.push(0);
-        key.extend_from_slice(project.config.game.database_sha256.as_bytes());
-        let scope = sha256_hex(&key);
-        let path = settings_dir
-            .join("test-profiles-v1")
-            .join(format!("{scope}.json"));
+        let scope = scope_of(project)?;
+        let path = settings_dir.join(LISTS_DIR).join(format!("{scope}.json"));
         let before = read(&path)?;
-        let saved = match &before {
+        let mut saved = match &before {
             None => Saved {
                 storage: StorageOptions::default(),
                 scope,
                 profiles: Vec::new(),
                 selected: 0,
+                archives: Vec::new(),
+                project: None,
             },
             Some(bytes) => {
                 let saved: Saved =
@@ -113,6 +167,10 @@ impl Profiles {
                 saved
             }
         };
+        saved.name_archives();
+        saved.project = fs::canonicalize(project.root())
+            .ok()
+            .and_then(|root| root.to_str().map(str::to_owned));
         let profiles = Self {
             path,
             before,
@@ -154,11 +212,16 @@ impl Profiles {
 
     pub fn add(&mut self, profile: TestProfile) {
         self.saved.selected = self.list().len();
+        let archive = self.saved.free_archive(&profile.name);
+        self.saved.archives.push(archive);
         self.saved.profiles.push(profile);
     }
 
+    /// The profile's archive of builds stays: once this is saved it is one
+    /// that nobody has ([`restore::stored`]), or is removed by its id.
     pub fn remove_active(&mut self) {
         if self.active().is_some() {
+            self.saved.archives.remove(self.saved.selected);
             self.saved.profiles.remove(self.saved.selected);
             self.saved.selected = self.saved.selected.min(self.list().len().saturating_sub(1));
         }
@@ -196,7 +259,15 @@ impl Profiles {
                 "test profiles changed in another editor, reopen them",
             ));
         }
-        let bytes = serde_json::to_vec_pretty(&self.saved).map_err(|e| invalid(e.to_string()))?;
+        let mut saved = self.saved.clone();
+        if saved
+            .archives
+            .iter()
+            .eq(saved.profiles.iter().map(|p| &p.name))
+        {
+            saved.archives.clear();
+        }
+        let bytes = serde_json::to_vec_pretty(&saved).map_err(|e| invalid(e.to_string()))?;
         crate::atomic::write(&self.path, &bytes)?;
         self.before = Some(bytes);
         Ok(())

@@ -34,6 +34,7 @@ enum Tab {
     Movies,
     Knowledge,
     Balance,
+    Learn,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -50,6 +51,9 @@ pub(super) struct Session {
     waiting: HashMap<u64, Place>,
     selected: HashMap<u64, ResourceKey>,
     changed: HashMap<u64, String>,
+    /// Why the tabs are not saved, already told. Saving is tried again
+    /// every half a minute.
+    told: Option<&'static str>,
 }
 
 fn tracked(p: &Pane) -> bool {
@@ -159,6 +163,7 @@ impl BrowserApp {
             Pane::Movies => Tab::Movies,
             Pane::Knowledge => Tab::Knowledge,
             Pane::Balance => Tab::Balance,
+            Pane::Learn => Tab::Learn,
             _ => return None,
         })
     }
@@ -194,15 +199,26 @@ impl BrowserApp {
             return;
         };
         if bytes == self.session.written {
+            self.session.told = None;
             return;
         }
         if saved.tabs.len() > MAX_TABS || bytes.len() > MAX_BYTES {
-            self.notify(Level::Warning, tr("tabs.limit").into());
+            self.tabs_not_saved("tabs.limit", tr("tabs.limit").into());
             return;
         }
         match crate::settings::write_atomic(path, &bytes) {
-            Ok(()) => self.session.written = bytes,
-            Err(e) => self.notify(Level::Warning, trf("tabs.error", &[("error", &e)])),
+            Ok(()) => {
+                self.session.written = bytes;
+                self.session.told = None;
+            }
+            Err(e) => self.tabs_not_saved("tabs.error", trf("tabs.error", &[("error", &e)])),
+        }
+    }
+
+    /// Warns once until the tabs are saved again or the reason changes.
+    fn tabs_not_saved(&mut self, reason: &'static str, text: String) {
+        if self.session.told.replace(reason) != Some(reason) {
+            self.notify(Level::Warning, text);
         }
     }
 
@@ -319,6 +335,7 @@ impl BrowserApp {
                 Tab::Movies => Pane::Movies,
                 Tab::Knowledge => Pane::Knowledge,
                 Tab::Balance => Pane::Balance,
+                Tab::Learn => Pane::Learn,
                 Tab::Logic(scope) => Pane::Logic { id, scope },
                 Tab::Search(query) => Pane::Search { id, query },
             };
@@ -544,6 +561,46 @@ mod tests {
         assert_ne!(restored, id);
         assert_eq!(f.app.streams[&restored].selected, Some(loc.resource));
         assert!(f.app.session.selected.is_empty());
+    }
+
+    #[test]
+    fn tabs_that_cannot_be_saved_are_told_about_once() {
+        let mut f = fixture("tabs-told");
+        f.app.store.dir = Some(f.base.join("settings"));
+        f.app
+            .new_document(&f.base.join("first"), false, &f.ctx)
+            .unwrap();
+        f.frame();
+        f.app.save_settings();
+        let path = f.app.session.path.clone().unwrap();
+        // A folder in the place of the file cannot be replaced.
+        let block = |f: &mut crate::app::shell_tests::Fixture| {
+            fs::remove_file(&path).unwrap();
+            fs::create_dir(&path).unwrap();
+            f.app.session.written.clear();
+        };
+        let told = |f: &crate::app::shell_tests::Fixture| {
+            let prefix = tr("tabs.error").split('{').next().unwrap();
+            (f.app.notes.entries.iter())
+                .filter(|e| e.text.starts_with(prefix))
+                .count()
+        };
+        assert!(path.is_file());
+        assert_eq!(told(&f), 0);
+        block(&mut f);
+        for _ in 0..3 {
+            f.app.save_settings();
+        }
+        assert_eq!(told(&f), 1);
+        // Saved again, and lost again: news once more.
+        fs::remove_dir(&path).unwrap();
+        f.app.save_settings();
+        assert!(path.is_file());
+        block(&mut f);
+        for _ in 0..3 {
+            f.app.save_settings();
+        }
+        assert_eq!(told(&f), 2);
     }
 
     #[test]

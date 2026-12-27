@@ -594,3 +594,173 @@ fn binary_profile_change_needs_a_whole_choice_and_an_open_variant_blocks_rebase(
     assert_eq!(ws.data(&address)?, Some(mine));
     Ok(())
 }
+
+/// A texture header with the pixels of another version, or a mesh with the
+/// volatile data of another one, is broken: whichever halves the project
+/// and the profile change, one choice moves both.
+#[test]
+fn both_halves_of_a_texture_or_mesh_follow_one_choice() -> crate::Result<()> {
+    use super::profile::{ProfileRebase, Resolution, Side};
+    use crate::asset_db::Database;
+    use crate::mods::layers::Layers;
+    use crate::resource::mesh::{TYPE_MESH, TYPE_MESH_VOLATILE};
+    use crate::resource::texture::{TYPE_TG4D, TYPE_TG4H};
+    use crate::resource::tg4::{PARAM_DATA_SIZE, ParamValue};
+    use crate::testing::texture_header;
+
+    let find = |game: &GameInstance, kind: u32| {
+        let file = game.open_stream(stream(game, LEVEL)).unwrap();
+        let mut found = file.layout().resources.iter().enumerate();
+        found.find(|(_, r)| r.header.type_id == kind).unwrap().0
+    };
+    let header = |package: &str, side: u16| {
+        let mut header = texture_header();
+        header.package = package.into();
+        (header.width, header.height) = (side, side);
+        header.data_size = u32::from(side) * u32::from(side) / 2;
+        header.set_param(PARAM_DATA_SIZE, ParamValue::Int(header.data_size));
+        header.to_bytes().unwrap()
+    };
+    // What the project and the mod make of the halves of each pair.
+    type Versions = [Vec<u8>; 2];
+    let pairs: [([u32; 2], Versions, Versions); 2] = [
+        (
+            [TYPE_TG4H, TYPE_TG4D],
+            [header("mine", 4), vec![1; 8]],
+            [header("theirs", 8), vec![2; 32]],
+        ),
+        (
+            [TYPE_MESH, TYPE_MESH_VOLATILE],
+            [vec![3; 64], vec![4; 96]],
+            [vec![5; 128], vec![6; 160]],
+        ),
+    ];
+    for (kinds, mine, theirs) in pairs {
+        for of_mod in [[true, false], [false, true], [true, true]] {
+            let (_dir, game) = town();
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            let db = GameInstance::from_database(Database::build(&game, &root.join("snapshot"))?);
+            let project = create_document(
+                &db,
+                &root.join("project"),
+                &NewDocument {
+                    name: "Halves".into(),
+                    ..Default::default()
+                },
+            )?;
+            let mut ws = project.workspace(&db)?;
+            let at = kinds.map(|kind| find(&game, kind));
+            let keys = at.map(|i| key(&game, LEVEL, i));
+            let original = at.map(|i| game_data(&game, LEVEL, i));
+            let edits = |chosen: [bool; 2], data: &Versions| -> Vec<_> {
+                (0..2)
+                    .filter(|&i| chosen[i])
+                    .map(|i| edit(at[i], data[i].clone()))
+                    .collect()
+            };
+            let mut other = Workspace::create(root.join("mod"), &game)?;
+            other.set_resources(&game, "mod", stream(&game, LEVEL), &edits(of_mod, &theirs))?;
+            let theirs_info = info("theirs", "1.0");
+            ModManager::open(&game)?.install_workspace(&game, &other, &theirs_info, None)?;
+            let mods = ["theirs".to_owned()];
+            for of_project in [[true, false], [false, true], [true, true]] {
+                for side in [Side::Mine, Side::Base] {
+                    let case = format!("{keys:?} mod {of_mod:?} project {of_project:?} {side:?}");
+                    let label = format!("edit {case}");
+                    ws.set_resources(&db, &label, stream(&db, LEVEL), &edits(of_project, &mine))?;
+                    let head = ws.head();
+                    let plan = ProfileRebase::preview(&project, &ws, game.root(), &mods)?;
+                    let [item] = plan.items() else {
+                        panic!("{case}: {} items", plan.items().len());
+                    };
+                    assert!(keys.iter().all(|k| item.keys().any(|named| named == k)));
+                    let reason = item.whole_reason.as_deref().unwrap();
+                    for k in &keys {
+                        assert!(reason.contains(&k.to_string()), "{case}: {reason}");
+                    }
+                    assert!(item.initial().is_none() && !plan.ready(&[None]));
+                    assert!(!plan.ready(&[Some(Resolution::Merge(Default::default()))]));
+                    let choice = [Some(Resolution::Whole(side))];
+                    plan.apply(&project, &mut ws, game.root(), &mods, &choice)?;
+                    let layers = Layers::with_snapshot_mods(&db, Some(&ws), None, &game, &mods)?;
+                    let (changed, data) = match side {
+                        Side::Mine => (of_project, &mine),
+                        Side::Base => (of_mod, &theirs),
+                    };
+                    for i in 0..2 {
+                        let want = if changed[i] { &data[i] } else { &original[i] };
+                        assert_eq!(layers.read(&keys[i])?.data.as_ref(), Some(want), "{case}");
+                    }
+                    let clean = |ws: &Workspace, mods: &[String]| {
+                        ProfileRebase::preview(&project, ws, game.root(), mods)
+                            .map(|plan| plan.items().is_empty())
+                    };
+                    assert!(clean(&ws, &mods)?, "{case}");
+                    if side == Side::Mine {
+                        // Without the mod only the edits of the author stay.
+                        let plan = ProfileRebase::preview(&project, &ws, game.root(), &[])?;
+                        assert_eq!(plan.items().len(), 1, "{case}");
+                        plan.apply(&project, &mut ws, game.root(), &[], &choice)?;
+                        assert!(clean(&ws, &[])?, "{case}");
+                        let left = ws.changes().map(|c| &c.key);
+                        let own = (0..2).filter(|&i| of_project[i]).map(|i| &keys[i]);
+                        assert_eq!(
+                            left.collect::<std::collections::BTreeSet<_>>(),
+                            own.collect(),
+                            "{case}"
+                        );
+                        ws.undo()?;
+                    } else {
+                        assert_eq!(ws.changes().count(), 0, "{case}");
+                    }
+                    ws.undo()?;
+                    assert_eq!(ws.head(), head, "{case}");
+                    ws.undo()?;
+                    assert!(ws.is_empty());
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The untouched half the project keeps is in the mod made of it, so the
+/// game gets the pair the author saw.
+#[test]
+fn a_kept_pair_is_whole_in_the_mod_of_the_project() -> crate::Result<()> {
+    use super::profile::{ProfileRebase, Resolution, Side};
+    use crate::asset_db::Database;
+    use crate::testing::{TEX_DATA, TEX_HEADER};
+    let (_dir, game) = town();
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let db = GameInstance::from_database(Database::build(&game, &root.join("snapshot"))?);
+    let document = NewDocument {
+        name: "Own".into(),
+        ..Default::default()
+    };
+    let project = create_document(&db, &root.join("project"), &document)?;
+    let mut ws = project.workspace(&db)?;
+    let pixels = vec![1; 8];
+    ws.set_resource(&db, stream(&db, LEVEL), TEX_DATA, pixels.clone(), "mine")?;
+    let original = game_data(&game, LEVEL, TEX_HEADER);
+    let other = workspace(&game, &root.join("mod"), LEVEL, TEX_HEADER, |_| {
+        let mut header = crate::testing::texture_header();
+        header.package = "theirs".into();
+        header.to_bytes().unwrap()
+    });
+    ModManager::open(&game)?.install_workspace(&game, &other, &info("theirs", "1.0"), None)?;
+    let mods = ["theirs".to_owned()];
+    let plan = ProfileRebase::preview(&project, &ws, game.root(), &mods)?;
+    let keep = [Some(Resolution::Whole(Side::Mine))];
+    plan.apply(&project, &mut ws, game.root(), &mods, &keep)?;
+    let file = root.join("own.zip");
+    build_from_workspace(&ws, &info("own", "1.0"), None, None, &file)?;
+    install(&game, &file);
+    let now = GameInstance::open(game.root())?;
+    let written = now.open_stream(stream(&now, LEVEL))?;
+    assert_eq!(written.resource_data(TEX_HEADER)?, original);
+    assert_eq!(written.resource_data(TEX_DATA)?, pixels);
+    Ok(())
+}

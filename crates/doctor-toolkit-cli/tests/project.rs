@@ -298,3 +298,34 @@ fn database_project_builds_and_exports_with_no_game_folder() {
     let (ok, said) = f.run(&["status", "--game", moved.to_str().unwrap()]);
     assert!(ok, "{said}");
 }
+
+#[test]
+fn saved_test_builds_without_a_profile_are_listed_and_removed_by_name() {
+    let f = fixture();
+    let settings = f.dir.path().join("settings");
+    let run = |args: &[&str]| {
+        let mut all = vec!["project", "test-builds"];
+        all.extend(["--settings", settings.to_str().unwrap()]);
+        all.extend(args);
+        let output = f.command(&all).output().unwrap();
+        let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
+        text.push_str(&String::from_utf8_lossy(&output.stderr));
+        (output.status.success(), text)
+    };
+    let (ok, said) = run(&[]);
+    assert!(ok && said.contains("0 archive(s)"), "{said}");
+    let (id, build) = ("a".repeat(64), "b".repeat(64));
+    let dir = settings.join("test-builds-v1").join(&id);
+    std::fs::create_dir_all(&dir).unwrap();
+    let data = format!("doctor-test-build-v1 {id} {build}\ndata");
+    std::fs::write(dir.join(format!("build-{build}.bin")), &data).unwrap();
+    let (ok, said) = run(&[]);
+    let size = format!("{} bytes", data.len());
+    assert!(ok && said.contains(&id) && said.contains(&size), "{said}");
+    assert!(said.contains("no profile has it"), "{said}");
+    assert!(dir.is_dir(), "listing changes nothing");
+    let (ok, said) = run(&["--remove", &build]);
+    assert!(!ok && dir.is_dir(), "{said}");
+    let (ok, said) = run(&["--remove", &id]);
+    assert!(ok && said.contains("removed") && !dir.exists(), "{said}");
+}

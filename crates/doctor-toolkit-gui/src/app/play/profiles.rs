@@ -40,6 +40,9 @@ pub(super) struct Panel {
     levels: Vec<String>,
     error: Option<String>,
     dirty: bool,
+    /// The profile the window made by itself, and the storage options then:
+    /// nothing is lost with them.
+    made: Option<(TestProfile, StorageOptions)>,
     closing: bool,
 }
 
@@ -64,6 +67,7 @@ enum Action {
     Clear,
     InspectCache,
     ClearCache,
+    ForgetCache,
     Save,
     Check,
     Run,
@@ -91,10 +95,12 @@ impl Panel {
             levels: play::start::level_streams(game),
             error: None,
             dirty: false,
+            made: None,
             closing: false,
         };
         if panel.profiles.active().is_none() {
             panel.add(Some(initial));
+            panel.made = (panel.profiles.active().cloned()).map(|p| (p, panel.profiles.storage()));
         }
         panel.reload_runs();
         Ok(panel)
@@ -136,6 +142,15 @@ impl Panel {
         self.reload_runs();
         self.error = None;
         Ok(())
+    }
+
+    /// Whether the user changed something that is not saved.
+    fn edited(&self) -> bool {
+        let as_made = self.made.as_ref().is_some_and(|(profile, storage)| {
+            self.profiles.list() == std::slice::from_ref(profile)
+                && self.profiles.storage() == *storage
+        });
+        self.dirty && !as_made
     }
 
     fn selected(&self) -> Option<&TestProfile> {
@@ -445,7 +460,28 @@ impl Panel {
     }
 }
 
+impl super::PlayState {
+    /// The name of the selected test profile when leaving the project would
+    /// lose edits of the profiles.
+    pub(in crate::app) fn edited_profiles(&self) -> Option<String> {
+        let panel = self.profiles.as_ref().filter(|p| p.edited())?;
+        let name = panel.selected().map_or("", |p| p.name.as_str());
+        Some(format!("{} · {name}", tr("profiles.title")))
+    }
+
+    pub(in crate::app) fn discard_profiles(&mut self) {
+        self.profiles = None;
+    }
+}
+
 impl BrowserApp {
+    pub(in crate::app) fn save_profiles(&mut self) -> std::result::Result<(), String> {
+        match self.play.profiles.as_mut() {
+            Some(panel) => panel.save().map_err(|e| e.to_string()),
+            None => Ok(()),
+        }
+    }
+
     pub(in crate::app) fn profile_ready(&self) -> bool {
         self.project_root().is_some()
             && self.job.is_none()
@@ -531,7 +567,8 @@ impl BrowserApp {
                 action @ (Action::Confirm(_)
                 | Action::Clear
                 | Action::InspectCache
-                | Action::ClearCache),
+                | Action::ClearCache
+                | Action::ForgetCache),
             ) => self.manage_storage(action),
             Some(Action::Run) => self.run_profile(),
             Some(Action::Save | Action::Check) => {
@@ -868,6 +905,51 @@ mod tests {
         let panel = f.app.play.profiles.as_ref().unwrap();
         assert_eq!(panel.profiles.list().len(), 1);
         assert_eq!(panel.selected().unwrap().start, play.start);
+    }
+
+    /// Closing the window of the profiles asked about edits; closing the
+    /// project or the editor lost them.
+    #[test]
+    fn leaving_the_project_asks_about_edited_profiles() {
+        use crate::app::unsaved::{Answer, Leave};
+        let mut f = fixture("profile-leave");
+        f.app.store.dir = Some(f.base.join("settings"));
+        let root = f.base.join("one");
+        f.app.new_document(&root, false, &f.ctx).unwrap();
+        // The profile the window makes by itself is no edit.
+        f.app.open_profiles();
+        assert!(f.app.play.profiles.as_ref().unwrap().dirty);
+        f.app.close_document(&f.ctx.clone());
+        assert!(!f.app.asks_about_unsaved() && f.app.project_root().is_none());
+        for answer in [Answer::Discard, Answer::Save] {
+            f.app.open_document(root.clone(), &f.ctx.clone());
+            f.wait();
+            f.frame();
+            f.app.open_profiles();
+            let edit = |f: &mut crate::app::shell_tests::Fixture| {
+                let panel = f.app.play.profiles.as_mut().unwrap();
+                panel.profiles.active_mut().unwrap().name = "Правка".into();
+                panel.dirty = true;
+            };
+            edit(&mut f);
+            f.app.close_document(&f.ctx.clone());
+            assert!(f.app.asks_about_unsaved());
+            f.app.answer_unsaved(Answer::Cancel, &f.ctx.clone());
+            assert!(f.app.project_root().is_some());
+            assert!(f.app.play.profiles.as_ref().unwrap().edited());
+            f.app.leave(Leave::Quit, &f.ctx.clone());
+            assert!(f.app.asks_about_unsaved() && !f.app.quitting);
+            f.app.answer_unsaved(Answer::Cancel, &f.ctx.clone());
+            f.app.close_document(&f.ctx.clone());
+            f.app.answer_unsaved(answer, &f.ctx.clone());
+            assert!(f.app.project_root().is_none(), "{}", f.app.status);
+            let project = Project::open(&root).unwrap();
+            let saved = Profiles::load(&project, &f.base.join("settings")).unwrap();
+            assert_eq!(
+                saved.active().map(|p| p.name.as_str()),
+                (answer == Answer::Save).then_some("Правка")
+            );
+        }
     }
 
     #[test]

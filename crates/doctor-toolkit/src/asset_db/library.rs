@@ -63,15 +63,20 @@ fn name_ok(name: &str) -> Result<()> {
     index::validate_path(&format!("{name}.str"))
 }
 
-fn init(dir: &Path) -> Result<Builder> {
+/// A new generation, with the lock that tells [`remnants`] it is being made.
+/// The lock must go before the folder is renamed: Windows renames none with
+/// an open file in it.
+fn init(dir: &Path) -> Result<(Builder, File)> {
     let set = dir.join(SET);
     fs::create_dir(&set).map_err(|e| Error::io(&set, e))?;
     atomic::write(&dir.join(MARKER), MAGIC)?;
+    let guard = lock(dir, MARKER, false)?;
     atomic::write(&dir.join(READERS), b"")?;
-    Builder::new(dir, false)
+    Ok((Builder::new(dir, false)?, guard))
 }
 
 fn lock(dir: &Path, file: &str, shared: bool) -> Result<File> {
+    recovery::check_place(dir)?;
     let path = dir.join(file);
     let len = file_len(&path)?;
     if (file == MARKER
@@ -129,8 +134,9 @@ fn source(game: &GameInstance, destination: &Path) -> Result<()> {
 pub fn create(dir: &Path, name: &str, game: &GameInstance) -> Result<Imported> {
     name_ok(name)?;
     source(game, dir)?;
+    recovery::check_place(dir)?;
     let added_pack_bytes = publish(game.root(), dir, |tmp| {
-        let mut builder = init(tmp)?;
+        let (mut builder, _guard) = init(tmp)?;
         let dest = tmp.join(SET).join(name);
         fs::create_dir(&dest).map_err(|e| Error::io(&dest, e))?;
         builder.import(game, &dest, Some(&[]))?;
@@ -171,6 +177,76 @@ fn names(dir: &Path) -> Result<Vec<String>> {
         return Err(invalid("no snapshots"));
     }
     Ok(names)
+}
+
+/// Whether `name` is one [`atomic::temp_path`] gives for `target`, to the
+/// letter: what the user calls a file is not taken for a leftover.
+fn is_temp(name: &str, target: impl Fn(&str) -> bool) -> bool {
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+    name.strip_prefix('.')
+        .and_then(|s| s.strip_suffix(atomic::TEMP_SUFFIX))
+        .and_then(|s| s.rsplit_once('.'))
+        .and_then(|(of, id)| Some((of, id.split_once('-')?)))
+        .is_some_and(|(of, (process, count))| target(of) && number(process) && number(count))
+}
+
+/// Snapshots an import that was killed had not published yet: folders
+/// beside the snapshots under a temporary name, with nothing in them but an
+/// index. The marker must be locked: an import under way has one as well.
+fn unfinished(dir: &Path) -> Result<Vec<PathBuf>> {
+    let set = dir.join(SET);
+    let mut found = Vec::new();
+    for name in children(&set)? {
+        let path = set.join(&name);
+        if is_temp(&name, |target| name_ok(target).is_ok()) && foreign(&path)?.is_none() {
+            found.push(path);
+        }
+    }
+    Ok(found)
+}
+
+/// The first thing in the unpublished snapshot `path` an import does not
+/// make, `path` itself when that is no folder.
+fn foreign(path: &Path) -> Result<Option<PathBuf>> {
+    let is = |path: &Path, kind: fn(&fs::Metadata) -> bool| {
+        path.symlink_metadata()
+            .map(|m| kind(&m))
+            .map_err(|e| Error::io(path, e))
+    };
+    if !is(path, fs::Metadata::is_dir)? {
+        return Ok(Some(path.to_owned()));
+    }
+    for name in children(path)? {
+        let file = path.join(&name);
+        let index = name == INDEX_FILE || is_temp(&name, |target| target == INDEX_FILE);
+        if !index || !is(&file, fs::Metadata::is_file)? {
+            return Ok(Some(file));
+        }
+    }
+    Ok(None)
+}
+
+/// Takes away what [`unfinished`] found, file by file: what came into a
+/// folder since then stays, and the folder with it. The marker must be
+/// locked for writing.
+fn sweep(unfinished: &[PathBuf]) -> Result<()> {
+    for dir in unfinished {
+        if let Some(path) = foreign(dir)? {
+            return Err(unexpected(&path));
+        }
+        for name in children(dir)? {
+            atomic::remove(&dir.join(name))?;
+        }
+        fs::remove_dir(dir).map_err(|e| Error::io(dir, e))?;
+    }
+    Ok(())
+}
+
+fn unexpected(path: &Path) -> Error {
+    invalid(format!(
+        "not a file of the library: {}; move it away first",
+        path.display()
+    ))
 }
 
 fn open_snapshot(dir: &Path, name: &str) -> Result<Database> {
@@ -215,6 +291,7 @@ impl SnapshotInfo {
 
 /// A consistent list and physical size of the shared packs, counted once.
 pub fn overview(dir: &Path) -> Result<(Vec<SnapshotInfo>, u64)> {
+    recovery::check_place(dir)?;
     let dir = fs::canonicalize(dir).map_err(|e| Error::io(dir, e))?;
     let _guard = lock(&dir, MARKER, true)?;
     let names = names(&dir)?;
@@ -252,6 +329,7 @@ pub fn add(dir: &Path, name: &str, game: &GameInstance) -> Result<Imported> {
     source(game, dir)?;
     let _guard = lock(dir, MARKER, false)?;
     let names = names(dir)?;
+    sweep(&unfinished(dir)?)?;
     if names.iter().any(|other| other.eq_ignore_ascii_case(name)) {
         return Err(invalid("snapshot already exists"));
     }
@@ -290,6 +368,8 @@ pub fn add(dir: &Path, name: &str, game: &GameInstance) -> Result<Imported> {
 }
 
 mod gc;
+mod recovery;
 mod statistics;
 pub use gc::{Collection, collect, collect_reviewed};
+pub use recovery::{Remnant, State, recover, remnants};
 pub use statistics::{Breakdown, Counts, Statistics, statistics};

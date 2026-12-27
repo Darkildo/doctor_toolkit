@@ -7,8 +7,10 @@
 //! that change. A new process can still confirm a previous launch by ID.
 mod files;
 mod storage;
+mod stored;
+pub use stored::{Owner, Stored, remove, stored};
 
-use super::{Profiles, TestProfile, invalid};
+use super::{BUILDS_DIR, Profiles, TestProfile, invalid};
 use crate::{Result, atomic, workspace::store::sha256_hex};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -89,6 +91,11 @@ fn digest(value: &impl Serialize) -> Result<String> {
     ))
 }
 
+/// The archive a profile has under the name `archive`, in the list `scope`.
+fn archive_scope(scope: &str, archive: &str) -> Result<String> {
+    digest(&(scope, archive.trim().to_lowercase()))
+}
+
 impl Record {
     fn build(&self) -> Build {
         Build {
@@ -120,7 +127,12 @@ impl Archive {
     ) -> Result<Self> {
         profile.validate()?;
         let profiles = Profiles::load(project, settings_dir)?;
-        let scope = digest(&(profiles.saved.scope, profile.name.trim().to_lowercase()))?;
+        // The name the archive was made under, which outlives a rename.
+        let named = TestProfile {
+            name: profiles.saved.archive_of(&profile.name),
+            ..profile.clone()
+        };
+        let scope = archive_scope(&profiles.saved.scope, &named.name)?;
         let command = if profile.start.is_empty() {
             None
         } else {
@@ -130,18 +142,23 @@ impl Archive {
                 sha256: sha256_hex(text.as_bytes()),
             })
         };
-        let dir = settings_dir.join("test-builds-v1").join(&scope);
+        let dir = settings_dir.join(BUILDS_DIR).join(&scope);
         let archive = Self {
             dir,
             project: files::canonical(project.root())?,
             installation: profile.installation.clone(),
             source: project.game_path(),
-            settings: digest(profile)?,
+            settings: digest(&named)?,
             scope,
             command,
         };
         archive.check_dir()?;
         Ok(archive)
+    }
+
+    /// Name of the archive among those of all profiles ([`stored`]).
+    pub fn id(&self) -> &str {
+        &self.scope
     }
 
     /// The two slots as of one publication. No file lock or payload reads.

@@ -652,6 +652,7 @@ impl Task for Package {
         };
         let size = self.build(app, &out)?;
         self.built = Some((out.clone(), size));
+        app.reach(crate::app::project::Milestone::Packaged);
         Ok(trf("wizard.package.label", &[("file", &out.display())]))
     }
 }

@@ -418,3 +418,117 @@ fn checking_room_for_new_payload_keeps_both_previous_slots() -> Result<()> {
     assert_eq!(used, snapshot(&f.archive.dir));
     Ok(())
 }
+
+#[test]
+fn builds_go_with_a_renamed_profile_and_not_to_one_with_its_old_name() -> Result<()> {
+    let f = Fixture::new()?;
+    let settings = f.root.path().join("settings");
+    let mut list = Profiles::load(&f.project, &settings)?;
+    list.add(f.profile.clone());
+    list.save()?;
+    let build = f.confirm("mine")?;
+    let id = f.archive.id().to_owned();
+    let mut renamed = f.profile.clone();
+    for name in ["Порт", "порт ", "Док"] {
+        let mut list = Profiles::load(&f.project, &settings)?;
+        list.active_mut().unwrap().name = name.into();
+        renamed.name = name.into();
+        list.save()?;
+        let archive = f.reopen(&renamed)?;
+        assert_eq!(archive.id(), id);
+        assert_eq!(archive.history()?.confirmed, Some(build.clone()));
+        let dir = fresh()?;
+        archive.restore(&dir, &f.base, &build.id)?;
+        assert_eq!(fs::read(dir.path().join("gf2/level.str")).unwrap(), b"mine");
+    }
+    // The old name is a new profile with an archive of its own.
+    let mut list = Profiles::load(&f.project, &settings)?;
+    list.add(f.profile.clone());
+    list.save()?;
+    let other = f.reopen(&f.profile)?;
+    assert_ne!(other.id(), id);
+    assert_eq!(other.history()?, History::default());
+    let pending = other.prepare(&f.candidate("other")?, &f.base)?;
+    assert_eq!(f.reopen(&f.profile)?.history()?.pending, Some(pending));
+    assert_eq!(
+        f.reopen(&renamed)?.history()?.confirmed,
+        Some(build.clone())
+    );
+    // Options still tell builds apart, renamed or not.
+    renamed.start.windowed = Some(false);
+    assert_eq!(f.reopen(&renamed)?.history()?, History::default());
+    Ok(())
+}
+
+#[test]
+fn archives_nobody_opens_are_listed_with_their_size_and_removed_one_by_one() -> Result<()> {
+    let f = Fixture::new()?;
+    let settings = f.root.path().join("settings");
+    assert!(stored(&settings)?.is_empty());
+    assert!(!settings.exists());
+    let owner = |id: &str| -> Result<Owner> {
+        let found = stored(&settings)?;
+        let one = found.iter().find(|s| s.id == id).unwrap();
+        assert!(one.bytes > 0);
+        Ok(one.owner.clone())
+    };
+    let mut list = Profiles::load(&f.project, &settings)?;
+    list.add(f.profile.clone());
+    list.save()?;
+    let build = f.confirm("mine")?;
+    let id = f.archive.id().to_owned();
+    let project = fs::canonicalize(f.project.root()).unwrap();
+    let name = f.profile.name.clone();
+    assert_eq!(
+        owner(&id)?,
+        Owner::Profile {
+            name: name.clone(),
+            project: project.clone()
+        }
+    );
+    assert!(remove(&settings, &id).is_err());
+
+    // Moved away and back again, the project has its builds.
+    let moved = f.root.path().join("moved");
+    fs::rename(&project, &moved).unwrap();
+    let away = Owner::Away {
+        name: name.clone(),
+        project: project.clone(),
+    };
+    assert_eq!(owner(&id)?, away);
+    fs::rename(&moved, &project).unwrap();
+    assert_eq!(f.archive.history()?.confirmed, Some(build.clone()));
+
+    // A list from before the folder was recorded, and one that is damaged.
+    let file = |path: PathBuf| fs::read_dir(path).unwrap().map(|e| e.unwrap().path());
+    let saved = file(settings.join("test-profiles-v1"))
+        .find(|p| p.extension().is_some_and(|e| e == "json"))
+        .unwrap();
+    let text = fs::read(&saved).unwrap();
+    let mut old: serde_json::Value = serde_json::from_slice(&text).unwrap();
+    old.as_object_mut().unwrap().remove("project").unwrap();
+    assert!(old.get("archives").is_none(), "nothing was renamed");
+    for bytes in [serde_json::to_vec(&old).unwrap(), b"{".to_vec()] {
+        fs::write(&saved, bytes).unwrap();
+        assert!(matches!(owner(&id)?, Owner::Unknown(_)));
+    }
+    fs::write(&saved, &text).unwrap();
+
+    // Deleting the profile keeps the builds until they are named.
+    let mut list = Profiles::load(&f.project, &settings)?;
+    list.remove_active();
+    list.save()?;
+    assert_eq!(owner(&id)?, Owner::Nobody);
+    let dir = settings.join("test-builds-v1").join(&id);
+    let foreign = dir.join("notes.txt");
+    fs::write(&foreign, b"mine").unwrap();
+    assert!(remove(&settings, "nothing").is_err());
+    assert!(remove(&settings, &"0".repeat(64)).is_err());
+    let error = remove(&settings, &id).unwrap_err().to_string();
+    assert!(error.contains("notes.txt"), "{error}");
+    assert_eq!(fs::read(&foreign).unwrap(), b"mine");
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+    fs::remove_file(&foreign).unwrap();
+    assert!(stored(&settings)?.is_empty());
+    Ok(())
+}

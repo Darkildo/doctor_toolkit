@@ -2,6 +2,7 @@ use super::*;
 use crate::container::ustream::{FileHeader, Storage, StreamWriter};
 use crate::io::Endian;
 use crate::{asset_db::Database, testing as mini};
+use std::sync::Arc;
 
 const TEXT: &str = "gf2/text/abcd.str";
 
@@ -275,6 +276,53 @@ fn write_texture(path: &Path, package: Option<u32>, budget: u32) -> Result<()> {
 }
 
 #[test]
+fn a_pair_the_target_lacks_is_missing_and_a_lone_half_is_incomplete() -> Result<()> {
+    let texture = [TYPE_TG4H, TYPE_TG4D];
+    let mesh = [TYPE_MESH, TYPE_MESH_VOLATILE];
+    for kinds in [texture, mesh] {
+        // The half the project edits, and which halves the target keeps.
+        for (edited, kept, expected) in [
+            (0, [false, false], Match::Missing),
+            (1, [false, false], Match::Missing),
+            (0, [false, true], Match::IncompletePair),
+            (1, [true, false], Match::IncompletePair),
+            (1, [false, true], Match::IncompletePair),
+        ] {
+            let tmp = tempfile::tempdir().unwrap();
+            let dir = tmp.path();
+            let (project, source) = fixture(dir)?;
+            let s = source.find_stream(mini::LEVEL).unwrap();
+            let file = source.open_stream(s)?;
+            let of = |kind: u32| {
+                let mut all = file.layout().resources.iter();
+                all.position(|r| r.header.type_id == kind).unwrap()
+            };
+            let mut data = file.resource_data(of(kinds[edited]))?;
+            *data.last_mut().unwrap() ^= 1;
+            let mut ws = project.workspace(&source)?;
+            ws.set_resource(&source, s, of(kinds[edited]), data, "half")?;
+            let mut stream = StreamWriter::new(&FileHeader::GF2_PC, Endian::Little);
+            for (i, resource) in file.layout().resources.iter().enumerate() {
+                let half = kinds.iter().position(|&k| k == resource.header.type_id);
+                if half.is_none_or(|half| kept[half]) {
+                    stream.push_resource(
+                        &resource.header,
+                        &file.resource_data(i)?,
+                        Storage::Raw,
+                    )?;
+                }
+            }
+            fs::write(dir.join("install/gf2/level.str"), stream.finish()).unwrap();
+            let plan = Transfer::preview(project.root(), &snapshot(dir)?)?;
+            let row = plan.rows().iter().find(|r| r.partner.is_some()).unwrap();
+            assert_eq!(row.status, expected, "{kinds:?} {edited} {kept:?}");
+            assert!(row.default_decision().is_none());
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn cannot_copy_one_half_or_cross_texture_packages_and_a_changed_companion_needs_consent()
 -> Result<()> {
     for package in [None, Some(99), Some(7)] {
@@ -508,7 +556,6 @@ fn conflicting_or_cyclic_structure_never_publishes_or_mutates_the_source() -> Re
 #[test]
 fn rehearsal_checks_assembly_and_archive_and_is_bound_to_the_source_folder() -> Result<()> {
     use crate::workspace::tests::{new_resource, new_stream};
-    use std::sync::Arc;
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();
     let (project, source) = fixture(dir)?;
@@ -602,5 +649,65 @@ fn rehearsal_checks_assembly_and_archive_and_is_bound_to_the_source_folder() -> 
     ws.undo()?;
     assert!(stale.publish().is_err());
     assert!(!other.exists());
+    Ok(())
+}
+
+/// Not a test of its own: a transfer that dies at a point of its writes.
+#[test]
+fn transfer_child() {
+    let Some(dir) = std::env::var_os("TRANSFER_CHILD") else {
+        return;
+    };
+    let dir = PathBuf::from(dir);
+    let target = GameInstance::open_database(dir.join("unified")).unwrap();
+    let plan = Arc::new(Transfer::preview(&dir.join("Исходник"), &target).unwrap());
+    let choices: Vec<_> = plan.rows().iter().map(Row::default_decision).collect();
+    crate::fault::arm_from_env();
+    plan.review(&choices, &dir.join("copy")).unwrap();
+}
+
+#[test]
+fn a_transfer_names_what_a_killed_one_left_and_leaves_it_alone() -> Result<()> {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let (project, _) = fixture(dir)?;
+    mini::write_extra_streams(&dir.join("install"))?;
+    let target = snapshot(dir)?;
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "project::snapshot::tests::transfer_child",
+            "--test-threads=1",
+        ])
+        .env("TRANSFER_CHILD", dir)
+        .env(crate::fault::KILL_AT, "6")
+        .output()
+        .unwrap();
+    assert_eq!(child.status.code(), Some(crate::fault::KILLED), "{child:?}");
+    let found = leftovers(dir);
+    let [left] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert!(left.bytes > 0);
+    assert!(left.to_string().contains(&left.path.display().to_string()));
+    // Of a version without the lock, and folders that only look alike.
+    let old = dir.join(".transfer-aB3dE6");
+    fs::create_dir_all(old.join("project")).unwrap();
+    for other in [".transfer-notes", ".transfer-123456", "transfer-123456"] {
+        fs::create_dir(dir.join(other)).unwrap();
+    }
+    let plan = Arc::new(Transfer::preview(project.root(), &target)?);
+    let choices: Vec<_> = plan.rows().iter().map(Row::default_decision).collect();
+    let paths = |found: &[Leftover]| found.iter().map(|l| l.path.clone()).collect::<Vec<_>>();
+    let mut expected = vec![canonical(&left.path)?, canonical(&old)?];
+    expected.sort();
+    let checked = plan.review(&choices, &dir.join("copy"))?;
+    assert_eq!(paths(&checked.leftovers), expected, "not its own folder");
+    let second = plan.review(&choices, &dir.join("another"))?;
+    assert_eq!(paths(&second.leftovers), expected, "nor one in use");
+    checked.publish()?;
+    drop((checked, second));
+    assert_eq!(paths(&leftovers(&canonical(dir)?)), expected);
+    assert!(expected.iter().all(|path| path.is_dir()));
     Ok(())
 }

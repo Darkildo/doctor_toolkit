@@ -122,6 +122,18 @@ pub enum ProjectCommand {
         #[arg(long)]
         no_index: bool,
     },
+    /// List the saved builds of test profiles with their sizes and owners
+    ///
+    /// Builds of a profile that was deleted, and of a project that was moved
+    /// or put on another snapshot, stay until they are named with --remove.
+    TestBuilds {
+        /// Remove the builds of this id, as the list gives it (repeatable); refused for those a profile still opens
+        #[arg(long)]
+        remove: Vec<String>,
+        /// Settings folder of the editor [default: the one it uses]
+        #[arg(long)]
+        settings: Option<PathBuf>,
+    },
     /// Search source text, names, IDs and paths offline, including unbuilt edits
     Search {
         project: PathBuf,
@@ -437,6 +449,7 @@ pub fn run(command: ProjectCommand) -> Result<()> {
             }
             Ok(())
         }
+        ProjectCommand::TestBuilds { remove, settings } => test_builds(&remove, settings),
         ProjectCommand::Search {
             project,
             query,
@@ -463,6 +476,9 @@ pub fn run(command: ProjectCommand) -> Result<()> {
                 index.len(),
                 elapsed.as_secs_f64() * 1000.
             );
+            for (file, why) in index.unread() {
+                eprintln!("warning: {file}: {why}");
+            }
             Ok(())
         }
         ProjectCommand::Status {
@@ -1185,4 +1201,37 @@ fn print_status(project: &Project, status: &ProjectStatus, all: bool) {
             String::new()
         }
     );
+}
+
+fn test_builds(remove: &[String], settings: Option<PathBuf>) -> Result<()> {
+    use doctor_toolkit::play::profiles::restore::{self, Owner};
+    let settings = settings
+        .or_else(doctor_toolkit::bridge::config_dir)
+        .context("no settings folder; name it with --settings")?;
+    for id in remove {
+        restore::remove(&settings, id)?;
+        out!("removed {id}");
+    }
+    let found = restore::stored(&settings)?;
+    for build in &found {
+        let owner = match &build.owner {
+            Owner::Profile { name, project } => {
+                format!("profile {name} of {}", project.display())
+            }
+            Owner::Away { name, project } => format!(
+                "profile {name}; its project is not in {} any more, or on another snapshot",
+                project.display()
+            ),
+            Owner::Unknown(why) => format!("unknown: {why}"),
+            Owner::Nobody => "no profile has it".to_owned(),
+        };
+        out!("{}  {} bytes  {owner}", build.id, build.bytes);
+    }
+    out!(
+        "{} archive(s) of test builds, {} bytes in {}",
+        found.len(),
+        found.iter().map(|b| b.bytes).sum::<u64>(),
+        settings.display()
+    );
+    Ok(())
 }

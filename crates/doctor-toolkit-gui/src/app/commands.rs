@@ -135,6 +135,7 @@ pub enum Command {
     WizardScreens,
     WizardPackage,
     // Help
+    Learn,
     UserGuide,
     KnowledgeBase,
     Balance,
@@ -801,6 +802,7 @@ pub const COMMANDS: &[Spec] = &[
         &[],
         Global,
     )),
+    spec(C::Learn, "cmd.learn", Menu::Help, &[], Global),
     spec(
         C::UserGuide,
         "cmd.guide",
@@ -1142,10 +1144,10 @@ impl BrowserApp {
             }
             C::OpenStream => self.palette.open(super::palette::Mode::Streams),
             C::AssetDatabase => self.show_active_database(),
-            C::ProjectNew => self.new_document_dialog(false, ctx),
+            C::ProjectNew => self.new_project(super::new_project::Start::Empty),
             C::ProjectLogic => self.logic_project_dialog(),
             C::LogicSearch => self.open_logic_search(),
-            C::ProjectFromWorkspace => self.new_document_dialog(true, ctx),
+            C::ProjectFromWorkspace => self.new_project(super::new_project::Start::Edits),
             C::ProjectOpen => self.open_document_dialog(ctx),
             C::ProjectInstall => self.install_document(ctx),
             C::ProjectBaseRecord => self.record_base(),
@@ -1364,7 +1366,14 @@ impl BrowserApp {
                     self.start_wizard(kind, start);
                 }
             }
-            C::UserGuide => self.open_guide(),
+            C::Learn => {
+                self.learn.section = super::learn::Section::Lessons;
+                self.open_learn();
+            }
+            C::UserGuide => {
+                self.learn.section = super::learn::Section::Guide;
+                self.open_learn();
+            }
             C::Shortcuts => self.windows.shortcuts = !self.windows.shortcuts,
             C::ShowLog => self.open_log_file(),
             C::About => self.windows.about = true,
@@ -1627,6 +1636,7 @@ mod tests {
             C::WizardCutscene,
             C::WizardScreens,
             C::WizardPackage,
+            C::Learn,
             C::UserGuide,
             C::KnowledgeBase,
             C::Balance,

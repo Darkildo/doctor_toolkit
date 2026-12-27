@@ -336,7 +336,6 @@ pub fn create_document(game: &GameInstance, root: &Path, new: &NewDocument) -> R
         None => crate::mods::id_from_name(name),
     };
     crate::mods::validate_id(&id)?;
-    std::fs::create_dir_all(root).map_err(|e| Error::io(root, e))?;
     let mut game_info = super::create::game_info(game);
     let game_path = game_info.path.take();
     let config = ProjectConfig {
@@ -361,11 +360,13 @@ pub fn create_document(game: &GameInstance, root: &Path, new: &NewDocument) -> R
         zones: Vec::new(),
         variants: Vec::new(),
     };
-    config.write(root)?;
-    LocalSettings { game: game_path }.write(root)?;
-    crate::atomic::write(&root.join(".gitignore"), gitignore().as_bytes())?;
-    ensure_gitattributes(root)?;
-    Project::open(root)
+    super::create::in_new_folder(root, || {
+        config.write(root)?;
+        LocalSettings { game: game_path }.write(root)?;
+        crate::atomic::write(&root.join(".gitignore"), gitignore().as_bytes())?;
+        ensure_gitattributes(root)?;
+        Project::open(root)
+    })
 }
 
 /// `.gitignore` of a project with its own workspace: what is rebuilt or is

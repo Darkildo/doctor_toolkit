@@ -13,6 +13,8 @@ const LOCK: &str = "profile-copy-v1.lock";
 const PREFIX: &str = "test-copy-";
 const OWNER: &str = "owner";
 const GAME: &str = "game-";
+/// Where a record that was given up is kept, with a number.
+const FORGOTTEN: &str = "profile-copy-v1.forgotten-";
 
 fn unsafe_copy() -> Error {
     invalid(tr("cache.unsafe"))
@@ -31,6 +33,17 @@ struct Id {
     volume: u64,
     index: u64,
     created: Option<std::time::SystemTime>,
+}
+
+impl Id {
+    /// Whether it is the directory of the record. On Unix `volume` is a
+    /// device number, which the next boot may give to another disk: it is
+    /// compared only between files looked at in one go.
+    fn recorded(&self, record: &Self) -> bool {
+        self.index == record.index
+            && self.created == record.created
+            && (cfg!(unix) || self.volume == record.volume)
+    }
 }
 
 fn identify(path: &Path, meta: &fs::Metadata) -> Result<Id> {
@@ -85,6 +98,13 @@ fn directory(path: &Path) -> Result<Id> {
     identify(path, &meta)
 }
 
+fn is_empty(path: &Path) -> Result<bool> {
+    Ok(fs::read_dir(path)
+        .map_err(|e| Error::io(path, e))?
+        .next()
+        .is_none())
+}
+
 fn small_file(path: &Path) -> Result<Option<Vec<u8>>> {
     let Some(meta) = metadata(path)? else {
         return Ok(None);
@@ -102,6 +122,11 @@ fn name_ok(name: &str, prefix: &str) -> bool {
 }
 
 fn new_dir(base: &Path, prefix: &str) -> Result<TempDir> {
+    make_dir(base, prefix, 16)
+}
+
+/// `prefix` with `random` more characters.
+fn make_dir(base: &Path, prefix: &str, random: usize) -> Result<TempDir> {
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
     {
@@ -110,9 +135,19 @@ fn new_dir(base: &Path, prefix: &str) -> Result<TempDir> {
     }
     builder
         .prefix(prefix)
-        .rand_bytes(16)
+        .rand_bytes(random)
         .tempdir_in(base)
         .map_err(|e| Error::io(base, e))
+}
+
+/// Another name for the folder of the game in `old`.
+fn next_name(old: &Path) -> String {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default();
+    let seed = format!("{}\0{}\0{now:?}", old.display(), std::process::id());
+    let hash = doctor_toolkit::workspace::store::sha256_hex(seed.as_bytes());
+    format!("{GAME}{}", &hash[..16])
 }
 
 #[derive(Serialize, Deserialize)]
@@ -122,6 +157,11 @@ struct Record {
     parent: Id,
     game: Id,
     running: bool,
+    /// The name the game's folder is about to get. An empty folder of this
+    /// name is the editor's own, left by a crash between making it and
+    /// moving the game there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
 }
 
 impl Record {
@@ -130,7 +170,8 @@ impl Record {
             return Err(unsafe_copy());
         }
         let parent = base.join(&self.folder);
-        if directory(&parent)? != self.parent
+        let here = directory(&parent)?;
+        if !here.recorded(&self.parent)
             || small_file(&parent.join(OWNER))?.as_deref() != Some(self.folder.as_bytes())
         {
             return Err(unsafe_copy());
@@ -141,15 +182,39 @@ impl Record {
             if item.file_name() == OWNER {
                 continue;
             }
-            if game.is_some()
-                || !name_ok(&item.file_name().to_string_lossy(), GAME)
-                || directory(&item.path())? != self.game
-            {
+            let name = item.file_name();
+            let name = name.to_string_lossy();
+            if !name_ok(&name, GAME) {
                 return Err(unsafe_copy());
             }
-            game = Some(item.path());
+            let id = directory(&item.path())?;
+            if id.volume != here.volume {
+                return Err(unsafe_copy());
+            }
+            if id.recorded(&self.game) {
+                if game.replace(item.path()).is_some() {
+                    return Err(unsafe_copy());
+                }
+            } else if self.next.as_deref() != Some(&*name) || !is_empty(&item.path())? {
+                return Err(unsafe_copy());
+            }
         }
         game.ok_or_else(unsafe_copy)
+    }
+
+    /// Takes away the empty folder of an interrupted move. `game` is where
+    /// [`Self::locate`] found the copy.
+    fn drop_leftover(&self, game: &Path) -> Result<()> {
+        let Some(next) = self.next.as_deref().filter(|n| name_ok(n, GAME)) else {
+            return Ok(());
+        };
+        let path = game.with_file_name(next);
+        if path == game || metadata(&path)?.is_none() {
+            return Ok(());
+        }
+        directory(&path)?;
+        // Refuses a folder that is not empty.
+        fs::remove_dir(&path).map_err(|e| Error::io(&path, e))
     }
 
     fn save(&self, base: &Path) -> Result<()> {
@@ -164,26 +229,86 @@ pub(super) struct Slot {
     previous: Option<Record>,
 }
 
+/// Takes the lock of the cache in `settings`.
+fn hold(settings: &Path, game: &GameInstance) -> Result<File> {
+    work::check()?;
+    super::super::space(game.root(), settings)?;
+    directory(settings)?;
+    let path = settings.join(LOCK);
+    if let Some(meta) = metadata(&path)? {
+        if !meta.is_file() {
+            return Err(unsafe_copy());
+        }
+        identify(&path, &meta)?;
+    }
+    let lock = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .map_err(|e| Error::io(&path, e))?;
+    // A program that is being started shares the lock for a moment, until its
+    // own code runs: one just given back can look taken.
+    for wait in [5, 20, 75, 150] {
+        if lock.try_lock().is_ok() {
+            return Ok(lock);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+    }
+    lock.try_lock().map_err(|_| invalid(tr("cache.busy")))?;
+    Ok(lock)
+}
+
+/// Gives up a record that cannot be used any more, so that a new copy can
+/// be made. Nothing is deleted: the record is put aside and the folder it
+/// was about stays. Returns that folder, or the one to look in when the
+/// record does not say; `None` when there is no record.
+pub(super) fn forget(settings: &Path, game: &GameInstance) -> Result<Option<PathBuf>> {
+    let lock = hold(settings, game)?;
+    let path = settings.join(SLOT);
+    let Some(meta) = metadata(&path)? else {
+        return Ok(None);
+    };
+    if meta.is_dir() {
+        return Err(unsafe_copy());
+    }
+    if !play::game_processes().is_empty() {
+        return Err(invalid(tr("diagnostic.stale")));
+    }
+    let bytes = small_file(&path).ok().flatten().unwrap_or_default();
+    if let Ok(record) = serde_json::from_slice::<Record>(&bytes)
+        && record
+            .locate(settings)
+            .and_then(|dir| Tree::read(&dir))
+            .is_ok()
+    {
+        return Err(invalid(tr("cache.usable")));
+    }
+    let left = serde_json::from_slice::<serde_json::Value>(&bytes)
+        .ok()
+        .and_then(|v| Some(v.get("folder")?.as_str()?.to_owned()))
+        .filter(|name| name_ok(name, PREFIX))
+        .map(|name| settings.join(name))
+        .filter(|dir| dir.symlink_metadata().is_ok())
+        .unwrap_or_else(|| settings.to_owned());
+    let mut number = 1;
+    let aside = loop {
+        let path = settings.join(format!("{FORGOTTEN}{number}.json"));
+        if metadata(&path)?.is_none() {
+            break path;
+        }
+        number += 1;
+    };
+    work::no_return()?;
+    fs::rename(&path, &aside).map_err(|e| Error::io(&path, e))?;
+    drop(lock);
+    Ok(Some(left))
+}
+
 impl Slot {
     pub(super) fn lock(settings: &Path, game: &GameInstance) -> Result<Self> {
-        work::check()?;
-        super::super::space(game.root(), settings)?;
-        directory(settings)?;
+        let lock = hold(settings, game)?;
         let base = settings.to_path_buf();
-        let path = base.join(LOCK);
-        if let Some(meta) = metadata(&path)? {
-            if !meta.is_file() {
-                return Err(unsafe_copy());
-            }
-            identify(&path, &meta)?;
-        }
-        let lock = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(&path)
-            .map_err(|e| Error::io(&path, e))?;
-        lock.try_lock().map_err(|_| invalid(tr("cache.busy")))?;
         let previous = if let Some(bytes) = small_file(&base.join(SLOT))? {
             let record: Record = serde_json::from_slice(&bytes).map_err(|_| unsafe_copy())?;
             let dir = record.locate(&base)?;
@@ -244,21 +369,30 @@ impl Slot {
         let slot = self.base.join(SLOT);
         fs::remove_file(&slot).map_err(|e| Error::io(&slot, e))?;
         fs::remove_dir(&dir).map_err(|e| Error::io(&dir, e))?;
+        record.drop_leftover(&dir)?;
         let marker = parent.join(OWNER);
         fs::remove_file(&marker).map_err(|e| Error::io(&marker, e))?;
         fs::remove_dir(parent).map_err(|e| Error::io(parent, e))
     }
 
     pub(super) fn checkout(mut self) -> Result<(TempDir, Lease)> {
-        let (mut dir, record) = if let Some(record) = self.previous.take() {
+        let (mut dir, record) = if let Some(mut record) = self.previous.take() {
             let old = record.locate(&self.base)?;
-            let mut fresh = new_dir(old.parent().unwrap(), GAME)?;
+            record.drop_leftover(&old)?;
+            // The new name is on the disk before the folder is, so a crash
+            // never leaves one that cannot be told from somebody else's.
+            let name = next_name(&old);
+            record.next = Some(name.clone());
+            record.save(&self.base)?;
+            let mut fresh = make_dir(old.parent().unwrap(), &name, 0)?;
             // TempDir can only be constructed for a new directory. Move the
             // existing tree atomically to the new name, keeping its identity.
             // Neither cancellation nor a crash now discards the previous copy.
             fresh.disable_cleanup(true);
             fs::remove_dir(fresh.path()).map_err(|e| Error::io(fresh.path(), e))?;
             fs::rename(&old, fresh.path()).map_err(|e| Error::io(&old, e))?;
+            record.next = None;
+            record.save(&self.base)?;
             (fresh, record)
         } else {
             let parent = new_dir(&self.base, PREFIX)?;
@@ -276,6 +410,7 @@ impl Slot {
                 parent: directory(parent.path())?,
                 game: directory(game.path())?,
                 running: false,
+                next: None,
             };
             record.save(&self.base)?;
             let _ = parent.keep();
@@ -304,14 +439,15 @@ impl Lease {
     }
 
     pub(super) fn check_parent(&self, root: &Path, rel: &Path) -> Result<()> {
-        if directory(root)? != self.record.game {
+        let game = directory(root)?;
+        if !game.recorded(&self.record.game) {
             return Err(unsafe_copy());
         }
         let mut path = root.to_path_buf();
         for part in rel.parent().unwrap().components() {
             path.push(part);
             let Some(meta) = metadata(&path)? else { break };
-            if !meta.is_dir() || identify(&path, &meta)?.volume != self.record.game.volume {
+            if !meta.is_dir() || identify(&path, &meta)?.volume != game.volume {
                 return Err(unsafe_copy());
             }
         }

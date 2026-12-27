@@ -14,37 +14,36 @@ use doctor_toolkit::workspace::{ResourceEdit, StorageChoice};
 use doctor_toolkit::{Error, Result};
 use doctor_toolkit_mods::i18n::{tr, trf};
 
+use super::new_project::Start;
 use super::tasks::{Ended, Touches};
 use super::unsaved::Leave;
-use super::{BrowserApp, Command, Level};
+use super::{BrowserApp, Level};
 use crate::nav::Location;
 
 impl BrowserApp {
     pub(super) fn starter_button(&mut self, ui: &mut egui::Ui) {
-        let enabled = self.index.is_some() && self.enabled(Command::ProjectNew);
         let button = egui::Button::new(tr("ux.starter"))
             .min_size(egui::vec2(ui.available_width().min(310.), 28.))
             .wrap();
         if ui
-            .add_enabled(enabled, button)
+            .add_enabled(self.example_ready(), button)
             .on_hover_text(tr("ux.starter_hint"))
             .clicked()
-            && let Some(parent) = rfd::FileDialog::new()
-                .set_title(tr("ux.starter_folder"))
-                .pick_folder()
         {
-            self.start_example(parent);
+            self.new_project(Start::Example);
         }
     }
 
-    pub(super) fn start_example(&mut self, parent: PathBuf) {
+    /// Makes the example as `name` in `parent`, with a number when that is taken.
+    pub(super) fn start_example(&mut self, parent: PathBuf, name: &str) {
+        let name = name.to_owned();
         let (Some(game), Some(index)) = (self.disk_game(), self.index.clone()) else {
             return;
         };
         self.run_task(
             tr("ux.starter_task").to_owned(),
             Touches::Nothing,
-            move || make_example(&game, &index, &parent),
+            move || make_example(&game, &index, &parent, &name),
             |app, end| match end {
                 Ended::Done((root, loc)) => {
                     // If closing a draft is cancelled, the completed example
@@ -138,6 +137,7 @@ fn make_example(
     game: &GameInstance,
     index: &ResourceIndex,
     parent: &Path,
+    wanted: &str,
 ) -> Result<(PathBuf, Location)> {
     let canonical = |dir: &Path| dir.canonicalize().map_err(|e| Error::io(dir, e));
     if canonical(parent)?.starts_with(canonical(game.root())?) {
@@ -149,9 +149,9 @@ fn make_example(
     let mut n = 1;
     let (root, name) = loop {
         let name = if n == 1 {
-            "Texture Studio".to_owned()
+            wanted.to_owned()
         } else {
-            format!("Texture Studio {n}")
+            format!("{wanted} {n}")
         };
         let root = parent.join(&name);
         match std::fs::create_dir(&root) {

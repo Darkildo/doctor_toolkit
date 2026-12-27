@@ -1060,7 +1060,7 @@ fn starter_project_changes_one_texture_in_isolation_and_opens_it() {
     std::fs::create_dir(&existing).unwrap();
     std::fs::write(existing.join("notes"), b"keep").unwrap();
     app.direct = true;
-    app.start_example(at.base.clone());
+    app.start_example(at.base.clone(), "Texture Studio");
     frame(&ctx, &mut app);
     frame(&ctx, &mut app);
     assert_eq!(
@@ -1096,7 +1096,7 @@ fn starter_project_changes_one_texture_in_isolation_and_opens_it() {
     assert_eq!(std::fs::read(existing.join("notes")).unwrap(), b"keep");
     assert_eq!(snapshot(&at.game), game_before);
     let current = app.project_root();
-    app.start_example(at.game.clone());
+    app.start_example(at.game.clone(), "Texture Studio");
     assert_eq!(app.project_root(), current);
     assert_eq!(snapshot(&at.game), game_before);
 }

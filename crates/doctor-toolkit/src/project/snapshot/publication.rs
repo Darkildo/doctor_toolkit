@@ -9,13 +9,15 @@ pub struct Publication {
     plan: Arc<Transfer>,
     choices: Vec<Option<Decision>>,
     out: PathBuf,
-    staging: tempfile::TempDir,
+    staging: Staging,
     files: BTreeMap<PathBuf, [u8; 32]>,
     pub changes: usize,
     pub assembly: Vec<String>,
     pub archive: Option<crate::mods::BuildReport>,
     pub sources: BTreeMap<ResourceKey, String>,
     pub skipped: Vec<ResourceKey>,
+    /// Copies earlier transfers left beside the destination.
+    pub leftovers: Vec<Leftover>,
 }
 
 fn signature(root: &Path) -> Result<BTreeMap<PathBuf, [u8; 32]>> {
@@ -57,7 +59,7 @@ impl Publication {
         let target = GameInstance::open_database(&self.plan.target)?;
         let (fresh, _, source) = Transfer::read(&self.plan.root, &target)?;
         let out = destination(&self.out, &source, &target)?;
-        let root = self.staging.path().join("project");
+        let root = self.staging.path().join(PROJECT);
         if fresh != *self.plan
             || out.parent() != self.staging.path().parent()
             || signature(&root)? != self.files
@@ -155,8 +157,8 @@ impl Transfer {
         choices: &[Option<Decision>],
         out: &Path,
     ) -> Result<Publication> {
-        let (staging, game, _) = self.stage(choices, out)?;
-        let root = staging.path().join("project");
+        let (staging, game, place) = self.stage(choices, out)?;
+        let root = staging.path().join(PROJECT);
         let project = Project::open(&root)?;
         let ws = project.workspace(&game)?;
         let (assembly, archive) = work::on_copy(|| {
@@ -191,6 +193,7 @@ impl Transfer {
             archive,
             sources,
             skipped,
+            leftovers: place.parent().map(leftovers).unwrap_or_default(),
         })
     }
 }

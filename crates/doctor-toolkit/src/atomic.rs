@@ -296,17 +296,53 @@ pub fn remove_leftovers(dir: &Path, age: Duration) -> usize {
 /// tried again for about half a second.
 pub(crate) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
     crate::fault::point()?;
-    let mut result = fs::rename(from, to);
-    if cfg!(windows) {
-        for wait in [10, 20, 40, 80, 160, 200] {
-            // Access denied, sharing violation, lock violation.
-            match &result {
-                Err(e) if matches!(e.raw_os_error(), Some(5 | 32 | 33)) => {}
-                _ => break,
-            }
-            std::thread::sleep(Duration::from_millis(wait));
-            result = fs::rename(from, to);
+    persist(&[10, 20, 40, 80, 160, 200], held, || fs::rename(from, to))
+}
+
+/// [`rename`] for a folder that took long to make: one file in it that
+/// another program looks at stops the rename of all of it, so it is tried
+/// for about four seconds before the work is given up.
+pub(crate) fn rename_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    crate::fault::point()?;
+    persist(&[10, 40, 150, 300, 500, 1000, 2000], held, || {
+        #[cfg(test)]
+        if HELD.get() > 0 {
+            HELD.set(HELD.get() - 1);
+            return Err(std::io::Error::from_raw_os_error(32));
         }
+        fs::rename(from, to)
+    })
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: so many tries of this thread to rename a folder find it open
+    /// in another program.
+    pub(crate) static HELD: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Whether a rename failed because another program has the file open: access
+/// denied, sharing violation, lock violation. The numbers mean other things
+/// where an open file does not stop a rename.
+fn held(error: &std::io::Error) -> bool {
+    cfg!(any(windows, test)) && matches!(error.raw_os_error(), Some(5 | 32 | 33))
+}
+
+/// Tries `attempt` again after each of the `waits`, in milliseconds, while
+/// it fails with an error that `passes`. The last result counts.
+fn persist<T>(
+    waits: &[u64],
+    passes: impl Fn(&std::io::Error) -> bool,
+    mut attempt: impl FnMut() -> std::io::Result<T>,
+) -> std::io::Result<T> {
+    let mut result = attempt();
+    for &wait in waits {
+        match &result {
+            Err(error) if passes(error) => {}
+            _ => break,
+        }
+        std::thread::sleep(Duration::from_millis(wait));
+        result = attempt();
     }
     result
 }
@@ -407,6 +443,42 @@ mod tests {
         assert_eq!(fs::read(&path).unwrap(), b"one");
         drop(refused);
         write(&path, b"two").unwrap();
+    }
+
+    #[test]
+    fn a_step_is_repeated_only_while_its_failure_can_pass() {
+        let run = |failures: u32, code: i32| {
+            let tries = std::cell::Cell::new(0);
+            let result = persist(&[0, 0, 0], held, || {
+                tries.set(tries.get() + 1);
+                match tries.get() <= failures {
+                    true => Err(std::io::Error::from_raw_os_error(code)),
+                    false => Ok(tries.get()),
+                }
+            });
+            (result.map_err(|e| e.raw_os_error()), tries.get())
+        };
+        assert_eq!(run(0, 32), (Ok(1), 1));
+        for code in [5, 32, 33] {
+            assert_eq!(run(2, code), (Ok(3), 3));
+        }
+        assert_eq!(run(3, 32), (Ok(4), 4), "the last try counts");
+        assert_eq!(run(9, 32), (Err(Some(32)), 4), "it gives up");
+        assert_eq!(run(1, 2), (Err(Some(2)), 1), "not found stays not found");
+    }
+
+    #[test]
+    fn a_folder_looked_at_by_another_program_is_renamed_after_all() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("made"), dir.path().join("place"));
+        fs::create_dir(&from).unwrap();
+        fs::write(from.join("data"), b"data").unwrap();
+        HELD.set(2);
+        rename_dir(&from, &to).unwrap();
+        assert_eq!(HELD.get(), 0);
+        assert_eq!(fs::read(to.join("data")).unwrap(), b"data");
+        assert!(!from.exists());
+        assert!(rename_dir(&from, &to).is_err());
     }
 
     #[test]

@@ -8,6 +8,7 @@ use doctor_toolkit::play::{self, LaunchMethod, Session};
 use doctor_toolkit_mods::i18n::{tr, trf};
 use tempfile::TempDir;
 
+use super::cleanup::Note;
 use super::{BrowserApp, Ended, Launched, Level, Touches};
 use crate::app::Command;
 
@@ -204,14 +205,20 @@ impl BrowserApp {
         mut cache: Option<copy::cache::Lease>,
     ) -> doctor_toolkit::Result<()> {
         let plan = play::plan(&method, dir.path())?;
+        let mut note = None;
         if let Some(lease) = cache.as_mut() {
             lease.set_running(dir.path(), true)?;
+        } else if let Some(settings) = &self.store.dir {
+            // Before the game: the editor may be closed while it runs.
+            note = Some(Note::write(settings, dir.path())?);
         }
         let session = match Session::start(&plan) {
             Ok(session) => session,
             Err(error) => {
                 if let Some(lease) = cache.as_mut() {
                     lease.set_running(dir.path(), false)?;
+                } else {
+                    self.play.cleanup.remove(dir.keep(), note);
                 }
                 return Err(error);
             }
@@ -220,6 +227,7 @@ impl BrowserApp {
         self.play.session = Some(Launched {
             copy_dir: Some((dir.keep(), profile)),
             cache,
+            note,
             session: Some(session),
             root,
             method,
@@ -276,16 +284,7 @@ impl BrowserApp {
             }
             return;
         }
-        if let Err(e) = std::fs::remove_dir_all(&dir) {
-            self.log_step(
-                crate::app::shell::Phase::Launch,
-                Level::Warning,
-                trf(
-                    "diagnostic.cleanup",
-                    &[("path", &dir.display()), ("error", &e)],
-                ),
-            );
-        }
+        self.play.cleanup.remove(dir, launch.note.take());
     }
 }
 
@@ -385,6 +384,11 @@ mod tests {
             f.app.play.last_exit.as_deref(),
             Some(tr("diagnostic.exited"))
         );
+        while f.app.play.cleanup.busy() {
+            assert!(start.elapsed().as_secs() < 10);
+            f.app.poll_cleanup();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         assert!(!path.exists());
         assert_eq!(before, game_files(&f));
     }

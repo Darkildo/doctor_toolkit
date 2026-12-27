@@ -257,12 +257,13 @@ fn publish<T>(source: &Path, dest: &Path, make: impl FnOnce(&Path) -> Result<T>)
     };
     ensure_absent()?;
     let temp = atomic::temp_path(dest)?;
+    crate::fault::point().map_err(|e| Error::io(&temp, e))?;
     fs::create_dir(&temp).map_err(|e| Error::io(&temp, e))?;
     let result = make(&temp).and_then(|value| {
         ensure_absent()?;
         work::no_return()?;
         atomic::sync_dir(&temp);
-        fs::rename(&temp, dest).map_err(|e| Error::io(dest, e))?;
+        atomic::rename_dir(&temp, dest).map_err(|e| Error::io(dest, e))?;
         atomic::sync_dir(parent);
         Ok(value)
     });

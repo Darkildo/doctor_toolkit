@@ -98,6 +98,12 @@ pub(super) struct BaseBar {
 }
 
 impl BaseBar {
+    /// Whether the open project names mods as its base.
+    pub fn recorded(&self) -> bool {
+        let base = self.base.as_ref();
+        base.is_some_and(|(base, _)| !base.mods.is_empty())
+    }
+
     /// Whether bringing the mods to the base would change anything, and is
     /// possible: every mod of the base is installed.
     pub fn can_bring(&self) -> bool {
@@ -311,6 +317,7 @@ impl BrowserApp {
                     app.document_not_installed(&error);
                 }
                 Ended::Done(Ok((report, version))) => {
+                    app.reach(super::project::Milestone::Installed);
                     let message = app.document_installed(&report, &version, &ctx);
                     app.mods_open = true;
                     app.notify(Level::Info, message);
@@ -1156,35 +1163,6 @@ impl BrowserApp {
         }
         self.attach_document(&project, ctx);
         Ok(())
-    }
-
-    /// File → New project… and File → Make a project of the workspace…:
-    /// asks for the folder.
-    pub(super) fn new_document_dialog(&mut self, from_workspace: bool, ctx: &egui::Context) {
-        let title = if from_workspace {
-            tr("document.from_workspace_title")
-        } else {
-            tr("document.new_title")
-        };
-        let mut dialog = rfd::FileDialog::new().set_title(title);
-        if let Some(parent) = self
-            .settings
-            .recent_projects
-            .first()
-            .and_then(|d| d.parent())
-        {
-            dialog = dialog.set_directory(parent);
-        }
-        let Some(dir) = dialog.pick_folder() else {
-            return;
-        };
-        self.leave(
-            Leave::NewDocument {
-                dir,
-                from_workspace,
-            },
-            ctx,
-        );
     }
 
     /// File → Open project…: asks for the folder.

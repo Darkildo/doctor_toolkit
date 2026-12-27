@@ -119,6 +119,8 @@ pub struct SearchIndex(Vec<Arc<Source>>);
 
 #[derive(Debug)]
 struct Source {
+    /// Why the text is not in the index; its name and key still are.
+    unread: Option<String>,
     bytes: u64,
     identity: Hit,
     aliases: Vec<ResourceKey>,
@@ -208,11 +210,19 @@ impl Source {
             text = rest;
         }
         Self {
+            unread: None,
             bytes,
             identity,
             aliases,
             metadata: metadata.to_lowercase(),
             chunks,
+        }
+    }
+
+    fn unread(identity: Hit, aliases: Vec<ResourceKey>, why: impl Into<String>) -> Self {
+        Self {
+            unread: Some(why.into()),
+            ..Self::new(identity, aliases, "")
         }
     }
 
@@ -284,6 +294,9 @@ impl SearchIndex {
         update: Option<(&Self, &SourceChanges)>,
         skip_missing: bool,
     ) -> Result<Self> {
+        /// Text of one file, and of all of them.
+        const LIMIT: u64 = 128 << 20;
+        const TOTAL: u64 = 2 << 30;
         use rayon::prelude::*;
         use std::io::Read;
         let changed = |name: &str| update.is_none_or(|(_, set)| set.reload || set.includes(name));
@@ -339,12 +352,10 @@ impl SearchIndex {
         let sources = files
             .into_par_iter()
             .map(|(hit, aliases)| {
-                const LIMIT: u64 = 128 << 20;
                 if let Some(task) = &current {
                     task.check()?;
                 }
                 let path = super::paths::inside(project.root(), &hit.file)?;
-                let mut text = String::new();
                 let file = match std::fs::File::open(&path) {
                     Ok(file) => file,
                     Err(error)
@@ -355,24 +366,40 @@ impl SearchIndex {
                     }
                     Err(error) => return Err(Error::io(&path, error)),
                 };
-                if !file.metadata().map_err(|e| Error::io(&path, e))?.is_file() {
+                let meta = file.metadata().map_err(|e| Error::io(&path, e))?;
+                if !meta.is_file() {
                     return Err(Error::InvalidArgument(format!(
                         "not a regular source: {}",
                         hit.file
                     )));
                 }
-                file.take(LIMIT + 1)
-                    .read_to_string(&mut text)
-                    .map_err(|e| Error::io(&path, e))?;
-                let n = text.len() as u64;
-                if n > LIMIT
-                    || bytes.fetch_add(n, std::sync::atomic::Ordering::Relaxed) > (2 << 30) - n
-                {
-                    return Err(Error::InvalidArgument(
-                        "logic search input too large".into(),
-                    ));
+                // One file that cannot be searched must not take the search
+                // of all others away.
+                let aliases = aliases.to_vec();
+                let unread =
+                    |hit, aliases, why: &str| Ok(Some(Arc::new(Source::unread(hit, aliases, why))));
+                let too_large = "larger than 128 MiB, its text is not searched";
+                if meta.len() > LIMIT {
+                    return unread(hit, aliases, too_large);
                 }
-                Ok(Some(Arc::new(Source::new(hit, aliases.to_vec(), &text))))
+                let mut data = Vec::with_capacity(meta.len() as usize);
+                file.take(LIMIT + 1)
+                    .read_to_end(&mut data)
+                    .map_err(|e| Error::io(&path, e))?;
+                let n = data.len() as u64;
+                if n > LIMIT {
+                    return unread(hit, aliases, too_large);
+                }
+                let Ok(text) = String::from_utf8(data) else {
+                    return unread(hit, aliases, "not UTF-8 text, only its name is searched");
+                };
+                use std::sync::atomic::Ordering::Relaxed;
+                if bytes.fetch_add(n, Relaxed) > TOTAL - n {
+                    bytes.fetch_sub(n, Relaxed);
+                    let why = "the project has more than 2 GiB of text, this file is not searched";
+                    return unread(hit, aliases, why);
+                }
+                Ok(Some(Arc::new(Source::new(hit, aliases, &text))))
             })
             .collect::<Result<Vec<_>>>()?;
         retained.extend(sources.into_iter().flatten());
@@ -383,6 +410,15 @@ impl SearchIndex {
     pub fn len(&self) -> usize {
         self.0.len()
     }
+
+    /// The files whose text is not searched, each with the reason. They are
+    /// still found by name, path and key.
+    pub fn unread(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.0
+            .iter()
+            .filter_map(|s| Some((s.identity.file.as_str(), s.unread.as_deref()?)))
+    }
+
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }

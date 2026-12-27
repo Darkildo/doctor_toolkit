@@ -69,6 +69,26 @@ fn shared_library_and_offline_logic_project() {
         "{add}"
     );
     run(root, &["library", "verify", "lib"], true);
+    // What an import killed half way leaves is told and goes with a cleanup.
+    let left = root.join("lib/snapshots/.new.12-3.doctor-toolkit-tmp");
+    std::fs::create_dir(&left).unwrap();
+    assert!(run(root, &["library", "list", "lib"], true).contains(".new.12-3."));
+    let gc = run(root, &["library", "gc", "lib", "--apply"], true);
+    assert!(gc.contains("removed an unfinished import"), "{gc}");
+    assert!(!left.exists());
+    // A cleanup cut short between its two renames.
+    let aside = root.join("lib.before-gc");
+    std::fs::rename(root.join("lib"), &aside).unwrap();
+    run(root, &["library", "list", "lib"], false);
+    let preview = run(root, &["library", "recover", "lib"], true);
+    assert!(
+        preview.contains("can be put back") && aside.exists(),
+        "{preview}"
+    );
+    let done = run(root, &["library", "recover", "lib", "--apply"], true);
+    assert!(done.contains("put back") && !aside.exists(), "{done}");
+    run(root, &["library", "verify", "lib"], true);
+    assert!(run(root, &["library", "recover", "lib"], true).contains("nothing is left"));
     run(root, &["library", "gc", "lib", "--drop", "other"], true);
     assert!(root.join("lib/snapshots/other").is_dir());
     run(

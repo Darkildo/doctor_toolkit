@@ -10,32 +10,54 @@ pub struct Collection {
     pub pack_bytes: u64,
     pub reclaimable_pack_bytes: u64,
     pub removed_index_bytes: u64,
+    /// Snapshots an interrupted import left unpublished. Applying removes
+    /// them, and so does the next import.
+    pub unfinished: Vec<PathBuf>,
     pub applied: bool,
 }
 
-// Refuse to replace a tree containing anything the library does not own.
-fn inventory(dir: &Path, names: &[String]) -> Result<()> {
+/// Refuses to replace a tree containing anything the library does not own.
+/// Returns what an interrupted import left in it.
+pub(super) fn inventory(dir: &Path, names: &[String]) -> Result<Vec<PathBuf>> {
     let mut expected = vec![MARKER.to_owned(), READERS.to_owned(), SET.to_owned()];
     for i in 0..PACKS {
         expected.push(format!("assets_{i:03}.pack"));
     }
-    expected.sort();
-    if children(dir)? != expected || children(&dir.join(SET))? != names {
-        return Err(invalid(
-            "unexpected files in the library; move them before compacting",
-        ));
-    }
-    for name in names {
-        if children(&dir.join(SET).join(name))? != [INDEX_FILE] {
-            return Err(invalid(format!("unexpected files in snapshot {name}")));
+    check_children(dir, &expected)?;
+    let set = dir.join(SET);
+    let unfinished = unfinished(dir)?;
+    for name in children(&set)? {
+        let path = set.join(&name);
+        if names.contains(&name) {
+            check_children(&path, &[INDEX_FILE.to_owned()])?;
+        } else if !unfinished.contains(&path) {
+            // Of a folder that only looks like a leftover, name what is in it.
+            let inside = is_temp(&name, |target| name_ok(target).is_ok())
+                .then(|| foreign(&path))
+                .transpose()?
+                .flatten();
+            return Err(unexpected(&inside.unwrap_or(path)));
         }
     }
-    Ok(())
+    Ok(unfinished)
+}
+
+fn check_children(dir: &Path, expected: &[String]) -> Result<()> {
+    let found = children(dir)?;
+    if let Some(name) = found.iter().find(|name| !expected.contains(name)) {
+        return Err(unexpected(&dir.join(name)));
+    }
+    match expected.iter().find(|name| !found.contains(name)) {
+        Some(name) => Err(invalid(format!("missing: {}", dir.join(name).display()))),
+        None => Ok(()),
+    }
 }
 
 /// The old generation, already out of the way, is still the planned one.
 fn unchanged(dir: &Path, names: &[String], pack_bytes: u64) -> Result<()> {
-    inventory(dir, names)?;
+    if !inventory(dir, names)?.is_empty() {
+        return Err(invalid("library changed, review cleanup again"));
+    }
     if sizes(dir)?.iter().sum::<u64>() != pack_bytes {
         return Err(invalid("library changed, review cleanup again"));
     }
@@ -88,7 +110,7 @@ fn plan(dir: &Path, names: &[String], remove: &[String]) -> Result<Collection> {
 }
 
 fn rebuild(dir: &Path, tmp: &Path, plan: &Collection) -> Result<()> {
-    let mut builder = init(tmp)?;
+    let (mut builder, _guard) = init(tmp)?;
     for name in &plan.kept {
         let db = open_snapshot(dir, name)?;
         let fingerprint = db.snapshot_sha256().to_owned();
@@ -104,23 +126,6 @@ fn rebuild(dir: &Path, tmp: &Path, plan: &Collection) -> Result<()> {
     atomic::sync_dir(&tmp.join(SET));
     atomic::sync_dir(tmp);
     Ok(())
-}
-
-// Never recursively delete an old tree. Even a file that arrived between
-// the last inventory and the rename must survive.
-fn clean(dir: &Path, names: &[String]) -> std::io::Result<()> {
-    for name in names {
-        let path = dir.join(SET).join(name);
-        fs::remove_file(path.join(INDEX_FILE))?;
-        fs::remove_dir(path)?;
-    }
-    fs::remove_dir(dir.join(SET))?;
-    for i in 0..PACKS {
-        fs::remove_file(pack(dir, i))?;
-    }
-    fs::remove_file(dir.join(READERS))?;
-    fs::remove_file(dir.join(MARKER))?;
-    fs::remove_dir(dir)
 }
 
 /// Preview by default. Applying requires an exclusive reader lock and
@@ -141,28 +146,31 @@ fn collect_inner(
     apply: bool,
     reviewed: Option<&Collection>,
 ) -> Result<Collection> {
+    recovery::check_place(dir)?;
     directory(dir)?;
     let dir = fs::canonicalize(dir).map_err(|e| Error::io(dir, e))?;
     let dir = dir.as_path();
     let mut locks = vec![lock(dir, MARKER, !apply)?];
     let names = names(dir)?;
-    inventory(dir, &names)?;
+    let unfinished = inventory(dir, &names)?;
     let mut plan = plan(dir, &names, remove)?;
+    plan.unfinished = unfinished;
     if reviewed.is_some_and(|previous| previous != &plan) {
         return Err(invalid("library changed, review cleanup again"));
     }
-    if !apply || (plan.dropped.is_empty() && plan.reclaimable_pack_bytes == 0) {
+    if !apply {
+        return Ok(plan);
+    }
+    sweep(&plan.unfinished)?;
+    if plan.dropped.is_empty() && plan.reclaimable_pack_bytes == 0 {
         return Ok(plan);
     }
     let parent = dir.parent().ok_or_else(|| invalid("cannot replace root"))?;
     let tmp = atomic::temp_path(dir)?;
-    let backup = dir.with_file_name(format!(
-        "{}.before-gc",
-        dir.file_name().unwrap().to_string_lossy()
-    ));
+    let backup = recovery::backup(dir)?;
     if backup.try_exists().map_err(|e| Error::io(&backup, e))? || backup.is_symlink() {
         return Err(invalid(format!(
-            "previous backup exists: {}",
+            "an earlier cleanup was interrupted and left {}; run `asset-db library recover` first",
             backup.display()
         )));
     }
@@ -180,14 +188,15 @@ fn collect_inner(
         if cfg!(windows) {
             locks.clear();
         }
-        fs::rename(dir, &backup).map_err(|e| Error::io(dir, e))?;
+        atomic::rename_dir(dir, &backup).map_err(|e| Error::io(dir, e))?;
         atomic::sync_dir(parent);
         let switched = unchanged(&backup, &names, plan.pack_bytes)
-            .and_then(|()| fs::rename(&tmp, dir).map_err(|e| Error::io(dir, e)));
+            .and_then(|()| atomic::rename_dir(&tmp, dir).map_err(|e| Error::io(dir, e)));
         if let Err(e) = switched {
-            fs::rename(&backup, dir).map_err(|restore| {
+            atomic::rename_dir(&backup, dir).map_err(|restore| {
                 invalid(format!(
-                    "switch failed ({e}); restore {} manually ({restore})",
+                    "switch failed ({e}); the library is in {} ({restore}), put it back with \
+                     `asset-db library recover`",
                     backup.display()
                 ))
             })?;
@@ -201,9 +210,10 @@ fn collect_inner(
         let _ = fs::remove_dir_all(&tmp);
     }
     result?;
-    clean(&backup, &names).map_err(|e| {
+    recovery::discard(&backup).map_err(|e| {
         invalid(format!(
-            "compacted; could not remove old files at {}: {e}",
+            "compacted; could not remove old files at {}: {e}; finish with \
+             `asset-db library recover`",
             backup.display()
         ))
     })?;

@@ -112,6 +112,8 @@ pub enum Pane {
     Hashes,
     /// The knowledge base and the data types of the game (stage 103).
     Knowledge,
+    /// Lessons and the user guide.
+    Learn,
     /// The tables of weapons, people, venues and prices.
     Balance,
     /// Where the documents go in a layout; never shown.
@@ -718,9 +720,10 @@ impl BrowserApp {
 
     fn apply_dock_op(&mut self, tree: &mut Tree<Pane>, op: DockOp) {
         match op {
-            // The script editor, Movies, the knowledge base and the balance are one tab each.
+            // The script editor, Movies, the knowledge base, Learn and the balance are one tab each.
             DockOp::Open(
-                pane @ (Pane::Script | Pane::Movies | Pane::Knowledge | Pane::Balance),
+                pane
+                @ (Pane::Script | Pane::Movies | Pane::Knowledge | Pane::Learn | Pane::Balance),
             ) if find(tree, |p| *p == pane).is_some() => {
                 if let Some(screen) = Screen::of(&pane) {
                     self.switch_screen(tree, screen);
@@ -936,6 +939,7 @@ impl BrowserApp {
             },
             Pane::Hashes => tr("pane.hashes").to_owned(),
             Pane::Knowledge => tr("pane.knowledge").to_owned(),
+            Pane::Learn => tr("learn.tab").to_owned(),
             Pane::Balance => tr("pane.balance").to_owned(),
 
             Pane::DetailsCopy { id } => {

@@ -203,6 +203,9 @@ impl Search {
             "project.search_count",
             &[("hits", &count), ("files", &self.index.len())],
         ));
+        for (file, why) in self.index.unread().take(3) {
+            ui.colored_label(ui.visuals().warn_fg_color, format!("{file}: {why}"));
+        }
         if let Some(hit) = self.hits.get(self.selected) {
             let path = if hit.line == 0 {
                 hit.file.clone()

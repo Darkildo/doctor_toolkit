@@ -1,9 +1,12 @@
 //! Copy built edits to another immutable database. Source files are generated
 //! from the resulting bytes, so their bases, manifests and cache belong to
 //! the destination. The source project is only ever opened for reading.
-mod pairs;
+pub(super) mod pairs;
 mod publication;
 pub use publication::Publication;
+mod staging;
+pub use staging::{Leftover, leftovers};
+use staging::{PROJECT, Staging};
 mod structure;
 pub use structure::{Link, Structure};
 
@@ -21,7 +24,7 @@ use crate::workspace::{
     Blob, Change, NewSource, ResourceEdit, ResourceKey, Source, SourceText, SourcedChange,
     Workspace,
 };
-use crate::{Error, Result, work};
+use crate::{Error, Result, atomic, work};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Match {
@@ -31,6 +34,8 @@ pub enum Match {
     Moved,
     Missing,
     Ambiguous,
+    /// The target has one half of the texture or mesh, or both without a
+    /// clear pair.
     IncompletePair,
 }
 
@@ -75,7 +80,8 @@ impl Row {
         self.placements.iter().find(|p| p.key == *key)
     }
 
-    fn finish(&mut self) {
+    /// `other_half`: some stream of the target has the partner.
+    fn finish(&mut self, other_half: bool) {
         let exact = self.placements.iter().find(|p| p.key == self.change.key);
         let selected = exact.or(match self.placements.as_slice() {
             [p] if self.other_streams == 1 => Some(p),
@@ -90,7 +96,10 @@ impl Row {
             } else {
                 place.content
             };
-        } else if pairs::paired(&self.change.key) && self.placements.is_empty() {
+        } else if pairs::paired(&self.change.key)
+            && self.placements.is_empty()
+            && (self.other_streams > 0 || other_half)
+        {
             self.status = Match::IncompletePair;
         } else if self.other_streams > 0 {
             self.status = Match::Ambiguous;
@@ -253,6 +262,13 @@ impl Transfer {
             .iter()
             .map(|row| (row.change.key.type_id, row.change.key.ids))
             .collect();
+        let half = |row: &Row| row.partner.as_ref().map(|p| (p.key.type_id, p.key.ids));
+        let mut halves: HashMap<_, bool> = self
+            .rows
+            .iter()
+            .filter_map(half)
+            .map(|id| (id, false))
+            .collect();
         let mut positions = HashMap::<_, Vec<_>>::new();
         let mut streams = HashMap::<_, Vec<_>>::new();
         for group in index.entries.chunk_by(|a, b| a.stream == b.stream) {
@@ -261,6 +277,9 @@ impl Transfer {
             let name = game.streams()[s].stream_name();
             for entry in group {
                 let id = (entry.header.type_id, entry.header.ids);
+                if let Some(found) = halves.get_mut(&id) {
+                    *found = true;
+                }
                 if original.is_empty() && !wanted.contains(&id) {
                     continue;
                 }
@@ -345,7 +364,8 @@ impl Transfer {
             work::advance();
         }
         for row in &mut self.rows {
-            row.finish();
+            let other_half = half(row).is_some_and(|id| halves[&id]);
+            row.finish(other_half);
         }
         Ok(())
     }
@@ -391,14 +411,14 @@ impl Transfer {
     /// All writes before the final rename are confined to a temporary sibling.
     pub fn apply(&self, choices: &[Option<Decision>], out: &Path) -> Result<Project> {
         let (staging, _, out) = self.stage(choices, out)?;
-        publish(&staging.path().join("project"), out)
+        publish(&staging.path().join(PROJECT), out)
     }
 
     fn stage(
         &self,
         choices: &[Option<Decision>],
         out: &Path,
-    ) -> Result<(tempfile::TempDir, GameInstance, PathBuf)> {
+    ) -> Result<(Staging, GameInstance, PathBuf)> {
         self.validate(choices)?;
         let target = GameInstance::open_database(&self.target)?;
         let (fresh, ws, source) = Self::read(&self.root, &target)?;
@@ -407,11 +427,8 @@ impl Transfer {
         }
         let out = destination(out, &source, &target)?;
         let parent = out.parent().unwrap();
-        let staging = tempfile::Builder::new()
-            .prefix(".transfer-")
-            .tempdir_in(parent)
-            .map_err(|e| Error::io(parent, e))?;
-        let copy = staging.path().join("project");
+        let staging = Staging::new(parent)?;
+        let copy = staging.path().join(PROJECT);
         work::on_copy(|| fresh.write(&ws, choices, &source, &target, &copy))?;
         Ok((staging, target, out))
     }
@@ -491,7 +508,7 @@ impl Transfer {
         self.config.write(root)?;
         if copy.is_saved() {
             drop(copy);
-            fs::rename(&dir, root.join(WORKSPACE_DIR)).map_err(|e| Error::io(&dir, e))?;
+            atomic::rename_dir(&dir, &root.join(WORKSPACE_DIR)).map_err(|e| Error::io(&dir, e))?;
         }
         let project = Project::open(root)?;
         let result = project.workspace(game)?;
@@ -534,7 +551,7 @@ fn check_new(out: &Path) -> Result<()> {
 fn publish(copy: &Path, out: PathBuf) -> Result<Project> {
     check_new(&out)?;
     work::no_return()?;
-    fs::rename(copy, &out).map_err(|e| Error::io(&out, e))?;
+    atomic::rename_dir(copy, &out).map_err(|e| Error::io(&out, e))?;
     Project::open(super::paths::plain_path(out))
 }
 

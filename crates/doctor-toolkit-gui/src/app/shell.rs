@@ -236,6 +236,8 @@ impl Notes {
 pub struct Windows {
     pub save_errors: Vec<String>,
     pub(super) write: Option<super::write_review::Review>,
+    /// File → New project….
+    pub(super) new_project: Option<super::new_project::Form>,
     pub(super) removal: Option<super::edits::Removal>,
     pub preferences: bool,
     pub about: bool,
@@ -273,6 +275,14 @@ pub fn apply_shell_preset(app: &mut BrowserApp, spec: &str) {
             "shortcuts" => app.windows.shortcuts = true,
             "welcome" => app.dock_ops.push(DockOp::ShowPanel(Pane::Welcome)),
             "play" => app.play.options_open = true,
+            "learn" => {
+                app.open_learn();
+                if !value.is_empty() {
+                    app.start_lesson(value);
+                }
+            }
+            "guide" => app.read_guide(value),
+            "new_project" => app.new_project(super::new_project::Start::Empty),
             "sdk" => app.sdk.open = true,
             "game" => app.dock_ops.push(DockOp::ShowPanel(Pane::Game)),
             "log" => app.dock_ops.push(DockOp::ShowPanel(Pane::Log)),
@@ -433,8 +443,8 @@ impl Cancel<'_> {
     }
 }
 
-/// The guide on the project page, when no copy is on disk.
-pub const GUIDE_URL: &str = "https://github.com/Darkildo/doctor_toolkit/tree/main/docs/guide";
+/// The files of the guide on the project page, when no copy is on disk.
+pub const GUIDE_URL: &str = "https://github.com/Darkildo/doctor_toolkit/blob/main/docs/guide";
 
 impl BrowserApp {
     /// The items `check`, `refs=<stream or folder>`, `hash=<text>` and
@@ -478,21 +488,6 @@ impl BrowserApp {
                 self.look_up_hash(&value);
                 self.dock_ops.push(DockOp::ShowPanel(Pane::Hashes));
             }
-        }
-    }
-
-    pub(super) fn open_guide(&mut self) {
-        let target = guide_path()
-            .map(PathBuf::into_os_string)
-            .unwrap_or_else(|| GUIDE_URL.into());
-        if let Err(error) = open_external(&target) {
-            self.notify(
-                Level::Error,
-                trf(
-                    "status.cannot_open",
-                    &[("what", &target.to_string_lossy()), ("error", &error)],
-                ),
-            );
         }
     }
 
@@ -894,6 +889,7 @@ impl BrowserApp {
                         if columns == 1 {
                             ui.add_space(12.);
                         }
+                        self.welcome_lessons(ui);
                         ui.heading(tr("ux.continue_project"));
                         if self.settings.recent_projects.is_empty() {
                             ui.label(RichText::new(tr("document.no_recent")).weak());
@@ -973,6 +969,44 @@ impl BrowserApp {
         if let Some(dir) = open_project {
             self.open_document(dir, ui.ctx());
         }
+    }
+
+    /// The first lesson, or the one under way, and the way to the others.
+    fn welcome_lessons(&mut self, ui: &mut egui::Ui) {
+        use super::learn::LESSONS;
+        ui.heading(tr("learn.tab"));
+        let current = self.current_step().map(|(lesson, _)| lesson);
+        // The next one not gone through; none when all were.
+        let lesson =
+            current.or_else(|| LESSONS.iter().find(|l| self.lesson_done(l) < l.steps.len()));
+        if let Some(lesson) = lesson {
+            ui.horizontal_wrapped(|ui| {
+                if doctor_toolkit_mods::widgets::action_button(
+                    ui,
+                    true,
+                    lesson.title(),
+                    doctor_toolkit_mods::widgets::Prominence::Main,
+                )
+                .clicked()
+                {
+                    self.start_lesson(lesson.id);
+                }
+                let done = self.lesson_done(lesson);
+                let state = if done == 0 {
+                    lesson.time().to_owned()
+                } else {
+                    trf(
+                        "learn.progress",
+                        &[("n", &done), ("total", &lesson.steps.len())],
+                    )
+                };
+                ui.label(RichText::new(state).weak());
+            });
+        }
+        if ui.link(tr("learn.all")).clicked() {
+            self.pending.push(Command::Learn);
+        }
+        ui.add_space(12.0);
     }
 
     fn welcome_button(&mut self, ui: &mut egui::Ui, command: Command) {

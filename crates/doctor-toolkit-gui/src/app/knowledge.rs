@@ -154,6 +154,20 @@ pub(crate) fn resolve_link(from: &str, target: &str) -> Option<String> {
     Some(parts.join("/"))
 }
 
+/// The anchor of a heading in links, as GitHub makes it.
+pub(crate) fn heading_anchor(heading: &str) -> String {
+    heading
+        .trim()
+        .chars()
+        .filter_map(|c| match c {
+            ' ' | '-' => Some('-'),
+            c if c.is_alphanumeric() || c == '_' => Some(c),
+            _ => None,
+        })
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 /// A piece of a line of a note.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Span {
@@ -188,6 +202,11 @@ pub(crate) fn spans(line: &str) -> Vec<Span> {
             flush(&mut text, &mut out);
             out.push(Span::Strong(inner[..end].replace('`', "")));
             rest = &inner[end + 2..];
+            continue;
+        }
+        // A picture: its name, as a link to the file.
+        if c == '!' && rest[1..].starts_with('[') {
+            rest = &rest[1..];
             continue;
         }
         if c == '['
@@ -353,8 +372,9 @@ fn line_ui(ui: &mut egui::Ui, line: &str, size: Option<f32>) -> Option<String> {
     clicked
 }
 
-/// Draws the text of a note; returns the target of the link clicked.
-fn note_ui(ui: &mut egui::Ui, note: &Note) -> Option<String> {
+/// Draws the text of a note; returns the target of the link clicked. Scrolls
+/// to the heading whose [`heading_anchor`] starts with `seek`, once.
+pub(crate) fn note_ui(ui: &mut egui::Ui, note: &Note, seek: &mut Option<String>) -> Option<String> {
     let mut clicked = None;
     ui.spacing_mut().item_spacing.x = 0.0;
     for (n, block) in blocks(note.body()).into_iter().enumerate() {
@@ -366,7 +386,7 @@ fn note_ui(ui: &mut egui::Ui, note: &Note) -> Option<String> {
                     2 => 17.0,
                     _ => 14.5,
                 };
-                ui.horizontal_wrapped(|ui| {
+                let row = ui.horizontal_wrapped(|ui| {
                     for span in spans(&text) {
                         let text = match span {
                             Span::Text(t) | Span::Strong(t) | Span::Link { text: t, .. } => {
@@ -377,6 +397,13 @@ fn note_ui(ui: &mut egui::Ui, note: &Note) -> Option<String> {
                         ui.label(text.size(size).strong());
                     }
                 });
+                if seek
+                    .as_deref()
+                    .is_some_and(|s| heading_anchor(&text).starts_with(s))
+                {
+                    row.response.scroll_to_me(Some(egui::Align::TOP));
+                    *seek = None;
+                }
                 ui.add_space(2.0);
             }
             Block::Paragraph(text) => {
@@ -386,7 +413,11 @@ fn note_ui(ui: &mut egui::Ui, note: &Note) -> Option<String> {
             Block::Item(depth, text) => {
                 ui.horizontal_wrapped(|ui| {
                     ui.add_space(10.0 + depth as f32 * 14.0);
-                    ui.label("•  ");
+                    // An item of a numbered list has its number.
+                    let number = text.trim_start_matches(|c: char| c.is_ascii_digit());
+                    if number.len() == text.len() || !number.starts_with(". ") {
+                        ui.label("•  ");
+                    }
                     clicked = line_ui(ui, &text, None).or(clicked.take());
                 });
             }
@@ -580,7 +611,7 @@ impl BrowserApp {
                 .id_salt(("kb-note", &note.rel))
                 .auto_shrink(false)
                 .show(ui, |ui| {
-                    if let Some(target) = note_ui(ui, note) {
+                    if let Some(target) = note_ui(ui, note, &mut None) {
                         match resolve_link(&note.rel, &target) {
                             Some(rel) if knowledge_base().note(&rel).is_some() => open = Some(rel),
                             _ => external = Some(target),

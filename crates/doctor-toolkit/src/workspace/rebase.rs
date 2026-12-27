@@ -73,6 +73,20 @@ pub struct RebaseRequest<'a> {
     pub take_base: &'a [ResourceKey],
 }
 
+/// What the inspector of a test profile asks for beyond a [`RebaseRequest`].
+#[derive(Debug, Default)]
+pub(crate) struct Selection {
+    /// Operations of a merged change the author gives up.
+    pub omitted: BTreeMap<ResourceKey, BTreeSet<usize>>,
+    /// Changes given up whether or not their own base is another one now:
+    /// halves of a texture or mesh whose other half is given up.
+    pub revert: BTreeSet<ResourceKey>,
+    /// Resources the workspace does not change and keeps at their original
+    /// data from now on, over what is given: the untouched halves of kept
+    /// changes.
+    pub adopt: Vec<ResourceKey>,
+}
+
 /// What a rebase did with one change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RebaseOutcome {
@@ -435,7 +449,7 @@ impl Workspace {
         given: &Given,
         request: &RebaseRequest<'_>,
     ) -> Result<RebaseReport> {
-        self.rebase_selected(game, given, request, &BTreeMap::new())
+        self.rebase_selected(game, given, request, &Selection::default())
     }
 
     /// The profile inspector can decline individual operations. Legacy
@@ -445,8 +459,9 @@ impl Workspace {
         game: &GameInstance,
         given: &Given,
         request: &RebaseRequest<'_>,
-        omitted: &BTreeMap<ResourceKey, BTreeSet<usize>>,
+        selection: &Selection,
     ) -> Result<RebaseReport> {
+        let omitted = &selection.omitted;
         let named = || {
             request
                 .keys
@@ -481,6 +496,18 @@ impl Workspace {
         for change in self.state.values() {
             crate::work::check()?;
             let key = &change.key;
+            if selection.revert.contains(key) {
+                report.changes.push(Rebased {
+                    key: key.clone(),
+                    outcome: RebaseOutcome::Taken,
+                });
+                edits.push(Edit {
+                    key: key.clone(),
+                    before: Some(change.clone()),
+                    after: None,
+                });
+                continue;
+            }
             let take = request.take_base.contains(key);
             let keep = request.keep.contains(key);
             let merge = !take && !keep && request.keys.is_none_or(|keys| keys.contains(key));
@@ -517,7 +544,13 @@ impl Workspace {
                     made_on: made_on(self)?,
                     ..change.clone()
                 };
-                (RebaseOutcome::Kept, Some(after))
+                // The original over the original changes nothing: what is
+                // left of a half that was adopted for another base.
+                let idle = after.made_on.is_none()
+                    && !after.is_added()
+                    && after.payload == after.original
+                    && after.storage == StorageChoice::Keep;
+                (RebaseOutcome::Kept, (!idle).then_some(after))
             } else {
                 match self.merged(change, &data, omitted.get(key))? {
                     Ok(applied) if omitted.contains_key(key) && !applied.skipped.is_empty() => {
@@ -568,6 +601,41 @@ impl Workspace {
                 before: Some(change.clone()),
                 after,
             });
+        }
+        for key in &selection.adopt {
+            crate::work::check()?;
+            let missing = || Error::InvalidArgument(format!("nothing to keep for {key}"));
+            let data = given.get(key).ok_or_else(missing)?;
+            if self.state.contains_key(key) {
+                return Err(Error::InvalidArgument(format!(
+                    "the workspace already changes {key}"
+                )));
+            }
+            let index = game.find_stream(&key.stream).ok_or_else(missing)?;
+            let stream = super::original_stream(game, index)?;
+            let at = key.find_in(stream.layout()).ok_or_else(missing)?;
+            let original = self.store.put(&stream.resource_data(at)?)?;
+            let made_on = self.store.put(data)?;
+            report.changes.push(Rebased {
+                key: key.clone(),
+                outcome: RebaseOutcome::Kept,
+            });
+            if made_on != original {
+                edits.push(Edit {
+                    key: key.clone(),
+                    before: None,
+                    after: Some(Change {
+                        key: key.clone(),
+                        payload: original.clone(),
+                        original,
+                        storage: StorageChoice::Keep,
+                        label: format!("Keep {key}"),
+                        added: None,
+                        made_on: Some(made_on),
+                        removed: false,
+                    }),
+                });
+            }
         }
         if edits.is_empty() {
             return Ok(report);

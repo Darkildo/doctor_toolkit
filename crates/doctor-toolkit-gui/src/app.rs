@@ -60,6 +60,7 @@ mod gametab;
 mod history;
 mod knowledge;
 mod layouts;
+mod learn;
 mod level;
 mod line_times;
 mod live;
@@ -84,6 +85,7 @@ mod menu;
 mod model_import;
 pub(crate) mod model_options;
 mod mods;
+mod new_project;
 mod outliner;
 mod palette;
 pub(crate) mod people;
@@ -301,6 +303,11 @@ pub struct BrowserApp {
     balance: balance::Balance,
     /// The Knowledge base tab.
     knowledge: knowledge::Knowledge,
+    /// The Learn tab: lessons and the guide.
+    learn: learn::Learn,
+    /// How far the open project got, and whether its game ran a frame ago.
+    progress: project::Progress,
+    game_was_running: bool,
     /// `DOCTOR_TOOLKIT_GUI_MODS=info=<file>|export=<id>:<file>`, not done yet.
     mods_preset: Option<String>,
     /// `DOCTOR_TOOLKIT_GUI_SHELL` items that wait for the game: `check`,
@@ -518,6 +525,9 @@ impl BrowserApp {
             hashes: checks::Hashes::default(),
             balance: balance::Balance::default(),
             knowledge: knowledge::Knowledge::default(),
+            learn: learn::Learn::default(),
+            progress: project::Progress::default(),
+            game_was_running: false,
             mods_preset: std::env::var("DOCTOR_TOOLKIT_GUI_MODS")
                 .ok()
                 .filter(|v| v.contains('=')),
@@ -773,6 +783,8 @@ impl BrowserApp {
                     );
                 }
                 JobResult::Failed { label, message } => {
+                    // Nothing opens the project it was read for any more.
+                    self.pending_document = None;
                     let log = doctor_toolkit::report::log_path()
                         .map_or_else(|| tr("app.the_log").to_owned(), |p| p.display().to_string());
                     self.notify(
@@ -1372,6 +1384,8 @@ impl eframe::App for BrowserApp {
         }
         self.zone_sets_tick();
         self.base_tick();
+        self.progress_tick();
+        self.learn_tick(ui.ctx());
         self.update_panel_level();
         self.track_details_open();
         // The views switch the shading too (the level view's lighting menu).
@@ -1395,6 +1409,14 @@ impl eframe::App for BrowserApp {
                     bar(theme::toolbar_fill(&visuals)).inner_margin(egui::Margin::symmetric(8, 4)),
                 )
                 .show(ui, |ui| self.base_bar(ui));
+        }
+        // The next step of the lesson under way.
+        if self.current_step().is_some() {
+            egui::Panel::top("lesson")
+                .frame(
+                    bar(theme::toolbar_fill(&visuals)).inner_margin(egui::Margin::symmetric(8, 4)),
+                )
+                .show(ui, |ui| self.lesson_bar(ui));
         }
         egui::Panel::bottom("status")
             .frame(bar(theme::bar_fill(&visuals)))
@@ -1434,6 +1456,7 @@ impl eframe::App for BrowserApp {
         self.removal_modal(&ctx);
         self.logic_search_window(&ctx);
         self.crash_window(&ctx);
+        self.new_project_window(&ctx);
         self.sdk_window(&ctx);
         if let Some(game) = self.game.clone()
             && let Some(done) = self.movies.update(&ctx, &game, self.workspace.as_ref())

@@ -486,9 +486,42 @@ pub fn create_with(
     };
     crate::mods::validate_id(&id)?;
     model_format_of(&options.settings)?;
+    in_new_folder(root, || {
+        fill(
+            game, ws, index, root, id, options, additions, progress, cancel,
+        )
+    })
+}
+
+/// Lets `make` write a project into `root`, a folder that is new or empty.
+/// When that fails or is cancelled the folder is as it was before, so the
+/// same place can be given again.
+pub(super) fn in_new_folder<T>(root: &Path, make: impl FnOnce() -> Result<T>) -> Result<T> {
     let made = !root.exists();
     std::fs::create_dir_all(root).map_err(|e| Error::io(root, e))?;
+    let result = make();
+    if result.is_err() {
+        remove_contents(root);
+        if made {
+            let _ = std::fs::remove_dir(root);
+        }
+    }
+    result
+}
 
+/// Writes the project of [`create_with`] into its empty folder.
+#[allow(clippy::too_many_arguments)]
+fn fill(
+    game: &GameInstance,
+    ws: &Workspace,
+    index: Option<&GameIndex>,
+    root: &Path,
+    id: String,
+    options: &CreateOptions,
+    additions: &Additions,
+    progress: &(dyn Fn(usize, usize) + Sync),
+    cancel: &AtomicBool,
+) -> Result<(Project, CreateReport)> {
     let inputs = inputs_of(game, &options.selection, additions);
     let exported = export(
         game,
@@ -503,11 +536,6 @@ pub fn create_with(
         cancel,
     )?;
     if exported.report.cancelled {
-        // The folder was new or empty: all of it was written just now.
-        remove_contents(root);
-        if made {
-            let _ = std::fs::remove_dir(root);
-        }
         return Err(Error::Cancelled);
     }
 

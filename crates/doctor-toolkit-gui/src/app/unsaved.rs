@@ -35,6 +35,9 @@ pub(crate) enum DraftOf {
     Parked(ResourceKey),
     /// The graph of the script editor.
     Script,
+    /// The test profiles of the project, edited in their window. Only
+    /// leaving the project takes them away; their window asks by itself.
+    Profiles,
 }
 
 /// Unsaved edits: where they are and what to call them.
@@ -140,7 +143,7 @@ impl BrowserApp {
             DraftOf::Pinned(None) => &self.inspectors.main,
             DraftOf::Pinned(Some(id)) => self.inspectors.copies.get(id)?,
             DraftOf::Embedded(id) => self.inspectors.embedded.get(id)?,
-            DraftOf::Parked(_) | DraftOf::Script => return None,
+            DraftOf::Parked(_) | DraftOf::Script | DraftOf::Profiles => return None,
         };
         match &pinned.pinned {
             Some(Pinned::Resource(doc)) => Some(doc),
@@ -155,7 +158,7 @@ impl BrowserApp {
             DraftOf::Pinned(None) => &mut self.inspectors.main,
             DraftOf::Pinned(Some(id)) => self.inspectors.copies.get_mut(id)?,
             DraftOf::Embedded(id) => self.inspectors.embedded.get_mut(id)?,
-            DraftOf::Parked(_) | DraftOf::Script => return None,
+            DraftOf::Parked(_) | DraftOf::Script | DraftOf::Profiles => return None,
         };
         match &mut pinned.pinned {
             Some(Pinned::Resource(doc)) => Some(doc),
@@ -184,6 +187,7 @@ impl BrowserApp {
     pub(crate) fn save_document(&mut self, of: &DraftOf) -> Result<(), String> {
         match of {
             DraftOf::Script => return self.save_script_graph(),
+            DraftOf::Profiles => return self.save_profiles(),
             DraftOf::Parked(key) => {
                 // The resource takes its edits back, then is recorded.
                 let loc = self
@@ -238,6 +242,7 @@ impl BrowserApp {
         match of {
             DraftOf::Parked(key) => self.parked.retain(|p| p.key != *key),
             DraftOf::Script => self.script_editor.discard_draft(),
+            DraftOf::Profiles => self.play.discard_profiles(),
             of => {
                 self.with_draft(of, |app, doc| {
                     app.gather_draft(doc);
@@ -367,6 +372,14 @@ impl BrowserApp {
             // A script is a file: it stays open.
             _ => list.retain(|u| u.of != DraftOf::Script),
         }
+        if !matches!(to, Leave::CloseTabs(_) | Leave::BuildLogic(..))
+            && let Some(title) = self.play.edited_profiles()
+        {
+            list.push(Unsaved {
+                of: DraftOf::Profiles,
+                title,
+            });
+        }
         list
     }
 
@@ -453,7 +466,12 @@ impl BrowserApp {
                 dir,
                 from_workspace,
             } => {
-                if let Err(error) = self.new_document(&dir, from_workspace, ctx) {
+                let made = self.new_document(&dir, from_workspace, ctx);
+                if made.is_ok() {
+                    // Its page says what to do next.
+                    self.open_project_tab();
+                }
+                if let Err(error) = made {
                     self.notify(
                         Level::Error,
                         trf("document.cannot_make", &[("error", &error)]),
@@ -477,7 +495,7 @@ impl BrowserApp {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             return;
         }
-        if self.unsaved_documents().is_empty() {
+        if self.unsaved_before(&Leave::Quit).is_empty() {
             self.checkpoint_drafts(true);
             return;
         }

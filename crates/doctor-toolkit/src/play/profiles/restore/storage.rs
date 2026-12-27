@@ -12,6 +12,7 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 pub(super) const INDEX: &str = "builds.json";
+pub(super) const LOCK: &str = "builds.lock";
 const MAX_INDEX: u64 = 16 << 20;
 
 /// Release ownership at the end of the critical section even when another
@@ -45,7 +46,7 @@ impl Archive {
         work::check()?;
         self.check_dir()?;
         atomic::create_dirs(&self.dir)?;
-        let path = self.dir.join("builds.lock");
+        let path = self.dir.join(LOCK);
         physical(&path)?;
         let lock = File::options()
             .create(true)

@@ -205,6 +205,14 @@ pub enum LibraryCommand {
         #[arg(long)]
         apply: bool,
     },
+    /// Show what an interrupted cleanup or creation left beside a library, and finish it with --apply
+    Recover {
+        /// The library folder, also when it is missing
+        library: PathBuf,
+        /// Put back a library that was moved aside, then remove copies whose snapshots it all has
+        #[arg(long)]
+        apply: bool,
+    },
 }
 
 #[derive(clap::Args)]
@@ -263,6 +271,28 @@ fn library_action(action: LibraryCommand) -> Result<()> {
                 stats.pack_bytes,
                 stats.reclaimable_pack_bytes
             );
+            unfinished_imports(&stats, false);
+            let left = library::remnants(&library)?;
+            print_remnants(&left, false);
+            if !left.is_empty() {
+                out!("see `asset-db library recover {}`", library.display());
+            }
+        }
+        LibraryCommand::Recover { library, apply } => {
+            let found = match apply {
+                true => library::recover(&library)?,
+                false => library::remnants(&library)?,
+            };
+            print_remnants(&found, apply);
+            if found.is_empty() {
+                out!("nothing is left beside {}", library.display());
+            } else if !apply
+                && found
+                    .iter()
+                    .any(|r| !matches!(r.state, library::State::Kept(_)))
+            {
+                out!("preview only; close programs that use the library and add --apply");
+            }
         }
         LibraryCommand::Gc {
             library,
@@ -285,7 +315,42 @@ fn library_action(action: LibraryCommand) -> Result<()> {
                 report.pack_bytes,
                 report.removed_index_bytes
             );
+            unfinished_imports(&report, apply);
         }
     }
     Ok(())
+}
+
+/// Names what an interrupted cleanup or creation left beside the library.
+fn print_remnants(found: &[doctor_toolkit::asset_db::library::Remnant], done: bool) {
+    use doctor_toolkit::asset_db::library::State;
+    for remnant in found {
+        let what = match (&remnant.state, done) {
+            (State::Restorable, false) => "the library, moved aside: can be put back".to_owned(),
+            (State::Restorable, true) => "put back".to_owned(),
+            (State::Disposable, false) => "not needed any more: can be removed".to_owned(),
+            (State::Disposable, true) => "removed".to_owned(),
+            (State::Kept(why), _) => format!("kept: {why}"),
+        };
+        out!(
+            "{}  {} bytes  {what}",
+            remnant.path.display(),
+            remnant.bytes
+        );
+    }
+}
+
+/// Names what an interrupted import left in the library.
+fn unfinished_imports(report: &doctor_toolkit::asset_db::library::Collection, removed: bool) {
+    for path in &report.unfinished {
+        out!(
+            "{} {}",
+            if removed {
+                "removed an unfinished import:"
+            } else {
+                "unfinished import, removed by the next `library add` or `library gc --apply`:"
+            },
+            path.display()
+        );
+    }
 }

@@ -181,10 +181,14 @@ impl Session {
     }
 
     fn update(&mut self, mut edits: Vec<Entry>, wait: bool) -> Result<(), String> {
-        self.finish()?;
+        let failed = self.finish().err();
+        // The last write before leaving still has to be made.
+        if let Some(error) = failed.as_ref().filter(|_| !wait) {
+            return Err(error.clone());
+        }
         // Never replace a postponed draft with a newer edit of the same key.
         edits.extend(self.pending.iter().cloned());
-        if edits == self.saved {
+        if edits == self.saved && failed.is_none() {
             return Ok(());
         }
         let journal = Journal {
@@ -505,13 +509,14 @@ impl BrowserApp {
     }
 
     pub(super) fn recovery_window(&mut self, ctx: &egui::Context) {
-        if self.job.is_some()
-            || self.pending_document.is_some()
-            || self.quitting
-            || self.question.is_some()
-        {
+        // Another project is about to take over: what is typed now is asked
+        // about when it does ([`super::unsaved::Leave::GameRead`]).
+        if self.quitting || self.pending_document.is_some() {
             return;
         }
+        // A task takes the workspace, never the drafts. Copying a game can
+        // take minutes, and what is typed meanwhile is kept as at any other
+        // time. Only the offer to restore waits.
         self.open_recovery();
         let now = Instant::now();
         let Some(next) = self.recovery.journals().map(|s| s.next).min() else {
@@ -528,6 +533,9 @@ impl BrowserApp {
             ctx.request_repaint_after(INTERVAL);
         } else {
             ctx.request_repaint_after(remaining.max(Duration::from_millis(100)));
+        }
+        if self.job.is_some() || self.question.is_some() {
+            return;
         }
         let Some(session) = self.recovery.pending() else {
             return;
@@ -620,7 +628,11 @@ mod tests {
     }
 
     fn interrupt(f: &mut Fixture) -> PathBuf {
-        f.type_in_tab("draft");
+        interrupt_with(f, "draft")
+    }
+
+    fn interrupt_with(f: &mut Fixture, text: &str) -> PathBuf {
+        f.type_in_tab(text);
         assert!(!f.app.recovery.session.as_ref().unwrap().path.exists());
         f.app.recovery.session.as_mut().unwrap().next = Instant::now();
         f.frame();
@@ -890,6 +902,25 @@ mod tests {
         assert!(!path.exists());
     }
 
+    /// A background write that failed (a full disk) does not stop the
+    /// removal of what the user declined.
+    #[test]
+    fn declined_drafts_go_after_a_failed_background_write() {
+        let mut f = start("recovery-failed-write");
+        f.type_in_tab("mine");
+        f.app.checkpoint_drafts(true);
+        let session = f.app.recovery.session.as_mut().unwrap();
+        let path = session.path.clone();
+        assert!(path.exists());
+        session.writing = Some(std::thread::spawn(|| Err("disk is full".to_owned())));
+        f.app.leave(Leave::Quit, &f.ctx);
+        f.app.answer_unsaved(Answer::Discard, &f.ctx);
+        assert!(f.app.quitting);
+        assert!(!path.exists());
+        let session = f.app.recovery.session.as_ref().unwrap();
+        assert_eq!(session.last_error, None);
+    }
+
     #[test]
     fn a_second_writer_or_damaged_file_cannot_clobber_a_journal() {
         let mut f = start("recovery-lock");
@@ -909,5 +940,78 @@ mod tests {
         f.type_in_tab("do not overwrite the damaged journal");
         f.app.checkpoint_drafts(true);
         assert_eq!(fs::read(path).unwrap(), b"{");
+    }
+
+    /// Edits typed while a task works (F5 copies a game for minutes) are
+    /// kept as at any other time; the offer to restore waits for its end.
+    #[test]
+    fn drafts_are_kept_while_a_task_runs() {
+        use crate::app::tasks::Touches;
+        let mut f = start("recovery-task");
+        let before = f.table(f.strings());
+        f.app.tasks.in_background = true;
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        assert!(f.app.run_on_workspace(
+            "held".into(),
+            Touches::Nothing,
+            move |_, _| {
+                let _ = wait.recv();
+                Ok(())
+            },
+            |_, _| {},
+        ));
+        let path = interrupt_with(&mut f, "typed during the task");
+        drop(go);
+        reopen(&mut f);
+        f.app.recovery.session.as_mut().unwrap().preview = None;
+        f.app.tasks.in_background = true;
+        let (go_on, held) = std::sync::mpsc::channel::<()>();
+        f.app.run_task(
+            "held again".into(),
+            Touches::Nothing,
+            move || {
+                let _ = held.recv();
+                Ok(())
+            },
+            |_, _| {},
+        );
+        f.frame();
+        let session = f.app.recovery.session.as_ref().unwrap();
+        assert!(session.preview.is_none(), "the offer waits for the task");
+        go_on.send(()).unwrap();
+        f.wait();
+        f.frame();
+        let session = f.app.recovery.session.as_ref().unwrap();
+        assert!(session.preview.as_ref().unwrap().editable);
+        f.app.resolve_recovery(true);
+        f.app.apply_dock_ops();
+        let edits = f.app.recovery_edits();
+        assert!(edits[0].edit.preview().contains("typed during the task"));
+        assert_eq!(f.table(f.strings()), before);
+        assert!(path.exists());
+    }
+
+    /// While another project is being opened nothing is written; when
+    /// reading its game ends in a panic, the drafts are kept again.
+    #[test]
+    fn a_project_being_opened_holds_the_journal_only_until_it_fails() {
+        let mut f = start("recovery-failed-open");
+        let path = f.app.recovery.session.as_ref().unwrap().path.clone();
+        f.type_in_tab("mine");
+        let project = doctor_toolkit::project::Project::open(f.base.join("first")).unwrap();
+        f.app.pending_document = Some(project);
+        f.app.recovery.session.as_mut().unwrap().next = Instant::now();
+        f.frame();
+        assert!(f.app.recovery.session.as_ref().unwrap().writing.is_none());
+        assert!(!path.exists());
+        let failed = crate::jobs::JobResult::Failed {
+            label: "open".into(),
+            message: "panic".into(),
+        };
+        f.app.job_ended(failed, &f.ctx.clone());
+        assert!(f.app.pending_document.is_none());
+        f.frame();
+        f.app.recovery.session.as_mut().unwrap().finish().unwrap();
+        assert!(path.exists());
     }
 }

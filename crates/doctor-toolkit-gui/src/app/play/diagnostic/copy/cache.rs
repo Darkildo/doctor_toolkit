@@ -32,6 +32,15 @@ pub(in crate::app::play) fn clear(settings: &Path, game: &GameInstance) -> Resul
     Slot::lock(settings, game)?.clear()
 }
 
+/// Gives up the record of a copy that cannot be used or removed. Deletes
+/// nothing; returns the folder that is left for the user to look at.
+pub(in crate::app::play) fn forget(
+    settings: &Path,
+    game: &GameInstance,
+) -> Result<Option<PathBuf>> {
+    slot::forget(settings, game)
+}
+
 /// A preview only. Even same-size files must pass the full comparison.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(in crate::app::play) struct ReusePlan {

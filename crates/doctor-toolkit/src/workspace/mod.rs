@@ -73,6 +73,7 @@ pub use files::{FileChange, FileEdit, FileKey, FileSet};
 pub use key::ResourceKey;
 pub use lock::{GameLock, LockHolder, WorkspaceLock};
 pub use matching::Reverted;
+pub(crate) use rebase::Selection;
 pub use rebase::{Given, RebaseOutcome, RebaseReport, RebaseRequest, Rebased, Stale};
 pub use sources::{NewSource, Source, SourceEdit, SourceText, SourcedChange};
 pub use store::{Blob, FileStamp, PayloadStore};

@@ -2,6 +2,7 @@
 //! selected separately from its stream, or a texture from one of its halves.
 //! Reuse the workspace validators in disposable storage during preview.
 use super::*;
+use crate::game::StreamFile;
 use crate::navigation::{
     GameIndex,
     index::{Coverage, default_cache_file},
@@ -98,10 +99,11 @@ impl Structure {
         if let Some(key) = impact.missing.first() {
             return Err(invalid(format!("missing removal target: {key}")));
         }
+        let (mut source, mut target_now) = (Originals::of(source), Originals::of(target));
         for key in &impact.removed {
             work::check()?;
-            let from = original(source, key)?;
-            let to = original(target, key)?;
+            let from = source.read(key)?;
+            let to = target_now.read(key)?;
             if from != to
                 || ws
                     .change(key)
@@ -209,10 +211,52 @@ impl Structure {
     }
 }
 
-fn original(game: &GameInstance, key: &ResourceKey) -> Result<Blob> {
-    let bad = || invalid(format!("missing or ambiguous removal target: {key}"));
-    let s = game.find_stream(&key.stream).ok_or_else(bad)?;
-    let file = game.open_stream(s)?;
+/// Reads resources in the order of their keys. The stream read last stays
+/// open: all removals of one stream open it once.
+struct Originals<'a> {
+    game: &'a GameInstance,
+    open: Option<(String, StreamFile)>,
+    #[cfg(test)]
+    opened: usize,
+}
+
+impl<'a> Originals<'a> {
+    fn of(game: &'a GameInstance) -> Self {
+        Self {
+            game,
+            open: None,
+            #[cfg(test)]
+            opened: 0,
+        }
+    }
+
+    fn read(&mut self, key: &ResourceKey) -> Result<Blob> {
+        if self
+            .open
+            .as_ref()
+            .is_none_or(|(name, _)| *name != key.stream)
+        {
+            let s = self
+                .game
+                .find_stream(&key.stream)
+                .ok_or_else(|| gone(key))?;
+            self.open = Some((key.stream.clone(), self.game.open_stream(s)?));
+            #[cfg(test)]
+            {
+                self.opened += 1;
+            }
+        }
+        let (_, file) = self.open.as_ref().expect("opened above");
+        original(file, key)
+    }
+}
+
+fn gone(key: &ResourceKey) -> Error {
+    invalid(format!("missing or ambiguous removal target: {key}"))
+}
+
+fn original(file: &StreamFile, key: &ResourceKey) -> Result<Blob> {
+    let bad = || gone(key);
     let mut keys = file
         .layout()
         .resources
@@ -226,4 +270,42 @@ fn original(game: &GameInstance, key: &ResourceKey) -> Result<Blob> {
         return Err(bad());
     }
     Ok(Blob::of(&file.resource_data(i)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing as mini;
+
+    #[test]
+    fn many_removals_open_each_stream_once() -> Result<()> {
+        let dir = tempfile::tempdir().unwrap();
+        mini::write_game(dir.path())?;
+        let game = GameInstance::open(dir.path())?;
+        let mut keys = Vec::new();
+        for (s, file) in game.streams().iter().enumerate() {
+            let layout = game.open_stream(s)?;
+            let resources = &layout.layout().resources;
+            keys.extend(
+                resources
+                    .iter()
+                    .map(|r| ResourceKey::new(&file.stream_name(), &r.header)),
+            );
+        }
+        keys.sort();
+        assert!(keys.len() > game.streams().len() + 3);
+        let mut originals = Originals::of(&game);
+        for key in &keys {
+            let file = game.open_stream(game.find_stream(&key.stream).unwrap())?;
+            let data = file.resource_data(key.find_in(file.layout()).unwrap())?;
+            assert_eq!(originals.read(key)?, Blob::of(&data));
+        }
+        assert_eq!(originals.opened, game.streams().len());
+        let mut lost = keys[0].clone();
+        lost.ids[3] ^= 1;
+        assert!(originals.read(&lost).is_err());
+        lost.stream = "gf2/none".into();
+        assert!(originals.read(&lost).is_err());
+        Ok(())
+    }
 }

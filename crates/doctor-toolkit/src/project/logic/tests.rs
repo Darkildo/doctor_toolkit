@@ -200,3 +200,103 @@ fn selective_review_exports_only_the_selected_build_and_keeps_shared_placements(
     ws.redo().unwrap();
     assert_eq!(snapshot(&ws), all);
 }
+
+/// Cancelled at any moment, or stopped by the disk, a new project leaves its
+/// folder as it was, and the same folder can be given again.
+#[test]
+fn a_project_that_was_not_made_leaves_its_folder_free() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("game");
+    fs::create_dir(&source).unwrap();
+    testing::write_game(&source).unwrap();
+    let game = GameInstance::open(&source).unwrap();
+    let doc = NewDocument {
+        name: "Again".into(),
+        ..Default::default()
+    };
+    let new = dir.path().join("new");
+    let empty = dir.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    let left = |root: &Path| match root.exists() {
+        true => fs::read_dir(root).unwrap().count(),
+        false => 0,
+    };
+    let mut cancelled = 0;
+    for root in [&new, &empty] {
+        let was_there = root.exists();
+        for at in 0.. {
+            let result = work::Work::cancelled_at(at).run(|| create(&game, root, &doc, None));
+            if result.is_ok() {
+                break;
+            }
+            cancelled += 1;
+            assert_eq!(left(root), 0, "cancelled at {at}");
+            assert_eq!(root.exists(), was_there, "cancelled at {at}");
+        }
+        assert!(Project::open(root).is_ok());
+        fs::remove_dir_all(root).unwrap();
+        for document in [false, true] {
+            crate::fault::arm(None);
+            for at in 1.. {
+                crate::fault::arm(Some(crate::fault::Plan::Fail(at)));
+                let made = match document {
+                    true => crate::project::create_document(&game, root, &doc).map(drop),
+                    false => create(&game, root, &doc, None).map(drop),
+                };
+                let passed = crate::fault::arm(None);
+                if passed < at {
+                    made.unwrap();
+                    break;
+                }
+                if made.is_err() {
+                    assert!(!root.exists(), "failed at {at}");
+                } else {
+                    fs::remove_dir_all(root).unwrap();
+                }
+            }
+            fs::remove_dir_all(root).unwrap();
+        }
+        if was_there {
+            fs::create_dir(root).unwrap();
+        }
+    }
+    assert!(cancelled > 20);
+}
+
+#[test]
+fn a_file_that_cannot_be_searched_is_named_and_the_others_are_found() {
+    let (_dir, _game, project, _ws) = fixture();
+    let bad = strings(&project, testing::TEXT);
+    let good = strings(&project, testing::LEVEL);
+    let path = project.root().join(&bad);
+    let text = fs::read(&path).unwrap();
+    let whole = SearchIndex::build(&project, None).unwrap();
+    assert_eq!(whole.unread().count(), 0);
+    let too_large = || {
+        let file = fs::File::create(&path).unwrap();
+        file.set_len((128 << 20) + 1).unwrap();
+    };
+    let not_text = || fs::write(&path, b"\"Yes\" \xff\xfe").unwrap();
+    for (spoil, reason) in [(&too_large as &dyn Fn(), "128 MiB"), (&not_text, "UTF-8")] {
+        spoil();
+        for index in [
+            SearchIndex::build(&project, None).unwrap(),
+            SearchIndex::available(&project, None).unwrap(),
+            refresh(&whole, &project, &bad),
+        ] {
+            let [(file, why)] = index.unread().collect::<Vec<_>>()[..] else {
+                panic!("one file is unread");
+            };
+            assert_eq!(file, bad);
+            assert!(why.contains(reason), "{why}");
+            assert_eq!(index.len(), whole.len());
+            assert_eq!(index.query("Hello", 5)[0].file, good);
+            assert_eq!(index.query(&bad, 5)[0].file, bad, "found by its path");
+            fs::write(&path, &text).unwrap();
+            let again = refresh(&index, &project, &bad);
+            assert_eq!(again.unread().count(), 0);
+            assert_eq!(again.query("Yes", 5)[0].file, bad);
+            spoil();
+        }
+    }
+}

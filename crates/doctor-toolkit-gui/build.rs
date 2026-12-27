@@ -48,12 +48,15 @@ fn main() {
     }
     println!("cargo:rerun-if-changed=src");
     println!("cargo:rerun-if-changed=build.rs");
-    embed_knowledge_base();
+    // The knowledge base for its tab, as the MCP server embeds it, and the
+    // user guide for the Learn tab.
+    embed_notes("docs/kb", "KB", "kb.rs");
+    embed_notes("docs/guide", "GUIDE", "guide.rs");
 }
 
-/// Embeds the notes of the knowledge base `docs/kb/` for the Knowledge base
-/// tab, as the MCP server embeds them: `(path below docs/kb/, text)`.
-fn embed_knowledge_base() {
+/// Embeds the Markdown files below `folder` of the repository as the constant
+/// `name` in `file` of the build: `(path below the folder, text)`.
+fn embed_notes(folder: &str, name: &str, file: &str) {
     use std::fmt::Write as _;
     use std::path::{Path, PathBuf};
 
@@ -82,13 +85,12 @@ fn embed_knowledge_base() {
     }
 
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let kb = manifest.join("../../docs/kb");
+    let kb = manifest.join("../..").join(folder);
     let mut notes = Vec::new();
     collect(&kb, "", &mut notes);
     notes.sort();
-    let mut out =
-        String::from("/// `(path below docs/kb/, text)` of the notes of the knowledge base.\n");
-    out.push_str("pub static KB: &[(&str, &str)] = &[\n");
+    let mut out = format!("/// `(path below {folder}/, text)`.\n");
+    writeln!(out, "pub static {name}: &[(&str, &str)] = &[").unwrap();
     for (rel, path) in &notes {
         println!("cargo:rerun-if-changed={}", path.display());
         let abs = path.canonicalize().expect("note path");
@@ -100,6 +102,6 @@ fn embed_knowledge_base() {
         .unwrap();
     }
     out.push_str("];\n");
-    let dest = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("kb.rs");
+    let dest = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join(file);
     std::fs::write(dest, out).unwrap();
 }

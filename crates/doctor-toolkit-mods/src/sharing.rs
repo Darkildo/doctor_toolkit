@@ -116,6 +116,8 @@ struct Inbox {
 #[derive(Default)]
 pub struct Sharing {
     open: bool,
+    /// The window opened by itself to offer a report.
+    offered: bool,
     initialized: bool,
     root: Option<PathBuf>,
     last: Option<PathBuf>,
@@ -259,6 +261,7 @@ impl Sharing {
                 {
                     self.selected = Some(p);
                     self.open = true;
+                    self.offered = true;
                 }
             }
         }
@@ -501,5 +504,17 @@ impl Sharing {
                 }
             });
         self.open &= open;
+        if !self.open && std::mem::take(&mut self.offered) {
+            // Closed: do not ask about the same reports at every start. They
+            // stay in the list and can be sent from it.
+            let keys: Vec<_> = self
+                .reports
+                .iter()
+                .filter_map(|r| delivery::report_key(r.path()).ok())
+                .collect();
+            if let Err(e) = Queue::open().and_then(|q| q.put_off(&keys)) {
+                self.notice = e.to_string();
+            }
+        }
     }
 }

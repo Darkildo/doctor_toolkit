@@ -393,3 +393,140 @@ fn measurements_separate_initial_writes_from_verified_reuse() {
     assert!(repeat.checked >= f.inventory.size);
     assert_eq!(repeat.written, 0);
 }
+
+fn record(f: &Fixture) -> serde_json::Value {
+    serde_json::from_slice(&fs::read(f.settings.join("profile-copy-v1.json")).unwrap()).unwrap()
+}
+
+fn write_record(f: &Fixture, record: &serde_json::Value) {
+    fs::write(
+        f.settings.join("profile-copy-v1.json"),
+        serde_json::to_vec(record).unwrap(),
+    )
+    .unwrap();
+}
+
+/// The number of a disk may differ after a restart: records written before
+/// it have the old one.
+#[cfg(unix)]
+#[test]
+fn another_device_number_keeps_the_copy_usable_and_removable() {
+    let f = Fixture::new();
+    drop(f.prepare().unwrap());
+    let mut saved = record(&f);
+    for id in ["parent", "game"] {
+        let volume = saved[id]["volume"].as_u64().unwrap();
+        saved[id]["volume"] = (volume + 6).into();
+    }
+    assert!(saved.get("next").is_none());
+    write_record(&f, &saved);
+    assert_eq!(inspect(&f.settings, &f.game).unwrap(), f.inventory.size);
+    let plan = f.inventory.reuse_plan(&f.settings, &f.game).unwrap();
+    assert_eq!(plan.updates, 0);
+    // A missing file is put back: the check of its folder uses the number
+    // of now as well.
+    let (dir, lease) = f.prepare().unwrap();
+    fs::remove_file(dir.path().join("gf2/level.str")).unwrap();
+    drop((dir, lease));
+    write_record(&f, &{
+        let mut again = record(&f);
+        again["game"]["volume"] = 1.into();
+        again
+    });
+    let (dir, lease) = f.prepare().unwrap();
+    assert!(dir.path().join("gf2/level.str").is_file());
+    drop((dir, lease));
+    // Another directory with the same names is still refused.
+    let mut other = record(&f);
+    other["game"]["index"] = 1.into();
+    write_record(&f, &other);
+    assert!(inspect(&f.settings, &f.game).is_err());
+    assert!(f.clear().is_err());
+}
+
+/// A crash between making the new folder and moving the game into it.
+#[test]
+fn an_interrupted_move_is_finished_and_never_takes_a_foreign_folder() {
+    let f = Fixture::new();
+    let (dir, lease) = f.prepare().unwrap();
+    let root = dir.path().to_owned();
+    drop((dir, lease));
+    let next = root.with_file_name("game-0123456789abcdef");
+    fs::create_dir(&next).unwrap();
+    // Not in the record: whose it is, is not known.
+    assert!(f.prepare().is_err());
+    assert!(f.clear().is_err());
+    assert!(next.is_dir());
+    let mut saved = record(&f);
+    saved["next"] = "game-0123456789abcdef".into();
+    write_record(&f, &saved);
+    // Something was put into it.
+    fs::write(next.join("mine"), b"keep").unwrap();
+    assert!(f.prepare().is_err());
+    assert!(f.clear().is_err());
+    assert_eq!(fs::read(next.join("mine")).unwrap(), b"keep");
+    fs::remove_file(next.join("mine")).unwrap();
+    assert_eq!(inspect(&f.settings, &f.game).unwrap(), f.inventory.size);
+    let (dir, lease) = f.prepare().unwrap();
+    assert!(!next.exists() && !root.exists());
+    assert!(record(&f).get("next").is_none());
+    let root = dir.path().to_owned();
+    drop((dir, lease));
+    // The same before the move and after it, with the record not updated.
+    let mut saved = record(&f);
+    saved["next"] = root.file_name().unwrap().to_str().unwrap().into();
+    write_record(&f, &saved);
+    drop(f.prepare().unwrap());
+    let mut saved = record(&f);
+    saved["next"] = "game-0123456789abcdef".into();
+    write_record(&f, &saved);
+    fs::create_dir(&next).unwrap();
+    f.clear().unwrap();
+    assert!(!root.parent().unwrap().exists());
+}
+
+#[test]
+fn forgetting_a_record_deletes_nothing_and_names_the_folder() {
+    let f = Fixture::new();
+    assert_eq!(forget(&f.settings, &f.game).unwrap(), None);
+    let (dir, lease) = f.prepare().unwrap();
+    let root = dir.path().to_owned();
+    assert!(forget(&f.settings, &f.game).is_err(), "it is in use");
+    drop((dir, lease));
+    assert!(
+        forget(&f.settings, &f.game).is_err(),
+        "a good copy is removed"
+    );
+    let mut saved = record(&f);
+    saved["game"]["index"] = 1.into();
+    write_record(&f, &saved);
+    assert!(f.prepare().is_err());
+    let left = forget(&f.settings, &f.game).unwrap().unwrap();
+    assert_eq!(left, root.parent().unwrap());
+    assert!(root.join("godfather2.exe").is_file());
+    assert_eq!(
+        fs::read(left.join("owner")).unwrap(),
+        left.file_name().unwrap().as_encoded_bytes()
+    );
+    let aside = f.settings.join("profile-copy-v1.forgotten-1.json");
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&fs::read(aside).unwrap()).unwrap(),
+        saved
+    );
+    // A new copy beside it; a record that cannot be read names the folder
+    // of the settings.
+    let (dir, lease) = f.prepare().unwrap();
+    assert_ne!(dir.path().parent(), root.parent());
+    drop((dir, lease));
+    fs::write(f.settings.join("profile-copy-v1.json"), b"{").unwrap();
+    assert_eq!(
+        forget(&f.settings, &f.game).unwrap().unwrap(),
+        f.settings.clone()
+    );
+    assert!(
+        f.settings
+            .join("profile-copy-v1.forgotten-2.json")
+            .is_file()
+    );
+    assert!(root.join("godfather2.exe").is_file());
+}

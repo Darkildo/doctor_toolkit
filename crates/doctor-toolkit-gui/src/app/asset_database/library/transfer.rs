@@ -266,6 +266,9 @@ impl Migration {
             }
         });
         if let Some(checked) = &self.checked {
+            for left in &checked.leftovers {
+                ui.colored_label(ui.visuals().warn_fg_color, left.to_string());
+            }
             ui.label(trf(
                 "migration.report",
                 &[

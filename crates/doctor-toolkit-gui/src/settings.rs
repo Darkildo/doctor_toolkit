@@ -11,7 +11,7 @@
 //! `DOCTOR_TOOLKIT_GUI_SELFTEST`) neither read nor write the files unless
 //! `DOCTOR_TOOLKIT_CONFIG_DIR` is set, so they always start from the defaults.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use doctor_toolkit::level::ZoneSet;
@@ -58,6 +58,10 @@ pub struct Settings {
     pub last_project: Option<PathBuf>,
     pub window: Window,
     pub external_editors: ExternalEditors,
+    /// The lesson of the Learn tab under way, and the steps done:
+    /// `<lesson>.<step>`.
+    pub lesson: Option<String>,
+    pub lessons_done: BTreeSet<String>,
     pub export_dirs: ExportDirs,
     /// The level editor (stage 54).
     pub level: LevelSettings,
@@ -132,6 +136,8 @@ impl Default for Settings {
             last_project: None,
             window: Window::default(),
             external_editors: ExternalEditors::default(),
+            lesson: None,
+            lessons_done: BTreeSet::new(),
             export_dirs: ExportDirs::default(),
             level: LevelSettings::default(),
             view: ViewSettings::default(),

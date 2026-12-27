@@ -184,6 +184,52 @@ fn automatic_requires_positive_new_consent_and_revoking_it_keeps_manual_sends() 
 }
 
 #[test]
+fn a_build_without_a_receiver_keeps_the_grant_and_the_queue() {
+    let (_dir, q) = setup();
+    grant_before_example(&q);
+    q.dismiss("asked again").unwrap();
+    q.enqueue("asked again", example(), false).unwrap();
+    let offline = Queue {
+        destination: None,
+        ..q.clone()
+    };
+    offline.dismiss("another").unwrap();
+    assert!(offline.enqueue("new", example(), false).is_err());
+    assert_eq!(
+        offline.dispatch(|_, _| panic!("no receiver")).unwrap(),
+        Flush::default()
+    );
+    let status = q.status().unwrap();
+    assert!(status.automatic);
+    assert_eq!(status.pending, 1);
+    assert!(q.reviewed("another").unwrap());
+    // Turning it off counts wherever it is done.
+    offline.set_automatic(false).unwrap();
+    assert!(!q.status().unwrap().automatic);
+}
+
+#[test]
+fn a_damaged_queue_starts_again_without_consent() {
+    let (_dir, q) = setup();
+    grant_before_example(&q);
+    q.enqueue("one", example(), true).unwrap();
+    std::fs::write(q.dir.join("queue-v1.json"), "{\"destination\":").unwrap();
+    assert_eq!(q.status().unwrap(), Status::default());
+    assert!(q.dir.join("queue-v1.damaged.json").is_file());
+    assert!(q.enqueue("one", example(), false).unwrap());
+}
+
+#[test]
+fn a_closed_offer_is_not_made_again_but_can_be_sent() {
+    let (_dir, q) = setup();
+    q.enqueue("waiting", example(), false).unwrap();
+    q.put_off(&["waiting".into(), "old".into()]).unwrap();
+    assert!(q.pending("waiting").unwrap());
+    assert!(q.reviewed("old").unwrap());
+    assert!(q.enqueue("old", example(), false).unwrap());
+}
+
+#[test]
 fn dispatch_checks_consent_between_requests_and_keeps_stable_ids() {
     let (_dir, q) = setup();
     grant_before_example(&q);

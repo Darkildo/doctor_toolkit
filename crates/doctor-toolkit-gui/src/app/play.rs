@@ -7,6 +7,7 @@
 //! `mods::integrity`); this module runs it off the interface thread and
 //! shows the results.
 
+mod cleanup;
 mod diagnostic;
 mod profiles;
 
@@ -42,6 +43,7 @@ pub struct PlayState {
     /// Processes of the game, as of the last scan.
     pub(super) running: Vec<u32>,
     session: Option<Launched>,
+    cleanup: cleanup::Cleanup,
     diagnostic: Option<diagnostic::Review>,
     profiles: Option<profiles::Panel>,
     observation: Option<profiles::Observation>,
@@ -107,6 +109,8 @@ struct Launched {
     /// An isolated copy and whether it is running a test profile. Keep it
     /// when the editor closes before the game.
     copy_dir: Option<(PathBuf, bool)>,
+    /// The record of a copy that is removed when the game exits.
+    note: Option<cleanup::Note>,
     cache: Option<diagnostic::copy::cache::Lease>,
     trace: Option<doctor_toolkit::crash::launch::Trace>,
     /// `None`: the game runs in the game tab, which follows it.
@@ -185,6 +189,7 @@ impl PlayState {
             running: watch.running(),
             watch,
             session: None,
+            cleanup: Default::default(),
             diagnostic: None,
             profiles: None,
             observation: None,
@@ -241,6 +246,14 @@ impl PlayState {
         self.session.is_some() || self.after_exit.is_some()
     }
 
+    /// The game was launched with the edits of the open project: over the
+    /// files of the game, or in the copy of a test profile.
+    pub(super) fn launched_with_edits(&self) -> bool {
+        self.session.as_ref().is_some_and(|s| {
+            s.overlay.is_some() || s.copy_dir.as_ref().is_some_and(|(_, profile)| *profile)
+        })
+    }
+
     /// The diagnostic copy never loads the live module.
     pub(super) fn diagnostic_active(&self) -> bool {
         self.session.as_ref().is_some_and(|s| s.copy_dir.is_some())
@@ -281,6 +294,7 @@ impl BrowserApp {
         self.poll_detection();
         self.poll_tasks();
         self.poll_session(ctx);
+        self.poll_cleanup();
         self.live_journal_to_log();
         self.live_debug_frame(ctx);
         self.finish_exit();
@@ -294,6 +308,7 @@ impl BrowserApp {
         }
         if self.play.session.is_some()
             || !self.play.tasks.is_empty()
+            || self.play.cleanup.busy()
             || self.play.after_exit.is_some()
         {
             ctx.request_repaint_after(Duration::from_millis(500));
@@ -1056,6 +1071,7 @@ impl BrowserApp {
                 }
                 self.play.session = Some(Launched {
                     copy_dir: None,
+                    note: None,
                     cache: None,
                     trace,
                     session,
@@ -1127,7 +1143,11 @@ impl BrowserApp {
         match state {
             SessionState::Starting => {}
             SessionState::Running(_) => {
-                if !launched.announced {
+                // A launcher that is alive says nothing about the game yet.
+                // Started directly on Windows, the child is the game.
+                let game =
+                    !running.is_empty() || cfg!(windows) && launched.method == LaunchMethod::Direct;
+                if game && !launched.announced {
                     launched.announced = true;
                     self.play.timing.observed(&mut self.notes, true);
                     if let Some(record) = self.play.observation.take() {

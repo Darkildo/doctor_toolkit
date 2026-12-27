@@ -344,6 +344,32 @@ fn cancelled_library_operations_leave_the_published_set_unchanged() {
     }
 }
 
+/// An antivirus that looks into a folder of gigabytes just made must not
+/// cost the user the import or the cleanup.
+#[test]
+fn library_folders_are_renamed_after_another_program_lets_them_go() {
+    let tmp = tempfile::tempdir().unwrap();
+    let game = game(tmp.path());
+    let dir = tmp.path().join("library");
+    let held = |steps: u32, run: &dyn Fn()| {
+        atomic::HELD.set(steps);
+        run();
+        assert_eq!(atomic::HELD.get(), 0);
+    };
+    held(1, &|| drop(library::create(&dir, "one", &game).unwrap()));
+    held(2, &|| drop(library::add(&dir, "two", &game).unwrap()));
+    held(3, &|| {
+        assert!(
+            library::collect(&dir, &["two".into()], true)
+                .unwrap()
+                .applied
+        );
+    });
+    for (_, db) in library::open(&dir).unwrap() {
+        db.verify().unwrap();
+    }
+}
+
 #[test]
 fn cleanup_rechecks_reviewed_versions_and_size_under_lock() {
     let tmp = tempfile::tempdir().unwrap();
@@ -371,4 +397,362 @@ fn cleanup_rechecks_reviewed_versions_and_size_under_lock() {
         db.verify().unwrap();
         assert_eq!(db.snapshot_sha256(), list[0].fingerprint);
     }
+}
+
+/// Runs `step` of the library `root/library` in a process of its own that
+/// dies at the point `at`. False when the step was over before that.
+fn killed(root: &Path, step: &str, at: u64) -> bool {
+    let child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "asset_db::tests::library_child",
+            "--test-threads=1",
+        ])
+        .env("LIBRARY_CHILD", step)
+        .env("LIBRARY_ROOT", root)
+        .env(crate::fault::KILL_AT, at.to_string())
+        .output()
+        .unwrap();
+    match child.status.code() {
+        Some(crate::fault::KILLED) => true,
+        Some(0) => false,
+        _ => panic!("{step} {at}: {child:?}"),
+    }
+}
+
+/// Not a test of its own: see [`killed`].
+#[test]
+fn library_child() {
+    let Ok(step) = std::env::var("LIBRARY_CHILD") else {
+        return;
+    };
+    let root = PathBuf::from(std::env::var_os("LIBRARY_ROOT").unwrap());
+    let dir = root.join("library");
+    crate::fault::arm_from_env();
+    match step.as_str() {
+        "add" => {
+            let game = GameInstance::open(root.join("other")).unwrap();
+            library::add(&dir, "two", &game).unwrap();
+        }
+        "collect" => {
+            library::collect(&dir, &["two".to_owned()], true).unwrap();
+        }
+        "compact" => {
+            library::collect(&dir, &[], true).unwrap();
+        }
+        "create" => {
+            let game = GameInstance::open(root.join("other")).unwrap();
+            library::create(&dir, "one", &game).unwrap();
+        }
+        _ => unreachable!(),
+    }
+}
+
+/// A library of one snapshot, and in `other` a game that adds blocks to it.
+fn library_and_update(root: &Path) -> (PathBuf, GameInstance) {
+    let first = game(root);
+    let dir = root.join("library");
+    library::create(&dir, "one", &first).unwrap();
+    let other = root.join("other");
+    crate::testing::write_game(&other).unwrap();
+    (dir, GameInstance::open(other).unwrap())
+}
+
+#[test]
+fn an_import_killed_at_any_write_is_cleared_by_the_next_import_or_cleanup() {
+    let mut interrupted = 0;
+    for again in [false, true] {
+        for at in 1.. {
+            let tmp = tempfile::tempdir().unwrap();
+            let (dir, update) = library_and_update(tmp.path());
+            let (_, packs) = library::overview(&dir).unwrap();
+            if !killed(tmp.path(), "add", at) {
+                break;
+            }
+            let (list, grown) = library::overview(&dir).unwrap();
+            assert_eq!(list.len(), 1, "point {at}");
+            let preview = library::collect(&dir, &[], false).unwrap();
+            assert_eq!(preview.reclaimable_pack_bytes, grown - packs);
+            interrupted += preview.unfinished.len();
+            assert!(preview.unfinished.iter().all(|path| path.is_dir()));
+            let before = preview.unfinished.clone();
+            if again {
+                library::add(&dir, "two", &update).unwrap();
+            } else {
+                library::collect_reviewed(&dir, &preview).unwrap();
+            }
+            assert!(before.iter().all(|path| !path.exists()), "point {at}");
+            let after = library::collect(&dir, &[], true).unwrap();
+            assert!(after.unfinished.is_empty());
+            let (list, left) = library::overview(&dir).unwrap();
+            assert_eq!(list.len(), 1 + usize::from(again));
+            assert!(again || left == packs, "point {at}");
+            for (_, db) in library::open(&dir).unwrap() {
+                db.verify().unwrap();
+            }
+        }
+    }
+    assert!(interrupted > 2, "no import was killed half way");
+}
+
+#[test]
+fn only_what_an_import_makes_is_taken_for_its_leftover() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, update) = library_and_update(tmp.path());
+    let set = dir.join("snapshots");
+    let write = |path: PathBuf| {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, b"mine").unwrap();
+        path
+    };
+    // What is refused, and the file that must survive for it.
+    let foreign = [
+        write(set.join(".two.1-1.doctor-toolkit-tmp/notes.txt")),
+        write(set.join(".two.1-2.doctor-toolkit-tmp/assets.index/file")),
+        write(set.join(".two.1-3.doctor-toolkit-tmp")),
+        write(set.join(".two.old.doctor-toolkit-tmp/assets.index")),
+        write(set.join(".my notes.1-1.doctor-toolkit-tmp/assets.index")),
+        write(dir.join(".two.1-1.doctor-toolkit-tmp/assets.index")),
+    ];
+    let ours = write(set.join(".two.1-4.doctor-toolkit-tmp/assets.index"));
+    fs::write(
+        ours.with_file_name(".assets.index.1-5.doctor-toolkit-tmp"),
+        b"half",
+    )
+    .unwrap();
+    library::add(&dir, "two", &update).unwrap();
+    assert!(!ours.parent().unwrap().exists());
+    for left in (0..foreign.len()).rev() {
+        let error = library::collect(&dir, &[], true).unwrap_err().to_string();
+        assert!(foreign[..=left].iter().all(|path| path.is_file()));
+        // It names one of them, or its folder when that is as strange.
+        let named = foreign[..=left].iter().any(|path| {
+            [path.as_path(), path.parent().unwrap()]
+                .iter()
+                .any(|path| error.contains(&format!("{};", path.display())))
+        });
+        assert!(named, "{error}");
+        let last = &foreign[left];
+        match last.parent().unwrap() {
+            parent if parent == set => fs::remove_file(last).unwrap(),
+            parent => fs::remove_dir_all(parent).unwrap(),
+        }
+    }
+    library::collect(&dir, &[], true).unwrap();
+    assert_eq!(library::overview(&dir).unwrap().0.len(), 2);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_that_looks_like_a_leftover_is_neither_followed_nor_removed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, update) = library_and_update(tmp.path());
+    let away = tmp.path().join("away");
+    fs::create_dir(&away).unwrap();
+    fs::write(away.join(INDEX_FILE), b"mine").unwrap();
+    let set = dir.join("snapshots");
+    let link = set.join(".two.1-1.doctor-toolkit-tmp");
+    std::os::unix::fs::symlink(&away, &link).unwrap();
+    let inside = set.join(".two.1-2.doctor-toolkit-tmp");
+    fs::create_dir(&inside).unwrap();
+    std::os::unix::fs::symlink(away.join(INDEX_FILE), inside.join(INDEX_FILE)).unwrap();
+    library::add(&dir, "two", &update).unwrap();
+    assert!(library::collect(&dir, &[], true).is_err());
+    assert!(link.is_symlink() && inside.join(INDEX_FILE).is_symlink());
+    assert_eq!(fs::read(away.join(INDEX_FILE)).unwrap(), b"mine");
+}
+
+/// Fingerprints of a library whose files are all intact.
+fn verified(dir: &Path) -> Vec<(String, String)> {
+    library::open(dir)
+        .unwrap()
+        .into_iter()
+        .map(|(name, db)| {
+            db.verify().unwrap();
+            (name, db.snapshot_sha256().to_owned())
+        })
+        .collect()
+}
+
+/// What is beside the library in its folder.
+fn beside(root: &Path) -> Vec<PathBuf> {
+    let mut paths: Vec<_> = fs::read_dir(root)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            !["library", "game", "other"]
+                .iter()
+                .any(|n| path.ends_with(n))
+        })
+        .collect();
+    paths.sort();
+    paths
+}
+
+#[test]
+fn a_cleanup_killed_at_any_write_is_told_and_finished_without_losing_a_snapshot() {
+    use library::State;
+    for step in ["collect", "compact"] {
+        let mut seen = [0; 3];
+        for at in 1.. {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            let (dir, update) = library_and_update(root);
+            library::add(&dir, "two", &update).unwrap();
+            let before = verified(&dir);
+            if step == "compact" {
+                // The tail of an import that was cut short.
+                let mut pack = File::options().append(true).open(pack(&dir, 0)).unwrap();
+                pack.write_all(&[7; 3000]).unwrap();
+            }
+            if !killed(root, step, at) {
+                assert!(library::remnants(&dir).unwrap().is_empty());
+                break;
+            }
+            let there = dir.exists();
+            let found = library::remnants(&dir).unwrap();
+            let paths: Vec<_> = found.iter().map(|r| r.path.clone()).collect();
+            assert_eq!(paths, beside(root), "{step} {at}");
+            assert!(found.iter().all(|r| r.bytes > 0 || there));
+            if !there {
+                seen[0] += 1;
+                assert!(found.iter().any(|r| r.state == State::Restorable));
+                for error in [
+                    library::overview(&dir).unwrap_err(),
+                    library::add(&dir, "new", &update).unwrap_err(),
+                    library::create(&dir, "new", &update).unwrap_err(),
+                    library::collect(&dir, &[], false).unwrap_err(),
+                ] {
+                    let error = error.to_string();
+                    assert!(error.contains("library recover"), "{error}");
+                    assert!(error.contains("library.before-gc"), "{error}");
+                }
+                assert_eq!(paths, beside(root), "nothing was made in its place");
+            }
+            library::recover(&dir).unwrap();
+            let after = verified(&dir);
+            assert!(after.contains(&before[0]), "{step} {at}");
+            let left = beside(root);
+            let kept = library::remnants(&dir).unwrap();
+            if after.len() == 2 {
+                assert_eq!(after, before);
+                assert!(left.is_empty(), "{step} {at}: {left:?}");
+                seen[1] += 1;
+            } else if let [kept] = &kept[..] {
+                // The dropped snapshot is whole there, also when the removal
+                // of the old generation had begun: the user decides.
+                assert_eq!(left, std::slice::from_ref(&kept.path));
+                let State::Kept(why) = &kept.state else {
+                    panic!("{kept:?}");
+                };
+                assert!(why.contains("two"), "{why}");
+                assert!(verified(&kept.path).contains(&before[1]));
+                let refused = library::add(&dir, "two", &update)
+                    .and_then(|_| library::collect(&dir, &["two".into()], true))
+                    .unwrap_err()
+                    .to_string();
+                assert!(refused.contains("library recover"), "{refused}");
+                // With the snapshot in the library again nothing keeps it.
+                library::recover(&dir).unwrap();
+                assert!(beside(root).is_empty());
+                seen[2] += 1;
+            } else {
+                assert!(kept.is_empty() && left.is_empty(), "{step} {at}: {left:?}");
+            }
+            library::collect(&dir, &[], true).unwrap();
+        }
+        assert!(seen[0] > 0 && seen[1] > 0, "{step}: {seen:?}");
+        assert_eq!(seen[2] > 0, step == "collect", "{step}: {seen:?}");
+    }
+}
+
+#[test]
+fn a_library_killed_while_it_is_made_is_kept_until_there_is_one() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let other = root.join("other");
+    crate::testing::write_game(&other).unwrap();
+    let dir = root.join("library");
+    let mut at = 1;
+    while killed(root, "create", at) {
+        at += 1;
+    }
+    assert!(at > 3);
+    let first = verified(&dir);
+    fs::rename(&dir, root.join("away")).unwrap();
+    let copies = library::remnants(&dir).unwrap();
+    assert!(copies.len() > 2);
+    for copy in library::recover(&dir).unwrap() {
+        assert!(matches!(copy.state, library::State::Kept(_)));
+        assert!(copy.path.is_dir());
+    }
+    fs::rename(root.join("away"), &dir).unwrap();
+    // One is being made by another program, in one the user put a file.
+    let whole = |copy: &&library::Remnant| copy.path.join("assets.library").exists();
+    let busy = &copies.iter().find(whole).unwrap().path;
+    let guard = File::options()
+        .write(true)
+        .open(busy.join("assets.library"))
+        .unwrap();
+    guard.try_lock().unwrap();
+    let mine = &copies.iter().find(|copy| copy.path != *busy).unwrap().path;
+    fs::write(mine.join("notes.txt"), b"mine").unwrap();
+    library::recover(&dir).unwrap();
+    let mut left = vec![busy.clone(), mine.clone()];
+    left.sort();
+    assert_eq!(beside(root), left);
+    let strange = library::remnants(&dir).unwrap();
+    assert!(strange.iter().any(|r| match &r.state {
+        library::State::Kept(why) => why.contains("notes.txt"),
+        _ => false,
+    }));
+    drop(guard);
+    fs::remove_file(mine.join("notes.txt")).unwrap();
+    library::recover(&dir).unwrap();
+    assert!(beside(root).is_empty());
+    assert_eq!(verified(&dir), first);
+}
+
+/// Another library in the place of the one moved aside does not make that
+/// one superfluous, and damage in the new one stops the removal.
+#[test]
+fn recovery_removes_nothing_the_library_cannot_replace() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let (dir, update) = library_and_update(root);
+    let aside = root.join("library.before-gc");
+    fs::rename(&dir, &aside).unwrap();
+    let new = root.join("new");
+    library::create(&new, "one", &update).unwrap();
+    fs::rename(&new, &dir).unwrap();
+    let kept = library::recover(&dir).unwrap();
+    assert!(matches!(&kept[..], [r] if matches!(r.state, library::State::Kept(_))));
+    verified(&aside);
+    fs::remove_dir_all(&dir).unwrap();
+    // The same library twice, one of them damaged.
+    fs::create_dir_all(dir.join("snapshots/one")).unwrap();
+    for name in [
+        "assets.library",
+        "assets.readers",
+        "snapshots/one/assets.index",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .chain((0..PACKS).map(|i| format!("assets_{i:03}.pack")))
+    {
+        fs::copy(aside.join(&name), dir.join(&name)).unwrap();
+    }
+    let mut bad = fs::read(pack(&dir, 0)).unwrap();
+    bad[0] ^= 1;
+    fs::write(pack(&dir, 0), &bad).unwrap();
+    assert!(library::recover(&dir).is_err());
+    verified(&aside);
+    fs::copy(pack(&aside, 0), pack(&dir, 0)).unwrap();
+    let reader = Database::open(&aside.join("snapshots/one")).unwrap();
+    assert!(library::recover(&dir).is_err(), "another program reads it");
+    reader.verify().unwrap();
+    drop(reader);
+    library::recover(&dir).unwrap();
+    assert!(!aside.exists());
+    verified(&dir);
 }

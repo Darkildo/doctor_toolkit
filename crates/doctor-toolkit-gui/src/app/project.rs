@@ -22,8 +22,11 @@ use egui::{Color32, RichText};
 #[cfg(test)]
 mod bench;
 mod convert;
+mod home;
 mod logic;
 mod state;
+
+pub(super) use home::{Milestone, Progress, step_mark};
 
 use super::BrowserApp;
 use super::dock::{DockOp, Pane};
@@ -50,6 +53,11 @@ pub(crate) struct ProjectPanel {
     /// "New project" form.
     new_streams: String,
     new_from_workspace: bool,
+    /// The source files are shown or hidden by hand.
+    sources_open: Option<bool>,
+    /// Why the project cannot be played over the game: when it was looked up,
+    /// for which game, and the reason.
+    obstacle: Option<(std::time::Instant, PathBuf, Option<String>)>,
     /// Last build, one line.
     last_build: Option<String>,
     /// How many entries the last work on the sources took.
@@ -71,6 +79,7 @@ impl ProjectPanel {
             self.selected = None;
             self.preview = None;
             self.last_build = None;
+            self.sources_open = None;
             self.scope = state::Scope::All;
         }
         self.identity = Some(identity);
@@ -658,6 +667,7 @@ impl BrowserApp {
                     );
                 }
             };
+            app.reach(Milestone::Packaged);
             let mut text = trf(
                 "project.mod_written",
                 &[("path", &out.display()), ("resources", &report.resources)],
@@ -701,119 +711,21 @@ impl BrowserApp {
         }
     }
 
-    /// The project browser tab.
+    /// The project tab: the road of the mod, then its source files.
     pub(super) fn project_pane(&mut self, ui: &mut egui::Ui) {
         self.project_look(ui.ctx());
-        let elsewhere = self.project_elsewhere();
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .button(tr("project.open"))
-                .on_hover_text(tr("project.open_hint"))
-                .clicked()
-                && let Some(dir) = rfd::FileDialog::new()
-                    .set_title(tr("project.open"))
-                    .pick_folder()
-            {
-                self.project_open(dir);
-            }
-            // Another project than the open one is looked at, not worked with.
-            let has = self.project.project.is_some() && elsewhere.is_none();
-            let to_build = self.project.state.known.as_ref().map_or(0, |k| k.to_build);
-            let game = self.game.is_some();
-            if ui
-                .add_enabled(
-                    self.enabled(super::Command::LogicSearch),
-                    egui::Button::new(tr("cmd.logic_search")),
-                )
-                .on_hover_text(tr("project.search_hint"))
-                .clicked()
-            {
-                self.open_logic_search();
-            }
-            if ui
-                .add_enabled(
-                    has && game,
-                    egui::Button::new(trn("project.build", to_build as u64, &[])),
-                )
-                .on_hover_text(tr("project.build_hint"))
-                .clicked()
-            {
-                self.project_build(false);
-            }
-            if ui
-                .add_enabled(has && game, egui::Button::new(tr("project.build_all")))
-                .on_hover_text(tr("project.build_all_hint"))
-                .clicked()
-            {
-                self.project_build(true);
-            }
-            if ui
-                .add_enabled(has && game, egui::Button::new(tr("project.pull")))
-                .on_hover_text(tr("project.pull_hint"))
-                .clicked()
-            {
-                self.project_pull();
-            }
-            let own = self
-                .project
-                .project
-                .as_ref()
-                .is_some_and(|p| p.has_own_workspace());
-            if ui
-                .add_enabled(has && game && own, egui::Button::new(tr("project.sources")))
-                .on_hover_text(tr("project.sources_hint"))
-                .clicked()
-            {
-                self.project_sources();
-            }
-            if has && own && self.project_root().is_some() {
-                if ui
-                    .add_enabled(
-                        self.profile_ready(),
-                        egui::Button::new(tr("pipeline.build_play")).shortcut_text("F5"),
-                    )
-                    .on_hover_text(tr("pipeline.hint"))
-                    .clicked()
-                {
-                    self.pending.push(super::Command::BuildPlay);
-                }
-                if ui.button(tr("profiles.title")).clicked() {
-                    self.open_profiles();
-                }
-            }
-            self.project_convert_all_button(ui);
-            if ui
-                .add_enabled(
-                    has,
-                    egui::Button::new(tr(if self.offline() {
-                        "asset_db.active"
-                    } else {
-                        "project.mod"
-                    })),
-                )
-                .on_hover_text(tr("project.mod_hint"))
-                .clicked()
-            {
-                self.project_mod();
-            }
-            let has = self.project.project.is_some();
-            if ui
-                .add_enabled(has, egui::Button::new(tr("project.refresh")))
-                .clicked()
-            {
-                self.project_reload();
-            }
-            if has
-                && ui.button(tr("project.show_folder")).clicked()
-                && let Some(p) = &self.project.project
-            {
-                let _ = doctor_toolkit::external::open_with_desktop(p.root().as_os_str());
-            }
-        });
-        if self.project.project.is_none() {
-            self.project_new_form(ui);
+        egui::Frame::NONE
+            .inner_margin(egui::Margin::symmetric(8, 4))
+            .show(ui, |ui| self.project_page(ui));
+    }
+
+    fn project_page(&mut self, ui: &mut egui::Ui) {
+        let Some(project) = self.project.project.clone() else {
+            self.project_start(ui);
             return;
-        }
+        };
+        let elsewhere = self.project_elsewhere();
+        self.project_heading(ui, &project);
         if let Some(reason) = &elsewhere {
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(Color32::from_rgb(220, 160, 40), reason);
@@ -824,28 +736,138 @@ impl BrowserApp {
                 }
             });
         }
-        ui.separator();
-        let Some(project) = self.project.project.clone() else {
-            return;
-        };
+        let own = project.has_own_workspace();
+        if own && elsewhere.is_none() && !self.offline() {
+            ui.add_space(4.0);
+            self.project_road(ui);
+            ui.add_space(8.0);
+        }
+        self.project.state.progress(ui);
+        // Without the game the files are all there is to a project.
+        if self.sources_heading(ui, own && !self.offline()) {
+            self.project_files(ui, elsewhere.is_some());
+        } else {
+            self.project_explained(ui, project.root());
+        }
+    }
+
+    /// Its name, version and folder, and the ways to another project.
+    fn project_heading(&mut self, ui: &mut egui::Ui, project: &Project) {
         let config = &project.config;
         ui.horizontal_wrapped(|ui| {
-            ui.strong(&config.project.name);
+            ui.heading(&config.project.name);
             ui.label(
-                RichText::new(format!(
-                    "{} {} — {}",
-                    config.project.id,
-                    config.project.version,
-                    project.root().display()
-                ))
-                .weak(),
+                RichText::new(format!("{} {}", config.project.id, config.project.version)).weak(),
             );
+            if ui
+                .button(tr("project.show_folder"))
+                .on_hover_text(project.root().display().to_string())
+                .clicked()
+            {
+                let _ = doctor_toolkit::external::open_with_desktop(project.root().as_os_str());
+            }
+            for command in [
+                super::Command::ProjectNew,
+                super::Command::ProjectOpen,
+                super::Command::ProjectClose,
+            ] {
+                if ui
+                    .add_enabled(self.enabled(command), egui::Button::new(command.label()))
+                    .clicked()
+                {
+                    self.pending.push(command);
+                }
+            }
         });
-        self.project.state.progress(ui);
+    }
+
+    /// The commands of the source files: the two that are needed after a
+    /// change on either side, the rest in a menu.
+    fn files_toolbar(&mut self, ui: &mut egui::Ui, elsewhere: bool) {
+        ui.horizontal_wrapped(|ui| {
+            // Another project than the open one is looked at, not worked with.
+            let can = !elsewhere && self.game.is_some();
+            let own = self
+                .project
+                .project
+                .as_ref()
+                .is_some_and(|p| p.has_own_workspace());
+            if own
+                && ui
+                    .add_enabled(can, egui::Button::new(tr("project.sources")))
+                    .on_hover_text(tr("project.sources_hint"))
+                    .clicked()
+            {
+                self.project_sources();
+            }
+            let to_build = self.project.state.known.as_ref().map_or(0, |k| k.to_build);
+            if ui
+                .add_enabled(
+                    can,
+                    egui::Button::new(trn("project.build", to_build as u64, &[])),
+                )
+                .on_hover_text(tr("project.build_hint"))
+                .clicked()
+            {
+                self.project_build(false);
+            }
+            if ui
+                .add_enabled(can, egui::Button::new(tr("project.pull")))
+                .on_hover_text(tr("project.pull_hint"))
+                .clicked()
+            {
+                self.project_pull();
+            }
+            if ui
+                .add_enabled(
+                    self.enabled(super::Command::LogicSearch),
+                    egui::Button::new(tr("cmd.logic_search")),
+                )
+                .on_hover_text(tr("project.search_hint"))
+                .clicked()
+            {
+                self.open_logic_search();
+            }
+            ui.menu_button(tr("ux.more"), |ui| {
+                if ui.button(tr("project.refresh")).clicked() {
+                    self.project_reload();
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(can, egui::Button::new(tr("project.build_all")))
+                    .on_hover_text(tr("project.build_all_hint"))
+                    .clicked()
+                {
+                    self.project_build(true);
+                    ui.close();
+                }
+                if ui
+                    .add_enabled(
+                        !elsewhere,
+                        egui::Button::new(tr(if self.offline() {
+                            "asset_db.active"
+                        } else {
+                            "project.mod"
+                        })),
+                    )
+                    .on_hover_text(tr("project.mod_hint"))
+                    .clicked()
+                {
+                    self.project_mod();
+                    ui.close();
+                }
+                self.project_convert_all_button(ui);
+            });
+        });
+    }
+
+    /// The source files with their states.
+    fn project_files(&mut self, ui: &mut egui::Ui, elsewhere: bool) {
+        self.files_toolbar(ui, elsewhere);
         let Some(known) = self.project.state.known.clone() else {
             return;
         };
-        if elsewhere.is_none() {
+        if !elsewhere {
             self.project_pending(&known);
         }
         let status = &known.status;
@@ -916,7 +938,7 @@ impl BrowserApp {
                     }
                 });
         }
-        let docs = if elsewhere.is_none() {
+        let docs = if !elsewhere {
             self.project_documents(&known)
         } else {
             state::Documents::default()
@@ -949,10 +971,8 @@ impl BrowserApp {
     }
 
     fn project_new_form(&mut self, ui: &mut egui::Ui) {
-        ui.separator();
         ui.label(tr("project.intro"));
         ui.add_space(6.0);
-        ui.strong(tr("project.new"));
         if ui
             .add_enabled(
                 self.enabled(super::Command::ProjectLogic),

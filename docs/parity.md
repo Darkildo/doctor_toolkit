@@ -306,7 +306,7 @@
 |---|---|---|---|---|
 | База знаний: поиск по заметкам и чтение заметки | `kb_search`, `kb_note`; ресурсы doctor-toolkit://kb/… | «Knowledge base»; вкладка Knowledge base: поиск, заметка, переход по ссылкам; ссылка «Knowledge base note» в Details объекта (класс) и ресурса (тип). Без рук: `SHELL=kb=<слова через +> \| kb=<заметка.md>` | — | — |
 | Типизированные данные игры: списки значений, сведения о сообщении, смысл атрибутов класса | `game_types` | вкладка Knowledge base → Data types: списки значений, сообщения по части имени, атрибуты класса; выбор значения из списка при правке атрибута. Без рук: `SHELL=types=<список> \| types=message:<текст> \| types=class:<имя>` | `game-types enums`, `game-types message`, `game-types attrs`, `game-types stats` | `enum_values`, `message_info`, `message_search`, `attr_types` |
-| Документы тулкита: форматы файлов, руководство | ресурсы doctor-toolkit://docs/… | «User guide» | — | — |
+| Документы тулкита: форматы файлов, руководство, уроки | ресурсы doctor-toolkit://docs/… | «Learn», «User guide» | — | — |
 
 ### Окно редактора и служебное
 

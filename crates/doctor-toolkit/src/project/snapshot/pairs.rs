@@ -5,7 +5,7 @@ use crate::container::ustream::StreamLayout;
 use crate::resource::{mesh::volatile_for, texture::pair_of};
 use crate::workspace::{StorageChoice, remove::removal_half};
 
-pub(super) fn paired(key: &ResourceKey) -> bool {
+pub(in crate::project) fn paired(key: &ResourceKey) -> bool {
     matches!(
         key.type_id,
         TYPE_TG4D | TYPE_TG4H | TYPE_MESH | TYPE_MESH_VOLATILE
@@ -14,7 +14,7 @@ pub(super) fn paired(key: &ResourceKey) -> bool {
 
 /// Require a unique full-key pair in both directions. The normal texture and
 /// model readers must agree too, as some older assets share a last ID.
-pub(super) fn other(
+pub(in crate::project) fn other(
     layout: &StreamLayout,
     key: &ResourceKey,
     index: usize,

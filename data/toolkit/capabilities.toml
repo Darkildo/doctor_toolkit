@@ -3074,11 +3074,11 @@ use = ["enum_values", "message_info", "message_search", "attr_types"]
 [[cap]]
 id = "kb.docs"
 area = "kb"
-title = "Документы тулкита: форматы файлов, руководство"
+title = "Документы тулкита: форматы файлов, руководство, уроки"
 [cap.mcp]
 at = "ресурсы doctor-toolkit://docs/…"
 [cap.editor]
-use = ["cmd.guide"]
+use = ["cmd.learn", "cmd.guide"]
 input = "menu"
 
 # --- The editor window and housekeeping --------------------------------------
