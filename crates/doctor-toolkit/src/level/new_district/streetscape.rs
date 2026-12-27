@@ -2,7 +2,7 @@
 //! Don's View, navigation and vehicle collision use the original land.
 //! In particular a painted crossing must not create a second road surface.
 use super::{DistrictPlan, land::road_lift};
-use crate::level::block::BlockPlan;
+use crate::level::{block::BlockPlan, block_apply::Surroundings};
 use crate::resource::{graph::road::ParkingPlace, mesh_build::PartGeometry};
 use crate::scene::{Scene, SceneMaterial, ScenePart};
 
@@ -45,7 +45,7 @@ impl Site {
     pub(in crate::level) fn new(
         plan: &BlockPlan,
         district: &DistrictPlan,
-        parking: &[ParkingPlace],
+        surroundings: &Surroundings,
         occupied: Vec<Rect>,
     ) -> Self {
         let mut site = Self {
@@ -54,7 +54,7 @@ impl Site {
         };
         if plan.spec.streetscape.is_some() {
             site.roads(district, plan.spec.height);
-            for p in parking {
+            for p in surroundings.parking {
                 site.park(p, plan.spec.height);
             }
         }
@@ -229,7 +229,15 @@ mod tests {
             position: [-490., 6.2, 76.],
             heading: 90.,
         };
-        let site = Site::new(&plan, &d, &[p], vec![]);
+        let site = Site::new(
+            &plan,
+            &d,
+            &Surroundings {
+                parking: &[p],
+                ..Default::default()
+            },
+            vec![],
+        );
         site.apply(&mut scene, [0.; 3]);
         assert_eq!(scene.parts.len(), 2 * count + 5);
         for i in 0..count {

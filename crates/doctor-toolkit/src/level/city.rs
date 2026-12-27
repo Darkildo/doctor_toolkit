@@ -274,7 +274,7 @@ impl Project {
                     ws,
                     plan,
                     &district,
-                    &[],
+                    &block_apply::Surroundings::default(),
                     &|g| taken.contains(g),
                 )?);
             }
