@@ -768,11 +768,20 @@ impl BrowserApp {
             architecture::toolbar(ui, state);
         }
         ui.add_space(2.0);
-        egui::Panel::left(egui::Id::unique(("content-tree", id)))
-            .resizable(true)
-            .default_size(200.0)
-            .min_size(120.0)
-            .show(ui, |ui| folder_tree(ui, id, state, &tree));
+        let width = ui.available_width();
+        if !state.filter.architecture || width >= 540. {
+            let max_tree = if state.filter.architecture {
+                width * 0.29
+            } else {
+                width.max(120.)
+            };
+            egui::Panel::left(egui::Id::unique(("content-tree", id)))
+                .resizable(true)
+                .default_size(200.0f32.min(max_tree))
+                .min_size(120.0)
+                .max_size(max_tree)
+                .show(ui, |ui| folder_tree(ui, id, state, &tree));
+        }
         // The status line under the tiles.
         let stats = self.content.previews.stats;
         let memory = self.content.previews.memory();
@@ -818,7 +827,7 @@ impl BrowserApp {
                 if names.is_none() {
                     text += tr("content.names_pending");
                 }
-                ui.label(RichText::new(text).weak().small())
+                ui.add(egui::Label::new(RichText::new(text).weak().small()).truncate())
                     .on_hover_text(trf("preview_io.read", &[("bytes", &read)]));
             });
         let playing = self.content.playing_key();
@@ -1334,7 +1343,7 @@ fn filter_bar(
                     } else {
                         tr("content.search_wait")
                     })
-                    .desired_width(200.0),
+                    .desired_width((ui.available_width() * 0.22).clamp(108., 200.)),
             )
             .on_hover_text(tr(if state.filter.architecture {
                 "architecture.query"
@@ -1403,39 +1412,45 @@ fn filter_bar(
                 .on_hover_text(tr("content.copies_hint"));
         }
         ui.add_space(8.0);
-        ui.horizontal_wrapped(|ui| {
-            if ui
-                .small_button("+")
-                .on_hover_text(super::Command::NewContentBrowser.label())
-                .clicked()
-            {
-                acts.push(Act::NewBrowser);
-            }
-            if ui
-                .selectable_label(state.mode == Mode::List, tr("content.list"))
-                .clicked()
-            {
-                state.mode = Mode::List;
-            }
-            if ui
-                .selectable_label(state.mode == Mode::Grid, tr("content.tiles"))
-                .clicked()
-            {
-                state.mode = Mode::Grid;
-            }
-            if state.mode == Mode::List {
-                ui.checkbox(&mut state.technical, tr("ux.technical"));
-                return;
-            }
-            ui.spacing_mut().slider_width = 72.0;
-            ui.add_enabled(
-                state.mode == Mode::Grid,
+        if ui
+            .small_button("+")
+            .on_hover_text(super::Command::NewContentBrowser.label())
+            .clicked()
+        {
+            acts.push(Act::NewBrowser);
+        }
+        if ui
+            .selectable_label(state.mode == Mode::List, tr("content.list"))
+            .clicked()
+        {
+            state.mode = Mode::List;
+        }
+        if ui
+            .selectable_label(state.mode == Mode::Grid, tr("content.tiles"))
+            .clicked()
+        {
+            state.mode = Mode::Grid;
+        }
+        if state.mode == Mode::List {
+            ui.checkbox(&mut state.technical, tr("ux.technical"));
+            return;
+        }
+        let mut size = |ui: &mut egui::Ui| {
+            ui.spacing_mut().slider_width = 72.;
+            ui.add(
                 egui::Slider::new(&mut state.tile, TILE.0..=TILE.1)
                     .show_value(false)
                     .step_by(4.0),
             )
             .on_hover_text(tr("content.size_hint"));
-        });
+        };
+        if ui.available_size_before_wrap().x < 100. {
+            ui.menu_button("…", size)
+                .response
+                .on_hover_text(tr("content.size_hint"));
+        } else {
+            size(ui);
+        }
     });
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
