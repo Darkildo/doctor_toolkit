@@ -13,7 +13,7 @@ const LIMESTONE: &str = "airport_white_concrete";
 const NAVY: &str = "business_015_v1_awningCloth";
 const RED: &str = "filler_119_v1_awningCloth";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::level) struct Finish(pub Vec<(&'static str, PartGeometry)>);
 
 impl Finish {

@@ -1,7 +1,9 @@
 //! Paint and kerbs on the generator's flat perimeter street. The HUD,
 //! Don's View, navigation and vehicle collision use the original land.
 //! In particular a painted crossing must not create a second road surface.
+mod shore;
 use super::{DistrictPlan, land::road_lift};
+use crate::level::building::{details::Finish, solid};
 use crate::level::{block::BlockPlan, block_apply::Surroundings};
 use crate::resource::{graph::road::ParkingPlace, mesh_build::PartGeometry};
 use crate::scene::{Scene, SceneMaterial, ScenePart};
@@ -19,6 +21,9 @@ const GUTTER: &str = "queens_road_gravel01";
 pub(in crate::level) struct Site {
     pub(in crate::level) occupied: Vec<Rect>,
     // One draw for all the paint of the same colour, even across junctions.
+    structures: Finish,
+    collision: PartGeometry,
+    pub(super) lights: Vec<[f32; 3]>,
     paint: Vec<(&'static str, PartGeometry)>,
 }
 
@@ -54,11 +59,22 @@ impl Site {
         };
         if plan.spec.streetscape.is_some() {
             site.roads(district, plan.spec.height);
+            site.shore(&plan.spec, district, surroundings);
+            let spacing = site.lights.len().div_ceil(10).max(1);
+            site.lights = site.lights.into_iter().step_by(spacing).collect();
             for p in surroundings.parking {
                 site.park(p, plan.spec.height);
             }
         }
         site
+    }
+
+    pub(super) fn dressed(&self) -> bool {
+        !self.paint.is_empty()
+    }
+
+    fn collider(&mut self, lo: [f32; 3], hi: [f32; 3]) {
+        solid(&mut self.collision, lo, hi, 0.);
     }
 
     fn quad(
@@ -185,11 +201,18 @@ impl Site {
             part.name = format!("solid_{i}");
             scene.parts.push(part);
         }
+        let visible = scene.parts.len();
+        if !self.collision.triangles.is_empty() {
+            scene.parts.push(ScenePart {
+                name: "street_furniture".into(),
+                object: "ground@collision".into(),
+                material: None,
+                geometry: self.collision.clone(),
+            });
+        }
+        self.structures.clone().push(scene, "waterfront");
         for (name, mesh) in &self.paint {
-            let mut geometry = mesh.clone();
-            for p in &mut geometry.positions {
-                *p = std::array::from_fn(|k| p[k] - origin[k]);
-            }
+            let geometry = mesh.clone();
             scene.parts.push(ScenePart {
                 name: geometry.name.clone(),
                 object: "paint".into(),
@@ -200,6 +223,11 @@ impl Site {
                 name: name.to_string(),
                 ..Default::default()
             });
+        }
+        for part in &mut scene.parts[visible..] {
+            for p in &mut part.geometry.positions {
+                *p = std::array::from_fn(|k| p[k] - origin[k]);
+            }
         }
     }
 }
@@ -239,7 +267,12 @@ mod tests {
             vec![],
         );
         site.apply(&mut scene, [0.; 3]);
-        assert_eq!(scene.parts.len(), 2 * count + 5);
+        assert_eq!(
+            scene.parts.iter().filter(|p| p.object == "paint").count(),
+            5
+        );
+        assert!(scene.parts.iter().any(|p| p.object == "waterfront"));
+        assert!((1..=10).contains(&site.lights.len()));
         for i in 0..count {
             let a = &scene.parts[i];
             let b = &scene.parts[i + count];
