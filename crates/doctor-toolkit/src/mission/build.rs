@@ -55,6 +55,8 @@ pub(super) enum Set {
     Value(Value),
     /// The GUID of another planned object.
     Object(usize),
+    /// The CommonNPC created for a rescue, resolved during installation.
+    Hostage,
 }
 
 /// How a planned object is made.
@@ -417,7 +419,11 @@ impl Builder<'_> {
                 self.relay(done, 1, &[(self.msg("freed"), 0.)]);
             }
             _ => {
-                self.trigger_box(p.position, p.size, show, hide, self.msg("exit"));
+                if let Some(bank) = rescue.bank.as_ref().filter(|b| b.escort) {
+                    self.escort(p, bank.extraction(), show, hide);
+                } else {
+                    self.trigger_box(p.position, p.size, show, hide, self.msg("exit"));
+                }
                 self.switch(self.msg("exit"), state, &[(3, done)]);
             }
         }
@@ -960,6 +966,7 @@ fn write_object(
     guid: Guid,
     guids: &[Guid],
     cash: Option<&(SimGroup, usize)>,
+    host: Option<Guid>,
 ) -> Result<usize> {
     let class = string_id(planned.class);
     let object = match (planned.make, cash) {
@@ -985,6 +992,7 @@ fn write_object(
         let value = match set {
             Set::Value(v) => v.clone(),
             Set::Object(n) => Value::Guid(guids[*n]),
+            Set::Hostage => Value::Guid(host.ok_or_else(|| bad("rescue has no recruit"))?),
         };
         group.set_class_attr(object, string_id(packet), *index, Some(value))?;
     }
@@ -1044,10 +1052,10 @@ pub fn create(
     as_one(
         ws,
         |ws| {
-            let notes = if let Some(rescue) = &spec.rescue {
+            let (notes, host) = if let Some(rescue) = &spec.rescue {
                 super::rescue::install(game, index, ws, spec, rescue, taken)?
             } else {
-                Vec::new()
+                (Vec::new(), None)
             };
             // Where the objects go.
             let own_stream = spec
@@ -1102,7 +1110,7 @@ pub fn create(
                 } else {
                     own_group.as_mut().expect("the own SimGroup was made")
                 };
-                let object = write_object(group, o, *guid, &guids, cash.as_ref())?;
+                let object = write_object(group, o, *guid, &guids, cash.as_ref(), host)?;
                 made.push(CreatedObject {
                     class: o.class,
                     object,
