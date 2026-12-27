@@ -290,6 +290,11 @@ fn references_to_removed_objects_are_found_in_the_whole_game() {
 
     let all = refs::references_to(&game, &ws, &HashSet::from([target])).unwrap();
     assert_eq!(all.len(), 2, "{all:?}");
+    ws.remove_resources(&game, "Remove entire group", &[all[1].key.clone()])
+        .unwrap();
+    let remaining = refs::references_to(&game, &ws, &HashSet::from([target])).unwrap();
+    assert_eq!(remaining, all[..1]);
+    ws.undo().unwrap();
     let left =
         many::remove_many(&game, &mut ws, &[(group.clone(), 0), (group.clone(), 1)]).unwrap();
     assert_eq!(left, 0, "nothing is left in the group");

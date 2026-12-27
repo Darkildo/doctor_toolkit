@@ -12,7 +12,7 @@ use rayon::prelude::*;
 use serde::Serialize;
 
 use crate::Result;
-use crate::game::{GameInstance, StreamFile};
+use crate::game::GameInstance;
 use crate::resource::simgroup::{Guid, SimGroup, Value};
 use crate::workspace::{ResourceKey, Workspace};
 
@@ -106,16 +106,21 @@ pub fn references_to(
     };
     let edited: HashMap<&ResourceKey, &crate::workspace::Change> = ws
         .changes()
-        .filter(|c| c.key.type_id == TYPE_SIMGROUP && !c.removed)
+        .filter(|c| c.key.type_id == TYPE_SIMGROUP)
         .map(|c| (&c.key, c))
         .collect();
+    let work = crate::work::current();
     let of_game: Vec<Vec<Reference>> = game
         .streams()
         .par_iter()
-        .map(|info| {
+        .enumerate()
+        .map(|(stream, info)| {
+            if let Some(task) = &work {
+                task.check()?;
+            }
             let mut out = Vec::new();
             let name = info.stream_name();
-            let file = StreamFile::open(&info.path)?;
+            let file = game.open_stream(stream)?;
             for (r, entry) in file.layout().resources.iter().enumerate() {
                 if entry.header.type_id != TYPE_SIMGROUP {
                     continue;
@@ -130,6 +135,11 @@ pub fn references_to(
         .collect::<Result<_>>()?;
     let mut out: Vec<Reference> = of_game.into_iter().flatten().collect();
     for (key, change) in edited {
+        // A tombstone shadows its source but has no new payload.
+        if change.removed {
+            continue;
+        }
+        crate::work::check()?;
         look(key, &ws.store().get(&change.payload)?, &mut out);
     }
     out.sort_by(|a, b| (&a.key, a.object, &a.attribute).cmp(&(&b.key, b.object, &b.attribute)));

@@ -647,6 +647,13 @@ open_folder = "Open folder"
 not_saved = "not saved in this mode"
 
 [family]
+sources = "Direct references"
+dialogue = "Dialogue stream"
+sources_scope = "Find SimGroup GUID references in the game and workspace. Indirect triggers, scripts and unreadable groups may be missing."
+inspect = "Find references for all characters"
+missing_stream = "This dialogue stream was not found."
+no_tab = "No resource tab for this group. Its stream and object number are listed here."
+stale_link = "The object changed. Scan for references again."
 failed = "Could not read the family list."
 recruit = "Create a recruit…"
 recruit_hint = "Open the character wizard. After creating a recruit, reopen the family tree to see them in the list."

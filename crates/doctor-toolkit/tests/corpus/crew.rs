@@ -312,3 +312,48 @@ fn family_recruit_preview_checks_references_and_preserves_every_other_field() {
         preview.after
     );
 }
+
+#[test]
+fn family_links_name_exact_requesters_and_scripted_hires() {
+    use doctor_toolkit::{
+        npc::{BaseKind, families::Catalog},
+        save::CORLEONE,
+        workspace::Workspace,
+    };
+    let Some(dir) = super::game_dir() else { return };
+    let temp = tempfile::tempdir().unwrap();
+    let game = GameInstance::open(dir).unwrap();
+    let (index, _) = game.build_index(|_| {});
+    let ws = Workspace::for_game(&game, Some(temp.path())).unwrap();
+    let catalog = Catalog::read(&game, &index, &ws, "en").unwrap();
+    let links = catalog.references(&game, &ws).unwrap();
+    let mut placed = 0;
+    let mut requests = 0;
+    let mut hires = 0;
+    for p in catalog
+        .people
+        .iter()
+        .filter(|p| p.family == CORLEONE && p.kind == BaseKind::Recruit)
+    {
+        let count = |class: &str| {
+            links
+                .to(p.sim)
+                .iter()
+                .filter(|r| r.class.eq_ignore_ascii_case(class))
+                .count()
+        };
+        let requesters = count("SpecificNpcRequester");
+        placed += usize::from(requesters > 0);
+        requests += requesters;
+        hires += count("AddPlayerFamilyMember");
+        assert!(
+            links
+                .to(p.template)
+                .iter()
+                .any(|r| r.class.eq_ignore_ascii_case("SimNpc"))
+        );
+        assert!(p.dialogue.is_some());
+    }
+    assert_eq!((placed, requests, hires), (74, 80, 20));
+    assert_eq!(ws.head(), 0);
+}

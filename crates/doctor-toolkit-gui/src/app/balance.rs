@@ -446,7 +446,7 @@ impl BrowserApp {
 
     /// Opens the SimGroup at `loc` in its tab with object number `object`
     /// selected.
-    fn show_group_object(&mut self, loc: Location, object: usize) {
+    pub(super) fn show_group_object(&mut self, loc: Location, object: usize) {
         let id = self.open_resource_tab(loc);
         let Some(doc) = self.docs.get_mut(&id) else {
             return;
