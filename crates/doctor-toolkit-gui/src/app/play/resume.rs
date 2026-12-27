@@ -39,6 +39,7 @@ enum Key {
 #[derive(Default)]
 struct Pixels {
     light: usize,
+    cream: usize,
     dark: usize,
     brown: usize,
     orange: usize,
@@ -84,6 +85,8 @@ impl Frame {
                     let (r, g, b) = (bgra[i + 2], bgra[i + 1], bgra[i]);
                     if r >= 135 && b > 110 && r.abs_diff(g) < 24 {
                         p.light += 1;
+                    } else if r >= 135 && b > 90 && r.abs_diff(g) < 24 {
+                        p.cream += 1;
                     } else if r < 50 && g < 45 && b < 40 {
                         p.dark += 1;
                     } else if (85..=170).contains(&r) && (26..110).contains(&g) && b < 25 {
@@ -95,13 +98,21 @@ impl Frame {
             }
             p
         };
+        // Include 1366×768, where pixel rounding shifts the ratio slightly.
+        let wide = (self.width * 9).abs_diff(self.height * 16) <= 8;
         let corner = sample(29, 17, 134, 60);
         if (corner.brown > 860
             || (corner.brown > 430
                 && corner.brown + corner.dark > 860
                 && self.width * 3 > self.height * 4))
-            && sample(619, 448, 270, 99).light > 950
             && sample(695, 585, 218, 36).light > 160
+            // The Russian 16:9 title sits higher and farther right. Require
+            // its dark backing and the lower-right stripe as well as text.
+            && (sample(619, 448, 270, 99).light > 950
+                || (wide && width == self.width && {
+                    let logo = sample(714, 366, 215, 198);
+                    logo.light > 900 && logo.dark > 3200 && sample(949, 620, 64, 90).brown > 400
+                }))
         {
             return Screen::Title;
         }
@@ -132,8 +143,16 @@ impl Frame {
         // even when the confirmation panel remains centred.
         let icon = sample(495 + (self.width - width) * 512 / width, 450, 60, 61);
         let button = sample(450, 578, 138, 26);
+        // Some 720p arrow pixels are cream. Count this shade only on
+        // the spinning icon, with the dark disk and orange surround.
+        let cream_arrows = wide
+            && width < self.width
+            && icon.dark > 145
+            && icon.light > 35
+            && icon.light + icon.cream > 85
+            && (80..145).contains(&icon.orange);
         if icon.dark > 125
-            && icon.light > 75
+            && (icon.light > 75 || cream_arrows)
             && button.orange > 250
             && button.brown > 35
             && sample(304, 330, 429, 52).dark > 220
@@ -149,6 +168,22 @@ impl Frame {
             // Blank trailing slots also exclude a longer list than expected.
             for n in 0..=MAX_ROWS {
                 let row = sample(407, 262 + 32 * n, 165, 27);
+                // On the 16:9 panel the portrait casts a shadow into the
+                // last 24 px of the empty overflow slot. Ignore only that
+                // edge after a blank row, never a centred name or a sixth
+                // row following five consecutive profiles.
+                if wide
+                    && width < self.width
+                    && n == MAX_ROWS
+                    && rows < n
+                    && row.orange > 450
+                    && row.light == 0
+                    && row.dark == 0
+                    && row.brown > 12
+                    && sample(407, 262 + 32 * n, 141, 27).brown == 0
+                {
+                    continue;
+                }
                 match (row.light > 16, row.brown > 12) {
                     (true, false) if n == rows && selected.is_none() => {
                         selected = Some(n);
@@ -426,6 +461,32 @@ mod tests {
     }
 
     #[test]
+    fn wide_title_needs_the_prompt_and_the_corner_stripe() {
+        let mut frame = Frame {
+            width: 1280,
+            height: 720,
+            bgra: vec![0; 1280 * 720 * 4],
+        };
+        let paint = |f: &mut Frame, x: usize, y: usize, w: usize, h: usize, c: [u8; 4]| {
+            for j in y..y + h {
+                for i in x..x + w {
+                    let p = (j * f.width + i) * 4;
+                    f.bgra[p..p + 4].copy_from_slice(&c);
+                }
+            }
+        };
+        let brown = [0, 62, 144, 255];
+        paint(&mut frame, 0, 0, 150, 100, brown);
+        paint(&mut frame, 950, 374, 176, 66, [225; 4]);
+        paint(&mut frame, 1185, 575, 90, 100, brown);
+        assert_eq!(frame.screen(), Screen::Unknown);
+        paint(&mut frame, 900, 551, 113, 20, [180; 4]);
+        assert_eq!(frame.screen(), Screen::Title);
+        paint(&mut frame, 1185, 575, 90, 100, [0; 4]);
+        assert_eq!(frame.screen(), Screen::Unknown);
+    }
+
+    #[test]
     fn independently_scaled_windows_reject_ambiguous_highlights() {
         for (width, height) in [(800usize, 600usize), (1280, 720), (1366, 768), (1920, 1080)] {
             let mut frame = Frame {
@@ -463,6 +524,38 @@ mod tests {
                 frame.screen(),
                 Screen::Profile(Target { index: 3, rows: 4 })
             );
+            let canvas = height * 4 / 3;
+            if width > canvas {
+                // A shadow beyond the name column after a blank slot is
+                // harmless. A sixth name, or a gap before one, is not.
+                paint(&mut frame, 555, 422, 564, 449, brown);
+                assert_eq!(
+                    frame.screen(),
+                    Screen::Profile(Target { index: 3, rows: 4 })
+                );
+                paint(&mut frame, 465, 428, 520, 441, brown);
+                assert_eq!(frame.screen(), Screen::Unknown);
+                paint(&mut frame, 465, 396, 520, 409, brown);
+                assert_eq!(frame.screen(), Screen::Unknown);
+                paint(&mut frame, 407, 422, 572, 449, orange);
+                assert_eq!(
+                    frame.screen(),
+                    Screen::Profile(Target { index: 3, rows: 5 })
+                );
+                paint(&mut frame, 465, 364, 520, 377, brown);
+                paint(&mut frame, 465, 396, 520, 409, light);
+                assert_eq!(
+                    frame.screen(),
+                    Screen::Profile(Target { index: 4, rows: 5 })
+                );
+                paint(&mut frame, 555, 422, 564, 449, brown);
+                assert_eq!(
+                    frame.screen(),
+                    Screen::Unknown,
+                    "ambiguous overflow after five names"
+                );
+                paint(&mut frame, 407, 422, 572, 449, orange);
+            }
             paint(&mut frame, 465, 268, 521, 281, light);
             assert_eq!(frame.screen(), Screen::Unknown);
 
@@ -477,6 +570,23 @@ mod tests {
             }
             paint(&mut frame, 151, 318, 176, 345, orange);
             assert_eq!(frame.screen(), Screen::OtherMenu);
+
+            frame.bgra.fill(0);
+            let x = 495 + (width - canvas) * 512 / canvas;
+            paint(&mut frame, 300, 310, 745, 610, orange);
+            paint(&mut frame, 340, 335, 580, 350, dark);
+            paint(&mut frame, x, 450, x + 43, 511, dark);
+            paint(&mut frame, x, 450, x + 9, 511, light);
+            paint(&mut frame, x + 9, 450, x + 18, 511, [104, 158, 158, 255]);
+            assert_eq!(frame.screen(), Screen::Unknown, "no confirm button");
+            paint(&mut frame, 450, 578, 480, 604, brown);
+            if width > canvas {
+                assert_eq!(frame.screen(), Screen::Autosave);
+            } else {
+                assert_eq!(frame.screen(), Screen::Unknown);
+            }
+            paint(&mut frame, x, 450, x + 18, 511, light);
+            assert_eq!(frame.screen(), Screen::Autosave);
         }
     }
 
