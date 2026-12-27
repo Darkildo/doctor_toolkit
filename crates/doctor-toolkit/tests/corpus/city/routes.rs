@@ -255,6 +255,70 @@ fn live_route_names_real_districts_and_returns_to_the_dock() {
     }
 }
 
+/// Recover the entrance axes from the same deterministic plan, but test
+/// actual collision in the staged city, with all neighbouring blocks loaded.
+/// The campaign test also checks three lanes at the 14 story locations.
+#[cfg(feature = "walk")]
+fn check_all_doors(
+    project: &Project,
+    scene: &doctor_toolkit::level::walk::Scene,
+    buildings: usize,
+) {
+    use doctor_toolkit::level::{block, building_library::Kind};
+    let mut doors = 0;
+    let mut problems = Vec::new();
+    for spec in &project.blocks {
+        for lot in block::generate(spec).unwrap().lots {
+            let [x, y, z] = lot.entrance();
+            let [dx, dz] = lot.facing.direction();
+            let label = format!("{}:{}", spec.id, lot.id);
+            let point = |d: f32| [x + dx * d, y + 0.1, z + dz * d];
+            // An empty lot would be trivially passable. Require a lintel
+            // over the opening and solid furniture on the ground floor.
+            if scene
+                .world
+                .cast([x + dx, y + 2.55, z + dz], [-dx, 0., -dz], 1.4)
+                .is_none()
+            {
+                problems.push(format!("{label}: missing lintel at {:?}", lot.entrance()));
+            }
+            let furnished = lot.building.furnishing.items.iter().any(|item| {
+                if item.floor != 0 || item.kind == Kind::Light {
+                    return false;
+                }
+                let [cx, _, cz] = lot.position;
+                let (u, v) = (item.x + 0.1, item.z - 0.1);
+                let probe = [cx - dz * u - dx * v, y + 2.55, cz + dx * u - dz * v];
+                scene.world.below(probe, 2.3).is_some()
+            });
+            if !furnished {
+                problems.push(format!(
+                    "{label}: no solid furnishings near {:?}",
+                    lot.position
+                ));
+            }
+            // Small interiors only need a few strides. A walk can reach
+            // its XZ target on top of furniture, so check foot height too.
+            let outside = point(4.);
+            let inside = point(-(lot.building.depth / 3.).min(3.));
+            for (from, to) in [(outside, inside), (inside, outside)] {
+                let w = scene.walk(&Default::default(), from, to);
+                if w.outcome != "reached" || w.path.iter().any(|p| (p[1] - y).abs() > 0.2) {
+                    problems.push(format!(
+                        "{label} {from:?} → {to:?}: {} at {:?}, blocked by {:?}",
+                        w.outcome, w.end, w.blocked_by
+                    ));
+                }
+            }
+            doors += 1;
+        }
+    }
+    eprintln!("{doors} entrances, {} door walks", 2 * doors);
+    assert_eq!(doors, buildings);
+    assert_eq!(doors, 159);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
 /// Full release exercise with every building, both bridges and all streets.
 /// Kept out of the default suite because this produces a complete city, then
 /// probes over 50,000 points and performs hundreds of walks in both directions.
@@ -299,6 +363,7 @@ fn brooklyn_every_crossing_is_passable_both_ways() {
         530.,
     )
     .unwrap();
+    check_all_doors(&project, &scene, made.preview.buildings);
     let mut samples = 0;
     let mut walks = 0;
     let approaches = project
