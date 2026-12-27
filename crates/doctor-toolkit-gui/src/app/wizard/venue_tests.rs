@@ -441,3 +441,23 @@ fn forecast_real_strategy_table() {
     drop(ws);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+#[ignore = "requires DOCTOR_TOOLKIT_TEST_GAME"]
+fn bank_block_installs_access_and_undoes_in_one_step() {
+    let path = PathBuf::from(std::env::var_os("DOCTOR_TOOLKIT_TEST_GAME").unwrap());
+    let game = GameInstance::open(&path).unwrap();
+    let (index, errors) = game.build_index(|_| {});
+    assert!(errors.is_empty(), "{errors:?}");
+    let dir = tempfile::tempdir().unwrap();
+    let mut ws =
+        doctor_toolkit::workspace::Workspace::create(dir.path().join("draft"), &game).unwrap();
+    let plan = doctor_toolkit::level::block::load(
+        &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/blocks/bank.json"),
+    )
+    .unwrap();
+    doctor_toolkit::level::block_apply::create(&game, &index, &mut ws, &plan).unwrap();
+    assert_eq!(ws.head(), 1);
+    ws.undo().unwrap();
+    assert!(ws.is_empty());
+}

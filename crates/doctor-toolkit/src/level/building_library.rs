@@ -95,7 +95,7 @@ impl Layout {
                     z: 0.,
                 },
             ]);
-            if b.depth >= 10. {
+            if b.depth >= 10. && !(b.vault && floor == 0) {
                 for sign in [-1., 1.] {
                     items.push(Item {
                         floor,
@@ -137,6 +137,14 @@ impl Item {
             || self.z.abs() + d > z - 0.3
         {
             return false;
+        }
+        if b.vault && self.floor == 0 {
+            // Reserve the vault, both partitions and the evacuation route.
+            let clearance = if self.x - w < -1.7 { 2.15 } else { 1. };
+            if self.z.abs() - d < clearance && !(self.kind == Kind::Light && self.x.abs() + w < 1.7)
+            {
+                return false;
+            }
         }
         if self.kind == Kind::Light {
             return true;

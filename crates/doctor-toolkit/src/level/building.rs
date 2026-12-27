@@ -73,6 +73,10 @@ pub struct Building {
     pub windows: bool,
     #[serde(default)]
     pub facade: Facade,
+    /// Open strong room on the ground floor with an emergency exit
+    /// on the opposite side. No story triggers or NPCs are implied.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vault: bool,
     pub roof_access: bool,
     pub flight: Flight,
     pub wall_material: String,
@@ -92,6 +96,7 @@ impl Default for Building {
             door: 2.4,
             windows: true,
             facade: Facade::Windows,
+            vault: false,
             roof_access: true,
             flight: Flight::Ramp,
             wall_material: WALL_MATERIALS[0].into(),
@@ -174,6 +179,7 @@ impl Building {
             && (1..=4).contains(&self.storeys)
             && (3.0..=4.0).contains(&self.height)
             && (1.2..=5.).contains(&self.door)
+            && (!self.vault || self.depth >= 10.)
             && self.furnishing.fits(self)
             && [&self.wall_material, &self.slab_material]
                 .iter()
@@ -288,7 +294,11 @@ impl Building {
             for dx in [-x, x - t] {
                 let mut wall = |a, b, c, d| solid(&mut walls, [dx, c, a], [dx + t, d, b], 0.);
                 let end = z - t;
-                if !self.windows || roof {
+                if self.vault && i == 0 && dx > 0. {
+                    wall(-end, -1., y, ceiling);
+                    wall(1., end, y, ceiling);
+                    wall(-1., 1., y + 2.42, ceiling);
+                } else if !self.windows || roof || (self.vault && i == 0) {
                     wall(-end, end, y, ceiling);
                 } else {
                     let w = (z * 0.55).min(2.4);
@@ -296,6 +306,21 @@ impl Building {
                     wall(w, end, y, ceiling);
                     wall(-w, w, y, y + 0.95);
                     wall(-w, w, y + 2.30, ceiling);
+                }
+            }
+            if self.vault && i == 0 {
+                // Three concrete partitions. A 2 m wide opening faces
+                // the unobstructed route from the lobby to the side exit.
+                for side in [-2., 2. - t] {
+                    solid(
+                        &mut decks,
+                        [-x + t, y, side],
+                        [-2. - t, ceiling, side + t],
+                        0.,
+                    );
+                }
+                for (a, b, base) in [(-2., -1., y), (1., 2., y), (-1., 1., y + 2.42)] {
+                    solid(&mut decks, [-2. - t, base, a], [-2., ceiling, b], 0.);
                 }
             }
             for (centre, enabled) in ends {

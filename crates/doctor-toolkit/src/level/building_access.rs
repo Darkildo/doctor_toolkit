@@ -240,11 +240,24 @@ fn route_at(b: &Building, frame: &super::RowMatrix, guid: Guid) -> Result<Graph>
     let landing = b.width * 0.5 - 1.4;
     let run = b.width - 5.6;
     let top = b.storeys - 1 + u8::from(b.roof_access);
-    let mut last = line(None, [0., 0.04, -z + 0.9])?;
+    let porch = if b.vault {
+        Some(line(None, [0., 0.04, -z - 1.])?)
+    } else {
+        None
+    };
+    let mut last = line(porch, [0., 0.04, -z + 0.9])?;
     for floor in 0..=top {
         let y = 0.04 + floor as f32 * b.height;
         if floor == 0 {
             last = line(Some(last), [0., y, 0.])?;
+            if b.vault {
+                let x = b.width * 0.5;
+                let inner = line(Some(last), [-1., y, 0.])?;
+                line(Some(inner), [-(x + 2.) * 0.5, y, 0.])?;
+                let side = line(Some(last), [x - 1., y, 0.])?;
+                let exit = line(Some(side), [x + 1., y, 0.])?;
+                line(Some(exit), [x + 1., y, -z - 1.])?;
+            }
         } else {
             last = line(Some(last), [landing, y, z + 1.2])?;
             last = line(Some(last), [landing, y, z - 1.5])?;

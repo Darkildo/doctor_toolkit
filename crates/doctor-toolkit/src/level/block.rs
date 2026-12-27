@@ -40,6 +40,46 @@ impl Facing {
     }
 }
 
+/// Intent in the portable plan. Does not itself add a strategy venue,
+/// lock doors or change a mission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Purpose {
+    Facade,
+    Interior,
+    Story,
+    Business,
+    Bank,
+}
+
+impl Purpose {
+    pub fn reserves_business(self) -> bool {
+        matches!(self, Self::Business | Self::Bank)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Usage {
+    pub purpose: Purpose,
+    /// Local time, 0–23. Equal hours mean open all day.
+    pub opens: u8,
+    pub closes: u8,
+}
+
+impl Usage {
+    pub fn active_at(self, hour: u8) -> bool {
+        hour < 24
+            && if self.opens < self.closes {
+                (self.opens..self.closes).contains(&hour)
+            } else {
+                hour >= self.opens || hour < self.closes
+            }
+    }
+}
+
 /// A pinned lot carries its entire recipe, including manual edits.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -52,9 +92,32 @@ pub struct Lot {
     pub building: Building,
     /// Reserved for a future venue. Does not grant income.
     pub business: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
 }
 
 impl Lot {
+    pub fn usage(&self) -> Usage {
+        self.usage.unwrap_or(Usage {
+            purpose: if self.business {
+                Purpose::Business
+            } else {
+                Purpose::Interior
+            },
+            opens: 0,
+            closes: 0,
+        })
+    }
+
+    /// The vault's second exit, local +X in the building frame.
+    pub fn exit(&self) -> Option<[f32; 3]> {
+        let [x, y, z] = self.position;
+        let [dx, dz] = self.facing.direction();
+        let half = self.building.width * 0.5;
+        self.building
+            .vault
+            .then_some([x - dz * half, y, z + dx * half])
+    }
     pub fn entrance(&self) -> [f32; 3] {
         let [x, y, z] = self.position;
         let [dx, dz] = self.facing.direction();
@@ -272,6 +335,16 @@ impl BlockSpec {
                     pin.id, self.height
                 )));
             }
+            if let Some(u) = pin.usage
+                && (u.opens >= 24
+                    || u.closes >= 24
+                    || u.purpose.reserves_business() != pin.business)
+            {
+                return Err(invalid(format!(
+                    "pin {}: hours must be 0–23 and business reservation must match use",
+                    pin.id
+                )));
+            }
             if !inside(pin.bounds(), self.inner()) {
                 return Err(invalid(format!(
                     "pin {} crosses the street, sidewalk or setback",
@@ -317,10 +390,31 @@ fn approach(lot: &Lot) -> Rect {
     }
 }
 
+// Keep a two metre lane from a side exit towards the front sidewalk.
+// Block plans can move a pin arbitrarily far back from the street.
+fn blocks_exit(a: &Lot, b: &Lot) -> bool {
+    let Some([x, _, z]) = a.exit() else {
+        return false;
+    };
+    let [dx, dz] = a.facing.direction();
+    let mut lane = approach(a);
+    for (i, p, front, side) in [(0, x, dx, -dz), (1, z, dz, dx)] {
+        if side != 0. {
+            lane[0][i] = p + side - 1.;
+            lane[1][i] = p + side + 1.;
+        } else {
+            lane[usize::from(front < 0.)][i] = p - front;
+        }
+    }
+    overlaps(lane, b.bounds(), 0.)
+}
+
 fn conflict(a: &Lot, b: &Lot) -> bool {
     overlaps(a.bounds(), b.bounds(), GAP)
         || overlaps(a.bounds(), approach(b), 0.)
         || overlaps(b.bounds(), approach(a), 0.)
+        || blocks_exit(a, b)
+        || blocks_exit(b, a)
 }
 
 // SplitMix64. Draws are addressed by lot id and field rather than consumed
@@ -386,6 +480,7 @@ fn candidates(spec: &BlockSpec) -> Vec<Lot> {
                 facing,
                 building,
                 business: false,
+                usage: None,
             });
         }
     }
