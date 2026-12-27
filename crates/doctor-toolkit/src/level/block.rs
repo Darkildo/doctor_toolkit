@@ -472,3 +472,6 @@ pub fn load(path: &Path) -> Result<BlockPlan> {
         generate(&serde_json::from_slice(&bytes).map_err(bad)?)
     }
 }
+
+#[cfg(test)]
+mod tests;
