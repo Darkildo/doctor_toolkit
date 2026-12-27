@@ -1769,6 +1769,9 @@ made = "Venue {id} is made, its host is {host}."
 new_game = "Income and guards of a new venue show in a new game."
 
 [wizard.block]
+house_file = "Building designer template"
+house_save = "Save house…"
+house_hint = "Open a Building Designer JSON. Replacing the whole building keeps its front entrance in place. Façade applies wall material, frontage and side windows. Furniture requires clear access routes."
 omitted = "Why buildings were skipped"
 omitted_note = "Footprint and access checks run before the density pass. A conflicting building can itself be absent."
 reason_pin = "Kept pinned building"

@@ -459,6 +459,24 @@ fn bank_block_installs_access_and_undoes_in_one_step() {
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/blocks/bank.json"),
     )
     .unwrap();
+    let mut broken = plan.spec.clone();
+    broken.pins[0].building.wall_material = "absent_stone_for_test".into();
+    let error = doctor_toolkit::level::block_apply::create(
+        &game,
+        &index,
+        &mut ws,
+        &generate(&broken).unwrap(),
+    )
+    .err()
+    .unwrap();
+    assert!(
+        error.to_string().contains("absent_stone_for_test"),
+        "{error}"
+    );
+    assert!(
+        ws.is_empty(),
+        "a missing dependency must not leave the island behind"
+    );
     let mut p = PopulationProfile::default();
     p.weather.cars = 14;
     plan.spec.population = Some(p);

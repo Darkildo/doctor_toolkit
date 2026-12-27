@@ -20,7 +20,7 @@ pub(super) struct Designer {
     on_ground: bool,
 }
 
-fn load(path: &Path) -> Result<Building, String> {
+pub(crate) fn load(path: &Path) -> Result<Building, String> {
     use std::io::Read;
     let mut bytes = Vec::new();
     let mut file = std::fs::File::open(path)
@@ -35,7 +35,7 @@ fn load(path: &Path) -> Result<Building, String> {
         .then_some(b)
         .ok_or_else(|| tr("house.invalid").to_owned())
 }
-fn save(path: &Path, b: &Building) -> Result<(), String> {
+pub(crate) fn save(path: &Path, b: &Building) -> Result<(), String> {
     if !b.valid() {
         return Err(tr("house.invalid").into());
     }

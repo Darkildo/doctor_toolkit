@@ -1,5 +1,6 @@
 //! A block is previewed from its portable recipe. The wizard never edits
 //! streams before the user accepts the summary.
+mod house;
 mod life;
 mod variants;
 mod view;
@@ -355,6 +356,10 @@ impl NewBlock {
         life::schedule(ui, &mut lot);
         crate::level_view::facade_controls(ui, &mut lot.building);
         life::access(ui, &mut lot);
+        if let Err(e) = house::template(ui, &mut lot) {
+            self.error = Some(e);
+            return;
+        }
         if lot != before || keep != pinned {
             let mut candidate = self.spec.clone();
             candidate.pins.retain(|p| p.id != lot.id);
