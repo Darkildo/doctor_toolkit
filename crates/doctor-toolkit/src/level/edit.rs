@@ -763,6 +763,7 @@ pub fn place_template(
         mapping.insert(object.guid, guid);
     }
     rewire(&mut group, &copies, &mapping)?;
+    super::templates::rebind_entrances(&mut group, &copies, &mapping)?;
     set_group(
         game,
         ws,

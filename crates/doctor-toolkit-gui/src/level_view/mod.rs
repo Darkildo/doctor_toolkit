@@ -51,7 +51,7 @@ mod access;
 mod arrange;
 mod building;
 pub(crate) mod relocate;
-pub(crate) use building::facade_controls;
+pub(crate) use building::{facade_controls, load as load_house, save as save_house};
 pub mod camera;
 pub(crate) mod camera_route;
 pub use camera::Projection;

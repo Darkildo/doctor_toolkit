@@ -1793,6 +1793,9 @@ hint = "Start with the current block, open a city project or load the example. M
 done = "{resources} changed resources · {kib} KiB before compression"
 
 [wizard.block]
+house_file = "Building designer template"
+house_save = "Save house…"
+house_hint = "Open a Building Designer JSON. Replacing the whole building keeps its front entrance in place. Façade applies wall material, frontage and side windows. Furniture requires clear access routes."
 omitted = "Why buildings were skipped"
 omitted_note = "Footprint and access checks run before the density pass. A conflicting building can itself be absent."
 reason_pin = "Kept pinned building"
@@ -7017,6 +7020,11 @@ bounds = "Model bounds overlap"
 anchor = "Nearby anchors"
 
 [object_templates]
+export = "Export group…"
+import = "Import group…"
+transfer = "A .dtgroup file carries up to 512 objects from one stream. Model resources, collisions and navigation are not copied. Dependencies are checked before placement. Enter a free name above or leave it blank to use the file name."
+entrance = "Incomplete entrance. Select shell, door and any trigger and MultiManager together. Shell GUID"
+unknown = "Could not uniquely identify the source stream in this game."
 title = "Object templates"
 project = "Open a project with its own workspace."
 hint = "Stream {stream}. The primary selection is the template origin. Copies enter the selected object's group."

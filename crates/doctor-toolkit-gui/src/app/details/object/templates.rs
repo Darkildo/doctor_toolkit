@@ -1,6 +1,7 @@
 //! Project-owned object templates. Only object data is captured, never
 //! models, scripts or an installation path. Resolve references again when
 //! placing a copy, including when source and target streams differ.
+mod exchange;
 mod placement;
 use super::{LevelAction, LevelView, ObjRef, tr, trf};
 use doctor_toolkit::{
@@ -134,7 +135,14 @@ impl Folder {
             result => result?,
         }
         plain(&self.dir, true)?;
-        let mut temp = tempfile::NamedTempFile::new_in(&self.dir)?;
+        self.write(&path, data)
+    }
+
+    fn write(&self, path: &Path, data: &[u8]) -> io::Result<()> {
+        let mut temp = tempfile::NamedTempFile::new_in(
+            path.parent()
+                .ok_or_else(|| io::Error::other(tr("object_templates.unsafe")))?,
+        )?;
         temp.write_all(self.prefix.as_bytes())?;
         temp.write_all(sha256_hex(data).as_bytes())?;
         temp.write_all(data)?;
@@ -152,15 +160,24 @@ impl Folder {
     fn read(&self, name: &str) -> io::Result<Vec<u8>> {
         let path = self.path(name)?;
         plain(&self.dir, true)?;
-        plain(&path, false)?;
+        let (prefix, data) = Self::decode(&path)?;
+        if prefix != self.prefix {
+            return Err(io::Error::other(tr("object_templates.damaged")));
+        }
+        Ok(data)
+    }
+
+    fn decode(path: &Path) -> io::Result<(String, Vec<u8>)> {
+        plain(path, false)?;
         let mut bytes = Vec::new();
-        fs::File::open(&path)?
+        fs::File::open(path)?
             .take(MAX_BYTES + 128)
             .read_to_end(&mut bytes)?;
         let damaged = || io::Error::other(tr("object_templates.damaged"));
-        let bytes = bytes
-            .strip_prefix(self.prefix.as_bytes())
+        let (prefix, bytes) = bytes
+            .split_at_checked("group-0000000000000000-".len())
             .ok_or_else(damaged)?;
+        let prefix = std::str::from_utf8(prefix).map_err(|_| damaged())?;
         let (hash, data) = bytes.split_at_checked(64).ok_or_else(damaged)?;
         if data.len() as u64 > MAX_BYTES || hash != sha256_hex(data).as_bytes() {
             return Err(damaged());
@@ -174,7 +191,20 @@ impl Folder {
         {
             return Err(damaged());
         }
-        Ok(data.to_vec())
+        let ids = g
+            .objects
+            .iter()
+            .map(|o| o.guid)
+            .collect::<std::collections::HashSet<_>>();
+        if ids.len() != g.objects.len()
+            || g.objects.iter().any(|o| {
+                g.transform(o)
+                    .is_some_and(|m| !m.iter().flatten().all(|v| v.is_finite()))
+            })
+        {
+            return Err(damaged());
+        }
+        Ok((prefix.to_owned(), data.to_vec()))
     }
 }
 
@@ -307,6 +337,7 @@ impl Library {
                 }
             }
         });
+        self.exchange_ui(ui, &game, project, level);
         if ui.small_button(tr("object_templates.refresh")).clicked() {
             self.message.clear();
             self.preview = None;
@@ -416,7 +447,26 @@ fn two_instances_get_new_ids_keep_offsets_and_connect_only_their_own_objects() {
             .unwrap()
             .is_empty()
     );
-    let reopened = Folder::new(&game, project.path(), &stream).unwrap();
+    let second_project = tempfile::tempdir().unwrap();
+    let transfer = second_project.path().join("Два объекта.dtgroup");
+    folder.export(&game, "Два объекта", &transfer).unwrap();
+    assert!(folder.export(&game, "Два объекта", &transfer).is_err());
+    assert!(
+        folder
+            .export(&game, "Два объекта", &game.root().join("test.dtgroup"))
+            .is_err()
+    );
+    let (source, name) = exchange::import(&game, second_project.path(), &transfer, "").unwrap();
+    assert_eq!(
+        (source.as_str(), name.as_str()),
+        (stream.as_str(), "Два объекта")
+    );
+    assert!(exchange::import(&game, second_project.path(), &transfer, "").is_err());
+    let mut broken = fs::read(&transfer).unwrap();
+    *broken.last_mut().unwrap() ^= 1;
+    fs::write(&transfer, broken).unwrap();
+    assert!(exchange::import(&game, second_project.path(), &transfer, "bad").is_err());
+    let reopened = Folder::new(&game, second_project.path(), &stream).unwrap();
     assert_eq!(reopened.list().unwrap(), ["Два объекта"]);
     // The disk copy is independent of the selected objects.
     f.app
@@ -478,5 +528,71 @@ fn protected_selection_and_redirected_template_folder_are_refused() {
         std::os::unix::fs::symlink(game.root(), &folder.dir).unwrap();
         assert!(folder.save("group", b"data").is_err());
         assert!(!folder.path("group").unwrap().exists());
+    }
+}
+
+#[test]
+fn copied_entrances_use_their_own_trigger_messages_and_reject_a_partial_set() {
+    use crate::app::details::tests::{fixture, r};
+    use doctor_toolkit::{
+        hash::string_id,
+        level::{edit, templates},
+        logic_graph::LogicSchema,
+        resource::simgroup::{Guid, Value},
+    };
+    let mut f = fixture("template-entrances");
+    let level = f.app.levels.get_mut(&f.id).unwrap();
+    level.set_selection(Some(r(0)), [r(0)].into());
+    let mut template = SimGroup::parse(&capture(level, r(0)).unwrap()).unwrap();
+    let house = template.objects[0].guid;
+    let message = |id: Guid, command: &str| Value::String(format!("dt_{id}_{command}"));
+    for (class, packet, field, command) in [
+        ("Door", "Door", 11, "open"),
+        ("TriggerBox", "TriggerBase", 4, "approach"),
+        ("MultiManager", "MultiManager", 0, "approach"),
+    ] {
+        let class = string_id(class);
+        let mut id = Guid(*b"DTHOUSECOPYTEST0");
+        id.0[15] += template.objects.len() as u8;
+        let i = template
+            .push_object(class, id, LogicSchema::gf2().layout(class).unwrap())
+            .unwrap();
+        template
+            .set_class_attr(i, string_id(packet), field, Some(message(house, command)))
+            .unwrap();
+    }
+    template
+        .set_class_attr(
+            3,
+            string_id("MultiManager"),
+            5,
+            Some(message(house, "open")),
+        )
+        .unwrap();
+    let game = f.app.game.clone().unwrap();
+    let index = f.app.index.clone().unwrap();
+    let ws = f.app.workspace_mut().unwrap();
+    let mut broken = template.clone();
+    broken.remove_object(2).unwrap();
+    let stream = game.streams()[f.group.stream].stream_name();
+    let problems = templates::inspect(&game, &index, Some(ws), &stream, &broken)
+        .unwrap()
+        .problems;
+    assert!(problems.contains(&templates::Problem::IncompleteEntrance(house)));
+    let mut ids = std::collections::HashSet::from([house]);
+    for x in [16., 37.] {
+        let copies =
+            edit::place_template(&game, &index, ws, f.group, &template, [x, 0., 0.], &|_| {
+                false
+            })
+            .unwrap();
+        let g = edit::current_group(&game, ws, f.group).unwrap();
+        let id = g.objects[copies[0]].guid;
+        assert!(ids.insert(id));
+        let attr = |i: usize, class: &str, n| g.attr(&g.objects[copies[i]], string_id(class), n);
+        assert_eq!(attr(1, "Door", 11), Some(&message(id, "open")));
+        assert_eq!(attr(2, "TriggerBase", 4), Some(&message(id, "approach")));
+        assert_eq!(attr(3, "MultiManager", 0), Some(&message(id, "approach")));
+        assert_eq!(attr(3, "MultiManager", 5), Some(&message(id, "open")));
     }
 }
