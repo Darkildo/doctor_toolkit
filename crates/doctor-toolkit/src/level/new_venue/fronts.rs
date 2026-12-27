@@ -316,20 +316,18 @@ fn entities(
         Some(matrix(site.host, lot)),
         &[(0, G(host)), (6, S(format!("front_{id}_host")))],
     )?;
+    // Field 0 enables ordinary guard shifts. The other two flags alone
+    // only supply gangsters for attack events. Both points are permanent.
     let guards = add(
         "GangsterNpcRequester",
         None,
-        &[(1, I(1)), (2, I(1)), (4, I(100))],
+        &[(0, I(1)), (1, I(1)), (2, I(1)), (4, I(100))],
     )?;
     for side in [-2.5, 2.5] {
         add(
             "SpawnPoint",
             Some(matrix(point(lot, side, 1.5), lot)),
-            &[
-                (0, G(guards)),
-                (1, I(1)),
-                (6, S(format!("front_{id}_guard"))),
-            ],
+            &[(0, G(guards)), (6, S(format!("front_{id}_guard")))],
         )?;
     }
     Ok(())
