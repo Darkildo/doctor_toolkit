@@ -122,7 +122,7 @@ impl Server {
 #[tool_router(router = venue_edit_router, vis = "pub(super)")]
 impl Server {
     #[tool(
-        description = "Apply the exact project from preview_city in one workspace undo step. Each block keeps its own stream. Shared edges do not join traffic graphs. Business sites and banks do not create strategy venues. Does not deploy to game files.",
+        description = "Apply the exact project from preview_city in one workspace undo step. Each block keeps its own stream. Set join_edges to join streets and sidewalks at shared edges of at least 40 m. Business sites and banks do not create strategy venues. Does not deploy to game files.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,

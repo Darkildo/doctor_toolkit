@@ -82,7 +82,9 @@ pub fn create(
     record(ws, plan, |ws| {
         check_space(game, ws, &plan.spec)?;
         let taken = edit::game_guids(game, index);
-        create_checked(game, index, ws, plan, &|g| taken.contains(g))
+        create_checked(game, index, ws, plan, &plan.district()?, &|g| {
+            taken.contains(g)
+        })
     })
 }
 
@@ -116,12 +118,12 @@ pub(super) fn create_checked(
     index: &ResourceIndex,
     ws: &mut Workspace,
     plan: &BlockPlan,
+    district: &new_district::DistrictPlan,
     taken: &dyn Fn(&Guid) -> bool,
 ) -> Result<CreatedDistrict> {
     let game = Arc::new(game.clone());
-    let district = plan.spec.district()?;
     let occupied = plan.lots.iter().map(Lot::bounds).collect::<Vec<_>>();
-    let mut made = new_district::create_around(&game, index, ws, &district, taken, &occupied)?;
+    let mut made = new_district::create_around(&game, index, ws, district, taken, &occupied)?;
     let key = ws
         .new_stream_resources(&made.stream)
         .into_iter()

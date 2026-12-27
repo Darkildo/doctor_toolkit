@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "join_edges": true,
   "level": "gf2/queens",
   "blocks": [
     {

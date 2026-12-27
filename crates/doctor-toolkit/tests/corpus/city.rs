@@ -36,6 +36,18 @@ fn city_project_is_one_undo_step() {
     );
     let mut ws = Workspace::for_game(&game, Some(&root)).unwrap();
     for d in &made.districts {
+        for (key, n) in [(&d.roads, 2), (&d.pavements, 4)] {
+            let bytes = ws.data(key.as_ref().unwrap()).unwrap().unwrap();
+            let graph = doctor_toolkit::resource::graph::Graph::parse(&bytes).unwrap();
+            let links: Vec<_> = graph
+                .nodes
+                .iter()
+                .flat_map(|node| &node.neighbour_links)
+                .collect();
+            assert_eq!(graph.neighbours.len(), 2);
+            assert_eq!(links.len(), n);
+            assert!(links.iter().all(|l| (0.4..=2.).contains(&l.length)));
+        }
         let checked = new_district::check(&game, &index, &ws, &d.stream, false).unwrap();
         assert!(checked.ok, "{checked:?}");
     }

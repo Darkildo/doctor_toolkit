@@ -117,7 +117,7 @@ fn verify_pair(a: &Graph, b: &Graph) -> Result<()> {
 
 pub(super) struct Join {
     #[cfg(feature = "walk")]
-    stream: usize,
+    stream: Option<usize>,
     #[cfg(feature = "walk")]
     from: [f32; 3],
     to: [f32; 3],
@@ -170,8 +170,28 @@ pub(super) fn verify(
     if pending.is_empty() {
         return Ok(found);
     }
-    for candidate in city_graphs(game, index, ws, level) {
-        let (_, _stream, other) = candidate?;
+    let root = format!("{level}/");
+    let additions = ws
+        .changes()
+        .filter(|c| {
+            c.is_added()
+                && !c.removed
+                && c.key.type_id == TYPE_GRAPH
+                && c.key.stream.starts_with(&root)
+                && local
+                    .neighbours
+                    .iter()
+                    .any(|g| g.0 == crate::create::guid_bytes(&c.key.ids))
+        })
+        .map(|c| {
+            let bytes = ws
+                .data(&c.key)?
+                .ok_or_else(|| bad(format!("missing {}", c.key)))?;
+            Ok((None, Graph::parse(&bytes)?))
+        });
+    let originals = city_graphs(game, index, ws, level).map(|r| r.map(|(_, s, g)| (Some(s), g)));
+    for candidate in additions.chain(originals) {
+        let (_stream, other) = candidate?;
         if let Some(i) = pending.iter().position(|g| *g == other.guid) {
             verify_pair(local, &other)?;
             verify_pair(&other, local)?;
