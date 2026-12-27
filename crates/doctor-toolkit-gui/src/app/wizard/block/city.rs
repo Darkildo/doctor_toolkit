@@ -1,5 +1,7 @@
 //! Keep the city separate from the single-block draft. Editing never
 //! publishes the workspace. A calculation belongs to exactly one draft.
+mod campaign;
+
 use super::{BlockSpec, BrowserApp, DragValue, Ui, block, relocate, tr, trf};
 use doctor_toolkit::level::city::{self, Preview, Project};
 use std::path::Path;
@@ -8,6 +10,7 @@ pub(super) struct Draft {
     pub project: Project,
     selected: usize,
     report: Option<Preview>,
+    campaign: Option<Box<campaign::Editor>>,
 }
 
 impl Draft {
@@ -24,6 +27,7 @@ impl Draft {
                 blocks: vec![spec.clone()],
             },
             selected: 0,
+            campaign: None,
             report: None,
         }
     }
@@ -34,6 +38,7 @@ impl Draft {
         Ok(Self {
             project,
             selected: 0,
+            campaign: None,
             report: Some(report),
         })
     }
@@ -53,6 +58,9 @@ impl Draft {
 
     pub fn ready(&self) -> Result<(), String> {
         let r = self.report.as_ref().ok_or(tr("wizard.city.recalculate"))?;
+        if let Some(editor) = &self.campaign {
+            editor.ready()?;
+        }
         match r.conflicts.first() {
             Some(c) => Err(c.clone()),
             None => Ok(()),
@@ -84,8 +92,12 @@ impl Draft {
                 "wizard.city.cost",
                 &[("triangles", &p.triangles), ("seams", &p.seams.len())],
             ),
-            tr("wizard.city.limits").into(),
         ];
+        if let Some(editor) = &self.campaign {
+            lines.extend(editor.summary());
+        } else {
+            lines.push(tr("wizard.city.limits").into());
+        }
         if p.parking_places > 0 {
             lines.push(trf("wizard.city.parking", &[("count", &p.parking_places)]));
         }
@@ -231,6 +243,7 @@ impl Draft {
         if step == 0 {
             self.edit(ui, app)?;
         }
+        self.campaign_ui(ui, step)?;
         self.draw(ui);
         if let Some(report) = &self.report {
             for c in &report.conflicts {
@@ -263,6 +276,7 @@ impl Draft {
                 if ui.button(tr(key)).clicked() {
                     self.project = Project::template(connected).map_err(|e| e.to_string())?;
                     self.selected = 0;
+                    self.campaign = None;
                     self.report = None;
                 }
             }
@@ -270,6 +284,7 @@ impl Draft {
                 let project = Project::brooklyn().map_err(|e| e.to_string())?;
                 self.report = Some(project.preview().map_err(|e| e.to_string())?);
                 self.project = project;
+                self.campaign = None;
                 self.selected = 0;
             }
             if !self.project.approaches.is_empty() && ui.button(tr("wizard.city.clear")).clicked() {
@@ -409,6 +424,9 @@ impl Draft {
                 (Some(game), Some(ws)) => self.project.check(game, ws),
                 _ => self.project.preview(),
             };
+            if let Some(editor) = &mut self.campaign {
+                editor.recalculate(&self.project);
+            }
             self.report = Some(report.map_err(|e| e.to_string())?);
         }
         Ok(())
