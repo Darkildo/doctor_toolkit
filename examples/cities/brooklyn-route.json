@@ -1,0 +1,21 @@
+{
+  "city": "gf2/queens",
+  "radius_m": 12,
+  "stops": [
+    { "name": "North dock", "position": [-780, 6.6, 134] },
+    { "name": "Red Hook crest", "position": [-780, 7.74, 162], "district": "bk_pier" },
+    { "name": "Harbour gate", "position": [-780, 6.2, 190], "district": "bk_port" },
+    { "name": "Southeast quay", "position": [-893, 6.2, 190], "district": "bk_port" },
+    { "name": "Northeast quay", "position": [-893, 6.2, 283], "district": "bk_port" },
+    { "name": "Foundry crossing", "position": [-830, 6.2, 297], "district": "bk_foundry" },
+    { "name": "Foundry west gate", "position": [-767, 6.2, 297], "district": "bk_foundry" },
+    { "name": "Foundry north gate", "position": [-767, 6.2, 393], "district": "bk_foundry" },
+    { "name": "Foundry northeast corner", "position": [-893, 6.2, 393], "district": "bk_foundry" },
+    { "name": "Foundry south gate", "position": [-893, 6.2, 297], "district": "bk_foundry" },
+    { "name": "Return to port", "position": [-830, 6.2, 283], "district": "bk_port" },
+    { "name": "Storage crossing", "position": [-767, 6.2, 283], "district": "bk_port" },
+    { "name": "Return to bridge", "position": [-780, 6.2, 190], "district": "bk_port" },
+    { "name": "Descent", "position": [-780, 7.74, 162], "district": "bk_pier" },
+    { "name": "Return to dock", "position": [-780, 6.6, 134] }
+  ]
+}

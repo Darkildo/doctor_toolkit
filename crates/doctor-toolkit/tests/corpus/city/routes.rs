@@ -205,3 +205,39 @@ fn check_building_maps(ws: &Workspace, count: usize) {
         "buildings on HUD map = {hud}, in Don's View = {city}"
     );
 }
+
+#[test]
+fn live_route_names_real_districts_and_returns_to_the_dock() {
+    let source = include_str!("../../../../../examples/cities/brooklyn-route.json");
+    let route: doctor_toolkit::live::route::checkpoints::Checkpoints =
+        serde_json::from_str(source).unwrap();
+    route.validate().unwrap();
+    let data: serde_json::Value = serde_json::from_str(source).unwrap();
+    let stops = data["stops"].as_array().unwrap();
+    assert_eq!(stops[0]["position"], stops.last().unwrap()["position"]);
+    let project = Project::brooklyn().unwrap();
+    for stop in stops {
+        if let Some(id) = stop["district"].as_str() {
+            let lines = project
+                .blocks
+                .iter()
+                .find(|b| b.id == id)
+                .map(|b| b.district().unwrap())
+                .or_else(|| {
+                    project
+                        .approaches
+                        .iter()
+                        .find(|a| a.district.id == id)
+                        .map(|a| a.district.clone())
+                })
+                .expect("unknown district");
+            let pos = &stop["position"];
+            let [x, y, z] = [0, 1, 2].map(|i| pos[i].as_f64().unwrap() as f32);
+            let surface = lines.build_land().unwrap().height(x, z).unwrap();
+            assert!(
+                (surface - y).abs() < 0.1,
+                "position outside road surface at {stop}"
+            );
+        }
+    }
+}
