@@ -576,6 +576,9 @@ fn make(
             });
         }
     }
+    if let Some(warning) = connections::traffic_warning(&joins) {
+        made.notes.push(warning);
+    }
     if joins.len() != plan.connect.len() {
         return Err(bad("recorded city links do not match the plan"));
     }

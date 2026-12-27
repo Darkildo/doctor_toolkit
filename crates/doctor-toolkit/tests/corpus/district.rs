@@ -263,6 +263,7 @@ fn queens_district_joins_both_graphs_and_detects_a_broken_return() {
         remote.cars.first(),
         remote.people.first()
     );
+    assert!(remote.cars[0].restricted);
     assert_eq!(remote.people[0].support, Support::TooFar);
     assert!(matches!(remote.cars[0].support, Support::Gap(_)));
     offshore.connect.push(remote.cars[0].connection.clone());
@@ -344,6 +345,7 @@ fn queens_causeway_has_two_lanes_and_a_walkable_shore() {
                 && !text.contains("no return")
                 && !text.contains("unreachable"))
     );
+    assert!(made.notes.iter().any(|text| text.contains("NO_TRAFFIC")));
     let checked = new_district::check(&game, &index, &ws, &made.stream, true).unwrap();
 
     let staged = Arc::new(ws.stage(&game).unwrap());

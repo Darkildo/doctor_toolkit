@@ -17,6 +17,7 @@ pub struct Site {
     pub target: [f32; 3],
     pub length: f32,
     pub support: Support,
+    pub restricted: bool,
     stream: usize,
 }
 
@@ -67,6 +68,7 @@ fn suggest(out: &mut Vec<Site>, local: &Graph, city: &Graph, key: &ResourceKey, 
                 length,
                 stream,
                 support: Support::TooFar,
+                restricted: super::restricted(city, i),
             },
         );
         out.truncate(12);
@@ -178,9 +180,15 @@ pub(in crate::level::new_district) fn require_ground(
     land: &Land,
     links: &[super::Join],
 ) -> Result<()> {
-    let scene = terrain(game, index, ws, land, links.iter().map(|l| l.0).collect())?;
-    for &(_, a, b) in links {
-        if let Support::Gap([x, y, z]) = probe(land, &scene, a, b) {
+    let scene = terrain(
+        game,
+        index,
+        ws,
+        land,
+        links.iter().map(|l| l.stream).collect(),
+    )?;
+    for link in links {
+        if let Support::Gap([x, y, z]) = probe(land, &scene, link.from, link.to) {
             return Err(super::bad(format!(
                 "no supporting ground for the city link at X {x:.1}, Y {y:.1}, Z {z:.1}. Extend the land or provide a causeway"
             )));
