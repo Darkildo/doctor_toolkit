@@ -304,3 +304,78 @@ pub fn bank_rescue(plan: &BlockPlan, lot_id: u32) -> Result<MissionSpec> {
     spec.validate()?;
     Ok(spec)
 }
+
+/// The player takes ownership or keeps it uninterrupted. The engine is
+/// authoritative about ownership; the editor never transfers the venue.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum BusinessTask {
+    Capture,
+    Defend,
+}
+
+/// Use the entrance in the city table. The position used for the map
+/// icon can be dozens of metres above the ground.
+pub fn business(
+    site: &crate::npc::families::influence::Site,
+    task: BusinessTask,
+) -> Result<MissionSpec> {
+    if site.starting_defense().is_none() {
+        return Err(bad(
+            "select a regular front or racket with a strategy record",
+        ));
+    }
+    let position = site
+        .entrance
+        .ok_or_else(|| bad("no entrance for this venue"))?;
+    let venue = site.id;
+    let family = super::PLAYER_FAMILY.to_owned();
+    let marker = Some(position);
+    let (tag, text, kind) = match task {
+        BusinessTask::Capture => (
+            "capture",
+            line("Take over the business", "Захватите заведение"),
+            GoalKind::Own {
+                venue,
+                family,
+                marker,
+            },
+        ),
+        BusinessTask::Defend => (
+            "defend",
+            line(
+                "Keep control until the timer ends",
+                "Удерживайте заведение до конца отсчёта",
+            ),
+            GoalKind::Hold {
+                venue,
+                family,
+                seconds: 60.,
+                marker,
+            },
+        ),
+    };
+    let spec = MissionSpec {
+        id: format!("{tag}_{venue}"),
+        title: format!("{tag} · #{} {}", venue, site.name.unwrap_or("")),
+        level: site.level.clone(),
+        checkpoint: None,
+        stream: None,
+        start: Start::Place(Place::at(position)),
+        goals: vec![Goal {
+            kind,
+            text,
+            waves: vec![],
+            on_complete: None,
+        }],
+        routes: vec![],
+        rescue: None,
+        complete: Some(line("Business secured", "Заведение под контролем")),
+        reward: Reward::default(),
+        fail: None,
+        repeat: Repeat::Once,
+        next: None,
+        variable: None,
+    };
+    spec.validate()?;
+    Ok(spec)
+}

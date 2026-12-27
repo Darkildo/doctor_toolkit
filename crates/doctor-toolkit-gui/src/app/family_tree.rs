@@ -152,13 +152,16 @@ impl BrowserApp {
                     w.show(ui);
                 }
             });
-        w.open = open && !recruit;
+        let mission = w.map.mission.take();
+        w.open = open && !recruit && mission.is_none();
         let action = w.action.take();
         if refresh {
             self.open_family_tree();
         }
         if recruit {
             self.start_family_recruit();
+        } else if let Some(spec) = mission {
+            self.start_mission_draft(spec);
         } else if let Some(action) = action {
             self.equipment_action(action);
         } else {

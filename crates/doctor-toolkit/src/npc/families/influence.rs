@@ -25,6 +25,8 @@ pub struct Site {
     pub level: String,
     /// Ground coordinates X/Z. Some stock records have no position.
     pub point: Option<[f32; 2]>,
+    /// Point B in bricknmortarres. Separate from the HUD marker.
+    pub entrance: Option<[f32; 3]>,
     pub city_owner: u32,
     pub strategy: Option<VenueRow>,
 }
@@ -97,6 +99,8 @@ impl Map {
                     city_owner: v.owner,
                     point: (x.is_finite() && z.is_finite() && (x != 0.0 || z != 0.0))
                         .then_some([x, z]),
+                    entrance: (v.point_b != [0.; 3] && v.point_b.iter().all(|c| c.is_finite()))
+                        .then_some(v.point_b),
                     strategy: row,
                 });
             }

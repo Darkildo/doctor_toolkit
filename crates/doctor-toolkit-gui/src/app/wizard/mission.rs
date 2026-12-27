@@ -9,6 +9,7 @@
 //! an operation of its own, not a part of the mission.
 
 mod encounters;
+pub(in crate::app) use encounters::site_mission;
 
 use std::collections::HashSet;
 
@@ -254,7 +255,7 @@ impl NewMission {
     fn mission_step(&mut self, ui: &mut egui::Ui, app: &mut BrowserApp) {
         ui.label(tr("wizard.mission.intro"));
         self.file_buttons(ui);
-        self.templates_ui(ui);
+        self.templates_ui(ui, app);
         ui.add_space(6.0);
         egui::Grid::new("mission-name")
             .num_columns(2)
@@ -939,19 +940,25 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GoalKind) {
                 | GoalKind::Hold { marker, .. }
                 | GoalKind::Signal { marker, .. } => *marker,
             };
+            let (venue, family) = match kind {
+                GoalKind::Own { venue, family, .. } | GoalKind::Hold { venue, family, .. } => {
+                    (*venue, family.clone())
+                }
+                _ => (0, PLAYER_FAMILY.into()),
+            };
             for make in [
                 GoalKind::Reach(Place {
                     position: marker.unwrap_or(UNSET),
                     size: PLACE_SIZE,
                 }),
                 GoalKind::Own {
-                    venue: 0,
-                    family: PLAYER_FAMILY.to_owned(),
+                    venue,
+                    family: family.clone(),
                     marker,
                 },
                 GoalKind::Hold {
-                    venue: 26,
-                    family: PLAYER_FAMILY.into(),
+                    venue,
+                    family,
                     seconds: 60.0,
                     marker,
                 },

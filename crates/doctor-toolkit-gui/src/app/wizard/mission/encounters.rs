@@ -3,7 +3,8 @@ use super::*;
 use doctor_toolkit::mission::{MAX_POSTS, MAX_WAVES, Rehearsal, Trial, Wave};
 
 use doctor_toolkit::level::block::{self, BlockPlan, Purpose};
-use doctor_toolkit::mission::templates::{CARMINE, bank_rescue};
+use doctor_toolkit::mission::templates::{BusinessTask, CARMINE, bank_rescue, business};
+use doctor_toolkit::npc::families::influence::{Map, Site};
 const TEMPLATES: [&str; 4] = ["rescue", "signals", "defence", "ambush"];
 
 fn wave(call: Option<&str>, count: usize) -> Wave {
@@ -16,6 +17,29 @@ fn wave(call: Option<&str>, count: usize) -> Wave {
 
 fn line(key: &str) -> Text {
     Text::new(tr(&format!("wizard.mission.{key}")))
+}
+
+/// Used by both the influence map and the picker in the wizard.
+pub(in crate::app) fn site_mission(ui: &mut egui::Ui, site: &Site) -> Option<MissionSpec> {
+    let mut choice = None;
+    for (key, task) in [
+        ("take", BusinessTask::Capture),
+        ("defend", BusinessTask::Defend),
+    ] {
+        if ui
+            .button(tr(&format!("wizard.mission.{key}")))
+            .on_hover_text(tr("wizard.mission.site_hint"))
+            .clicked()
+        {
+            match business(site, task) {
+                Ok(spec) => choice = Some(spec),
+                Err(e) => {
+                    ui.colored_label(RED, e.to_string());
+                }
+            }
+        }
+    }
+    choice
 }
 
 impl NewMission {
@@ -33,6 +57,11 @@ impl NewMission {
         let goal = |key: &str| Goal {
             text: line(key),
             ..new_goal()
+        };
+        let venue = match spec.level.as_str() {
+            "gf2/miami" => 1,
+            "gf2/cuba" => 20,
+            _ => 16,
         };
         spec.goals = match key {
             "rescue" => {
@@ -70,7 +99,7 @@ impl NewMission {
             "defence" => vec![
                 Goal {
                     kind: GoalKind::Own {
-                        venue: 26,
+                        venue,
                         family: PLAYER_FAMILY.into(),
                         marker: None,
                     },
@@ -78,12 +107,16 @@ impl NewMission {
                 },
                 Goal {
                     kind: GoalKind::Hold {
-                        venue: 26,
+                        venue,
                         family: PLAYER_FAMILY.into(),
                         seconds: 60.,
                         marker: None,
                     },
-                    waves: vec![wave(None, 3), wave(Some("guard_call"), 2)],
+                    waves: if spec.level == "gf2/queens" {
+                        vec![wave(None, 3), wave(Some("guard_call"), 2)]
+                    } else {
+                        vec![]
+                    },
                     ..goal("protect")
                 },
             ],
@@ -154,9 +187,28 @@ impl NewMission {
         }
     }
 
-    pub(super) fn templates_ui(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn templates_ui(&mut self, ui: &mut egui::Ui, app: &BrowserApp) {
         ui.horizontal_wrapped(|ui| {
             ui.strong(tr("wizard.mission.templates"));
+            if ui.button(tr("wizard.mission.business")).clicked() {
+                let read = || -> Result<Map, String> {
+                    let game = app.game.as_ref().ok_or(tr("edits.no_game"))?;
+                    let reader = app
+                        .workspace
+                        .as_ref()
+                        .map(|w| Ok(w.reader()))
+                        .unwrap_or_else(|| app.workspace_for_reading())?;
+                    Map::read(game, &reader).map_err(|e| e.to_string())
+                };
+                self.timeline = Timeline::default();
+                self.message = match read() {
+                    Ok(map) => {
+                        self.timeline.sites = Some((app.history_place(), map));
+                        None
+                    }
+                    Err(e) => Some(e),
+                };
+            }
             if ui
                 .button(tr("wizard.mission.bank"))
                 .on_hover_text(tr("wizard.mission.bank_open"))
@@ -178,6 +230,7 @@ impl NewMission {
             for key in TEMPLATES {
                 if ui.button(tr(&format!("wizard.mission.{key}"))).clicked() {
                     self.timeline.bank = None;
+                    self.timeline.sites = None;
                     if self.spec == blank() && !self.own_stream {
                         self.template(key);
                     } else {
@@ -186,6 +239,50 @@ impl NewMission {
                 }
             }
         });
+        if let Some((stamp, map)) = &self.timeline.sites {
+            let mut selected = None;
+            if *stamp != app.history_place() {
+                ui.colored_label(RED, tr("influence.refresh"));
+            } else {
+                ui.label(tr("wizard.mission.choose_site"));
+                egui::ScrollArea::vertical()
+                    .id_salt("mission-sites")
+                    .max_height(155.)
+                    .show(ui, |ui| {
+                        for site in map.sites.iter().filter(|s| {
+                            s.level == self.spec.level
+                                && s.starting_defense().is_some()
+                                && s.entrance.is_some()
+                        }) {
+                            ui.push_id(site.id, |ui| {
+                                ui.horizontal_wrapped(|ui| {
+                                    if let Some(spec) = site_mission(ui, site) {
+                                        selected = Some(spec);
+                                    }
+                                    ui.label(format!(
+                                        "#{} · {}",
+                                        site.id,
+                                        site.name.unwrap_or(tr("influence.site"))
+                                    ));
+                                })
+                            });
+                        }
+                    });
+            }
+            if ui.button(tr("wizard.mission.keep")).clicked() {
+                self.timeline.sites = None;
+            } else if let Some(spec) = selected {
+                self.set_spec(spec);
+            }
+        }
+        if self
+            .spec
+            .goals
+            .iter()
+            .any(|g| matches!(g.kind, GoalKind::Own { .. } | GoalKind::Hold { .. }))
+        {
+            ui.label(tr("wizard.mission.site_hint"));
+        }
         if let Some(plan) = &self.timeline.bank {
             let mut selected = None;
             let mut cancel = false;
@@ -345,6 +442,7 @@ pub(super) struct Timeline {
     cursor: usize,
     replace: Option<&'static str>,
     bank: Option<Box<BlockPlan>>,
+    sites: Option<((usize, u64), Map)>,
 }
 
 impl Timeline {

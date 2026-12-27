@@ -289,3 +289,63 @@ fn bank_rescue_binds_to_the_installed_block_and_real_recruit() {
     assert!(ws.is_empty());
     let _ = std::fs::remove_dir_all(&ws_dir);
 }
+
+#[test]
+fn business_missions_bind_to_the_entrance_and_watch_the_owner() {
+    use doctor_toolkit::mission::templates::{BusinessTask, business};
+    use doctor_toolkit::npc::families::influence::Map;
+    let Some(dir) = game_dir() else { return };
+    let game = GameInstance::open(&dir).unwrap();
+    let index = game.build_index(|_| {}).0;
+    let ws_dir = std::env::temp_dir().join(format!("doctor_business_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&ws_dir);
+    let mut ws = Workspace::create(&ws_dir, &game).unwrap();
+    let map = Map::read(&game, &ws).unwrap();
+    let mut count = 0;
+    for site in &map.sites {
+        if site.starting_defense().is_none() {
+            assert!(business(site, BusinessTask::Capture).is_err());
+            continue;
+        }
+        count += 1;
+        for task in [BusinessTask::Capture, BusinessTask::Defend] {
+            let spec = business(site, task).unwrap();
+            assert!(spec.rescue.is_none() && spec.checkpoint.is_none());
+            assert_eq!(spec.goals[0].marker(), site.entrance);
+            assert_eq!(spec.start, Start::Place(Place::at(site.entrance.unwrap())));
+            let run = mission::rehearse(
+                &spec,
+                mission::Trial {
+                    retake: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert!(run.reached && !run.failed, "{} {:?}", spec.id, run.messages);
+            if task == BusinessTask::Defend {
+                let trigger = spec.message("hold1");
+                assert_eq!(
+                    run.messages
+                        .iter()
+                        .filter(|(_, name)| name == &trigger)
+                        .count(),
+                    2
+                );
+            }
+            if site.id == 16 {
+                let before = ws.head();
+                assert!((site.entrance.unwrap()[1] - 7.3).abs() < 0.1);
+                mission::create(&game, &index, &mut ws, &spec, &|_| false).unwrap();
+                assert_eq!(ws.head(), before + 1);
+                let report = mission::check(&game, &index, Some(&ws), &spec.id).unwrap();
+                assert!(report.ok(), "{:#?}", report.findings);
+            }
+        }
+    }
+    assert_eq!(count, 41);
+    assert_eq!(ws.head(), 2);
+    ws.undo().unwrap();
+    ws.undo().unwrap();
+    assert!(ws.is_empty());
+    let _ = std::fs::remove_dir_all(&ws_dir);
+}
