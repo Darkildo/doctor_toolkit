@@ -8,7 +8,7 @@ use doctor_toolkit::{
     resource::simgroup::Guid,
 };
 
-fn populated() -> FamilyWindow {
+pub(super) fn populated() -> FamilyWindow {
     let mut w = FamilyWindow::default();
     w.catalog.families.push(Family {
         hash: CORLEONE,

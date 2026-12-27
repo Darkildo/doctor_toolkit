@@ -31,6 +31,10 @@ pub struct Assignment {
     pub weapon: Option<Guid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub licence: Option<u8>,
+    /// Draft responsibility only. Ownership in the city, strategy and
+    /// save remains independent of this list.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub venues: Vec<i32>,
 }
 
 impl Assignment {
@@ -45,6 +49,7 @@ impl Assignment {
             specialties: person.specialties,
             weapon: person.weapon,
             licence: person.licence,
+            venues: Vec::new(),
         }
     }
 }
@@ -69,6 +74,8 @@ pub enum Problem {
     DuplicatePlace,
     ClosedPlace,
     InvalidCrew,
+    DuplicateVenue,
+    CuratorRank,
     MissingDon,
     MultipleDons,
     MissingSuperior,
@@ -130,6 +137,7 @@ impl Catalog {
                 specialties: m.specialties,
                 weapon: m.weapon,
                 licence: None,
+                venues: Vec::new(),
             })
             .collect();
         Some(tree)
@@ -200,12 +208,44 @@ impl Tree {
             place: old.place,
             superior: old.superior,
             active: old.active,
+            venues: std::mem::take(&mut old.venues),
             ..Assignment::from_person(person)
         };
         for m in &mut self.members {
             if m.superior == Some(previous) {
                 m.superior = Some(person.sim);
             }
+        }
+        true
+    }
+
+    pub fn curator(&self, id: i32) -> Option<usize> {
+        self.members.iter().position(|m| m.venues.contains(&id))
+    }
+
+    /// Reassign a site in the draft only. A replacement keeps the
+    /// responsibilities of the post. A promotion or demotion keeps the
+    /// links on the person but flags them for review.
+    pub fn assign_venue(&mut self, id: i32, index: Option<usize>) -> bool {
+        if let Some(i) = index
+            && !self.members.get(i).is_some_and(|m| m.rank == 4)
+        {
+            return false;
+        }
+        let count = self
+            .members
+            .iter()
+            .flat_map(|m| &m.venues)
+            .filter(|v| **v == id)
+            .count();
+        if self.curator(id) == index && count <= 1 {
+            return false;
+        }
+        for m in &mut self.members {
+            m.venues.retain(|v| *v != id);
+        }
+        if let Some(i) = index {
+            self.members[i].venues.push(id);
         }
         true
     }
@@ -246,6 +286,7 @@ impl Tree {
         let mut by_guid = std::collections::HashMap::new();
         let mut places = std::collections::HashSet::new();
         let mut active = 0;
+        let mut venues = std::collections::HashSet::new();
         for (i, m) in self.members.iter().enumerate() {
             let mut add = |problem| {
                 out.push(Finding {
@@ -260,6 +301,14 @@ impl Tree {
                 None => add(UnknownCharacter),
                 Some(p) if p.family != self.family.0 => add(Transfer),
                 _ => (),
+            }
+            if !m.venues.is_empty() && m.rank != 4 {
+                add(CuratorRank);
+            }
+            for id in &m.venues {
+                if !venues.insert(*id) {
+                    add(DuplicateVenue);
+                }
             }
             if m.active {
                 active += 1;
@@ -320,6 +369,7 @@ impl Tree {
     pub(super) fn validate_format(&self) -> Result<()> {
         if self.version != VERSION
             || self.members.len() > MAX_MEMBERS
+            || self.members.iter().map(|m| m.venues.len()).sum::<usize>() > 4096
             || self.members.iter().any(|m| m.sim.is_nil())
         {
             return Err(Error::InvalidArgument(

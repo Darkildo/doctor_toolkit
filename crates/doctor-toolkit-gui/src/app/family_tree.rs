@@ -142,7 +142,8 @@ impl BrowserApp {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
                 if w.map.open {
-                    w.map.show(ui, &w.catalog, stamp);
+                    w.map.show(ui, &w.catalog, stamp, w.draft.as_ref());
+                    w.handle_curator();
                 } else if w.draft.is_some() {
                     w.show(ui);
                 }
@@ -216,6 +217,9 @@ impl FamilyWindow {
             }
         }
         if self.map.open {
+            if self.dirty() && ui.button(tr("family.export")).clicked() {
+                self.error = self.export().err();
+            }
             return;
         }
         if ui
@@ -522,6 +526,12 @@ impl FamilyWindow {
             }
         });
         if editable
+            && self.selected == Some(i)
+            && (tree.members[i].rank == 4 || !tree.members[i].venues.is_empty())
+        {
+            self.map.assignments(ui, tree, i);
+        }
+        if editable
             && tree.family.0 == CORLEONE
             && self.selected == Some(i)
             && self.catalog.person(tree.members[i].sim).is_some_and(|p| {
@@ -650,6 +660,8 @@ fn problem(p: Problem) -> &'static str {
         MissingSuperior => "family.missing_superior",
         InvalidSuperior => "family.invalid_superior",
         Cycle => "family.cycle",
+        CuratorRank => "influence.curator_rank",
+        DuplicateVenue => "influence.duplicate",
     }
 }
 
