@@ -9,6 +9,8 @@
 //! crashes the game when the player's family loses it (`0x006B5FF0` reads
 //! the row without a check), so the two are changed together here.
 
+pub mod forecast;
+
 use serde::{Deserialize, Serialize};
 
 use super::venues::{all_venue_tables, family_hash};
@@ -143,6 +145,17 @@ pub fn set_venue_economy(
     like: Option<i32>,
     change: &VenueEconomy,
 ) -> Result<VenueRow> {
+    set_with_upkeep(game, ws, id, like, change, None)
+}
+
+pub(super) fn set_with_upkeep(
+    game: &GameInstance,
+    ws: &mut Workspace,
+    id: i32,
+    like: Option<i32>,
+    change: &VenueEconomy,
+    upkeep: Option<forecast::GuardUpkeep>,
+) -> Result<VenueRow> {
     let mut strategy = strategy_table(game, Some(ws))?;
     let cities = all_venue_tables(game, ws)?;
     let Some((level, mut city)) = cities
@@ -163,22 +176,8 @@ pub fn set_venue_economy(
         }
         (Some(row), None) => row,
         (None, Some(like)) => {
-            let mut row = strategy.table.venue(like).ok_or_else(|| {
-                Error::InvalidArgument(format!("venue {like} is not in the strategy game"))
-            })?;
-            row.id = id;
-            if let Some(record) = city.table.find(id) {
-                row.city = record.city;
-                if strategy
-                    .table
-                    .families
-                    .iter()
-                    .any(|f| f.id() == record.owner)
-                {
-                    row.owner = record.owner;
-                }
-            }
-            row
+            let record = city.table.find(id).expect("city selected by id");
+            forecast::copy_row(&strategy.table, id, like, record.city, record.owner)?
         }
         (None, None) => {
             return Err(Error::InvalidArgument(format!(
@@ -187,6 +186,9 @@ pub fn set_venue_economy(
         }
     };
     change.put(&mut row, &strategy.table)?;
+    if let Some(rate) = upkeep {
+        rate.apply(&mut strategy.table, row.owner)?;
+    }
     strategy.table.put_venue(&row);
     strategy.table.recount_rings();
 

@@ -568,10 +568,24 @@ pub fn create(
     plan: &VenuePlan,
     taken: &dyn Fn(&Guid) -> bool,
 ) -> Result<CreatedVenue> {
+    create_with_upkeep(game, index, ws, catalog, plan, None, taken)
+}
+
+/// As [`create`], optionally changing the starting family's daily rate
+/// for **all** its guards in the same undoable operation.
+pub fn create_with_upkeep(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    catalog: Option<&Catalog>,
+    plan: &VenuePlan,
+    upkeep: Option<economy::forecast::GuardUpkeep>,
+    taken: &dyn Fn(&Guid) -> bool,
+) -> Result<CreatedVenue> {
     plan.validate()?;
     as_one(
         ws,
-        |ws| make(game, index, ws, catalog, plan, taken),
+        |ws| make(game, index, ws, catalog, plan, upkeep, taken),
         |made| format!("New venue {} ({})", made.id, plan.name.text),
     )
 }
@@ -582,6 +596,7 @@ fn make(
     ws: &mut Workspace,
     catalog: Option<&Catalog>,
     plan: &VenuePlan,
+    upkeep: Option<economy::forecast::GuardUpkeep>,
     taken: &dyn Fn(&Guid) -> bool,
 ) -> Result<CreatedVenue> {
     let level = normalize_stream(&plan.level);
@@ -662,7 +677,7 @@ fn make(
         .clone()
         .ok_or_else(|| bad("the copy has no record"))?;
 
-    let row = economy::set_venue_economy(
+    let row = economy::set_with_upkeep(
         game,
         ws,
         id,
@@ -675,6 +690,7 @@ fn make(
             max_guards: plan.max_guards,
             neighbours: plan.neighbours,
         },
+        upkeep,
     )?;
 
     let text = name_string(id);
