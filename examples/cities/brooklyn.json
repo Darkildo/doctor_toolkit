@@ -948,6 +948,366 @@
         }
       ],
       "streetscape": "foundry"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_garage",
+      "min": [
+        -460,
+        180
+      ],
+      "size": [
+        145,
+        110
+      ],
+      "height": 6.2,
+      "style": "industrial",
+      "seed": 100,
+      "density": 77,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 1,
+      "businesses": 0,
+      "pins": [],
+      "streetscape": "workshop"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_heights",
+      "min": [
+        -460,
+        290
+      ],
+      "size": [
+        130,
+        110
+      ],
+      "height": 6.2,
+      "style": "residential",
+      "seed": 101,
+      "density": 61,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 0,
+      "pins": [],
+      "streetscape": "estate"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_courthouse",
+      "min": [
+        -330,
+        290
+      ],
+      "size": [
+        165,
+        110
+      ],
+      "height": 6.2,
+      "style": "commercial",
+      "seed": 102,
+      "density": 61,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 0,
+      "pins": [],
+      "streetscape": "square"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_mill",
+      "min": [
+        -406,
+        60
+      ],
+      "size": [
+        90,
+        120
+      ],
+      "height": 6.2,
+      "style": "industrial",
+      "seed": 103,
+      "density": 61,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 0,
+      "pins": [],
+      "streetscape": "foundry"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_canal",
+      "min": [
+        -904,
+        400
+      ],
+      "size": [
+        128,
+        105
+      ],
+      "height": 6.2,
+      "style": "commercial",
+      "seed": 104,
+      "density": 61,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 0,
+      "pins": [],
+      "streetscape": "port"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_printing",
+      "min": [
+        -776,
+        400
+      ],
+      "size": [
+        133,
+        105
+      ],
+      "height": 6.2,
+      "style": "industrial",
+      "seed": 105,
+      "density": 61,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 0,
+      "pins": [],
+      "streetscape": "workshop"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_garden",
+      "min": [
+        -643,
+        400
+      ],
+      "size": [
+        122,
+        88
+      ],
+      "height": 6.2,
+      "style": "residential",
+      "seed": 106,
+      "density": 61,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 0,
+      "pins": [],
+      "streetscape": "park"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_theatre",
+      "min": [
+        -521,
+        400
+      ],
+      "size": [
+        138,
+        88
+      ],
+      "height": 6.2,
+      "style": "commercial",
+      "seed": 107,
+      "density": 61,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 0,
+      "pins": [],
+      "streetscape": "market"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_college",
+      "min": [
+        -383,
+        400
+      ],
+      "size": [
+        120,
+        100
+      ],
+      "height": 6.2,
+      "style": "residential",
+      "seed": 108,
+      "density": 61,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 0,
+      "pins": [],
+      "streetscape": "estate"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_quay",
+      "min": [
+        -263,
+        400
+      ],
+      "size": [
+        118,
+        100
+      ],
+      "height": 6.2,
+      "style": "commercial",
+      "seed": 109,
+      "density": 61,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 0,
+      "pins": [],
+      "streetscape": "port"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_point",
+      "min": [
+        -872,
+        505
+      ],
+      "size": [
+        130,
+        71
+      ],
+      "height": 6.2,
+      "style": "residential",
+      "seed": 110,
+      "density": 61,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 0,
+      "pins": [],
+      "streetscape": "residential"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_brewery",
+      "min": [
+        -742,
+        505
+      ],
+      "size": [
+        127,
+        71
+      ],
+      "height": 6.2,
+      "style": "industrial",
+      "seed": 111,
+      "density": 61,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 0,
+      "pins": [],
+      "streetscape": "depot"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_terrace",
+      "min": [
+        -615,
+        488
+      ],
+      "size": [
+        161,
+        88
+      ],
+      "height": 6.2,
+      "style": "residential",
+      "seed": 112,
+      "density": 61,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 0,
+      "pins": [],
+      "streetscape": "residential"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_plaza",
+      "min": [
+        -454,
+        500
+      ],
+      "size": [
+        150,
+        76
+      ],
+      "height": 6.2,
+      "style": "commercial",
+      "seed": 113,
+      "density": 61,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 0,
+      "pins": [],
+      "streetscape": "square"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_green",
+      "min": [
+        -304,
+        500
+      ],
+      "size": [
+        130,
+        72
+      ],
+      "height": 6.2,
+      "style": "residential",
+      "seed": 114,
+      "density": 61,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 0,
+      "pins": [],
+      "streetscape": "park"
     }
   ],
   "approaches": [
@@ -1109,7 +1469,8 @@
             ]
           }
         ]
-      }
+      },
+      "gateway": "BROOKLYN"
     },
     {
       "block": "bk_port",
@@ -1190,8 +1551,23 @@
             "graph": "gf2/queens/local/genna/low/zone2:graph:58c92a55.1a8db69f.44574f44.31303936",
             "node": 18
           }
+        ],
+        "walks": [
+          {
+            "points": [
+              [
+                -785.5,
+                150
+              ],
+              [
+                -774.5,
+                150
+              ]
+            ]
+          }
         ]
-      }
+      },
+      "gateway": "RED HOOK"
     }
   ],
   "parking": [
@@ -1282,6 +1658,214 @@
         204
       ],
       "heading": 180
+    },
+    {
+      "position": [
+        -444.5,
+        6.2,
+        205
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -439.5,
+        6.2,
+        205
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -434.5,
+        6.2,
+        205
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -429.5,
+        6.2,
+        205
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -791.5,
+        6.2,
+        211
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -786.5,
+        6.2,
+        211
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -781.5,
+        6.2,
+        211
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -776.5,
+        6.2,
+        211
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -733.0,
+        6.2,
+        426
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -728.0,
+        6.2,
+        426
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -723.0,
+        6.2,
+        426
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -718.0,
+        6.2,
+        426
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -713.0,
+        6.2,
+        426
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -457.0,
+        6.2,
+        426
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -452.0,
+        6.2,
+        426
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -447.0,
+        6.2,
+        426
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -168,
+        6.2,
+        445.5
+      ],
+      "heading": 90
+    },
+    {
+      "position": [
+        -168,
+        6.2,
+        450.5
+      ],
+      "heading": 90
+    },
+    {
+      "position": [
+        -168,
+        6.2,
+        455.5
+      ],
+      "heading": 90
+    },
+    {
+      "position": [
+        -168,
+        6.2,
+        460.5
+      ],
+      "heading": 90
+    },
+    {
+      "position": [
+        -428.5,
+        6.2,
+        550
+      ],
+      "heading": 0
+    },
+    {
+      "position": [
+        -423.5,
+        6.2,
+        550
+      ],
+      "heading": 0
+    },
+    {
+      "position": [
+        -418.5,
+        6.2,
+        550
+      ],
+      "heading": 0
+    },
+    {
+      "position": [
+        -413.5,
+        6.2,
+        550
+      ],
+      "heading": 0
+    },
+    {
+      "position": [
+        -408.5,
+        6.2,
+        550
+      ],
+      "heading": 0
+    },
+    {
+      "position": [
+        -403.5,
+        6.2,
+        550
+      ],
+      "heading": 0
     }
   ]
 }

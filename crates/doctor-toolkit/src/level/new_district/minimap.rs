@@ -110,6 +110,7 @@ pub(super) fn add(
     ws: &mut Workspace,
     plan: &DistrictPlan,
     land: &Land,
+    buildings: &super::map::Buildings,
 ) -> Result<String> {
     let name = format!("{}/local", plan.level);
     let s = game
@@ -163,7 +164,8 @@ pub(super) fn add(
     {
         return Ok(format!("HUD map unchanged: unknown colour table in {name}"));
     }
-    let parts = geometry(land, plan, material);
+    let mut parts = geometry(land, plan, material);
+    parts.extend(buildings.hud(material));
     if parts.is_empty() {
         return Ok("HUD map unchanged: no upward-facing land triangles".into());
     }

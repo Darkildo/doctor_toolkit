@@ -152,6 +152,18 @@ pub(super) struct Surroundings<'a> {
     pub neighbours: &'a [[[f32; 2]; 2]],
 }
 
+// Keep the triangle estimate and the built street details in sync.
+pub(super) fn site(
+    plan: &BlockPlan,
+    district: &new_district::DistrictPlan,
+    surroundings: &Surroundings,
+) -> new_district::streetscape::Site {
+    let mut occupied = plan.lots.iter().map(Lot::bounds).collect::<Vec<_>>();
+    // Ground navigation must not take shortcuts through parked vehicles.
+    occupied.extend(surroundings.parking.iter().map(parking_bounds));
+    new_district::streetscape::Site::new(plan, district, surroundings, occupied)
+}
+
 // The caller has validated the plan and all plot bounds. Reuse the stock
 // GUID set across blocks. edit::new_guid also checks live workspace edits.
 pub(super) fn create_checked(
@@ -164,10 +176,7 @@ pub(super) fn create_checked(
     taken: &dyn Fn(&Guid) -> bool,
 ) -> Result<CreatedDistrict> {
     let game = Arc::new(game.clone());
-    let mut occupied = plan.lots.iter().map(Lot::bounds).collect::<Vec<_>>();
-    // Ground navigation must not take shortcuts through parked vehicles.
-    occupied.extend(surroundings.parking.iter().map(parking_bounds));
-    let site = new_district::streetscape::Site::new(plan, district, surroundings, occupied);
+    let site = site(plan, district, surroundings);
     let mut made = new_district::create_around(&game, index, ws, district, taken, &site)?;
     let key = ws
         .new_stream_resources(&made.stream)

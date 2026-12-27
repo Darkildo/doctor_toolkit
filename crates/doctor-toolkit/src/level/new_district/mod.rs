@@ -551,7 +551,17 @@ fn make(
             .iter()
             .map(|p| std::array::from_fn(|k| p[k] - origin[k])),
     )?;
-    map::add(game, index, ws, city, land, &plan.id, origin, taken)?;
+    map::add(
+        game,
+        index,
+        ws,
+        city,
+        land,
+        &site.buildings,
+        &plan.id,
+        origin,
+        taken,
+    )?;
 
     let mut made = CreatedDistrict {
         stream: to.clone(),
@@ -563,7 +573,8 @@ fn make(
         ground: None,
         notes: Vec::new(),
     };
-    made.notes.push(minimap::add(game, ws, plan, land)?);
+    made.notes
+        .push(minimap::add(game, ws, plan, land, &site.buildings)?);
     let mut ids = Ids { index, seed: &to };
     let (for_cars, for_people) = split(game, ws, plan)?;
     if !plan.roads.is_empty() {

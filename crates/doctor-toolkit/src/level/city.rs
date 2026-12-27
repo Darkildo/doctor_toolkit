@@ -1,6 +1,8 @@
 //! Portable city expansion. The file contains recipes, never copied
 //! game data. Each block keeps its own stream, land and traffic graphs.
 mod access;
+mod metrics;
+pub use metrics::Footprint;
 pub mod campaign;
 pub use access::{Approach, ApproachInfo};
 pub(super) mod parking;
@@ -53,6 +55,12 @@ pub struct Preview {
     pub crossings: Vec<streets::Crossing>,
     pub approaches: Vec<ApproachInfo>,
     pub parking_places: usize,
+    /// Union of horizontal land footprints, including approaches.
+    pub land_m2: u64,
+    /// Projected length of planned street centre lines including joins.
+    pub street_m: u64,
+    /// Components joined by project crossings, without the stock city.
+    pub street_groups: usize,
     pub buildings: usize,
     pub business_sites: usize,
     pub banks: usize,
@@ -72,6 +80,11 @@ pub struct BlockInfo {
     pub banks: Vec<u32>,
     pub triangles: usize,
     pub links: usize,
+    /// Cached map data for the editor. Do not inflate CLI and MCP output.
+    #[serde(skip)]
+    pub footprints: Vec<Footprint>,
+    #[serde(skip)]
+    pub roads: Vec<super::new_district::Street>,
 }
 
 #[derive(Debug, Serialize)]
@@ -133,6 +146,9 @@ impl Project {
             crossings: Vec::new(),
             approaches: Vec::new(),
             parking_places: self.parking.len(),
+            land_m2: 0,
+            street_m: 0,
+            street_groups: 0,
             buildings: 0,
             business_sites: 0,
             banks: 0,
@@ -188,6 +204,15 @@ impl Project {
                 banks: sites(Purpose::Bank),
                 triangles,
                 links: spec.connect.len(),
+                footprints: plan
+                    .lots
+                    .iter()
+                    .map(|lot| Footprint {
+                        bounds: lot.bounds(),
+                        purpose: lot.usage().purpose,
+                    })
+                    .collect(),
+                roads: Vec::new(),
             };
             report.buildings += block.buildings;
             report.business_sites += block.business_sites.len();
@@ -205,11 +230,22 @@ impl Project {
         for (i, spec) in self.blocks.iter().enumerate() {
             let district = streets::district(spec, i, &report.crossings)?;
             let land = district.build_land()?;
+            let site = block_apply::site(
+                &plans[i],
+                &district,
+                &block_apply::Surroundings {
+                    parking: &self.bays(&district),
+                    neighbours: &self.neighbours(&report, i),
+                },
+            );
+            let triangles = land.triangles() + site.visible_triangles();
+            report.blocks[i].roads.clone_from(&district.roads);
             districts.push(district);
-            report.triangles += land.triangles();
-            report.blocks[i].triangles += land.triangles();
+            report.triangles += triangles;
+            report.blocks[i].triangles += triangles;
         }
         self.check_parking(&plans, &districts)?;
+        self.measure(&mut report, &districts);
         if report.blocks.iter().all(|b| b.links == 0)
             && report.approaches.iter().all(|b| b.links == 0)
         {
@@ -279,18 +315,6 @@ impl Project {
                 crate::work::check()?;
                 let mut district = streets::district(&plan.spec, i, &preview.crossings)?;
                 self.restrict(&mut district);
-                let neighbours = preview
-                    .blocks
-                    .iter()
-                    .enumerate()
-                    .filter(|(j, _)| *j != i)
-                    .map(|(_, b)| [b.min_xz, b.max_xz])
-                    .chain(
-                        self.approaches
-                            .iter()
-                            .flat_map(|a| a.district.land.iter().map(|p| [p.min, p.max])),
-                    )
-                    .collect::<Vec<_>>();
                 districts.push(block_apply::create_checked(
                     game,
                     index,
@@ -299,7 +323,7 @@ impl Project {
                     &district,
                     &block_apply::Surroundings {
                         parking: &self.bays(&district),
-                        neighbours: &neighbours,
+                        neighbours: &self.neighbours(&preview, i),
                     },
                     &|g| taken.contains(g),
                 )?);
