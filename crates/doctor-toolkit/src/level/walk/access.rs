@@ -6,7 +6,7 @@ use crate::hash::sdbm;
 use crate::level::Level;
 use crate::npc;
 use crate::toc::guid_hash;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 const DOOR: u32 = sdbm(b"door");
 const TRIGGER: u32 = sdbm(b"triggerbase");
@@ -33,10 +33,114 @@ pub enum Kind {
     },
     Door {
         locked: bool,
+        initially_open: bool,
+        motion: Motion,
         player_only: bool,
         stream: Option<u32>,
         normal: V3,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DoorState {
+    #[default]
+    Closed,
+    Initial,
+    Open,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Motion {
+    Slide(V3),
+    Hinged,
+    Unknown,
+}
+
+impl Motion {
+    fn of(kind: u32, distance: f32, matrix: &crate::level::RowMatrix) -> Self {
+        let (axis, sign) = match kind {
+            0 => return Self::Hinged,
+            1 => (0, -1.),
+            2 => (0, 1.),
+            3 => (1, 1.),
+            _ => return Self::Unknown,
+        };
+        let row = matrix[axis];
+        let length = row[0].hypot(row[1]).hypot(row[2]);
+        if !(length.is_finite() && length > 0.001 && distance > 0. && distance <= 100.) {
+            return Self::Unknown;
+        }
+        Self::Slide(std::array::from_fn(|i| sign * distance * (row[i] / length)))
+    }
+}
+
+/// A temporary world for one door state. Never changes the walk mode or
+/// project. A guessed or absent collision is recorded by object so the
+/// caller can show where and why the route is uncertain.
+pub struct Doors {
+    pub changed: Option<World>,
+    pub issues: HashMap<(usize, usize), Issue>,
+    pub count: usize,
+}
+
+impl Doors {
+    pub fn simulate(world: &World, targets: &[Target], state: DoorState) -> Self {
+        let mut issues = HashMap::new();
+        let mut offsets = HashMap::new();
+        let mut count = 0;
+        let solid: HashSet<_> = world
+            .solid_owners()
+            .filter(|o| o.layer == 0)
+            .map(|o| o.object)
+            .collect();
+        for t in targets {
+            let Kind::Door {
+                initially_open,
+                motion,
+                ..
+            } = t.kind
+            else {
+                continue;
+            };
+            count += 1;
+            if !solid.contains(&t.object) {
+                issues.insert(t.object, Issue::MissingDoorCollision);
+                continue;
+            }
+            if state == DoorState::Closed || state == DoorState::Initial && !initially_open {
+                continue;
+            }
+            match motion {
+                Motion::Slide(delta) => {
+                    offsets.insert(t.object, Some(delta));
+                }
+                Motion::Hinged => {
+                    // The game raycasts for the angle at runtime. Suppress
+                    // only this leaf, never the frame or the ground layer.
+                    offsets.insert(t.object, None);
+                    issues.insert(t.object, Issue::HingeEstimate);
+                }
+                Motion::Unknown => {
+                    issues.insert(t.object, Issue::UnknownMotion);
+                }
+            }
+        }
+        let changed = (!offsets.is_empty()).then(|| {
+            world.shifted(|o| {
+                if o.layer == 0
+                    && let Some(delta) = offsets.get(&o.object)
+                {
+                    return *delta;
+                }
+                Some([0.; 3])
+            })
+        });
+        Self {
+            changed,
+            issues,
+            count,
+        }
+    }
 }
 
 /// World axes with the lengths stored by TriggerBox, or a TriggerSphere.
@@ -96,6 +200,12 @@ pub fn targets(level: &Level, from: V3, radius: f32) -> Vec<Target> {
                 let len = m[2][0].hypot(m[2][2]).max(1e-5);
                 Kind::Door {
                     locked: flags & 1 != 0,
+                    initially_open: flags & 0x400 != 0,
+                    motion: Motion::of(
+                        npc::word(sg, o, DOOR, 10).unwrap_or_default(),
+                        f32::from_bits(npc::word(sg, o, DOOR, 7).unwrap_or_default()),
+                        &m,
+                    ),
                     player_only: flags & 0x40 != 0,
                     stream: npc::guid(sg, o, DOOR, 23).map(|id| guid_hash(&id.0)),
                     normal: [m[2][0] / len, 0., m[2][2] / len],
@@ -131,6 +241,9 @@ pub fn targets(level: &Level, from: V3, radius: f32) -> Vec<Target> {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Issue {
+    MissingDoorCollision,
+    HingeEstimate,
+    UnknownMotion,
     Locked,
     PlayerOnly,
     MissingInterior(u32),
@@ -171,6 +284,7 @@ pub fn inspect(
             player_only,
             stream,
             normal,
+            ..
         } => {
             if locked {
                 issues.push(Issue::Locked);

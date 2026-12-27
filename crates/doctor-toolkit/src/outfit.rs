@@ -130,21 +130,51 @@ fn slot_index(db: &PartsDb, slot: &str) -> Result<usize> {
         })
 }
 
+fn mesh_name(data: &[u8]) -> Option<String> {
+    let at = crate::io::read_u32(data, 0x20, crate::io::Endian::Little).ok()?;
+    let name = crate::io::cstr(data, at as usize).ok()?;
+    (!name.is_empty()).then(|| String::from_utf8_lossy(name).into_owned())
+}
+
 /// Mesh names of a stream by resource id.
 pub fn mesh_names(file: &StreamFile) -> HashMap<u32, String> {
-    let mut names = HashMap::new();
-    for (index, r) in file.layout().resources.iter().enumerate() {
-        if r.header.type_id != TYPE_MESH {
-            continue;
-        }
-        if let Ok(data) = file.resource_data(index)
-            && let Ok(at) = crate::io::read_u32(&data, 0x20, crate::io::Endian::Little)
-            && let Ok(name) = crate::io::cstr(&data, at as usize)
+    file.layout()
+        .resources
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| r.header.type_id == TYPE_MESH)
+        .filter_map(|(i, r)| Some((r.header.ids[3], mesh_name(&file.resource_data(i).ok()?)?)))
+        .collect()
+}
+
+/// Names actually visible to a parts database. Read the unmodified stream
+/// after an apply so that undone additions no longer shadow the workspace.
+pub fn current_mesh_names(
+    game: &GameInstance,
+    ws: &Workspace,
+    stream: usize,
+) -> Result<HashMap<u32, String>> {
+    let file = game.open_stream(stream)?;
+    let source = &game.streams()[stream];
+    let name = source.stream_name();
+    let mut names = if ws.wrote_stream(&name) {
+        mesh_names(&StreamFile::open(game.original_path(source))?)
+    } else {
+        mesh_names(&file)
+    };
+    for change in ws
+        .changes()
+        .filter(|c| c.key.type_id == TYPE_MESH && c.key.stream == name)
+    {
+        let id = change.key.ids[3];
+        names.remove(&id);
+        if !change.removed
+            && let Some(n) = mesh_name(&ws.store().get(&change.payload)?)
         {
-            names.insert(r.header.ids[3], String::from_utf8_lossy(name).into_owned());
+            names.insert(id, n);
         }
     }
-    names
+    Ok(names)
 }
 
 /// A new part as a surface describes it: names and hexadecimal ids.
@@ -155,10 +185,9 @@ pub struct NewPart {
     pub name: String,
     /// Slot of the part by name (`upper_body`, `a_hat`) or number.
     pub slot: String,
-    /// The mesh of each level of detail (at most three: the model, `_lod1`,
-    /// `_lod2`): a resource id (hexadecimal, the last id of the `mesh`
-    /// resource) or the name of a mesh in the stream of the database. A
-    /// mesh made by `import_model` with `name` is given by its id.
+    /// Meshes in LOD order. Use the model name in the database stream or
+    /// the workspace, including new imports. Use 0x followed by the last
+    /// resource id in hex to disambiguate names.
     pub meshes: Vec<String>,
     /// Culling tags of the part, e.g. `hatCulled`.
     #[serde(default)]
@@ -198,19 +227,23 @@ impl NewPart {
         let slot = slot_index(db, &self.slot)?;
         let mut models = [Hash32(0); MODEL_SLOTS];
         let mut unknown = Vec::new();
-        for (model, text) in models.iter_mut().zip(&self.meshes) {
-            let by_name = meshes
+        for (index, (model, text)) in models.iter_mut().zip(&self.meshes).enumerate() {
+            let text = text.trim();
+            let explicit = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X"));
+            let mut candidates: Vec<u32> = meshes
                 .iter()
-                .find(|(_, n)| n.eq_ignore_ascii_case(text))
-                .map(|(&id, _)| id);
-            let id = match by_name {
-                Some(id) => id,
-                None => {
-                    u32::from_str_radix(text.trim().trim_start_matches("0x"), 16).map_err(|_| {
-                        Error::InvalidArgument(format!(
-                            "`{text}` is neither a mesh name in the stream nor a hexadecimal id"
-                        ))
-                    })?
+                .filter(|(_, name)| explicit.is_none() && name.eq_ignore_ascii_case(text))
+                .map(|(&id, _)| id)
+                .collect();
+            candidates.sort_unstable();
+            let id=match candidates.as_slice(){
+                [id]=>*id,
+                []=>u32::from_str_radix(explicit.unwrap_or(text),16).map_err(|_|Error::InvalidArgument(
+                    format!("LOD {}: `{text}` is neither a mesh name in the stream or workspace nor a hexadecimal id",index+1)
+                ))?,
+                _=>{
+                    let ids=candidates.iter().map(|id|format!("0x{id:08x}")).collect::<Vec<_>>().join(", ");
+                    return Err(Error::InvalidArgument(format!("LOD {}: ambiguous mesh name `{text}`, use one of {ids}",index+1)))
                 }
             };
             if !meshes.contains_key(&id) {
@@ -260,7 +293,7 @@ pub struct Recorded {
     pub variant: usize,
     pub variant_name: String,
     pub sets_changed: usize,
-    /// Mesh ids of the part that are not in the game files of the stream.
+    /// Mesh ids missing from this stream after the workspace edits.
     pub meshes_not_in_stream: Vec<String>,
     /// Label of the operation; `None` when nothing changed.
     pub operation: Option<String>,
@@ -279,8 +312,27 @@ pub fn record_part(
     new: &NewPart,
 ) -> Result<Recorded> {
     let mut db = current_db(game, ws, at)?;
-    let names = mesh_names(&game.open_stream(at.0)?);
-    let (spec, unknown) = new.resolve(&db, &names)?;
+    let mut names = current_mesh_names(game, ws, at.0)?;
+    let local: std::collections::HashSet<_> = names.keys().copied().collect();
+    // Imports can be placed into a newly created stream with --to. Resolve
+    // them as well, but keep the warning about the other stream needing to load.
+    let stream = game.streams()[at.0].stream_name();
+    for change in ws
+        .changes()
+        .filter(|c| c.key.type_id == TYPE_MESH && c.key.stream != stream && !c.removed)
+    {
+        if let std::collections::hash_map::Entry::Vacant(slot) = names.entry(change.key.ids[3])
+            && let Some(n) = mesh_name(&ws.store().get(&change.payload)?)
+        {
+            slot.insert(n);
+        }
+    }
+    let (spec, _) = new.resolve(&db, &names)?;
+    let unknown = spec
+        .models
+        .iter()
+        .map(|h| h.0)
+        .filter(|id| *id != 0 && !local.contains(id));
     let added = add_part(&mut db, &spec)?;
     let label = format!("Add part {} to parts database {}", spec.name, db.name);
     ws.set_resource(game, at.0, at.1, db.encode()?, &label)?;
@@ -291,7 +343,7 @@ pub fn record_part(
         variant: added.variant,
         variant_name: added.variant_name,
         sets_changed: added.sets_changed,
-        meshes_not_in_stream: unknown.iter().map(|id| format!("{id:08x}")).collect(),
+        meshes_not_in_stream: unknown.map(|id| format!("{id:08x}")).collect(),
         operation: Some(label),
     })
 }
@@ -370,4 +422,33 @@ pub fn find_db(
         }
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ambiguous_mesh_names_never_depend_on_hash_order() {
+        let db = crate::testing::parts_db();
+        let meshes = HashMap::from([
+            (0x971, "coat".into()),
+            (0x125, "Coat".into()),
+            (0x70, "0x125".into()),
+        ]);
+        let mut part = NewPart {
+            name: "coat_part".into(),
+            slot: "a_hat".into(),
+            meshes: vec!["971".into(), "COAT".into()],
+            ..Default::default()
+        };
+        let error = part.resolve(&db, &meshes).unwrap_err().to_string();
+        assert!(
+            error.contains("LOD 2") && error.contains("0x00000125, 0x00000971"),
+            "{error}"
+        );
+        part.meshes[1] = "0x125".into();
+        let (spec, unknown) = part.resolve(&db, &meshes).unwrap();
+        assert!(unknown.is_empty());
+        assert_eq!((spec.models[0].0, spec.models[1].0), (0x971, 0x125));
+    }
 }

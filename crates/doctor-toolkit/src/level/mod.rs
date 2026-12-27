@@ -16,6 +16,8 @@
 pub mod arrange;
 pub mod assets;
 pub mod building;
+pub mod building_access;
+pub mod building_library;
 pub mod catalog;
 pub mod collision;
 pub mod compat;
@@ -81,7 +83,7 @@ pub struct Location {
 pub struct Lookup {
     by_id: HashMap<(u32, u32), Vec<Location>>,
     /// Resources of each stream that a level reads: SimGroups, point tables,
-    /// materials.
+    /// materials and navigation graphs.
     by_stream: HashMap<usize, Vec<(u32, usize)>>,
 }
 
@@ -101,7 +103,14 @@ impl Lookup {
                     .or_default()
                     .push(location);
             }
-            if [TYPE_SIMGROUP, TYPE_POINTS, TYPE_MATERIAL].contains(&t) {
+            if [
+                TYPE_SIMGROUP,
+                TYPE_POINTS,
+                TYPE_MATERIAL,
+                crate::resource::graph::TYPE_GRAPH,
+            ]
+            .contains(&t)
+            {
                 lookup
                     .by_stream
                     .entry(location.stream)

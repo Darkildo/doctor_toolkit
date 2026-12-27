@@ -47,7 +47,9 @@ pub mod fake;
 pub mod loader;
 pub mod names;
 pub mod profile;
+pub mod quality;
 pub mod record;
+pub mod route;
 pub mod show;
 pub mod view;
 

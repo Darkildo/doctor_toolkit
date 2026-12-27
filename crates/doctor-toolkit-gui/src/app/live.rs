@@ -103,6 +103,7 @@ pub(super) struct Shared {
     /// What "Measure" last read, as text (stage 103).
     pub(super) profile: Option<String>,
     capture: Option<quality::Capture>,
+    route: Option<std::sync::Weak<Mutex<quality::Recording>>>,
     /// The module shows changes in the running game (protocol 10).
     pub(super) show_ok: bool,
     /// What the last "Show in the game" did.
@@ -624,6 +625,12 @@ fn worker(
                     }
                 }
             }
+            if !broken {
+                let recording = shared(&s).route.as_ref().and_then(std::sync::Weak::upgrade);
+                if let Some(recording) = recording {
+                    recording.lock().unwrap_or_else(|e| e.into_inner()).poll(c);
+                }
+            }
             if !broken && c.has_journal() {
                 let asked = kinds.load(Ordering::Relaxed) | extra_kinds.load(Ordering::Relaxed);
                 match poll_journal(c, &mut next, asked, &s) {
@@ -1027,38 +1034,43 @@ impl BrowserApp {
             return;
         };
         ui.heading(tr("live.title"));
-        // Settings of Play.
-        let mut options = self.settings.game(game.root()).play.live;
-        ui.checkbox(&mut options.enabled, tr("live.enabled"))
-            .on_hover_text(tr("live.enabled_hint"));
-        ui.add_enabled_ui(options.enabled, |ui| {
-            ui.checkbox(&mut options.writes, tr("live.writes"))
-                .on_hover_text(tr("live.writes_hint"));
-        });
-        if self.settings.game(game.root()).play.live != options {
-            self.settings.game_mut(game.root()).play.live = options;
-            self.save_settings();
-        }
-        match self.play.live.loader(game.root()) {
-            None => {
-                ui.colored_label(doctor_toolkit_mods::WARN, tr("live.no_loader"));
+        if self.play.profile_live() {
+            ui.strong(tr("story.live_active"));
+            ui.weak(tr("story.live_hint"));
+        } else {
+            // Settings of Play.
+            let mut options = self.settings.game(game.root()).play.live;
+            ui.checkbox(&mut options.enabled, tr("live.enabled"))
+                .on_hover_text(tr("live.enabled_hint"));
+            ui.add_enabled_ui(options.enabled, |ui| {
+                ui.checkbox(&mut options.writes, tr("live.writes"))
+                    .on_hover_text(tr("live.writes_hint"));
+            });
+            if self.settings.game(game.root()).play.live != options {
+                self.settings.game_mut(game.root()).play.live = options;
+                self.save_settings();
             }
-            Some(l) => {
-                let mut text = trf(
-                    "live.loader",
-                    &[(
-                        "file",
-                        &l.file.file_name().unwrap_or_default().to_string_lossy(),
-                    )],
-                );
-                if !l.modules.is_empty() {
-                    text += &trf("live.other_modules", &[("list", &l.modules.join(", "))]);
+            match self.play.live.loader(game.root()) {
+                None => {
+                    ui.colored_label(doctor_toolkit_mods::WARN, tr("live.no_loader"));
                 }
-                ui.label(RichText::new(text).weak().small());
+                Some(l) => {
+                    let mut text = trf(
+                        "live.loader",
+                        &[(
+                            "file",
+                            &l.file.file_name().unwrap_or_default().to_string_lossy(),
+                        )],
+                    );
+                    if !l.modules.is_empty() {
+                        text += &trf("live.other_modules", &[("list", &l.modules.join(", "))]);
+                    }
+                    ui.label(RichText::new(text).weak().small());
+                }
             }
-        }
-        if live::module_binary().is_none() {
-            ui.colored_label(doctor_toolkit_mods::WARN, tr("live.no_module"));
+            if live::module_binary().is_none() {
+                ui.colored_label(doctor_toolkit_mods::WARN, tr("live.no_module"));
+            }
         }
         ui.separator();
 
@@ -1074,7 +1086,13 @@ impl BrowserApp {
                 .on_hover_text(tr("live.connect_hint"))
                 .clicked()
             {
-                let endpoint = Endpoint::of_game(game.root());
+                let endpoint = self
+                    .play
+                    .live
+                    .module
+                    .as_ref()
+                    .map(ModuleInstall::endpoint)
+                    .unwrap_or_else(|| Endpoint::of_game(game.root()));
                 self.play.live.connect(endpoint, ui.ctx());
             }
             if let Some(e) = &self.play.live.endpoint {

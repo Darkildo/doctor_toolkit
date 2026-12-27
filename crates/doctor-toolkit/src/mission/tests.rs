@@ -28,6 +28,9 @@ impl Kit {
         testing::write_languages(&root).unwrap();
         testing::write_extra_streams(&root).unwrap();
         testing::write_city(&root).unwrap();
+        if name == "rescue" {
+            testing::write_characters(&root).unwrap();
+        }
         let (game, index) = open(&root);
         let ws = Workspace::create(root.join("ws"), &game).unwrap();
         Self {
@@ -86,6 +89,8 @@ fn simple() -> MissionSpec {
             chapter: 4,
         }),
         stream: None,
+        routes: Vec::new(),
+        rescue: None,
         start: Start::Load { delay: 30.0 },
         goals: vec![reach("Go there", 10.0)],
         complete: Some(Text::new("Done")),
@@ -600,6 +605,8 @@ fn siege_rehearsal_runs_the_generated_graph_with_and_without_backup() {
             calls: true,
             retake: true,
             wait: 0,
+            branches: 0,
+            ..Default::default()
         },
     )
     .unwrap();
@@ -670,4 +677,167 @@ fn bad_calls_and_impossible_deadlines_do_not_pass_rehearsal() {
     });
     let r = rehearse(&spec, Trial::default()).unwrap();
     assert!(r.failed && !r.reached, "{:?}", r.messages);
+}
+
+#[test]
+fn mission_routes_branch_merge_and_check_both_recorded_paths() {
+    let mut spec = simple();
+    spec.goals
+        .extend([reach("Quiet", 20.), reach("Alarm", 30.), reach("Exit", 40.)]);
+    spec.routes = vec![
+        Route {
+            from: 1,
+            to: 3,
+            when: Some("alarm".into()),
+        },
+        Route {
+            from: 2,
+            to: 4,
+            when: None,
+        },
+    ];
+    spec.goals[0].on_complete = Some("quiet_open".into());
+    let spec = MissionSpec::from_json(&serde_json::to_string(&spec).unwrap()).unwrap();
+    for branches in [0, 1] {
+        let trial = Trial {
+            branches,
+            ..Default::default()
+        };
+        let result = rehearse(&spec, trial).unwrap();
+        assert!(result.reached, "{:?}", result.messages);
+        for (name, count) in [
+            ("dq_goal2", u8::from(branches == 0)),
+            ("quiet_open", u8::from(branches == 0)),
+            ("dq_goal3", branches),
+            ("dq_goal4", 1),
+            ("dq_reached", 1),
+        ] {
+            assert_eq!(
+                result.messages.iter().filter(|(_, m)| m == name).count(),
+                count as usize,
+                "{name}"
+            );
+        }
+    }
+    let mut kit = Kit::new("routes");
+    kit.create(&spec).unwrap();
+    let report = kit.check("dq");
+    assert!(report.ok(), "{:?}", report.findings);
+    assert!(report.goals.iter().all(|goal| goal.done_by.is_some()));
+    let mut bad = spec.clone();
+    bad.routes.remove(0);
+    assert!(plan(&bad).unwrap_err().to_string().contains("unreachable"));
+    for to in [0, 1, 2, 9] {
+        let mut bad = spec.clone();
+        bad.routes[0].to = to;
+        assert!(plan(&bad).is_err());
+    }
+}
+
+#[test]
+fn rescue_needs_a_real_door_and_spawn_and_pays_only_on_success() {
+    let mut kit = Kit::new("rescue");
+    let house = Guid([42; 16]).to_string();
+    let mut spec = MissionSpec {
+        checkpoint: None,
+        start: Start::Place(Place::at([1., 1., 5.])),
+        goals: vec![
+            reach("Door", 10.),
+            reach("Hostage", 15.),
+            reach("Exit", 20.),
+        ],
+        rescue: Some(Rescue {
+            house: house.clone(),
+            base: testing::CHARACTERS[0].into(),
+        }),
+        ..full()
+    };
+    spec.fail.as_mut().unwrap().signals.clear();
+    let success = rehearse(&spec, Trial::default()).unwrap();
+    assert!(success.reached && !success.failed, "{:?}", success.messages);
+    for expected in [
+        "dq_opened",
+        "dq_host_spawned",
+        "dq_freed",
+        "dq_payout",
+        "dq_host_join",
+    ] {
+        assert_eq!(
+            success
+                .messages
+                .iter()
+                .filter(|(_, m)| m == expected)
+                .count(),
+            1,
+            "{expected}"
+        );
+    }
+    for trial in [
+        Trial {
+            hostage_dead: true,
+            ..Default::default()
+        },
+        Trial {
+            wait: 150,
+            ..Default::default()
+        },
+    ] {
+        let failure = rehearse(&spec, trial).unwrap();
+        assert!(failure.failed && !failure.reached, "{:?}", failure.messages);
+        assert!(
+            !failure
+                .messages
+                .iter()
+                .any(|(_, m)| m == "dq_payout" || m == "dq_host_join")
+        );
+    }
+    spec.repeat = Repeat::Always;
+    assert!(plan(&spec).is_err());
+    spec.repeat = Repeat::Once;
+    assert!(kit.create(&spec).is_err());
+    assert_eq!(kit.ws.head(), 0);
+
+    let stream = kit.game.find_stream(testing::CITY).unwrap();
+    let mut g = SimGroup::parse(&kit.ws.current_data(&kit.game, stream, 1).unwrap()).unwrap();
+    let c = string_id("Door");
+    let door = g
+        .push_object(
+            c,
+            Guid(*b"door0000DOCTORTK"),
+            crate::logic_graph::LogicSchema::gf2().layout(c).unwrap(),
+        )
+        .unwrap();
+    let mut matrix = crate::level::IDENTITY;
+    matrix[3] = [10., 0., 5., 1.];
+    g.set_transform(door, matrix).unwrap();
+    g.set_model(door, Some(0x3333)).unwrap();
+    g.set_class_attr(door, c, 8, Some(Value::Int(0x81)))
+        .unwrap();
+    for (n, key) in [(11, "open"), (15, "unlock")] {
+        g.set_class_attr(door, c, n, Some(Value::String(format!("dt_{house}_{key}"))))
+            .unwrap();
+    }
+    kit.ws
+        .set_resource(&kit.game, stream, 1, g.encode(), "door")
+        .unwrap();
+    let before = kit.ws.head();
+    kit.create(&spec).unwrap();
+    assert_eq!(kit.ws.head(), before + 1);
+    assert!(
+        rescue::available(&kit.ws, testing::CITY)
+            .unwrap()
+            .is_empty()
+    );
+    let report = kit.check("dq");
+    assert!(report.ok(), "{:?}", report.findings);
+    let mut g = SimGroup::parse(&kit.ws.current_data(&kit.game, stream, 1).unwrap()).unwrap();
+    g.set_class_attr(door, c, 18, None).unwrap();
+    kit.ws
+        .set_resource(&kit.game, stream, 1, g.encode(), "disconnect door")
+        .unwrap();
+    assert!(!kit.check("dq").ok());
+    kit.ws.undo().unwrap();
+    kit.ws.undo().unwrap();
+    assert_eq!(kit.ws.head(), before);
+    assert_eq!(rescue::available(&kit.ws, testing::CITY).unwrap().len(), 1);
 }

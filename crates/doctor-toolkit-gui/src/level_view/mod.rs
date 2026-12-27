@@ -416,6 +416,8 @@ impl Drag {
 #[derive(Default)]
 struct Preset {
     select: Option<ObjRef>,
+    /// Stable group selection even when the order of loaded zones changes.
+    select_guids: Vec<Guid>,
     /// Select the object with a model nearest to `look` (for screenshots).
     near: bool,
     /// Select this many objects with a model nearest to `look`.
@@ -790,6 +792,14 @@ impl LevelView {
                         preset.select = Some(ObjRef { group, object });
                     }
                 }
+                "select_guids" => match value
+                    .split(',')
+                    .map(str::parse::<Guid>)
+                    .collect::<Result<Vec<_>, _>>()
+                {
+                    Ok(ids) if (1..=64).contains(&ids.len()) => preset.select_guids = ids,
+                    _ => preset.error = Some("select_guids requires 1..64 object GUIDs".into()),
+                },
                 "rotate" => self.gizmo = gizmo::Mode::Rotate,
                 "finest" => self.filter.lod = LodMode::Finest,
                 "points" => {
@@ -1357,13 +1367,35 @@ impl LevelView {
             nearest.sort_by(|a, b| a.0.total_cmp(&b.0));
             nearest.truncate(count);
         }
-        let near = nearest.first().map(|(_, r)| *r);
-        let select = preset.select.take().or(near);
+        let mut group: Vec<ObjRef> = nearest.iter().map(|(_, r)| *r).collect();
+        if !preset.select_guids.is_empty()
+            && let Some(level) = &self.level
+        {
+            let ids = std::mem::take(&mut preset.select_guids);
+            let mut found = HashMap::new();
+            for (g, loaded) in level.groups.iter().enumerate() {
+                for (object, o) in loaded.objects.iter().enumerate() {
+                    if ids.contains(&o.guid)
+                        && found.insert(o.guid, ObjRef { group: g, object }).is_some()
+                    {
+                        preset.error = Some(format!("ambiguous selection GUID {}", o.guid));
+                    }
+                }
+            }
+            group = ids.iter().filter_map(|id| found.get(id).copied()).collect();
+            if group.len() != ids.len() || preset.error.is_some() {
+                preset.error.get_or_insert_with(|| {
+                    "an object of the selection is missing from this view".into()
+                });
+                group.clear();
+            }
+        }
+        let select = preset.select.take().or_else(|| group.first().copied());
         preset.selected_once |= select.is_some();
         preset.applied = true;
         let has_eye = preset.eye.is_some();
         if let Some(r) = select {
-            self.set_selection(Some(r), nearest.iter().map(|(_, r)| *r).collect());
+            self.set_selection(Some(r), group.into_iter().collect());
             if !has_eye {
                 self.focus();
             }

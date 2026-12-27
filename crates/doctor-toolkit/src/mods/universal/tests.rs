@@ -46,6 +46,8 @@ fn game(root: &Path, edition: DataEdition) -> GameInstance {
     for path in ["gf2/frontend", "gf2/globals_global"] {
         add(path.to_owned(), b"lhr", 8, lhr.as_bytes());
     }
+    let chunk = crate::resource::lua::compile_for_game(b"return 1", b"script.lua").unwrap();
+    add("gf2/script".into(), b"lua", 21, &chunk);
     let entries = list
         .iter()
         .map(|(p, s)| (p.as_str(), *s))
@@ -211,4 +213,247 @@ fn conflicting_text_and_ambiguous_data_keep_previous_output() {
             .contains("incomplete")
     );
     assert_eq!(fs::read(&output).unwrap(), b"previous");
+}
+
+fn addition(hash: u32) -> Op {
+    Op::Add {
+        hash: Hash32(hash),
+        texts: vec![Text {
+            language: "0".into(),
+            text: format!("hello-{hash}"),
+        }],
+    }
+}
+
+#[test]
+fn regional_choices_apply_on_the_base_and_never_appear_as_data_choices() {
+    let dir = tempfile::tempdir().unwrap();
+    let games = DataEdition::ALL.map(|kind| game(&dir.path().join(kind.id()), kind));
+    let raw = dir.path().join("base.zip");
+    let input = dir.path().join("options.zip");
+    let output = dir.path().join("universal.zip");
+    package(&raw, &games[0], addition(11));
+    let mut archive = ModArchive::open(&raw).unwrap();
+    let mut m = archive.manifest().clone();
+    let mut extra = m.resources[0].clone();
+    let base = tables(&games[0], DataEdition::Ntsc).unwrap();
+    let Delta::Lh2(doc) = Delta::parse(&archive.read_payload(&extra.payload).unwrap()).unwrap()
+    else {
+        panic!()
+    };
+    extra.original = Blob::of(&delta::lh2::apply(&doc, &base["en"].base).unwrap().data);
+    let payload = Delta::Lh2(StringsDelta {
+        format: 1,
+        kind: delta::Kind::Lh2,
+        ops: vec![addition(22)],
+    })
+    .to_bytes();
+    extra.payload = Blob::of(&payload);
+    m.variants.push(VariantGroup {
+        id: "style".into(),
+        name: "Style".into(),
+        default: vec!["plain".into()],
+        variants: vec![
+            Variant {
+                id: "plain".into(),
+                name: "Plain".into(),
+                ..Default::default()
+            },
+            Variant {
+                id: "more".into(),
+                name: "More".into(),
+                resources: vec![extra],
+                ..Default::default()
+            },
+        ],
+        ..Default::default()
+    });
+    m.format_version = m.required_version();
+    write_package(&input, &m, None, |b| {
+        if *b == Blob::of(&payload) {
+            Ok(payload.clone())
+        } else {
+            archive.read_payload(b)
+        }
+    })
+    .unwrap();
+    let translations = BTreeMap::from([(
+        "ru".to_owned(),
+        BTreeMap::from([("00000016".to_owned(), "Ещё".to_owned())]),
+    )]);
+    let reports = build(&games, &input, &output, &translations).unwrap();
+    assert!(
+        reports
+            .iter()
+            .all(|r| r.trials == 2 && r.format_version == EXTENDED)
+    );
+    let mut output_zip = ModArchive::open(&output).unwrap();
+    output_zip.verify().unwrap();
+    let m = output_zip.manifest().clone();
+    assert_eq!(m.format_version, EXTENDED);
+    assert!(ModManifest::parse_up_to(&m.to_json().unwrap(), FORMAT).is_err());
+    let mut duplicate = m.clone();
+    let more = &mut duplicate.variants[1].variants[1];
+    let conflict = more.regional["pal"][0].clone();
+    more.resources.push(conflict);
+    assert!(duplicate.validate().is_err());
+    let mut incomplete = m.clone();
+    incomplete.variants[1].variants[1].regional.remove("pal");
+    assert!(incomplete.validate().is_err());
+    let mut outdated = m.clone();
+    outdated.format_version = FORMAT;
+    assert!(outdated.validate().is_err());
+    let info = crate::mods::file_info(&output).unwrap();
+    assert_eq!(info.variants.len(), 1);
+    assert_eq!(info.variants[0].id, "style");
+    for (game, kind) in games.iter().zip(DataEdition::ALL) {
+        let selected = m.for_data(game.root()).unwrap();
+        assert_eq!(selected.variants.len(), 1);
+        assert_eq!(selected.variants[0].default, ["plain"]);
+        assert_eq!(selected.format_version, super::super::VARIANTS_VERSION);
+        let more = &selected.variants[0].variants[1];
+        assert!(more.regional.is_empty());
+        for (code, table) in tables(game, kind).unwrap() {
+            let mut data = table.base;
+            for (extra, resources) in [(false, &selected.resources), (true, &more.resources)] {
+                let r = resources.iter().find(|r| r.key == table.key).unwrap();
+                assert_eq!(r.original, Blob::of(&data));
+                let Delta::Lh2(doc) =
+                    Delta::parse(&output_zip.read_payload(&r.payload).unwrap()).unwrap()
+                else {
+                    panic!()
+                };
+                data = delta::lh2::apply(&doc, &data).unwrap().data;
+                let strings = StringTable::parse(&data).unwrap();
+                assert_eq!(strings.texts(11).unwrap(), ["hello-11"]);
+                if extra {
+                    assert_eq!(
+                        strings.texts(22).unwrap(),
+                        [if code == "ru" { "Ещё" } else { "hello-22" }]
+                    );
+                } else {
+                    assert!(strings.texts(22).is_none());
+                }
+            }
+        }
+        let choice = BTreeMap::from([("style".into(), vec!["more".into()])]);
+        let mut manager = ModManager::open(game).unwrap();
+        manager
+            .install_file_with(game, &output, true, &choice)
+            .unwrap();
+        assert_eq!(manager.get(&m.id).unwrap().choice, choice);
+    }
+}
+
+#[test]
+fn universal_lua_survives_export_and_native_code_still_requires_consent() {
+    use crate::{
+        mods::{ModText, native},
+        resource::lua,
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let games = [
+        game(&dir.path().join("source"), DataEdition::Ntsc),
+        game(&dir.path().join("target"), DataEdition::Pal),
+    ];
+    let raw = dir.path().join("raw.zip");
+    let input = dir.path().join("lua.zip");
+    let output = dir.path().join("universal.zip");
+    package(&raw, &games[0], addition(11));
+    let mut m = ModArchive::open(&raw).unwrap().manifest().clone();
+    let original = original(&games[0], "gf2/script").unwrap();
+    let (mut key, stock) = only(&original, lua::TYPE_LUA).unwrap();
+    key.stream = "gf2/script".into();
+    let source = b"return 2";
+    let compiled = lua::compile_for_game(source, b"script.lua").unwrap();
+    let script = ModText {
+        key: key.clone(),
+        file: "scripts/gf2/script/script.lua".into(),
+        text: Blob::of(source),
+    };
+    m.script_texts.push(script.clone());
+    m.resources[0] = ModResource {
+        key,
+        original: Blob::of(&stock),
+        payload: Blob::of(&compiled),
+        delta: None,
+        ..m.resources[0].clone()
+    };
+    m.format_version = m.required_version();
+    write_package(&input, &m, None, |blob| {
+        Ok(if *blob == script.text {
+            source.to_vec()
+        } else {
+            compiled.clone()
+        })
+    })
+    .unwrap();
+    build(&games, &input, &output, &Translations::new()).unwrap();
+    let mut archive = ModArchive::open(&output).unwrap();
+    assert_eq!(archive.read_text(&script).unwrap().unwrap(), source);
+    let mut m = archive.manifest().clone();
+    assert_eq!(m.format_version, EXTENDED);
+    // The test executable cannot run real modules. Use the same native
+    // test host as the manager to exercise staging and the consent record.
+    let dll = native::tests::dll("addon");
+    m.native = Some(
+        native::ModNative::of_modules(&[("addon.asi".into(), dll.clone())], None, false).unwrap(),
+    );
+    let with_code = dir.path().join("code.zip");
+    write_package(&with_code, &m, None, |blob| {
+        Ok(if *blob == script.text {
+            source.to_vec()
+        } else if *blob == Blob::of(&dll) {
+            dll.clone()
+        } else {
+            compiled.clone()
+        })
+    })
+    .unwrap();
+    let game = &games[1];
+    let mut manager = native::tests::open(game, &native::tests::host(dir.path()));
+    manager.install_file(game, &with_code, true).unwrap();
+    assert_eq!(
+        native::consent(&manager, &m.id).unwrap(),
+        native::Consent::Unasked
+    );
+    assert!(!game.root().join("scripts/addon.asi").exists());
+    let export = dir.path().join("export.zip");
+    manager.export(&m.id, &export).unwrap();
+    let mut exported = ModArchive::open(&export).unwrap();
+    exported.verify().unwrap();
+    assert_eq!(exported.read_text(&script).unwrap().unwrap(), source);
+    assert_eq!(exported.manifest().native, m.native);
+    assert_eq!(exported.read_payload(&Blob::of(&dll)).unwrap(), dll);
+    assert!(!exported.manifest().is_universal());
+
+    // A real preflight on the deliberately unsupported game executable
+    // must stop publication, including when the ASI is optional.
+    let rejected = dir.path().join("previous.zip");
+    fs::write(&rejected, b"previous").unwrap();
+    let fail = build(&games, &export, &rejected, &Translations::new()).unwrap_err();
+    assert!(fail.to_string().contains("preflight failed"), "{fail}");
+    assert_eq!(fs::read(&rejected).unwrap(), b"previous");
+
+    // A matching SHA-256 cannot turn arbitrary bytes into a valid ASI.
+    let invalid = dir.path().join("invalid.zip");
+    let bytes = b"invalid module";
+    let mut bad = m.clone();
+    bad.native.as_mut().unwrap().modules[0].payload = Blob::of(bytes);
+    write_package(&invalid, &bad, None, |blob| {
+        Ok(if *blob == script.text {
+            source.to_vec()
+        } else if *blob == Blob::of(bytes) {
+            bytes.to_vec()
+        } else {
+            compiled.clone()
+        })
+    })
+    .unwrap();
+    assert!(manager.install_file(game, &invalid, true).is_err());
+    assert_eq!(manager.get(&m.id).unwrap().manifest.native, m.native);
+    assert_eq!(
+        native::consent(&manager, &m.id).unwrap(),
+        native::Consent::Unasked
+    );
 }

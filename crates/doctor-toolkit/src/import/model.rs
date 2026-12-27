@@ -1993,6 +1993,17 @@ pub fn rebuild_added(
     template: (&[u8], &[u8]),
     model: &GltfModel,
 ) -> Result<(Vec<u8>, Vec<u8>, ImportSummary)> {
+    rebuild_added_with_bones(workspace, assets, template, model, &BoneChoice::default())
+}
+
+/// As [`rebuild_added`], applying the project's joint mapping to the file.
+pub fn rebuild_added_with_bones(
+    workspace: &Workspace,
+    assets: &mut GameAssets,
+    template: (&[u8], &[u8]),
+    model: &GltfModel,
+    bones: &BoneChoice,
+) -> Result<(Vec<u8>, Vec<u8>, ImportSummary)> {
     if model.parts.is_empty() {
         return Err(Error::InvalidArgument(
             "the model file has no triangle meshes".into(),
@@ -2004,13 +2015,7 @@ pub fn rebuild_added(
         warnings: model.warnings.clone(),
         ..Default::default()
     };
-    let rigged = on_game_bones(
-        assets,
-        &template,
-        model,
-        &BoneChoice::default(),
-        &mut summary,
-    )?;
+    let rigged = on_game_bones(assets, &template, model, bones, &mut summary)?;
     let model = rigged.as_ref().map_or(model, |r| &r.scene);
     let mut parts: Vec<PartGeometry> = model.parts.iter().map(|p| p.geometry.clone()).collect();
     let mut skeleton_hashes = None;

@@ -863,3 +863,69 @@ fn changes_shown_in_the_running_game() {
     assert!(stderr(&o).contains("writes are off"), "{}", stderr(&o));
     assert!(closed.world.lock().unwrap().loaded.shown.is_empty());
 }
+
+#[test]
+fn residency_plans_offline_and_samples_a_read_only_module() {
+    use doctor_toolkit::testing as mini;
+    let data = tempfile::tempdir().unwrap();
+    let logs = tempfile::tempdir().unwrap();
+    mini::write_game(data.path()).unwrap();
+    mini::write_walkable_town(data.path()).unwrap();
+    let mut args = vec![
+        "live",
+        "residency",
+        "--data",
+        data.path().to_str().unwrap(),
+        "--stream",
+        mini::YARD,
+        "--json",
+        "--plan",
+    ];
+    let result = run(&args, logs.path());
+    assert!(result.status.success(), "{}", stderr(&result));
+    let plan: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert!(
+        plan["assets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["kind"] == "mesh")
+    );
+    assert!(plan["samples"].is_null());
+    let game = fake(false);
+    game.world.lock().unwrap().streams = vec!["gf2\\town\\yard.str".into()];
+    let port = game.port.to_string();
+    args.pop();
+    args.extend([
+        "--port",
+        &port,
+        "--token",
+        "tok",
+        "--samples",
+        "2",
+        "--interval-ms",
+        "250",
+        "--memory",
+    ]);
+    let result = run(&args, logs.path());
+    assert!(result.status.success(), "{}", stderr(&result));
+    let measured: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(measured["assets"], plan["assets"]);
+    assert_eq!(measured["samples"].as_array().unwrap().len(), 2);
+    for sample in measured["samples"].as_array().unwrap() {
+        assert_eq!(sample["stream_listed"], true);
+        assert_eq!(sample["local_mesh_observed"], false);
+        assert_eq!(sample["textures"]["entries"], 5);
+        assert!(sample["far_m"].is_null());
+    }
+    assert!(measured["sampled_peaks"]["committed"].as_u64().unwrap() > 0);
+    assert_eq!(measured["history"][0]["returns_after_miss"], 0);
+    game.world.lock().unwrap().protocol = 8;
+    let result = run(&args, logs.path());
+    assert!(!result.status.success());
+    assert!(
+        stderr(&result).contains("protocol 9"),
+        "{}",
+        stderr(&result)
+    );
+}

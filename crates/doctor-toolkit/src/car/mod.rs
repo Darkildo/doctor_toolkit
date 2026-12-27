@@ -19,6 +19,7 @@
 
 pub mod check;
 pub mod create;
+pub mod density;
 mod model;
 mod physics;
 #[cfg(test)]

@@ -6,8 +6,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
-use clap::{Args, Subcommand};
+use clap::{Args, Subcommand, ValueEnum};
 
+use doctor_toolkit::car::density::{self, Caps, Period};
 use doctor_toolkit::car::{self, CarSpec, Created, Place};
 use doctor_toolkit::game::{GameAssets, GameInstance};
 use doctor_toolkit::import::placement::{Pivot, Placement, UpAxis};
@@ -24,6 +25,8 @@ pub enum CarCommand {
     /// List the cars a new one can be made after, or the lists of cars of
     /// the districts
     List(CarList),
+    /// Preview or record traffic limits on DemographicRegion districts
+    Density(CarDensity),
     /// Make a car with its own model after a car of the game: model, places
     /// of the wheels, hinges and seats, collision, dented and burnt-out
     /// look (recorded in the workspace as one operation)
@@ -135,6 +138,7 @@ pub struct CarCreate {
 pub fn car(command: CarCommand) -> Result<()> {
     match command {
         CarCommand::List(args) => list(&args),
+        CarCommand::Density(args) => density_command(&args),
         CarCommand::Create(args) => create(&args),
         CarCommand::Check(args) => check(&args),
     }
@@ -345,6 +349,101 @@ fn check(args: &CarCheck) -> Result<()> {
     }
     if !checked.ok {
         bail!("the car has problems");
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Time {
+    Day,
+    Night,
+    Both,
+    Weather,
+    All,
+}
+
+#[derive(Args)]
+pub struct CarDensity {
+    game_dir: PathBuf,
+    /// Stream or subtree (gf2/cuba/local, gf2/miami/local/amber)
+    level: String,
+    /// Limit to one district (32 hex digits, as shown by the preview)
+    #[arg(long)]
+    region: Option<Guid>,
+    /// Both means day and night. All includes bad weather
+    #[arg(long, value_enum, default_value = "both")]
+    period: Time,
+    /// Maximum moving cars, 1..13. Inherited and disabled counts stay unchanged
+    #[arg(long)]
+    cars: Option<i32>,
+    /// Maximum pedestrians, 1..30. Inherited and disabled counts stay unchanged
+    #[arg(long)]
+    pedestrians: Option<i32>,
+    /// Record one workspace operation. Default is a read-only preview
+    #[arg(long)]
+    record: bool,
+    /// Print the before/after limits as JSON
+    #[arg(long)]
+    json: bool,
+    /// Workspace directory [default: <GAME_DIR>/_doctor_toolkit/workspace]
+    #[arg(long, value_name = "DIR")]
+    workspace_dir: Option<PathBuf>,
+}
+
+fn density_command(args: &CarDensity) -> Result<()> {
+    let periods: &[Period] = match args.period {
+        Time::Day => &[Period::Day],
+        Time::Night => &[Period::Night],
+        Time::Both => &[Period::Day, Period::Night],
+        Time::Weather => &[Period::Weather],
+        Time::All => &Period::ALL,
+    };
+    let game = GameInstance::open(&args.game_dir)?;
+    let mut ws = Workspace::for_game(&game, args.workspace_dir.as_deref())?;
+    let caps = Caps {
+        cars: args.cars,
+        pedestrians: args.pedestrians,
+    };
+    let report = density::districts(
+        &game,
+        &mut ws,
+        &args.level,
+        args.region,
+        periods,
+        caps,
+        args.record,
+    )?;
+    if args.json {
+        out!("{}", serde_json::to_string_pretty(&report)?);
+        return Ok(());
+    }
+    out!(
+        "Limits (min..max), -1 inherits the manager value. Actual population depends on the active district, routes and spawn points."
+    );
+    for d in &report.districts {
+        let counts = |p: density::Population| {
+            format!(
+                "cars {}..{}, pedestrians {}..{}",
+                p.cars.min, p.cars.max, p.pedestrians.min, p.pedestrians.max
+            )
+        };
+        let mut line = counts(d.before);
+        if d.before != d.after {
+            line.push_str(&format!(" -> {}", counts(d.after)));
+        }
+        out!(
+            "{} #{} {} {} {:?}  {line}",
+            d.resource,
+            d.object,
+            d.guid,
+            d.title,
+            d.period
+        );
+    }
+    match report.seq {
+        Some(seq) => out!("Recorded workspace operation {seq}. Undo with workspace undo."),
+        None if args.record => out!("No changes."),
+        None => out!("Preview only. Use --record to update the workspace."),
     }
     Ok(())
 }

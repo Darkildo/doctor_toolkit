@@ -792,6 +792,11 @@ fn description(manifest: &ModManifest, archive: &ModArchive, issues: &mut Vec<Is
         && manifest.streams.is_empty()
         && manifest.files.is_empty()
         && manifest.native.is_none()
+        && manifest
+            .variants
+            .iter()
+            .flat_map(|g| &g.variants)
+            .all(|v| v.is_empty())
     {
         issues.push(Issue::error(
             Code::NothingInside,

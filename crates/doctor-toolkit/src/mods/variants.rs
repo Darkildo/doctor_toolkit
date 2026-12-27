@@ -95,6 +95,10 @@ pub struct Variant {
     /// variants gives the resource.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resources: Vec<ModResource>,
+    /// Additional resources by installation, resolved before player choice
+    /// (format 11 only). Contains every edition of the automatic group.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub regional: BTreeMap<String, Vec<ModResource>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub streams: Vec<NewStream>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -106,7 +110,10 @@ pub struct Variant {
 impl Variant {
     /// Whether it leaves the mod as it is.
     pub fn is_empty(&self) -> bool {
-        self.resources.is_empty() && self.streams.is_empty() && self.files.is_empty()
+        self.resources.is_empty()
+            && self.regional.values().all(Vec::is_empty)
+            && self.streams.is_empty()
+            && self.files.is_empty()
     }
 }
 
@@ -409,7 +416,7 @@ impl ModManifest {
                 self.format_version
             ));
         }
-        if self.variants.len() > MAX_GROUPS {
+        if self.variants.len() > MAX_GROUPS + usize::from(self.is_universal()) {
             return bad(format!("more than {MAX_GROUPS} groups"));
         }
         let mut total = 0u64;
@@ -454,6 +461,9 @@ impl ModManifest {
                 total = total
                     .saturating_add(self.validate_resources(&variant.resources, &streams)?)
                     .saturating_add(variant.files.iter().map(|f| f.payload.size).sum::<u64>());
+                for resources in variant.regional.values() {
+                    total = total.saturating_add(self.validate_resources(resources, &streams)?);
+                }
                 validate_files(&variant.files)?;
                 if variant.messages.len() > super::MAX_MESSAGES {
                     return bad(format!("too many messages in `{}`", variant.id));

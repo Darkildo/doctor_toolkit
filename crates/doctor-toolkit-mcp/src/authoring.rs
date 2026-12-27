@@ -230,7 +230,8 @@ impl Server {
                        streams of the game, or from what the workspace changes (the resources it \
                        replaces and adds, the streams it creates): every resource becomes a source \
                        file under src/, equal resources of several streams go to shared/ once. \
-                       Without streams and without from_workspace: an empty project with a \
+                       With logic: all game logic, scripts, texts and scene/dialogue sources. \
+                       Without a selection: an empty project with a \
                        workspace of its own. Nothing in the game or the workspace changes.",
         annotations(
             read_only_hint = false,
@@ -354,6 +355,23 @@ impl Server {
     }
 
     #[tool(
+        description = "Capture a PNG of level zones through the editor, including workspace edits. Select a group from level_objects, choose camera and view layers or sample an interpolated camera path. dry_run validates the shot without opening the renderer.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn level_view(
+        &self,
+        params: Parameters<tools::view::LevelViewParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("level_view", move |k| tools::view::level_view(k, params.0))
+            .await
+    }
+
+    #[tool(
         description = "Where the ground is, by the collision of zones (the same world the level view \
                        of the editor builds): the ground straight below a `point` with the object it \
                        belongs to, or the point on the ground a ray hits (`ray_origin`, \
@@ -376,7 +394,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Check that a player walks from A to B in a straight line over the collision of \
+        description = "Check a walk from A to B, optionally via waypoints, over the collision of \
                        zones, without the game: a capsule with gravity, steps and slopes, as the Walk \
                        panel of the editor. The answer says whether B was reached, or where the \
                        player got stuck (and on which object) or fell through, with the path walked.",

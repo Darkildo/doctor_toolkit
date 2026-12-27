@@ -1342,3 +1342,125 @@ fn cancelling_before_planning_keeps_the_callers_folder_and_removes_a_new_one() -
     }
     Ok(())
 }
+
+/// Returns the main source and its manifest for editing in a tests-only project.
+fn mapped_source(
+    p: &Project,
+    kind: Kind,
+    extra: &[&str],
+) -> (std::path::PathBuf, std::path::PathBuf, Entry) {
+    let (id, source, dir) = p.entries().find(|(_, e, _)| e.kind == kind).unwrap();
+    let path = p.root().join(dir).join(manifest::STREAM_MANIFEST);
+    let mut manifest = SourceManifest::read(&path).unwrap();
+    let entry = manifest
+        .resources
+        .iter_mut()
+        .find(|e| e.keys == source.keys)
+        .unwrap();
+    entry.files.extend(extra.iter().map(|s| s.to_string()));
+    manifest.write(&path).unwrap();
+    (p.root().join(id), p.root().join(dir), source.clone())
+}
+
+#[test]
+fn bone_map_model_is_a_build_input_and_a_bad_map_keeps_the_last_edit() {
+    let f = fixture(Default::default());
+    let game = &f.game;
+    let (model, dir, _) = mapped_source(&f.project, Kind::Model, &["artist.bones.toml"]);
+    let mut glb = testing::triangle_glb(2., testing::MATERIAL_NAME, true);
+    let wrist = glb.windows(7).position(|w| w == b"l_wrist").unwrap();
+    glb[wrist..wrist + 7].copy_from_slice(b"MyWrist");
+    std::fs::write(&model, &glb).unwrap();
+    let map = dir.join("artist.bones.toml");
+    std::fs::write(&map, "[bones]\nMyWrist = \"l_wrist\"\n").unwrap();
+    let p = Project::open(f.project.root()).unwrap();
+    let mut ws = p.workspace(game).unwrap();
+    let build = |ws: &mut Workspace| p.build(game, ws, &BuildOptions::default()).unwrap();
+    let report = build(&mut ws);
+    assert_eq!(report.built.len(), 1, "{report:?}");
+    assert!(report.errors.is_empty(), "{report:?}");
+    assert!(build(&mut ws).built.is_empty());
+    let head = ws.head();
+    std::fs::write(&map, "[bones]\nWrongJoint = \"l_wrist\"\n").unwrap();
+    let report = build(&mut ws);
+    assert_eq!(report.errors.len(), 1, "{report:?}");
+    assert_eq!(ws.head(), head);
+}
+
+#[test]
+fn bone_map_clip_from_external_glb_and_project_preserves_the_bank() {
+    use crate::external::{self, ModelContext, ModelOptions, Target};
+    use crate::game::GameAssets;
+    use crate::resource::anim::AnimBank;
+    use crate::resource::anim_image::BankImage;
+    let (f, _) = fixture_of(Default::default(), |root| {
+        testing::write_extra_streams(root).unwrap();
+        testing::write_cast(root).unwrap();
+    });
+    let (bank_path, dir, source) = mapped_source(
+        &f.project,
+        Kind::Animations,
+        &["actor.bones.json", "idle.clip.glb"],
+    );
+    let game = &f.game;
+    let (index, _) = game.build_index(|_| {});
+    let mut assets = GameAssets::new(std::sync::Arc::new(game.clone()), &index);
+    let mut ws = f.project.workspace(game).unwrap();
+    let mut target = Target::find(game, &source.keys[0], None).unwrap();
+    // The sample bank is for "puppet". Point it at the miniature game's two-bone rig.
+    let mut image = BankImage::parse(&std::fs::read(&bank_path).unwrap()).unwrap();
+    image.skeleton = assets.rigs()[0].skeletons[0].name_hash;
+    let data = image.encode().unwrap();
+    std::fs::write(&bank_path, &data).unwrap();
+    ws.set_resource(game, target.stream, target.resource, data, "test rig")
+        .unwrap();
+    assert!(external::export(game, Some(&ws), &target, Some(&mut assets)).is_err());
+    assert!(target.select_clip(game, Some(&ws), 9).is_err());
+    target.select_clip(game, Some(&ws), 0).unwrap();
+    let glb = external::export(game, Some(&ws), &target, Some(&mut assets)).unwrap();
+    let map = dir.join("actor.bones.json");
+    std::fs::write(dir.join("idle.clip.glb"), &glb).unwrap();
+    let mut options = ModelOptions::default();
+    options.bones.map = map.display().to_string();
+    let mut save = |target: &Target, ws: &mut Workspace| {
+        external::import(
+            game,
+            ws,
+            target,
+            &glb,
+            Some(ModelContext {
+                index: &index,
+                assets: &mut assets,
+            }),
+            &options,
+        )
+    };
+    let before = ws.head();
+    assert!(save(&target, &mut ws).is_err(), "missing map");
+    assert_eq!(ws.head(), before);
+    std::fs::write(&map, r#"{"l_wrist":"l_wrist"}"#).unwrap();
+    let mut moved = target.clone();
+    moved.clip = Some((0, 0));
+    assert!(save(&moved, &mut ws).is_err(), "stale clip");
+    let result = save(&target, &mut ws).unwrap();
+    assert!(
+        result.notes.iter().any(|n| n.contains("1 mapped bones")),
+        "{result:?}"
+    );
+    let expected = ws
+        .current_data(game, target.stream, target.resource)
+        .unwrap();
+    while ws.head() > 0 {
+        ws.undo().unwrap();
+    }
+    let p = Project::open(f.project.root()).unwrap();
+    let report = p.build(game, &mut ws, &BuildOptions::default()).unwrap();
+    assert_eq!(report.built.len(), 1, "{report:?}");
+    let bytes = ws
+        .current_data(game, target.stream, target.resource)
+        .unwrap();
+    assert_eq!(bytes, expected);
+    let bank = AnimBank::parse(&bytes).unwrap();
+    assert_eq!(bank.clips.len(), 1);
+    assert_eq!(bank.clips[0].hash, crate::hash::sdbm(b"idle"));
+}

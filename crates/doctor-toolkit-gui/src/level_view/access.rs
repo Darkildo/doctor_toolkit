@@ -6,7 +6,7 @@ use doctor_toolkit::level::{
     Level, Side,
     reach::Nets,
     walk::{
-        access::{self, AreaMap, Issue, Target},
+        access::{self, AreaMap, DoorState, Doors, Issue, Target},
         physics::{BodySize, V3},
     },
 };
@@ -25,6 +25,7 @@ pub(super) struct Access {
     a: Option<V3>,
     b: Option<V3>,
     radius: Option<f32>,
+    doors: DoorState,
     job: Option<Job>,
     report: Option<Report>,
     status: Option<&'static str>,
@@ -48,6 +49,8 @@ struct Report {
     count: usize,
     limited: bool,
     graphs: usize,
+    door_count: usize,
+    uncertain: bool,
     failed: usize,
     route: Option<(bool, Option<bool>)>,
 }
@@ -58,6 +61,9 @@ fn text(issue: &Issue) -> String {
         Issue::MissingInterior(s) => {
             return trf("access.interior", &[("hash", &format!("{s:08x}"))]);
         }
+        Issue::UnknownMotion => "access.unknown_motion",
+        Issue::HingeEstimate => "access.hinge",
+        Issue::MissingDoorCollision => "access.no_leaf",
         Issue::Locked => "access.locked",
         Issue::PlayerOnly => "access.player_only",
         Issue::NoSignal => "access.no_signal",
@@ -83,10 +89,12 @@ struct Check {
     a: V3,
     b: Option<V3>,
     targets: Vec<Target>,
+    doors: DoorState,
 }
 impl Check {
     fn run(self, cancelled: &AtomicBool) -> Option<Report> {
-        let world = &self.built.world;
+        let doors = Doors::simulate(&self.built.world, &self.targets, self.doors);
+        let world = doors.changed.as_ref().unwrap_or(&self.built.world);
         let mut failed = self.built.stats.failed;
         let map = AreaMap::explore(world, &self.body, self.a, self.radius, || {
             cancelled.load(Ordering::Relaxed)
@@ -94,6 +102,50 @@ impl Check {
         let mut loaded = HashSet::new();
         let mut graphs = Vec::new();
         let game = &self.level.game;
+        // A newly placed house can have a graph that isn't in the game
+        // index yet. Staged/applied graphs may be present in both sources.
+        let mut removed = HashSet::new();
+        let mut seen = HashSet::new();
+        if let Some(ws) = &self.ws {
+            for c in ws
+                .changes()
+                .filter(|c| c.key.type_id == TYPE_GRAPH && (c.removed || c.is_added()))
+            {
+                if cancelled.load(Ordering::Relaxed) {
+                    return None;
+                }
+                let Some(s) = game
+                    .find_stream(&c.key.stream)
+                    .filter(|s| self.streams.contains(s))
+                else {
+                    continue;
+                };
+                if c.removed {
+                    removed.insert((
+                        s,
+                        doctor_toolkit::resource::simgroup::Guid(
+                            doctor_toolkit::create::guid_bytes(&c.key.ids),
+                        ),
+                    ));
+                    continue;
+                }
+                match ws
+                    .data(&c.key)
+                    .ok()
+                    .flatten()
+                    .and_then(|d| Graph::parse(&d).ok())
+                {
+                    Some(g)
+                        if g.flags & graph_flags::GROUND_PATHING != 0
+                            && seen.insert((s, g.guid)) =>
+                    {
+                        graphs.push((s, g))
+                    }
+                    Some(_) => {}
+                    None => failed += 1,
+                }
+            }
+        }
         let need_doors = self.targets.iter().any(|t| {
             matches!(
                 t.kind,
@@ -120,7 +172,13 @@ impl Check {
                     }),
                 };
                 match bytes.and_then(|data| Graph::parse(&data)) {
-                    Ok(g) if g.flags & graph_flags::GROUND_PATHING != 0 => graphs.push((s, g)),
+                    Ok(g)
+                        if g.flags & graph_flags::GROUND_PATHING != 0
+                            && !removed.contains(&(s, g.guid))
+                            && seen.insert((s, g.guid)) =>
+                    {
+                        graphs.push((s, g))
+                    }
                     Ok(_) => {}
                     Err(_) => failed += 1,
                 }
@@ -141,12 +199,19 @@ impl Check {
             line([x, y, z], [x, y + 0.4, z], [255, 110, 50, 255]);
         }
         let mut rows = Vec::new();
+        let mut uncertain = !doors.issues.is_empty() || map.count() == 0;
         for t in self.targets.iter().take(access::MAX_TARGETS) {
             if cancelled.load(Ordering::Relaxed) {
                 return None;
             }
             let mut issues = access::inspect(world, &self.body, t, &loaded);
-            if map.count() > 0 && !map.approach(t, &self.body) {
+            uncertain |= issues
+                .iter()
+                .any(|issue| matches!(issue, Issue::MissingInterior(_)));
+            if let Some(issue) = doors.issues.get(&t.object) {
+                issues.push(issue.clone());
+            }
+            if !map.limited && map.count() > 0 && !map.approach(t, &self.body) {
                 issues.push(Issue::NoApproach);
             }
             if matches!(t.kind, access::Kind::Spawn)
@@ -190,6 +255,8 @@ impl Check {
             limited,
             failed,
             graphs: nets.counts().0,
+            door_count: doors.count,
+            uncertain,
             route,
         })
     }
@@ -282,8 +349,21 @@ impl Access {
                 ("issues", &report.rows.len()),
             ],
         ));
+        ui.small(trf("access.door_count", &[("n", &report.door_count)]));
         if let Some((found, nav)) = report.route {
-            ui.strong(tr(if found { "access.way" } else { "access.no_way" }));
+            ui.strong(tr(
+                if report.uncertain || (!found && (report.failed > 0 || report.limited)) {
+                    if found {
+                        "access.estimate"
+                    } else {
+                        "access.unknown"
+                    }
+                } else if found {
+                    "access.way"
+                } else {
+                    "access.no_way"
+                },
+            ));
             ui.label(tr(match nav {
                 Some(true) => "access.nav",
                 Some(false) => "access.no_nav",
@@ -365,7 +445,18 @@ impl LevelView {
             .changed()
             || changed;
         let radius = *radius;
-        if changed {
+        let old = a.doors;
+        ui.label(tr("access.doors"));
+        ui.horizontal_wrapped(|ui| {
+            for (state, key) in [
+                (DoorState::Closed, "access.closed"),
+                (DoorState::Initial, "access.initial"),
+                (DoorState::Open, "access.open"),
+            ] {
+                ui.selectable_value(&mut a.doors, state, tr(key));
+            }
+        });
+        if changed || old != a.doors {
             a.invalidate();
         }
         if a.job.is_some() {
@@ -408,6 +499,7 @@ impl LevelView {
                         a: from,
                         b: a.b,
                         targets,
+                        doors: a.doors,
                     },
                     ui.ctx().clone(),
                 );
@@ -447,6 +539,16 @@ impl LevelView {
         self.access.b = Some(b);
         self.access.radius = Some(18.);
         self.walk.radius = 0.;
+    }
+
+    pub(crate) fn access_doors_for_test(&self) -> Option<(usize, bool, Option<bool>)> {
+        self.access.report.as_ref().map(|report| {
+            (
+                report.door_count,
+                report.uncertain,
+                report.route.and_then(|r| r.1),
+            )
+        })
     }
 
     pub(crate) fn access_result_for_test(&self) -> Option<(bool, usize, usize)> {

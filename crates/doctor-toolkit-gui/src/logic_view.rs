@@ -8,6 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use doctor_toolkit::car::density::{self, Caps, Period, Population};
 use doctor_toolkit::game::StreamFile;
 use doctor_toolkit::resource::logic::{self, TYPE_SIMGROUP};
 use doctor_toolkit::resource::logic_import;
@@ -292,6 +293,7 @@ struct SimView {
     errors: HashMap<AttrKey, String>,
     /// The transform being edited: object and values.
     transform: Option<(usize, Transform)>,
+    density: Option<(usize, Period, Caps)>,
     show_unset: bool,
 }
 
@@ -353,6 +355,7 @@ impl SimView {
             drafts: HashMap::new(),
             errors: HashMap::new(),
             transform: None,
+            density: None,
             show_unset: false,
         }
     }
@@ -565,7 +568,10 @@ impl SimView {
                     line(tr("logic.field_needs"), text);
                 }
             });
-        if self.group.slot_of(index, CLASS_SYSTEM_COMMANDS).is_ok() {
+        if density::is_region(object.class) {
+            action = self.density_editor(ui, index);
+        }
+        if action.is_none() && self.group.slot_of(index, CLASS_SYSTEM_COMMANDS).is_ok() {
             action = self.transform_editor(ui, index);
         }
         if let Some(c) = object.components {
@@ -582,6 +588,103 @@ impl SimView {
         }
         let (target, edit) = self.packets_ui(ui, index, "", false);
         (jump.or(target), action.or(edit))
+    }
+
+    /// One district at a time: bulk changes must respect each district's own
+    /// inherited counts and lower bounds, so do not feed a generic multi-edit.
+    fn density_editor(&mut self, ui: &mut egui::Ui, index: usize) -> Option<LogicAction> {
+        if self.density.is_none_or(|(i, _, _)| i != index) {
+            self.density = Some((index, Period::Day, Caps::default()));
+        }
+        let (_, period, caps) = self.density.as_mut()?;
+        let mut action = None;
+        ui.group(|ui| {
+            ui.strong(tr("logic.density"));
+            ui.horizontal_wrapped(|ui| {
+                for (value, label) in [
+                    (Period::Day, "logic.density_day"),
+                    (Period::Night, "logic.density_night"),
+                    (Period::Weather, "logic.density_weather"),
+                ] {
+                    if ui.selectable_value(period, value, tr(label)).changed() {
+                        *caps = Caps::default();
+                    }
+                }
+            });
+            let before = match Population::read(&self.group, index, *period) {
+                Ok(limits) => limits,
+                Err(e) => {
+                    ui.colored_label(CONFLICT, e.to_string());
+                    return;
+                }
+            };
+            for (name, old, target, max) in [
+                (
+                    "logic.density_cars",
+                    before.cars,
+                    &mut caps.cars,
+                    density::CAR_CAP,
+                ),
+                (
+                    "logic.density_pedestrians",
+                    before.pedestrians,
+                    &mut caps.pedestrians,
+                    density::PEDESTRIAN_CAP,
+                ),
+            ] {
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(tr(name));
+                    if old.max <= 0 {
+                        ui.weak(if old.max == -1 {
+                            tr("logic.density_inherited")
+                        } else {
+                            tr("logic.density_off")
+                        });
+                        return;
+                    }
+                    ui.monospace(format!("{}…{}", old.min, old.max));
+                    let mut value = target.unwrap_or(old.max);
+                    if ui
+                        .add(egui::DragValue::new(&mut value).range(1..=max))
+                        .changed()
+                    {
+                        *target = (value != old.max).then_some(value);
+                    }
+                    if target.is_some() {
+                        ui.monospace(format!("→ {}…{}", old.min.min(value), value));
+                    }
+                });
+            }
+            ui.weak(tr("logic.density_hint"));
+            let changed = before.preview(*caps).is_ok_and(|after| after != before);
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(changed, egui::Button::new(tr("logic.density_apply")))
+                    .clicked()
+                {
+                    let mut group = self.group.clone();
+                    match density::adjust(&mut group, index, *period, *caps) {
+                        Ok(true) => {
+                            action = Some(LogicAction::Save {
+                                data: group.encode(),
+                                label: format!("{} #{}", tr("logic.density"), index),
+                            })
+                        }
+                        Ok(false) => {}
+                        Err(e) => {
+                            ui.colored_label(CONFLICT, e.to_string());
+                        }
+                    }
+                }
+                if ui
+                    .add_enabled(changed, egui::Button::new(tr("logic.density_reset")))
+                    .clicked()
+                {
+                    *caps = Caps::default();
+                }
+            });
+        });
+        action
     }
 
     /// The attribute packets of one object, every value an edit field;

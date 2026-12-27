@@ -21,7 +21,7 @@ use doctor_toolkit::workspace::{Workspace, WorkspaceLock};
 use doctor_toolkit_mcp::Config;
 use doctor_toolkit_mcp::game::XServer;
 
-const EDIT_TOOLS: [&str; 75] = [
+const EDIT_TOOLS: [&str; 79] = [
     "set_attribute",
     "move_object",
     "duplicate_object",
@@ -37,6 +37,7 @@ const EDIT_TOOLS: [&str; 75] = [
     "redo",
     "project_build",
     "mod_build",
+    "mod_universal",
     "project_variants",
     "validate",
     "live_objects_to_workspace",
@@ -47,6 +48,7 @@ const EDIT_TOOLS: [&str; 75] = [
     "add_resource",
     "clone_resource",
     "import_model",
+    "place_model",
     "import_texture",
     "collision_build",
     "edit_states",
@@ -73,10 +75,12 @@ const EDIT_TOOLS: [&str; 75] = [
     "edit_document",
     "project_convert",
     "pack",
+    "project_base_record",
     "project_pull",
     "revert",
     "remove_resources",
     "rebase",
+    "set_world_grid_quality",
     "remove_zone_cell",
     "sbk_edit",
     "sound_add",
@@ -102,9 +106,9 @@ const EDIT_TOOLS: [&str; 75] = [
 ];
 
 /// Tools of a server without flags (reading, the live link, the editor).
-const READ_TOOLS: usize = 71;
+const READ_TOOLS: usize = 77;
 
-const GAME_TOOLS: [&str; 25] = [
+const GAME_TOOLS: [&str; 26] = [
     "saves_manage",
     "apply",
     "unapply",
@@ -123,6 +127,7 @@ const GAME_TOOLS: [&str; 25] = [
     "live_object_enable",
     "live_object_undo",
     "mods_manage",
+    "project_base_apply",
     "restore_originals",
     "pause",
     "resume",
@@ -251,6 +256,7 @@ async fn the_flags_turn_the_writing_tools_on() {
                     "project_new",
                     "animation_graph",
                     "voice_table",
+                    "cutscene_render",
                     "live_record",
                 ]
                 .contains(&name)
@@ -1539,4 +1545,51 @@ async fn the_profile_of_the_live_game_is_read_without_flags() {
     module.world.lock().unwrap().protocol = 6;
     let (text, error) = c.call("live_profile", json!({})).await;
     assert!(error && text.contains("protocol 7"), "{text}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn live_compare_keeps_samples_across_calls_and_drops_incompatible_deltas() {
+    let f = fixture();
+    let module = FakeGame::start(doctor_toolkit::live::Config {
+        port: 0,
+        token: "ab".into(),
+        writes: false,
+        ..Default::default()
+    })
+    .unwrap();
+    let mut config = configured(&f, false, false);
+    config.live = Some(module.endpoint("ab"));
+    let mut c = start(&config);
+    c.initialize().await;
+    let empty = c.json("live_compare", json!({})).await;
+    assert!(empty["a"].is_null() && empty["b"].is_null());
+    let a = c.json("live_compare", json!({"slot":"A"})).await;
+    assert_eq!(a["a"]["metrics"]["textures"], 5.0, "{a}");
+    assert!(a["comparable"].is_null());
+    let pair = c.json("live_compare", json!({"slot":"B"})).await;
+    assert_eq!(pair["comparable"], true, "{pair}");
+    assert_eq!(pair["delta_b_minus_a"]["textures"], 0.0);
+    module.world.lock().unwrap().streams = vec!["gf2/queens".into()];
+    let different = c.json("live_compare", json!({"slot":"B"})).await;
+    assert_eq!(different["comparable"], false, "{different}");
+    assert!(different["delta_b_minus_a"].is_null());
+    assert_eq!(different["a"], a["a"]);
+    module.world.lock().unwrap().wrong_edition = true;
+    assert!(c.call("live_compare", json!({"slot":"A"})).await.1);
+    assert_eq!(c.json("live_compare", json!({})).await["a"], a["a"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn quality_settings_require_a_city_and_an_explicit_edit() {
+    let f = fixture();
+    let mut c = start(&configured(&f, true, false));
+    c.initialize().await;
+    let (why, error) = c
+        .call("world_grid_quality", json!({"city":"../other"}))
+        .await;
+    assert!(error && why.contains("expected a city"), "{why}");
+    let (why, error) = c
+        .call("set_world_grid_quality", json!({"city":"gf2/cuba"}))
+        .await;
+    assert!(error && why.contains("preset"), "{why}");
 }

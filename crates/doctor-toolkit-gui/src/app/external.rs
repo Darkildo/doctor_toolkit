@@ -111,11 +111,18 @@ impl BrowserApp {
 
     /// Exports resource `loc`, opens it in another program and watches it.
     /// A resource linked already is opened again.
-    pub(super) fn open_external(&mut self, loc: Location, format: Format) {
+    pub(super) fn open_external(&mut self, loc: Location, format: Format, clip: Option<usize>) {
         let Some(game) = self.game.clone() else {
             return;
         };
-        let target = match Target::at(&game, loc.stream, loc.resource, Some(format)) {
+        let selected =
+            Target::at(&game, loc.stream, loc.resource, Some(format)).and_then(|mut target| {
+                if let Some(index) = clip {
+                    target.select_clip(&game, self.workspace.as_ref(), index)?;
+                }
+                Ok(target)
+            });
+        let target = match selected {
             Ok(target) => target,
             Err(error) => {
                 self.notify(
@@ -136,6 +143,10 @@ impl BrowserApp {
             .iter_mut()
             .find(|l| l.target.key == target.key && l.target.format == format)
         {
+            if link.target.clip != target.clip {
+                self.notify(Level::Warning, tr("external.clip_busy").to_owned());
+                return;
+            }
             let result = link.open_editor(&command);
             let path = link.path().display().to_string();
             match result {
@@ -226,7 +237,7 @@ impl BrowserApp {
         {
             let text = self.external.preset.take().unwrap_or_default();
             match text.parse::<Format>() {
-                Ok(format) => self.open_external(loc, format),
+                Ok(format) => self.open_external(loc, format, None),
                 Err(error) => {
                     self.preset_failed(&format!("DOCTOR_TOOLKIT_GUI_EXTERNAL: {error}"));
                 }
@@ -460,6 +471,19 @@ impl BrowserApp {
                         }
                     });
                     ui.label(RichText::new(info.path.display().to_string()).monospace());
+                    if let Some(link) = self
+                        .external
+                        .links
+                        .iter_mut()
+                        .find(|l| l.target.key == info.key && l.target.is_model())
+                    {
+                        ui.push_id(&info.path, |ui| {
+                            ui.horizontal_wrapped(|ui| {
+                                super::rig_panel::bone_map_ui(ui, &mut link.options.bones.map);
+                            });
+                            ui.weak(tr("external.map_hint"));
+                        });
+                    }
                     ui.label(RichText::new(&info.state).weak());
                     ui.separator();
                 }

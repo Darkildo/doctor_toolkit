@@ -133,7 +133,7 @@ fn file_summary(ui: &mut egui::Ui, file: &str, offer: &mut FileSummary) {
             ui.colored_label(crate::WARN, warning);
         }
         if info.kind == doctor_toolkit::mods::FileKind::Mod
-            && info.format_version == doctor_toolkit::mods::universal::FORMAT
+            && info.format_version >= doctor_toolkit::mods::universal::FORMAT
         {
             ui.label(trf(
                 "mods.info_universal",

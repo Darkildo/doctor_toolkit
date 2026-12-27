@@ -5,6 +5,8 @@
 //! missions, variables (stage 48, [`crate::live_state_cmd`]); editing the
 //! world while it runs (stage 47, [`crate::live_object_cmd`]).
 
+mod residency;
+
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -151,6 +153,8 @@ pub enum LiveCommand {
     /// resource patches (`play --resources-in-memory`, stage 100) and how
     /// the game used each
     Resources(LinkArgs),
+    /// Sample one zone's geometry, shared textures/materials, player and camera distances and memory without changing the game
+    Residency(residency::Probe),
     /// A loaded resource in the game's table of resources, by its ids:
     /// where its data lie in memory; with --out the data are saved, with
     /// --compare they are compared with a file
@@ -205,6 +209,19 @@ pub enum LiveCommand {
         /// milliseconds first (at most 10 000)
         #[arg(long, value_name = "MS", default_value_t = 0)]
         sample: u32,
+        /// Record 2–120 route checkpoints at one second intervals (JSON).
+        /// The first point excludes prior frames. Reads memory at each point.
+        #[arg(long, value_name="COUNT", value_parser=clap::value_parser!(u16).range(2..=120), requires="window", conflicts_with="reset")]
+        route: Option<u16>,
+        /// Actual display mode of the game; the module cannot infer it.
+        #[arg(long, value_parser=["windowed","fullscreen"], requires="route")]
+        window: Option<String>,
+        /// Confirm external frame caps and sync are off. Known limits are also checked in the game.
+        #[arg(long, requires = "route")]
+        uncapped: bool,
+        /// Compare the new route B against the JSON of an earlier route A.
+        #[arg(long, value_name = "A.json", requires = "route")]
+        versus: Option<PathBuf>,
         #[command(flatten)]
         link: LinkArgs,
     },
@@ -602,6 +619,67 @@ fn need_debug(c: &Client) -> Result<()> {
     Ok(())
 }
 
+fn route_profile(
+    link: &LinkArgs,
+    count: u16,
+    window: &str,
+    uncapped: bool,
+    versus: Option<&std::path::Path>,
+) -> Result<()> {
+    use doctor_toolkit::{game::GameInstance, workspace::Workspace};
+    use live::route::{Display, Grid, Route};
+    use std::time::Instant;
+
+    let prior = if let Some(path) = versus {
+        let file = std::fs::File::open(path)?;
+        if file.metadata()?.len() > 8 * 1024 * 1024 {
+            bail!("route JSON exceeds 8 MiB");
+        }
+        let mut saved: serde_json::Value = serde_json::from_reader(std::io::BufReader::new(file))?;
+        Some(serde_json::from_value::<Route>(saved["route"].take())?)
+    } else {
+        None
+    };
+    let display = if window == "windowed" {
+        Display::Windowed
+    } else {
+        Display::Fullscreen
+    };
+    let mut route = Route::new(display, uncapped);
+    let mut grids = vec![];
+    if let Some(dir) = link.game_dir()
+        && let Ok(game) = GameInstance::open(dir)
+        && let Ok(ws) = Workspace::for_game(&game, None)
+    {
+        for city in doctor_toolkit::level::quality::CITIES {
+            if let Ok(grid) = Grid::read(&game, &ws, city) {
+                grids.push(grid);
+            }
+        }
+    }
+    if grids.is_empty() {
+        eprintln!("LOD estimates unavailable. Give --game with readable city grids.");
+    }
+    let mut c = link.connect()?;
+    eprintln!("Starting {count} route checkpoints. Repeat the same drive on both runs.");
+    let start = Instant::now();
+    for i in 0..count {
+        let due = Duration::from_secs(u64::from(i));
+        std::thread::sleep(due.saturating_sub(start.elapsed()));
+        route.capture(&mut c, &grids)?;
+    }
+    let comparison = prior.as_ref().map(|a| match a.compare(&route) {
+        Ok(delta) => json!({"delta_b_minus_a":delta,"a":a.summary()}),
+        Err(reason) => json!({"delta_b_minus_a":null,"mismatch":reason,"a":a.summary()}),
+    });
+    out!(
+        "{}",
+        json!({"route":route,"summary":route.summary(),"comparison":comparison,
+        "note":"Sampled peaks and configured table sizes only. LOD membership is estimated. Stability margins and external FPS caps are not measured."})
+    );
+    Ok(())
+}
+
 /// `live profile`.
 fn profile(link: &LinkArgs, reset: bool, memory: bool, sample: u32) -> Result<()> {
     if sample > proto::profile::MAX_SAMPLE_MS {
@@ -649,6 +727,7 @@ pub fn run(command: LiveCommand) -> Result<()> {
         LiveCommand::Weather(link) => st::weather(&link)?,
         LiveCommand::Files(link) => st::files(&link)?,
         LiveCommand::Resources(link) => st::resources(&link)?,
+        LiveCommand::Residency(p) => residency::run(p)?,
         LiveCommand::Resource {
             ids,
             out,
@@ -666,8 +745,27 @@ pub fn run(command: LiveCommand) -> Result<()> {
             reset,
             memory,
             sample,
+            route,
+            window,
+            uncapped,
+            versus,
             link,
-        } => profile(&link, reset, memory, sample)?,
+        } => {
+            if let Some(count) = route {
+                if sample != 0 {
+                    bail!("route measurements cannot be combined with --sample");
+                }
+                route_profile(
+                    &link,
+                    count,
+                    window.as_deref().context("a route needs --window")?,
+                    uncapped,
+                    versus.as_deref(),
+                )?;
+            } else {
+                profile(&link, reset, memory, sample)?;
+            }
+        }
         LiveCommand::Money {
             set,
             add,

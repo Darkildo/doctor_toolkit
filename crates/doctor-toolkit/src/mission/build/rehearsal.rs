@@ -15,6 +15,10 @@ pub struct Trial {
     pub retake: bool,
     /// Simulated response time per objective.
     pub wait: u16,
+    /// Bit n selects the alternate message of zero-based goal n.
+    pub branches: u8,
+    /// Simulate the death signal after the hostage appears.
+    pub hostage_dead: bool,
 }
 
 /// A journal of the actual messages sent by the generated SimGroup.
@@ -120,7 +124,11 @@ pub fn rehearse(spec: &MissionSpec, trial: Trial) -> Result<Rehearsal> {
     };
     advance(&mut run, start, 2.1 + extra)?;
     let mut goal = 0;
-    for (n, g) in spec.goals.iter().enumerate() {
+    let mut next = Some(1);
+    while let Some(number) = next {
+        let n = number - 1;
+        let g = &spec.goals[n];
+        next = spec.successor(number);
         if failed(&run) || !sent(&run, &goal_shown(spec, n)) {
             break;
         }
@@ -134,10 +142,35 @@ pub fn rehearse(spec: &MissionSpec, trial: Trial) -> Result<Rehearsal> {
         if failed(&run) {
             break;
         }
+        if trial.branches & (1 << n) != 0
+            && let Some(route) = spec.alternative(number)
+            && let Some(message) = &route.when
+        {
+            advance(&mut run, Some(Input::Message(message.clone())), 0.6)?;
+            next = Some(route.to);
+            continue;
+        }
         match &g.kind {
             GoalKind::Reach(_) => {
                 let input = enter(&run);
                 advance(&mut run, input, 0.6)?;
+                if let Some(rescue) = &spec.rescue
+                    && n == 0
+                    && !failed(&run)
+                    && sent(&run, &rescue.unlock())
+                {
+                    advance(&mut run, Some(Input::Message(spec.message("opened"))), 0.7)?;
+                    if sent(&run, &spec.message("request")) && !failed(&run) {
+                        advance(
+                            &mut run,
+                            Some(Input::Message(spec.message("host_spawned"))),
+                            0.1,
+                        )?;
+                        if trial.hostage_dead {
+                            advance(&mut run, Some(Input::Message(spec.message("dead"))), 1.2)?;
+                        }
+                    }
+                }
             }
             GoalKind::Signal { signal, .. } => {
                 advance(&mut run, Some(Input::Message(signal.message.clone())), 0.6)?

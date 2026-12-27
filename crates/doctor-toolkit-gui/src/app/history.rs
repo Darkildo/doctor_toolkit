@@ -4,11 +4,40 @@
 use std::time::{Duration, UNIX_EPOCH};
 
 use doctor_toolkit::project::cache::is_build_label;
-use doctor_toolkit::workspace::{Operation, ResourceKey, Workspace};
+use doctor_toolkit::workspace::{Forgotten, Operation, ResourceKey, Workspace};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
 use egui::{Button, RichText, ScrollArea, Ui};
 
-use super::{BrowserApp, Level, theme};
+use super::{
+    BrowserApp, Level,
+    tasks::{Ended, Touches},
+    theme,
+};
+
+#[derive(Clone, Copy)]
+struct Cleanup {
+    revision: u64,
+    keep: usize,
+    estimate: Option<Forgotten>,
+}
+
+fn summary(key: &str, result: Forgotten) -> String {
+    let size = if result.bytes < 1024 {
+        format!("{} B", result.bytes)
+    } else if result.bytes < 1 << 20 {
+        format!("{:.1} KiB", result.bytes as f64 / 1024.)
+    } else {
+        format!("{:.1} MiB", result.bytes as f64 / 1_048_576.)
+    };
+    trf(
+        key,
+        &[
+            ("ops", &result.operations),
+            ("files", &result.payloads),
+            ("size", &size),
+        ],
+    )
+}
 
 enum Action {
     Move(usize),
@@ -174,7 +203,15 @@ impl BrowserApp {
         };
         let enabled = self.job.is_none() && !self.tasks.lent;
         let mut action = None;
+        let cleanup_id = ui.scope_id().with(("history-cleanup", ws.dir()));
+        let mut cleanup = ui
+            .data(|d| d.get_temp::<Cleanup>(cleanup_id))
+            .filter(|c| c.revision == ws.manifest().revision);
         ui.horizontal_wrapped(|ui| {
+            if cleanup.is_some() {
+                ui.strong(tr("history.cleanup"));
+                return;
+            }
             for (name, label, head) in [
                 (tr("cmd.undo"), ws.undo_label(), ws.head().saturating_sub(1)),
                 (tr("cmd.redo"), ws.redo_label(), ws.head() + 1),
@@ -186,6 +223,16 @@ impl BrowserApp {
                 {
                     action = Some(Action::Move(head));
                 }
+            }
+            if ui
+                .add_enabled(enabled && ws.head() > 0, Button::new(tr("history.cleanup")))
+                .clicked()
+            {
+                cleanup = Some(Cleanup {
+                    revision: ws.manifest().revision,
+                    keep: ws.head().saturating_sub(1).min(50),
+                    estimate: None,
+                });
             }
             ui.strong(self.document_name().unwrap_or(tr("history.workspace")))
                 .on_hover_text(ws.dir().display().to_string());
@@ -201,6 +248,60 @@ impl BrowserApp {
                 );
             }
         });
+        if let Some(mut form) = cleanup {
+            let mut cancel = false;
+            let mut submit = false;
+            ScrollArea::vertical().id_salt(cleanup_id).show(ui, |ui| {
+                ui.add_enabled_ui(enabled, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.label(tr("history.keep"));
+                        if ui
+                            .add(egui::DragValue::new(&mut form.keep).range(0..=ws.head()))
+                            .changed()
+                        {
+                            form.estimate = None;
+                        }
+                        if ui.button(tr("history.all")).clicked() {
+                            form.keep = 0;
+                            form.estimate = None;
+                        }
+                    });
+                    ui.label(trf(
+                        "history.safe",
+                        &[("redo", &(ws.operations().len() - ws.head()))],
+                    ));
+                    if let Some(plan) = form.estimate {
+                        ui.label(summary("history.estimate", plan));
+                        ui.colored_label(ui.visuals().warn_fg_color, tr("history.irreversible"));
+                    }
+                    ui.horizontal_wrapped(|ui| {
+                        cancel = ui.button(tr("history.cancel")).clicked();
+                        let label = if form.estimate.is_none() {
+                            tr("history.calculate")
+                        } else {
+                            tr("history.confirm")
+                        };
+                        if ui
+                            .add_enabled(form.keep < ws.head(), Button::new(label))
+                            .clicked()
+                        {
+                            submit = true;
+                        }
+                    });
+                });
+            });
+            ui.data_mut(|d| {
+                if cancel {
+                    d.remove::<Cleanup>(cleanup_id);
+                } else {
+                    d.insert_temp(cleanup_id, form);
+                }
+            });
+            if submit && !cancel {
+                self.clean_history(ui.ctx().clone(), cleanup_id, form);
+            }
+            return;
+        }
         let boundary = if self.direct {
             RichText::new(tr("history.direct")).color(ui.visuals().warn_fg_color)
         } else {
@@ -238,6 +339,68 @@ impl BrowserApp {
                 Action::Source(key) => self.project_reveal_key(key),
             }
         }
+    }
+
+    fn clean_history(&mut self, ctx: egui::Context, id: egui::Id, form: Cleanup) {
+        // change_history rechecks the revision after acquiring the lock.
+        if let Err(error) = self.change_history(|_| Ok(())) {
+            ctx.data_mut(|d| d.remove::<Cleanup>(id));
+            self.notify(Level::Error, error);
+            return;
+        }
+        let apply = form.estimate.is_some();
+        let label = if apply {
+            "history.confirm"
+        } else {
+            "history.calculate"
+        };
+        self.run_on_workspace(
+            tr(label).into(),
+            Touches::Nothing,
+            move |_, ws| {
+                if ws.manifest().revision != form.revision {
+                    return Err(doctor_toolkit::Error::InvalidArgument(
+                        tr("history.reloaded").into(),
+                    ));
+                }
+                let estimate = ws.preview_forget_history(form.keep)?;
+                if let Some(expected) = form.estimate {
+                    if estimate != expected {
+                        return Err(doctor_toolkit::Error::InvalidArgument(
+                            tr("history.reloaded").into(),
+                        ));
+                    }
+                    doctor_toolkit::work::no_return()?;
+                    ws.forget_history(form.keep)
+                } else {
+                    Ok(estimate)
+                }
+            },
+            move |app, ended| {
+                ctx.data_mut(|d| d.remove::<Cleanup>(id));
+                if apply {
+                    // Nothing needs applying to the game, including in
+                    // direct mode. The shortened log has a new revision.
+                    app.refresh_status();
+                }
+                match ended {
+                    Ended::Done(result) if apply => {
+                        app.notify(Level::Info, summary("history.done", result))
+                    }
+                    Ended::Done(result) => ctx.data_mut(|d| {
+                        d.insert_temp(
+                            id,
+                            Cleanup {
+                                estimate: Some(result),
+                                ..form
+                            },
+                        );
+                    }),
+                    Ended::Cancelled => {}
+                    Ended::Failed(error) => app.notify(Level::Error, error),
+                }
+            },
+        );
     }
 
     pub(super) fn go_to_history(&mut self, head: usize) {
@@ -286,6 +449,35 @@ pub(super) mod tests {
                 modifiers: egui::Modifiers::NONE,
             }]);
         }
+    }
+
+    #[test]
+    fn history_cleanup_previews_cancels_and_preserves_edits_and_redo() {
+        let size = egui::vec2(320., 460.);
+        let mut f = fixture("history-cleanup");
+        f.record_text(f.strings(), 0, "one");
+        f.record_text(f.strings(), 0, "two");
+        f.record_text(f.strings(), 0, "three");
+        f.app.undo();
+        let rev = f.app.workspace.as_ref().unwrap().manifest().revision;
+        for key in [
+            "history.cleanup",
+            "history.all",
+            "history.calculate",
+            "history.cancel",
+            "history.cleanup",
+            "history.all",
+            "history.calculate",
+        ] {
+            click(&mut f, size, tr(key));
+            assert_eq!(f.app.workspace.as_ref().unwrap().manifest().revision, rev);
+        }
+        click(&mut f, size, tr("history.confirm"));
+        let ws = f.app.workspace.as_ref().unwrap();
+        assert_eq!((ws.head(), ws.operations().len()), (0, 1));
+        assert_eq!(f.table(f.strings()).strings[0][0], "two");
+        f.app.redo();
+        assert_eq!(f.table(f.strings()).strings[0][0], "three");
     }
 
     #[test]

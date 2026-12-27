@@ -25,6 +25,7 @@ mod convert;
 mod home;
 mod logic;
 mod state;
+mod variants;
 
 pub(super) use home::{Milestone, Progress, step_mark};
 
@@ -53,6 +54,7 @@ pub(crate) struct ProjectPanel {
     /// "New project" form.
     new_streams: String,
     new_from_workspace: bool,
+    variants: variants::Panel,
     /// The source files are shown or hidden by hand.
     sources_open: Option<bool>,
     /// Why the project cannot be played over the game: when it was looked up,
@@ -81,7 +83,9 @@ impl ProjectPanel {
             self.last_build = None;
             self.sources_open = None;
             self.scope = state::Scope::All;
+            self.variants = Default::default();
         }
+        self.variants.reload(&project);
         self.identity = Some(identity);
         self.search = None;
         self.project = Some(project);
@@ -741,6 +745,9 @@ impl BrowserApp {
             ui.add_space(4.0);
             self.project_road(ui);
             ui.add_space(8.0);
+        }
+        if self.game.is_some() && elsewhere.is_none() {
+            self.variants_panel(ui, &project);
         }
         self.project.state.progress(ui);
         // Without the game the files are all there is to a project.

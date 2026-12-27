@@ -60,8 +60,11 @@ pub struct WalkRouteParams {
     pub streams: Vec<String>,
     /// Where the player starts `[x, y, z]`: put on the ground below first.
     pub from: [f32; 3],
-    /// Where the player walks to, in a straight line.
+    /// Destination after all intermediate points.
     pub to: [f32; 3],
+    /// Up to 16 intermediate points. The next leg starts where the previous one ended. The first failed leg stops the walk.
+    #[serde(default)]
+    pub via: Vec<[f32; 3]>,
     /// Height of the player, metres (default 1.8).
     #[serde(default)]
     pub height: Option<f32>,
@@ -194,16 +197,24 @@ pub fn ground(kit: &Toolkit, p: GroundParams) -> ToolResult<Output> {
 pub fn walk_route(kit: &Toolkit, p: WalkRouteParams) -> ToolResult<Output> {
     let streams = zone_streams(kit, &p.streams)?;
     let ws = kit.workspace_unless(p.original.unwrap_or(false))?;
-    let centre = [
-        (p.from[0] + p.to[0]) / 2.0,
-        (p.from[1] + p.to[1]) / 2.0,
-        (p.from[2] + p.to[2]) / 2.0,
-    ];
-    let length = ((p.to[0] - p.from[0]).powi(2) + (p.to[2] - p.from[2]).powi(2)).sqrt();
+    if p.via.len() > 16 {
+        return fail("give at most 16 intermediate points in via");
+    }
+    let points: Vec<_> = std::iter::once(p.from).chain(p.via).chain([p.to]).collect();
+    if !points
+        .iter()
+        .flatten()
+        .all(|v| v.is_finite() && v.abs() <= 100_000.)
+    {
+        return fail("a route needs finite points within 100 km");
+    }
+    let (centre, reach) = walk::middle(&points);
+    let distance = |a: [f32; 3], b: [f32; 3]| (a[0] - b[0]).hypot(a[2] - b[2]);
+    let length: f32 = points.windows(2).map(|p| distance(p[0], p[1])).sum();
     if length > 2000.0 {
         return fail("the route is longer than 2 km: check it in parts");
     }
-    let scene = load_scene(kit, ws.as_ref(), &streams, centre, length / 2.0)?;
+    let scene = load_scene(kit, ws.as_ref(), &streams, centre, reach)?;
     let mut body = BodySize::default();
     if let Some(h) = p.height {
         body.eye *= h / body.height;
@@ -225,30 +236,60 @@ pub fn walk_route(kit: &Toolkit, p: WalkRouteParams) -> ToolResult<Output> {
             scene.stats.placements
         ));
     }
-    let report = scene.walk(&body, p.from, p.to);
+    let mut legs = Vec::new();
+    let mut report = scene.walk(&body, p.from, points[1]);
+    let mut walked = report.walked;
+    let mut seconds = report.seconds;
+    let mut travelled = std::mem::take(&mut report.path);
+    let mut reached = false;
+    for (i, &target) in points.iter().enumerate().skip(1) {
+        if i > 1 {
+            let from = report.end;
+            report = scene.walk(&body, from, target);
+            walked += report.walked;
+            seconds += report.seconds;
+            travelled.append(&mut report.path);
+        }
+        let dy = report.end[1] - report.target[1];
+        // The controller tests only horizontal distance. A waypoint on
+        // another floor cannot be used to continue walking there.
+        reached =
+            report.outcome == "reached" && (points.len() == 2 || dy.abs() <= body.step.max(0.1));
+        legs.push(
+            json!({"index":i-1,"target":target,"end":report.end,"outcome":report.outcome,
+            "reached":reached,"end_above_target":dy,"walked_metres":report.walked}),
+        );
+        if !reached {
+            break;
+        }
+    }
+    let wrong_floor = report.outcome == "reached" && !reached;
     // At most 60 points of the path: enough to see where it went.
-    let every = report.path.len().div_ceil(60).max(1);
-    let path: Vec<[f32; 3]> = report
-        .path
+    let every = travelled.len().div_ceil(60).max(1);
+    let path: Vec<[f32; 3]> = travelled
         .iter()
         .enumerate()
-        .filter(|(i, _)| i % every == 0 || *i + 1 == report.path.len())
+        .filter(|(i, _)| i % every == 0 || *i + 1 == travelled.len())
         .map(|(_, p)| *p)
         .collect();
     Ok(Output::Json(json!({
-        "outcome": report.outcome,
-        "reached": report.outcome == "reached",
+        "outcome": if wrong_floor {"wrong_floor"} else {report.outcome},
+        "reached": reached,
+        "legs":legs, "requested_legs":points.len()-1,
         "end": report.end,
         "target_on_the_ground": report.target,
         "end_above_target": report.end[1] - report.target[1],
-        "walked_metres": report.walked,
-        "straight_metres": length,
-        "seconds": report.seconds,
+        "walked_metres": walked,
+        "straight_metres": distance(p.from,p.to),
+        "route_metres":length,
+        "seconds": seconds,
         "blocked_by": report
             .blocked_by
             .map(|o| owner_json(kit, &scene, 0, o)),
         "path": path,
         "meaning": match report.outcome {
+            "reached" if wrong_floor=>"the player stopped on another floor at the current waypoint",
+            "reached" if points.len()>2=>"the player reached all waypoints in order and the destination",
             "reached" => "the player walks from A to B in a straight line (B is reached on \
                           the plan: `end_above_target` says how far above or below it the feet are)",
             "stuck" => "the player pushed on at `end` for a second without getting nearer: \

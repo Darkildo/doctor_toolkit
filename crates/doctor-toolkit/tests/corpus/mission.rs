@@ -31,6 +31,8 @@ fn script_mission() -> MissionSpec {
             chapter: 4,
         }),
         stream: None,
+        routes: Vec::new(),
+        rescue: None,
         start: Start::Load { delay: 30.0 },
         goals: vec![Goal {
             waves: Vec::new(),

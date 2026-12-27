@@ -142,6 +142,9 @@ impl Panel {
                 start: initial.unwrap_or_default(),
             });
         profile.name = name;
+        if let Some(binding) = &mut profile.story {
+            binding.live = Default::default();
+        }
         self.profiles.add(profile);
         self.dirty = true;
     }
@@ -325,6 +328,9 @@ impl Panel {
             }
             story::camera(ui, app, profile);
             if let Some(binding) = &profile.story {
+                if binding.live.enabled {
+                    ui.strong(tr("story.live_active"));
+                }
                 ui.label(trf(
                     "story.active",
                     &[(
@@ -737,8 +743,14 @@ impl BrowserApp {
                     let plan = Plan::check(
                         goal, &project, &settings, &profile, &method, &inventory, &saved,
                     )?;
-                    let space =
-                        SpacePlan::read(&inventory, &plan, storage, &project, &settings, &game)?;
+                    let space = SpacePlan::read(
+                        &inventory,
+                        &plan,
+                        story::storage(&profile, storage),
+                        &project,
+                        &settings,
+                        &game,
+                    )?;
                     Ok(Checked {
                         plan,
                         storage,
@@ -848,7 +860,7 @@ impl BrowserApp {
                 let (dir, lease) = timing.measure(Phase::Prepare, || {
                     current()?;
                     let game = GameInstance::open(&profile.installation)?;
-                    let staged = if storage.reuse {
+                    let staged = if story::storage(&profile, storage).reuse {
                         let (dir, lease) = inventory.reuse(&game, &settings)?;
                         (dir, Some(lease))
                     } else {
@@ -860,10 +872,11 @@ impl BrowserApp {
                     plan.stage(&dir, &inventory, list, &timing, &project, &settings)?;
                 current()?;
                 let target = story::verify(&profile)?;
-                Ok((dir, lease, profile, observation, target))
+                let live = story::prepare(&dir, &profile)?;
+                Ok((dir, lease, profile, observation, target, live))
             },
             move |app, result| match result {
-                Ended::Done((dir, lease, profile, observation, target)) => {
+                Ended::Done((dir, lease, profile, observation, target, live)) => {
                     if app.project_root() != Some(root)
                         || !app.profile_ready()
                         || !app.unsaved_documents().is_empty()
@@ -881,6 +894,11 @@ impl BrowserApp {
                     });
                     match result {
                         Ok(()) => {
+                            if let Some(module) = live {
+                                app.play.live.connect(module.endpoint(), &app.ctx);
+                                app.play.live.module = Some(module);
+                                app.notify(Level::Info, tr("story.live_active").into());
+                            }
                             app.play.timing.wait(&mut app.notes);
                             app.play.observation = observation;
                             if let Some(target) = target {

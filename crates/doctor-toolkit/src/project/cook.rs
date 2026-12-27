@@ -27,6 +27,7 @@ use crate::resource::simgroup::SimGroup;
 use crate::resource::texture::{self, TexturePair};
 use crate::resource::tg4::Tg4Header;
 use crate::scene;
+use crate::scene::rigmap::{BoneChoice, BoneMap};
 use crate::workspace::{
     AddedResourceEdit, NewResourceEdit, NewSource, ResourceEdit, ResourceKey, SourcedChange,
     StorageChoice, Workspace,
@@ -471,6 +472,7 @@ impl<'a> Cook<'a> {
                 }
             }
             Kind::Model => {
+                let bones = project_bones(&folder, &entry.files)?;
                 if !entry.template.is_empty() {
                     // A model the workspace made (imported over a mesh of
                     // the game or as a new set): the geometry of the file
@@ -482,13 +484,18 @@ impl<'a> Cook<'a> {
                         _ => self.template(entry, 1)?,
                     };
                     // The file was not touched: the mesh it was written from.
-                    let (mesh, volatile) = if unchanged {
+                    let (mesh, volatile) = if unchanged && bones.is_default() {
                         (mesh, volatile)
                     } else {
                         let model = scene::read_file(&folder.join(&entry.files[0]))?;
                         let (_, assets) = self.models();
-                        let (mesh, volatile, summary) =
-                            model::rebuild_added(ws, assets, (&mesh, &volatile), &model)?;
+                        let (mesh, volatile, summary) = model::rebuild_added_with_bones(
+                            ws,
+                            assets,
+                            (&mesh, &volatile),
+                            &model,
+                            &bones,
+                        )?;
                         notes.extend(summary.warnings);
                         (mesh, volatile)
                     };
@@ -515,11 +522,13 @@ impl<'a> Cook<'a> {
                     .map(|k| k.ids)
                     .collect();
                 let first = ImportOptions {
+                    bones: bones.clone(),
                     keep_copies: self.kept_copies(entry),
                     this_stream_only: ids.iter().any(|i| self.copied.contains(i)),
                     ..ImportOptions::default()
                 };
                 let others = ImportOptions {
+                    bones,
                     this_stream_only: true,
                     ..ImportOptions::default()
                 };
@@ -552,15 +561,58 @@ impl<'a> Cook<'a> {
                 self.copied.extend(ids);
             }
             Kind::Animations => {
-                let data = read(&entry.files[0])?;
-                let events = match entry.files.get(1) {
-                    Some(name) => Some(json(name)?),
-                    None => None,
-                };
-                let data = match events {
-                    Some(events) => apply_events(&data, &events)?,
-                    None => data,
-                };
+                let bones = project_bones(&folder, &entry.files)?;
+                let mut data = read(&entry.files[0])?;
+                let mut clips = Vec::new();
+                let mut events = None;
+                for name in &entry.files[1..] {
+                    if is_bone_map(name) {
+                        continue;
+                    }
+                    if let Some(clip) = name
+                        .rsplit('/')
+                        .next()
+                        .and_then(|n| n.strip_suffix(".clip.glb"))
+                    {
+                        clips.push((name, clip));
+                    } else if events.replace(name).is_some() {
+                        return Err(Error::InvalidArgument(
+                            "a bank accepts one events file and one <name>.clip.glb per clip"
+                                .into(),
+                        ));
+                    }
+                }
+                if let Some(name) = events {
+                    data = apply_events(&data, &json(name)?)?;
+                }
+                if !bones.is_default() && clips.is_empty() {
+                    return Err(Error::InvalidArgument(
+                        "a bone map on a bank needs at least one <name>.clip.glb".into(),
+                    ));
+                }
+                if !clips.is_empty() {
+                    let bank = AnimBank::parse(&data)?;
+                    let mut seen = HashSet::new();
+                    let (_, assets) = self.models();
+                    for (name, clip) in clips {
+                        let index = crate::anim_edit::find_clip(&bank, clip)?;
+                        if !seen.insert(index) {
+                            return Err(Error::InvalidArgument(format!(
+                                "{name}: two files replace the same clip {index}"
+                            )));
+                        }
+                        let (updated, summary) = crate::import::anim::replace_glb_clip(
+                            &data,
+                            assets.rigs(),
+                            index,
+                            &read(name)?,
+                            &bones,
+                        )
+                        .map_err(|e| Error::InvalidArgument(format!("{name}: {e}")))?;
+                        notes.extend(summary.warnings);
+                        data = updated;
+                    }
+                }
                 for t in &targets {
                     self.put(ws, &label, t, vec![data.clone()])?;
                 }
@@ -615,6 +667,32 @@ impl<'a> Cook<'a> {
     }
 }
 
+fn is_bone_map(name: &str) -> bool {
+    name.ends_with(".bones.toml") || name.ends_with(".bones.json")
+}
+
+/// Map files are regular manifest inputs so a map-only edit invalidates the build.
+fn project_bones(folder: &Path, files: &[String]) -> Result<BoneChoice> {
+    let mut maps = files.iter().skip(1).filter(|name| is_bone_map(name));
+    let Some(name) = maps.next() else {
+        return Ok(BoneChoice::default());
+    };
+    if let Some(other) = maps.next() {
+        return Err(Error::InvalidArgument(format!(
+            "choose one bone map for the entry: {name} and {other} were both supplied"
+        )));
+    }
+    let path = super::paths::inside(folder, name)?;
+    BoneMap::load(&path)?;
+    let map = path.to_str().ok_or_else(|| {
+        Error::InvalidArgument(format!("non-UTF-8 bone map path: {}", path.display()))
+    })?;
+    Ok(BoneChoice {
+        map: map.to_owned(),
+        ..Default::default()
+    })
+}
+
 /// Writes the events of the clips listed in `document` (as written by the
 /// project: `{"clips": [{"index", "clip", "events"}]}`) into the bank.
 /// Clips whose events are the same are left alone; the bank is encoded
@@ -664,5 +742,36 @@ pub(super) fn apply_events(data: &[u8], document: &Value) -> Result<Vec<u8>> {
     match image {
         Some(image) => image.encode(),
         None => Ok(data.to_vec()),
+    }
+}
+
+#[cfg(test)]
+mod bone_map_tests {
+    use super::*;
+
+    #[test]
+    fn bone_map_optional_unique_and_confined_to_project() {
+        let root = tempfile::tempdir().unwrap();
+        let entry = |names: &[&str]| {
+            project_bones(
+                root.path(),
+                &names.iter().map(|s| s.to_string()).collect::<Vec<_>>(),
+            )
+        };
+        assert!(entry(&["actor.glb", "coat.png"]).unwrap().is_default());
+        assert!(
+            entry(&["actor.glb", "a.bones.toml", "b.bones.json"])
+                .unwrap_err()
+                .to_string()
+                .contains("choose one")
+        );
+        assert!(entry(&["actor.glb", "../bad.bones.toml"]).is_err());
+        #[cfg(unix)]
+        {
+            let outside = tempfile::NamedTempFile::new().unwrap();
+            std::fs::write(outside.path(), r#"{"Wrist":"l_wrist"}"#).unwrap();
+            std::os::unix::fs::symlink(outside.path(), root.path().join("bad.bones.toml")).unwrap();
+            assert!(entry(&["actor.glb", "bad.bones.toml"]).is_err());
+        }
     }
 }

@@ -351,3 +351,43 @@ async fn a_cutscene_is_made_changed_and_looked_over() {
     assert_eq!(status["counts"]["changes"], 0, "{status}");
     assert_eq!(snapshot(root), before, "the game files are untouched");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn render_validates_scope_and_interval_before_starting_the_editor() {
+    let g = game();
+    let tmp = tempfile::tempdir().unwrap();
+    let out = tmp.path().join("export");
+    std::fs::create_dir(&out).unwrap();
+    let previous = out.join("keep.mp4");
+    std::fs::write(&previous, b"before").unwrap();
+    let mut c = start(g.path(), &tmp.path().join("workspace"), false, Some(&out));
+    c.initialize().await;
+    for (params, part) in [
+        (json!({"stream": CUTSCENE, "from": 2.5}), "time"),
+        (
+            json!({"stream": CUTSCENE, "format":"vp6","name":"../escape"}),
+            "movie name",
+        ),
+        (
+            json!({"stream": CUTSCENE, "format":"mp4","name":"keep"}),
+            "already exists",
+        ),
+        (json!({"action":"status","job":7}), "unknown render job"),
+        (json!({"action":"cancel","job":7}), "unknown render job"),
+        (json!({"stream": CUTSCENE, "width": 351}), "even dimensions"),
+    ] {
+        let (msg, failed) = c.call("cutscene_render", params).await;
+        assert!(failed && msg.contains(part), "{msg}");
+    }
+    assert_eq!(std::fs::read(previous).unwrap(), b"before");
+    assert!(!tmp.path().join("escape.vp6").exists());
+    let mut readonly = start(g.path(), &tmp.path().join("workspace"), false, None);
+    readonly.initialize().await;
+    let (msg, failed) = readonly
+        .call(
+            "cutscene_render",
+            json!({"stream": CUTSCENE, "format":"mp4","name":"new"}),
+        )
+        .await;
+    assert!(failed && msg.contains("--output-dir"), "{msg}");
+}

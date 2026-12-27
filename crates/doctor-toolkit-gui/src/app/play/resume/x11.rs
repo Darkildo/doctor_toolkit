@@ -1,4 +1,4 @@
-use super::{Duration, Key, thread};
+use super::{Duration, Frame, Key, supported_resolution, thread};
 use std::cell::Cell;
 use x11rb::{
     connection::Connection,
@@ -29,7 +29,7 @@ impl Window {
             current: Cell::new(None),
         })
     }
-    fn foreground(&self) -> Option<u32> {
+    fn foreground(&self) -> Option<(u32, u16, u16)> {
         let conn = &self.conn;
         let w = conn.get_input_focus().ok()?.reply().ok()?.focus;
         if w <= 1 || self.current.get().is_some_and(|id| id != w) {
@@ -58,21 +58,25 @@ impl Window {
             return None;
         }
         let size = conn.get_geometry(w).ok()?.reply().ok()?;
-        if (size.width, size.height, size.depth) != (1024, 768, 24) {
+        if size.depth != 24 || !supported_resolution((size.width.into(), size.height.into())) {
             return None;
         }
-        Some(w)
+        Some((w, size.width, size.height))
     }
-    pub fn frame(&self) -> Option<Vec<u8>> {
-        let w = self.foreground()?;
+    pub fn frame(&self) -> Option<Frame> {
+        let (w, width, height) = self.foreground()?;
         let frame = self
             .conn
-            .get_image(ImageFormat::Z_PIXMAP, w, 0, 0, 1024, 768, u32::MAX)
+            .get_image(ImageFormat::Z_PIXMAP, w, 0, 0, width, height, u32::MAX)
             .ok()?
             .reply()
             .ok()?;
         self.current.set(Some(w));
-        Some(frame.data)
+        Some(Frame {
+            bgra: frame.data,
+            width: width.into(),
+            height: height.into(),
+        })
     }
     pub fn press(&self, key: Key) -> Option<()> {
         let conn = &self.conn;

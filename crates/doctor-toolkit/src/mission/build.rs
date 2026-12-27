@@ -349,10 +349,77 @@ impl Builder<'_> {
         }
     }
 
+    /// Opening a door and spawning an NPC are acknowledgements from the
+    /// game. Neither event can be replaced by entering a marker.
+    fn rescue_goal(
+        &mut self,
+        state: u32,
+        n: usize,
+        p: super::Place,
+        hide: String,
+        done: String,
+        rescue: &super::Rescue,
+    ) {
+        let show = goal_shown(self.spec, n);
+        match n {
+            0 => {
+                self.trigger_box(p.position, p.size, show, hide, self.msg("trydoor"));
+                self.relay(self.msg("trydoor"), 1, &[(rescue.unlock(), 0.)]);
+                self.switch(self.msg("opened"), state, &[(1, done)]);
+            }
+            1 => {
+                // SpawnPoint sends the actor as message data. The settings
+                // and pose need that original message, not a relay.
+                let spawn = self.msg("host_spawned");
+                self.relay(show, 1, &[(self.msg("request"), 0.1)]);
+                self.switch(spawn.clone(), state, &[(2, self.msg("present"))]);
+                self.add(
+                    "ChangeNPCSettings",
+                    vec![(0, s(spawn.clone())), (15, s(self.msg("dead"))), (28, i(3))],
+                );
+                let fail = self.msg("fail");
+                self.switch(
+                    self.msg("dead"),
+                    state,
+                    &[(2, fail.clone()), (STATE_BETWEEN, fail.clone()), (3, fail)],
+                );
+                let c = "InterestingObject";
+                let mut attrs = vec![
+                    (c, 1, s(self.msg("freed"))),
+                    (c, 2, s(spawn)),
+                    (c, 6, s("ambient_watch_nervous")),
+                    (c, 10, i(1)),
+                    (c, 11, i(0x16)),
+                    (c, 12, i(15)),
+                    (c, 13, f(3.)),
+                    (c, 14, f(-1.)),
+                    (c, 16, i(1)),
+                    (c, 17, f(1.)),
+                    (c, 18, f(-1.)),
+                    (c, 19, f(0.5)),
+                ];
+                attrs.extend((21..=24).map(|k| (c, k, f(100.))));
+                self.placed(c, p.position, [1.; 3], attrs);
+                self.trigger_box(
+                    p.position,
+                    p.size,
+                    self.msg("present"),
+                    hide,
+                    self.msg("release"),
+                );
+                self.switch(self.msg("release"), state, &[(2, done.clone())]);
+                self.relay(done, 1, &[(self.msg("freed"), 0.)]);
+            }
+            _ => {
+                self.trigger_box(p.position, p.size, show, hide, self.msg("exit"));
+                self.switch(self.msg("exit"), state, &[(3, done)]);
+            }
+        }
+    }
+
     /// The goals of a mission that remembers which of them is on.
     fn goals(&mut self, state: u32) -> Result<()> {
         let spec = self.spec;
-        let last = spec.goals.len() - 1;
         for (n, goal) in spec.goals.iter().enumerate() {
             let number = n as i32 + 1;
             let show = goal_shown(spec, n);
@@ -375,7 +442,11 @@ impl Builder<'_> {
             match &goal.kind {
                 GoalKind::Hold { .. } => self.hold(n, state),
                 GoalKind::Reach(p) => {
-                    self.trigger_box(p.position, p.size, show.clone(), hide.clone(), done.clone());
+                    if let Some(rescue) = &spec.rescue {
+                        self.rescue_goal(state, n, *p, hide.clone(), done.clone(), rescue);
+                    } else {
+                        self.trigger_box(p.position, p.size, show, hide.clone(), done.clone());
+                    }
                 }
                 GoalKind::Own { venue, family, .. } => {
                     let family = string_id(family.trim());
@@ -400,12 +471,26 @@ impl Builder<'_> {
                 }
             }
             self.set_variable(hide.clone(), state, STATE_BETWEEN);
-            let next = if n == last {
-                (self.msg("reached"), 0.0)
-            } else {
-                (goal_shown(spec, n + 1), 0.5)
+            if let Some(route) = spec.alternative(n + 1)
+                && let Some(message) = &route.when
+            {
+                let alternate = self.msg(&format!("alt{number}"));
+                self.switch(message.clone(), state, &[(number, alternate.clone())]);
+                self.relay(
+                    alternate,
+                    -1,
+                    &[(hide.clone(), 0.0), (goal_shown(spec, route.to - 1), 0.5)],
+                );
+            }
+            let next = match spec.successor(n + 1) {
+                Some(to) => (goal_shown(spec, to - 1), 0.5),
+                None => (self.msg("reached"), 0.0),
             };
-            self.relay(done, -1, &[(hide, 0.0), next]);
+            self.relay(
+                done,
+                if spec.rescue.is_some() { 1 } else { -1 },
+                &[(hide, 0.0), next],
+            );
         }
         Ok(())
     }
@@ -459,7 +544,10 @@ impl Builder<'_> {
                 } else {
                     "start"
                 };
-                sends.push((self.msg(again), 5.0));
+                // The specific requester has only one spawn per level load.
+                if spec.rescue.is_none() {
+                    sends.push((self.msg(again), 5.0));
+                }
             }
         }
         self.relay(failed, -1, &sends);
@@ -485,7 +573,16 @@ impl Builder<'_> {
 
     fn reward(&mut self) -> Result<()> {
         let player = parse_guid(PLAYER_GUID)?;
-        let reached = self.msg("reached");
+        let reached = if self.spec.rescue.is_some() {
+            self.relay(
+                self.msg("reached"),
+                1,
+                &[(self.msg("payout"), 0.), (self.msg("host_join"), 0.)],
+            );
+            self.msg("payout")
+        } else {
+            self.msg("reached")
+        };
         let give = |b: &mut Self, item: Set, flags: i32| {
             b.out.push(Planned {
                 class: "GiveItemRelay",
@@ -628,7 +725,7 @@ fn planned(spec: &MissionSpec, done: u32, state: u32) -> Result<Vec<Planned>> {
             b.set_variable(start.clone(), state, STATE_BETWEEN);
         }
         b.relay(start.clone(), -1, &[(ready.clone(), 2.0)]);
-        if !plain {
+        if !plain && spec.rescue.is_none() {
             // The game drops the messages that wait when the player comes back
             // from the hospital, and a mission between two of them would stay
             // there: such a one is offered again.
@@ -699,6 +796,11 @@ fn own_names(spec: &MissionSpec, done: u32, state: u32) -> Result<()> {
         }
         if let GoalKind::Signal { signal, .. } = &mut goal.kind {
             take(format!("goal {}", i + 1), &mut signal.message);
+        }
+    }
+    for route in &mut other.routes {
+        if let Some(message) = &mut route.when {
+            take(format!("goal {} branch", route.from), message);
         }
     }
     for s in other.fail.iter_mut().flat_map(|f| &mut f.signals) {
@@ -936,6 +1038,11 @@ pub fn create(
     as_one(
         ws,
         |ws| {
+            let notes = if let Some(rescue) = &spec.rescue {
+                super::rescue::install(game, index, ws, spec, rescue, taken)?
+            } else {
+                Vec::new()
+            };
             // Where the objects go.
             let own_stream = spec
                 .stream
@@ -1030,6 +1137,7 @@ pub fn create(
                 std::iter::once(n.text.as_str()).chain(n.translations.values().map(String::as_str))
             });
             let mut warnings: Vec<String> = fonts.warning(texts).into_iter().collect();
+            warnings.extend(notes);
             let there: BTreeSet<&str> = strings
                 .added
                 .iter()

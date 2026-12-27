@@ -1,6 +1,8 @@
 //! Level commands: zones, coverage of the 3D view, and object edits
 //! (duplicate, remove, add with an existing or cloned model).
 
+mod building;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -22,6 +24,8 @@ use crate::workspace_cmd::{self, EditMode, ReadMode};
 
 #[derive(Subcommand)]
 pub enum LevelCommand {
+    /// Place a parametric house or a saved interior template, with triangle collision
+    Building(building::Args),
     /// List the zones (streams with SimGroups) under a path, e.g. `gf2/miami/local/bonita`
     List {
         game_dir: PathBuf,
@@ -200,6 +204,7 @@ pub struct ObjectArgs {
 
 pub fn run(command: LevelCommand) -> Result<()> {
     match command {
+        LevelCommand::Building(args) => building::place(args),
         LevelCommand::List { game_dir, prefix } => list(&game_dir, prefix.as_deref()),
         LevelCommand::Presets {
             game_dir,

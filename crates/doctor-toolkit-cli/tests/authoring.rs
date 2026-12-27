@@ -512,6 +512,33 @@ fn cars_are_listed_made_and_checked() {
     let (ok, list) = run_in(&["car", "list", g, "--traffic", "gf2/town"]);
     assert!(ok && list.contains(cars::DISTRICT), "{list}");
 
+    let (ok, limits) = run_in(&[
+        "car",
+        "density",
+        g,
+        "gf2/town/local",
+        "--cars",
+        "12",
+        "--period",
+        "day",
+    ]);
+    assert!(
+        ok && limits.contains("cars 0..7")
+            && limits.contains("cars 0..12")
+            && limits.contains("Preview only"),
+        "{limits}"
+    );
+    let (ok, limits) = run_in(&[
+        "car",
+        "density",
+        g,
+        "gf2/town/local",
+        "--cars",
+        "14",
+        "--record",
+    ]);
+    assert!(!ok && limits.contains("1..=13"), "{limits}");
+
     let options = [
         "car",
         "create",
@@ -549,4 +576,66 @@ fn cars_are_listed_made_and_checked() {
     assert!(ok && checked.contains("4 wheels"), "{checked}");
     let (ok, again) = run_in(&options);
     assert!(!ok && again.contains("already a car"), "{again}");
+}
+
+#[test]
+fn outfit_uses_unapplied_model_imports_in_lod_order() {
+    let root = tempfile::tempdir().unwrap();
+    let game = root.path().join("game");
+    std::fs::create_dir_all(&game).unwrap();
+    testing::write_game(&game).unwrap();
+    let logs = root.path().join("logs");
+    let ws = root.path().join("ws");
+    let file = root.path().join("hat.glb");
+    std::fs::write(&file, testing::triangle_glb(2.0, "new_cloth", true)).unwrap();
+    let (g, w) = (game.to_str().unwrap(), ws.to_str().unwrap());
+    let ok = |args: &[&str]| {
+        let (ok, text) = run(args, &logs);
+        assert!(ok, "{args:?}: {text}");
+        text
+    };
+    for name in ["mod_hat_lod1", "mod_hat_lod2"] {
+        ok(&[
+            "model-import",
+            g,
+            LEVEL,
+            &testing::MESH.to_string(),
+            file.to_str().unwrap(),
+            "--new",
+            name,
+            "--workspace-dir",
+            w,
+        ]);
+    }
+    let result = ok(&[
+        "partsdb",
+        "add-part",
+        g,
+        LEVEL,
+        "db",
+        "--name",
+        "test_hat",
+        "--slot",
+        "a_hat",
+        "--mesh",
+        "Mod_Hat_LOD1",
+        "--mesh",
+        "mod_hat_lod2",
+        "--set",
+        "db",
+        "--only",
+        "--workspace-dir",
+        w,
+    ]);
+    assert!(!result.contains("outside the database stream"), "{result}");
+    let show = ok(&["partsdb", "show", g, LEVEL, "db", "--workspace-dir", w]);
+    let row = show
+        .lines()
+        .find(|line| line.contains("test_hat:"))
+        .unwrap();
+    assert!(
+        row.find("mod_hat_lod1").unwrap() < row.find("mod_hat_lod2").unwrap(),
+        "{show}"
+    );
+    assert!(!ok(&["partsdb", "show", g, LEVEL, "db"]).contains("test_hat"));
 }

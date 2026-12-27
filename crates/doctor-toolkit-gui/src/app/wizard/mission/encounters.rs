@@ -3,7 +3,7 @@ use super::*;
 use doctor_toolkit::mission::{MAX_POSTS, MAX_WAVES, Rehearsal, Trial, Wave};
 
 const CARMINE: &str = "5f9bc836c0f39f1e5045525259363338";
-const TEMPLATES: [&str; 3] = ["rescue", "defence", "ambush"];
+const TEMPLATES: [&str; 4] = ["rescue", "signals", "defence", "ambush"];
 
 fn wave(call: Option<&str>, count: usize) -> Wave {
     Wave {
@@ -34,7 +34,26 @@ impl NewMission {
             ..new_goal()
         };
         spec.goals = match key {
-            "rescue" => vec![
+            "rescue" => {
+                spec.rescue = Some(mission::Rescue {
+                    house: String::new(),
+                    base: "NPC_CRW_0001".into(),
+                });
+                spec.fail = Some(Fail {
+                    text: line("rescue_failed"),
+                    time_limit: Some(180.),
+                    signals: vec![],
+                });
+                vec![
+                    Goal {
+                        waves: vec![wave(None, 2)],
+                        ..goal("door_goal")
+                    },
+                    goal("prisoner"),
+                    goal("extract"),
+                ]
+            }
+            "signals" => vec![
                 Goal {
                     on_complete: Some("cell_open".into()),
                     waves: vec![wave(None, 2)],
@@ -78,6 +97,54 @@ impl NewMission {
             ],
         };
         self.set_spec(spec);
+    }
+
+    pub(super) fn rescue_ui(&mut self, ui: &mut egui::Ui, app: &BrowserApp) {
+        let Some(rescue) = &mut self.spec.rescue else {
+            return;
+        };
+        ui.label(tr("wizard.mission.rescue_hint"));
+        let mut place = None;
+        egui::ComboBox::from_label(tr("wizard.mission.rescue_door"))
+            .selected_text(if rescue.house.is_empty() {
+                "…"
+            } else {
+                &rescue.house
+            })
+            .show_ui(ui, |ui| {
+                if let Some(ws) = &app.workspace {
+                    match mission::rescue::available(ws, &self.spec.level) {
+                        Ok(doors) if !doors.is_empty() => {
+                            for door in doors {
+                                let [x, y, z] = door.position;
+                                let label = format!(
+                                    "{} · {x:.1}, {y:.1}, {z:.1} · {}",
+                                    door.stream, door.house
+                                );
+                                if ui
+                                    .selectable_value(&mut rescue.house, door.house, label)
+                                    .clicked()
+                                {
+                                    place = Some([x, y + 1., z - 1.]);
+                                }
+                            }
+                            return;
+                        }
+                        Err(e) => {
+                            ui.label(e.to_string());
+                        }
+                        Ok(_) => {}
+                    }
+                }
+                ui.label(tr("wizard.mission.no_door"));
+            });
+        ui.horizontal(|ui| {
+            ui.label(tr("wizard.mission.host_base"));
+            ui.text_edit_singleline(&mut rescue.base);
+        });
+        if let Some(position) = place {
+            self.put(Spot::Goal(0), position);
+        }
     }
 
     pub(super) fn templates_ui(&mut self, ui: &mut egui::Ui) {
@@ -184,6 +251,10 @@ pub(super) fn waves(ui: &mut egui::Ui, goal: &mut Goal) {
 }
 
 pub(super) fn sequence(ui: &mut egui::Ui, spec: &MissionSpec) {
+    if !spec.routes.is_empty() {
+        graph(ui, spec);
+        return;
+    }
     ui.horizontal_wrapped(|ui| {
         ui.strong(tr("wizard.mission.start"));
         for (n, g) in spec.goals.iter().enumerate() {
@@ -223,9 +294,29 @@ impl Timeline {
         ui.horizontal_wrapped(|ui| {
             ui.checkbox(&mut self.trial.calls, tr("wizard.mission.ring"));
             ui.checkbox(&mut self.trial.retake, tr("wizard.mission.retake"));
+            if spec.rescue.is_some() {
+                ui.checkbox(&mut self.trial.hostage_dead, tr("wizard.mission.host_dead"));
+            }
             ui.label(tr("wizard.mission.wait"));
             ui.add(egui::DragValue::new(&mut self.trial.wait).range(0..=36000));
         });
+        for route in &spec.routes {
+            if let Some(message) = &route.when
+                && (1..=MAX_GOALS).contains(&route.from)
+            {
+                let bit = 1 << (route.from - 1);
+                let mut use_it = self.trial.branches & bit != 0;
+                if ui
+                    .checkbox(
+                        &mut use_it,
+                        format!("{} → {}   {message}", route.from, route.to),
+                    )
+                    .changed()
+                {
+                    self.trial.branches ^= bit;
+                }
+            }
+        }
         if ui.button(tr("wizard.mission.test")).clicked() {
             self.trace = Some((
                 spec.clone(),
@@ -296,6 +387,137 @@ impl Timeline {
                     self.cursor = n;
                 }
             }
+        });
+    }
+}
+
+/// Numbered sockets keep the overview compact even with lengthy translations.
+fn graph(ui: &mut egui::Ui, spec: &MissionSpec) {
+    let count = spec.goals.len();
+    let w = ui.available_width().max(120.);
+    let (area, _) = ui.allocate_exact_size(egui::vec2(w, 112.), egui::Sense::hover());
+    let at = |n: usize| {
+        egui::pos2(
+            area.left() + w * ((n as f32 - 0.5) / count as f32),
+            area.center().y,
+        )
+    };
+    let painter = ui.painter();
+    let normal = ui.visuals().text_color();
+    for n in 1..=count {
+        let start = at(n);
+        for (alt, end) in [
+            (false, spec.successor(n)),
+            (true, spec.alternative(n).map(|r| r.to)),
+        ] {
+            let Some(to) = end.filter(|&k| k > n && k <= count) else {
+                continue;
+            };
+            let finish = at(to);
+            let stroke = egui::Stroke::new(1.7, if alt { ORANGE } else { normal });
+            if !alt && to == n + 1 {
+                let point = start + egui::vec2(13., 0.);
+                painter.arrow(point, finish - point - egui::vec2(13., 0.), stroke);
+            } else {
+                let side = if alt { -1. } else { 1. };
+                let offset = egui::vec2(0., side * (21. + (to - n) as f32 * 6.));
+                let corner = finish + offset;
+                painter.line_segment([start, start + offset], stroke);
+                painter.line_segment([start + offset, corner], stroke);
+                painter.arrow(corner, finish - corner - egui::vec2(0., side * 13.), stroke);
+            }
+        }
+        painter.circle_filled(start, 12., ui.visuals().selection.bg_fill);
+        painter.text(
+            start,
+            egui::Align2::CENTER_CENTER,
+            n,
+            egui::FontId::proportional(14.),
+            ui.visuals().selection.stroke.color,
+        );
+    }
+    ui.colored_label(ORANGE, tr("wizard.mission.route_legend"));
+    for r in &spec.routes {
+        if let Some(message) = &r.when {
+            ui.monospace(format!("{} → {}   {message}", r.from, r.to));
+        }
+    }
+}
+
+pub(super) fn routes(
+    ui: &mut egui::Ui,
+    routes: &mut Vec<mission::Route>,
+    from: usize,
+    count: usize,
+) {
+    if from + 1 >= count {
+        return;
+    }
+    let mut normal = routes
+        .iter()
+        .find(|r| r.from == from && r.when.is_none())
+        .map_or(from + 1, |r| r.to);
+    let original = normal;
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr("wizard.mission.route_default"));
+        egui::ComboBox::from_id_salt("successor")
+            .selected_text(normal.to_string())
+            .show_ui(ui, |ui| {
+                for n in from + 1..=count {
+                    ui.selectable_value(&mut normal, n, n.to_string());
+                }
+            });
+        if normal != original {
+            routes.retain(|r| r.from != from || r.when.is_some());
+            if normal != from + 1 {
+                routes.push(mission::Route {
+                    from,
+                    to: normal,
+                    when: None,
+                });
+            }
+        }
+        let mut branch = routes.iter().any(|r| r.from == from && r.when.is_some());
+        if ui
+            .checkbox(&mut branch, tr("wizard.mission.route_branch"))
+            .changed()
+        {
+            routes.retain(|r| r.from != from || r.when.is_none());
+            if branch {
+                routes.push(mission::Route {
+                    from,
+                    to: if normal == from + 1 {
+                        from + 2
+                    } else {
+                        from + 1
+                    },
+                    when: Some(String::new()),
+                });
+            }
+        }
+    });
+    if let Some(r) = routes
+        .iter_mut()
+        .find(|r| r.from == from && r.when.is_some())
+        && let Some(message) = r.when.as_mut()
+    {
+        ui.horizontal_wrapped(|ui| {
+            ui.colored_label(ORANGE, tr("wizard.mission.route_message"));
+            ui.add(
+                egui::TextEdit::singleline(message)
+                    .hint_text("alarm_triggered")
+                    .desired_width(180.),
+            );
+            ui.label("→");
+            egui::ComboBox::from_id_salt("branch")
+                .selected_text(r.to.to_string())
+                .show_ui(ui, |ui| {
+                    for n in from + 1..=count {
+                        if n != normal {
+                            ui.selectable_value(&mut r.to, n, n.to_string());
+                        }
+                    }
+                });
         });
     }
 }

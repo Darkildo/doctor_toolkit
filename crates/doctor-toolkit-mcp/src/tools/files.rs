@@ -81,6 +81,10 @@ pub struct PackParams {
 pub struct ProjectNewParams {
     /// Folder of the new project inside the output folder (new or empty).
     pub folder: String,
+    /// Export game logic, scripts, text and scene/dialogue files instead
+    /// of choosing streams, types or workspace edits.
+    #[serde(default)]
+    pub logic: bool,
     #[serde(flatten)]
     pub project: NewProject,
 }
@@ -370,6 +374,35 @@ pub fn project_new(kit: &Toolkit, p: ProjectNewParams) -> ToolResult<Output> {
             "{} is not empty: a project is made in a new or empty folder",
             root.display()
         ));
+    }
+    if p.logic {
+        let options = p.project;
+        if !options.streams.is_empty()
+            || !options.types.is_empty()
+            || options.from_workspace
+            || options.dds
+            || options.no_shared
+            || options.model_format.is_some()
+        {
+            return fail("logic can only be combined with folder, name, id and author");
+        }
+        let doc = project::NewDocument {
+            name: options.name.unwrap_or_else(|| {
+                root.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned()
+            }),
+            id: options.id,
+            author: options.author,
+        };
+        let (made, report) = project::logic::create(&kit.game, &root, &doc, Some(kit.index()))?;
+        return Ok(Output::Json(json!({
+            "project":made.root(), "id":made.config.project.id, "workspace":made.workspace_dir(),
+            "logic":true, "resources":report.resources,"files":report.files,"entries":report.entries,
+            "shared":report.shared, "bytes":report.bytes,"notes":report.notes,
+            "next":"start a server with --project <folder> to search with project_search",
+        })));
     }
     for stream in &p.project.streams {
         kit.stream(stream)?;

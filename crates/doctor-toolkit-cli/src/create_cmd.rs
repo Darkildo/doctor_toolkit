@@ -457,7 +457,7 @@ pub struct WorldGridQuality {
     game_dir: PathBuf,
     /// gf2/queens, gf2/miami or gf2/cuba
     level: String,
-    #[arg(long, value_parser = ["stock", "economy", "detail"])]
+    #[arg(long, value_parser = ["stock", "economy", "low-memory", "balanced-laa", "detail"])]
     preset: Option<String>,
     /// MB, high, medium and low e.g. 25,20,8
     #[arg(long, value_delimiter = ',')]
@@ -547,10 +547,8 @@ fn world_grid_quality(args: WorldGridQuality) -> Result<()> {
     };
     let view = Preview::read(&game, &ws, &args.level)?;
     let mut next = match args.preset.as_deref() {
-        Some("stock") => Preset::Stock.settings(&args.level),
-        Some("economy") => Preset::Economy.settings(&args.level),
-        Some("detail") => Preset::Detail.settings(&args.level),
-        _ => view.current,
+        Some(name) => Preset::named(name)?.settings(&args.level),
+        None => view.current,
     };
     if !args.mb.is_empty() {
         next.mb = args
@@ -568,7 +566,9 @@ fn world_grid_quality(args: WorldGridQuality) -> Result<()> {
     view.validate(next)?;
     out!(
         "{}",
-        serde_json::to_string_pretty(&serde_json::json!({"preview": view, "requested": next}))?
+        serde_json::to_string_pretty(
+            &serde_json::json!({"preview": view, "requested": next,"warnings":view.warnings(next)})
+        )?
     );
     if editing && view.apply(&game, &mut ws, next)?.is_some() {
         workspace_cmd::finish_edit(&game, &mut ws, &args.mode, vec![args.level])?;

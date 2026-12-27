@@ -306,10 +306,33 @@ impl Work {
 /// in any order. Each worker reuses its scratch space across files. The
 /// bounded pool also keeps large buffers off the global compute pool.
 pub fn verify_files<T: Send, B, U: Send>(
+    files: Vec<T>,
+    size: impl Fn(&T) -> u64,
+    buffers: impl Fn() -> B + Send + Sync,
+    verify: impl Fn(&mut B, T) -> Result<U> + Send + Sync,
+) -> Result<Vec<U>> {
+    verify_in_pool(files, size, buffers, verify, 6)
+}
+
+/// Compare independent chunks of pairs of large files. These workers spend
+/// most of their time waiting for two reads per chunk. Keep the smaller
+/// verification pool for small jobs and for tasks writing new files.
+pub fn compare_file_pairs<T: Send, B, U: Send>(
+    files: Vec<T>,
+    size: impl Fn(&T) -> u64,
+    buffers: impl Fn() -> B + Send + Sync,
+    verify: impl Fn(&mut B, T) -> Result<U> + Send + Sync,
+) -> Result<Vec<U>> {
+    let large = files.iter().map(&size).fold(0u64, u64::saturating_add) >= 1 << 30;
+    verify_in_pool(files, size, buffers, verify, if large { 16 } else { 6 })
+}
+
+fn verify_in_pool<T: Send, B, U: Send>(
     mut files: Vec<T>,
     size: impl Fn(&T) -> u64,
     buffers: impl Fn() -> B + Send + Sync,
     verify: impl Fn(&mut B, T) -> Result<U> + Send + Sync,
+    limit: usize,
 ) -> Result<Vec<U>> {
     use rayon::prelude::*;
     check()?;
@@ -320,7 +343,7 @@ pub fn verify_files<T: Send, B, U: Send>(
             .collect();
     }
     files.sort_unstable_by_key(|file| std::cmp::Reverse(size(file)));
-    let threads = std::thread::available_parallelism().map_or(3, |n| n.get().min(6));
+    let threads = std::thread::available_parallelism().map_or(3, |n| n.get().min(limit));
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads.min(files.len()))
         .build()

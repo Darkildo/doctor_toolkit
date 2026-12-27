@@ -112,7 +112,8 @@ pub const FORMAT: &str = "doctor-toolkit-mod";
 /// resources, 8 deltas of interface files and other resources many mods
 /// change, 9 groups of variants and deltas of sound banks.
 /// Format 10 selects a checked data variant before installation.
-pub const FORMAT_VERSION: u32 = universal::FORMAT;
+/// Format 11 also preserves player choices, Lua sources and native code.
+pub const FORMAT_VERSION: u32 = universal::EXTENDED;
 /// The first format version that can add resources and streams.
 pub const ADDING_VERSION: u32 = 2;
 /// The first format version with relations: dependencies, editions, load order.
@@ -847,7 +848,7 @@ impl ModManifest {
     /// from.
     pub fn required_version(&self) -> u32 {
         if self.is_universal() && !self.variants.is_empty() {
-            return universal::FORMAT;
+            return self.format_version;
         }
         if !self.variants.is_empty() {
             return VARIANTS_VERSION;
@@ -1457,7 +1458,7 @@ impl ModManifest {
         let variants = self.variants.iter().flat_map(|group| &group.variants);
         self.resources
             .iter()
-            .chain(variants.flat_map(|v| &v.resources))
+            .chain(variants.flat_map(|v| v.resources.iter().chain(v.regional.values().flatten())))
     }
 
     /// Resources the mod adds.
@@ -1491,9 +1492,7 @@ impl ModManifest {
     pub fn payloads(&self) -> Vec<&Blob> {
         let mut seen = HashSet::new();
         let variants = || self.variants.iter().flat_map(|group| &group.variants);
-        self.resources
-            .iter()
-            .chain(variants().flat_map(|v| &v.resources))
+        self.all_resources()
             .filter(|r| !r.removed)
             .map(|r| &r.payload)
             .chain(self.files.iter().map(|f| &f.payload))

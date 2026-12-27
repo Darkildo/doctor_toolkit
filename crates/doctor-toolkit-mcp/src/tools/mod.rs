@@ -8,6 +8,7 @@
 pub mod assets;
 pub mod balance;
 pub mod build;
+pub mod capture;
 pub mod car;
 pub mod create;
 pub mod cutscene;
@@ -32,7 +33,10 @@ pub mod mission;
 pub mod mods;
 pub mod npc;
 pub mod people;
+pub mod place;
 pub mod play;
+pub mod project_ops;
+pub mod quality;
 pub mod release;
 pub mod roads;
 pub mod runs;
@@ -44,6 +48,7 @@ pub mod sounds;
 pub mod types;
 pub mod variants;
 pub mod venue;
+pub mod view;
 pub mod wizards;
 pub mod workspace;
 

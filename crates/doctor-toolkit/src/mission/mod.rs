@@ -22,6 +22,7 @@
 
 pub mod build;
 pub mod check;
+pub mod rescue;
 #[cfg(test)]
 mod tests;
 
@@ -286,6 +287,29 @@ pub enum Repeat {
     Always,
 }
 
+/// A forward edge between one-based objective numbers. An edge without
+/// `when` replaces normal completion. An edge with `when` is a second way
+/// out while the objective is active, bypassing its completion effects.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Route {
+    pub from: usize,
+    pub to: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
+}
+
+/// Bind an otherwise ordinary three-place side mission to a locked
+/// building and a new crew member modelled on a character of the game.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Rescue {
+    pub house: String,
+    pub base: String,
+}
+
 /// A mission.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -311,8 +335,12 @@ pub struct MissionSpec {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream: Option<String>,
     pub start: Start,
-    /// One to six goals, one after another.
+    /// One to six goals. Without routes they run one after another.
     pub goals: Vec<Goal>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub routes: Vec<Route>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rescue: Option<Rescue>,
     /// The large line on the screen when the mission is done.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub complete: Option<Text>,
@@ -369,6 +397,8 @@ impl MissionSpec {
             start: Start::Load {
                 delay: start_delay(),
             },
+            routes: Vec::new(),
+            rescue: None,
             goals: vec![Goal {
                 waves: Vec::new(),
                 on_complete: None,
@@ -480,6 +510,74 @@ impl MissionSpec {
             && !matches!(self.start, Start::Place(_))
     }
 
+    /// One-based target after normal completion, or victory at the last goal.
+    pub fn successor(&self, from: usize) -> Option<usize> {
+        (from < self.goals.len()).then(|| {
+            self.routes
+                .iter()
+                .find(|r| r.from == from && r.when.is_none())
+                .map_or(from + 1, |r| r.to)
+        })
+    }
+
+    pub fn alternative(&self, from: usize) -> Option<&Route> {
+        self.routes
+            .iter()
+            .find(|r| r.from == from && r.when.is_some())
+    }
+
+    fn check_routes(&self) -> Result<()> {
+        let mut sources = std::collections::BTreeSet::new();
+        for r in &self.routes {
+            if r.from == 0 || r.to <= r.from || r.to > self.goals.len() {
+                return Err(bad(format!(
+                    "route {} → {} must go forward to an existing objective",
+                    r.from, r.to
+                )));
+            }
+            if !sources.insert((r.from, r.when.is_some())) {
+                return Err(bad(format!(
+                    "goal {} has two exits of the same kind",
+                    r.from
+                )));
+            }
+            if let Some(message) = &r.when {
+                let name = string_id(message);
+                let goal = &self.goals[r.from - 1];
+                let conflict = matches!(&goal.kind, GoalKind::Signal {signal, ..} if string_id(&signal.message) == name)
+                    || self
+                        .fail
+                        .iter()
+                        .flat_map(|f| &f.signals)
+                        .any(|s| string_id(&s.message) == name)
+                    || goal
+                        .on_complete
+                        .as_ref()
+                        .is_some_and(|m| string_id(m) == name);
+                if !message_name(message) || conflict || self.successor(r.from) == Some(r.to) {
+                    return Err(bad(format!(
+                        "goal {} needs a distinct branch message and destination",
+                        r.from
+                    )));
+                }
+            }
+        }
+        let mut reachable = [false; MAX_GOALS + 1];
+        reachable[1] = true;
+        for n in 1..=self.goals.len() {
+            if !reachable[n] {
+                return Err(bad(format!("goal {n} is unreachable from the start")));
+            }
+            if let Some(next) = self.successor(n) {
+                reachable[next] = true;
+            }
+            if let Some(route) = self.alternative(n) {
+                reachable[route.to] = true;
+            }
+        }
+        Ok(())
+    }
+
     /// Checks what can be checked without the game.
     pub fn validate(&self) -> Result<()> {
         if !valid_name(&self.id) || self.id.len() > 24 {
@@ -501,6 +599,33 @@ impl MissionSpec {
                 "a mission has 1 to {MAX_GOALS} goals, not {}",
                 self.goals.len()
             )));
+        }
+        self.check_routes()?;
+        if let Some(rescue) = &self.rescue {
+            if parse_guid(&rescue.house)? == Guid([0; 16])
+                || !rescue.base.starts_with("NPC_CRW_")
+                || !valid_name(&rescue.base)
+            {
+                return Err(bad(
+                    "select a locked building and a crew template (NPC_CRW_…)",
+                ));
+            }
+            if self.id != self.id.to_ascii_lowercase()
+                || !self.routes.is_empty()
+                || self.checkpoint.is_some()
+                || self.repeat != Repeat::Once
+                || !matches!(self.start, Start::Place(_))
+                || self.goals.len() != 3
+                || self
+                    .goals
+                    .iter()
+                    .any(|g| !matches!(g.kind, GoalKind::Reach(_)))
+                || self.fail.as_ref().and_then(|f| f.time_limit).is_none()
+            {
+                return Err(bad(
+                    "a rescue needs a lowercase id, one attempt, a place start, three consecutive places, a time limit and no checkpoint",
+                ));
+            }
         }
         let place = |what: &str, p: &Place| -> Result<()> {
             if !p.position.iter().all(|v| v.is_finite()) {

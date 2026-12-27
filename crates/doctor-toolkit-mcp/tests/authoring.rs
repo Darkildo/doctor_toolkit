@@ -1615,3 +1615,224 @@ async fn a_mission_is_made_checked_and_undone() {
     let left = c.json("mission_check", json!({})).await;
     assert_eq!(left["missions"], json!([]));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn place_model_aligns_the_base_and_undo_removes_the_entire_set() {
+    let f = fixture();
+    testing::write_walkable_town(&f.game).unwrap();
+    let file = f.out.join("shed.glb");
+    std::fs::write(
+        &file,
+        testing::box_glb([1., 2., 1.], testing::MATERIAL_NAME),
+    )
+    .unwrap();
+    let original = common::snapshot(&f.game);
+    let mut c = start(&f, true).await;
+    let point = [4.5, 5., 6.5];
+    let streams = [testing::YARD];
+    let support = c
+        .json("ground", json!({"streams":streams,"point":point}))
+        .await;
+    let ground = support["ground"][1].as_f64().unwrap();
+    let mut p = json!({"file":file,"position":point,"streams":streams,"placement":{"pivot":"center"},"dry_run":true});
+    let preview = c.json("place_model", p.clone()).await;
+    assert_eq!(preview["changed"], false);
+    assert_eq!(preview["done"]["stream"], testing::YARD);
+    assert_eq!(
+        preview["done"]["sample"],
+        format!("{}#{}:0", testing::YARD, testing::YARD_SIMGROUP)
+    );
+    assert!((preview["done"]["position"][1].as_f64().unwrap() - ground - 1.).abs() < 0.01);
+    assert!(!Workspace::exists(&f.workspace));
+    p["dry_run"] = json!(false);
+    for (field, bad) in [
+        (
+            "sample",
+            json!(format!("{}#{}:666", testing::YARD, testing::YARD_SIMGROUP)),
+        ),
+        ("position", json!([54, 20, 45])),
+        ("collision", json!("invalid")),
+        ("max_texture", json!(0)),
+    ] {
+        let mut args = p.clone();
+        args[field] = bad;
+        let (msg, failed) = c.call("place_model", args).await;
+        assert!(failed, "{msg}");
+        assert!(!Workspace::exists(&f.workspace));
+    }
+    p["sample"] = preview["done"]["sample"].clone();
+    let result = c.json("place_model", p).await;
+    assert_eq!(result["changed"], true);
+    assert_eq!(result["done"]["collision"]["kind"], "mesh");
+    assert_eq!(Workspace::open_read_only(&f.workspace).unwrap().head(), 1);
+    let top = c
+        .json("ground", json!({"streams":streams,"point":point}))
+        .await;
+    assert_eq!(top["on"]["object"], result["done"]["object"]);
+    assert!((top["ground"][1].as_f64().unwrap() - ground - 2.).abs() < 0.05);
+    c.json("undo", json!({})).await;
+    let ws = Workspace::open_read_only(&f.workspace).unwrap();
+    assert_eq!(ws.head(), 0);
+    assert_eq!(ws.changes().count(), 0);
+    assert_eq!(common::snapshot(&f.game), original);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn logic_projects_support_paged_search_and_a_mod_base() {
+    let f = fixture();
+    let mut c = start(&f, false).await;
+    assert!(
+        c.call(
+            "project_new",
+            json!({"folder":"bad","logic":true,"streams":[TEXT]})
+        )
+        .await
+        .1
+    );
+    let made = c
+        .json("project_new", json!({"folder":"logic","logic":true}))
+        .await;
+    assert_eq!(made["logic"], true);
+    assert!(made["entries"].as_u64().unwrap() > 0);
+    assert!(c.call("project_search", json!({"query":"src"})).await.1);
+    let mut cfg = configured(&f, true);
+    cfg.project = Some(f.out.join("logic"));
+    cfg.workspace = None;
+    let mut c = Client::start(doctor_toolkit_mcp::open(&cfg).unwrap());
+    c.initialize().await;
+    let hits = c
+        .json("project_search", json!({"query":".","limit":1}))
+        .await;
+    assert_eq!(hits["hits"].as_array().unwrap().len(), 1, "{hits}");
+    assert!(hits["hits"][0]["key"].is_string());
+    let last = c
+        .json("project_search", json!({"query":".","offset":99999}))
+        .await;
+    assert_eq!(last["hits"], json!([]));
+    assert!(c.call("project_search", json!({"query":" "})).await.1);
+    let before = c.json("project_base", json!({})).await;
+    assert!(before["base"].is_null());
+    let recorded = c.json("project_base_record", json!({})).await;
+    assert_eq!(recorded["not_written"], json!([]));
+    let after = c.json("project_base", json!({})).await;
+    assert_eq!(after["base"], recorded["base"]);
+    assert_eq!(after["differences"], json!([]));
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn project_new_cannot_escape_through_an_output_link() {
+    let f = fixture();
+    std::os::unix::fs::symlink(&f.game, f.out.join("link")).unwrap();
+    let mut c = start(&f, false).await;
+    assert!(
+        c.call("project_new", json!({"folder":"link/escape","logic":true}))
+            .await
+            .1
+    );
+    assert!(!f.game.join("escape").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn universal_mod_rejects_bad_inputs_before_publishing() {
+    let f = fixture();
+    let mut c = start(&f, true).await;
+    let input = f.out.join("source.zip");
+    std::fs::write(&input, b"broken archive").unwrap();
+    let old = f.out.join("old.zip");
+    std::fs::write(&old, b"existing").unwrap();
+    for (name, targets, reason) in [
+        ("other.zip", json!([]), "one or two"),
+        ("../escape.zip", json!([f.game]), "without folders"),
+        ("game.str", json!([f.game]), "ZIP"),
+        ("old.zip", json!([f.game]), "already exists"),
+        ("other.zip", json!(["relative"]), "absolute"),
+        ("other.zip", json!([f.game]), ""),
+    ] {
+        let (error, failed) = c
+            .call(
+                "mod_universal",
+                json!({"file":input,"targets":targets,"name":name}),
+            )
+            .await;
+        assert!(failed && error.contains(reason), "{name}: {error}");
+    }
+    assert_eq!(std::fs::read(old).unwrap(), b"existing");
+    assert!(!f.out.join("other.zip").exists());
+    assert!(!f.out.join("game.str").exists());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn level_view_resolves_a_group_and_an_interpolated_camera_read_only() {
+    let f = fixture();
+    testing::write_walkable_town(&f.game).unwrap();
+    let mut c = start(&f, false).await;
+    let id = format!("{}#{}:0", testing::YARD, testing::YARD_SIMGROUP);
+    let list = c
+        .json("level_objects", json!({"stream":testing::YARD}))
+        .await;
+    let guid = list["objects"][0]["guid"].as_str().unwrap();
+    let mut p = json!({"streams":[testing::YARD],"objects":[id],"dry_run":true,"collision":true,"grid":true,
+        "camera_path":[{"eye":[2,1,1],"look":[2,0,6]},{"eye":[6,3,1],"look":[6,0,6]}],"progress":0.5});
+    let view = c.json("level_view", p.clone()).await;
+    let level = view["level"].as_str().unwrap();
+    assert!(level.contains(";eye=4,2,1;look=4,0,6"), "{level}");
+    assert!(level.contains(";grid;collision"), "{level}");
+    assert!(level.ends_with(&format!(";select_guids={guid}")), "{level}");
+    p["objects"] = json!([guid]);
+    assert_eq!(view, c.json("level_view", p.clone()).await);
+    for (key, bad) in [
+        ("width", json!(10)),
+        ("height", json!(10000)),
+        ("streams", json!(["gf2/town/yard;act=remove"])),
+        ("objects", json!([id, guid])),
+        ("objects", json!(["gf2/town/yard#3:333"])),
+        ("objects", json!([";act=remove"])),
+        ("nearby", json!(2)),
+        ("progress", json!(1.1)),
+        ("yaw", json!(0.)),
+        ("fov", json!(180.)),
+    ] {
+        let mut args = p.clone();
+        args[key] = bad;
+        let (msg, failed) = c.call("level_view", args).await;
+        assert!(failed, "{key}: {msg}");
+    }
+    assert!(!Workspace::exists(&f.workspace));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_walk_visits_intermediate_points_over_new_collision() {
+    let f = fixture();
+    testing::write_walkable_town(&f.game).unwrap();
+    let mut c = start(&f, true).await;
+    let model = f.out.join("platform.glb");
+    std::fs::write(
+        &model,
+        testing::box_glb([12., 0.4, 12.], testing::MATERIAL_NAME),
+    )
+    .unwrap();
+    let streams = [testing::YARD];
+    let placed = c
+        .json(
+            "place_model",
+            json!({"file":model,"position":[25,0,20],"on_ground":false,"streams":streams}),
+        )
+        .await;
+    let args = json!({"streams":streams,"from":[22,0.5,17],"via":[[22,0.5,23]],"to":[28,0.5,23]});
+    let result = c.json("walk_route", args.clone()).await;
+    assert_eq!(result["reached"], true, "{result}");
+    assert_eq!(result["legs"].as_array().unwrap().len(), 2);
+    assert_eq!(result["route_metres"], 12.);
+    let mut bad = args;
+    bad["via"] = json!([[1500, 0, 0]]);
+    let (_, failed) = c.call("walk_route", bad).await;
+    assert!(failed);
+    let mut group = json!({"streams":streams,"objects":[placed["done"]["object"]],"dry_run":true});
+    c.json("level_view", group.clone()).await;
+    group["original"] = json!(true);
+    assert!(c.call("level_view", group.clone()).await.1);
+    c.json("undo", json!({})).await;
+    group["original"] = json!(false);
+    assert!(c.call("level_view", group).await.1);
+}

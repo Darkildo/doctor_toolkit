@@ -196,3 +196,49 @@ fn a_district_is_drawn_and_checked_before_it_is_made() {
         assert!(f.app.wizards.tabs.contains_key(&id), "step {step}");
     }
 }
+
+#[test]
+fn venue_copy_previews_links_and_moves_both_zones_as_one_edit() {
+    use doctor_toolkit::testing::venue::{VENUE_GUID, VENUE_HOST, VENUE_STREAMS};
+    let mut f = fixture("copy");
+    let app = &mut f.app;
+    let mut w = app.new_wizard(Kind::Venue, &Start::default());
+    let v = of(&mut w);
+    v.preset("level", VENUE_CITY, app);
+    v.preset("copy", "1", app);
+    v.preset("like", &VENUE.to_string(), app);
+    v.preset("stream", "../error", app);
+    next(app, &mut w);
+    stays(app, &mut w);
+    of(&mut w).preset("stream", "garage", app);
+    next(app, &mut w);
+    of(&mut w).preset("at", "10/0/10", app);
+    stays(app, &mut w);
+    of(&mut w).preset("at", "110/1/10", app);
+    next(app, &mut w);
+    assert_eq!(w.step, w.summary_step());
+    let summary = w.state.task_ref().summary(app).join("\n");
+    for part in [VENUE_STREAMS[0], VENUE_STREAMS[1], "garage_1", "+100.00"] {
+        assert!(summary.contains(part), "{summary}");
+    }
+    assert!(app.workspace.is_none());
+    app.wizard_record(&mut w);
+    assert_eq!(w.error, None);
+    let v = of(&mut w);
+    let made = v.made.as_ref().unwrap();
+    assert_ne!(made.guid, VENUE_GUID);
+    assert_ne!(made.host, VENUE_HOST);
+    assert_eq!(made.entrance, [110., 1., 10.]);
+    assert!(made.messages.iter().any(
+        |(old, new)| old == "strat_007_player_owned" && new == &format!("v{}_{}", made.id, old)
+    ));
+    assert!(made.streams.iter().any(|s| s.ends_with("/garage_1")));
+    let checked = v.checked.as_ref().unwrap();
+    assert!(checked.ok, "{checked:?}");
+    for part in ["doors", "host", "building", "marker", "interior"] {
+        assert!(checked.items.iter().any(|item| item.what == part));
+    }
+    assert_eq!(app.workspace.as_ref().unwrap().head(), 1);
+    app.undo();
+    assert!(app.workspace.as_ref().unwrap().is_empty());
+}

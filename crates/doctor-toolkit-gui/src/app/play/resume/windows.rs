@@ -1,4 +1,4 @@
-use super::{Duration, Key, thread};
+use super::{Duration, Frame, Key, supported_resolution, thread};
 use std::{cell::Cell, ptr::null_mut};
 use windows_sys::Win32::{
     Foundation::{HWND, RECT},
@@ -17,7 +17,7 @@ impl Window {
             current: Cell::new(null_mut()),
         })
     }
-    fn foreground(&self) -> Option<HWND> {
+    fn foreground(&self) -> Option<(HWND, i32, i32)> {
         let mut pid = 0;
         let mut rect = RECT::default();
         // SAFETY: HWND is a borrowed OS handle. Out parameters live for the call.
@@ -28,21 +28,21 @@ impl Window {
                 || GetWindowThreadProcessId(w, &mut pid) == 0
                 || self.pid != pid
                 || GetClientRect(w, &mut rect) == 0
-                || (rect.right, rect.bottom) != (1024, 768)
+                || !supported_resolution((rect.right as u32, rect.bottom as u32))
             {
                 return None;
             }
-            Some(w)
+            Some((w, rect.right, rect.bottom))
         }
     }
-    pub fn frame(&self) -> Option<Vec<u8>> {
-        let w = self.foreground()?;
-        let mut frame = vec![0u8; 1024 * 768 * 4];
+    pub fn frame(&self) -> Option<Frame> {
+        let (w, width, height) = self.foreground()?;
+        let mut frame = vec![0u8; (width * height * 4) as usize];
         let mut info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: 1024,
-                biHeight: -768,
+                biWidth: width,
+                biHeight: -height,
                 biPlanes: 1,
                 biBitCount: 32,
                 biCompression: BI_RGB,
@@ -58,23 +58,23 @@ impl Window {
                 return None;
             }
             let dc = CreateCompatibleDC(src);
-            let image = CreateCompatibleBitmap(src, 1024, 768);
+            let image = CreateCompatibleBitmap(src, width, height);
             let mut ok = false;
             if !dc.is_null() && !image.is_null() {
                 let old = SelectObject(dc, image);
                 if !old.is_null() {
-                    let copied = BitBlt(dc, 0, 0, 1024, 768, src, 0, 0, SRCCOPY) != 0;
+                    let copied = BitBlt(dc, 0, 0, width, height, src, 0, 0, SRCCOPY) != 0;
                     SelectObject(dc, old);
                     ok = copied
                         && GetDIBits(
                             dc,
                             image,
                             0,
-                            768,
+                            height as u32,
                             frame.as_mut_ptr().cast(),
                             &mut info,
                             DIB_RGB_COLORS,
-                        ) == 768;
+                        ) == height;
                 }
             }
             if !image.is_null() {
@@ -89,7 +89,11 @@ impl Window {
             }
         }
         self.current.set(w);
-        Some(frame)
+        Some(Frame {
+            bgra: frame,
+            width: width as usize,
+            height: height as usize,
+        })
     }
     pub fn press(&self, key: Key) -> Option<()> {
         let (scan, extended) = match key {

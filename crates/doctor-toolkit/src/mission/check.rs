@@ -610,6 +610,19 @@ fn objects_of(all: &[Group], id: &str) -> Result<Objects> {
     })
 }
 
+impl Objects {
+    fn is_rescue(&self, id: &str) -> bool {
+        let trigger = format!("{id}_trydoor");
+        self.groups.iter().any(|g| {
+            g.group.objects.iter().any(|o| {
+                o.class == string_id("MultiManager")
+                    && string(&g.group, o, o.class, 0)
+                        .is_some_and(|s| s.eq_ignore_ascii_case(&trigger))
+            })
+        })
+    }
+}
+
 /// A dry run of the mission.
 struct Play<'a> {
     run: Run,
@@ -816,8 +829,51 @@ impl<'a> Play<'a> {
             .collect()
     }
 
-    /// What the player or the game can do now: enter a box that is on, or
-    /// send a message the mission waits for, unless that fails it.
+    /// Physical events have no generic simulator. Only acknowledge the
+    /// recorded door's unlock and a request wired to the actual SpawnPoint.
+    fn rescue_events(&mut self) {
+        let name = |suffix: &str| format!("{}_{}", self.id, suffix);
+        let opened = name("opened");
+        let spawned = name("host_spawned");
+        if !self.was_sent(&name("trydoor")) || self.was_sent(&opened) {
+            return;
+        }
+        let door = self.objects.groups.iter().any(|g| {
+            g.group.objects.iter().any(|o| {
+                o.class == string_id("Door")
+                    && g.group.model(o).is_some()
+                    && string(&g.group, o, o.class, 18) == Some(opened.clone())
+                    && string(&g.group, o, o.class, 15).is_some_and(|m| self.was_sent(&m))
+            })
+        });
+        if !door {
+            return;
+        }
+        self.give(Input::Message(opened), WAIT);
+        let present = self.objects.groups.iter().any(|g| {
+            g.group.objects.iter().any(|o| {
+                if o.class != string_id("SpawnPoint")
+                    || string(&g.group, o, o.class, 6) != Some(spawned.clone())
+                {
+                    return false;
+                }
+                let Some(Value::Guid(requester)) = g.group.attr(o, o.class, 0) else {
+                    return false;
+                };
+                g.group.objects.iter().any(|r| {
+                    r.guid == *requester
+                        && r.class == string_id("SpecificNpcRequester")
+                        && matches!(g.group.attr(r, r.class, 1), Some(Value::Guid(_)))
+                        && string(&g.group, r, r.class, 0).is_some_and(|m| self.was_sent(&m))
+                })
+            })
+        });
+        if present {
+            self.give(Input::Message(spawned), WAIT);
+        }
+    }
+
+    /// Enter an active box or send a possible external signal.
     fn moves(&self, failing: &[String]) -> Vec<(Input, String)> {
         let mut out: Vec<(Input, String)> = self
             .boxes()
@@ -830,7 +886,20 @@ impl<'a> Play<'a> {
             })
             .collect();
         for m in &self.objects.outside {
-            if !failing.contains(m) {
+            if !failing.contains(m)
+                && !(self.objects.is_rescue(self.id)
+                    && [
+                        "opened",
+                        "host_spawned",
+                        "present",
+                        "request",
+                        "trydoor",
+                        "release",
+                        "exit",
+                    ]
+                    .iter()
+                    .any(|s| m.eq_ignore_ascii_case(&format!("{}_{}", self.id, s))))
+            {
                 out.push((Input::Message(m.clone()), format!("send:{m}")));
             }
         }
@@ -854,9 +923,34 @@ impl<'a> Play<'a> {
 
     /// Does the goals on the screen up to goal `until`; what did each. Stops
     /// at the first that cannot be done.
-    fn play(&mut self, until: usize, failing: &[String]) -> Vec<String> {
+    fn play(
+        &mut self,
+        until: usize,
+        failing: &[String],
+        branches: &[(usize, String)],
+        choices: usize,
+    ) -> Vec<(usize, String)> {
         let mut by = Vec::new();
-        for goal in 0..until {
+        let advanced =
+            |p: &Self, goal| p.reached() || matches!(p.shown().as_slice(), [next] if *next > goal);
+        for _ in 0..until {
+            let shown = self.shown();
+            let [goal] = shown.as_slice() else { break };
+            let goal = *goal;
+            if goal >= until {
+                break;
+            }
+            let alternative = branches.iter().enumerate().find(|(_, (n, _))| *n == goal);
+            if let Some((bit, (_, message))) = alternative
+                && choices & (1 << bit) != 0
+            {
+                self.give(Input::Message(message.clone()), WAIT);
+                if !advanced(self, goal) {
+                    break;
+                }
+                by.push((goal, format!("send:{message}")));
+                continue;
+            }
             // A defence is completed by uninterrupted ownership, not a
             // message from outside. Drive the real timer, including its
             // cancellation and the ownership check.
@@ -904,26 +998,30 @@ impl<'a> Play<'a> {
                     elapsed = duration;
                     self.wait(duration + 0.6);
                 }
-                if self.shown().contains(&goal)
-                    || !(self.shown().contains(&(goal + 1)) || self.reached())
-                {
+                if !advanced(self, goal) {
                     break;
                 }
-                by.push(format!("owner:{venue}={family:08x};wait:{elapsed}"));
+                by.push((goal, format!("owner:{venue}={family:08x};wait:{elapsed}")));
                 continue;
             }
             let mut done = None;
             for (input, text) in self.moves(failing) {
-                self.give(input, WAIT);
-                if !self.shown().contains(&goal)
-                    && (self.shown().contains(&(goal + 1)) || self.reached())
+                if let Some((_, (_, alternate))) = alternative
+                    && matches!(&input, Input::Message(m) if m.eq_ignore_ascii_case(alternate))
                 {
+                    continue;
+                }
+                self.give(input, WAIT);
+                if goal == 0 {
+                    self.rescue_events();
+                }
+                if advanced(self, goal) {
                     done = Some(text);
                     break;
                 }
             }
             match done {
-                Some(text) => by.push(text),
+                Some(text) => by.push((goal, text)),
                 None => break,
             }
         }
@@ -1079,29 +1177,55 @@ pub fn check(
     let failing = failing(&objects, id);
     let load = load_time(&objects);
     let play = |done, timers| Play::new(&objects, &pairs, id, &entries, done, timers);
-    let mut game_run = play(false, false)?;
-    let mut done_by = Vec::new();
-    if game_run.begin(&failing, load) {
-        done_by = game_run.play(pairs.len(), &failing);
-        if done_by.len() < pairs.len() {
-            found.push(Kind::GoalUnreachable {
-                goal: done_by.len() + 1,
-            });
-        } else if !game_run.reached() {
+    // Recover alternate switches from the *recorded* SimGroups. Exercise
+    // both choices, including joins, without needing the original JSON.
+    let mut branches = Vec::new();
+    for goal in 0..pairs.len().min(super::MAX_GOALS) {
+        let alt = format!("{id}_alt{}", goal + 1);
+        if let Some(message) = objects.groups.iter().find_map(|g| {
+            g.group.objects.iter().find_map(|o| {
+                if o.class != string_id("VariableSwitch")
+                    || !string(&g.group, o, o.class, 6)
+                        .is_some_and(|s| s.eq_ignore_ascii_case(&alt))
+                {
+                    return None;
+                }
+                string(&g.group, o, o.class, 0)
+            })
+        }) {
+            branches.push((goal, message));
+        }
+    }
+    let mut done_by = vec![None; pairs.len()];
+    for choices in 0..(1 << branches.len()) {
+        let mut game_run = play(false, false)?;
+        if !game_run.begin(&failing, load) {
+            found.push(Kind::DoesNotStart);
+            break;
+        }
+        for (n, action) in game_run.play(pairs.len(), &failing, &branches, choices) {
+            done_by[n].get_or_insert(action);
+        }
+        if !game_run.reached() {
             found.push(Kind::NoCompletion);
-        } else {
-            let done = format!("{id}_done");
-            let set = game_run
-                .run
-                .variables()
-                .iter()
-                .any(|(n, v, _)| n.eq_ignore_ascii_case(&done) && *v != 0);
-            if !set {
-                found.push(Kind::NotRemembered);
+            continue;
+        }
+        let done = format!("{id}_done");
+        let set = game_run
+            .run
+            .variables()
+            .iter()
+            .any(|(n, v, _)| n.eq_ignore_ascii_case(&done) && *v != 0);
+        if !set {
+            found.push(Kind::NotRemembered);
+        }
+    }
+    if !found.contains(&Kind::DoesNotStart) {
+        for (n, action) in done_by.iter().enumerate() {
+            if action.is_none() {
+                found.push(Kind::GoalUnreachable { goal: n + 1 });
             }
         }
-    } else {
-        found.push(Kind::DoesNotStart);
     }
 
     // The failure: at the first goal and at the last.
@@ -1116,7 +1240,7 @@ pub fn check(
             checkpoint: checkpoint.is_some(),
         });
     }
-    if done_by.len() == pairs.len() {
+    if done_by.iter().all(Option::is_some) {
         let mut ways: Vec<Option<String>> = failing.iter().cloned().map(Some).collect();
         if has_timer {
             ways.push(None);
@@ -1128,17 +1252,29 @@ pub fn check(
                 run.begin(&failing, load);
                 match &way {
                     Some(m) => {
-                        run.play(goal, &failing);
+                        run.play(goal, &failing, &branches, 0);
                         run.give(Input::Message(m.clone()), WAIT);
                     }
                     // The time runs whatever the player does.
                     None => run.wait(timer_length(&objects) + WAIT),
                 }
-                stuck |= !run.comes_back(&failing);
+                if objects.is_rescue(id) {
+                    // A specific requester is spent until the next level load.
+                    // A hostage cannot die before the door opens.
+                    if goal != 0 || way.as_deref() != Some(&format!("{id}_dead")) {
+                        stuck |= !run.was_sent(&format!("{id}_fail"))
+                            || run.reached()
+                            || !run.shown().is_empty();
+                    }
+                } else {
+                    stuck |= !run.comes_back(&failing);
+                }
             }
             // The message may be the death of the player: the engine drops
             // what waits, whatever the mission has come to by then.
-            if let (Some(m), None) = (&way, &checkpoint) {
+            if let (Some(m), None) = (&way, &checkpoint)
+                && !objects.is_rescue(id)
+            {
                 for back in [0.05, 0.5, 3.0, 5.5, 6.5] {
                     let mut run = play(false, false)?;
                     run.begin(&failing, load);
@@ -1219,7 +1355,7 @@ pub fn check(
             .map(|(n, (_, show, _, text))| GoalReport {
                 number: n + 1,
                 text: text.and_then(|h| texts.first(h)).unwrap_or_default(),
-                done_by: done_by.get(n).cloned(),
+                done_by: done_by[n].clone(),
                 marker: markers
                     .iter()
                     .find(|(s, _)| s.eq_ignore_ascii_case(show))
@@ -1485,6 +1621,14 @@ pub fn check_spec(
     spec: &MissionSpec,
 ) -> Result<Vec<Finding>> {
     super::plan(spec)?;
+    if let Some(rescue) = &spec.rescue {
+        super::rescue::lookup(
+            game,
+            ws.ok_or_else(|| bad("a rescue needs a workspace with a locked door"))?,
+            spec,
+            rescue,
+        )?;
+    }
     let mut found = Vec::new();
     let mut signals: Vec<&Signal> = Vec::new();
     if let Start::Signal(signal) = &spec.start {
@@ -1514,6 +1658,13 @@ pub fn check_spec(
         {
             found.push(Kind::NoDialogue {
                 name: name.to_owned(),
+            });
+        }
+    }
+    for message in spec.routes.iter().filter_map(|r| r.when.as_ref()) {
+        if !is_sent(&all, message) {
+            found.push(Kind::NeverSent {
+                message: message.clone(),
             });
         }
     }

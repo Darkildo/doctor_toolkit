@@ -30,15 +30,34 @@ pub struct Settings {
 pub enum Preset {
     Stock,
     Economy,
+    /// Lower budgets only. No experimental draw distance limits.
+    LowMemory,
+    /// A moderate increase for testing on a launch with extra address space.
+    BalancedLaa,
     Detail,
 }
 
 impl Preset {
+    pub fn named(name: &str) -> Result<Self> {
+        match name {
+            "stock" => Ok(Self::Stock),
+            "economy" => Ok(Self::Economy),
+            "low-memory" => Ok(Self::LowMemory),
+            "balanced-laa" => Ok(Self::BalancedLaa),
+            "detail" => Ok(Self::Detail),
+            _ => Err(invalid(
+                "preset must be stock, economy, low-memory, balanced-laa or detail",
+            )),
+        }
+    }
+
     pub fn settings(self, city: &str) -> Settings {
         let low = if city == CITIES[0] { 8 } else { 10 };
         let (mb, cap) = match self {
             Self::Stock => ([25, 20, low], [0; 3]),
             Self::Economy => ([22, 18, low], [160, 400, 1600]),
+            Self::LowMemory => ([20, 16, low - 1], [0; 3]),
+            Self::BalancedLaa => ([28, 22, low + 1], [0; 3]),
             Self::Detail => ([30, 24, low + 2], [0; 3]),
         };
         Settings {
@@ -73,6 +92,21 @@ impl Preview {
     pub fn budget_range(&self, lod: usize) -> std::ops::RangeInclusive<u32> {
         let mb = Preset::Stock.settings(&self.city).mb[lod];
         mb * 3 / 4..=mb * 3 / 2
+    }
+
+    pub fn warnings(&self, next: Settings) -> Vec<&'static str> {
+        let mut notes = Vec::new();
+        let stock = Preset::Stock.settings(&self.city);
+        if next.mb.iter().zip(stock.mb).any(|(&n, m)| n > m) {
+            notes.push("Above stock. Verify free address space and spare texture slots on a real drive. These settings cannot enable LAA.");
+        }
+        if next.mb.iter().zip(stock.mb).any(|(&n, m)| n < m) {
+            notes.push("Lower budgets can trigger more frequent zone loads. Compare frame times along the same route.");
+        }
+        if next.cap != self.current.cap || next.cap.iter().any(|&v| v != Some(0)) {
+            notes.push("WGI distance caps are experimental. A change affects an entire grid and may conflict with zone mods.");
+        }
+        notes
     }
 
     pub fn validate(&self, next: Settings) -> Result<()> {
@@ -317,6 +351,32 @@ mod tests {
         std::fs::write(root.join("godfather2.exe"), b"MZ").unwrap();
         std::fs::write(root.join("gf2/queens.str"), writer.finish()).unwrap();
         GameInstance::open(root).unwrap()
+    }
+
+    #[test]
+    fn address_space_profiles_are_reproducible_and_undo_restores_custom_values() {
+        let temp = tempfile::tempdir().unwrap();
+        let game = city(temp.path());
+        let mut ws = Workspace::for_game(&game, None).unwrap();
+        let read = |ws: &Workspace| Preview::read(&game, ws, CITIES[0]).unwrap();
+        let view = read(&ws);
+        let mut custom = view.current;
+        custom.mb[0] = 24;
+        custom.cap[1] = Some(377);
+        view.apply(&game, &mut ws, custom).unwrap();
+        for (name, mb) in [("low-memory", [20, 16, 7]), ("balanced-laa", [28, 22, 9])] {
+            let current = read(&ws);
+            let next = Preset::named(name).unwrap().settings(CITIES[0]);
+            assert_eq!(next.mb, mb);
+            assert_eq!(next.cap, [Some(0); 3]);
+            assert!(!current.warnings(next).is_empty());
+            current.apply(&game, &mut ws, next).unwrap();
+            assert_eq!(read(&ws).current, next);
+            assert!(read(&ws).apply(&game, &mut ws, next).unwrap().is_none());
+            ws.undo().unwrap();
+            assert_eq!(read(&ws).current, custom);
+        }
+        assert!(Preset::named("typo").is_err());
     }
 
     #[test]

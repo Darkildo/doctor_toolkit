@@ -11,6 +11,25 @@ use crate::tools;
 #[tool_router(router = cutscene_read_router, vis = "pub(super)")]
 impl Server {
     #[tool(
+        description = "Preview a cutscene frame as PNG or export a clip with the sibling editor. For video start with format mp4 or vp6 and name, then poll status or cancel with the returned job. One active movie per server. Video needs --output-dir, MP4 also needs ffmpeg. Does not change the workspace.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn cutscene_render(
+        &self,
+        params: Parameters<tools::capture::RenderParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("cutscene_render", move |k| {
+            tools::capture::render(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
         description = "In-engine cut-scenes: every folder stream with shots and the sequences \
                        that play them (no arguments, `filter`); with `stream` the cut-scene — \
                        shots in playing order, sound tracks with their subtitles and times; \

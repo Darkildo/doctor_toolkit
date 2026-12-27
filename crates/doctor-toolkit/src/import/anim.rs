@@ -441,6 +441,37 @@ pub struct ImportSummary {
     pub warnings: Vec<String>,
 }
 
+/// A project file or an external edit addresses exactly one existing clip.
+/// Refuse to guess a take, or to load buffers from outside the working file.
+pub fn replace_glb_clip(
+    data: &[u8],
+    rigs: &[Rig],
+    index: usize,
+    bytes: &[u8],
+    bones: &BoneChoice,
+) -> Result<(Vec<u8>, ImportSummary)> {
+    if !bytes.starts_with(b"glTF") {
+        return Err(invalid("expected a self-contained binary GLB animation"));
+    }
+    let animations = read_gltf(bytes, None)?;
+    let [source] = animations.as_slice() else {
+        return Err(invalid(format!(
+            "expected one animation per GLB file, found {}",
+            animations.len()
+        )));
+    };
+    import_clip(
+        data,
+        rigs,
+        source,
+        &ClipTarget::Replace(index),
+        &ImportOptions {
+            bones: bones.clone(),
+            ..Default::default()
+        },
+    )
+}
+
 /// Writes `source` into the bank `data` as told by `target`; returns the new
 /// bank and a summary.
 pub fn import_clip(

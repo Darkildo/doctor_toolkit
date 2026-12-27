@@ -410,3 +410,82 @@ fn a_model_turned_round_is_told() {
     assert!(made.warnings.iter().any(|w| w.contains("faces +Z")));
     assert!(made.warnings.iter().any(|w| w.contains("left is +X")));
 }
+
+#[test]
+fn density_preview_caps_and_undo_preserve_other_attributes() {
+    use super::density::{Caps, Limits, Period, Population, districts};
+    let mut m = mini();
+    let game = &m.game;
+    let ws = &mut m.ws;
+    let stream = game.find_stream(DISTRICT).unwrap();
+    let at = Location {
+        stream,
+        resource: 0,
+    };
+    let mut group = edit::current_group(game, ws, at).unwrap();
+    group
+        .set_class_attr(
+            0,
+            class::REGION,
+            0,
+            Some(Value::String("Working name".into())),
+        )
+        .unwrap();
+    let data = group.encode();
+    ws.set_resource(game, stream, 0, data.clone(), "title")
+        .unwrap();
+    let before = ws.head();
+    let caps = Caps {
+        cars: Some(12),
+        pedestrians: Some(6),
+    };
+    let preview = districts(game, ws, "gf2/town/local", None, &Period::ALL, caps, false).unwrap();
+    assert_eq!(preview.seq, None);
+    assert_eq!(ws.head(), before);
+    assert_eq!(preview.districts.len(), 3);
+    let day = &preview.districts[0];
+    assert_eq!(day.title, "Working name");
+    assert_eq!(day.before.cars.max, 7);
+    assert_eq!(day.before.pedestrians.min, 10);
+    assert_eq!(day.after.pedestrians, Limits { min: 6, max: 6 });
+    assert_eq!(preview.districts[2].after, preview.districts[2].before);
+    assert_eq!(preview.districts[2].after.cars.max, -1);
+    let selected = Some(day.guid);
+    let period = &[Period::Day];
+    assert!(districts(game, ws, "gf2/town/loc", None, period, caps, true).is_err());
+    assert!(districts(game, ws, DISTRICT, Some(Guid([0; 16])), period, caps, true).is_err());
+    for (cars, pedestrians) in [(14, 1), (0, 1), (1, 31), (1, -1)] {
+        let invalid = Caps {
+            cars: Some(cars),
+            pedestrians: Some(pedestrians),
+        };
+        assert!(districts(game, ws, DISTRICT, selected, period, invalid, true).is_err());
+    }
+    assert_eq!(ws.head(), before);
+    let report = districts(game, ws, DISTRICT, selected, period, caps, true).unwrap();
+    assert!(report.seq.is_some());
+    assert_eq!(ws.head(), before + 1);
+    let updated = edit::current_group(game, ws, at).unwrap();
+    assert_eq!(
+        Population::read(&updated, 0, Period::Day).unwrap(),
+        day.after
+    );
+    assert_eq!(
+        Population::read(&updated, 0, Period::Night).unwrap(),
+        preview.districts[1].before
+    );
+    for attr in [0, 8, 12, 21, 34] {
+        assert_eq!(
+            updated.attr(&updated.objects[0], class::REGION, attr),
+            group.attr(&group.objects[0], class::REGION, attr)
+        );
+    }
+    assert!(
+        districts(game, ws, DISTRICT, selected, period, caps, true)
+            .unwrap()
+            .seq
+            .is_none()
+    );
+    ws.undo().unwrap();
+    assert_eq!(ws.current_data(game, stream, 0).unwrap(), data);
+}

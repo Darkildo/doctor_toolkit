@@ -489,3 +489,67 @@ pub fn validate(kit: &Toolkit, p: ValidateParams) -> ToolResult<Output> {
     let report = doctor_toolkit::validate::validate(&kit.game, kit.resources(), &ws, &params)?;
     Ok(Output::Json(serde_json::to_value(report)?))
 }
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct UniversalParams {
+    /// Absolute path of the original mod ZIP for the server game.
+    pub file: String,
+    /// Absolute installation folders of one or two OTHER data editions.
+    pub targets: Vec<String>,
+    /// New ZIP file name inside --output-dir, without folders.
+    pub name: String,
+    /// Optional JSON dictionary: lowercase language -> eight hex digits -> text for new strings only.
+    #[serde(default)]
+    pub translations: mods::universal::Translations,
+}
+
+pub fn mod_universal(kit: &Toolkit, p: UniversalParams) -> ToolResult<Output> {
+    use doctor_toolkit::game::GameInstance;
+    use std::path::Path;
+    if !kit.allow_edits || kit.game.is_database() {
+        return fail("mod_universal requires --allow-edits and an installed game as the source");
+    }
+    if !(1..=2).contains(&p.targets.len()) {
+        return fail("select one or two other installed data editions");
+    }
+    let file = super::create::input_file(&p.file)?;
+    if !file.is_absolute()
+        || !file
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+    {
+        return fail("give the absolute path of the source ZIP");
+    }
+    let name = Path::new(p.name.trim());
+    if name.components().count() != 1
+        || !name
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("zip"))
+    {
+        return fail("give a ZIP file name without folders");
+    }
+    let output = kit.output_path(&p.name)?;
+    if output.try_exists()? {
+        return fail("choose a new output ZIP name, the file already exists");
+    }
+    let mut games = vec![GameInstance::open(kit.game.root())?];
+    for target in &p.targets {
+        let path = Path::new(target.trim());
+        if !path.is_absolute() || !path.is_dir() {
+            return fail("each target must be an absolute path of a game installation folder");
+        }
+        games.push(GameInstance::open(path)?);
+    }
+    let checks = mods::universal::build(&games, &file, &output, &p.translations)?;
+    let editions: Vec<_> = checks
+        .into_iter()
+        .map(|r| {
+            json!({
+                "edition":r.edition.name(), "resources":r.resources, "warnings":r.warnings,
+                "format_version":r.format_version, "trials":r.trials,
+                "issue_count":r.issues.len(), "issues":r.issues.iter().take(12).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    Ok(Output::Json(json!({"file":output,"editions":editions})))
+}

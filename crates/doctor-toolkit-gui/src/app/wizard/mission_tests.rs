@@ -366,9 +366,12 @@ fn findings_have_texts() {
 fn templates_keep_wave_positions_and_linked_signals_in_the_mission_file() {
     let mut f = fixture("encounters");
     let id = open(&mut f);
-    for name in ["defence", "ambush", "rescue"] {
+    for name in ["defence", "ambush", "rescue", "signals"] {
         with(&mut f, id, |m| {
             m.template(name);
+            if let Some(rescue) = &mut m.spec.rescue {
+                rescue.house = "11223344556677889900112233445566".into();
+            }
             for (n, spot) in m.spots().into_iter().enumerate() {
                 m.put(spot, [n as f32 * 4. + 1., 1., 5.]);
             }
@@ -377,7 +380,7 @@ fn templates_keep_wave_positions_and_linked_signals_in_the_mission_file() {
             assert_eq!(MissionSpec::from_json(&json).unwrap(), spec);
             let run = doctor_toolkit::mission::rehearse(&spec, Default::default()).unwrap();
             assert!(run.reached, "{name} {:?}", run.messages);
-            if name == "rescue" {
+            if name == "signals" {
                 assert!(
                     run.messages
                         .iter()

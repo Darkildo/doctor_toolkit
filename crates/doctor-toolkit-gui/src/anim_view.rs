@@ -845,11 +845,12 @@ impl AnimView {
                 });
         }
         let mut export = None;
+        let mut external = false;
         let mut pick_file = false;
         let mut show_clip = false;
         let previewing = self.preview.is_some();
         if let Some(clip) = self.bank.clips.get(self.selected) {
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 if ui.button(tr("anim.export_json")).clicked() {
                     export = Some(false);
                 }
@@ -868,6 +869,10 @@ impl AnimView {
                 {
                     pick_file = true;
                 }
+                external = ui
+                    .add_enabled(can, egui::Button::new(tr("external.open")))
+                    .on_hover_text(tr("external.clip_hint"))
+                    .clicked();
                 if !previewing && can && ui.button(tr("anim.show_clip")).clicked() {
                     show_clip = true;
                 }
@@ -897,6 +902,12 @@ impl AnimView {
                         }
                     });
             }
+        }
+        if external {
+            return Some(ViewAction::OpenExternal {
+                format: doctor_toolkit::external::Format::Glb,
+                clip: Some(self.selected),
+            });
         }
         if show_clip {
             self.preview_clip(self.selected);

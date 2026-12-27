@@ -28,6 +28,10 @@ pub struct Building {
     pub flight: Flight,
     pub wall_material: String,
     pub slab_material: String,
+    #[serde(default)]
+    pub furnishing: super::building_library::Furnishing,
+    #[serde(default)]
+    pub access: super::building_access::Entrance,
 }
 impl Default for Building {
     fn default() -> Self {
@@ -42,13 +46,15 @@ impl Default for Building {
             flight: Flight::Ramp,
             wall_material: "filler_117_v1_brick_01".into(),
             slab_material: "Concrete_003_dirty_grey_006".into(),
+            furnishing: Default::default(),
+            access: Default::default(),
         }
     }
 }
 
 /// A parallelepiped, possibly sloping along X. Each face has its own UVs
 /// and outward normals. Adjacent steps have a flat tread and a true riser.
-fn solid(mesh: &mut PartGeometry, lo: V, hi: V, rise: f32) {
+pub(super) fn solid(mesh: &mut PartGeometry, lo: V, hi: V, rise: f32) {
     let point = |i: u8| {
         [
             if i & 1 != 0 { hi[0] } else { lo[0] },
@@ -111,6 +117,7 @@ impl Building {
             && (1..=4).contains(&self.storeys)
             && (3.0..=4.0).contains(&self.height)
             && (1.2..=5.).contains(&self.door)
+            && self.furnishing.fits(self)
             && [&self.wall_material, &self.slab_material]
                 .iter()
                 .all(|s| !s.trim().is_empty() && s.len() <= 128 && !s.chars().any(char::is_control))
@@ -155,7 +162,7 @@ impl Building {
                 let openings = if !front && stairs {
                     ends.map(|(centre, enabled)| (centre, 0.95, enabled))
                 } else {
-                    [(0., self.door * 0.5, i == 0), (0., 0., false)]
+                    [(0., self.door * 0.5, front && i == 0), (0., 0., false)]
                 };
                 for (offset, half, enabled) in openings {
                     if !enabled {
@@ -246,6 +253,7 @@ impl Building {
                 ..Default::default()
             });
         }
+        self.furnishing.append(self, &mut scene);
         Ok(scene)
     }
 }
@@ -303,6 +311,26 @@ mod tests {
                 step: 0.3,
                 ..BodySize::default()
             };
+            let graph = crate::level::building_access::route(
+                &b,
+                [0.; 3],
+                crate::resource::simgroup::Guid([3; 16]),
+            )
+            .unwrap();
+            // Trace every link at waist height against the actual triangle
+            // mesh, including the transitions through the landing walls.
+            for node in &graph.nodes {
+                for link in &node.links {
+                    let [x, y, z] = node.position;
+                    let to = graph.nodes[link.to as usize].position;
+                    let d = std::array::from_fn(|i| (to[i] - node.position[i]) / link.length);
+                    assert!(
+                        world.cast([x, y + 0.9, z], d, link.length).is_none(),
+                        "{flight:?} {:?} → {to:?}",
+                        node.position
+                    );
+                }
+            }
             let map = AreaMap::explore(&world, &body, [0., 0.04, -3.9], 15., || false);
             for floor in 0..=2 {
                 let target = [0., 0.04 + b.height * floor as f32, 0.];

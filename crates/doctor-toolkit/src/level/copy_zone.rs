@@ -262,7 +262,7 @@ fn move_points(data: &mut [u8], offset: [f32; 3], salt: u32) -> Result<usize> {
 }
 
 /// `stream#resource:object` of [`ZoneCopy::also`].
-fn parse_object(text: &str) -> Result<(String, usize, usize)> {
+pub fn parse_object(text: &str) -> Result<(String, usize, usize)> {
     let bad_form = || bad(format!("{text}: stream#resource:object expected"));
     let (stream, rest) = text.trim().split_once('#').ok_or_else(bad_form)?;
     let (resource, object) = rest.split_once(':').ok_or_else(bad_form)?;

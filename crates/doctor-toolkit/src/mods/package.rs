@@ -157,6 +157,12 @@ impl ModArchive {
         // A text does nothing in the game: a mod without one still installs.
         for text in &manifest.script_texts {
             if !texts.contains_key(&text.file) {
+                if manifest.format_version == super::universal::EXTENDED {
+                    return Err(Error::mod_error(format!(
+                        "missing Lua source {}",
+                        text.file
+                    )));
+                }
                 warnings.push(format!("the text {} is missing", text.file));
             }
         }

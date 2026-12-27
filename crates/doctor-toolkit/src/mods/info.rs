@@ -222,8 +222,10 @@ pub fn file_info_for(path: &Path, root: Option<&Path>) -> Result<FileInfo> {
     };
     let mut info = FileInfo::of_manifest(manifest);
     if archive.manifest().is_universal() {
-        info.variants.clear();
-        info.format_version = super::universal::FORMAT;
+        if root.is_none() {
+            info.variants.remove(0);
+        }
+        info.format_version = archive.manifest().format_version;
     }
     let deltas: Vec<_> = manifest.deltas().cloned().collect();
     for resource in deltas {

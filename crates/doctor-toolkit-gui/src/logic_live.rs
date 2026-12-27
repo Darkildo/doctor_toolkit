@@ -94,9 +94,127 @@ pub struct LiveOverlay {
     select: Option<Vec<usize>>,
     requests: Vec<LiveRequest>,
     link: LinkView,
+    mission: Option<MissionWatch>,
+}
+
+/// Objective progress comes from bus deliveries only. A simulated run,
+/// a message injected by Live or an aggregate count cannot establish order.
+struct MissionWatch {
+    id: String,
+    entries: Vec<(u32, String, String)>,
+    hits: HashMap<u32, usize>,
+    latest: Option<(u32, u64)>,
+}
+
+impl MissionWatch {
+    fn observe(&mut self, event: &TraceEvent) {
+        if event.origin == TraceOrigin::Game
+            && !event.tallied()
+            && self.entries.iter().any(|e| e.0 == event.hash)
+        {
+            *self.hits.entry(event.hash).or_default() += 1;
+            self.latest = Some((event.hash, event.time_ms));
+        }
+    }
+
+    fn panel(
+        &self,
+        ui: &mut egui::Ui,
+        graph: &LogicGraph,
+        link: &LinkView,
+        requests: &mut Vec<LiveRequest>,
+    ) {
+        ui.strong(format!("{} · {}", tr("debug.mission_live"), self.id));
+        if !link.connected {
+            ui.weak(tr("debug.no_link"));
+            return;
+        }
+        let stopped = link.stop.as_ref().and_then(|stop| match &stop.reason {
+            StopReason::Message { hash, .. } => Some(*hash),
+            _ => None,
+        });
+        ui.weak(tr("debug.mission_hint"));
+        let mut found = false;
+        for (hash, name, title) in &self.entries {
+            if !graph.messages.contains_key(hash) {
+                continue;
+            }
+            found = true;
+            let on = BreakOn::Message {
+                hash: *hash,
+                receiver: None,
+            };
+            let mut active = link.rules.iter().any(|r| r.on == on);
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .add_enabled(
+                        link.can_break,
+                        egui::Checkbox::new(&mut active, name.as_str()),
+                    )
+                    .on_hover_text(tr("debug.break_on_hint"))
+                    .changed()
+                {
+                    requests.push(if active {
+                        LiveRequest::Break(BreakRule { on, once: false })
+                    } else {
+                        LiveRequest::Unbreak(on)
+                    });
+                }
+                if let Some(count) = self.hits.get(hash) {
+                    ui.monospace(format!("×{count}"));
+                }
+                if stopped == Some(*hash) {
+                    ui.colored_label(STOPPED, "●");
+                }
+                if let Some((latest, ms)) = self.latest
+                    && latest == *hash
+                {
+                    ui.colored_label(RECEIVED, format!("▶ {:.2} s", ms as f64 / 1000.));
+                }
+                if !title.is_empty() {
+                    ui.label(title);
+                }
+            });
+        }
+        if !found {
+            ui.weak(tr("debug.mission_missing"));
+        }
+        ui.separator();
+    }
 }
 
 impl LiveOverlay {
+    pub fn watch_mission(&mut self, id: &str, titles: impl Iterator<Item = String>) {
+        let mut entries = Vec::new();
+        let mut add = |suffix: &str, title: String| {
+            let name = format!("{id}_{suffix}");
+            entries.push((doctor_toolkit::hash::string_id(&name), name, title));
+        };
+        add("start", String::new());
+        for (i, title) in titles.enumerate() {
+            let number = i + 1;
+            let suffix = if i == 0 {
+                "ready".to_owned()
+            } else {
+                format!("goal{number}")
+            };
+            add(&suffix, title);
+            add(&format!("alt{number}"), String::new());
+        }
+        for suffix in ["fail", "reached"] {
+            add(suffix, String::new());
+        }
+        self.mission = Some(MissionWatch {
+            id: id.into(),
+            entries,
+            hits: HashMap::new(),
+            latest: None,
+        });
+        self.on = true;
+        self.frozen = false;
+        self.waiting.clear();
+    }
+
     /// The graph was (re)loaded.
     pub fn graph_changed(&mut self, graph: &LogicGraph) {
         let size = (graph.nodes.len(), graph.wires.len());
@@ -114,6 +232,16 @@ impl LiveOverlay {
 
     /// The state of the link this frame.
     pub fn set_link(&mut self, link: LinkView) {
+        if !link.connected {
+            if let Some(watch) = &mut self.mission {
+                watch.hits.clear();
+                watch.latest = None;
+                self.waiting.clear();
+                self.requests.clear();
+            }
+            self.link = LinkView::default();
+            return;
+        }
         self.link = link;
     }
 
@@ -164,6 +292,11 @@ impl LiveOverlay {
         };
         let now = Instant::now();
         for e in events {
+            if self.link.connected
+                && let Some(watch) = &mut self.mission
+            {
+                watch.observe(&e);
+            }
             if let Some(h) = activity.add(graph, e, &keep) {
                 for &n in &h.received {
                     self.lit_nodes.insert(n, (now, true));
@@ -286,6 +419,9 @@ impl LiveOverlay {
     }
 
     fn side_inner(&mut self, ui: &mut egui::Ui, graph: &LogicGraph, selected: Option<usize>) {
+        if let Some(watch) = &self.mission {
+            watch.panel(ui, graph, &self.link, &mut self.requests);
+        }
         if let Some(stop) = self.link.stop.clone() {
             let text = match &stop.reason {
                 StopReason::Pause => tr("debug.stop_pause").to_owned(),
@@ -749,6 +885,44 @@ mod tests {
             count: 1,
             origin: TraceOrigin::Game,
         }
+    }
+
+    #[test]
+    fn mission_live_ignores_simulation_and_clears_stops_on_disconnect() {
+        let mut overlay = LiveOverlay::default();
+        overlay.watch_mission("dq", ["Gate".into(), "Exit".into()].into_iter());
+        let hash = doctor_toolkit::hash::string_id("dq_goal2");
+        let rule = BreakRule::message(hash, None);
+        overlay.set_link(LinkView {
+            connected: true,
+            can_break: true,
+            rules: vec![rule.clone()],
+            ..Default::default()
+        });
+        let mut e = event(9);
+        e.hash = hash;
+        let g = graph();
+        for origin in [
+            TraceOrigin::Simulation,
+            TraceOrigin::Link,
+            TraceOrigin::Game,
+        ] {
+            e.origin = origin;
+            overlay.feed(&g, &[e.clone()], &HashSet::new());
+        }
+        let watch = overlay.mission.as_ref().unwrap();
+        assert_eq!(watch.latest, Some((hash, 9)));
+        assert_eq!(watch.hits[&hash], 1);
+        overlay
+            .requests
+            .push(LiveRequest::Control(Control::Continue));
+        overlay.set_link(LinkView {
+            rules: vec![rule],
+            ..Default::default()
+        });
+        assert!(overlay.mission.as_ref().unwrap().latest.is_none());
+        assert!(overlay.link.rules.is_empty());
+        assert!(overlay.take_requests().is_empty());
     }
 
     #[test]

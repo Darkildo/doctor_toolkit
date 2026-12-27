@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 use slot::{Slot, Tree};
 use std::collections::BTreeSet;
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
@@ -112,27 +112,33 @@ impl Inventory {
 
         // Only the exact relative spelling can be reused. A case change on
         // Windows also needs the old entry to disappear before creating it.
-        let candidates: Vec<_> = self
-            .items
-            .values()
-            .filter(|item| tree.files.contains_key(Path::new(&item.rel)))
-            .collect();
-        let keep = work::verify_files(
+        // A single archive can dominate the last few seconds of verification.
+        // Split media into independent comparisons. Files with a known digest have
+        // one job, so SHA-256 covers the entire file in its original order.
+        let mut candidates = Vec::new();
+        let mut keep = BTreeSet::new();
+        for file in self.items.values() {
+            let path = Path::new(&file.rel);
+            if tree.files.get(path) == Some(&file.size) {
+                keep.insert(path.to_owned());
+                candidates.extend(file.parts());
+            }
+        }
+        let rejected = work::compare_file_pairs(
             candidates,
-            |file| file.size,
+            |part| part.len,
             || (vec![0; CHUNK], vec![0; CHUNK]),
-            |(a, b), file| {
-                let rel = PathBuf::from(&file.rel);
-                Ok((tree.files[&rel] == file.size && file.matches(root, a, b)?).then_some(rel))
-            },
+            |(a, b), part| Ok((!part.matches(root, a, b)?).then_some(part.file.rel.as_str())),
         )?;
+        for rel in rejected.into_iter().flatten() {
+            keep.remove(Path::new(rel));
+        }
         lease.verify(root)?;
         // The large-file comparison can take a while. Check for replacement
         // directories, new links or writes during that interval before purging.
         if tree != Tree::read(root)? {
             return Err(invalid(tr("diagnostic.stale")));
         }
-        let keep: BTreeSet<_> = keep.into_iter().flatten().collect();
         let mut missing = self.size;
         for path in &keep {
             missing -= tree.retain(path);
@@ -168,21 +174,57 @@ impl Inventory {
     }
 }
 
+const MEDIA_PART: u64 = 64 << 20;
+struct Part<'a> {
+    file: &'a Item,
+    start: u64,
+    len: u64,
+}
+
 impl Item {
+    fn parts(&self) -> impl Iterator<Item = Part<'_>> {
+        let count = if self.hash.is_some() {
+            1
+        } else {
+            self.size.div_ceil(MEDIA_PART).max(1)
+        };
+        (0..count).map(move |i| {
+            let start = i * MEDIA_PART;
+            let len = if i + 1 == count {
+                self.size - start
+            } else {
+                MEDIA_PART
+            };
+            Part {
+                file: self,
+                start,
+                len,
+            }
+        })
+    }
+}
+
+impl Part<'_> {
     /// Compare cached media against the source, too. For verified entries
     /// hash the very bytes compared, never trusting sizes or modification times.
     fn matches(&self, root: &Path, source: &mut [u8], cached: &mut [u8]) -> Result<bool> {
         work::check()?;
-        let path = root.join(&self.rel);
-        let mut base = File::open(&self.path).map_err(|e| Error::io(&self.path, e))?;
+        let path = root.join(&self.file.rel);
+        let mut base = File::open(&self.file.path).map_err(|e| Error::io(&self.file.path, e))?;
         let mut copy = File::open(&path).map_err(|e| Error::io(&path, e))?;
-        let mut digest = self.hash.as_ref().map(|_| Sha256::new());
-        let mut remaining = self.size;
+        let mut digest = self.file.hash.as_ref().map(|_| Sha256::new());
+        if self.start != 0 {
+            base.seek(SeekFrom::Start(self.start))
+                .map_err(|e| Error::io(&self.file.path, e))?;
+            copy.seek(SeekFrom::Start(self.start))
+                .map_err(|e| Error::io(&path, e))?;
+        }
+        let mut remaining = self.len;
         while remaining != 0 {
             work::check()?;
             let n = remaining.min(CHUNK as u64) as usize;
             base.read_exact(&mut source[..n])
-                .map_err(|e| Error::io(&self.path, e))?;
+                .map_err(|e| Error::io(&self.file.path, e))?;
             work::read_bytes(n);
             copy.read_exact(&mut cached[..n])
                 .map_err(|e| Error::io(&path, e))?;
@@ -197,8 +239,8 @@ impl Item {
             remaining -= n as u64;
             work::advance();
         }
-        if digest.map(|h| format!("{:x}", h.finalize())) != self.hash {
-            return Err(mismatch(&self.rel));
+        if digest.map(|h| format!("{:x}", h.finalize())) != self.file.hash {
+            return Err(mismatch(&self.file.rel));
         }
         Ok(true)
     }

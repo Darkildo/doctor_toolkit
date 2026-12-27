@@ -1,7 +1,9 @@
-//! A local test account and a profile in the game's own menu. No modifications
-//! to Documents: Resume Game chooses the last save for the current language.
+//! A dedicated account or a private save tree and a profile in the game's menu.
+//! Resume Game chooses the last save for the current language.
+mod sandbox;
 use super::{StartOptions, invalid};
 use crate::{Error, Result, save};
+pub use sandbox::Sandbox;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fs;
@@ -12,6 +14,12 @@ pub struct Binding {
     pub prefix: Option<PathBuf>,
     pub documents: PathBuf,
     pub resume: Option<Player>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox: Option<Sandbox>,
+    /// Opt in per local profile. Neither portable mods nor ordinary Play
+    /// settings can authorize a module in an isolated copy.
+    #[serde(default, skip_serializing_if = "crate::live::LiveOptions::is_default")]
+    pub live: crate::live::LiveOptions,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,8 +35,38 @@ pub struct Entry {
     pub languages: BTreeSet<String>,
 }
 
+/// Only rows fully visible without scrolling can be safely verified.
+pub const MAX_ROWS: usize = 5;
+
+pub fn supported_resolution((width, height): (u32, u32)) -> bool {
+    (800..=3840).contains(&width)
+        && (600..=2160).contains(&height)
+        && width * 4 >= height * 5
+        && width <= height * 2
+}
+
 impl Binding {
+    pub fn folder(&self) -> PathBuf {
+        self.documents
+            .join(self.sandbox.as_ref().map_or("EA Games", Sandbox::name))
+    }
+
+    pub fn entries(&self) -> Result<Vec<Entry>> {
+        if let Some(sandbox) = &self.sandbox {
+            sandbox.check(&self.documents)?;
+        }
+        inspect_folder(&self.documents, &self.folder())
+    }
+
     pub(super) fn validate(&self, start: &StartOptions) -> Result<()> {
+        if let Some(sandbox) = &self.sandbox {
+            sandbox.validate()?;
+        }
+        if self.live.writes && !self.live.enabled {
+            return Err(invalid(
+                "turn on Live before allowing changes in a test copy",
+            ));
+        }
         if !self.documents.is_absolute() || self.prefix.as_ref().is_some_and(|p| !p.is_absolute()) {
             return Err(invalid("choose an absolute test save folder"));
         }
@@ -36,10 +74,10 @@ impl Binding {
             && (!start.streams.is_empty()
                 || start.spawn.is_some()
                 || start.windowed != Some(true)
-                || start.resolution != Some((1024, 768)))
+                || !start.resolution.is_some_and(supported_resolution))
         {
             return Err(invalid(
-                "Resume Game requires the menu in a 1024×768 window",
+                "Resume Game requires the menu in an 800×600 to 3840×2160 window (5:4 to 2:1)",
             ));
         }
         Ok(())
@@ -104,14 +142,17 @@ fn check(path: &Path, depth: usize) -> Result<()> {
 /// Verify the resolved paths again before each launch. A profile still
 /// appears when there is no usable save; it cannot be selected for Resume.
 pub fn inspect(documents: &Path) -> Result<Vec<Entry>> {
+    inspect_folder(documents, &documents.join("EA Games"))
+}
+
+fn inspect_folder(documents: &Path, ea: &Path) -> Result<Vec<Entry>> {
     check(documents, 0)?;
-    let ea = documents.join("EA Games");
-    if !ea.try_exists().map_err(|e| Error::io(&ea, e))? && !ea.is_symlink() {
+    if !ea.try_exists().map_err(|e| Error::io(ea, e))? && !ea.is_symlink() {
         return Ok(vec![]);
     }
-    check(&ea, 3)?;
+    check(ea, 3)?;
     let mut entries = Vec::new();
-    for dir in directory(&ea)? {
+    for dir in directory(ea)? {
         let path = dir.join("profiles.dat");
         if !path.is_file() {
             continue;
@@ -149,6 +190,29 @@ pub fn inspect(documents: &Path) -> Result<Vec<Entry>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn limits_for_resume_frames() {
+        for size in [
+            (800, 600),
+            (1280, 720),
+            (1366, 768),
+            (1920, 1080),
+            (1280, 1024),
+            (3840, 2160),
+        ] {
+            assert!(supported_resolution(size));
+        }
+        for size in [
+            (0, 0),
+            (640, 480),
+            (5120, 1440),
+            (u32::MAX, u32::MAX),
+            (1024, 2048),
+        ] {
+            assert!(!supported_resolution(size));
+        }
+    }
+
     #[test]
     fn exact_menu_order_and_layout() {
         let mut data = vec![0; 12 + 2 * 1284];

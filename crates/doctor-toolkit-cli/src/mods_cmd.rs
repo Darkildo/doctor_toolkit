@@ -222,11 +222,11 @@ impl MetaArgs {
 
 #[derive(Subcommand)]
 pub enum ModsCommand {
-    /// Build and trial-install one data ZIP for NTSC, PAL and/or Unified
+    /// Build and trial-install one mod ZIP for NTSC, PAL and/or Unified
     Universal {
         /// Installation the source package was made on
         source_game: PathBuf,
-        /// Existing ZIP with LH2 text deltas, no ASI or player variants
+        /// Original ZIP. Player options, Lua sources and ASI are preserved. Regional texts require LH2 deltas
         file: PathBuf,
         /// One or two other data editions to include
         #[arg(required=true,num_args=1..=2)]
@@ -447,8 +447,10 @@ pub fn run(command: ModsCommand) -> Result<()> {
             };
             for checked in mods::universal::build(&games, &file, &output, &texts)? {
                 out!(
-                    "{}: verified {} resource(s), {} warning(s)",
+                    "{}: format {}, {} trial(s), verified {} resource(s), {} warning(s)",
                     checked.edition.name(),
+                    checked.format_version,
+                    checked.trials,
                     checked.resources,
                     checked.warnings
                 );
@@ -1163,7 +1165,7 @@ fn info(file: &Path, resources: bool) -> Result<()> {
             .iter()
             .map(|v| format!("{} ({})", v.id, v.name))
             .collect();
-        if m.is_universal() {
+        if m.is_universal() && group.id == mods::universal::GROUP {
             out!("data (selected automatically): {}", of.join(", "));
             continue;
         }

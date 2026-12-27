@@ -316,6 +316,22 @@ pub fn write_cars(root: &Path) -> Result<()> {
     for index in crate::car::REGION_LISTS {
         group.set_class_attr(region, class::REGION, index, Some(Value::Guid(CAR_LIST)))?;
     }
+    // Explicit daytime limits, a quieter night and inherited bad weather.
+    for (index, value) in [
+        (5, 10),
+        (6, 15),
+        (10, 7),
+        (12, 4),
+        (18, 5),
+        (19, 10),
+        (23, 5),
+        (31, -1),
+        (32, -1),
+        (35, -1),
+        (36, -1),
+    ] {
+        group.set_class_attr(region, class::REGION, index, Some(Value::Int(value)))?;
+    }
     let mut stream = StreamWriter::new(&FileHeader::GF2_PC, Endian::Little);
     stream.push_resource(
         &header(b"simgroup", [0x5EDA_0006; 4]),

@@ -130,3 +130,51 @@ impl LevelView {
         self.camera_moved = true;
     }
 }
+
+impl LevelView {
+    /// A loading cell translated with a venue. This is deliberately drawn
+    /// as a wire box rather than the footprint of the physical building.
+    pub(crate) fn draw_zone_box(&self, ui: &egui::Ui, lo: V3, hi: V3, colour: Color32) {
+        let rect = self.view_rect;
+        if !rect.is_positive() || self.level.is_none() {
+            return;
+        }
+        let view = self.camera.view(rect.aspect_ratio());
+        let painter = ui.painter_at(rect);
+        let point = |mask: usize| {
+            let p = std::array::from_fn(|i| if mask & (1 << i) == 0 { lo[i] } else { hi[i] });
+            view.project(p)
+                .map(|(uv, _)| rect.min + egui::vec2(uv[0], uv[1]) * rect.size())
+        };
+        for mask in 0..8 {
+            for axis in [1, 2, 4] {
+                if mask & axis == 0
+                    && let (Some(a), Some(b)) = (point(mask), point(mask | axis))
+                {
+                    painter.line_segment([a, b], Stroke::new(1.5, colour));
+                }
+            }
+        }
+    }
+
+    pub(crate) fn draw_zone_points(
+        &self,
+        ui: &egui::Ui,
+        points: impl Iterator<Item = (V3, Color32)>,
+    ) {
+        let rect = self.view_rect;
+        if !rect.is_positive() || self.level.is_none() {
+            return;
+        }
+        let view = self.camera.view(rect.aspect_ratio());
+        let painter = ui.painter_at(rect);
+        for (p, colour) in points {
+            if let Some((uv, _)) = view.project(p) {
+                let pos = rect.min + egui::vec2(uv[0], uv[1]) * rect.size();
+                if rect.contains(pos) {
+                    painter.circle_filled(pos, 2.5, colour);
+                }
+            }
+        }
+    }
+}

@@ -27,7 +27,7 @@ pub struct Edit {
     #[arg(long = "with", value_name = "CMD")]
     with: Option<String>,
     /// File format: png or dds (textures), csv or json (string tables), json
-    /// (logic), lua (scripts), glb (models). Default: the first one
+    /// (logic), lua (scripts), glb (models or one clip). Default: the first one
     #[arg(long)]
     format: Option<String>,
     /// Folder for the working file [default: a temporary folder]
@@ -39,6 +39,12 @@ pub struct Edit {
     /// Stop when the program exits (for editors that stay in the foreground)
     #[arg(long)]
     wait: bool,
+    /// Animation bank: index of the clip to edit (zero-based)
+    #[arg(long, value_name = "INDEX", conflicts_with = "new")]
+    clip: Option<usize>,
+    /// GLB model or animation: bone map file (JSON or TOML) or built-in map
+    #[arg(long, value_name = "MAP")]
+    bone_map: Option<String>,
     /// Models: import as a new model set with this name instead of replacing
     /// the model; later saves update the same set
     #[arg(long, value_name = "NAME")]
@@ -61,8 +67,28 @@ pub fn edit(args: Edit) -> Result<()> {
         .as_deref()
         .map(str::parse::<Format>)
         .transpose()?;
-    let target = find_target(&game, &args.key, format)?;
+    let mut target = find_target(&game, &args.key, format)?;
     let mut ws = workspace_cmd::open_for_edit(&game, &args.mode)?;
+
+    if let Some(index) = args.clip {
+        target.select_clip(&game, Some(&ws), index)?;
+    } else if target.type_id == doctor_toolkit::resource::anim::TYPE_BNK {
+        anyhow::bail!("choose an animation with --clip INDEX (zero-based)");
+    }
+    if let Some(map) = &args.bone_map {
+        anyhow::ensure!(
+            target.is_model(),
+            "--bone-map requires a GLB model or animation"
+        );
+        let known = doctor_toolkit::scene::rigmap::known_maps();
+        if !["auto", "none"]
+            .iter()
+            .any(|id| map.eq_ignore_ascii_case(id))
+            && !known.iter().any(|m| map.eq_ignore_ascii_case(&m.id))
+        {
+            doctor_toolkit::scene::rigmap::BoneMap::load(Path::new(map))?;
+        }
+    }
 
     // Models need the game index for skeletons, materials and free ids.
     let mut models: Models = target.is_model().then(|| {
@@ -85,6 +111,10 @@ pub fn edit(args: Edit) -> Result<()> {
         None,
     )?;
     link.options = ModelOptions {
+        bones: doctor_toolkit::scene::rigmap::BoneChoice {
+            map: args.bone_map.unwrap_or_default(),
+            ..Default::default()
+        },
         new_name: args.new.clone(),
         retarget: args.retarget.clone(),
     };

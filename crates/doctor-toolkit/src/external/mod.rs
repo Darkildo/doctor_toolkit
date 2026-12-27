@@ -2,7 +2,7 @@
 //!
 //! A resource is exported to a working file in a common format (PNG or DDS
 //! for textures, CSV or JSON for string tables, JSON for game logic, Lua
-//! source for scripts, GLB for models). The file is opened with the program
+//! source for scripts, GLB for models and clips). The file is opened with the program
 //! the user chose ([`launch`]) and watched ([`watch`]); every save is imported
 //! back into the workspace with the same importers as the CLI. [`EditLink`]
 //! ties the three together and turns rapid saves into one undoable operation.
@@ -23,6 +23,7 @@ use serde_json::Value;
 use crate::export::gltf::{AssetSource, NoAssets};
 use crate::game::{GameAssets, GameInstance, ResourceIndex};
 use crate::import::{gltf as gltf_import, model};
+use crate::resource::anim::{AnimBank, FRAME_RATE, TYPE_BNK, bone_set, find_skeleton};
 use crate::resource::lh2::StringTable;
 use crate::resource::lua::{self, Chunk, TYPE_LUA};
 use crate::resource::mesh::{self, Model, TYPE_MESH};
@@ -130,7 +131,7 @@ pub fn formats_for(type_id: u32) -> &'static [Format] {
         TYPE_TG4H | TYPE_TG4D => &[Format::Png, Format::Dds],
         TYPE_LH2 => &[Format::Csv, Format::Json],
         TYPE_LUA => &[Format::Lua],
-        TYPE_MESH => &[Format::Glb],
+        TYPE_MESH | TYPE_BNK => &[Format::Glb],
         TYPE_METAMODEL => &[Format::Glb, Format::Json],
         t if logic_import::is_supported(t) => &[Format::Json],
         _ => &[],
@@ -150,6 +151,8 @@ pub struct Target {
     pub format: Format,
     /// The data resource of a texture.
     pub texture_data: Option<usize>,
+    /// For an animation link: index and original clip hash in the bank.
+    pub clip: Option<(usize, u32)>,
 }
 
 impl Target {
@@ -185,7 +188,7 @@ impl Target {
         if formats.is_empty() {
             return Err(Error::InvalidArgument(format!(
                 "{} resources cannot be edited in other programs; textures, string \
-                 tables, logic, scripts and models can",
+                 tables, logic, scripts, clips and models can",
                 type_tags().display(header.type_id)
             )));
         }
@@ -216,10 +219,45 @@ impl Target {
             type_id,
             format,
             texture_data,
+            clip: None,
         })
     }
 
-    /// Whether the working file is a model.
+    /// Bind one clip explicitly. Re-check the hash on every export and save:
+    /// renaming or moving a clip must never redirect an active link.
+    pub fn select_clip(
+        &mut self,
+        game: &GameInstance,
+        ws: Option<&Workspace>,
+        index: usize,
+    ) -> Result<()> {
+        if self.type_id != TYPE_BNK {
+            return Err(Error::InvalidArgument(
+                "only animation banks have clips".into(),
+            ));
+        }
+        let bank = AnimBank::parse(&current(game, ws, self.stream, self.resource)?)?;
+        let clip = bank
+            .clips
+            .get(index)
+            .ok_or_else(|| Error::InvalidArgument(format!("the bank has no clip {index}")))?;
+        self.clip = Some((index, clip.hash));
+        Ok(())
+    }
+
+    fn checked_clip(&self, bank: &AnimBank) -> Result<usize> {
+        let (index, hash) = self.clip.ok_or_else(|| {
+            Error::InvalidArgument("select a bank clip first (--clip INDEX)".into())
+        })?;
+        if bank.clips.get(index).map(|c| c.hash) != Some(hash) {
+            return Err(Error::InvalidArgument(format!(
+                "clip {index} ({hash:08x}) changed or moved; reopen the link"
+            )));
+        }
+        Ok(index)
+    }
+
+    /// Whether the working file needs model assets (including rigged animations).
     pub fn is_model(&self) -> bool {
         self.format == Format::Glb
     }
@@ -239,6 +277,8 @@ pub struct ModelOptions {
     pub new_name: Option<String>,
     /// Resources of the stream to point at the new set.
     pub retarget: Vec<usize>,
+    /// Mapping for a model or animation, resolved anew on each save.
+    pub bones: crate::scene::rigmap::BoneChoice,
 }
 
 /// Data of resource `index` as the workspace has it, or as the game has it.
@@ -260,6 +300,7 @@ pub fn file_name(game: &GameInstance, ws: Option<&Workspace>, target: &Target) -
     let id = format!("{:08x}", target.key.ids[3]);
     let tag = type_tags().display(target.type_id).to_string();
     let named = match target.type_id {
+        TYPE_BNK => target.clip.map(|(i, hash)| format!("clip_{i}_{hash:08x}")),
         TYPE_TG4H => current(game, ws, target.stream, target.resource)
             .ok()
             .and_then(|d| Tg4Header::parse(&d).ok())
@@ -406,6 +447,35 @@ pub fn export(
             }
             Ok(script.text.into_bytes())
         }
+        Format::Glb if target.type_id == TYPE_BNK => {
+            let data = data(target.resource)?;
+            let bank = AnimBank::parse(&data)?;
+            let clip = &bank.clips[target.checked_clip(&bank)?];
+            let rigs = assets
+                .ok_or_else(|| {
+                    Error::InvalidArgument("exporting a clip requires game rigs".into())
+                })?
+                .rigs();
+            let skeleton = find_skeleton(rigs, bank.skeleton).ok_or_else(|| {
+                Error::InvalidArgument(format!("no rig has skeleton {:08x}", bank.skeleton))
+            })?;
+            let bones = bone_set(rigs, clip.bone_set).ok_or_else(|| {
+                Error::InvalidArgument(format!("unknown bone set {:08x}", clip.bone_set))
+            })?;
+            let animation = crate::export::gltf::SceneAnimation {
+                name: clip.display_name(),
+                skeleton,
+                tracks: clip.decode(&data, bones)?,
+                frame_rate: FRAME_RATE,
+            };
+            let scene =
+                crate::scene::game::build(&[], Some(skeleton), &[animation], &mut NoAssets)?;
+            crate::scene::write(&scene, crate::scene::ModelFormat::Glb, "clip")?
+                .into_iter()
+                .next()
+                .map(|file| file.bytes)
+                .ok_or_else(|| Error::InvalidArgument("the clip produced no GLB".into()))
+        }
         Format::Glb => {
             let (m, v) = model_mesh(game, target)?;
             let volatile = match v {
@@ -535,6 +605,35 @@ pub fn import(
             notes.extend(saved.notes());
             (label, last_seq(ws, before))
         }
+        Format::Glb if target.type_id == TYPE_BNK => {
+            if options.new_name.is_some() || !options.retarget.is_empty() {
+                return Err(Error::InvalidArgument(
+                    "a clip can only replace the selected animation".into(),
+                ));
+            }
+            let data = ws.current_data(game, target.stream, target.resource)?;
+            let index = target.checked_clip(&AnimBank::parse(&data)?)?;
+            let cx = models.ok_or_else(|| {
+                Error::InvalidArgument("a clip import needs the game index".into())
+            })?;
+            let (rebuilt, summary) = crate::import::anim::replace_glb_clip(
+                &data,
+                cx.assets.rigs(),
+                index,
+                bytes,
+                &options.bones,
+            )?;
+            let label = format!("Replace animation {} in {}", summary.clip, target.key);
+            notes.push(format!(
+                "{} frames, {} mapped bones",
+                summary.frames,
+                summary.mapped.len()
+            ));
+            notes.extend(summary.warnings);
+            let before = ws.head();
+            ws.set_resource(game, target.stream, target.resource, rebuilt, &label)?;
+            (label, last_seq(ws, before))
+        }
         Format::Glb => {
             let cx = models.ok_or_else(|| {
                 Error::InvalidArgument("a model import needs the game index".into())
@@ -549,6 +648,7 @@ pub fn import(
                 target.resource,
                 &gltf,
                 &model::ImportOptions {
+                    bones: options.bones.clone(),
                     new_name: options.new_name.clone(),
                     retarget: options.retarget.clone(),
                     ..Default::default()

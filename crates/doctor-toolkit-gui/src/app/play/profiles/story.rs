@@ -7,9 +7,11 @@ fn invalid(key: &str) -> Error {
 }
 
 #[cfg(windows)]
-fn windows_documents() -> Result<PathBuf> {
+fn windows_folders() -> Result<(PathBuf, PathBuf)> {
     use std::{ffi::OsString, os::windows::ffi::OsStringExt, ptr::null_mut};
-    use windows_sys::Win32::UI::Shell::{CSIDL_PERSONAL, CSIDL_PROFILE, SHGetFolderPathW};
+    use windows_sys::Win32::UI::Shell::{
+        CSIDL_LOCAL_APPDATA, CSIDL_PERSONAL, CSIDL_PROFILE, SHGetFolderPathW,
+    };
     fn folder(id: u32) -> Option<PathBuf> {
         let mut buf = [0; 260];
         // SAFETY: SHGetFolderPathW writes at most MAX_PATH code units.
@@ -23,10 +25,11 @@ fn windows_documents() -> Result<PathBuf> {
     }
     let documents = folder(CSIDL_PERSONAL).ok_or_else(|| invalid("story.account_error"))?;
     let profile = folder(CSIDL_PROFILE).ok_or_else(|| invalid("story.account_error"))?;
-    if documents != profile.join("Documents") {
+    let local = folder(CSIDL_LOCAL_APPDATA).ok_or_else(|| invalid("story.account_error"))?;
+    if documents != profile.join("Documents") || local != profile.join("AppData/Local") {
         return Err(invalid("story.account_error"));
     }
-    Ok(documents)
+    Ok((documents, local))
 }
 
 #[cfg(unix)]
@@ -97,7 +100,7 @@ fn wine_documents(prefix: &Path, normal: Option<&Path>) -> Result<PathBuf> {
 fn resolve(method: &mut LaunchMethod, test: Option<&Path>) -> Result<PathBuf> {
     match (method, test) {
         #[cfg(windows)]
-        (LaunchMethod::Direct, None) => windows_documents(),
+        (LaunchMethod::Direct, None) => windows_folders().map(|(d, _)| d),
         #[cfg(unix)]
         (LaunchMethod::Wine { prefix, .. }, Some(dir)) => {
             let documents = wine_documents(dir, prefix.as_deref())?;
@@ -108,18 +111,121 @@ fn resolve(method: &mut LaunchMethod, test: Option<&Path>) -> Result<PathBuf> {
     }
 }
 
+fn local_data(documents: &Path, prefix: Option<&Path>) -> Result<PathBuf> {
+    #[cfg(windows)]
+    {
+        let _ = prefix;
+        let (expected, local) = windows_folders()?;
+        if expected != documents {
+            return Err(invalid("story.changed"));
+        }
+        Ok(local)
+    }
+    #[cfg(unix)]
+    {
+        let fail = || invalid("story.prefix_error");
+        let account = documents.parent().ok_or_else(fail)?;
+        let name = account
+            .file_name()
+            .and_then(|n| n.to_str())
+            .ok_or_else(fail)?;
+        let registry = std::fs::read_to_string(prefix.ok_or_else(fail)?.join("user.reg"))
+            .map_err(|_| fail())?;
+        let mut paths = registry
+            .lines()
+            .filter_map(|s| s.strip_prefix("\"Local AppData\"="));
+        let expected = format!(r#""C:\\users\\{name}\\AppData\\Local""#);
+        if paths.next() != Some(expected.as_str())
+            || paths.next() != Some(r#"str(2):"%USERPROFILE%\\AppData\\Local""#)
+            || paths.next().is_some()
+        {
+            return Err(fail());
+        }
+        let local = account.join("AppData/Local");
+        if !local.is_dir() || local.canonicalize().ok().as_deref() != Some(&local) {
+            return Err(fail());
+        }
+        Ok(local)
+    }
+}
+
 impl BrowserApp {
     pub(super) fn test_method(&self, profile: &TestProfile) -> Result<LaunchMethod> {
         let mut method = self
             .profile_method(&profile.installation)
             .ok_or_else(|| invalid("diagnostic.method"))?;
-        if let Some(binding) = &profile.story
-            && resolve(&mut method, binding.prefix.as_deref())? != binding.documents
+        if let Some(binding) = &profile.story {
+            let docs = resolve(&mut method, binding.prefix.as_deref())?;
+            if docs != binding.documents {
+                return Err(invalid("story.changed"));
+            }
+            if let Some(sandbox) = &binding.sandbox
+                && local_data(&docs, binding.prefix.as_deref())? != sandbox.local
+            {
+                return Err(invalid("story.changed"));
+            }
+        }
+        if enabled(profile)
+            && let LaunchMethod::Wine { dll_overrides, .. } = &mut method
         {
-            return Err(invalid("story.changed"));
+            *dll_overrides = Some("dinput8=n,b;d3d9=b".into());
         }
         Ok(method)
     }
+}
+
+pub(super) fn enabled(profile: &TestProfile) -> bool {
+    profile.story.as_ref().is_some_and(|b| b.live.enabled)
+}
+
+/// Keep native modules out of reusable copies and saved build archives.
+pub(super) fn storage(profile: &TestProfile, mut options: StorageOptions) -> StorageOptions {
+    if enabled(profile) || profile.story.as_ref().is_some_and(|b| b.sandbox.is_some()) {
+        options.reuse = false;
+    }
+    options
+}
+
+/// Run only after staging and archiving approved data in a disposable copy.
+pub(super) fn prepare(
+    dir: &tempfile::TempDir,
+    profile: &TestProfile,
+) -> Result<Option<doctor_toolkit::live::ModuleInstall>> {
+    use doctor_toolkit::live::{self, ModuleInstall};
+    if let Some(binding) = &profile.story
+        && let Some(sandbox) = &binding.sandbox
+    {
+        sandbox.redirect_copy(&binding.documents, dir, &profile.installation)?;
+    }
+    let Some(binding) = profile.story.as_ref().filter(|b| b.live.enabled) else {
+        return Ok(None);
+    };
+    let root = dir.path();
+    if root.canonicalize().ok() == profile.installation.canonicalize().ok()
+        || live::loader::offered(root).is_none()
+        || ["scripts", "plugins", "_doctor_toolkit/live"]
+            .iter()
+            .any(|d| root.join(d).symlink_metadata().is_ok())
+    {
+        return Err(invalid("story.live_loader"));
+    }
+    let file = live::module_binary().ok_or_else(|| invalid("live.no_module"))?;
+    let module = std::fs::read(&file).map_err(|e| Error::io(&file, e))?;
+    let install = ModuleInstall::write(root, &module, &binding.live.config())?;
+    if !root.join("dinput8.dll").is_file() {
+        return Err(invalid("story.live_loader"));
+    }
+    Ok(Some(install))
+}
+
+fn supported(entries: &[Entry]) -> bool {
+    let mut names = std::collections::BTreeSet::new();
+    !entries.is_empty()
+        && entries.len() <= story::MAX_ROWS
+        && entries.iter().all(|e| {
+            e.player.title == entries[0].player.title
+                && names.insert(e.player.name.trim().to_lowercase())
+        })
 }
 
 /// Keep the exact player identity; never reuse an old menu index.
@@ -127,14 +233,14 @@ pub(super) fn verify(profile: &TestProfile) -> Result<Option<super::super::resum
     let Some(binding) = &profile.story else {
         return Ok(None);
     };
-    let entries = story::inspect(&binding.documents)?;
+    let entries = binding.entries()?;
     let Some(player) = &binding.resume else {
         return Ok(None);
     };
     let index = entries
         .iter()
         .position(|e| &e.player == player && !e.languages.is_empty())
-        .filter(|_| entries.len() <= 2 && entries.iter().all(|e| e.player.title == player.title))
+        .filter(|_| supported(&entries))
         .ok_or_else(|| invalid("story.changed"))?;
     Ok(Some(super::super::resume::Target {
         index,
@@ -155,18 +261,32 @@ impl Setup {
         app: &BrowserApp,
         profile: &mut TestProfile,
         prefix: Option<PathBuf>,
+        private: bool,
+        source: Option<&Path>,
     ) -> Result<()> {
         let mut method = app
             .profile_method(&profile.installation)
             .ok_or_else(|| invalid("diagnostic.method"))?;
         let documents = resolve(&mut method, prefix.as_deref())?;
-        let list = story::inspect(&documents)?;
-        self.list = Some((documents.clone(), list));
-        profile.story = Some(Binding {
+        let sandbox = if private {
+            if !play::game_processes().is_empty() {
+                return Err(invalid("diagnostic.busy"));
+            }
+            story::Sandbox::supported(&profile.installation)?;
+            let local = local_data(&documents, prefix.as_deref())?;
+            Some(story::Sandbox::create(&documents, &local, source)?)
+        } else {
+            None
+        };
+        let binding = Binding {
+            sandbox,
             prefix,
             documents,
             resume: None,
-        });
+            live: Default::default(),
+        };
+        self.list = Some((binding.folder(), binding.entries()?));
+        profile.story = Some(binding);
         Ok(())
     }
 
@@ -177,6 +297,38 @@ impl Setup {
         profile: &mut TestProfile,
     ) -> Result<()> {
         ui.weak(tr("story.scope"));
+        let blank = ui.button(tr("story.private_empty")).clicked();
+        let import = ui.button(tr("story.private_copy")).clicked();
+        if blank || import {
+            #[cfg(unix)]
+            let prefix = {
+                let Some(dir) = rfd::FileDialog::new()
+                    .set_title(tr("story.prefix"))
+                    .pick_folder()
+                else {
+                    return Ok(());
+                };
+                Some(dir.canonicalize().map_err(|e| Error::io(&dir, e))?)
+            };
+            #[cfg(windows)]
+            let prefix = None;
+            let source = if import {
+                let Some(dir) = rfd::FileDialog::new()
+                    .set_title(tr("story.private_source"))
+                    .pick_folder()
+                else {
+                    return Ok(());
+                };
+                if dir.is_symlink() {
+                    return Err(invalid("story.changed"));
+                }
+                Some(dir.canonicalize().map_err(|e| Error::io(&dir, e))?)
+            } else {
+                None
+            };
+            self.bind(app, profile, prefix, true, source.as_deref())?;
+        }
+        ui.weak(tr("story.legacy"));
         #[cfg(windows)]
         {
             ui.checkbox(&mut self.confirmed, tr("story.confirm"));
@@ -184,7 +336,7 @@ impl Setup {
                 .add_enabled(self.confirmed, egui::Button::new(tr("story.bind")))
                 .clicked()
             {
-                self.bind(app, profile, None)?;
+                self.bind(app, profile, None, false, None)?;
             }
         }
         #[cfg(unix)]
@@ -195,6 +347,8 @@ impl Setup {
                 app,
                 profile,
                 Some(prefix.canonicalize().map_err(|e| Error::io(&prefix, e))?),
+                false,
+                None,
             )?;
         }
         if profile.story.is_none() {
@@ -208,22 +362,30 @@ impl Setup {
         }
         if ui.button(tr("story.read")).clicked() {
             app.test_method(profile)?;
-            let dir = &profile.story.as_ref().unwrap().documents;
-            self.list = Some((dir.clone(), story::inspect(dir)?));
+            let binding = profile.story.as_ref().unwrap();
+            self.list = Some((binding.folder(), binding.entries()?));
         }
         let binding = profile.story.as_mut().unwrap();
-        ui.label(binding.documents.display().to_string());
+        ui.label(binding.folder().display().to_string());
+        if let Some(sandbox) = &binding.sandbox {
+            ui.label(sandbox.local.join(sandbox.name()).display().to_string());
+            ui.weak(tr("story.private_hint"));
+        }
+        ui.checkbox(&mut binding.live.enabled, tr("story.live_enable"));
+        if binding.live.enabled {
+            ui.checkbox(&mut binding.live.writes, tr("live.writes"))
+                .on_hover_text(tr("live.writes_hint"));
+            ui.weak(tr("story.live_hint"));
+        } else {
+            binding.live.writes = false;
+        }
         ui.selectable_value(&mut binding.resume, None, tr("story.manual"));
         if let Some((_, entries)) = self
             .list
             .as_ref()
-            .filter(|(dir, _)| dir == &binding.documents)
+            .filter(|(dir, _)| dir == &binding.folder())
         {
-            let supported = !entries.is_empty()
-                && entries.len() <= 2
-                && entries
-                    .iter()
-                    .all(|e| e.player.title == entries[0].player.title);
+            let supported = supported(entries);
             if !supported {
                 ui.weak(tr("story.unsupported"));
             }
@@ -257,7 +419,11 @@ impl Setup {
                     binding.resume = Some(entry.player.clone());
                     profile.start = play::start::StartOptions {
                         windowed: Some(true),
-                        resolution: Some((1024, 768)),
+                        resolution: profile
+                            .start
+                            .resolution
+                            .filter(|&s| story::supported_resolution(s))
+                            .or(Some((1024, 768))),
                         ..Default::default()
                     };
                 }
@@ -350,6 +516,14 @@ mod tests {
         assert!(wine_documents(&root, None).is_err());
         fs::remove_file(&docs).unwrap();
         fs::create_dir(&docs).unwrap();
+        assert!(local_data(&docs, Some(&root)).is_err());
+        let local = docs.parent().unwrap().join("AppData/Local");
+        fs::create_dir_all(&local).unwrap();
+        let data = String::from_utf8_lossy(registry)
+            .replace("Personal", "Local AppData")
+            .replace("Documents", r"AppData\\Local");
+        fs::write(root.join("user.reg"), data).unwrap();
+        assert_eq!(local_data(&docs, Some(&root)).unwrap(), local);
         fs::write(root.join("user.reg"), b"").unwrap();
         assert!(wine_documents(&root, None).is_err());
     }
@@ -364,4 +538,90 @@ mod tests {
             assert!(entries[0].languages.contains("EN"));
         }
     }
+}
+
+#[test]
+fn live_is_per_binding_and_disables_reuse_without_touching_originals() {
+    let installation = tempfile::tempdir().unwrap();
+    let copy = tempfile::tempdir().unwrap();
+    let path = installation.path().join("dinput8.dll");
+    std::fs::write(&path, b"personal").unwrap();
+    let options = StorageOptions {
+        reuse: true,
+        archive: true,
+    };
+    let mut profile = TestProfile {
+        name: "test".into(),
+        installation: installation.path().into(),
+        mods: vec![],
+        start: Default::default(),
+        story: None,
+    };
+    assert_eq!(storage(&profile, options), options);
+    assert!(prepare(&copy, &profile).unwrap().is_none());
+    profile.story = Some(Binding {
+        documents: installation.path().into(),
+        prefix: None,
+        resume: None,
+        sandbox: None,
+        live: doctor_toolkit::live::LiveOptions {
+            enabled: true,
+            writes: false,
+        },
+    });
+    assert_eq!(
+        storage(&profile, options),
+        StorageOptions {
+            reuse: false,
+            archive: true
+        }
+    );
+    assert!(prepare(&installation, &profile).is_err());
+    std::fs::write(copy.path().join("dinput8.dll"), b"conflicting").unwrap();
+    assert!(prepare(&copy, &profile).is_err());
+    assert_eq!(std::fs::read(path).unwrap(), b"personal");
+}
+
+#[test]
+#[ignore = "requires local toolkit loader and Live module"]
+fn disposable_live_copy_restores_after_cancellation_and_clean_run() {
+    use doctor_toolkit::live;
+    let installation = tempfile::tempdir().unwrap();
+    let copy = tempfile::tempdir().unwrap();
+    let original = installation.path().join("dinput8.dll");
+    std::fs::write(&original, b"original loader").unwrap();
+    let mut profile = TestProfile {
+        name: "test".into(),
+        installation: installation.path().into(),
+        mods: vec![],
+        start: Default::default(),
+        story: Some(Binding {
+            documents: installation.path().into(),
+            prefix: None,
+            sandbox: None,
+            resume: None,
+            live: live::LiveOptions {
+                enabled: true,
+                writes: false,
+            },
+        }),
+    };
+    for cancel in [true, false] {
+        let copy = tempfile::tempdir().unwrap();
+        let module = prepare(&copy, &profile).unwrap().unwrap();
+        assert!(live::installed(copy.path()));
+        assert!(!module.config().writes);
+        assert!(copy.path().join("dinput8.dll").is_file());
+        if cancel {
+            drop(module)
+        } else {
+            module.restore().unwrap();
+        }
+        assert!(!live::installed(copy.path()));
+        assert!(!copy.path().join("dinput8.dll").exists());
+    }
+    profile.story.as_mut().unwrap().live = Default::default();
+    assert!(prepare(&copy, &profile).unwrap().is_none());
+    assert!(!live::installed(copy.path()));
+    assert_eq!(std::fs::read(original).unwrap(), b"original loader");
 }

@@ -250,7 +250,12 @@ impl BrowserApp {
                     let edition = report.edition.name();
                     let counts = trf(
                         "release.universal_result",
-                        &[("count", &report.resources), ("warnings", &report.warnings)],
+                        &[
+                            ("format", &report.format_version),
+                            ("trials", &report.trials),
+                            ("count", &report.resources),
+                            ("warnings", &report.warnings),
+                        ],
                     );
                     text.push_str(&format!("\n{edition} — {counts}"));
                     if report.warnings > 0 {

@@ -273,7 +273,7 @@ impl BrowserApp {
             ViewAction::Open { stream, resource } => {
                 self.open_location(Location { stream, resource })
             }
-            ViewAction::OpenExternal { format } => self.open_external(loc, format),
+            ViewAction::OpenExternal { format, clip } => self.open_external(loc, format, clip),
             ViewAction::OpenInTab(mode) => {
                 let id = self.open_resource_tab(loc);
                 if let (Some(mode), Some(doc)) = (mode, self.docs.get_mut(&id)) {

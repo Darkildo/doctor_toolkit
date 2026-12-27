@@ -91,56 +91,19 @@ title = "База знаний и справочные данные"
 key = "shell"
 title = "Окно редактора и служебное"
 
-# --- Packages of work of stages 103 and 104 --------------------------------
-
 [[package]]
-key = "104-A"
+key = "104-R"
 stage = 104
-title = "Ролики в MCP: вывод ролика в видео (кадры, камеры, ключи, актёры, команды и время субтитров сделаны)"
-size = "M"
-why = "рендер делает программа редактора без окна; серверу нужна схема долгих задач"
-
-[[package]]
-key = "103-V"
-stage = 103
-title = "Варианты мода проекта в редакторе: группы, варианты, правка варианта"
+title = "Предпросмотр и подтверждение очистки истории через MCP"
 size = "S"
-why = "библиотека готова (project::variants); нужна форма на вкладке Project"
+why = "в редакторе и CLI очистка доступна, для MCP нужно связать подтверждение с просмотром"
 
 [[package]]
-key = "104-P"
+key = "104-S"
 stage = 104
-title = "База проекта (этап 108) в MCP: записать базу из модов игры и привести моды к базе"
+title = "Лимиты движения в районе через MCP"
 size = "S"
-why = "библиотека готова (project::base: record, differences, bring); нужны параметры инструмента"
-
-[[package]]
-key = "104-F"
-stage = 104
-title = "Модель из файла на уровень одним вызовом MCP (level::place: образец, импорт в поток зоны, объект — одна операция)"
-size = "S"
-why = "библиотека готова (level::place::samples, plan, record); образец по точке выбирает она же, нужен инструмент"
-
-[[package]]
-key = "104-G"
-stage = 104
-title = "Смысловые эквиваленты действий мышью: несколько объектов, на землю, маршрут, снимок вида"
-size = "L"
-why = "коллизия для ходьбы и отрисовка вида живут в крейте редактора (rapier, wgpu): для инструмента их надо вынести или дать редактору работать без окна"
-
-[[package]]
-key = "104-Q"
-stage = 104
-title = "Управление бюджетами и дальностью LOD и сравнение прогонов в MCP"
-size = "M"
-why = "редактирование уже есть в level::quality, для сравнения нужно связать замеры live_profile с одним уровнем и точкой игрока"
-
-[[package]]
-key = "104-U"
-stage = 104
-title = "Сборка универсальных пакетов для нескольких изданий через MCP"
-size = "M"
-why = "нужны выбор установок на сервере и отчёт о длительной проверке каждой из них"
+why = "редактор и CLI уже учитывают выключенные и унаследованные значения"
 
 # --- MCP tools by the flag of the server ------------------------------------
 
@@ -148,15 +111,15 @@ why = "нужны выбор установок на сервере и отчё�
 edits = [
     "set_attribute", "move_object", "duplicate_object", "add_object", "remove_object",
     "edit_string", "add_string", "edit_script", "scripts", "graph_edit", "graph_roads", "undo", "redo",
-    "project_build", "mod_build", "validate", "live_objects_to_workspace", "add_stream",
+    "project_build", "mod_build", "mod_universal", "validate", "live_objects_to_workspace", "add_stream",
     "remove_stream", "add_zone_cell", "add_simgroup", "add_resource", "clone_resource",
-    "import_model", "import_texture", "collision_build", "edit_states", "material_shaders", "import_file",
+    "place_model", "import_model", "import_texture", "collision_build", "edit_states", "material_shaders", "import_file",
     "import_sound",
     "import_video", "edit_subtitle", "logic_connect",
     # Stage 104 (packages B, D, E, G).
     "set_tunables", "set_balance", "edit_document", "project_convert",
     "voice_add", "partsdb_add_part", "partsdb_allow", "set_material", "pack",
-    "project_pull", "revert", "remove_resources", "remove_zone_cell", "sbk_edit", "sound_add", "set_speech_events",
+    "project_base_record", "project_pull", "revert", "remove_resources", "remove_zone_cell", "set_world_grid_quality", "sbk_edit", "sound_add", "set_speech_events",
     "set_mix", "apx_edit", "import_animation", "clip_events", "set_animation_graph",
     "cutscene_camera", "cutscene_actor", "cutscene_command",
     # Stage 111.
@@ -187,7 +150,7 @@ game = [
     "apply", "unapply", "saves_manage", "play", "stop", "screenshot", "teleport", "send_message", "lua",
     "set_time", "set_money", "set_variable", "stream_load", "stream_unload",
     "move_live_object", "live_object_enable", "live_object_undo", "mods_manage",
-    "restore_originals",
+    "project_base_apply", "restore_originals",
     "pause", "resume", "breakpoints", "camera", "push_textures", "show_in_game",
 ]
 
@@ -883,14 +846,8 @@ id = "level.view"
 area = "level"
 title = "3D-вид уровня: камера, слои показа, выбор объекта щелчком и рамкой"
 [cap.mcp]
-use = ["level_objects", "editor_show_object"]
-at = "смысловой эквивалент: объекты у точки (near, radius) и показ объекта в открытом окне"
-partial = "картинки вида нет: агент не видит, как зона выглядит до запуска игры"
-[cap.mcp.gap]
-add = "инструмент level_view: снимок вида уровня из точки с правками рабочего пространства — запуском редактора без рук на своём X-сервере (предустановки LEVEL=…;eye=;look= и CAPTURE) либо запросом к открытому редактору через мост"
-size = "L"
-why = "отрисовка живёт в крейте редактора (wgpu) и требует окна или своей поверхности; коллизия и лучи уже в библиотеке (level::walk), ground и walk_route отвечают на вопросы «что под точкой» и «пройдёт ли игрок» без картинки"
-package = "104-G"
+use = ["level_view", "level_objects", "editor_show_object", "walk_route"]
+at = "снимок через редактор с правками или исходными данными, камера, путь камеры, слои, выделение группы по GUID или у точки, маршрут через промежуточные точки"
 [cap.editor]
 at = "вкладка уровня; панель Zones → Show; меню Level"
 input = "mouse+form"
@@ -954,7 +911,8 @@ at = "Details → Add object (Metamodel id, Clone it, Own collision, Add to — 
 input = "form+mouse"
 preset = "LEVEL=…;act=add:<id>[:clone][:collision][:into=<зона>][:at=X/Y/Z]; WIZARD=place,model=,zones="
 [cap.cli]
-use = ["level add"]
+use = ["level add", "level building"]
+at = "level building создаёт дом по рецепту с коллизией, светом, мебелью, укрытиями и отдельными идентификаторами для каждой установки"
 [cap.python]
 use = ["Workspace.add_object"]
 
@@ -963,14 +921,8 @@ id = "level.place-file"
 area = "level"
 title = "Поставить модель из файла на уровень одним действием: новый набор в потоке зоны, своя коллизия, объект на земле"
 [cap.mcp]
-use = ["import_model", "add_object"]
-at = "двумя вызовами: import_model с name, stream и collision, затем add_object с id новой модели"
-partial = "образец и поток называет агент, импорт и объект — две операции"
-[cap.mcp.gap]
-add = "инструмент place_model: файл, точка, имя — через level::place"
-size = "S"
-why = "библиотека готова; образец по точке выбирает level::place::samples"
-package = "104-F"
+use = ["place_model", "import_model", "add_object"]
+at = "place_model выбирает образец по точке или по заданному объекту, строит коллизию и ставит на опору за одну операцию. dry_run показывает план"
 [cap.editor]
 use = ["cmd.level_place_file"]
 at = "файл модели, брошенный из файлового менеджера в вид уровня; меню Level и Add → Place a model from a file…; окно: имя, образец (Like), коллизия, размер текстур, план и просмотр"
@@ -1094,14 +1046,8 @@ id = "level.grid-quality"
 area = "level"
 title = "Профили стриминга города, бюджеты памяти и ограничения дальности по LOD"
 [cap.mcp]
-use = ["live_profile"]
-partial = "можно прочитать отдельный профиль игры, но нельзя задать бюджеты и пределы LOD или сравнить замеры"
-[cap.mcp.gap]
-add = "инструмент чтения и записи профиля level::quality и сравнение двух замеров live_profile"
-size = "M"
-why = "нужны проверка снимка рабочего пространства и сопоставление условий прогонов"
-bench = true
-package = "104-Q"
+use = ["world_grid_quality", "set_world_grid_quality", "live_compare"]
+at = "Проверка и запись профиля города в workspace. live_compare сохраняет два замера до завершения сервера, сравнивает только подходящие условия"
 [cap.editor]
 at = "Игра → Связь → Стриминг, LOD и дальность прорисовки. Настройки проекта, замеры A и B с подключённым модулем"
 input = "form+mouse"
@@ -1122,6 +1068,14 @@ use = ["Workspace.venues", "Workspace.add_venue", "Workspace.set_venue", "Worksp
 id = "level.copy-zone"
 area = "level"
 title = "Копия места игры на новом месте: потоки заведения с интерьером и оболочкой, свои клоны ресурсов, сдвиг, новый номер заведения с записью, ячейки мировой сетки"
+[cap.mcp]
+use = ["create_venue"]
+at = "Копирование заведения с интерьером, внешней частью и привязками по образцу через new_venue"
+[cap.editor]
+use = ["cmd.wizard_venue", "wizard.venue"]
+at = "Новое заведение → Копия места. Потоки заведения и объекты общих зон берутся по образцу, создаётся собственный хозяин"
+input = "mouse+form"
+preset = "WIZARD=venue,copy=1,level=,like=,name=,stream=,at="
 [cap.cli]
 use = ["level copy-zone"]
 [cap.python]
@@ -1223,6 +1177,21 @@ preset = "WIZARD=car,base=,id=,file=,traffic=,at=,stream="
 use = ["car list", "car create", "car check"]
 [cap.python]
 use = ["Workspace.cars", "Workspace.create_car", "Workspace.check_car"]
+
+[[cap]]
+id = "level.density"
+area = "level"
+title = "Лимиты транспорта и пешеходов для дня, ночи и непогоды"
+[cap.mcp.gap]
+package = "104-S"
+add = "Просмотр и изменение пределов DemographicRegion по времени и погоде"
+size = "S"
+why = "нужна проверка выбранного района и состояния наследования перед записью"
+[cap.editor]
+at = "SimGroup → DemographicRegion → Плотность движения в районе"
+input = "mouse+form"
+[cap.cli]
+use = ["car density"]
 
 # --- Logic ------------------------------------------------------------------
 
@@ -1813,13 +1782,8 @@ id = "cine.read"
 area = "cutscenes"
 title = "Ролики на движке: список кадров, шкала времени, актёры, звук, субтитры; предпросмотр"
 [cap.mcp]
-use = ["cutscenes", "resource_json", "search"]
-partial = "список роликов, кадр, шкала времени, актёры, звук и субтитры есть; предпросмотра (картинки кадра) нет"
-[cap.mcp.gap]
-add = "снимок кадра ролика: вместе со снимком вида уровня (level.view)"
-size = "L"
-why = "отрисовка живёт в крейте редактора (wgpu) и требует окна или своей поверхности"
-package = "104-G"
+use = ["cutscenes", "resource_json", "search", "cutscene_render"]
+at = "cutscene_render с format png и временем from возвращает кадр"
 [cap.editor]
 use = ["cmd.toggle_timeline", "cmd.toggle_cutscene_preview", "cmd.cutscene_play"]
 at = "вкладка ролика; Open in the level view"
@@ -1912,13 +1876,8 @@ id = "cine.export"
 area = "cutscenes"
 title = "Вывести ролик: видео через камеры кадров, glTF с камерой и актёрами"
 [cap.mcp]
-use = ["export"]
-partial = "glTF кадра с камерой и актёрами есть (format glb); вывода в видео нет"
-[cap.mcp.gap]
-add = "инструмент cutscene_render: видео через камеры кадров — долгая задача с опросом состояния"
-size = "M"
-why = "рендер делает программа редактора без окна (--render-cutscene, нужна видеокарта): серверу нужна схема долгих задач и путь к этой программе"
-package = "104-A"
+use = ["export", "cutscene_render"]
+at = "export для glTF, cutscene_render для MP4 или VP6 с опросом и отменой"
 [cap.editor]
 at = "Details → Export video: Size, Frames/s, Save as…"
 input = "form"
@@ -2127,6 +2086,15 @@ use = ["Workspace.undo", "Workspace.redo"]
 id = "ws.forget-history"
 area = "workspace"
 title = "Забыть старые операции и освободить место"
+[cap.mcp.gap]
+package = "104-R"
+add = "Расчёт объёма и отдельное подтверждаемое удаление старых групп истории"
+size = "S"
+why = "нужна повторная сверка ревизии и состава групп между расчётом и удалением"
+[cap.editor]
+use = ["cmd.toggle_history"]
+at = "История отмены → Очистка истории… → Рассчитать → Удалить группы"
+input = "mouse+form"
 [cap.cli]
 use = ["workspace forget-history"]
 [cap.python]
@@ -2255,13 +2223,8 @@ id = "project.logic"
 area = "workspace"
 title = "Создать проект игровой логики и искать в его исходниках по именам, ID и тексту"
 [cap.mcp]
-use = ["project_new"]
-partial = "выбор потоков и типов вручную, нет готового набора логики и поиска по файлам проекта"
-[cap.mcp.gap]
-add = "добавить выбор игровой логики в project_new и поиск по исходникам проекта сервера"
-size = "S"
-why = "подключить project::logic к проекту сервера и ограничить размер выдачи"
-package = "104-P"
+use = ["project_new", "project_search"]
+at = "project_new с logic в --output-dir, project_search по именам, ID и тексту исходников --project"
 [cap.editor]
 use = ["cmd.project_logic", "cmd.logic_search"]
 input = "menu+form"
@@ -2329,14 +2292,8 @@ input = "menu+form"
 use = ["project base"]
 at = "без ключей — база и расхождения; --record, --check (ошибка при расхождении), --apply"
 [cap.mcp]
-use = ["project_status"]
-at = "расхождения базы с модами игры — в warnings"
-partial = "записать базу и привести к ней моды инструментом нельзя"
-[cap.mcp.gap]
-add = "действия base_record и base_apply инструмента проекта (project::base: ProjectConfig::record_base, Base::bring)"
-size = "S"
-why = "библиотека готова (этап 108), нужны параметры инструмента"
-package = "104-P"
+use = ["project_status", "project_base", "project_base_record", "project_base_apply"]
+at = "проект сервера (--project), project_base сравнивает базу с игрой, запись базы с --allow-edits, применение в игре с --allow-game"
 [cap.python]
 use = ["Project.base", "Project.record_base", "Project.check_base", "Project.bring_base"]
 
@@ -2378,15 +2335,10 @@ use = ["Workspace.build_mod", "Project.build_mod"]
 [[cap]]
 id = "mods.universal"
 area = "mods"
-title = "Собрать универсальный ZIP для NTSC, PAL и Unified с проверкой на каждом издании"
+title = "Собрать универсальный ZIP для NTSC, PAL и Unified с вариантами, Lua и ASI и проверкой на каждом издании"
 [cap.mcp]
-use = ["mod_build", "release_check"]
-partial = "сборка и проверка одного издания, без переноса на другие установки и упаковки вариантов"
-[cap.mcp.gap]
-add = "передать в mods::universal::build исходный ZIP, установку автора, целевые установки и словарь переводов"
-size = "M"
-why = "нужны проверка путей нескольких установок и выдача отчёта о пробной установке по каждому изданию"
-package = "104-U"
+use = ["mod_universal"]
+at = "Игра сервера и одна или две другие установки (targets), исходный file, имя ZIP в --output-dir, словарь translations по желанию. Возвращает отчёт по каждому изданию"
 [cap.editor]
 at = "Панель Findings → Универсальный ZIP… Выбор исходного ZIP, других изданий и при необходимости словаря переводов JSON"
 input = "menu+form"
@@ -2656,11 +2608,9 @@ use = ["project variants list", "project variants group", "project variants add"
 [cap.python]
 use = ["Project.variants"]
 at = "только чтение; группы пишутся в project.toml"
-[cap.editor.gap]
-add = "вкладка Project: группы и варианты, кнопки Edit this variant, Save, Close"
-size = "S"
-why = "библиотека готова (Project::change_variants, edit_variant, save_variant); правки открытого варианта редактор уже делает как обычно"
-package = "103-V"
+[cap.editor]
+at = "Проект → Варианты мода. Группы, варианты, выбор по умолчанию, импорт ZIP, редактирование в проекте, закрытие и сборка"
+input = "form"
 
 [[cap]]
 id = "mods.native-state"
@@ -2918,6 +2868,13 @@ use = ["live profile"]
 at = "вкладка Game → панель Link → Profile: Measure, Measure and reset, Memory, Sample; замер текстом, как у live profile"
 input = "form"
 preset = "LIVE=PORT[:TOKEN] и LIVE_DO=profile[=reset+memory+sample:<мс>]"
+
+[[cap]]
+id = "live.residency"
+area = "live"
+title = "Загруженность зоны и её ресурсов во времени, повторные появления и память"
+[cap.cli]
+use = ["live residency"]
 
 [[cap]]
 id = "live.freecam"

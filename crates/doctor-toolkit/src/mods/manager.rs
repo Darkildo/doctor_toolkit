@@ -1546,6 +1546,14 @@ impl ModManager {
             }
             store.put(&data)?;
         }
+        // A Lua source is metadata for other authors. Keep it by digest so
+        // exporting an installed mod works. Never install it as a game file.
+        for text in std::mem::take(&mut manifest.script_texts) {
+            if let Some(bytes) = archive.read_text(&text)? {
+                store.put(&bytes)?;
+                manifest.script_texts.push(text);
+            }
+        }
         if let Some(picture) = archive.read_preview()? {
             let name = manifest.preview.clone().expect("a preview has a name");
             crate::atomic::write(&staging.join(name), &picture)?;

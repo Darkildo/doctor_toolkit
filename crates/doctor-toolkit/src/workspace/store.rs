@@ -196,32 +196,74 @@ impl PayloadStore {
     /// Removes every payload whose hash is not in `keep`, and what writes
     /// that were killed left. Returns how many payloads were removed.
     pub fn retain(&self, keep: &std::collections::HashSet<&str>) -> Result<usize> {
+        Ok(self.unused(keep, true)?.0)
+    }
+
+    /// The preview must not tidy old temporary files or empty directories.
+    pub(super) fn unused(
+        &self,
+        keep: &std::collections::HashSet<&str>,
+        remove: bool,
+    ) -> Result<(usize, u64)> {
+        let mut count = 0;
+        let mut bytes = 0;
         if let Some(mut staged) = self.staged_map() {
-            let before = staged.len();
-            staged.retain(|sha, _| keep.contains(sha.as_str()));
-            return Ok(before - staged.len());
+            for (_, data) in staged
+                .iter()
+                .filter(|(sha, _)| !keep.contains(sha.as_str()))
+            {
+                count += 1;
+                bytes += data.len() as u64;
+            }
+            if remove {
+                staged.retain(|sha, _| keep.contains(sha.as_str()));
+            }
+            return Ok((count, bytes));
         }
-        let mut removed = 0;
-        let Ok(prefixes) = fs::read_dir(&self.dir) else {
-            return Ok(0);
+        let prefixes = match fs::read_dir(&self.dir) {
+            Ok(iter) => iter,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((0, 0)),
+            Err(e) => return Err(Error::io(&self.dir, e)),
         };
         for prefix in prefixes {
-            let prefix = prefix.map_err(|e| Error::io(&self.dir, e))?.path();
-            if !prefix.is_dir() {
+            if !remove {
+                crate::work::check()?;
+            }
+            let prefix = prefix.map_err(|e| Error::io(&self.dir, e))?;
+            if !prefix
+                .file_type()
+                .map_err(|e| Error::io(prefix.path(), e))?
+                .is_dir()
+            {
                 continue;
             }
+            let prefix = prefix.path();
             for entry in fs::read_dir(&prefix).map_err(|e| Error::io(&prefix, e))? {
-                let path = entry.map_err(|e| Error::io(&prefix, e))?.path();
+                let entry = entry.map_err(|e| Error::io(&prefix, e))?;
+                let path = entry.path();
                 let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                if name.len() == 64 && !keep.contains(name) {
-                    fs::remove_file(&path).map_err(|e| Error::io(&path, e))?;
-                    removed += 1;
+                if name.len() == 64
+                    && name.bytes().all(|v| v.is_ascii_hexdigit())
+                    && !keep.contains(name)
+                    && entry
+                        .file_type()
+                        .map_err(|e| Error::io(&path, e))?
+                        .is_file()
+                {
+                    if remove {
+                        fs::remove_file(&path).map_err(|e| Error::io(&path, e))?;
+                    } else {
+                        bytes += entry.metadata().map_err(|e| Error::io(&path, e))?.len();
+                    }
+                    count += 1;
                 }
             }
-            crate::atomic::remove_leftovers(&prefix, LEFTOVER_AGE);
-            let _ = fs::remove_dir(&prefix);
+            if remove {
+                crate::atomic::remove_leftovers(&prefix, LEFTOVER_AGE);
+                let _ = fs::remove_dir(&prefix);
+            }
         }
-        Ok(removed)
+        Ok((count, bytes))
     }
 }
 

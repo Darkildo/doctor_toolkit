@@ -787,3 +787,26 @@ fn camera_route_compares_two_revisions_without_moving_the_live_camera() {
     y.wait();
     assert_eq!(run(&y.view).1, before.1);
 }
+
+#[test]
+fn level_capture_selects_a_group_by_guid_and_preserves_a_given_camera() {
+    let mut y = Yard::new("capture-selection", None);
+    let (_, copy) =
+        edit::duplicate(&y.game, &mut y.ws, y.group, 0, [4., 0., 0.], &|_| false).unwrap();
+    y.load();
+    let first = y.view.level().unwrap().groups[0].objects[0].guid;
+    y.view.apply_preset(&format!(
+        "{};select_guids={copy},{first};eye=3,7,10;look=4,0,6;points",
+        mini::YARD
+    ));
+    y.view.apply_preset_selection();
+    assert_eq!(y.view.selection().len(), 2);
+    assert_eq!(y.view.selected_guid(), Some(copy.0));
+    assert_eq!(y.view.camera.eye, [3., 7., 10.]);
+    assert!(y.view.filter.points);
+    assert!(y.view.take_preset_error().is_none());
+    y.view
+        .apply_preset(&format!("{};select_guids={}", mini::YARD, Guid::default()));
+    y.view.apply_preset_selection();
+    assert!(y.view.take_preset_error().is_some());
+}

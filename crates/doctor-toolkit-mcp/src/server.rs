@@ -25,6 +25,8 @@ use crate::tools::{self, Output};
 mod cutscene;
 mod debug;
 mod dialogue;
+mod project_ops;
+mod quality;
 mod release;
 mod venue;
 
@@ -146,6 +148,8 @@ impl Server {
             + Self::live_router()
             + Self::editor_router()
             + Self::export_router()
+            + Self::project_ops_read_router()
+            + Self::quality_read_router()
             + Self::mods_router()
             + Self::authoring_read_router()
             + Self::cutscene_read_router()
@@ -161,6 +165,8 @@ impl Server {
             + Self::balance_read_router();
         let edits = Self::edit_router()
             + Self::create_router()
+            + Self::project_ops_edit_router()
+            + Self::quality_edit_router()
             + Self::import_router()
             + Self::authoring_edit_router()
             + Self::cutscene_edit_router()
@@ -174,6 +180,7 @@ impl Server {
             + Self::balance_edit_router();
         let game = Self::game_router()
             + Self::authoring_game_router()
+            + Self::project_ops_game_router()
             + Self::debug_game_router()
             + Self::release_game_router();
         let mut out = Vec::new();
@@ -193,6 +200,8 @@ impl Server {
             + Self::live_router()
             + Self::editor_router()
             + Self::export_router()
+            + Self::project_ops_read_router()
+            + Self::quality_read_router()
             + Self::mods_router()
             + Self::authoring_read_router()
             + Self::cutscene_read_router()
@@ -207,7 +216,11 @@ impl Server {
             + Self::sounds_read_router()
             + Self::balance_read_router();
         if kit.allow_edits {
-            tool_router += Self::edit_router() + Self::create_router() + Self::import_router();
+            tool_router += Self::edit_router()
+                + Self::create_router()
+                + Self::project_ops_edit_router()
+                + Self::quality_edit_router()
+                + Self::import_router();
             tool_router += Self::authoring_edit_router() + Self::cutscene_edit_router();
             tool_router += Self::characters_edit_router() + Self::dialogue_edit_router();
             tool_router += Self::venue_edit_router();
@@ -217,8 +230,10 @@ impl Server {
             tool_router += Self::balance_edit_router();
         }
         if kit.allow_game {
-            tool_router +=
-                Self::game_router() + Self::authoring_game_router() + Self::debug_game_router();
+            tool_router += Self::game_router()
+                + Self::authoring_game_router()
+                + Self::project_ops_game_router()
+                + Self::debug_game_router();
             tool_router += Self::release_game_router();
         }
         Self { kit, tool_router }
@@ -1223,6 +1238,25 @@ impl Server {
     }
 
     #[tool(
+        description = "Build one universal mod ZIP for the server's game and one or two other installed editions. Each is tested on a temporary copy before publishing a new ZIP to --output-dir. Preserves player choices, Lua sources and ASI. No code is run, no player consent granted and no game files changed.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn mod_universal(
+        &self,
+        params: Parameters<tools::build::UniversalParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("mod_universal", move |k| {
+            tools::build::mod_universal(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
         description = "Make a mod file (replaced and added resources, new streams, files of \
                        the archives; with `native` also executable code, format 5) of the \
                        workspace's changes — the project's, the ones named, or all — in the \
@@ -1517,6 +1551,25 @@ impl Server {
     ) -> Result<CallToolResult, ErrorData> {
         self.run("clone_resource", move |k| {
             tools::create::clone_resource(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Place a model file in a level. Choose a nearby Entity or prop from streams or use an exact sample. Create model resources with collision in its stream and a placed object on the ground, all in one undoable edit. dry_run previews the plan.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn place_model(
+        &self,
+        params: Parameters<tools::place::PlaceModelParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("place_model", move |k| {
+            tools::place::place_model(k, params.0)
         })
         .await
     }

@@ -589,7 +589,7 @@ pub fn mods(kit: &Toolkit, p: ModsParams) -> ToolResult<Output> {
     }))
 }
 
-fn report(r: &ApplyReport) -> Value {
+pub(super) fn report(r: &ApplyReport) -> Value {
     json!({
         "streams": r.streams.iter().map(|(s, a)| json!({
             "stream": s,

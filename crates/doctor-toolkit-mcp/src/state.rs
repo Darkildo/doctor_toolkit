@@ -151,10 +151,13 @@ pub struct Toolkit {
     pub x_server: Option<XServer>,
     pub bridge: Option<PathBuf>,
     pub output_dir: Option<PathBuf>,
+    /// Read-only live samples retained across a game restart for A/B comparison.
+    pub(crate) quality_runs: Mutex<[Option<doctor_toolkit::live::quality::Run>; 2]>,
     /// Held by a writing tool for its whole call: one write at a time.
     writer: Mutex<()>,
     /// The game started by `play`.
     pub session: Mutex<Option<GameSession>>,
+    pub(crate) movie: Mutex<Option<crate::tools::capture::Movie>>,
     /// Held while `play` prepares and starts the game and while `stop`
     /// ends it and cleans up: one launch at a time, and nobody writes the
     /// game files meanwhile.
@@ -204,8 +207,10 @@ impl Toolkit {
             x_server: config.x_server.clone(),
             bridge: config.bridge.clone(),
             output_dir: config.output_dir.clone(),
+            quality_runs: Mutex::new([None, None]),
             writer: Mutex::new(()),
             session: Mutex::new(None),
+            movie: Mutex::new(None),
             launching: Mutex::new(()),
             guids: OnceLock::new(),
             cache: config.index_cache.clone(),
@@ -437,7 +442,18 @@ impl Toolkit {
                 "`{name}`: an output name is a relative path without `..`"
             ));
         }
-        let path = dir.join(rel);
+        // An existing link inside a server-controlled folder could otherwise
+        // turn a relative export into a write outside --output-dir.
+        let mut path = dir.clone();
+        for part in rel.components() {
+            path.push(part);
+            if path.is_symlink() {
+                return fail(format!(
+                    "refusing an output path through a symlink: {}",
+                    path.display()
+                ));
+            }
+        }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)
                 .map_err(|e| ToolError(format!("cannot make {}: {e}", parent.display())))?;

@@ -87,6 +87,7 @@ struct State {
 
 /// A model file as it was read.
 struct Source {
+    recipe: Option<Building>,
     scene: Scene,
     /// Longest side of its images, pixels (0: none).
     largest: usize,
@@ -185,6 +186,7 @@ impl Planned {
                 let scene = scene::read_file(&ask.path)?;
                 work::check()?;
                 Arc::new(Source {
+                    recipe: None,
                     largest: place::largest_texture(&scene),
                     scene,
                     scaled: None,
@@ -205,6 +207,7 @@ impl Planned {
             });
             work::check()?;
             source = Arc::new(Source {
+                recipe: source.recipe.clone(),
                 scene: source.scene.clone(),
                 largest,
                 scaled,
@@ -312,6 +315,7 @@ impl BrowserApp {
             return;
         };
         let source = Arc::new(Source {
+            recipe: Some(recipe),
             scene,
             largest: 0,
             scaled: None,
@@ -520,6 +524,7 @@ impl BrowserApp {
         if state.outdated || state.planning.is_some() {
             return;
         }
+        let recipe = state.source.as_ref().and_then(|s| s.recipe.clone());
         let building = state.building;
         let sample = state.samples[state.sample].clone();
         let (tab, position, name) = (state.tab, state.position, state.name.clone());
@@ -556,9 +561,9 @@ impl BrowserApp {
                         taken.contains(guid)
                     })
                 };
-                if !building {
+                let Some(recipe) = recipe else {
                     return record(ws);
-                }
+                };
                 // Files normally inherit the sample's rotation and scale.
                 // A building must keep metre units, upright stairs and doors.
                 edit::as_one(
@@ -568,6 +573,19 @@ impl BrowserApp {
                         let mut matrix = doctor_toolkit::level::IDENTITY;
                         matrix[3][..3].copy_from_slice(&position);
                         edit::set_transform(game, ws, placed.group, placed.object, matrix)?;
+                        doctor_toolkit::level::building_access::install(
+                            game,
+                            &index,
+                            ws,
+                            &recipe,
+                            position,
+                            &placed,
+                            &sample,
+                            &|guid| taken.contains(guid),
+                        )?;
+                        doctor_toolkit::level::building_library::install(
+                            game, &index, ws, &recipe, position, &placed,
+                        )?;
                         Ok(placed)
                     },
                     |placed| placed.label.clone(),

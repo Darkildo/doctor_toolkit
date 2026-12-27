@@ -229,9 +229,13 @@ fn command_line(args: &[String]) -> Result<String, String> {
     let game = GameInstance::open(&root).map_err(|e| e.to_string())?;
     let ws_dir = path("workspace-dir").unwrap_or_else(|| Workspace::default_dir(game.root()));
     let ws = if Workspace::exists(&ws_dir) {
-        Some(Workspace::open(&ws_dir).map_err(|e| e.to_string())?)
+        Some(Workspace::open_read_only(&ws_dir).map_err(|e| e.to_string())?)
     } else {
         None
+    };
+    let game = match &ws {
+        Some(ws) => ws.stage(&game).map_err(|e| e.to_string())?,
+        None => game,
     };
     let stream_index = game
         .find_stream(stream)

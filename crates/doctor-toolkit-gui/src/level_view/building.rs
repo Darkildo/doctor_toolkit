@@ -1,5 +1,7 @@
 //! Parametric buildings. Only the recipe is written to a template. The
 //! geometry goes to the ordinary non-destructive import preview.
+mod library;
+
 use super::{LevelAction, LevelView};
 use doctor_toolkit::level::{
     Side,
@@ -12,6 +14,7 @@ use std::path::Path;
 #[derive(Default)]
 pub(super) struct Designer {
     recipe: Building,
+    library: library::Panel,
     status: String,
     position: Option<[f32; 3]>,
     on_ground: bool,
@@ -83,6 +86,30 @@ impl Designer {
             });
             ui.small(tr("house.clearance"));
         }
+        egui::CollapsingHeader::new(tr("house.entrance")).show(ui, |ui| {
+            use doctor_toolkit::level::building_access::Leaf;
+            for (mode, key) in [
+                (Leaf::None, "house.no_door"),
+                (Leaf::Closed, "house.closed"),
+                (Leaf::Locked, "house.locked"),
+                (Leaf::Open, "house.open"),
+            ] {
+                ui.radio_value(&mut b.access.leaf, mode, tr(key));
+            }
+            if b.access.leaf != Leaf::None {
+                ui.checkbox(&mut b.access.trigger, tr("house.auto_unlock"));
+                ui.small(tr(if b.access.trigger {
+                    "house.trigger_info"
+                } else {
+                    "house.messages"
+                }));
+                ui.small(tr("house.preview_leaf"));
+            }
+            ui.checkbox(&mut b.access.navigation, tr("house.paths"));
+            if b.access.navigation {
+                ui.small(tr("house.graph_info"));
+            }
+        });
         egui::CollapsingHeader::new(tr("house.materials")).show(ui, |ui| {
             ui.label(tr("house.wall"));
             ui.add(
@@ -95,6 +122,7 @@ impl Designer {
                     .desired_width(ui.available_width()),
             );
         });
+        self.library.show(ui, &mut self.recipe, &mut self.status);
         ui.vertical(|ui| {
             let picker = || rfd::FileDialog::new().add_filter("JSON", &["json"]);
             if ui.button(tr("house.load")).clicked()

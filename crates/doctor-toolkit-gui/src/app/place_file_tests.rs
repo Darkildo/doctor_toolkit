@@ -383,7 +383,10 @@ fn dock_route(f: &mut Fixture, a: [f32; 3], b: [f32; 3]) {
     for key in ["access.scan", "access.way"] {
         loop {
             let out = world_panel(f, false, vec![]);
-            if !super::shell_tests::seen(&out, tr(key)).is_empty() {
+            if !super::shell_tests::seen(&out, tr(key)).is_empty()
+                || key == "access.way"
+                    && !super::shell_tests::seen(&out, tr("access.estimate")).is_empty()
+            {
                 break;
             }
             let report = f.app.levels[&f.tab].access_result_for_test();
@@ -489,4 +492,191 @@ fn building_genna_stairs_and_ramp_reach_roof_in_editor() {
         assert_eq!(head(&f.app), 0);
         assert!(f.app.levels[&tab].access_result_for_test().is_none());
     }
+}
+
+#[test]
+fn building_door_trigger_graph_and_shell_are_one_edit() {
+    use doctor_toolkit::level::{
+        building::Building,
+        building_access::{Entrance, Leaf},
+    };
+    use doctor_toolkit::resource::graph::TYPE_GRAPH;
+    let mut f = fixture("building_entrance");
+    let tab = f.tab;
+    let recipe = Building {
+        storeys: 2,
+        wall_material: mini::MATERIAL_NAME.into(),
+        slab_material: mini::MATERIAL_NAME.into(),
+        access: Entrance {
+            leaf: Leaf::Locked,
+            trigger: true,
+            navigation: true,
+        },
+        ..Default::default()
+    };
+    f.app.place_building(tab, recipe, [25., 0., 20.], false);
+    frame(&f.ctx, &mut f.app);
+    f.app.place_file_confirm_for_test().unwrap();
+    assert_eq!(head(&f.app), 1, "{}", f.app.status);
+    for kind in [TYPE_HKX, TYPE_METAMODEL] {
+        assert_eq!(added(&f.app, kind), 2);
+    }
+    // The shell and panel have separate, fixed MOPP bodies, just as
+    // the sliding gates do in the game files.
+    let ws = f.app.workspace.as_ref().unwrap();
+    for change in ws
+        .changes()
+        .filter(|c| c.is_added() && c.key.type_id == TYPE_HKX)
+    {
+        use doctor_toolkit::resource::hkx::physics::{MOTION_FIXED, Physics, ShapeKind};
+        let ph = Physics::parse(&ws.data(&change.key).unwrap().unwrap()).unwrap();
+        let body = &ph.systems[0].bodies[0];
+        assert_eq!(body.motion_type, MOTION_FIXED);
+        assert!(matches!(body.shape.kind, ShapeKind::Mopp { .. }));
+    }
+    assert_eq!(added(&f.app, TYPE_GRAPH), 1);
+    frames_until(&mut f, "door, trigger and relay", |app| {
+        app.levels[&tab]
+            .level()
+            .is_some_and(|l| l.guids().len() == 5)
+    });
+    for state in ["access.closed", "access.initial", "access.open"] {
+        if state != "access.closed" {
+            press(&mut f, false, state);
+            assert!(f.app.levels[&tab].access_result_for_test().is_none());
+        }
+        // The miniature game has no pavement outside. Start inside the
+        // threshold and check the new graph before writing any game files.
+        dock_route(&mut f, [25., 0.04, 17.], [25., 6.84, 20.]);
+        assert_eq!(
+            f.app.levels[&tab].access_doors_for_test(),
+            Some((1, false, Some(true)))
+        );
+    }
+    f.app.undo();
+    assert_eq!(head(&f.app), 0);
+    for kind in [TYPE_HKX, TYPE_METAMODEL, TYPE_GRAPH] {
+        assert_eq!(added(&f.app, kind), 0);
+    }
+}
+
+#[test]
+fn building_library_repeated_placements_get_new_models_lights_and_cover() {
+    use doctor_toolkit::level::{building::Building, building_library::Layout};
+    use doctor_toolkit::resource::{
+        metamodel::MetaModel,
+        points::{PointTable, TYPE_POINTS},
+    };
+    let mut f = fixture("building_library");
+    let tab = f.tab;
+    let mut b = Building {
+        wall_material: mini::MATERIAL_NAME.into(),
+        slab_material: mini::MATERIAL_NAME.into(),
+        ..Default::default()
+    };
+    b.furnishing = Layout::Guard.fit(&b);
+    for (i, x) in [25., 45.].into_iter().enumerate() {
+        f.app.place_building(tab, b.clone(), [x, 0., 20.], false);
+        frame(&f.ctx, &mut f.app);
+        f.app.place_file_confirm_for_test().unwrap();
+        assert_eq!(head(&f.app), i + 1, "{}", f.app.status);
+        frames_until(&mut f, "new building in the level", |app| {
+            app.levels[&tab]
+                .level()
+                .is_some_and(|l| l.guids().len() == i + 2)
+        });
+    }
+    let ws = f.app.workspace.as_ref().unwrap();
+    let mut lights = Vec::new();
+    for change in ws
+        .changes()
+        .filter(|c| c.is_added() && c.key.type_id == TYPE_METAMODEL)
+    {
+        let mm = MetaModel::parse(&ws.data(&change.key).unwrap().unwrap()).unwrap();
+        lights.push(
+            mm.parts
+                .iter()
+                .find(|p| p.type_name == "EARSLight")
+                .unwrap()
+                .guid,
+        );
+    }
+    assert_eq!(lights.len(), 2);
+    assert_ne!(lights[0], lights[1]);
+    let cover = ws.changes().find(|c| c.key.type_id == TYPE_POINTS).unwrap();
+    let points = PointTable::parse(&ws.data(&cover.key).unwrap().unwrap())
+        .unwrap()
+        .points;
+    let n = points.len();
+    assert!(n >= 2);
+    assert_ne!(points[n - 1].guid, points[n - 2].guid);
+    f.app.undo();
+    assert_eq!(head(&f.app), 1);
+    assert_eq!(added(&f.app, TYPE_METAMODEL), 1);
+}
+
+/// Check the actual PC sliding gate template, which is not present in the
+/// miniature game. Read back the workspace before applying anything.
+#[test]
+#[ignore = "requires a local clean PC game directory in DOCTOR_TOOLKIT_TEST_GAME"]
+fn building_genna_door_mopp_moves_clear_of_the_real_opening() {
+    use doctor_toolkit::level::{
+        building::Building,
+        building_access::{Entrance, Leaf},
+        walk::{
+            Scene, SceneOptions,
+            access::{DoorState, Doors, targets},
+        },
+    };
+    use doctor_toolkit::resource::hkx::collision::template_material;
+    let root = PathBuf::from(
+        std::env::var_os("DOCTOR_TOOLKIT_TEST_GAME").expect("DOCTOR_TOOLKIT_TEST_GAME"),
+    );
+    let mut f = fixture_at("genna-door", Some(&root));
+    let tab = f.tab;
+    let at = [-385.5, 6.40, -76.];
+    let b = Building {
+        access: Entrance {
+            leaf: Leaf::Locked,
+            trigger: true,
+            navigation: false,
+        },
+        ..Default::default()
+    };
+    f.app.place_building(tab, b, at, false);
+    frame(&f.ctx, &mut f.app);
+    f.app.place_file_confirm_for_test().unwrap();
+    let game = f.app.game.as_ref().unwrap();
+    let ws = f.app.workspace.as_ref().unwrap();
+    let stream = game
+        .find_stream("gf2/queens/local/genna/high/terrain_04")
+        .unwrap();
+    let scene = Scene::load(
+        game,
+        f.app.index.as_ref().unwrap(),
+        Some(ws),
+        &[stream],
+        &SceneOptions::default(),
+    )
+    .unwrap();
+    let from = [at[0], at[1] + 1., at[2] - 5.5];
+    let doors = targets(&scene.level, from, 2.);
+    let sim = Doors::simulate(&scene.world, &doors, DoorState::Open);
+    assert_eq!(sim.count, 1);
+    assert!(sim.issues.is_empty());
+    let open = sim.changed.unwrap();
+    let forward = [0., 0., 1.];
+    let (hit, _) = scene.world.cast(from, forward, 2.8).expect("solid leaf");
+    assert!((hit - 1.36).abs() < 0.1);
+    assert!(open.cast(from, forward, 2.8).is_none());
+    assert!(
+        ws.changes()
+            .filter(|c| c.is_added() && c.key.type_id == TYPE_HKX)
+            .any(|c| {
+                let hkx = ws.data(&c.key).unwrap().unwrap();
+                template_material(&hkx).words == [8, 33_489_416, 0, 0, 0, 0, 0, 0]
+            })
+    );
+    f.app.undo();
+    assert_eq!(head(&f.app), 0);
 }

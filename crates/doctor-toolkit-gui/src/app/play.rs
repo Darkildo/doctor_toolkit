@@ -257,9 +257,17 @@ impl PlayState {
         })
     }
 
-    /// The diagnostic copy never loads the live module.
+    pub(super) fn profile_live(&self) -> bool {
+        self.live.module.is_some()
+            && self
+                .session
+                .as_ref()
+                .is_some_and(|s| s.copy_dir.as_ref().is_some_and(|(_, profile)| *profile))
+    }
+
+    /// A clean copy has no live endpoint. A test profile can opt in.
     pub(super) fn diagnostic_active(&self) -> bool {
-        self.session.as_ref().is_some_and(|s| s.copy_dir.is_some())
+        self.session.as_ref().is_some_and(|s| s.copy_dir.is_some()) && self.live.module.is_none()
     }
 
     /// Records a process scan (tests).
@@ -373,7 +381,10 @@ impl BrowserApp {
         }
         let (tx, rx) = channel();
         self.play.checks = Some(rx);
-        let skip = self.settings.game(game.root()).skip_first_run;
+        // Unattended level captures (including MCP) must not put a modal
+        // over the scene or remember a decision for an interactive session.
+        let skip = self.settings.game(game.root()).skip_first_run
+            || (self.capture.is_some() && std::env::var_os("DOCTOR_TOOLKIT_GUI_LEVEL").is_some());
         std::thread::spawn(move || {
             let edition = Edition::identify(game.root());
             let first_run = if skip { None } else { first_run_state(&game) };
@@ -1182,6 +1193,9 @@ impl BrowserApp {
                     doctor_toolkit::report::log(&format!("graphics not taken away: {error}"));
                 }
                 if let Some((dir, profile)) = launched.copy_dir.take() {
+                    if self.play.live.module.is_some() {
+                        self.live_after_exit();
+                    }
                     self.copy_exit(&mut launched, dir, profile);
                     return;
                 }

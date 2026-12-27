@@ -92,37 +92,7 @@ impl RigPanel {
     fn map_ui(&mut self, ui: &mut egui::Ui, report: Option<&RigReport>) -> bool {
         let mut changed = false;
         ui.horizontal_wrapped(|ui| {
-            ui.label(tr("rig.map"));
-            let current = self.choice.map.clone();
-            let known = rigmap::known_maps();
-            let name = |map: &str| match map {
-                "" | "auto" => tr("rig.map_auto").to_owned(),
-                "none" => tr("rig.map_none").to_owned(),
-                id => known
-                    .iter()
-                    .find(|m| m.id == id)
-                    .map_or_else(|| file_name(id), |m| m.name.clone()),
-            };
-            egui::ComboBox::from_id_salt("rig map")
-                .selected_text(name(&current))
-                .width(240.0)
-                .show_ui(ui, |ui| {
-                    let ids = known.iter().map(|m| m.id.as_str());
-                    for id in [""].into_iter().chain(ids).chain(["none"]) {
-                        if ui.selectable_label(current == id, name(id)).clicked() {
-                            self.choice.map = id.to_owned();
-                            self.message = None;
-                            changed = true;
-                        }
-                    }
-                });
-            if ui
-                .button(tr("rig.load"))
-                .on_hover_text(tr("rig.load_hint"))
-                .clicked()
-                && let Some(path) = dialog().pick_file()
-            {
-                self.choice.map = path.display().to_string();
+            if bone_map_ui(ui, &mut self.choice.map) {
                 self.message = None;
                 changed = true;
             }
@@ -257,6 +227,46 @@ impl RigPanel {
         ui.close();
         true
     }
+}
+
+/// Selector shared by the import dialog and external GLB links.
+pub(super) fn bone_map_ui(ui: &mut egui::Ui, map_id: &mut String) -> bool {
+    let mut changed = false;
+    ui.label(tr("rig.map"));
+    let current = map_id.clone();
+    let known = rigmap::known_maps();
+    let name = |map: &str| match map {
+        "" | "auto" => tr("rig.map_auto").to_owned(),
+        "none" => tr("rig.map_none").to_owned(),
+        id => known
+            .iter()
+            .find(|m| m.id == id)
+            .map_or_else(|| file_name(id), |m| m.name.clone()),
+    };
+    egui::ComboBox::from_id_salt("rig map")
+        .selected_text(name(&current))
+        .width(240.0)
+        .show_ui(ui, |ui| {
+            let ids = known.iter().map(|m| m.id.as_str());
+            for id in [""].into_iter().chain(ids).chain(["none"]) {
+                if ui.selectable_label(current == id, name(id)).clicked() {
+                    *map_id = id.to_owned();
+
+                    changed = true;
+                }
+            }
+        });
+    if ui
+        .button(tr("rig.load"))
+        .on_hover_text(tr("rig.load_hint"))
+        .clicked()
+        && let Some(path) = dialog().pick_file()
+    {
+        *map_id = path.display().to_string();
+
+        changed = true;
+    }
+    changed
 }
 
 fn dialog() -> rfd::FileDialog {

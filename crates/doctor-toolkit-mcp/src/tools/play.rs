@@ -207,7 +207,7 @@ pub(crate) fn refuse_while_running(kit: &Toolkit) -> ToolResult<()> {
     refuse_while_game_runs(kit)
 }
 
-fn refuse_while_game_runs(kit: &Toolkit) -> ToolResult<()> {
+pub(super) fn refuse_while_game_runs(kit: &Toolkit) -> ToolResult<()> {
     // A stand-in launch (tests) does not look for the real game on the machine.
     let running = if kit.launch.is_some() {
         Vec::new()

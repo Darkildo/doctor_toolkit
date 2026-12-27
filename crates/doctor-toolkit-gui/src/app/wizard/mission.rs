@@ -293,6 +293,7 @@ impl NewMission {
                 ui.end_row();
             });
         ui.add_space(6.0);
+        self.rescue_ui(ui, app);
         let mut story = self.spec.checkpoint.is_some();
         if ui
             .checkbox(&mut story, tr("wizard.mission.story"))
@@ -423,8 +424,6 @@ impl NewMission {
     }
 
     fn goals_step(&mut self, ui: &mut egui::Ui) {
-        encounters::sequence(ui, &self.spec);
-        ui.add_space(6.0);
         let count = self.spec.goals.len();
         let mut remove = None;
         let mut swap = None;
@@ -432,6 +431,13 @@ impl NewMission {
             .id_salt("mission-goals")
             .auto_shrink(false)
             .show(ui, |ui| {
+                encounters::sequence(ui, &self.spec);
+                if !self.spec.routes.is_empty()
+                    && ui.small_button(tr("wizard.mission.route_reset")).clicked()
+                {
+                    self.spec.routes.clear();
+                }
+                ui.add_space(6.0);
                 for (i, goal) in self.spec.goals.iter_mut().enumerate() {
                     ui.push_id(("goal", i), |ui| {
                         ui.group(|ui| {
@@ -466,6 +472,7 @@ impl NewMission {
                             );
                             goal_ui(ui, &mut goal.kind);
                             encounters::waves(ui, goal);
+                            encounters::routes(ui, &mut self.spec.routes, i + 1, count);
                         });
                     });
                     ui.add_space(4.0);
@@ -485,6 +492,15 @@ impl NewMission {
         }
         if let Some(i) = remove {
             self.spec.goals.remove(i);
+            let removed = i + 1;
+            self.spec.routes.retain_mut(|r| {
+                if r.from == removed || r.to == removed {
+                    return false;
+                }
+                r.from -= usize::from(r.from > removed);
+                r.to -= usize::from(r.to > removed);
+                r.from + 1 < count - 1
+            });
         }
         if !self.spots().contains(&self.spot) {
             self.spot = Spot::Goal(0);
@@ -770,6 +786,14 @@ impl NewMission {
                 .clicked()
         {
             app.open_logic_tab(scope, None);
+        }
+        if report.scope.is_some()
+            && ui
+                .button(tr("debug.mission_live"))
+                .on_hover_text(tr("debug.mission_hint"))
+                .clicked()
+        {
+            app.open_mission_live(report);
         }
     }
 
@@ -1084,8 +1108,13 @@ impl Task for NewMission {
                 {
                     return Err(tr("wizard.mission.need_message").to_owned());
                 }
+                if spec.rescue.as_ref().is_some_and(|r| r.house.is_empty()) {
+                    return Err(tr("wizard.mission.no_door").to_owned());
+                }
                 so_far = MissionSpec {
+                    rescue: None,
                     goals: so_far.goals,
+                    routes: Vec::new(),
                     complete: so_far.complete,
                     ..spec
                 };
@@ -1105,6 +1134,7 @@ impl Task for NewMission {
                     }
                 }
                 so_far.goals = spec.goals;
+                so_far.routes = spec.routes;
             }
             2 => {
                 let missing = self

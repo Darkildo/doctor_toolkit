@@ -2,8 +2,8 @@
 //! the PAL disc. A variant may change Entity.CMD_SetModel only when the
 //! original objects and metamodel headers independently agree.
 use super::{
-    BTreeMap, Blob, Delta, GameInstance, ModArchive, ModManifest, ModResource, ResourceKey, Result,
-    StreamFile, VariantGroup, bad, delta, original,
+    BTreeMap, Blob, Delta, GameInstance, ModArchive, ModResource, ResourceKey, Result, StreamFile,
+    VariantGroup, bad, delta, original,
 };
 use crate::create::TYPE_METAMODEL;
 use crate::resource::delta::simgroup::{DeltaValue, Op, SimGroupDelta};
@@ -176,13 +176,13 @@ fn remap(
 pub(super) fn variants(
     games: &[GameInstance],
     archive: &mut ModArchive,
-    base: &mut ModManifest,
+    common: &mut Vec<ModResource>,
     group: &mut VariantGroup,
     payloads: &mut BTreeMap<String, Vec<u8>>,
 ) -> Result<()> {
-    for r in std::mem::take(&mut base.resources) {
+    for r in std::mem::take(common) {
         if r.delta.is_none_or(|d| d.kind != delta::Kind::SimGroup) {
-            base.resources.push(r);
+            common.push(r);
             continue;
         }
         let Delta::SimGroup(doc) =
@@ -201,7 +201,7 @@ pub(super) fn variants(
                 variant.resources.push(choice.unwrap_or_else(|| r.clone()));
             }
         } else {
-            base.resources.push(r);
+            common.push(r);
         }
     }
     for variant in &mut group.variants {

@@ -29,7 +29,10 @@ use crate::{
 
 /// First version with *automatic*, mutually exclusive data variants.
 pub const FORMAT: u32 = 10;
-const GROUP: &str = "game-data";
+/// Universal archives with player choices, Lua sources or executable modules.
+pub const EXTENDED: u32 = 11;
+/// Reserved for the manager's installation choice, never offered to players.
+pub const GROUP: &str = "game-data";
 
 fn bad(message: impl Into<String>) -> Error {
     Error::InvalidArgument(message.into())
@@ -37,45 +40,85 @@ fn bad(message: impl Into<String>) -> Error {
 
 impl ModManifest {
     pub fn is_universal(&self) -> bool {
-        self.format_version == FORMAT
+        matches!(self.format_version, FORMAT | EXTENDED)
     }
 
     pub(super) fn validate_universal(&self) -> Result<()> {
+        if self.format_version != EXTENDED
+            && self
+                .variants
+                .iter()
+                .flat_map(|g| &g.variants)
+                .any(|v| !v.regional.is_empty())
+        {
+            return Err(bad("regional player choices need format 11"));
+        }
         if !self.is_universal() {
             return Ok(());
         }
-        let [group] = self.variants.as_slice() else {
-            return Err(bad("format 10 needs a single automatic game-data group"));
+        let Some((group, manual)) = self.variants.split_first() else {
+            return Err(bad("missing automatic game-data group"));
         };
+        if self.format_version == FORMAT && (!manual.is_empty() || self.native.is_some()) {
+            return Err(bad(
+                "format 10 needs a single automatic game-data group and no native code",
+            ));
+        }
         if group.id != GROUP
             || group.pick != Pick::One
             || !group.default.is_empty()
             || !(2..=3).contains(&group.variants.len())
-            || self.native.is_some()
             || group
                 .variants
                 .iter()
                 .any(|v| !DataEdition::ALL.iter().any(|e| e.id() == v.id))
         {
             return Err(bad(
-                "invalid automatic game-data group (expected two or three of ntsc, pal, unified, no code or manual choice)",
+                "invalid automatic game-data group (expected two or three of ntsc, pal, unified)",
             ));
         }
         // Selecting an edition must never hide a base edit or silently merge
         // repeated keys. The ordinary manifest is validated again on selection.
         let keys: BTreeSet<_> = self.resources.iter().map(|r| &r.key).collect();
         for v in &group.variants {
-            if !v.streams.is_empty()
+            if !v.regional.is_empty()
+                || !v.streams.is_empty()
                 || !v.files.is_empty()
                 || !v.messages.is_empty()
                 || v.resources.iter().any(|r| keys.contains(&r.key))
                 || (self.resources.is_empty()
                     && v.resources.is_empty()
                     && self.files.is_empty()
-                    && self.streams.is_empty())
+                    && self.streams.is_empty()
+                    && self.native.is_none()
+                    && manual.is_empty())
             {
                 return Err(bad(format!(
                     "invalid {} resources in game-data group",
+                    v.id
+                )));
+            }
+        }
+        for v in manual
+            .iter()
+            .flat_map(|g| &g.variants)
+            .filter(|v| !v.regional.is_empty())
+        {
+            let common: BTreeSet<_> = v.resources.iter().map(|r| &r.key).collect();
+            if v.regional.len() != group.variants.len()
+                || group
+                    .variants
+                    .iter()
+                    .any(|e| !v.regional.contains_key(&e.id))
+                || v.regional.values().flatten().any(|r| {
+                    common.contains(&r.key)
+                        || r.delta.is_none_or(|d| {
+                            !matches!(d.kind, delta::Kind::Lh2 | delta::Kind::SimGroup)
+                        })
+                })
+            {
+                return Err(bad(format!(
+                    "{}: invalid regional player choice (expected distinct deltas for every included edition)",
                     v.id
                 )));
             }
@@ -96,8 +139,13 @@ impl ModManifest {
         let local = tables(&game, edition)?;
         // Regional model bindings were inferred from these exact SimGroups.
         // Common deltas still use ordinary conflict and dependency checks.
+        let regional = self.variants[1..]
+            .iter()
+            .flat_map(|g| &g.variants)
+            .filter_map(|v| v.regional.get(edition.id()))
+            .flatten();
         if let Some(variant) = self.variants[0].variant(edition.id()) {
-            for r in &variant.resources {
+            for r in variant.resources.iter().chain(regional) {
                 if r.delta.is_some_and(|d| d.kind == delta::Kind::SimGroup) {
                     let stream = original(&game, &r.key.stream)?;
                     if Blob::of(&models::data(&stream, &r.key)?) != r.original {
@@ -110,11 +158,21 @@ impl ModManifest {
                 }
             }
         }
-        for r in &selected.resources {
+        let base_keys: BTreeSet<_> = selected.resources.iter().map(|r| &r.key).collect();
+        let base = selected.resources.iter().map(|r| (r, false));
+        let choices = selected
+            .variants
+            .iter()
+            .flat_map(|g| &g.variants)
+            .flat_map(|v| &v.resources)
+            .map(|r| (r, base_keys.contains(&r.key)));
+        for (r, after_base) in base.chain(choices) {
+            // A choice modifying the same table as the base is a delta
+            // against the base mod. Release checks apply both in sequence.
             if r.key.stream.starts_with("gf2/text/")
                 && !local
                     .values()
-                    .any(|t| t.key == r.key && Blob::of(&t.base) == r.original)
+                    .any(|t| t.key == r.key && (after_base || Blob::of(&t.base) == r.original))
             {
                 return Err(bad(format!(
                     "{} data: {} has no matching original LH2 table. Check original game files and the ZIP edition.",
@@ -137,7 +195,14 @@ impl ModManifest {
             ))
         })?;
         let mut selected = self.clone();
-        selected.variants.clear();
+        selected.variants.remove(0);
+        for v in selected.variants.iter_mut().flat_map(|g| &mut g.variants) {
+            if let Some(resources) = std::mem::take(&mut v.regional).remove(edition.id()) {
+                v.resources.extend(resources);
+                v.resources.sort_by(|a, b| a.key.cmp(&b.key));
+            }
+        }
+        selected.format_version = super::VARIANTS_VERSION;
         selected.resources.extend(variant.resources.iter().cloned());
         selected.resources.sort_by(|a, b| a.key.cmp(&b.key));
         selected.format_version = selected.required_version();
@@ -244,14 +309,18 @@ struct Edits {
 }
 
 impl Edits {
-    fn take(archive: &mut ModArchive, base: &mut ModManifest, tables: &Tables) -> Result<Self> {
+    fn take(
+        archive: &mut ModArchive,
+        common: &mut Vec<ModResource>,
+        tables: &Tables,
+    ) -> Result<Self> {
         let mut edits = Self::default();
-        for r in std::mem::take(&mut base.resources) {
+        for r in std::mem::take(common) {
             if !r.key.stream.starts_with("gf2/text/") {
                 if r.key.type_id == TYPE_LHR {
                     return Err(bad(format!("{}: changes the language map itself", r.key)));
                 }
-                base.resources.push(r);
+                common.push(r);
                 continue;
             }
             let (code, table) = tables
@@ -348,6 +417,9 @@ impl Edits {
             if let Some(dict) = translations.get(code) {
                 for (id, text) in dict {
                     let h = parse_id(id)?;
+                    if !self.added.contains(&h) {
+                        continue;
+                    }
                     if let Some(Op::Add { texts, .. }) = doc
                         .ops
                         .iter_mut()
@@ -422,6 +494,10 @@ fn parse_id(key: &str) -> Result<u32> {
 #[derive(Debug)]
 pub struct Checked {
     pub edition: DataEdition,
+    /// The reader has to support this exact format or a later one.
+    pub format_version: u32,
+    /// The default choice plus each extra trial reported by release-check.
+    pub trials: usize,
     pub resources: usize,
     pub warnings: usize,
     pub issues: Vec<release::Issue>,
@@ -453,9 +529,9 @@ pub fn build(
     let mut archive = ModArchive::open(input)?;
     archive.verify()?;
     let mut base = archive.manifest().clone();
-    if !base.variants.is_empty() || base.native.is_some() || !base.script_texts.is_empty() {
+    if base.is_universal() || base.variant_group(GROUP).is_some() {
         return Err(bad(
-            "use a data mod without player variants, ASI or optional Lua source attachments",
+            "use the original mod ZIP without a reserved game-data group",
         ));
     }
     let mut routes = Vec::new();
@@ -468,7 +544,76 @@ pub fn build(
         }
         routes.push((edition, tables(game, edition)?));
     }
-    let edits = Edits::take(&mut archive, &mut base, &routes[0].1)?;
+    let mut generated = BTreeMap::new();
+    let texts: BTreeMap<_, _> = base
+        .script_texts
+        .iter()
+        .map(|t| (t.text.sha256.clone(), t))
+        .collect();
+    for text in &base.script_texts {
+        if archive.read_text(text)?.is_none() {
+            return Err(bad(format!("missing Lua source {}", text.file)));
+        }
+    }
+    let mut added = BTreeSet::new();
+    let mut convert = |common: &mut Vec<ModResource>,
+                       routes: &[(DataEdition, Tables)],
+                       generated: &mut BTreeMap<String, Vec<u8>>|
+     -> Result<VariantGroup> {
+        crate::work::check()?;
+        let edits = Edits::take(&mut archive, common, &routes[0].1)?;
+        added.extend(edits.added.iter().copied());
+        let mut group = VariantGroup {
+            id: GROUP.into(),
+            name: "Game data".into(),
+            ..Default::default()
+        };
+        for (edition, tables) in routes {
+            let resources = edits.transfer(tables, translations, generated)?;
+            group.variants.push(Variant {
+                id: edition.id().into(),
+                name: edition.name().into(),
+                resources,
+                ..Default::default()
+            });
+        }
+        models::variants(games, &mut archive, common, &mut group, generated)?;
+        Ok(group)
+    };
+    let group = convert(&mut base.resources, &routes, &mut generated)?;
+    if !base.variants.is_empty() {
+        // A project variant is authored on top of the base. Reconstruct the
+        // edited tables in memory before translating any of those variants.
+        // Choices are independent: never feed one choice into the next.
+        for ((_, tables), regional) in routes.iter_mut().zip(&group.variants) {
+            for r in &regional.resources {
+                if r.key.stream.starts_with("gf2/text/") {
+                    let table = tables
+                        .values_mut()
+                        .find(|t| t.key == r.key)
+                        .ok_or_else(|| bad(format!("missing table {}", r.key)))?;
+                    let Delta::Lh2(doc) = super::read_delta(r, &generated[&r.payload.sha256])?
+                    else {
+                        return Err(bad(format!("{}: expected a text delta", r.key)));
+                    };
+                    table.base = delta::lh2::apply(&doc, &table.base)?.data;
+                }
+            }
+        }
+        for g in &mut base.variants {
+            for v in &mut g.variants {
+                let converted = convert(&mut v.resources, &routes, &mut generated)
+                    .map_err(|e| bad(format!("{} / {}: {e}", g.id, v.id)))?;
+                if converted.variants.iter().any(|r| !r.resources.is_empty()) {
+                    v.regional = converted
+                        .variants
+                        .into_iter()
+                        .map(|r| (r.id, r.resources))
+                        .collect();
+                }
+            }
+        }
+    }
     for (code, strings) in translations {
         if !routes.iter().any(|(_, t)| t.contains_key(code)) {
             return Err(bad(format!(
@@ -476,35 +621,29 @@ pub fn build(
             )));
         }
         for (hash, value) in strings {
-            if !edits.added.contains(&parse_id(hash)?) || value.contains('\0') {
+            if !added.contains(&parse_id(hash)?) || value.contains('\0') {
                 return Err(bad(format!(
                     "invalid translation or unknown added string {code}: {hash}"
                 )));
             }
         }
     }
-    let mut group = VariantGroup {
-        id: GROUP.into(),
-        name: "Game data".into(),
-        ..Default::default()
-    };
-    let mut generated = BTreeMap::new();
-    for (edition, tables) in &routes {
-        let resources = edits.transfer(tables, translations, &mut generated)?;
-        group.variants.push(Variant {
-            id: edition.id().into(),
-            name: edition.name().into(),
-            resources,
-            ..Default::default()
-        });
-    }
-    models::variants(games, &mut archive, &mut base, &mut group, &mut generated)?;
-    base.format_version = FORMAT;
-    base.variants.push(group);
+    base.format_version =
+        if base.variants.is_empty() && base.native.is_none() && base.script_texts.is_empty() {
+            FORMAT
+        } else {
+            EXTENDED
+        };
+    base.variants.insert(0, group);
     let temp = tempfile::tempdir().map_err(|e| Error::io(std::env::temp_dir(), e))?;
     let stage = temp.path().join("universal.zip");
     let picture = archive.read_preview()?;
     super::package::write_package(&stage, &base, picture.as_deref(), |blob| {
+        if let Some(text) = texts.get(&blob.sha256) {
+            return archive
+                .read_text(text)?
+                .ok_or_else(|| bad(format!("missing Lua source {}", text.file)));
+        }
         match generated.get(&blob.sha256) {
             Some(data) => Ok(data.clone()),
             None => archive.read_payload(blob),
@@ -544,6 +683,8 @@ pub fn build(
         };
         reports.push(Checked {
             edition,
+            format_version: base.format_version,
+            trials: 1 + trial.variants.len(),
             resources: trial.resources_read,
             warnings: report.warnings,
             issues: report.issues,

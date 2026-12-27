@@ -33,6 +33,10 @@ pub struct ExternalBar {
 }
 
 fn load(source: &mut ViewSource<'_>) -> Option<Box<dyn ResourceViewer>> {
+    // Animation banks need an explicit selection in the clip viewer.
+    if source.type_id == doctor_toolkit::resource::anim::TYPE_BNK {
+        return None;
+    }
     let formats = external::formats_for(source.type_id);
     let first = *formats.first()?;
     // The data half of a texture shares the link of its header.
@@ -68,6 +72,7 @@ impl ResourceViewer for ExternalBar {
             }
             if open.clicked() {
                 action = Some(ViewAction::OpenExternal {
+                    clip: None,
                     format: self.format,
                 });
             }
@@ -130,6 +135,7 @@ impl ResourceViewer for ExternalBar {
         .on_hover_text(tr("external.open_hint"));
         if open.clicked() {
             action = Some(ViewAction::OpenExternal {
+                clip: None,
                 format: self.format,
             });
         }

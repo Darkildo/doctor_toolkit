@@ -307,26 +307,57 @@ pub struct Placed {
 
 impl World {
     pub fn new(placed: &[Placed]) -> Self {
+        let owners = placed.iter().map(|p| p.owner).collect();
+        Self::from_shapes(
+            owners,
+            placed.iter().enumerate().flat_map(|(owner, p)| {
+                p.parts
+                    .iter()
+                    .map(move |(local, shape)| (owner, p.pose * *local, shape.clone()))
+            }),
+        )
+    }
+
+    /// Keep mesh data shared with the walk world. Only a door scenario
+    /// that actually changes an object needs another spatial index.
+    pub(super) fn shifted(&self, offset: impl Fn(Owner) -> Option<V3>) -> Self {
+        Self::from_shapes(
+            self.owners.clone(),
+            self.colliders.iter().filter_map(|(_, c)| {
+                let i = c.user_data as usize;
+                let delta = offset(self.owners[i])?;
+                let mut pose = *c.position();
+                pose.translation += v(delta);
+                Some((i, pose, c.shared_shape().clone()))
+            }),
+        )
+    }
+
+    pub(super) fn solid_owners(&self) -> impl Iterator<Item = Owner> + '_ {
+        self.colliders
+            .iter()
+            .map(|(_, c)| self.owners[c.user_data as usize])
+    }
+
+    fn from_shapes(
+        owners: Vec<Owner>,
+        shapes: impl Iterator<Item = (usize, Pose, SharedShape)>,
+    ) -> Self {
         let mut colliders = ColliderSet::new();
-        let mut owners = Vec::new();
         let mut leaves = Vec::new();
         let mut bounds: Option<Aabb> = None;
-        for p in placed {
-            let owner = owners.len();
-            owners.push(p.owner);
-            for (local, shape) in p.parts.iter() {
-                let collider: Collider = ColliderBuilder::new(shape.clone())
-                    .position(p.pose * *local)
-                    .user_data(owner as u128)
-                    .build();
-                let aabb = collider.compute_aabb();
-                bounds = Some(match bounds {
-                    Some(b) => b.merged(&aabb),
-                    None => aabb,
-                });
-                let handle = colliders.insert(collider);
-                leaves.push((handle.into_raw_parts().0 as usize, aabb));
-            }
+        for (owner, pose, shape) in shapes {
+            let collider: Collider = ColliderBuilder::new(shape)
+                .position(pose)
+                .user_data(owner as u128)
+                .build();
+            let aabb = collider.compute_aabb();
+            bounds = Some(match bounds {
+                Some(b) => b.merged(&aabb),
+                None => aabb,
+            });
+            let handle = colliders.insert(collider);
+            leaves.push((handle.into_raw_parts().0 as usize, aabb));
         }
         let bvh = Bvh::from_iter(BvhBuildStrategy::Binned, leaves);
         Self {
@@ -701,6 +732,76 @@ mod tests {
     }
 
     #[test]
+    fn access_door_state_shifts_just_the_leaf_and_reports_missing_data() {
+        use crate::level::walk::access::{AreaMap, DoorState, Doors, Issue, Kind, Motion, Target};
+        let placed = |layer, shapes| {
+            let physics = fixed(shapes);
+            Placed {
+                owner: Owner {
+                    layer,
+                    object: (0, 1),
+                    hkx: 1,
+                },
+                parts: Arc::new(physics_parts(&physics, &Affine::IDENTITY)),
+                pose: Pose::IDENTITY,
+            }
+        };
+        // Same object index in the supplementary ground layer must not
+        // move with the leaf. Its walls frame the only doorway.
+        let world = World::new(&[
+            placed(
+                1,
+                vec![
+                    floor_mesh(),
+                    cube([5., 1.5, 0.12], [-6., 1.5, 0.]),
+                    cube([5., 1.5, 0.12], [6., 1.5, 0.]),
+                ],
+            ),
+            placed(0, vec![cube([1., 1.2, 0.08], [0., 1.2, 0.])]),
+        ]);
+        let door = |n, motion| Target {
+            at: [0.; 3],
+            object: (0, n),
+            kind: Kind::Door {
+                locked: false,
+                initially_open: true,
+                motion,
+                normal: [0., 0., 1.],
+                player_only: false,
+                stream: None,
+            },
+        };
+        let path = |world: &World| {
+            AreaMap::explore(world, &BodySize::default(), [0., 0., -2.], 6., || false)
+                .path([0., 0., 2.], 0.3, 0.2, 0.2)
+                .is_some()
+        };
+        let target = door(1, Motion::Slide([2.5, 0., 0.]));
+        let simulate = |state| Doors::simulate(&world, std::slice::from_ref(&target), state);
+        assert!(simulate(DoorState::Closed).changed.is_none());
+        assert!(!path(&world));
+        for state in [DoorState::Open, DoorState::Initial] {
+            let sim = simulate(state);
+            assert!(sim.issues.is_empty());
+            let w = sim.changed.unwrap();
+            assert!(path(&w));
+            let bounds = w.object_bounds(0, (0, 1)).unwrap();
+            assert!(bounds.mins.x > 1.3);
+        }
+        let sim = Doors::simulate(
+            &world,
+            &[door(1, Motion::Hinged), door(2, Motion::Unknown)],
+            DoorState::Open,
+        );
+        assert_eq!(sim.issues[&(0, 1)], Issue::HingeEstimate);
+        assert_eq!(sim.issues[&(0, 2)], Issue::MissingDoorCollision);
+        let sim = Doors::simulate(&world, &[door(1, Motion::Unknown)], DoorState::Open);
+        assert_eq!(sim.issues[&(0, 1)], Issue::UnknownMotion);
+        assert!(sim.changed.is_none());
+        assert!(!path(&world));
+    }
+
+    #[test]
     fn access_finds_blocked_bank_thresholds_triggers_and_spawns() {
         use crate::level::walk::access::{AreaMap, Issue, Kind, Target, inspect};
         let w = world(
@@ -720,6 +821,8 @@ mod tests {
             object: (0, 0),
             kind: Kind::Door {
                 locked: true,
+                initially_open: false,
+                motion: crate::level::walk::access::Motion::Hinged,
                 player_only: false,
                 stream: Some(42),
                 normal: [0., 0., 1.],

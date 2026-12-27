@@ -58,7 +58,7 @@ pub enum PartsdbCommand {
         #[arg(long)]
         slot: String,
         /// Mesh of each level of detail: resource id (hexadecimal) or model
-        /// name in the stream; repeat for `_lod1`, `_lod2`
+        /// name in the stream or workspace. Repeat in LOD order. Use 0xID for ambiguous names.
         #[arg(long = "mesh", required = true)]
         meshes: Vec<String>,
         /// Culling tag of the part, e.g. `hatCulled` (repeatable)
@@ -250,7 +250,8 @@ fn show(
         out!("{}", serde_json::to_string_pretty(db)?);
         return Ok(());
     }
-    let names = outfit::mesh_names(&o.game.open_stream(o.stream)?);
+    let ws = doctor_toolkit::workspace::Workspace::for_game(&o.game, workspace_dir)?;
+    let names = outfit::current_mesh_names(&o.game, &ws, o.stream)?;
     let kind = match db.kind {
         2 => "characters",
         4 => "vehicle",
@@ -330,7 +331,7 @@ fn add_part(args: &DbArgs, add: NewPart, mode: &EditMode) -> Result<()> {
     let mut ws = workspace_cmd::open_for_edit(&o.game, mode)?;
     let done = outfit::record_part(&o.game, &mut ws, (o.stream, o.resource), &add)?;
     for id in &done.meshes_not_in_stream {
-        out!("note: mesh {id} is not in the stream's game files (new in the workspace?)");
+        out!("note: mesh {id} is outside the database stream. Make sure its stream loads too.");
     }
     out!(
         "part {} `{}` in slot {}, variant {} `{}`, {} set(s) changed",

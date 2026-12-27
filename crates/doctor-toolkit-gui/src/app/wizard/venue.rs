@@ -4,6 +4,8 @@
 //! [`new_venue::create`] records it as one operation and
 //! [`new_venue::check`] looks at the result.
 
+mod copy;
+
 use doctor_toolkit::level::economy;
 use doctor_toolkit::level::new_venue::{
     self, Conversation, CreatedVenue, Host, VenueChecked, VenuePattern, VenuePlan,
@@ -43,6 +45,7 @@ const LINES: [(&str, &str); 4] = [
 const SPOT_DISTANCE: f32 = 40.0;
 
 pub(crate) struct NewVenue {
+    copy: copy::CopyPlace,
     pub city: String,
     /// The venues of the city; none before they are read.
     pub patterns: Option<Result<Vec<VenuePattern>, String>>,
@@ -82,6 +85,7 @@ impl NewVenue {
     pub fn new(app: &mut BrowserApp, _start: &Start) -> Self {
         let rows = language_rows(app);
         Self {
+            copy: Default::default(),
             city: CITIES[0].0.to_owned(),
             patterns: None,
             like: None,
@@ -126,6 +130,8 @@ impl NewVenue {
                 self.read_patterns(app);
                 self.like = number();
             }
+            "copy" => self.copy.enabled = matches!(value, "true" | "1"),
+            "stream" => self.copy.stem = value.to_owned(),
             "id" => self.id = value.to_owned(),
             "name" => self.name = value.to_owned(),
             "owner" => self.owner = Some(value.to_owned()),
@@ -181,6 +187,28 @@ impl NewVenue {
     }
 
     fn plan_at(&self, entrance: [f32; 3]) -> Result<VenuePlan, String> {
+        if self.copy.enabled {
+            let preview = self
+                .copy
+                .preview
+                .as_ref()
+                .ok_or(tr("wizard.venue.need_pattern"))?;
+            return Ok(VenuePlan {
+                level: self.city.clone(),
+                like: self.like.ok_or(tr("wizard.venue.need_pattern"))?,
+                id: Some(preview.number),
+                entrance,
+                name: text(&self.name, &Vec::new()).ok_or(tr("wizard.venue.need_name"))?,
+                income: None,
+                ring: None,
+                owner: None,
+                guards: None,
+                max_guards: None,
+                neighbours: None,
+                host: Host::default(),
+                stream: self.copy_stream()?,
+            });
+        }
         let id = match self.id.trim() {
             "" => None,
             t => Some(
@@ -235,7 +263,15 @@ impl NewVenue {
     }
 
     fn pattern_step(&mut self, ui: &mut egui::Ui, app: &BrowserApp) {
-        ui.label(tr("wizard.venue.intro"));
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut self.copy.enabled, false, tr("wizard.venue.full"));
+            ui.selectable_value(&mut self.copy.enabled, true, tr("wizard.venue.copy"));
+        });
+        ui.label(tr(if self.copy.enabled {
+            "wizard.venue.copy_help"
+        } else {
+            "wizard.venue.intro"
+        }));
         ui.horizontal_wrapped(|ui| {
             for (city, name) in CITIES {
                 if ui.radio(self.city == city, tr(name)).clicked() && self.city != city {
@@ -395,6 +431,9 @@ impl NewVenue {
 
     fn place_step(&mut self, ui: &mut egui::Ui, app: &mut BrowserApp) {
         self.prepare_level(app, ui.ctx());
+        if self.copy.enabled {
+            self.copy_place(ui, app);
+        }
         ui.label(RichText::new(tr("wizard.venue.place_how")).weak());
         let mut look = false;
         ui.horizontal_wrapped(|ui| {
@@ -458,6 +497,11 @@ impl NewVenue {
                 }
             }
         }
+        if self.copy.enabled
+            && let Some(preview) = &self.copy.preview
+        {
+            preview.draw(level, ui, self.offset().unwrap_or([0.; 3]));
+        }
         if let Some(at) = self.entrance {
             level.draw_spot(ui, at, 0.0, self.name.trim());
         }
@@ -471,6 +515,10 @@ impl NewVenue {
         level.forget_preset();
         if !self.zones.is_empty() {
             level.load_on_open(std::mem::take(&mut self.zones));
+        } else if self.copy.enabled
+            && let Some(preview) = &self.copy.preview
+        {
+            level.load_on_open(preview.zones.clone());
         }
         if let (Some(game), Some(index)) = (&app.game, &app.index) {
             level.open_game(game.clone(), index.clone());
@@ -487,6 +535,21 @@ impl NewVenue {
         ));
         for stream in &made.streams {
             ui.label(RichText::new(stream).monospace());
+        }
+        if self.copy.enabled {
+            ui.label(trf(
+                "wizard.venue.result",
+                &[
+                    ("objects", &made.objects),
+                    ("messages", &made.messages.len()),
+                ],
+            ));
+            ui.monospace(&made.guid);
+            ui.collapsing(tr("wizard.venue.messages"), |ui| {
+                for (before, after) in &made.messages {
+                    ui.monospace(format!("{before} → {after}"));
+                }
+            });
         }
         for note in &made.notes {
             ui.label(format!("• {note}"));
@@ -523,6 +586,13 @@ fn number_ui(ui: &mut egui::Ui, key: &str, value: &mut Option<i32>, start: i32, 
 
 impl Task for NewVenue {
     fn steps(&self) -> &'static [&'static str] {
+        if self.copy.enabled {
+            return &[
+                "wizard.venue.step.pattern",
+                "wizard.venue.step.copy",
+                "wizard.venue.step.place",
+            ];
+        }
         &[
             "wizard.venue.step.pattern",
             "wizard.venue.step.settings",
@@ -534,6 +604,8 @@ impl Task for NewVenue {
     fn ui(&mut self, step: usize, ui: &mut egui::Ui, app: &mut BrowserApp, _tx: &mut Tx) {
         match step {
             0 => self.pattern_step(ui, app),
+            1 if self.copy.enabled => self.copy_settings(ui),
+            2 if self.copy.enabled => self.place_step(ui, app),
             1 => self.settings_step(ui),
             2 => self.host_step(ui),
             _ => self.place_step(ui, app),
@@ -542,6 +614,30 @@ impl Task for NewVenue {
 
     fn check(&self, step: usize, app: &BrowserApp) -> Result<(), String> {
         app.game.as_ref().ok_or(tr("edits.no_game"))?;
+        if self.copy.enabled && step > 0 {
+            let revision = app
+                .workspace
+                .as_ref()
+                .map_or(0, |ws| ws.manifest().revision);
+            if self
+                .copy
+                .preview
+                .as_ref()
+                .is_none_or(|p| p.revision != revision)
+            {
+                return Err(tr("wizard.venue.changed").into());
+            }
+            if step == 2 {
+                let plan = self.plan()?;
+                if self
+                    .offset()
+                    .is_none_or(|d| d.iter().all(|v| v.abs() < 0.01))
+                {
+                    return Err(tr("wizard.venue.same").into());
+                }
+                return plan.validate().map_err(|e| e.to_string());
+            }
+        }
         match step {
             0 => match self.pattern() {
                 None => Err(tr("wizard.venue.need_pattern").to_owned()),
@@ -554,6 +650,13 @@ impl Task for NewVenue {
                 .map_err(|e| e.to_string()),
             _ => self.plan()?.validate().map_err(|e| e.to_string()),
         }
+    }
+
+    fn leave(&mut self, step: usize, app: &mut BrowserApp, _tx: &mut Tx) -> Result<(), String> {
+        if self.copy.enabled && step == 0 {
+            self.prepare_copy(app)?;
+        }
+        Ok(())
     }
 
     fn summary(&self, _app: &BrowserApp) -> Vec<String> {
@@ -571,6 +674,30 @@ impl Task for NewVenue {
                 ("pattern", &pattern.and_then(|p| p.name).unwrap_or("—")),
             ],
         )];
+        if self.copy.enabled
+            && let (Some(p), Some(delta), Some(id)) = (pattern, self.offset(), plan.id)
+        {
+            let target = plan
+                .stream
+                .clone()
+                .unwrap_or_else(|| format!("{}/new/venue_{id:03}", plan.level));
+            out.push(trf(
+                "wizard.venue.copy_links",
+                &[("id", &id), ("n", &p.objects.len())],
+            ));
+            for (i, s) in p.streams.iter().enumerate() {
+                let suffix = if i == 0 {
+                    String::new()
+                } else {
+                    format!("_{i}")
+                };
+                out.push(format!("{s} → {target}{suffix}"));
+            }
+            out.push(format!(
+                "Δ XYZ  {:+.2}  {:+.2}  {:+.2} m",
+                delta[0], delta[1], delta[2]
+            ));
+        }
         for (code, t) in &plan.name.translations {
             out.push(format!("{code}: {t}"));
         }
@@ -619,6 +746,9 @@ impl Task for NewVenue {
     }
 
     fn record(&mut self, app: &mut BrowserApp, _tx: &mut Tx) -> Result<String, String> {
+        if self.copy.enabled {
+            self.check(2, app)?;
+        }
         let plan = self.plan()?;
         let game = app.game.clone().ok_or(tr("edits.no_game"))?;
         let index = app.index.clone().ok_or(tr("edits.no_game"))?;

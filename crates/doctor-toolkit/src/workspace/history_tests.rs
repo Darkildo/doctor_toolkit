@@ -227,7 +227,13 @@ fn old_history_can_be_forgotten() {
         set(&mut ws, &game, value);
     }
     ws.undo().unwrap();
+    let revision = ws.manifest().revision;
+    let estimate = ws.preview_forget_history(2).unwrap();
+    assert_eq!(ws.manifest().revision, revision);
+    assert_eq!(ws.head(), 10);
+    check_same_on_disk(&ws);
     let forgotten = ws.forget_history(2).unwrap();
+    assert_eq!(estimate, forgotten);
     assert_eq!(forgotten.operations, 8);
     assert_eq!(forgotten.payloads, 8, "1, 13 and 20 to 25");
     assert_eq!(forgotten.bytes, 8 * 300);

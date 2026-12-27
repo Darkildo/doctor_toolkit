@@ -2278,10 +2278,7 @@ impl Workspace {
         Ok(true)
     }
 
-    /// Forgets the operations in effect but the last `keep`: their changes
-    /// stay, they can no longer be undone, and the data only they referred
-    /// to is deleted. What can be redone stays. Refused in a batch.
-    pub fn forget_history(&mut self, keep: usize) -> Result<Forgotten> {
+    fn history_cut(&self, keep: usize) -> Result<usize> {
         if self.batch.is_some() {
             return Err(Error::InvalidArgument(
                 "the history cannot be shortened while a batch is recorded".into(),
@@ -2294,8 +2291,36 @@ impl Workspace {
                     .into(),
             ));
         }
+        Ok(self.log.head.saturating_sub(keep))
+    }
+
+    /// Estimate the consequences of shortening undo history. Includes
+    /// orphaned payloads. Redo, original data, and the current state remain
+    /// live. No files are changed, even for an in-memory workspace.
+    pub fn preview_forget_history(&self, keep: usize) -> Result<Forgotten> {
+        let operations = self.history_cut(keep)?;
+        if self.saved {
+            self.check_not_changed_on_disk()?;
+        }
+        let retained = self
+            .blobs_after(operations)
+            .into_iter()
+            .map(|b| b.sha256.as_str())
+            .collect();
+        let (payloads, bytes) = self.store.unused(&retained, false)?;
+        Ok(Forgotten {
+            operations,
+            payloads,
+            bytes,
+        })
+    }
+
+    /// Forgets the operations in effect but the last `keep`: their changes
+    /// stay, they can no longer be undone, and the data only they referred
+    /// to is deleted. What can be redone stays. Refused in a batch.
+    pub fn forget_history(&mut self, keep: usize) -> Result<Forgotten> {
+        let operations = self.history_cut(keep)?;
         let size = self.store.size();
-        let operations = self.log.head.saturating_sub(keep);
         if self.saved {
             self.check_not_changed_on_disk()?;
             self.recording(|ws| {
@@ -2507,17 +2532,22 @@ impl Workspace {
 
     /// Every payload the changes and the history name, each once.
     pub(crate) fn blobs(&self) -> Vec<&Blob> {
-        let edits = self.log.operations.iter().flat_map(|op| &op.edits);
+        self.blobs_after(0)
+    }
+
+    fn blobs_after(&self, skipped: usize) -> Vec<&Blob> {
+        let retained = &self.log.operations[skipped..];
+        let edits = retained.iter().flat_map(|op| &op.edits);
         let logged = edits.flat_map(|edit| edit.before.iter().chain(&edit.after));
         let changes = self.state.values().chain(logged).flat_map(|change| {
             [&change.payload, &change.original]
                 .into_iter()
                 .chain(&change.made_on)
         });
-        let file_edits = self.log.operations.iter().flat_map(|op| &op.file_edits);
+        let file_edits = retained.iter().flat_map(|op| &op.file_edits);
         let logged_files = file_edits.flat_map(|edit| edit.before.iter().chain(&edit.after));
         let files = self.files.values().chain(logged_files).map(|c| &c.payload);
-        let source_edits = self.log.operations.iter().flat_map(|op| &op.source_edits);
+        let source_edits = retained.iter().flat_map(|op| &op.source_edits);
         let logged_texts = source_edits.flat_map(|edit| edit.before.iter().chain(&edit.after));
         let texts = self.sources.values().chain(logged_texts).map(|s| &s.text);
         let mut seen = HashSet::new();

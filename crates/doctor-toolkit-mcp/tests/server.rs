@@ -16,7 +16,7 @@ use doctor_toolkit::project::{self, CreateOptions};
 use doctor_toolkit::testing::{self, LEVEL, SIMGROUP, TEXT};
 use doctor_toolkit::workspace::Workspace;
 
-const TOOLS: [&str; 71] = [
+const TOOLS: [&str; 77] = [
     "balance",
     "game_info",
     "list_streams",
@@ -47,6 +47,7 @@ const TOOLS: [&str; 71] = [
     "variables",
     "live_object",
     "live_object_edits",
+    "live_compare",
     "live_profile",
     "editor_selection",
     "editor_open",
@@ -64,14 +65,19 @@ const TOOLS: [&str; 71] = [
     "script_run",
     "save_info",
     "unpack",
+    "project_base",
+    "project_search",
     "project_new",
+    "world_grid_quality",
     "zone_cells",
     "speech",
     "mix",
     "animation_graph",
     "ground",
     "walk_route",
+    "level_view",
     "cutscenes",
+    "cutscene_render",
     "game_log",
     "crash_reports",
     "detect_games",
@@ -182,6 +188,7 @@ async fn the_handshake_lists_read_only_tools_and_resources() {
             "project_new",
             "animation_graph",
             "voice_table",
+            "cutscene_render",
             "live_record",
         ]
         .contains(&t["name"].as_str().unwrap());

@@ -388,6 +388,7 @@ pub enum ViewAction {
     Open { stream: usize, resource: usize },
     /// Export the resource, open it in another program and import its saves.
     OpenExternal {
+        clip: Option<usize>,
         format: doctor_toolkit::external::Format,
     },
     /// Stop watching the working file of a resource.

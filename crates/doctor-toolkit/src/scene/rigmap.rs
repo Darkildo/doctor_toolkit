@@ -145,7 +145,7 @@ impl std::str::FromStr for Pose {
 
 /// How the joints of a file are given to the bones of the game. The default
 /// recognises the skeleton by itself.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct BoneChoice {

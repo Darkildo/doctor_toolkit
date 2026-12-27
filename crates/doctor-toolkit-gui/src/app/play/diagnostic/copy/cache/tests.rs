@@ -531,3 +531,39 @@ fn forgetting_a_record_deletes_nothing_and_names_the_folder() {
     );
     assert!(root.join("godfather2.exe").is_file());
 }
+
+#[test]
+fn media_is_compared_to_the_last_byte_but_sha256_is_never_split() {
+    use std::io::{Seek, SeekFrom, Write};
+    let mut f = Fixture::new();
+    let path = "movies/test.vp6";
+    let size = MEDIA_PART + 7;
+    let item = f.inventory.items.get_mut(path).unwrap();
+    let source = fs::OpenOptions::new().write(true).open(&item.path).unwrap();
+    source.set_len(size).unwrap();
+    item.modified = source.metadata().unwrap().modified().unwrap();
+    drop(source);
+    f.inventory.size += size - item.size;
+    item.size = size;
+    assert_eq!(
+        item.parts().map(|p| (p.start, p.len)).collect::<Vec<_>>(),
+        [(0, MEDIA_PART), (MEDIA_PART, 7)]
+    );
+    item.hash = Some(String::new());
+    assert_eq!(item.parts().next().unwrap().len, size);
+    item.hash = None;
+    let (dir, lease) = f.prepare().unwrap();
+    let mut changed = fs::OpenOptions::new()
+        .write(true)
+        .open(dir.path().join(path))
+        .unwrap();
+    changed.seek(SeekFrom::End(-1)).unwrap();
+    changed.write_all(&[1]).unwrap();
+    drop((changed, dir, lease));
+    let (dir, _lease) = f.prepare().unwrap();
+    let mut copy = File::open(dir.path().join(path)).unwrap();
+    copy.seek(SeekFrom::End(-1)).unwrap();
+    let mut last = [1];
+    copy.read_exact(&mut last).unwrap();
+    assert_eq!(last, [0]);
+}

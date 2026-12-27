@@ -57,6 +57,19 @@ impl BrowserApp {
     /// Opens the logic graph of `scope` in the last logic tab (a new one when
     /// there is none), selecting `select`. An empty scope keeps the tab's.
     pub(super) fn open_logic_tab(&mut self, scope: &str, select: Option<(Location, usize)>) {
+        self.logic_tab(scope, select);
+    }
+
+    pub(super) fn open_mission_live(&mut self, report: &doctor_toolkit::mission::Report) {
+        if let Some(scope) = &report.scope {
+            let editor = self.logic_tab(scope, None);
+            editor
+                .live
+                .watch_mission(&report.id, report.goals.iter().map(|g| g.text.clone()));
+        }
+    }
+
+    fn logic_tab(&mut self, scope: &str, select: Option<(Location, usize)>) -> &mut LogicEditor {
         let existing = self.logics.keys().copied().find(|&id| self.live(id));
         let id = match existing {
             Some(id) => {
@@ -83,6 +96,7 @@ impl BrowserApp {
         if !scope.is_empty() {
             editor.set_scope(scope, select);
         }
+        editor
     }
 
     /// A logic tab: made when first shown (also for a tab of a saved layout).
