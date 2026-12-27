@@ -25,6 +25,7 @@ mod junctions;
 pub mod land;
 mod map;
 mod minimap;
+pub(super) mod streetscape;
 #[cfg(test)]
 mod tests;
 pub mod walks;
@@ -35,6 +36,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use self::land::Land;
+use self::streetscape::Site;
 use super::TYPE_SIMGROUP;
 use super::edit::{as_one, new_guid};
 use super::roads::{self, add_roads};
@@ -481,7 +483,7 @@ pub fn create(
     plan: &DistrictPlan,
     taken: &dyn Fn(&Guid) -> bool,
 ) -> Result<CreatedDistrict> {
-    create_around(game, index, ws, plan, taken, &[])
+    create_around(game, index, ws, plan, taken, &Site::default())
 }
 
 /// Keep ground navigation clear of the planned buildings.
@@ -491,12 +493,12 @@ pub(super) fn create_around(
     ws: &mut Workspace,
     plan: &DistrictPlan,
     taken: &dyn Fn(&Guid) -> bool,
-    occupied: &[[[f32; 2]; 2]],
+    site: &Site,
 ) -> Result<CreatedDistrict> {
     let land = plan.build_land()?;
     as_one(
         ws,
-        |ws| make(game, index, ws, plan, &land, taken, occupied),
+        |ws| make(game, index, ws, plan, &land, taken, site),
         |made| format!("New district {} ({})", plan.id, made.stream),
     )
 }
@@ -508,7 +510,7 @@ fn make(
     plan: &DistrictPlan,
     land: &Land,
     taken: &dyn Fn(&Guid) -> bool,
-    occupied: &[[[f32; 2]; 2]],
+    site: &Site,
 ) -> Result<CreatedDistrict> {
     let level = normalize_stream(plan.level.trim());
     let city = city(&level)?;
@@ -533,7 +535,7 @@ fn make(
     let names = copy_materials(game, index, ws, &level, city, land, &to)?;
     let (min, max) = land.bounds();
     let origin = [(min[0] + max[0]) / 2.0, max[1], (min[2] + max[2]) / 2.0];
-    let model = add_model(game, index, ws, city, land, plan, origin, &to, &names)?;
+    let model = add_model(game, index, ws, city, land, plan, origin, &to, &names, site)?;
     add_object(game, index, ws, city, &to, hash, model, origin, taken)?;
     map::add(game, index, ws, city, land, &plan.id, origin, taken)?;
 
@@ -597,7 +599,7 @@ fn make(
         connections::require_ground(game, index, ws, land, &joins)?;
     }
     let guid = ids.next(ws, "ground");
-    if let Some(graph) = walks::ground_around(guid.1, land, occupied)? {
+    if let Some(graph) = walks::ground_around(guid.1, land, &site.occupied)? {
         made.ground = Some(add_graph(game, ws, &to, guid.0, &graph)?);
     }
 
@@ -824,11 +826,13 @@ fn add_model(
     origin: [f32; 3],
     to: &str,
     names: &[String],
+    site: &Site,
 ) -> Result<u32> {
-    let scene = land.scene(&plan.id, origin, |s| {
+    let mut scene = land.scene(&plan.id, origin, |s| {
         let n = Surface::ALL.iter().position(|o| *o == s).unwrap_or(0);
         names[n].clone()
     })?;
+    site.apply(&mut scene, origin);
     let template = find_model(game, city.ground)?;
     let name = format!("{}_land", plan.id);
     let mut planned = plan_model(

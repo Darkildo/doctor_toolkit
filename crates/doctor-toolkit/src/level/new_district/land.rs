@@ -16,6 +16,10 @@ const STRETCH: f32 = 4.0;
 /// they cross: two faces at one height flicker.
 const ABOVE: f32 = 0.03;
 const NEXT_ABOVE: f32 = 0.01;
+pub(super) fn road_lift(index: usize) -> f32 {
+    ABOVE + NEXT_ABOVE * (index % 8) as f32
+}
+
 /// Metres a picture of a surface covers.
 const PICTURE: f32 = 6.0;
 /// Vertices of one draw record (its indices are 16 bits wide).
@@ -242,7 +246,7 @@ impl Land {
                 )));
             }
             let line = resample(&street.points, street.closed, STRETCH);
-            let up = ABOVE + NEXT_ABOVE * (r % 8) as f32;
+            let up = road_lift(r);
             let half = street.width() / 2.0;
             let sides = [
                 offset(&line, street.closed, -half),

@@ -82,9 +82,15 @@ pub fn create(
     record(ws, plan, |ws| {
         check_space(game, ws, &plan.spec)?;
         let taken = edit::game_guids(game, index);
-        create_checked(game, index, ws, plan, &plan.district()?, &[], &|g| {
-            taken.contains(g)
-        })
+        create_checked(
+            game,
+            index,
+            ws,
+            plan,
+            &plan.district()?,
+            &Surroundings::default(),
+            &|g| taken.contains(g),
+        )
     })
 }
 
@@ -138,6 +144,14 @@ pub(super) fn parking_bounds(place: &ParkingPlace) -> [[f32; 2]; 2] {
     [[x - w, z - d], [x + w, z + d]]
 }
 
+/// Other uses of this site, supplied by a multi-block project. Neighbours
+/// include adjoining plots as well as bridgeheads and causeways.
+#[derive(Default)]
+pub(super) struct Surroundings<'a> {
+    pub parking: &'a [ParkingPlace],
+    pub neighbours: &'a [[[f32; 2]; 2]],
+}
+
 // The caller has validated the plan and all plot bounds. Reuse the stock
 // GUID set across blocks. edit::new_guid also checks live workspace edits.
 pub(super) fn create_checked(
@@ -146,14 +160,15 @@ pub(super) fn create_checked(
     ws: &mut Workspace,
     plan: &BlockPlan,
     district: &new_district::DistrictPlan,
-    parking: &[ParkingPlace],
+    surroundings: &Surroundings,
     taken: &dyn Fn(&Guid) -> bool,
 ) -> Result<CreatedDistrict> {
     let game = Arc::new(game.clone());
     let mut occupied = plan.lots.iter().map(Lot::bounds).collect::<Vec<_>>();
     // Ground navigation must not take shortcuts through parked vehicles.
-    occupied.extend(parking.iter().map(parking_bounds));
-    let mut made = new_district::create_around(&game, index, ws, district, taken, &occupied)?;
+    occupied.extend(surroundings.parking.iter().map(parking_bounds));
+    let site = new_district::streetscape::Site::new(plan, district, surroundings, occupied);
+    let mut made = new_district::create_around(&game, index, ws, district, taken, &site)?;
     let key = ws
         .new_stream_resources(&made.stream)
         .into_iter()

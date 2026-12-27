@@ -278,13 +278,28 @@ impl Project {
                 crate::work::check()?;
                 let mut district = streets::district(&plan.spec, i, &preview.crossings)?;
                 self.restrict(&mut district);
+                let neighbours = preview
+                    .blocks
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, _)| *j != i)
+                    .map(|(_, b)| [b.min_xz, b.max_xz])
+                    .chain(
+                        self.approaches
+                            .iter()
+                            .flat_map(|a| a.district.land.iter().map(|p| [p.min, p.max])),
+                    )
+                    .collect::<Vec<_>>();
                 districts.push(block_apply::create_checked(
                     game,
                     index,
                     ws,
                     plan,
                     &district,
-                    &self.bays(&district),
+                    &block_apply::Surroundings {
+                        parking: &self.bays(&district),
+                        neighbours: &neighbours,
+                    },
                     &|g| taken.contains(g),
                 )?);
             }
@@ -294,7 +309,8 @@ impl Project {
                     crate::work::check()?;
                     let mut district = a.district.clone();
                     self.restrict(&mut district);
-                    let occupied = self
+                    let mut site = super::new_district::streetscape::Site::default();
+                    site.occupied = self
                         .bays(&district)
                         .iter()
                         .map(block_apply::parking_bounds)
@@ -305,7 +321,7 @@ impl Project {
                         ws,
                         &district,
                         &|g| taken.contains(g),
-                        &occupied,
+                        &site,
                     )?;
                     let check = super::new_district::check(&game, index, ws, &made.stream, true)?;
                     if let Some(item) = check
