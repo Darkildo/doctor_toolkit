@@ -19,23 +19,18 @@ fn area([x, _, z]: V, [w, h]: Point) -> Rect {
     [[x - w, z - h], [x + w, z + h]]
 }
 
-/// Two crossed planes for the native foliage cutouts. Both sides are
-/// present because the imported model uses the game's backface culling.
+/// The leaf materials are two-sided in game. Duplicate reverse faces
+/// would fight for depth and leave stripes when viewed obliquely.
 fn foliage(m: &mut PartGeometry, [x, y, z]: V, width: f32, height: f32, angle: f32) {
-    for i in 0..4 {
-        let (s, c) = (angle + (i % 2) as f32 * std::f32::consts::FRAC_PI_2).sin_cos();
-        let side = if i >= 2 { -1. } else { 1. };
+    for i in 0..2 {
+        let (s, c) = (angle + i as f32 * std::f32::consts::FRAC_PI_2).sin_cos();
         let k = m.positions.len() as u32;
         for (u, v) in [(0., 1.), (1., 1.), (1., 0.), (0., 0.)] {
-            let r = width * (u - 0.5) * side;
+            let r = width * (u - 0.5);
             m.positions
                 .push([x + r * c, y + height * (1. - v), z + r * s]);
-            m.normals
-                .get_or_insert_default()
-                .push([-s * side, 0., c * side]);
-            m.uv0
-                .get_or_insert_default()
-                .push([if side < 0. { 1. - u } else { u }, v]);
+            m.normals.get_or_insert_default().push([-s, 0., c]);
+            m.uv0.get_or_insert_default().push([u, v]);
         }
         m.triangles.extend([[k, k + 1, k + 2], [k, k + 2, k + 3]]);
     }
@@ -108,7 +103,10 @@ impl Site {
                     let dx = u * (9. + i as f32 * 10.);
                     let dz = v * (8. + j as f32 * 9.);
                     let at = [x + dx, y, z + dz];
-                    let variant = (s.seed as usize).wrapping_add(count * 5 + ring * 3);
+                    // Every variant uses a period of 2, 3, 4, 5 or 7.
+                    // Reduce before narrowing so 32-bit and 64-bit previews
+                    // agree and seeds up to u64::MAX leave room for offsets.
+                    let variant = (s.seed % 420) as usize + count * 5 + ring * 3;
                     let anchor = !landmark && matches!(kit, Port | Foundry | Square);
                     let space = match kit {
                         Port if anchor => [6.1, 3.8],
@@ -347,7 +345,7 @@ impl Site {
                 let across = 2 - k;
                 let box_at = |u: f32, h: f32, d: f32, w: f32, r: f32| {
                     let mut p = v;
-                    p[across] += u;
+                    p[across] += if k == 0 { -sign * u } else { sign * u };
                     p[1] += h;
                     p[k] += sign * d;
                     let mut ext = [0.036, r, 0.036];
@@ -442,6 +440,7 @@ fn maximum_site_keeps_each_draw_in_a_sixteen_bit_vertex_buffer() {
     for kit in Architecture::ALL {
         let spec = BlockSpec {
             size: [300., 300.],
+            seed: u64::MAX,
             density: 0,
             businesses: 0,
             streetscape: Some(kit),
