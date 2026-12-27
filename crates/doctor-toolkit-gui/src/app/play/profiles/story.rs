@@ -248,8 +248,30 @@ pub(super) fn verify(profile: &TestProfile) -> Result<Option<super::super::resum
     }))
 }
 
+// Scope the translation to the EXE check. A linked file in Documents
+// or an incompatible game version needs a different remedy.
+fn check_private_exe(root: &Path) -> Result<()> {
+    story::Sandbox::supported(root).map_err(|error| {
+        if matches!(error, Error::InvalidArgument(_))
+            && let Some(path) = story::Sandbox::linked_executable(root)
+        {
+            return Error::InvalidArgument(trf("story.linked_exe", &[("path", &path.display())]));
+        }
+        error
+    })
+}
+
+fn message(error: Error) -> String {
+    match error {
+        Error::InvalidArgument(text) => text,
+        other => other.to_string(),
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Setup {
+    bind_error: Option<String>,
+    read_error: Option<String>,
     list: Option<(PathBuf, Vec<Entry>)>,
     #[cfg(windows)]
     confirmed: bool,
@@ -272,7 +294,7 @@ impl Setup {
             if !play::game_processes().is_empty() {
                 return Err(invalid("diagnostic.busy"));
             }
-            story::Sandbox::supported(&profile.installation)?;
+            check_private_exe(&profile.installation)?;
             let local = local_data(&documents, prefix.as_deref())?;
             Some(story::Sandbox::create(&documents, &local, source)?)
         } else {
@@ -285,12 +307,31 @@ impl Setup {
             resume: None,
             live: Default::default(),
         };
+        self.accept(profile, binding)
+    }
+
+    fn accept(&mut self, profile: &mut TestProfile, binding: Binding) -> Result<()> {
         self.list = Some((binding.folder(), binding.entries()?));
         profile.story = Some(binding);
+        self.bind_error = None;
+        self.read_error = None;
         Ok(())
     }
 
-    pub(super) fn ui(
+    fn update_list(&mut self, binding: &Binding, entries: Result<Vec<Entry>>) {
+        match entries {
+            Ok(entries) => {
+                self.list = Some((binding.folder(), entries));
+                self.read_error = None;
+            }
+            Err(error) => {
+                self.list = None;
+                self.read_error = Some(message(error));
+            }
+        }
+    }
+
+    fn choose(
         &mut self,
         ui: &mut egui::Ui,
         app: &BrowserApp,
@@ -351,19 +392,41 @@ impl Setup {
                 None,
             )?;
         }
+        Ok(())
+    }
+
+    pub(super) fn ui(&mut self, ui: &mut egui::Ui, app: &BrowserApp, profile: &mut TestProfile) {
+        // Keep feedback beside the action that failed, independently of
+        // errors from checking, saving or running the whole test profile.
+        let result = self.choose(ui, app, profile);
+        let failed = result.is_err();
+        if let Err(error) = result {
+            self.bind_error = Some(message(error));
+        }
+        if let Some(text) = &self.bind_error {
+            let response = ui.colored_label(doctor_toolkit_mods::BAD, text);
+            if failed {
+                response.scroll_to_me(Some(egui::Align::Center));
+            }
+        }
         if profile.story.is_none() {
             ui.weak(tr("story.default"));
-            return Ok(());
+            return;
         }
         if ui.button(tr("story.reset")).clicked() {
             profile.story = None;
-            self.list = None;
-            return Ok(());
+            *self = Self::default();
+            return;
         }
         if ui.button(tr("story.read")).clicked() {
-            app.test_method(profile)?;
             let binding = profile.story.as_ref().unwrap();
-            self.list = Some((binding.folder(), binding.entries()?));
+            self.update_list(
+                binding,
+                app.test_method(profile).and_then(|_| binding.entries()),
+            );
+        }
+        if let Some(text) = &self.read_error {
+            ui.colored_label(doctor_toolkit_mods::BAD, text);
         }
         let binding = profile.story.as_mut().unwrap();
         ui.label(binding.folder().display().to_string());
@@ -430,7 +493,6 @@ impl Setup {
             }
         }
         ui.weak(tr("story.limit"));
-        Ok(())
     }
 }
 
@@ -485,6 +547,58 @@ pub(super) fn camera(ui: &mut egui::Ui, app: &mut BrowserApp, profile: &mut Test
             }
         }
     });
+}
+
+#[test]
+fn linked_executable_feedback_ends_with_the_successful_binding() {
+    use std::fs;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap();
+    let exe = root.join("godfather2.exe");
+    fs::write(&exe, b"fixture").unwrap();
+    let wrong_build = check_private_exe(&root).unwrap_err();
+    assert_eq!(
+        wrong_build.to_string(),
+        story::Sandbox::supported(&root).unwrap_err().to_string()
+    );
+    fs::hard_link(&exe, root.join("other-name")).unwrap();
+    let error = message(check_private_exe(&root).unwrap_err());
+    assert_eq!(error, trf("story.linked_exe", &[("path", &exe.display())]));
+    for lang in ["ru", "en"] {
+        let table = doctor_toolkit_mods::i18n::table(lang).unwrap();
+        assert!(table.strings["story.linked_exe"].contains("{path}"));
+    }
+
+    let mut setup = Setup {
+        bind_error: Some(error),
+        ..Default::default()
+    };
+    let mut profile = TestProfile {
+        installation: root.clone(),
+        name: "test".into(),
+        mods: vec![],
+        start: Default::default(),
+        story: None,
+    };
+    // Binding a separate test account does not use a private EXE.
+    let mut binding = Binding {
+        documents: root.join("Documents"),
+        sandbox: None,
+        prefix: None,
+        resume: None,
+        live: Default::default(),
+    };
+    assert!(setup.accept(&mut profile, binding.clone()).is_err());
+    assert!(setup.bind_error.is_some() && profile.story.is_none());
+    fs::create_dir(&binding.documents).unwrap();
+    binding.documents = binding.documents.canonicalize().unwrap();
+    setup.accept(&mut profile, binding).unwrap();
+    assert!(setup.bind_error.is_none() && setup.list.is_some());
+    let bound = profile.story.as_ref().unwrap();
+    setup.update_list(bound, Err(invalid("story.changed")));
+    assert!(setup.read_error.is_some() && setup.list.is_none());
+    setup.update_list(bound, bound.entries());
+    assert!(setup.read_error.is_none() && setup.list.is_some());
 }
 
 #[cfg(all(test, unix))]
