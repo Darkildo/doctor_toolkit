@@ -552,7 +552,8 @@ fn copied_entrances_use_their_own_trigger_messages_and_reject_a_partial_set() {
         ("MultiManager", "MultiManager", 0, "approach"),
     ] {
         let class = string_id(class);
-        let id = Guid([10 + template.objects.len() as u8; 16]);
+        let mut id = Guid(*b"DTHOUSECOPYTEST0");
+        id.0[15] += template.objects.len() as u8;
         let i = template
             .push_object(class, id, LogicSchema::gf2().layout(class).unwrap())
             .unwrap();

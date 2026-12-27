@@ -271,3 +271,44 @@ fn previewing_a_template_from_another_stream_makes_no_edits() {
     level.clear_template();
     assert_eq!(ws.head(), before);
 }
+
+#[test]
+fn imported_group_reports_missing_model_and_guid_without_editing_the_level() {
+    use super::{Folder, capture, exchange};
+    use crate::app::details::tests::{fixture, r};
+    use doctor_toolkit::{level::edit, resource::simgroup::Guid};
+    let mut f = fixture("template-missing");
+    let game = f.app.game.clone().unwrap();
+    let index = f.app.index.clone().unwrap();
+    let level = f.app.levels.get_mut(&f.id).unwrap();
+    level.set_selection(Some(r(0)), [r(0)].into());
+    let stream = game.streams()[f.group.stream].stream_name();
+    let mut group = SimGroup::parse(&capture(level, r(0)).unwrap()).unwrap();
+    let external = Guid(*b"MISSINGFORTEST01");
+    group.set_model(0, Some(0xbad0)).unwrap();
+    group.add_link(0, external).unwrap();
+    let a = tempfile::tempdir().unwrap();
+    let b = tempfile::tempdir().unwrap();
+    let path = b.path().join("Group.dtgroup");
+    let source = Folder::new(&game, a.path(), &stream).unwrap();
+    source.save("Group", &group.encode()).unwrap();
+    source.export(&game, "Group", &path).unwrap();
+    let (src, name) = exchange::import(&game, b.path(), &path, "Broken").unwrap();
+    let data = Folder::new(&game, b.path(), &src)
+        .unwrap()
+        .read(&name)
+        .unwrap();
+    let ws = f.app.workspace.as_mut().unwrap();
+    let before = ws.head();
+    let pending = Placement::new(level, Some(ws), f.group, &data).unwrap();
+    let (group, report) = pending
+        .pending
+        .unwrap()
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    assert!(report.problems.contains(&Problem::MissingModel(0xbad0)));
+    assert!(report.problems.contains(&Problem::Object(external, 0)));
+    assert!(edit::place_template(&game, &index, ws, f.group, &group, [0.; 3], &|_| false).is_err());
+    assert_eq!(ws.head(), before);
+}
