@@ -23,6 +23,7 @@ pub(super) fn top(
     new_land: bool,
     selected: &mut Option<u32>,
     hour: u8,
+    group: &mut std::collections::BTreeSet<u32>,
 ) {
     let h = (ui.clip_rect().bottom() - ui.cursor().top() - 8.).clamp(245., 680.);
     let (response, painter) = ui.allocate_painter(vec2(ui.available_width(), h), Sense::click());
@@ -59,7 +60,9 @@ pub(super) fn top(
         if hit {
             over = Some(lot);
         }
-        let edge = if *selected == Some(lot.id) || hit {
+        let edge = if group.contains(&lot.id) {
+            Stroke::new(2., Color32::GOLD)
+        } else if *selected == Some(lot.id) || hit {
             Stroke::new(2., Color32::WHITE)
         } else if pinned {
             Stroke::new(2., PIN)
@@ -126,7 +129,15 @@ pub(super) fn top(
         }
     }
     if response.clicked() {
-        *selected = over.map(|lot| lot.id);
+        if ui.input(|i| i.modifiers.shift)
+            && let Some(lot) = over
+        {
+            if !group.insert(lot.id) {
+                group.remove(&lot.id);
+            }
+        } else {
+            *selected = over.map(|lot| lot.id);
+        }
     }
     if let Some(lot) = over {
         response.on_hover_text(format!(

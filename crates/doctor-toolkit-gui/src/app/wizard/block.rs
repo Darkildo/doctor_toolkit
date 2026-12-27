@@ -1,6 +1,7 @@
 //! A block is previewed from its portable recipe. The wizard never edits
 //! streams before the user accepts the summary.
 mod life;
+mod variants;
 mod view;
 
 use std::path::Path;
@@ -34,6 +35,7 @@ pub(crate) struct NewBlock {
     selected: Option<u32>,
     perspective: bool,
     hour: u8,
+    variants: variants::Variants,
     preview: Option<view::Preview>,
     error: Option<String>,
     notes: Vec<String>,
@@ -94,6 +96,7 @@ impl NewBlock {
             selected: None,
             perspective: false,
             hour: 12,
+            variants: Default::default(),
             preview: None,
             error: None,
             notes: Vec::new(),
@@ -109,6 +112,7 @@ impl NewBlock {
                 self.spec = spec;
                 self.joins = Default::default();
                 self.selected = None;
+                self.variants = Default::default();
                 self.preview = None;
                 self.site.frame_site();
                 self.error = None;
@@ -421,6 +425,11 @@ impl NewBlock {
             }
         });
         let Ok(plan) = plan else { return };
+        self.variants_ui(ui, &plan);
+        if self.spec != plan.spec {
+            ui.ctx().request_repaint();
+            return;
+        }
         if let Some(lot) = plan.lots.iter().find(|l| Some(l.id) == self.selected) {
             self.edit_lot(ui, lot.clone());
         }
@@ -446,7 +455,7 @@ impl NewBlock {
                 v.show(ui);
             }
         } else {
-            view::top(ui, &plan, self.new_land, &mut self.selected, self.hour);
+            self.show_plans(ui, &plan);
         }
     }
 
