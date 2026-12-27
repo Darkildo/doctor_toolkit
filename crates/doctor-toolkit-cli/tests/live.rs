@@ -971,3 +971,34 @@ fn route_requires_actual_checkpoint_visits() {
     assert!(!result.status.success());
     assert!(stderr(&result).contains("route stops"));
 }
+
+#[test]
+fn route_sample_limit_is_independent_of_named_stops() {
+    // The invalid plan makes a successful argument parse observable without
+    // opening a live connection or waiting for the whole trip.
+    let temp = tempfile::tempdir().unwrap();
+    let plan = temp.path().join("empty.json");
+    std::fs::write(&plan, r#"{"city":"gf2/queens","radius_m":2,"stops":[]}"#).unwrap();
+    for count in ["1", "120", "300", "301"] {
+        let result = run(
+            &[
+                "live",
+                "profile",
+                "--route",
+                count,
+                "--window",
+                "windowed",
+                "--checkpoints",
+                plan.to_str().unwrap(),
+            ],
+            temp.path(),
+        );
+        assert!(!result.status.success());
+        assert_eq!(
+            stderr(&result).contains("route stops"),
+            matches!(count, "120" | "300"),
+            "{count}: {}",
+            stderr(&result)
+        );
+    }
+}

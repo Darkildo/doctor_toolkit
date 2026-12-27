@@ -205,6 +205,47 @@ mod tests {
     use crate::live::route::Display;
 
     #[test]
+    fn five_minute_route_accepts_120_stops_and_reads_legacy_samples() {
+        let mut plan = Checkpoints {
+            city: "gf2/queens".into(),
+            radius_m: 2.,
+            stops: (0..120)
+                .map(|i| Stop {
+                    name: format!("Stop {i}"),
+                    position: [10. * i as f32, 0., 0.],
+                    district: Some("port".into()),
+                })
+                .collect(),
+        };
+        let mut route = Route::new(Display::Windowed, false);
+        for i in 0..super::super::MAX_SAMPLES {
+            route.points.push(Point {
+                position: Some([10. * (i as f32 - 180.), 0., 0.]),
+                uptime_us: i as u64 * 1_000_000,
+                city: Some(plan.city.clone()),
+                intervals_us: Some(vec![16_666; 60]),
+                ..Default::default()
+            });
+        }
+        let bytes = serde_json::to_string(&route).unwrap();
+        assert!(!bytes.contains("districts"));
+        let saved: Route = serde_json::from_str(&bytes).unwrap();
+        let summary = saved.summary();
+        assert_eq!(summary.duration_s, 299.);
+        assert_eq!(summary.frames, 299 * 60);
+        let report = plan.evaluate(&saved).unwrap();
+        assert!(report.completed);
+        assert_eq!(report.visits[119].sample, 299);
+        assert_eq!(report.visits[119].district_loaded, None);
+        plan.stops.push(Stop {
+            name: "One too many".into(),
+            position: [1200., 0., 0.],
+            district: None,
+        });
+        assert!(plan.validate().is_err());
+    }
+
+    #[test]
     fn genna_round_trip_gaps_and_recovery() {
         let mut plan: Checkpoints = serde_json::from_str(include_str!(
             "../../../tests/corpus/plans/queens-route.json"

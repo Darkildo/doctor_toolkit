@@ -3,7 +3,7 @@
 use super::{BrowserApp, Level, shared, tr};
 use doctor_toolkit::live::{
     Client,
-    route::{Display, Grid, Mismatch, Route, Summary},
+    route::{Delta, Display, Grid, MAX_SAMPLES, Mismatch, Route, Summary},
 };
 use doctor_toolkit_mods::WARN;
 use std::sync::{Arc, Mutex};
@@ -33,9 +33,33 @@ impl Recording {
     }
 }
 
+/// Complete trips never change. Avoid sorting minutes of frame intervals
+/// on each repaint while the user is looking at the results.
+#[derive(Default)]
+struct Results {
+    routes: [Option<Route>; 2],
+    summaries: [Option<Summary>; 2],
+    comparison: Option<Result<Delta, Mismatch>>,
+}
+
+impl Results {
+    fn replace(&mut self, slot: usize, route: Option<Route>) {
+        self.summaries[slot] = route.as_ref().map(Route::summary);
+        self.routes[slot] = route;
+        self.comparison = self.routes[0]
+            .as_ref()
+            .zip(self.routes[1].as_ref())
+            .map(|(a, b)| a.compare(b));
+    }
+
+    fn any(&self) -> bool {
+        self.routes.iter().any(Option::is_some)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Trips {
-    results: [Option<Route>; 2],
+    results: Results,
     active: Option<Arc<Mutex<Recording>>>,
     display: Display,
     count: usize,
@@ -60,7 +84,7 @@ impl Trips {
         if let Some(reason) = job.failed.take() {
             app.notify(Level::Error, reason);
         } else if job.route.as_ref().is_some_and(|r| r.count() == job.count) {
-            self.results[job.slot] = job.route.take();
+            self.results.replace(job.slot, job.route.take());
             app.notify(Level::Info, tr("live.profile_done").to_owned());
         } else if !connected {
             app.notify(Level::Error, tr("quality.route_lost").to_owned());
@@ -87,7 +111,7 @@ impl Trips {
         if s.connected && s.profile_ok && s.hello.as_ref().is_some_and(|h| h.edition_ok) {
             s.route = Some(Arc::downgrade(&job));
             self.active = Some(job);
-            self.results[slot] = None;
+            self.results.replace(slot, None);
         }
     }
 
@@ -125,7 +149,7 @@ impl Trips {
         } else {
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr("quality.route_points"));
-                ui.add(egui::DragValue::new(&mut self.count).range(2..=120));
+                ui.add(egui::DragValue::new(&mut self.count).range(2..=MAX_SAMPLES));
                 ui.selectable_value(&mut self.display, Display::Windowed, tr("quality.windowed"));
                 ui.selectable_value(
                     &mut self.display,
@@ -143,22 +167,19 @@ impl Trips {
                         self.start(app, i, city);
                     }
                 }
-                if self.results.iter().any(Option::is_some)
-                    && ui.button(tr("quality.route_clear")).clicked()
-                {
-                    self.results = [None, None];
+                if self.results.any() && ui.button(tr("quality.route_clear")).clicked() {
+                    self.results = Results::default();
                 }
             });
         }
-        if self.results.iter().any(Option::is_some) {
+        if self.results.any() {
             table(ui, &self.results);
         }
     }
 }
 
-fn table(ui: &mut egui::Ui, routes: &[Option<Route>; 2]) {
-    let pair = routes[0].as_ref().zip(routes[1].as_ref());
-    let delta = match pair.map(|(a, b)| a.compare(b)) {
+fn table(ui: &mut egui::Ui, results: &Results) {
+    let delta = match results.comparison.as_ref() {
         Some(Ok(d)) => Some(d),
         Some(Err(why)) => {
             let key = match why {
@@ -174,14 +195,14 @@ fn table(ui: &mut egui::Ui, routes: &[Option<Route>; 2]) {
         }
         None => None,
     };
-    let samples = routes.each_ref().map(|r| r.as_ref().map(Route::summary));
+    let samples = &results.summaries;
     if samples.iter().flatten().any(|s| s.near_limit) {
         ui.colored_label(WARN, tr("quality.risk"));
     }
     if samples.iter().flatten().any(|s| s.inconsistent_memory) {
         ui.weak(tr("quality.wine"));
     }
-    if pair.is_none() && samples.iter().flatten().any(|s| !s.uncapped_confirmed) {
+    if results.comparison.is_none() && samples.iter().flatten().any(|s| !s.uncapped_confirmed) {
         ui.weak(tr("quality.route_cap"));
     }
     egui::ScrollArea::horizontal()
@@ -196,14 +217,14 @@ fn table(ui: &mut egui::Ui, routes: &[Option<Route>; 2]) {
                 let mut row =
                     |label: &str, get: &dyn Fn(&Summary) -> Option<String>, diff: Option<f64>| {
                         ui.label(label);
-                        for s in &samples {
+                        for s in samples {
                             ui.monospace(s.as_ref().and_then(get).unwrap_or_else(|| "—".into()));
                         }
                         ui.monospace(diff.map_or_else(|| "—".into(), |v| format!("{v:+.1}")));
                         ui.end_row();
                     };
                 let n = |v: Option<f64>| v.map(|v| format!("{v:.1}"));
-                let d = delta.as_ref();
+                let d = delta;
                 row(
                     tr("quality.route_count"),
                     &|s| Some(format!("{} / {}", s.points, s.frames)),
@@ -271,4 +292,26 @@ fn table(ui: &mut egui::Ui, routes: &[Option<Route>; 2]) {
             });
         });
     ui.weak(tr("quality.route_estimates"));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replacing_a_route_drops_its_summary_and_comparison() {
+        let mut results = Results::default();
+        for i in [0, 1] {
+            results.replace(i, Some(Route::new(Display::Windowed, false)));
+        }
+        assert!(matches!(
+            results.comparison,
+            Some(Err(Mismatch::Incomplete))
+        ));
+        results.replace(0, None);
+        assert!(results.comparison.is_none());
+        assert!(results.summaries[0].is_none());
+        assert!(results.summaries[1].is_some());
+        assert!(results.any());
+    }
 }

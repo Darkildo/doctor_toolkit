@@ -7512,8 +7512,8 @@ cancelled = "Cancelled. Your edits are still in this window."
 
 [quality]
 routes = "Compare two drives"
-route_hint = "Select the city and actual display mode. The module samples about once per second. Repeat the drive at the same pace, heading and game time. Comparison requires 120 frames or more between the first and last points."
-route_points = "Checkpoints"
+route_hint = "Select the city and actual display mode. Record 2–300 samples about once per second. Repeat the drive at the same pace, heading and game time. Comparison requires 120 frames or more between the first and last samples."
+route_points = "Samples"
 windowed = "Windowed"
 fullscreen = "Fullscreen"
 route_uncapped = "I disabled sync and FPS caps in the game, mods and driver"

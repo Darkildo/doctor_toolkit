@@ -163,10 +163,12 @@ doctor-toolkit workspace redo GAME --dir WS
 Вместо `LIVE_GAME` укажите каталог запущенной копии с `scripts/doctor_live.cfg`.
 Выберите фактический режим окна, `windowed` или `fullscreen`. Встаньте у
 X −780, Z 134. Для сопоставимых замеров удерживайте одинаковые настройки
-трафика, времени суток, окна и ограничения частоты кадров.
+трафика, времени суток, окна и ограничения частоты кадров. На проезд
+с трафиком заложите до 300 замеров, это около пяти минут. Время замеров
+и число обязательных остановок задаются отдельно.
 
 ```sh
-doctor-toolkit live profile --game LIVE_GAME --route 120 --window windowed --checkpoints examples/cities/brooklyn-route.json --json > brooklyn-1.json
+doctor-toolkit live profile --game LIVE_GAME --route 300 --window windowed --checkpoints examples/cities/brooklyn-route.json --json > brooklyn-1.json
 ```
 
 1. Подождите шесть секунд у старта. Пересеките насыпь и у Z 190 поверните
