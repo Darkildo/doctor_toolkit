@@ -957,6 +957,14 @@ pub struct ReferenceChecker<'a> {
 }
 
 impl<'a> ReferenceChecker<'a> {
+    pub(crate) fn game(&self) -> &'a GameInstance {
+        self.game
+    }
+
+    pub(crate) fn parents(&self) -> &HashMap<String, Vec<String>> {
+        &self.parents
+    }
+
     pub fn new(game: &'a GameInstance) -> Result<Self> {
         Ok(Self {
             game,
@@ -1066,6 +1074,11 @@ impl<'a> ReferenceChecker<'a> {
     pub fn provides(&mut self, stream_index: usize, target: &Target) -> Result<bool> {
         Ok(self.load(stream_index)?.provided.provides(target)
             || self.provided_elsewhere(stream_index, target)?)
+    }
+
+    /// What the stream itself supplies before any SimGroup requests load.
+    pub(crate) fn provides_here(&mut self, stream: usize, target: &Target) -> Result<bool> {
+        Ok(self.load(stream)?.provided.provides(target))
     }
 
     /// Whether a stream loaded with stream `stream_index` ([`Self::reach`])
