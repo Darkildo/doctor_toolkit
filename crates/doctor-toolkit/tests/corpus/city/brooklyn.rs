@@ -127,6 +127,7 @@ fn ten_fronts_preserve_stock_venues_and_undo_as_one() {
         use doctor_toolkit::level::walk::Scene;
         let staged = std::sync::Arc::new(ws.stage(&game).unwrap());
         let idx = staged.staged_index(&index);
+        walk_doors(&project, &staged, &idx, &ws);
         let stream = staged.find_stream("gf2/queens/new/bk_market").unwrap();
         let scene =
             Scene::around(&staged, &idx, Some(&ws), &[stream], [-535., 6.2, 206.], 30.).unwrap();
@@ -206,4 +207,44 @@ fn check_shelter(ws: &Workspace, stream: &str) {
         fired,
         ["iMsgPlayerHasEnteredSafehouse", "imsgtransferstolenmoney"]
     );
+}
+
+/// Test the actual collision after merging the building and street meshes.
+/// Start six metres outside each door, cross the threshold and reach the
+/// owner, health pack or final objective four metres inside. Reverse each
+/// path, including the two off-axis paths a companion might take.
+#[cfg(feature = "walk")]
+fn walk_doors(
+    project: &Project,
+    staged: &std::sync::Arc<GameInstance>,
+    index: &doctor_toolkit::game::ResourceIndex,
+    ws: &Workspace,
+) {
+    use doctor_toolkit::level::walk::Scene;
+    let mut doors = 0;
+    for block in &project.blocks {
+        let stream = staged
+            .find_stream(&format!("{}/new/{}", project.level, block.id))
+            .unwrap();
+        for lot in &block.pins {
+            let at = lot.entrance();
+            let [x, y, z] = at;
+            let [dx, dz] = lot.facing.direction();
+            let scene = Scene::around(staged, index, Some(ws), &[stream], at, 22.).unwrap();
+            for offset in [-0.5, 0., 0.5] {
+                let point = |d: f32| [x + dx * d - dz * offset, y + 0.1, z + dz * d + dx * offset];
+                let (a, b) = (point(6.), point(-4.));
+                for (from, to) in [(a, b), (b, a)] {
+                    let result = scene.walk(&Default::default(), from, to);
+                    assert_eq!(
+                        result.outcome, "reached",
+                        "{}:{} {from:?} → {to:?}, stopped at {:?}",
+                        block.id, lot.id, result.end
+                    );
+                }
+            }
+            doors += 1;
+        }
+    }
+    assert!(doors >= 14);
 }
