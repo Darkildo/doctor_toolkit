@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 type V = [f32; 3];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum Flight {
     Stairs,
@@ -16,6 +17,7 @@ pub enum Flight {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Building {
     pub width: f32,
