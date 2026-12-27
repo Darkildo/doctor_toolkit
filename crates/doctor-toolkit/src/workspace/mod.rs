@@ -682,6 +682,9 @@ struct Batch {
     /// Large builds allocate ids once per model or graph. Reuse the game's
     /// immutable portion only for this batch, never the editable overlay.
     stock: std::sync::OnceLock<std::sync::Arc<StockIds>>,
+    /// A material is referenced by the name in its data. Cache by immutable
+    /// blob, not resource key, as an edit may replace the data in this batch.
+    material_names: std::sync::Arc<std::sync::Mutex<HashMap<Blob, u32>>>,
     /// The workspace when it began, as it is on disk.
     before: Memory,
     /// Whether something was recorded in it.
@@ -1179,6 +1182,32 @@ impl Workspace {
             .filter(|c| !c.removed)
             .map(|c| self.store.get(&c.payload))
             .transpose()
+    }
+
+    /// Avoid fetching and hashing every earlier material file on each
+    /// material lookup. The live changes still determine which keys exist.
+    pub(crate) fn material_name_hash(&self, change: &Change) -> Option<u32> {
+        if change.removed || change.key.type_id != crate::create::TYPE_MATERIAL {
+            return None;
+        }
+        let names = self.batch.as_ref().map(|b| &b.material_names);
+        if let Some(cache) = names
+            && let Some(&hash) = cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .get(&change.payload)
+        {
+            return Some(hash);
+        }
+        let data = self.store.get(&change.payload).ok()?;
+        let hash = u32::from_le_bytes(data.get(8..12)?.try_into().ok()?);
+        if let Some(cache) = names {
+            cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(change.payload.clone(), hash);
+        }
+        Some(hash)
     }
 
     /// The original data of a changed resource.
@@ -2387,6 +2416,7 @@ impl Workspace {
         self.settle()?;
         self.batch = Some(Batch {
             stock: Default::default(),
+            material_names: Default::default(),
             before: self.memory(),
             changed: false,
             saved: self.saved,

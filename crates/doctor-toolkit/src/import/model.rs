@@ -3182,10 +3182,10 @@ pub(super) fn added_material(
         .changes()
         .filter(|c| c.is_added() && c.key.type_id == TYPE_MATERIAL)
         .find_map(|c| {
-            let data = workspace.data(&c.key).ok()??;
-            if data.get(8..12) != Some(&hash.to_le_bytes()[..]) {
+            if workspace.material_name_hash(c) != Some(hash) {
                 return None;
             }
+            let data = workspace.data(&c.key).ok()??;
             let material = Material::parse(&data).ok()?;
             Some((c.key.clone(), material, data))
         })
