@@ -122,10 +122,6 @@ pub fn create(
             "Land overlap is sampled. Check the full coastline and all approaches in the editor."
                 .into(),
         );
-        made.notes.push(
-            "The road and pedestrian networks are local. Connect them to the city with graph-edit."
-                .into(),
-        );
         Ok(made)
     })
 }
@@ -185,6 +181,9 @@ pub fn apply(
     stream: &str,
 ) -> Result<Vec<Placed>> {
     record(ws, plan, |ws| {
+        if !plan.spec.connect.is_empty() {
+            return Err(bad("city connections require the new land mode"));
+        }
         if plan.lots.is_empty() {
             return Err(bad("the plan has no buildings to place"));
         }

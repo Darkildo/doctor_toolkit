@@ -105,6 +105,9 @@ pub struct BlockSpec {
     pub businesses: u8,
     #[serde(default)]
     pub pins: Vec<Lot>,
+    /// Optional two-way connections of the perimeter street and sidewalks to the city.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connect: Vec<crate::resource::graph::road::Connection>,
 }
 
 impl Default for BlockSpec {
@@ -125,6 +128,7 @@ impl Default for BlockSpec {
             max_storeys: 3,
             businesses: 2,
             pins: Vec::new(),
+            connect: Vec::new(),
         }
     }
 }
@@ -162,7 +166,7 @@ impl BlockSpec {
             roads: vec![street],
             walks: vec![],
             model: None,
-            connect: vec![],
+            connect: self.connect.clone(),
             lod: None,
             stream: None,
         };
@@ -191,6 +195,7 @@ impl BlockSpec {
     }
 
     pub fn validate(&self) -> Result<()> {
+        super::new_district::connections::validate(&self.level, &self.connect)?;
         if self.version != VERSION {
             return Err(invalid(format!(
                 "unsupported block version {}, expected {VERSION}",
@@ -222,6 +227,19 @@ impl BlockSpec {
         }
         if !self.size.iter().all(|v| (64.0..=300.).contains(v)) {
             return Err(invalid("block width and depth must be 64–300 m"));
+        }
+        for link in &self.connect {
+            let [x, y, z] = link.point;
+            if (self.height - y).abs() > 0.1
+                || [x, z]
+                    .iter()
+                    .enumerate()
+                    .any(|(i, &v)| v < self.min[i] || v > self.min[i] + self.size[i])
+            {
+                return Err(invalid(
+                    "a city connection is outside this plot: choose the endpoints again",
+                ));
+            }
         }
         if !(2.0..=8.).contains(&self.sidewalk) || !(0.0..=8.).contains(&self.setback) {
             return Err(invalid("sidewalk must be 2–8 m, setback 0–8 m"));

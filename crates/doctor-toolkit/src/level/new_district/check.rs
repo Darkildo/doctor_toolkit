@@ -151,6 +151,12 @@ pub fn check(
     for g in data(game, ws, &stream, TYPE_GRAPH)? {
         let g = Graph::parse(&g)?;
         trouble.extend(g.problems());
+        if ws.new_stream(&stream).is_some()
+            && g.flags & (graph_flags::VEHICULAR | graph_flags::PED) != 0
+            && let Err(e) = super::connections::verify(game, index, ws, &level, &g)
+        {
+            trouble.push(e.to_string());
+        }
         if let Some((min, max)) = bounds {
             let out = |p: &[f32; 3]| {
                 [0, 2]
