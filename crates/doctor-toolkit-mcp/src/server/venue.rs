@@ -14,6 +14,25 @@ use crate::tools;
 #[tool_router(router = venue_read_router, vis = "pub(super)")]
 impl Server {
     #[tool(
+        description = "Check a portable city expansion project (version 1, level and 1–32 BlockSpec recipes). Returns bounds, shared edges, reservations, conflicts and source triangle counts. Existing workspace zones are checked when a workspace is open. Terrain is sampled on creation.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn preview_city(
+        &self,
+        params: Parameters<doctor_toolkit::level::city::Project>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("preview_city", move |k| {
+            tools::district::preview_city(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
         description = "Generate a deterministic city block on a flat rectangle from a BlockSpec. \
                        Returns spec, lots and warnings. Copy any edited lots to spec.pins, then \
                        call create_block with that spec to record the layout. Commercial lots \
@@ -102,6 +121,25 @@ impl Server {
 
 #[tool_router(router = venue_edit_router, vis = "pub(super)")]
 impl Server {
+    #[tool(
+        description = "Apply the exact project from preview_city in one workspace undo step. Each block keeps its own stream. Shared edges do not join traffic graphs. Business sites and banks do not create strategy venues. Does not deploy to game files.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_city(
+        &self,
+        params: Parameters<doctor_toolkit::level::city::Project>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("create_city", move |k| {
+            tools::district::create_city(k, params.0)
+        })
+        .await
+    }
+
     #[tool(
         description = "Build the city block from preview_block.spec as one undoable workspace edit. \
                        Omit stream for new land with a ring road on water. Set stream for buildings \

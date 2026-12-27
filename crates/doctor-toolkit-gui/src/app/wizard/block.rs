@@ -1,6 +1,8 @@
 //! A block is previewed from its portable recipe. The wizard never edits
 //! streams before the user accepts the summary.
+mod city;
 mod life;
+mod variants;
 mod view;
 
 use std::path::Path;
@@ -26,6 +28,8 @@ use doctor_toolkit::{
 
 pub(crate) struct NewBlock {
     spec: BlockSpec,
+    city: Option<city::Draft>,
+    multiple: bool,
     seed: String,
     site: NewDistrict,
     joins: super::connections::Picker,
@@ -34,6 +38,7 @@ pub(crate) struct NewBlock {
     selected: Option<u32>,
     perspective: bool,
     hour: u8,
+    variants: variants::Variants,
     preview: Option<view::Preview>,
     error: Option<String>,
     notes: Vec<String>,
@@ -41,8 +46,12 @@ pub(crate) struct NewBlock {
 }
 
 /// Everything needed to build the exact preview the user confirmed.
+enum Draft {
+    Block(Box<BlockPlan>),
+    City(doctor_toolkit::level::city::Project),
+}
 struct Placement {
-    plan: BlockPlan,
+    plan: Draft,
     index: std::sync::Arc<ResourceIndex>,
     stream: Option<String>,
 }
@@ -53,11 +62,29 @@ impl Placement {
         game: &GameInstance,
         ws: &mut Workspace,
     ) -> doctor_toolkit::Result<Vec<String>> {
+        let plan = match self.plan {
+            Draft::City(project) => {
+                let made = project.create(game, &self.index, ws)?;
+                let mut notes = vec![trf(
+                    "wizard.city.done",
+                    &[
+                        ("resources", &made.total.count),
+                        ("kib", &made.total.uncompressed_bytes.div_ceil(1024)),
+                    ],
+                )];
+                for d in made.districts {
+                    notes.push(d.stream);
+                    notes.extend(d.notes);
+                }
+                return Ok(notes);
+            }
+            Draft::Block(plan) => plan,
+        };
         if let Some(stream) = self.stream {
-            block_apply::apply(game, &self.index, ws, &self.plan, &stream)?;
+            block_apply::apply(game, &self.index, ws, &plan, &stream)?;
             return Ok(vec![stream]);
         }
-        let district = block_apply::create(game, &self.index, ws, &self.plan)?;
+        let district = block_apply::create(game, &self.index, ws, &plan)?;
         let mut notes = vec![district.stream];
         notes.extend(district.notes);
         Ok(notes)
@@ -85,6 +112,8 @@ impl NewBlock {
     pub fn new(app: &mut BrowserApp, start: &Start) -> Self {
         let spec = BlockSpec::default();
         Self {
+            city: None,
+            multiple: false,
             seed: spec.seed.to_string(),
             spec,
             site: NewDistrict::new(app, start),
@@ -94,6 +123,7 @@ impl NewBlock {
             selected: None,
             perspective: false,
             hour: 12,
+            variants: Default::default(),
             preview: None,
             error: None,
             notes: Vec::new(),
@@ -109,6 +139,7 @@ impl NewBlock {
                 self.spec = spec;
                 self.joins = Default::default();
                 self.selected = None;
+                self.variants = Default::default();
                 self.preview = None;
                 self.site.frame_site();
                 self.error = None;
@@ -121,7 +152,18 @@ impl NewBlock {
 
     pub fn preset(&mut self, key: &str, value: &str) {
         match key {
-            "plan" => self.open(Path::new(value)),
+            "city" => match city::Draft::load(Path::new(value)) {
+                Ok(city) => {
+                    self.city = Some(city);
+                    self.multiple = true;
+                    self.error = None;
+                }
+                Err(e) => self.error = Some(e),
+            },
+            "plan" => {
+                self.multiple = false;
+                self.open(Path::new(value))
+            }
             "id" => self.spec.id = value.to_owned(),
             "seed" => self.set_seed(value.to_owned()),
             "stream" => {
@@ -173,6 +215,11 @@ impl NewBlock {
         } else {
             ui.small(tr("wizard.block.existing_hint"));
             self.stream_ui(ui, app);
+            if self.spec.population.is_some()
+                && ui.button(tr("wizard.block.no_population")).clicked()
+            {
+                self.spec.population = None;
+            }
         }
         if !self.spec.pins.is_empty() && ui.button(tr("wizard.block.unpin")).clicked() {
             self.spec.pins.clear();
@@ -372,6 +419,9 @@ impl NewBlock {
     fn preview_ui(&mut self, ui: &mut Ui, app: &mut BrowserApp) {
         let width = self.spec.sidewalk;
         self.parameters(ui);
+        if self.new_land {
+            life::population(ui, &mut self.spec.population);
+        }
         if self.spec.sidewalk != width {
             self.joins.invalidate(&mut self.spec.connect);
         }
@@ -413,6 +463,11 @@ impl NewBlock {
             }
         });
         let Ok(plan) = plan else { return };
+        self.variants_ui(ui, &plan);
+        if self.spec != plan.spec {
+            ui.ctx().request_repaint();
+            return;
+        }
         if let Some(lot) = plan.lots.iter().find(|l| Some(l.id) == self.selected) {
             self.edit_lot(ui, lot.clone());
         }
@@ -438,20 +493,31 @@ impl NewBlock {
                 v.show(ui);
             }
         } else {
-            view::top(ui, &plan, self.new_land, &mut self.selected, self.hour);
+            self.show_plans(ui, &plan);
         }
     }
 
     fn prepare(&self, app: &BrowserApp) -> Result<Placement, String> {
         self.check(1, app)?;
         Ok(Placement {
-            plan: self.plan()?,
+            plan: if let Some(city) = self.active_city() {
+                Draft::City(city.project.clone())
+            } else {
+                Draft::Block(Box::new(self.plan()?))
+            },
             index: app.index.clone().ok_or(tr("edits.no_game"))?,
             stream: (!self.new_land).then(|| self.stream.clone()),
         })
     }
 
+    fn active_city(&self) -> Option<&city::Draft> {
+        self.city.as_ref().filter(|_| self.multiple)
+    }
+
     fn label(&self) -> String {
+        if let Some(city) = self.active_city() {
+            return format!("{} · {}", tr("wizard.city.title"), city.project.level);
+        }
         format!("{} · {}", tr("wizard.block.title"), self.spec.id)
     }
 
@@ -535,10 +601,25 @@ impl Task for NewBlock {
                 self.error = None;
             }
         }
+        if step == 0 {
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut self.multiple, false, tr("wizard.city.single"));
+                ui.selectable_value(&mut self.multiple, true, tr("wizard.city.title"));
+            });
+            if self.multiple && self.city.is_none() {
+                self.city = Some(city::Draft::from_block(&self.spec));
+            }
+        }
         egui::ScrollArea::vertical()
-            .id_salt(("block", step))
+            .id_salt(("block", step, self.multiple))
             .show(ui, |ui| {
-                if step == 0 {
+                if self.multiple
+                    && let Some(city) = &mut self.city
+                {
+                    if let Err(e) = city.ui(step, ui, app) {
+                        self.error = Some(e);
+                    }
+                } else if step == 0 {
                     self.site_ui(ui, app);
                 } else {
                     self.preview_ui(ui, app);
@@ -551,6 +632,12 @@ impl Task for NewBlock {
             return Err(tr("wizard.block.resolve").into());
         }
         let game = app.game.as_ref().ok_or(tr("edits.no_game"))?;
+        if let Some(city) = self.active_city() {
+            return city.ready();
+        }
+        if !self.new_land && self.spec.population.is_some() {
+            return Err(tr("wizard.block.no_population").into());
+        }
         if !self.new_land
             && (!self.stream.starts_with(&format!("{}/", self.spec.level))
                 || game.find_stream(&self.stream).is_none()
@@ -573,6 +660,9 @@ impl Task for NewBlock {
     }
 
     fn summary(&self, _app: &BrowserApp) -> Vec<String> {
+        if let Some(city) = self.active_city() {
+            return city.summary();
+        }
         let Ok(plan) = self.plan() else {
             return Vec::new();
         };
@@ -613,6 +703,9 @@ impl Task for NewBlock {
         } else {
             lines.push(format!("{} · {}", tr("wizard.block.existing"), self.stream));
             lines.push(tr("wizard.block.existing_hint").to_owned());
+        }
+        if let Some(p) = spec.population {
+            lines.extend(life::population_summary(p));
         }
         if plan.lots.iter().any(|l| l.usage.is_some()) {
             lines.push(tr("wizard.block.schedule_hint").into());

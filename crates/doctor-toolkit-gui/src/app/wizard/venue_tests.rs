@@ -434,7 +434,6 @@ fn forecast_real_strategy_table() {
         .iter()
         .find(|(b, _)| b.family == family_hash("corleone"))
         .unwrap();
-    eprintln!("{:?}", forecast.families);
     assert_eq!(a.base - b.base, 700.);
     assert_eq!(a.guards - b.guards, 3);
     assert!(ws.is_empty());
@@ -452,12 +451,79 @@ fn bank_block_installs_access_and_undoes_in_one_step() {
     let dir = tempfile::tempdir().unwrap();
     let mut ws =
         doctor_toolkit::workspace::Workspace::create(dir.path().join("draft"), &game).unwrap();
-    let plan = doctor_toolkit::level::block::load(
+    use doctor_toolkit::{
+        car::density::{self, Period},
+        level::block::{generate, population::PopulationProfile},
+    };
+    let mut plan = doctor_toolkit::level::block::load(
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/blocks/bank.json"),
     )
     .unwrap();
-    doctor_toolkit::level::block_apply::create(&game, &index, &mut ws, &plan).unwrap();
+    let mut p = PopulationProfile::default();
+    p.weather.cars = 14;
+    plan.spec.population = Some(p);
+    assert!(generate(&plan.spec).is_err());
+    p.weather.cars = 3;
+    plan.spec.population = Some(p);
+    let made = doctor_toolkit::level::block_apply::create(&game, &index, &mut ws, &plan).unwrap();
+    let report = density::districts(
+        &game,
+        &mut ws,
+        &made.stream,
+        None,
+        &Period::ALL,
+        Default::default(),
+        false,
+    )
+    .unwrap();
+    assert_eq!(report.districts.len(), 3);
+    for row in report.districts {
+        let limits = match row.period {
+            Period::Day => p.day,
+            Period::Night => p.night,
+            Period::Weather => p.weather,
+        };
+        assert_eq!(row.after.cars.max, i32::from(limits.cars));
+        assert_eq!(row.after.pedestrians.max, i32::from(limits.pedestrians));
+    }
     assert_eq!(ws.head(), 1);
     ws.undo().unwrap();
     assert!(ws.is_empty());
+}
+
+#[test]
+fn city_project_preview_and_conflicts_do_not_touch_the_workspace() {
+    let mut f = fixture("city-project");
+    let app = &mut f.app;
+    let mut w = app.new_wizard(Kind::Block, &Start::default());
+    let path = f.dir.join("city.json");
+    let mut project: doctor_toolkit::level::city::Project =
+        serde_json::from_str(doctor_toolkit::level::city::EXAMPLE).unwrap();
+    let id = project.blocks[1].id.clone();
+    project.blocks[1].id = project.blocks[0].id.clone();
+    std::fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+    block_of(&mut w).preset("city", path.to_str().unwrap());
+    stays(app, &mut w);
+    project.blocks[1].id = id;
+    std::fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+    block_of(&mut w).preset("city", path.to_str().unwrap());
+    next(app, &mut w);
+    next(app, &mut w);
+    let summary = w.state.task_ref().summary(app).join("\n");
+    assert!(
+        summary.contains("genna_market") && summary.contains("38"),
+        "{summary}"
+    );
+    let id = app.new_pane_id();
+    app.wizards.tabs.insert(id, w);
+    app.dock_ops.push(DockOp::Open(Pane::Wizard {
+        id,
+        kind: Kind::Block,
+    }));
+    for step in [0, 1, 2] {
+        f.app.wizards.tabs.get_mut(&id).unwrap().step = step;
+        frame(&f.ctx, &mut f.app);
+        frame(&f.ctx, &mut f.app);
+    }
+    assert!(f.app.workspace.as_ref().is_none_or(|ws| ws.is_empty()));
 }
