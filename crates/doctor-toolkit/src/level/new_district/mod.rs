@@ -193,6 +193,12 @@ pub struct Street {
     /// Speed in m/s; 0 for that of its lanes.
     #[serde(default)]
     pub speed: f32,
+    /// Exclude ordinary through traffic on this road. Does not affect chases.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_traffic: bool,
+    /// Suppress vehicle spawns independently of through traffic.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_spawn: bool,
     /// Lines for people on both sides.
     #[serde(default = "yes")]
     pub pavements: bool,
@@ -218,6 +224,8 @@ impl Street {
             one_way: false,
             lanes: 1,
             speed: 0.0,
+            no_traffic: false,
+            no_spawn: false,
             pavements: true,
         }
     }
@@ -656,6 +664,8 @@ fn driven(street: &Street, land: &Land) -> Result<Road> {
         one_way: street.one_way,
         lanes: street.lanes,
         speed: street.speed,
+        no_traffic: street.no_traffic,
+        no_spawn: street.no_spawn,
         ..Road::new(points)
     })
 }

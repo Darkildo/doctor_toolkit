@@ -395,6 +395,7 @@ impl NewDistrict {
                         ui.checkbox(&mut r.closed, tr("wizard.district.closed"));
                         ui.checkbox(&mut r.one_way, tr("wizard.district.one_way"));
                         ui.checkbox(&mut r.pavements, tr("wizard.district.pavements"));
+                        traffic_ui(ui, &mut r.no_traffic, &mut r.no_spawn);
                         if r.one_way && ui.small_button(tr("wizard.district.reverse")).clicked() {
                             r.points.reverse();
                         }
@@ -833,4 +834,16 @@ impl Task for NewDistrict {
         self.made = Some(made);
         Ok(trf("wizard.district.label", &[("id", &plan.id)]))
     }
+}
+
+pub(super) fn traffic_ui(ui: &mut egui::Ui, no_traffic: &mut bool, no_spawn: &mut bool) -> bool {
+    let traffic = ui
+        .checkbox(no_traffic, tr("wizard.district.no_traffic"))
+        .on_hover_text(tr("wizard.district.no_traffic_hint"))
+        .changed();
+    let spawn = ui
+        .checkbox(no_spawn, tr("wizard.district.no_spawn"))
+        .on_hover_text(tr("wizard.district.no_spawn_hint"))
+        .changed();
+    traffic || spawn
 }

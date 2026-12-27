@@ -16,6 +16,8 @@ impl Draft {
             project: Project {
                 version: city::VERSION,
                 join_edges: false,
+                no_traffic: false,
+                no_spawn: false,
                 approaches: vec![],
                 level: spec.level.clone(),
                 blocks: vec![spec.clone()],
@@ -281,6 +283,15 @@ impl Draft {
         {
             self.report = None;
         }
+        ui.horizontal_wrapped(|ui| {
+            if super::super::district::traffic_ui(
+                ui,
+                &mut self.project.no_traffic,
+                &mut self.project.no_spawn,
+            ) {
+                self.report = None;
+            }
+        });
         ui.horizontal_wrapped(|ui| {
             ui.strong(&self.project.level);
             for (i, s) in self.project.blocks.iter().enumerate() {

@@ -1892,6 +1892,10 @@ gap = "No confirmed support near X {x}, Z {z}. Check the shore, height and appro
 sampled = "Support found on the centre line at intervals of up to 1 m. Check width, obstacles and travel in game."
 
 [wizard.district]
+no_traffic = "No through traffic"
+no_spawn = "No spawning"
+no_traffic_hint = "Block ordinary traffic on new roads. Chase and original city rules stay in force."
+no_spawn_hint = "Prevent new cars from appearing on these roads. Cars may still arrive from other streets."
 nodes = "Move nodes"
 join = "Join intersections"
 join_hint = "Insert common nodes at all road crossings on this level. Skip this for overpasses."
