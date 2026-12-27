@@ -32,6 +32,8 @@ pub(super) struct View {
     pub(super) open: bool,
     pub(super) loaded: Option<Loaded>,
     owners: Option<Result<Owners, String>>,
+    pub(super) journal: Option<Result<doctor_toolkit::level::city::campaign::Journal, String>>,
+    pub(super) flags: Option<Result<Vec<doctor_toolkit::save::SavedVariable>, String>>,
     city: usize,
     layer: Layer,
     selected: Option<i32>,
@@ -89,6 +91,42 @@ impl Camera {
             self.reset();
         }
     }
+}
+
+fn brooklyn(ui: &mut Ui, report: &doctor_toolkit::level::city::campaign::Progress) {
+    let count = report.jobs.iter().filter(|j| j.done == Some(true)).count();
+    let known = report.owners.values().flatten().count();
+    ui.horizontal_wrapped(|ui| {
+        ui.strong(trf(
+            "wizard.campaign.progress",
+            &[
+                ("jobs", &count),
+                ("total", &report.jobs.len()),
+                ("owned", &report.controlled),
+                ("known", &known),
+            ],
+        ));
+        if let Some(job) = report.jobs.iter().find(|job| Some(job.id) == report.next) {
+            let key = if job.id == "bkvault" {
+                "bank"
+            } else {
+                job.id.trim_start_matches("bk")
+            };
+            let title = tr(&format!("wizard.campaign.{key}"));
+            ui.label(trf(
+                "wizard.campaign.next",
+                &[
+                    ("title", &title),
+                    ("x", &job.start[0]),
+                    ("z", &job.start[2]),
+                ],
+            ));
+        } else if report.complete {
+            ui.label(tr("wizard.campaign.complete"));
+        } else {
+            ui.colored_label(ui.visuals().warn_fg_color, tr("wizard.campaign.unknown"));
+        }
+    });
 }
 
 enum Request {
@@ -203,6 +241,22 @@ impl View {
             self.family = None;
             self.selected = None;
             self.query.clear();
+        }
+        if self.city == 0
+            && self.layer == Layer::Save
+            && let (Some(journal), Some(flags), Some(owners)) = (&self.journal, &self.flags, owners)
+        {
+            match (journal, flags) {
+                (Ok(journal), Ok(flags)) => match journal.lookup(flags, owners) {
+                    Ok(report) => brooklyn(ui, &report),
+                    Err(e) => {
+                        ui.colored_label(ui.visuals().warn_fg_color, e.to_string());
+                    }
+                },
+                (Err(e), _) | (_, Err(e)) => {
+                    ui.colored_label(ui.visuals().warn_fg_color, e);
+                }
+            }
         }
         if !map.unmapped.is_empty() {
             ui.colored_label(

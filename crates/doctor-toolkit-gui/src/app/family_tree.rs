@@ -19,6 +19,7 @@ use std::sync::mpsc::{self, Receiver};
 
 struct Loaded {
     catalog: Catalog,
+    journal: Result<Option<doctor_toolkit::level::city::campaign::Journal>, String>,
     map: Result<families::influence::Map, String>,
     roads: [families::influence::roads::Roads; 3],
     stamp: (usize, u64),
@@ -81,6 +82,10 @@ impl BrowserApp {
                 Catalog::read(&game, &index, &ws, language)
                     .map(|catalog| Loaded {
                         catalog,
+                        journal: doctor_toolkit::level::city::campaign::Journal::read(
+                            &game, &index, &ws,
+                        )
+                        .map_err(|e| e.to_string()),
                         roads: families::influence::roads::read(&game, &index, &ws),
                         map: families::influence::Map::read(&game, &ws).map_err(|e| e.to_string()),
                         stamp,
@@ -114,6 +119,7 @@ impl BrowserApp {
                         Ok(Ok(loaded)) => {
                             w.catalog = loaded.catalog;
                             w.map.roads = loaded.roads;
+                            w.map.journal = loaded.journal.transpose();
                             w.map.loaded = Some((loaded.stamp, loaded.map));
                             w.error = None;
                             if w.draft.is_none() {
@@ -215,6 +221,7 @@ impl FamilyWindow {
             match families::read_snapshot(&path) {
                 Ok(save) => {
                     self.save = Some(save.roster);
+                    self.map.flags = Some(save.variables.map_err(|e| e.to_string()));
                     self.map.load_owners(save.owners.map_err(|e| e.to_string()));
                     self.saved_view = true;
                     self.selected = None;

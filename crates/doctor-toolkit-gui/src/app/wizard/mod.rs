@@ -487,6 +487,29 @@ impl BrowserApp {
         self.dock_ops.push(DockOp::Focus(id));
     }
 
+    /// Open the exact same editable city wizard at confirmation. The
+    /// menu action never creates a workspace or installs game content.
+    pub(super) fn open_brooklyn_campaign(&mut self) {
+        if self.game.is_none() {
+            self.notify(Level::Warning, tr("wizard.need_game").to_owned());
+            return;
+        }
+        let kind = Kind::Block;
+        let mut wizard = self.new_wizard(kind, &Start::default());
+        let State::Block(b) = &mut wizard.state else {
+            return;
+        };
+        if let Err(error) = b.brooklyn() {
+            self.notify(Level::Error, error);
+            return;
+        }
+        wizard.step = wizard.summary_step();
+        let id = self.new_pane_id();
+        self.wizards.tabs.insert(id, wizard);
+        self.dock_ops.push(DockOp::Open(Pane::Wizard { id, kind }));
+        self.dock_ops.push(DockOp::Focus(id));
+    }
+
     /// Open a fresh draft from the map, leaving other mission tabs alone.
     pub(super) fn start_mission_draft(&mut self, spec: doctor_toolkit::mission::MissionSpec) {
         if self.game.is_none() {

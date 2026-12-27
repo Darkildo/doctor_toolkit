@@ -50,7 +50,13 @@ impl Editor {
             tr("wizard.campaign.caution").to_owned(),
         ];
         if !report.missions.is_empty() {
-            lines.push(tr("wizard.campaign.rescue").to_owned())
+            lines.push(tr("wizard.campaign.rescue").to_owned());
+            if let doctor_toolkit::mission::Start::Place(p) = report.missions[0].start {
+                lines.push(trf(
+                    "wizard.campaign.start",
+                    &[("x", &p.position[0]), ("z", &p.position[2])],
+                ));
+            }
         }
         lines
     }
@@ -177,6 +183,24 @@ fn dialog() -> rfd::FileDialog {
 }
 
 impl Draft {
+    pub(in super::super) fn brooklyn() -> Result<Self, String> {
+        let project = Project::brooklyn().map_err(|e| e.to_string())?;
+        let report = project.preview().map_err(|e| e.to_string())?;
+        let recipe = Campaign::brooklyn().map_err(|e| e.to_string())?;
+        let editor = Editor::new(recipe, &project);
+        let draft = Self {
+            project,
+            selected: 0,
+            report: Some(report),
+            campaign: Some(Box::new(editor)),
+        };
+        draft.ready()?;
+        Ok(draft)
+    }
+
+    pub(in super::super) fn has_campaign(&self) -> bool {
+        self.campaign.is_some()
+    }
     pub(in super::super) fn recipe(&self) -> Option<Box<Campaign>> {
         self.campaign.as_ref().map(|e| Box::new(e.recipe.clone()))
     }

@@ -148,6 +148,13 @@ impl NewBlock {
         }
     }
 
+    pub(super) fn brooklyn(&mut self) -> Result<(), String> {
+        self.city = Some(city::Draft::brooklyn()?);
+        self.multiple = true;
+        self.error = None;
+        Ok(())
+    }
+
     fn open(&mut self, path: &Path) {
         match block::load(path) {
             Ok(plan) => {
@@ -177,6 +184,7 @@ impl NewBlock {
                 }
                 Err(e) => self.error = Some(e),
             },
+            "brooklyn" => self.error = self.brooklyn().err(),
             "campaign" => {
                 if let Some(city) = &mut self.city {
                     self.error = city.load_recipe(Path::new(value)).err();
@@ -699,6 +707,14 @@ impl Task for NewBlock {
             }
         }
         Ok(())
+    }
+
+    fn record_label(&self) -> &'static str {
+        if self.active_city().is_some_and(city::Draft::has_campaign) {
+            tr("wizard.campaign.record")
+        } else {
+            tr("wizard.record")
+        }
     }
 
     fn summary(&self, _app: &BrowserApp) -> Vec<String> {
