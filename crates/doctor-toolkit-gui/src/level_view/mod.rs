@@ -50,6 +50,7 @@
 mod access;
 mod arrange;
 mod building;
+pub(crate) mod relocate;
 pub(crate) use building::facade_controls;
 pub mod camera;
 pub(crate) mod camera_route;
@@ -577,6 +578,7 @@ pub struct LevelView {
     show_collision: bool,
     overlays: overlays::Layers,
     arrangement: Option<arrange::Review>,
+    pub(crate) relocation: Option<relocate::Review>,
     template: template::Preview,
     /// "Play from here" was clicked.
     play_here: bool,
@@ -707,6 +709,7 @@ impl LevelView {
             show_collision: false,
             overlays: overlays::Layers::default(),
             arrangement: None,
+            relocation: None,
             template: template::Preview::default(),
             play_here: false,
             play_here_at: None,
@@ -944,6 +947,7 @@ impl LevelView {
         self.scene.instances.clear();
         self.visible.clear();
         self.arrangement = None;
+        self.relocation = None;
         self.clear_template();
         self.access.invalidate();
         self.overlays.invalidate();

@@ -11,7 +11,7 @@ use doctor_toolkit_mods::i18n::{tr, trf, trn};
 
 use super::BrowserApp;
 use super::dock::{DockOp, Pane};
-use crate::level_view::LevelAction;
+use crate::level_view::{LevelAction, relocate};
 
 /// What one recorded edit says and selects afterwards (several objects
 /// after copies of several).
@@ -113,6 +113,36 @@ impl BrowserApp {
         let (Some(game), Some(index)) = (self.game.clone(), self.index.clone()) else {
             return;
         };
+        if let Some(impact) = self.levels.get(&tab).and_then(|l| l.impact(&action)) {
+            let reader = match self.workspace_mut() {
+                Ok(ws) => ws.reader(),
+                Err(error) => {
+                    self.notify(super::Level::Error, error);
+                    return;
+                }
+            };
+            let scan = impact.clone();
+            if let Some(task) = self.run_for(tr("relocate.wait").into(), move || {
+                relocate::Scan::read(&game, &index, &reader, &scan)
+            }) && let (Some(level), Some(ws)) =
+                (self.levels.get_mut(&tab), self.workspace.as_ref())
+            {
+                level.relocation = Some(relocate::Review::new(level, ws, impact, action, task));
+            }
+            return;
+        }
+        self.record_level_action(tab, action, Vec::new());
+    }
+
+    pub(super) fn record_level_action(
+        &mut self,
+        tab: u64,
+        action: LevelAction,
+        resources: Vec<relocate::Change>,
+    ) {
+        let (Some(game), Some(index)) = (self.game.clone(), self.index.clone()) else {
+            return;
+        };
         let removing = match &action {
             LevelAction::Remove { .. } => true,
             LevelAction::Many { actions, .. } => actions
@@ -136,6 +166,9 @@ impl BrowserApp {
             LevelAction::Many { actions, label } => {
                 // One operation: undone and redone as one.
                 one_operation(ws, &label, |ws| {
+                    for change in resources {
+                        change.record(&game, ws).map_err(|e| e.to_string())?;
+                    }
                     record_many(&game, &index, ws, actions, &is_taken)
                 })
                 .map(|select| (trf("logic.recorded", &[("what", &label)]), select))
@@ -264,10 +297,13 @@ impl BrowserApp {
         level.set_classic_camera(self.settings.level.classic_camera);
         level.live_edit = self.play.live.edit_info();
         let action = level.ui(ui, self.workspace.as_ref());
+        let approved = level.relocation_ui(ui, self.workspace.as_ref());
         if let Some(error) = level.take_preset_error() {
             self.preset_failed(&error);
         }
-        if let Some(action) = action {
+        if let Some((action, changes)) = approved {
+            self.record_level_action(id, action, changes);
+        } else if let Some(action) = action {
             self.level_action(id, action);
         }
     }
