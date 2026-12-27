@@ -1,5 +1,6 @@
 //! Keep the city separate from the single-block draft. Editing never
 //! publishes the workspace. A calculation belongs to exactly one draft.
+mod briefing;
 mod campaign;
 
 use super::{BlockSpec, BrowserApp, DragValue, Ui, block, relocate, tr, trf};
@@ -68,6 +69,10 @@ impl Draft {
     }
 
     pub fn summary(&self) -> Vec<String> {
+        self.overview(true)
+    }
+
+    fn overview(&self, include_campaign: bool) -> Vec<String> {
         let Some(p) = &self.report else {
             return Vec::new();
         };
@@ -101,10 +106,12 @@ impl Draft {
                 &[("triangles", &p.triangles), ("seams", &p.seams.len())],
             ),
         ];
-        if let Some(editor) = &self.campaign {
-            lines.extend(editor.summary());
-        } else {
-            lines.push(tr("wizard.city.limits").into());
+        if include_campaign {
+            if let Some(editor) = &self.campaign {
+                lines.extend(editor.summary());
+            } else {
+                lines.push(tr("wizard.city.limits").into());
+            }
         }
         if p.parking_places > 0 {
             lines.push(trf("wizard.city.parking", &[("count", &p.parking_places)]));
@@ -119,16 +126,20 @@ impl Draft {
                 .iter()
                 .map(|a| format!("{} → {}", a.stream, a.block)),
         );
-        lines.extend(p.warnings.iter().cloned());
+        if include_campaign {
+            lines.extend(p.warnings.iter().cloned());
+        }
         lines
     }
 
-    fn draw(&mut self, ui: &mut Ui) {
+    fn draw(&mut self, ui: &mut Ui, campaign: bool) {
         let Some(p) = self.report.as_ref() else {
             return;
         };
         let width = ui.available_width().max(80.);
-        let height = if p.blocks.len() > 8 {
+        let height = if campaign {
+            238.
+        } else if p.blocks.len() > 8 {
             (width * 0.68).clamp(240., 400.)
         } else {
             220.
@@ -183,14 +194,15 @@ impl Draft {
         }
         for (i, b) in p.blocks.iter().enumerate() {
             let r = egui::Rect::from_two_pos(point(b.min_xz), point(b.max_xz));
-            if response.clicked()
+            if !campaign
+                && response.clicked()
                 && response
                     .interact_pointer_pos()
                     .is_some_and(|at| r.contains(at))
             {
                 self.selected = i;
             }
-            let colors = if self.selected == i {
+            let colors = if !campaign && self.selected == i {
                 ui.visuals().selection.bg_fill
             } else {
                 ui.visuals().widgets.inactive.bg_fill
@@ -214,7 +226,7 @@ impl Draft {
                     painter.rect_filled(egui::Rect::from_two_pos(point(a), point(b)), 0., color);
                 }
             }
-            if r.width() > 30. && r.height() > 20. {
+            if !campaign && r.width() > 30. && r.height() > 20. {
                 let text = if r.width() > 110. {
                     self.project.blocks[i].id.clone()
                 } else {
@@ -235,6 +247,10 @@ impl Draft {
                     ui.visuals().text_color(),
                 );
             }
+        }
+        if campaign && let Some(editor) = &mut self.campaign {
+            editor.markers(&painter, &response, &self.project, point);
+            return;
         }
         if let Some(tip) = hovered {
             response.on_hover_text(tip);
@@ -275,7 +291,7 @@ impl Draft {
             self.edit(ui, app)?;
         }
         self.campaign_ui(ui, step)?;
-        self.draw(ui);
+        self.draw(ui, false);
         if let Some(report) = &self.report {
             for c in &report.conflicts {
                 ui.colored_label(ui.visuals().error_fg_color, c);

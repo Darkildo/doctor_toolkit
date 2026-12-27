@@ -602,6 +602,10 @@ impl NewBlock {
         Ok(())
     }
 
+    pub(super) fn campaign_summary(&mut self, ui: &mut Ui) -> bool {
+        self.multiple && self.city.as_mut().is_some_and(|city| city.briefing(ui))
+    }
+
     pub(super) fn busy(&self) -> bool {
         self.pending.is_some()
     }

@@ -46,6 +46,23 @@ fn ten_fronts_preserve_stock_venues_and_undo_as_one() {
     assert_eq!(installed.missions.len(), 6);
     assert_eq!(ws.head(), 1);
     let mut ws = Workspace::open(&root).unwrap();
+    for pin in &recipe.shelters {
+        check_shelter(&ws, &format!("{}/new/{}", project.level, pin.block));
+    }
+    let map = doctor_toolkit::npc::families::influence::Map::read(&game, &ws).unwrap();
+    let names = map.localized_names(&game, &index, &ws, "ru");
+    let ru = doctor_toolkit::npc::languages(&game, &index)
+        .unwrap()
+        .iter()
+        .any(|l| l.eq_ignore_ascii_case("ru"));
+    for b in &recipe.businesses {
+        let expected = if ru {
+            &b.name.translations["ru"]
+        } else {
+            &b.name.text
+        };
+        assert_eq!(names.get(&b.id), Some(expected));
+    }
     let journal = doctor_toolkit::level::city::campaign::Journal::read(&game, &index, &ws)
         .unwrap()
         .unwrap();
@@ -138,4 +155,55 @@ fn ten_fronts_preserve_stock_venues_and_undo_as_one() {
     assert!(ws.new_streams().next().is_none());
     ws.redo().unwrap();
     assert!(new_venue::check(&game, &index, &ws, 719, false).unwrap().ok);
+}
+
+fn check_shelter(ws: &Workspace, stream: &str) {
+    use doctor_toolkit::{
+        hash::string_id,
+        level::TYPE_SIMGROUP,
+        resource::simgroup::{SimGroup, Value},
+    };
+    let mut fired = Vec::new();
+    let trigger = string_id("TriggerBase");
+    for change in ws
+        .new_stream_resources(stream)
+        .into_iter()
+        .filter(|c| !c.removed && c.key.type_id == TYPE_SIMGROUP)
+    {
+        let data = ws.data(&change.key).unwrap().unwrap();
+        let group = SimGroup::parse(&data).unwrap();
+        for object in &group.objects {
+            let Some(Value::String(event)) = group.attr(object, trigger, 4) else {
+                continue;
+            };
+            if matches!(
+                event.as_str(),
+                "imsgtransferstolenmoney" | "iMsgPlayerHasEnteredSafehouse"
+            ) {
+                assert_eq!(object.class, string_id("TriggerBox"));
+                assert!(matches!(
+                    group.attr(object, trigger, 6),
+                    Some(Value::Int(-1))
+                ));
+                assert!(matches!(
+                    group.attr(object, trigger, 8),
+                    Some(Value::Int(1))
+                ));
+                assert!(matches!(
+                    group.attr(object, trigger, 10),
+                    Some(Value::Float(5.0))
+                ));
+                assert!(matches!(
+                    group.attr(object, string_id("TriggerFilter"), 0),
+                    Some(Value::Int(6))
+                ));
+                fired.push(event.clone());
+            }
+        }
+    }
+    fired.sort();
+    assert_eq!(
+        fired,
+        ["iMsgPlayerHasEnteredSafehouse", "imsgtransferstolenmoney"]
+    );
 }
