@@ -112,5 +112,13 @@ async fn block_preview_neither_writes_nor_enables_creation() {
     bad["density"] = json!(101);
     let (text, error) = c.call("preview_block", bad).await;
     assert!(error && text.contains("density"), "{text}");
+    let mut city: serde_json::Value =
+        serde_json::from_str(doctor_toolkit::level::city::EXAMPLE).unwrap();
+    let summary = c.json("preview_city", city.clone()).await;
+    assert_eq!(summary["banks"], 1);
+    assert_eq!(summary["business_sites"], 5);
+    city["blocks"][1] = city["blocks"][0].clone();
+    let preview = c.json("preview_city", city).await;
+    assert_eq!(preview["conflicts"].as_array().unwrap().len(), 2);
     assert!(!Workspace::exists(&ws));
 }

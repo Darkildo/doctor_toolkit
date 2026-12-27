@@ -490,3 +490,40 @@ fn bank_block_installs_access_and_undoes_in_one_step() {
     ws.undo().unwrap();
     assert!(ws.is_empty());
 }
+
+#[test]
+fn city_project_preview_and_conflicts_do_not_touch_the_workspace() {
+    let mut f = fixture("city-project");
+    let app = &mut f.app;
+    let mut w = app.new_wizard(Kind::Block, &Start::default());
+    let path = f.dir.join("city.json");
+    let mut project: doctor_toolkit::level::city::Project =
+        serde_json::from_str(doctor_toolkit::level::city::EXAMPLE).unwrap();
+    let id = project.blocks[1].id.clone();
+    project.blocks[1].id = project.blocks[0].id.clone();
+    std::fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+    block_of(&mut w).preset("city", path.to_str().unwrap());
+    stays(app, &mut w);
+    project.blocks[1].id = id;
+    std::fs::write(&path, serde_json::to_vec(&project).unwrap()).unwrap();
+    block_of(&mut w).preset("city", path.to_str().unwrap());
+    next(app, &mut w);
+    next(app, &mut w);
+    let summary = w.state.task_ref().summary(app).join("\n");
+    assert!(
+        summary.contains("genna_market") && summary.contains("38"),
+        "{summary}"
+    );
+    let id = app.new_pane_id();
+    app.wizards.tabs.insert(id, w);
+    app.dock_ops.push(DockOp::Open(Pane::Wizard {
+        id,
+        kind: Kind::Block,
+    }));
+    for step in [0, 1, 2] {
+        f.app.wizards.tabs.get_mut(&id).unwrap().step = step;
+        frame(&f.ctx, &mut f.app);
+        frame(&f.ctx, &mut f.app);
+    }
+    assert!(f.app.workspace.as_ref().is_none_or(|ws| ws.is_empty()));
+}

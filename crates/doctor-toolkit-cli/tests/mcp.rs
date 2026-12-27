@@ -69,7 +69,9 @@ fn mcp_serves_over_stdio_and_prints_only_protocol_messages() {
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names.len(), 80, "{names:?}");
+    assert_eq!(names.len(), 81, "{names:?}");
+    assert!(names.contains(&"preview_city"));
+    assert!(!names.contains(&"create_city"));
     assert!(names.contains(&"preview_block"));
     assert!(!names.contains(&"create_block"));
     assert!(names.contains(&"preview_forget_history") && names.contains(&"traffic_density"));
