@@ -69,7 +69,6 @@ impl ModelPreview {
         let mut view = Self::empty();
         view.name = name;
         view.pitch = 0.75;
-        view.zoom = 1.15;
         let mut colours = HashMap::new();
         let mut min = [f32::INFINITY; 3];
         let mut max = [f32::NEG_INFINITY; 3];
@@ -204,8 +203,26 @@ impl ModelPreview {
                 self.handle = None;
             }
         });
-        if self.handle.is_none() {
-            let image = self.render();
+        let side = ui.available_width().clamp(160.0, SIZE as f32);
+        self.viewport(ui, egui::vec2(side, side), [SIZE, SIZE], false);
+        ui.label(egui::RichText::new(tr("model.software_mouse_hint")).weak());
+    }
+
+    /// The block wizard lives in a scrolling pane. Keep the controls above
+    /// the canvas, then use the visible height and aspect ratio of the pane.
+    pub(crate) fn show_plan(&mut self, ui: &mut egui::Ui) {
+        ui.small(tr("model.software_mouse_hint"));
+        let w = ui.available_width().max(1.);
+        let h = (ui.clip_rect().bottom() - ui.cursor().top() - 8.).clamp(140., 680.);
+        // Cap rasterisation cost on wide monitors, retaining aspect ratio.
+        let scale = (1440. / w).min(1.);
+        let pixels = [w, h].map(|v| (v * scale).round().max(1.) as usize);
+        self.viewport(ui, egui::vec2(w, h), pixels, true);
+    }
+
+    fn viewport(&mut self, ui: &mut egui::Ui, size: egui::Vec2, pixels: [usize; 2], fit: bool) {
+        if self.handle.as_ref().is_none_or(|h| h.size() != pixels) {
+            let image = self.render(pixels, fit);
             self.handle = Some(ui.ctx().load_texture(
                 "model-preview",
                 image,
@@ -213,10 +230,10 @@ impl ModelPreview {
             ));
         }
         let Some(handle) = &self.handle else { return };
-        let side = ui.available_width().clamp(160.0, SIZE as f32);
         let response = ui.add(
             egui::Image::from_texture(handle)
-                .fit_to_exact_size(egui::vec2(side, side))
+                .fit_to_exact_size(size)
+                .maintain_aspect_ratio(false)
                 .sense(egui::Sense::drag()),
         );
         let mut changed = false;
@@ -239,17 +256,14 @@ impl ModelPreview {
             self.handle = None;
             ui.ctx().request_repaint();
         }
-        ui.label(egui::RichText::new(tr("model.software_mouse_hint")).weak());
     }
 
-    fn render(&self) -> egui::ColorImage {
-        let mut color = vec![egui::Color32::from_gray(38); SIZE * SIZE];
-        let mut depth = vec![f32::NEG_INFINITY; SIZE * SIZE];
+    fn render(&self, [w, h]: [usize; 2], fit: bool) -> egui::ColorImage {
+        let mut color = vec![egui::Color32::from_gray(38); w * h];
+        let mut depth = vec![f32::NEG_INFINITY; w * h];
         let (sy, cy) = self.yaw.sin_cos();
         let (sp, cp) = self.pitch.sin_cos();
-        let scale = SIZE as f32 * 0.45 * self.zoom / self.radius;
-        let half = SIZE as f32 / 2.0;
-        let project = |p: [f32; 3]| -> [f32; 3] {
+        let rotate = |p: [f32; 3]| -> [f32; 3] {
             let (x, y, z) = (
                 p[0] - self.center[0],
                 p[1] - self.center[1],
@@ -257,7 +271,22 @@ impl ModelPreview {
             );
             let (x, z) = (x * cy + z * sy, -x * sy + z * cy);
             let (y, z) = (y * cp - z * sp, y * sp + z * cp);
-            [half + x * scale, half - y * scale, z]
+            [x, -y, z]
+        };
+        let half = [w as f32 / 2., h as f32 / 2.];
+        let mut extent = [self.radius; 2];
+        if fit && !self.triangles.is_empty() {
+            extent = [0.001; 2];
+            for t in &self.triangles {
+                for [x, y, _] in t.positions.map(rotate) {
+                    extent = [f32::max(x.abs(), extent[0]), f32::max(y.abs(), extent[1])];
+                }
+            }
+        }
+        let scale = (half[0] / extent[0]).min(half[1] / extent[1]) * 0.9 * self.zoom;
+        let project = |p| {
+            let [x, y, z] = rotate(p);
+            [half[0] + x * scale, half[1] + y * scale, z]
         };
         let light = normalize([0.35, 0.8, 0.5]);
         for tri in &self.triangles {
@@ -291,7 +320,7 @@ impl ModelPreview {
                 .map(|q| q[0])
                 .fold(f32::NEG_INFINITY, f32::max)
                 .ceil()
-                .min(SIZE as f32 - 1.0);
+                .min(w as f32 - 1.0);
             let min_y = v
                 .iter()
                 .map(|q| q[1])
@@ -303,7 +332,7 @@ impl ModelPreview {
                 .map(|q| q[1])
                 .fold(f32::NEG_INFINITY, f32::max)
                 .ceil()
-                .min(SIZE as f32 - 1.0);
+                .min(h as f32 - 1.0);
             if max_x < 0.0 || max_y < 0.0 {
                 continue;
             }
@@ -317,7 +346,7 @@ impl ModelPreview {
                         continue;
                     }
                     let z = w0 * v[0][2] + w1 * v[1][2] + w2 * v[2][2];
-                    let slot = y * SIZE + x;
+                    let slot = y * w + x;
                     if z <= depth[slot] {
                         continue;
                     }
@@ -343,7 +372,7 @@ impl ModelPreview {
                 }
             }
         }
-        egui::ColorImage::new([SIZE, SIZE], color)
+        egui::ColorImage::new([w, h], color)
     }
 }
 
@@ -365,5 +394,30 @@ fn normalize(v: [f32; 3]) -> [f32; 3] {
         v.map(|x| x / len)
     } else {
         [0.0, 1.0, 0.0]
+    }
+}
+
+#[test]
+fn block_preview_fits_wide_and_narrow_panes() {
+    let a = [-60., 0., -80.];
+    let b = [-60., 0., 80.];
+    let c = [60., 0., 80.];
+    let d = [60., 0., -80.];
+    let view = ModelPreview::from_coloured_triangles(
+        "site".into(),
+        1,
+        vec![([a, b, c], [200; 3]), ([a, c, d], [200; 3])],
+    );
+    for [w, h] in [[1180, 318], [210, 470]] {
+        let image = view.render([w, h], true);
+        let mut count = 0;
+        for (i, pixel) in image.pixels.iter().enumerate() {
+            if *pixel != egui::Color32::from_gray(38) {
+                count += 1;
+                assert!((4..w - 4).contains(&(i % w)));
+                assert!((4..h - 4).contains(&(i / w)));
+            }
+        }
+        assert!(count > 10_000);
     }
 }
