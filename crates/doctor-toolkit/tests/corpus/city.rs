@@ -142,3 +142,6 @@ fn queens_approach_reaches_the_market() {
     ws.undo().unwrap();
     assert!(ws.new_streams().next().is_none());
 }
+
+#[path = "city/brooklyn.rs"]
+mod brooklyn;
