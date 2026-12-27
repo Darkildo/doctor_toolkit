@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use super::navgraph::GraphRef;
 use crate::container::ustream::ResourceHeader;
 use crate::create::{self, IdForm, guid_bytes};
-use crate::game::{GameInstance, ResourceIndex, StreamFile};
+use crate::game::{GameInstance, ResourceIndex};
 use crate::resource::graph::road::{Connection, RoadPlan};
 use crate::resource::graph::{Graph, TYPE_GRAPH, distance, graph_flags};
 use crate::resource::simgroup::Guid;
@@ -234,7 +234,7 @@ fn connect_one(
         .ok_or_else(|| bad(format!("{key} has no node {node}")))?
         .position;
     let length = distance(position, target);
-    if length > MAX_CONNECTION {
+    if !length.is_finite() || length > MAX_CONNECTION {
         return Err(bad(format!(
             "{length:.0} m from {position:?} to node {node} of {key}: a connection is at most \
              {MAX_CONNECTION:.0} m; bring the road closer or name another node"
@@ -261,7 +261,7 @@ pub fn open_graph(
     let stream = game
         .find_stream(&key.stream)
         .ok_or_else(|| bad(format!("no stream {}", key.stream)))?;
-    let file = StreamFile::open(&game.streams()[stream].path)?;
+    let file = game.open_stream(stream)?;
     let resource = key
         .find_in(file.layout())
         .ok_or_else(|| bad(format!("{key} is not in its stream")))?;
@@ -291,7 +291,7 @@ mod tests {
         let mut ws = Workspace::for_game(&game, None).unwrap();
         let nav = game.find_stream(testing::NAV).unwrap();
         let key = {
-            let file = StreamFile::open(&game.streams()[nav].path).unwrap();
+            let file = game.open_stream(nav).unwrap();
             ResourceKey::new(testing::NAV, &file.layout().resources[0].header)
         };
         let plan: RoadPlan = serde_json::from_value(serde_json::json!({

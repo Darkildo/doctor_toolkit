@@ -241,3 +241,79 @@ fn block_with_buildings_and_turning_doors_is_one_undo_step() {
     ws.undo().unwrap();
     assert_eq!(ws.changes().count(), 0);
 }
+
+#[cfg(feature = "walk")]
+#[test]
+fn queens_district_joins_both_graphs_and_detects_a_broken_return() {
+    use doctor_toolkit::level::{
+        block::BlockSpec,
+        navgraph,
+        new_district::connections::{Support, scan},
+        roads,
+    };
+    let Some(dir) = super::game_dir() else { return };
+    let game = Arc::new(GameInstance::open(&dir).unwrap());
+    let (index, _) = game.build_index(|_| {});
+    let temp = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::for_game(&game, Some(&temp.path().join("ws"))).unwrap();
+    let offshore = BlockSpec::default().district().unwrap();
+    let remote = scan(&game, &index, &ws, &offshore).unwrap();
+    eprintln!(
+        "offshore: cars {:?}, pedestrians {:?}",
+        remote.cars.first(),
+        remote.people.first()
+    );
+    assert_eq!(remote.people[0].support, Support::TooFar);
+    assert!(matches!(remote.cars[0].support, Support::Gap(_)));
+    // A graph-attachment fixture alongside the Heidi junction. It deliberately
+    // ignores overlap with the game land and never writes an overlay.
+    let mut spec = BlockSpec {
+        min: [-283., 80.],
+        size: [80., 80.],
+        ..Default::default()
+    };
+    let near = scan(&game, &index, &ws, &spec.district().unwrap()).unwrap();
+    for sites in [&near.cars, &near.people] {
+        eprintln!("near Heidi: {:?}", sites.first());
+        let chosen = sites
+            .iter()
+            .find(|c| c.support == Support::Sampled)
+            .expect("a supported route by the junction");
+        spec.connect.push(chosen.connection.clone());
+    }
+    let plan = spec.district().unwrap();
+    let mut duplicate = plan.clone();
+    duplicate.connect.push(plan.connect[1].clone());
+    assert!(new_district::create(&game, &index, &mut ws, &duplicate, &|_| false).is_err());
+    assert_eq!(ws.head(), 0);
+    let made = new_district::create(&game, &index, &mut ws, &plan, &|_| false).unwrap();
+    assert_eq!(ws.head(), 1);
+    let checked = new_district::check(&game, &index, &ws, &made.stream, false).unwrap();
+    assert!(checked.ok, "{:?}", checked.items);
+    let (_, mut city) = roads::open_graph(&game, &ws, &spec.connect[0].graph).unwrap();
+    let local = Graph::parse(&ws.data(made.roads.as_ref().unwrap()).unwrap().unwrap()).unwrap();
+    let slot = city
+        .graph
+        .neighbours
+        .iter()
+        .position(|g| *g == local.guid)
+        .unwrap();
+    let to = spec.connect[0].node.unwrap() as usize;
+    city.graph.nodes[to]
+        .neighbour_links
+        .retain(|l| l.neighbour as usize != slot);
+    navgraph::save_graph(&game, &mut ws, &city, None, "break a return link").unwrap();
+    let broken = new_district::check(&game, &index, &ws, &made.stream, false).unwrap();
+    assert!(
+        !broken.ok
+            && broken
+                .items
+                .iter()
+                .any(|it| it.text.contains("missing return link")),
+        "{:?}",
+        broken.items
+    );
+    ws.undo().unwrap();
+    ws.undo().unwrap();
+    assert_eq!(ws.head(), 0);
+}

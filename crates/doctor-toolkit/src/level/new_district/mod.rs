@@ -20,6 +20,7 @@
 //! - The big map (Don's View) is a model of its own ([`map`]).
 
 mod check;
+pub mod connections;
 pub mod land;
 mod map;
 #[cfg(test)]
@@ -357,6 +358,7 @@ impl DistrictPlan {
             return Err(bad("a point of a road or a walk is not a number"));
         }
         zone_ops::parse_lod(self.lod.as_deref())?;
+        connections::validate(&self.level, &self.connect)?;
         if !self.connect.is_empty() && self.roads.is_empty() && self.walks.is_empty() {
             return Err(bad(
                 "nothing to connect with the city: the district has no roads and no walks",
@@ -486,6 +488,17 @@ fn make(
         return Err(bad(
             "a connection names a graph of people, and the district has no pavements",
         ));
+    }
+    for (key, kind) in [(&made.roads, "roads"), (&made.pavements, "pavements")] {
+        if let Some(key) = key {
+            let graph = Graph::parse(&ws.data(key)?.ok_or_else(|| bad(format!("missing {key}")))?)?;
+            let n = connections::verify(game, index, ws, &plan.level, &graph)?;
+            made.notes.push(if n == 0 {
+                format!("{kind}: local only, no links to the city")
+            } else {
+                format!("{kind}: {n} two-way city link(s) checked. Links do not build a bridge or extend the ground.")
+            });
+        }
     }
     let guid = ids.next(ws, "ground");
     if let Some(graph) = walks::ground_around(guid.1, land, occupied)? {
