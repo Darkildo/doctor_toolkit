@@ -222,6 +222,9 @@ pub enum LiveCommand {
         /// Compare the new route B against the JSON of an earlier route A.
         #[arg(long, value_name = "A.json", requires = "route")]
         versus: Option<PathBuf>,
+        /// Verify ordered stops, district streams and return to the start.
+        #[arg(long, value_name = "PLAN.json", requires = "route")]
+        checkpoints: Option<PathBuf>,
         #[command(flatten)]
         link: LinkArgs,
     },
@@ -625,11 +628,24 @@ fn route_profile(
     window: &str,
     uncapped: bool,
     versus: Option<&std::path::Path>,
+    checkpoints: Option<&std::path::Path>,
 ) -> Result<()> {
     use doctor_toolkit::{game::GameInstance, workspace::Workspace};
     use live::route::{Display, Grid, Route};
     use std::time::Instant;
 
+    let plan = if let Some(path) = checkpoints {
+        let file = std::fs::File::open(path)?;
+        if file.metadata()?.len() > 128 * 1024 {
+            bail!("route checkpoints exceed 128 KiB");
+        }
+        let plan: live::route::checkpoints::Checkpoints =
+            serde_json::from_reader(std::io::BufReader::new(file))?;
+        plan.validate()?;
+        Some(plan)
+    } else {
+        None
+    };
     let prior = if let Some(path) = versus {
         let file = std::fs::File::open(path)?;
         if file.metadata()?.len() > 8 * 1024 * 1024 {
@@ -668,13 +684,25 @@ fn route_profile(
         std::thread::sleep(due.saturating_sub(start.elapsed()));
         route.capture(&mut c, &grids)?;
     }
-    let comparison = prior.as_ref().map(|a| match a.compare(&route) {
-        Ok(delta) => json!({"delta_b_minus_a":delta,"a":a.summary()}),
-        Err(reason) => json!({"delta_b_minus_a":null,"mismatch":reason,"a":a.summary()}),
+    let report = plan.as_ref().map(|p| p.evaluate(&route)).transpose()?;
+    let prior_report = plan
+        .as_ref()
+        .zip(prior.as_ref())
+        .map(|(p, r)| p.evaluate(r))
+        .transpose()?;
+    let comparison = prior.as_ref().map(|a| {
+        if report.iter().chain(&prior_report).any(|s| !s.completed) {
+            return json!({"delta_b_minus_a":null,"mismatch":"checkpoints","a":a.summary()});
+        }
+        match a.compare(&route) {
+            Ok(delta) => json!({"delta_b_minus_a":delta,"a":a.summary()}),
+            Err(reason) => json!({"delta_b_minus_a":null,"mismatch":reason,"a":a.summary()}),
+        }
     });
     out!(
         "{}",
         json!({"route":route,"summary":route.summary(),"comparison":comparison,
+        "checkpoints":plan,"visits_b":report,"visits_a":prior_report,
         "note":"Sampled peaks and configured table sizes only. LOD membership is estimated. Stability margins and external FPS caps are not measured."})
     );
     Ok(())
@@ -749,6 +777,7 @@ pub fn run(command: LiveCommand) -> Result<()> {
             window,
             uncapped,
             versus,
+            checkpoints,
             link,
         } => {
             if let Some(count) = route {
@@ -761,6 +790,7 @@ pub fn run(command: LiveCommand) -> Result<()> {
                     window.as_deref().context("a route needs --window")?,
                     uncapped,
                     versus.as_deref(),
+                    checkpoints.as_deref(),
                 )?;
             } else {
                 profile(&link, reset, memory, sample)?;

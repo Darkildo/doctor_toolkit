@@ -69,6 +69,7 @@ impl BrowserApp {
         window.open = true;
         window.preview = None;
         window.references = Default::default();
+        window.map.reset_defense();
         if window.pending.is_some() {
             return;
         }
@@ -159,6 +160,7 @@ impl BrowserApp {
             self.equipment_action(action);
         } else {
             self.family_reference_action();
+            self.family_defense_action();
         }
     }
 }

@@ -4,7 +4,7 @@
 
 use super::{
     IDENTITY, Location, RowMatrix, TYPE_SIMGROUP,
-    block::{BlockPlan, Lot},
+    block::{BlockPlan, BlockSpec, Lot},
     building::Placement,
     building_access, building_library,
     edit::{self, GroupAt},
@@ -41,13 +41,23 @@ fn record<T>(
     task: impl FnOnce(&mut Workspace) -> Result<T>,
 ) -> Result<T> {
     plan.validate()?;
+    batch(
+        ws,
+        format!("Block {} ({} buildings)", plan.spec.id, plan.lots.len()),
+        task,
+    )
+}
+
+pub(super) fn batch<T>(
+    ws: &mut Workspace,
+    label: String,
+    task: impl FnOnce(&mut Workspace) -> Result<T>,
+) -> Result<T> {
     let own = !ws.batching();
     if own {
         ws.begin_batch()?;
     }
-    let result = edit::as_one(ws, task, |_| {
-        format!("Block {} ({} buildings)", plan.spec.id, plan.lots.len())
-    });
+    let result = edit::as_one(ws, task, |_| label);
     if own {
         if result.is_ok() {
             // Close the cancellation window before publishing the log. A
@@ -70,60 +80,70 @@ pub fn create(
     plan: &BlockPlan,
 ) -> Result<CreatedDistrict> {
     record(ws, plan, |ws| {
-        let game = Arc::new(game.clone());
-        let district = plan.spec.district()?;
-        let spec = &plan.spec;
-        for grid in world_grid::level_grids(&game, ws, &spec.level)? {
-            for c in grid.grid.cells {
-                if c.has_box()
-                    && [0, 1].iter().all(|&i| {
-                        c.box_min[2 * i] < spec.min[i] + spec.size[i]
-                            && c.box_max[2 * i] > spec.min[i]
-                    })
-                    && let Some(s) = ws.new_streams().find(|s| {
-                        s.hash == c.stream_hash.0
-                            && s.name.starts_with(&format!("{}/new/", spec.level))
-                    })
-                {
-                    return Err(bad(format!("block overlaps the new zone {}", s.name)));
-                }
-            }
-        }
-        let taken = edit::game_guids(&game, index);
-        let occupied = plan.lots.iter().map(Lot::bounds).collect::<Vec<_>>();
-        let mut made = new_district::create_around(
-            &game,
-            index,
-            ws,
-            &district,
-            &|g| taken.contains(g),
-            &occupied,
-        )?;
-        let key = ws
-            .new_stream_resources(&made.stream)
-            .into_iter()
-            .find(|c| c.key.type_id == TYPE_SIMGROUP)
-            .ok_or_else(|| bad("missing block SimGroup"))?
-            .key
-            .clone();
-        buildings(&game, index, ws, plan, GroupAt::Added(key), &|g| {
-            taken.contains(g)
-        })?;
-        let check = new_district::check(&game, index, ws, &made.stream, true)?;
-        for item in check.items {
-            if item.status == crate::npc::Status::Problem {
-                return Err(bad(item.text));
-            }
-            if item.what == "place" {
-                made.notes.push(item.text);
-            }
-        }
-        made.notes.push(
-            "Land overlap is sampled. Check the full coastline and all approaches in the editor."
-                .into(),
-        );
-        Ok(made)
+        check_space(game, ws, &plan.spec)?;
+        let taken = edit::game_guids(game, index);
+        create_checked(game, index, ws, plan, &|g| taken.contains(g))
     })
+}
+
+pub(super) fn check_space(game: &GameInstance, ws: &Workspace, spec: &BlockSpec) -> Result<()> {
+    let stream = format!("{}/new/{}", spec.level, spec.id);
+    if game.find_stream(&stream).is_some() || ws.new_stream(&stream).is_some() {
+        return Err(bad(format!("stream {stream} already exists")));
+    }
+    for grid in world_grid::level_grids(game, ws, &spec.level)? {
+        for c in grid.grid.cells {
+            if c.has_box()
+                && [0, 1].iter().all(|&i| {
+                    c.box_min[2 * i] < spec.min[i] + spec.size[i] && c.box_max[2 * i] > spec.min[i]
+                })
+                && let Some(s) = ws.new_streams().find(|s| {
+                    s.hash == c.stream_hash.0 && s.name.starts_with(&format!("{}/new/", spec.level))
+                })
+            {
+                return Err(bad(format!("block overlaps the new zone {}", s.name)));
+            }
+        }
+    }
+
+    Ok(())
+}
+
+// The caller has validated the plan and all plot bounds. Reuse the stock
+// GUID set across blocks. edit::new_guid also checks live workspace edits.
+pub(super) fn create_checked(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    plan: &BlockPlan,
+    taken: &dyn Fn(&Guid) -> bool,
+) -> Result<CreatedDistrict> {
+    let game = Arc::new(game.clone());
+    let district = plan.spec.district()?;
+    let occupied = plan.lots.iter().map(Lot::bounds).collect::<Vec<_>>();
+    let mut made = new_district::create_around(&game, index, ws, &district, taken, &occupied)?;
+    let key = ws
+        .new_stream_resources(&made.stream)
+        .into_iter()
+        .find(|c| c.key.type_id == TYPE_SIMGROUP)
+        .ok_or_else(|| bad("missing block SimGroup"))?
+        .key
+        .clone();
+    buildings(&game, index, ws, plan, GroupAt::Added(key), taken)?;
+    let check = new_district::check(&game, index, ws, &made.stream, true)?;
+    for item in check.items {
+        if item.status == crate::npc::Status::Problem {
+            return Err(bad(item.text));
+        }
+        if item.what == "place" {
+            made.notes.push(item.text);
+        }
+    }
+    made.notes.push(
+        "Land overlap is sampled. Check the full coastline and all approaches in the editor."
+            .into(),
+    );
+    Ok(made)
 }
 
 // A newly added building can overlap the proposed site even if its centre

@@ -12,7 +12,9 @@ use crate::game::GameInstance;
 use crate::level::{quality::Preview, world_grid};
 use crate::workspace::{Workspace, key::normalize_stream};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
+
+pub mod checkpoints;
 
 /// Precomputed once before a run. Loaded stream names are measured, their
 /// membership in the three WGI grids is inferred from local data.
@@ -64,7 +66,7 @@ pub struct Route {
     points: Vec<Point>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Point {
     uptime_us: u64,
     presents: u64,
@@ -87,6 +89,9 @@ struct Point {
     inconsistent_memory: bool,
     textures: Option<usize>,
     streams: usize,
+    /// None for files recorded before district tracking was available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    districts: Option<BTreeSet<String>>,
     estimated_lod_streams: Option<[usize; 3]>,
     lod_limits: Option<[u32; 3]>,
 }
@@ -100,7 +105,11 @@ pub struct Summary {
     pub uncapped_confirmed: bool,
     pub frames: usize,
     pub fps: Option<f64>,
+    pub p50_ms: Option<f64>,
     pub p95_ms: Option<f64>,
+    pub p99_ms: Option<f64>,
+    pub frames_over_50_ms: Option<usize>,
+    pub frames_over_100_ms: Option<usize>,
     pub max_ms: Option<f64>,
     pub peak_committed_mib: Option<f64>,
     pub min_free_mib: Option<f64>,
@@ -119,8 +128,13 @@ pub struct Summary {
 #[derive(Debug, Serialize)]
 pub struct Delta {
     pub fps: f64,
+    pub p50_ms: f64,
     pub p95_ms: f64,
+    pub p99_ms: f64,
+    pub frames_over_50_ms: i64,
+    pub frames_over_100_ms: i64,
     pub max_ms: f64,
+    pub peak_streams: i64,
     pub peak_committed_mib: Option<f64>,
     pub min_free_mib: Option<f64>,
 }
@@ -198,6 +212,14 @@ impl Route {
             inconsistent_memory: run.inconsistent_memory,
             textures: profile.textures.as_ref().map(|t| t.taken as usize),
             streams: raw.names.len(),
+            districts: run.city.map(|city| {
+                let prefix = format!("{city}/new/");
+                raw.names
+                    .iter()
+                    .filter(|n| n.starts_with(&prefix))
+                    .cloned()
+                    .collect()
+            }),
             estimated_lod_streams: grid.map(|g| {
                 g.names
                     .each_ref()
@@ -209,7 +231,10 @@ impl Route {
     }
 
     pub fn summary(&self) -> Summary {
-        let points = &self.points;
+        self.segment(&self.points)
+    }
+
+    fn segment(&self, points: &[Point]) -> Summary {
         let mut s = Summary {
             points: points.len(),
             texture_capacity: TEXTURES,
@@ -229,7 +254,9 @@ impl Route {
         // Its activation also depends on the sync interval (performance §1).
         s.uncapped_confirmed = self.uncapped_declared && s.vsync == Some(0);
         s.duration_s = last.uptime_us.saturating_sub(first.uptime_us) as f64 / 1e6;
-        let frames: Vec<_> = points
+        // The arrival interval of the first observation belongs to the previous leg.
+        let intervals = &points[1..];
+        let frames: Vec<_> = intervals
             .iter()
             .filter_map(|p| p.intervals_us.as_ref())
             .flatten()
@@ -237,12 +264,16 @@ impl Route {
             .collect();
         s.frames = frames.len();
         if s.frames >= FRAMES
-            && points.iter().all(|p| p.intervals_us.is_some())
+            && intervals.iter().all(|p| p.intervals_us.is_some())
             && let Some(stats) = Stats::of(&frames)
             && stats.total_us > 0
         {
             s.fps = Some(stats.per_second());
+            s.p50_ms = Some(f64::from(stats.p50_us) / 1000.);
             s.p95_ms = Some(f64::from(stats.p95_us) / 1000.);
+            s.p99_ms = Some(f64::from(stats.p99_us) / 1000.);
+            s.frames_over_50_ms = Some(frames.iter().filter(|&&t| t > 50_000).count());
+            s.frames_over_100_ms = Some(frames.iter().filter(|&&t| t > 100_000).count());
             s.max_ms = Some(f64::from(stats.max_us) / 1000.);
         }
         // A missing value at a checkpoint could hide the peak.
@@ -356,7 +387,16 @@ impl Route {
             }
         }
         let (a, b) = (self.summary(), b.summary());
+        let diff = |a: Option<usize>, b: Option<usize>| -> Result<i64, Mismatch> {
+            let as_i64 = |x: Option<usize>| x.and_then(|n| i64::try_from(n).ok()).ok_or(Incomplete);
+            Ok(as_i64(b)? - as_i64(a)?)
+        };
         Ok(Delta {
+            peak_streams: diff(a.peak_streams, b.peak_streams)?,
+            frames_over_50_ms: diff(a.frames_over_50_ms, b.frames_over_50_ms)?,
+            frames_over_100_ms: diff(a.frames_over_100_ms, b.frames_over_100_ms)?,
+            p50_ms: b.p50_ms.ok_or(Incomplete)? - a.p50_ms.ok_or(Incomplete)?,
+            p99_ms: b.p99_ms.ok_or(Incomplete)? - a.p99_ms.ok_or(Incomplete)?,
             fps: b.fps.ok_or(Incomplete)? - a.fps.ok_or(Incomplete)?,
             p95_ms: b.p95_ms.ok_or(Incomplete)? - a.p95_ms.ok_or(Incomplete)?,
             max_ms: b.max_ms.ok_or(Incomplete)? - a.max_ms.ok_or(Incomplete)?,
@@ -414,6 +454,15 @@ mod tests {
         b.points[0].time_s = Some(10);
         b.points[1].intervals_us.as_mut().unwrap()[0] = 20000;
         assert_eq!(a.compare(&b).unwrap().max_ms, 10.);
+        b.points[1].intervals_us.as_mut().unwrap()[..4]
+            .copy_from_slice(&[50_000, 50_001, 100_000, 110_000]);
+        let summary = b.summary();
+        assert_eq!(summary.frames_over_50_ms, Some(3));
+        assert_eq!(summary.frames_over_100_ms, Some(1));
+        assert_eq!(summary.p50_ms, Some(10.));
+        assert_eq!(summary.p99_ms, Some(100.));
+        assert_eq!(a.compare(&b).unwrap().p99_ms, 90.);
+        assert_eq!(b.compare(&a).unwrap().frames_over_50_ms, -3);
         b.points[1].time_s = Some(3600);
         assert_eq!(a.compare(&b).unwrap_err(), Mismatch::Time);
         b.points[1].time_s = Some(86390);
@@ -422,6 +471,8 @@ mod tests {
         b.points[1].position = a.points[1].position;
         b.points[1].intervals_us = None;
         assert_eq!(a.compare(&b).unwrap_err(), Mismatch::Incomplete);
+        assert!(b.summary().frames_over_50_ms.is_none());
+        assert!(b.summary().p99_ms.is_none());
         b.points[1].textures = None;
         assert!(b.summary().spare_textures.is_none());
         b.display = Display::Fullscreen;

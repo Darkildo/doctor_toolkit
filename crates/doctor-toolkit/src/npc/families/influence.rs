@@ -1,6 +1,7 @@
 //! Venue positions and three separate sources of ownership. A city record
 //! may have no owner while the strategy table names one. The two can also
 //! disagree. Neither table is a substitute for the current owner in a save.
+pub mod defense;
 use crate::{
     Result,
     game::GameInstance,
@@ -17,6 +18,8 @@ pub const CITIES: [&str; 3] = ["gf2/queens", "gf2/miami", "gf2/cuba"];
 #[derive(Debug)]
 pub struct Site {
     pub id: i32,
+    pub guid: String,
+    pub kind: i32,
     pub name: Option<&'static str>,
     pub level: String,
     /// Ground coordinates X/Z. Some stock records have no position.
@@ -54,6 +57,7 @@ pub(super) fn owners(file: &SaveFile) -> Result<Owners> {
 #[derive(Default, Debug)]
 pub struct Map {
     pub sites: Vec<Site>,
+    pub families: Vec<u32>,
     pub unmapped: Vec<i32>,
 }
 
@@ -61,7 +65,9 @@ impl Map {
     /// The three campaign levels only. Keep even non-strategy sites and
     /// sites without coordinates in the list. Never guess between IDs.
     pub fn read(game: &GameInstance, ws: &Workspace) -> Result<Self> {
-        let rows = economy::strategy_table(game, Some(ws))?.table.venues();
+        let table = economy::strategy_table(game, Some(ws))?.table;
+        let families = table.families.iter().map(|f| f.id()).collect();
+        let rows = table.venues();
         let mut strategy = BTreeMap::new();
         for row in rows {
             let id = row.id;
@@ -83,6 +89,8 @@ impl Map {
                 let [x, _, z] = v.position;
                 sites.push(Site {
                     id: v.id,
+                    guid: v.guid,
+                    kind: v.kind,
                     name: row.as_ref().and_then(|r| economy::VenueInfo::of(r).name),
                     level: level.into(),
                     city_owner: v.owner,
@@ -95,6 +103,7 @@ impl Map {
         sites.sort_by_key(|s| s.id);
         Ok(Self {
             sites,
+            families,
             unmapped: strategy.into_keys().collect(),
         })
     }
