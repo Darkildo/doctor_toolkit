@@ -85,6 +85,15 @@ pub(crate) fn install(
     let mut notes = Vec::new();
     let mut taken = original.clone();
     let mut fixed = Vec::new();
+    if let Some(story) = &campaign.story {
+        let stream = format!("{}/new/{}", project.level, story.residence.block);
+        shell(
+            ws,
+            &stream,
+            story.residence.resolve(project, Purpose::Story)?,
+        )?;
+    }
+    let mut labels = Vec::new();
     for (b, site) in campaign.businesses.iter().zip(sites) {
         if owners.contains_key(&site.id) {
             return Err(bad(format!("venue {} has a host", site.id)));
@@ -196,9 +205,9 @@ pub(crate) fn install(
         entities(ws, &mut group, lot, &record, site, sim, &taken)?;
         set_group(game, ws, &group_at, &group, &format!("Staff venue {id}"))?;
         city.table.venues.push(record);
-        let label = new_string(name_string(id), &b.name, &languages, &mut notes);
-        text::plan_add(game, ws, index, &tables, &label)?.commit(ws, game)?;
+        labels.push(new_string(name_string(id), &b.name, &languages, &mut notes));
     }
+    text::plan_add_all(game, ws, index, &tables, &labels)?.commit(ws, game)?;
     for pin in &campaign.shelters {
         let lot = pin.resolve(project, Purpose::Story)?;
         let at = shell(ws, &format!("{}/new/{}", project.level, pin.block), lot)?;
@@ -368,7 +377,9 @@ fn shelter(ws: &Workspace, g: &mut SimGroup, lot: &Lot, taken: &HashSet<Guid>) -
             (4, S(event.to_owned())),
             (6, I(-1)),
             (8, I(1)),
-            (10, F(0.2)),
+            // The original 0.2 s poll retriggers chase audio while
+            // standing inside. Preserve immediate entry and later visits.
+            (10, F(5.0)),
         ] {
             g.set_class_attr(n, string_id("TriggerBase"), k, Some(value))?;
         }

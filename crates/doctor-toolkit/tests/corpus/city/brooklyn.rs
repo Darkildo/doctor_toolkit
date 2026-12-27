@@ -102,6 +102,33 @@ fn ten_fronts_preserve_stock_venues_and_undo_as_one() {
         let report = doctor_toolkit::mission::check(&game, &index, Some(&ws), &job.id).unwrap();
         assert!(report.ok(), "{}: {report:?}", job.id);
     }
+    #[cfg(feature = "walk")]
+    {
+        // Two independent 0.7 m capsules can approach, then leave the
+        // vault side by side. Exercise both sides of each doorway with
+        // the actual merged collision, including bank furniture.
+        use doctor_toolkit::level::walk::Scene;
+        let staged = std::sync::Arc::new(ws.stage(&game).unwrap());
+        let idx = staged.staged_index(&index);
+        let stream = staged.find_stream("gf2/queens/new/bk_market").unwrap();
+        let scene =
+            Scene::around(&staged, &idx, Some(&ws), &[stream], [-535., 6.2, 206.], 30.).unwrap();
+        for offset in [-0.65, -0.5, 0., 0.5, 0.65] {
+            for (a, b) in [
+                ([-535. + offset, 6.3, 193.], [-535. + offset, 6.3, 206.]),
+                ([-540.5, 6.3, 206. + offset], [-523.5, 6.3, 206. + offset]),
+            ] {
+                for (from, to) in [(a, b), (b, a)] {
+                    let result = scene.walk(&Default::default(), from, to);
+                    assert_eq!(
+                        result.outcome, "reached",
+                        "{from:?} → {to:?}, stopped at {:?}",
+                        result.end
+                    );
+                }
+            }
+        }
+    }
     let issues = new_venue::findings(&game, &index, &ws).unwrap();
     assert!(issues.is_empty(), "{issues:?}");
     let test = new_venue::check(&game, &index, &ws, 710, true).unwrap();

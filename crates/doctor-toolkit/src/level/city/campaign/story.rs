@@ -160,10 +160,10 @@ impl Story {
             .ok_or_else(|| bad("missing bank block"))?;
         let mut vault = templates::bank_rescue(&block::generate(block)?, self.bank.lot)?;
         vault.id = "bkvault".into();
-        vault.title = "The missing teller".into();
+        vault.title = "The missing soldier".into();
         vault.complete = Some(line(
-            "The teller named the warehouses",
-            "Кассир указал на склады",
+            "The soldier named the warehouses",
+            "Боец указал на склады",
         ));
         if let Some(fail) = &mut vault.fail {
             fail.text = line(
