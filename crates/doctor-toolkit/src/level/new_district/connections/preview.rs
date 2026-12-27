@@ -73,12 +73,11 @@ fn suggest(out: &mut Vec<Site>, local: &Graph, city: &Graph, key: &ResourceKey, 
     }
 }
 
-fn probe(land: &Land, scene: &Scene, s: &Site) -> Support {
-    let a = s.connection.point;
-    let steps = s.length.ceil().max(1.) as usize;
+fn probe(land: &Land, scene: &Scene, a: [f32; 3], b: [f32; 3]) -> Support {
+    let steps = distance(a, b).ceil().max(2.) as usize;
     for i in 0..=steps {
         let t = i as f32 / steps as f32;
-        let p: [f32; 3] = std::array::from_fn(|k| a[k] + (s.target[k] - a[k]) * t);
+        let p: [f32; 3] = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t);
         let [x, y, z] = p;
         if land.height(x, z).is_some_and(|h| (h - y).abs() <= 0.6) {
             continue;
@@ -128,34 +127,64 @@ pub fn scan(
         let in_range = list.partition_point(|s| s.length <= roads::MAX_CONNECTION);
         list.truncate(in_range.max(1));
     }
-    let mut streams = out
+    let streams = out
         .cars
         .iter()
         .chain(&out.people)
         .filter(|s| s.length <= roads::MAX_CONNECTION)
         .map(|s| s.stream)
         .collect::<Vec<_>>();
-    streams.sort_unstable();
-    streams.dedup();
     if !streams.is_empty() {
-        let (min, max) = land.bounds();
-        let centre = std::array::from_fn(|i| (min[i] + max[i]) * 0.5);
-        let scene = Scene::around(
-            game,
-            index,
-            Some(ws),
-            &streams,
-            centre,
-            distance(min, centre) + roads::MAX_CONNECTION,
-        )?;
+        let scene = terrain(game, index, ws, &land, streams)?;
         for site in out
             .cars
             .iter_mut()
             .chain(&mut out.people)
             .filter(|s| s.length <= roads::MAX_CONNECTION)
         {
-            site.support = probe(&land, &scene, site);
+            site.support = probe(&land, &scene, site.connection.point, site.target);
         }
     }
     Ok(out)
+}
+
+fn terrain(
+    game: &Arc<GameInstance>,
+    index: &ResourceIndex,
+    ws: &Workspace,
+    land: &Land,
+    mut streams: Vec<usize>,
+) -> Result<Scene> {
+    streams.sort_unstable();
+    streams.dedup();
+    let (min, max) = land.bounds();
+    let centre = std::array::from_fn(|i| (min[i] + max[i]) * 0.5);
+    Scene::around(
+        game,
+        index,
+        Some(ws),
+        &streams,
+        centre,
+        distance(min, centre) + roads::MAX_CONNECTION,
+    )
+}
+
+/// Validate the actual endpoints written to both graphs in the current
+/// transaction, including links loaded from a recipe without a GUI scan.
+pub(in crate::level::new_district) fn require_ground(
+    game: &Arc<GameInstance>,
+    index: &ResourceIndex,
+    ws: &Workspace,
+    land: &Land,
+    links: &[super::Join],
+) -> Result<()> {
+    let scene = terrain(game, index, ws, land, links.iter().map(|l| l.0).collect())?;
+    for &(_, a, b) in links {
+        if let Support::Gap([x, y, z]) = probe(land, &scene, a, b) {
+            return Err(super::bad(format!(
+                "no supporting ground for the city link at X {x:.1}, Y {y:.1}, Z {z:.1}. Extend the land or provide a causeway"
+            )));
+        }
+    }
+    Ok(())
 }

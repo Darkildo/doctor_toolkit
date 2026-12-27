@@ -206,6 +206,7 @@ impl NewBlock {
             min,
             max: [min[0] + spec.size[0], min[1] + spec.size[1]],
             height,
+            slope: None,
             bottom: None,
             surface: Surface::Paving,
         };

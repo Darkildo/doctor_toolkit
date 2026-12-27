@@ -160,6 +160,7 @@ impl BlockSpec {
                 min: self.min,
                 max,
                 height: self.height,
+                slope: None,
                 bottom: None,
                 surface: Surface::Paving,
             }],

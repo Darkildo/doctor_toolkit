@@ -161,16 +161,17 @@ pub fn check(
             };
             match super::connections::verify(game, index, ws, &level, &g) {
                 Err(e) => trouble.push(e.to_string()),
-                Ok(0) => say(
+                Ok(edges) if edges.is_empty() => say(
                     "connections",
                     Status::Ok,
                     format!("{kind}: local only, no links to the city"),
                 ),
-                Ok(n) => say(
+                Ok(edges) => say(
                     "connections",
                     Status::Ok,
                     format!(
-                        "{kind}: {n} two-way city link(s). {}",
+                        "{kind}: {} two-way city link(s). {}",
+                        edges.len(),
                         super::connections::coverage(&g)
                     ),
                 ),

@@ -1,4 +1,4 @@
-//! The land of a new district as triangles: flat pieces with walls going
+//! The land of a new district as triangles: shaped pieces with walls going
 //! down, or a model of a file; roads laid over it; the height at a point.
 
 use crate::resource::mesh_build::PartGeometry;
@@ -42,17 +42,25 @@ impl Sheet {
         self.positions.len() as u32 - 1
     }
 
-    /// The top of a flat piece in squares, and its four walls.
+    /// The top of a piece in squares, and its four walls.
     fn piece(&mut self, p: &Piece) {
-        let ([x0, z0], [x1, z1], y) = (p.min, p.max, p.height);
-        let count = |a: f32, b: f32| ((b - a) / SQUARE).ceil().max(1.0) as usize;
-        let (nx, nz) = (count(x0, x1), count(z0, z1));
+        let ([x0, z0], [x1, z1]) = (p.min, p.max);
+        let count = |k: usize| {
+            let step = if p.slope.is_some_and(|s| s.axis() == k) {
+                2.
+            } else {
+                SQUARE
+            };
+            ((p.max[k] - p.min[k]) / step).ceil().max(1.) as usize
+        };
+        let (nx, nz) = (count(0), count(1));
         let base = self.positions.len() as u32;
         for i in 0..=nx {
             for k in 0..=nz {
                 let x = x0 + (x1 - x0) * i as f32 / nx as f32;
                 let z = z0 + (z1 - z0) * k as f32 / nz as f32;
-                self.vertex([x, y, z], [0.0, 1.0, 0.0], [x / PICTURE, z / PICTURE]);
+                let (y, normal) = p.surface_at([x, z]);
+                self.vertex([x, y, z], normal, [x / PICTURE, z / PICTURE]);
             }
         }
         let row = nz as u32 + 1;
@@ -72,13 +80,28 @@ impl Sheet {
             ([x0, z0], [x0, z1], [-1.0, 0.0, 0.0]),
         ] {
             let long = (b[0] - a[0]).abs() + (b[1] - a[1]).abs();
-            let (u, v) = (long / PICTURE, (y - bottom) / PICTURE);
-            let k = self.vertex([a[0], bottom, a[1]], n, [0.0, v]);
-            self.vertex([b[0], bottom, b[1]], n, [u, v]);
-            self.vertex([b[0], y, b[1]], n, [u, 0.0]);
-            self.vertex([a[0], y, a[1]], n, [0.0, 0.0]);
-            self.triangles.push([k, k + 1, k + 2]);
-            self.triangles.push([k, k + 2, k + 3]);
+            // Match the top's subdivisions on both long sides. A single
+            // wall would stick out above the dipped half of a ramp.
+            let parts = match p.slope {
+                Some(s) if a[s.axis()] != b[s.axis()] => count(s.axis()),
+                _ => 1,
+            };
+            for i in 0..parts {
+                let edge = |i: usize| {
+                    let t = i as f32 / parts as f32;
+                    let point = std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t);
+                    let (y, _) = p.surface_at(point);
+                    ([point[0], y, point[1]], long * t / PICTURE)
+                };
+                let (a, u) = edge(i);
+                let (b, v) = edge(i + 1);
+                let k = self.vertex([a[0], bottom, a[2]], n, [u, (a[1] - bottom) / PICTURE]);
+                self.vertex([b[0], bottom, b[2]], n, [v, (b[1] - bottom) / PICTURE]);
+                self.vertex(b, n, [v, 0.]);
+                self.vertex(a, n, [u, 0.]);
+                self.triangles.push([k, k + 1, k + 2]);
+                self.triangles.push([k, k + 2, k + 3]);
+            }
         }
     }
 }
@@ -89,6 +112,7 @@ pub struct Land {
     pub sheets: Vec<(Surface, Sheet)>,
     /// How many of the sheets are the ground without the roads.
     ground: usize,
+    pub(super) has_slopes: bool,
 }
 
 /// Height of the triangle `t` over the point, when it is under it.
@@ -112,6 +136,7 @@ impl Land {
             land.sheet(p.surface).piece(p);
         }
         land.ground = land.sheets.len();
+        land.has_slopes = pieces.iter().any(|p| p.slope.is_some());
         land
     }
 
@@ -147,6 +172,7 @@ impl Land {
         Ok(Self {
             sheets: vec![(surface, sheet)],
             ground: 1,
+            has_slopes: false,
         })
     }
 
@@ -358,9 +384,38 @@ mod tests {
             min: [0.0, 0.0],
             max: [40.0, 20.0],
             height: 6.0,
+            slope: None,
             bottom: None,
             surface: Surface::Paving,
         }
+    }
+
+    #[test]
+    fn ramps_match_their_endpoints_and_grade_limit() {
+        use crate::level::new_district::{MAX_GRADE, Slope};
+        let mut plan = crate::level::block::BlockSpec::default()
+            .district()
+            .unwrap();
+        plan.roads.clear();
+        plan.land = vec![piece()];
+        plan.land[0].slope = Some(Slope::X(9.));
+        assert!(plan.land[0].grade() < MAX_GRADE);
+        let land = plan.build_land().unwrap();
+        for (x, y) in [(0., 6.), (20., 7.5), (40., 9.)] {
+            assert!((land.height(x, 5.).unwrap() - y).abs() < 0.001);
+        }
+        plan.land[0].slope = Some(Slope::Z(5.));
+        let land = plan.build_land().unwrap();
+        for (z, y) in [(0., 6.), (10., 5.5), (20., 5.)] {
+            assert!((land.height(5., z).unwrap() - y).abs() < 0.001);
+        }
+        plan.land[0].bottom = Some(5.5);
+        assert!(plan.build_land().is_err());
+        plan.land[0].bottom = None;
+        plan.land[0].slope = Some(Slope::Z(9.));
+        assert!(plan.build_land().is_err());
+        plan.land[0].slope = Some(Slope::Z(f32::NAN));
+        assert!(plan.build_land().is_err());
     }
 
     #[test]

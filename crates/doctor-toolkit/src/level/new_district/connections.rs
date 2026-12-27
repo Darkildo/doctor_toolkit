@@ -7,6 +7,8 @@ use crate::game::{GameInstance, ResourceIndex};
 use crate::resource::graph::{distance, node_flags};
 use crate::workspace::{ResourceKey, Workspace};
 #[cfg(feature = "walk")]
+pub(super) use preview::require_ground;
+#[cfg(feature = "walk")]
 pub use preview::{Options, Site, Support, scan};
 
 /// Maximum number of joins edited as one district.
@@ -113,6 +115,9 @@ fn verify_pair(a: &Graph, b: &Graph) -> Result<()> {
     Ok(())
 }
 
+/// Original stream, resolved node on the new land, resolved node in the city.
+pub(super) type Join = (usize, [f32; 3], [f32; 3]);
+
 /// Re-read workspace bytes, including the other end, before committing.
 pub(super) fn verify(
     game: &GameInstance,
@@ -120,19 +125,27 @@ pub(super) fn verify(
     ws: &Workspace,
     level: &str,
     local: &Graph,
-) -> Result<usize> {
+) -> Result<Vec<Join>> {
+    let mut found = Vec::new();
     let mut pending = local.neighbours.clone();
     if pending.is_empty() {
-        return Ok(0);
+        return Ok(found);
     }
     for candidate in city_graphs(game, index, ws, level) {
-        let (_, _, other) = candidate?;
+        let (_, stream, other) = candidate?;
         if let Some(i) = pending.iter().position(|g| *g == other.guid) {
             verify_pair(local, &other)?;
             verify_pair(&other, local)?;
+            for n in &local.nodes {
+                for edge in &n.neighbour_links {
+                    if local.neighbours.get(edge.neighbour as usize) == Some(&other.guid) {
+                        found.push((stream, n.position, other.nodes[edge.node as usize].position));
+                    }
+                }
+            }
             pending.swap_remove(i);
             if pending.is_empty() {
-                return Ok(local.neighbour_link_count());
+                return Ok(found);
             }
         }
     }

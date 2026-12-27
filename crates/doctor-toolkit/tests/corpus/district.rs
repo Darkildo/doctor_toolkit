@@ -256,7 +256,7 @@ fn queens_district_joins_both_graphs_and_detects_a_broken_return() {
     let (index, _) = game.build_index(|_| {});
     let temp = tempfile::tempdir().unwrap();
     let mut ws = Workspace::for_game(&game, Some(&temp.path().join("ws"))).unwrap();
-    let offshore = BlockSpec::default().district().unwrap();
+    let mut offshore = BlockSpec::default().district().unwrap();
     let remote = scan(&game, &index, &ws, &offshore).unwrap();
     eprintln!(
         "offshore: cars {:?}, pedestrians {:?}",
@@ -265,6 +265,13 @@ fn queens_district_joins_both_graphs_and_detects_a_broken_return() {
     );
     assert_eq!(remote.people[0].support, Support::TooFar);
     assert!(matches!(remote.cars[0].support, Support::Gap(_)));
+    offshore.connect.push(remote.cars[0].connection.clone());
+    let refused = new_district::create(&game, &index, &mut ws, &offshore, &|_| false).unwrap_err();
+    assert!(
+        refused.to_string().contains("no supporting ground"),
+        "{refused}"
+    );
+    assert_eq!(ws.head(), 0);
     // A graph-attachment fixture alongside the Heidi junction. It deliberately
     // ignores overlap with the game land and never writes an overlay.
     let mut spec = BlockSpec {
@@ -314,6 +321,90 @@ fn queens_district_joins_both_graphs_and_detects_a_broken_return() {
         broken.items
     );
     ws.undo().unwrap();
+    ws.undo().unwrap();
+    assert_eq!(ws.head(), 0);
+}
+
+#[test]
+#[cfg(feature = "walk")]
+fn queens_causeway_has_two_lanes_and_a_walkable_shore() {
+    use doctor_toolkit::level::{TYPE_SIMGROUP, walk::Scene};
+    let Some(dir) = super::game_dir() else { return };
+    let game = Arc::new(GameInstance::open(&dir).unwrap());
+    let (index, _) = game.build_index(|_| {});
+    let temp = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::for_game(&game, Some(&temp.path().join("ws"))).unwrap();
+    let plan: DistrictPlan =
+        serde_json::from_str(include_str!("plans/queens-causeway.json")).unwrap();
+    let made = new_district::create(&game, &index, &mut ws, &plan, &|_| false).unwrap();
+    assert!(
+        made.notes
+            .iter()
+            .any(|text| text.contains("two-way city link")
+                && !text.contains("no return")
+                && !text.contains("unreachable"))
+    );
+    let checked = new_district::check(&game, &index, &ws, &made.stream, true).unwrap();
+
+    let staged = Arc::new(ws.stage(&game).unwrap());
+    let staged_index = staged.staged_index(&index);
+    let mut streams: Vec<_> = staged_index
+        .entries
+        .iter()
+        .filter(|e| {
+            e.header.type_id == TYPE_SIMGROUP
+                && staged.streams()[e.stream as usize]
+                    .stream_name()
+                    .starts_with("gf2/queens/local/genna/")
+        })
+        .map(|e| e.stream as usize)
+        .collect();
+    streams.dedup();
+    streams.push(staged.find_stream(&made.stream).unwrap());
+    let scene = Scene::around(
+        &staged,
+        &staged_index,
+        Some(&ws),
+        &streams,
+        [-560., 7., 45.],
+        130.,
+    )
+    .unwrap();
+    for z in [41.9, 43., 44.1, 45.9, 47., 48.1, 39.5, 50.5] {
+        let mut last = None::<f32>;
+        for i in 0..=408 {
+            let x = -610. + i as f32 * 0.25;
+            let (drop, _) = scene
+                .world
+                .below([x, 10., z], 5.)
+                .unwrap_or_else(|| panic!("no ground at {x},{z}"));
+            let ground = 10. - drop;
+            assert!((6.1..=7.8).contains(&ground), "height {ground} at {x},{z}");
+            if let Some(y) = last {
+                assert!(
+                    (ground - y).abs() <= 0.08,
+                    "step from {y} to {ground} at {x},{z}"
+                );
+            }
+            assert!(
+                scene
+                    .world
+                    .cast([x, ground + 0.12, z], [0., 1., 0.], 2.2)
+                    .is_none(),
+                "overhead obstruction at {x},{ground},{z}"
+            );
+            last = Some(ground);
+        }
+    }
+    for (a, b, z) in [(-610., -508., 39.5), (-508., -610., 50.5)] {
+        let walk = scene.walk(&Default::default(), [a, 7., z], [b, 7., z]);
+        assert_eq!(
+            walk.outcome, "reached",
+            "walk from {a} ended at {:?}",
+            walk.end
+        );
+    }
+    assert!(checked.ok, "{:?}", checked.items);
     ws.undo().unwrap();
     assert_eq!(ws.head(), 0);
 }
