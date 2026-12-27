@@ -109,7 +109,7 @@ const EDIT_TOOLS: [&str; 82] = [
 ];
 
 /// Tools of a server without flags (reading, the live link, the editor).
-const READ_TOOLS: usize = 79;
+const READ_TOOLS: usize = 80;
 
 const GAME_TOOLS: [&str; 26] = [
     "saves_manage",
