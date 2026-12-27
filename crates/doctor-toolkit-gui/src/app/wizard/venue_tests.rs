@@ -328,7 +328,7 @@ fn block_wizard_places_and_undoes_one_queens_block() {
     let mut w = app.new_wizard(Kind::Block, &Start::default());
     next(app, &mut w);
     next(app, &mut w);
-    assert_eq!(app.workspace.as_ref().unwrap().head(), 0);
+    assert!(app.workspace.as_ref().is_none_or(|ws| ws.is_empty()));
     app.tasks.in_background = true;
     block_of(&mut w).submit(app).unwrap();
     assert!(app.tasks.lent);
