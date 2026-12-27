@@ -119,6 +119,7 @@ edits = [
     # New venues and districts.
     "create_venue",
     "create_district",
+    "create_block",
     # Variants of a mod.
     "project_variants",
     # New cars.
@@ -1148,6 +1149,18 @@ input = "mouse+form"
 preset = "WIZARD=district,level=,id=,land=,road=,walk= | plan=<файл>"
 [cap.cli]
 use = ["district create", "district check"]
+
+[[cap]]
+id = "level.block"
+area = "level"
+title = "Генератор кварталов с закреплением домов и проверкой плана, новая суша с дорогой или размещение зданий в существующей зоне"
+[cap.mcp]
+use = ["preview_block", "create_block"]
+[cap.editor]
+use = ["cmd.wizard_block", "wizard.block"]
+input = "form+mouse"
+[cap.cli]
+use = ["block template", "block generate", "block check", "block create"]
 
 [[cap]]
 id = "level.new-car"

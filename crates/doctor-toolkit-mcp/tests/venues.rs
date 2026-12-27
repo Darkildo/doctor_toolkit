@@ -90,3 +90,24 @@ async fn a_venue_is_made_and_checked() {
         .await;
     assert!(error && text.contains("no stream"), "{text}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn block_preview_neither_writes_nor_enables_creation() {
+    use doctor_toolkit::level::block::{BlockSpec, generate};
+    let d = tempfile::tempdir().unwrap();
+    testing::write_game(d.path()).unwrap();
+    let ws = d.path().join("block-ws");
+    let mut cfg = config(d.path());
+    cfg.workspace = Some(ws.clone());
+    cfg.allow_edits = false;
+    let mut c = Client::start(doctor_toolkit_mcp::open(&cfg).unwrap());
+    c.initialize().await;
+    let spec = BlockSpec::default();
+    let plan = c.json("preview_block", json!(spec)).await;
+    assert_eq!(plan, json!(generate(&spec).unwrap()));
+    let mut bad = plan["spec"].clone();
+    bad["density"] = json!(101);
+    let (text, error) = c.call("preview_block", bad).await;
+    assert!(error && text.contains("density"), "{text}");
+    assert!(!Workspace::exists(&ws));
+}

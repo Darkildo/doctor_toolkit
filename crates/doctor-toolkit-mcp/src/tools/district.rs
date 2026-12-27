@@ -36,3 +36,48 @@ pub fn check_district(kit: &Toolkit, p: CheckDistrictParams) -> ToolResult<Outpu
     let checked = new_district::check(&kit.game, kit.resources(), &ws, &p.stream, true)?;
     Ok(Output::Json(serde_json::to_value(&checked)?))
 }
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateBlockParams {
+    /// The exact versioned recipe from preview_block.spec. Store manual
+    /// house edits in its pins. The plan is regenerated on the server.
+    pub spec: doctor_toolkit::level::block::BlockSpec,
+    /// Omit for a new district on water. With a stream only the buildings
+    /// are placed, on a clear plot in an existing game stream of this city.
+    pub stream: Option<String>,
+}
+
+pub fn preview_block(spec: doctor_toolkit::level::block::BlockSpec) -> ToolResult<Output> {
+    let plan = doctor_toolkit::level::block::generate(&spec)?;
+    Ok(Output::Json(serde_json::to_value(&plan)?))
+}
+
+pub fn create_block(kit: &Toolkit, p: CreateBlockParams) -> ToolResult<Output> {
+    use doctor_toolkit::level::{block, block_apply};
+    use serde_json::json;
+    let plan = block::generate(&p.spec)?;
+    let mut access = kit.write_workspace("create_block")?;
+    let ws = &mut access.ws;
+    let since = ws.head();
+    let done = if let Some(stream) = p.stream {
+        let placed = block_apply::apply(&kit.game, kit.resources(), ws, &plan, &stream)?;
+        let buildings = placed
+            .iter()
+            .zip(&plan.lots)
+            .map(|(item, lot)| {
+                json!({
+                    "lot":lot.id, "resource":item.group.resource, "object":item.object,
+                    "guid":item.guid.to_string(), "model":format!("{:08x}",item.model)
+                })
+            })
+            .collect::<Vec<_>>();
+        json!({"stream":stream,"buildings":buildings,"warnings":plan.warnings,
+            "note":"Buildings only. Check terrain, coverage and collisions in adjacent zones in the level editor."})
+    } else {
+        let district = block_apply::create(&kit.game, kit.resources(), ws, &plan)?;
+        json!({"district":district,"buildings":plan.lots.len(),"warnings":plan.warnings})
+    };
+    let label = ws.undo_label().unwrap_or_default().to_owned();
+    finish(ws, since, &label, done)
+}

@@ -14,6 +14,28 @@ use crate::tools;
 #[tool_router(router = venue_read_router, vis = "pub(super)")]
 impl Server {
     #[tool(
+        description = "Generate a deterministic city block on a flat rectangle from a BlockSpec. \
+                       Returns spec, lots and warnings. Copy any edited lots to spec.pins, then \
+                       call create_block with that spec to record the layout. Commercial lots \
+                       reserve space only. Terrain and other streams are not checked here.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn preview_block(
+        &self,
+        params: Parameters<doctor_toolkit::level::block::BlockSpec>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("preview_block", move |_| {
+            tools::district::preview_block(params.0)
+        })
+        .await
+    }
+
+    #[tool(
         description = "The venues of a city a new one can be made after: number, name, crime \
                        ring, income, the point in front of the door. `all` lists the others \
                        too, with the reason.",
@@ -80,6 +102,28 @@ impl Server {
 
 #[tool_router(router = venue_edit_router, vis = "pub(super)")]
 impl Server {
+    #[tool(
+        description = "Build the city block from preview_block.spec as one undoable workspace edit. \
+                       Omit stream for new land with a ring road on water. Set stream for buildings \
+                       only on an empty flat site. Verify surrounding geometry and street connections \
+                       in the editor. Business reservations do not create venues.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_block(
+        &self,
+        params: Parameters<tools::district::CreateBlockParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("create_block", move |k| {
+            tools::district::create_block(k, params.0)
+        })
+        .await
+    }
+
     #[tool(
         description = "Make a new venue after one of the same city (`venue_patterns`): the \
                        building with collision, interior and people at `entrance`, name in the \
