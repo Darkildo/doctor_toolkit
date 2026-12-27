@@ -229,6 +229,35 @@ pub fn pavements(
 /// The graph of the open ground: a net of nodes over the land, linked with
 /// their neighbours where the way between them is level enough.
 pub fn ground(guid: Guid, land: &Land) -> Result<Option<Graph>> {
+    ground_around(guid, land, &[])
+}
+
+// Clip the segment against both slabs. Checking just the nodes would
+// leave diagonals cutting through corners and short buildings.
+fn intersects(p: [f32; 3], q: [f32; 3], [min, max]: [[f32; 2]; 2]) -> bool {
+    let (mut near, mut far) = (0.0f32, 1.0f32);
+    for (i, k) in [0, 2].into_iter().enumerate() {
+        let delta = q[k] - p[k];
+        let lo = min[i] - GROUND_RADIUS - p[k];
+        let hi = max[i] + GROUND_RADIUS - p[k];
+        if delta == 0. {
+            if lo > 0. || hi < 0. {
+                return false;
+            }
+        } else {
+            let (a, b) = (lo / delta, hi / delta);
+            near = near.max(a.min(b));
+            far = far.min(a.max(b));
+        }
+    }
+    near <= far
+}
+
+pub(super) fn ground_around(
+    guid: Guid,
+    land: &Land,
+    occupied: &[[[f32; 2]; 2]],
+) -> Result<Option<Graph>> {
     let (min, max) = land.bounds();
     let (w, d) = (max[0] - min[0], max[2] - min[2]);
     let step = (w * d / MOST_NODES).sqrt().max(GRID);
@@ -267,7 +296,7 @@ pub fn ground(guid: Guid, land: &Land) -> Result<Option<Graph>> {
                     land.height(p[0] + (q[0] - p[0]) * t, p[2] + (q[2] - p[2]) * t)
                         .is_some_and(|h| (h - y).abs() < RISE)
                 });
-                if level {
+                if level && !occupied.iter().any(|&rect| intersects(p, q, rect)) {
                     graph.add_link(from as usize, to as usize, 0)?;
                     graph.add_link(to as usize, from as usize, 0)?;
                 }
@@ -307,6 +336,25 @@ mod tests {
             }
         }
         seen.iter().all(|s| *s)
+    }
+
+    #[test]
+    fn ground_paths_avoid_walls_even_between_nodes() {
+        let wall = [[45., 10.], [47., 60.]];
+        assert!(intersects([44., 6., 14.], [48., 6., 20.], wall));
+        assert!(intersects([46., 6., 9.], [46., 6., 62.], wall));
+        assert!(!intersects([44., 6., 9.], [44., 6., 62.], wall));
+        let g = ground_around(Guid([3; 16]), &land(), &[wall])
+            .unwrap()
+            .unwrap();
+        assert!(whole(&g));
+        for n in &g.nodes {
+            assert!(n.links.iter().all(|l| !intersects(
+                n.position,
+                g.nodes[l.to as usize].position,
+                wall
+            )));
+        }
     }
 
     #[test]

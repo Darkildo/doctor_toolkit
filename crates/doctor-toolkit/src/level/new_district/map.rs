@@ -42,6 +42,7 @@ pub(super) fn add(
         game,
         index,
         ws,
+        &mut crate::game::GameAssets::new(game.clone(), index),
         (stream, resource),
         &scene,
         format!("{id}_map"),

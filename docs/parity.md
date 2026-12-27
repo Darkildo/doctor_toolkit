@@ -14,14 +14,14 @@
 
 ## Числа
 
-Возможностей в таблице: **206**.
+Возможностей в таблице: **207**.
 
 | Поверхность | Полностью | Частично | Нет | Намеренно нет |
 |---|---|---|---|---|
-| MCP | 188 | 0 | 2 | 16 |
-| Редактор | 196 | 0 | 2 | 8 |
-| CLI | 188 | 5 | 13 | 0 |
-| Python | 120 | 3 | 83 | 0 |
+| MCP | 189 | 0 | 2 | 16 |
+| Редактор | 197 | 0 | 2 | 8 |
+| CLI | 189 | 5 | 13 | 0 |
+| Python | 120 | 3 | 84 | 0 |
 
 - Есть в MCP, нет в редакторе: **0**.
 - Есть в редакторе, нет в MCP: **0**.
@@ -118,6 +118,7 @@
 | Новый персонаж по образцу игры: имя, внешность, роль (прохожий, стоящий, торговец, враг, член команды), одежда по частям, портрет члена команды своей картинкой, место, здоровье, оружие; проверка | `character_bases`, `create_character`ᴱ, `check_character` | «New character». Без рук: `WIZARD=character,base=,id=,role=,item=,portrait=,stream=,at=` | `npc list`, `npc look`, `npc create`, `npc check` | `Workspace.characters`, `Workspace.appearance`, `Workspace.create_character`, `Workspace.check_character` |
 | Новое заведение по образцу игры: здание с интерьером и людьми, маркер, название на языках, владелец, доход, охрана, кольцо, соседи, хозяин для запугивания и его разговор; проверка | `venue_patterns`, `create_venue`ᴱ, `check_venue` | «New venue». Без рук: `WIZARD=venue,level=,like=,name=,income=,owner=,at=` | `venue patterns`, `venue create`, `venue check` | — |
 | Новый район: земля с коллизией, дороги с машинами, тротуары и сетка для людей, ячейка мировой сетки; проверка | `create_district`ᴱ, `check_district` | «New district». Без рук: `WIZARD=district,level=,id=,land=,road=,walk= \| plan=<файл>` | `district create`, `district check` | — |
+| Генератор кварталов с закреплением домов и проверкой плана, новая суша с дорогой или размещение зданий в существующей зоне | `preview_block`, `create_block`ᴱ | «Block generator». Без рук: `WIZARD=block,plan=<файл>,id=,seed=,stream=,3d=1` | `block template`, `block generate`, `block check`, `block create` | — |
 | Новая машина по образцу игры и своей модели: части, колёса, двери, сиденья, коллизия, поток, трафик района и место; проверка | `car_bases`, `create_car`ᴱ, `check_car` | «New car». Без рук: `WIZARD=car,base=,id=,file=,traffic=,at=,stream=` | `car list`, `car create`, `car check` | `Workspace.cars`, `Workspace.create_car`, `Workspace.check_car` |
 | Лимиты транспорта и пешеходов для дня, ночи и непогоды | `traffic_density`, `set_traffic_density`ᴱ; level для поиска, region для выбора GUID, period, cars и pedestrians для расчёта. Подтверждение preview_id и confirm записывает район одной операцией | SimGroup → DemographicRegion → Плотность движения в районе. Моды → Мир и графика для всего города и расстояний появления | `car density` | — |
 | Доходят ли персонажи: графы навигации и коллизия, путь между двумя местами | `check_people` | панель Zones → Navigation graphs → Do people get there?, Way from the object here | `people` | — |
@@ -384,7 +385,7 @@
 
 ## Что редактор делает без рук
 
-Предустановки `DOCTOR_TOOLKIT_GUI_…` ([оболочка](shell.md)) есть у 98 возможностей редактора из 196; остальным нужен человек. Правки записывают только `LEVEL …;act=` и `WIZARD=…,step=N`, прочие открывают и показывают.
+Предустановки `DOCTOR_TOOLKIT_GUI_…` ([оболочка](shell.md)) есть у 99 возможностей редактора из 197; остальным нужен человек. Правки записывают только `LEVEL …;act=` и `WIZARD=…,step=N`, прочие открывают и показывают.
 
 - **Список ресурсов потока** (`game.stream-resources`): `SELECT=N выбирает ресурс по номеру (по id или имени — нет)`.
 - **Поиск по всей игре: имя, шаблон, хеш, ключ, тип, поток, текст строк** (`game.search`): `SEARCH=<запрос>; SHELL=palette=<текст>; CONTENT=<место>`.
@@ -426,6 +427,7 @@
 - **Новый персонаж по образцу игры: имя, внешность, роль (прохожий, стоящий, торговец, враг, член команды), одежда по частям, портрет члена команды своей картинкой, место, здоровье, оружие; проверка** (`level.new-character`): `WIZARD=character,base=,id=,role=,item=,portrait=,stream=,at=`.
 - **Новое заведение по образцу игры: здание с интерьером и людьми, маркер, название на языках, владелец, доход, охрана, кольцо, соседи, хозяин для запугивания и его разговор; проверка** (`level.new-venue`): `WIZARD=venue,level=,like=,name=,income=,owner=,at=`.
 - **Новый район: земля с коллизией, дороги с машинами, тротуары и сетка для людей, ячейка мировой сетки; проверка** (`level.new-district`): `WIZARD=district,level=,id=,land=,road=,walk= | plan=<файл>`.
+- **Генератор кварталов с закреплением домов и проверкой плана, новая суша с дорогой или размещение зданий в существующей зоне** (`level.block`): `WIZARD=block,plan=<файл>,id=,seed=,stream=,3d=1`.
 - **Новая машина по образцу игры и своей модели: части, колёса, двери, сиденья, коллизия, поток, трафик района и место; проверка** (`level.new-car`): `WIZARD=car,base=,id=,file=,traffic=,at=,stream=`.
 - **Граф логики: объекты, пины, сообщения, кто шлёт и кто слышит; миссии** (`logic.graph`): `LOGIC=<область>;find;show`.
 - **Сделать миссию по описанию: цели, тексты на языках игры, начало, награда, провал, повтор** (`logic.mission-new`): `WIZARD=mission,file=<описание.json>|example[=full][,id=][,name=][,stream=][,zones=],step=5`.

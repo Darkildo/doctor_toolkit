@@ -16,7 +16,7 @@ use doctor_toolkit::project::{self, CreateOptions};
 use doctor_toolkit::testing::{self, LEVEL, SIMGROUP, TEXT};
 use doctor_toolkit::workspace::Workspace;
 
-const TOOLS: [&str; 79] = [
+const TOOLS: [&str; 80] = [
     "balance",
     "game_info",
     "list_streams",
@@ -92,6 +92,7 @@ const TOOLS: [&str; 79] = [
     "venue_patterns",
     "check_venue",
     "check_district",
+    "preview_block",
     "music",
     "voice_table",
     "car_bases",

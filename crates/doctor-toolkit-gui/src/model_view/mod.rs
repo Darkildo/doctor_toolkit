@@ -38,6 +38,8 @@ use crate::render::{
 use load::PartInfo;
 use shape_keys::ShapeKeys;
 
+pub(crate) use software::ModelPreview as GeometryPreview;
+
 pub use load::{LoadOptions, LoadedModel, load_limited, load_model, load_tree, load_with, look};
 
 pub enum ModelPreview {

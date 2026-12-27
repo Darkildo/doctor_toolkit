@@ -21,7 +21,7 @@ use doctor_toolkit::workspace::{Workspace, WorkspaceLock};
 use doctor_toolkit_mcp::Config;
 use doctor_toolkit_mcp::game::XServer;
 
-const EDIT_TOOLS: [&str; 81] = [
+const EDIT_TOOLS: [&str; 82] = [
     "set_attribute",
     "move_object",
     "duplicate_object",
@@ -69,6 +69,7 @@ const EDIT_TOOLS: [&str; 81] = [
     "create_character",
     "create_venue",
     "create_district",
+    "create_block",
     "create_car",
     "edit_screens",
     "partsdb_add_part",

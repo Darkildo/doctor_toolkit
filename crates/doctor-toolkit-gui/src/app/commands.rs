@@ -132,6 +132,7 @@ pub enum Command {
     WizardScript,
     WizardVenue,
     WizardDistrict,
+    WizardBlock,
     WizardCutscene,
     WizardScreens,
     WizardPackage,
@@ -790,6 +791,13 @@ pub const COMMANDS: &[Spec] = &[
         Global,
     ),
     spec(
+        C::WizardBlock,
+        "cmd.wizard_block",
+        Menu::Wizards,
+        &[],
+        Global,
+    ),
+    spec(
         C::WizardCutscene,
         "cmd.wizard_cutscene",
         Menu::Wizards,
@@ -1012,6 +1020,7 @@ impl BrowserApp {
             | C::WizardScript
             | C::WizardVenue
             | C::WizardDistrict
+            | C::WizardBlock
             | C::WizardCutscene
             | C::WizardScreens
             | C::NewStream
@@ -1362,6 +1371,7 @@ impl BrowserApp {
             | C::WizardScript
             | C::WizardVenue
             | C::WizardDistrict
+            | C::WizardBlock
             | C::WizardCutscene
             | C::WizardScreens
             | C::WizardPackage => {
@@ -1645,6 +1655,7 @@ mod tests {
             C::WizardScript,
             C::WizardVenue,
             C::WizardDistrict,
+            C::WizardBlock,
             C::WizardCutscene,
             C::WizardScreens,
             C::WizardPackage,
