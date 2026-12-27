@@ -138,12 +138,17 @@ pub(super) fn add(
         ));
     };
     let find = |ty, id| {
-        resources
+        let mut hits = resources
             .iter()
-            .position(|r| r.header.type_id == ty && r.header.ids[3] == id)
+            .enumerate()
+            .filter(|(_, r)| r.header.type_id == ty && r.header.ids[3] == id);
+        let (index, _) = hits.next()?;
+        hits.next().is_none().then_some(index)
     };
     let (Some(m), Some(v)) = (find(TYPE_MESH, id), find(TYPE_MESH_VOLATILE, !id)) else {
-        return Ok(format!("HUD map unchanged: custom map layout in {name}"));
+        return Ok(format!(
+            "HUD map unchanged: missing or ambiguous mesh pair in {name}"
+        ));
     };
     let mut base = MeshImage::parse(&ws.current_data(game, s, m)?, &ws.current_data(game, s, v)?)?;
     let material = if plan.level == "gf2/cuba" {

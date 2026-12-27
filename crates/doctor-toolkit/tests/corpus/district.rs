@@ -48,6 +48,11 @@ fn check_minimap(game: &GameInstance, ws: &Workspace, level: &str, names: &[&str
         );
     }
     for r in &model.records[orig.records.len()..] {
+        assert!(
+            names
+                .iter()
+                .any(|name| r.name.starts_with(&format!("district_{name}_")))
+        );
         let vertices = model.vertices(r).unwrap();
         assert!(!model.triangles(r).unwrap().is_empty());
         assert_eq!(r.material_hash, model.records[0].material_hash);
@@ -128,6 +133,17 @@ fn a_new_district_in_every_city() {
         let missing = create::check_references(&staged, at).unwrap();
         let ours = missing.iter().find(|m| format!("{m:?}").contains("corpus"));
         assert!(ours.is_none(), "{level}: {ours:?}");
+        let mut second = plan;
+        second.id = "second".into();
+        for piece in &mut second.land {
+            piece.min[0] += 200.;
+            piece.max[0] += 200.;
+        }
+        second.roads.clear();
+        new_district::create(&game, &index, &mut ws, &second, &|_| false).unwrap();
+        check_minimap(&game, &ws, level, &["corpus", "second"]);
+        ws.undo().unwrap();
+        check_minimap(&game, &ws, level, &["corpus"]);
     }
     // A venue on the new land stands on it, not on the bed of the sea.
     let plan = serde_json::from_value(serde_json::json!({
@@ -159,6 +175,10 @@ fn a_new_district_in_every_city() {
     if cfg!(feature = "walk") {
         assert_eq!(place.status, Status::Problem, "{place:?}");
     }
+    for _ in 0..4 {
+        ws.undo().unwrap();
+    }
+    assert!(ws.changes().next().is_none());
 }
 
 #[test]
