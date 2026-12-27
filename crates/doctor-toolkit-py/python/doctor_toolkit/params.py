@@ -652,6 +652,20 @@ class Fail(_FailRequired, total=False):
     time_limit: Union[float, None]
 
 
+class _WaveRequired(TypedDict):
+    # GUID of a GenomeFilter loaded in this city.
+    filter: str
+    # Individual spawn positions on the ground, Y up.
+    posts: List[List[float]]
+
+
+# A one-shot request for enemies when this goal opens, or when their call is heard while
+# the goal is active. Each point is a separate spawn.
+class Wave(_WaveRequired, total=False):
+    # Optional call, e.g. the success message of a guard phone.
+    call: Union[str, None]
+
+
 class _GoalReachRequired(TypedDict):
     text: "MissionText"
     do: Literal['reach']
@@ -660,6 +674,9 @@ class _GoalReachRequired(TypedDict):
 
 # Come to a marked place, on foot or in a car.
 class GoalReach(_GoalReachRequired, total=False):
+    # Message sent upon completing this goal, e.g. to open the cell.
+    on_complete: Union[str, None]
+    waves: List["Wave"]
     size: List[float]
 
 
@@ -672,8 +689,27 @@ class _GoalOwnRequired(TypedDict):
 
 # A venue belongs to a family: `corleone` when left out.
 class GoalOwn(_GoalOwnRequired, total=False):
+    # Message sent upon completing this goal, e.g. to open the cell.
+    on_complete: Union[str, None]
+    waves: List["Wave"]
     family: str
     # Where to put the marker.
+    marker: Union[List[float], None]
+
+
+class _GoalHoldRequired(TypedDict):
+    text: "MissionText"
+    do: Literal['hold']
+    seconds: float
+    venue: int
+
+
+# Keep a venue for an uninterrupted interval. A loss cancels the timer.
+class GoalHold(_GoalHoldRequired, total=False):
+    # Message sent upon completing this goal, e.g. to open the cell.
+    on_complete: Union[str, None]
+    waves: List["Wave"]
+    family: str
     marker: Union[List[float], None]
 
 
@@ -685,6 +721,9 @@ class _GoalSignalRequired(TypedDict):
 
 # Something sends a message while the goal is on the screen.
 class GoalSignal(_GoalSignalRequired, total=False):
+    # Message sent upon completing this goal, e.g. to open the cell.
+    on_complete: Union[str, None]
+    waves: List["Wave"]
     # The dialogue it comes from: a stream `gf2/globalfolder/dlg/<hash>`.
     dialogue: Union[str, None]
     # Where to put the marker.
@@ -694,7 +733,7 @@ class GoalSignal(_GoalSignalRequired, total=False):
 
 
 # A goal with the text shown on the screen.
-Goal = Union["GoalReach", "GoalOwn", "GoalSignal"]
+Goal = Union["GoalReach", "GoalOwn", "GoalHold", "GoalSignal"]
 
 
 # Whether the mission can be played again.

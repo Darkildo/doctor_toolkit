@@ -526,7 +526,10 @@ fn only_what_an_import_makes_is_taken_for_its_leftover() {
         let error = library::collect(&dir, &[], true).unwrap_err().to_string();
         assert!(foreign[..=left].iter().all(|path| path.is_file()));
         // It names one of them, or its folder when that is as strange.
+        // The library is known by its canonical path: a short name of a
+        // folder on Windows, or a link, reads otherwise.
         let named = foreign[..=left].iter().any(|path| {
+            let path = path.canonicalize().unwrap();
             [path.as_path(), path.parent().unwrap()]
                 .iter()
                 .any(|path| error.contains(&format!("{};", path.display())))
@@ -576,7 +579,7 @@ fn verified(dir: &Path) -> Vec<(String, String)> {
 
 /// What is beside the library in its folder.
 fn beside(root: &Path) -> Vec<PathBuf> {
-    let mut paths: Vec<_> = fs::read_dir(root)
+    let mut paths: Vec<_> = fs::read_dir(root.canonicalize().unwrap())
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| {
