@@ -108,14 +108,43 @@ pub struct Run {
     pub inconsistent_memory: bool,
 }
 
+/// Live names are normalized at capture. Resume keeps all three city
+/// roots resident, but only the active city supplies the local world.
+/// A custom district can contradict this evidence during a transition.
+/// It cannot select a city by itself.
+fn active_city(names: &HashSet<String>) -> Option<&'static str> {
+    let mut local = None;
+    let mut district = None;
+    for city in CITIES {
+        for name in names {
+            let Some(path) = name.strip_prefix(city) else {
+                continue;
+            };
+            let marker = if path == "/local" || path.starts_with("/local/") {
+                &mut local
+            } else if path.starts_with("/new/") {
+                &mut district
+            } else {
+                continue;
+            };
+            if marker.replace(city).is_some_and(|other| other != city) {
+                return None;
+            }
+        }
+    }
+    let city = local.or_else(|| {
+        // Direct -stream starts can expose just one root.
+        let mut roots = CITIES.into_iter().filter(|city| names.contains(*city));
+        roots.next().filter(|_| roots.next().is_none())
+    })?;
+    (names.contains(city) && district.is_none_or(|d| d == city)).then_some(city)
+}
+
 impl Run {
     pub(super) fn of(c: &Capture) -> Self {
         let profile = &c.profile;
         let mut r = Self {
-            city: {
-                let mut cities = CITIES.into_iter().filter(|city| c.names.contains(*city));
-                cities.next().filter(|_| cities.next().is_none())
-            },
+            city: active_city(&c.names),
             position: c.position,
             edition: c.edition.clone(),
             clock: profile.clock,
@@ -209,6 +238,38 @@ mod tests {
             sample.values[7],
             Some(client.streams().unwrap().len() as f64)
         );
+    }
+
+    #[test]
+    fn root_only_direct_launch_and_ambiguous_menu_or_transition() {
+        let city =
+            |paths: &[&str]| active_city(&paths.iter().map(|p| normalize_stream(p)).collect());
+        for root in CITIES {
+            assert_eq!(city(&[root]), Some(root));
+            let subtree = format!("{root}/local/sky/sky.str");
+            assert_eq!(
+                city(&[CITIES[0], CITIES[1], CITIES[2], &subtree]),
+                Some(root)
+            );
+        }
+        let mixed = [r"GF2\Cuba.str", "gf2/MIAMI", "GF2/Queens.STR"];
+        assert_eq!(city(&mixed), None);
+        let mut names = mixed.to_vec();
+        names.extend([
+            "gf2/queens/global/dons_view",
+            "gf2/miami/localized",
+            "gf2/cuba_global",
+        ]);
+        assert_eq!(city(&names), None);
+        names.push("gf2/queens/new/bk_pier");
+        assert_eq!(city(&names), None);
+        names.push(r"GF2\QUEENS\LOCAL.str");
+        assert_eq!(city(&names), Some("gf2/queens"));
+        names.push("gf2/cuba/local/ocean/ocean");
+        assert_eq!(city(&names), None);
+        assert_eq!(city(&["gf2/miami", "gf2/cuba/local"]), None);
+        assert_eq!(city(&["gf2/miami", "gf2/cuba/new/stale"]), None);
+        assert_eq!(city(&["gf2/miami/local"]), None);
     }
 
     #[test]

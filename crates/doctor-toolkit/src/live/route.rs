@@ -419,6 +419,68 @@ mod tests {
     use crate::live::{Config, fake::FakeGame};
 
     #[test]
+    fn resume_in_queens_records_the_dock_bridge_and_port() {
+        let game = FakeGame::start(Config {
+            port: 0,
+            token: "test".into(),
+            writes: false,
+            ..Default::default()
+        })
+        .unwrap();
+        let mut client = Client::connect(
+            &game.endpoint("test"),
+            "route",
+            std::time::Duration::from_secs(3),
+        )
+        .unwrap();
+        let plan: checkpoints::Checkpoints = serde_json::from_str(include_str!(
+            "../../../../examples/cities/brooklyn-route.json"
+        ))
+        .unwrap();
+        let mut route = Route::new(Display::Windowed, false);
+        let mut streams = vec![
+            r"gf2\cuba.str",
+            r"gf2\miami.str",
+            r"gf2\queens.str",
+            r"gf2\queens\global\dons_view\dv_zonestream.str",
+            r"GF2\Queens\LOCAL.STR",
+            r"gf2\queens\local\genna\low\zone2.str",
+            r"gf2\queens\new\BK_PIER.str",
+        ];
+        for (i, position) in [
+            [-779.98, 6.586, 133.99],
+            [-780., 7.74, 162.],
+            [-780., 6.2, 190.],
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if i == 1 {
+                streams.push("gf2/QUEENS/NEW/bk_port.STR");
+            }
+            let mut world = game.world.lock().unwrap();
+            world.streams = streams.iter().map(|name| name.to_string()).collect();
+            world.player.as_mut().unwrap().position = position;
+            drop(world);
+            route.capture(&mut client, &[]).unwrap();
+        }
+        let report = plan.evaluate(&route).unwrap();
+        assert_eq!(report.visits.len(), 3);
+        assert_eq!(report.visits[0].name, "North dock");
+        assert_eq!(report.visits[1].district_loaded, Some(true));
+        assert_eq!(report.visits[2].district_loaded, Some(true));
+        assert_eq!(report.boundaries[0].entered, ["gf2/queens/new/bk_port"]);
+        game.world
+            .lock()
+            .unwrap()
+            .streams
+            .push("gf2/miami/local".into());
+        route.capture(&mut client, &[]).unwrap();
+        assert_eq!(route.points[3].city, None);
+        assert_eq!(route.points[3].districts, None);
+    }
+
+    #[test]
     fn captured_route_rejects_mismatches_and_distinguishes_spare_slots() {
         let game = FakeGame::start(Config {
             port: 0,
