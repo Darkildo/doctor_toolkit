@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72]
 sources: ["docs/kb/questions"]
 tags: [index]
-updated: 2026-12-25
+updated: 2026-12-27
 ---
 # Открытые вопросы
 
@@ -68,7 +68,7 @@ updated: 2026-12-25
 | [Откуда скрипту Lua брать объекты игры (группы, функция `Base`)](lua-groups-and-objects.md) | partial | bench | 72, 74, 75 |
 | [Что лежит в данных сообщения (`data`) и как читать их из Lua](lua-message-data.md) | partial | bench | 72, 73, 74, 78 |
 | [`PlayEarsAudioStream` из своего скрипта не проверен в игре](lua-play-ears-audio-stream.md) | known | bench | 72, 74 |
-| [Полиция и машины из скрипта Lua не проверены](lua-police-and-cars.md) | partial | exe | 72, 74, 87 |
+| [Какие показания Lua ещё нужно проверить в погоне](lua-police-and-cars.md) | partial | exe | 72, 74, 87 |
 | [`SetTimeOfDay` и `UIFanfare` из скрипта в кадре не сверялись](lua-settimeofday-uifanfare-in-frame.md) | partial | bench | 72, 45, 74 |
 | [Стоповое сообщение скрипта (`shutdown`) в игре не проверялось](lua-shutdown-message.md) | known | bench | 72, 74 |
 | [Как таймеры вызывают функцию Lua по имени](lua-timer-function-by-name.md) | known | bench | 72, 28, 74 |
