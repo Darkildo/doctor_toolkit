@@ -5,6 +5,7 @@
 //! [`new_venue::check`] looks at the result.
 
 mod copy;
+mod forecast;
 
 use doctor_toolkit::level::economy;
 use doctor_toolkit::level::new_venue::{
@@ -46,6 +47,8 @@ const SPOT_DISTANCE: f32 = 40.0;
 
 pub(crate) struct NewVenue {
     copy: copy::CopyPlace,
+    budget: forecast::Budget,
+    pub upkeep: Option<economy::forecast::GuardUpkeep>,
     pub city: String,
     /// The venues of the city; none before they are read.
     pub patterns: Option<Result<Vec<VenuePattern>, String>>,
@@ -86,6 +89,8 @@ impl NewVenue {
         let rows = language_rows(app);
         Self {
             copy: Default::default(),
+            budget: Default::default(),
+            upkeep: None,
             city: CITIES[0].0.to_owned(),
             patterns: None,
             like: None,
@@ -278,6 +283,7 @@ impl NewVenue {
                     self.city = city.to_owned();
                     self.patterns = None;
                     self.like = None;
+                    self.upkeep = None;
                     self.entrance = None;
                 }
             }
@@ -311,13 +317,15 @@ impl NewVenue {
                     }
                 });
         });
-        if picked.is_some() {
+        if picked.is_some() && self.like != picked {
+            self.upkeep = None;
             self.like = picked;
         }
         ui.label(RichText::new(tr("wizard.venue.pattern_note")).weak());
     }
 
-    fn settings_step(&mut self, ui: &mut egui::Ui) {
+    fn settings_step(&mut self, ui: &mut egui::Ui, app: &BrowserApp) {
+        let owner_before = self.owner.clone();
         let income = self.pattern().map_or(0, |p| p.income);
         egui::Grid::new("venue-settings")
             .num_columns(2)
@@ -388,6 +396,10 @@ impl NewVenue {
                 );
                 ui.end_row();
             });
+        if owner_before != self.owner {
+            self.upkeep = None;
+        }
+        self.forecast_ui(ui, app);
         languages_ui(ui, "venue-names", &mut self.names);
     }
 
@@ -606,7 +618,11 @@ impl Task for NewVenue {
             0 => self.pattern_step(ui, app),
             1 if self.copy.enabled => self.copy_settings(ui),
             2 if self.copy.enabled => self.place_step(ui, app),
-            1 => self.settings_step(ui),
+            1 => {
+                egui::ScrollArea::vertical()
+                    .id_salt("venue-settings-scroll")
+                    .show(ui, |ui| self.settings_step(ui, app));
+            }
             2 => self.host_step(ui),
             _ => self.place_step(ui, app),
         }
@@ -655,11 +671,13 @@ impl Task for NewVenue {
     fn leave(&mut self, step: usize, app: &mut BrowserApp, _tx: &mut Tx) -> Result<(), String> {
         if self.copy.enabled && step == 0 {
             self.prepare_copy(app)?;
+        } else if step == 1 && !self.copy.enabled {
+            self.projection(app)?;
         }
         Ok(())
     }
 
-    fn summary(&self, _app: &BrowserApp) -> Vec<String> {
+    fn summary(&self, app: &BrowserApp) -> Vec<String> {
         let Ok(plan) = self.plan() else {
             return Vec::new();
         };
@@ -718,6 +736,7 @@ impl Task for NewVenue {
                 ),
             ],
         ));
+        self.forecast_summary(app, &mut out);
         let host = &plan.host;
         out.push(trf(
             "wizard.venue.summary.host",
@@ -762,9 +781,15 @@ impl Task for NewVenue {
             None => None,
         };
         let ws = app.workspace_mut()?;
-        let made = new_venue::create(&game, &index, ws, catalog.as_deref(), &plan, &|g| {
-            taken.contains(g)
-        })
+        let made = new_venue::create_with_upkeep(
+            &game,
+            &index,
+            ws,
+            catalog.as_deref(),
+            &plan,
+            self.effective_rate(),
+            &|g| taken.contains(g),
+        )
         .map_err(|e| e.to_string())?;
         match new_venue::check(&game, &index, ws, made.id, true) {
             Ok(checked) => self.checked = Some(checked),
