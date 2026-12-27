@@ -2,6 +2,7 @@
 //! workspace sees it. Only a common translation can bring extra objects,
 //! indoor paths and cover with it. GUIDs and control messages stay intact.
 mod resources;
+mod retarget;
 
 use super::{LevelAction, LevelView, Mark, ObjRef, math, scene};
 use crate::app::tasks::{Ended, Later};
@@ -43,6 +44,7 @@ pub(crate) struct Impact {
     source: std::sync::Arc<doctor_toolkit::level::LevelSource>,
     delta: Option<[f32; 3]>,
     removal: bool,
+    single: Option<(doctor_toolkit::level::Location, usize)>,
     others: Vec<Related>,
     shared: Vec<String>,
 }
@@ -166,6 +168,7 @@ impl LevelView {
             source: level.source.clone(),
             delta: (!removal).then(|| translation(&pairs)).flatten(),
             removal,
+            single: None,
             others: vec![],
             shared: vec![],
         };
@@ -181,6 +184,13 @@ impl LevelView {
             let obj = &group.objects[r.object];
             let stream = path(group);
             risky |= obj.class_name.is_some_and(class_sensitive);
+            if removal && selected.len() == 1 {
+                impact.single = Some((group.location, r.object));
+                risky |= matches!(
+                    obj.class_name,
+                    Some("Waypoint" | "SpawnPoint" | "SpecificNpcRequester")
+                );
+            }
             venues.extend(venue(group, r.object));
             owners.extend(controls(group, r.object));
             direct.extend(links(group, r.object));
@@ -349,6 +359,11 @@ impl Review {
             });
         }
         if let Some(scan) = &mut self.scan {
+            if let Some(r) = &mut scan.redirect
+                && r.ui(ui)
+            {
+                self.checked = false;
+            }
             if !scan.references.is_empty() {
                 ui.colored_label(ui.visuals().warn_fg_color, tr("relocate.external"));
                 for reference in &scan.references {
@@ -417,14 +432,12 @@ impl Review {
             "relocate.title"
         })
         .into();
-        Some((
-            LevelAction::Many { actions, label },
-            self.scan?
-                .changes
-                .into_iter()
-                .filter(|c| c.included)
-                .collect(),
-        ))
+        let scan = self.scan?;
+        let mut changes: Vec<_> = scan.changes.into_iter().filter(|c| c.included).collect();
+        if let Some(r) = scan.redirect {
+            changes.extend(r.changes());
+        }
+        Some((LevelAction::Many { actions, label }, changes))
     }
 }
 

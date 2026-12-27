@@ -1,7 +1,7 @@
 //! Read a stable workspace snapshot on a worker. Only complete, isolated
 //! pedestrian graphs inside the selection are candidates for translation.
 //! Incoming graph links are checked outside the selected streams too.
-use super::{Area, Impact};
+use super::{Area, Impact, retarget::Redirect};
 use doctor_toolkit::{
     Error, Result,
     game::{GameInstance, ResourceIndex},
@@ -11,6 +11,7 @@ use doctor_toolkit::{
         doc::cover::{self, CoverEdit},
         graph::{Graph, TYPE_GRAPH, graph_flags},
         points::{PointTable, TYPE_POINTS},
+        simgroup::{Guid, SimGroup},
     },
     workspace::{ResourceKey, Workspace},
 };
@@ -22,15 +23,43 @@ pub(crate) struct Change {
     pub included: bool,
     target: FileTarget,
     before: Vec<u8>,
-    after: Vec<u8>,
+    after: Payload,
+}
+
+enum Payload {
+    Data(Vec<u8>),
+    Redirect { from: Guid, to: Guid, count: usize },
 }
 
 impl Change {
+    pub(super) fn redirect(
+        target: FileTarget,
+        before: Vec<u8>,
+        from: Guid,
+        to: Guid,
+        count: usize,
+    ) -> Self {
+        Self {
+            label: tr("relocate.replace").to_owned(),
+            included: true,
+            target,
+            before,
+            after: Payload::Redirect { from, to, count },
+        }
+    }
+
     pub fn record(self, game: &GameInstance, ws: &mut Workspace) -> Result<()> {
         if self.target.current(game, ws)? != self.before {
             return Err(Error::InvalidArgument(tr("relocate.changed").into()));
         }
-        self.target.record(game, ws, self.after, &self.label)
+        let data = match self.after {
+            Payload::Data(data) => data,
+            Payload::Redirect { from, to, count } => {
+                let mut group = SimGroup::parse(&self.before)?;
+                refs::retarget(&mut group, from, to, count)?
+            }
+        };
+        self.target.record(game, ws, data, &self.label)
     }
 }
 
@@ -39,6 +68,7 @@ pub(crate) struct Scan {
     pub references: Vec<refs::Reference>,
     pub changes: Vec<Change>,
     pub fixed: usize,
+    pub(super) redirect: Option<Redirect>,
 }
 
 fn targets(game: &GameInstance, index: &ResourceIndex, ws: &Workspace) -> Vec<FileTarget> {
@@ -95,6 +125,19 @@ impl Scan {
             references: refs::references_to(game, ws, &impact.guids)?,
             ..Default::default()
         };
+        if let Some((location, object)) = impact.single
+            && !out.references.is_empty()
+            && impact.guids.len() == 1
+        {
+            out.redirect = Redirect::read(
+                game,
+                ws,
+                location,
+                object,
+                *impact.guids.iter().next().unwrap(),
+                &out.references,
+            )?;
+        }
         // The scene can still be uploading, or the editor can be running
         // without GPU geometry. Decode the actual source on the worker.
         let mut areas = impact.areas.clone();
@@ -186,7 +229,7 @@ impl Scan {
                     included: false,
                     target,
                     before: data,
-                    after,
+                    after: Payload::Data(after),
                 });
             }
         }
@@ -213,7 +256,7 @@ impl Scan {
                 included: false,
                 target,
                 before: data,
-                after,
+                after: Payload::Data(after),
             });
         }
         Ok(out)
