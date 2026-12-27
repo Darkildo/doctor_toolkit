@@ -434,7 +434,6 @@ fn forecast_real_strategy_table() {
         .iter()
         .find(|(b, _)| b.family == family_hash("corleone"))
         .unwrap();
-    eprintln!("{:?}", forecast.families);
     assert_eq!(a.base - b.base, 700.);
     assert_eq!(a.guards - b.guards, 3);
     assert!(ws.is_empty());
@@ -452,11 +451,41 @@ fn bank_block_installs_access_and_undoes_in_one_step() {
     let dir = tempfile::tempdir().unwrap();
     let mut ws =
         doctor_toolkit::workspace::Workspace::create(dir.path().join("draft"), &game).unwrap();
-    let plan = doctor_toolkit::level::block::load(
+    use doctor_toolkit::{
+        car::density::{self, Period},
+        level::block::{generate, population::PopulationProfile},
+    };
+    let mut plan = doctor_toolkit::level::block::load(
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/blocks/bank.json"),
     )
     .unwrap();
-    doctor_toolkit::level::block_apply::create(&game, &index, &mut ws, &plan).unwrap();
+    let mut p = PopulationProfile::default();
+    p.weather.cars = 14;
+    plan.spec.population = Some(p);
+    assert!(generate(&plan.spec).is_err());
+    p.weather.cars = 3;
+    plan.spec.population = Some(p);
+    let made = doctor_toolkit::level::block_apply::create(&game, &index, &mut ws, &plan).unwrap();
+    let report = density::districts(
+        &game,
+        &mut ws,
+        &made.stream,
+        None,
+        &Period::ALL,
+        Default::default(),
+        false,
+    )
+    .unwrap();
+    assert_eq!(report.districts.len(), 3);
+    for row in report.districts {
+        let limits = match row.period {
+            Period::Day => p.day,
+            Period::Night => p.night,
+            Period::Weather => p.weather,
+        };
+        assert_eq!(row.after.cars.max, i32::from(limits.cars));
+        assert_eq!(row.after.pedestrians.max, i32::from(limits.pedestrians));
+    }
     assert_eq!(ws.head(), 1);
     ws.undo().unwrap();
     assert!(ws.is_empty());

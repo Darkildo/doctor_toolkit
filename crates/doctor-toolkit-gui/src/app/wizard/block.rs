@@ -173,6 +173,11 @@ impl NewBlock {
         } else {
             ui.small(tr("wizard.block.existing_hint"));
             self.stream_ui(ui, app);
+            if self.spec.population.is_some()
+                && ui.button(tr("wizard.block.no_population")).clicked()
+            {
+                self.spec.population = None;
+            }
         }
         if !self.spec.pins.is_empty() && ui.button(tr("wizard.block.unpin")).clicked() {
             self.spec.pins.clear();
@@ -372,6 +377,9 @@ impl NewBlock {
     fn preview_ui(&mut self, ui: &mut Ui, app: &mut BrowserApp) {
         let width = self.spec.sidewalk;
         self.parameters(ui);
+        if self.new_land {
+            life::population(ui, &mut self.spec.population);
+        }
         if self.spec.sidewalk != width {
             self.joins.invalidate(&mut self.spec.connect);
         }
@@ -551,6 +559,9 @@ impl Task for NewBlock {
             return Err(tr("wizard.block.resolve").into());
         }
         let game = app.game.as_ref().ok_or(tr("edits.no_game"))?;
+        if !self.new_land && self.spec.population.is_some() {
+            return Err(tr("wizard.block.no_population").into());
+        }
         if !self.new_land
             && (!self.stream.starts_with(&format!("{}/", self.spec.level))
                 || game.find_stream(&self.stream).is_none()
@@ -613,6 +624,9 @@ impl Task for NewBlock {
         } else {
             lines.push(format!("{} · {}", tr("wizard.block.existing"), self.stream));
             lines.push(tr("wizard.block.existing_hint").to_owned());
+        }
+        if let Some(p) = spec.population {
+            lines.extend(life::population_summary(p));
         }
         if plan.lots.iter().any(|l| l.usage.is_some()) {
             lines.push(tr("wizard.block.schedule_hint").into());

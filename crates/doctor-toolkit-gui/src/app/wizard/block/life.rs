@@ -245,3 +245,60 @@ fn the_bank_shows_emergency_access_paths_and_schedule_without_editing_the_plan()
     lot.building.access.trigger = true;
     assert!(!locked(&lot));
 }
+
+use doctor_toolkit::{
+    car::density::{CAR_CAP, PEDESTRIAN_CAP},
+    level::block::population::PopulationProfile,
+};
+
+const PERIODS: [&str; 3] = [
+    "logic.density_day",
+    "logic.density_night",
+    "logic.density_weather",
+];
+
+pub(super) fn population(ui: &mut Ui, profile: &mut Option<PopulationProfile>) {
+    let mut enabled = profile.is_some();
+    if ui
+        .checkbox(&mut enabled, tr("wizard.block.population"))
+        .changed()
+    {
+        *profile = enabled.then(PopulationProfile::default);
+    }
+    let Some(p) = profile else {
+        return;
+    };
+    ui.small(tr("wizard.block.population_note"));
+    egui::Grid::new("block-population")
+        .striped(true)
+        .show(ui, |ui| {
+            ui.label("");
+            ui.label(tr("logic.density_cars"));
+            ui.label(tr("logic.density_pedestrians"));
+            ui.end_row();
+            for (key, limits) in PERIODS
+                .into_iter()
+                .zip([&mut p.day, &mut p.night, &mut p.weather])
+            {
+                ui.label(tr(key));
+                ui.add(DragValue::new(&mut limits.cars).range(1..=CAR_CAP));
+                ui.add(DragValue::new(&mut limits.pedestrians).range(1..=PEDESTRIAN_CAP));
+                ui.end_row();
+            }
+        });
+}
+
+pub(super) fn population_summary(p: PopulationProfile) -> Vec<String> {
+    let mut lines = vec![tr("wizard.block.population_note").into()];
+    for (key, limits) in PERIODS.into_iter().zip([p.day, p.night, p.weather]) {
+        lines.push(format!(
+            "{} · {} {} · {} {}",
+            tr(key),
+            tr("logic.density_cars"),
+            limits.cars,
+            tr("logic.density_pedestrians"),
+            limits.pedestrians
+        ));
+    }
+    lines
+}

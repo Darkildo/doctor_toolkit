@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 
 pub const VERSION: u32 = 2;
 
+pub mod population;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
@@ -168,6 +170,9 @@ pub struct BlockSpec {
     pub businesses: u8,
     #[serde(default)]
     pub pins: Vec<Lot>,
+    /// An independent local profile for the new district only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub population: Option<population::PopulationProfile>,
     /// Optional two-way connections of the perimeter street and sidewalks to the city.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub connect: Vec<crate::resource::graph::road::Connection>,
@@ -191,6 +196,7 @@ impl Default for BlockSpec {
             max_storeys: 3,
             businesses: 2,
             pins: Vec::new(),
+            population: None,
             connect: Vec::new(),
         }
     }
@@ -260,6 +266,9 @@ impl BlockSpec {
 
     pub fn validate(&self) -> Result<()> {
         super::new_district::connections::validate(&self.level, &self.connect)?;
+        if let Some(profile) = self.population {
+            profile.validate()?;
+        }
         if !(1..=VERSION).contains(&self.version) {
             return Err(invalid(format!(
                 "unsupported block version {}, expected 1–{VERSION}",
