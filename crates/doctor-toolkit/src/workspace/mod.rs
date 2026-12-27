@@ -679,6 +679,9 @@ struct Memory {
 /// An open batch.
 #[derive(Debug, Clone)]
 struct Batch {
+    /// Large builds allocate ids once per model or graph. Reuse the game's
+    /// immutable portion only for this batch, never the editable overlay.
+    stock: std::sync::OnceLock<std::sync::Arc<StockIds>>,
     /// The workspace when it began, as it is on disk.
     before: Memory,
     /// Whether something was recorded in it.
@@ -686,6 +689,31 @@ struct Batch {
     /// Whether the workspace was on disk when it began: the first operation
     /// of a new one makes its folder, the manifest comes with the batch.
     saved: bool,
+}
+
+#[derive(Debug)]
+struct StockIds {
+    entries: Vec<[u32; 4]>,
+    used: crate::create::UsedIds,
+}
+
+impl Batch {
+    fn stock_ids(&self, index: &crate::game::ResourceIndex) -> crate::create::UsedIds {
+        let ids = || index.entries.iter().map(|e| e.header.ids);
+        let stock = self.stock.get_or_init(|| {
+            std::sync::Arc::new(StockIds {
+                entries: ids().collect(),
+                used: crate::create::UsedIds::from_index(index),
+            })
+        });
+        // A staged index may replace the original during a batch. Compare the
+        // actual keys even for equal-length indexes and in-place changes.
+        if index.entries.len() == stock.entries.len() && ids().eq(stock.entries.iter().copied()) {
+            stock.used.clone()
+        } else {
+            crate::create::UsedIds::from_index(index)
+        }
+    }
 }
 
 /// Undone operations a new operation replaced.
@@ -1733,7 +1761,10 @@ impl Workspace {
     /// The identifiers in use by the game and by resources added in the
     /// workspace; new ids must avoid them.
     pub fn used_ids(&self, index: &crate::game::ResourceIndex) -> crate::create::UsedIds {
-        let mut used = crate::create::UsedIds::from_index(index);
+        let mut used = match &self.batch {
+            Some(batch) => batch.stock_ids(index),
+            None => crate::create::UsedIds::from_index(index),
+        };
         for change in self.state.values().filter(|c| c.is_added()) {
             used.insert(&change.key.ids);
         }
@@ -2355,6 +2386,7 @@ impl Workspace {
         }
         self.settle()?;
         self.batch = Some(Batch {
+            stock: Default::default(),
             before: self.memory(),
             changed: false,
             saved: self.saved,

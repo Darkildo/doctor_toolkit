@@ -1336,3 +1336,24 @@ fn operations_of_a_task_join_into_one_or_roll_back() {
     assert_eq!(ws.data(&strings).unwrap().unwrap(), two);
     assert!(!ws.rollback(mark).unwrap());
 }
+
+#[test]
+fn batched_allocations_see_new_edits_and_replaced_indexes() {
+    let (_dir, game) = fake_game();
+    let mut ws = Workspace::for_game(&game, None).unwrap();
+    let (mut index, _) = game.build_index(|_| {});
+    let a = 0x1234;
+    let b = 0x5678;
+    ws.begin_batch().unwrap();
+    let mut scratch = ws.used_ids(&index);
+    assert!(scratch.is_free(a));
+    scratch.insert_id(a);
+    assert!(ws.used_ids(&index).is_free(a));
+    ws.add_resources(&game, "add", &[new_resource(LEVEL, b"mesh", a, b"asset")])
+        .unwrap();
+    assert!(!ws.used_ids(&index).is_free(!a));
+    index.entries[0].header.ids = [b; 4];
+    assert!(ws.used_ids(&index).contains_guid(&[b; 4]));
+    ws.cancel_batch();
+    assert!(ws.used_ids(&index).is_free(a));
+}
