@@ -1774,6 +1774,8 @@ new_game = "Income and guards of a new venue show in a new game."
 
 [wizard.city]
 remove = "Remove block"
+connected = "Load example with Genna causeway"
+clear = "Remove approach roads"
 single = "One block"
 title = "City project"
 example = "Load 300 × 300 m example"
