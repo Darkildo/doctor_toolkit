@@ -108,9 +108,15 @@ pub(super) fn solid(mesh: &mut PartGeometry, lo: V, hi: V, rise: f32) {
         let n = mesh.positions.len() as u32;
         mesh.positions.extend(q);
         mesh.normals.get_or_insert_default().extend([normal; 4]);
-        mesh.uv0
-            .get_or_insert_default()
-            .extend([[0., v], [u, v], [u, 0.], [0., 0.]]);
+        // Winding alternates between vertical and horizontal first edges.
+        // Project all four walls onto a shared elevation so courses also
+        // line up across lintels, sills and individual pieces of a wall.
+        let uv = if normal[1].abs() < 1e-5 {
+            q.map(|[x, y, z]| [(normal[2] * x - normal[0] * z) * 0.5, -y * 0.5])
+        } else {
+            [[0., v], [u, v], [u, 0.], [0., 0.]]
+        };
+        mesh.uv0.get_or_insert_default().extend(uv);
         mesh.triangles
             .extend([[n, n + 1, n + 2], [n, n + 2, n + 3]]);
     }
@@ -289,6 +295,37 @@ impl Building {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn wall_uvs_keep_brick_courses_level_on_both_sides_of_each_wall() {
+        let scene = Building::lookout().scene().unwrap();
+        let walls = &scene.parts[0].geometry;
+        let mut sides = [false; 4];
+        for ((p, n), uv) in walls
+            .positions
+            .iter()
+            .zip(walls.normals.as_ref().unwrap())
+            .zip(walls.uv0.as_ref().unwrap())
+        {
+            if n[1].abs() > 0.01 {
+                continue;
+            }
+            let side = if n[2] < -0.99 {
+                0
+            } else if n[2] > 0.99 {
+                1
+            } else if n[0] < -0.99 {
+                2
+            } else {
+                3
+            };
+            sides[side] = true;
+            let along = [-p[0], p[0], p[2], -p[2]][side];
+            assert!((uv[0] * 2. - along).abs() < 1e-4);
+            assert!((uv[1] * 2. + p[1]).abs() < 1e-4);
+        }
+        assert_eq!(sides, [true; 4]);
+    }
+
     #[cfg(feature = "walk")]
     #[test]
     fn both_types_of_flight_connect_the_entrance_to_the_roof() {
