@@ -43,16 +43,11 @@ pub(crate) fn added_provided(ws: &Workspace) -> HashMap<String, Provided> {
     let mut out: HashMap<String, Provided> = HashMap::new();
     for c in ws.changes() {
         let Some(added) = &c.added else { continue };
-        // GUIDs and texture names are in the headers. Do not fetch every
-        // earlier mesh and collision in the project for every new model.
-        let data = if c.key.type_id == TYPE_MATERIAL {
-            ws.data(&c.key).ok().flatten()
-        } else {
-            None
-        };
-        out.entry(c.key.stream.clone())
-            .or_default()
-            .add(&added.header(&c.key, c.payload.size), data.as_deref());
+        let p = out.entry(c.key.stream.clone()).or_default();
+        p.add(&added.header(&c.key, c.payload.size), None);
+        if let Some(hash) = ws.material_name_hash(c) {
+            p.materials.insert(hash);
+        }
     }
     out
 }

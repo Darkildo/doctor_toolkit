@@ -1357,3 +1357,32 @@ fn batched_allocations_see_new_edits_and_replaced_indexes() {
     ws.cancel_batch();
     assert!(ws.used_ids(&index).is_free(a));
 }
+
+#[test]
+fn material_names_in_a_batch_follow_the_payload_even_on_replacement() {
+    let (_dir, game) = fake_game();
+    let mut ws = Workspace::for_game(&game, None).unwrap();
+    let data = |value: u32| {
+        let mut bytes = vec![0; 8];
+        bytes.extend(value.to_le_bytes());
+        bytes
+    };
+    let material = new_resource(LEVEL, b"material", 0x1234, &data(12));
+    let key = ResourceKey::new(LEVEL, &material.header);
+    ws.begin_batch().unwrap();
+    ws.add_resources(&game, "add", &[material]).unwrap();
+    let check = |ws: &Workspace, expected: u32| {
+        assert_eq!(
+            ws.material_name_hash(ws.change(&key).unwrap()),
+            Some(expected)
+        );
+        let p = crate::missing::added_provided(ws);
+        assert_eq!(p[LEVEL].materials, HashSet::from([expected]));
+    };
+    check(&ws, 12);
+    ws.change_resources_and_added(&game, "edit", &[], &[], &[(key.clone(), Some(data(23)))])
+        .unwrap();
+    check(&ws, 23);
+    ws.cancel_batch();
+    assert!(ws.change(&key).is_none());
+}
