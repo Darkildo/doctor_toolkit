@@ -48,7 +48,7 @@ pub(super) fn copy_row(
     Ok(row)
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Daily {
     pub family: u32,
     pub base: f64,
@@ -85,7 +85,15 @@ impl Snapshot {
         let mut active = HashSet::new();
         for (_, city) in all_venue_tables(game, ws)? {
             for v in city.table.venues {
-                records.insert(v.id, (v.city, v.owner));
+                // Independent multiplayer levels reuse e.g. ID 999.
+                // Only duplicate strategy rows make this forecast ambiguous.
+                if records.insert(v.id, (v.city, v.owner)).is_some() && table.venue(v.id).is_some()
+                {
+                    return Err(Error::InvalidArgument(format!(
+                        "ambiguous venue ID {}",
+                        v.id
+                    )));
+                }
                 // E.g. Villa Costa Verde has a strategy row, but kind 6.
                 if matches!(v.kind, 0 | 1) {
                     active.insert(v.id);
@@ -98,6 +106,39 @@ impl Snapshot {
             active,
         })
     }
+    /// Forecast a transfer or staffing change without activating a story
+    /// location or altering ring membership. The writer also recounts rings,
+    /// so do not silently repair an unrelated discrepancy on confirmation.
+    pub(crate) fn changing(
+        &self,
+        before: &VenueRow,
+        changes: &VenueEconomy,
+    ) -> Result<(VenueRow, Projection)> {
+        if self.table.venue(before.id).as_ref() != Some(before) || !self.active.contains(&before.id)
+        {
+            return Err(Error::InvalidArgument(
+                "stale or inactive strategy venue".into(),
+            ));
+        }
+        let mut next = before.clone();
+        changes.put(&mut next, &self.table)?;
+        let mut table = self.table.clone();
+        table.put_venue(&next);
+        table.recount_rings();
+        if table.rings != self.table.rings || next.ring != before.ring {
+            return Err(Error::InvalidArgument(
+                "unexpected change to crime rings".into(),
+            ));
+        }
+        let old = balance(&self.table, &self.active)?;
+        let new = balance(&table, &self.active)?;
+        let projection = Projection {
+            owner: next.owner,
+            families: old.into_iter().zip(new).collect(),
+        };
+        Ok((next, projection))
+    }
+
     /// Forecast the copy without reserving or depending on its final id.
     pub fn adding(
         &self,
