@@ -6,11 +6,14 @@ use std::path::PathBuf;
 
 #[derive(Subcommand)]
 pub enum CityCommand {
-    /// Print the 300 m Queens example project as editable JSON
+    /// Print an editable Queens project (300 m island by default)
     Template {
         /// Include the causeway, ring and access road from the Genna docks
         #[arg(long)]
         connected: bool,
+        /// Brooklyn waterfront with its own approach to Queens
+        #[arg(long, conflicts_with = "connected")]
+        brooklyn: bool,
     },
     /// Inspect plots, shared edges, reservations and geometry cost, optionally against a workspace
     Check {
@@ -42,10 +45,17 @@ pub enum CityCommand {
 
 pub fn run(command: CityCommand) -> Result<()> {
     match command {
-        CityCommand::Template { connected } => out!(
-            "{}",
-            serde_json::to_string_pretty(&Project::template(connected)?)?
-        ),
+        CityCommand::Template {
+            connected,
+            brooklyn,
+        } => {
+            let project = if brooklyn {
+                Project::brooklyn()?
+            } else {
+                Project::template(connected)?
+            };
+            out!("{}", serde_json::to_string_pretty(&project)?);
+        }
         CityCommand::Check {
             file,
             game,

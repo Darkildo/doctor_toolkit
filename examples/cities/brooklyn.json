@@ -17,8 +17,8 @@
       ],
       "height": 6.2,
       "style": "commercial",
-      "seed": 30,
-      "density": 65,
+      "seed": 50,
+      "density": 70,
       "sidewalk": 3,
       "setback": 2,
       "min_storeys": 1,
@@ -77,7 +77,8 @@
                   "z": 0
                 }
               ]
-            }
+            },
+            "architecture": "estate"
           }
         },
         {
@@ -109,7 +110,8 @@
             "access": {
               "leaf": "none",
               "navigation": true
-            }
+            },
+            "architecture": "market"
           }
         },
         {
@@ -141,10 +143,12 @@
             "access": {
               "leaf": "none",
               "navigation": true
-            }
+            },
+            "architecture": "market"
           }
         }
-      ]
+      ],
+      "streetscape": "market"
     },
     {
       "version": 2,
@@ -197,7 +201,8 @@
             "access": {
               "leaf": "none",
               "navigation": true
-            }
+            },
+            "architecture": "depot"
           }
         },
         {
@@ -229,10 +234,12 @@
             "access": {
               "leaf": "none",
               "navigation": true
-            }
+            },
+            "architecture": "depot"
           }
         }
-      ]
+      ],
+      "streetscape": "depot"
     },
     {
       "version": 2,
@@ -285,7 +292,8 @@
             "access": {
               "leaf": "none",
               "navigation": true
-            }
+            },
+            "architecture": "square"
           }
         },
         {
@@ -317,7 +325,8 @@
             "access": {
               "leaf": "none",
               "navigation": true
-            }
+            },
+            "architecture": "square"
           }
         },
         {
@@ -349,10 +358,12 @@
             "access": {
               "leaf": "none",
               "navigation": true
-            }
+            },
+            "architecture": "square"
           }
         }
-      ]
+      ],
+      "streetscape": "square"
     },
     {
       "version": 2,
@@ -405,7 +416,8 @@
             "access": {
               "leaf": "none",
               "navigation": true
-            }
+            },
+            "architecture": "estate"
           }
         },
         {
@@ -437,10 +449,12 @@
             "access": {
               "leaf": "none",
               "navigation": true
-            }
+            },
+            "architecture": "park"
           }
         }
-      ]
+      ],
+      "streetscape": "park"
     },
     {
       "version": 2,
@@ -493,7 +507,8 @@
             "access": {
               "leaf": "none",
               "navigation": true
-            }
+            },
+            "architecture": "port"
           }
         },
         {
@@ -525,10 +540,12 @@
             "access": {
               "leaf": "none",
               "navigation": true
-            }
+            },
+            "architecture": "port"
           }
         }
-      ]
+      ],
+      "streetscape": "port"
     },
     {
       "version": 2,
@@ -581,7 +598,8 @@
             "access": {
               "leaf": "none",
               "navigation": true
-            }
+            },
+            "architecture": "foundry"
           }
         },
         {
@@ -613,10 +631,12 @@
             "access": {
               "leaf": "none",
               "navigation": true
-            }
+            },
+            "architecture": "foundry"
           }
         }
-      ]
+      ],
+      "streetscape": "foundry"
     }
   ],
   "approaches": [
@@ -779,6 +799,96 @@
           }
         ]
       }
+    }
+  ],
+  "parking": [
+    {
+      "position": [
+        -463,
+        6.2,
+        36
+      ],
+      "heading": -90
+    },
+    {
+      "position": [
+        -463,
+        6.2,
+        41
+      ],
+      "heading": -90
+    },
+    {
+      "position": [
+        -463,
+        6.2,
+        46
+      ],
+      "heading": -90
+    },
+    {
+      "position": [
+        -463,
+        6.2,
+        51
+      ],
+      "heading": -90
+    },
+    {
+      "position": [
+        -463,
+        6.2,
+        56
+      ],
+      "heading": -90
+    },
+    {
+      "position": [
+        -463,
+        6.2,
+        61
+      ],
+      "heading": -90
+    },
+    {
+      "position": [
+        -498,
+        6.2,
+        204
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -493,
+        6.2,
+        204
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -488,
+        6.2,
+        204
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -483,
+        6.2,
+        204
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -478,
+        6.2,
+        204
+      ],
+      "heading": 180
     }
   ]
 }

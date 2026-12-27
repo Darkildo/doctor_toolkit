@@ -19,6 +19,7 @@ impl Draft {
                 no_traffic: false,
                 no_spawn: false,
                 approaches: vec![],
+                parking: vec![],
                 level: spec.level.clone(),
                 blocks: vec![spec.clone()],
             },
@@ -85,6 +86,9 @@ impl Draft {
             ),
             tr("wizard.city.limits").into(),
         ];
+        if p.parking_places > 0 {
+            lines.push(trf("wizard.city.parking", &[("count", &p.parking_places)]));
+        }
         lines.extend(
             p.blocks
                 .iter()
@@ -192,6 +196,17 @@ impl Draft {
                 );
             }
         }
+        for bay in &self.project.parking {
+            let [x, _, z] = bay.position;
+            let (dx, dz) = bay.heading.to_radians().sin_cos();
+            painter.line_segment(
+                [
+                    point([x - 3. * dx, z - 3. * dz]),
+                    point([x + 3. * dx, z + 3. * dz]),
+                ],
+                egui::Stroke::new((scale * 3.).max(1.5), ui.visuals().hyperlink_color),
+            );
+        }
         for seam in &p.seams {
             let color = if seam.step_m > 0.001 {
                 ui.visuals().error_fg_color
@@ -251,8 +266,26 @@ impl Draft {
                     self.report = None;
                 }
             }
+            if ui.button(tr("wizard.city.brooklyn")).clicked() {
+                let project = Project::brooklyn().map_err(|e| e.to_string())?;
+                self.report = Some(project.preview().map_err(|e| e.to_string())?);
+                self.project = project;
+                self.selected = 0;
+            }
             if !self.project.approaches.is_empty() && ui.button(tr("wizard.city.clear")).clicked() {
+                self.project.parking.retain(|p| {
+                    self.project.blocks.iter().any(|b| {
+                        (0..2)
+                            .all(|k| (b.min[k]..=b.min[k] + b.size[k]).contains(&p.position[2 * k]))
+                    })
+                });
                 self.project.approaches.clear();
+                self.report = None;
+            }
+            if !self.project.parking.is_empty()
+                && ui.button(tr("wizard.city.clear_parking")).clicked()
+            {
+                self.project.parking.clear();
                 self.report = None;
             }
             if ui.button(tr("house.load")).clicked()
