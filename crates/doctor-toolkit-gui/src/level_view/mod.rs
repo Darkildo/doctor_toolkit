@@ -50,6 +50,8 @@
 mod access;
 mod arrange;
 mod building;
+pub(crate) mod relocate;
+pub(crate) use building::facade_controls;
 pub mod camera;
 pub(crate) mod camera_route;
 pub use camera::Projection;
@@ -576,6 +578,7 @@ pub struct LevelView {
     show_collision: bool,
     overlays: overlays::Layers,
     arrangement: Option<arrange::Review>,
+    pub(crate) relocation: Option<relocate::Review>,
     template: template::Preview,
     /// "Play from here" was clicked.
     play_here: bool,
@@ -706,6 +709,7 @@ impl LevelView {
             show_collision: false,
             overlays: overlays::Layers::default(),
             arrangement: None,
+            relocation: None,
             template: template::Preview::default(),
             play_here: false,
             play_here_at: None,
@@ -943,6 +947,7 @@ impl LevelView {
         self.scene.instances.clear();
         self.visible.clear();
         self.arrangement = None;
+        self.relocation = None;
         self.clear_template();
         self.access.invalidate();
         self.overlays.invalidate();
@@ -2975,7 +2980,7 @@ impl LevelView {
                     || self.camera.projection.is_ortho())
                 && let Some(p) = press
             {
-                self.marquee = Some(interact::Marquee::new(p, ctrl, shift));
+                self.marquee = Some(interact::Marquee::new(p, ctrl, shift, self.bar.polygon));
             }
         }
         let released = response.drag_stopped() || !ui.input(|i| i.pointer.primary_down());
@@ -3069,7 +3074,7 @@ impl LevelView {
             }
         } else if let Some(m) = &mut self.marquee {
             if let Some(p) = pointer {
-                m.now = p;
+                m.update(p);
             }
             if released {
                 let m = self.marquee.take().expect("drawing");

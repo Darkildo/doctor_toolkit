@@ -34,7 +34,7 @@ const RISE: f32 = 0.6;
 type Line = ([f32; 2], [f32; 2]);
 
 /// Where two stretches cross, as the way along each.
-fn crossing(a: Line, b: Line) -> Option<(f32, f32)> {
+pub(super) fn crossing(a: Line, b: Line) -> Option<(f32, f32)> {
     let (r, s) = (
         [a.1[0] - a.0[0], a.1[1] - a.0[1]],
         [b.1[0] - b.0[0], b.1[1] - b.0[1]],
@@ -321,6 +321,7 @@ mod tests {
             min: [0.0, 0.0],
             max: [100.0, 80.0],
             height: 6.0,
+            slope: None,
             bottom: None,
             surface: Surface::Paving,
         }])

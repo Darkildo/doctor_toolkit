@@ -101,6 +101,7 @@ fn piece(text: &str) -> Result<Piece> {
         min: [x0, z0],
         max: [x1, z1],
         height,
+        slope: None,
         bottom: None,
         surface,
     })

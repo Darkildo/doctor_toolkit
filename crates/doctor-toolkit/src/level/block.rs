@@ -3,12 +3,12 @@
 
 use std::{io::Read, path::Path};
 
-use super::building::Building;
+use super::building::{Building, Facade, WALL_MATERIALS};
 use super::new_district::{DistrictPlan, Piece, Street, Surface};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -105,6 +105,9 @@ pub struct BlockSpec {
     pub businesses: u8,
     #[serde(default)]
     pub pins: Vec<Lot>,
+    /// Optional two-way connections of the perimeter street and sidewalks to the city.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connect: Vec<crate::resource::graph::road::Connection>,
 }
 
 impl Default for BlockSpec {
@@ -125,6 +128,7 @@ impl Default for BlockSpec {
             max_storeys: 3,
             businesses: 2,
             pins: Vec::new(),
+            connect: Vec::new(),
         }
     }
 }
@@ -156,13 +160,14 @@ impl BlockSpec {
                 min: self.min,
                 max,
                 height: self.height,
+                slope: None,
                 bottom: None,
                 surface: Surface::Paving,
             }],
             roads: vec![street],
             walks: vec![],
             model: None,
-            connect: vec![],
+            connect: self.connect.clone(),
             lod: None,
             stream: None,
         };
@@ -191,9 +196,10 @@ impl BlockSpec {
     }
 
     pub fn validate(&self) -> Result<()> {
-        if self.version != VERSION {
+        super::new_district::connections::validate(&self.level, &self.connect)?;
+        if !(1..=VERSION).contains(&self.version) {
             return Err(invalid(format!(
-                "unsupported block version {}, expected {VERSION}",
+                "unsupported block version {}, expected 1–{VERSION}",
                 self.version
             )));
         }
@@ -222,6 +228,19 @@ impl BlockSpec {
         }
         if !self.size.iter().all(|v| (64.0..=300.).contains(v)) {
             return Err(invalid("block width and depth must be 64–300 m"));
+        }
+        for link in &self.connect {
+            let [x, y, z] = link.point;
+            if (self.height - y).abs() > 0.1
+                || [x, z]
+                    .iter()
+                    .enumerate()
+                    .any(|(i, &v)| v < self.min[i] || v > self.min[i] + self.size[i])
+            {
+                return Err(invalid(
+                    "a city connection is outside this plot: choose the endpoints again",
+                ));
+            }
         }
         if !(2.0..=8.).contains(&self.sidewalk) || !(0.0..=8.).contains(&self.setback) {
             return Err(invalid("sidewalk must be 2–8 m, setback 0–8 m"));
@@ -341,6 +360,15 @@ fn candidates(spec: &BlockSpec) -> Vec<Lot> {
                 },
                 Style::Industrial => Building::warehouse(),
             };
+            if spec.version == 1 {
+                building.facade = Facade::Plain;
+            } else {
+                if spec.style == Style::Commercial {
+                    building.facade = Facade::Shopfront;
+                }
+                building.wall_material =
+                    WALL_MATERIALS[roll(5, WALL_MATERIALS.len() as u64) as usize].into();
+            }
             building.storeys =
                 spec.min_storeys + roll(1, u64::from(spec.max_storeys - spec.min_storeys + 1));
             building.width = (step - 2. - f32::from(roll(2, 4))).clamp(12., 36.);
@@ -444,6 +472,43 @@ impl BlockPlan {
         self.validate()?;
         self.spec.district()
     }
+}
+
+#[test]
+fn old_block_plans_keep_plain_walls_and_new_shops_keep_pinned_facades() {
+    let mut spec = BlockSpec {
+        version: 1,
+        style: Style::Commercial,
+        ..BlockSpec::default()
+    };
+    let old = generate(&spec).unwrap();
+    let mut data = serde_json::to_value(&old).unwrap();
+    for lot in data["lots"].as_array_mut().unwrap() {
+        lot["building"].as_object_mut().unwrap().remove("facade");
+    }
+    let old: BlockPlan = serde_json::from_value(data).unwrap();
+    old.validate().unwrap();
+    assert!(
+        old.lots
+            .iter()
+            .all(|lot| lot.building.facade == Facade::Plain)
+    );
+    spec.version = VERSION;
+    let new = generate(&spec).unwrap();
+    assert!(
+        new.lots
+            .iter()
+            .all(|lot| lot.building.facade == Facade::Shopfront)
+    );
+    assert!(
+        new.lots
+            .iter()
+            .any(|lot| lot.building.wall_material != new.lots[0].building.wall_material)
+    );
+    spec.pins.push(new.lots[0].clone());
+    spec.style = Style::Industrial;
+    spec.seed += 1;
+    assert!(generate(&spec).unwrap().lots.contains(&spec.pins[0]));
 }
 
 /// Read either a portable recipe or the exact preview approved by its

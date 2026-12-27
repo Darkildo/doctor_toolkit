@@ -47,6 +47,7 @@ mod car_tests;
 mod character;
 #[cfg(test)]
 mod character_tests;
+mod connections;
 mod cutscene;
 #[cfg(test)]
 mod cutscene_tests;

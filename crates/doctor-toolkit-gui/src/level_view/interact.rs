@@ -28,11 +28,13 @@ const NOTE_TIME: Duration = Duration::from_secs(4);
 const GHOST_TINT: [f32; 4] = [0.6, 1.1, 1.4, 1.0];
 
 /// A frame drawn with the left button over empty space.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Marquee {
     pub start: Pos2,
     pub now: Pos2,
     pub op: MarqueeOp,
+    /// Freehand contours include the start, but the live cursor is separate.
+    path: Option<Vec<Pos2>>,
 }
 
 /// What a frame does with what is inside it.
@@ -47,7 +49,7 @@ pub enum MarqueeOp {
 }
 
 impl Marquee {
-    pub fn new(start: Pos2, ctrl: bool, shift: bool) -> Self {
+    pub fn new(start: Pos2, ctrl: bool, shift: bool, polygon: bool) -> Self {
         let op = if shift {
             MarqueeOp::Add
         } else if ctrl {
@@ -59,12 +61,88 @@ impl Marquee {
             start,
             now: start,
             op,
+            path: polygon.then(|| vec![start]),
         }
+    }
+
+    pub fn update(&mut self, p: Pos2) {
+        self.now = p;
+        if let Some(path) = &mut self.path
+            && path.last().is_none_or(|q| q.distance(p) >= 3.)
+        {
+            // Bound the point-in-polygon cost even on a very long drag.
+            if path.len() == 512 {
+                *path = path.iter().step_by(2).copied().collect();
+            }
+            path.push(p);
+        }
+    }
+
+    pub fn outline(&self) -> Option<Vec<Pos2>> {
+        let mut points = self.path.clone()?;
+        if points.last() != Some(&self.now) {
+            points.push(self.now);
+        }
+        Some(points)
     }
 
     pub fn rect(&self) -> Rect {
         Rect::from_two_pos(self.start, self.now)
     }
+}
+
+/// Even-odd fill works for concave streets. Include projected centres
+/// within half a point of an edge, including horizontal edges and corners.
+fn in_polygon(p: Pos2, vertices: &[Pos2]) -> bool {
+    if vertices.len() < 3 {
+        return false;
+    }
+    let mut a = vertices[vertices.len() - 1];
+    let mut inside = false;
+    for &b in vertices {
+        let ab = b - a;
+        let t = ((p - a).dot(ab) / ab.length_sq().max(1e-6)).clamp(0., 1.);
+        if (a + ab * t).distance_sq(p) <= 0.25 {
+            return true;
+        }
+        if (a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * ab.x / ab.y {
+            inside = !inside;
+        }
+        a = b;
+    }
+    inside
+}
+
+#[test]
+fn polygon_selection_includes_street_edges_but_not_the_inner_courtyard() {
+    let v = [
+        (0., 0.),
+        (40., 0.),
+        (40., 8.),
+        (8., 8.),
+        (8., 40.),
+        (0., 40.),
+    ]
+    .map(|(x, y)| Pos2::new(x, y));
+    let mut drag = Marquee::new(v[0], false, true, true);
+    for p in v {
+        drag.update(p);
+    }
+    drag.update(v[0]);
+    assert_eq!(drag.op, MarqueeOp::Add);
+    let mut outline = drag.outline().unwrap();
+    for _ in 0..2 {
+        assert!(in_polygon(Pos2::new(4., 24.), &outline));
+        assert!(in_polygon(Pos2::new(20., 4.), &outline));
+        assert!(in_polygon(Pos2::new(20., 8.), &outline));
+        assert!(!in_polygon(Pos2::new(20., 20.), &outline));
+        outline.reverse();
+    }
+    let mut rect = Marquee::new(v[0], true, false, false);
+    rect.update(Pos2::new(40., 40.));
+    assert!(rect.outline().is_none());
+    assert_eq!(rect.op, MarqueeOp::Remove);
+    assert!(rect.rect().contains(Pos2::new(20., 20.)));
 }
 
 /// What the context menu was opened on.
@@ -428,7 +506,13 @@ impl LevelView {
     /// Selects what a frame holds: the objects drawn (not hidden, not
     /// locked) whose centre is inside it.
     pub(super) fn select_in(&mut self, marquee: &Marquee, view: &View, rect: Rect) {
-        let frame = marquee.rect();
+        let outline = marquee.outline();
+        if outline.as_ref().is_some_and(|p| p.len() < 3) {
+            return;
+        }
+        let frame = outline
+            .as_ref()
+            .map_or_else(|| marquee.rect(), |p| Rect::from_points(p));
         let mut inside: BTreeSet<ObjRef> = BTreeSet::new();
         for &i in &self.visible {
             let Some(item) = self.items.get(i) else {
@@ -450,7 +534,7 @@ impl LevelView {
                     rect.min.x + uv[0] * rect.width(),
                     rect.min.y + uv[1] * rect.height(),
                 );
-                if frame.contains(p) {
+                if frame.contains(p) && outline.as_ref().is_none_or(|v| in_polygon(p, v)) {
                     inside.insert(r);
                 }
             }

@@ -3,10 +3,13 @@
 //! line and MCP take as JSON too; [`new_district::create`] records it as one
 //! operation and [`new_district::check`] looks at the result.
 
+mod nodes;
+
 use std::path::PathBuf;
 
 use doctor_toolkit::level::new_district::{
-    self, CreatedDistrict, DistrictChecked, DistrictPlan, LandModel, Piece, Street, Surface, Walk,
+    self, CreatedDistrict, DistrictChecked, DistrictPlan, LandModel, MAX_GRADE, Piece, Slope,
+    Street, Surface, Walk,
 };
 use doctor_toolkit::level::world_grid;
 use doctor_toolkit_mods::i18n::{tr, trf};
@@ -30,25 +33,30 @@ enum Tool {
     Land,
     Road,
     Walk,
+    Nodes,
 }
 
 impl Tool {
-    const ALL: [(Self, &'static str); 4] = [
+    const ALL: [(Self, &'static str); 5] = [
         (Self::Hand, "wizard.district.hand"),
         (Self::Land, "wizard.district.draw_land"),
         (Self::Road, "wizard.district.draw_road"),
         (Self::Walk, "wizard.district.draw_walk"),
+        (Self::Nodes, "wizard.district.nodes"),
     ];
 }
 
 pub(crate) struct NewDistrict {
     pub plan: DistrictPlan,
+    joins: super::connections::Picker,
     /// Path of the model of the land; the pieces are used when empty.
     pub model: String,
     /// Boxes of the zones of the city (X, Z), read once for `city_of`.
     city: Vec<[f32; 4]>,
     city_of: String,
     tool: Tool,
+    nodes: nodes::Nodes,
+    inserted: Option<usize>,
     /// World point at the middle of the plan and metres of a point of the
     /// screen; none before the city is known.
     view: Option<([f32; 2], f32)>,
@@ -74,9 +82,52 @@ fn numbers(text: &str) -> Vec<f32> {
         .collect()
 }
 
+fn slope_ui(ui: &mut egui::Ui, i: usize, p: &mut Piece) {
+    let mut kind = p.slope.map_or(0, |s| s.axis() + 1);
+    let modes = [
+        tr("wizard.district.flat"),
+        tr("wizard.district.ramp_x"),
+        tr("wizard.district.ramp_z"),
+    ];
+    egui::ComboBox::from_id_salt(("district-profile", i))
+        .selected_text(modes[kind])
+        .width(98.)
+        .show_ui(ui, |ui| {
+            for (j, text) in modes.into_iter().enumerate() {
+                ui.selectable_value(&mut kind, j, text);
+            }
+        })
+        .response
+        .on_hover_text(tr("wizard.district.slope_hint"));
+    if kind == 0 {
+        p.slope = None;
+        return;
+    }
+    let mut end = p.slope.map_or(p.height, Slope::end);
+    ui.add(
+        egui::DragValue::new(&mut end)
+            .speed(0.05)
+            .prefix("Y₁ ")
+            .suffix(" m"),
+    );
+    p.slope = Some(if kind == 1 {
+        Slope::X(end)
+    } else {
+        Slope::Z(end)
+    });
+    let color = if p.grade() > MAX_GRADE {
+        ui.visuals().error_fg_color
+    } else {
+        ui.visuals().text_color()
+    };
+    ui.colored_label(color, format!("{:.1}%", p.grade() * 100.))
+        .on_hover_text(tr("wizard.district.slope_hint"));
+}
+
 impl NewDistrict {
     pub fn new(_app: &mut BrowserApp, _start: &Start) -> Self {
         Self {
+            joins: Default::default(),
             plan: DistrictPlan {
                 level: CITIES[0].0.to_owned(),
                 id: String::new(),
@@ -92,6 +143,8 @@ impl NewDistrict {
             city: Vec::new(),
             city_of: String::new(),
             tool: Tool::Hand,
+            nodes: Default::default(),
+            inserted: None,
             view: None,
             corner: None,
             line: Vec::new(),
@@ -123,6 +176,7 @@ impl NewDistrict {
                         min: [x0, z0],
                         max: [x1, z1],
                         height,
+                        slope: None,
                         bottom: None,
                         surface: Surface::ALL
                             .into_iter()
@@ -153,6 +207,7 @@ impl NewDistrict {
                     }
                     self.model = m.file.display().to_string();
                 }
+                self.joins = Default::default();
                 self.plan = plan;
                 self.view = None;
                 self.error = None;
@@ -244,11 +299,22 @@ impl NewDistrict {
             .max_height(110.0)
             .show(ui, |ui| {
                 for (n, p) in self.plan.land.iter_mut().enumerate() {
-                    ui.horizontal(|ui| {
-                        for v in p.min.iter_mut().chain(&mut p.max) {
-                            ui.add(egui::DragValue::new(v).speed(0.5));
+                    ui.horizontal_wrapped(|ui| {
+                        for (v, key) in p
+                            .min
+                            .iter_mut()
+                            .chain(&mut p.max)
+                            .zip(["X₀ ", "Z₀ ", "X₁ ", "Z₁ "])
+                        {
+                            ui.add(egui::DragValue::new(v).prefix(key).speed(0.5));
                         }
-                        ui.add(egui::DragValue::new(&mut p.height).speed(0.1).suffix(" m"));
+                        ui.add(
+                            egui::DragValue::new(&mut p.height)
+                                .prefix("Y₀ ")
+                                .speed(0.05)
+                                .suffix(" m"),
+                        );
+                        slope_ui(ui, n, p);
                         surface_ui(ui, &format!("district-surface-{n}"), &mut p.surface);
                         if ui.button("×").clicked() {
                             gone = Some(n);
@@ -265,7 +331,21 @@ impl NewDistrict {
     fn roads_step(&mut self, ui: &mut egui::Ui, app: &BrowserApp) {
         ui.label(RichText::new(tr("wizard.district.roads_how")).weak());
         ui.horizontal_wrapped(|ui| {
-            self.tools(ui, &[Tool::Hand, Tool::Road, Tool::Walk]);
+            self.tools(ui, &[Tool::Hand, Tool::Road, Tool::Walk, Tool::Nodes]);
+            if ui
+                .add_enabled(
+                    self.plan.roads.len() > 1 && self.line.is_empty(),
+                    egui::Button::new(tr("wizard.district.join")),
+                )
+                .on_hover_text(tr("wizard.district.join_hint"))
+                .clicked()
+            {
+                self.inserted = Some(self.plan.join_intersections());
+                self.tool = Tool::Nodes;
+            }
+            if let Some(n) = self.inserted {
+                ui.small(trf("wizard.district.inserted", &[("n", &n)]));
+            }
             if ui
                 .add_enabled(
                     self.line.len() > 1,
@@ -300,13 +380,24 @@ impl NewDistrict {
             .max_height(110.0)
             .show(ui, |ui| {
                 for (n, r) in self.plan.roads.iter_mut().enumerate() {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(trf("wizard.district.road", &[("n", &(n + 1))]));
                         ui.label(tr("wizard.district.lanes"));
                         ui.add(egui::DragValue::new(&mut r.lanes).range(1..=3));
+                        ui.label(tr("wizard.district.speed"));
+                        ui.add(
+                            egui::DragValue::new(&mut r.speed)
+                                .range(0.0..=f32::MAX)
+                                .speed(0.1)
+                                .suffix(" m/s"),
+                        )
+                        .on_hover_text(tr("wizard.district.speed_hint"));
                         ui.checkbox(&mut r.closed, tr("wizard.district.closed"));
                         ui.checkbox(&mut r.one_way, tr("wizard.district.one_way"));
                         ui.checkbox(&mut r.pavements, tr("wizard.district.pavements"));
+                        if r.one_way && ui.small_button(tr("wizard.district.reverse")).clicked() {
+                            r.points.reverse();
+                        }
                         if ui.button("×").clicked() {
                             road = Some(n);
                         }
@@ -337,6 +428,7 @@ impl NewDistrict {
         for (tool, name) in Tool::ALL {
             if here.contains(&tool) && ui.selectable_label(self.tool == tool, tr(name)).clicked() {
                 self.tool = tool;
+                self.inserted = None;
                 self.line.clear();
             }
         }
@@ -403,7 +495,7 @@ impl NewDistrict {
         let (response, painter) = ui.allocate_painter(size, Sense::click_and_drag());
         let rect = response.rect;
         let (mut middle, mut metres) = self.view.unwrap_or_else(|| self.whole(rect.size()));
-        if response.dragged() && self.tool != Tool::Land {
+        if response.dragged() && !matches!(self.tool, Tool::Land | Tool::Nodes) {
             let by = response.drag_delta();
             middle[0] += by.x * metres;
             middle[1] += by.y * metres;
@@ -461,9 +553,51 @@ impl NewDistrict {
                 r.closed,
                 Stroke::new(width, colour(Surface::Road)),
             );
+            if r.one_way {
+                for (a, b) in
+                    r.points
+                        .iter()
+                        .zip(r.points.iter().cycle().skip(1))
+                        .take(if r.closed {
+                            r.points.len()
+                        } else {
+                            r.points.len().saturating_sub(1)
+                        })
+                {
+                    let a = screen(*a);
+                    let d = screen(*b) - a;
+                    if d.length() > 18. {
+                        painter.arrow(a + d * 0.35, d * 0.3, (1.5, Color32::WHITE));
+                    }
+                }
+            }
         }
         for w in &self.plan.walks {
             draw(&w.points, w.closed, Stroke::new(2.0, Color32::YELLOW));
+        }
+        for piece in &self.plan.land {
+            if let Some(s) = piece.slope {
+                let mut start = [0, 1].map(|i| (piece.min[i] + piece.max[i]) * 0.5);
+                let mut end = start;
+                start[s.axis()] = piece.min[s.axis()];
+                end[s.axis()] = piece.max[s.axis()];
+                if s.end() < piece.height {
+                    std::mem::swap(&mut start, &mut end);
+                }
+                let vector = screen(end) - screen(start);
+                if vector.length() > 16. && s.end() != piece.height {
+                    let color = if piece.grade() > MAX_GRADE {
+                        Color32::LIGHT_RED
+                    } else {
+                        Color32::WHITE
+                    };
+                    painter.arrow(
+                        screen(start) + vector * 0.25,
+                        vector * 0.5,
+                        Stroke::new(1.6, color),
+                    );
+                }
+            }
         }
         draw(&self.line, false, Stroke::new(2.0, Color32::LIGHT_BLUE));
         for p in &self.line {
@@ -473,6 +607,9 @@ impl NewDistrict {
         let hover = response.hover_pos().map(|p| round(world(p)));
         match self.tool {
             Tool::Hand => {}
+            Tool::Nodes => self
+                .nodes
+                .show(&response, &painter, &mut self.plan, screen, hover),
             Tool::Land => {
                 if response.drag_started() {
                     self.corner = ui
@@ -515,6 +652,7 @@ impl NewDistrict {
                 min,
                 max,
                 height: self.height,
+                slope: None,
                 bottom: None,
                 surface: self.surface,
             });
@@ -551,7 +689,7 @@ impl NewDistrict {
         )
     }
 
-    fn zone_step(&mut self, ui: &mut egui::Ui) {
+    fn zone_step(&mut self, ui: &mut egui::Ui, app: &mut BrowserApp) {
         ui.label(tr("wizard.district.lod"));
         for (lod, name) in [
             ("high", "wizard.district.lod_high"),
@@ -565,7 +703,9 @@ impl NewDistrict {
         }
         ui.add_space(8.0);
         ui.label(RichText::new(tr("wizard.district.map_note")).weak());
-        ui.label(RichText::new(tr("wizard.district.connect_note")).weak());
+        let mut plan = self.full();
+        self.joins.ui(ui, app, &mut plan);
+        self.plan.connect = plan.connect;
     }
 
     /// After the record: what was made and what the check says.
@@ -619,11 +759,19 @@ impl Task for NewDistrict {
     }
 
     fn ui(&mut self, step: usize, ui: &mut egui::Ui, app: &mut BrowserApp, _tx: &mut Tx) {
+        let before = self.full();
         match step {
             0 => self.land_step(ui, app),
             1 => self.roads_step(ui, app),
-            _ => self.zone_step(ui),
+            _ => {
+                egui::ScrollArea::vertical()
+                    .id_salt("district-zone")
+                    .show(ui, |ui| self.zone_step(ui, app));
+            }
         }
+        let mut after = self.full();
+        self.joins.geometry_changed(&before, &mut after);
+        self.plan.connect = after.connect;
     }
 
     fn check(&self, step: usize, app: &BrowserApp) -> Result<(), String> {
@@ -665,6 +813,7 @@ impl Task for NewDistrict {
                 "wizard.district.summary.roads",
                 &[("roads", &plan.roads.len()), ("walks", &plan.walks.len())],
             ),
+            super::connections::summary(&plan.connect),
         ]
     }
 
