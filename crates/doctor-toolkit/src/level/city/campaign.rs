@@ -366,3 +366,30 @@ fn the_six_jobs_use_saved_flags_without_story_checkpoints() {
     recipe.story = None;
     assert!(recipe.preview(&project).unwrap().missions.is_empty());
 }
+
+#[test]
+fn the_bank_can_give_the_rescued_medic_an_identity_without_altering_other_jobs() {
+    let project = Project::brooklyn().unwrap();
+    let mut recipe = Campaign::brooklyn().unwrap();
+    recipe.story.as_mut().unwrap().recruit = None;
+    let original = recipe.preview(&project).unwrap().missions;
+    assert!(original[1].rescue.as_ref().unwrap().profile.is_none());
+    let mut json = serde_json::to_value(&recipe).unwrap();
+    assert!(json["story"].get("recruit").is_none());
+    json["story"]["recruit"] = serde_json::json!({
+        "name":{"text":"Eddie Marini","translations":{"ru":"Эдди Марини"}},
+        "biography":{"text":"A medic in Red Hook","translations":{"ru":"Медик из Ред-Хука"}}
+    });
+    let updated: Campaign = serde_json::from_value(json.clone()).unwrap();
+    let mut jobs = updated.preview(&project).unwrap().missions;
+    let profile = jobs[1].rescue.as_mut().unwrap().profile.take().unwrap();
+    assert_eq!(profile.biography.translations["ru"], "Медик из Ред-Хука");
+    assert_eq!(jobs, original);
+    json["story"]["recruit"]["name"]["text"] = serde_json::json!(" ");
+    assert!(
+        serde_json::from_value::<Campaign>(json)
+            .unwrap()
+            .preview(&project)
+            .is_err()
+    );
+}

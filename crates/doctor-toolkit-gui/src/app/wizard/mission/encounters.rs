@@ -68,6 +68,7 @@ impl NewMission {
                 spec.rescue = Some(mission::Rescue {
                     bank: None,
                     house: String::new(),
+                    profile: None,
                     base: "NPC_CRW_0001".into(),
                 });
                 spec.fail = Some(Fail {

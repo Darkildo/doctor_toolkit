@@ -761,6 +761,24 @@ class Bank(_BankRequired, total=False):
     escort: bool
 
 
+class _Text2Required(TypedDict):
+    # Text for the languages without a translation.
+    text: str
+
+
+# A text in the languages of the game.
+class Text2(_Text2Required, total=False):
+    # Language code → text (`{"ru": "…"}`).
+    translations: Dict[str, str]
+
+
+# Optional personal details. Both use a private string key. The game resolves a biography
+# and a portrait frame through the recruit's name.
+class RescueProfile(TypedDict):
+    biography: "Text2"
+    name: "Text2"
+
+
 class _RescueRequired(TypedDict):
     base: str
 
@@ -769,6 +787,7 @@ class _RescueRequired(TypedDict):
 class Rescue(_RescueRequired, total=False):
     bank: Union["Bank", None]
     house: str
+    profile: Union["RescueProfile", None]
 
 
 # What the player gets.

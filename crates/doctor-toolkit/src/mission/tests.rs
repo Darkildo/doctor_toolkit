@@ -762,6 +762,7 @@ fn rescue_needs_a_real_door_and_spawn_and_pays_only_on_success() {
         rescue: Some(Rescue {
             bank: None,
             house: house.clone(),
+            profile: None,
             base: testing::CHARACTERS[0].into(),
         }),
         ..full()
@@ -854,6 +855,39 @@ fn rescue_needs_a_real_door_and_spawn_and_pays_only_on_success() {
     kit.ws.undo().unwrap();
     assert_eq!(kit.ws.head(), before);
     assert_eq!(rescue::available(&kit.ws, testing::CITY).unwrap().len(), 1);
+
+    let mut profile = RescueProfile {
+        name: crate::npc::Text {
+            text: "Eddie Marini".into(),
+            ..Default::default()
+        },
+        biography: crate::npc::Text {
+            text: "A medic in Red Hook".into(),
+            ..Default::default()
+        },
+    };
+    spec.rescue.as_mut().unwrap().profile = Some(profile.clone());
+    kit.create(&spec).unwrap();
+    let t = &crate::text::language_tables(&kit.game, &kit.index).unwrap()[0];
+    let bytes = kit
+        .ws
+        .current_data(&kit.game, t.stream, t.resource)
+        .unwrap();
+    let table = StringTable::parse(&bytes).unwrap();
+    for (key, value) in [
+        ("name_npc_crw_dq_host", "Eddie Marini"),
+        ("name_npc_crw_dq_host_background", "A medic in Red Hook"),
+    ] {
+        assert_eq!(table.strings[0][table.find(string_id(key)).unwrap()], value);
+    }
+    kit.ws.undo().unwrap();
+    assert_eq!(kit.ws.head(), before);
+    profile
+        .biography
+        .translations
+        .insert("ru".into(), " ".into());
+    spec.rescue.as_mut().unwrap().profile = Some(profile);
+    assert!(plan(&spec).is_err());
 }
 
 #[test]

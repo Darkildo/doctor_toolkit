@@ -17,6 +17,9 @@ use std::collections::{BTreeMap, HashSet};
 #[serde(deny_unknown_fields)]
 pub struct Story {
     pub bank: Pin,
+    /// Optional. A custom name also registers the template portrait in the UI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recruit: Option<mission::RescueProfile>,
     pub residence: Pin,
     pub market: [i32; 2],
     pub warehouse: [i32; 2],
@@ -162,6 +165,9 @@ impl Story {
             .find(|b| b.id == self.bank.block)
             .ok_or_else(|| bad("missing bank block"))?;
         let mut vault = templates::bank_rescue(&block::generate(block)?, self.bank.lot)?;
+        if let Some(rescue) = &mut vault.rescue {
+            rescue.profile = self.recruit.clone();
+        }
         vault.id = "bkvault".into();
         vault.title = "The missing soldier".into();
         vault.complete = Some(line(
