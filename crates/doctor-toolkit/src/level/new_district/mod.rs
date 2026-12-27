@@ -836,17 +836,18 @@ fn add_model(
     let template = find_model(game, city.ground)?;
     let name = format!("{}_land", plan.id);
     let mut checker = crate::create::ReferenceChecker::new(game)?;
+    let mut assets = GameAssets::new(game.clone(), index);
     let mut planned = plan_model(
         &mut checker,
         index,
         ws,
-        &mut GameAssets::new(game.clone(), index),
+        &mut assets,
         template,
         &scene,
         name,
         true,
     )?;
-    planned.put_into_checked(&mut checker, ws, to)?;
+    planned.put_into_checked(&mut checker, ws, to, Some(&mut assets))?;
     let model = planned
         .new_metamodel()
         .ok_or_else(|| bad("the ground of the city is no metamodel: is this the PC game?"))?;
