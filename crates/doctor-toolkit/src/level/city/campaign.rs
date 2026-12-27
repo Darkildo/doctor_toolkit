@@ -215,3 +215,28 @@ impl Campaign {
         })
     }
 }
+
+#[test]
+fn pins_are_checked_before_writing() {
+    let project = Project::brooklyn().unwrap();
+    let demo = Campaign::brooklyn().unwrap();
+    let sites = demo.preview(&project).unwrap();
+    assert_eq!(sites.len(), 10);
+    assert_eq!(sites[0].host, [-566., 6.24, 201.]);
+    let invalid = |change: fn(&mut Business)| {
+        let mut recipe = demo.clone();
+        change(&mut recipe.businesses[0]);
+        assert!(recipe.preview(&project).is_err());
+    };
+    invalid(|b| b.id = 711);
+    invalid(|b| b.id = 16);
+    invalid(|b| b.id = 999);
+    invalid(|b| b.at.lot = 1);
+    invalid(|b| b.at.lot = 3);
+    invalid(|b| b.at.block = "missing".into());
+    invalid(|b| b.income = -1);
+    invalid(|b| b.name.text.clear());
+    invalid(|b| b.guards = 3);
+    invalid(|b| b.owner = "unknown".into());
+    invalid(|b| b.like = 0);
+}
