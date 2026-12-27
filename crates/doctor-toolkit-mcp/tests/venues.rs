@@ -93,7 +93,7 @@ async fn a_venue_is_made_and_checked() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn block_preview_neither_writes_nor_enables_creation() {
-    use doctor_toolkit::level::block::{BlockSpec, generate};
+    use doctor_toolkit::level::block::{BlockPlan, BlockSpec, generate};
     let d = tempfile::tempdir().unwrap();
     testing::write_game(d.path()).unwrap();
     let ws = d.path().join("block-ws");
@@ -104,7 +104,10 @@ async fn block_preview_neither_writes_nor_enables_creation() {
     c.initialize().await;
     let spec = BlockSpec::default();
     let plan = c.json("preview_block", json!(spec)).await;
-    assert_eq!(plan, json!(generate(&spec).unwrap()));
+    // JSON numbers are read as f64 by the test client. Compare on the
+    // actual f32 grid used by the generator and the game.
+    let actual: BlockPlan = serde_json::from_value(plan.clone()).unwrap();
+    assert_eq!(actual, generate(&spec).unwrap());
     let mut bad = plan["spec"].clone();
     bad["density"] = json!(101);
     let (text, error) = c.call("preview_block", bad).await;
