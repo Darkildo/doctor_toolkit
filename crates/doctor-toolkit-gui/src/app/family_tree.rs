@@ -344,16 +344,24 @@ impl FamilyWindow {
                 },
             );
             ui.separator();
-            ScrollArea::vertical()
-                .id_salt("inspector")
-                .max_height(height)
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width().max(234.));
-                    self.inspector(ui, &mut tree, editable);
-                    if editable {
-                        self.candidates(ui, &mut tree);
-                    }
-                });
+            let width = ui.available_width().max(234.);
+            ui.allocate_ui_with_layout(
+                egui::vec2(width, height),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(width);
+                    ScrollArea::vertical()
+                        .id_salt("inspector")
+                        .max_height(height)
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width().max(234.));
+                            self.inspector(ui, &mut tree, editable);
+                            if editable {
+                                self.candidates(ui, &mut tree);
+                            }
+                        });
+                },
+            );
         });
         if editable && self.draft.as_ref() != Some(&tree) {
             self.changed(tree);
