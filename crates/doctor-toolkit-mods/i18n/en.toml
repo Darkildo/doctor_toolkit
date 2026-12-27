@@ -1672,6 +1672,7 @@ reserved = "Business reservations are template markers only. Use the New venue w
 counts = "Buildings {lots}  ·  Pinned {pins}  ·  Business sites {business}"
 
 [wizard.join]
+restricted = "No two-way ordinary traffic on this graph’s local city streets at this node. Check directions and NO_TRAFFIC. City restrictions stay unchanged."
 map = "Pick a city node on the map or in the list. Green indicates ground support, orange an unavailable link and red a gap."
 title = "City connections"
 scan = "Find nearest nodes"

@@ -183,6 +183,9 @@ impl Picker {
         ui.label(
             RichText::new(format!("X {x:.1}   Y {y:.1}   Z {z:.1}   ΔY {delta:+.1} m")).monospace(),
         );
+        if site.restricted {
+            ui.colored_label(ui.visuals().warn_fg_color, tr("wizard.join.restricted"));
+        }
         match site.support {
             Support::TooFar => {
                 ui.colored_label(ui.visuals().error_fg_color, tr("wizard.join.far"));
