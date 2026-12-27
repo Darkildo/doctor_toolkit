@@ -378,6 +378,7 @@ fn buildings(
     let mut added = Vec::new();
     // Reuse material and texture lookups across every shell in this block.
     let mut assets = crate::game::GameAssets::new(game.clone(), index);
+    let mut checker = crate::create::ReferenceChecker::new(game)?;
     let mut materials = CheckedMaterials::default();
     for lot in &plan.lots {
         crate::work::check()?;
@@ -385,7 +386,7 @@ fn buildings(
         let scene = lot.building.scene()?;
         materials.require(&mut assets, lot, &scene)?;
         let mut import = new_district::plan_model(
-            game,
+            &mut checker,
             index,
             ws,
             &mut assets,
@@ -394,7 +395,7 @@ fn buildings(
             name.clone(),
             true,
         )?;
-        import.put_into(game, ws, &stream)?;
+        import.put_into_checked(&mut checker, ws, &stream)?;
         let model = import
             .new_metamodel()
             .filter(|_| import.summary.collision.is_some())

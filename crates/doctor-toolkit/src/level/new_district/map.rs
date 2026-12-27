@@ -39,7 +39,7 @@ pub(super) fn add(
         MATERIALS[n].to_owned()
     })?;
     let planned = plan_model(
-        game,
+        &mut crate::create::ReferenceChecker::new(game)?,
         index,
         ws,
         &mut crate::game::GameAssets::new(game.clone(), index),
