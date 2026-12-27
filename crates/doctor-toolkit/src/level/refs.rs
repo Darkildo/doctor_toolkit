@@ -165,3 +165,46 @@ pub fn removed_objects(ws: &Workspace) -> HashSet<Guid> {
     removed.retain(|g| !present.contains(g));
     removed
 }
+
+/// Replace all incoming GUID attributes and links in one SimGroup. The
+/// caller must validate the replacement class and load scope. Compare the
+/// total with the reviewed list before writing any workspace data.
+pub fn retarget(group: &mut SimGroup, from: Guid, to: Guid, expected: usize) -> Result<Vec<u8>> {
+    if from == to
+        || [from, to]
+            .iter()
+            .any(|id| id.is_nil() || id.resource_id().is_some())
+    {
+        return Err(crate::Error::InvalidArgument(
+            "expected two distinct object GUIDs".into(),
+        ));
+    }
+    let indices: Vec<_> = (0..group.objects.len()).collect();
+    if let Some(target) = group.objects.iter().find(|obj| obj.guid == to)
+        && (target.links.contains(&from)
+            || group
+                .object_packets(target)
+                .flat_map(|p| &p.attrs)
+                .any(|a| a.value == Value::Guid(from)))
+    {
+        return Err(crate::Error::InvalidArgument(
+            "retargeting would create a self-reference".into(),
+        ));
+    }
+    let count = super::edit::rewire(group, &indices, &HashMap::from([(from, to)]))?;
+    if count != expected || count == 0 {
+        return Err(crate::Error::InvalidArgument(format!(
+            "expected {expected} references, found {count}"
+        )));
+    }
+    let data = group.encode();
+    let result = SimGroup::parse(&data)?;
+    if !result.references_to(&from).is_empty()
+        || result.objects.iter().any(|o| o.links.contains(&from))
+    {
+        return Err(crate::Error::InvalidArgument(
+            "a reference to the original target remains".into(),
+        ));
+    }
+    Ok(data)
+}
