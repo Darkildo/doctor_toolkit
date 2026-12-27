@@ -230,7 +230,7 @@ fn a_mission_is_what_the_script_made() {
 fn bank_rescue_binds_to_the_installed_block_and_real_recruit() {
     use doctor_toolkit::level::{block, block_apply};
     let Some(dir) = game_dir() else { return };
-    let game = GameInstance::open(&dir).unwrap();
+    let game = std::sync::Arc::new(GameInstance::open(&dir).unwrap());
     let index = game.build_index(|_| {}).0;
     let ws_dir = std::env::temp_dir().join(format!("doctor_bank_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&ws_dir);
@@ -256,6 +256,9 @@ fn bank_rescue_binds_to_the_installed_block_and_real_recruit() {
     mission::create(&game, &index, &mut ws, &spec, &|_| false).unwrap();
     assert_eq!(ws.head(), 2);
     let city = game.find_stream(&spec.level).unwrap();
+    let actor = doctor_toolkit::npc::check(&game, &index, &ws, "NPC_CRW_VAULT_HOST", &[]).unwrap();
+    let host = mission::parse_guid(&actor.template).unwrap();
+    let mut links = vec![];
     let mut spawns = vec![];
     for e in index
         .entries
@@ -265,6 +268,28 @@ fn bank_rescue_binds_to_the_installed_block_and_real_recruit() {
         let group =
             SimGroup::parse(&ws.current_data(&game, city, e.resource as usize).unwrap()).unwrap();
         for o in &group.objects {
+            use doctor_toolkit::resource::simgroup::Value;
+            if o.class == string_id("HireCrewRelay")
+                && matches!(group.attr(o,o.class,1),Some(Value::String(m)) if m=="vault_freed" || m=="vault_hide3")
+            {
+                assert_eq!(
+                    group.attr(o, string_id("AttributeRelay"), 2),
+                    Some(&Value::Guid(host))
+                );
+                let Some(Value::Int(flags)) = group.attr(o, o.class, 2) else {
+                    panic!("missing escort flags")
+                };
+                links.push(*flags);
+            }
+            if o.class == string_id("TriggerBox")
+                && matches!(group.attr(o,string_id("TriggerBase"),4),Some(Value::String(m)) if m=="vault_host_out")
+            {
+                let filter = string_id("TriggerFilter");
+                assert_eq!(group.attr(o, filter, 1), Some(&Value::Guid(host)));
+                assert_eq!(group.attr(o, filter, 0), Some(&Value::Int(0x88)));
+                assert_eq!(group.transform(o).unwrap()[3][..3], [-446., 6.24, 86.]);
+                links.push(0x88);
+            }
             if o.class == string_id("SpawnPoint")
                 && matches!(group.attr(o,o.class,6),Some(doctor_toolkit::resource::simgroup::Value::String(m)) if m == "vault_host_spawned")
             {
@@ -273,6 +298,8 @@ fn bank_rescue_binds_to_the_installed_block_and_real_recruit() {
         }
     }
     assert_eq!(spawns, [moved.to_vec()]);
+    links.sort_unstable();
+    assert_eq!(links, [0x88, 0x10000, 0x20000]);
     let report = mission::check(&game, &index, Some(&ws), &spec.id).unwrap();
     assert!(report.ok(), "{:#?}", report.findings);
     ws.undo().unwrap();

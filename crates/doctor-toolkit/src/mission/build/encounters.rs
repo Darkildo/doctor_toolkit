@@ -2,6 +2,62 @@
 use super::*;
 
 impl Builder<'_> {
+    /// The Cuban mission's temporary crew command. The sender of 'freed'
+    /// is the player, so both relays name the new CommonNPC explicitly.
+    pub(super) fn escort(
+        &mut self,
+        player: crate::mission::Place,
+        host: crate::mission::Place,
+        show: String,
+        hide: String,
+    ) {
+        let c = "HireCrewRelay";
+        for (command, flags) in [(self.msg("freed"), 0x10000), (hide.clone(), 0x20000)] {
+            let mut set = vec![
+                ("AttributeRelay", 2, Set::Hostage),
+                (c, 1, s(command)),
+                (c, 2, i(flags)),
+            ];
+            if flags == 0x10000 {
+                set.push((c, 0, g(parse_guid(PLAYER_GUID).expect("player GUID"))));
+            }
+            self.out.push(Planned {
+                class: c,
+                make: Make::New,
+                at: None,
+                set,
+            });
+        }
+
+        let first = self.msg("player_out");
+        let second = self.msg("host_out");
+        self.trigger_box(
+            player.position,
+            player.size,
+            show.clone(),
+            hide.clone(),
+            first.clone(),
+        );
+        self.placed(
+            "TriggerBox",
+            host.position,
+            host.size,
+            vec![
+                ("TriggerBase", 1, s(show)),
+                ("TriggerBase", 2, s(hide)),
+                ("TriggerBase", 4, s(second.clone())),
+                ("TriggerBase", 6, i(-1)),
+                ("TriggerBase", 10, f(0.2)),
+                ("TriggerFilter", 0, i(0x88)),
+                ("TriggerFilter", 1, Set::Hostage),
+            ],
+        );
+        self.add(
+            "AndEventGate",
+            vec![(0, s(first)), (1, s(second)), (4, s(self.msg("exit")))],
+        );
+    }
+
     /// The requester unsubscribes after its first call. Its actors are
     /// obstacles, never a condition for victory (the city may have no NPCs
     /// to spare). Bind attack to the character carried by the spawn message.

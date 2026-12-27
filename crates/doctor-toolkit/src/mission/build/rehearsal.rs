@@ -19,6 +19,8 @@ pub struct Trial {
     pub branches: u8,
     /// Simulate the death signal after the hostage appears.
     pub hostage_dead: bool,
+    /// The player reaches extraction but the recruit never arrives.
+    pub left_behind: bool,
 }
 
 /// A journal of the actual messages sent by the generated SimGroup.
@@ -40,7 +42,14 @@ fn simulator(spec: &MissionSpec) -> Result<Run> {
     let mut group = SimGroup::empty();
     for (n, item) in checked.planned.iter().enumerate() {
         if item.make == Make::New {
-            write_object(&mut group, item, guids[n], &guids, None)?;
+            write_object(
+                &mut group,
+                item,
+                guids[n],
+                &guids,
+                None,
+                spec.rescue.as_ref().map(|_| Guid([255; 16])),
+            )?;
         }
     }
     let variables = checked
@@ -73,10 +82,11 @@ fn simulator(spec: &MissionSpec) -> Result<Run> {
     ))
 }
 
-fn enter(run: &Run) -> Option<Input> {
+fn entrances(run: &Run) -> impl Iterator<Item = Input> + '_ {
     run.actors()
         .iter()
-        .position(|a| {
+        .enumerate()
+        .filter(|(_, a)| {
             matches!(
                 a.model,
                 Model::Trigger {
@@ -85,7 +95,7 @@ fn enter(run: &Run) -> Option<Input> {
                 }
             )
         })
-        .map(|n| Input::Enter(format!("#{n}")))
+        .map(|(n, _)| Input::Enter(format!("#{n}")))
 }
 
 fn advance(run: &mut Run, input: Option<Input>, seconds: f64) -> Result<()> {
@@ -114,7 +124,7 @@ pub fn rehearse(spec: &MissionSpec, trial: Trial) -> Result<Rehearsal> {
     advance(&mut run, Some(Input::Load), delay + 0.01)?;
     let start = match &spec.start {
         Start::Signal(s) => Some(Input::Message(s.message.clone())),
-        Start::Place(_) => enter(&run),
+        Start::Place(_) => entrances(&run).next(),
         Start::Load { .. } => None,
     };
     let extra = if matches!(spec.start, Start::Signal(_)) {
@@ -152,8 +162,26 @@ pub fn rehearse(spec: &MissionSpec, trial: Trial) -> Result<Rehearsal> {
         }
         match &g.kind {
             GoalKind::Reach(_) => {
-                let input = enter(&run);
+                let mut triggers = entrances(&run);
+                let input = triggers.next();
+                let host = triggers.next();
+                drop(triggers);
                 advance(&mut run, input, 0.6)?;
+                if n == 2
+                    && spec
+                        .rescue
+                        .as_ref()
+                        .and_then(|r| r.bank.as_ref())
+                        .is_some_and(|b| b.escort)
+                {
+                    if trial.left_behind {
+                        if let Some(timeout) = spec.fail.as_ref().and_then(|f| f.time_limit) {
+                            advance(&mut run, None, f64::from(timeout) + 1.)?;
+                        }
+                    } else {
+                        advance(&mut run, host, 0.6)?;
+                    }
+                }
                 if let Some(rescue) = &spec.rescue
                     && n == 0
                     && !failed(&run)

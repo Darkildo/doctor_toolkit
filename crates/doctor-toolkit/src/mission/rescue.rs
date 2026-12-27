@@ -127,7 +127,7 @@ pub(super) fn install(
     spec: &MissionSpec,
     rescue: &Rescue,
     taken: &dyn Fn(&Guid) -> bool,
-) -> Result<Vec<String>> {
+) -> Result<(Vec<String>, Option<Guid>)> {
     if let Some(door) = lookup(game, ws, spec, rescue)? {
         let at = if ws.change(&door.key).is_some_and(|c| c.is_added()) {
             GroupAt::Added(door.key)
@@ -183,10 +183,12 @@ pub(super) fn install(
         taken,
     )?;
     let mut notes = made.notes;
-    notes.push(if rescue.bank.is_some() {
+    notes.push(if rescue.bank.as_ref().is_some_and(|bank|bank.escort) {
+        "One attempt per level load. Leave through the side exit and wait for the recruit. Reserve a free soldier slot."
+    } else if rescue.bank.is_some() {
         "One attempt per level load. Extraction checks the player at the side exit, not the NPC. Reserve a free soldier slot."
     } else {
         "A rescue has one attempt per level load. Open the unlocked door yourself. Reload the level after failure."
     }.into());
-    Ok(notes)
+    Ok((notes, Some(parse_guid(&made.anchors.template)?)))
 }

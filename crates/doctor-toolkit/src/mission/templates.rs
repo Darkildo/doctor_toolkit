@@ -30,6 +30,10 @@ pub struct Bank {
     facing: Facing,
     width: f32,
     depth: f32,
+    /// New templates require both actors to reach the side exit.
+    /// Older JSON deliberately keeps its player-only extraction.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub escort: bool,
 }
 
 impl Bank {
@@ -45,6 +49,24 @@ impl Bank {
             y + 0.04,
             z + dx * side + dz * front,
         ]
+    }
+
+    /// Transform a local box so its long side turns with the facade.
+    fn size(&self, [w, h, d]: [f32; 3]) -> [f32; 3] {
+        if self.facing.direction()[0] == 0. {
+            [w, h, d]
+        } else {
+            [d, h, w]
+        }
+    }
+
+    /// The recruit can take a wider line around the corner than the player.
+    /// The inside edge stays half a metre outside the wall.
+    pub(super) fn extraction(&self) -> Place {
+        Place {
+            position: self.at(self.width * 0.5 + 5., 0.),
+            size: self.size([9., 5., 12.]),
+        }
     }
 
     pub(super) fn check(&self, spec: &MissionSpec) -> Result<()> {
@@ -73,7 +95,8 @@ impl Bank {
             )
         };
         let (side, front, h) = local(0);
-        if side.abs() > 0.55 || (front - self.depth * 0.5).abs() > 1.5 || h.abs() > 1.5 {
+        let tolerance = if self.escort { 2.01 } else { 1.5 };
+        if side.abs() > 0.55 || (front - self.depth * 0.5).abs() > tolerance || h.abs() > 1.5 {
             return Err(bad("put the first goal at the bank entrance"));
         }
         let (side, front, h) = local(1);
@@ -82,13 +105,21 @@ impl Bank {
             return Err(bad("put the hostage on the vault floor"));
         }
         let (side, front, h) = local(2);
-        if !(0.7..=1.5).contains(&(side - self.width * 0.5)) || front.abs() > 0.8 || h.abs() > 1.5 {
+        let max_side = if self.escort { 4. } else { 1.5 };
+        if !(0.7..=max_side).contains(&(side - self.width * 0.5))
+            || front.abs() > 0.8
+            || h.abs() > 1.5
+        {
             return Err(bad("put extraction just outside the bank's side exit"));
         }
         let GoalKind::Reach(exit) = spec.goals[2].kind else {
             unreachable!()
         };
-        if exit.size[if dx == 0. { 0 } else { 2 }] * 0.5 >= side - self.width * 0.5 {
+        let [w, _, d] = self.size(exit.size);
+        if self.escort && (w > 8. || d > 10.) {
+            return Err(bad("keep the player close to the side exit"));
+        }
+        if w * 0.5 >= side - self.width * 0.5 {
             return Err(bad("extraction must not trigger inside the bank"));
         }
         Ok(())
@@ -223,21 +254,22 @@ pub fn bank_rescue(plan: &BlockPlan, lot_id: u32) -> Result<MissionSpec> {
         facing: lot.facing,
         width: b.width,
         depth: b.depth,
+        escort: true,
     };
-    let reach = |text, side, front, diameter| Goal {
+    let reach = |text, side, front, dimensions| Goal {
         text,
         waves: vec![],
         on_complete: None,
         kind: GoalKind::Reach(Place {
             position: bank.at(side, front),
-            size: [diameter, 3., diameter],
+            size: bank.size(dimensions),
         }),
     };
     let mut entry = reach(
         line("Enter the bank", "Войдите в банк"),
         0.,
-        b.depth * 0.5,
-        2.,
+        b.depth * 0.5 - 2.,
+        [5., 3., 6.],
     );
     // The filter belongs to Queens. A bank elsewhere gets no implicit wave.
     if plan.spec.level == "gf2/queens" {
@@ -270,16 +302,16 @@ pub fn bank_rescue(plan: &BlockPlan, lot_id: u32) -> Result<MissionSpec> {
                 ),
                 -(b.width * 0.5 + 2.) * 0.5,
                 0.,
-                2.8,
+                [2.8, 3., 2.8],
             ),
             reach(
                 line(
-                    "Leave through the side exit",
-                    "Выйдите через запасной выход",
+                    "Leave through the side exit and wait for the recruit",
+                    "Выйдите через запасной выход и дождитесь бойца",
                 ),
-                b.width * 0.5 + 1.,
+                b.width * 0.5 + 2.5,
                 0.,
-                1.6,
+                [4., 3., 5.],
             ),
         ],
         rescue: Some(Rescue {
