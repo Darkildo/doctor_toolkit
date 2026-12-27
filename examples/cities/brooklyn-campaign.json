@@ -1,0 +1,175 @@
+{
+  "version": 1,
+  "businesses": [
+    {
+      "at": {
+        "block": "bk_market",
+        "lot": 2
+      },
+      "id": 710,
+      "name": {
+        "text": "Fulton Fish Exchange",
+        "translations": {
+          "ru": "Рыбный рынок Фултона"
+        }
+      },
+      "owner": "rosato_carmine",
+      "income": 340,
+      "guards": 2,
+      "like": 7
+    },
+    {
+      "at": {
+        "block": "bk_market",
+        "lot": 3
+      },
+      "id": 711,
+      "name": {
+        "text": "Blue Cup Coffee",
+        "translations": {
+          "ru": "Кофейня «Синяя чашка»"
+        }
+      },
+      "owner": "rosato_carmine",
+      "income": 280,
+      "guards": 1,
+      "like": 15
+    },
+    {
+      "at": {
+        "block": "bk_yard",
+        "lot": 1
+      },
+      "id": 712,
+      "name": {
+        "text": "Atlantic Imports",
+        "translations": {
+          "ru": "Склад «Атлантик»"
+        }
+      },
+      "owner": "rosato_carmine",
+      "income": 390,
+      "guards": 2,
+      "like": 16
+    },
+    {
+      "at": {
+        "block": "bk_yard",
+        "lot": 2
+      },
+      "id": 713,
+      "name": {
+        "text": "Bourbon Row",
+        "translations": {
+          "ru": "Винные склады"
+        }
+      },
+      "owner": "rosato_carmine",
+      "income": 410,
+      "guards": 2,
+      "like": 7
+    },
+    {
+      "at": {
+        "block": "bk_square",
+        "lot": 1
+      },
+      "id": 714,
+      "name": {
+        "text": "Pearl Street Jewelers",
+        "translations": {
+          "ru": "Ювелирный на Перл-стрит"
+        }
+      },
+      "owner": "rosato_carmine",
+      "income": 500,
+      "guards": 2,
+      "like": 15
+    },
+    {
+      "at": {
+        "block": "bk_square",
+        "lot": 2
+      },
+      "id": 715,
+      "name": {
+        "text": "Corner Pocket",
+        "translations": {
+          "ru": "Бильярдная «Угловая луза»"
+        }
+      },
+      "owner": "rosato_carmine",
+      "income": 320,
+      "guards": 1,
+      "like": 16
+    },
+    {
+      "at": {
+        "block": "bk_port",
+        "lot": 1
+      },
+      "id": 716,
+      "name": {
+        "text": "Red Hook Shipping",
+        "translations": {
+          "ru": "Пароходство «Ред-Хук»"
+        }
+      },
+      "owner": "rosato_carmine",
+      "income": 520,
+      "guards": 2,
+      "like": 7
+    },
+    {
+      "at": {
+        "block": "bk_port",
+        "lot": 2
+      },
+      "id": 717,
+      "name": {
+        "text": "Pier Eight Customs",
+        "translations": {
+          "ru": "Таможенный склад № 8"
+        }
+      },
+      "owner": "rosato_carmine",
+      "income": 550,
+      "guards": 2,
+      "like": 15
+    },
+    {
+      "at": {
+        "block": "bk_foundry",
+        "lot": 1
+      },
+      "id": 718,
+      "name": {
+        "text": "Liberty Salvage",
+        "translations": {
+          "ru": "Пункт приёма металла «Либерти»"
+        }
+      },
+      "owner": "rosato_carmine",
+      "income": 360,
+      "guards": 1,
+      "like": 16
+    },
+    {
+      "at": {
+        "block": "bk_foundry",
+        "lot": 2
+      },
+      "id": 719,
+      "name": {
+        "text": "Brooklyn Iron Works",
+        "translations": {
+          "ru": "Бруклинская литейная"
+        }
+      },
+      "owner": "rosato_carmine",
+      "income": 510,
+      "guards": 2,
+      "like": 7
+    }
+  ]
+}

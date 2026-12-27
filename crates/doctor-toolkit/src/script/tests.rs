@@ -773,3 +773,44 @@ fn relays_in_a_circle_stop_with_an_error() {
     let e = sim.send("a").unwrap_err().to_string();
     assert!(e.contains("circle"), "{e}");
 }
+
+#[test]
+fn vehicle_presence_is_independent_of_speed_and_reverse() {
+    let mut g = ScriptGraph::new("car_presence");
+    let start = g.add(node("event.load"));
+    let car = g.add(node("game.in_vehicle"));
+    let br = g.add(node("flow.branch"));
+    g.connect((start, "then"), (br, "exec"));
+    g.connect((car, "value"), (br, "condition"));
+    for (branch, name) in [("true", "car"), ("false", "foot")] {
+        let send = g.add(node("action.send_message").input("message", name));
+        g.connect((br, branch), (send, "exec"));
+    }
+    let compiled = compile(&g);
+    let probe = |setup: &str, expected: &str| {
+        let mut sim = Sim::new();
+        let data =
+            crate::resource::lua::compile_for_game(setup.as_bytes(), b"vehicle.lua").unwrap();
+        sim.load(&data).unwrap();
+        sim.load(compiled.chunk.as_ref().unwrap()).unwrap();
+        sim.start(&g.chunk_name()).unwrap();
+        sim.advance(0.001).unwrap();
+        assert_eq!(sim.sent(), [expected], "{setup}");
+    };
+    for kind in 1..=9 {
+        for speed in ["0, false", "48.61, false", "23.16, true"] {
+            probe(
+                &format!(
+                    "function GetVehicleType() return {kind} end function GetVehicleSpeed() return {speed} end"
+                ),
+                "car",
+            );
+        }
+    }
+    probe("function GetVehicleHealth() return 1 end", "foot");
+    probe(
+        "GetVehicleType = nil function GetVehicleHealth() return 1 end",
+        "car",
+    );
+    probe("GetVehicleType = nil GetVehicleHealth = nil", "foot");
+}

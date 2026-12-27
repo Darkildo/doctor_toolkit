@@ -1,6 +1,7 @@
 //! Portable city expansion. The file contains recipes, never copied
 //! game data. Each block keeps its own stream, land and traffic graphs.
 mod access;
+pub mod campaign;
 pub use access::{Approach, ApproachInfo};
 mod parking;
 mod streets;
