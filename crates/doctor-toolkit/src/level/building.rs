@@ -189,6 +189,36 @@ pub(super) fn solid(mesh: &mut PartGeometry, lo: V, hi: V, rise: f32) {
     }
 }
 
+/// Split a side or rear wall into solid piers and high openings.
+/// Both the visible and collision meshes use the same strips. A single
+/// 2.7 m minimum bay guarantees solid jambs on both edges.
+fn windows(
+    wall: &mut impl FnMut(f32, f32, f32, f32),
+    left: f32,
+    right: f32,
+    floor: f32,
+    ceiling: f32,
+) {
+    if right - left < 2.7 {
+        wall(left, right, floor, ceiling);
+        return;
+    }
+    let count = ((right - left) / 4.7).round().clamp(1., 6.) as usize;
+    let pitch = (right - left) / count as f32;
+    let half = (pitch * 0.29).min(1.37);
+    let mut cursor = left;
+    for i in 0..count {
+        let c = left + pitch * (i as f32 + 0.5);
+        let (a, b) = (c - half, c + half);
+        wall(cursor, a, floor, ceiling);
+        wall(a, b, floor, floor + 1.23);
+        wall(a, b, floor + 2.30, ceiling);
+        wall(c - 0.058, c + 0.058, floor + 1.23, floor + 2.30);
+        cursor = b;
+    }
+    wall(cursor, right, floor, ceiling);
+}
+
 impl Building {
     pub fn warehouse() -> Self {
         Self {
@@ -319,12 +349,21 @@ impl Building {
             // Cross the room to take the next flight.
             let landing = x - land / 2.;
             let ends = [(-landing, i < flights), (landing, i > 0 && i <= flights)];
+            let kit_windows =
+                self.architecture.is_some() && self.windows && !roof && !(self.vault && i == 0);
             for (front, from, to) in [(true, -z, -z + t), (false, z - t, z)] {
                 if front && !roof && self.facade != Facade::Plain {
                     self.frontage(&mut walls, &mut decks, i == 0, y, t);
                     continue;
                 }
-                let mut wall = |a, b, c, d| solid(&mut walls, [a, c, from], [b, d, to], 0.);
+                let mut wall = |a, b, c, d| {
+                    let mut panel = |a, b, c, d| solid(&mut walls, [a, c, from], [b, d, to], 0.);
+                    if !front && kit_windows && c == y {
+                        windows(&mut panel, a, b, c, d);
+                    } else {
+                        panel(a, b, c, d);
+                    }
+                };
                 let mut left = -x;
                 let openings = if !front && stairs {
                     ends.map(|(centre, enabled)| (centre, 0.95, enabled))
@@ -356,8 +395,13 @@ impl Building {
                     wall(-end, end, y, ceiling);
                 } else {
                     let w = (z * 0.55).min(2.4);
-                    wall(-end, -w, y, ceiling);
-                    wall(w, end, y, ceiling);
+                    if kit_windows {
+                        windows(&mut wall, -end, -w, y, ceiling);
+                        windows(&mut wall, w, end, y, ceiling);
+                    } else {
+                        wall(-end, -w, y, ceiling);
+                        wall(w, end, y, ceiling);
+                    }
                     wall(-w, w, y, y + 0.95);
                     wall(-w, w, y + 2.30, ceiling);
                 }
@@ -451,6 +495,64 @@ impl Building {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn new_window_runs_do_not_change_the_shell_or_make_second_doors() {
+        let run = |length: f32| {
+            let mut pieces = vec![];
+            windows(
+                &mut |l, r, b, t| pieces.push([l, r, b, t]),
+                0.,
+                length,
+                0.,
+                3.2,
+            );
+            pieces
+        };
+        assert_eq!(run(2.5), [[0., 2.5, 0., 3.2]]);
+        for length in [2.7, 6., 12., 16.8, 36.] {
+            let pieces = run(length);
+            assert!(pieces.iter().all(|[l, r, b, t]| *l >= 0.
+                && r > l
+                && *r <= length
+                && *b >= 0.
+                && t > b
+                && *t <= 3.2));
+            let solid = |x: f32, y: f32| {
+                pieces
+                    .iter()
+                    .any(|[a, b, c, d]| *a <= x && x <= *b && *c <= y && y <= *d)
+            };
+            let across = || (0..=100).map(|i| i as f32 * 0.01 * length);
+            assert!(across().all(|x| solid(x, 0.7) && solid(x, 2.4)));
+            assert!(across().any(|x| !solid(x, 1.8)));
+        }
+        let shell = Building {
+            width: 24.,
+            depth: 18.,
+            storeys: 1,
+            roof_access: false,
+            windows: true,
+            ..Default::default()
+        };
+        let triangles = |b: &Building| b.scene().unwrap().parts[0].geometry.triangles.len();
+        let detailed = Building {
+            architecture: Some(Architecture::Workshop),
+            ..shell.clone()
+        };
+        assert!(triangles(&detailed) > triangles(&shell));
+        let bank = Building {
+            vault: true,
+            ..shell
+        };
+        assert_eq!(
+            triangles(&bank),
+            triangles(&Building {
+                vault: true,
+                ..detailed
+            })
+        );
+    }
+
     #[test]
     fn wall_uvs_keep_brick_courses_level_on_both_sides_of_each_wall() {
         let scene = Building::lookout().scene().unwrap();

@@ -46,6 +46,15 @@ fn container(f: &mut Finish, [x, y, z]: V, material: &'static str) {
 impl Site {
     pub(super) fn cargo(&mut self, [x, y, z]: V, variant: usize) {
         let pair = variant.is_multiple_of(3);
+        if variant.is_multiple_of(4) {
+            let at = [x - 3.55, y, z + 2.67];
+            self.lamp(at);
+            self.collider(
+                [at[0] - 0.13, y, at[2] - 0.13],
+                [at[0] + 0.13, y + 1.07, at[2] + 0.13],
+            );
+            self.occupied.push(area(at, [0.2; 2]));
+        }
         let rows = if pair { 2 } else { 1 };
         for r in 0..rows {
             let at = if pair { z + (r as f32 - 0.5) * 2.65 } else { z };

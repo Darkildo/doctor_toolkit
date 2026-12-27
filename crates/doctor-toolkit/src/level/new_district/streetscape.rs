@@ -65,8 +65,25 @@ impl Site {
             site.roads(district, plan.spec.height);
             site.yard(plan, district, kit);
             site.shore(&plan.spec, district, surroundings);
-            let spacing = site.lights.len().div_ceil(10).max(1);
-            site.lights = site.lights.into_iter().step_by(spacing).collect();
+            // Reserve part of the existing ten lights for the actual
+            // business entrances. Keep a share for public space even
+            // if every building is a shop.
+            let doors = plan
+                .lots
+                .iter()
+                .filter(|l| l.business && l.building.architecture.is_some())
+                .take(4)
+                .map(|l| {
+                    let [x, y, z] = l.entrance();
+                    let [dx, dz] = l.facing.direction();
+                    [x + 1.18 * dx, y + 2.48, z + 1.18 * dz]
+                })
+                .collect::<Vec<_>>();
+            let count = site.lights.len().min(10 - doors.len());
+            site.lights = (0..count)
+                .map(|i| site.lights[i * site.lights.len() / count])
+                .chain(doors)
+                .collect();
             for p in surroundings.parking {
                 site.park(p, plan.spec.height);
             }
