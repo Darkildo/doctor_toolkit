@@ -6225,6 +6225,7 @@ pick = "Mod file to check"
 advice = "advice"
 
 [release.harm]
+venue_events = "These fields belong to registered businesses. Their signals can have no other end in the object graph."
 unbuilt_source = "The mod file would hold the state before the last edits."
 missing_source = "The resource cannot be built, and the mod goes out without it."
 source_conflict = "Neither a build nor a pull takes the entry: the mod has one of two different versions."
@@ -6271,6 +6272,7 @@ not_read_back = "The game would get other data than you made."
 not_restored = "The player's game stays changed after the mod is removed."
 
 [release.fix]
+venue_events = "Check the owner, guards and takeover in the game. Use the message graph to check any scripted responses."
 unbuilt_source = "Build the project, then check again."
 missing_source = "Put the file back, or take the entry out of the project."
 source_conflict = "Choose the file or the workspace for this entry, then build."

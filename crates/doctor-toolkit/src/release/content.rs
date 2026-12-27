@@ -3,7 +3,7 @@
 //! (textures, objects, texts), dialogues without a way out, and
 //! sizes the game's own files never reach.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::{Code, Issue, Level, Place};
 use crate::Result;
@@ -12,6 +12,7 @@ use crate::game::{GameInstance, ResourceIndex};
 use crate::game_types::SemanticType;
 use crate::game_types::message::MessageCatalog;
 use crate::hash::string_id;
+use crate::level::new_venue::fronts::notices::Notices;
 use crate::logic_graph::LogicSchema;
 use crate::logic_graph::check::ProblemKind;
 use crate::mods::{ModManager, ModManifest};
@@ -44,6 +45,18 @@ pub(super) fn check(
     let (index, _) = game.build_index(|_| {});
     let report = validate::validate(game, &index, ws, &validate::Params::default())?;
     let givers = Givers::new(installed.unwrap_or(game), manifest);
+    // Keep the validator and the message graph strict. Only a complete
+    // release check has verified the registration, owner and host.
+    let notices = if report.errors.is_empty()
+        && !report.warnings.iter().any(|f| f.check == Check::Venues)
+        && report.warnings.iter().any(|f| f.check == Check::Messages)
+    {
+        Notices::read(game, ws).unwrap_or_default()
+    } else {
+        Notices::default()
+    };
+    let mut fronts = BTreeSet::new();
+    let mut signals = 0;
     let all = report
         .errors
         .iter()
@@ -51,12 +64,37 @@ pub(super) fn check(
         .chain(report.warnings.iter().map(|f| (Level::Warning, f)));
     let mut as_in_game: Vec<&str> = Vec::new();
     for (level, finding) in all {
+        if level == Level::Warning
+            && finding.check == Check::Messages
+            && let (Some(kind), Some(name), Some(groups)) =
+                (finding.kind, &finding.message, &finding.groups)
+            && let Some(id) = notices.venue(name, kind, groups)
+        {
+            fronts.insert(id);
+            signals += 1;
+            continue;
+        }
         match (finding.kind, &finding.message) {
             (Some(kind), Some(name)) if one_ended(name, kind) => as_in_game.push(name),
             _ => issues.extend(of_finding(level, finding, &givers)),
         }
     }
     issues.extend(messages_as_in_game(as_in_game));
+    if !fronts.is_empty() {
+        let ids = fronts
+            .iter()
+            .map(i32::to_string)
+            .collect::<Vec<_>>()
+            .join(", ");
+        issues.push(Issue::advice(
+            Code::VenueEvents,
+            Place::Mod,
+            format!(
+                "{signals} one-ended messages on registered fronts {ids} \
+                 (Building.23 takeover input, Building.25 ownership and SpawnPoint.6 host/guard outputs)"
+            ),
+        ));
+    }
     let changed = Changed::read(ws);
     textures(game, &index, ws, &changed, &givers, issues);
     dialogues(game, ws, &index, &changed, issues);

@@ -1,5 +1,6 @@
 //! Fronts in player-built shells. No copy of the original venue's mesh,
 //! phone scripts, trigger graph, interior LOD or story messages.
+pub(crate) mod notices;
 use super::*;
 use crate::{
     hash::string_id,

@@ -224,6 +224,9 @@ codes! {
     Message = "message":
         "What waits for the message never starts, or something else starts instead.",
         "Send the message where it is heard, or correct its name.";
+    VenueEvents = "venue_events":
+        "These fields belong to registered businesses. Their signals can have no other end in the object graph.",
+        "Check the owner, guards and takeover in the game. Use the message graph to check any scripted responses.";
     ContentNote = "content_note":
         "The mod may not look or work as you see it in the editor.",
         "Look at the place and decide.";
