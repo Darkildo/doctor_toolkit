@@ -688,13 +688,27 @@ fn sizes(
                 Place::Stream {
                     stream: name.to_owned(),
                 },
-                format!(
-                    "{:.1} MB of resources; the largest stream of the game has {:.1}",
-                    now as f64 / 1e6,
-                    largest_stream as f64 / 1e6
-                ),
+                stream_sizes(now, largest_stream),
             ));
         }
     }
     Ok(())
+}
+
+/// Show the excess even when both rounded sizes are identical.
+fn stream_sizes(now: u64, largest: u64) -> String {
+    format!(
+        "{:.1} MB ({now} B) > {:.1} MB ({largest} B)  (+{} B)",
+        now as f64 / 1e6,
+        largest as f64 / 1e6,
+        now - largest
+    )
+}
+
+#[test]
+fn one_more_byte_in_the_largest_stream_is_visible() {
+    assert_eq!(
+        stream_sizes(72_400_001, 72_400_000),
+        "72.4 MB (72400001 B) > 72.4 MB (72400000 B)  (+1 B)"
+    );
 }
