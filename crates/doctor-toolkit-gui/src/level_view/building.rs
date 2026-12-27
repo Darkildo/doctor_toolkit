@@ -112,6 +112,7 @@ pub(crate) fn facade_controls(ui: &mut egui::Ui, b: &mut Building) {
             .on_hover_text(&b.wall_material);
         architecture_selector(ui, &mut b.architecture, false);
         let label = ui.label(tr("house.sign"));
+        let previous = b.sign.clone();
         let field = ui
             .add(
                 egui::TextEdit::singleline(&mut b.sign)
@@ -120,8 +121,12 @@ pub(crate) fn facade_controls(ui: &mut egui::Ui, b: &mut Building) {
             )
             .labelled_by(label.id)
             .on_hover_text(tr("house.sign_hint"));
-        if field.has_focus() || !b.valid_sign() {
-            let colour = if b.valid_sign() {
+        let valid = b.valid_sign();
+        if field.changed() && !valid {
+            b.sign = previous;
+        }
+        if field.has_focus() || !valid {
+            let colour = if valid {
                 ui.visuals().weak_text_color()
             } else {
                 ui.visuals().warn_fg_color

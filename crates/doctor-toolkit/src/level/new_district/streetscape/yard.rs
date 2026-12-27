@@ -418,12 +418,10 @@ fn brooklyn_courtyards_fit_between_entrances_and_both_street_networks() {
         }
         for r in yard {
             assert!(!blocks_door(*r, &plan) && !blocks_path(*r, &d));
-            for k in 0..2 {
+            for (k, (lo, hi)) in r[0].into_iter().zip(r[1]).enumerate() {
                 let centre = spec.min[k] + 0.5 * spec.size[k];
-                assert!(
-                    r[0][k] >= spec.min[k] + 20. && r[1][k] <= spec.min[k] + spec.size[k] - 20.
-                );
-                assert!(r[1][k] < centre - 3. || r[0][k] > centre + 3.);
+                assert!(lo >= spec.min[k] + 20. && hi <= spec.min[k] + spec.size[k] - 20.);
+                assert!(hi < centre - 3. || lo > centre + 3.);
             }
         }
         for (_, m) in site.structures.0.iter().chain(&site.paint) {

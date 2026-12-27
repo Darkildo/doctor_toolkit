@@ -657,6 +657,21 @@ impl BlockPlan {
         self.validate()?;
         self.spec.district()
     }
+
+    /// Visible terrain, paving, signs and street furniture in world
+    /// coordinates for the standalone new-land preview. Collision faces
+    /// and houses are separate. City projects also account for neighbours
+    /// and parking, which can suppress sections of the quayside.
+    pub fn street_model(&self) -> Result<crate::scene::Scene> {
+        let d = self.district()?;
+        let mut scene = d
+            .build_land()?
+            .scene(&self.spec.id, [0.; 3], |s| s.slug().to_owned())?;
+        let site = super::block_apply::site(self, &d, &Default::default());
+        site.apply(&mut scene, [0.; 3]);
+        scene.parts.retain(|p| !p.object.ends_with("@collision"));
+        Ok(scene)
+    }
 }
 
 #[test]
