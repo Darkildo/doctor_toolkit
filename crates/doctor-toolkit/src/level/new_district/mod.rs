@@ -708,7 +708,7 @@ fn add_model(
 }
 
 /// A new model set after the metamodel `template`, not recorded yet.
-fn plan_model(
+pub(super) fn plan_model(
     game: &Arc<GameInstance>,
     index: &ResourceIndex,
     ws: &Workspace,
@@ -760,21 +760,14 @@ fn find_model(game: &GameInstance, (name, id): (&str, u32)) -> Result<(usize, us
     Ok((stream, resource))
 }
 
-/// The SimGroup of the district with the object that shows its land: a copy
-/// of the one that shows the ground of the city.
-#[allow(clippy::too_many_arguments)]
-fn add_object(
+/// Static model with street collision, and the SimGroup object that
+/// displays it in world space. Used for the land and for new shells.
+pub(super) fn shell_template(
     game: &GameInstance,
-    index: &ResourceIndex,
-    ws: &mut Workspace,
-    city: &City,
-    to: &str,
-    hash: u32,
-    model: u32,
-    origin: [f32; 3],
-    taken: &dyn Fn(&Guid) -> bool,
-) -> Result<()> {
-    let (stream, _) = find_model(game, city.ground)?;
+    level: &str,
+) -> Result<(super::Location, SimGroup, usize)> {
+    let city = city(level)?;
+    let (stream, resource) = find_model(game, city.ground)?;
     let file = game.open_stream(stream)?;
     let mut found = None;
     for (i, r) in file.layout().resources.iter().enumerate() {
@@ -793,6 +786,24 @@ fn add_object(
     }
     let (source, object) =
         found.ok_or_else(|| bad(format!("{} does not show its ground", city.ground.0)))?;
+    Ok((super::Location { stream, resource }, source, object))
+}
+
+/// The SimGroup of the district with the object that shows its land: a copy
+/// of the one that shows the ground of the city.
+#[allow(clippy::too_many_arguments)]
+fn add_object(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    city: &City,
+    to: &str,
+    hash: u32,
+    model: u32,
+    origin: [f32; 3],
+    taken: &dyn Fn(&Guid) -> bool,
+) -> Result<()> {
+    let (_, source, object) = shell_template(game, city.level)?;
     let mut g = SimGroup::empty();
     g.group_hash = hash;
     g.version = source.version;

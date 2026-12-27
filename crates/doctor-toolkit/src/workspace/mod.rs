@@ -2337,6 +2337,11 @@ impl Workspace {
         })
     }
 
+    /// Avoid stealing the caller's batch when grouping a large edit.
+    pub(crate) fn batching(&self) -> bool {
+        self.batch.is_some()
+    }
+
     /// Opens a batch: the operations recorded until [`Self::end_batch`]
     /// are kept in memory and written with one write of the log and the
     /// manifest instead of one per operation (a build of a project of

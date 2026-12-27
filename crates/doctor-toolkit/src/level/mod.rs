@@ -16,6 +16,7 @@
 pub mod arrange;
 pub mod assets;
 pub mod block;
+pub mod block_apply;
 pub mod building;
 pub mod building_access;
 pub mod building_library;

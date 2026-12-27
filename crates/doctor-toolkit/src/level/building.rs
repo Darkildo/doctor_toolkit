@@ -8,6 +8,32 @@ use serde::{Deserialize, Serialize};
 
 type V = [f32; 3];
 
+/// A shell and the frame its door, graph and furniture share. The group may
+/// be in a new district whose stream has no GameInstance index yet.
+pub(super) struct Placement {
+    pub group: super::edit::GroupAt,
+    pub guid: crate::resource::simgroup::Guid,
+    pub model: u32,
+    pub matrix: super::RowMatrix,
+}
+
+impl Placement {
+    pub fn unturned(placed: &super::place::Placed, position: V) -> Self {
+        let mut matrix = super::IDENTITY;
+        matrix[3][..3].copy_from_slice(&position);
+        Self {
+            group: placed.group.into(),
+            guid: placed.guid,
+            model: placed.model,
+            matrix,
+        }
+    }
+}
+
+pub(super) fn world(matrix: &super::RowMatrix, [x, y, z]: V) -> V {
+    [0, 1, 2].map(|i| matrix[3][i] + x * matrix[0][i] + y * matrix[1][i] + z * matrix[2][i])
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]

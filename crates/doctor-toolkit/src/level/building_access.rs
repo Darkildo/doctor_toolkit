@@ -2,7 +2,7 @@
 //! All positions here use the same local axes as building::Building::scene.
 use super::{
     IDENTITY,
-    building::{Building, Flight, solid},
+    building::{Building, Flight, Placement, solid, world},
     edit, place,
 };
 use crate::container::ustream::ResourceHeader;
@@ -72,20 +72,18 @@ const SLIDING_GATE: u32 = 0x7108_f215;
 const CONTACT: u32 = 0xdf0a_26e8;
 const DOOR_BODY: u32 = 0xbaa0_3366;
 
-fn gate_sample(index: &ResourceIndex, source: &place::Sample) -> place::Sample {
-    let mut sample = source.clone();
+fn gate_sample(index: &ResourceIndex, fallback: super::Location) -> super::Location {
     if let Some(e) = index
         .entries
         .iter()
         .find(|e| e.header.type_id == super::TYPE_METAMODEL && e.header.ids[3] == SLIDING_GATE)
     {
-        sample.template = super::Location {
+        return super::Location {
             stream: e.stream as usize,
             resource: e.resource as usize,
         };
-        sample.model = SLIDING_GATE;
     }
-    sample
+    fallback
 }
 
 /// Common packet values of all 148 Door and CSADoor objects in the PC
@@ -118,7 +116,7 @@ fn door_body(group: &mut SimGroup, n: usize) -> Result<()> {
 fn add_objects(
     group: &mut SimGroup,
     b: &Building,
-    [x, y, z]: [f32; 3],
+    frame: &super::RowMatrix,
     model: u32,
     house: Guid,
     mut guid: impl FnMut(&SimGroup, &str) -> Guid,
@@ -140,12 +138,12 @@ fn add_objects(
                 }
                 // Slide along the outside face, without starting inside a wall.
                 matrix[3] = [
-                    x,
-                    y + if class == "Door" { 0.05 } else { 1.24 },
-                    z - b.depth * 0.5 - 0.09,
+                    0.,
+                    if class == "Door" { 0.05 } else { 1.24 },
+                    -b.depth * 0.5 - 0.09,
                     1.,
                 ];
-                group.set_transform(n, matrix)?;
+                group.set_transform(n, super::compose(&matrix, frame))?;
                 for k in [2, 3] {
                     group.set_class_attr(n, string_id("CSystemCommands"), k, Some(Int(1)))?;
                 }
@@ -218,13 +216,19 @@ fn add_objects(
 /// *inside* the entrance. Never guess a link to a city node through a wall
 /// or a locked door. Every change of direction is an explicit node.
 pub fn route(b: &Building, origin: [f32; 3], guid: Guid) -> Result<Graph> {
+    let mut frame = IDENTITY;
+    frame[3][..3].copy_from_slice(&origin);
+    route_at(b, &frame, guid)
+}
+
+fn route_at(b: &Building, frame: &super::RowMatrix, guid: Guid) -> Result<Graph> {
     if !b.valid() {
         return Err(Error::InvalidArgument("invalid building recipe".into()));
     }
     let mut g = Graph::new(guid, graph_flags::GROUND_PATHING | graph_flags::PED);
     g.precomputed_paths = None;
     let mut line = |start: Option<usize>, p: [f32; 3]| -> Result<usize> {
-        let at = std::array::from_fn(|i| origin[i] + p[i]);
+        let at = world(frame, p);
         let end = g.add_node(at, 0.45)? as usize;
         if let Some(start) = start {
             g.add_link(start, end, 0)?;
@@ -297,35 +301,61 @@ pub fn install(
     if placed.group != sample.group || !b.valid() || !position.iter().all(|v| v.is_finite()) {
         return Err(Error::InvalidArgument("invalid building placement".into()));
     }
-    let stream = game
-        .streams()
-        .get(placed.group.stream)
-        .ok_or_else(|| Error::InvalidArgument("building stream is missing".into()))?
-        .stream_name();
+    install_at(
+        game,
+        index,
+        ws,
+        b,
+        &Placement::unturned(placed, position),
+        sample.template,
+        taken,
+    )
+}
+
+pub(super) fn install_at(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    b: &Building,
+    placed: &Placement,
+    template: super::Location,
+    taken: &dyn Fn(&Guid) -> bool,
+) -> Result<()> {
+    let stream = edit::group_stream(game, ws, &placed.group)?;
     if b.access.leaf != Leaf::None {
         let mut assets = GameAssets::new(Arc::new(game.clone()), index);
-        let plan = place::plan(
+        let gate = gate_sample(index, template);
+        let mut plan = crate::import::model::plan(
             game,
-            index,
             ws,
+            index,
             &mut assets,
+            gate.stream,
+            gate.resource,
             &panel(b),
-            &format!("door_{:08x}", placed.model),
-            &gate_sample(index, sample),
-            Some(CollisionKind::Mesh),
+            &crate::import::model::ImportOptions {
+                new_name: Some(format!("door_{:08x}", placed.model)),
+                collision: Some(CollisionKind::Mesh),
+                ..Default::default()
+            },
         )?;
+        plan.put_into(game, ws, &stream)?;
         let model = place::new_model(&plan)
             .filter(|_| plan.summary.collision.is_some())
             .ok_or_else(|| {
                 Error::InvalidArgument("the door needs its own model and collision".into())
             })?;
         plan.commit(ws, game)?;
-        let at = edit::GroupAt::Game(placed.group);
-        let mut group = edit::current_group_at(game, ws, &at)?;
-        add_objects(&mut group, b, position, model, placed.guid, |g, name| {
-            edit::new_guid(ws, g, &format!("{}/{name}", placed.guid), taken)
-        })?;
-        edit::set_group(game, ws, &at, &group, "Add entrance")?;
+        let mut group = edit::current_group_at(game, ws, &placed.group)?;
+        add_objects(
+            &mut group,
+            b,
+            &placed.matrix,
+            model,
+            placed.guid,
+            |g, name| edit::new_guid(ws, g, &format!("{}/{name}", placed.guid), taken),
+        )?;
+        edit::set_group(game, ws, &placed.group, &group, "Add entrance")?;
     }
     if b.access.navigation {
         let defaults = create::type_defaults(TYPE_GRAPH);
@@ -339,7 +369,7 @@ pub fn install(
                 .new_ids(IdForm::Guid, TYPE_GRAPH, &[0; 4], &seed),
             data_size: 0,
         };
-        let graph = route(b, position, Guid(guid_bytes(&header.ids)))?;
+        let graph = route_at(b, &placed.matrix, Guid(guid_bytes(&header.ids)))?;
         ws.change_resources(
             game,
             "Add indoor navigation",
@@ -373,18 +403,11 @@ mod tests {
                 },
                 ..Default::default()
             };
-            add_objects(
-                &mut group,
-                &b,
-                [1., 2., 3.],
-                0x1234,
-                Guid([n; 16]),
-                |g, _| {
-                    let mut id = *b"door0000DOCTORTK";
-                    id[0] = 20 + g.objects.len() as u8;
-                    Guid(id)
-                },
-            )
+            add_objects(&mut group, &b, &IDENTITY, 0x1234, Guid([n; 16]), |g, _| {
+                let mut id = *b"door0000DOCTORTK";
+                id[0] = 20 + g.objects.len() as u8;
+                Guid(id)
+            })
             .unwrap();
         }
         let group = SimGroup::parse(&group.encode()).unwrap();

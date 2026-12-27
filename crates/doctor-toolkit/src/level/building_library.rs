@@ -3,7 +3,7 @@
 //! Static furniture is part of the shell for both render and triangle collision.
 use super::{
     IDENTITY, TYPE_METAMODEL,
-    building::{Building, solid},
+    building::{Building, Placement, solid, world},
     place::Placed,
 };
 use crate::resource::{
@@ -294,8 +294,8 @@ fn light(model: &mut MetaModel, at: [f32; 3], seed: &str) -> Result<()> {
     Ok(())
 }
 
-fn add_cover(doc: &mut CoverDoc, at: [f32; 3], seed: &str) {
-    let mut point = PointDoc::new(CoverKind::Over, at, 180.);
+fn add_cover(doc: &mut CoverDoc, at: [f32; 3], heading: f32, seed: &str) {
+    let mut point = PointDoc::new(CoverKind::Over, at, heading);
     point.guid = Some(new_object_guid(seed, |g| {
         doc.groups
             .iter()
@@ -325,12 +325,18 @@ pub fn install(
     if !b.valid() || !position.iter().all(|v| v.is_finite() && v.abs() <= 100000.) {
         return Err(bad("invalid building or position"));
     }
-    let stream = placed.group.stream;
-    let name = game
-        .streams()
-        .get(stream)
-        .ok_or_else(|| bad("missing building stream"))?
-        .stream_name();
+    install_at(game, index, ws, b, &Placement::unturned(placed, position))
+}
+
+pub(super) fn install_at(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    b: &Building,
+    placed: &Placement,
+) -> Result<()> {
+    let name = super::edit::group_stream(game, ws, &placed.group)?;
+    let stream = game.find_stream(&name);
     let items = |kind| {
         b.furnishing
             .items
@@ -374,7 +380,7 @@ pub fn install(
     let original = index
         .entries
         .iter()
-        .find(|e| e.stream as usize == stream && e.header.type_id == TYPE_POINTS);
+        .find(|e| Some(e.stream as usize) == stream && e.header.type_id == TYPE_POINTS);
     let mut doc = if let Some(key) = &added {
         cover::read(&ws.data(key)?.ok_or_else(|| bad("missing cover table"))?)?
     } else if let Some(e) = original {
@@ -382,24 +388,36 @@ pub fn install(
         if ws.change(&key).is_some_and(|c| c.removed) {
             return Err(bad("the stream cover table was removed"));
         }
-        cover::read(&ws.current_data(game, stream, e.resource as usize)?)?
+        cover::read(&ws.current_data(game, e.stream as usize, e.resource as usize)?)?
     } else {
         CoverDoc { groups: vec![] }
     };
     for (i, p) in items(Kind::Cover) {
-        let at = [
-            position[0] + p.x,
-            position[1] + 0.04 + f32::from(p.floor) * b.height,
-            position[2] + p.z + 0.52,
-        ];
-        add_cover(&mut doc, at, &format!("{:?}/cover/{i}", placed.guid));
+        let at = world(
+            &placed.matrix,
+            [p.x, 0.04 + f32::from(p.floor) * b.height, p.z + 0.52],
+        );
+        let back = placed.matrix[2];
+        let heading = 180. + back[0].atan2(back[2]).to_degrees();
+        add_cover(
+            &mut doc,
+            at,
+            heading,
+            &format!("{:?}/cover/{i}", placed.guid),
+        );
     }
     let bytes = doc.to_data()?;
     cover::read(&bytes)?;
     if let Some(key) = added {
         ws.change_resources_and_added(game, "Building cover", &[], &[], &[(key, Some(bytes))])?;
     } else if let Some(e) = original {
-        ws.set_resource(game, stream, e.resource as usize, bytes, "Building cover")?;
+        ws.set_resource(
+            game,
+            e.stream as usize,
+            e.resource as usize,
+            bytes,
+            "Building cover",
+        )?;
     } else {
         let defaults = create::type_defaults(TYPE_POINTS);
         let ids = ws.used_ids(index).new_ids(
@@ -524,7 +542,7 @@ mod tests {
         let mut doc = CoverDoc { groups: vec![] };
         for id in ["A", "B"] {
             light(&mut model, [1., 2., 3.], &format!("{id}/lamp")).unwrap();
-            add_cover(&mut doc, [1., 0., 3.], &format!("{id}/cover"));
+            add_cover(&mut doc, [1., 0., 3.], 180., &format!("{id}/cover"));
         }
         let model = MetaModel::parse(&model.encode().unwrap()).unwrap();
         assert_eq!(model.parts.len(), 2);
