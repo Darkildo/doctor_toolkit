@@ -130,7 +130,7 @@ pub(super) fn check_rect(
 }
 
 /// Bounding box of a 3 × 6.5 m parking bay, in the same frame as the car.
-fn parking_bounds(place: &ParkingPlace) -> [[f32; 2]; 2] {
+pub(super) fn parking_bounds(place: &ParkingPlace) -> [[f32; 2]; 2] {
     let [x, _, z] = place.position;
     let (a, b) = place.heading.to_radians().sin_cos();
     let w = 3.25 * a.abs() + 1.5 * b.abs();

@@ -150,6 +150,7 @@ pub struct RoadPlan {
 
 /// A place for a parked car.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ParkingPlace {
     /// The point of the ground under the middle of the car, `[x, y, z]`.
