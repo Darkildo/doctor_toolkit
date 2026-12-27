@@ -6238,6 +6238,7 @@ external = "The game folder contains cmd.txt. It can change the start mode. Revi
 menu = "Start through the menu once"
 
 [migration]
+left = "An interrupted transfer left the folder {path} · {size}. The source project has everything in it. Delete it if you did not work there."
 check = "Check assembly and ZIP"
 graph = "Dependencies in target snapshot"
 report = "Checked · edits {changes} · STR/TOC files {files} · keys with sources {sources} · skipped {skipped}"
@@ -6317,6 +6318,31 @@ filter = "Type, ID, stream or content digest"
 matches = "{shown} of {total} changed resources"
 inspect = "Select a placement to open the resource and dependency graph for that version."
 mismatch = "This project is bound to another snapshot. Select its original version."
+
+[library_recovery]
+title = "Leftovers of interrupted operations"
+found = "Interrupted operations left data beside the library · {count} · {size}"
+show = "Review…"
+hint = "They stay when a cleanup or the creation of a library is cut short. The editor puts the library back if it is missing and removes only data the verified library has."
+restorable = "This is the library itself and can be put back"
+disposable = "No longer needed and can be removed"
+kept = "Stays on disk. Reason — {why}"
+manual = "The editor removes nothing here. Check the folders and decide whether you need them."
+apply = "Restore and clean up"
+restored = "The library is back in its place. Leftovers removed — {count}"
+removed = "Leftovers removed — {count}"
+
+[test_builds]
+title = "Builds of all profiles on disk"
+hint = "Builds of deleted profiles and moved projects stay on disk until you remove them."
+show = "Show the list"
+empty = "There are no saved builds."
+profile = "Profile “{name}” · {path}"
+away = "Profile “{name}”. The project is not in {path}, or it is on another snapshot now"
+unknown = "The owner is unknown. A profile may still need these builds"
+nobody = "The profile is deleted, nothing needs these builds"
+remove = "Delete…"
+ask = "Delete these builds permanently?"
 
 [profiles]
 different = "The snapshot and the installation reference differ at {file}. Choose a compatible game."

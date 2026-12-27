@@ -299,3 +299,67 @@ fn transfer_with_only_additions_shows_review_without_selecting_a_replacement() {
     );
     assert!(seen(&output, tr("migration.skip")).is_empty());
 }
+
+/// A cleanup killed between its two renames leaves no library, only the
+/// previous generation under another name: that is what the user picks.
+#[test]
+fn a_library_moved_aside_is_put_back_and_leftovers_are_removed_from_the_window() {
+    let mut f = fixture("asset-library-recovery");
+    let game = GameInstance::open(f.game_dir()).unwrap();
+    let dir = f.base.join("library");
+    storage::create(&dir, "v1", &game).unwrap();
+    let aside = f.base.join("library.before-gc");
+    fs::rename(&dir, &aside).unwrap();
+    f.app.asset_database.open = true;
+    f.app.asset_database.library.visible = true;
+
+    f.app
+        .run_database_action(Request::Scan(aside.clone()).action());
+    let panel = &f.app.asset_database.library;
+    assert!(panel.leftovers.is_some(), "{}", f.app.status);
+    assert!(!dir.exists(), "only after the button");
+    f.frame();
+    let output = frame(&f.ctx, &mut f.app, vec![]);
+    assert!(!seen(&output, tr("library_recovery.apply")).is_empty());
+    f.app
+        .run_database_action(Request::Recover(dir.clone()).action());
+    let panel = &f.app.asset_database.library;
+    assert!(panel.leftovers.is_none(), "{}", f.app.status);
+    assert_eq!(panel.list.as_ref().unwrap().versions.len(), 1);
+    assert!(dir.exists() && !aside.exists());
+
+    // The same generation left beside a whole library is superfluous.
+    fs::create_dir(&aside).unwrap();
+    for entry in walk(&dir) {
+        let to = aside.join(entry.strip_prefix(&dir).unwrap());
+        match entry.is_dir() {
+            true => fs::create_dir(&to).unwrap(),
+            false => drop(fs::copy(&entry, &to).unwrap()),
+        }
+    }
+    f.app
+        .run_database_action(Request::Scan(dir.clone()).action());
+    let list = f.app.asset_database.library.list.as_ref().unwrap();
+    assert_eq!(list.left.0, 1);
+    f.frame();
+    let output = frame(&f.ctx, &mut f.app, vec![]);
+    assert!(!seen(&output, tr("library_recovery.show")).is_empty());
+    f.app
+        .run_database_action(Request::Recover(dir.clone()).action());
+    let list = f.app.asset_database.library.list.as_ref().unwrap();
+    assert_eq!(list.left, (0, 0), "{}", f.app.status);
+    assert!(dir.exists() && !aside.exists());
+}
+
+/// Folders before what is in them.
+fn walk(dir: &Path) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        found.push(path.clone());
+        if path.is_dir() {
+            found.extend(walk(&path));
+        }
+    }
+    found
+}

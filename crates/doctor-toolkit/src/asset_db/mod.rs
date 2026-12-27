@@ -55,7 +55,7 @@ pub struct Database {
     root: PathBuf,
     storage: PathBuf,
     shared: bool,
-    _reader: Option<File>,
+    _reader: Option<library::Lock>,
     files: Vec<Entry>,
     sizes: [u64; PACKS],
     stats: Stats,

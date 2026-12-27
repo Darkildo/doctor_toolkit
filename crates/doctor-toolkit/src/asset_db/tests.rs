@@ -709,6 +709,9 @@ fn a_library_killed_while_it_is_made_is_kept_until_there_is_one() {
         library::State::Kept(why) => why.contains("notes.txt"),
         _ => false,
     }));
+    // Closing it is not enough: a program another test starts has a copy of
+    // the open file until it runs.
+    guard.unlock().unwrap();
     drop(guard);
     fs::remove_file(mine.join("notes.txt")).unwrap();
     library::recover(&dir).unwrap();

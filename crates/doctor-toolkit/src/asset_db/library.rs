@@ -66,7 +66,7 @@ fn name_ok(name: &str) -> Result<()> {
 /// A new generation, with the lock that tells [`remnants`] it is being made.
 /// The lock must go before the folder is renamed: Windows renames none with
 /// an open file in it.
-fn init(dir: &Path) -> Result<(Builder, File)> {
+fn init(dir: &Path) -> Result<(Builder, Lock)> {
     let set = dir.join(SET);
     fs::create_dir(&set).map_err(|e| Error::io(&set, e))?;
     atomic::write(&dir.join(MARKER), MAGIC)?;
@@ -75,7 +75,19 @@ fn init(dir: &Path) -> Result<(Builder, File)> {
     Ok((Builder::new(dir, false)?, guard))
 }
 
-fn lock(dir: &Path, file: &str, shared: bool) -> Result<File> {
+/// A lock on a file of the library. It is given up when this is dropped,
+/// not when the last copy of the open file is closed: a program started by
+/// another thread has one until it runs.
+#[derive(Debug)]
+pub(super) struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+fn lock(dir: &Path, file: &str, shared: bool) -> Result<Lock> {
     recovery::check_place(dir)?;
     let path = dir.join(file);
     let len = file_len(&path)?;
@@ -97,10 +109,10 @@ fn lock(dir: &Path, file: &str, shared: bool) -> Result<File> {
         guard.try_lock()
     })
     .map_err(|e| invalid(format!("library in use: {e}")))?;
-    Ok(guard)
+    Ok(Lock(guard))
 }
 
-pub(super) fn reader(dir: &Path) -> Result<File> {
+pub(super) fn reader(dir: &Path) -> Result<Lock> {
     lock(root(dir)?, READERS, true)
 }
 
@@ -373,3 +385,21 @@ mod statistics;
 pub use gc::{Collection, collect, collect_reviewed};
 pub use recovery::{Remnant, State, recover, remnants};
 pub use statistics::{Breakdown, Counts, Statistics, statistics};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_copy_of_the_open_file_does_not_keep_a_library_locked() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join(MARKER), MAGIC).unwrap();
+        let guard = lock(dir.path(), MARKER, false).unwrap();
+        // What a child process has between its start and its program.
+        let copy = guard.0.try_clone().unwrap();
+        assert!(lock(dir.path(), MARKER, true).is_err());
+        drop(guard);
+        lock(dir.path(), MARKER, false).unwrap();
+        drop(copy);
+    }
+}

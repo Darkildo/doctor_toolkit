@@ -1,6 +1,7 @@
 //! Browsing uses only metadata. A long-lived Database handle would hold the
 //! very reader lock we need to release before a collection.
 mod compare;
+mod recovery;
 mod review;
 mod statistics;
 mod transfer;
@@ -15,6 +16,7 @@ use doctor_toolkit::asset_db::{
 
 use super::*;
 use compare::Comparison;
+use recovery::Leftovers;
 use review::Review;
 
 #[derive(Default)]
@@ -26,6 +28,7 @@ pub(super) struct Panel {
     comparison: Option<Comparison>,
     review: Option<Arc<Review>>,
     migration: Option<Migration>,
+    leftovers: Option<Leftovers>,
     confirm: bool,
     known: BTreeSet<PathBuf>,
 }
@@ -36,6 +39,8 @@ struct List {
     pack_bytes: u64,
     pair: [usize; 2],
     remove: BTreeSet<String>,
+    /// Number and size of what interrupted operations left beside it.
+    left: (usize, u64),
 }
 
 #[derive(Clone)]
@@ -55,6 +60,8 @@ pub(super) enum Request {
     CheckTransfer(Migration, PathBuf),
     Transfer(Migration, PathBuf),
     Verify(PathBuf),
+    Leftovers(PathBuf),
+    Recover(PathBuf),
     Compare([SnapshotInfo; 2]),
     Preview(PathBuf, Vec<SnapshotInfo>, Vec<String>),
     Apply(Arc<Review>),
@@ -67,6 +74,7 @@ enum Reply {
     Planned(Migration),
     Compared(Comparison),
     Previewed(Arc<Review>),
+    Left(Leftovers),
 }
 
 impl Request {
@@ -76,7 +84,15 @@ impl Request {
 
     fn perform(self, known: &[PathBuf]) -> Result<Reply> {
         Ok(match self {
-            Self::Scan(dir) => Reply::Listed(List::read(dir)?, None),
+            Self::Scan(dir) => {
+                let dir = recovery::meant(dir);
+                if dir.symlink_metadata().is_err() {
+                    return Ok(Reply::Left(Leftovers::read(dir)?));
+                }
+                Reply::Listed(List::read(dir)?, None)
+            }
+            Self::Leftovers(dir) => Reply::Left(Leftovers::read(dir)?),
+            Self::Recover(dir) => Leftovers::recover(dir)?,
             Self::Statistics(dir, versions) => {
                 Reply::Counted(statistics::Report::read(&dir, &versions)?)
             }
@@ -154,6 +170,7 @@ impl BrowserApp {
             Request::Transfer(..) => "migration.apply",
             Request::Statistics(..) => "library_stats.loading",
             Request::Verify(_) => "asset_library.verify",
+            Request::Recover(_) => "library_recovery.apply",
             Request::Compare(_) => "asset_library.compare",
             Request::Apply(_) => "asset_library.apply",
             Request::Preview(..) => "asset_library.preview",
@@ -172,6 +189,7 @@ impl BrowserApp {
                     Ended::Done(Reply::Listed(list, notice)) => {
                         panel.statistics = None;
                         panel.migration = None;
+                        panel.leftovers = None;
                         panel.list = Some(list);
                         panel.import = None;
                         panel.review = None;
@@ -192,6 +210,7 @@ impl BrowserApp {
                     Ended::Done(Reply::Planned(result)) => panel.migration = Some(result),
                     Ended::Done(Reply::Compared(diff)) => panel.comparison = Some(diff),
                     Ended::Done(Reply::Previewed(result)) => panel.review = Some(result),
+                    Ended::Done(Reply::Left(left)) => panel.leftovers = Some(left),
                     Ended::Failed(error) => {
                         window.error = Some(error.clone());
                         app.notify(Level::Error, error);
@@ -217,6 +236,7 @@ impl Panel {
         let mut action = None;
         let detail = self.statistics.is_some()
             || self.migration.is_some()
+            || self.leftovers.is_some()
             || self.import.is_some()
             || self.review.is_some()
             || self.comparison.is_some();
@@ -225,6 +245,7 @@ impl Panel {
                 if detail {
                     self.statistics = None;
                     self.migration = None;
+                    self.leftovers = None;
                     self.import = None;
                     self.review = None;
                     self.comparison = None;
@@ -259,6 +280,9 @@ impl Panel {
         }
         if let Some(plan) = &mut self.migration {
             return plan.ui(ui);
+        }
+        if let Some(left) = &self.leftovers {
+            return left.ui(ui);
         }
         if let Some(import) = &mut self.import {
             return import.ui(ui);
@@ -350,12 +374,16 @@ impl List {
     fn read(dir: PathBuf) -> Result<Self> {
         let (versions, pack_bytes) = storage::overview(&dir)?;
         let second = usize::from(versions.len() > 1);
+        // What is beside the library is no reason not to show it.
+        let left = storage::remnants(&dir).unwrap_or_default();
+        let left = (left.len(), left.iter().map(|r| r.bytes).sum());
         Ok(Self {
             dir,
             versions,
             pack_bytes,
             pair: [0, second],
             remove: BTreeSet::new(),
+            left,
         })
     }
 
@@ -415,6 +443,20 @@ impl List {
                 );
             }
         });
+        if self.left.0 != 0 {
+            ui.horizontal_wrapped(|ui| {
+                ui.colored_label(
+                    ui.visuals().warn_fg_color,
+                    trf(
+                        "library_recovery.found",
+                        &[("count", &self.left.0), ("size", &human_size(self.left.1))],
+                    ),
+                );
+                if ui.button(tr("library_recovery.show")).clicked() {
+                    action = Some(Request::Leftovers(self.dir.clone()).action());
+                }
+            });
+        }
         ui.weak(tr("asset_library.select"));
         ui.separator();
         egui::ScrollArea::vertical()

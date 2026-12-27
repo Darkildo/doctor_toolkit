@@ -1,5 +1,6 @@
 //! Project-specific play configuration. Editing a profile never changes
 //! global Play options, the active game or the installed mod registry.
+mod builds;
 mod pipeline;
 mod preparation;
 mod rebase;
@@ -8,6 +9,7 @@ mod space;
 mod story;
 mod timing;
 
+use builds::Builds;
 use doctor_toolkit::play::profiles::{StorageOptions, restore::Archive};
 use preparation::Preparation;
 pub(super) use sessions::Observation;
@@ -33,6 +35,7 @@ pub(super) struct Panel {
     settings: PathBuf,
     profiles: Profiles,
     runs: SavedRuns,
+    builds: Builds,
     available: Option<(PathBuf, Vec<AvailableMod>)>,
     review: Option<Checked>,
     rebase: Option<Box<rebase::Decisions>>,
@@ -70,6 +73,8 @@ enum Action {
     InspectCache,
     ClearCache,
     ForgetCache,
+    /// Lists the build archives, after removing the one with this name.
+    Builds(Option<String>),
     Save,
     Check,
     Run,
@@ -89,6 +94,7 @@ impl Panel {
             settings,
             profiles,
             runs: SavedRuns::default(),
+            builds: Builds::default(),
             story: story::Setup::default(),
             available: None,
             review: None,
@@ -138,6 +144,12 @@ impl Panel {
         profile.name = name;
         self.profiles.add(profile);
         self.dirty = true;
+    }
+
+    fn remove(&mut self) {
+        self.profiles.remove_active();
+        self.dirty = true;
+        self.builds.deleted = true;
     }
 
     fn save(&mut self) -> Result<()> {
@@ -257,8 +269,7 @@ impl Panel {
                 index = self.profiles.selected();
             }
             if self.selected().is_some() && ui.button(tr("profiles.remove")).clicked() {
-                self.profiles.remove_active();
-                self.dirty = true;
+                self.remove();
                 index = self.profiles.selected();
                 action = Some(Action::Refresh);
             }
@@ -350,6 +361,11 @@ impl Panel {
         }
         let drafts = !app.unsaved_documents().is_empty();
         if let Some(next) = self.storage_ui(ui, app.profile_ready() && !drafts) {
+            action = Some(next);
+        }
+        if !self.dirty
+            && let Some(next) = self.builds.ui(ui)
+        {
             action = Some(next);
         }
         if drafts {
@@ -593,15 +609,16 @@ impl BrowserApp {
                 | Action::ClearCache
                 | Action::ForgetCache),
             ) => self.manage_storage(action),
+            Some(Action::Builds(remove)) => self.stored_builds(remove, false),
             Some(Action::Run) => self.run_profile(),
-            Some(Action::Save | Action::Check) => {
+            Some(Action::Save) => {
+                self.save_profile_list();
+            }
+            Some(Action::Check) => {
                 let panel = self.play.profiles.as_mut().unwrap();
-                if let Err(error) = panel.save() {
-                    panel.error = Some(error.to_string());
-                } else if matches!(action, Some(Action::Check)) {
-                    self.check_profile();
-                } else {
-                    self.notify(Level::Info, tr("profiles.saved").into());
+                match panel.save() {
+                    Ok(()) => self.check_profile(),
+                    Err(error) => panel.error = Some(error.to_string()),
                 }
             }
             _ => (),
