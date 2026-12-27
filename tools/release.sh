@@ -161,6 +161,8 @@ mkdir -p "$stage/$name/desktop"
 cp tools/desktop/*.desktop tools/desktop/*.xml "$stage/$name/desktop/"
 "$bin_dir/doctor-toolkit-gui" --write-icons "$stage/$name/icons" >/dev/null
 cp -r docs/guide docs/formats docs/workspace.md docs/mods.md docs/navigation.md "$stage/$name/docs/"
+mkdir -p "$stage/$name/docs/images"
+cp docs/images/brooklyn-map.svg "$stage/$name/docs/images/"
 cp docs/viewers.md docs/shell.md docs/model-import.md docs/blender.md docs/external-editors.md docs/python.md \
     "$stage/$name/docs/"
 
