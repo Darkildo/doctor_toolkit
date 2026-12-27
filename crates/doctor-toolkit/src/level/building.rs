@@ -54,6 +54,37 @@ pub enum Facade {
     Shopfront,
 }
 
+/// Optional district-kit details. Stored on each shell so pinning a building
+/// keeps its appearance even if the rest of the block changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Architecture {
+    Market,
+    Depot,
+    Square,
+    Park,
+    Port,
+    Foundry,
+    Residential,
+    Workshop,
+    Estate,
+}
+
+impl Architecture {
+    pub const ALL: [Self; 9] = [
+        Self::Market,
+        Self::Depot,
+        Self::Square,
+        Self::Park,
+        Self::Port,
+        Self::Foundry,
+        Self::Residential,
+        Self::Workshop,
+        Self::Estate,
+    ];
+}
+
 /// Tiling wall materials found in the base game.
 pub const WALL_MATERIALS: [&str; 3] = [
     "filler_117_v1_brick_01",
@@ -73,6 +104,8 @@ pub struct Building {
     pub windows: bool,
     #[serde(default)]
     pub facade: Facade,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub architecture: Option<Architecture>,
     /// Open strong room on the ground floor with an emergency exit
     /// on the opposite side. No story triggers or NPCs are implied.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -96,6 +129,7 @@ impl Default for Building {
             door: 2.4,
             windows: true,
             facade: Facade::Windows,
+            architecture: None,
             vault: false,
             roof_access: true,
             flight: Flight::Ramp,

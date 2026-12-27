@@ -3,7 +3,7 @@
 
 use std::{io::Read, path::Path};
 
-use super::building::{Building, Facade, WALL_MATERIALS};
+use super::building::{Architecture, Building, Facade, WALL_MATERIALS};
 use super::new_district::{DistrictPlan, Piece, Street, Surface};
 use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
@@ -160,6 +160,10 @@ pub struct BlockSpec {
     pub size: [f32; 2],
     pub height: f32,
     pub style: Style,
+    /// Optional street and building kit. Older recipes retain their layout,
+    /// unadorned houses and surfaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub streetscape: Option<Architecture>,
     pub seed: u64,
     /// Percent of available frontage slots.
     pub density: u8,
@@ -188,6 +192,7 @@ impl Default for BlockSpec {
             size: [120., 160.],
             height: 6.2,
             style: Style::Residential,
+            streetscape: None,
             seed: 1,
             density: 80,
             sidewalk: 3.,
@@ -436,6 +441,46 @@ fn draw(seed: u64, id: u32, field: u32) -> u64 {
     x ^ (x >> 31)
 }
 
+/// Style is independent of plot dimensions, lot priority and entrance.
+fn dress(lot: &mut Lot, kit: Architecture, variant: u64) {
+    use super::building_library::{Kind, Layout};
+    use Architecture::*;
+    let b = &mut lot.building;
+    let (main, accent) = match kit {
+        Market => (Market, Square),
+        Depot => (Depot, Workshop),
+        Square => (Square, Residential),
+        Park => (Park, Residential),
+        Port => (Port, Depot),
+        Foundry => (Foundry, Workshop),
+        Residential => (Residential, Park),
+        Workshop => (Workshop, Depot),
+        Estate => (Estate, Park),
+    };
+    let style = if lot.business || !variant.is_multiple_of(3) {
+        main
+    } else {
+        accent
+    };
+    b.architecture = Some(style);
+    b.windows = true;
+    b.facade = if matches!(style, Market | Square) || lot.business {
+        Facade::Shopfront
+    } else {
+        Facade::Windows
+    };
+    let layout = match style {
+        Port | Depot | Foundry | Workshop => Layout::Storage,
+        _ => Layout::Office,
+    };
+    b.furnishing = layout.fit(b);
+    // Keep a single light per shop at street level. A whole block of
+    // four-storey tenements must not consume hundreds of dynamic lights.
+    b.furnishing
+        .items
+        .retain(|i| i.kind != Kind::Light || (i.floor == 0 && lot.business));
+}
+
 fn candidates(spec: &BlockSpec) -> Vec<Lot> {
     let [lo, hi] = spec.inner();
     let (pitch, depth) = match spec.style {
@@ -582,6 +627,11 @@ pub fn generate_explained(
     }
     for lot in free.iter_mut().take(wanted.saturating_sub(reserved)) {
         lot.business = true;
+    }
+    if let Some(kit) = spec.streetscape {
+        for lot in free {
+            dress(lot, kit, draw(spec.seed, lot.id, 6));
+        }
     }
     lots.sort_by_key(|lot| lot.id);
     Ok(BlockPlan {

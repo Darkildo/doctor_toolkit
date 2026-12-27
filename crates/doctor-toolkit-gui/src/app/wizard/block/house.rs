@@ -21,6 +21,7 @@ fn apply(lot: &mut Lot, source: Building, part: Part) -> Result<(), String> {
         Part::Facade => {
             lot.building.wall_material = source.wall_material;
             lot.building.facade = source.facade;
+            lot.building.architecture = source.architecture;
             lot.building.windows = source.windows;
         }
         Part::Interior => {
