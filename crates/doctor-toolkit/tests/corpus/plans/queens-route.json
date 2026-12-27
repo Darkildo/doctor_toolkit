@@ -1,0 +1,14 @@
+{
+  "city": "gf2/queens",
+  "radius_m": 12,
+  "stops": [
+    { "name": "Genna", "position": [-618, 6.6, 45] },
+    { "name": "Ramp", "position": [-564, 7.3, 45], "district": "genna_causeway" },
+    { "name": "SE", "position": [-505, 6.2, 25], "district": "genna_causeway" },
+    { "name": "SW", "position": [-435, 6.2, 25], "district": "genna_causeway" },
+    { "name": "NW", "position": [-435, 6.2, 75], "district": "genna_causeway" },
+    { "name": "NE", "position": [-505, 6.2, 75], "district": "genna_causeway" },
+    { "name": "Back over ramp", "position": [-564, 7.3, 45], "district": "genna_causeway" },
+    { "name": "Return", "position": [-618, 6.6, 45] }
+  ]
+}

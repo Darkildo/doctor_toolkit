@@ -12,7 +12,9 @@ use crate::game::GameInstance;
 use crate::level::{quality::Preview, world_grid};
 use crate::workspace::{Workspace, key::normalize_stream};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
+
+pub mod checkpoints;
 
 /// Precomputed once before a run. Loaded stream names are measured, their
 /// membership in the three WGI grids is inferred from local data.
@@ -64,7 +66,7 @@ pub struct Route {
     points: Vec<Point>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Point {
     uptime_us: u64,
     presents: u64,
@@ -87,6 +89,9 @@ struct Point {
     inconsistent_memory: bool,
     textures: Option<usize>,
     streams: usize,
+    /// None for files recorded before district tracking was available.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    districts: Option<BTreeSet<String>>,
     estimated_lod_streams: Option<[usize; 3]>,
     lod_limits: Option<[u32; 3]>,
 }
@@ -207,6 +212,14 @@ impl Route {
             inconsistent_memory: run.inconsistent_memory,
             textures: profile.textures.as_ref().map(|t| t.taken as usize),
             streams: raw.names.len(),
+            districts: run.city.map(|city| {
+                let prefix = format!("{city}/new/");
+                raw.names
+                    .iter()
+                    .filter(|n| n.starts_with(&prefix))
+                    .cloned()
+                    .collect()
+            }),
             estimated_lod_streams: grid.map(|g| {
                 g.names
                     .each_ref()
@@ -218,7 +231,10 @@ impl Route {
     }
 
     pub fn summary(&self) -> Summary {
-        let points = &self.points;
+        self.segment(&self.points)
+    }
+
+    fn segment(&self, points: &[Point]) -> Summary {
         let mut s = Summary {
             points: points.len(),
             texture_capacity: TEXTURES,
@@ -238,7 +254,9 @@ impl Route {
         // Its activation also depends on the sync interval (performance §1).
         s.uncapped_confirmed = self.uncapped_declared && s.vsync == Some(0);
         s.duration_s = last.uptime_us.saturating_sub(first.uptime_us) as f64 / 1e6;
-        let frames: Vec<_> = points
+        // The arrival interval of the first observation belongs to the previous leg.
+        let intervals = &points[1..];
+        let frames: Vec<_> = intervals
             .iter()
             .filter_map(|p| p.intervals_us.as_ref())
             .flatten()
@@ -246,7 +264,7 @@ impl Route {
             .collect();
         s.frames = frames.len();
         if s.frames >= FRAMES
-            && points.iter().all(|p| p.intervals_us.is_some())
+            && intervals.iter().all(|p| p.intervals_us.is_some())
             && let Some(stats) = Stats::of(&frames)
             && stats.total_us > 0
         {

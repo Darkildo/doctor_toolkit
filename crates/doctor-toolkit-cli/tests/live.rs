@@ -929,3 +929,45 @@ fn residency_plans_offline_and_samples_a_read_only_module() {
         stderr(&result)
     );
 }
+
+#[test]
+fn route_requires_actual_checkpoint_visits() {
+    let game = fake(false);
+    let temp = tempfile::tempdir().unwrap();
+    let plan = temp.path().join("plan.json");
+    std::fs::write(
+        &plan,
+        include_str!("../../doctor-toolkit/tests/corpus/plans/queens-route.json"),
+    )
+    .unwrap();
+    let run_plan = || {
+        run(
+            &[
+                "live",
+                "profile",
+                "--token",
+                "tok",
+                "--port",
+                &game.port.to_string(),
+                "--route",
+                "2",
+                "--window",
+                "windowed",
+                "--checkpoints",
+                plan.to_str().unwrap(),
+                "--json",
+            ],
+            temp.path(),
+        )
+    };
+    let result = run_plan();
+    assert!(result.status.success(), "{}", stderr(&result));
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(report["visits_b"]["completed"], false);
+    assert_eq!(report["visits_b"]["next_stop"], "Genna");
+    assert_eq!(report["summary"]["points"], 2);
+    std::fs::write(&plan, r#"{"city":"gf2/queens","radius_m":2,"stops":[]}"#).unwrap();
+    let result = run_plan();
+    assert!(!result.status.success());
+    assert!(stderr(&result).contains("route stops"));
+}
