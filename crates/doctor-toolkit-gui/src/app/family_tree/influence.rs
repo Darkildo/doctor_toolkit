@@ -1,0 +1,394 @@
+//! A schematic point map. There is no inferred territorial boundary.
+use doctor_toolkit::npc::families::{
+    Catalog,
+    influence::{CITIES, Map, Owners, Site},
+};
+use doctor_toolkit_mods::i18n::{tr, trf};
+use egui::{Align2, Color32, FontId, Pos2, Rect, ScrollArea, Sense, Stroke, Ui, pos2, vec2};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+enum Layer {
+    #[default]
+    Strategy,
+    City,
+    Save,
+}
+
+impl Layer {
+    fn owner(self, site: &Site, owners: Option<&Owners>) -> Option<u32> {
+        match self {
+            Self::City => Some(site.city_owner),
+            Self::Strategy => site.strategy.as_ref().map(|r| r.owner),
+            Self::Save => owners?.get(&site.id).map(|o| o.current),
+        }
+    }
+}
+
+type Loaded = ((usize, u64), Result<Map, String>);
+#[derive(Default)]
+pub(super) struct View {
+    pub(super) open: bool,
+    pub(super) loaded: Option<Loaded>,
+    owners: Option<Result<Owners, String>>,
+    city: usize,
+    layer: Layer,
+    selected: Option<i32>,
+    query: String,
+    family: Option<u32>,
+}
+
+fn name(c: &Catalog, hash: Option<u32>) -> String {
+    match hash {
+        None => tr("influence.absent").into(),
+        Some(0) => tr("influence.none").into(),
+        Some(h) => c
+            .family(h)
+            .map_or_else(|| format!("{h:08x}"), |f| f.name.clone()),
+    }
+}
+
+fn color(c: &Catalog, owner: Option<u32>) -> Color32 {
+    let Some(owner) = owner else {
+        return Color32::from_gray(74);
+    };
+    if owner == 0 {
+        return Color32::from_gray(152);
+    }
+    let [r, g, b] = match c.family(owner).map(|f| f.name.as_str()) {
+        Some("corleone") => [75, 213, 162],
+        Some("rosato_carmine") => [255, 114, 100],
+        Some("rosato_tony") => [255, 166, 63],
+        Some("granados") => [100, 176, 255],
+        Some("mangano") => [190, 147, 255],
+        Some("almeida") => [246, 213, 77],
+        _ => [218, 137, 182],
+    };
+    Color32::from_rgb(r, g, b)
+}
+
+fn title(site: &Site) -> String {
+    format!(
+        "#{} · {}",
+        site.id,
+        site.name.unwrap_or(tr("influence.site"))
+    )
+}
+
+impl View {
+    pub(super) fn load_owners(&mut self, owners: Result<Owners, String>) {
+        self.layer = if owners.is_ok() {
+            Layer::Save
+        } else {
+            Layer::Strategy
+        };
+        self.family = None;
+        self.owners = Some(owners);
+    }
+
+    pub(super) fn show(&mut self, ui: &mut Ui, catalog: &Catalog, stamp: (usize, u64)) {
+        let Some((at, data)) = &self.loaded else {
+            return;
+        };
+        if *at != stamp {
+            ui.colored_label(ui.visuals().warn_fg_color, tr("influence.refresh"));
+            return;
+        }
+        let map = match data {
+            Ok(map) => map,
+            Err(e) => {
+                ui.colored_label(ui.visuals().error_fg_color, e);
+                return;
+            }
+        };
+        let owners = match &self.owners {
+            Some(Ok(o)) => Some(o),
+            Some(Err(e)) => {
+                ui.colored_label(ui.visuals().warn_fg_color, e);
+                None
+            }
+            None => None,
+        };
+        let prior = (self.city, self.layer);
+        ui.horizontal_wrapped(|ui| {
+            for (i, key) in [
+                "wizard.venue.city.queens",
+                "wizard.venue.city.miami",
+                "wizard.venue.city.cuba",
+            ]
+            .iter()
+            .enumerate()
+            {
+                ui.selectable_value(&mut self.city, i, tr(key));
+            }
+            ui.separator();
+            ui.selectable_value(&mut self.layer, Layer::Strategy, tr("influence.strategy"));
+            ui.selectable_value(&mut self.layer, Layer::City, tr("influence.city"));
+            ui.add_enabled_ui(owners.is_some(), |ui| {
+                ui.selectable_value(&mut self.layer, Layer::Save, tr("influence.saved"));
+            });
+        });
+        if prior != (self.city, self.layer) {
+            self.family = None;
+            self.selected = None;
+            self.query.clear();
+        }
+        if !map.unmapped.is_empty() {
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                format!("{} {:?}", tr("influence.orphan"), map.unmapped),
+            );
+        }
+        ui.weak(tr("influence.hint"));
+        let city: Vec<_> = map
+            .sites
+            .iter()
+            .filter(|s| s.level == CITIES[self.city])
+            .collect();
+        let owner = |s: &Site| self.layer.owner(s, owners);
+        let mut totals = BTreeMap::new();
+        for s in &city {
+            if let Some(h) = owner(s) {
+                *totals.entry(h).or_insert(0usize) += 1;
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut self.family, None, tr("influence.all"));
+            for (hash, count) in totals {
+                let text = format!("● {} · {count}", name(catalog, Some(hash)));
+                ui.selectable_value(
+                    &mut self.family,
+                    Some(hash),
+                    egui::RichText::new(text).color(color(catalog, Some(hash))),
+                );
+            }
+        });
+        ui.separator();
+        let height = ui.available_height().max(250.);
+        ui.horizontal_top(|ui| {
+            let width = (ui.available_width() * 0.6).max(265.);
+            let mut shown: Vec<_> = city
+                .iter()
+                .copied()
+                .filter(|s| {
+                    (self.layer != Layer::Strategy || s.strategy.is_some())
+                        && self.family.is_none_or(|h| owner(s) == Some(h))
+                })
+                .collect();
+            let query = self.query.trim().to_lowercase();
+            if !query.is_empty() {
+                shown.retain(|s| title(s).to_lowercase().contains(&query));
+            }
+            if !shown.iter().any(|s| Some(s.id) == self.selected) {
+                self.selected = shown.first().map(|s| s.id);
+            }
+            let (response, paint) = ui.allocate_painter(vec2(width, height), Sense::click());
+            let rect = response.rect;
+            paint.rect_filled(rect, 6., Color32::from_rgb(25, 33, 45));
+            for i in 1..10 {
+                let x = rect.left() + rect.width() * (i as f32 / 10.);
+                let y = rect.top() + rect.height() * (i as f32 / 10.);
+                let stroke = Stroke::new(1., Color32::from_rgb(39, 49, 62));
+                paint.vline(x, rect.y_range(), stroke);
+                paint.hline(rect.x_range(), y, stroke);
+            }
+            paint.text(
+                rect.left_top() + vec2(12., 9.),
+                Align2::LEFT_TOP,
+                "↑ N",
+                FontId::proportional(14.),
+                Color32::LIGHT_GRAY,
+            );
+            let project = projection(&city, rect.shrink(35.));
+            if let Some(row) = shown
+                .iter()
+                .find(|s| Some(s.id) == self.selected)
+                .and_then(|s| s.strategy.as_ref())
+            {
+                let at = |id: i32| shown.iter().find(|s| s.id == id)?.point.map(&project);
+                if let Some(p) = at(row.id) {
+                    for id in row.neighbours {
+                        if id != 0
+                            && let Some(q) = at(id)
+                        {
+                            paint.line_segment([p, q], Stroke::new(1.6, Color32::LIGHT_GRAY));
+                        }
+                    }
+                }
+            }
+            let mut closest = None;
+            let mut best = 14.;
+            for site in &shown {
+                let Some(p) = site.point.map(&project) else {
+                    continue;
+                };
+                if let Some(mouse) = response.hover_pos()
+                    && mouse.distance(p) < best
+                {
+                    closest = Some(*site);
+                    best = mouse.distance(p);
+                }
+                let selected = Some(site.id) == self.selected;
+                if selected {
+                    paint.circle_stroke(p, 11., Stroke::new(2., Color32::WHITE));
+                }
+                paint.circle_filled(
+                    p,
+                    if selected { 7. } else { 5.5 },
+                    color(catalog, owner(site)),
+                );
+                if selected {
+                    paint.text(
+                        p + vec2(0., -13.),
+                        Align2::CENTER_BOTTOM,
+                        format!("#{}", site.id),
+                        FontId::proportional(14.),
+                        Color32::WHITE,
+                    );
+                }
+            }
+            if let Some(site) = closest {
+                if response.clicked() {
+                    self.selected = Some(site.id);
+                }
+                response.on_hover_text(format!("{}\n{}", title(site), name(catalog, owner(site))));
+            }
+            ui.separator();
+            let side = ui.available_width().max(230.);
+            ui.allocate_ui_with_layout(
+                vec2(side, height),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(side);
+                    ScrollArea::vertical()
+                        .id_salt("family-map")
+                        .max_height(height)
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.query)
+                                    .hint_text(tr("influence.search")),
+                            );
+                            if let Some(s) = shown.iter().find(|s| Some(s.id) == self.selected) {
+                                details(ui, catalog, s, owners);
+                            }
+                            ui.separator();
+                            ui.label(trf("influence.count", &[("n", &shown.len())]));
+                            for s in shown {
+                                let label = format!("● {}", title(s));
+                                ui.selectable_value(
+                                    &mut self.selected,
+                                    Some(s.id),
+                                    egui::RichText::new(label).color(color(catalog, owner(s))),
+                                )
+                                .on_hover_text(name(catalog, owner(s)));
+                            }
+                        });
+                },
+            );
+        });
+    }
+}
+
+fn details(ui: &mut Ui, c: &Catalog, s: &Site, owners: Option<&Owners>) {
+    ui.strong(title(s));
+    if let Some([x, z]) = s.point {
+        ui.small(format!("X {x:.1}  Z {z:.1}"));
+    } else {
+        ui.weak(tr("influence.unplaced"));
+    }
+    let mut line = |key: &str, h: Option<u32>| {
+        ui.label(format!("{} · {}", tr(key), name(c, h)));
+    };
+    line("influence.city", Some(s.city_owner));
+    line("influence.strategy", s.strategy.as_ref().map(|r| r.owner));
+    if let Some(owners) = owners {
+        let saved = owners.get(&s.id);
+        line("influence.first", saved.map(|o| o.first));
+        line("influence.saved", saved.map(|o| o.current));
+    }
+    if let Some(row) = &s.strategy {
+        if row.owner != s.city_owner {
+            ui.colored_label(ui.visuals().warn_fg_color, tr("influence.diff"));
+        }
+        ui.label(trf(
+            "influence.economy",
+            &[
+                ("income", &row.income),
+                ("guards", &row.guards),
+                ("max", &row.max_guards),
+            ],
+        ));
+    }
+}
+
+fn projection(city: &[&Site], rect: Rect) -> impl Fn([f32; 2]) -> Pos2 + use<> {
+    // Match the district editor: +X west, +Z north. Compute bounds in
+    // double precision to avoid overflow on extreme mod coordinates.
+    let mut min = [f64::INFINITY; 2];
+    let mut max = [f64::NEG_INFINITY; 2];
+    for point in city.iter().filter_map(|s| s.point) {
+        for k in 0..2 {
+            min[k] = min[k].min(point[k] as f64);
+            max[k] = max[k].max(point[k] as f64);
+        }
+    }
+    let scale = (rect.width() as f64 / (max[0] - min[0]).max(1.))
+        .min(rect.height() as f64 / (max[1] - min[1]).max(1.));
+    move |point| {
+        let delta = |k: usize| (((max[k] + min[k]) / 2. - point[k] as f64) * scale) as f32;
+        pos2(rect.center().x + delta(0), rect.center().y + delta(1))
+    }
+}
+
+#[test]
+fn saves_do_not_fall_back_to_city_owners_and_missing_positions_are_listed() {
+    use doctor_toolkit::npc::families::influence::Owner;
+    let site = Site {
+        id: 19,
+        name: None,
+        level: CITIES[0].into(),
+        point: None,
+        city_owner: 42,
+        strategy: None,
+    };
+    let owners = Owners::from([(
+        19,
+        Owner {
+            first: 17,
+            current: 23,
+        },
+    )]);
+    assert_eq!(Layer::City.owner(&site, None), Some(42));
+    assert_eq!(Layer::Strategy.owner(&site, None), None);
+    assert_eq!(Layer::Save.owner(&site, None), None);
+    assert_eq!(Layer::Save.owner(&site, Some(&owners)), Some(23));
+    let mut f = crate::app::shell_tests::fixture("family-map");
+    let stamp = f.app.history_place();
+    let w = &mut f.app.family_tree;
+    w.open = true;
+    w.map.open = true;
+    w.map.loaded = Some((
+        stamp,
+        Ok(Map {
+            sites: vec![site],
+            unmapped: vec![],
+        }),
+    ));
+    w.map.load_owners(Ok(owners));
+    for _ in 0..3 {
+        f.frame();
+    }
+    let out = crate::app::shell_tests::frame_of(&f.ctx, &mut f.app, vec![], vec2(1280., 800.));
+    for text in [
+        tr("influence.map"),
+        tr("influence.unplaced"),
+        tr("influence.saved"),
+    ] {
+        assert!(
+            !crate::app::shell_tests::seen(&out, text).is_empty(),
+            "{text}"
+        );
+    }
+    assert_eq!(f.app.history_place(), stamp);
+}
