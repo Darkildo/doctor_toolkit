@@ -553,16 +553,26 @@ fn make(
             "a connection names a graph of people, and the district has no pavements",
         ));
     }
+    let mut joins = Vec::new();
     for (key, kind) in [(&made.roads, "roads"), (&made.pavements, "pavements")] {
         if let Some(key) = key {
             let graph = Graph::parse(&ws.data(key)?.ok_or_else(|| bad(format!("missing {key}")))?)?;
-            let n = connections::verify(game, index, ws, &plan.level, &graph)?;
+            let links = connections::verify(game, index, ws, &plan.level, &graph)?;
+            let n = links.len();
+            joins.extend(links);
             made.notes.push(if n == 0 {
                 format!("{kind}: local only, no links to the city")
             } else {
                 format!("{kind}: {n} two-way city link(s) checked. {}. Links do not build a bridge or extend the ground.",connections::coverage(&graph))
             });
         }
+    }
+    if joins.len() != plan.connect.len() {
+        return Err(bad("recorded city links do not match the plan"));
+    }
+    #[cfg(feature = "walk")]
+    if !joins.is_empty() {
+        connections::require_ground(game, index, ws, land, &joins)?;
     }
     let guid = ids.next(ws, "ground");
     if let Some(graph) = walks::ground_around(guid.1, land, occupied)? {

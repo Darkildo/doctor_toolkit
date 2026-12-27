@@ -256,7 +256,7 @@ fn queens_district_joins_both_graphs_and_detects_a_broken_return() {
     let (index, _) = game.build_index(|_| {});
     let temp = tempfile::tempdir().unwrap();
     let mut ws = Workspace::for_game(&game, Some(&temp.path().join("ws"))).unwrap();
-    let offshore = BlockSpec::default().district().unwrap();
+    let mut offshore = BlockSpec::default().district().unwrap();
     let remote = scan(&game, &index, &ws, &offshore).unwrap();
     eprintln!(
         "offshore: cars {:?}, pedestrians {:?}",
@@ -265,6 +265,13 @@ fn queens_district_joins_both_graphs_and_detects_a_broken_return() {
     );
     assert_eq!(remote.people[0].support, Support::TooFar);
     assert!(matches!(remote.cars[0].support, Support::Gap(_)));
+    offshore.connect.push(remote.cars[0].connection.clone());
+    let refused = new_district::create(&game, &index, &mut ws, &offshore, &|_| false).unwrap_err();
+    assert!(
+        refused.to_string().contains("no supporting ground"),
+        "{refused}"
+    );
+    assert_eq!(ws.head(), 0);
     // A graph-attachment fixture alongside the Heidi junction. It deliberately
     // ignores overlap with the game land and never writes an overlay.
     let mut spec = BlockSpec {
