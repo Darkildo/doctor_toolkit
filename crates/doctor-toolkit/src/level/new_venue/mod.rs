@@ -39,6 +39,7 @@ use crate::workspace::{ResourceKey, Workspace};
 use crate::{Error, Result, identity};
 
 mod check;
+pub(crate) mod fronts;
 mod talk;
 #[cfg(test)]
 mod tests;

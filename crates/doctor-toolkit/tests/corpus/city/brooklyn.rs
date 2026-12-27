@@ -1,0 +1,93 @@
+//! Native strategy integration on a private copy of the workspace log.
+use doctor_toolkit::{
+    game::GameInstance,
+    level::{
+        city::{Project, campaign::Campaign},
+        economy, new_venue, venues,
+    },
+    workspace::Workspace,
+};
+
+#[test]
+fn ten_fronts_preserve_stock_venues_and_undo_as_one() {
+    let Some(dir) = super::super::game_dir() else {
+        return;
+    };
+    let game = std::sync::Arc::new(GameInstance::open(&dir).unwrap());
+    let index = game.build_index(|_| {}).0;
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("businesses");
+    let mut ws = Workspace::create(&root, &game).unwrap();
+    let old = economy::strategy_table(&game, Some(&ws)).unwrap().table;
+    let mut project = Project::brooklyn().unwrap();
+    project.blocks.retain(|b| {
+        matches!(
+            b.id.as_str(),
+            "bk_market" | "bk_yard" | "bk_square" | "bk_foundry" | "bk_port" | "bk_park"
+        )
+    });
+    project.parking.clear();
+    project.approaches.clear();
+    let records = venues::city_venues(&game, &ws, &project.level)
+        .unwrap()
+        .table;
+    let recipe = Campaign::brooklyn().unwrap();
+    let started = std::time::Instant::now();
+    let installed = recipe
+        .install(&project, &game, &index, &mut ws, false)
+        .unwrap();
+    eprintln!(
+        "built district and {} shops in {:.2?}",
+        installed.businesses.len(),
+        started.elapsed()
+    );
+    assert_eq!(installed.businesses.len(), 10);
+    assert_eq!(installed.shelters.len(), 2);
+    assert_eq!(installed.missions.len(), 6);
+    assert_eq!(ws.head(), 1);
+    let mut ws = Workspace::open(&root).unwrap();
+    let mut now = economy::strategy_table(&game, Some(&ws)).unwrap().table;
+    let mut city = venues::city_venues(&game, &ws, &project.level)
+        .unwrap()
+        .table;
+    assert_eq!(now.venues().len(), old.venues().len() + 10);
+    for b in &installed.businesses {
+        let record = city.find(b.id).unwrap();
+        let row = now.venue(b.id).unwrap();
+        assert_eq!(row.city, record.city);
+        assert_eq!(row.owner, record.owner);
+        assert_eq!(row.ring, None);
+        assert_eq!(row.extra, 0);
+        assert_eq!(row.income, b.income);
+        assert_eq!(record.point_b, b.entrance);
+        assert_eq!(row.guards, b.guards);
+        assert!(
+            row.neighbours
+                .iter()
+                .all(|n| *n != b.id && (710..720).contains(n))
+        );
+        now.remove_venue(b.id);
+    }
+    assert_eq!(old.to_bytes().unwrap(), now.to_bytes().unwrap());
+    city.venues.retain(|v| !(710..720).contains(&v.id));
+    assert_eq!(city.to_bytes().unwrap(), records.to_bytes().unwrap());
+    assert!(
+        recipe
+            .install(&project, &game, &index, &mut ws, true)
+            .is_err()
+    );
+    assert_eq!(ws.head(), 1);
+    for job in &installed.missions {
+        let report = doctor_toolkit::mission::check(&game, &index, Some(&ws), &job.id).unwrap();
+        assert!(report.ok(), "{}: {report:?}", job.id);
+    }
+    let issues = new_venue::findings(&game, &index, &ws).unwrap();
+    assert!(issues.is_empty(), "{issues:?}");
+    let test = new_venue::check(&game, &index, &ws, 710, true).unwrap();
+    assert!(test.ok, "{test:?}");
+    ws.undo().unwrap();
+    assert!(ws.is_empty());
+    assert!(ws.new_streams().next().is_none());
+    ws.redo().unwrap();
+    assert!(new_venue::check(&game, &index, &ws, 719, false).unwrap().ok);
+}

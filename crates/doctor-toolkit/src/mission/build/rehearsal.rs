@@ -35,6 +35,15 @@ pub struct Rehearsal {
 
 fn simulator(spec: &MissionSpec) -> Result<Run> {
     let checked = plan(spec)?;
+    load_run(spec, checked, HashMap::new(), Vec::new())
+}
+
+fn load_run(
+    spec: &MissionSpec,
+    checked: Plan,
+    mut entries: HashMap<u32, u32>,
+    mut variables: Vec<(String, i32)>,
+) -> Result<Run> {
     let (done, state) = variable_hashes(spec, &|_| false)?;
     let guids: Vec<_> = (1..=checked.planned.len())
         .map(|n| Guid((n as u128).to_be_bytes()))
@@ -52,11 +61,9 @@ fn simulator(spec: &MissionSpec) -> Result<Run> {
             )?;
         }
     }
-    let variables = checked
-        .variables
-        .into_iter()
-        .map(|name| (name, 0))
-        .collect();
+    variables.extend(checked.variables.into_iter().map(|name| (name, 0)));
+    entries.insert(done, string_id(&spec.done_variable()));
+    entries.insert(state, string_id(&spec.state_variable()));
     Ok(Run::new(
         RunInput {
             groups: vec![LoadedGroup {
@@ -69,10 +76,7 @@ fn simulator(spec: &MissionSpec) -> Result<Run> {
             }],
             chunks: HashMap::new(),
             variables,
-            entries: HashMap::from([
-                (done, string_id(&spec.done_variable())),
-                (state, string_id(&spec.state_variable())),
-            ]),
+            entries,
             around: Vec::new(),
         },
         RunOptions {
@@ -248,4 +252,52 @@ pub fn rehearse(spec: &MissionSpec, trial: Trial) -> Result<Rehearsal> {
         failed: failed(&run),
         goal,
     })
+}
+
+#[test]
+fn saved_prerequisite_unlocks_a_job_once() {
+    let mut spec = MissionSpec::example(false);
+    spec.checkpoint = None;
+    spec.start = Start::Place(super::super::Place::at([0.; 3]));
+    let previous = "previous_done";
+    let key = 0xacbc1234;
+    let (done, state) = variable_hashes(&spec, &|_| false).unwrap();
+    let load = |first, second| {
+        let mut checked = plan(&spec).unwrap();
+        checked.planned = planned_after(&spec, done, state, Some(key)).unwrap();
+        checked.variables.retain(|v| v != &spec.done_variable());
+        let mut run = load_run(
+            &spec,
+            checked,
+            HashMap::from([(key, string_id(previous))]),
+            vec![(previous.to_owned(), first), (spec.done_variable(), second)],
+        )
+        .unwrap();
+        advance(&mut run, Some(Input::Load), 3.).unwrap();
+        run
+    };
+    let mut locked = load(0, 0);
+    assert_eq!(entrances(&locked).count(), 0);
+    advance(
+        &mut locked,
+        Some(Input::Message(spec.message("unlock"))),
+        1.,
+    )
+    .unwrap();
+    assert_eq!(entrances(&locked).count(), 0);
+    advance(
+        &mut locked,
+        Some(Input::Variable(previous.to_owned(), 1)),
+        0.,
+    )
+    .unwrap();
+    advance(
+        &mut locked,
+        Some(Input::Message(spec.message("unlock"))),
+        1.,
+    )
+    .unwrap();
+    assert_eq!(entrances(&locked).count(), 1);
+    assert_eq!(entrances(&load(1, 0)).count(), 1);
+    assert_eq!(entrances(&load(1, 1)).count(), 0);
 }

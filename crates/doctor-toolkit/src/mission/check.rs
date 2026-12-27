@@ -664,7 +664,7 @@ impl<'a> Play<'a> {
                 group,
             });
         }
-        let variables = entries
+        let mut variables: Vec<_> = entries
             .values()
             .filter(|n| {
                 n.to_ascii_lowercase()
@@ -690,6 +690,19 @@ impl<'a> Play<'a> {
                     });
                 };
                 match o.class_name() {
+                    // A standalone check rehearses a chained job after
+                    // the prerequisite was completed. Do not invent a
+                    // variable if its dictionary reference is broken.
+                    Some("VariableSwitch")
+                        if get(0).as_deref() == Some(&format!("{id}_unlock"))
+                            && get(6).as_deref() == Some(&format!("{id}_offer"))
+                            && let Some(Value::Hash(key)) = g.group.attr(o, o.class, 1)
+                            && let Some(name) = entries.get(&key.0)
+                            && name.ends_with("_done")
+                            && name != &format!("{id}_done") =>
+                    {
+                        variables.push((name.clone(), 1));
+                    }
                     // The venue changes hands when the engine says so.
                     Some("TestBuildingOwnership")
                         if get(2)
@@ -778,6 +791,12 @@ impl<'a> Play<'a> {
         if self.sent_at(&first, failed).is_none() {
             for (input, _) in self.moves(failing) {
                 self.give(input, WAIT);
+                // Stop when entry succeeds. Injecting the remaining
+                // signals (e.g. ownership changed) can itself complete
+                // the first objective and report a false restart failure.
+                if self.sent_at(&first, failed).is_some() {
+                    break;
+                }
             }
         }
         self.sent_at(&first, failed).is_some() && alone(self)

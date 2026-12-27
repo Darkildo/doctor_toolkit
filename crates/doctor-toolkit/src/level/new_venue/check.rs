@@ -63,6 +63,26 @@ pub fn check(
             .filter(|c| (0..c.group.objects.len()).any(|o| numbers(&c.group, o).contains(&id)))
             .map(|c| c.stream)
             .collect();
+        // A generated district has its roads and paved terrain in the
+        // same stream as the shop. Excluding that stream drops the actual
+        // street under the entrance and measures the sea bed instead.
+        let mut own = own;
+        for stream in own.clone() {
+            use crate::resource::graph::{Graph, TYPE_GRAPH, graph_flags};
+            let mut kinds = 0;
+            for c in ws
+                .new_stream_resources(&stream)
+                .into_iter()
+                .filter(|c| !c.removed && c.key.type_id == TYPE_GRAPH)
+            {
+                if let Some(data) = ws.data(&c.key)? {
+                    kinds |= Graph::parse(&data)?.flags;
+                }
+            }
+            if kinds & graph_flags::VEHICULAR != 0 && kinds & graph_flags::GROUND_PATHING != 0 {
+                own.remove(&stream);
+            }
+        }
         // Its other rooms may not carry the number.
         let is_own = |s: &str| {
             own.iter().any(|o| {

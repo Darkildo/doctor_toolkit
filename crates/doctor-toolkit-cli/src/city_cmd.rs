@@ -23,6 +23,17 @@ pub enum CityCommand {
         #[arg(long, requires = "game", value_name = "DIR")]
         workspace_dir: Option<PathBuf>,
     },
+    /// Install a strategy campaign bound to the named pins of a city project
+    Campaign {
+        game_dir: PathBuf,
+        file: PathBuf,
+        recipe: PathBuf,
+        /// Attach to the installed shells in this workspace, without rebuilding the city
+        #[arg(long)]
+        existing: bool,
+        #[arg(long, value_name = "DIR")]
+        workspace_dir: Option<PathBuf>,
+    },
     /// Add all blocks to one workspace in a single undo step
     Create {
         game_dir: PathBuf,
@@ -62,6 +73,23 @@ pub fn run(command: CityCommand) -> Result<()> {
             if !report.conflicts.is_empty() {
                 bail!("city has {} conflict(s)", report.conflicts.len());
             }
+        }
+        CityCommand::Campaign {
+            game_dir,
+            file,
+            recipe,
+            existing,
+            workspace_dir,
+        } => {
+            let project = Project::load(&file)?;
+            let campaign = doctor_toolkit::level::city::campaign::Campaign::load(&recipe)?;
+            let game = GameInstance::open(game_dir)?;
+            let dir = workspace_dir.unwrap_or_else(|| Workspace::default_dir(game.root()));
+            crate::workspace_cmd::lock(&dir)?;
+            let mut ws = Workspace::for_game(&game, Some(&dir))?;
+            let (index, _) = game.build_index(|_| {});
+            let installed = campaign.install(&project, &game, &index, &mut ws, existing)?;
+            out!("{}", serde_json::to_string_pretty(&installed)?);
         }
         CityCommand::Create {
             game_dir,
