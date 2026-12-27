@@ -21,7 +21,7 @@ use doctor_toolkit::workspace::{Workspace, WorkspaceLock};
 use doctor_toolkit_mcp::Config;
 use doctor_toolkit_mcp::game::XServer;
 
-const EDIT_TOOLS: [&str; 83] = [
+const EDIT_TOOLS: [&str; 84] = [
     "set_attribute",
     "move_object",
     "duplicate_object",
@@ -71,6 +71,7 @@ const EDIT_TOOLS: [&str; 83] = [
     "create_district",
     "create_block",
     "create_city",
+    "create_city_campaign",
     "create_car",
     "edit_screens",
     "partsdb_add_part",
@@ -110,7 +111,7 @@ const EDIT_TOOLS: [&str; 83] = [
 ];
 
 /// Tools of a server without flags (reading, the live link, the editor).
-const READ_TOOLS: usize = 81;
+const READ_TOOLS: usize = 82;
 
 const GAME_TOOLS: [&str; 26] = [
     "saves_manage",

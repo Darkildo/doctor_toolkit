@@ -26,6 +26,7 @@ pub const VERSION: u32 = 1;
 pub const EXAMPLE: &str = include_str!("../../../../../examples/cities/brooklyn-campaign.json");
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Campaign {
     pub version: u32,
@@ -38,6 +39,7 @@ pub struct Campaign {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Pin {
     pub block: String,
@@ -45,6 +47,7 @@ pub struct Pin {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Business {
     pub at: Pin,
