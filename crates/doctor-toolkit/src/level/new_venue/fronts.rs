@@ -198,6 +198,13 @@ pub(crate) fn install(
         let label = new_string(name_string(id), &b.name, &languages, &mut notes);
         text::plan_add(game, ws, index, &tables, &label)?.commit(ws, game)?;
     }
+    for pin in &campaign.shelters {
+        let lot = pin.resolve(project, Purpose::Story)?;
+        let at = shell(ws, &format!("{}/new/{}", project.level, pin.block), lot)?;
+        let mut group = edit::current_group_at(game, ws, &at)?;
+        shelter(ws, &mut group, lot, &taken)?;
+        set_group(game, ws, &at, &group, "Equip a safe room")?;
+    }
     if let Some(first) = city.table.validate().into_iter().next() {
         return Err(bad(first));
     }
@@ -237,36 +244,16 @@ fn entities(
     sim: Guid,
     taken: &HashSet<Guid>,
 ) -> Result<()> {
-    let schema = LogicSchema::gf2();
     let id = v.id;
     let mut add = |c: &str, at: Option<RowMatrix>, fields: &[(u16, Value)]| -> Result<Guid> {
-        let class = string_id(c);
-        let guid = edit::new_guid(
-            ws,
-            g,
-            &format!("front/{id}/{c}/{}", g.objects.len()),
-            &|x| taken.contains(x),
-        );
-        let n = g.push_object(
-            class,
-            guid,
-            schema
-                .layout(class)
-                .ok_or_else(|| bad(format!("no {c} layout")))?,
-        )?;
-        if let Some(m) = at {
-            g.set_transform(n, m)?;
-            for k in [2, 3] {
-                g.set_class_attr(n, string_id("CSystemCommands"), k, Some(I(1)))?;
-            }
-        }
+        let n = place(ws, g, c, at, taken)?;
         if matches!(c, "SpecificNpcRequester" | "GangsterNpcRequester") {
             g.set_class_attr(n, NPC_REQUESTER, 0, Some(I(id)))?;
         }
         for (k, value) in fields {
-            g.set_class_attr(n, class, *k, Some(value.clone()))?;
+            g.set_class_attr(n, string_id(c), *k, Some(value.clone()))?;
         }
-        Ok(guid)
+        Ok(g.objects[n].guid)
     };
     let entrance = add("Waypoint", Some(matrix(v.point_b, lot)), &[])?;
     let road = add("Waypoint", Some(matrix(v.point_c, lot)), &[])?;
@@ -330,5 +317,75 @@ fn entities(
             &[(0, G(guards)), (6, S(format!("front_{id}_guard")))],
         )?;
     }
+    Ok(())
+}
+
+fn place(
+    ws: &Workspace,
+    g: &mut SimGroup,
+    class: &str,
+    at: Option<RowMatrix>,
+    taken: &HashSet<Guid>,
+) -> Result<usize> {
+    let guid = edit::new_guid(ws, g, &format!("front/{class}/{}", g.objects.len()), &|x| {
+        taken.contains(x)
+    });
+    let class = string_id(class);
+    let n = g.push_object(
+        class,
+        guid,
+        LogicSchema::gf2()
+            .layout(class)
+            .ok_or_else(|| bad(format!("no {class} layout")))?,
+    )?;
+    if let Some(m) = at {
+        g.set_transform(n, m)?;
+        for k in [2, 3] {
+            g.set_class_attr(n, string_id("CSystemCommands"), k, Some(I(1)))?;
+        }
+    }
+    Ok(n)
+}
+
+/// Reproduce the two entry triggers of Queens venue 44. A room has no
+/// Building or respawn slot and never activates the stock safehouse.
+fn shelter(ws: &Workspace, g: &mut SimGroup, lot: &Lot, taken: &HashSet<Guid>) -> Result<()> {
+    let mut volume = matrix(point(lot, 0., -3.), lot);
+    volume[3][1] += 1.25;
+    for axis in 0..3 {
+        volume[0][axis] *= lot.building.width - 1.;
+        volume[2][axis] *= 5.;
+    }
+    volume[1][1] = 2.8;
+    for event in ["imsgtransferstolenmoney", "iMsgPlayerHasEnteredSafehouse"] {
+        let n = place(ws, g, "TriggerBox", Some(volume), taken)?;
+        for (k, value) in [
+            (4, S(event.to_owned())),
+            (6, I(-1)),
+            (8, I(1)),
+            (10, F(0.2)),
+        ] {
+            g.set_class_attr(n, string_id("TriggerBase"), k, Some(value))?;
+        }
+        g.set_class_attr(n, string_id("TriggerFilter"), 0, Some(I(6)))?;
+    }
+    // Same health pack and native spawner as CP016, with private events.
+    let item: Guid = "d7aec75838d199bf41545a3032373358".parse()?;
+    if !taken.contains(&item) {
+        return Err(bad("missing health pack template"));
+    }
+    let n = place(
+        ws,
+        g,
+        "FuncSpawn",
+        Some(matrix(point(lot, 0., -3.), lot)),
+        taken,
+    )?;
+    let show = format!("aid_{}", g.objects[n].guid);
+    for (k, value) in [(0, S(show.clone())), (2, G(item)), (4, I(2))] {
+        g.set_class_attr(n, string_id("FuncSpawn"), k, Some(value))?;
+    }
+    let n = place(ws, g, "TriggerAuto", None, taken)?;
+    g.set_class_attr(n, string_id("TriggerAuto"), 0, Some(S(show)))?;
     Ok(())
 }

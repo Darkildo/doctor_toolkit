@@ -1,5 +1,9 @@
 {
   "version": 1,
+  "shelters": [
+    { "block": "bk_square", "lot": 3 },
+    { "block": "bk_park", "lot": 2 }
+  ],
   "businesses": [
     {
       "at": {
