@@ -1,0 +1,894 @@
+{
+  "version": 1,
+  "level": "gf2/queens",
+  "join_edges": true,
+  "blocks": [
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_market",
+      "min": [
+        -610,
+        180
+      ],
+      "size": [
+        150,
+        110
+      ],
+      "height": 6.2,
+      "style": "commercial",
+      "seed": 50,
+      "density": 70,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 3,
+      "businesses": 3,
+      "pins": [
+        {
+          "id": 1,
+          "position": [
+            -535,
+            6.2,
+            206
+          ],
+          "facing": "south",
+          "business": true,
+          "usage": {
+            "purpose": "bank",
+            "opens": 9,
+            "closes": 17
+          },
+          "building": {
+            "width": 18,
+            "depth": 14,
+            "height": 3.8,
+            "storeys": 1,
+            "door": 2.4,
+            "windows": false,
+            "vault": true,
+            "facade": "windows",
+            "roof_access": false,
+            "flight": "ramp",
+            "wall_material": "Brick_002_dirty_grey_005",
+            "slab_material": "Concrete_003_dirty_grey_006",
+            "access": {
+              "leaf": "none",
+              "navigation": true
+            },
+            "furnishing": {
+              "items": [
+                {
+                  "kind": "cover",
+                  "floor": 0,
+                  "x": -7.4,
+                  "z": -5.65
+                },
+                {
+                  "kind": "desk",
+                  "floor": 0,
+                  "x": 7.4,
+                  "z": -5.65
+                },
+                {
+                  "kind": "light",
+                  "floor": 0,
+                  "x": 0,
+                  "z": 0
+                }
+              ]
+            },
+            "architecture": "estate"
+          }
+        },
+        {
+          "id": 2,
+          "position": [
+            -566,
+            6.2,
+            206
+          ],
+          "facing": "south",
+          "business": true,
+          "usage": {
+            "purpose": "business",
+            "opens": 0,
+            "closes": 0
+          },
+          "building": {
+            "width": 22,
+            "depth": 14,
+            "height": 3.8,
+            "storeys": 1,
+            "door": 3.0,
+            "windows": true,
+            "facade": "shopfront",
+            "roof_access": false,
+            "flight": "ramp",
+            "wall_material": "filler_117_v1_brick_01",
+            "slab_material": "Concrete_003_dirty_grey_006",
+            "access": {
+              "leaf": "none",
+              "navigation": true
+            },
+            "architecture": "market"
+          }
+        },
+        {
+          "id": 3,
+          "position": [
+            -486,
+            6.2,
+            238
+          ],
+          "facing": "west",
+          "business": true,
+          "usage": {
+            "purpose": "business",
+            "opens": 0,
+            "closes": 0
+          },
+          "building": {
+            "width": 22,
+            "depth": 14,
+            "height": 3.6,
+            "storeys": 2,
+            "door": 3.0,
+            "windows": true,
+            "facade": "shopfront",
+            "roof_access": false,
+            "flight": "ramp",
+            "wall_material": "Stucco_plain_001_Grey_001",
+            "slab_material": "Concrete_003_dirty_grey_006",
+            "access": {
+              "leaf": "none",
+              "navigation": true
+            },
+            "architecture": "market"
+          }
+        }
+      ],
+      "streetscape": "market"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_yard",
+      "min": [
+        -760,
+        180
+      ],
+      "size": [
+        150,
+        110
+      ],
+      "height": 6.2,
+      "style": "industrial",
+      "seed": 31,
+      "density": 86,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 1,
+      "businesses": 2,
+      "pins": [
+        {
+          "id": 1,
+          "position": [
+            -639,
+            6.2,
+            237
+          ],
+          "facing": "west",
+          "business": true,
+          "usage": {
+            "purpose": "business",
+            "opens": 0,
+            "closes": 0
+          },
+          "building": {
+            "width": 26,
+            "depth": 18,
+            "height": 4,
+            "storeys": 1,
+            "door": 3.0,
+            "windows": true,
+            "facade": "windows",
+            "roof_access": false,
+            "flight": "ramp",
+            "wall_material": "Brick_002_dirty_grey_005",
+            "slab_material": "Concrete_003_dirty_grey_006",
+            "access": {
+              "leaf": "none",
+              "navigation": true
+            },
+            "architecture": "depot"
+          }
+        },
+        {
+          "id": 2,
+          "position": [
+            -710,
+            6.2,
+            262
+          ],
+          "facing": "north",
+          "business": true,
+          "usage": {
+            "purpose": "business",
+            "opens": 0,
+            "closes": 0
+          },
+          "building": {
+            "width": 28,
+            "depth": 16,
+            "height": 4,
+            "storeys": 1,
+            "door": 3.0,
+            "windows": true,
+            "facade": "windows",
+            "roof_access": false,
+            "flight": "ramp",
+            "wall_material": "filler_117_v1_brick_01",
+            "slab_material": "Concrete_003_dirty_grey_006",
+            "access": {
+              "leaf": "none",
+              "navigation": true
+            },
+            "architecture": "depot"
+          }
+        }
+      ],
+      "streetscape": "depot"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_square",
+      "min": [
+        -760,
+        290
+      ],
+      "size": [
+        150,
+        110
+      ],
+      "height": 6.2,
+      "style": "commercial",
+      "seed": 32,
+      "density": 65,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 3,
+      "businesses": 2,
+      "pins": [
+        {
+          "id": 1,
+          "position": [
+            -681,
+            6.2,
+            317
+          ],
+          "facing": "south",
+          "business": true,
+          "usage": {
+            "purpose": "business",
+            "opens": 0,
+            "closes": 0
+          },
+          "building": {
+            "width": 18,
+            "depth": 12,
+            "height": 4,
+            "storeys": 2,
+            "door": 3.0,
+            "windows": true,
+            "facade": "shopfront",
+            "roof_access": false,
+            "flight": "ramp",
+            "wall_material": "Stucco_plain_001_Grey_001",
+            "slab_material": "Concrete_003_dirty_grey_006",
+            "access": {
+              "leaf": "none",
+              "navigation": true
+            },
+            "architecture": "square"
+          }
+        },
+        {
+          "id": 2,
+          "position": [
+            -637,
+            6.2,
+            353
+          ],
+          "facing": "west",
+          "business": true,
+          "usage": {
+            "purpose": "business",
+            "opens": 0,
+            "closes": 0
+          },
+          "building": {
+            "width": 24,
+            "depth": 14,
+            "height": 4,
+            "storeys": 1,
+            "door": 3.0,
+            "windows": true,
+            "facade": "shopfront",
+            "roof_access": false,
+            "flight": "ramp",
+            "wall_material": "filler_117_v1_brick_01",
+            "slab_material": "Concrete_003_dirty_grey_006",
+            "access": {
+              "leaf": "none",
+              "navigation": true
+            },
+            "architecture": "square"
+          }
+        },
+        {
+          "id": 3,
+          "position": [
+            -728,
+            6.2,
+            373
+          ],
+          "facing": "north",
+          "business": false,
+          "usage": {
+            "purpose": "story",
+            "opens": 0,
+            "closes": 0
+          },
+          "building": {
+            "width": 20,
+            "depth": 14,
+            "height": 3.8,
+            "storeys": 2,
+            "door": 3.0,
+            "windows": true,
+            "facade": "windows",
+            "roof_access": false,
+            "flight": "ramp",
+            "wall_material": "Brick_002_dirty_grey_005",
+            "slab_material": "Concrete_003_dirty_grey_006",
+            "access": {
+              "leaf": "none",
+              "navigation": true
+            },
+            "architecture": "square"
+          }
+        }
+      ],
+      "streetscape": "square"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_park",
+      "min": [
+        -610,
+        290
+      ],
+      "size": [
+        150,
+        110
+      ],
+      "height": 6.2,
+      "style": "residential",
+      "seed": 33,
+      "density": 47,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 3,
+      "businesses": 0,
+      "pins": [
+        {
+          "id": 1,
+          "position": [
+            -529,
+            6.2,
+            368
+          ],
+          "facing": "north",
+          "business": false,
+          "usage": {
+            "purpose": "story",
+            "opens": 0,
+            "closes": 0
+          },
+          "building": {
+            "width": 32,
+            "depth": 20,
+            "height": 4,
+            "storeys": 3,
+            "door": 3.0,
+            "windows": true,
+            "facade": "windows",
+            "roof_access": false,
+            "flight": "ramp",
+            "wall_material": "Stucco_plain_001_Grey_001",
+            "slab_material": "Concrete_003_dirty_grey_006",
+            "access": {
+              "leaf": "none",
+              "navigation": true
+            },
+            "architecture": "estate"
+          }
+        },
+        {
+          "id": 2,
+          "position": [
+            -582,
+            6.2,
+            331
+          ],
+          "facing": "east",
+          "business": false,
+          "usage": {
+            "purpose": "story",
+            "opens": 0,
+            "closes": 0
+          },
+          "building": {
+            "width": 16,
+            "depth": 12,
+            "height": 3.6,
+            "storeys": 2,
+            "door": 3.0,
+            "windows": true,
+            "facade": "windows",
+            "roof_access": false,
+            "flight": "ramp",
+            "wall_material": "filler_117_v1_brick_01",
+            "slab_material": "Concrete_003_dirty_grey_006",
+            "access": {
+              "leaf": "none",
+              "navigation": true
+            },
+            "architecture": "park"
+          }
+        }
+      ],
+      "streetscape": "park"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_port",
+      "min": [
+        -900,
+        180
+      ],
+      "size": [
+        140,
+        110
+      ],
+      "height": 6.2,
+      "style": "industrial",
+      "seed": 34,
+      "density": 94,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 1,
+      "businesses": 2,
+      "pins": [
+        {
+          "id": 1,
+          "position": [
+            -814,
+            6.2,
+            208
+          ],
+          "facing": "south",
+          "business": true,
+          "usage": {
+            "purpose": "business",
+            "opens": 0,
+            "closes": 0
+          },
+          "building": {
+            "width": 32,
+            "depth": 18,
+            "height": 4,
+            "storeys": 1,
+            "door": 3.0,
+            "windows": true,
+            "facade": "windows",
+            "roof_access": false,
+            "flight": "ramp",
+            "wall_material": "filler_117_v1_brick_01",
+            "slab_material": "Concrete_003_dirty_grey_006",
+            "access": {
+              "leaf": "none",
+              "navigation": true
+            },
+            "architecture": "port"
+          }
+        },
+        {
+          "id": 2,
+          "position": [
+            -870,
+            6.2,
+            236
+          ],
+          "facing": "east",
+          "business": true,
+          "usage": {
+            "purpose": "business",
+            "opens": 0,
+            "closes": 0
+          },
+          "building": {
+            "width": 24,
+            "depth": 20,
+            "height": 4,
+            "storeys": 1,
+            "door": 3.0,
+            "windows": true,
+            "facade": "windows",
+            "roof_access": false,
+            "flight": "ramp",
+            "wall_material": "Stucco_plain_001_Grey_001",
+            "slab_material": "Concrete_003_dirty_grey_006",
+            "access": {
+              "leaf": "none",
+              "navigation": true
+            },
+            "architecture": "port"
+          }
+        }
+      ],
+      "streetscape": "port"
+    },
+    {
+      "version": 2,
+      "level": "gf2/queens",
+      "id": "bk_foundry",
+      "min": [
+        -900,
+        290
+      ],
+      "size": [
+        140,
+        110
+      ],
+      "height": 6.2,
+      "style": "industrial",
+      "seed": 35,
+      "density": 94,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 1,
+      "businesses": 2,
+      "pins": [
+        {
+          "id": 1,
+          "position": [
+            -790,
+            6.2,
+            347
+          ],
+          "facing": "west",
+          "business": true,
+          "usage": {
+            "purpose": "business",
+            "opens": 0,
+            "closes": 0
+          },
+          "building": {
+            "width": 28,
+            "depth": 20,
+            "height": 4,
+            "storeys": 1,
+            "door": 3.0,
+            "windows": true,
+            "facade": "windows",
+            "roof_access": false,
+            "flight": "ramp",
+            "wall_material": "filler_117_v1_brick_01",
+            "slab_material": "Concrete_003_dirty_grey_006",
+            "access": {
+              "leaf": "none",
+              "navigation": true
+            },
+            "architecture": "foundry"
+          }
+        },
+        {
+          "id": 2,
+          "position": [
+            -847,
+            6.2,
+            368
+          ],
+          "facing": "north",
+          "business": true,
+          "usage": {
+            "purpose": "business",
+            "opens": 0,
+            "closes": 0
+          },
+          "building": {
+            "width": 36,
+            "depth": 22,
+            "height": 4,
+            "storeys": 1,
+            "door": 3.0,
+            "windows": true,
+            "facade": "windows",
+            "roof_access": false,
+            "flight": "ramp",
+            "wall_material": "Brick_002_dirty_grey_005",
+            "slab_material": "Concrete_003_dirty_grey_006",
+            "access": {
+              "leaf": "none",
+              "navigation": true
+            },
+            "architecture": "foundry"
+          }
+        }
+      ],
+      "streetscape": "foundry"
+    }
+  ],
+  "approaches": [
+    {
+      "block": "bk_market",
+      "point": [
+        -490,
+        180
+      ],
+      "district": {
+        "level": "gf2/queens",
+        "id": "bk_genna",
+        "lod": "medium",
+        "land": [
+          {
+            "min": [
+              -599.5,
+              38
+            ],
+            "max": [
+              -585,
+              52
+            ],
+            "height": 6.59,
+            "slope": {
+              "x": 7.7
+            }
+          },
+          {
+            "min": [
+              -585,
+              38
+            ],
+            "max": [
+              -520,
+              52
+            ],
+            "height": 7.7,
+            "slope": {
+              "x": 6.2
+            }
+          },
+          {
+            "min": [
+              -520,
+              10
+            ],
+            "max": [
+              -420,
+              90
+            ],
+            "height": 6.2
+          },
+          {
+            "min": [
+              -497,
+              90
+            ],
+            "max": [
+              -483,
+              180
+            ],
+            "height": 6.2
+          }
+        ],
+        "roads": [
+          {
+            "points": [
+              [
+                -599.5,
+                45
+              ],
+              [
+                -585,
+                45
+              ],
+              [
+                -505,
+                45
+              ]
+            ]
+          },
+          {
+            "points": [
+              [
+                -505,
+                45
+              ],
+              [
+                -505,
+                25
+              ],
+              [
+                -435,
+                25
+              ],
+              [
+                -435,
+                75
+              ],
+              [
+                -490,
+                75
+              ],
+              [
+                -505,
+                75
+              ]
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              [
+                -490,
+                75
+              ],
+              [
+                -490,
+                179.75
+              ]
+            ]
+          }
+        ],
+        "connect": [
+          {
+            "point": [
+              -599.5,
+              6.59,
+              45
+            ],
+            "graph": "gf2/queens/local/genna/low/zone2:graph:58c92a55.1a8db69f.44574f44.31303936",
+            "node": 9
+          }
+        ],
+        "walks": [
+          {
+            "points": [
+              [
+                -495.5,
+                69.5
+              ],
+              [
+                -495.5,
+                75
+              ]
+            ]
+          },
+          {
+            "points": [
+              [
+                -484.5,
+                69.5
+              ],
+              [
+                -484.5,
+                75
+              ]
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "parking": [
+    {
+      "position": [
+        -463,
+        6.2,
+        36
+      ],
+      "heading": -90
+    },
+    {
+      "position": [
+        -463,
+        6.2,
+        41
+      ],
+      "heading": -90
+    },
+    {
+      "position": [
+        -463,
+        6.2,
+        46
+      ],
+      "heading": -90
+    },
+    {
+      "position": [
+        -463,
+        6.2,
+        51
+      ],
+      "heading": -90
+    },
+    {
+      "position": [
+        -463,
+        6.2,
+        56
+      ],
+      "heading": -90
+    },
+    {
+      "position": [
+        -463,
+        6.2,
+        61
+      ],
+      "heading": -90
+    },
+    {
+      "position": [
+        -498,
+        6.2,
+        204
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -493,
+        6.2,
+        204
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -488,
+        6.2,
+        204
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -483,
+        6.2,
+        204
+      ],
+      "heading": 180
+    },
+    {
+      "position": [
+        -478,
+        6.2,
+        204
+      ],
+      "heading": 180
+    }
+  ]
+}

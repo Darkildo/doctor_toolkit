@@ -2,6 +2,7 @@
 //! game data. Each block keeps its own stream, land and traffic graphs.
 mod access;
 pub use access::{Approach, ApproachInfo};
+mod parking;
 mod streets;
 use super::{
     block::{self, BlockPlan, BlockSpec, Purpose},
@@ -36,6 +37,9 @@ pub struct Project {
     pub no_spawn: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub approaches: Vec<Approach>,
+    /// Native parked-car graphs on the new land, independent of moving traffic.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub parking: Vec<crate::resource::graph::road::ParkingPlace>,
 }
 
 #[derive(Debug, Serialize)]
@@ -47,6 +51,7 @@ pub struct Preview {
     pub seams: Vec<Seam>,
     pub crossings: Vec<streets::Crossing>,
     pub approaches: Vec<ApproachInfo>,
+    pub parking_places: usize,
     pub buildings: usize,
     pub business_sites: usize,
     pub banks: usize,
@@ -126,6 +131,7 @@ impl Project {
             seams: Vec::new(),
             crossings: Vec::new(),
             approaches: Vec::new(),
+            parking_places: self.parking.len(),
             buildings: 0,
             business_sites: 0,
             banks: 0,
@@ -194,11 +200,15 @@ impl Project {
         }
         report.check_edges(&self.blocks, self.join_edges);
         self.check_access(&mut report)?;
+        let mut districts = Vec::with_capacity(self.blocks.len());
         for (i, spec) in self.blocks.iter().enumerate() {
-            let land = streets::district(spec, i, &report.crossings)?.build_land()?;
+            let district = streets::district(spec, i, &report.crossings)?;
+            let land = district.build_land()?;
+            districts.push(district);
             report.triangles += land.triangles();
             report.blocks[i].triangles += land.triangles();
         }
+        self.check_parking(&plans, &districts)?;
         if report.blocks.iter().all(|b| b.links == 0)
             && report.approaches.iter().all(|b| b.links == 0)
         {
@@ -268,13 +278,28 @@ impl Project {
                 crate::work::check()?;
                 let mut district = streets::district(&plan.spec, i, &preview.crossings)?;
                 self.restrict(&mut district);
+                let neighbours = preview
+                    .blocks
+                    .iter()
+                    .enumerate()
+                    .filter(|(j, _)| *j != i)
+                    .map(|(_, b)| [b.min_xz, b.max_xz])
+                    .chain(
+                        self.approaches
+                            .iter()
+                            .flat_map(|a| a.district.land.iter().map(|p| [p.min, p.max])),
+                    )
+                    .collect::<Vec<_>>();
                 districts.push(block_apply::create_checked(
                     game,
                     index,
                     ws,
                     plan,
                     &district,
-                    &block_apply::Surroundings::default(),
+                    &block_apply::Surroundings {
+                        parking: &self.bays(&district),
+                        neighbours: &neighbours,
+                    },
                     &|g| taken.contains(g),
                 )?);
             }
@@ -284,9 +309,20 @@ impl Project {
                     crate::work::check()?;
                     let mut district = a.district.clone();
                     self.restrict(&mut district);
-                    let made = super::new_district::create(&game, index, ws, &district, &|g| {
-                        taken.contains(g)
-                    })?;
+                    let mut site = super::new_district::streetscape::Site::default();
+                    site.occupied = self
+                        .bays(&district)
+                        .iter()
+                        .map(block_apply::parking_bounds)
+                        .collect::<Vec<_>>();
+                    let made = super::new_district::create_around(
+                        &game,
+                        index,
+                        ws,
+                        &district,
+                        &|g| taken.contains(g),
+                        &site,
+                    )?;
                     let check = super::new_district::check(&game, index, ws, &made.stream, true)?;
                     if let Some(item) = check
                         .items
@@ -299,6 +335,7 @@ impl Project {
                 }
             }
             streets::connect(game, index, ws, &mut districts, &preview.crossings)?;
+            self.install_parking(game, index, ws)?;
             let mut streams = BTreeMap::<String, Resources>::new();
             let mut total = Resources::default();
             for c in ws
