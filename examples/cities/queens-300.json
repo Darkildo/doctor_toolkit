@@ -1,0 +1,151 @@
+{
+  "version": 1,
+  "level": "gf2/queens",
+  "blocks": [
+    {
+      "version": 2,
+      "id": "genna_yard",
+      "level": "gf2/queens",
+      "min": [
+        -760,
+        180
+      ],
+      "size": [
+        150,
+        150
+      ],
+      "height": 6.2,
+      "style": "industrial",
+      "seed": 1,
+      "density": 75,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 1,
+      "businesses": 1
+    },
+    {
+      "version": 2,
+      "id": "genna_market",
+      "level": "gf2/queens",
+      "min": [
+        -610,
+        180
+      ],
+      "size": [
+        150,
+        150
+      ],
+      "height": 6.2,
+      "style": "commercial",
+      "seed": 2,
+      "density": 45,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 3,
+      "pins": [
+        {
+          "id": 1,
+          "position": [
+            -535,
+            6.2,
+            206
+          ],
+          "facing": "south",
+          "business": true,
+          "usage": {
+            "purpose": "bank",
+            "opens": 9,
+            "closes": 17
+          },
+          "building": {
+            "width": 18,
+            "depth": 14,
+            "height": 3.8,
+            "storeys": 1,
+            "door": 2.4,
+            "windows": false,
+            "vault": true,
+            "facade": "windows",
+            "roof_access": false,
+            "flight": "ramp",
+            "wall_material": "Brick_002_dirty_grey_005",
+            "slab_material": "Concrete_003_dirty_grey_006",
+            "access": {
+              "leaf": "none",
+              "navigation": true
+            },
+            "furnishing": {
+              "items": [
+                {
+                  "kind": "cover",
+                  "floor": 0,
+                  "x": -7.4,
+                  "z": -5.65
+                },
+                {
+                  "kind": "desk",
+                  "floor": 0,
+                  "x": 7.4,
+                  "z": -5.65
+                },
+                {
+                  "kind": "light",
+                  "floor": 0,
+                  "x": 0,
+                  "z": 0
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "version": 2,
+      "id": "genna_square",
+      "level": "gf2/queens",
+      "min": [
+        -760,
+        330
+      ],
+      "size": [
+        150,
+        150
+      ],
+      "height": 6.2,
+      "style": "commercial",
+      "seed": 3,
+      "density": 48,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 1
+    },
+    {
+      "version": 2,
+      "id": "genna_park",
+      "level": "gf2/queens",
+      "min": [
+        -610,
+        330
+      ],
+      "size": [
+        150,
+        150
+      ],
+      "height": 6.2,
+      "style": "residential",
+      "seed": 4,
+      "density": 38,
+      "sidewalk": 3,
+      "setback": 2,
+      "min_storeys": 1,
+      "max_storeys": 2,
+      "businesses": 1
+    }
+  ]
+}

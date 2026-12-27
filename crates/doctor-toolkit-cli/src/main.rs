@@ -10,6 +10,7 @@ mod block_cmd;
 mod bones_cmd;
 mod cancel;
 mod car_cmd;
+mod city_cmd;
 mod class_cmd;
 mod collection_cmd;
 mod collision_cmd;
@@ -179,6 +180,10 @@ enum Command {
     /// Plan a city block, inspect its buildings and record it in the workspace
     #[command(subcommand)]
     Block(block_cmd::BlockCommand),
+
+    /// Plan a group of new blocks in one existing city
+    #[command(subcommand)]
+    City(city_cmd::CityCommand),
 
     /// New characters: a passer-by, a trader, an armed enemy, a made man of
     /// the crew, made after a character of the game
@@ -1276,6 +1281,7 @@ fn run(command: Command) -> Result<()> {
         Command::Venue(command) => venue_cmd::venue(command),
         Command::District(command) => district_cmd::district(command),
         Command::Block(command) => block_cmd::run(command),
+        Command::City(command) => city_cmd::run(command),
         Command::Npc(command) => npc_cmd::npc(command),
         Command::Car(command) => car_cmd::car(command),
         Command::Screens(command) => screens_cmd::screens(command),

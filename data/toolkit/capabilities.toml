@@ -1165,6 +1165,13 @@ preset = "WIZARD=block,plan=<файл>,id=,seed=,stream=,3d=1"
 use = ["block template", "block generate", "block check", "block create"]
 
 [[cap]]
+id = "level.city"
+area = "level"
+title = "Проект из нескольких кварталов в одном городе с проверкой границ и идентификаторов, отчётом по ресурсам и общей отменой"
+[cap.cli]
+use = ["city template", "city check", "city create"]
+
+[[cap]]
 id = "level.new-car"
 area = "level"
 title = "Новая машина по образцу игры и своей модели: части, колёса, двери, сиденья, коллизия, поток, трафик района и место; проверка"
