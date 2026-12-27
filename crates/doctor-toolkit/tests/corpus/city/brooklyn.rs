@@ -42,6 +42,8 @@ fn ten_fronts_preserve_stock_venues_and_undo_as_one() {
         started.elapsed()
     );
     assert_eq!(installed.businesses.len(), 10);
+    assert_eq!(installed.shelters.len(), 2);
+    assert_eq!(installed.missions.len(), 6);
     assert_eq!(ws.head(), 1);
     let mut ws = Workspace::open(&root).unwrap();
     let mut now = economy::strategy_table(&game, Some(&ws)).unwrap().table;
@@ -75,6 +77,10 @@ fn ten_fronts_preserve_stock_venues_and_undo_as_one() {
             .is_err()
     );
     assert_eq!(ws.head(), 1);
+    for job in &installed.missions {
+        let report = doctor_toolkit::mission::check(&game, &index, Some(&ws), &job.id).unwrap();
+        assert!(report.ok(), "{}: {report:?}", job.id);
+    }
     let issues = new_venue::findings(&game, &index, &ws).unwrap();
     assert!(issues.is_empty(), "{issues:?}");
     let test = new_venue::check(&game, &index, &ws, 710, true).unwrap();
