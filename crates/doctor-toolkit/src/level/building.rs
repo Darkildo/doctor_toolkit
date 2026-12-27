@@ -213,6 +213,10 @@ impl Building {
         }
     }
 
+    pub fn valid_sign(&self) -> bool {
+        sign::allowed(&self.sign)
+    }
+
     pub fn valid(&self) -> bool {
         (12.0..=36.0).contains(&self.width)
             && (6.0..=28.0).contains(&self.depth)
@@ -220,7 +224,7 @@ impl Building {
             && (3.0..=4.0).contains(&self.height)
             && (1.2..=5.).contains(&self.door)
             && (!self.vault || self.depth >= 10.)
-            && sign::allowed(&self.sign)
+            && self.valid_sign()
             && self.furnishing.fits(self)
             && [&self.wall_material, &self.slab_material]
                 .iter()

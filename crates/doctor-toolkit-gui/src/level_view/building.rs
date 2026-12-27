@@ -5,7 +5,7 @@ mod library;
 use super::{LevelAction, LevelView};
 use doctor_toolkit::level::{
     Side,
-    building::{Building, Facade, Flight, WALL_MATERIALS},
+    building::{Architecture, Building, Facade, Flight, WALL_MATERIALS},
     walk::ground_point,
 };
 use doctor_toolkit_mods::i18n::{tr, trf};
@@ -43,6 +43,47 @@ pub(crate) fn save(path: &Path, b: &Building) -> Result<(), String> {
     doctor_toolkit::atomic::write(path, &bytes).map_err(|e| e.to_string())
 }
 
+pub(crate) fn architecture_selector(
+    ui: &mut egui::Ui,
+    value: &mut Option<Architecture>,
+    block: bool,
+) {
+    use Architecture::*;
+    let options = [
+        (None, "house.kit_none"),
+        (Some(Market), "house.kit_market"),
+        (Some(Depot), "house.kit_depot"),
+        (Some(Square), "house.kit_square"),
+        (Some(Park), "house.kit_park"),
+        (Some(Port), "house.kit_port"),
+        (Some(Foundry), "house.kit_foundry"),
+        (Some(Residential), "house.kit_residential"),
+        (Some(Workshop), "house.kit_workshop"),
+        (Some(Estate), "house.kit_estate"),
+    ];
+    let name = if block {
+        "house.streetscape"
+    } else {
+        "house.architecture"
+    };
+    let text = options
+        .iter()
+        .find(|(v, _)| v == value)
+        .map_or("house.kit_none", |(_, key)| *key);
+    ui.label(tr(name));
+    let response = egui::ComboBox::from_id_salt(name)
+        .selected_text(tr(text))
+        .show_ui(ui, |ui| {
+            for (v, key) in options {
+                ui.selectable_value(value, v, tr(key));
+            }
+        })
+        .response;
+    if block {
+        response.on_hover_text(tr("house.streetscape_hint"));
+    }
+}
+
 pub(crate) fn facade_controls(ui: &mut egui::Ui, b: &mut Building) {
     ui.horizontal_wrapped(|ui| {
         ui.label(tr("house.facade"))
@@ -69,6 +110,24 @@ pub(crate) fn facade_controls(ui: &mut egui::Ui, b: &mut Building) {
             })
             .response
             .on_hover_text(&b.wall_material);
+        architecture_selector(ui, &mut b.architecture, false);
+        let label = ui.label(tr("house.sign"));
+        let field = ui
+            .add(
+                egui::TextEdit::singleline(&mut b.sign)
+                    .desired_width(160.)
+                    .char_limit(24),
+            )
+            .labelled_by(label.id)
+            .on_hover_text(tr("house.sign_hint"));
+        if field.has_focus() || !b.valid_sign() {
+            let colour = if b.valid_sign() {
+                ui.visuals().weak_text_color()
+            } else {
+                ui.visuals().warn_fg_color
+            };
+            ui.colored_label(colour, tr("house.sign_hint"));
+        }
     });
 }
 
