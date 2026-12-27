@@ -27,6 +27,8 @@ mod crew;
 mod cutscene_create;
 #[path = "corpus/delta.rs"]
 mod delta;
+#[path = "corpus/city.rs"]
+mod city;
 #[path = "corpus/district.rs"]
 mod district;
 #[path = "corpus/documents.rs"]

@@ -21,6 +21,7 @@ pub mod building;
 pub mod building_access;
 pub mod building_library;
 pub mod catalog;
+pub mod city;
 pub mod collision;
 pub mod compat;
 pub mod copy_zone;
