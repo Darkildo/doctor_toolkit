@@ -16,6 +16,10 @@ use std::collections::{BTreeSet, HashSet};
 
 pub mod checkpoints;
 
+/// One sample at the start, then about one per second. This limit for
+/// recorders is independent of the number of named stops in the plan.
+pub const MAX_SAMPLES: usize = 300;
+
 /// Precomputed once before a run. Loaded stream names are measured, their
 /// membership in the three WGI grids is inferred from local data.
 pub struct Grid {

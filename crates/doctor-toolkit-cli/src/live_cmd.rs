@@ -209,9 +209,9 @@ pub enum LiveCommand {
         /// milliseconds first (at most 10 000)
         #[arg(long, value_name = "MS", default_value_t = 0)]
         sample: u32,
-        /// Record 2–120 route checkpoints at one second intervals (JSON).
+        /// Record 2–300 route samples about once per second (JSON).
         /// The first point excludes prior frames. Reads memory at each point.
-        #[arg(long, value_name="COUNT", value_parser=clap::value_parser!(u16).range(2..=120), requires="window", conflicts_with="reset")]
+        #[arg(long, value_name="COUNT", value_parser=clap::value_parser!(u16).range(2..=live::route::MAX_SAMPLES as i64), requires="window", conflicts_with="reset")]
         route: Option<u16>,
         /// Actual display mode of the game; the module cannot infer it.
         #[arg(long, value_parser=["windowed","fullscreen"], requires="route")]
@@ -677,7 +677,7 @@ fn route_profile(
         eprintln!("LOD estimates unavailable. Give --game with readable city grids.");
     }
     let mut c = link.connect()?;
-    eprintln!("Starting {count} route checkpoints. Repeat the same drive on both runs.");
+    eprintln!("Starting {count} route samples. Repeat the same drive on both runs.");
     let start = Instant::now();
     for i in 0..count {
         let due = Duration::from_secs(u64::from(i));
