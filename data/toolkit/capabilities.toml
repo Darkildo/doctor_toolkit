@@ -1159,6 +1159,7 @@ use = ["preview_block", "create_block"]
 [cap.editor]
 use = ["cmd.wizard_block", "wizard.block"]
 input = "form+mouse"
+preset = "WIZARD=block,plan=<файл>,id=,seed=,stream=,3d=1"
 [cap.cli]
 use = ["block template", "block generate", "block check", "block create"]
 

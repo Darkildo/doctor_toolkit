@@ -50,6 +50,9 @@ fn record<T>(
     });
     if own {
         if result.is_ok() {
+            // Close the cancellation window before publishing the log. A
+            // cancelled wizard must never report failure after a commit.
+            crate::work::no_return().inspect_err(|_| ws.cancel_batch())?;
             ws.end_batch()?;
         } else {
             ws.cancel_batch();
@@ -258,6 +261,8 @@ fn buildings(
     let stream = edit::group_stream(game, ws, &group)?;
     let mut objects = edit::current_group_at(game, ws, &group)?;
     let mut added = Vec::new();
+    // Reuse material and texture lookups across every shell in this block.
+    let mut assets = crate::game::GameAssets::new(game.clone(), index);
     for lot in &plan.lots {
         crate::work::check()?;
         let name = format!("{}_lot_{}", plan.spec.id, lot.id);
@@ -265,6 +270,7 @@ fn buildings(
             game,
             index,
             ws,
+            &mut assets,
             (template.stream, template.resource),
             &lot.building.scene()?,
             name.clone(),
@@ -300,4 +306,28 @@ fn buildings(
         building_library::install_at(game, index, ws, &lot.building, placed)?;
     }
     Ok(added)
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::level::block::{BlockSpec, generate};
+
+    #[test]
+    fn large_block_preview_warns_about_the_corners() {
+        for (size, expected) in [
+            ([120., 160.], false),
+            ([300., 64.], false),
+            ([300., 300.], true),
+        ] {
+            let plan = generate(&BlockSpec {
+                size,
+                ..Default::default()
+            })
+            .unwrap();
+            assert_eq!(
+                plan.warnings.iter().any(|w| w.contains("loading radius")),
+                expected
+            );
+        }
+    }
 }

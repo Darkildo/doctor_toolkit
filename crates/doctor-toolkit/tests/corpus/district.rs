@@ -105,3 +105,139 @@ fn a_new_district_in_every_city() {
         assert_eq!(place.status, Status::Problem, "{place:?}");
     }
 }
+
+#[test]
+fn block_with_buildings_and_turning_doors_is_one_undo_step() {
+    use doctor_toolkit::level::{
+        TYPE_SIMGROUP,
+        block::{self, BlockSpec, Facing},
+        block_apply,
+        building_access::{Entrance, Leaf},
+        building_library::Layout,
+    };
+    use doctor_toolkit::resource::graph::TYPE_GRAPH;
+    use doctor_toolkit::resource::simgroup::SimGroup;
+
+    let Some(dir) = super::game_dir() else { return };
+    let game = Arc::new(GameInstance::open(&dir).unwrap());
+    let (index, _) = game.build_index(|_| {});
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("ws");
+    let mut ws = Workspace::for_game(&game, Some(&path)).unwrap();
+    let mut spec = BlockSpec {
+        density: 100,
+        ..Default::default()
+    };
+    let mut lot = block::generate(&spec)
+        .unwrap()
+        .lots
+        .into_iter()
+        .find(|l| matches!(l.facing, Facing::East | Facing::West))
+        .unwrap();
+    lot.building.access = Entrance {
+        leaf: Leaf::Closed,
+        trigger: true,
+        navigation: true,
+    };
+    lot.building.furnishing = Layout::Guard.fit(&lot.building);
+    spec.pins.push(lot.clone());
+    let plan = block::generate(&spec).unwrap();
+    let made = block_apply::create(&game, &index, &mut ws, &plan).unwrap();
+    assert_eq!(ws.head(), 1);
+    let checked = new_district::check(&game, &index, &ws, &made.stream, false).unwrap();
+    assert!(checked.ok, "{checked:?}");
+    let resources = ws.new_stream_resources(&made.stream);
+    let group = resources
+        .iter()
+        .find(|c| c.key.type_id == TYPE_SIMGROUP)
+        .unwrap();
+    let data = ws.data(&group.key).unwrap().unwrap();
+    let g = SimGroup::parse(&data).unwrap();
+    assert_eq!(g.objects.len(), plan.lots.len() + 4);
+    let [x, y, z] = lot.entrance();
+    let [dx, dz] = lot.facing.direction();
+    let door = g
+        .objects
+        .iter()
+        .find(|o| o.class_name() == Some("Door"))
+        .unwrap();
+    let m = g.transform(door).unwrap();
+    assert_eq!([m[2][0], m[2][2]], [-dx, -dz]);
+    assert!((m[3][0] - x - 0.09 * dx).abs() < 0.001);
+    assert!((m[3][1] - y - 0.05).abs() < 0.001);
+    assert!((m[3][2] - z - 0.09 * dz).abs() < 0.001);
+    let indoor = resources
+        .iter()
+        .find(|c| {
+            c.key.type_id == TYPE_GRAPH
+                && ![&made.ground, &made.pavements, &made.roads]
+                    .iter()
+                    .any(|k| k.as_ref() == Some(&c.key))
+        })
+        .unwrap();
+    let graph = Graph::parse(&ws.data(&indoor.key).unwrap().unwrap()).unwrap();
+    let start = graph.nodes[0].position;
+    assert!((start[0] - x + 0.9 * dx).abs() < 0.001);
+    assert!((start[2] - z + 0.9 * dz).abs() < 0.001);
+    let staged = ws.stage(&game).unwrap();
+    let at = staged.find_stream(&made.stream).unwrap();
+    let mut missing = create::check_references(&staged, at).unwrap();
+    missing.retain(|m| {
+        !BUILT_IN
+            .iter()
+            .any(|(_, h)| m.target == Target::Texture(*h))
+    });
+    assert!(missing.is_empty(), "{missing:?}");
+
+    let count = ws.changes().count();
+    let overlap = block::generate(&BlockSpec {
+        id: "second".into(),
+        ..spec.clone()
+    })
+    .unwrap();
+    assert!(block_apply::create(&game, &index, &mut ws, &overlap).is_err());
+    assert_eq!(ws.head(), 1);
+    assert_eq!(ws.changes().count(), count);
+    ws.undo().unwrap();
+    assert_eq!(ws.changes().count(), 0);
+    assert!(ws.new_stream(&made.stream).is_none());
+    ws.redo().unwrap();
+    assert_eq!(ws.changes().count(), count);
+    ws.undo().unwrap();
+    // Failure after creating the new stream must preserve the redo chain.
+    if cfg!(feature = "walk") {
+        let occupied = block::generate(&BlockSpec {
+            min: [-330., -200.],
+            size: [64., 64.],
+            height: 6.,
+            ..Default::default()
+        })
+        .unwrap();
+        assert!(block_apply::create(&game, &index, &mut ws, &occupied).is_err());
+        assert_eq!(ws.head(), 0);
+        assert_eq!(ws.changes().count(), 0);
+        assert!(ws.new_stream(&made.stream).is_none());
+        assert!(ws.redo_label().is_some());
+    }
+    let stream = "gf2/queens/local/genna/high/terrain_04";
+    spec.density = 0;
+    let single = block::generate(&spec).unwrap();
+    let items = block_apply::apply(&game, &index, &mut ws, &single, stream).unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(ws.head(), 1);
+    // The old pivot is outside the moved lot, but its rear wall still
+    // intersects the new house. The check must use the mesh extents.
+    spec.id = "shifted".into();
+    spec.pins[0].position[0] -= dx * lot.building.depth * 0.9;
+    let shifted = block::generate(&spec).unwrap();
+    let [min, max] = shifted.lots[0].bounds();
+    assert!(lot.position[0] < min[0] || lot.position[0] > max[0]);
+    let conflict = block_apply::apply(&game, &index, &mut ws, &shifted, stream).unwrap_err();
+    assert!(
+        conflict.to_string().contains("overlaps object"),
+        "{conflict}"
+    );
+    assert_eq!(ws.head(), 1);
+    ws.undo().unwrap();
+    assert_eq!(ws.changes().count(), 0);
+}
