@@ -8,7 +8,7 @@ use doctor_toolkit::{
     resource::simgroup::Guid,
 };
 
-fn populated() -> FamilyWindow {
+pub(super) fn populated() -> FamilyWindow {
     let mut w = FamilyWindow::default();
     w.catalog.families.push(Family {
         hash: CORLEONE,
@@ -44,12 +44,11 @@ fn card_drag_changes_only_the_draft_and_participates_in_the_unsaved_prompt() {
         f.frame();
     }
     let before = frame_of(&f.ctx, &mut f.app, vec![], size);
-    let from = seen(&before, &format!("{}\nFirst recruit", tr("family.soldier")))[0].center();
-    let to = seen(
-        &before,
-        &format!("{}\n{}", tr("family.underboss"), tr("family.empty")),
-    )[0]
-    .center();
+    let from = seen(&before, "First recruit")[0].center();
+    let to = seen(&before, tr("family.underboss"))[0].center();
+    assert_eq!(seen(&before, tr("family.soldier")).len(), 4);
+    assert_eq!(seen(&before, tr("family.capo")).len(), 2);
+    assert_eq!(seen(&before, &format!("+ {}", tr("family.empty"))).len(), 6);
     let press = |pos, pressed| egui::Event::PointerButton {
         pos,
         pressed,
@@ -191,6 +190,7 @@ fn family_editor_in_both_languages() {
             code
         );
         card_drag_changes_only_the_draft_and_participates_in_the_unsaved_prompt();
+        an_empty_card_targets_the_next_add_button();
         family_inspector_fits_small_windows_and_keeps_unresolved_templates();
         unsupported_json_place_and_rank_remain_visible_without_truncation();
         starting_properties_are_staged_only_after_an_explicit_confirmation();
@@ -212,4 +212,37 @@ fn family_editor_in_both_languages() {
             String::from_utf8_lossy(&output.stderr)
         );
     }
+}
+
+#[test]
+fn an_empty_card_targets_the_next_add_button() {
+    let mut f = fixture("family-target");
+    let mut w = populated();
+    w.set_draft(w.catalog.draft(CORLEONE));
+    f.app.family_tree = w;
+    let size = egui::vec2(1280., 800.);
+    for _ in 0..3 {
+        frame_of(&f.ctx, &mut f.app, vec![], size);
+    }
+    for text in [tr("family.underboss"), "+"] {
+        let out = frame_of(&f.ctx, &mut f.app, vec![], size);
+        let pos = seen(&out, text)[0].center();
+        frame_of(
+            &f.ctx,
+            &mut f.app,
+            vec![egui::Event::PointerMoved(pos)],
+            size,
+        );
+        for pressed in [true, false] {
+            let press = egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame_of(&f.ctx, &mut f.app, vec![press], size);
+        }
+    }
+    let member = &f.app.family_tree.draft.as_ref().unwrap().members[0];
+    assert_eq!((member.rank, member.place), (5, Some(6)));
 }

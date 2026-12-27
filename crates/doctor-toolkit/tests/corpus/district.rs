@@ -11,6 +11,62 @@ use doctor_toolkit::resource::graph::{Graph, graph_flags};
 use doctor_toolkit::resource::material_table::BUILT_IN;
 use doctor_toolkit::workspace::Workspace;
 
+fn check_minimap(game: &GameInstance, ws: &Workspace, level: &str, names: &[&str]) {
+    use doctor_toolkit::{
+        level::{TYPE_MESH, TYPE_MESH_VOLATILE},
+        resource::{mesh::Model, mesh_image::MeshImage},
+    };
+    let stream = format!("{level}/local");
+    let s = game.find_stream(&stream).unwrap();
+    let file = game.open_stream(s).unwrap();
+    let read = |ty| {
+        let key = &ws
+            .changes()
+            .find(|c| c.key.stream == stream && c.key.type_id == ty)
+            .expect("a minimap edit")
+            .key;
+        let before = file
+            .resource_data(key.find_in(file.layout()).unwrap())
+            .unwrap();
+        let after = ws.data(key).unwrap().unwrap();
+        (before, after)
+    };
+    let (a, b) = read(TYPE_MESH);
+    let (av, bv) = read(TYPE_MESH_VOLATILE);
+    let orig = MeshImage::parse(&a, &av).unwrap();
+    let next = MeshImage::parse(&b, &bv).unwrap();
+    assert!(next.records.starts_with(&orig.records));
+    assert!(next.vertex_buffers.starts_with(&orig.vertex_buffers));
+    assert!(next.index_buffers.starts_with(&orig.index_buffers));
+    let model = Model::parse(&b, &bv).unwrap();
+    for name in names {
+        assert!(
+            model
+                .records
+                .iter()
+                .any(|r| r.name.starts_with(&format!("district_{name}_")))
+        );
+    }
+    for r in &model.records[orig.records.len()..] {
+        assert!(
+            names
+                .iter()
+                .any(|name| r.name.starts_with(&format!("district_{name}_")))
+        );
+        let vertices = model.vertices(r).unwrap();
+        assert!(!model.triangles(r).unwrap().is_empty());
+        assert_eq!(r.material_hash, model.records[0].material_hash);
+        let uv = vertices.uv0.unwrap();
+        assert_eq!(uv.len(), vertices.positions.len());
+        assert!(uv.iter().all(|v| *v == uv[0]));
+        for point in vertices.positions {
+            for (axis, x) in point.iter().enumerate() {
+                assert!((model.aabb_min[axis]..=model.aabb_max[axis]).contains(x));
+            }
+        }
+    }
+}
+
 #[test]
 fn a_new_district_in_every_city() {
     let Some(dir) = super::game_dir() else { return };
@@ -66,6 +122,7 @@ fn a_new_district_in_every_city() {
                 .any(|(_, h)| m.target == Target::Texture(*h))
         });
         assert!(missing.is_empty(), "{level}: {missing:?}");
+        check_minimap(&game, &ws, level, &["corpus"]);
         // The big map of the city shows it too, in materials of its own.
         let map = ws
             .changes()
@@ -76,6 +133,17 @@ fn a_new_district_in_every_city() {
         let missing = create::check_references(&staged, at).unwrap();
         let ours = missing.iter().find(|m| format!("{m:?}").contains("corpus"));
         assert!(ours.is_none(), "{level}: {ours:?}");
+        let mut second = plan;
+        second.id = "second".into();
+        for piece in &mut second.land {
+            piece.min[0] += 200.;
+            piece.max[0] += 200.;
+        }
+        second.roads.clear();
+        new_district::create(&game, &index, &mut ws, &second, &|_| false).unwrap();
+        check_minimap(&game, &ws, level, &["corpus", "second"]);
+        ws.undo().unwrap();
+        check_minimap(&game, &ws, level, &["corpus"]);
     }
     // A venue on the new land stands on it, not on the bed of the sea.
     let plan = serde_json::from_value(serde_json::json!({
@@ -100,10 +168,17 @@ fn a_new_district_in_every_city() {
     .unwrap();
     let made = new_district::create(&game, &index, &mut ws, &plan, &|_| false).unwrap();
     let found = new_district::check(&game, &index, &ws, &made.stream, true).unwrap();
+    check_minimap(&game, &ws, "gf2/queens", &["corpus", "over"]);
+    ws.undo().unwrap();
+    check_minimap(&game, &ws, "gf2/queens", &["corpus"]);
     let place = found.items.iter().find(|i| i.what == "place").unwrap();
     if cfg!(feature = "walk") {
         assert_eq!(place.status, Status::Problem, "{place:?}");
     }
+    for _ in 0..4 {
+        ws.undo().unwrap();
+    }
+    assert!(ws.changes().next().is_none());
 }
 
 #[test]
@@ -263,6 +338,7 @@ fn queens_district_joins_both_graphs_and_detects_a_broken_return() {
         remote.cars.first(),
         remote.people.first()
     );
+    assert!(remote.cars[0].restricted);
     assert_eq!(remote.people[0].support, Support::TooFar);
     assert!(matches!(remote.cars[0].support, Support::Gap(_)));
     offshore.connect.push(remote.cars[0].connection.clone());
@@ -344,6 +420,7 @@ fn queens_causeway_has_two_lanes_and_a_walkable_shore() {
                 && !text.contains("no return")
                 && !text.contains("unreachable"))
     );
+    assert!(made.notes.iter().any(|text| text.contains("NO_TRAFFIC")));
     let checked = new_district::check(&game, &index, &ws, &made.stream, true).unwrap();
 
     let staged = Arc::new(ws.stage(&game).unwrap());

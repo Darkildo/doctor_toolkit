@@ -166,15 +166,20 @@ pub fn check(
                     Status::Ok,
                     format!("{kind}: local only, no links to the city"),
                 ),
-                Ok(edges) => say(
-                    "connections",
-                    Status::Ok,
-                    format!(
-                        "{kind}: {} two-way city link(s). {}",
-                        edges.len(),
-                        super::connections::coverage(&g)
-                    ),
-                ),
+                Ok(edges) => {
+                    if let Some(warning) = super::connections::traffic_warning(&edges) {
+                        say("traffic", Status::Ok, warning);
+                    }
+                    say(
+                        "connections",
+                        Status::Ok,
+                        format!(
+                            "{kind}: {} two-way city link(s). {}",
+                            edges.len(),
+                            super::connections::coverage(&g)
+                        ),
+                    )
+                }
             }
         }
         if let Some((min, max)) = bounds {

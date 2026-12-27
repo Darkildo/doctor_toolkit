@@ -2,7 +2,7 @@
 use super::{PLACES, Tree, rank_label};
 use doctor_toolkit::save::CORLEONE;
 use doctor_toolkit_mods::i18n::tr;
-use egui::{Button, Rect, Sense, Stroke, Ui, vec2};
+use egui::{Align2, FontId, Rect, Sense, Stroke, StrokeKind, Ui, vec2};
 
 struct Drag(usize);
 
@@ -11,6 +11,7 @@ pub(super) fn show(
     tree: &mut Tree,
     story: Option<u16>,
     selected: &mut Option<usize>,
+    target: &mut Option<u32>,
     editable: bool,
 ) {
     let player = tree.family.0 == CORLEONE;
@@ -51,8 +52,8 @@ pub(super) fn show(
         ui.label(tr("family.empty"));
         return;
     }
-    let card = vec2(134., 52.);
-    let step = card + vec2(12., 28.);
+    let card = vec2(143., 65.);
+    let step = card + vec2(11., 18.);
     let columns = rows.iter().map(Vec::len).max().unwrap_or(1);
     let extent = vec2(step.x * columns as f32, step.y * rows.len() as f32);
     let (area, _) = ui.allocate_exact_size(extent, Sense::hover());
@@ -92,32 +93,97 @@ pub(super) fn show(
         }
     }
     let mut movement = None;
-    for (rect, index, slot) in cards {
-        let label = if let Some(i) = index {
+    for (id, (rect, index, slot)) in cards.into_iter().enumerate() {
+        let locked = slot.is_some_and(|s| story.is_some_and(|l| l < PLACES[s as usize].1));
+        let (rank, label) = if let Some(i) = index {
             let m = &tree.members[i];
-            format!(
-                "{}{}\n{}",
-                if m.active { "● " } else { "" },
-                rank_label(m.rank),
-                m.label
+            (
+                m.rank,
+                format!("{}{}", if m.active { "● " } else { "" }, m.label),
             )
         } else if let Some(s) = slot {
-            let (rank, level) = PLACES[s as usize];
-            let state = if story.is_some_and(|l| l < level) {
+            let state = if locked {
                 "family.locked"
             } else {
                 "family.empty"
             };
-            format!("{}\n{}", rank_label(rank), tr(state))
+            (
+                PLACES[s as usize].0,
+                format!("{}{}", if editable { "+ " } else { "" }, tr(state)),
+            )
         } else {
             continue;
         };
-        let button = Button::selectable(index.is_some() && *selected == index, &label)
-            .truncate()
-            .sense(Sense::click_and_drag());
-        let response = ui.put(rect, button).on_hover_text(label);
+        let chosen = index.is_some() && *selected == index
+            || index.is_none() && slot.is_some() && *target == slot && editable;
+        let response = ui
+            .interact(
+                rect,
+                ui.scope_id().with(("family-card", id)),
+                Sense::click_and_drag(),
+            )
+            .on_hover_text(format!("{} · {label}", rank_label(rank)));
+        let v = ui.visuals();
+        let stroke = if chosen || response.hovered() {
+            Stroke::new(1.7, v.selection.stroke.color)
+        } else if locked {
+            Stroke::new(1., v.warn_fg_color)
+        } else {
+            Stroke::new(1., v.weak_text_color().gamma_multiply(0.7))
+        };
+        let fill = if chosen {
+            v.selection.bg_fill
+        } else if response.hovered() {
+            v.widgets.hovered.bg_fill
+        } else if index.is_some() {
+            v.widgets.inactive.bg_fill
+        } else {
+            v.extreme_bg_color
+        };
+        let paint = ui.painter().with_clip_rect(rect);
+        paint.rect(rect, 6., fill, stroke, StrokeKind::Inside);
+        let center = rect.center();
+        paint.text(
+            center - vec2(0., 18.),
+            Align2::CENTER_CENTER,
+            rank_label(rank),
+            FontId::proportional(14.),
+            v.strong_text_color(),
+        );
+        let color = if locked {
+            v.warn_fg_color
+        } else if index.is_none() && !chosen {
+            v.hyperlink_color
+        } else {
+            v.text_color()
+        };
+        paint.text(
+            center,
+            Align2::CENTER_CENTER,
+            label,
+            FontId::proportional(13.),
+            color,
+        );
+        if let Some(s) = slot {
+            let meta = doctor_toolkit_mods::i18n::trf(
+                "family.slot_hint",
+                &[("n", &(s + 1)), ("level", &PLACES[s as usize].1)],
+            );
+            paint.text(
+                center + vec2(0., 17.),
+                Align2::CENTER_CENTER,
+                meta,
+                FontId::proportional(11.),
+                v.weak_text_color(),
+            );
+        }
         if response.clicked() {
             *selected = index;
+            *target = if editable && index.is_none() {
+                slot
+            } else {
+                None
+            };
         }
         if player && editable {
             if let Some(i) = index {
@@ -133,6 +199,7 @@ pub(super) fn show(
     if let Some((i, p)) = movement
         && tree.move_to(i, p)
     {
+        *target = None;
         *selected = Some(i);
     }
 }

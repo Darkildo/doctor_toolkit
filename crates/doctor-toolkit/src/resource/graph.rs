@@ -34,6 +34,7 @@
 mod derive;
 mod edit;
 pub mod road;
+mod traffic;
 
 use serde::{Deserialize, Serialize};
 

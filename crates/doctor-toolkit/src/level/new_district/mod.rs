@@ -24,6 +24,7 @@ pub mod connections;
 mod junctions;
 pub mod land;
 mod map;
+mod minimap;
 #[cfg(test)]
 mod tests;
 pub mod walks;
@@ -538,6 +539,7 @@ fn make(
         ground: None,
         notes: Vec::new(),
     };
+    made.notes.push(minimap::add(game, ws, plan, land)?);
     let mut ids = Ids { index, seed: &to };
     let (for_cars, for_people) = split(game, ws, plan)?;
     if !plan.roads.is_empty() {
@@ -575,6 +577,9 @@ fn make(
                 format!("{kind}: {n} two-way city link(s) checked. {}. Links do not build a bridge or extend the ground.",connections::coverage(&graph))
             });
         }
+    }
+    if let Some(warning) = connections::traffic_warning(&joins) {
+        made.notes.push(warning);
     }
     if joins.len() != plan.connect.len() {
         return Err(bad("recorded city links do not match the plan"));

@@ -144,3 +144,39 @@ fn starting_properties_keep_unknown_bits_and_reject_invalid_licences() {
         assert!(crew_values(0x101, 3, mask, level).is_err());
     }
 }
+
+#[test]
+fn draft_responsibility_survives_replacement_and_reports_demotion_or_duplicates() {
+    let source = player();
+    let mut t = source.draft(CORLEONE);
+    t.add(&source.people[0]);
+    t.add(&source.people[1]);
+    assert!(!t.assign_venue(7, Some(0)));
+    assert!(t.move_to(0, 4));
+    assert!(t.move_to(1, 5));
+    assert!(t.assign_venue(7, Some(0)));
+    assert!(!t.assign_venue(7, Some(0)));
+    assert!(t.assign_venue(7, Some(1)));
+    assert!(t.replace(1, &source.people[2]));
+    assert_eq!(t.curator(7), Some(1));
+    assert!(t.check(&source, None).is_empty());
+    t.members[0].venues.push(7);
+    assert!(
+        t.check(&source, None)
+            .iter()
+            .any(|f| f.problem == Problem::DuplicateVenue)
+    );
+    assert!(t.assign_venue(7, Some(0)));
+    assert!(t.move_to(0, 1));
+    assert!(
+        t.check(&source, None)
+            .iter()
+            .any(|f| f.problem == Problem::CuratorRank)
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("roles.json");
+    t.export(&path).unwrap();
+    assert_eq!(Tree::load(&path).unwrap(), t);
+    assert!(t.assign_venue(7, None));
+    assert_eq!(t.curator(7), None);
+}

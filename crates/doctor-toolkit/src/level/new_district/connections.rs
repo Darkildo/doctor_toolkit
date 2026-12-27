@@ -115,8 +115,47 @@ fn verify_pair(a: &Graph, b: &Graph) -> Result<()> {
     Ok(())
 }
 
-/// Original stream, resolved node on the new land, resolved node in the city.
-pub(super) type Join = (usize, [f32; 3], [f32; 3]);
+pub(super) struct Join {
+    #[cfg(feature = "walk")]
+    stream: usize,
+    #[cfg(feature = "walk")]
+    from: [f32; 3],
+    to: [f32; 3],
+    restricted: bool,
+}
+
+/// Check ordinary traffic separately from topology. The dock has a
+/// completely connected graph, but its streets only permit chases.
+fn restricted(graph: &Graph, at: usize) -> bool {
+    use crate::resource::graph::{PropertyValue, road::link_props};
+    if graph.flags & graph_flags::VEHICULAR == 0 {
+        return false;
+    }
+    let open = |l: &crate::resource::graph::Link| {
+        let Some(p) = l
+            .properties
+            .and_then(|i| graph.property_instances.get(i as usize))
+        else {
+            return true;
+        };
+        let Some(set) = graph.property_sets.get(p.set as usize) else {
+            return false;
+        };
+        !set.fields.iter().zip(&p.values).any(|(f, v)| {
+            f.name.0 == link_props::NO_TRAFFIC
+                && matches!(v,PropertyValue::UInt(value) if *value!=0)
+        })
+    };
+    !graph.nodes[at].links.iter().any(open)
+        || !graph.links().any(|(_, l)| l.to as usize == at && open(l))
+}
+
+pub(super) fn traffic_warning(links: &[Join]) -> Option<String> {
+    let [x, _, z] = links.iter().find(|l| l.restricted)?.to;
+    Some(format!(
+        "ordinary traffic has no two-way continuation on the local city streets at X {x:.1}, Z {z:.1}. Check street directions and NO_TRAFFIC. The city restrictions were left unchanged."
+    ))
+}
 
 /// Re-read workspace bytes, including the other end, before committing.
 pub(super) fn verify(
@@ -132,14 +171,22 @@ pub(super) fn verify(
         return Ok(found);
     }
     for candidate in city_graphs(game, index, ws, level) {
-        let (_, stream, other) = candidate?;
+        let (_, _stream, other) = candidate?;
         if let Some(i) = pending.iter().position(|g| *g == other.guid) {
             verify_pair(local, &other)?;
             verify_pair(&other, local)?;
             for n in &local.nodes {
                 for edge in &n.neighbour_links {
                     if local.neighbours.get(edge.neighbour as usize) == Some(&other.guid) {
-                        found.push((stream, n.position, other.nodes[edge.node as usize].position));
+                        let at = edge.node as usize;
+                        found.push(Join {
+                            #[cfg(feature = "walk")]
+                            stream: _stream,
+                            #[cfg(feature = "walk")]
+                            from: n.position,
+                            to: other.nodes[at].position,
+                            restricted: restricted(&other, at),
+                        });
                     }
                 }
             }
