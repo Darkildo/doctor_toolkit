@@ -303,6 +303,11 @@ pub const CLAIMS: &[Claim] = &{
         // doctor_live: the frame, the bus, the journal, the pace, the files.
         code(Live, live::FRAME_CALL + 1, 4),
         data(Live, live::GAME_LOOP_UPDATE_SLOT),
+        code(
+            Live,
+            live::EARLY_STREAM_CALL,
+            live::EARLY_STREAM_NOP.len() as u32,
+        ),
         code(Live, live::MESSAGE_SEND, 5),
         code(Live, live::MESSAGE_CALL_BROADCAST, 5),
         code(Live, live::MESSAGE_CALL_DIRECT, 5),

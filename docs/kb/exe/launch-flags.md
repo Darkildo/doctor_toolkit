@@ -4,9 +4,9 @@ status: known
 confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 32]
-sources: ["docs/analysis/launch-flags.md §3", "docs/analysis/launch-flags.md §2"]
+sources: ["docs/analysis/launch-flags.md §3", "docs/analysis/launch-flags.md §2", "docs/analysis/launch-flags.md §3.4"]
 tags: [exe, launch, flags]
-updated: 2026-11-16
+updated: 2026-12-27
 ---
 # Флаги запуска: места разбора
 
@@ -15,6 +15,7 @@ updated: 2026-11-16
 | Адрес | Что это | Источник |
 |---|---|---|
 | `0x0067CD87` | `-stream ПАПКА ИМЯ…`: грузит `ПАПКА\ИМЯ.str`, переходит в `GameMainLoop`; работает с одним потоком | launch-flags.md §3 |
+| `0x0067CE33` | ранний запрос потоков `-stream` (`call 0x0067C9F0`), до обработчиков типов; `doctor_live.asi` убирает его | launch-flags.md §3.4 |
 | `0x0067CD15` | `-playerspawn {GUID}`: GUID точки появления → `0x0112DACC`; работает | launch-flags.md §3 |
 | `0x0067CCA1` | `-mainloop имя`: следующее состояние вместо `FrontendMainLoop`; жив, но бесполезен | launch-flags.md §3 |
 | `0x0067CE60` | `-juice`: узнаётся и пропускается (заглушка) | launch-flags.md §3 |

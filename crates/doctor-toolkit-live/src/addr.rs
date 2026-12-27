@@ -31,6 +31,27 @@ pub const VTABLE_GAME_LOOP: u32 = 0x00D5_7728;
 pub const GAME_LOOP_UPDATE_SLOT: u32 = 0x00D5_7754;
 /// What the slot holds: the update of `GameMainLoop`.
 pub const GAME_LOOP_UPDATE: u32 = 0x0067_D160;
+/// `call 0x0067C9F0` in the start state (`InitOnceMainLoop`, `-stream` of
+/// `cmd.txt`): asks for the streams of the level before the handlers of the
+/// resource types exist. They are made when `GameMainLoop` is entered
+/// ([`GAME_LOOP_HANDLERS`]), which asks for the same streams again
+/// ([`GAME_STREAM_CALL`]). When the disk is quick enough, the first resource
+/// (`mnl` of `gf2/globals_global`) arrives in between and the game crashes
+/// at `0x0042138B`. The module takes this call out
+/// (`docs/analysis/launch-flags.md` §3.4).
+pub const EARLY_STREAM_CALL: u32 = 0x0067_CE33;
+/// What stands there instead: the caller itself takes the two arguments
+/// off the stack and does not look at the result.
+pub const EARLY_STREAM_NOP: [u8; 5] = [0x90; 5];
+/// The entry of `GameMainLoop` makes the handlers of the resource types
+/// (`call 0x006817C0`).
+pub const GAME_LOOP_HANDLERS: u32 = 0x0067_D09D;
+/// `call 0x0067C9F0` of `GameMainLoop`: the request that stays, after the
+/// handlers of the types are made.
+pub const GAME_STREAM_CALL: u32 = 0x0067_D10E;
+/// The function both call: `bool (const char* folder, const char* names)`,
+/// `cdecl`.
+pub const STREAM_LIST_REQUEST: u32 = 0x0067_C9F0;
 /// The render command buffer of the frame (pointer). Set only inside a
 /// frame; screen fades of a teleport write into it (`0x0040C1F0`).
 pub const FRAME_COMMANDS: u32 = 0x0120_6880;

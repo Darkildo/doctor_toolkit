@@ -157,6 +157,24 @@ pub const CHECKS: &[Check] = &[
         ],
     },
     Check {
+        address: 0x0067CE31,
+        what: "start state: the early request of the level of `-stream` (the module takes the call out) and the caller's own clean-up of its arguments",
+        bytes: &[
+            0x57, 0x50, 0xE8, 0xB8, 0xFB, 0xFF, 0xFF, 0x8B, 0x3B, 0x8B, 0x0D, 0x0C, 0x98, 0x12,
+            0x01, 0x83, 0xC4, 0x08,
+        ],
+    },
+    Check {
+        address: 0x0067D09D,
+        what: "GameMainLoop entry: the handlers of the resource types are made",
+        bytes: &[0xE8, 0x1E, 0x47, 0x00, 0x00, 0xE8, 0xD9, 0x30, 0xE6, 0xFF],
+    },
+    Check {
+        address: 0x0067D10E,
+        what: "GameMainLoop entry: its own request of the level, after the handlers",
+        bytes: &[0xE8, 0xDD, 0xF8, 0xFF, 0xFF],
+    },
+    Check {
         address: 0x0067C39B,
         what: "GameMainLoop constructor: vtable 0x00D57728",
         bytes: &[0xC7, 0x00, 0x28, 0x77, 0xD5, 0x00],
@@ -1719,6 +1737,35 @@ mod tests {
             assert!(w[0].1 <= w[1].0, "{:#x} overlaps {:#x}", w[0].0, w[1].0);
         }
         assert!(CHECKS.iter().all(|c| c.bytes.len() <= 256));
+    }
+
+    /// The request the module takes out is the one `GameMainLoop` makes
+    /// again after the handlers of the resource types exist: the level still
+    /// loads.
+    #[test]
+    fn the_early_level_request_is_made_again_later() {
+        use crate::addr;
+        let find = |address: u32| -> (&Check, usize) {
+            let c = CHECKS
+                .iter()
+                .find(|c| c.address <= address && address < c.address + c.bytes.len() as u32)
+                .unwrap();
+            (c, (address - c.address) as usize)
+        };
+        for call in [addr::EARLY_STREAM_CALL, addr::GAME_STREAM_CALL] {
+            let (c, at) = find(call);
+            assert_eq!(c.bytes[at], 0xE8);
+            let rel = i32::from_le_bytes(c.bytes[at + 1..at + 5].try_into().unwrap());
+            assert_eq!(
+                (call + 5).wrapping_add_signed(rel),
+                addr::STREAM_LIST_REQUEST
+            );
+        }
+        // Without the call the stack stays right: `add esp, 8` is the
+        // caller's.
+        let (c, at) = find(addr::EARLY_STREAM_CALL);
+        assert!(c.bytes[at + 5..].ends_with(&[0x83, 0xC4, 0x08]));
+        const { assert!(addr::GAME_STREAM_CALL > addr::GAME_LOOP_HANDLERS) };
     }
 
     /// The table matches the real executable (needs the game).

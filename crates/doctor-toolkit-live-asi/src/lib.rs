@@ -9,6 +9,8 @@
 //! 3. points the call at `0x0068B04B` of the main loop to its frame hook,
 //!    which runs the game's own function afterwards — every read and write
 //!    of game data happens there, on the main thread between frames;
+//!    It also takes out the early request of a start straight into a level
+//!    (`-stream`), which could crash the game ([`addr::EARLY_STREAM_CALL`]);
 //! 4. with `journal=1` (the default), hooks what the game prints, the
 //!    errors of Lua and the message bus ([`journal`], stage 49) — the same
 //!    hooks carry breakpoints and the free camera ([`debug`], stage 35);
@@ -75,6 +77,9 @@ static FILES: OnceLock<Vec<u32>> = OnceLock::new();
 static PROFILE: OnceLock<Vec<u32>> = OnceLock::new();
 static HOOKED: AtomicBool = AtomicBool::new(false);
 static UPDATE_HOOKED: AtomicBool = AtomicBool::new(false);
+/// The early request of a start straight into a level is taken out
+/// ([`addr::EARLY_STREAM_CALL`]).
+static START_FIXED: AtomicBool = AtomicBool::new(false);
 /// `fix_input` of the configuration ([`game::fix_input`]).
 static FIX_INPUT: AtomicBool = AtomicBool::new(false);
 /// The player whose input port was checked (once per player object).
@@ -384,6 +389,11 @@ fn install() -> Result<(), String> {
     if unsafe { win::patch(addr::GAME_LOOP_UPDATE_SLOT, &update.to_le_bytes()) } {
         UPDATE_HOOKED.store(true, Ordering::Relaxed);
     }
+    // SAFETY: the call checked by `edition::check`; the instructions after
+    // it take its arguments off the stack and ignore its result. The game's
+    // main loop does not run yet.
+    let taken = unsafe { win::patch(addr::EARLY_STREAM_CALL, &addr::EARLY_STREAM_NOP) };
+    START_FIXED.store(taken, Ordering::Relaxed);
     Ok(())
 }
 
@@ -411,8 +421,9 @@ unsafe extern "system" fn start(_: *mut c_void) -> u32 {
         ));
         match edition_state() {
             Ok(()) => log(&format!(
-                "edition PC 1.0.789.0, frame hook at 0x0068B04B, update hook at 0x00D57754: {}",
-                UPDATE_HOOKED.load(Ordering::Relaxed)
+                "edition PC 1.0.789.0, frame hook at 0x0068B04B, update hook at 0x00D57754: {}, early level request at 0x0067CE33 taken out: {}",
+                UPDATE_HOOKED.load(Ordering::Relaxed),
+                START_FIXED.load(Ordering::Relaxed)
             )),
             Err(e) => log(&format!("{e}; nothing installed, the module only answers")),
         }
