@@ -8,7 +8,8 @@ pub(super) struct Editor {
     recipe: Campaign,
     disabled: Option<Story>,
     selected: usize,
-    preview: Result<Installed, String>,
+    pub(super) preview: Result<Installed, String>,
+    pub(super) focused: usize,
 }
 
 impl Editor {
@@ -18,6 +19,7 @@ impl Editor {
             recipe,
             selected: 0,
             disabled: None,
+            focused: 0,
             preview,
         }
     }
@@ -30,33 +32,42 @@ impl Editor {
         self.preview = self.recipe.preview(project).map_err(|e| e.to_string());
     }
 
+    pub(super) fn totals(report: &Installed) -> String {
+        let gross: i32 = report.businesses.iter().map(|s| s.income).sum();
+        let rewards: i32 = report.missions.iter().filter_map(|s| s.reward.money).sum();
+        trf(
+            "wizard.campaign.summary",
+            &[
+                ("sites", &report.businesses.len()),
+                ("shelters", &report.shelters.len()),
+                ("jobs", &report.missions.len()),
+                ("daily", &gross),
+                ("reward", &rewards),
+            ],
+        )
+    }
+
+    pub(super) fn start_hint(report: &Installed) -> Option<String> {
+        let doctor_toolkit::mission::Start::Place(p) = report.missions.first()?.start else {
+            return None;
+        };
+        Some(trf(
+            "wizard.campaign.start",
+            &[("x", &p.position[0]), ("z", &p.position[2])],
+        ))
+    }
+
     pub(super) fn summary(&self) -> Vec<String> {
         let Ok(report) = &self.preview else {
             return vec![];
         };
-        let gross: i32 = report.businesses.iter().map(|s| s.income).sum();
-        let rewards: i32 = report.missions.iter().filter_map(|s| s.reward.money).sum();
         let mut lines = vec![
-            trf(
-                "wizard.campaign.summary",
-                &[
-                    ("sites", &report.businesses.len()),
-                    ("shelters", &report.shelters.len()),
-                    ("jobs", &report.missions.len()),
-                    ("daily", &gross),
-                    ("reward", &rewards),
-                ],
-            ),
+            Self::totals(report),
             tr("wizard.campaign.caution").to_owned(),
         ];
         if !report.missions.is_empty() {
             lines.push(tr("wizard.campaign.rescue").to_owned());
-            if let doctor_toolkit::mission::Start::Place(p) = report.missions[0].start {
-                lines.push(trf(
-                    "wizard.campaign.start",
-                    &[("x", &p.position[0]), ("z", &p.position[2])],
-                ));
-            }
+            lines.extend(Self::start_hint(report));
         }
         lines
     }
@@ -167,7 +178,7 @@ impl Editor {
     }
 }
 
-fn titles(n: usize) -> &'static str {
+pub(super) fn titles(n: usize) -> &'static str {
     match n {
         0 => "wizard.campaign.market",
         1 => "wizard.campaign.bank",

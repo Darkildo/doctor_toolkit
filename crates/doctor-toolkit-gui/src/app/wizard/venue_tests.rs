@@ -551,6 +551,8 @@ fn brooklyn_shortcut_opens_one_editable_confirmation_without_writing() {
     let mut f = fixture("brooklyn-ready");
     let app = &mut f.app;
     app.open_brooklyn_campaign();
+    frame(&f.ctx, app);
+    frame(&f.ctx, app);
     let (&id, _) = app.wizards.tabs.iter().next().unwrap();
     let mut w = app.wizards.tabs.remove(&id).unwrap();
     assert_eq!(w.step, w.summary_step());

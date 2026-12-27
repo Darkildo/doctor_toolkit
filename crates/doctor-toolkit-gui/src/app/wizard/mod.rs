@@ -970,6 +970,11 @@ impl BrowserApp {
     }
 
     fn wizard_summary(&mut self, ui: &mut egui::Ui, w: &mut Wizard) {
+        if let State::Block(b) = &mut w.state
+            && b.campaign_summary(ui)
+        {
+            return;
+        }
         ui.label(RichText::new(tr("wizard.summary_title")).strong());
         let lines = w.state.task_ref().summary(self);
         egui::ScrollArea::vertical()
