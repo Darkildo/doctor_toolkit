@@ -224,6 +224,9 @@ codes! {
     Message = "message":
         "What waits for the message never starts, or something else starts instead.",
         "Send the message where it is heard, or correct its name.";
+    VenueEvents = "venue_events":
+        "These fields belong to registered businesses. Their signals can have no other end in the object graph.",
+        "Check the owner, guards and takeover in the game. Use the message graph to check any scripted responses.";
     ContentNote = "content_note":
         "The mod may not look or work as you see it in the editor.",
         "Look at the place and decide.";
@@ -254,8 +257,8 @@ codes! {
         "The game has nothing of this kind that is as large. Whether it has room for it is not known.",
         "Make it smaller, or try it in the game.";
     LargeStream = "large_stream":
-        "The game has no stream that is as large. Whether it has room for it is not known.",
-        "Move some resources into a stream of their own, or try it in the game.";
+        "The uncompressed resources exceed the largest original stream by the byte count shown after +. The game may run out of memory.",
+        "Test loading the stream in the game or move some resources into another stream.";
     // The trial.
     NotTried = "not_tried":
         "Whether the mod installs and leaves the game as it was is not checked.",
