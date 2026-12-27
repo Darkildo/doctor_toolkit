@@ -14,6 +14,7 @@ use doctor_toolkit::level::{
     block_apply,
     new_district::{Piece, Surface},
 };
+use doctor_toolkit::mission::rescue::{CrewHint, Hint};
 use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::{DragValue, Ui};
 
@@ -60,6 +61,18 @@ struct Placement {
     stream: Option<String>,
 }
 
+fn rescue_hint_key(hint: Hint<'_>) -> &'static str {
+    match hint {
+        Hint::Crew(CrewHint::MissingBiography) => "wizard.campaign.no_bio",
+        Hint::Crew(CrewHint::FreeSlot { .. }) => "wizard.campaign.soldier_slot",
+        Hint::Crew(CrewHint::DefaultPortrait) => "wizard.campaign.default_portrait",
+        Hint::Crew(CrewHint::SharedPortrait { .. }) => "wizard.campaign.shared_portrait",
+        Hint::Escort => "wizard.campaign.escort",
+        Hint::ExitAlone => "wizard.campaign.solo",
+        Hint::UnlockDoor => "wizard.campaign.unlock",
+    }
+}
+
 impl Placement {
     fn record(
         self,
@@ -68,7 +81,10 @@ impl Placement {
     ) -> doctor_toolkit::Result<Vec<String>> {
         let plan = match self.plan {
             Draft::City(project, Some(recipe)) => {
-                let report = recipe.install(&project, game, &self.index, ws, false)?;
+                let report =
+                    recipe.install_with_hints(&project, game, &self.index, ws, false, |hint| {
+                        tr(rescue_hint_key(hint)).to_owned()
+                    })?;
                 let mut notes = vec![trf(
                     "wizard.campaign.done",
                     &[
@@ -808,6 +824,33 @@ impl Task for NewBlock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn campaign_hints_use_player_language_and_hide_script_ids() {
+        use doctor_toolkit_mods::i18n::{has_key, tr_in};
+        for hint in [
+            Hint::Crew(CrewHint::MissingBiography),
+            Hint::Crew(CrewHint::FreeSlot {
+                message: "bkvault_host_join",
+            }),
+            Hint::Crew(CrewHint::DefaultPortrait),
+            Hint::Crew(CrewHint::SharedPortrait {
+                base: "NPC_CRW_0001",
+            }),
+            Hint::Escort,
+            Hint::ExitAlone,
+            Hint::UnlockDoor,
+        ] {
+            let key = rescue_hint_key(hint);
+            assert!(has_key(key));
+            assert_ne!(tr_in("ru", key), tr_in("en", key));
+            for lang in ["ru", "en"] {
+                let text = tr_in(lang, key);
+                assert!(!text.contains("_host_join") && !text.contains("NPC_CRW"));
+            }
+        }
+        assert!(tr_in("ru", rescue_hint_key(Hint::Escort)).contains("дождитесь бойца"));
+    }
 
     #[test]
     fn block_recipe_moves_pinned_buildings_without_changing_their_entrances() {

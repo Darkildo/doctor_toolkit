@@ -10,6 +10,29 @@ use crate::npc;
 use crate::resource::simgroup::{Guid, SimGroup, Value};
 use crate::workspace::{ResourceKey, Workspace, key::normalize_stream};
 
+pub use crate::npc::create::CrewHint;
+
+/// Only standard player instructions are translated. Other diagnostics
+/// remain in the report untouched.
+#[derive(Clone, Copy, Debug)]
+pub enum Hint<'a> {
+    Crew(CrewHint<'a>),
+    Escort,
+    ExitAlone,
+    UnlockDoor,
+}
+
+impl Hint<'_> {
+    pub(crate) fn english(self) -> String {
+        match self {
+            Self::Crew(hint) => hint.english(),
+            Self::Escort => "One attempt per level load. Leave through the side exit and wait for the recruit. Reserve a free soldier slot.".into(),
+            Self::ExitAlone => "One attempt per level load. Extraction checks the player at the side exit, not the NPC. Reserve a free soldier slot.".into(),
+            Self::UnlockDoor => "A rescue has one attempt per level load. Open the unlocked door yourself. Reload the level after failure.".into(),
+        }
+    }
+}
+
 pub struct Door {
     pub house: String,
     pub position: [f32; 3],
@@ -127,6 +150,7 @@ pub(super) fn install(
     spec: &MissionSpec,
     rescue: &Rescue,
     taken: &dyn Fn(&Guid) -> bool,
+    render: fn(Hint<'_>) -> String,
 ) -> Result<(Vec<String>, Option<Guid>)> {
     if let Some(door) = lookup(game, ws, spec, rescue)? {
         let at = if ws.change(&door.key).is_some_and(|c| c.is_added()) {
@@ -151,7 +175,7 @@ pub(super) fn install(
         )?;
         set_group(game, ws, &at, &group, "Link the locked door to the rescue")?;
     }
-    let made = npc::create(
+    let made = npc::create::create_with_hints(
         game,
         index,
         ws,
@@ -181,14 +205,13 @@ pub(super) fn install(
             dialogue: None,
         },
         taken,
+        &|hint| render(Hint::Crew(hint)),
     )?;
     let mut notes = made.notes;
-    notes.push(if rescue.bank.as_ref().is_some_and(|bank|bank.escort) {
-        "One attempt per level load. Leave through the side exit and wait for the recruit. Reserve a free soldier slot."
-    } else if rescue.bank.is_some() {
-        "One attempt per level load. Extraction checks the player at the side exit, not the NPC. Reserve a free soldier slot."
-    } else {
-        "A rescue has one attempt per level load. Open the unlocked door yourself. Reload the level after failure."
-    }.into());
+    notes.push(render(match &rescue.bank {
+        Some(bank) if bank.escort => Hint::Escort,
+        Some(_) => Hint::ExitAlone,
+        None => Hint::UnlockDoor,
+    }));
     Ok((notes, Some(parse_guid(&made.anchors.template)?)))
 }
