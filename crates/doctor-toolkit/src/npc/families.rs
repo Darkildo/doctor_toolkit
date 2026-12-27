@@ -2,6 +2,9 @@
 //! SimNpc, never a CommonNPC template or a display name. Multiple story
 //! doubles may share the same name and appearance.
 
+mod tree;
+pub use tree::{Assignment, Finding, PLACES, Problem, Tree};
+
 use super::{BaseKind, class, global_groups, guid, names_in, string, word};
 use crate::{
     Error, Result,
@@ -159,3 +162,6 @@ pub fn read_save(path: &Path) -> Result<Families> {
         .ok_or_else(|| Error::InvalidArgument("save has no family roster".into()))?;
     save::families(&chunk.data)
 }
+
+#[cfg(test)]
+mod tests;

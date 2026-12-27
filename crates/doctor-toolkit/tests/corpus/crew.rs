@@ -194,11 +194,23 @@ fn family_catalog_keeps_recruits_and_story_doubles_separate() {
     assert_ne!(rivals[0].sim, rivals[1].sim);
     assert_ne!(rivals[0].template, rivals[1].template);
     assert!(rivals.iter().all(|p| p.rank == Some(7)));
+    assert!(catalog.draft(CORLEONE).members.is_empty());
+    let carmine = catalog.draft(string_id("rosato_carmine"));
+    assert_eq!(carmine.members.len(), 4);
+    assert!(
+        carmine
+            .check(&catalog, None)
+            .iter()
+            .any(|f| f.problem == families::Problem::MissingDon)
+    );
     if let Some(path) = std::env::var_os("EARS_GF2_FAMILY_SAVE") {
         let path = std::path::Path::new(&path);
         let before = std::fs::read(path).unwrap();
         let save = families::read_save(path).unwrap();
         for family in &save.families {
+            let tree = catalog.snapshot(&save, family.name.0).unwrap();
+            assert_eq!(tree.members.len(), family.member_records.len());
+            assert!(tree.members.iter().all(|m| m.superior.is_none()));
             for member in &family.member_records {
                 let person = catalog.person(member.guid).unwrap();
                 assert_eq!(person.family, family.name.0);
