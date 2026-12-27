@@ -291,12 +291,21 @@ pub fn default_dir(root: &Path) -> Option<PathBuf> {
     Some(index.with_file_name(name.trim_end_matches(".bin")))
 }
 
-/// A path of this computer as the game sees it: the path itself on
-/// Windows, `Z:\…` under Wine.
+/// An external file as the game sees it: an absolute Windows path, or
+/// a Unix host path mapped to Wine's `Z:\` drive.
 pub fn game_path(path: &Path) -> Option<String> {
     let text = path.to_str()?;
     if cfg!(windows) {
-        return Some(text.to_owned());
+        if path.is_absolute() {
+            return Some(text.to_owned());
+        }
+        // Under Wine a Windows launcher can inherit a drive-less XDG path.
+        // Resolve it on the launcher's drive before the game changes directory.
+        let full = std::path::absolute(path).ok()?;
+        return full
+            .to_str()
+            .filter(|s| doctor_toolkit_live::files::is_absolute(s))
+            .map(str::to_owned);
     }
     text.starts_with('/')
         .then(|| format!("Z:{}", text.replace('/', "\\")))

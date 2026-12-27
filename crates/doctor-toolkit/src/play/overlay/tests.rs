@@ -24,6 +24,50 @@ fn modes_and_paths() {
     assert!(redirect("../x", "x".into()).is_err());
 }
 
+#[cfg(windows)]
+#[test]
+fn external_redirects_keep_the_launchers_drive() {
+    // A Windows process can inherit this value from XDG_CACHE_HOME under Wine.
+    let path = Path::new("/home/test/.cache/overlay/game/gf2/frontend.str");
+    let r = redirect_to("gf2/frontend.str", path).unwrap();
+    let parsed = Redirect::parse(&r.to_line()).unwrap();
+    assert!(!parsed.relative());
+    assert_eq!(Path::new(&parsed.to), std::path::absolute(path).unwrap());
+
+    let relative = Path::new(r"cache\game\GODFATH0.viv");
+    assert_eq!(
+        game_path(relative).as_deref(),
+        std::path::absolute(relative).unwrap().to_str()
+    );
+    for name in [r"D:\Game Data\a.str", r"\\server\share\cache\a.str"] {
+        assert_eq!(game_path(Path::new(name)).as_deref(), Some(name));
+    }
+}
+
+#[test]
+fn patch_base_is_relative_only_inside_the_game() {
+    use doctor_toolkit_live::resources::Patch;
+
+    let staged = tempfile::tempdir().unwrap();
+    let root = staged.path().join("original");
+    let file = staged.path().join("level.str");
+    let r = redirect_to("level.str", &file).unwrap();
+    let read = |base: &Path| {
+        fs::write(
+            &file,
+            Patch::build(0, Some(base.to_str().unwrap()), &[]).unwrap(),
+        )
+        .unwrap();
+        let line = patch_of(&root, staged.path(), &r).unwrap().unwrap();
+        PatchLine::parse(&line.to_line()).unwrap().base.unwrap()
+    };
+    assert_eq!(read(&root.join("backups/level.str")), "backups/level.str");
+    let external = Path::new("/home/test/.cache/backups/level.str");
+    let base = read(external);
+    assert!(doctor_toolkit_live::files::is_absolute(&base));
+    assert_eq!(base, game_path(external).unwrap());
+}
+
 /// Every file under `root`, the toolkit's folder too, with its contents.
 fn everything(root: &Path) -> BTreeMap<String, Vec<u8>> {
     fn walk(dir: &Path, rel: &str, out: &mut BTreeMap<String, Vec<u8>>) {
