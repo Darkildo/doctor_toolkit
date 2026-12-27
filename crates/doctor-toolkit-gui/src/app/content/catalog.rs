@@ -451,10 +451,17 @@ pub struct Source<'a> {
 pub struct Filter {
     /// Categories to show; empty for every one.
     pub categories: Vec<Category>,
+    /// Show city metamodels with a separate inspector.
+    pub architecture: bool,
+    /// Include props and models whose names have no architectural cues.
+    pub all_models: bool,
 }
 
 impl Filter {
     pub fn passes(&self, type_id: u32) -> bool {
+        if self.architecture {
+            return type_id == doctor_toolkit::level::TYPE_METAMODEL;
+        }
         !is_companion(type_id)
             && (self.categories.is_empty() || self.categories.contains(&Category::of(type_id)))
     }
@@ -682,6 +689,7 @@ mod tests {
         assert!(!all.passes(sdbm(b"tg4d")));
         let models = Filter {
             categories: vec![Category::Model, Category::Texture],
+            ..Default::default()
         };
         assert!(models.passes(sdbm(b"metamodel")) && models.passes(sdbm(b"tg4h")));
         assert!(!models.passes(sdbm(b"lua")));

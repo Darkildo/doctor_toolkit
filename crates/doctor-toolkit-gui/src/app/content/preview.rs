@@ -180,6 +180,14 @@ struct Read {
 /// found as the level finds them.
 pub struct LevelContext {
     pub source: LevelSource,
+    materials: OnceLock<doctor_toolkit::level::LevelAssets>,
+}
+
+impl LevelContext {
+    pub(super) fn materials(&self) -> &doctor_toolkit::level::LevelAssets {
+        self.materials
+            .get_or_init(|| doctor_toolkit::level::LevelAssets::new(&self.source))
+    }
 }
 
 impl PreviewSource {
@@ -346,7 +354,10 @@ impl PreviewSource {
             .get_or_init(|| Arc::new(self.game.stream_parents().unwrap_or_default()));
         let scope = doctor_toolkit::level::Scope::new(&self.game, parents, &[stream]);
         let source = LevelSource::new(self.game.clone(), lookup, self.overrides().clone(), scope);
-        let context = Arc::new(LevelContext { source });
+        let context = Arc::new(LevelContext {
+            source,
+            materials: OnceLock::new(),
+        });
         let mut levels = lock(&self.levels);
         if levels.len() >= LEVEL_CONTEXTS {
             levels.remove(0);
@@ -670,6 +681,11 @@ impl Previews {
             self.get(job, true);
             self.ctx.request_repaint();
         }
+    }
+
+    /// Immutable snapshot for the architecture inspector worker.
+    pub(super) fn snapshot(&self) -> Option<Arc<PreviewSource>> {
+        lock(&self.shared.queue).source.clone()
     }
 
     /// The preview of a resource (in any version) that is ready.
