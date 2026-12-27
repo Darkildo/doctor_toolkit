@@ -10,6 +10,7 @@
 mod cleanup;
 mod diagnostic;
 mod profiles;
+mod resume;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -44,6 +45,7 @@ pub struct PlayState {
     pub(super) running: Vec<u32>,
     session: Option<Launched>,
     cleanup: cleanup::Cleanup,
+    resume: Option<resume::Watch>,
     diagnostic: Option<diagnostic::Review>,
     profiles: Option<profiles::Panel>,
     observation: Option<profiles::Observation>,
@@ -190,6 +192,7 @@ impl PlayState {
             watch,
             session: None,
             cleanup: Default::default(),
+            resume: None,
             diagnostic: None,
             profiles: None,
             observation: None,
@@ -1127,6 +1130,7 @@ impl BrowserApp {
 
     fn poll_session(&mut self, ctx: &egui::Context) {
         self.crash_poll(false);
+        self.poll_resume();
         let running = self.play.running.clone();
         let PlayState {
             session, game_view, ..
@@ -1159,6 +1163,7 @@ impl BrowserApp {
             SessionState::Exited | SessionState::NotStarted(_) => {
                 self.play.timing.observed(&mut self.notes, false);
                 self.play.observation = None;
+                self.play.resume = None;
                 let mut launched = self.play.session.take().expect("checked above");
                 if let Some(file) = launched.cmd_file.take()
                     && let Err(error) = file.restore()

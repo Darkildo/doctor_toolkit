@@ -28,6 +28,7 @@ impl Shared {
             | Cmd::SetVariable(..)
             | Cmd::Stream(..) => self.state_ok,
             Cmd::Camera(_) | Cmd::Textures(_) | Cmd::Control(_) | Cmd::Break(..) => self.debug_ok,
+            Cmd::Capture(_) => self.profile_ok && self.hello.as_ref().is_some_and(|h| h.edition_ok),
             Cmd::Show(_) => self.show_ok,
             _ => true,
         }

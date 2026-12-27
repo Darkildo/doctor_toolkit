@@ -256,6 +256,10 @@ fn names_that_lead_nowhere() {
                 let hash = crate::resource::simgroup::Hash32(0x1234_5678);
                 g.set_class_attr(switch, VARIABLE_SWITCH, 1, Some(Value::Hash(hash)))
                     .unwrap();
+                let building = crate::hash::sdbm(b"building");
+                let venue = g.push_object(building, guid(52), &[(building, 6)]).unwrap();
+                g.set_class_attr(venue, building, 5, Some(Value::Guid(guid(98))))
+                    .unwrap();
                 let namer = g
                     .push_object(of_ref.0, guid(51), &[(of_ref.0, of_ref.1 + 1)])
                     .unwrap();
@@ -307,6 +311,11 @@ fn names_that_lead_nowhere() {
         );
         assert!(list[0].key().is_some(), "{list:?}");
     }
+    assert!(
+        found(&report, Code::MissingObject)
+            .iter()
+            .any(|issue| issue.what.contains("Building.5 (Don's View marker"))
+    );
     // Said once, not by two checks.
     assert_eq!(found(&report, Code::DialogueNoExit).len(), 1, "{report:#?}");
     // The installation itself is fine.

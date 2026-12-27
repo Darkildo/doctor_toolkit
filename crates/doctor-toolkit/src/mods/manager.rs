@@ -460,8 +460,15 @@ impl CompatIssue {
         self.problem.is_fatal()
     }
 
+    /// The package refers to a different regional set of text streams.
+    pub fn missing_text_stream(&self) -> bool {
+        matches!(&self.subject,Subject::Resource(key) if key.stream.starts_with("gf2/text/"))
+            && matches!(self.problem, Problem::StreamMissing)
+    }
+
     pub fn describe(&self) -> String {
         let what = match &self.problem {
+            Problem::StreamMissing if self.missing_text_stream() => "missing regional text stream. Check NTSC/PAL/Unified data and request a universal ZIP for this installation".to_owned(),
             Problem::StreamMissing => "the stream is not in the game".to_owned(),
             Problem::ResourceMissing => "the resource is not in the game".to_owned(),
             Problem::OriginalDiffers { expected, found } => format!(
@@ -870,7 +877,7 @@ pub struct ModApplyOptions {
 /// The installed mods of one game.
 #[derive(Debug)]
 pub struct ModManager {
-    root: PathBuf,
+    pub(super) root: PathBuf,
     dir: PathBuf,
     mods: Vec<InstalledMod>,
     deployment: Deployment,
@@ -1485,9 +1492,28 @@ impl ModManager {
         staging: &Path,
     ) -> Result<(ModManifest, Vec<String>)> {
         let mut archive = ModArchive::open(path)?;
-        let mut manifest = archive.manifest().clone();
+        let universal = archive.manifest().is_universal();
+        let mut manifest = archive.manifest().for_data(game.root())?;
+        if universal {
+            archive.verify()?;
+        }
         check_profile(game, &manifest.game)?;
         let mut warnings = archive.warnings().to_vec();
+        if universal {
+            warnings.push(format!(
+                "game data: {}",
+                crate::edition::GameData::identify(game.root()).label()
+            ));
+        } else if manifest.resources.iter().any(|r| {
+            r.key.stream.starts_with("gf2/text/")
+                && game.find_stream(&r.key.stream).is_none()
+                && manifest.new_stream(&r.key.stream).is_none()
+        }) {
+            let data = crate::edition::GameData::identify(game.root()).label();
+            warnings.push(format!(
+                "missing regional text streams ({data}). Request a universal ZIP built for these game data."
+            ));
+        }
         if let Some(note) = executable_note(game, &manifest.game)? {
             warnings.push(note);
         }

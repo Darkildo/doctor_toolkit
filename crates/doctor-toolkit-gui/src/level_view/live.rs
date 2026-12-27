@@ -12,8 +12,11 @@ use doctor_toolkit::live::proto::{CameraView, Guid, Matrix, ObjectState};
 use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::{Rect, RichText, Vec2};
 
-use super::LevelAction;
 use super::camera::FlyCamera;
+use super::{
+    LevelAction, LevelView,
+    walk::physics::{BodySize, World},
+};
 use crate::render::math;
 
 /// What the Link panel knows of editing the running game, for the level
@@ -190,22 +193,86 @@ pub fn game_from_fly(camera: &FlyCamera, fov: Option<f32>) -> CameraView {
     }
 }
 
-/// Where the player goes for "editor → game" by teleport: below the camera,
-/// facing where it looks (the game puts him on the ground).
+/// Ray origin and heading for the camera teleport.
 pub fn teleport_from_fly(camera: &FlyCamera) -> ([f32; 3], f32) {
     let f = camera.forward();
     (camera.eye, f[0].atan2(f[2]))
 }
 
-/// The bar over the viewport while the link is up: follow the game's
-/// camera, send the editor's camera to the game.
+/// Keep the camera X/Z exactly. For a solid object try nearby positions
+/// around its pivot. The live game may have different dynamic obstacles.
+pub(super) fn landing(world: &World, origin: [f32; 3], near_object: bool) -> Option<[f32; 3]> {
+    if !origin.iter().all(|v| v.is_finite()) {
+        return None;
+    }
+    let body = BodySize::default();
+    let probe = |from: [f32; 3]| {
+        let (distance, normal) =
+            world.cast(from, [0., -1., 0.], if near_object { 6.0 } else { 2000.0 })?;
+        if distance <= 0.0 || normal[1] < body.max_slope.to_radians().cos() {
+            return None;
+        }
+        let feet = [from[0], from[1] - distance + 0.08, from[2]];
+        world.overlapping(&body, feet).is_none().then_some(feet)
+    };
+    if !near_object {
+        return probe(origin);
+    }
+    let [x, y, z] = origin;
+    for radius in [0., 1., 2., 3.] {
+        for i in 0..8 {
+            let (dx, dz) = (i as f32 * std::f32::consts::FRAC_PI_4).sin_cos();
+            if let Some(feet) = probe([x + radius * dx, y + body.step, z + radius * dz]) {
+                return Some(feet);
+            }
+            if radius == 0. {
+                break;
+            }
+        }
+    }
+    None
+}
+
+fn teleport(
+    view: &mut LevelView,
+    origin: [f32; 3],
+    yaw: f32,
+    near_object: bool,
+) -> Option<LevelAction> {
+    if let (Some(level), Some(input)) = (&view.level, &view.input) {
+        view.walk
+            .world_for(level, &view.catalog, &input.parents, origin);
+        if view.walk.building() {
+            view.show_note(tr("story.building").into());
+            return None;
+        }
+        if view.walk.build_error().is_none()
+            && let Some(world) = view.walk.world()
+            && let Some(position) = landing(world, origin, near_object)
+        {
+            return Some(LevelAction::LiveTeleport { position, yaw });
+        }
+    }
+    view.show_note(tr("story.no_space").into());
+    None
+}
+
+/// The bar over the viewport while the link is up.
 pub fn bar(
     ui: &mut egui::Ui,
     viewport: Rect,
     marks: &crate::app::LiveMarks,
-    follow: &mut bool,
-    camera: &FlyCamera,
+    view: &mut LevelView,
 ) -> Option<LevelAction> {
+    let selected = view.selected_position();
+    let apply = view.filter.selected.and_then(|r| {
+        let guid = view.object(r)?.guid.0;
+        let state = view.live_edit.state.as_ref()?;
+        if !view.live_edit.writes || state.guid != guid || !state.supported() {
+            return None;
+        }
+        Some((guid, flat(&view.object_transform(r)?)))
+    });
     let mut action = None;
     let bar = Rect::from_min_size(
         viewport.left_bottom() + Vec2::new(8.0, -34.0),
@@ -219,29 +286,75 @@ pub fn bar(
                     ui.label(RichText::new(tr("debug.game")).strong());
                     ui.add_enabled(
                         marks.game_camera.is_some(),
-                        egui::Checkbox::new(follow, tr("debug.follow")),
+                        egui::Checkbox::new(&mut view.live_follow, tr("debug.follow")),
                     )
                     .on_hover_text(tr("debug.follow_hint"));
                     if ui
                         .add_enabled(
-                            marks.player.is_some() && !*follow,
+                            marks.player.is_some() && !view.live_follow,
                             egui::Button::new(tr("debug.teleport_here")),
                         )
                         .on_hover_text(tr("debug.teleport_here_hint"))
                         .clicked()
                     {
-                        let (position, yaw) = teleport_from_fly(camera);
-                        action = Some(LevelAction::LiveTeleport { position, yaw });
+                        let (position, yaw) = teleport_from_fly(&view.camera);
+                        action = teleport(view, position, yaw, false);
+                    }
+                    if let Some((at, direction)) = marks.player {
+                        ui.menu_button(tr("story.player"), |ui| {
+                            if ui.button(tr("story.focus")).clicked() {
+                                view.live_follow = false;
+                                view.camera.look_at(at, 10.0);
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(
+                                    selected.is_some(),
+                                    egui::Button::new(tr("story.teleport")),
+                                )
+                                .on_hover_text(tr("story.teleport_hint"))
+                                .clicked()
+                                && let Some(position) = selected
+                            {
+                                action = teleport(
+                                    view,
+                                    position,
+                                    direction[0].atan2(direction[2]),
+                                    true,
+                                );
+                                ui.close();
+                            }
+                            if ui
+                                .add_enabled(
+                                    apply.is_some(),
+                                    egui::Button::new(tr("level.live_place")),
+                                )
+                                .on_hover_text(tr("level.live_place_hint"))
+                                .clicked()
+                                && let Some((guid, matrix)) = apply
+                            {
+                                action = Some(LevelAction::LiveObject(ObjectAction::Move(
+                                    guid, matrix, false,
+                                )));
+                                ui.close();
+                            }
+                            ui.weak(tr("story.live"));
+                        });
                     }
                     if marks.can_free_camera {
                         if ui
-                            .add_enabled(!*follow, egui::Button::new(tr("debug.camera_to_game")))
+                            .add_enabled(
+                                !view.live_follow,
+                                egui::Button::new(tr("debug.camera_to_game")),
+                            )
                             .on_hover_text(tr("debug.camera_to_game_hint"))
                             .clicked()
                         {
                             let fov = marks.game_camera.and_then(|c| c.fov);
-                            action =
-                                Some(LevelAction::LiveCamera(Some(game_from_fly(camera, fov))));
+                            action = Some(LevelAction::LiveCamera(Some(game_from_fly(
+                                &view.camera,
+                                fov,
+                            ))));
                         }
                         if marks.free_camera
                             && ui

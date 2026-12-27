@@ -75,6 +75,7 @@ pub mod order;
 pub mod package;
 pub mod places;
 pub mod reconcile;
+pub mod universal;
 pub mod update;
 pub mod variants;
 pub mod version;
@@ -110,7 +111,8 @@ pub const FORMAT: &str = "doctor-toolkit-mod";
 /// resources stored as deltas, 7 deltas of variable dictionaries and removed
 /// resources, 8 deltas of interface files and other resources many mods
 /// change, 9 groups of variants and deltas of sound banks.
-pub const FORMAT_VERSION: u32 = 9;
+/// Format 10 selects a checked data variant before installation.
+pub const FORMAT_VERSION: u32 = universal::FORMAT;
 /// The first format version that can add resources and streams.
 pub const ADDING_VERSION: u32 = 2;
 /// The first format version with relations: dependencies, editions, load order.
@@ -844,6 +846,9 @@ impl ModManifest {
     /// ([`ModDelta::required_version`]), 9 when there are variants to choose
     /// from.
     pub fn required_version(&self) -> u32 {
+        if self.is_universal() && !self.variants.is_empty() {
+            return universal::FORMAT;
+        }
         if !self.variants.is_empty() {
             return VARIANTS_VERSION;
         }
@@ -1001,6 +1006,7 @@ impl ModManifest {
                 self.format_version
             ));
         }
+        self.validate_universal()?;
         validate_id(&self.id)?;
         check_text("name", &self.name, MAX_NAME, false)?;
         check_text("version", &self.version, MAX_VERSION, false)?;

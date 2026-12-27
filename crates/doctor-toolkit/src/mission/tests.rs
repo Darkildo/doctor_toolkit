@@ -61,6 +61,8 @@ fn open(root: &Path) -> (GameInstance, ResourceIndex) {
 
 fn reach(text: &str, x: f32) -> Goal {
     Goal {
+        waves: Vec::new(),
+        on_complete: None,
         text: Text::new(text),
         kind: GoalKind::Reach(Place::at([x, 1.0, 5.0])),
     }
@@ -101,6 +103,8 @@ fn full() -> MissionSpec {
         goals: vec![
             reach("Go there", 10.0),
             Goal {
+                waves: Vec::new(),
+                on_complete: None,
                 text: Text::new("Take the bakery"),
                 kind: GoalKind::Own {
                     venue: 26,
@@ -109,6 +113,8 @@ fn full() -> MissionSpec {
                 },
             },
             Goal {
+                waves: Vec::new(),
+                on_complete: None,
                 text: Text::new("Talk to him"),
                 kind: GoalKind::Signal {
                     signal: signal("checkpoint_104_started"),
@@ -475,6 +481,8 @@ fn references_are_looked_up_before_the_mission_is_made() {
     let kit = Kit::new("refs");
     let mut spec = simple();
     spec.goals.push(Goal {
+        waves: Vec::new(),
+        on_complete: None,
         text: Text::new("Talk"),
         kind: GoalKind::Signal {
             signal: Signal {
@@ -538,6 +546,8 @@ fn a_message_of_a_script_is_waited_for() {
     let mut kit = Kit::new("script");
     let mut spec = simple();
     spec.goals.push(Goal {
+        waves: Vec::new(),
+        on_complete: None,
         text: Text::new("Wait"),
         kind: GoalKind::Signal {
             signal: signal("dq_call"),
@@ -552,4 +562,112 @@ fn a_message_of_a_script_is_waited_for() {
             message: "dq_call".into()
         }));
     assert_eq!(report.goals[1].done_by.as_deref(), Some("send:dq_call"));
+}
+
+fn siege() -> MissionSpec {
+    let mut spec = full();
+    spec.checkpoint = None;
+    spec.fail = None;
+    spec.goals[2].kind = GoalKind::Hold {
+        venue: 26,
+        family: PLAYER_FAMILY.into(),
+        seconds: 20.0,
+        marker: Some([20., 1., 5.]),
+    };
+    spec.goals[2].on_complete = Some("release_crew".into());
+    spec.goals[2].waves = [None, Some("phone_success".into())]
+        .into_iter()
+        .map(|call| Wave {
+            filter: "5f9bc836c0f39f1e5045525259363338".into(),
+            call,
+            posts: vec![[20., 1., 5.], [22., 1., 5.]],
+        })
+        .collect();
+    spec
+}
+
+#[test]
+fn siege_rehearsal_runs_the_generated_graph_with_and_without_backup() {
+    let spec = siege();
+    let from_json = MissionSpec::from_json(&serde_json::to_string(&spec).unwrap()).unwrap();
+    assert_eq!(spec, from_json);
+    let r = rehearse(&spec, Trial::default()).unwrap();
+    assert!(r.reached, "{:?}", r.messages);
+    assert!(!r.messages.iter().any(|(_, m)| m == "dq_wave3_2"));
+    let retake = rehearse(
+        &spec,
+        Trial {
+            calls: true,
+            retake: true,
+            wait: 0,
+        },
+    )
+    .unwrap();
+    assert!(retake.reached, "{:?}", retake.messages);
+    for m in ["dq_wave3_1", "dq_wave3_2", "dq_reached", "release_crew"] {
+        assert_eq!(
+            retake.messages.iter().filter(|(_, name)| name == m).count(),
+            1,
+            "{m}"
+        );
+    }
+    let elapsed = |result: &Rehearsal| {
+        result
+            .messages
+            .iter()
+            .find(|(_, m)| m == "dq_reached")
+            .unwrap()
+            .0
+    };
+    assert!((elapsed(&retake) - elapsed(&r) - 30.).abs() < 0.2);
+}
+
+#[test]
+fn siege_builds_one_unit_with_linked_spawns_and_passes_the_recorded_check() {
+    let mut kit = Kit::new("siege");
+    let made = kit.create(&siege()).unwrap();
+    assert_eq!(kit.ws.head(), 1);
+    let req: Vec<_> = made
+        .objects
+        .iter()
+        .filter(|o| o.class == "FilteredNpcRequester")
+        .collect();
+    assert_eq!(req.len(), 2);
+    let stream = kit.game.find_stream(testing::CITY).unwrap();
+    let group = SimGroup::parse(&kit.ws.current_data(&kit.game, stream, 1).unwrap()).unwrap();
+    let points: Vec<_> = made
+        .objects
+        .iter()
+        .filter(|o| o.class == "SpawnPoint")
+        .collect();
+    assert_eq!(points.len(), 4);
+    for (n, p) in points.iter().enumerate() {
+        let attr = group.attr(&group.objects[p.object], string_id("SpawnPoint"), 0);
+        assert_eq!(
+            attr,
+            Some(&Value::Guid(parse_guid(&req[n / 2].guid).unwrap()))
+        );
+    }
+    let report = kit.check("dq");
+    assert!(report.ok(), "{:?}", report.findings);
+    kit.ws.undo().unwrap();
+    assert_eq!(kit.ws.head(), 0);
+}
+
+#[test]
+fn bad_calls_and_impossible_deadlines_do_not_pass_rehearsal() {
+    let mut spec = siege();
+    spec.goals[0].on_complete = Some("dq_done3".into());
+    assert!(plan(&spec).is_err());
+    spec.goals[0].on_complete = None;
+    spec.goals[2].waves[0].posts.clear();
+    assert!(plan(&spec).is_err());
+    let mut spec = siege();
+    spec.fail = Some(Fail {
+        text: Text::new("Late"),
+        time_limit: Some(10.),
+        signals: vec![],
+    });
+    let r = rehearse(&spec, Trial::default()).unwrap();
+    assert!(r.failed && !r.reached, "{:?}", r.messages);
 }

@@ -8,6 +8,9 @@
 //! (it prints these values) and add a [`KnownEdition`] with a short name;
 //! an unknown build is still described by its version and date.
 
+mod data;
+pub use data::{DataEdition, GameData};
+
 use std::fs;
 use std::path::Path;
 
@@ -95,6 +98,9 @@ pub struct Edition {
     pub protection: Option<String>,
     /// Languages switched on in `text/localetable.txt`.
     pub languages: Vec<String>,
+    /// Regional data files, independent of the executable.
+    #[serde(default)]
+    pub data: GameData,
     /// Add-ons in the game folder: script loaders, other modding tools.
     pub extras: Vec<String>,
 }
@@ -113,6 +119,7 @@ impl Edition {
             executable,
             protection,
             languages: languages(root),
+            data: GameData::identify(root),
             extras: extras(root),
         }
     }
@@ -147,6 +154,9 @@ impl Edition {
     /// One line: name, protection, languages, add-ons.
     pub fn summary(&self) -> String {
         let mut parts = vec![self.name()];
+        if self.data.locale_tag.is_some() || !self.data.text_streams.is_empty() {
+            parts.push(self.data.label());
+        }
         if let Some(p) = &self.protection {
             parts.push(p.clone());
         }
@@ -387,7 +397,7 @@ mod tests {
         assert_eq!(edition.name(), "unknown build 1.0.766.0 of 2009-02-13");
         assert_eq!(
             edition.summary(),
-            "unknown build 1.0.766.0 of 2009-02-13; English, Russian; \
+            "unknown build 1.0.766.0 of 2009-02-13; ntsc_en · 0 STR · ?; English, Russian; \
              ASI loader (dinput8.dll) with 1 script(s)"
         );
     }

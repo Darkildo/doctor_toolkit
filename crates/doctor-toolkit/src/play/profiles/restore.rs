@@ -5,7 +5,7 @@
 //! One atomic index change publishes a candidate or promotes it to the
 //! confirmed slot. Payloads are immutable and may be collected only after
 //! that change. A new process can still confirm a previous launch by ID.
-mod files;
+pub(super) mod files;
 mod storage;
 mod stored;
 pub use stored::{Owner, Stored, remove, stored};

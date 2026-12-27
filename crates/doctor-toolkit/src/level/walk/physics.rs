@@ -677,6 +677,131 @@ mod tests {
 
     const IDENTITY: RowMatrix = crate::level::IDENTITY;
 
+    #[test]
+    fn access_goes_round_a_wall_but_does_not_jump_to_a_roof() {
+        use crate::level::walk::access::AreaMap;
+        let w = world(
+            &fixed(vec![floor_mesh(), cube([1.5, 1.5, 0.2], [0., 1.5, 0.])]),
+            &IDENTITY,
+        );
+        let body = BodySize::default();
+        let from = [0., 0., -2.];
+        let to = [0., 0., 2.];
+        assert!(matches!(walk_to(&w, &body, from, to).0, Outcome::Stuck(_)));
+        let area = AreaMap::explore(&w, &body, from, 6., || false);
+        assert!(
+            area.path(to, 0.3, 0.4, 0.4)
+                .unwrap()
+                .iter()
+                .any(|p| p[0].abs() > 1.5)
+        );
+        assert!(area.path([0., 3., 0.], 0.3, 0.4, 0.4).is_none());
+        assert!(!area.obstacles.is_empty());
+        assert!(AreaMap::explore(&w, &body, from, 6., || true).limited);
+    }
+
+    #[test]
+    fn access_finds_blocked_bank_thresholds_triggers_and_spawns() {
+        use crate::level::walk::access::{AreaMap, Issue, Kind, Target, inspect};
+        let w = world(
+            &fixed(vec![
+                floor_mesh(),
+                cube([10., 0.225, 2.], [0., 0.225, 2.]),
+                cube([2., 1., 0.5], [1., 1., -3.]),
+            ]),
+            &IDENTITY,
+        );
+        let body = BodySize {
+            step: 0.3,
+            ..BodySize::default()
+        };
+        let t = Target {
+            at: [0., 0., 0.],
+            object: (0, 0),
+            kind: Kind::Door {
+                locked: true,
+                player_only: false,
+                stream: Some(42),
+                normal: [0., 0., 1.],
+            },
+        };
+        let check = |t: &Target| inspect(&w, &body, t, &Default::default());
+        let issues = check(&t);
+        assert!(issues.contains(&Issue::Locked) && issues.contains(&Issue::MissingInterior(42)));
+        assert!(
+            issues
+                .iter()
+                .any(|i| matches!(i,Issue::HighStep(h) if (*h-0.45).abs()<0.01))
+        );
+        let area = AreaMap::explore(&w, &body, [0., 0., -1.], 4., || false);
+        assert!(area.path([0., 0.45, 1.], 0.3, 0.4, 0.4).is_none());
+        let t = Target {
+            at: [0., 0., -3.],
+            object: (0, 0),
+            kind: Kind::Spawn,
+        };
+        assert!(check(&t).contains(&Issue::Inside));
+        let t = Target {
+            at: [0., 4., -1.],
+            object: (0, 0),
+            kind: Kind::Trigger {
+                enabled: false,
+                input: false,
+                output: false,
+                volume: crate::level::walk::access::Volume::Sphere(0.5),
+            },
+        };
+        assert_eq!(
+            check(&t),
+            [Issue::NoSignal, Issue::NoOutput, Issue::AboveFloor]
+        );
+        assert!(!area.approach(&t, &body));
+    }
+
+    #[test]
+    fn access_can_climb_the_bank_ramp_and_touch_the_edge_of_a_trigger() {
+        use crate::level::walk::access::{AreaMap, Kind, Target, Volume};
+        // Carmine's War 1.4 side entrance. Rise 47 cm over 4.5 m.
+        let ramp = ShapeKind::SimpleMesh {
+            radius: 0.,
+            welding_type: 6,
+            vertices: vec![
+                [-2., 0., 0., 0.],
+                [2., 0., 0., 0.],
+                [2., 0.47, 4.5, 0.],
+                [-2., 0.47, 4.5, 0.],
+            ],
+            triangles: vec![[0, 2, 1], [0, 3, 2]],
+            welding: vec![0, 0],
+            material_indices: Vec::new(),
+        };
+        let w = world(
+            &fixed(vec![
+                floor_mesh(),
+                ramp,
+                cube([10., 0.235, 2.], [0., 0.235, 6.5]),
+            ]),
+            &IDENTITY,
+        );
+        let body = BodySize {
+            step: 0.30,
+            ..BodySize::default()
+        };
+        let area = AreaMap::explore(&w, &body, [0., 0., -1.], 8., || false);
+        assert!(area.path([0., 0.47, 6.], 0.35, 0.1, 0.1).is_some());
+        let target = Target {
+            at: [0., 0.9, 8.5],
+            object: (0, 0),
+            kind: Kind::Trigger {
+                enabled: true,
+                input: false,
+                output: true,
+                volume: Volume::Box([[1., 0., 0.], [0., 2., 0.], [0., 0., 6.]]),
+            },
+        };
+        assert!(area.approach(&target, &body));
+    }
+
     fn settle(world: &World, body: &BodySize, player: &mut Player, seconds: f32) {
         for _ in 0..(seconds * 60.0) as usize {
             player.step(world, body, [0.0, 0.0], false, 1.0 / 60.0);

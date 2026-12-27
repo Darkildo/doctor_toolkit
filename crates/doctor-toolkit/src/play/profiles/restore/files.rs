@@ -13,7 +13,7 @@ pub(super) fn canonical(path: &Path) -> Result<PathBuf> {
     fs::canonicalize(path).map_err(|e| Error::io(path, e))
 }
 
-pub(super) fn physical(path: &Path) -> Result<Option<Metadata>> {
+pub(in crate::play::profiles) fn physical(path: &Path) -> Result<Option<Metadata>> {
     let meta = match fs::symlink_metadata(path) {
         Ok(meta) => meta,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),

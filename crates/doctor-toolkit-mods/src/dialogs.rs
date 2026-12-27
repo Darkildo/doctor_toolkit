@@ -132,6 +132,14 @@ fn file_summary(ui: &mut egui::Ui, file: &str, offer: &mut FileSummary) {
         for warning in &info.warnings {
             ui.colored_label(crate::WARN, warning);
         }
+        if info.kind == doctor_toolkit::mods::FileKind::Mod
+            && info.format_version == doctor_toolkit::mods::universal::FORMAT
+        {
+            ui.label(trf(
+                "mods.info_universal",
+                &[("format", &info.format_version)],
+            ));
+        }
         if info.verified {
             ui.colored_label(GOOD, tr("mods.info_verified"));
         }

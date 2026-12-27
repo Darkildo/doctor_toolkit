@@ -4,6 +4,10 @@ use std::collections::{BTreeSet, HashSet};
 
 use serde::Serialize;
 
+mod encounters;
+mod rehearsal;
+pub use rehearsal::{Rehearsal, Trial, rehearse};
+
 use super::{
     CheckpointSpec, GoalKind, MissionSpec, Repeat, Start, bad, check_new_message, parse_guid,
     parse_hash,
@@ -346,7 +350,7 @@ impl Builder<'_> {
     }
 
     /// The goals of a mission that remembers which of them is on.
-    fn goals(&mut self, state: u32) {
+    fn goals(&mut self, state: u32) -> Result<()> {
         let spec = self.spec;
         let last = spec.goals.len() - 1;
         for (n, goal) in spec.goals.iter().enumerate() {
@@ -367,7 +371,9 @@ impl Builder<'_> {
             if let Some(position) = goal.marker() {
                 self.marker(position, show.clone(), hide.clone());
             }
+            self.encounter(n, state)?;
             match &goal.kind {
+                GoalKind::Hold { .. } => self.hold(n, state),
                 GoalKind::Reach(p) => {
                     self.trigger_box(p.position, p.size, show.clone(), hide.clone(), done.clone());
                 }
@@ -401,6 +407,7 @@ impl Builder<'_> {
             };
             self.relay(done, -1, &[(hide, 0.0), next]);
         }
+        Ok(())
     }
 
     /// The failure: the goals go, the player sees why, and it starts again.
@@ -653,7 +660,7 @@ fn planned(spec: &MissionSpec, done: u32, state: u32) -> Result<Vec<Planned>> {
         b.marker(p.position, ready.clone(), reached.clone());
         b.trigger_box(p.position, p.size, ready, reached.clone(), reached);
     } else {
-        b.goals(state);
+        b.goals(state)?;
         b.failure(state, checkpoint);
         b.reset(state);
     }
@@ -684,6 +691,12 @@ fn own_names(spec: &MissionSpec, done: u32, state: u32) -> Result<()> {
         }
     }
     for (i, goal) in other.goals.iter_mut().enumerate() {
+        if let Some(message) = &mut goal.on_complete {
+            take(format!("goal {} completion", i + 1), message);
+        }
+        for call in goal.waves.iter_mut().filter_map(|w| w.call.as_mut()) {
+            take(format!("goal {} reinforcement", i + 1), call);
+        }
         if let GoalKind::Signal { signal, .. } = &mut goal.kind {
             take(format!("goal {}", i + 1), &mut signal.message);
         }

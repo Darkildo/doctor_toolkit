@@ -63,11 +63,17 @@ fn frames_until(f: &mut Fixture, what: &str, done: impl Fn(&BrowserApp) -> bool)
 }
 
 fn fixture(name: &str) -> Fixture {
+    fixture_at(name, None)
+}
+
+fn fixture_at(name: &str, clean: Option<&Path>) -> Fixture {
     let dir = std::env::temp_dir().join(format!("dt-place-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    mini::write_game(&dir).unwrap();
-    mini::write_town(&dir).unwrap();
+    if clean.is_none() {
+        mini::write_game(&dir).unwrap();
+        mini::write_walkable_town(&dir).unwrap();
+    }
     let ctx = egui::Context::default();
     let cc = eframe::CreationContext::_new_kittest(ctx.clone());
     let mut app = BrowserApp::new(
@@ -80,13 +86,19 @@ fn fixture(name: &str) -> Fixture {
     );
     app.notes.log_to_file = false;
     app.level_preset_used = true;
-    let game = Arc::new(GameInstance::open(&dir).unwrap());
+    let game = Arc::new(GameInstance::open(clean.unwrap_or(&dir)).unwrap());
+    app.workspace_at = Some(dir.join("work"));
     let (index, errors) = game.build_index(|_| {});
     assert!(errors.is_empty(), "{errors:?}");
     app.game = Some(game);
     app.index = Some(Arc::new(index));
     app.open_workspace();
-    app.open_zones_in_level(vec![mini::YARD.to_owned()]);
+    let zone = if clean.is_some() {
+        "gf2/queens/local/genna/high/terrain_04"
+    } else {
+        mini::YARD
+    };
+    app.open_zones_in_level(vec![zone.to_owned()]);
     frame(&ctx, &mut app);
     frame(&ctx, &mut app);
     let tab = *app.levels.keys().next().expect("a level tab");
@@ -237,4 +249,244 @@ fn reading_a_placed_file_can_be_cancelled() {
         .place_file_start(tab, file, [9.0, 0.0, 6.0], true, None);
     f.app.place_file_confirm_for_test().unwrap();
     assert_eq!(head(&f.app), 1);
+}
+
+#[test]
+fn building_preview_records_a_reachable_two_storey_mesh_and_undo() {
+    use doctor_toolkit::level::{
+        building::Building,
+        walk::{Scene, SceneOptions, access::AreaMap, physics::BodySize},
+    };
+    let mut f = fixture("building");
+    let tab = f.tab;
+    let at = [25., 0., 20.];
+    let b = Building {
+        storeys: 2,
+        wall_material: mini::MATERIAL_NAME.into(),
+        slab_material: mini::MATERIAL_NAME.into(),
+        ..Default::default()
+    };
+    f.app.level_action(
+        tab,
+        crate::level_view::LevelAction::PlaceBuilding {
+            recipe: Box::new(b),
+            position: at,
+            on_ground: false,
+        },
+    );
+    assert!(f.app.place_file_open_for_test(), "{}", f.app.status);
+    frame(&f.ctx, &mut f.app);
+    assert_eq!(head(&f.app), 0);
+    f.app.place_file_confirm_for_test().unwrap();
+    assert_eq!(head(&f.app), 1);
+    assert_eq!(added(&f.app, TYPE_METAMODEL), 1);
+    assert_eq!(added(&f.app, TYPE_HKX), 1);
+    frames_until(&mut f, "building loads", |app| {
+        app.levels[&tab]
+            .level()
+            .is_some_and(|l| l.guids().len() == 2)
+    });
+    let game = f.app.game.as_ref().unwrap();
+    let scene = Scene::load(
+        game,
+        f.app.index.as_ref().unwrap(),
+        f.app.workspace.as_ref(),
+        &[game.find_stream(mini::YARD).unwrap()],
+        &SceneOptions::default(),
+    )
+    .unwrap();
+    let map = AreaMap::explore(
+        &scene.world,
+        &BodySize {
+            step: 0.3,
+            ..BodySize::default()
+        },
+        [25., 0.04, 16.1],
+        15.,
+        || false,
+    );
+    assert!(
+        map.path([25., 6.84, 20.], 0.35, 0.2, 0.2).is_some(),
+        "{} floor cells, {:?}",
+        map.count(),
+        scene.stats
+    );
+    dock_route(&mut f, [25., 0.04, 16.1], [25., 6.84, 20.]);
+    f.app.undo();
+    assert!(f.app.levels[&tab].access_result_for_test().is_none());
+    assert_eq!(head(&f.app), 0);
+    assert_eq!(added(&f.app, TYPE_HKX), 0);
+    assert_eq!(added(&f.app, TYPE_METAMODEL), 0);
+}
+
+/// 224 pt of useful width inside the Zones pane. Render its full scroll
+/// extent and click on the visible button text via ordinary pointer events.
+fn world_panel(f: &mut Fixture, building: bool, events: Vec<egui::Event>) -> egui::FullOutput {
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(224.0, 1800.0),
+        )),
+        events,
+        ..Default::default()
+    };
+    let view = f.app.levels.get_mut(&f.tab).unwrap();
+    let mut out = f.ctx.run_ui(input, |ui| {
+        let width = ui.available_width();
+        view.world_dock_for_test(ui, f.app.workspace.as_ref(), building);
+        assert!(
+            ui.min_rect().width() <= width + 1.,
+            "panel width {} exceeds {width}",
+            ui.min_rect().width()
+        );
+    });
+    out.textures_delta.clear();
+    out
+}
+
+fn press(f: &mut Fixture, building: bool, key: &str) {
+    use doctor_toolkit_mods::i18n::tr;
+    let out = world_panel(f, building, vec![]);
+    let rect = *super::shell_tests::seen(&out, tr(key))
+        .first()
+        .unwrap_or_else(|| panic!("missing {key}"));
+    assert!(rect.height() <= 48., "{key} is too tall: {rect:?}");
+    let pos = rect.center();
+    for pressed in [true, false] {
+        world_panel(
+            f,
+            building,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+}
+
+fn dock_route(f: &mut Fixture, a: [f32; 3], b: [f32; 3]) {
+    use doctor_toolkit_mods::i18n::tr;
+    f.app
+        .levels
+        .get_mut(&f.tab)
+        .unwrap()
+        .access_points_for_test(a, b);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    if !super::shell_tests::seen(&world_panel(f, false, vec![]), tr("access.prepare")).is_empty() {
+        press(f, false, "access.prepare");
+    }
+    for key in ["access.scan", "access.way"] {
+        loop {
+            let out = world_panel(f, false, vec![]);
+            if !super::shell_tests::seen(&out, tr(key)).is_empty() {
+                break;
+            }
+            let report = f.app.levels[&f.tab].access_result_for_test();
+            assert!(
+                Instant::now() < deadline && report.is_none(),
+                "waiting for {key}, report {report:?}"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if key != "access.way" {
+            press(f, false, key);
+        }
+    }
+    let (found, cells, lines) = f.app.levels[&f.tab].access_result_for_test().unwrap();
+    assert!(found && cells > 0 && lines > 4);
+    eprintln!("{} cells, {} overlay vertices", cells, lines);
+}
+
+#[test]
+#[ignore = "changes the process language, run alone with --ignored --test-threads=1"]
+fn building_panels_fit_narrow_zones_in_both_languages() {
+    use doctor_toolkit_mods::i18n::{choose_language, language, tr};
+    let mut f = fixture("dock");
+    let previous = language();
+    for lang in ["ru", "en"] {
+        assert_eq!(choose_language(Some(lang)), lang);
+        press(&mut f, true, "house.tower");
+        press(&mut f, true, "house.aim");
+        let out = world_panel(&mut f, true, vec![]);
+        for key in [
+            "house.preview",
+            "house.load",
+            "house.save",
+            "house.snap",
+            "house.stairs",
+        ] {
+            assert!(
+                !super::shell_tests::seen(&out, tr(key)).is_empty(),
+                "missing {lang} {key}"
+            );
+        }
+        let out = world_panel(&mut f, false, vec![]);
+        assert!(!super::shell_tests::seen(&out, tr("access.prepare")).is_empty());
+        // Build a fresh miniature yard for each language. The route and
+        // clear action are tested after the worker has finished.
+        let mut yard = fixture(if lang == "ru" { "dock-ru" } else { "dock-en" });
+        choose_language(Some(lang));
+        let tab = yard.tab;
+        let recipe = doctor_toolkit::level::building::Building {
+            wall_material: mini::MATERIAL_NAME.into(),
+            slab_material: mini::MATERIAL_NAME.into(),
+            ..Default::default()
+        };
+        yard.app.place_building(tab, recipe, [25., 0., 20.], false);
+        frame(&yard.ctx, &mut yard.app);
+        yard.app.place_file_confirm_for_test().unwrap();
+        dock_route(&mut yard, [25., 0.04, 16.1], [25., 3.44, 20.]);
+        press(&mut yard, false, "access.clear");
+        assert!(yard.app.levels[&tab].access_result_for_test().is_none());
+    }
+    choose_language(Some(previous));
+}
+
+#[test]
+#[ignore = "requires a local clean PC game directory in DOCTOR_TOOLKIT_TEST_GAME"]
+fn building_genna_stairs_and_ramp_reach_roof_in_editor() {
+    use doctor_toolkit::level::building::{Building, Flight};
+    let root = PathBuf::from(
+        std::env::var_os("DOCTOR_TOOLKIT_TEST_GAME").expect("DOCTOR_TOOLKIT_TEST_GAME"),
+    );
+    let mut f = fixture_at("genna", Some(&root));
+    let tab = f.tab;
+    let at = [-385.5, 6.40, -76.];
+    let objects = f.app.levels[&tab].level().unwrap().guids().len();
+    for (storeys, flight) in [(2, Flight::Ramp), (3, Flight::Stairs)] {
+        let building = Building {
+            storeys,
+            flight,
+            ..Default::default()
+        };
+        let roof = at[1] + 0.04 + storeys as f32 * building.height;
+        f.app.level_action(
+            tab,
+            crate::level_view::LevelAction::PlaceBuilding {
+                recipe: Box::new(building),
+                position: at,
+                on_ground: false,
+            },
+        );
+        assert!(f.app.place_file_open_for_test(), "{}", f.app.status);
+        frame(&f.ctx, &mut f.app);
+        f.app.place_file_confirm_for_test().unwrap();
+        assert_eq!(head(&f.app), 1);
+        assert_eq!(added(&f.app, TYPE_HKX), 1);
+        frames_until(&mut f, "Genna building loads", |app| {
+            app.levels[&tab].level().unwrap().guids().len() == objects + 1
+        });
+        dock_route(&mut f, [at[0], at[1], at[2] - 5.5], [at[0], roof, at[2]]);
+        f.app.undo();
+        frames_until(&mut f, "Genna building gone", |app| {
+            app.levels[&tab].level().unwrap().guids().len() == objects
+        });
+        assert_eq!(head(&f.app), 0);
+        assert!(f.app.levels[&tab].access_result_for_test().is_none());
+    }
 }

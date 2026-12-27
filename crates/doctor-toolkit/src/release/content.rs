@@ -467,9 +467,17 @@ fn object_references(schema: &LogicSchema, g: &SimGroup) -> Vec<ObjectRef> {
                     && !id.is_nil()
                     && let Some((SemanticType::Ref(class), _)) = schema.semantic(p.class.0, a.index)
                 {
-                    let name = a
-                        .name
-                        .map_or_else(|| format!("attribute {}", a.index), str::to_owned);
+                    // A venue record alone is not enough: Building.5 must
+                    // also resolve to the map marker (level::new_venue).
+                    let name = if p.class.0 == crate::hash::sdbm(b"building")
+                        && a.index == 5
+                        && class == "ZoneRenderLOD"
+                    {
+                        "Building.5 (Don's View marker matching the venue record)".to_owned()
+                    } else {
+                        a.name
+                            .map_or_else(|| format!("attribute {}", a.index), str::to_owned)
+                    };
                     out.push((o.guid, name, *id, class));
                 }
             }

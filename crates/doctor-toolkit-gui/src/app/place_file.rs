@@ -17,7 +17,9 @@ use std::sync::Arc;
 use doctor_toolkit::game::{GameAssets, GameInstance, ResourceIndex};
 use doctor_toolkit::import::model::ImportPlan;
 use doctor_toolkit::level::place::{self, Sample, SampleKind};
+use doctor_toolkit::level::{building::Building, edit, reach::check::level_of, world_grid};
 use doctor_toolkit::resource::mesh::Model;
+use doctor_toolkit::resource::wgi;
 use doctor_toolkit::scene::{self, Scene};
 use doctor_toolkit::work;
 use doctor_toolkit::workspace::Workspace;
@@ -70,6 +72,9 @@ struct State {
     /// Longest side of the textures; 0 — as in the file, `None` — as fits a
     /// zone, until the file is read.
     limit: Option<usize>,
+    /// In-memory building. Triangle collision is mandatory for doorways.
+    building: bool,
+    coverage: Option<String>,
     /// Recorded without asking once it is planned (a preset).
     auto: bool,
     /// The plan that is being made.
@@ -92,6 +97,7 @@ struct Source {
 
 /// What a plan is made of.
 struct Ask {
+    building_position: Option<[f32; 3]>,
     path: PathBuf,
     source: Option<Arc<Source>>,
     name: String,
@@ -102,12 +108,65 @@ struct Ask {
 }
 
 struct Planned {
+    coverage: Option<String>,
     source: Arc<Source>,
     sample: usize,
     limit: usize,
     plan: Result<Arc<ImportPlan>, String>,
     /// The new mesh, for the preview.
     model: Option<Model>,
+}
+
+/// Check the destination SimGroup stream, not the model template's stream.
+/// A static grid cannot prove that a dynamic interior is enabled at runtime.
+fn coverage(game: &GameInstance, ws: &Workspace, s: &Sample, p: [f32; 3]) -> String {
+    let name = game.streams()[s.group.stream].stream_name();
+    let mut result = "house.unknown";
+    if let Ok(hash) = world_grid::stream_hash(game, ws, &name)
+        && let Ok(grids) = world_grid::level_grids(game, ws, &level_of(&name))
+    {
+        for cell in grids
+            .iter()
+            .flat_map(|g| &g.grid.cells)
+            .filter(|c| c.stream_hash.0 == hash)
+        {
+            if cell.kind != wgi::KIND_WORLD || cell.lod_mask & wgi::lod::INTERIOR != 0 {
+                result = "house.dynamic";
+            } else if cell.flags & wgi::FLAG_ALWAYS != 0
+                || (cell.has_box()
+                    && (0..3).all(|k| (cell.box_min[k]..=cell.box_max[k]).contains(&p[k])))
+            {
+                result = "house.covered";
+                break;
+            } else if result == "house.unknown" && cell.has_box() {
+                result = "house.outside";
+            }
+        }
+    }
+    trf(result, &[("stream", &name)])
+}
+
+/// An HKX resource reference alone does not make an object solid. The
+/// active state must actually instantiate its collision at the model origin.
+fn building_samples(view: &crate::level_view::LevelView, position: [f32; 3]) -> Vec<Sample> {
+    let Some(level) = view.level() else {
+        return Vec::new();
+    };
+    let mut samples = view.place_samples(position);
+    samples.retain(|s| {
+        s.collision
+            && !s.group.is_added()
+            && matches!(s.kind, SampleKind::Static | SampleKind::Prop)
+            && level.models.get(&s.model).is_some_and(|model| {
+                !model.desc.collisions.is_empty()
+                    && model
+                        .desc
+                        .collisions
+                        .iter()
+                        .all(|c| c.matrix == doctor_toolkit::level::IDENTITY)
+            })
+    });
+    samples
 }
 
 impl Planned {
@@ -185,7 +244,14 @@ impl Planned {
         }
         let (sample, plan) = chosen.unwrap_or_else(|| (0, Err(tr("place.no_sample").to_owned())));
         let model = plan.as_ref().ok().and_then(|plan| plan.preview().ok());
+        let coverage = ask.building_position.and_then(|p| {
+            ask.samples
+                .iter()
+                .find(|(i, _)| *i == sample)
+                .map(|(_, s)| coverage(game, ws, s, p))
+        });
         Ok(Self {
+            coverage,
             source,
             sample,
             limit,
@@ -231,13 +297,69 @@ impl BrowserApp {
         on_ground: bool,
         options: Option<PlaceOptions>,
     ) {
+        self.placement(tab, path, position, on_ground, options, None);
+    }
+
+    pub(super) fn place_building(
+        &mut self,
+        tab: u64,
+        recipe: Building,
+        position: [f32; 3],
+        on_ground: bool,
+    ) {
+        let Ok(scene) = recipe.scene() else {
+            self.notify(Level::Error, tr("house.invalid").into());
+            return;
+        };
+        let source = Arc::new(Source {
+            scene,
+            largest: 0,
+            scaled: None,
+        });
+        self.placement(
+            tab,
+            PathBuf::from(format!(
+                "house_{}",
+                self.workspace.as_ref().map_or(0, Workspace::head) + 1
+            )),
+            position,
+            on_ground,
+            None,
+            Some(source),
+        );
+    }
+
+    fn placement(
+        &mut self,
+        tab: u64,
+        path: PathBuf,
+        position: [f32; 3],
+        on_ground: bool,
+        options: Option<PlaceOptions>,
+        source: Option<Arc<Source>>,
+    ) {
+        let building = source.is_some();
         let samples = self
             .levels
             .get(&tab)
-            .map(|level| level.place_samples(position))
+            .map(|level| {
+                if building {
+                    building_samples(level, position)
+                } else {
+                    level.place_samples(position)
+                }
+            })
             .unwrap_or_default();
         if samples.is_empty() {
-            self.notify(Level::Error, tr("place.no_sample").to_owned());
+            self.notify(
+                Level::Error,
+                tr(if building {
+                    "house.no_sample"
+                } else {
+                    "place.no_sample"
+                })
+                .to_owned(),
+            );
             return;
         }
         let auto = options.is_some();
@@ -245,6 +367,7 @@ impl BrowserApp {
         let collision = match options.collision.as_deref() {
             Some("none") => String::new(),
             Some(kind) => kind.to_owned(),
+            None if building => "mesh".to_owned(),
             None if samples[0].collision => "hull".to_owned(),
             None => String::new(),
         };
@@ -252,7 +375,9 @@ impl BrowserApp {
             tab,
             name: options.name.unwrap_or_else(|| place::name_from_file(&path)),
             path,
-            source: None,
+            building,
+            coverage: None,
+            source,
             position,
             on_ground,
             sample: 0,
@@ -277,6 +402,7 @@ impl BrowserApp {
     /// `samples`.
     fn place_file_plan(&mut self, state: &mut State, samples: Vec<(usize, Sample)>) {
         state.outdated = false;
+        state.coverage = None;
         state.preview = None;
         state.plan = None;
         match self.place_file_make_plan(state, samples) {
@@ -297,6 +423,7 @@ impl BrowserApp {
         // added, the ids that are taken.
         let ws = self.workspace_mut()?.reader();
         let ask = Ask {
+            building_position: state.building.then_some(state.position),
             path: state.path.clone(),
             source: state.source.clone(),
             name: state.name.clone(),
@@ -318,6 +445,7 @@ impl BrowserApp {
         match Later::take(&mut state.planning) {
             None => {}
             Some(Ended::Done(planned)) => {
+                state.coverage = planned.coverage;
                 state.source = Some(planned.source);
                 state.sample = planned.sample;
                 state.limit = Some(planned.limit);
@@ -389,8 +517,30 @@ impl BrowserApp {
         let Some(index) = self.index.clone() else {
             return refused(self, tr("edits.no_game"));
         };
+        if state.outdated || state.planning.is_some() {
+            return;
+        }
+        let building = state.building;
         let sample = state.samples[state.sample].clone();
         let (tab, position, name) = (state.tab, state.position, state.name.clone());
+        if building {
+            if state.collision != "mesh" || plan.summary.collision.is_none() {
+                return refused(self, tr("house.no_sample"));
+            }
+            if !self.levels.get(&tab).is_some_and(|view| {
+                view.side() == doctor_toolkit::level::Side::Edited
+                    && building_samples(view, position).iter().any(|s| {
+                        s.group == sample.group
+                            && s.object == sample.object
+                            && s.class == sample.class
+                            && s.model == sample.model
+                            && s.template == sample.template
+                            && s.collision
+                    })
+            }) {
+                return refused(self, tr("house.changed"));
+            }
+        }
         let taken = self
             .levels
             .get(&tab)
@@ -401,9 +551,27 @@ impl BrowserApp {
             tr("tasks.model_import").to_owned(),
             Touches::Nothing,
             move |game, ws| {
-                place::record(game, &index, ws, &plan, &sample, position, &|guid| {
-                    taken.contains(guid)
-                })
+                let record = |ws: &mut Workspace| {
+                    place::record(game, &index, ws, &plan, &sample, position, &|guid| {
+                        taken.contains(guid)
+                    })
+                };
+                if !building {
+                    return record(ws);
+                }
+                // Files normally inherit the sample's rotation and scale.
+                // A building must keep metre units, upright stairs and doors.
+                edit::as_one(
+                    ws,
+                    |ws| {
+                        let placed = record(ws)?;
+                        let mut matrix = doctor_toolkit::level::IDENTITY;
+                        matrix[3][..3].copy_from_slice(&position);
+                        edit::set_transform(game, ws, placed.group, placed.object, matrix)?;
+                        Ok(placed)
+                    },
+                    |placed| placed.label.clone(),
+                )
             },
             move |app, ended| {
                 let placed = match ended {
@@ -476,9 +644,20 @@ impl BrowserApp {
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             egui::Grid::new("place file").num_columns(2).show(ui, |ui| {
-                                ui.label(tr("import.file"));
-                                ui.monospace(state.path.display().to_string());
-                                ui.end_row();
+                                if state.building {
+                                    ui.label(tr("house.title"));
+                                    ui.label(tr("house.fixed"));
+                                    ui.end_row();
+                                    if let Some(text) = &state.coverage {
+                                        ui.label(tr("house.check"));
+                                        ui.add(egui::Label::new(text).wrap());
+                                        ui.end_row();
+                                    }
+                                } else {
+                                    ui.label(tr("import.file"));
+                                    ui.monospace(state.path.display().to_string());
+                                    ui.end_row();
+                                }
 
                                 ui.label(tr("place.where"));
                                 let [x, y, z] = state.position;
@@ -532,7 +711,7 @@ impl BrowserApp {
                                     kind => super::model_options::collision_label(kind),
                                 };
                                 let can = state.samples[state.sample].collision;
-                                ui.add_enabled_ui(can, |ui| {
+                                ui.add_enabled_ui(can && !state.building, |ui| {
                                     egui::ComboBox::from_id_salt("place file collision")
                                         .selected_text(label(if can {
                                             &state.collision
@@ -554,7 +733,11 @@ impl BrowserApp {
                                         });
                                 })
                                 .response
-                                .on_disabled_hover_text(tr("place.no_collision_part"));
+                                .on_disabled_hover_text(tr(if state.building {
+                                    "house.fixed"
+                                } else {
+                                    "place.no_collision_part"
+                                }));
                                 ui.end_row();
 
                                 if largest > 0 {

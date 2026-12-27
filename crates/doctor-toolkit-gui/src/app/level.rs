@@ -49,6 +49,14 @@ impl BrowserApp {
                 self.live_level_action(action);
                 return;
             }
+            LevelAction::PlaceBuilding {
+                recipe,
+                position,
+                on_ground,
+            } => {
+                self.place_building(tab, *recipe, position, on_ground);
+                return;
+            }
             LevelAction::PlaceFile {
                 path,
                 position,
@@ -678,6 +686,7 @@ fn record(
             Ok((String::new(), select))
         }
         LevelAction::StartWizard { .. }
+        | LevelAction::PlaceBuilding { .. }
         | LevelAction::PlaceFile { .. }
         | LevelAction::ShowLogic { .. }
         | LevelAction::PlayHere { .. }

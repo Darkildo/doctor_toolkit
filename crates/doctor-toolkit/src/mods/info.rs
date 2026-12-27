@@ -162,6 +162,11 @@ impl FileInfo {
 
 /// Reads the mod file `path` and checks it (every payload of a package).
 pub fn file_info(path: &Path) -> Result<FileInfo> {
+    file_info_for(path, None)
+}
+
+/// Like file_info, resolving an automatic data variant when a game is open.
+pub fn file_info_for(path: &Path, root: Option<&Path>) -> Result<FileInfo> {
     let head = {
         use std::io::Read;
         let mut head = [0u8; 4];
@@ -206,12 +211,25 @@ pub fn file_info(path: &Path) -> Result<FileInfo> {
     }
     let mut archive = ModArchive::open(path)?;
     archive.verify()?;
-    let mut info = FileInfo::of_manifest(archive.manifest());
-    info.operations = archive
-        .delta_operations()?
-        .iter()
-        .map(|(_, operations)| operations)
-        .sum();
+    let selected;
+    let manifest = if let Some(root) = root
+        && archive.manifest().is_universal()
+    {
+        selected = archive.manifest().for_data(root)?;
+        &selected
+    } else {
+        archive.manifest()
+    };
+    let mut info = FileInfo::of_manifest(manifest);
+    if archive.manifest().is_universal() {
+        info.variants.clear();
+        info.format_version = super::universal::FORMAT;
+    }
+    let deltas: Vec<_> = manifest.deltas().cloned().collect();
+    for resource in deltas {
+        info.operations +=
+            super::read_delta(&resource, &archive.read_payload(&resource.payload)?)?.len();
+    }
     info.warnings.extend(archive.warnings().iter().cloned());
     info.verified = true;
     Ok(info)

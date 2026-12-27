@@ -105,6 +105,7 @@ pub enum Command {
     RestoreOriginals,
     Play,
     BuildPlay,
+    RepeatPlay,
     PlayOptions,
     FindGames,
     // Tools: new zones (stage 103)
@@ -654,6 +655,13 @@ pub const COMMANDS: &[Spec] = &[
         &[k(NONE, Key::F5)],
         Global,
     )),
+    spec(
+        C::RepeatPlay,
+        "pipeline.repeat",
+        Menu::Tools,
+        &[k(CTRL, Key::F5)],
+        Global,
+    ),
     spec(C::Play, "cmd.play", Menu::Tools, &[], Global),
     spec(C::PlayOptions, "cmd.play_options", Menu::Tools, &[], Global),
     spec(C::FindGames, "cmd.find_games", Menu::Tools, &[], Global),
@@ -985,7 +993,7 @@ impl BrowserApp {
             | C::CrashReports => game,
             C::Project => true,
             C::RestoreOriginals => game && idle && self.play.running.is_empty(),
-            C::BuildPlay => game && self.profile_ready(),
+            C::BuildPlay | C::RepeatPlay => game && self.profile_ready(),
             C::Play => game && idle && self.play.running.is_empty() && !self.play.launched(),
             C::PlayOptions => game,
             C::WizardRetexture
@@ -1054,16 +1062,18 @@ impl BrowserApp {
             | C::GizmoLocal
             | C::GizmoSnap => "ux.need_level",
             C::LevelPlaceFile => "ux.need_zone",
-            C::BuildPlay | C::Play | C::RestoreOriginals | C::ApplyToGame
+            C::BuildPlay | C::RepeatPlay | C::Play | C::RestoreOriginals | C::ApplyToGame
                 if !self.play.running.is_empty() =>
             {
                 "ux.stop_game"
             }
             C::ApplyToGame | C::WizardPackage => "ux.need_changes",
             C::Unpack | C::Export => "ux.need_selection",
-            C::BuildPlay | C::ProjectClose | C::ProjectBaseRecord | C::LogicSearch => {
-                "ux.need_project"
-            }
+            C::BuildPlay
+            | C::RepeatPlay
+            | C::ProjectClose
+            | C::ProjectBaseRecord
+            | C::LogicSearch => "ux.need_project",
             _ => "ux.unavailable",
         }))
     }
@@ -1326,6 +1336,7 @@ impl BrowserApp {
             C::RevertGame => self.unapply(),
             C::RestoreOriginals => self.windows.confirm_restore = true,
             C::BuildPlay => self.build_play(),
+            C::RepeatPlay => self.repeat_play(),
             C::Play => self.play(ctx),
             C::PlayOptions => self.play.options_open = true,
             C::FindGames => self.find_games(),
@@ -1609,6 +1620,7 @@ mod tests {
             C::RestoreOriginals,
             C::Play,
             C::BuildPlay,
+            C::RepeatPlay,
             C::PlayOptions,
             C::FindGames,
             C::NewStream,

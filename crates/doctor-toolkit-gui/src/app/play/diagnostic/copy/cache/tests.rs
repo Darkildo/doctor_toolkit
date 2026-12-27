@@ -331,6 +331,7 @@ fn reused_copy_matches_a_clean_build_after_reordering_and_removing_mods() -> Res
             ModManager::open(&f.game)?.uninstall("second")?;
         }
         let mut profile = TestProfile {
+            story: None,
             name: "Test".into(),
             installation: f.game.root().to_owned(),
             mods: order.iter().map(|s| s.to_string()).collect(),

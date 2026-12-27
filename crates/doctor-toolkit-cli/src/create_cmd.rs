@@ -421,6 +421,8 @@ pub fn check_edits(args: CheckEdits) -> Result<()> {
 pub enum WorldGridCommand {
     /// List the world grids of a level: streams, cells and their boxes
     Info(WorldGridInfo),
+    /// Read the three city LOD budgets; with options, change them in one workspace operation
+    Quality(WorldGridQuality),
     /// Add a stream to a world grid: the game loads it when the player
     /// comes near and unloads it when the player leaves (recorded in the
     /// workspace)
@@ -448,6 +450,26 @@ pub struct WorldGridInfo {
     /// Workspace directory [default: <GAME_DIR>/_doctor_toolkit/workspace]
     #[arg(long, value_name = "DIR")]
     workspace_dir: Option<PathBuf>,
+}
+
+#[derive(Args)]
+pub struct WorldGridQuality {
+    game_dir: PathBuf,
+    /// gf2/queens, gf2/miami or gf2/cuba
+    level: String,
+    #[arg(long, value_parser = ["stock", "economy", "detail"])]
+    preset: Option<String>,
+    /// MB, high, medium and low e.g. 25,20,8
+    #[arg(long, value_delimiter = ',')]
+    mb: Vec<u32>,
+    /// Experimental WGI distance caps in metres, e.g. 160,400,1600 or 0,0,0 for stock
+    #[arg(long, value_delimiter = ',')]
+    cap: Vec<u32>,
+    /// Preview only
+    #[arg(long, conflicts_with = "direct")]
+    dry_run: bool,
+    #[command(flatten)]
+    mode: EditMode,
 }
 
 #[derive(Args)]
@@ -507,9 +529,51 @@ use world_grid::lod_name;
 pub fn world_grid(command: WorldGridCommand) -> Result<()> {
     match command {
         WorldGridCommand::Info(args) => world_grid_info(args),
+        WorldGridCommand::Quality(args) => world_grid_quality(args),
         WorldGridCommand::Add(args) => world_grid_add(args),
         WorldGridCommand::Remove(args) => world_grid_remove(args),
     }
+}
+
+fn world_grid_quality(args: WorldGridQuality) -> Result<()> {
+    use doctor_toolkit::level::quality::{Preset, Preview};
+    let game = GameInstance::open(&args.game_dir)?;
+    let editing =
+        !args.dry_run && (args.preset.is_some() || !args.mb.is_empty() || !args.cap.is_empty());
+    let mut ws = if editing {
+        workspace_cmd::open_for_edit(&game, &args.mode)?
+    } else {
+        Workspace::for_game(&game, args.mode.workspace_dir.as_deref())?
+    };
+    let view = Preview::read(&game, &ws, &args.level)?;
+    let mut next = match args.preset.as_deref() {
+        Some("stock") => Preset::Stock.settings(&args.level),
+        Some("economy") => Preset::Economy.settings(&args.level),
+        Some("detail") => Preset::Detail.settings(&args.level),
+        _ => view.current,
+    };
+    if !args.mb.is_empty() {
+        next.mb = args
+            .mb
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("expected --mb HIGH,MEDIUM,LOW"))?;
+    }
+    if !args.cap.is_empty() {
+        let cap: [u32; 3] = args
+            .cap
+            .try_into()
+            .map_err(|_| anyhow::anyhow!("expected --cap HIGH,MEDIUM,LOW"))?;
+        next.cap = cap.map(Some);
+    }
+    view.validate(next)?;
+    out!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({"preview": view, "requested": next}))?
+    );
+    if editing && view.apply(&game, &mut ws, next)?.is_some() {
+        workspace_cmd::finish_edit(&game, &mut ws, &args.mode, vec![args.level])?;
+    }
+    Ok(())
 }
 
 fn world_grid_info(args: WorldGridInfo) -> Result<()> {

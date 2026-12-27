@@ -31,7 +31,8 @@ impl Offer {
     /// Reads the mod file `path` and compares it with what `game` has
     /// (worker thread).
     pub fn read(path: &Path, game: Option<&GameInstance>) -> Result<Self, String> {
-        let info = doctor_toolkit::mods::file_info(path).map_err(|e| e.to_string())?;
+        let info = doctor_toolkit::mods::info::file_info_for(path, game.map(|g| g.root()))
+            .map_err(|e| e.to_string())?;
         // Mods that do not open are told by the window itself.
         let update = game
             .and_then(|game| ModManager::open(game).ok())

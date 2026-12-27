@@ -222,6 +222,21 @@ impl MetaArgs {
 
 #[derive(Subcommand)]
 pub enum ModsCommand {
+    /// Build and trial-install one data ZIP for NTSC, PAL and/or Unified
+    Universal {
+        /// Installation the source package was made on
+        source_game: PathBuf,
+        /// Existing ZIP with LH2 text deltas, no ASI or player variants
+        file: PathBuf,
+        /// One or two other data editions to include
+        #[arg(required=true,num_args=1..=2)]
+        targets: Vec<PathBuf>,
+        /// Optional JSON of translations for added strings (language → hash → text)
+        #[arg(long)]
+        translations: Option<PathBuf>,
+        #[arg(short, long)]
+        output: PathBuf,
+    },
     /// Build a mod (.zip) from the changes of a workspace
     Build {
         game_dir: PathBuf,
@@ -415,6 +430,35 @@ pub struct IntegrityArgs {
 
 pub fn run(command: ModsCommand) -> Result<()> {
     match command {
+        ModsCommand::Universal {
+            source_game,
+            file,
+            targets,
+            translations,
+            output,
+        } => {
+            let games = std::iter::once(source_game)
+                .chain(targets)
+                .map(|dir| GameInstance::open(&dir))
+                .collect::<doctor_toolkit::Result<Vec<_>>>()?;
+            let texts = match translations {
+                Some(file) => mods::universal::read_translations(&file)?,
+                None => Default::default(),
+            };
+            for checked in mods::universal::build(&games, &file, &output, &texts)? {
+                out!(
+                    "{}: verified {} resource(s), {} warning(s)",
+                    checked.edition.name(),
+                    checked.resources,
+                    checked.warnings
+                );
+                for issue in checked.issues {
+                    out!("  {:?} {}: {}", issue.level, issue.place, issue.what);
+                }
+            }
+            out!("built {}", output.display());
+            Ok(())
+        }
         ModsCommand::Build {
             game_dir,
             output,
@@ -1119,6 +1163,10 @@ fn info(file: &Path, resources: bool) -> Result<()> {
             .iter()
             .map(|v| format!("{} ({})", v.id, v.name))
             .collect();
+        if m.is_universal() {
+            out!("data (selected automatically): {}", of.join(", "));
+            continue;
+        }
         out!(
             "choose {} {}: {}: {}",
             group.pick.name(),
@@ -1248,7 +1296,15 @@ fn relations(m: &mods::ModManifest) {
     if !m.game.editions.is_empty() {
         out!("editions {}", m.game.editions.join(", "));
     }
-    if let Some(required) = &m.requires_manager {
+    if m.is_universal() {
+        out!(
+            "needs a mod manager with format {} support (automatic game-data variants)",
+            m.format_version
+        );
+        if let Some(required) = &m.requires_manager {
+            out!("source mod also requires manager {required}");
+        }
+    } else if let Some(required) = &m.requires_manager {
         out!("needs mod manager {required}");
     }
     for (id, condition) in &m.depends {

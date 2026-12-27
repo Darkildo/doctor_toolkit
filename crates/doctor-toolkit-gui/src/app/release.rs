@@ -183,6 +183,91 @@ impl BrowserApp {
         }
     }
 
+    fn universal_package(&mut self, translated: bool) {
+        let Some(game) = self.disk_game() else { return };
+        let Some(input) = rfd::FileDialog::new()
+            .set_title(tr("release.universal_source"))
+            .add_filter("ZIP", &["zip"])
+            .pick_file()
+        else {
+            return;
+        };
+        let Some(targets) = rfd::FileDialog::new()
+            .set_title(tr("release.universal_target"))
+            .pick_folders()
+        else {
+            return;
+        };
+        let dictionary = if translated {
+            let Some(file) = rfd::FileDialog::new()
+                .set_title(tr("release.universal_translate"))
+                .add_filter("JSON", &["json"])
+                .pick_file()
+            else {
+                return;
+            };
+            Some(file)
+        } else {
+            None
+        };
+        let Some(output) = rfd::FileDialog::new()
+            .set_title(tr("release.universal_output"))
+            .set_file_name(format!(
+                "{}-universal.zip",
+                input.file_stem().unwrap_or_default().to_string_lossy()
+            ))
+            .add_filter("ZIP", &["zip"])
+            .save_file()
+        else {
+            return;
+        };
+        let title = tr("release.universal").to_owned();
+        self.start_check(
+            title.clone(),
+            title,
+            move || {
+                use doctor_toolkit::{game::GameInstance, mods::universal};
+                let mut games = vec![GameInstance::open(game.root())?];
+                for path in targets {
+                    games.push(GameInstance::open(&path)?)
+                }
+                let texts = dictionary
+                    .as_deref()
+                    .map(universal::read_translations)
+                    .transpose()?
+                    .unwrap_or_default();
+                let reports = universal::build(&games, &input, &output, &texts)?;
+                Ok((output, reports))
+            },
+            |app, result| {
+                let Some((output, reports)) = result else {
+                    return;
+                };
+                let mut rows = Vec::new();
+                let mut text = trf("release.universal_done", &[("path", &output.display())]);
+                let mut level = Level::Info;
+                for report in reports {
+                    let edition = report.edition.name();
+                    let counts = trf(
+                        "release.universal_result",
+                        &[("count", &report.resources), ("warnings", &report.warnings)],
+                    );
+                    text.push_str(&format!("\n{edition} — {counts}"));
+                    if report.warnings > 0 {
+                        level = Level::Warning;
+                    }
+                    for issue in &report.issues {
+                        let mut finding = row(issue);
+                        finding.place = format!("{edition} {}", finding.place);
+                        rows.push(finding);
+                    }
+                }
+                app.findings.end(Some(rows), text.clone());
+                app.notify(level, text);
+            },
+        );
+    }
+
     /// The buttons of the check in the Findings panel.
     pub(super) fn release_buttons(&mut self, ui: &mut egui::Ui, can_check: bool) {
         if ui
@@ -199,5 +284,20 @@ impl BrowserApp {
         {
             self.release_check_file();
         }
+        ui.add_enabled_ui(can_check && self.disk_game().is_some(), |ui| {
+            ui.menu_button(tr("release.universal"), |ui| {
+                for (key, translated) in [
+                    ("release.universal_default", false),
+                    ("release.universal_translate", true),
+                ] {
+                    if ui.button(tr(key)).clicked() {
+                        ui.close();
+                        self.universal_package(translated);
+                    }
+                }
+            })
+            .response
+            .on_hover_text(tr("release.universal_hint"));
+        });
     }
 }

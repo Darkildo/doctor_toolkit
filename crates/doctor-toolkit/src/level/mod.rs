@@ -15,6 +15,7 @@
 
 pub mod arrange;
 pub mod assets;
+pub mod building;
 pub mod catalog;
 pub mod collision;
 pub mod compat;
@@ -30,6 +31,7 @@ pub mod new_venue;
 pub mod objects;
 pub mod place;
 pub mod presets;
+pub mod quality;
 pub mod reach;
 pub mod refs;
 pub mod roads;

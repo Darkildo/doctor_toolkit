@@ -361,3 +361,46 @@ fn findings_have_texts() {
         assert_eq!(filled.contains('7'), !parts.is_empty(), "{filled}");
     }
 }
+
+#[test]
+fn templates_keep_wave_positions_and_linked_signals_in_the_mission_file() {
+    let mut f = fixture("encounters");
+    let id = open(&mut f);
+    for name in ["defence", "ambush", "rescue"] {
+        with(&mut f, id, |m| {
+            m.template(name);
+            for (n, spot) in m.spots().into_iter().enumerate() {
+                m.put(spot, [n as f32 * 4. + 1., 1., 5.]);
+            }
+            let spec = m.description();
+            let json = serde_json::to_string(&spec).unwrap();
+            assert_eq!(MissionSpec::from_json(&json).unwrap(), spec);
+            let run = doctor_toolkit::mission::rehearse(&spec, Default::default()).unwrap();
+            assert!(run.reached, "{name} {:?}", run.messages);
+            if name == "rescue" {
+                assert!(
+                    run.messages
+                        .iter()
+                        .any(|(_, message)| message == "prisoner_freed")
+                );
+            }
+        });
+    }
+    next(&mut f, id);
+    next(&mut f, id);
+    with(&mut f, id, |m| m.put(Spot::Post(0, 0, 1), [0.; 3]));
+    assert!(missing(&f, id).contains('2'));
+    with(&mut f, id, |m| m.put(Spot::Post(0, 0, 1), [10., 1., 5.]));
+    next(&mut f, id);
+    // This small synthetic installation lacks Carmine's genome filter.
+    // The preview stays read-only and the author can remove the enemies.
+    assert_eq!(head(&f), 0);
+    with(&mut f, id, |m| m.spec.goals[0].waves.clear());
+    next(&mut f, id);
+    assert!(with(&mut f, id, |m| m
+        .findings
+        .iter()
+        .any(|f| matches!(f.kind, Found::NoReceiver { .. }))));
+    record(&mut f, id);
+    assert_eq!(head(&f), 1);
+}

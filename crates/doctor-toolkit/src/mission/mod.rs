@@ -35,7 +35,7 @@ use crate::resource::simgroup::Guid;
 use crate::text::{NewString, valid_name};
 use crate::{Error, Result};
 
-pub use build::{Created, Plan, create, plan};
+pub use build::{Created, Plan, Rehearsal, Trial, create, plan, rehearse};
 pub use check::{Finding, Kind as FindingKind, Report, check, missions, texts};
 
 /// Most goals of one mission: a `MultiManager` that takes them all off the
@@ -172,6 +172,15 @@ pub enum GoalKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         marker: Option<[f32; 3]>,
     },
+    /// Keep a venue for an uninterrupted interval. A loss cancels the timer.
+    Hold {
+        venue: i32,
+        #[serde(default = "player_family")]
+        family: String,
+        seconds: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        marker: Option<[f32; 3]>,
+    },
     /// Something sends a message while the goal is on the screen.
     Signal {
         #[serde(flatten)]
@@ -186,10 +195,33 @@ fn player_family() -> String {
     PLAYER_FAMILY.to_owned()
 }
 
+/// A one-shot request for enemies when this goal opens, or when their
+/// call is heard while the goal is active. Each point is a separate spawn.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
+pub struct Wave {
+    /// GUID of a GenomeFilter loaded in this city.
+    pub filter: String,
+    /// Optional call, e.g. the success message of a guard phone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<String>,
+    /// Individual spawn positions on the ground, Y up.
+    pub posts: Vec<[f32; 3]>,
+}
+
+pub const MAX_WAVES: usize = 4;
+pub const MAX_POSTS: usize = 8;
+
 /// A goal with the text shown on the screen.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Goal {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waves: Vec<Wave>,
+    /// Message sent upon completing this goal, e.g. to open the cell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_complete: Option<String>,
     pub text: Text,
     #[serde(flatten)]
     pub kind: GoalKind,
@@ -200,7 +232,9 @@ impl Goal {
     pub fn marker(&self) -> Option<[f32; 3]> {
         match &self.kind {
             GoalKind::Reach(p) => Some(p.position),
-            GoalKind::Own { marker, .. } | GoalKind::Signal { marker, .. } => *marker,
+            GoalKind::Own { marker, .. }
+            | GoalKind::Hold { marker, .. }
+            | GoalKind::Signal { marker, .. } => *marker,
         }
     }
 }
@@ -336,6 +370,8 @@ impl MissionSpec {
                 delay: start_delay(),
             },
             goals: vec![Goal {
+                waves: Vec::new(),
+                on_complete: None,
                 text: text("Go to the marked place", "Ve al lugar marcado"),
                 kind: GoalKind::Reach(Place::at([-500.0, 6.6, -248.0])),
             }],
@@ -348,6 +384,8 @@ impl MissionSpec {
         };
         if full {
             spec.goals.push(Goal {
+                waves: Vec::new(),
+                on_complete: None,
                 text: text("Take over the business", "Hazte con el negocio"),
                 kind: GoalKind::Own {
                     venue: 26,
@@ -356,6 +394,8 @@ impl MissionSpec {
                 },
             });
             spec.goals.push(Goal {
+                waves: Vec::new(),
+                on_complete: None,
                 text: text("Wait for the call", "Espera la llamada"),
                 kind: GoalKind::Signal {
                     signal: Signal {
@@ -434,6 +474,8 @@ impl MissionSpec {
             && self.repeat == Repeat::Always
             && self.fail.is_none()
             && self.goals.len() == 1
+            && self.goals[0].waves.is_empty()
+            && self.goals[0].on_complete.is_none()
             && matches!(self.goals[0].kind, GoalKind::Reach(_))
             && !matches!(self.start, Start::Place(_))
     }
@@ -482,12 +524,45 @@ impl MissionSpec {
             if goal.text.is_blank() {
                 return Err(bad(format!("{what} has no text")));
             }
+            if goal.waves.len() > MAX_WAVES {
+                return Err(bad(format!("{what}: at most {MAX_WAVES} waves")));
+            }
+            if goal
+                .on_complete
+                .as_deref()
+                .is_some_and(|m| !message_name(m))
+            {
+                return Err(bad(format!(
+                    "{what}: a completion message must be one word"
+                )));
+            }
+            for wave in &goal.waves {
+                if parse_guid(&wave.filter)? == Guid([0; 16]) {
+                    return Err(bad(format!("{what}: missing genome filter")));
+                }
+                if wave.call.as_deref().is_some_and(|m| !message_name(m)) {
+                    return Err(bad(format!("{what}: a call must be one message")));
+                }
+                if !(1..=MAX_POSTS).contains(&wave.posts.len()) {
+                    return Err(bad(format!("{what}: a wave needs 1 to {MAX_POSTS} posts")));
+                }
+                for &at in &wave.posts {
+                    place(&what, &Place::at(at))?;
+                }
+            }
             match &goal.kind {
                 GoalKind::Reach(p) => place(&what, p)?,
-                GoalKind::Own { family, .. } if family.trim().is_empty() => {
+                GoalKind::Own { family, .. } | GoalKind::Hold { family, .. }
+                    if family.trim().is_empty() =>
+                {
                     return Err(bad(format!("{what}: which family must own the venue?")));
                 }
-                GoalKind::Own { .. } => {}
+                GoalKind::Hold { seconds, .. }
+                    if !seconds.is_finite() || !(1.0..=36000.0).contains(seconds) =>
+                {
+                    return Err(bad(format!("{what}: hold for 1 to 36000 seconds")));
+                }
+                GoalKind::Own { .. } | GoalKind::Hold { .. } => {}
                 GoalKind::Signal { signal, .. } => check_signal(&what, signal)?,
             }
             if goal

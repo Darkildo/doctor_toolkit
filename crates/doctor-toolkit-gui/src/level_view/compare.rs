@@ -69,6 +69,7 @@ impl LevelView {
     pub fn show_side(&mut self, side: Side) {
         if self.side != side {
             self.side = side;
+            self.access.invalidate();
             self.drag = None;
             self.preview.clear();
             self.show_edits(None);

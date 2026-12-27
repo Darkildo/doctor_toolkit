@@ -313,6 +313,13 @@ impl ModsPanel {
                 ],
             ));
         }
+        if self
+            .overview
+            .issues_of(&id)
+            .any(CompatIssue::missing_text_stream)
+        {
+            ui.colored_label(WARN, tr("mods.data_stream_missing"));
+        }
         let issues: Vec<String> = self
             .overview
             .issues_of(&id)

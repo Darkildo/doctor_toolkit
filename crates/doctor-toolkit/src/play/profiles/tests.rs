@@ -10,6 +10,7 @@ use crate::{
 
 fn profile(game: &GameInstance) -> TestProfile {
     TestProfile {
+        story: None,
         name: "Тест".into(),
         installation: game.root().to_owned(),
         mods: Vec::new(),

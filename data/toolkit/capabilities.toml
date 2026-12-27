@@ -128,6 +128,20 @@ title = "Смысловые эквиваленты действий мышью: 
 size = "L"
 why = "коллизия для ходьбы и отрисовка вида живут в крейте редактора (rapier, wgpu): для инструмента их надо вынести или дать редактору работать без окна"
 
+[[package]]
+key = "104-Q"
+stage = 104
+title = "Управление бюджетами и дальностью LOD и сравнение прогонов в MCP"
+size = "M"
+why = "редактирование уже есть в level::quality, для сравнения нужно связать замеры live_profile с одним уровнем и точкой игрока"
+
+[[package]]
+key = "104-U"
+stage = 104
+title = "Сборка универсальных пакетов для нескольких изданий через MCP"
+size = "M"
+why = "нужны выбор установок на сервере и отчёт о длительной проверке каждой из них"
+
 # --- MCP tools by the flag of the server ------------------------------------
 
 [mcp_gates]
@@ -1073,6 +1087,26 @@ use = ["world-grid info", "world-grid remove"]
 use = ["zone_cells", "remove_zone_cell"]
 [cap.python]
 use = ["Workspace.grid_cells", "Workspace.remove_grid_cell"]
+
+[[cap]]
+id = "level.grid-quality"
+area = "level"
+title = "Профили стриминга города, бюджеты памяти и ограничения дальности по LOD"
+[cap.mcp]
+use = ["live_profile"]
+partial = "можно прочитать отдельный профиль игры, но нельзя задать бюджеты и пределы LOD или сравнить замеры"
+[cap.mcp.gap]
+add = "инструмент чтения и записи профиля level::quality и сравнение двух замеров live_profile"
+size = "M"
+why = "нужны проверка снимка рабочего пространства и сопоставление условий прогонов"
+bench = true
+package = "104-Q"
+[cap.editor]
+at = "Игра → Связь → Стриминг, LOD и дальность прорисовки. Настройки проекта, замеры A и B с подключённым модулем"
+input = "form+mouse"
+[cap.cli]
+use = ["world-grid quality"]
+at = "Просмотр и изменение профиля, бюджетов и пределов. Параметр --dry-run показывает результат без записи"
 
 [[cap]]
 id = "level.venues"
@@ -2341,6 +2375,25 @@ use = ["mods build", "project mod"]
 use = ["Workspace.build_mod", "Project.build_mod"]
 
 [[cap]]
+id = "mods.universal"
+area = "mods"
+title = "Собрать универсальный ZIP для NTSC, PAL и Unified с проверкой на каждом издании"
+[cap.mcp]
+use = ["mod_build", "release_check"]
+partial = "сборка и проверка одного издания, без переноса на другие установки и упаковки вариантов"
+[cap.mcp.gap]
+add = "передать в mods::universal::build исходный ZIP, установку автора, целевые установки и словарь переводов"
+size = "M"
+why = "нужны проверка путей нескольких установок и выдача отчёта о пробной установке по каждому изданию"
+package = "104-U"
+[cap.editor]
+at = "Панель Findings → Универсальный ZIP… Выбор исходного ZIP, других изданий и при необходимости словаря переводов JSON"
+input = "menu+form"
+[cap.cli]
+use = ["mods universal"]
+at = "Исходная игра, ZIP, одна или две другие установки, -o файл.zip и при необходимости --translations словарь.json"
+
+[[cap]]
 id = "mods.build-native"
 area = "mods"
 title = "Собрать мод с исполняемым кодом (формат 5): модули .asi, «код обязателен», файлы классов"
@@ -2657,7 +2710,7 @@ title = "Запустить игру с правками (обычно или с
 [cap.mcp]
 use = ["play", "stop"]
 [cap.editor]
-use = ["cmd.play", "cmd.play_options", "pipeline.build_play"]
+use = ["cmd.play", "cmd.play_options", "pipeline.build_play", "pipeline.repeat"]
 at = "вкладка Game: Play, Stop, Restart; панель Zones → Play from here"
 input = "menu+form"
 preset = "SHELL=play только открывает окно параметров"

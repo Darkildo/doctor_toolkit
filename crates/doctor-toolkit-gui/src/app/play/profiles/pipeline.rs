@@ -5,6 +5,26 @@ use crate::app::shell::Phase;
 use doctor_toolkit::project::BuildOptions;
 
 impl BrowserApp {
+    /// Repeat only the last verified launch. Do not silently save drafts or
+    /// turn a stale receipt into a fresh build.
+    pub(in crate::app) fn repeat_play(&mut self) {
+        if !self.profile_ready() {
+            return;
+        }
+        let Some(root) = self.project_root() else {
+            return;
+        };
+        if !self.prepared_profile(&root) {
+            return;
+        }
+        if !self.unsaved_documents().is_empty() {
+            self.profile_error(tr("profiles.drafts").into());
+            return;
+        }
+        self.play.timing = Timing::start();
+        self.check_for_launch(Goal::Repeat);
+    }
+
     pub(in crate::app) fn build_play(&mut self) {
         if !self.profile_ready() {
             return;
@@ -30,7 +50,7 @@ impl BrowserApp {
         );
     }
 
-    fn save_for_profile_build(&mut self, root: &Path) -> bool {
+    fn prepared_profile(&mut self, root: &Path) -> bool {
         if self.play.profiles.is_none() {
             let Some(settings) = self.store.dir.clone() else {
                 self.log_step(
@@ -55,6 +75,7 @@ impl BrowserApp {
         }
         let panel = self.play.profiles.as_mut().unwrap();
         if panel.project.root() != root
+            || panel.rebase.is_some()
             || panel.closing
             || panel.dirty
             || panel.selected().is_none()
@@ -72,6 +93,13 @@ impl BrowserApp {
         let current = Profiles::load(&panel.project, &panel.settings);
         if !current.is_ok_and(|saved| saved.active() == panel.selected()) {
             self.profile_failure(Phase::Save, tr("diagnostic.stale").into());
+            return false;
+        }
+        true
+    }
+
+    fn save_for_profile_build(&mut self, root: &Path) -> bool {
+        if !self.prepared_profile(root) {
             return false;
         }
         self.log_step(Phase::Save, Level::Info, tr("pipeline.saving").into());
@@ -120,6 +148,28 @@ impl BrowserApp {
 mod tests {
     use super::*;
     use crate::app::{Command, shell_tests::fixture, task_tests::game_files};
+
+    #[test]
+    fn repeat_keeps_open_drafts_and_does_not_fall_back_to_a_fresh_build() {
+        let mut f = fixture("repeat-drafts");
+        f.app.store.dir = Some(f.base.join("settings"));
+        assert!(!f.app.enabled(Command::RepeatPlay));
+        f.app
+            .new_document(&f.base.join("draft"), false, &f.ctx)
+            .unwrap();
+        let before = game_files(&f);
+        let id = f.type_in_tab("repeat must not save me");
+        f.app.run(Command::RepeatPlay, &f.ctx);
+        f.app.play.profiles.as_mut().unwrap().save().unwrap();
+        f.app.run(Command::RepeatPlay, &f.ctx);
+        assert!(f.unsaved(id));
+        assert_eq!(
+            f.app.play.profiles.as_ref().unwrap().error.as_deref(),
+            Some(tr("profiles.drafts"))
+        );
+        assert!(!f.app.play.launched());
+        assert_eq!(game_files(&f), before);
+    }
 
     #[test]
     fn f5_requires_a_saved_profile_and_stops_before_an_unsupported_launch() {

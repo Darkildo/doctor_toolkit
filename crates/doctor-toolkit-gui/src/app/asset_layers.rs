@@ -403,6 +403,7 @@ mod tests {
         let p = Project::open(&root).unwrap();
         let mut profiles = Profiles::load(&p, &settings).unwrap();
         profiles.add(TestProfile {
+            story: None,
             name: "Тест".into(),
             installation: f.game_dir(),
             mods: vec![],

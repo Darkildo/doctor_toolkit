@@ -859,8 +859,7 @@ impl LevelView {
         self.drop_pending
     }
 
-    /// The camera (tests).
-    #[cfg(test)]
+    /// Snapshot of the editor camera for selecting the nearest player spawn.
     pub fn camera(&self) -> super::camera::FlyCamera {
         self.camera
     }

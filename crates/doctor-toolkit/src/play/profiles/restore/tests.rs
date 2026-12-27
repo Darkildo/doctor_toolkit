@@ -40,6 +40,7 @@ impl Fixture {
             },
         )?;
         let mut profile = TestProfile {
+            story: None,
             name: "Город".into(),
             installation,
             mods: vec![],

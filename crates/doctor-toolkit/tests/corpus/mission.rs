@@ -33,6 +33,8 @@ fn script_mission() -> MissionSpec {
         stream: None,
         start: Start::Load { delay: 30.0 },
         goals: vec![Goal {
+            waves: Vec::new(),
+            on_complete: None,
             text: text("Go to the marked place", "Дойдите до отмеченного места"),
             kind: GoalKind::Reach(Place::at([-500.0, 6.6, -248.0])),
         }],
@@ -190,6 +192,8 @@ fn a_mission_is_what_the_script_made() {
         ..Signal::default()
     });
     full.goals.push(Goal {
+        waves: Vec::new(),
+        on_complete: None,
         text: Text::new("Take the venue"),
         kind: GoalKind::Own {
             venue: 26,

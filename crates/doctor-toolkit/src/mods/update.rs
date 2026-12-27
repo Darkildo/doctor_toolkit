@@ -223,7 +223,7 @@ impl ModManager {
             return Ok(None);
         }
         let mut archive = ModArchive::open(path)?;
-        let new = archive.manifest().clone();
+        let new = archive.manifest().for_data(&self.root)?;
         let Some(m) = self.get(&new.id).filter(|m| m.problem.is_none()) else {
             return Ok(None);
         };

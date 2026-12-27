@@ -43,12 +43,12 @@ pub struct Built {
     pub world: World,
     /// The ground zones loaded for walking (layer 1).
     pub ground: Option<Arc<Level>>,
-    ground_streams: Vec<usize>,
+    pub(super) ground_streams: Vec<usize>,
     pub stats: Stats,
     pub elapsed: Duration,
     /// The state of the level it was built for ([`Walk::state`]).
     key: u64,
-    area: Option<Area>,
+    pub(super) area: Option<Area>,
 }
 
 /// Where the walk found a problem.
@@ -266,6 +266,10 @@ impl Walk {
     /// Whether the collision of the level is built and current.
     pub fn is_ready(&self) -> bool {
         !self.stale && self.built.as_ref().is_some_and(|b| b.key == self.state)
+    }
+
+    pub(super) fn current(&self) -> Option<Arc<Built>> {
+        self.built.clone().filter(|_| self.is_ready())
     }
 
     /// Builds the collision of `level` around `centre` when it is not
@@ -1066,6 +1070,20 @@ mod tests {
     use super::*;
     use doctor_toolkit::resource::hkx::physics::{Physics, ShapeKind};
     use physics::{Affine, Owner, Placed, physics_parts};
+
+    #[test]
+    fn live_teleport_checks_the_floor_and_space_for_the_player() {
+        use crate::level_view::live::landing;
+        let walk = walk_on_floor();
+        let world = walk.world().unwrap();
+        let at = landing(world, [2., 50., 4.], false).unwrap();
+        assert_eq!([at[0], at[2]], [2., 4.]);
+        assert!((at[1] - 0.08).abs() < 0.001);
+        assert!(landing(world, [60., 10., 0.], false).is_none());
+        assert!(landing(world, [1., 1., -4.9], false).is_none());
+        let next = landing(world, [1., 0., -5.2], true).unwrap();
+        assert!((next[2] + 5.2).abs() > 0.35);
+    }
 
     /// A walk on a floor 40 × 40 m at y = 0 with a wall 2 m high at z = −5.
     fn walk_on_floor() -> Walk {

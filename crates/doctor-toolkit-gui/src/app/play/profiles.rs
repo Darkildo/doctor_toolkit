@@ -5,6 +5,7 @@ mod preparation;
 mod rebase;
 mod sessions;
 mod space;
+mod story;
 mod timing;
 
 use doctor_toolkit::play::profiles::{StorageOptions, restore::Archive};
@@ -38,6 +39,7 @@ pub(super) struct Panel {
     preparation: Option<Preparation>,
     cancelled: bool,
     levels: Vec<String>,
+    story: story::Setup,
     error: Option<String>,
     dirty: bool,
     /// The profile the window made by itself, and the storage options then:
@@ -87,6 +89,7 @@ impl Panel {
             settings,
             profiles,
             runs: SavedRuns::default(),
+            story: story::Setup::default(),
             available: None,
             review: None,
             rebase: None,
@@ -122,6 +125,7 @@ impl Panel {
             .active()
             .cloned()
             .unwrap_or_else(|| TestProfile {
+                story: None,
                 name: String::new(),
                 installation: if self.project.config.game.database_sha256.is_empty() {
                     self.project.game_path().unwrap_or_default()
@@ -308,6 +312,25 @@ impl Panel {
             {
                 app.play.spawns.remove(&stream);
             }
+            story::camera(ui, app, profile);
+            if let Some(binding) = &profile.story {
+                ui.label(trf(
+                    "story.active",
+                    &[(
+                        "name",
+                        &binding
+                            .resume
+                            .as_ref()
+                            .map(|p| p.name.as_str())
+                            .unwrap_or_else(|| tr("story.manual")),
+                    )],
+                ));
+            }
+            ui.collapsing(tr("story.title"), |ui| {
+                if let Err(error) = self.story.ui(ui, app, profile) {
+                    self.error = Some(error.to_string());
+                }
+            });
             self.dirty |= *profile != before;
         }
         ui.separator();
@@ -663,9 +686,15 @@ impl BrowserApp {
             self.play.timing.stop(&mut self.notes, Phase::Check, false);
             return;
         };
-        let Some(method) = self.profile_method(&profile.installation) else {
-            self.profile_error(tr("diagnostic.method").into());
-            return;
+        let method = match self.test_method(&profile) {
+            Ok(method) => method,
+            Err(error) => {
+                self.profile_error(match error {
+                    Error::InvalidArgument(message) => message,
+                    error => error.to_string(),
+                });
+                return;
+            }
         };
         let project = panel.project.clone();
         let settings = panel.settings.clone();
@@ -681,6 +710,7 @@ impl BrowserApp {
                         return Err(Error::InvalidArgument(tr("diagnostic.stale").into()));
                     }
                     let game = GameInstance::open(&profile.installation)?;
+                    story::verify(&profile)?;
                     let inventory = copy::Inventory::read(&game)?;
                     if !project.config.game.database_sha256.is_empty()
                         && let Some(db) = project.game(None)?.database()
@@ -778,7 +808,7 @@ impl BrowserApp {
             space,
             method,
         } = checked;
-        if self.profile_method(&profile.installation).as_ref() != Some(&method) {
+        if self.test_method(&profile).ok().as_ref() != Some(&method) {
             self.profile_error(tr("diagnostic.stale").into());
             return;
         }
@@ -812,15 +842,16 @@ impl BrowserApp {
                 let observation =
                     plan.stage(&dir, &inventory, list, &timing, &project, &settings)?;
                 current()?;
-                Ok((dir, lease, profile, observation))
+                let target = story::verify(&profile)?;
+                Ok((dir, lease, profile, observation, target))
             },
             move |app, result| match result {
-                Ended::Done((dir, lease, profile, observation)) => {
+                Ended::Done((dir, lease, profile, observation, target)) => {
                     if app.project_root() != Some(root)
                         || !app.profile_ready()
                         || !app.unsaved_documents().is_empty()
                         || app.play.profiles.as_ref().and_then(Panel::selected) != Some(&profile)
-                        || app.profile_method(&profile.installation).as_ref() != Some(&method)
+                        || app.test_method(&profile).ok().as_ref() != Some(&method)
                     {
                         app.profile_error(tr("diagnostic.stale").into());
                         return;
@@ -835,6 +866,9 @@ impl BrowserApp {
                         Ok(()) => {
                             app.play.timing.wait(&mut app.notes);
                             app.play.observation = observation;
+                            if let Some(target) = target {
+                                app.start_resume(target);
+                            }
                             app.play.profiles = None;
                         }
                         Err(error) => {

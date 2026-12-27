@@ -612,6 +612,7 @@ fn rehearsal_checks_assembly_and_archive_and_is_bound_to_the_source_folder() -> 
     assert!(!out.join("transfer.zip").exists());
     // Stage the published project through the same path used by F5.
     let profile = crate::play::profiles::TestProfile {
+        story: None,
         name: "test".into(),
         installation: dir.join("install"),
         mods: vec![],

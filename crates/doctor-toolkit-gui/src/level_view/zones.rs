@@ -20,7 +20,7 @@ impl LevelView {
         let load = egui::ScrollArea::vertical()
             .id_salt("level-zones-scroll")
             .auto_shrink(false)
-            .show(ui, |ui| self.zones_ui(ui))
+            .show(ui, |ui| self.zones_ui(ui, ws))
             .inner;
         if load {
             self.load_chosen(ws);
@@ -39,7 +39,7 @@ impl LevelView {
     }
 
     /// Returns whether to load the chosen zones.
-    fn zones_ui(&mut self, ui: &mut egui::Ui) -> bool {
+    fn zones_ui(&mut self, ui: &mut egui::Ui, ws: Option<&Workspace>) -> bool {
         let mut load = false;
         ui.horizontal(|ui| {
             let busy = self.job.is_some();
@@ -97,6 +97,13 @@ impl LevelView {
             .id_salt("level-show")
             .default_open(true)
             .show(ui, |ui| self.show_options(ui));
+        egui::CollapsingHeader::new(RichText::new(tr("house.title")).strong())
+            .id_salt("level-house")
+            .show(ui, |ui| self.building_panel(ui));
+        egui::CollapsingHeader::new(RichText::new(tr("access.title")).strong())
+            .id_salt("level-access")
+            .show(ui, |ui| self.access_panel(ui, ws));
+        let walk_options = (self.walk.ground, self.walk.radius, self.walk.body);
         egui::CollapsingHeader::new(RichText::new(tr("zones.walk")).strong())
             .id_salt("level-walk")
             .show(ui, |ui| {
@@ -112,6 +119,9 @@ impl LevelView {
                     None => {}
                 }
             });
+        if walk_options != (self.walk.ground, self.walk.radius, self.walk.body) {
+            self.access.invalidate();
+        }
         egui::CollapsingHeader::new(RichText::new(tr("cover.title")).strong())
             .id_salt("level-cover")
             .default_open(self.filter.points)

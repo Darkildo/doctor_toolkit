@@ -83,6 +83,8 @@ pub enum Kind {
     LoadReplacesStory,
     /// Nothing in the game sends a message the mission waits for.
     NeverSent { message: String },
+    /// A release or door message lacks a listener in the checked groups.
+    NoReceiver { message: String },
     /// Nothing fails the mission.
     CannotFail { checkpoint: bool },
     /// After the failure the mission does not come back.
@@ -122,6 +124,7 @@ impl Kind {
             | Self::NoWay { .. }
             | Self::LoadReplacesStory
             | Self::NeverSent { .. }
+            | Self::NoReceiver { .. }
             | Self::StartsAgain => Severity::Warning,
             Self::Between { .. }
             | Self::CannotFail { .. }
@@ -177,6 +180,7 @@ impl Kind {
                 ("checkpoint-outside-root", one("stream", stream))
             }
             Self::LoadReplacesStory => ("load-replaces-story", vec![]),
+            Self::NoReceiver { message } => ("no-receiver", one("message", message)),
             Self::NeverSent { message } => ("never-sent", one("message", message)),
             Self::CannotFail { checkpoint: true } => ("cannot-fail-story", vec![]),
             Self::CannotFail { checkpoint: false } => ("cannot-fail", vec![]),
@@ -239,6 +243,7 @@ impl Kind {
             Self::LoadReplacesStory => {
                 "the mission starts by itself after the level loads and becomes the current checkpoint, whatever the story is at: start it by a message of the story, or leave the checkpoint out".into()
             }
+            Self::NoReceiver {message} => format!("No receiver for {message} in the checked groups. Check the target or its stream."),
             Self::NeverSent { message } => format!(
                 "no object of the game or of the workspace sends `{message}`: the mission waits for it (a script or a module may send it)"
             ),
@@ -632,7 +637,7 @@ impl<'a> Play<'a> {
             let mut group = SimGroup::parse(&g.group.encode())?;
             if !timers {
                 for k in (0..group.objects.len()).rev() {
-                    if group.objects[k].class == string_id("MissionTimer") {
+                    if is_failure_timer(&group, &group.objects[k], id) {
                         group.remove_object(k)?;
                     }
                 }
@@ -852,6 +857,61 @@ impl<'a> Play<'a> {
     fn play(&mut self, until: usize, failing: &[String]) -> Vec<String> {
         let mut by = Vec::new();
         for goal in 0..until {
+            // A defence is completed by uninterrupted ownership, not a
+            // message from outside. Drive the real timer, including its
+            // cancellation and the ownership check.
+            let check = format!("{}_check{}", self.id, goal + 1);
+            let hold = self
+                .run
+                .actors()
+                .iter()
+                .find_map(|actor| match &actor.model {
+                    Model::TestOwnership {
+                        test: Some(test),
+                        building,
+                        family,
+                        on_change: true,
+                        ..
+                    } if test.name.eq_ignore_ascii_case(&check) => Some((*building, *family)),
+                    _ => None,
+                });
+            if let Some((venue, family)) = hold {
+                let mut elapsed = 0.0;
+                if self.shown().contains(&goal) {
+                    self.give(Input::Owner(venue, format!("{family:08x}")), 0.0);
+                    let Some(duration) =
+                        self.run
+                            .actors()
+                            .iter()
+                            .find_map(|actor| match &actor.model {
+                                Model::MissionTimer {
+                                    start: Some(start),
+                                    duration,
+                                    ..
+                                } if start.name.eq_ignore_ascii_case(&format!(
+                                    "{}_hold{}",
+                                    self.id,
+                                    goal + 1
+                                )) =>
+                                {
+                                    Some(*duration)
+                                }
+                                _ => None,
+                            })
+                    else {
+                        break;
+                    };
+                    elapsed = duration;
+                    self.wait(duration + 0.6);
+                }
+                if self.shown().contains(&goal)
+                    || !(self.shown().contains(&(goal + 1)) || self.reached())
+                {
+                    break;
+                }
+                by.push(format!("owner:{venue}={family:08x};wait:{elapsed}"));
+                continue;
+            }
             let mut done = None;
             for (input, text) in self.moves(failing) {
                 self.give(input, WAIT);
@@ -1045,11 +1105,12 @@ pub fn check(
     }
 
     // The failure: at the first goal and at the last.
-    let has_timer = objects
-        .groups
-        .iter()
-        .flat_map(|g| &g.group.objects)
-        .any(|o| o.class_name() == Some("MissionTimer"));
+    let has_timer = objects.groups.iter().any(|g| {
+        g.group
+            .objects
+            .iter()
+            .any(|o| is_failure_timer(&g.group, o, id))
+    });
     if !has_timer && failing.is_empty() {
         found.push(Kind::CannotFail {
             checkpoint: checkpoint.is_some(),
@@ -1167,6 +1228,12 @@ pub fn check(
             .collect(),
         findings,
     })
+}
+
+fn is_failure_timer(group: &SimGroup, o: &crate::resource::simgroup::Object, id: &str) -> bool {
+    o.class == string_id("MissionTimer")
+        && string(group, o, o.class, 7)
+            .is_some_and(|sent| sent.eq_ignore_ascii_case(&format!("{id}_fail")))
 }
 
 fn timer_length(objects: &Objects) -> f64 {
@@ -1451,21 +1518,58 @@ pub fn check_spec(
         }
     }
     let mut wanted: Vec<(Guid, &str)> = Vec::new();
+    let mut unlinked: HashMap<u32, &String> = spec
+        .goals
+        .iter()
+        .filter_map(|goal| goal.on_complete.as_ref())
+        .map(|m| (string_id(m), m))
+        .collect();
+    if !unlinked.is_empty() {
+        for g in &all {
+            for object in &g.group.objects {
+                for (out, name) in pins(&g.group, object) {
+                    if !out {
+                        unlinked.remove(&string_id(&name));
+                    }
+                }
+            }
+        }
+        let mut names: Vec<_> = unlinked.into_values().collect();
+        names.sort();
+        found.extend(names.into_iter().map(|message| Kind::NoReceiver {
+            message: message.clone(),
+        }));
+    }
+    for wave in spec.goals.iter().flat_map(|goal| &goal.waves) {
+        if let Some(call) = &wave.call
+            && !is_sent(&all, call)
+        {
+            found.push(Kind::NeverSent {
+                message: call.clone(),
+            });
+        }
+        wanted.push((parse_guid(&wave.filter)?, "GenomeFilter"));
+    }
     for npc in signals.iter().filter_map(|s| s.npc.as_deref()) {
         wanted.push((parse_guid(npc)?, "the character"));
     }
     for weapon in &spec.reward.weapons {
         wanted.push((parse_guid(weapon)?, "the weapon"));
     }
-    let has = |g: &SimGroup, id: &Guid| g.objects.iter().any(|o| o.guid == *id);
-    wanted.retain(|(id, _)| !all.iter().any(|g| has(&g.group, id)));
+    let has = |g: &SimGroup, id: &Guid, what: &str| {
+        g.objects.iter().any(|o| {
+            o.guid == *id
+                && (what != "GenomeFilter" || o.class_name() == Some("GenomeFilterEntity"))
+        })
+    };
+    wanted.retain(|(id, what)| !all.iter().any(|g| has(&g.group, id, what)));
     if !wanted.is_empty() {
         for name in [GLOBALS, spec.level.trim()] {
             let Ok(scope) = ScopeSpec::parse(game, &format!("level:{name}")) else {
                 continue;
             };
             let (loaded, _) = scope::load(game, ws, &scope::groups(game, index, &scope)?);
-            wanted.retain(|(id, _)| !loaded.iter().any(|g| has(&g.group, id)));
+            wanted.retain(|(id, what)| !loaded.iter().any(|g| has(&g.group, id, what)));
         }
     }
     found.extend(wanted.into_iter().map(|(id, what)| Kind::NoObject {

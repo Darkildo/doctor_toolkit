@@ -15,6 +15,7 @@
 //! the MCP server (`ground`, `on_ground` of `move_object` and `add_object`,
 //! `walk_route`) use the same world and the same queries.
 
+pub mod access;
 pub mod build;
 pub mod physics;
 mod zones;

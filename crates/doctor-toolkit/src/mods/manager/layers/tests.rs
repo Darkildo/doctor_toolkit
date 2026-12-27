@@ -415,6 +415,7 @@ fn profile_and_overlay_merge_both_edits_of_a_large_string_table() -> Result<()> 
         &[edit(STRINGS, words(&original, 0x101, "mine"))],
     )?;
     let profile = TestProfile {
+        story: None,
         name: "Test".into(),
         installation: game.root().to_path_buf(),
         mods: vec!["lower".into()],

@@ -16,6 +16,7 @@
 //! runs the actions the panel asks for. Writes go out only after the
 //! confirmation window.
 
+mod quality;
 mod review;
 
 use std::collections::VecDeque;
@@ -101,6 +102,7 @@ pub(super) struct Shared {
     pub(super) profile_ok: bool,
     /// What "Measure" last read, as text (stage 103).
     pub(super) profile: Option<String>,
+    capture: Option<quality::Capture>,
     /// The module shows changes in the running game (protocol 10).
     pub(super) show_ok: bool,
     /// What the last "Show in the game" did.
@@ -149,6 +151,8 @@ pub(super) enum Cmd {
     /// Hide (`false`) or show an object, or with the last `true` stop and
     /// start its logic (a write).
     ObjectEnable(Guid, bool, bool),
+    /// Capture the last 120 present intervals and the current memory map.
+    Capture(bool),
     /// Stage 103: measure the game from inside — `reset` empties the
     /// module's rings afterwards, `memory` walks the address space,
     /// `sample_ms` samples the threads first.
@@ -233,6 +237,7 @@ pub(super) struct LiveState {
     /// the threads (ms, empty: no sampling).
     profile_memory: bool,
     profile_sample: String,
+    quality: quality::Panel,
     /// `DOCTOR_TOOLKIT_GUI_LIVE_DO`: the items not sent yet (`None`: not
     /// read yet), and whether the answer of the last one is awaited.
     todo: Option<VecDeque<String>>,
@@ -283,6 +288,7 @@ impl Default for LiveState {
             preset_connection: None,
             profile_memory: false,
             profile_sample: String::new(),
+            quality: Default::default(),
             todo: None,
             todo_waiting: false,
         }
@@ -426,6 +432,11 @@ fn run(client: &mut Client, cmd: Cmd, s: &Mutex<Shared>) -> Result<String, live:
         Cmd::ObjectMove(g, m, _) => object_edit(client, s, g, |c| c.object_transform(g, m))?,
         Cmd::ObjectEnable(g, on, logic) => {
             object_edit(client, s, g, |c| c.object_enable(g, on, logic))?
+        }
+        Cmd::Capture(second) => {
+            let capture = quality::Capture::read(client, second)?;
+            shared(s).capture = Some(capture);
+            tr("live.profile_done").to_owned()
         }
         Cmd::Profile {
             reset,
@@ -1087,6 +1098,9 @@ impl BrowserApp {
             )
         };
         let (hello, status, player, camera, error, result, busy) = snapshot;
+        let mut quality = std::mem::take(&mut self.play.live.quality);
+        quality.show(self, ui, busy);
+        self.play.live.quality = quality;
         if self.play.live.tx.is_none() {
             ui.label(RichText::new(tr("live.off")).weak());
             return;
@@ -1486,6 +1500,7 @@ impl BrowserApp {
                 )],
             ),
             Cmd::State(_)
+            | Cmd::Capture(_)
             | Cmd::Profile { .. }
             | Cmd::ObjectGet(_)
             | Cmd::Objects(_)

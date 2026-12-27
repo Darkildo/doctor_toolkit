@@ -8,6 +8,8 @@
 //! The level view of the third step only gives places. An edit made in it is
 //! an operation of its own, not a part of the mission.
 
+mod encounters;
+
 use std::collections::HashSet;
 
 use doctor_toolkit::mission::check::{Kind as Found, Severity};
@@ -39,6 +41,7 @@ const UNSET: [f32; 3] = [0.0; 3];
 pub enum Spot {
     Start,
     Goal(usize),
+    Post(usize, usize, usize),
 }
 
 pub(crate) struct NewMission {
@@ -60,6 +63,7 @@ pub(crate) struct NewMission {
     known: Option<Vec<mission::check::Found>>,
     message: Option<String>,
     zones: Vec<String>,
+    timeline: encounters::Timeline,
 }
 
 fn blank() -> MissionSpec {
@@ -75,6 +79,8 @@ fn blank() -> MissionSpec {
 
 fn new_goal() -> Goal {
     Goal {
+        waves: Vec::new(),
+        on_complete: None,
         text: Text::default(),
         kind: GoalKind::Reach(Place::at(UNSET)),
     }
@@ -105,12 +111,14 @@ impl NewMission {
             known: None,
             message: None,
             zones: Vec::new(),
+            timeline: Default::default(),
         }
     }
 
     pub fn preset(&mut self, key: &str, value: &str, _app: &mut BrowserApp) {
         match key {
             "example" => self.set_spec(MissionSpec::example(value == "full")),
+            "template" => self.template(value),
             "file" => self.open_file(std::path::Path::new(value)),
             "id" => self.spec.id = value.to_owned(),
             "name" => self.spec.title = value.to_owned(),
@@ -128,6 +136,8 @@ impl NewMission {
         self.own_stream = spec.stream.is_some();
         self.stream = spec.stream.clone().unwrap_or_default();
         self.spec = spec;
+        self.timeline = Default::default();
+        self.report = None;
         self.spot = self.spots().first().copied().unwrap_or(Spot::Goal(0));
     }
 
@@ -161,7 +171,12 @@ impl NewMission {
         if matches!(self.spec.start, Begin::Place(_)) {
             out.push(Spot::Start);
         }
-        out.extend((0..self.spec.goals.len()).map(Spot::Goal));
+        for (g, goal) in self.spec.goals.iter().enumerate() {
+            out.push(Spot::Goal(g));
+            for (w, wave) in goal.waves.iter().enumerate() {
+                out.extend((0..wave.posts.len()).map(|n| Spot::Post(g, w, n)));
+            }
+        }
         out
     }
 
@@ -172,6 +187,7 @@ impl NewMission {
                 _ => None,
             },
             Spot::Goal(g) => self.spec.goals.get(g)?.marker(),
+            Spot::Post(g, w, n) => self.spec.goals.get(g)?.waves.get(w)?.posts.get(n).copied(),
         }
         .filter(|p| *p != UNSET)
     }
@@ -189,7 +205,7 @@ impl NewMission {
 
     /// Whether the mission cannot do without the place.
     fn needed(&self, spot: Spot) -> bool {
-        self.size(spot).is_some()
+        matches!(spot, Spot::Post(..)) || self.size(spot).is_some()
     }
 
     /// Gives `spot` a position; the next place without one is picked next.
@@ -202,9 +218,14 @@ impl NewMission {
                     p.position = at;
                 }
             }
+            Spot::Post(g, w, n) => self.spec.goals[g].waves[w].posts[n] = at,
             Spot::Goal(g) => match self.spec.goals.get_mut(g).map(|g| &mut g.kind) {
                 Some(GoalKind::Reach(p)) => p.position = at,
-                Some(GoalKind::Own { marker, .. } | GoalKind::Signal { marker, .. }) => {
+                Some(
+                    GoalKind::Own { marker, .. }
+                    | GoalKind::Hold { marker, .. }
+                    | GoalKind::Signal { marker, .. },
+                ) => {
                     *marker = Some(at);
                 }
                 None => {}
@@ -222,6 +243,10 @@ impl NewMission {
     fn spot_label(&self, spot: Spot) -> String {
         match spot {
             Spot::Start => tr("wizard.mission.spot_start").to_owned(),
+            Spot::Post(g, w, n) => trf(
+                "wizard.mission.post",
+                &[("g", &(g + 1)), ("w", &(w + 1)), ("n", &(n + 1))],
+            ),
             Spot::Goal(g) => trf("wizard.mission.goal_n", &[("n", &(g + 1))]),
         }
     }
@@ -229,6 +254,7 @@ impl NewMission {
     fn mission_step(&mut self, ui: &mut egui::Ui, app: &mut BrowserApp) {
         ui.label(tr("wizard.mission.intro"));
         self.file_buttons(ui);
+        self.templates_ui(ui);
         ui.add_space(6.0);
         egui::Grid::new("mission-name")
             .num_columns(2)
@@ -397,7 +423,7 @@ impl NewMission {
     }
 
     fn goals_step(&mut self, ui: &mut egui::Ui) {
-        ui.label(tr("wizard.mission.goals_intro"));
+        encounters::sequence(ui, &self.spec);
         ui.add_space(6.0);
         let count = self.spec.goals.len();
         let mut remove = None;
@@ -439,6 +465,7 @@ impl NewMission {
                                 &self.languages,
                             );
                             goal_ui(ui, &mut goal.kind);
+                            encounters::waves(ui, goal);
                         });
                     });
                     ui.add_space(4.0);
@@ -617,8 +644,11 @@ impl NewMission {
 
     fn clear_marker(&mut self, spot: Spot) {
         if let Spot::Goal(g) = spot
-            && let Some(GoalKind::Own { marker, .. } | GoalKind::Signal { marker, .. }) =
-                self.spec.goals.get_mut(g).map(|g| &mut g.kind)
+            && let Some(
+                GoalKind::Own { marker, .. }
+                | GoalKind::Hold { marker, .. }
+                | GoalKind::Signal { marker, .. },
+            ) = self.spec.goals.get_mut(g).map(|g| &mut g.kind)
         {
             *marker = None;
         }
@@ -629,6 +659,9 @@ impl NewMission {
             .id_salt("mission-end")
             .auto_shrink(false)
             .show(ui, |ui| {
+                let spec = self.description();
+                self.timeline.ui(ui, &spec);
+                ui.separator();
                 ui.label(RichText::new(tr("wizard.mission.end_head")).strong());
                 let mut shown = self.spec.complete.is_some();
                 if ui
@@ -866,6 +899,7 @@ fn kind_key(kind: &GoalKind) -> &'static str {
     match kind {
         GoalKind::Reach(_) => "wizard.mission.goal_reach",
         GoalKind::Own { .. } => "wizard.mission.goal_own",
+        GoalKind::Hold { .. } => "wizard.mission.hold",
         GoalKind::Signal { .. } => "wizard.mission.goal_signal",
     }
 }
@@ -877,7 +911,9 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GoalKind) {
         .show_ui(ui, |ui| {
             let marker = match kind {
                 GoalKind::Reach(p) => Some(p.position).filter(|p| *p != UNSET),
-                GoalKind::Own { marker, .. } | GoalKind::Signal { marker, .. } => *marker,
+                GoalKind::Own { marker, .. }
+                | GoalKind::Hold { marker, .. }
+                | GoalKind::Signal { marker, .. } => *marker,
             };
             for make in [
                 GoalKind::Reach(Place {
@@ -887,6 +923,12 @@ fn kind_ui(ui: &mut egui::Ui, kind: &mut GoalKind) {
                 GoalKind::Own {
                     venue: 0,
                     family: PLAYER_FAMILY.to_owned(),
+                    marker,
+                },
+                GoalKind::Hold {
+                    venue: 26,
+                    family: PLAYER_FAMILY.into(),
+                    seconds: 60.0,
                     marker,
                 },
                 GoalKind::Signal {
@@ -907,7 +949,7 @@ fn goal_ui(ui: &mut egui::Ui, kind: &mut GoalKind) {
         GoalKind::Reach(_) => {
             ui.label(RichText::new(tr("wizard.mission.place_later")).weak());
         }
-        GoalKind::Own { venue, family, .. } => {
+        GoalKind::Own { venue, family, .. } | GoalKind::Hold { venue, family, .. } => {
             ui.horizontal(|ui| {
                 ui.label(tr("wizard.mission.venue"));
                 ui.add(egui::DragValue::new(venue).range(0..=9999))
@@ -915,6 +957,12 @@ fn goal_ui(ui: &mut egui::Ui, kind: &mut GoalKind) {
                 ui.label(tr("wizard.mission.family"));
                 ui.text_edit_singleline(family);
             });
+            if let GoalKind::Hold { seconds, .. } = kind {
+                ui.horizontal(|ui| {
+                    ui.label(tr("wizard.mission.hold_time"));
+                    ui.add(egui::DragValue::new(seconds).range(1.0..=36000.0));
+                });
+            }
         }
         GoalKind::Signal { signal, .. } => {
             signal_ui(ui, "goal", signal);
@@ -1153,6 +1201,21 @@ impl Task for NewMission {
                 tr(kind_key(&goal.kind)),
                 at(goal.marker())
             ));
+            if let Some(message) = &goal.on_complete {
+                out.push(format!("{} → {message}", tr("wizard.mission.emit")));
+            }
+            for wave in &goal.waves {
+                out.push(trf(
+                    "wizard.mission.wave_summary",
+                    &[
+                        ("n", &wave.posts.len()),
+                        (
+                            "call",
+                            &wave.call.as_deref().unwrap_or(tr("wizard.mission.auto")),
+                        ),
+                    ],
+                ));
+            }
         }
         if let Some(money) = spec.reward.money {
             out.push(trf("wizard.mission.summary_money", &[("money", &money)]));

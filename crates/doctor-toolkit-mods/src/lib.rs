@@ -2075,7 +2075,7 @@ pub fn edition_tag(edition: &Edition) -> (String, bool) {
         .or_else(|| edition.executable.as_ref().and_then(|e| e.version.clone()))
         .unwrap_or_else(|| "?".to_owned());
     let target = edition.known.as_deref() == edition::KNOWN.first().map(|k| k.id);
-    (version, target)
+    (format!("{version} · {}", edition.data.label()), target)
 }
 
 /// Opens the mods of `game` and compares them with it (worker thread).

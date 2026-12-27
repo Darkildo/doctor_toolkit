@@ -1600,6 +1600,16 @@ pub fn prop_metamodel(id: u32, mesh: u32, hkx: Option<u32>) -> Vec<u8> {
 /// collision and a metamodel, placed by an object at [`CRATE_POSITION`].
 /// Every stream of the miniature game goes into the table of contents.
 pub fn write_town(root: &Path) -> Result<()> {
+    write_town_inner(root, false)
+}
+
+/// The town with an active collision part, in addition to the HKX reference
+/// present in the basic model import fixture. Walking needs both.
+pub fn write_walkable_town(root: &Path) -> Result<()> {
+    write_town_inner(root, true)
+}
+
+fn write_town_inner(root: &Path, walkable: bool) -> Result<()> {
     use crate::resource::hkx::collision::{self, CollisionKind, CollisionMesh};
     use crate::resource::simgroup::{CLASS_ENTITY, CLASS_SYSTEM_COMMANDS, Guid, SimGroup};
     use crate::resource::wgi::{self, NewCell, WorldGrid};
@@ -1673,9 +1683,26 @@ pub fn write_town(root: &Path) -> Result<()> {
         Storage::RefPack,
     )?;
     yard.push_resource(&header(b"hkx", [hkx_id; 4]), &hkx, Storage::RefPack)?;
+    let mut model = prop_metamodel(CRATE_MODEL_ID, CRATE_MESH_ID, Some(hkx_id));
+    if walkable {
+        use crate::resource::metamodel::{MetaModel, PropValue};
+        let mut mm = MetaModel::parse(&model)?;
+        let mut part = mm.parts[0].clone();
+        part.type_name = "CollisionHavok4Part".into();
+        part.name = "Collision".into();
+        let mut property = mm.properties[part.properties[0]].clone();
+        property.class = part.type_name.clone();
+        property.name = "CollisionModel".into();
+        property.value = PropValue::Resource(1);
+        part.properties = vec![mm.properties.len()];
+        mm.properties.push(property);
+        mm.states[0].parts.push(mm.parts.len());
+        mm.parts.push(part);
+        model = mm.encode()?;
+    }
     yard.push_resource(
         &header(b"metamodel", [CRATE_MODEL_ID; 4]),
-        &prop_metamodel(CRATE_MODEL_ID, CRATE_MESH_ID, Some(hkx_id)),
+        &model,
         Storage::RefPack,
     )?;
     yard.push_resource(

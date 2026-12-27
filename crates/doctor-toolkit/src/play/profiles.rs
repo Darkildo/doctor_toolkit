@@ -4,6 +4,7 @@
 pub mod restore;
 mod session;
 mod stage;
+pub mod story;
 pub use session::{Changed, Receipt};
 
 use super::start::StartOptions;
@@ -31,6 +32,9 @@ pub struct TestProfile {
     /// Installed data mods in load order. The project is always last.
     pub mods: Vec<String>,
     pub start: StartOptions,
+    /// Optional local binding, never stored in a project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub story: Option<story::Binding>,
 }
 
 impl TestProfile {
@@ -49,6 +53,9 @@ impl TestProfile {
             }
         }
         self.start.args()?;
+        if let Some(binding) = &self.story {
+            binding.validate(&self.start)?;
+        }
         if self.start.streams.len() > 1
             || self
                 .start

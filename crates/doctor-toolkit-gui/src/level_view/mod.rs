@@ -47,7 +47,9 @@
 //! **Walk** ([`walk`], stage 37): a first-person capsule with the Havok
 //! collision of the loaded zones, gravity, steps; problem marks and A to B.
 
+mod access;
 mod arrange;
+mod building;
 pub mod camera;
 pub(crate) mod camera_route;
 pub use camera::Projection;
@@ -189,6 +191,12 @@ pub enum LevelAction {
         template: (Location, usize),
         model: ModelChoice,
         position: [f32; 3],
+    },
+    /// A generated building enters the model placement preview in memory.
+    PlaceBuilding {
+        recipe: Box<doctor_toolkit::level::building::Building>,
+        position: [f32; 3],
+        on_ground: bool,
     },
     /// A model file placed at `position` (dropped into the view or chosen
     /// with "Place a model from a file…"): the app imports it as a new
@@ -350,6 +358,7 @@ struct RenderKey {
     nav: u64,
     cover: u64,
     walk: u64,
+    access: u64,
     /// The cut-scene over the level ([`cine::Layer::revision`]).
     cine: u64,
 }
@@ -584,6 +593,8 @@ pub struct LevelView {
     file_drop: Option<place_file::FileDrop>,
     /// Walking the level (stage 37).
     walk: walk::Walk,
+    access: access::Access,
+    designer: building::Designer,
     /// The camera follows the game's (stage 35).
     live_follow: bool,
     /// Editing the running game (stage 47), set by the app.
@@ -703,6 +714,8 @@ impl LevelView {
             queue: VecDeque::new(),
             file_drop: None,
             walk: walk::Walk::default(),
+            access: access::Access::default(),
+            designer: building::Designer::default(),
             live_follow: false,
             live_edit: LiveEdit::default(),
             live_gizmo: false,
@@ -839,6 +852,8 @@ impl LevelView {
     pub fn open_game(&mut self, game: Arc<GameInstance>, index: Arc<ResourceIndex>) {
         self.job = None;
         self.walk.reset();
+        self.access = access::Access::default();
+        self.designer = building::Designer::default();
         self.level = None;
         self.items.clear();
         self.lights.clear();
@@ -919,6 +934,7 @@ impl LevelView {
         self.visible.clear();
         self.arrangement = None;
         self.clear_template();
+        self.access.invalidate();
         self.overlays.invalidate();
         self.pending.clear();
         self.collisions.clear();
@@ -999,7 +1015,9 @@ impl LevelView {
                     );
                     self.group_generation = vec![0; level.groups.len()];
                     self.level = Some(level);
+                    self.designer.clear_position();
                     self.walk.level_changed();
+                    self.access.invalidate();
                     self.assets = Some(assets);
                     self.rebuild_items();
                     let restored = self.restore_camera.take();
@@ -1604,6 +1622,7 @@ impl LevelView {
     /// Reads the edited SimGroups (and cloned models) from the workspace and
     /// updates the scene. `select` selects an object afterwards.
     pub fn refresh(&mut self, ws: Option<&Workspace>, select: Option<(Location, usize)>) {
+        self.access.invalidate();
         self.overlays.invalidate();
         if let Some(input) = &self.input {
             self.nav.reload(&input.game, ws);
@@ -1729,6 +1748,7 @@ impl LevelView {
         }
         if collision {
             self.walk.level_changed();
+            self.access.invalidate();
         }
         if changed || look {
             // Meshes of new models and new versions of edited ones.
@@ -3242,6 +3262,9 @@ impl LevelView {
         // Walking: problem marks, the route, and the collision of the
         // objects of the workspace.
         self.scene.overlay_lines.extend(self.walk.lines());
+        self.scene
+            .overlay_lines
+            .extend_from_slice(self.access.lines());
         if self.walk.active {
             let own: Vec<ObjRef> = self
                 .walk
@@ -3284,6 +3307,7 @@ impl LevelView {
                     nav: self.nav.generation,
                     cover: self.cover.generation,
                     walk: self.walk.revision,
+                    access: self.access.revision,
                     cine: cine_revision,
                 };
                 if self.last_render.as_ref() != Some(&key) {
@@ -3347,7 +3371,7 @@ impl LevelView {
         }
         if let Some(marks) = self.live {
             live_marks(ui, rect, &to_screen, &marks);
-            if let Some(a) = live::bar(ui, rect, &marks, &mut self.live_follow, &self.camera) {
+            if let Some(a) = live::bar(ui, rect, &marks, self) {
                 action = Some(a);
             }
         }

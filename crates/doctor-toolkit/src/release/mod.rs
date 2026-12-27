@@ -522,7 +522,13 @@ fn check_source(
             error.to_string(),
         ));
     }
-    let manifest = archive.manifest().clone();
+    let manifest = match archive.manifest().for_data(game.root()) {
+        Ok(m) => m,
+        Err(e) => {
+            issues.push(Issue::error(Code::DoesNotFit, Place::Mod, e.to_string()));
+            return Ok(Report::new(issues, None, None));
+        }
+    };
     let size = std::fs::metadata(package).map_or(0, |m| m.len());
     description(&manifest, &archive, &mut issues);
     installed_with_id(game, &manifest, source, &mut issues);

@@ -216,7 +216,7 @@ impl Panel {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(trf("pipeline.last", &[("name", &last.name)]));
                     if ui
-                        .button(tr("pipeline.repeat"))
+                        .add(egui::Button::new(tr("pipeline.repeat")).shortcut_text("Ctrl+F5"))
                         .on_hover_text(tr("pipeline.repeat_hint"))
                         .clicked()
                     {
