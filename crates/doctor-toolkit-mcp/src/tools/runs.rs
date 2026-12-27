@@ -84,6 +84,9 @@ pub struct SaveInfoParams {
     /// Decode every chunk.
     #[serde(default)]
     pub all: Option<bool>,
+    /// Include saved Brooklyn progress, using the installed campaign in the workspace.
+    #[serde(default)]
+    pub campaign: bool,
 }
 
 // ------------------------------------------------------------ logic
@@ -299,6 +302,16 @@ pub fn save_info(kit: &Toolkit, p: SaveInfoParams) -> ToolResult<Output> {
     };
     let mut out = view::to_json(&save, &chunks);
     out["summary"] = json!(view::summary(&save));
+    if p.campaign {
+        let ws = kit
+            .workspace()?
+            .ok_or_else(|| ToolError("open the installed Brooklyn campaign workspace".into()))?;
+        let journal =
+            doctor_toolkit::level::city::campaign::Journal::read(&kit.game, kit.resources(), &ws)?
+                .ok_or_else(|| ToolError("no Brooklyn missions in the Queens dictionary".into()))?;
+        let snapshot = doctor_toolkit::npc::families::snapshot(&save)?;
+        out["campaign"] = json!(journal.progress(&snapshot)?);
+    }
     out["loads_in_game"] = json!(save.checksums.ok());
     out["note"] = json!("read only: the save file is never written");
     Ok(Output::Json(out))

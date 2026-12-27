@@ -33,6 +33,13 @@ pub enum CityCommand {
         #[arg(long, requires = "game", value_name = "DIR")]
         workspace_dir: Option<PathBuf>,
     },
+    /// Read Brooklyn job flags and current owners from a PC save, using the installed campaign in this workspace
+    Progress {
+        game_dir: PathBuf,
+        save: PathBuf,
+        #[arg(long, value_name = "DIR")]
+        workspace_dir: Option<PathBuf>,
+    },
     /// Install a strategy campaign bound to the named pins of a city project
     Campaign {
         game_dir: PathBuf,
@@ -102,6 +109,28 @@ pub fn run(command: CityCommand) -> Result<()> {
             if !report.conflicts.is_empty() {
                 bail!("city has {} conflict(s)", report.conflicts.len());
             }
+        }
+        CityCommand::Progress {
+            game_dir,
+            save,
+            workspace_dir,
+        } => {
+            let game = GameInstance::open(game_dir)?;
+            let dir = workspace_dir.unwrap_or_else(|| Workspace::default_dir(game.root()));
+            let ws = Workspace::open_read_only(&dir)?;
+            let (index, _) = game.build_index(|_| {});
+            let Some(journal) =
+                doctor_toolkit::level::city::campaign::Journal::read(&game, &index, &ws)?
+            else {
+                bail!(
+                    "no Brooklyn missions in the Queens dictionary. Open the installed campaign workspace"
+                )
+            };
+            let snapshot = doctor_toolkit::npc::families::read_snapshot(&save)?;
+            out!(
+                "{}",
+                serde_json::to_string_pretty(&journal.progress(&snapshot)?)?
+            );
         }
         CityCommand::Campaign {
             game_dir,

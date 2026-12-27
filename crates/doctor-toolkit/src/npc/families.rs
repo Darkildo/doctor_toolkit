@@ -197,6 +197,7 @@ impl Links {
 pub struct Snapshot {
     pub roster: Families,
     pub owners: Result<influence::Owners>,
+    pub variables: Result<Vec<save::SavedVariable>>,
 }
 
 pub fn read_save(path: &Path) -> Result<Families> {
@@ -213,6 +214,10 @@ pub fn read_snapshot(path: &Path) -> Result<Snapshot> {
         return Err(Error::InvalidArgument("unexpected PC save size".into()));
     }
     let file = SaveFile::parse(&bytes)?;
+    snapshot(&file)
+}
+
+pub fn snapshot(file: &SaveFile) -> Result<Snapshot> {
     if !file.checksums.ok() {
         return Err(Error::InvalidArgument("save checksum mismatch".into()));
     }
@@ -221,7 +226,8 @@ pub fn read_snapshot(path: &Path) -> Result<Snapshot> {
         .ok_or_else(|| Error::InvalidArgument("save has no family roster".into()))?;
     Ok(Snapshot {
         roster: save::families(&chunk.data)?,
-        owners: influence::owners(&file),
+        owners: influence::owners(file),
+        variables: file.variables(),
     })
 }
 

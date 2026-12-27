@@ -46,6 +46,27 @@ fn ten_fronts_preserve_stock_venues_and_undo_as_one() {
     assert_eq!(installed.missions.len(), 6);
     assert_eq!(ws.head(), 1);
     let mut ws = Workspace::open(&root).unwrap();
+    let journal = doctor_toolkit::level::city::campaign::Journal::read(&game, &index, &ws)
+        .unwrap()
+        .unwrap();
+    let pending = journal.lookup(&[], &Default::default()).unwrap();
+    assert!(pending.next.is_none());
+    assert_eq!(pending.jobs[0].sites, [710, 711]);
+    assert!(pending.jobs[1].sites.is_empty());
+    assert_eq!(pending.jobs[1].start, [-535., 6.24, 193.]);
+    let flags: Vec<_> = pending
+        .jobs
+        .iter()
+        .enumerate()
+        .map(|(i, j)| doctor_toolkit::save::SavedVariable {
+            hash: j.variable,
+            value: i32::from(i < 2),
+        })
+        .collect();
+    assert_eq!(
+        journal.lookup(&flags, &Default::default()).unwrap().next,
+        Some("bkyard")
+    );
     let mut now = economy::strategy_table(&game, Some(&ws)).unwrap().table;
     let mut city = venues::city_venues(&game, &ws, &project.level)
         .unwrap()
