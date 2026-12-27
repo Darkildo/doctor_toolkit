@@ -89,6 +89,14 @@ impl Draft {
                 ],
             ),
             trf(
+                "wizard.city.geometry",
+                &[
+                    ("land", &p.land_m2),
+                    ("street", &p.street_m),
+                    ("groups", &p.street_groups),
+                ],
+            ),
+            trf(
                 "wizard.city.cost",
                 &[("triangles", &p.triangles), ("seams", &p.seams.len())],
             ),
@@ -119,10 +127,14 @@ impl Draft {
         let Some(p) = self.report.as_ref() else {
             return;
         };
-        let (rect, response) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width().max(80.), 220.),
-            egui::Sense::click(),
-        );
+        let width = ui.available_width().max(80.);
+        let height = if p.blocks.len() > 8 {
+            (width * 0.68).clamp(240., 400.)
+        } else {
+            220.
+        };
+        let (rect, response) =
+            ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
         let (mut lo, mut hi) = (p.min_xz, p.max_xz);
         for piece in self
             .project
@@ -143,15 +155,8 @@ impl Draft {
         };
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 4., ui.visuals().extreme_bg_color);
-        for approach in &self.project.approaches {
-            for piece in &approach.district.land {
-                painter.rect_filled(
-                    egui::Rect::from_two_pos(point(piece.min), point(piece.max)),
-                    0.,
-                    ui.visuals().widgets.inactive.bg_fill,
-                );
-            }
-            for road in &approach.district.roads {
+        let roads = |roads: &[doctor_toolkit::level::new_district::Street]| {
+            for road in roads {
                 let mut vertices: Vec<_> = road.points.iter().copied().map(point).collect();
                 if road.closed {
                     vertices.push(vertices[0]);
@@ -160,10 +165,21 @@ impl Draft {
                     vertices,
                     egui::Stroke::new(
                         (scale * road.width()).max(1.),
-                        ui.visuals().weak_text_color(),
+                        ui.visuals().extreme_bg_color,
                     ),
                 ));
             }
+        };
+        let mut hovered = None;
+        for approach in &self.project.approaches {
+            for piece in &approach.district.land {
+                painter.rect_filled(
+                    egui::Rect::from_two_pos(point(piece.min), point(piece.max)),
+                    0.,
+                    ui.visuals().widgets.inactive.bg_fill,
+                );
+            }
+            roads(&approach.district.roads);
         }
         for (i, b) in p.blocks.iter().enumerate() {
             let r = egui::Rect::from_two_pos(point(b.min_xz), point(b.max_xz));
@@ -180,12 +196,17 @@ impl Draft {
                 ui.visuals().widgets.inactive.bg_fill
             };
             painter.rect_filled(r.shrink(1.), 2., colors);
-            if r.width() > 30.
-                && let Ok(plan) = block::generate(&self.project.blocks[i])
-            {
-                for lot in plan.lots {
-                    let [a, b] = lot.bounds();
-                    let color = match lot.usage().purpose {
+            roads(&b.roads);
+            if response.hover_pos().is_some_and(|at| r.contains(at)) {
+                hovered = Some(format!(
+                    "{} · {} · Y {:.2} m",
+                    self.project.blocks[i].id, b.buildings, b.height
+                ));
+            }
+            if r.width() > 16. {
+                for lot in &b.footprints {
+                    let [a, b] = lot.bounds;
+                    let color = match lot.purpose {
                         block::Purpose::Bank => ui.visuals().warn_fg_color,
                         block::Purpose::Business => ui.visuals().hyperlink_color,
                         _ => ui.visuals().text_color().gamma_multiply(0.52),
@@ -199,7 +220,14 @@ impl Draft {
                 } else {
                     (i + 1).to_string()
                 };
-                painter.with_clip_rect(r.intersect(rect)).text(
+                let label = painter.with_clip_rect(r.intersect(rect));
+                let label_size = egui::vec2(8. * text.len() as f32 + 6., 16.);
+                label.rect_filled(
+                    egui::Rect::from_center_size(r.center(), label_size),
+                    3.,
+                    ui.visuals().extreme_bg_color,
+                );
+                label.text(
                     r.center(),
                     egui::Align2::CENTER_CENTER,
                     text,
@@ -207,6 +235,9 @@ impl Draft {
                     ui.visuals().text_color(),
                 );
             }
+        }
+        if let Some(tip) = hovered {
+            response.on_hover_text(tip);
         }
         for bay in &self.project.parking {
             let [x, _, z] = bay.position;
@@ -282,7 +313,11 @@ impl Draft {
             }
             if ui.button(tr("wizard.city.brooklyn")).clicked() {
                 let project = Project::brooklyn().map_err(|e| e.to_string())?;
-                self.report = Some(project.preview().map_err(|e| e.to_string())?);
+                let report = match (&app.game, &app.workspace) {
+                    (Some(game), Some(ws)) => project.check(game, ws),
+                    _ => project.preview(),
+                };
+                self.report = Some(report.map_err(|e| e.to_string())?);
                 self.project = project;
                 self.campaign = None;
                 self.selected = 0;
