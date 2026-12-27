@@ -96,6 +96,7 @@ pub enum Command {
     ReleaseCheck,
     Hashes,
     SaveFile,
+    FamilyTree,
     Sounds,
     LineTimes,
     CrashReports,
@@ -629,6 +630,7 @@ pub const COMMANDS: &[Spec] = &[
         Global,
     ),
     spec(C::Hashes, "cmd.hashes", Menu::Tools, &[], Global),
+    spec(C::FamilyTree, "cmd.family_tree", Menu::Tools, &[], Global),
     spec(C::SaveFile, "cmd.save_file", Menu::Tools, &[], Global),
     spec(C::Sounds, "cmd.sounds", Menu::Tools, &[], Global),
     spec(C::LineTimes, "cmd.line_times", Menu::Tools, &[], Global),
@@ -999,6 +1001,7 @@ impl BrowserApp {
             | C::Sounds
             | C::LineTimes
             | C::CrashReports => game,
+            C::FamilyTree => game && self.index.is_some(),
             C::Project => true,
             C::RestoreOriginals => game && idle && self.play.running.is_empty(),
             C::BuildPlay | C::RepeatPlay => game && self.profile_ready(),
@@ -1315,6 +1318,7 @@ impl BrowserApp {
             C::KnowledgeBase => self.open_knowledge(),
             C::Balance => self.open_balance(),
             C::SaveFile => self.open_save_file(),
+            C::FamilyTree => self.open_family_tree(),
             C::Sounds => self.open_sound_window(),
             C::LineTimes => {
                 self.open_line_times(super::line_times::Kind::default(), String::new());
@@ -1621,6 +1625,7 @@ mod tests {
             C::ReleaseCheck,
             C::Hashes,
             C::SaveFile,
+            C::FamilyTree,
             C::Sounds,
             C::LineTimes,
             C::CrashReports,

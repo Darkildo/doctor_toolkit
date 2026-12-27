@@ -78,6 +78,7 @@ mod view_tests;
 #[cfg(test)]
 mod workspace_dir_tests;
 pub use live::LiveMarks;
+mod family_tree;
 mod logic;
 #[cfg(test)]
 mod logic_tests;
@@ -368,6 +369,7 @@ pub struct BrowserApp {
     mods_open: bool,
     /// Tools → Save file: a save of the game, read only.
     save_view: save_view::SaveWindow,
+    family_tree: family_tree::FamilyWindow,
     /// Tools → Sound: archive sounds, speech tables, the mixer (stage 103).
     sound: sound::SoundWindow,
     sound_import: sound_tools::ImportWindow,
@@ -556,6 +558,7 @@ impl BrowserApp {
             mods: doctor_toolkit_mods::ModsPanel::new(),
             mods_open: std::env::var_os("DOCTOR_TOOLKIT_GUI_MODS").is_some(),
             save_view: save_view::SaveWindow::from_env(),
+            family_tree: Default::default(),
             sound: sound::SoundWindow::default(),
             sound_import: sound_tools::ImportWindow::default(),
             line_times: line_times::LineTimes::default(),
@@ -845,6 +848,7 @@ impl BrowserApp {
         }
         let game = Arc::new(game);
         self.check_opened_game(game.clone());
+        self.family_tree = Default::default();
         self.game = Some(game);
         self.index = Some(Arc::new(index));
         // The project the game was opened for, before the workspace is
@@ -1443,6 +1447,7 @@ impl eframe::App for BrowserApp {
         self.play_frame(&ctx);
         self.show_mods(&ctx);
         self.show_save_view(&ctx);
+        self.show_family_tree(&ctx);
         self.show_sound_window(&ctx);
         self.show_sound_import(&ctx);
         if let Some(movie) = self.movies.take_times() {

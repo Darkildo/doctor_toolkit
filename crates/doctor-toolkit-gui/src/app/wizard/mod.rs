@@ -485,6 +485,17 @@ impl BrowserApp {
         self.dock_ops.push(DockOp::Focus(id));
     }
 
+    /// Open the existing character wizard in recruitment mode. The draft
+    /// itself remains separate from the workspace operation of the wizard.
+    pub(super) fn start_family_recruit(&mut self) {
+        self.start_wizard(Kind::Character, Start::default());
+        if let Some((_, w)) = self.wizards.tabs.iter_mut().max_by_key(|(id, _)| **id)
+            && let State::Character(character) = &mut w.state
+        {
+            character.role = character::RoleKind::Crew;
+        }
+    }
+
     /// The wizard of voice lines for a line of a dialogue: the speaker, the
     /// event and the words are filled in, the recording is asked for.
     pub(super) fn record_voice(&mut self, request: crate::views::VoiceRequest) {
