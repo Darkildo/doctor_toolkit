@@ -1,5 +1,6 @@
 //! Portable city expansion. The file contains recipes, never copied
 //! game data. Each block keeps its own stream, land and traffic graphs.
+mod streets;
 use super::{
     block::{self, BlockPlan, BlockSpec, Purpose},
     block_apply, edit,
@@ -24,6 +25,8 @@ pub struct Project {
     pub version: u32,
     pub level: String,
     pub blocks: Vec<BlockSpec>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub join_edges: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -33,6 +36,7 @@ pub struct Preview {
     pub max_xz: [f32; 2],
     pub blocks: Vec<BlockInfo>,
     pub seams: Vec<Seam>,
+    pub crossings: Vec<streets::Crossing>,
     pub buildings: usize,
     pub business_sites: usize,
     pub banks: usize,
@@ -110,6 +114,7 @@ impl Project {
             max_xz: [f32::NEG_INFINITY; 2],
             blocks: Vec::new(),
             seams: Vec::new(),
+            crossings: Vec::new(),
             buildings: 0,
             business_sites: 0,
             banks: 0,
@@ -138,7 +143,7 @@ impl Project {
                 report.min_xz[i] = report.min_xz[i].min(spec.min[i]);
                 report.max_xz[i] = report.max_xz[i].max(v);
             }
-            let mut triangles = spec.district()?.build_land()?.triangles();
+            let mut triangles = 0;
             for lot in &plan.lots {
                 triangles += lot
                     .building
@@ -176,7 +181,12 @@ impl Project {
             report.blocks.push(block);
             plans.push(plan);
         }
-        report.check_edges(&self.blocks);
+        report.check_edges(&self.blocks, self.join_edges);
+        for (i, spec) in self.blocks.iter().enumerate() {
+            let land = streets::district(spec, i, &report.crossings)?.build_land()?;
+            report.triangles += land.triangles();
+            report.blocks[i].triangles += land.triangles();
+        }
         if report.blocks.iter().all(|b| b.links == 0) {
             report
                 .warnings
@@ -221,12 +231,19 @@ impl Project {
                 .collect();
             let mut districts = Vec::new();
             let taken = edit::game_guids(game, index);
-            for plan in &plans {
+            for (i, plan) in plans.iter().enumerate() {
                 crate::work::check()?;
-                districts.push(block_apply::create_checked(game, index, ws, plan, &|g| {
-                    taken.contains(g)
-                })?);
+                let district = streets::district(&plan.spec, i, &preview.crossings)?;
+                districts.push(block_apply::create_checked(
+                    game,
+                    index,
+                    ws,
+                    plan,
+                    &district,
+                    &|g| taken.contains(g),
+                )?);
             }
+            streets::connect(game, index, ws, &mut districts, &preview.crossings)?;
             let mut streams = BTreeMap::<String, Resources>::new();
             let mut total = Resources::default();
             for c in ws
@@ -266,7 +283,7 @@ impl Preview {
         Ok(())
     }
 
-    fn check_edges(&mut self, specs: &[BlockSpec]) {
+    fn check_edges(&mut self, specs: &[BlockSpec], join_edges: bool) {
         let mut touches = vec![false; specs.len()];
         for (i, b) in self.blocks.iter().enumerate() {
             for (j, a) in self.blocks[..i].iter().enumerate() {
@@ -287,6 +304,20 @@ impl Preview {
                 if step > 0.001 {
                     self.conflicts.push(format!("{left} and {right} have a {step:.3} m step. Align their heights or leave room for a ramp."));
                 }
+                if join_edges && step <= 0.001 {
+                    let axis = usize::from(lo[1] == hi[1]);
+                    if hi[1 - axis] - lo[1 - axis] >= 40. {
+                        self.crossings.push(streets::Crossing {
+                            blocks: [j, i],
+                            axis,
+                            at: [(lo[0] + hi[0]) / 2., a.height, (lo[1] + hi[1]) / 2.],
+                        });
+                    } else {
+                        self.warnings.push(format!(
+                            "{left} to {right}: shared edge shorter than 40 m, no junction"
+                        ));
+                    }
+                }
                 self.seams.push(Seam {
                     blocks: [left.clone(), right.clone()],
                     from_xz: lo,
@@ -295,7 +326,7 @@ impl Preview {
                 });
             }
         }
-        if !self.seams.is_empty() {
+        if !join_edges && !self.seams.is_empty() {
             self.warnings
                 .push("Shared land edges do not join vehicle or pedestrian graphs.".into());
         }
@@ -322,6 +353,9 @@ mod tests {
         let p = city.preview().unwrap();
         assert!(p.conflicts.is_empty(), "{p:?}");
         assert_eq!(p.seams.len(), 4);
+        assert_eq!(p.crossings.len(), 4);
+        city.join_edges = false;
+        assert!(city.preview().unwrap().crossings.is_empty());
         assert_eq!(p.business_sites, 5);
         assert_eq!(p.banks, 1);
         assert!((30..=40).contains(&p.buildings), "{p:?}");

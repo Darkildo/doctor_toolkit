@@ -185,7 +185,7 @@ pub(in crate::level::new_district) fn require_ground(
         index,
         ws,
         land,
-        links.iter().map(|l| l.stream).collect(),
+        links.iter().filter_map(|l| l.stream).collect(),
     )?;
     for link in links {
         if let Support::Gap([x, y, z]) = probe(land, &scene, link.from, link.to) {

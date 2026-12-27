@@ -15,6 +15,7 @@ impl Draft {
         Self {
             project: Project {
                 version: city::VERSION,
+                join_edges: false,
                 level: spec.level.clone(),
                 blocks: vec![spec.clone()],
             },
@@ -206,6 +207,12 @@ impl Draft {
         })
         .inner?;
         ui.small(tr("wizard.city.hint"));
+        if ui
+            .checkbox(&mut self.project.join_edges, tr("wizard.city.join_edges"))
+            .changed()
+        {
+            self.report = None;
+        }
         ui.horizontal_wrapped(|ui| {
             ui.strong(&self.project.level);
             for (i, s) in self.project.blocks.iter().enumerate() {
