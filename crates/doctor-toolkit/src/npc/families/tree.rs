@@ -180,6 +180,31 @@ impl Tree {
         Some(index)
     }
 
+    /// Change the person in a position without breaking the reporting lines.
+    /// The new member brings their own specialties, name and weapon.
+    pub fn replace(&mut self, index: usize, person: &Person) -> bool {
+        if self.members.iter().any(|m| m.sim == person.sim) {
+            return false;
+        }
+        let Some(old) = self.members.get_mut(index) else {
+            return false;
+        };
+        let previous = old.sim;
+        *old = Assignment {
+            rank: old.rank,
+            place: old.place,
+            superior: old.superior,
+            active: old.active,
+            ..Assignment::from_person(person)
+        };
+        for m in &mut self.members {
+            if m.superior == Some(previous) {
+                m.superior = Some(person.sim);
+            }
+        }
+        true
+    }
+
     pub fn remove(&mut self, index: usize) {
         if index >= self.members.len() {
             return;

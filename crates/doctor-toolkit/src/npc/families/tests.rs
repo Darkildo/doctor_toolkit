@@ -101,3 +101,18 @@ fn drafts_round_trip_and_do_not_replace_save_files() {
     assert!(read_save(&path).is_err());
     assert_eq!(std::fs::read(path).unwrap(), data);
 }
+
+#[test]
+fn replacing_a_superior_preserves_their_post_and_reports() {
+    let source = player();
+    let mut tree = source.draft(CORLEONE);
+    tree.add(&source.people[0]);
+    tree.add(&source.people[1]);
+    assert!(tree.move_to(0, 4));
+    tree.members[1].superior = Some(source.people[0].sim);
+    assert!(!tree.replace(0, &source.people[1]));
+    assert!(tree.replace(0, &source.people[2]));
+    assert_eq!(tree.members[1].superior, Some(source.people[2].sim));
+    assert_eq!(tree.members[0].place, Some(4));
+    assert!(tree.check(&source, Some(8)).is_empty());
+}
