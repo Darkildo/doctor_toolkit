@@ -380,19 +380,9 @@ impl BrowserApp {
     /// Why the project cannot be shown over the files of the game; looked up
     /// every few seconds, as it reads the disk.
     fn play_obstacle(&mut self) -> Option<String> {
-        const AGAIN: std::time::Duration = std::time::Duration::from_secs(3);
-        let root = self.game.as_ref()?.root().to_owned();
-        let known = &mut self.project.obstacle;
-        if known
-            .as_ref()
-            .is_none_or(|(at, of, _)| at.elapsed() > AGAIN || *of != root)
-        {
-            let why = doctor_toolkit::play::overlay::availability(&root)
-                .err()
-                .map(|why| doctor_toolkit_mods::play::obstacle_words(&root, &why));
-            *known = Some((std::time::Instant::now(), root, why));
-        }
-        known.as_ref().and_then(|(_, _, why)| why.clone())
+        let can_play = self.enabled(Command::Play);
+        let root = self.game.as_ref()?.root();
+        self.project.obstacle.check(root, can_play)
     }
 
     fn try_step(&mut self, ui: &mut egui::Ui, stand: Stand, edits: usize) {
@@ -536,6 +526,16 @@ impl BrowserApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn project_overlay_hint_waits_for_an_external_game_to_exit() {
+        let mut f = crate::app::shell_tests::fixture("overlay-hint");
+        f.app.play.set_running(vec![23]);
+        assert!(f.app.play_obstacle().is_none());
+        f.app.play.set_running(Vec::new());
+        // The miniature executable cannot run the live module.
+        assert!(f.app.play_obstacle().is_some());
+    }
 
     #[test]
     fn the_road_points_at_the_first_step_not_done_with_the_edits_of_now() {

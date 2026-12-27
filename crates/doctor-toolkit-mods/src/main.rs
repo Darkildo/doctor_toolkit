@@ -27,7 +27,7 @@ use doctor_toolkit::game::GameInstance;
 use doctor_toolkit_mods::games::{self, GamePicker, Settings};
 use doctor_toolkit_mods::guard::Guarded;
 use doctor_toolkit_mods::i18n::{tr, trf};
-use doctor_toolkit_mods::play::{PlayChoice, Player};
+use doctor_toolkit_mods::play::{ObstacleCache, PlayChoice, Player};
 use doctor_toolkit_mods::{ModsPanel, PanelEvent};
 use egui::RichText;
 
@@ -139,9 +139,7 @@ struct ModsApp {
     launch: doctor_toolkit_mods::launch::LaunchWindow,
     /// The edition for the tag of the header: (version, the target one).
     edition_tag: Option<(String, bool)>,
-    /// Why the mods cannot be played without writing them, looked up now
-    /// and then (it reads the game folder): (when, why).
-    obstacle: Option<(std::time::Instant, Option<String>)>,
+    obstacle: ObstacleCache,
     /// The last word of the player passed on as a note.
     player_note: Option<String>,
 }
@@ -184,7 +182,7 @@ impl ModsApp {
             play_after_write: false,
             launch: Default::default(),
             edition_tag: None,
-            obstacle: None,
+            obstacle: ObstacleCache::default(),
             player_note: None,
         };
         app.player.in_memory = settings.resources_in_memory;
@@ -242,7 +240,7 @@ impl ModsApp {
                 self.error = None;
                 self.edition = opened.edition;
                 self.edition_tag = Some(opened.tag);
-                self.obstacle = None;
+                self.obstacle = ObstacleCache::default();
                 self.panel.set_game(Some(Arc::new(opened.game)), ctx);
                 if let Ok(id) = std::env::var("DOCTOR_TOOLKIT_MODS_SELECT") {
                     self.panel.select(&id);
@@ -337,17 +335,10 @@ impl ModsApp {
             return;
         };
         let (on, all) = self.panel.counts();
-        let fresh = self
-            .obstacle
-            .as_ref()
-            .is_some_and(|(at, _)| at.elapsed() < std::time::Duration::from_secs(3));
-        if !fresh {
-            self.obstacle = Some((
-                std::time::Instant::now(),
-                doctor_toolkit_mods::play::obstacle(game.root()),
-            ));
-        }
-        let blocked = self.obstacle.as_ref().and_then(|(_, o)| o.clone());
+        let busy = self.player.busy_label();
+        let locked = self.panel.write_lock().is_some();
+        let idle = !self.panel.is_busy() && busy.is_none() && !locked;
+        let blocked = self.obstacle.check(game.root(), idle);
         let how = if all == 0 {
             tr("gf2.how_none").to_owned()
         } else if self.panel.up_to_date() && self.panel.has_written() && on > 0 {
@@ -422,9 +413,6 @@ impl ModsApp {
                     .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                     .show(|ui| self.settings_menu(ui));
                 ui.add_space(12.0);
-                let busy = self.player.busy_label();
-                let locked = self.panel.write_lock().is_some();
-                let idle = !self.panel.is_busy() && busy.is_none() && !locked;
                 let text = busy.clone().unwrap_or_else(|| tr("gf2.play").to_owned());
                 let play = skin::play_button(ui, &text, idle, busy.is_some());
                 if play.play.on_hover_text(tr("mods.play_hint")).clicked() {
