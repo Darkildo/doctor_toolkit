@@ -291,9 +291,11 @@ fn entities(
     )?;
     let mut volume = matrix(lot.position, lot);
     volume[3][1] += 1.4;
-    for i in 0..3 {
-        volume[0][i] *= lot.building.width - 1.;
-        volume[2][i] *= lot.building.depth - 1.;
+    for value in &mut volume[0][..3] {
+        *value *= lot.building.width - 1.;
+    }
+    for value in &mut volume[2][..3] {
+        *value *= lot.building.depth - 1.;
     }
     volume[1][1] = 2.8;
     add("BuildingAggroBox", Some(volume), &[(0, I(id))])?;
@@ -352,9 +354,11 @@ fn place(
 fn shelter(ws: &Workspace, g: &mut SimGroup, lot: &Lot, taken: &HashSet<Guid>) -> Result<()> {
     let mut volume = matrix(point(lot, 0., -3.), lot);
     volume[3][1] += 1.25;
-    for axis in 0..3 {
-        volume[0][axis] *= lot.building.width - 1.;
-        volume[2][axis] *= 5.;
+    for value in &mut volume[0][..3] {
+        *value *= lot.building.width - 1.;
+    }
+    for value in &mut volume[2][..3] {
+        *value *= 5.;
     }
     volume[1][1] = 2.8;
     for event in ["imsgtransferstolenmoney", "iMsgPlayerHasEnteredSafehouse"] {
