@@ -25,6 +25,13 @@ pub struct ApproachInfo {
 }
 
 impl Project {
+    /// Brooklyn waterfront and its approaches in Queens. Keep the editor,
+    /// CLI and distributable recipe on exactly the same geometry.
+    pub fn brooklyn() -> Result<Self> {
+        serde_json::from_str(include_str!("../../../../../examples/cities/brooklyn.json"))
+            .map_err(|e| bad(e.to_string()))
+    }
+
     pub fn template(connected: bool) -> Result<Self> {
         let mut p: Self = serde_json::from_str(super::EXAMPLE).map_err(|e| bad(e.to_string()))?;
         if connected {
