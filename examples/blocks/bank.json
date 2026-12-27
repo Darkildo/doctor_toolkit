@@ -1,0 +1,45 @@
+{
+  "version": 2,
+  "id": "bank_demo",
+  "level": "gf2/queens",
+  "min": [-520, 60],
+  "size": [120, 160],
+  "height": 6.2,
+  "style": "commercial",
+  "seed": 1,
+  "density": 1,
+  "sidewalk": 3,
+  "setback": 2,
+  "min_storeys": 1,
+  "max_storeys": 1,
+  "businesses": 1,
+  "pins": [{
+    "id": 1,
+    "position": [-460, 6.2, 86],
+    "facing": "south",
+    "business": true,
+    "usage": {"purpose": "bank", "opens": 9, "closes": 17},
+    "building": {
+      "width": 18,
+      "depth": 14,
+      "height": 3.8,
+      "storeys": 1,
+      "door": 2.4,
+      "windows": false,
+      "vault": true,
+      "facade": "windows",
+      "roof_access": false,
+      "flight": "ramp",
+      "wall_material": "Brick_002_dirty_grey_005",
+      "slab_material": "Concrete_003_dirty_grey_006",
+      "access": {"leaf": "none", "navigation": true},
+      "furnishing": {
+        "items": [
+          {"kind": "cover", "floor": 0, "x": -7.4, "z": -5.65},
+          {"kind": "desk", "floor": 0, "x": 7.4, "z": -5.65},
+          {"kind": "light", "floor": 0, "x": 0, "z": 0}
+        ]
+      }
+    }
+  }]
+}

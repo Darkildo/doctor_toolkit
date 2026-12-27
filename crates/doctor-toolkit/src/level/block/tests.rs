@@ -139,6 +139,7 @@ fn malformed_and_obstructing_pins_are_refused() {
         facing: Facing::North,
         building: Building::default(),
         business: false,
+        usage: None,
     };
     assert_eq!(pin.entrance(), [-460., 6.2, 144.]);
     let blocked = |other: Lot| {
@@ -250,6 +251,7 @@ fn the_approach_is_in_front_for_every_facing() {
             facing,
             building: Building::default(),
             business: false,
+            usage: None,
         };
         let corridor = approach(&lot);
         let point = |distance: f32| [[dx * distance, dz * distance]; 2];
@@ -276,4 +278,56 @@ fn loading_limits_file_size_and_rejects_duplicate_fields() {
             .to_string()
             .contains("duplicate field")
     );
+}
+
+#[test]
+fn the_bank_has_two_passable_entrances_a_vault_and_an_evacuation_route() {
+    use crate::{level::building_access, resource::simgroup::Guid};
+    let plan = load(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/blocks/bank.json"),
+    )
+    .unwrap();
+    assert_eq!(plan.lots.len(), 1);
+    let lot = &plan.lots[0];
+    assert_eq!(lot.entrance(), [-460., 6.2, 79.]);
+    assert_eq!(lot.exit(), Some([-451., 6.2, 86.]));
+    let scene = lot.building.scene().unwrap();
+    // Every solid in this one-storey recipe is an axis-aligned box.
+    // Sweep a 1.4 × 2.2 m clearance through both entrances and the vault.
+    for part in &scene.parts {
+        for vertices in part.geometry.positions.chunks_exact(24) {
+            let overlaps = |axis: usize, low: f32, high: f32| {
+                vertices.iter().any(|v| v[axis] < high) && vertices.iter().any(|v| v[axis] > low)
+            };
+            if overlaps(1, 0.05, 2.25) {
+                assert!(!(overlaps(0, -0.7, 0.7) && overlaps(2, -8., 0.7)));
+                assert!(!(overlaps(0, -6.5, 10.) && overlaps(2, -0.7, 0.7)));
+            }
+        }
+    }
+    let g = building_access::route(&lot.building, lot.position, Guid([3; 16])).unwrap();
+    assert!(g.problems().is_empty());
+    for xz in [[-460., 78.], [-450., 86.], [-465.5, 86.]] {
+        assert!(
+            g.nodes
+                .iter()
+                .any(|node| [node.position[0], node.position[2]] == xz)
+        );
+    }
+    let mut site = plan.spec;
+    let u = site.pins[0].usage.as_mut().unwrap();
+    u.opens = 22;
+    u.closes = 5;
+    assert!(u.active_at(22) && u.active_at(4) && !u.active_at(5));
+    u.closes = 24;
+    assert!(generate(&site).is_err());
+    site.pins[0].usage = lot.usage;
+    site.pins[0].business = false;
+    assert!(generate(&site).is_err());
+    let mut neighbour = lot.clone();
+    neighbour.id = 2;
+    neighbour.position[0] += 19.5;
+    assert!(blocks_exit(lot, &neighbour));
+    neighbour.position[0] += 1.;
+    assert!(!blocks_exit(lot, &neighbour));
 }
