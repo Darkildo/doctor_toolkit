@@ -50,6 +50,9 @@ fn record<T>(
     });
     if own {
         if result.is_ok() {
+            // Close the cancellation window before publishing the log. A
+            // cancelled wizard must never report failure after a commit.
+            crate::work::no_return().inspect_err(|_| ws.cancel_batch())?;
             ws.end_batch()?;
         } else {
             ws.cancel_batch();
