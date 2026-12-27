@@ -301,3 +301,61 @@ fn saved_prerequisite_unlocks_a_job_once() {
     assert_eq!(entrances(&load(1, 0)).count(), 1);
     assert_eq!(entrances(&load(1, 1)).count(), 0);
 }
+
+#[test]
+fn reloading_a_half_captured_market_pays_once_and_unblocks_the_bank() {
+    use crate::level::city::{Project, campaign::Campaign};
+    let project = Project::brooklyn().unwrap();
+    let spec = Campaign::brooklyn()
+        .unwrap()
+        .preview(&project)
+        .unwrap()
+        .missions
+        .remove(0);
+    let load = |done| {
+        let mut run = simulator(&spec).unwrap();
+        advance(
+            &mut run,
+            Some(Input::Variable(spec.done_variable(), done)),
+            0.,
+        )
+        .unwrap();
+        advance(&mut run, Some(Input::Load), 3.).unwrap();
+        run
+    };
+    let take =
+        |run: &mut Run, id| advance(run, Some(Input::Owner(id, "corleone".into())), 2.).unwrap();
+    let count = |run: &Run, what: &str| {
+        run.journal()
+            .iter()
+            .filter(|e| matches!(&e.what, What::Send{message,..} if message ==what))
+            .count()
+    };
+    let mut run = load(0);
+    take(&mut run, 710);
+    let place = entrances(&run).next().unwrap();
+    advance(&mut run, Some(place.clone()), 4.).unwrap();
+    assert_eq!(count(&run, "bkmarket_goal2"), 1);
+    assert_eq!(count(&run, "bkmarket_reached"), 0);
+    take(&mut run, 711);
+    advance(&mut run, None, 6.).unwrap();
+    assert_eq!(count(&run, "bkmarket_reached"), 1);
+    assert_eq!(count(&run, "bkvault_unlock"), 1);
+    advance(&mut run, Some(place.clone()), 5.).unwrap();
+    take(&mut run, 710);
+    take(&mut run, 711);
+    assert_eq!(count(&run, "bkmarket_reached"), 1);
+    let mut already_owned = load(0);
+    take(&mut already_owned, 710);
+    take(&mut already_owned, 711);
+    // 2 s to start, 0.5 s between goals and 5 s before the next offer.
+    advance(&mut already_owned, Some(place.clone()), 8.).unwrap();
+    assert_eq!(count(&already_owned, "bkmarket_reached"), 1);
+    assert_eq!(count(&already_owned, "bkvault_unlock"), 1);
+    let mut saved = load(1);
+    take(&mut saved, 710);
+    take(&mut saved, 711);
+    advance(&mut saved, Some(place), 5.).unwrap();
+    assert_eq!(count(&saved, "bkmarket_reached"), 0);
+    assert_eq!(entrances(&saved).count(), 0);
+}
