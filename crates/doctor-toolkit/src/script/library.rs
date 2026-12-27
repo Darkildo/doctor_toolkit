@@ -306,7 +306,7 @@ fn build() -> Vec<NodeDef> {
             "GetVehicleType(): the kind of the player's vehicle (the game's scripts know 1 sports car … 9 police van); 0 on foot",
             in [], out [("value", Any, "")], params []),
         def!("game.in_vehicle", "In a vehicle", C::Game,
-            "The second result of GetVehicleSpeed(): false on foot",
+            "Vehicle type above 0, even when stopped. Falls back to positive health if type is unavailable",
             in [], out [("value", Bool, "")], params []),
         def!("game.vehicle_speed_delta", "Vehicle speed change", C::Game,
             "GetVehicleSpeedDelta(); 0 on foot",

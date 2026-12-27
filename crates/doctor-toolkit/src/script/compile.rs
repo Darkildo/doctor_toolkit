@@ -227,8 +227,11 @@ function dt.clear(group)
   end
 end
 
-function dt.second(a, b)
-  return b
+-- A stopped car has exactly the same speed and reverse flag as a pedestrian.
+-- Lua treats 0 as true, so a valid on-foot type never falls through to health.
+function dt.in_vehicle()
+  local kind = GetVehicleType and GetVehicleType()
+  return (kind or (GetVehicleHealth and GetVehicleHealth()) or 0) > 0
 end
 
 -- Game variables made here hold whole numbers: true and false become 1 and 0.
@@ -1063,7 +1066,7 @@ impl<'a> Compiler<'a> {
                 let (g, m) = (i("group"), i("member"));
                 format!("dt.is_member({g}, {m})")
             }
-            "game.in_vehicle" => "dt.second(GetVehicleSpeed())".into(),
+            "game.in_vehicle" => "dt.in_vehicle()".into(),
             "game.vehicle_speed_delta" => "GetVehicleSpeedDelta()".into(),
             "game.vehicle_acceleration" => "GetVehicleAcceleration()".into(),
             "game.vehicle_skid" => "GetVehicleSkidEnergy()".into(),
