@@ -27,6 +27,9 @@ pub const EXAMPLE: &str = include_str!("../../../../../examples/cities/brooklyn-
 pub struct Campaign {
     pub version: u32,
     pub businesses: Vec<Business>,
+    /// Points to enter on foot for first aid and stolen cash transfer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shelters: Vec<Pin>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -65,6 +68,7 @@ pub struct Site {
 #[derive(Debug, Serialize)]
 pub struct Installed {
     pub businesses: Vec<Site>,
+    pub shelters: Vec<[f32; 3]>,
     pub notes: Vec<String>,
 }
 
@@ -173,7 +177,31 @@ impl Campaign {
                 guards: b.guards,
             });
         }
+        self.shelter_points(project)?;
         Ok(sites)
+    }
+
+    pub fn shelter_points(&self, project: &Project) -> Result<Vec<[f32; 3]>> {
+        if self.shelters.len() > 2 {
+            return Err(bad("at most two shelters are supported"));
+        }
+        let mut used = HashSet::new();
+        self.shelters
+            .iter()
+            .map(|pin| {
+                let lot = pin.resolve(project, Purpose::Story)?;
+                if !used.insert(pin)
+                    || lot.building.depth < 6.
+                    || lot.building.width < 6.
+                    || lot.building.vault
+                {
+                    return Err(bad(
+                        "shelters need distinct, open rooms of at least 6 × 6 m",
+                    ));
+                }
+                Ok(point(lot, 0., -3.))
+            })
+            .collect()
     }
 
     /// Build everything as one undoable operation or attach to a matching
@@ -210,6 +238,7 @@ impl Campaign {
             let notes = fronts::install(game, index, ws, project, self, &sites, &ids)?;
             Ok(Installed {
                 businesses: sites,
+                shelters: self.shelter_points(project)?,
                 notes,
             })
         })
@@ -223,6 +252,10 @@ fn pins_are_checked_before_writing() {
     let sites = demo.preview(&project).unwrap();
     assert_eq!(sites.len(), 10);
     assert_eq!(sites[0].host, [-566., 6.24, 201.]);
+    assert_eq!(demo.shelter_points(&project).unwrap().len(), 2);
+    let mut invalid_shelter = demo.clone();
+    invalid_shelter.shelters[0] = invalid_shelter.shelters[1].clone();
+    assert!(invalid_shelter.preview(&project).is_err());
     let invalid = |change: fn(&mut Business)| {
         let mut recipe = demo.clone();
         change(&mut recipe.businesses[0]);
