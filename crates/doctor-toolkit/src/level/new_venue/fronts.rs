@@ -37,12 +37,13 @@ fn shell(ws: &Workspace, stream: &str, lot: &Lot) -> Result<GroupAt> {
             {
                 continue;
             }
-            let [min, max] = crate::level::block_apply::added_bounds(ws, stream, model, &m)?;
-            let w = dz.abs() * (max[0] - min[0]) + dx.abs() * (max[2] - min[2]);
-            let d = dx.abs() * (max[0] - min[0]) + dz.abs() * (max[2] - min[2]);
-            if (w - lot.building.width).abs() < 0.1
-                && (lot.building.depth - 0.1..=lot.building.depth + 2.5).contains(&d)
-            {
+            if crate::level::block_apply::matches_floor(
+                ws,
+                stream,
+                model,
+                lot.building.width,
+                lot.building.depth,
+            )? {
                 return Ok(GroupAt::Added(change.key.clone()));
             }
         }

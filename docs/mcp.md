@@ -516,6 +516,7 @@ unchanged`. Ошибка ничего не записывает.
 | `check_venue` | `id` | `venue check`: запись, доход и владелец, здание, хозяин, название, маркер, интерьер, двери, земля у входа |
 | `check_district` | `stream` | `district check`: ячейка сетки, коллизия земли, графы, нет ли на месте суши города |
 | `preview_city` | [проект из нескольких кварталов](../examples/cities/README.md) | Границы, конфликты, участки, резервы, число треугольников. При наличии рабочей области сверяет участки с созданными зонами |
+| `preview_city_campaign` | `project`, `campaign`, `existing?` | [Бруклин](analysis/brooklyn-campaign.md). Проверяет привязки, координаты хозяев, укрытия и задания. С рабочей областью проверяет занятость номеров. |
 | `preview_block` | поля `BlockSpec` из `block template` | Расставляет дома по версии правил, стилю, плотности и `seed`. Возвращает `spec`, `lots` и предупреждения. Для ручной правки скопируйте выбранные дома в `spec.pins`, измените их и повторите расчёт. Место на карте проверяется при создании |
 | `car_bases` | `traffic` | `car list`: машины-образцы (части, размеры, масса); с `traffic` — списки машин районов этого уровня |
 | `check_car` | `car` | `car check`: поток, кости и точки, места колёс, размеры, коллизия, ссылки |
@@ -555,6 +556,7 @@ unchanged`. Ошибка ничего не записывает.
 | `create_venue` | `level`, `like`, `entrance`, `name`, `id`, `income`, `ring`, `owner`, `guards`, `max_guards`, `neighbours`, `host` (`name`, `health`, `look`, `dialogue`, `conversation`), `stream` | мастер New venue, `venue create` (`level::new_venue::create`, [bricknmortarres.md](formats/bricknmortarres.md) §4.2) |
 | `create_district` | `level`, `id`, `land` либо `model`, `roads`, `walks`, `connect`, `lod`, `stream` | мастер New district, `district create` (`level::new_district::create`, [levels.md](levels.md) §7.2) |
 | `create_city` | тот же проект, что для `preview_city` | Записывает все кварталы в общую рабочую область за одно действие. Возвращает данные по каждому потоку и общий объём ресурсов до сжатия |
+| `create_city_campaign` | те же данные, что для `preview_city_campaign` | Записывает город и кампанию с общей отменой. С `existing: true` подключает кампанию к ранее записанному городу. |
 | `create_block` | `spec` из ответа `preview_block`, при необходимости `stream` | При отсутствии `stream` создаёт новую сушу с кольцевой дорогой и зданиями. В существующем потоке того же города ставит только дома на подготовленном пустом участке. Под бизнес резервируется место. Проверяйте проходимость и соединение дорог с городом в редакторе. Одно действие в истории |
 | `create_car` | `file` — модель, объект на часть; `car` (`id`, `base`, `keep`, `points`, `mass`, `placement`, `places`, `traffic`, `traffic_cells`), `dry_run` | мастер New car, `car create` (`car::create`): поток, шаблон, риг, коллизия, списки трафика и места одной операцией |
 | `dialogue_new` | `script` — сценарий разговора (руководство §13) | мастер New conversation, `dialogue-new` (`dialogue::create::create`) |

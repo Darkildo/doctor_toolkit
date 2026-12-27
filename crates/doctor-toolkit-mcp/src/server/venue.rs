@@ -33,6 +33,25 @@ impl Server {
     }
 
     #[tool(
+        description = "Preview pinned businesses, shelters and mission objectives for a city and its separate campaign recipe. With no workspace only the recipes are checked. Inspect city.conflicts and strategy_checked before recording.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn preview_city_campaign(
+        &self,
+        params: Parameters<tools::district::CityCampaignParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("preview_city_campaign", move |k| {
+            tools::district::preview_city_campaign(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
         description = "Generate a deterministic city block on a flat rectangle from a BlockSpec. \
                        Returns spec, lots and warnings. Copy any edited lots to spec.pins, then \
                        call create_block with that spec to record the layout. Commercial lots \
@@ -136,6 +155,25 @@ impl Server {
     ) -> Result<CallToolResult, ErrorData> {
         self.run("create_city", move |k| {
             tools::district::create_city(k, params.0)
+        })
+        .await
+    }
+
+    #[tool(
+        description = "Install the exact project and campaign recipes from preview_city_campaign in one workspace undo step. Specify existing only to attach to matching installed shells. New fronts participate in the family war. Mission completion requests an autosave in game. Use a separate profile. No deployment or direct save edits.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    async fn create_city_campaign(
+        &self,
+        params: Parameters<tools::district::CityCampaignParams>,
+    ) -> Result<CallToolResult, ErrorData> {
+        self.run("create_city_campaign", move |k| {
+            tools::district::create_city_campaign(k, params.0)
         })
         .await
     }

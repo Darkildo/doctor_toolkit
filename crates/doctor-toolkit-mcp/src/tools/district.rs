@@ -105,3 +105,50 @@ pub fn create_city(
     let label = ws.undo_label().unwrap_or_default().to_owned();
     finish(ws, since, &label, serde_json::to_value(made)?)
 }
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CityCampaignParams {
+    /// The full versioned city recipe, including each pinned building.
+    pub project: doctor_toolkit::level::city::Project,
+    /// Separate versioned campaign recipe. IDs must be unused.
+    pub campaign: doctor_toolkit::level::city::campaign::Campaign,
+    /// Set only to attach to a matching city already built in this workspace.
+    #[serde(default)]
+    pub existing: bool,
+}
+
+pub fn preview_city_campaign(kit: &Toolkit, p: CityCampaignParams) -> ToolResult<Output> {
+    let ws = kit.workspace()?;
+    let city = match &ws {
+        Some(ws) if !p.existing => p.project.check(&kit.game, ws)?,
+        _ => p.project.preview()?,
+    };
+    let story = match &ws {
+        Some(ws) => p.campaign.check(&p.project, &kit.game, ws)?,
+        None if p.existing => {
+            return Err(crate::state::ToolError(
+                "open the workspace with the installed city first".into(),
+            ));
+        }
+        None => p.campaign.preview(&p.project)?,
+    };
+    Ok(Output::Json(serde_json::json!({
+        "city": city,
+        "campaign": story,
+        "strategy_checked": ws.is_some(),
+        "existing": p.existing,
+        "note": "The installer checks the actual shells. Use a separate save profile. Family wars include these fronts. Completing a job requests an autosave."
+    })))
+}
+
+pub fn create_city_campaign(kit: &Toolkit, p: CityCampaignParams) -> ToolResult<Output> {
+    let mut access = kit.write_workspace("create_city_campaign")?;
+    let ws = &mut access.ws;
+    let since = ws.head();
+    let made = p
+        .campaign
+        .install(&p.project, &kit.game, kit.resources(), ws, p.existing)?;
+    let label = ws.undo_label().unwrap_or_default().to_owned();
+    finish(ws, since, &label, serde_json::to_value(made)?)
+}
