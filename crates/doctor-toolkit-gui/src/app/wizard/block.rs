@@ -331,6 +331,7 @@ impl NewBlock {
                 );
             }
         });
+        crate::level_view::facade_controls(ui, &mut lot.building);
         if lot != before || keep != pinned {
             let mut candidate = self.spec.clone();
             candidate.pins.retain(|p| p.id != lot.id);

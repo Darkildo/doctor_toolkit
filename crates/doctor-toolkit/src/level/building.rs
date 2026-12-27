@@ -42,6 +42,25 @@ pub enum Flight {
     Ramp,
 }
 
+/// Street elevation, independent of the side windows. Older saved houses
+/// had no front openings besides the door.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Facade {
+    #[default]
+    Plain,
+    Windows,
+    Shopfront,
+}
+
+/// Tiling wall materials found in the base game.
+pub const WALL_MATERIALS: [&str; 3] = [
+    "filler_117_v1_brick_01",
+    "Brick_002_dirty_grey_005",
+    "Stucco_plain_001_Grey_001",
+];
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -52,6 +71,8 @@ pub struct Building {
     pub height: f32,
     pub door: f32,
     pub windows: bool,
+    #[serde(default)]
+    pub facade: Facade,
     pub roof_access: bool,
     pub flight: Flight,
     pub wall_material: String,
@@ -70,9 +91,10 @@ impl Default for Building {
             height: 3.4,
             door: 2.4,
             windows: true,
+            facade: Facade::Windows,
             roof_access: true,
             flight: Flight::Ramp,
-            wall_material: "filler_117_v1_brick_01".into(),
+            wall_material: WALL_MATERIALS[0].into(),
             slab_material: "Concrete_003_dirty_grey_006".into(),
             furnishing: Default::default(),
             access: Default::default(),
@@ -130,6 +152,7 @@ impl Building {
             door: 5.,
             height: 4.,
             windows: false,
+            facade: Facade::Plain,
             roof_access: false,
             ..Self::default()
         }
@@ -155,6 +178,52 @@ impl Building {
             && [&self.wall_material, &self.slab_material]
                 .iter()
                 .all(|s| !s.trim().is_empty() && s.len() <= 128 && !s.chars().any(char::is_control))
+    }
+
+    /// Lay out matching bays on either side of the door. Sills and lintels
+    /// are solid, in the slab material. Everything stays within the wall
+    /// thickness so the block footprint and entrance clearance still hold.
+    fn frontage(
+        &self,
+        walls: &mut PartGeometry,
+        decks: &mut PartGeometry,
+        ground: bool,
+        y: f32,
+        t: f32,
+    ) {
+        let shop = ground && self.facade == Facade::Shopfront;
+        let x = self.width * 0.5;
+        let z = -self.depth * 0.5;
+        let top = y + self.height - t;
+        let half = self.door * 0.5;
+        let span = x - half;
+        let bays = (span / if shop { 4.5 } else { 3. }).round().max(1.) as usize;
+        let pitch = span / bays as f32;
+        let width = if shop {
+            pitch - 0.84
+        } else {
+            (pitch * 0.55).min(1.7)
+        };
+        let sill = y + if shop { 0.53 } else { 0.96 };
+        let head = y + if shop { 2.42 } else { 2.30 };
+        let panel = |mesh: &mut PartGeometry, a, b, low, high| {
+            solid(mesh, [a, low, z], [b, high, z + t], 0.);
+        };
+        panel(walls, -half, half, if ground { y + 2.42 } else { y }, top);
+        for start in [-x, half] {
+            let mut cursor = start;
+            for k in 0..bays {
+                let centre = start + (k as f32 + 0.5) * pitch;
+                let (l, r) = (centre - width * 0.5, centre + width * 0.5);
+                panel(walls, cursor, l, y, top);
+                panel(walls, l, r, y, sill - 0.12);
+                panel(decks, l, r, sill - 0.12, sill);
+                panel(decks, l, r, head, head + 0.15);
+                panel(walls, l, r, head + 0.15, top);
+                cursor = r;
+            }
+            panel(walls, cursor, start + span, y, top);
+        }
     }
 
     /// Build in memory, without adding files to a project.
@@ -191,6 +260,10 @@ impl Building {
             let landing = x - land / 2.;
             let ends = [(-landing, i < flights), (landing, i > 0 && i <= flights)];
             for (front, from, to) in [(true, -z, -z + t), (false, z - t, z)] {
+                if front && !roof && self.facade != Facade::Plain {
+                    self.frontage(&mut walls, &mut decks, i == 0, y, t);
+                    continue;
+                }
                 let mut wall = |a, b, c, d| solid(&mut walls, [a, c, from], [b, d, to], 0.);
                 let mut left = -x;
                 let openings = if !front && stairs {
@@ -404,6 +477,45 @@ mod tests {
                     "{flight:?} floor {floor} after {} cells",
                     map.count()
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn frontage_leaves_door_and_windows_open_in_the_collision_geometry() {
+        for facade in [Facade::Plain, Facade::Windows, Facade::Shopfront] {
+            let house = Building {
+                facade,
+                width: 12.,
+                height: 3.,
+                door: 5.,
+                storeys: 2,
+                ..Building::default()
+            };
+            let scene = house.scene().unwrap();
+            let blocked = |x: f32, y: f32| {
+                scene.parts.iter().any(|part| {
+                    part.geometry.positions.chunks_exact(4).any(|q| {
+                        let within = |a: usize, v: f32| {
+                            q.iter().any(|p| p[a] < v) && q.iter().any(|p| p[a] > v)
+                        };
+                        q.iter().all(|p| p[2] == -4.) && within(0, x) && within(1, y)
+                    })
+                })
+            };
+            assert!(!blocked(0., 2.3));
+            assert!(blocked(0., 2.6));
+            assert!(blocked(0., 4.7));
+            assert_eq!(blocked(4.25, 1.4), facade == Facade::Plain);
+            assert_eq!(blocked(4.25, 0.8), facade != Facade::Shopfront);
+            assert_eq!(blocked(-4.25, 4.4), facade == Facade::Plain);
+            assert!(blocked(-4.25, 3.8));
+            for part in &scene.parts {
+                let g = &part.geometry;
+                for face in &g.triangles {
+                    let [a, b, c] = face.map(|i| g.positions[i as usize]);
+                    assert!(a != b && b != c && c != a);
+                }
             }
         }
     }

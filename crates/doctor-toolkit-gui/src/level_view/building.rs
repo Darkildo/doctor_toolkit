@@ -5,7 +5,7 @@ mod library;
 use super::{LevelAction, LevelView};
 use doctor_toolkit::level::{
     Side,
-    building::{Building, Flight},
+    building::{Building, Facade, Flight, WALL_MATERIALS},
     walk::ground_point,
 };
 use doctor_toolkit_mods::i18n::{tr, trf};
@@ -43,6 +43,35 @@ fn save(path: &Path, b: &Building) -> Result<(), String> {
     doctor_toolkit::atomic::write(path, &bytes).map_err(|e| e.to_string())
 }
 
+pub(crate) fn facade_controls(ui: &mut egui::Ui, b: &mut Building) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(tr("house.facade"))
+            .on_hover_text(tr("house.openings"));
+        for (style, key) in [
+            (Facade::Plain, "house.plain"),
+            (Facade::Windows, "house.front_windows"),
+            (Facade::Shopfront, "house.shopfront"),
+        ] {
+            ui.selectable_value(&mut b.facade, style, tr(key))
+                .on_hover_text(tr("house.openings"));
+        }
+        let keys = ["house.brick", "house.grey_brick", "house.stucco"];
+        let current = WALL_MATERIALS
+            .iter()
+            .position(|name| *name == b.wall_material);
+        egui::ComboBox::from_id_salt("facade-material")
+            .selected_text(current.map_or_else(|| tr("house.custom"), |i| tr(keys[i])))
+            .show_ui(ui, |ui| {
+                for (name, key) in WALL_MATERIALS.into_iter().zip(keys) {
+                    ui.selectable_value(&mut b.wall_material, name.to_owned(), tr(key))
+                        .on_hover_text(name);
+                }
+            })
+            .response
+            .on_hover_text(&b.wall_material);
+    });
+}
+
 impl Designer {
     pub(super) fn clear_position(&mut self) {
         self.position = None;
@@ -77,6 +106,7 @@ impl Designer {
             ui.add(egui::Slider::new(value, range).step_by(0.1))
                 .labelled_by(caption.id);
         }
+        facade_controls(ui, b);
         ui.checkbox(&mut b.windows, tr("house.windows"));
         ui.checkbox(&mut b.roof_access, tr("house.roof"));
         if b.roof_access || b.storeys > 1 {
