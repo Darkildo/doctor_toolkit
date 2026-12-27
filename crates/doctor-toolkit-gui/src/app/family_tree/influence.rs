@@ -1,6 +1,6 @@
 //! A schematic point map. There is no inferred territorial boundary.
 use doctor_toolkit::npc::families::{
-    Catalog,
+    Catalog, Tree,
     influence::{CITIES, Map, Owners, Site},
 };
 use doctor_toolkit_mods::i18n::{tr, trf};
@@ -36,6 +36,12 @@ pub(super) struct View {
     selected: Option<i32>,
     query: String,
     family: Option<u32>,
+    request: Option<Request>,
+}
+
+enum Request {
+    Assign(i32, Option<usize>),
+    Show(usize),
 }
 
 fn name(c: &Catalog, hash: Option<u32>) -> String {
@@ -86,7 +92,13 @@ impl View {
         self.owners = Some(owners);
     }
 
-    pub(super) fn show(&mut self, ui: &mut Ui, catalog: &Catalog, stamp: (usize, u64)) {
+    pub(super) fn show(
+        &mut self,
+        ui: &mut Ui,
+        catalog: &Catalog,
+        stamp: (usize, u64),
+        draft: Option<&Tree>,
+    ) {
         let Some((at, data)) = &self.loaded else {
             return;
         };
@@ -271,6 +283,9 @@ impl View {
                             );
                             if let Some(s) = shown.iter().find(|s| Some(s.id) == self.selected) {
                                 details(ui, catalog, s, owners);
+                                if let Some(tree) = draft {
+                                    curator(ui, tree, s.id, &mut self.request);
+                                }
                             }
                             ui.separator();
                             ui.label(trf("influence.count", &[("n", &shown.len())]));
@@ -287,6 +302,121 @@ impl View {
                 },
             );
         });
+    }
+}
+
+impl super::FamilyWindow {
+    pub(super) fn handle_curator(&mut self) {
+        match self.map.request.take() {
+            Some(Request::Assign(site, member)) => {
+                if let Some(mut next) = self.draft.clone()
+                    && next.assign_venue(site, member)
+                {
+                    self.changed(next);
+                }
+            }
+            Some(Request::Show(i)) => {
+                self.saved_view = false;
+                self.selected = Some(i);
+                self.target = None;
+                self.preview = None;
+                self.map.open = false;
+            }
+            None => (),
+        }
+    }
+}
+
+fn curator(ui: &mut Ui, tree: &Tree, id: i32, request: &mut Option<Request>) {
+    let current = tree.curator(id);
+    if current.is_none() && !tree.members.iter().any(|m| m.rank == 4) {
+        ui.weak(tr("influence.need_capo"));
+        return;
+    }
+    ui.separator();
+    ui.strong(format!("{} · {}", tr("influence.curator"), tree.label));
+    ui.weak(tr("influence.draft"));
+    let mut choice = current;
+    egui::ComboBox::from_id_salt(("curator", id))
+        .selected_text(current.map_or("—", |i| tree.members[i].label.as_str()))
+        .show_ui(ui, |ui| {
+            ui.selectable_value(&mut choice, None, "—");
+            for (i, m) in tree.members.iter().enumerate().filter(|(_, m)| m.rank == 4) {
+                ui.selectable_value(&mut choice, Some(i), &m.label)
+                    .on_hover_text(m.sim.to_string());
+            }
+        });
+    if choice != current {
+        *request = Some(Request::Assign(id, choice));
+    } else if let Some(i) = current
+        && ui.link(tr("influence.open_card")).clicked()
+    {
+        *request = Some(Request::Show(i));
+    }
+}
+
+impl View {
+    fn focus(&mut self, id: i32) {
+        let Some((_, Ok(map))) = &self.loaded else {
+            return;
+        };
+        let Some(site) = map.sites.iter().find(|s| s.id == id) else {
+            return;
+        };
+        let Some(city) = CITIES.iter().position(|city| *city == site.level) else {
+            return;
+        };
+        self.city = city;
+        if self.layer == Layer::Strategy && site.strategy.is_none() {
+            self.layer = Layer::City;
+        }
+        self.selected = Some(id);
+        self.family = None;
+        self.query.clear();
+        self.open = true;
+    }
+
+    pub(super) fn assignments(&mut self, ui: &mut Ui, tree: &mut Tree, index: usize) {
+        ui.separator();
+        ui.strong(tr("influence.venues"));
+        ui.weak(tr("influence.draft"));
+        let mut clear = None;
+        let mut focus = None;
+        for id in &tree.members[index].venues {
+            ui.horizontal_wrapped(|ui| {
+                if ui
+                    .small_button("×")
+                    .on_hover_text(tr("influence.release"))
+                    .clicked()
+                {
+                    clear = Some(*id);
+                }
+                let site = self
+                    .loaded
+                    .as_ref()
+                    .and_then(|(_, m)| m.as_ref().ok())
+                    .and_then(|m| m.sites.iter().find(|s| s.id == *id));
+                if let Some(site) = site {
+                    if ui.link(title(site)).clicked() {
+                        focus = Some(*id);
+                    }
+                } else {
+                    ui.colored_label(
+                        ui.visuals().warn_fg_color,
+                        format!("#{id} · {}", tr("influence.absent")),
+                    );
+                }
+            });
+        }
+        if let Some(id) = clear {
+            tree.assign_venue(id, None);
+        }
+        if let Some(site) = focus {
+            self.focus(site);
+        }
+        if tree.members[index].rank == 4 && ui.button(tr("influence.pick")).clicked() {
+            self.open = true;
+        }
     }
 }
 
@@ -391,4 +521,46 @@ fn saves_do_not_fall_back_to_city_owners_and_missing_positions_are_listed() {
         );
     }
     assert_eq!(f.app.history_place(), stamp);
+}
+
+#[test]
+fn assigning_a_capo_and_returning_to_their_card_keeps_the_saved_owner() {
+    use doctor_toolkit::npc::families::influence::Owner;
+    let mut w = super::tests::populated();
+    assert!(w.draft.as_mut().unwrap().move_to(0, 4));
+    let owners = Owners::from([(
+        19,
+        Owner {
+            first: 17,
+            current: 23,
+        },
+    )]);
+    let site = Site {
+        id: 19,
+        name: None,
+        level: CITIES[2].into(),
+        point: None,
+        city_owner: 42,
+        strategy: None,
+    };
+    w.map.loaded = Some((
+        (0, 0),
+        Ok(Map {
+            sites: vec![site],
+            unmapped: vec![],
+        }),
+    ));
+    w.map.load_owners(Ok(owners));
+    w.map.focus(19);
+    assert!(w.map.open);
+    assert_eq!(w.map.city, 2);
+    w.map.request = Some(Request::Assign(19, Some(0)));
+    w.handle_curator();
+    assert_eq!(w.draft.as_ref().unwrap().curator(19), Some(0));
+    assert_eq!(w.undo.len(), 1);
+    w.map.request = Some(Request::Show(0));
+    w.handle_curator();
+    assert_eq!(w.selected, Some(0));
+    assert!(!w.map.open);
+    assert_eq!(w.map.owners.unwrap().unwrap()[&19].current, 23);
 }

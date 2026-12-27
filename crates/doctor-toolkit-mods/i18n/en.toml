@@ -730,6 +730,15 @@ how = "Choose an empty slot, then click + by a character. Without a selection, +
 fill = "Click + by a character to assign this slot."
 
 [influence]
+curator = "Capo in draft"
+draft = "Stored in the JSON draft only. This does not change the owner."
+open_card = "Open capo card"
+pick = "Choose a site on the map"
+release = "Remove assignment"
+venues = "Assigned sites"
+need_capo = "Assign a capo in the family draft to link this site."
+duplicate = "The same site has multiple assignments."
+curator_rank = "Only a capo can oversee a site. Review the assignment."
 map = "Influence map"
 strategy = "Strategy (TRB)"
 city = "City records"
