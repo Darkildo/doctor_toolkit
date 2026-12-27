@@ -251,6 +251,12 @@ impl Draft {
                     self.report = None;
                 }
             }
+            if ui.button(tr("wizard.city.brooklyn")).clicked() {
+                let project = Project::brooklyn().map_err(|e| e.to_string())?;
+                self.report = Some(project.preview().map_err(|e| e.to_string())?);
+                self.project = project;
+                self.selected = 0;
+            }
             if !self.project.approaches.is_empty() && ui.button(tr("wizard.city.clear")).clicked() {
                 self.project.approaches.clear();
                 self.report = None;
