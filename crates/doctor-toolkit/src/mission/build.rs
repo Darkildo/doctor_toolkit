@@ -1035,7 +1035,7 @@ pub fn create(
     spec: &MissionSpec,
     taken: &dyn Fn(&Guid) -> bool,
 ) -> Result<Created> {
-    create_after(game, index, ws, spec, taken, None)
+    create_after(game, index, ws, spec, taken, None, |hint| hint.english())
 }
 
 /// The immediately preceding job must have been installed in this batch.
@@ -1047,6 +1047,7 @@ pub(crate) fn create_after(
     spec: &MissionSpec,
     taken: &dyn Fn(&Guid) -> bool,
     previous: Option<&Created>,
+    render: fn(super::rescue::Hint<'_>) -> String,
 ) -> Result<Created> {
     let checked = plan(spec)?;
     let level = normalize_stream(spec.level.trim());
@@ -1093,7 +1094,7 @@ pub(crate) fn create_after(
         ws,
         |ws| {
             let (notes, host) = if let Some(rescue) = &spec.rescue {
-                super::rescue::install(game, index, ws, spec, rescue, taken)?
+                super::rescue::install(game, index, ws, spec, rescue, taken, render)?
             } else {
                 (Vec::new(), None)
             };

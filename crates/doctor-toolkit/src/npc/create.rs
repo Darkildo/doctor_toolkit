@@ -246,6 +246,35 @@ pub(crate) fn dialogue_path(game: &GameInstance, ws: &Workspace, text: &str) -> 
     Ok(name.replace('/', "\\"))
 }
 
+/// Standard crew advice can be localized separately from arbitrary warnings.
+#[derive(Clone, Copy, Debug)]
+pub enum CrewHint<'a> {
+    MissingBiography,
+    FreeSlot { message: &'a str },
+    DefaultPortrait,
+    SharedPortrait { base: &'a str },
+}
+
+impl CrewHint<'_> {
+    pub(crate) fn english(self) -> String {
+        match self {
+            Self::MissingBiography => {
+                "He has no biography: the family menu shows an empty one.".to_owned()
+            }
+            Self::FreeSlot { message } => format!(
+                "The family takes him while one of its places of his rank is empty (four soldiers, two \
+                 capos, one underboss); otherwise `{message}` does nothing."
+            ),
+            Self::DefaultPortrait => {
+                "The game has no portrait of the base: the menus show the default head.".to_owned()
+            }
+            Self::SharedPortrait { base } => {
+                format!("His portrait in the menus is that of {base}.")
+            }
+        }
+    }
+}
+
 /// Makes the character `spec` describes in the workspace: one undoable
 /// operation, and an error leaves the workspace as it was. `taken` tells the
 /// GUIDs of the game's objects.
@@ -256,10 +285,21 @@ pub fn create(
     spec: &CharacterSpec,
     taken: &dyn Fn(&Guid) -> bool,
 ) -> Result<Created> {
+    create_with_hints(game, index, ws, spec, taken, &|hint| hint.english())
+}
+
+pub(crate) fn create_with_hints(
+    game: &GameInstance,
+    index: &ResourceIndex,
+    ws: &mut Workspace,
+    spec: &CharacterSpec,
+    taken: &dyn Fn(&Guid) -> bool,
+    render: &dyn Fn(CrewHint<'_>) -> String,
+) -> Result<Created> {
     spec.validate()?;
     edit::as_one(
         ws,
-        |ws| make(game, index, ws, spec, taken),
+        |ws| make(game, index, ws, spec, taken, render),
         |made| format!("Create character {} ({})", made.id, spec.role.slug()),
     )
 }
@@ -274,7 +314,7 @@ pub(crate) fn create_unplaced(
     taken: &dyn Fn(&Guid) -> bool,
 ) -> Result<Created> {
     spec.validate_parts()?;
-    make(game, index, ws, spec, taken)
+    make(game, index, ws, spec, taken, &|hint| hint.english())
 }
 
 fn make(
@@ -283,6 +323,7 @@ fn make(
     ws: &mut Workspace,
     spec: &CharacterSpec,
     taken: &dyn Fn(&Guid) -> bool,
+    render: &dyn Fn(CrewHint<'_>) -> String,
 ) -> Result<Created> {
     let id = spec.id.as_str();
     let mut groups = global_groups(game, ws)?;
@@ -335,7 +376,7 @@ fn make(
     if let Some(crew) = spec.crew() {
         crew_base(&base_name, crew_word)?;
         if crew.biography.is_none() {
-            notes.push("He has no biography: the family menu shows an empty one.".to_owned());
+            notes.push(render(CrewHint::MissingBiography));
         }
         if spec.name.is_none() && crew.portrait.is_some() {
             return Err(bad(
@@ -489,10 +530,7 @@ fn make(
     };
     if let Some(crew) = spec.crew() {
         let message = join(ws, &mut globals, &mut objects, crew, sim_guid)?;
-        notes.push(format!(
-            "The family takes him while one of its places of his rank is empty (four soldiers, two \
-             capos, one underboss); otherwise `{message}` does nothing."
-        ));
+        notes.push(render(CrewHint::FreeSlot { message: &message }));
         anchors.join = Some(message);
         if spec.name.is_some() {
             let hash = string_id(&text_name);
@@ -502,9 +540,8 @@ fn make(
                 (None, _) => 0,
             };
             notes.push(match (clips, &crew.portrait) {
-                (0, _) => "The game has no portrait of the base: the menus show the default head."
-                    .to_owned(),
-                (_, None) => format!("His portrait in the menus is that of {base_name}."),
+                (0, _) => render(CrewHint::DefaultPortrait),
+                (_, None) => render(CrewHint::SharedPortrait { base: &base_name }),
                 (n, Some(_)) => format!("His own portrait is in {n} clip(s) of the interface."),
             });
         }

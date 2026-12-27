@@ -836,7 +836,9 @@ fn rescue_needs_a_real_door_and_spawn_and_pays_only_on_success() {
         .set_resource(&kit.game, stream, 1, g.encode(), "door")
         .unwrap();
     let before = kit.ws.head();
-    kit.create(&spec).unwrap();
+    let made = kit.create(&spec).unwrap();
+    assert!(made.warnings.iter().any(|w| w.contains("dq_host_join")));
+    assert!(made.warnings.iter().any(|w| w.contains("no biography")));
     assert_eq!(kit.ws.head(), before + 1);
     assert!(
         rescue::available(&kit.ws, testing::CITY)
@@ -866,8 +868,29 @@ fn rescue_needs_a_real_door_and_spawn_and_pays_only_on_success() {
             ..Default::default()
         },
     };
+    // A translated rescue hint must not hide a separate translation warning.
+    profile
+        .name
+        .translations
+        .insert("xx".into(), "Eddie".into());
     spec.rescue.as_mut().unwrap().profile = Some(profile.clone());
-    kit.create(&spec).unwrap();
+    let made = build::create_after(
+        &kit.game,
+        &kit.index,
+        &mut kit.ws,
+        &spec,
+        &|_| false,
+        None,
+        |hint| match hint {
+            rescue::Hint::Crew(rescue::CrewHint::MissingBiography) => panic!("profile supplied"),
+            rescue::Hint::Crew(rescue::CrewHint::FreeSlot { .. }) => "slot".into(),
+            _ => "other tip".into(),
+        },
+    )
+    .unwrap();
+    assert!(made.warnings.iter().any(|w| w == "slot"));
+    assert!(made.warnings.iter().any(|w| w.contains("no texts in `xx`")));
+    assert!(!made.warnings.iter().any(|w| w.contains("dq_host_join")));
     let t = &crate::text::language_tables(&kit.game, &kit.index).unwrap()[0];
     let bytes = kit
         .ws

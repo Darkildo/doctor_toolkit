@@ -7582,6 +7582,13 @@ assets = "≈ Resources"
 estimates = "— means unavailable. Memory is process address space. ≈ counts indexed resources and matching WGI streams in the project, not allocations. Samples include the latest frame intervals available, even after a pause."
 
 [wizard.campaign]
+no_bio = "The rescued soldier has no biography. This field will be blank in the family menu."
+soldier_slot = "Keep one of the four soldier slots open so the rescued soldier can join your family."
+default_portrait = "The rescued soldier will have the default portrait in the family menu."
+shared_portrait = "The rescued soldier will use the original character’s portrait in the family menu."
+escort = "Leave the bank through the side exit and wait for the soldier. Reload the game if the rescue fails."
+solo = "Leave the bank through the side exit. You can leave without the soldier. Reload the game if the rescue fails."
+unlock = "Open the door yourself once it unlocks. Reload the game if the rescue fails."
 connections = "Connected road networks · {groups}. Short edges without a junction · {short}."
 short = "{pair} · no junction on this shared edge under 40 m"
 title = "Brooklyn  /  New York"

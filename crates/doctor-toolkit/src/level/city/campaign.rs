@@ -260,6 +260,19 @@ impl Campaign {
         ws: &mut Workspace,
         existing: bool,
     ) -> Result<Installed> {
+        self.install_with_hints(project, game, index, ws, existing, |hint| hint.english())
+    }
+
+    /// As [Self::install], with localized rescue advice in the report.
+    pub fn install_with_hints(
+        &self,
+        project: &Project,
+        game: &GameInstance,
+        index: &ResourceIndex,
+        ws: &mut Workspace,
+        existing: bool,
+        render: fn(crate::mission::rescue::Hint<'_>) -> String,
+    ) -> Result<Installed> {
         let mut report = self.check(project, game, ws)?;
         let sites = &report.businesses;
         let label = format!("Campaign in {} ({} businesses)", project.level, sites.len());
@@ -285,6 +298,7 @@ impl Campaign {
                     spec,
                     &|g| ids.contains(g),
                     previous.as_ref(),
+                    render,
                 )?;
                 report.notes.extend(created.warnings.iter().cloned());
                 previous = Some(created);
