@@ -3,6 +3,7 @@
 //! In particular a painted crossing must not create a second road surface.
 mod bridge;
 mod shore;
+mod yard;
 use super::{DistrictPlan, land::road_lift};
 use crate::level::building::{details::Finish, solid};
 use crate::level::{block::BlockPlan, block_apply::Surroundings};
@@ -59,9 +60,10 @@ impl Site {
             occupied,
             ..Default::default()
         };
-        if plan.spec.streetscape.is_some() {
+        if let Some(kit) = plan.spec.streetscape {
             site.buildings = super::map::Buildings::of(plan);
             site.roads(district, plan.spec.height);
+            site.yard(plan, district, kit);
             site.shore(&plan.spec, district, surroundings);
             let spacing = site.lights.len().div_ceil(10).max(1);
             site.lights = site.lights.into_iter().step_by(spacing).collect();
@@ -280,7 +282,7 @@ mod tests {
         site.apply(&mut scene, [0.; 3]);
         assert_eq!(
             scene.parts.iter().filter(|p| p.object == "paint").count(),
-            5
+            6
         );
         assert!(scene.parts.iter().any(|p| p.object == "waterfront"));
         assert!((1..=10).contains(&site.lights.len()));
