@@ -7,6 +7,7 @@ use crate::{Error, Result};
 use serde::{Deserialize, Serialize};
 
 pub(super) mod details;
+mod sign;
 type V = [f32; 3];
 
 /// A shell and the frame its door, graph and furniture share. The group may
@@ -107,6 +108,9 @@ pub struct Building {
     pub facade: Facade,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub architecture: Option<Architecture>,
+    /// Original block lettering. Empty keeps the cornice clear.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sign: String,
     /// Open strong room on the ground floor with an emergency exit
     /// on the opposite side. No story triggers or NPCs are implied.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -131,6 +135,7 @@ impl Default for Building {
             windows: true,
             facade: Facade::Windows,
             architecture: None,
+            sign: String::new(),
             vault: false,
             roof_access: true,
             flight: Flight::Ramp,
@@ -215,6 +220,7 @@ impl Building {
             && (3.0..=4.0).contains(&self.height)
             && (1.2..=5.).contains(&self.door)
             && (!self.vault || self.depth >= 10.)
+            && sign::allowed(&self.sign)
             && self.furnishing.fits(self)
             && [&self.wall_material, &self.slab_material]
                 .iter()
@@ -433,6 +439,7 @@ impl Building {
         if let Some(style) = self.architecture {
             self.details(style, &mut scene);
         }
+        self.sign(&mut scene);
         Ok(scene)
     }
 }

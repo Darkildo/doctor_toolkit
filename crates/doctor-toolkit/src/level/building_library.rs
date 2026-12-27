@@ -320,6 +320,38 @@ fn add_cover(doc: &mut CoverDoc, at: [f32; 3], heading: f32, seed: &str) {
     }
 }
 
+/// Add point lights to a freshly created building or district model.
+/// The metamodel uses local coordinates for its light transforms.
+pub(super) fn install_lights(
+    game: &GameInstance,
+    ws: &mut Workspace,
+    name: &str,
+    id: u32,
+    points: impl Iterator<Item = [f32; 3]>,
+) -> Result<()> {
+    let mut points = points.peekable();
+    if points.peek().is_some() {
+        let key = ws
+            .changes()
+            .find(|c| {
+                c.is_added()
+                    && c.key.stream == name
+                    && c.key.type_id == TYPE_METAMODEL
+                    && c.key.ids[3] == id
+            })
+            .map(|c| c.key.clone())
+            .ok_or_else(|| bad("lights require a new model in its own stream"))?;
+        let mut model = MetaModel::parse(&ws.data(&key)?.ok_or_else(|| bad("missing new model"))?)?;
+        for (i, at) in points.enumerate() {
+            light(&mut model, at, &format!("{name}/{id:08x}/lamp/{i}"))?;
+        }
+        let bytes = model.encode()?;
+        MetaModel::parse(&bytes)?;
+        ws.change_resources_and_added(game, "Building lights", &[], &[], &[(key, Some(bytes))])?;
+    }
+    Ok(())
+}
+
 /// Called after placing the new model inside the same edit::as_one transaction.
 /// Lights belong only to the new model. Cover points use the destination stream.
 pub fn install(
@@ -352,32 +384,13 @@ pub(super) fn install_at(
             .enumerate()
             .filter(move |(_, i)| i.kind == kind)
     };
-    if items(Kind::Light).next().is_some() {
-        let key = ws
-            .changes()
-            .find(|c| {
-                c.is_added()
-                    && c.key.stream == name
-                    && c.key.type_id == TYPE_METAMODEL
-                    && c.key.ids[3] == placed.model
-            })
-            .map(|c| c.key.clone())
-            .ok_or_else(|| bad("lights require a new building model in its own stream"))?;
-        let mut model = MetaModel::parse(
-            &ws.data(&key)?
-                .ok_or_else(|| bad("missing new building model"))?,
-        )?;
-        for (i, p) in items(Kind::Light) {
-            light(
-                &mut model,
-                [p.x, (f32::from(p.floor) + 1.) * b.height - 0.48, p.z],
-                &format!("{:?}/lamp/{i}", placed.guid),
-            )?;
-        }
-        let bytes = model.encode()?;
-        MetaModel::parse(&bytes)?;
-        ws.change_resources_and_added(game, "Building lights", &[], &[], &[(key, Some(bytes))])?;
-    }
+    install_lights(
+        game,
+        ws,
+        &name,
+        placed.model,
+        items(Kind::Light).map(|(_, p)| [p.x, (f32::from(p.floor) + 1.) * b.height - 0.48, p.z]),
+    )?;
     if items(Kind::Cover).next().is_none() {
         return Ok(());
     }

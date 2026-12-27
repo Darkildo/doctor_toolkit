@@ -13,7 +13,7 @@ const LIMESTONE: &str = "airport_white_concrete";
 const NAVY: &str = "business_015_v1_awningCloth";
 const RED: &str = "filler_119_v1_awningCloth";
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(in crate::level) struct Finish(pub Vec<(&'static str, PartGeometry)>);
 
 impl Finish {
@@ -45,6 +45,20 @@ impl Finish {
                 name: mat.into(),
                 ..Default::default()
             });
+        }
+    }
+
+    /// Close a pitched roof with a front and rear gable.
+    fn gable(&mut self, material: &'static str, [x, y, z]: V, half: f32, height: f32, depth: f32) {
+        let mesh = self.mesh(material);
+        for (face, n) in [(z, -1.), (z + depth, 1.)] {
+            let k = mesh.positions.len() as u32;
+            for [dx, dy] in [[n * half, 0.], [0., height], [-n * half, 0.]] {
+                mesh.positions.push([x + dx, y + dy, face]);
+                mesh.normals.get_or_insert_default().push([0., 0., n]);
+                mesh.uv0.get_or_insert_default().push([dx * 0.5, -dy * 0.5]);
+            }
+            mesh.triangles.push([k, k + 1, k + 2]);
         }
     }
 
@@ -266,6 +280,13 @@ impl Building {
                     let a = -x + 0.3 + i as f32 * step;
                     let top = roof + 1.18;
                     let rise = (step * 0.24).clamp(0.9, 2.);
+                    f.gable(
+                        TIN,
+                        [a + step * 0.5, top, -z + 0.4],
+                        step * 0.5,
+                        rise,
+                        self.depth - 0.8,
+                    );
                     for (left, base, slope) in [(a, top, rise), (a + step * 0.5, top + rise, -rise)]
                     {
                         solid(
@@ -300,6 +321,7 @@ impl Building {
                 }
                 let span = (half + 1.22).max(3.2);
                 f.bar(LIMESTONE, [-span, roof, -z - 0.64], [span, roof + 0.34, -z]);
+                f.gable(LIMESTONE, [0., roof + 1.12, -z - 0.24], span, 1.39, 0.38);
                 for (u, y, slope) in [(-span, roof + 1.15, 1.35), (0., roof + 2.5, -1.35)] {
                     solid(
                         f.mesh(LIMESTONE),
