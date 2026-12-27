@@ -39,6 +39,7 @@ pub struct Person {
     pub family: u32,
     pub name: String,
     pub designer: String,
+    pub dialogue: Option<String>,
     /// Sentient.1 in the template. Even a potential recruit with rank 3
     /// does not occupy a place until recruited.
     pub rank: Option<u32>,
@@ -48,7 +49,7 @@ pub struct Person {
     pub licence: Option<u8>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Catalog {
     pub families: Vec<Family>,
     pub people: Vec<Person>,
@@ -128,6 +129,7 @@ impl Catalog {
                     family: word(group, o, class::SENTIENT, 2).unwrap_or(0),
                     name,
                     designer: designer.to_owned(),
+                    dialogue: string(group, o, class::NPC, 5).map(str::to_owned),
                     rank: word(group, o, class::SENTIENT, 1),
                     kind,
                     specialties: word(group, o, class::CREW, 0).unwrap_or(0) & 0xFC,
@@ -156,12 +158,36 @@ impl Catalog {
         })
     }
 
+    /// One scan per workspace revision, shared by every character. A dialogue
+    /// path and indirect triggers are not GUID references.
+    pub fn references(&self, game: &GameInstance, ws: &Workspace) -> Result<Links> {
+        let ids = self
+            .people
+            .iter()
+            .flat_map(|p| [p.sim, p.template])
+            .collect();
+        let mut links = Links::default();
+        for r in crate::level::refs::references_to(game, ws, &ids)? {
+            links.0.entry(r.guid.parse()?).or_default().push(r);
+        }
+        Ok(links)
+    }
+
     pub fn person(&self, sim: Guid) -> Option<&Person> {
         self.people.iter().find(|p| p.sim == sim)
     }
 
     pub fn family(&self, hash: u32) -> Option<&Family> {
         self.families.iter().find(|f| f.hash == hash)
+    }
+}
+
+#[derive(Default)]
+pub struct Links(HashMap<Guid, Vec<crate::level::refs::Reference>>);
+
+impl Links {
+    pub fn to(&self, guid: Guid) -> &[crate::level::refs::Reference] {
+        self.0.get(&guid).map_or(&[], Vec::as_slice)
     }
 }
 

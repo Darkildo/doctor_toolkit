@@ -2,6 +2,7 @@
 //! immutable, even when used as the starting point of a new draft.
 mod diagram;
 mod equipment;
+mod references;
 
 use super::BrowserApp;
 use doctor_toolkit::{
@@ -32,19 +33,22 @@ pub(super) struct FamilyWindow {
     error: Option<String>,
     preview: Option<families::recruit::Preview>,
     action: Option<equipment::Action>,
+    references: references::View,
 }
 
 impl BrowserApp {
+    fn family_reader(&self) -> Result<doctor_toolkit::workspace::Workspace, String> {
+        self.workspace
+            .as_ref()
+            .map(|w| Ok(w.reader()))
+            .unwrap_or_else(|| self.workspace_for_reading())
+    }
+
     pub(super) fn open_family_tree(&mut self) {
         let (Some(game), Some(index)) = (self.game.clone(), self.index.clone()) else {
             return;
         };
-        let ws = match self
-            .workspace
-            .as_ref()
-            .map(|w| Ok(w.reader()))
-            .unwrap_or_else(|| self.workspace_for_reading())
-        {
+        let ws = match self.family_reader() {
             Ok(ws) => ws,
             Err(e) => {
                 self.notify(super::Level::Error, e);
@@ -54,6 +58,7 @@ impl BrowserApp {
         let window = &mut self.family_tree;
         window.open = true;
         window.preview = None;
+        window.references = Default::default();
         if window.pending.is_some() {
             return;
         }
@@ -66,9 +71,14 @@ impl BrowserApp {
     }
 
     pub(super) fn show_family_tree(&mut self, ctx: &egui::Context) {
-        let w = &mut self.family_tree;
-        if !w.open {
+        if !self.family_tree.open {
             return;
+        }
+        let stamp = self.history_place();
+        let w = &mut self.family_tree;
+        if w.references.stale(stamp) {
+            w.references = Default::default();
+            w.preview = None;
         }
         let mut open = true;
         let mut refresh = false;
@@ -123,6 +133,8 @@ impl BrowserApp {
             self.start_family_recruit();
         } else if let Some(action) = action {
             self.equipment_action(action);
+        } else {
+            self.family_reference_action();
         }
     }
 }
@@ -470,6 +482,11 @@ impl FamilyWindow {
             })
         {
             self.equipment(ui, &mut tree.members[i]);
+        }
+        if let Some(m) = self.selected.and_then(|i| tree.members.get(i))
+            && let Some(p) = self.catalog.person(m.sim)
+        {
+            self.references.show(ui, p);
         }
         ui.separator();
     }

@@ -36,12 +36,7 @@ impl BrowserApp {
                 let Some(game) = self.game.clone() else {
                     return;
                 };
-                let ws = match self
-                    .workspace
-                    .as_ref()
-                    .map(|ws| Ok(ws.reader()))
-                    .unwrap_or_else(|| self.workspace_for_reading())
-                {
+                let ws = match self.family_reader() {
                     Ok(ws) => ws,
                     Err(error) => {
                         self.family_tree.error = Some(error);

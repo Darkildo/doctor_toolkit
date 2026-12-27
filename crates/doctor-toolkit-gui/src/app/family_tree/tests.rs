@@ -21,6 +21,7 @@ fn populated() -> FamilyWindow {
         family: CORLEONE,
         name: "First recruit".into(),
         designer: "NPC_CRW_0001".into(),
+        dialogue: None,
         rank: Some(1),
         kind: BaseKind::Recruit,
         specialties: 8,

@@ -16,6 +16,7 @@ fn player() -> Catalog {
                 family: CORLEONE,
                 name: format!("Member {id}"),
                 designer: format!("NPC_CRW_{id}"),
+                dialogue: None,
                 rank: Some(1),
                 kind: BaseKind::Recruit,
                 specialties: 4,
