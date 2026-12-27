@@ -215,7 +215,19 @@ fn table(ui: &mut egui::Ui, routes: &[Option<Route>; 2]) {
                     None,
                 );
                 row("FPS", &|s| n(s.fps), d.map(|d| d.fps));
+                row("p50 (ms)", &|s| n(s.p50_ms), d.map(|d| d.p50_ms));
                 row("p95 (ms)", &|s| n(s.p95_ms), d.map(|d| d.p95_ms));
+                row("p99 (ms)", &|s| n(s.p99_ms), d.map(|d| d.p99_ms));
+                row(
+                    tr("quality.route_slow"),
+                    &|s| Some(s.frames_over_50_ms?.to_string()),
+                    d.map(|d| d.frames_over_50_ms as f64),
+                );
+                row(
+                    tr("quality.route_hitch"),
+                    &|s| Some(s.frames_over_100_ms?.to_string()),
+                    d.map(|d| d.frames_over_100_ms as f64),
+                );
                 row("max (ms)", &|s| n(s.max_ms), d.map(|d| d.max_ms));
                 row(
                     tr("quality.route_peak"),
@@ -240,7 +252,7 @@ fn table(ui: &mut egui::Ui, routes: &[Option<Route>; 2]) {
                 row(
                     tr("quality.route_streams"),
                     &|s| Some(s.peak_streams?.to_string()),
-                    None,
+                    d.map(|d| d.peak_streams as f64),
                 );
                 for (i, lod) in ["≈ High", "≈ Medium", "≈ Low"].iter().enumerate() {
                     row(
