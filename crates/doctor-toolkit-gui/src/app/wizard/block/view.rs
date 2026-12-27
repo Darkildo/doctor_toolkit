@@ -17,7 +17,13 @@ fn colour(lot: &Lot) -> Color32 {
     if lot.business { BUSINESS } else { HOUSE }
 }
 
-pub(super) fn top(ui: &mut Ui, plan: &BlockPlan, new_land: bool, selected: &mut Option<u32>) {
+pub(super) fn top(
+    ui: &mut Ui,
+    plan: &BlockPlan,
+    new_land: bool,
+    selected: &mut Option<u32>,
+    hour: u8,
+) {
     let h = (ui.clip_rect().bottom() - ui.cursor().top() - 8.).clamp(245., 680.);
     let (response, painter) = ui.allocate_painter(vec2(ui.available_width(), h), Sense::click());
     let rect = response.rect;
@@ -51,7 +57,7 @@ pub(super) fn top(ui: &mut Ui, plan: &BlockPlan, new_land: bool, selected: &mut 
         let pinned = s.pins.iter().any(|p| p.id == lot.id);
         let hit = hover.is_some_and(|p| bounds.contains(p));
         if hit {
-            over = Some(lot.id);
+            over = Some(lot);
         }
         let edge = if *selected == Some(lot.id) || hit {
             Stroke::new(2., Color32::WHITE)
@@ -76,7 +82,15 @@ pub(super) fn top(ui: &mut Ui, plan: &BlockPlan, new_land: bool, selected: &mut 
             dx.abs() * width + dz.abs() * depth,
         ) * scale;
         let body = Rect::from_center_size(world([px, pz]), size);
-        painter.rect_filled(body, 1., colour(lot));
+        painter.rect_filled(
+            body,
+            1.,
+            if lot.usage().active_at(hour) {
+                colour(lot)
+            } else {
+                colour(lot).gamma_multiply(0.35)
+            },
+        );
         let [ex, _, ez] = lot.entrance();
         let to = |p: f32, dir: f32, lo: f32, len: f32| {
             let inset = s.sidewalk * 1.5 + road_width;
@@ -98,17 +112,28 @@ pub(super) fn top(ui: &mut Ui, plan: &BlockPlan, new_land: bool, selected: &mut 
             ),
         );
         painter.circle_filled(start, 2.5, Color32::WHITE);
+        let exit = lot.exit().map(|[a, _, b]| world([a, b]));
+        if let Some(p) = exit {
+            painter.circle_filled(p, 2.5, Color32::LIGHT_RED);
+        }
         let label = painter.layout_no_wrap(lot.id.to_string(), FontId::monospace(11.), BACKGROUND);
         let area = Rect::from_center_size(body.center(), label.size());
-        if body.shrink(1.).contains_rect(area) && !area.expand(4.).contains(start) {
+        if body.shrink(1.).contains_rect(area)
+            && !area.expand(4.).contains(start)
+            && exit.is_none_or(|p| !area.expand(4.).contains(p))
+        {
             painter.galley(area.min, label, BACKGROUND);
         }
     }
     if response.clicked() {
-        *selected = over;
+        *selected = over.map(|lot| lot.id);
     }
-    if let Some(id) = over {
-        response.on_hover_text(format!("#{id} · {}", tr("wizard.block.select")));
+    if let Some(lot) = over {
+        response.on_hover_text(format!(
+            "{} · {}",
+            super::life::label(lot),
+            tr("wizard.block.select")
+        ));
     }
 }
 
