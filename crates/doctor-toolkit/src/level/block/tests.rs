@@ -331,3 +331,35 @@ fn the_bank_has_two_passable_entrances_a_vault_and_an_evacuation_route() {
     neighbour.position[0] += 1.;
     assert!(!blocks_exit(lot, &neighbour));
 }
+
+#[test]
+fn district_kits_keep_frontages_clear_and_do_not_change_pinned_houses() {
+    let old = BlockSpec::default();
+    let json = serde_json::to_string(&generate(&old).unwrap()).unwrap();
+    assert!(!json.contains("streetscape") && !json.contains("architecture"));
+    for style in [Style::Industrial, Style::Commercial, Style::Residential] {
+        let mut spec = BlockSpec {
+            style,
+            ..old.clone()
+        };
+        spec.pins.push(generate(&spec).unwrap().lots[0].clone());
+        let original = generate(&spec).unwrap();
+        for kit in Architecture::ALL {
+            spec.streetscape = Some(kit);
+            let plan = generate(&spec).unwrap();
+            assert_eq!(plan.lots.len(), original.lots.len());
+            assert_eq!(plan.lots[0], spec.pins[0]);
+            for (lot, prev) in plan.lots.iter().zip(&original.lots).skip(1) {
+                assert_eq!(lot.entrance(), prev.entrance());
+                assert_eq!(lot.bounds(), prev.bounds());
+                assert!(lot.building.architecture.is_some());
+                assert!(!lot.building.furnishing.items.is_empty());
+                assert!(lot.building.valid());
+            }
+            let copy: BlockPlan =
+                serde_json::from_slice(&serde_json::to_vec(&plan).unwrap()).unwrap();
+            copy.validate().unwrap();
+            assert_eq!(copy, plan);
+        }
+    }
+}

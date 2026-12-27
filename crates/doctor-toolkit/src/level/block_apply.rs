@@ -15,7 +15,7 @@ use super::{
 use crate::{
     Error, Result,
     game::{GameInstance, ResourceIndex},
-    resource::simgroup::Guid,
+    resource::{graph::road::ParkingPlace, simgroup::Guid},
     workspace::{Workspace, key::normalize_stream},
 };
 use std::sync::Arc;
@@ -82,7 +82,7 @@ pub fn create(
     record(ws, plan, |ws| {
         check_space(game, ws, &plan.spec)?;
         let taken = edit::game_guids(game, index);
-        create_checked(game, index, ws, plan, &plan.district()?, &|g| {
+        create_checked(game, index, ws, plan, &plan.district()?, &[], &|g| {
             taken.contains(g)
         })
     })
@@ -129,6 +129,15 @@ pub(super) fn check_rect(
     Ok(())
 }
 
+/// Bounding box of a 3 × 6.5 m parking bay, in the same frame as the car.
+fn parking_bounds(place: &ParkingPlace) -> [[f32; 2]; 2] {
+    let [x, _, z] = place.position;
+    let (a, b) = place.heading.to_radians().sin_cos();
+    let w = 3.25 * a.abs() + 1.5 * b.abs();
+    let d = 3.25 * b.abs() + 1.5 * a.abs();
+    [[x - w, z - d], [x + w, z + d]]
+}
+
 // The caller has validated the plan and all plot bounds. Reuse the stock
 // GUID set across blocks. edit::new_guid also checks live workspace edits.
 pub(super) fn create_checked(
@@ -137,10 +146,13 @@ pub(super) fn create_checked(
     ws: &mut Workspace,
     plan: &BlockPlan,
     district: &new_district::DistrictPlan,
+    parking: &[ParkingPlace],
     taken: &dyn Fn(&Guid) -> bool,
 ) -> Result<CreatedDistrict> {
     let game = Arc::new(game.clone());
-    let occupied = plan.lots.iter().map(Lot::bounds).collect::<Vec<_>>();
+    let mut occupied = plan.lots.iter().map(Lot::bounds).collect::<Vec<_>>();
+    // Ground navigation must not take shortcuts through parked vehicles.
+    occupied.extend(parking.iter().map(parking_bounds));
     let mut made = new_district::create_around(&game, index, ws, district, taken, &occupied)?;
     let key = ws
         .new_stream_resources(&made.stream)
