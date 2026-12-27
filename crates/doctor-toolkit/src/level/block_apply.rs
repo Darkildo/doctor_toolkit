@@ -327,15 +327,23 @@ pub fn apply(
 // General model import can fall back to a sample material. A portable
 // house names the exact materials to reproduce, so fail explicitly on
 // missing name or texture pair before committing an unintended façade.
-fn require_materials(assets: &mut crate::game::GameAssets, plan: &BlockPlan) -> Result<()> {
-    use crate::{export::gltf::AssetSource, hash::crc32};
-    let mut names = std::collections::HashSet::new();
-    let mut textures = std::collections::HashSet::new();
-    for lot in &plan.lots {
-        for name in [&lot.building.wall_material, &lot.building.slab_material] {
-            let name = name.trim();
+#[derive(Default)]
+struct CheckedMaterials {
+    names: std::collections::HashSet<String>,
+    textures: std::collections::HashSet<u32>,
+}
+impl CheckedMaterials {
+    fn require(
+        &mut self,
+        assets: &mut crate::game::GameAssets,
+        lot: &Lot,
+        scene: &crate::scene::Scene,
+    ) -> Result<()> {
+        use crate::{export::gltf::AssetSource, hash::crc32};
+        for desc in &scene.materials {
+            let name = desc.name.trim();
             let lower = name.to_ascii_lowercase();
-            if !names.insert(lower.clone()) {
+            if !self.names.insert(lower.clone()) {
                 continue;
             }
             crate::work::check()?;
@@ -344,7 +352,7 @@ fn require_materials(assets: &mut crate::game::GameAssets, plan: &BlockPlan) -> 
                 .filter(|m| m.name.eq_ignore_ascii_case(name))
                 .ok_or_else(|| bad(format!("lot {} needs game material `{name}`", lot.id)))?;
             for (_, hash, _) in material.textures() {
-                if hash != 0 && textures.insert(hash) && assets.texture(hash).is_none() {
+                if hash != 0 && self.textures.insert(hash) && assets.texture(hash).is_none() {
                     return Err(bad(format!(
                         "lot {}: material `{name}` needs a complete texture pair {hash:08x}",
                         lot.id
@@ -352,8 +360,8 @@ fn require_materials(assets: &mut crate::game::GameAssets, plan: &BlockPlan) -> 
                 }
             }
         }
+        Ok(())
     }
-    Ok(())
 }
 
 fn buildings(
@@ -370,17 +378,19 @@ fn buildings(
     let mut added = Vec::new();
     // Reuse material and texture lookups across every shell in this block.
     let mut assets = crate::game::GameAssets::new(game.clone(), index);
-    require_materials(&mut assets, plan)?;
+    let mut materials = CheckedMaterials::default();
     for lot in &plan.lots {
         crate::work::check()?;
         let name = format!("{}_lot_{}", plan.spec.id, lot.id);
+        let scene = lot.building.scene()?;
+        materials.require(&mut assets, lot, &scene)?;
         let mut import = new_district::plan_model(
             game,
             index,
             ws,
             &mut assets,
             (template.stream, template.resource),
-            &lot.building.scene()?,
+            &scene,
             name.clone(),
             true,
         )?;
