@@ -274,6 +274,7 @@ impl Project {
                     ws,
                     plan,
                     &district,
+                    &[],
                     &|g| taken.contains(g),
                 )?);
             }
