@@ -20,6 +20,7 @@ const GUTTER: &str = "queens_road_gravel01";
 #[derive(Default)]
 pub(in crate::level) struct Site {
     pub(in crate::level) occupied: Vec<Rect>,
+    pub(super) buildings: super::map::Buildings,
     // One draw for all the paint of the same colour, even across junctions.
     structures: Finish,
     collision: PartGeometry,
@@ -58,6 +59,7 @@ impl Site {
             ..Default::default()
         };
         if plan.spec.streetscape.is_some() {
+            site.buildings = super::map::Buildings::of(plan);
             site.roads(district, plan.spec.height);
             site.shore(&plan.spec, district, surroundings);
             let spacing = site.lights.len().div_ceil(10).max(1);
