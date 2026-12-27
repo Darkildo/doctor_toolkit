@@ -495,3 +495,35 @@ fn family_defense_stages_both_tables_after_confirmation_in_one_step() {
     assert!(ws.redo().unwrap().is_some());
     assert_eq!(ws.changes().count(), 2);
 }
+
+#[test]
+fn family_map_uses_real_vehicle_links_in_each_campaign_city() {
+    use doctor_toolkit::{
+        npc::families::influence::{CITIES, roads},
+        workspace::Workspace,
+    };
+    let Some(dir) = super::game_dir() else { return };
+    let temp = tempfile::tempdir().unwrap();
+    let game = GameInstance::open(dir).unwrap();
+    let (index, _) = game.build_index(|_| {});
+    let ws = Workspace::for_game(&game, Some(temp.path())).unwrap();
+    let layers = roads::read(&game, &index, &ws);
+    for (city, roads) in CITIES.into_iter().zip(layers) {
+        eprintln!(
+            "{city} {} lanes, {} skipped",
+            roads.segments.len(),
+            roads.skipped
+        );
+        assert!(roads.segments.len() > 500);
+        assert!(
+            roads
+                .segments
+                .iter()
+                .flatten()
+                .flatten()
+                .all(|v| v.is_finite())
+        );
+        assert!(roads.segments.iter().all(|[a, b]| a != b));
+    }
+    assert_eq!(ws.head(), 0);
+}
