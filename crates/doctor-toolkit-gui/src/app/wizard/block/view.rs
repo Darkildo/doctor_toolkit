@@ -98,14 +98,10 @@ pub(super) fn top(ui: &mut Ui, plan: &BlockPlan, new_land: bool, selected: &mut 
             ),
         );
         painter.circle_filled(start, 2.5, Color32::WHITE);
-        if body.width() > 19. && body.height() > 12. {
-            painter.text(
-                body.center(),
-                egui::Align2::CENTER_CENTER,
-                lot.id,
-                FontId::monospace(11.),
-                BACKGROUND,
-            );
+        let label = painter.layout_no_wrap(lot.id.to_string(), FontId::monospace(11.), BACKGROUND);
+        let area = Rect::from_center_size(body.center(), label.size());
+        if body.shrink(1.).contains_rect(area) && !area.expand(4.).contains(start) {
+            painter.galley(area.min, label, BACKGROUND);
         }
     }
     if response.clicked() {
@@ -135,7 +131,7 @@ impl Preview {
         match &mut self.model {
             Ok((view, kib)) => {
                 ui.small(trf("wizard.block.estimate", &[("kib", kib)]));
-                view.show(ui);
+                view.show_plan(ui);
             }
             Err(error) => {
                 ui.colored_label(ui.visuals().error_fg_color, &*error);
