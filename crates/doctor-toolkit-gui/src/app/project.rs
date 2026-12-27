@@ -57,9 +57,7 @@ pub(crate) struct ProjectPanel {
     variants: variants::Panel,
     /// The source files are shown or hidden by hand.
     sources_open: Option<bool>,
-    /// Why the project cannot be played over the game: when it was looked up,
-    /// for which game, and the reason.
-    obstacle: Option<(std::time::Instant, PathBuf, Option<String>)>,
+    obstacle: doctor_toolkit_mods::play::ObstacleCache,
     /// Last build, one line.
     last_build: Option<String>,
     /// How many entries the last work on the sources took.

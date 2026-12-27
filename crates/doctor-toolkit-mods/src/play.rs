@@ -26,6 +26,43 @@ use doctor_toolkit::play::{self, PlayConfig, Session, SessionState};
 use crate::i18n::{tr, trf};
 use crate::widgets::{Prominence, action_button};
 
+/// The hint in the manager and the project tab. Unlike a real launch,
+/// repainting the window need not read the executable and try links to it
+/// every time. Never try them during a launch or while GameWatch sees a
+/// game: Windows can allow a hard link but refuse to unlink the running exe.
+#[derive(Default)]
+pub struct ObstacleCache {
+    checked: Option<(std::time::Instant, PathBuf, Option<String>)>,
+}
+
+impl ObstacleCache {
+    /// Use the same gate as the Play button. Check afresh when it reopens.
+    pub fn check(&mut self, root: &Path, can_play: bool) -> Option<String> {
+        self.check_with(root, can_play, obstacle)
+    }
+
+    fn check_with(
+        &mut self,
+        root: &Path,
+        can_play: bool,
+        probe: impl FnOnce(&Path) -> Option<String>,
+    ) -> Option<String> {
+        if !can_play {
+            self.checked = None;
+            return None;
+        }
+        if let Some((at, game, why)) = &self.checked
+            && game == root
+            && at.elapsed() < std::time::Duration::from_secs(3)
+        {
+            return why.clone();
+        }
+        let why = probe(root);
+        self.checked = Some((std::time::Instant::now(), root.to_owned(), why.clone()));
+        why
+    }
+}
+
 /// Why the mods cannot be played without writing into the game, in words
 /// for players.
 pub fn obstacle(root: &Path) -> Option<String> {
@@ -482,6 +519,29 @@ fn try_launch(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn overlay_hint_skips_busy_frames_then_checks_the_current_game() {
+        let mut cache = ObstacleCache::default();
+        let mut calls = Vec::new();
+        let mut check = |game: &str, can_play| {
+            cache.check_with(Path::new(game), can_play, |root| {
+                calls.push(root.to_owned());
+                Some("missing loader".to_owned())
+            })
+        };
+        // Opened while the game was running. No probes even without a hint.
+        for _ in 0..86 {
+            assert_eq!(check("first", false), None);
+        }
+        assert!(check("first", true).is_some());
+        // A different game cannot inherit a fresh hint, and a background
+        // job or a launch invalidates it even if it ends in under 3 s.
+        assert!(check("other", true).is_some());
+        assert_eq!(check("other", false), None);
+        assert!(check("other", true).is_some());
+        assert_eq!(calls, ["first", "other", "other"].map(PathBuf::from));
+    }
 
     #[test]
     fn a_game_without_the_loader_is_explained() {
