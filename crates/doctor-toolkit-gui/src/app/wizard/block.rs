@@ -1,5 +1,6 @@
 //! A block is previewed from its portable recipe. The wizard never edits
 //! streams before the user accepts the summary.
+mod life;
 mod view;
 
 use std::path::Path;
@@ -32,6 +33,7 @@ pub(crate) struct NewBlock {
     stream: String,
     selected: Option<u32>,
     perspective: bool,
+    hour: u8,
     preview: Option<view::Preview>,
     error: Option<String>,
     notes: Vec<String>,
@@ -91,6 +93,7 @@ impl NewBlock {
             stream: String::new(),
             selected: None,
             perspective: false,
+            hour: 12,
             preview: None,
             error: None,
             notes: Vec::new(),
@@ -314,7 +317,6 @@ impl NewBlock {
         ui.horizontal_wrapped(|ui| {
             ui.strong(format!("#{}", lot.id));
             ui.checkbox(&mut keep, tr("wizard.block.pin"));
-            ui.checkbox(&mut lot.business, tr("wizard.block.business_lot"));
             ui.label(tr("house.storeys"));
             ui.add(DragValue::new(&mut lot.building.storeys).range(1..=4));
             ui.label(tr("house.door"));
@@ -341,7 +343,9 @@ impl NewBlock {
                 );
             }
         });
+        life::schedule(ui, &mut lot);
         crate::level_view::facade_controls(ui, &mut lot.building);
+        life::access(ui, &mut lot);
         if lot != before || keep != pinned {
             let mut candidate = self.spec.clone();
             candidate.pins.retain(|p| p.id != lot.id);
@@ -381,6 +385,11 @@ impl NewBlock {
         ui.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.perspective, false, tr("wizard.block.top"));
             ui.selectable_value(&mut self.perspective, true, "3D");
+            if !self.perspective && self.spec.pins.iter().any(|l| l.usage.is_some()) {
+                ui.label(tr("wizard.block.schedule"));
+                ui.add(DragValue::new(&mut self.hour).range(0..=23).suffix(":00"))
+                    .on_hover_text(tr("wizard.block.schedule_hint"));
+            }
             if ui
                 .add_enabled(
                     !self.spec.pins.is_empty(),
@@ -429,7 +438,7 @@ impl NewBlock {
                 v.show(ui);
             }
         } else {
-            view::top(ui, &plan, self.new_land, &mut self.selected);
+            view::top(ui, &plan, self.new_land, &mut self.selected, self.hour);
         }
     }
 
@@ -604,6 +613,27 @@ impl Task for NewBlock {
         } else {
             lines.push(format!("{} · {}", tr("wizard.block.existing"), self.stream));
             lines.push(tr("wizard.block.existing_hint").to_owned());
+        }
+        if plan.lots.iter().any(|l| l.usage.is_some()) {
+            lines.push(tr("wizard.block.schedule_hint").into());
+        }
+        if plan.lots.iter().any(|l| l.building.vault) {
+            lines.push(tr("wizard.block.bank_note").into());
+        }
+        for lot in &plan.lots {
+            if lot.usage.is_some() || lot.exit().is_some() || life::locked(lot) {
+                lines.push(format!(
+                    "{} · {}",
+                    life::label(lot),
+                    life::position("wizard.block.entry", lot.entrance())
+                ));
+                if let Some(p) = lot.exit() {
+                    lines.push(life::position("wizard.block.exit", p));
+                }
+                if life::locked(lot) {
+                    lines.push(tr("wizard.block.route_risk").into());
+                }
+            }
         }
         lines.extend(plan.warnings);
         lines
