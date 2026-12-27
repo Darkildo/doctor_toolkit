@@ -30,6 +30,7 @@
 //! - `dialogue`: a new conversation, or a character for one;
 //! - `mission`: a new mission from its goals, texts, reward and failure;
 //! - `venue`: a new venue made after one of the game;
+//! - `block`: generate, adjust and place a city block;
 //! - `district`: new land for a city with roads and people;
 //! - `zone`: a new zone (a stream, a SimGroup and a cell of the world grid);
 //! - `character`: a new character made after one of the game;
@@ -39,6 +40,7 @@
 //! - `screens`: an item of the pause menu, an element of the HUD, a screen;
 //! - `package`: a mod package from the workspace.
 
+mod block;
 mod car;
 #[cfg(test)]
 mod car_tests;
@@ -114,13 +116,14 @@ pub enum Kind {
     LuaScript,
     Venue,
     District,
+    Block,
     NewCutscene,
     Screens,
     PackageMod,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 19] = [
+    pub const ALL: [Kind; 20] = [
         Kind::Retexture,
         Kind::ReplaceModel,
         Kind::Outfit,
@@ -137,6 +140,7 @@ impl Kind {
         Kind::LuaScript,
         Kind::Venue,
         Kind::District,
+        Kind::Block,
         Kind::NewCutscene,
         Kind::Screens,
         Kind::PackageMod,
@@ -160,6 +164,7 @@ impl Kind {
             Self::LuaScript => "script",
             Self::Venue => "venue",
             Self::District => "district",
+            Self::Block => "block",
             Self::NewCutscene => "cutscene",
             Self::Screens => "screens",
             Self::PackageMod => "package",
@@ -188,6 +193,7 @@ impl Kind {
             Self::LuaScript => "wizard.script.title",
             Self::Venue => "wizard.venue.title",
             Self::District => "wizard.district.title",
+            Self::Block => "wizard.block.title",
             Self::NewCutscene => "wizard.cutscene.title",
             Self::Screens => "wizard.screens.title",
             Self::PackageMod => "wizard.package.title",
@@ -212,6 +218,7 @@ impl Kind {
             Self::LuaScript => "wizard.script.blurb",
             Self::Venue => "wizard.venue.blurb",
             Self::District => "wizard.district.blurb",
+            Self::Block => "wizard.block.blurb",
             Self::NewCutscene => "wizard.cutscene.blurb",
             Self::Screens => "wizard.screens.blurb",
             Self::PackageMod => "wizard.package.blurb",
@@ -237,6 +244,7 @@ impl Kind {
             Self::LuaScript => Command::WizardScript,
             Self::Venue => Command::WizardVenue,
             Self::District => Command::WizardDistrict,
+            Self::Block => Command::WizardBlock,
             Self::NewCutscene => Command::WizardCutscene,
             Self::Screens => Command::WizardScreens,
             Self::PackageMod => Command::WizardPackage,
@@ -323,6 +331,7 @@ pub(super) enum State {
     Script(Box<lua_script::LuaScript>),
     Venue(Box<venue::NewVenue>),
     District(Box<district::NewDistrict>),
+    Block(Box<block::NewBlock>),
     Cutscene(Box<cutscene::NewCutscene>),
     Screens(Box<screens::Screens>),
     Package(Box<package::Package>),
@@ -347,6 +356,7 @@ impl State {
             Self::Script(t) => t.as_mut(),
             Self::Venue(t) => t.as_mut(),
             Self::District(t) => t.as_mut(),
+            Self::Block(t) => t.as_mut(),
             Self::Cutscene(t) => t.as_mut(),
             Self::Screens(t) => t.as_mut(),
             Self::Package(t) => t.as_mut(),
@@ -371,6 +381,7 @@ impl State {
             Self::Script(t) => t.as_ref(),
             Self::Venue(t) => t.as_ref(),
             Self::District(t) => t.as_ref(),
+            Self::Block(t) => t.as_ref(),
             Self::Cutscene(t) => t.as_ref(),
             Self::Screens(t) => t.as_ref(),
             Self::Package(t) => t.as_ref(),
@@ -509,6 +520,7 @@ impl BrowserApp {
             Kind::LuaScript => State::Script(Box::new(lua_script::LuaScript::new(self, start))),
             Kind::Venue => State::Venue(Box::new(venue::NewVenue::new(self, start))),
             Kind::District => State::District(Box::new(district::NewDistrict::new(self, start))),
+            Kind::Block => State::Block(Box::new(block::NewBlock::new(self, start))),
             Kind::NewCutscene => State::Cutscene(Box::new(cutscene::NewCutscene::new(self, start))),
             Kind::Screens => State::Screens(Box::new(screens::Screens::new(self, start))),
             Kind::PackageMod => State::Package(Box::new(package::Package::new(self, start))),
@@ -945,6 +957,9 @@ impl BrowserApp {
             v.done_ui(ui);
             ui.add_space(8.0);
         }
+        if let State::Block(b) = &w.state {
+            b.done_ui(ui);
+        }
         if let State::District(d) = &mut w.state {
             d.done_ui(ui);
             ui.add_space(8.0);
@@ -1081,6 +1096,7 @@ impl BrowserApp {
                 State::Script(t) => t.preset(key, value, self),
                 State::Venue(t) => t.preset(key, value, self),
                 State::District(t) => t.preset(key, value, self),
+                State::Block(t) => t.preset(key, value),
                 State::Cutscene(t) => t.preset(key, value, self),
                 State::Screens(t) => t.preset(key, value, self),
                 State::Package(t) => t.preset(key, value, self),
