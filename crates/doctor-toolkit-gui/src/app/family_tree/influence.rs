@@ -1,4 +1,5 @@
 //! A schematic point map. There is no inferred territorial boundary.
+mod defense;
 use doctor_toolkit::npc::families::{
     Catalog, Tree,
     influence::{CITIES, Map, Owners, Site},
@@ -37,6 +38,7 @@ pub(super) struct View {
     query: String,
     family: Option<u32>,
     request: Option<Request>,
+    defense: defense::Form,
 }
 
 enum Request {
@@ -82,6 +84,10 @@ fn title(site: &Site) -> String {
 }
 
 impl View {
+    pub(super) fn reset_defense(&mut self) {
+        self.defense = Default::default();
+    }
+
     pub(super) fn load_owners(&mut self, owners: Result<Owners, String>) {
         self.layer = if owners.is_ok() {
             Layer::Save
@@ -283,6 +289,13 @@ impl View {
                             );
                             if let Some(s) = shown.iter().find(|s| Some(s.id) == self.selected) {
                                 details(ui, catalog, s, owners);
+                                self.defense.show(
+                                    ui,
+                                    catalog,
+                                    s,
+                                    &map.families,
+                                    self.layer == Layer::Save,
+                                );
                                 if let Some(tree) = draft {
                                     curator(ui, tree, s.id, &mut self.request);
                                 }
@@ -479,6 +492,8 @@ fn saves_do_not_fall_back_to_city_owners_and_missing_positions_are_listed() {
         name: None,
         level: CITIES[0].into(),
         point: None,
+        guid: "mock".into(),
+        kind: 6,
         city_owner: 42,
         strategy: None,
     };
@@ -503,6 +518,7 @@ fn saves_do_not_fall_back_to_city_owners_and_missing_positions_are_listed() {
         Ok(Map {
             sites: vec![site],
             unmapped: vec![],
+            families: vec![],
         }),
     ));
     w.map.load_owners(Ok(owners));
@@ -540,6 +556,8 @@ fn assigning_a_capo_and_returning_to_their_card_keeps_the_saved_owner() {
         name: None,
         level: CITIES[2].into(),
         point: None,
+        guid: "mock".into(),
+        kind: 6,
         city_owner: 42,
         strategy: None,
     };
@@ -548,6 +566,7 @@ fn assigning_a_capo_and_returning_to_their_card_keeps_the_saved_owner() {
         Ok(Map {
             sites: vec![site],
             unmapped: vec![],
+            families: vec![],
         }),
     ));
     w.map.load_owners(Ok(owners));

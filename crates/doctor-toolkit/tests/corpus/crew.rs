@@ -404,3 +404,94 @@ fn family_influence_keeps_city_strategy_and_saved_owners_separate() {
     }
     assert_eq!(ws.head(), 0);
 }
+
+#[test]
+fn family_defense_stages_both_tables_after_confirmation_in_one_step() {
+    use doctor_toolkit::{
+        npc::families::influence::{
+            Map,
+            defense::{self, Defense},
+        },
+        save::CORLEONE,
+        workspace::Workspace,
+    };
+    let Some(dir) = super::game_dir() else { return };
+    let temp = tempfile::tempdir().unwrap();
+    let game = GameInstance::open(dir).unwrap();
+    let mut ws = Workspace::for_game(&game, Some(temp.path())).unwrap();
+    let map = Map::read(&game, &ws).unwrap();
+    let site = map.sites.iter().find(|s| s.id == 16).unwrap();
+    let before = site.starting_defense().unwrap();
+    let desired = Defense {
+        owner: CORLEONE,
+        guards: 3,
+        max_guards: 5,
+    };
+    let blocked = map
+        .sites
+        .iter()
+        .find(|s| s.strategy.is_some() && s.kind == 6)
+        .unwrap();
+    assert!(blocked.starting_defense().is_none());
+    assert!(defense::preview(&game, &ws, blocked.id, desired).is_err());
+    assert!(defense::preview(&game, &ws, 16, before).is_err());
+    assert!(
+        defense::preview(
+            &game,
+            &ws,
+            16,
+            Defense {
+                owner: 0,
+                ..desired
+            }
+        )
+        .is_err()
+    );
+    assert!(
+        defense::preview(
+            &game,
+            &ws,
+            16,
+            Defense {
+                guards: 61,
+                ..desired
+            }
+        )
+        .is_err()
+    );
+    let preview = defense::preview(&game, &ws, 16, desired).unwrap();
+    assert_eq!(preview.city_owner, 0);
+    assert_eq!(preview.before.owner, string_id("rosato_carmine"));
+    assert_eq!(preview.after.owner, CORLEONE);
+    assert!(
+        preview
+            .budgets
+            .iter()
+            .any(|(a, b)| a.family == CORLEONE && b.guards > a.guards)
+    );
+    let mut stale = preview.clone();
+    stale.budgets.clear();
+    assert!(defense::apply(&game, &mut ws, &stale).is_err());
+    assert_eq!(ws.head(), 0);
+    defense::apply(&game, &mut ws, &preview).unwrap();
+    assert!(defense::apply(&game, &mut ws, &preview).is_err());
+    assert_eq!(ws.head(), 1);
+    assert_eq!(ws.changes().count(), 2);
+    let next = Map::read(&game, &ws).unwrap();
+    for (a, b) in map.sites.iter().zip(&next.sites) {
+        if a.id == 16 {
+            assert_eq!(b.city_owner, CORLEONE);
+            assert_eq!(b.strategy.as_ref(), Some(&preview.after));
+        } else {
+            assert_eq!(b.city_owner, a.city_owner);
+            assert_eq!(b.strategy, a.strategy);
+        }
+        assert_eq!(a.kind, b.kind);
+        assert_eq!(a.guid, b.guid);
+    }
+    assert!(ws.undo().unwrap().is_some());
+    assert_eq!(ws.changes().count(), 0);
+    assert_eq!(defense::preview(&game, &ws, 16, desired).unwrap(), preview);
+    assert!(ws.redo().unwrap().is_some());
+    assert_eq!(ws.changes().count(), 2);
+}
