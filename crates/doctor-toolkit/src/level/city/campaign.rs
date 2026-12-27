@@ -19,7 +19,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::path::Path;
 
+mod progress;
 mod story;
+pub use progress::{Journal, Progress};
 pub use story::Story;
 
 pub const VERSION: u32 = 1;

@@ -1190,7 +1190,7 @@ use = ["cmd.wizard_block", "wizard.block"]
 input = "form+mouse"
 preset = "WIZARD=block,city=<проект>,campaign=<кампания>"
 [cap.cli]
-use = ["city campaign"]
+use = ["city campaign", "city progress"]
 
 [[cap]]
 id = "level.new-car"

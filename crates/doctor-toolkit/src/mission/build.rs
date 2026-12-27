@@ -1186,12 +1186,18 @@ pub(crate) fn create_after(
             }
             identity::keep(ws);
 
-            let fonts = text::FontCoverage::read(game, ws, index);
-            let texts = checked.strings.iter().flat_map(|n| {
-                std::iter::once(n.text.as_str()).chain(n.translations.values().map(String::as_str))
-            });
-            let mut warnings: Vec<String> = fonts.warning(texts).into_iter().collect();
-            warnings.extend(notes);
+            // Missing language tables are reported below. Checking their
+            // unused translations against the installed fonts gives false
+            // alarms (for example Cyrillic on a Latin-only installation).
+            let texts = strings
+                .added
+                .iter()
+                .flat_map(|a| &a.tables)
+                .flat_map(|(_, rows)| rows.iter().map(|(_, text)| text.as_str()));
+            let mut warnings = notes;
+            if !texts.clone().all(str::is_ascii) {
+                warnings.extend(text::FontCoverage::read(game, ws, index).warning(texts));
+            }
             let there: BTreeSet<&str> = strings
                 .added
                 .iter()
