@@ -747,6 +747,7 @@ fn rescue_needs_a_real_door_and_spawn_and_pays_only_on_success() {
             reach("Exit", 20.),
         ],
         rescue: Some(Rescue {
+            bank: None,
             house: house.clone(),
             base: testing::CHARACTERS[0].into(),
         }),
@@ -840,4 +841,72 @@ fn rescue_needs_a_real_door_and_spawn_and_pays_only_on_success() {
     kit.ws.undo().unwrap();
     assert_eq!(kit.ws.head(), before);
     assert_eq!(rescue::available(&kit.ws, testing::CITY).unwrap().len(), 1);
+}
+
+#[test]
+fn bank_rescue_rehearses_open_entry_spawn_release_and_side_exit() {
+    use crate::level::block::{self, BlockSpec, Facing};
+    let mut recipe: BlockSpec =
+        serde_json::from_str(include_str!("../../../../examples/blocks/bank.json")).unwrap();
+    let spec = templates::bank_rescue(&block::generate(&recipe).unwrap(), 1).unwrap();
+    assert_eq!(spec.goals[1].marker(), Some([-465.5, 6.24, 86.]));
+    assert_eq!(spec.goals[2].marker(), Some([-450., 6.24, 86.]));
+    let json = serde_json::to_string(&spec).unwrap();
+    assert_eq!(MissionSpec::from_json(&json).unwrap(), spec);
+    let mut bad = spec.clone();
+    if let GoalKind::Reach(place) = &mut bad.goals[2].kind {
+        place.size[0] = 4.;
+    }
+    assert!(bad.validate().is_err());
+    let mut bad = spec.clone();
+    if let GoalKind::Reach(place) = &mut bad.goals[1].kind {
+        place.position[0] = -460.;
+    }
+    assert!(bad.validate().is_err());
+    let run = rehearse(&spec, Trial::default()).unwrap();
+    assert!(run.reached && !run.failed, "{:?}", run.messages);
+    let messages: Vec<_> = run.messages.iter().map(|(_, m)| m.as_str()).collect();
+    for m in [
+        "vault_request",
+        "vault_host_spawned",
+        "vault_freed",
+        "vault_exit",
+        "vault_payout",
+        "vault_host_join",
+    ] {
+        assert_eq!(messages.iter().filter(|x| **x == m).count(), 1, "{m}");
+    }
+    assert!(!messages.contains(&"vault_opened"));
+    for trial in [
+        Trial {
+            hostage_dead: true,
+            ..Default::default()
+        },
+        Trial {
+            wait: 200,
+            ..Default::default()
+        },
+    ] {
+        let run = rehearse(&spec, trial).unwrap();
+        assert!(run.failed && !run.reached);
+        assert!(
+            run.messages
+                .iter()
+                .all(|(_, m)| m != "vault_payout" && m != "vault_host_join")
+        );
+    }
+    recipe.pins[0].position[2] = 140.;
+    for f in [Facing::North, Facing::South, Facing::East, Facing::West] {
+        recipe.pins[0].facing = f;
+        let bank = templates::bank_rescue(&block::generate(&recipe).unwrap(), 1).unwrap();
+        let [dx, dz] = f.direction();
+        assert_eq!(
+            bank.goals[1].marker(),
+            Some([-460. + dz * 5.5, 6.24, 140. - dx * 5.5])
+        );
+        assert_eq!(
+            bank.goals[2].marker(),
+            Some([-460. - dz * 10., 6.24, 140. + dx * 10.])
+        );
+    }
 }

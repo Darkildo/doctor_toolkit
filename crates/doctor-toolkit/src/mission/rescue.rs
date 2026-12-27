@@ -90,7 +90,12 @@ pub(super) fn lookup(
     ws: &Workspace,
     spec: &MissionSpec,
     rescue: &Rescue,
-) -> Result<Door> {
+) -> Result<Option<Door>> {
+    npc::find_character(&npc::global_groups(game, ws)?, &rescue.base)?;
+    if let Some(bank) = &rescue.bank {
+        bank.check_workspace(ws, &spec.level)?;
+        return Ok(None);
+    }
     let mut doors = available(ws, &spec.level)?
         .into_iter()
         .filter(|d| d.house == rescue.house);
@@ -112,8 +117,7 @@ pub(super) fn lookup(
             "put the first goal within six metres of the locked door",
         ));
     }
-    npc::find_character(&npc::global_groups(game, ws)?, &rescue.base)?;
-    Ok(door)
+    Ok(Some(door))
 }
 
 pub(super) fn install(
@@ -124,28 +128,29 @@ pub(super) fn install(
     rescue: &Rescue,
     taken: &dyn Fn(&Guid) -> bool,
 ) -> Result<Vec<String>> {
-    let door = lookup(game, ws, spec, rescue)?;
-    let at = if ws.change(&door.key).is_some_and(|c| c.is_added()) {
-        GroupAt::Added(door.key)
-    } else {
-        let stream = game
-            .find_stream(&door.stream)
-            .ok_or_else(|| bad("door stream missing"))?;
-        let resource = door
-            .key
-            .find_in(game.open_stream(stream)?.layout())
-            .ok_or_else(|| bad("door group missing"))?;
-        GroupAt::Game(Location { stream, resource })
-    };
-    let mut group = current_group_at(game, ws, &at)?;
-    // Door.18 fires only when the player opens it, never on a remote open.
-    group.set_class_attr(
-        door.object,
-        string_id("Door"),
-        18,
-        Some(Value::String(spec.message("opened"))),
-    )?;
-    set_group(game, ws, &at, &group, "Link the locked door to the rescue")?;
+    if let Some(door) = lookup(game, ws, spec, rescue)? {
+        let at = if ws.change(&door.key).is_some_and(|c| c.is_added()) {
+            GroupAt::Added(door.key)
+        } else {
+            let stream = game
+                .find_stream(&door.stream)
+                .ok_or_else(|| bad("door stream missing"))?;
+            let resource = door
+                .key
+                .find_in(game.open_stream(stream)?.layout())
+                .ok_or_else(|| bad("door group missing"))?;
+            GroupAt::Game(Location { stream, resource })
+        };
+        let mut group = current_group_at(game, ws, &at)?;
+        // Door.18 fires only when the player opens it, never on a remote open.
+        group.set_class_attr(
+            door.object,
+            string_id("Door"),
+            18,
+            Some(Value::String(spec.message("opened"))),
+        )?;
+        set_group(game, ws, &at, &group, "Link the locked door to the rescue")?;
+    }
     let made = npc::create(
         game,
         index,
@@ -178,6 +183,10 @@ pub(super) fn install(
         taken,
     )?;
     let mut notes = made.notes;
-    notes.push("A rescue has one attempt per level load. Open the unlocked door yourself. Reload the level after failure.".into());
+    notes.push(if rescue.bank.is_some() {
+        "One attempt per level load. Extraction checks the player at the side exit, not the NPC. Reserve a free soldier slot."
+    } else {
+        "A rescue has one attempt per level load. Open the unlocked door yourself. Reload the level after failure."
+    }.into());
     Ok(notes)
 }

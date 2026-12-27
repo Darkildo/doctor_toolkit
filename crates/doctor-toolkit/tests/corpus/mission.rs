@@ -225,3 +225,67 @@ fn a_mission_is_what_the_script_made() {
     assert!(bad.is_empty(), "{bad:#?}");
     let _ = std::fs::remove_dir_all(&ws_dir);
 }
+
+#[test]
+fn bank_rescue_binds_to_the_installed_block_and_real_recruit() {
+    use doctor_toolkit::level::{block, block_apply};
+    let Some(dir) = game_dir() else { return };
+    let game = GameInstance::open(&dir).unwrap();
+    let index = game.build_index(|_| {}).0;
+    let ws_dir = std::env::temp_dir().join(format!("doctor_bank_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&ws_dir);
+    let mut ws = Workspace::create(&ws_dir, &game).unwrap();
+    let file =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/blocks/bank.json");
+    let plan = block::load(&file).unwrap();
+    let mut spec = mission::templates::bank_rescue(&plan, 1).unwrap();
+    let moved = [-465., 6.24, 86.25];
+    if let GoalKind::Reach(place) = &mut spec.goals[1].kind {
+        place.position = moved;
+    }
+    assert!(mission::check::check_spec(&game, &index, Some(&ws), &spec).is_err());
+    let made = block_apply::create(&game, &index, &mut ws, &plan).unwrap();
+    assert_eq!(made.stream, "gf2/queens/new/bank_demo");
+    let checks = mission::check::check_spec(&game, &index, Some(&ws), &spec).unwrap();
+    assert!(
+        checks
+            .iter()
+            .all(|f| f.severity != mission::check::Severity::Error),
+        "{checks:#?}"
+    );
+    mission::create(&game, &index, &mut ws, &spec, &|_| false).unwrap();
+    assert_eq!(ws.head(), 2);
+    let city = game.find_stream(&spec.level).unwrap();
+    let mut spawns = vec![];
+    for e in index
+        .entries
+        .iter()
+        .filter(|e| e.stream as usize == city && e.header.type_id == string_id("SimGroup"))
+    {
+        let group =
+            SimGroup::parse(&ws.current_data(&game, city, e.resource as usize).unwrap()).unwrap();
+        for o in &group.objects {
+            if o.class == string_id("SpawnPoint")
+                && matches!(group.attr(o,o.class,6),Some(doctor_toolkit::resource::simgroup::Value::String(m)) if m == "vault_host_spawned")
+            {
+                spawns.push(group.transform(o).unwrap()[3][..3].to_vec());
+            }
+        }
+    }
+    assert_eq!(spawns, [moved.to_vec()]);
+    let report = mission::check(&game, &index, Some(&ws), &spec.id).unwrap();
+    assert!(report.ok(), "{:#?}", report.findings);
+    ws.undo().unwrap();
+    assert_eq!(ws.head(), 1);
+    assert!(ws.new_stream(&made.stream).is_some());
+    ws.redo().unwrap();
+    assert!(
+        mission::check(&game, &index, Some(&ws), &spec.id)
+            .unwrap()
+            .ok()
+    );
+    ws.undo().unwrap();
+    ws.undo().unwrap();
+    assert!(ws.is_empty());
+    let _ = std::fs::remove_dir_all(&ws_dir);
+}

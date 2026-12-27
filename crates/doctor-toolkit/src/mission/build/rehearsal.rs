@@ -157,9 +157,10 @@ pub fn rehearse(spec: &MissionSpec, trial: Trial) -> Result<Rehearsal> {
                 if let Some(rescue) = &spec.rescue
                     && n == 0
                     && !failed(&run)
-                    && sent(&run, &rescue.unlock())
                 {
-                    advance(&mut run, Some(Input::Message(spec.message("opened"))), 0.7)?;
+                    if rescue.bank.is_none() && sent(&run, &rescue.unlock()) {
+                        advance(&mut run, Some(Input::Message(spec.message("opened"))), 0.7)?;
+                    }
                     if sent(&run, &spec.message("request")) && !failed(&run) {
                         advance(
                             &mut run,

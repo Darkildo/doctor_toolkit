@@ -835,7 +835,7 @@ impl<'a> Play<'a> {
         let name = |suffix: &str| format!("{}_{}", self.id, suffix);
         let opened = name("opened");
         let spawned = name("host_spawned");
-        if !self.was_sent(&name("trydoor")) || self.was_sent(&opened) {
+        if !self.was_sent(&name("trydoor")) || self.was_sent(&spawned) {
             return;
         }
         let door = self.objects.groups.iter().any(|g| {
@@ -846,10 +846,9 @@ impl<'a> Play<'a> {
                     && string(&g.group, o, o.class, 15).is_some_and(|m| self.was_sent(&m))
             })
         });
-        if !door {
-            return;
+        if door && !self.was_sent(&opened) {
+            self.give(Input::Message(opened), WAIT);
         }
-        self.give(Input::Message(opened), WAIT);
         let present = self.objects.groups.iter().any(|g| {
             g.group.objects.iter().any(|o| {
                 if o.class != string_id("SpawnPoint")
@@ -1624,7 +1623,7 @@ pub fn check_spec(
     if let Some(rescue) = &spec.rescue {
         super::rescue::lookup(
             game,
-            ws.ok_or_else(|| bad("a rescue needs a workspace with a locked door"))?,
+            ws.ok_or_else(|| bad("a rescue needs a workspace with its building"))?,
             spec,
             rescue,
         )?;

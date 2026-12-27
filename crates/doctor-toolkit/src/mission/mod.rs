@@ -23,6 +23,7 @@
 pub mod build;
 pub mod check;
 pub mod rescue;
+pub mod templates;
 #[cfg(test)]
 mod tests;
 
@@ -300,13 +301,15 @@ pub struct Route {
     pub when: Option<String>,
 }
 
-/// Bind an otherwise ordinary three-place side mission to a locked
-/// building and a new crew member modelled on a character of the game.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A new recruit in a locked house or a bank with an open entrance.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct Rescue {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub house: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bank: Option<templates::Bank>,
     pub base: String,
 }
 
@@ -602,13 +605,8 @@ impl MissionSpec {
         }
         self.check_routes()?;
         if let Some(rescue) = &self.rescue {
-            if parse_guid(&rescue.house)? == Guid([0; 16])
-                || !rescue.base.starts_with("NPC_CRW_")
-                || !valid_name(&rescue.base)
-            {
-                return Err(bad(
-                    "select a locked building and a crew template (NPC_CRW_…)",
-                ));
+            if !rescue.base.starts_with("NPC_CRW_") || !valid_name(&rescue.base) {
+                return Err(bad("select a crew template (NPC_CRW_…)"));
             }
             if self.id != self.id.to_ascii_lowercase()
                 || !self.routes.is_empty()
@@ -625,6 +623,14 @@ impl MissionSpec {
                 return Err(bad(
                     "a rescue needs a lowercase id, one attempt, a place start, three consecutive places, a time limit and no checkpoint",
                 ));
+            }
+            if let Some(bank) = &rescue.bank {
+                if !rescue.house.is_empty() {
+                    return Err(bad("a bank rescue cannot control a locked door"));
+                }
+                bank.check(self)?;
+            } else if parse_guid(&rescue.house)? == Guid([0; 16]) {
+                return Err(bad("select a locked building"));
             }
         }
         let place = |what: &str, p: &Place| -> Result<()> {
