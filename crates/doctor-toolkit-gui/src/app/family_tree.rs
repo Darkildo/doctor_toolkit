@@ -19,6 +19,7 @@ use std::sync::mpsc::{self, Receiver};
 
 struct Loaded {
     catalog: Catalog,
+    venue_names: std::collections::BTreeMap<i32, String>,
     journal: Result<Option<doctor_toolkit::level::city::campaign::Journal>, String>,
     map: Result<families::influence::Map, String>,
     roads: [families::influence::roads::Roads; 3],
@@ -78,6 +79,7 @@ impl BrowserApp {
         let (tx, rx) = mpsc::channel();
         let language = doctor_toolkit_mods::i18n::language();
         std::thread::spawn(move || {
+            let map = families::influence::Map::read(&game, &ws).map_err(|e| e.to_string());
             let _ = tx.send(
                 Catalog::read(&game, &index, &ws, language)
                     .map(|catalog| Loaded {
@@ -87,7 +89,11 @@ impl BrowserApp {
                         )
                         .map_err(|e| e.to_string()),
                         roads: families::influence::roads::read(&game, &index, &ws),
-                        map: families::influence::Map::read(&game, &ws).map_err(|e| e.to_string()),
+                        venue_names: map
+                            .as_ref()
+                            .map(|map| map.localized_names(&game, &index, &ws, language))
+                            .unwrap_or_default(),
+                        map,
                         stamp,
                     })
                     .map_err(|e| e.to_string()),
@@ -120,6 +126,7 @@ impl BrowserApp {
                             w.catalog = loaded.catalog;
                             w.map.roads = loaded.roads;
                             w.map.journal = loaded.journal.transpose();
+                            w.map.venue_names = loaded.venue_names;
                             w.map.loaded = Some((loaded.stamp, loaded.map));
                             w.error = None;
                             if w.draft.is_none() {

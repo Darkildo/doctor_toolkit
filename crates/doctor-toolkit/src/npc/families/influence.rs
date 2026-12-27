@@ -65,6 +65,30 @@ pub struct Map {
 }
 
 impl Map {
+    /// Includes new businesses unknown to the built-in strategy list.
+    /// Call on the same workspace snapshot as `read` so staged translations
+    /// take precedence. Missing rows keep the built-in name in the UI.
+    pub fn localized_names(
+        &self,
+        game: &GameInstance,
+        index: &crate::game::ResourceIndex,
+        ws: &Workspace,
+        language: &str,
+    ) -> BTreeMap<i32, String> {
+        let Some((table, column)) = crate::npc::names_in(game, index, ws, language) else {
+            return BTreeMap::new();
+        };
+        self.sites
+            .iter()
+            .filter_map(|site| {
+                let key = crate::level::new_venue::name_string(site.id);
+                let row = table.find(crate::hash::string_id(&key))?;
+                let label = table.strings.get(column)?.get(row)?.trim();
+                (!label.is_empty()).then(|| (site.id, label.to_owned()))
+            })
+            .collect()
+    }
+
     /// The three campaign levels only. Keep even non-strategy sites and
     /// sites without coordinates in the list. Never guess between IDs.
     pub fn read(game: &GameInstance, ws: &Workspace) -> Result<Self> {
