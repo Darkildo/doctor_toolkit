@@ -2,7 +2,8 @@
 use super::*;
 use doctor_toolkit::mission::{MAX_POSTS, MAX_WAVES, Rehearsal, Trial, Wave};
 
-const CARMINE: &str = "5f9bc836c0f39f1e5045525259363338";
+use doctor_toolkit::level::block::{self, BlockPlan, Purpose};
+use doctor_toolkit::mission::templates::{CARMINE, bank_rescue};
 const TEMPLATES: [&str; 4] = ["rescue", "signals", "defence", "ambush"];
 
 fn wave(call: Option<&str>, count: usize) -> Wave {
@@ -36,6 +37,7 @@ impl NewMission {
         spec.goals = match key {
             "rescue" => {
                 spec.rescue = Some(mission::Rescue {
+                    bank: None,
                     house: String::new(),
                     base: "NPC_CRW_0001".into(),
                 });
@@ -103,6 +105,15 @@ impl NewMission {
         let Some(rescue) = &mut self.spec.rescue else {
             return;
         };
+        ui.horizontal(|ui| {
+            ui.label(tr("wizard.mission.host_base"));
+            ui.text_edit_singleline(&mut rescue.base);
+        });
+        if let Some(bank) = &rescue.bank {
+            ui.monospace(bank.stream(&self.spec.level));
+            ui.label(tr("wizard.mission.bank_hint"));
+            return;
+        }
         ui.label(tr("wizard.mission.rescue_hint"));
         let mut place = None;
         egui::ComboBox::from_label(tr("wizard.mission.rescue_door"))
@@ -138,10 +149,6 @@ impl NewMission {
                 }
                 ui.label(tr("wizard.mission.no_door"));
             });
-        ui.horizontal(|ui| {
-            ui.label(tr("wizard.mission.host_base"));
-            ui.text_edit_singleline(&mut rescue.base);
-        });
         if let Some(position) = place {
             self.put(Spot::Goal(0), position);
         }
@@ -150,8 +157,27 @@ impl NewMission {
     pub(super) fn templates_ui(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_wrapped(|ui| {
             ui.strong(tr("wizard.mission.templates"));
+            if ui
+                .button(tr("wizard.mission.bank"))
+                .on_hover_text(tr("wizard.mission.bank_open"))
+                .clicked()
+                && let Some(path) = rfd::FileDialog::new()
+                    .add_filter("JSON", &["json"])
+                    .pick_file()
+            {
+                self.timeline = Timeline::default();
+                self.message = match block::load(&path) {
+                    Ok(plan) if plan.lots.iter().any(|l| l.usage().purpose == Purpose::Bank) => {
+                        self.timeline.bank = Some(Box::new(plan));
+                        None
+                    }
+                    Ok(_) => Some(tr("wizard.mission.bank_none").into()),
+                    Err(e) => Some(e.to_string()),
+                };
+            }
             for key in TEMPLATES {
                 if ui.button(tr(&format!("wizard.mission.{key}"))).clicked() {
+                    self.timeline.bank = None;
                     if self.spec == blank() && !self.own_stream {
                         self.template(key);
                     } else {
@@ -160,6 +186,39 @@ impl NewMission {
                 }
             }
         });
+        if let Some(plan) = &self.timeline.bank {
+            let mut selected = None;
+            let mut cancel = false;
+            ui.horizontal_wrapped(|ui| {
+                ui.label(tr("wizard.mission.bank_replace"));
+                for lot in plan
+                    .lots
+                    .iter()
+                    .filter(|l| l.usage().purpose == Purpose::Bank)
+                {
+                    let [x, _, z] = lot.position;
+                    if ui
+                        .button(format!("{} · #{} ({x:.1}, {z:.1})", plan.spec.id, lot.id))
+                        .clicked()
+                    {
+                        selected = Some(bank_rescue(plan, lot.id));
+                    }
+                }
+                cancel = ui.button(tr("wizard.mission.keep")).clicked();
+            });
+            if cancel {
+                self.timeline.bank = None;
+                self.message = None;
+            } else if let Some(choice) = selected {
+                match choice {
+                    Ok(spec) => {
+                        self.set_spec(spec);
+                        self.message = None;
+                    }
+                    Err(e) => self.message = Some(e.to_string()),
+                }
+            }
+        }
         if let Some(key) = self.timeline.replace {
             ui.horizontal_wrapped(|ui| {
                 ui.label(trf(
@@ -285,6 +344,7 @@ pub(super) struct Timeline {
     trial: Trial,
     cursor: usize,
     replace: Option<&'static str>,
+    bank: Option<Box<BlockPlan>>,
 }
 
 impl Timeline {

@@ -156,7 +156,7 @@ pub(super) fn create_checked(
 // is outside. Use its actual mesh bounds (including stairs) in world space.
 // Original city meshes often contain an entire street or the ground. Their
 // AABBs would block every placement, so only check original object origins.
-fn added_bounds(
+pub(crate) fn added_bounds(
     ws: &Workspace,
     stream: &str,
     model: u32,

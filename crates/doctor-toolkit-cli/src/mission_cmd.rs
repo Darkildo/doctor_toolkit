@@ -38,8 +38,14 @@ pub enum MissionCommand {
     /// Print a description to start from
     Example {
         /// With several goals, a reward and a failure
-        #[arg(long)]
+        #[arg(long, conflicts_with = "bank")]
         full: bool,
+        /// Generate a rescue from the JSON plan of a new block
+        #[arg(long, value_name = "FILE")]
+        bank: Option<PathBuf>,
+        /// Bank lot ID. Required if the plan includes several banks
+        #[arg(long, requires = "bank")]
+        lot: Option<u32>,
     },
 }
 
@@ -94,11 +100,29 @@ pub fn run(command: MissionCommand) -> Result<()> {
             out!("{} mission(s)", found.len());
             Ok(())
         }
-        MissionCommand::Example { full } => {
-            out!(
-                "{}",
-                serde_json::to_string_pretty(&MissionSpec::example(full))?
-            );
+        MissionCommand::Example { full, bank, lot } => {
+            let spec = if let Some(path) = bank {
+                use doctor_toolkit::level::block::{self, Purpose};
+                let plan = block::load(&path)?;
+                let lot = match lot {
+                    Some(id) => id,
+                    None => {
+                        let mut banks = plan
+                            .lots
+                            .iter()
+                            .filter(|l| l.usage().purpose == Purpose::Bank);
+                        let bank = banks.next().context("the block has no bank")?;
+                        if banks.next().is_some() {
+                            bail!("select a bank with --lot");
+                        }
+                        bank.id
+                    }
+                };
+                mission::templates::bank_rescue(&plan, lot)?
+            } else {
+                MissionSpec::example(full)
+            };
+            out!("{}", serde_json::to_string_pretty(&spec)?);
             Ok(())
         }
     }

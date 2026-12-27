@@ -407,3 +407,27 @@ fn templates_keep_wave_positions_and_linked_signals_in_the_mission_file() {
     record(&mut f, id);
     assert_eq!(head(&f), 1);
 }
+
+#[test]
+fn bank_rescue_edits_the_spawn_inside_the_vault_without_writing() {
+    let mut f = fixture("bank-rescue");
+    let id = open(&mut f);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/blocks/bank.json");
+    let plan = doctor_toolkit::level::block::load(&path).unwrap();
+    let spec = doctor_toolkit::mission::templates::bank_rescue(&plan, 1).unwrap();
+    with(&mut f, id, |m| {
+        m.set_spec(spec);
+        assert!(m.description().validate().is_ok());
+    });
+    next(&mut f, id);
+    next(&mut f, id);
+    with(&mut f, id, |m| {
+        m.put(Spot::Goal(1), [-465., 6.24, 86.25]);
+        let spec = m.description();
+        spec.validate().unwrap();
+        assert_eq!(spec.goals[1].marker(), Some([-465., 6.25, 86.25]));
+        m.put(Spot::Goal(2), [-460., 6.24, 86.]);
+        assert!(m.description().validate().is_err());
+    });
+    assert_eq!(head(&f), 0);
+}

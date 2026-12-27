@@ -364,8 +364,14 @@ impl Builder<'_> {
         match n {
             0 => {
                 self.trigger_box(p.position, p.size, show, hide, self.msg("trydoor"));
-                self.relay(self.msg("trydoor"), 1, &[(rescue.unlock(), 0.)]);
-                self.switch(self.msg("opened"), state, &[(1, done)]);
+                if rescue.bank.is_some() {
+                    // The vault has a permanent opening. No Door means no
+                    // unlock request and no fabricated Door.18 response.
+                    self.relay(self.msg("trydoor"), 1, &[(done, 0.)]);
+                } else {
+                    self.relay(self.msg("trydoor"), 1, &[(rescue.unlock(), 0.)]);
+                    self.switch(self.msg("opened"), state, &[(1, done)]);
+                }
             }
             1 => {
                 // SpawnPoint sends the actor as message data. The settings

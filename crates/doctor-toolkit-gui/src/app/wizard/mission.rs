@@ -1108,7 +1108,11 @@ impl Task for NewMission {
                 {
                     return Err(tr("wizard.mission.need_message").to_owned());
                 }
-                if spec.rescue.as_ref().is_some_and(|r| r.house.is_empty()) {
+                if spec
+                    .rescue
+                    .as_ref()
+                    .is_some_and(|r| r.bank.is_none() && r.house.is_empty())
+                {
                     return Err(tr("wizard.mission.no_door").to_owned());
                 }
                 so_far = MissionSpec {
