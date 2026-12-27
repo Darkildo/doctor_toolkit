@@ -1,6 +1,8 @@
 //! Reproducible plans for flat city blocks. All dimensions are metres.
 //! As on the in-game map, +Z is north and +X is west. Shells face −Z locally.
 
+use std::{io::Read, path::Path};
+
 use super::building::Building;
 use super::new_district::{DistrictPlan, Piece, Street, Surface};
 use crate::{Error, Result};
@@ -436,5 +438,37 @@ impl BlockPlan {
     pub fn district(&self) -> Result<DistrictPlan> {
         self.validate()?;
         self.spec.district()
+    }
+}
+
+/// Read either a portable recipe or the exact preview approved by its
+/// author. Rebuild the latter before accepting it, including its warnings.
+pub fn load(path: &Path) -> Result<BlockPlan> {
+    // Even a full block of pinned, furnished buildings fits comfortably.
+    const MAX_BYTES: u64 = 4 * 1024 * 1024;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|f| f.take(MAX_BYTES + 1).read_to_end(&mut bytes))
+        .map_err(|e| Error::io(path, e))?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(invalid("block file exceeds 4 MiB"));
+    }
+    // Inspect just the shape, then deserialize from the original bytes so
+    // duplicate keys remain errors and diagnostics include a line number.
+    #[derive(Deserialize)]
+    struct Shape {
+        spec: Option<serde::de::IgnoredAny>,
+    }
+    let bad = |e: serde_json::Error| invalid(format!("{}: {e}", path.display()));
+    if serde_json::from_slice::<Shape>(&bytes)
+        .map_err(bad)?
+        .spec
+        .is_some()
+    {
+        let plan: BlockPlan = serde_json::from_slice(&bytes).map_err(bad)?;
+        plan.validate()?;
+        Ok(plan)
+    } else {
+        generate(&serde_json::from_slice(&bytes).map_err(bad)?)
     }
 }
