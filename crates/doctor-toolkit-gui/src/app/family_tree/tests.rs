@@ -25,6 +25,7 @@ fn populated() -> FamilyWindow {
         kind: BaseKind::Recruit,
         specialties: 8,
         weapon: None,
+        licence: Some(1),
     });
     let mut tree = w.catalog.draft(CORLEONE);
     tree.add(&w.catalog.people[0]);
@@ -129,4 +130,85 @@ fn unsupported_json_place_and_rank_remain_visible_without_truncation() {
         unchanged.check(&f.app.family_tree.catalog, None)[0].problem,
         Problem::MissingPlace
     );
+}
+
+#[test]
+fn starting_properties_are_staged_only_after_an_explicit_confirmation() {
+    use families::recruit::{Preview, Properties};
+    let mut f = fixture("family-confirm");
+    f.app.family_tree = populated();
+    let w = &mut f.app.family_tree;
+    w.selected = Some(0);
+    let initial = Properties {
+        specialties: 4,
+        licence: 1,
+        weapon: None,
+        hired_message: "iMsgRecruitedDemolitions".into(),
+    };
+    w.preview = Some(Preview {
+        designer: "NPC_CRW_0001".into(),
+        sim: Guid([1; 16]),
+        template: Guid([2; 16]),
+        after: Properties {
+            specialties: 8,
+            hired_message: "iMsgRecruitedArsonist".into(),
+            ..initial.clone()
+        },
+        before: initial,
+    });
+    let size = egui::vec2(1280., 1000.);
+    for _ in 0..3 {
+        frame_of(&f.ctx, &mut f.app, vec![], size);
+    }
+    let before = frame_of(&f.ctx, &mut f.app, vec![], size);
+    assert!(!seen(&before, tr("family.preview")).is_empty());
+    assert!(!seen(&before, tr("family.arsonist")).is_empty());
+    f.app.direct = true;
+    f.app.equipment_action(equipment::Action::Stage);
+    let w = &mut f.app.family_tree;
+    assert_eq!(w.error.as_deref(), Some(tr("family.direct")));
+    let mut next = w.draft.clone().unwrap();
+    next.members[0].licence = Some(3);
+    w.changed(next);
+    assert!(w.preview.is_none());
+    assert!(
+        f.app
+            .workspace
+            .as_ref()
+            .is_none_or(|ws| ws.operations().is_empty())
+    );
+}
+
+#[test]
+fn family_editor_in_both_languages() {
+    // Translation state is process-wide. The normal GUI tests run without
+    // main(), so setting DOCTOR_TOOLKIT_LANG alone would not switch it.
+    const LANG: &str = "DOCTOR_TOOLKIT_TEST_FAMILY_LANGUAGE";
+    if let Ok(code) = std::env::var(LANG) {
+        assert_eq!(
+            doctor_toolkit_mods::i18n::choose_language(Some(&code)),
+            code
+        );
+        card_drag_changes_only_the_draft_and_participates_in_the_unsaved_prompt();
+        family_inspector_fits_small_windows_and_keeps_unresolved_templates();
+        unsupported_json_place_and_rank_remain_visible_without_truncation();
+        starting_properties_are_staged_only_after_an_explicit_confirmation();
+        return;
+    }
+    for code in ["en", "ru"] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "app::family_tree::tests::family_editor_in_both_languages",
+            ])
+            .env(LANG, code)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{code}: {} {}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
 }

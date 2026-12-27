@@ -1,6 +1,7 @@
 //! An editable draft and two independent sources of evidence. A save is
 //! immutable, even when used as the starting point of a new draft.
 mod diagram;
+mod equipment;
 
 use super::BrowserApp;
 use doctor_toolkit::{
@@ -29,6 +30,8 @@ pub(super) struct FamilyWindow {
     query: String,
     other: bool,
     error: Option<String>,
+    preview: Option<families::recruit::Preview>,
+    action: Option<equipment::Action>,
 }
 
 impl BrowserApp {
@@ -50,6 +53,7 @@ impl BrowserApp {
         };
         let window = &mut self.family_tree;
         window.open = true;
+        window.preview = None;
         if window.pending.is_some() {
             return;
         }
@@ -111,17 +115,21 @@ impl BrowserApp {
                 }
             });
         w.open = open && !recruit;
+        let action = w.action.take();
         if refresh {
             self.open_family_tree();
         }
         if recruit {
             self.start_family_recruit();
+        } else if let Some(action) = action {
+            self.equipment_action(action);
         }
     }
 }
 
 impl FamilyWindow {
     fn set_draft(&mut self, t: Tree) {
+        self.preview = None;
         self.original = Some(t.clone());
         self.draft = Some(t);
         self.undo.clear();
@@ -193,6 +201,7 @@ impl FamilyWindow {
     }
 
     fn changed(&mut self, next: Tree) {
+        self.preview = None;
         if let Some(old) = self.draft.replace(next) {
             if self.undo.len() >= 64 {
                 self.undo.remove(0);
@@ -270,7 +279,11 @@ impl FamilyWindow {
     }
 
     fn show(&mut self, ui: &mut Ui) {
+        let old_selection = self.selected;
         self.toolbar(ui);
+        if self.selected.is_none() || self.saved_view {
+            self.preview = None;
+        }
         let draft = self.draft.as_ref().unwrap();
         let editable = !self.saved_view;
         let mut tree = if editable {
@@ -343,6 +356,9 @@ impl FamilyWindow {
                         });
                 },
             );
+            if self.selected != old_selection {
+                self.preview = None;
+            }
             ui.separator();
             let width = ui.available_width().max(234.);
             ui.allocate_ui_with_layout(
@@ -407,7 +423,7 @@ impl FamilyWindow {
                 ui.horizontal_wrapped(|ui| {
                     for (name, bit, _) in SPECIALTIES {
                         let mut on = tree.members[i].specialties & bit as u32 != 0;
-                        if ui.checkbox(&mut on, name).changed() {
+                        if ui.checkbox(&mut on, equipment::skill(name)).changed() {
                             tree.members[i].specialties ^= bit as u32;
                         }
                     }
@@ -444,6 +460,17 @@ impl FamilyWindow {
                 self.selected = None;
             }
         });
+        if editable
+            && tree.family.0 == CORLEONE
+            && self.selected == Some(i)
+            && self.catalog.person(tree.members[i].sim).is_some_and(|p| {
+                p.family == CORLEONE
+                    && p.kind == BaseKind::Recruit
+                    && p.designer.starts_with("NPC_CRW_")
+            })
+        {
+            self.equipment(ui, &mut tree.members[i]);
+        }
         ui.separator();
     }
 

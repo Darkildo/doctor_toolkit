@@ -293,6 +293,26 @@ pub const SPECIALTIES: [(&str, i32, &str); 6] = [
     ("bruiser", 0x80, "iMsgRecruitedBruiser"),
 ];
 
+/// Encode the same three attributes for both a new and an existing recruit.
+/// Unknown bits in the crew and SimNpc words belong to the game.
+fn crew_values(word: u32, flags: u32, mask: u32, licence: u8) -> Result<(u32, &'static str, u32)> {
+    if mask == 0 || mask & !0xFC != 0 {
+        return Err(bad("a recruit needs at least one valid specialty"));
+    }
+    if !(1..=3).contains(&licence) {
+        return Err(bad("weapon licence must be 1, 2 or 3"));
+    }
+    let hired = SPECIALTIES
+        .iter()
+        .find(|(_, bit, _)| *bit as u32 == mask)
+        .map_or("", |(_, _, message)| *message);
+    Ok((
+        word & !0xFC | mask,
+        hired,
+        flags & !0x18 | (u32::from(licence) - 1) << 3,
+    ))
+}
+
 fn bad(message: impl Into<String>) -> Error {
     Error::InvalidArgument(message.into())
 }

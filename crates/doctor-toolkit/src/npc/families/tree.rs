@@ -27,7 +27,10 @@ pub struct Assignment {
     pub superior: Option<Guid>,
     pub active: bool,
     pub specialties: u32,
+    /// Absent values keep the starting equipment of the template.
     pub weapon: Option<Guid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licence: Option<u8>,
 }
 
 impl Assignment {
@@ -41,6 +44,7 @@ impl Assignment {
             active: false,
             specialties: person.specialties,
             weapon: person.weapon,
+            licence: person.licence,
         }
     }
 }
@@ -125,6 +129,7 @@ impl Catalog {
                 active: m.flags & 1 != 0,
                 specialties: m.specialties,
                 weapon: m.weapon,
+                licence: None,
             })
             .collect();
         Some(tree)
@@ -312,7 +317,7 @@ impl Tree {
         out
     }
 
-    fn validate_format(&self) -> Result<()> {
+    pub(super) fn validate_format(&self) -> Result<()> {
         if self.version != VERSION
             || self.members.len() > MAX_MEMBERS
             || self.members.iter().any(|m| m.sim.is_nil())
@@ -340,9 +345,16 @@ impl Tree {
         if bytes.len() as u64 > MAX_BYTES {
             return Err(Error::InvalidArgument("family draft exceeds 1 MiB".into()));
         }
-        let tree: Self =
+        let mut tree: Self =
             serde_json::from_slice(&bytes).map_err(|e| Error::InvalidArgument(e.to_string()))?;
         tree.validate_format()?;
+        // Early v1 drafts copied the entire NPCCrewComponent word from the
+        // game. Only strip its documented, non-editable stock bits.
+        for m in &mut tree.members {
+            if m.specialties & !0xFC == 0x101 {
+                m.specialties &= 0xFC;
+            }
+        }
         Ok(tree)
     }
 
