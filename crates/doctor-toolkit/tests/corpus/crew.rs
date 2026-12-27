@@ -150,3 +150,210 @@ fn recruits_and_who_points_at_them() {
     unlock_checks.sort_unstable();
     assert_eq!(unlock_checks, [0, 0, 1, 1]);
 }
+
+#[test]
+fn family_catalog_keeps_recruits_and_story_doubles_separate() {
+    use doctor_toolkit::{
+        npc::{
+            BaseKind,
+            families::{self, Kind},
+        },
+        save::CORLEONE,
+        workspace::Workspace,
+    };
+    let Some(dir) = super::game_dir() else { return };
+    let temp = tempfile::tempdir().unwrap();
+    let game = GameInstance::open(dir).unwrap();
+    let (index, _) = game.build_index(|_| {});
+    let ws = Workspace::for_game(&game, Some(temp.path())).unwrap();
+    let catalog = families::Catalog::read(&game, &index, &ws, "en").unwrap();
+    assert_eq!(catalog.families.len(), 28);
+    assert_eq!(
+        catalog
+            .families
+            .iter()
+            .filter(|f| f.kind == Kind::Rival)
+            .count(),
+        5
+    );
+    assert_eq!(catalog.family(CORLEONE).unwrap().kind, Kind::Player);
+    assert_eq!(
+        catalog
+            .people
+            .iter()
+            .filter(|p| p.family == CORLEONE && p.kind == BaseKind::Recruit)
+            .count(),
+        81
+    );
+    let rivals: Vec<_> = catalog
+        .people
+        .iter()
+        .filter(|p| p.family == string_id("rosato_carmine") && p.kind == BaseKind::Other)
+        .collect();
+    assert_eq!(rivals.len(), 2);
+    assert_ne!(rivals[0].sim, rivals[1].sim);
+    assert_ne!(rivals[0].template, rivals[1].template);
+    assert!(rivals.iter().all(|p| p.rank == Some(7)));
+    assert!(catalog.draft(CORLEONE).members.is_empty());
+    let carmine = catalog.draft(string_id("rosato_carmine"));
+    assert_eq!(carmine.members.len(), 4);
+    assert!(
+        carmine
+            .check(&catalog, None)
+            .iter()
+            .any(|f| f.problem == families::Problem::MissingDon)
+    );
+    if let Some(path) = std::env::var_os("EARS_GF2_FAMILY_SAVE") {
+        let path = std::path::Path::new(&path);
+        let before = std::fs::read(path).unwrap();
+        let save = families::read_save(path).unwrap();
+        for family in &save.families {
+            let tree = catalog.snapshot(&save, family.name.0).unwrap();
+            assert_eq!(tree.members.len(), family.member_records.len());
+            assert!(tree.members.iter().all(|m| m.superior.is_none()));
+            for member in &family.member_records {
+                let person = catalog.person(member.guid).unwrap();
+                assert_eq!(person.family, family.name.0);
+            }
+        }
+        assert_eq!(std::fs::read(path).unwrap(), before);
+    }
+}
+
+#[test]
+fn family_recruit_preview_checks_references_and_preserves_every_other_field() {
+    use doctor_toolkit::{
+        npc::families::{Catalog, recruit},
+        resource::simgroup::Guid,
+        save::CORLEONE,
+        workspace::Workspace,
+    };
+
+    let Some(dir) = super::game_dir() else { return };
+    let temp = tempfile::tempdir().unwrap();
+    let game = GameInstance::open(dir).unwrap();
+    let (index, _) = game.build_index(|_| {});
+    let mut ws = Workspace::for_game(&game, Some(temp.path())).unwrap();
+    let catalog = Catalog::read(&game, &index, &ws, "en").unwrap();
+    let recruit = catalog
+        .people
+        .iter()
+        .find(|p| p.designer == "NPC_CRW_0006")
+        .unwrap();
+    let mut tree = catalog.draft(CORLEONE);
+    tree.add(recruit).unwrap();
+    let unchanged = recruit::preview(&game, &ws, &tree, 0).unwrap();
+    assert_eq!(unchanged.before, unchanged.after);
+    assert!(recruit::apply(&game, &mut ws, &tree, 0, &unchanged).is_err());
+    let alt_gun = catalog
+        .guns
+        .iter()
+        .find(|(id, _)| Some(*id) != recruit.weapon)
+        .unwrap()
+        .0;
+    let m = &mut tree.members[0];
+    m.specialties = 0x40 | 0x08;
+    m.licence = Some(if recruit.licence == Some(3) { 1 } else { 3 });
+    m.weapon = Some(alt_gun);
+    m.rank = 5;
+    m.active = true;
+    m.place = Some(6);
+    let preview = recruit::preview(&game, &ws, &tree, 0).unwrap();
+    assert_eq!(preview.template, recruit.template);
+    assert_eq!(preview.sim, recruit.sim);
+    assert_eq!(preview.before.specialties, recruit.specialties);
+    assert!(!preview.before.hired_message.is_empty());
+    assert_eq!(preview.after.hired_message, "");
+    assert_eq!(preview.after.specialties, 0x48);
+    assert_eq!(Some(preview.after.licence), tree.members[0].licence);
+    assert_eq!(preview.after.weapon, Some(alt_gun));
+    for field in 0..6 {
+        let mut bad = tree.clone();
+        let m = &mut bad.members[0];
+        match field {
+            0 => {
+                m.sim = catalog
+                    .people
+                    .iter()
+                    .find(|p| p.family == string_id("rosato_carmine"))
+                    .unwrap()
+                    .sim
+            }
+            1 => m.weapon = Some(recruit.sim),
+            2 => m.weapon = Some(Guid([0xFF; 16])),
+            3 => m.licence = Some(255),
+            4 => m.specialties = 0,
+            _ => m.specialties = u32::MAX,
+        }
+        assert!(
+            recruit::preview(&game, &ws, &bad, 0).is_err(),
+            "bad field {field}"
+        );
+    }
+    let mut edited = tree.clone();
+    edited.members[0].specialties = 0x20;
+    assert!(recruit::apply(&game, &mut ws, &edited, 0, &preview).is_err());
+    assert_eq!(ws.head(), 0);
+    recruit::apply(&game, &mut ws, &tree, 0, &preview).unwrap();
+    assert_eq!(ws.head(), 1);
+    assert!(recruit::apply(&game, &mut ws, &tree, 0, &preview).is_err());
+    let current = Catalog::read(&game, &index, &ws, "en").unwrap();
+    let updated = current.person(recruit.sim).unwrap();
+    assert_eq!(updated.rank, recruit.rank);
+    assert_eq!(updated.family, recruit.family);
+    assert_eq!(updated.specialties, 0x48);
+    assert_eq!(updated.weapon, Some(alt_gun));
+    assert_eq!(updated.licence, Some(preview.after.licence));
+    assert!(ws.undo().unwrap().is_some());
+    assert_eq!(recruit::preview(&game, &ws, &tree, 0).unwrap(), preview);
+    assert!(ws.redo().unwrap().is_some());
+    assert_eq!(
+        recruit::preview(&game, &ws, &tree, 0).unwrap().before,
+        preview.after
+    );
+}
+
+#[test]
+fn family_links_name_exact_requesters_and_scripted_hires() {
+    use doctor_toolkit::{
+        npc::{BaseKind, families::Catalog},
+        save::CORLEONE,
+        workspace::Workspace,
+    };
+    let Some(dir) = super::game_dir() else { return };
+    let temp = tempfile::tempdir().unwrap();
+    let game = GameInstance::open(dir).unwrap();
+    let (index, _) = game.build_index(|_| {});
+    let ws = Workspace::for_game(&game, Some(temp.path())).unwrap();
+    let catalog = Catalog::read(&game, &index, &ws, "en").unwrap();
+    let links = catalog.references(&game, &ws).unwrap();
+    let mut placed = 0;
+    let mut requests = 0;
+    let mut hires = 0;
+    for p in catalog
+        .people
+        .iter()
+        .filter(|p| p.family == CORLEONE && p.kind == BaseKind::Recruit)
+    {
+        let count = |class: &str| {
+            links
+                .to(p.sim)
+                .iter()
+                .filter(|r| r.class.eq_ignore_ascii_case(class))
+                .count()
+        };
+        let requesters = count("SpecificNpcRequester");
+        placed += usize::from(requesters > 0);
+        requests += requesters;
+        hires += count("AddPlayerFamilyMember");
+        assert!(
+            links
+                .to(p.template)
+                .iter()
+                .any(|r| r.class.eq_ignore_ascii_case("SimNpc"))
+        );
+        assert!(p.dialogue.is_some());
+    }
+    assert_eq!((placed, requests, hires), (74, 80, 20));
+    assert_eq!(ws.head(), 0);
+}
