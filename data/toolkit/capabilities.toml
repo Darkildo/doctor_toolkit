@@ -1186,9 +1186,9 @@ title = "Кампания города с привязкой к участкам
 [cap.mcp]
 use = ["preview_city_campaign", "create_city_campaign"]
 [cap.editor]
-use = ["cmd.wizard_block", "wizard.block"]
+use = ["cmd.wizard_brooklyn", "cmd.wizard_block", "wizard.block"]
 input = "form+mouse"
-preset = "WIZARD=block,city=<проект>,campaign=<кампания>"
+preset = "WIZARD=block,brooklyn=1,step=2"
 [cap.cli]
 use = ["city campaign", "city progress"]
 

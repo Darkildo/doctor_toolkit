@@ -545,3 +545,29 @@ fn city_project_preview_and_conflicts_do_not_touch_the_workspace() {
     }
     assert!(f.app.workspace.as_ref().is_none_or(|ws| ws.is_empty()));
 }
+
+#[test]
+fn brooklyn_shortcut_opens_one_editable_confirmation_without_writing() {
+    let mut f = fixture("brooklyn-ready");
+    let app = &mut f.app;
+    app.open_brooklyn_campaign();
+    let (&id, _) = app.wizards.tabs.iter().next().unwrap();
+    let mut w = app.wizards.tabs.remove(&id).unwrap();
+    assert_eq!(w.step, w.summary_step());
+    assert_eq!(
+        w.state.task_ref().record_label(),
+        tr("wizard.campaign.record")
+    );
+    let summary = w.state.task_ref().summary(app).join("\n");
+    assert!(
+        summary.contains("bk_market") && summary.contains("4180") && summary.contains("25500"),
+        "{summary}"
+    );
+    app.wizard_back(&mut w);
+    app.wizard_back(&mut w);
+    assert_eq!(w.step, 0);
+    next(app, &mut w);
+    next(app, &mut w);
+    assert_eq!(summary, w.state.task_ref().summary(app).join("\n"));
+    assert!(app.workspace.is_none());
+}

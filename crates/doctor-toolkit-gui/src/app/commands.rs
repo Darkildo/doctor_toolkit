@@ -134,6 +134,7 @@ pub enum Command {
     WizardVenue,
     WizardDistrict,
     WizardBlock,
+    WizardBrooklyn,
     WizardCutscene,
     WizardScreens,
     WizardPackage,
@@ -793,6 +794,13 @@ pub const COMMANDS: &[Spec] = &[
         Global,
     ),
     spec(
+        C::WizardBrooklyn,
+        "cmd.wizard_brooklyn",
+        Menu::Wizards,
+        &[],
+        Global,
+    ),
+    spec(
         C::WizardBlock,
         "cmd.wizard_block",
         Menu::Wizards,
@@ -1024,6 +1032,7 @@ impl BrowserApp {
             | C::WizardVenue
             | C::WizardDistrict
             | C::WizardBlock
+            | C::WizardBrooklyn
             | C::WizardCutscene
             | C::WizardScreens
             | C::NewStream
@@ -1391,6 +1400,7 @@ impl BrowserApp {
                     self.start_wizard(kind, start);
                 }
             }
+            C::WizardBrooklyn => self.open_brooklyn_campaign(),
             C::Learn => {
                 self.learn.section = super::learn::Section::Lessons;
                 self.open_learn();
@@ -1661,6 +1671,7 @@ mod tests {
             C::WizardVenue,
             C::WizardDistrict,
             C::WizardBlock,
+            C::WizardBrooklyn,
             C::WizardCutscene,
             C::WizardScreens,
             C::WizardPackage,
