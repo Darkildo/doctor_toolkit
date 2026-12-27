@@ -219,3 +219,96 @@ fn family_catalog_keeps_recruits_and_story_doubles_separate() {
         assert_eq!(std::fs::read(path).unwrap(), before);
     }
 }
+
+#[test]
+fn family_recruit_preview_checks_references_and_preserves_every_other_field() {
+    use doctor_toolkit::{
+        npc::families::{Catalog, recruit},
+        resource::simgroup::Guid,
+        save::CORLEONE,
+        workspace::Workspace,
+    };
+
+    let Some(dir) = super::game_dir() else { return };
+    let temp = tempfile::tempdir().unwrap();
+    let game = GameInstance::open(dir).unwrap();
+    let (index, _) = game.build_index(|_| {});
+    let mut ws = Workspace::for_game(&game, Some(temp.path())).unwrap();
+    let catalog = Catalog::read(&game, &index, &ws, "en").unwrap();
+    let recruit = catalog
+        .people
+        .iter()
+        .find(|p| p.designer == "NPC_CRW_0006")
+        .unwrap();
+    let mut tree = catalog.draft(CORLEONE);
+    tree.add(recruit).unwrap();
+    let unchanged = recruit::preview(&game, &ws, &tree, 0).unwrap();
+    assert_eq!(unchanged.before, unchanged.after);
+    assert!(recruit::apply(&game, &mut ws, &tree, 0, &unchanged).is_err());
+    let alt_gun = catalog
+        .guns
+        .iter()
+        .find(|(id, _)| Some(*id) != recruit.weapon)
+        .unwrap()
+        .0;
+    let m = &mut tree.members[0];
+    m.specialties = 0x40 | 0x08;
+    m.licence = Some(if recruit.licence == Some(3) { 1 } else { 3 });
+    m.weapon = Some(alt_gun);
+    m.rank = 5;
+    m.active = true;
+    m.place = Some(6);
+    let preview = recruit::preview(&game, &ws, &tree, 0).unwrap();
+    assert_eq!(preview.template, recruit.template);
+    assert_eq!(preview.sim, recruit.sim);
+    assert_eq!(preview.before.specialties, recruit.specialties);
+    assert!(!preview.before.hired_message.is_empty());
+    assert_eq!(preview.after.hired_message, "");
+    assert_eq!(preview.after.specialties, 0x48);
+    assert_eq!(Some(preview.after.licence), tree.members[0].licence);
+    assert_eq!(preview.after.weapon, Some(alt_gun));
+    for field in 0..6 {
+        let mut bad = tree.clone();
+        let m = &mut bad.members[0];
+        match field {
+            0 => {
+                m.sim = catalog
+                    .people
+                    .iter()
+                    .find(|p| p.family == string_id("rosato_carmine"))
+                    .unwrap()
+                    .sim
+            }
+            1 => m.weapon = Some(recruit.sim),
+            2 => m.weapon = Some(Guid([0xFF; 16])),
+            3 => m.licence = Some(255),
+            4 => m.specialties = 0,
+            _ => m.specialties = u32::MAX,
+        }
+        assert!(
+            recruit::preview(&game, &ws, &bad, 0).is_err(),
+            "bad field {field}"
+        );
+    }
+    let mut edited = tree.clone();
+    edited.members[0].specialties = 0x20;
+    assert!(recruit::apply(&game, &mut ws, &edited, 0, &preview).is_err());
+    assert_eq!(ws.head(), 0);
+    recruit::apply(&game, &mut ws, &tree, 0, &preview).unwrap();
+    assert_eq!(ws.head(), 1);
+    assert!(recruit::apply(&game, &mut ws, &tree, 0, &preview).is_err());
+    let current = Catalog::read(&game, &index, &ws, "en").unwrap();
+    let updated = current.person(recruit.sim).unwrap();
+    assert_eq!(updated.rank, recruit.rank);
+    assert_eq!(updated.family, recruit.family);
+    assert_eq!(updated.specialties, 0x48);
+    assert_eq!(updated.weapon, Some(alt_gun));
+    assert_eq!(updated.licence, Some(preview.after.licence));
+    assert!(ws.undo().unwrap().is_some());
+    assert_eq!(recruit::preview(&game, &ws, &tree, 0).unwrap(), preview);
+    assert!(ws.redo().unwrap().is_some());
+    assert_eq!(
+        recruit::preview(&game, &ws, &tree, 0).unwrap().before,
+        preview.after
+    );
+}

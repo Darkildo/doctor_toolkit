@@ -4,8 +4,8 @@
 use serde::Serialize;
 
 use super::{
-    BaseKind, CASH, CharacterSpec, Crew, GLOBALS, PLAYER, POSES, Place, Role, SPECIALTIES, Text,
-    bad, class, find_character, find_item, global_groups, look, name_text, portrait, string, word,
+    BaseKind, CASH, CharacterSpec, Crew, GLOBALS, PLAYER, POSES, Place, Role, Text, bad, class,
+    find_character, find_item, global_groups, look, name_text, portrait, string, word,
 };
 use crate::Result;
 use crate::game::{GameInstance, ResourceIndex};
@@ -460,15 +460,15 @@ fn make(
     // data, those the crowds pick from have not.
     let mut flags = sim_flags | 3;
     if let Some(crew) = spec.crew() {
-        let mask = crew.mask()?;
-        let word = crew_word.unwrap_or(0x101) as i32 & !0xFC | mask;
-        let hired = SPECIALTIES
-            .iter()
-            .find(|(_, bit, _)| *bit == mask)
-            .map_or("", |(_, _, message)| message);
-        attrs.push((class::CREW, 0, Value::Int(word)));
+        let (word, hired, start_flags) = super::crew_values(
+            crew_word.unwrap_or(0x101),
+            sim_flags,
+            crew.mask()? as u32,
+            crew.licence,
+        )?;
+        attrs.push((class::CREW, 0, Value::Int(word as i32)));
         attrs.push((class::NPC, 31, s(hired)));
-        flags = sim_flags & !0x18 | [0, 0x08, 0x10][usize::from(crew.licence) - 1];
+        flags = start_flags;
     }
     globals.set(npc, attrs)?;
     objects.push(globals.made(npc));

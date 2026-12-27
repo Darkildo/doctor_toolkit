@@ -2,6 +2,7 @@
 //! SimNpc, never a CommonNPC template or a display name. Multiple story
 //! doubles may share the same name and appearance.
 
+pub mod recruit;
 mod tree;
 pub use tree::{Assignment, Finding, PLACES, Problem, Tree};
 
@@ -44,12 +45,15 @@ pub struct Person {
     pub kind: BaseKind,
     pub specialties: u32,
     pub weapon: Option<Guid>,
+    pub licence: Option<u8>,
 }
 
 #[derive(Debug, Default)]
 pub struct Catalog {
     pub families: Vec<Family>,
     pub people: Vec<Person>,
+    /// Gun names from tuning, resolved against this installation.
+    pub guns: Vec<(Guid, &'static str)>,
 }
 
 impl Catalog {
@@ -117,6 +121,7 @@ impl Catalog {
                     })
                     .cloned()
                     .unwrap_or_else(|| designer.to_owned());
+                let kind = BaseKind::of(designer);
                 people.push(Person {
                     sim: sim.guid,
                     template,
@@ -124,14 +129,31 @@ impl Catalog {
                     name,
                     designer: designer.to_owned(),
                     rank: word(group, o, class::SENTIENT, 1),
-                    kind: BaseKind::of(designer),
-                    specialties: word(group, o, class::CREW, 0).unwrap_or(0),
+                    kind,
+                    specialties: word(group, o, class::CREW, 0).unwrap_or(0) & 0xFC,
+                    licence: if kind == BaseKind::Recruit {
+                        word(g, sim, class::SIM_NPC, 0).and_then(recruit::licence)
+                    } else {
+                        None
+                    },
                     weapon: guid(group, o, class::COMMON_NPC, 1),
                 });
             }
         }
         people.sort_by(|a, b| a.designer.cmp(&b.designer).then(a.sim.0.cmp(&b.sim.0)));
-        Ok(Self { families, people })
+        let guns = super::weapons()
+            .into_iter()
+            .filter_map(|name| {
+                super::find_item(&groups, name, true)
+                    .ok()
+                    .map(|id| (id, name))
+            })
+            .collect();
+        Ok(Self {
+            families,
+            people,
+            guns,
+        })
     }
 
     pub fn person(&self, sim: Guid) -> Option<&Person> {

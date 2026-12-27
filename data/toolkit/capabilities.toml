@@ -1116,7 +1116,8 @@ title = "Новый персонаж по образцу игры: имя, вн�
 [cap.mcp]
 use = ["character_bases", "create_character", "check_character"]
 [cap.editor]
-use = ["cmd.wizard_character", "wizard.character"]
+use = ["cmd.wizard_character", "wizard.character", "cmd.family_tree"]
+at = "«Древо семей» открывает мастер рекрута и позволяет сравнить и перенести начальные свойства бойца NPC_CRW в рабочую область"
 input = "form"
 preset = "WIZARD=character,base=,id=,role=,item=,portrait=,stream=,at="
 [cap.cli]

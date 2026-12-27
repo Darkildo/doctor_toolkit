@@ -8,6 +8,7 @@ fn player() -> Catalog {
             hash: CORLEONE,
             kind: Kind::Player,
         }],
+        guns: vec![],
         people: (1..=8)
             .map(|id| Person {
                 sim: Guid([id; 16]),
@@ -19,6 +20,7 @@ fn player() -> Catalog {
                 kind: BaseKind::Recruit,
                 specialties: 4,
                 weapon: None,
+                licence: Some(1),
             })
             .collect(),
     }
@@ -94,6 +96,14 @@ fn drafts_round_trip_and_do_not_replace_save_files() {
     let path = dir.path().join("tree.json");
     tree.export(&path).unwrap();
     assert_eq!(tree, Tree::load(&path).unwrap());
+    let mut legacy = serde_json::to_value(&tree).unwrap();
+    let m = &mut legacy["members"][0];
+    m.as_object_mut().unwrap().remove("licence");
+    m["specialties"] = serde_json::json!(0x105);
+    std::fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    let loaded = Tree::load(&path).unwrap();
+    assert_eq!(loaded.members[0].specialties, 4);
+    assert_eq!(loaded.members[0].licence, None);
     assert!(tree.export(&dir.path().join("GF2-EN-autosave")).is_err());
     let data = save::build("Example", "Queens", 10, 0, &[]).unwrap();
     std::fs::write(&path, &data).unwrap();
@@ -115,4 +125,21 @@ fn replacing_a_superior_preserves_their_post_and_reports() {
     assert_eq!(tree.members[1].superior, Some(source.people[2].sim));
     assert_eq!(tree.members[0].place, Some(4));
     assert!(tree.check(&source, Some(8)).is_empty());
+}
+
+#[test]
+fn starting_properties_keep_unknown_bits_and_reject_invalid_licences() {
+    use crate::npc::crew_values;
+    for level in 1..=3 {
+        let (crew, message, flags) = crew_values(0x8000_0109, 0x8100_000B, 0x40, level).unwrap();
+        assert_eq!(crew, 0x8000_0141);
+        assert_eq!(message, "iMsgRecruitedMedic");
+        assert_eq!(flags & !0x18, 0x8100_0003);
+        assert_eq!(recruit::licence(flags), Some(level));
+    }
+    assert_eq!(recruit::licence(0x18), None);
+    assert_eq!(crew_values(0x101, 3, 0xC0, 1).unwrap().1, "");
+    for (mask, level) in [(0, 1), (u32::MAX, 1), (4, 0), (4, 255)] {
+        assert!(crew_values(0x101, 3, mask, level).is_err());
+    }
 }

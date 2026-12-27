@@ -25,6 +25,7 @@ fn populated() -> FamilyWindow {
         kind: BaseKind::Recruit,
         specialties: 8,
         weapon: None,
+        licence: Some(1),
     });
     let mut tree = w.catalog.draft(CORLEONE);
     tree.add(&w.catalog.people[0]);
@@ -128,5 +129,52 @@ fn unsupported_json_place_and_rank_remain_visible_without_truncation() {
     assert_eq!(
         unchanged.check(&f.app.family_tree.catalog, None)[0].problem,
         Problem::MissingPlace
+    );
+}
+
+#[test]
+fn starting_properties_are_staged_only_after_an_explicit_confirmation() {
+    use families::recruit::{Preview, Properties};
+    let mut f = fixture("family-confirm");
+    f.app.family_tree = populated();
+    let w = &mut f.app.family_tree;
+    w.selected = Some(0);
+    let initial = Properties {
+        specialties: 4,
+        licence: 1,
+        weapon: None,
+        hired_message: "iMsgRecruitedDemolitions".into(),
+    };
+    w.preview = Some(Preview {
+        designer: "NPC_CRW_0001".into(),
+        sim: Guid([1; 16]),
+        template: Guid([2; 16]),
+        after: Properties {
+            specialties: 8,
+            hired_message: "iMsgRecruitedArsonist".into(),
+            ..initial.clone()
+        },
+        before: initial,
+    });
+    let size = egui::vec2(1280., 1000.);
+    for _ in 0..3 {
+        frame_of(&f.ctx, &mut f.app, vec![], size);
+    }
+    let before = frame_of(&f.ctx, &mut f.app, vec![], size);
+    assert!(!seen(&before, tr("family.preview")).is_empty());
+    assert!(!seen(&before, tr("family.arsonist")).is_empty());
+    f.app.direct = true;
+    f.app.equipment_action(equipment::Action::Stage);
+    let w = &mut f.app.family_tree;
+    assert_eq!(w.error.as_deref(), Some(tr("family.direct")));
+    let mut next = w.draft.clone().unwrap();
+    next.members[0].licence = Some(3);
+    w.changed(next);
+    assert!(w.preview.is_none());
+    assert!(
+        f.app
+            .workspace
+            .as_ref()
+            .is_none_or(|ws| ws.operations().is_empty())
     );
 }
