@@ -55,7 +55,8 @@ impl LevelAssets {
         self.materials.len()
     }
 
-    fn find(&self, source: &LevelSource, hash: u32) -> Option<Found> {
+    /// Source of the exact material referenced in this scope and workspace.
+    pub fn find(&self, source: &LevelSource, hash: u32) -> Option<Found> {
         let locations = self.materials.get(&hash).map_or(&[][..], Vec::as_slice);
         source
             .find_among(TYPE_MATERIAL, hash, locations)

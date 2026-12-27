@@ -5004,6 +5004,28 @@ add_needs_selection = "Select an object first: the new one takes its class and l
 add_load_first = "Load zones of the level first."
 more_hint = "More windows"
 
+[architecture]
+title = "Architecture"
+hint = "Look for architectural names in models, materials and streams. Results are approximate. Enable all models to include assets without recognisable names."
+query = "Name, stream or model ID"
+queens = "Queens"
+miami = "Miami"
+cuba = "Havana"
+all = "All models"
+guide = "Select to inspect. Drag a model into a level to place it."
+stage = "Open the new stream in the level editor first."
+bounds = "Bounds covering all levels of detail before world rotation and scaling."
+no_mesh = "No readable geometry."
+summary = "Meshes · {meshes}   HKX collisions · {hkx} ({tris} tris)   Instances in stream · {placed}"
+shared = "Multiple objects share this model. Editing the resource affects every instance."
+unspecified = "Distances unspecified"
+no_door = "No entrance could be identified in this stream."
+doors = "Possible entrances based on nearby doors in this stream. Check access in the game."
+missing = "Unavailable in this scope"
+materials = "Materials"
+streams = "Model streams"
+outside = "Asset found outside the loading scope. Check availability after placement."
+
 [content]
 check_refs = "Check references"
 new_simgroup_here = "New SimGroup here…"

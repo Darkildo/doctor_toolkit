@@ -28,6 +28,7 @@
 //! `size=<pixels>`, `list`, `search=<text>`, `select=<name>` (selects the
 //! first asset whose name contains the text and shows it in Details).
 
+mod architecture;
 pub mod catalog;
 pub mod preview;
 mod storage;
@@ -159,6 +160,7 @@ struct Preset {
     categories: Vec<Category>,
     size: Option<f32>,
     list: bool,
+    architecture: bool,
     search: Option<String>,
     select: Option<String>,
 }
@@ -186,6 +188,7 @@ impl Preset {
                 }
                 "size" => preset.size = value.parse().ok(),
                 "list" => preset.list = true,
+                "architecture" => preset.architecture = true,
                 "search" => preset.search = Some(value.to_owned()),
                 "select" => preset.select = Some(value.to_lowercase()),
                 _ => eprintln!("DOCTOR_TOOLKIT_GUI_CONTENT: unknown option {name}"),
@@ -227,6 +230,7 @@ pub struct ContentState {
     searched: (Place, usize),
     selected: Option<Selected>,
     listing: Listing,
+    inspector: architecture::Inspector,
     key: Option<ListingKey>,
     /// Open the tree down to the place in the next frame.
     reveal: bool,
@@ -255,6 +259,7 @@ impl Default for ContentState {
             searched: (Place::default(), 0),
             selected: None,
             listing: Listing::default(),
+            inspector: Default::default(),
             key: None,
             reveal: false,
             offset: 0.,
@@ -281,6 +286,9 @@ impl ContentState {
             state.reveal = true;
         }
         state.filter.categories.clone_from(&preset.categories);
+        if preset.architecture {
+            architecture::open(&mut state);
+        }
         if let Some(size) = preset.size {
             state.tile = size.clamp(TILE.0, TILE.1);
         }
@@ -350,7 +358,10 @@ impl ContentState {
         // A navigation action can happen after relist. Only consume the
         // offset when the destination (including async search) is drawn.
         self.key.as_ref()?;
-        if !self.search.trim().is_empty() && (self.job.is_some() || self.results.is_none()) {
+        if !self.filter.architecture
+            && !self.search.trim().is_empty()
+            && (self.job.is_some() || self.results.is_none())
+        {
             return None;
         }
         if std::mem::take(&mut self.scroll_selection)
@@ -719,7 +730,9 @@ impl BrowserApp {
         let mut acts = Vec::new();
 
         let state = self.content.browsers.get_mut(&id).expect("made above");
-        poll_search(state, names.as_ref(), ui.ctx());
+        if !state.filter.architecture {
+            poll_search(state, names.as_ref(), ui.ctx());
+        }
         let source = catalog::Source {
             game: &game,
             index: &index,
@@ -751,6 +764,9 @@ impl BrowserApp {
             &mut acts,
             &mut self.settings.content_queries,
         );
+        if state.filter.architecture {
+            architecture::toolbar(ui, state);
+        }
         ui.add_space(2.0);
         egui::Panel::left(egui::Id::unique(("content-tree", id)))
             .resizable(true)
@@ -808,6 +824,9 @@ impl BrowserApp {
         let playing = self.content.playing_key();
         let state = self.content.browsers.get_mut(&id).expect("made above");
         let previews = &mut self.content.previews;
+        if state.filter.architecture {
+            architecture::inspect(ui, id, state, previews, revision);
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show(ui, |ui| match state.mode {
@@ -1106,7 +1125,11 @@ fn relist(state: &mut ContentState, source: &catalog::Source, tree: &FolderTree,
     let key = ListingKey {
         place: state.place.clone(),
         filter: state.filter.clone(),
-        search,
+        search: if state.filter.architecture {
+            Some(state.search.trim().to_lowercase())
+        } else {
+            search
+        },
         names: source.names.is_some(),
         revision,
         copies: state.copies,
@@ -1117,6 +1140,9 @@ fn relist(state: &mut ContentState, source: &catalog::Source, tree: &FolderTree,
     }
     let mut listing = Listing::default();
     match (&key.search, &state.results) {
+        (Some(query), _) if state.filter.architecture => {
+            listing.assets = architecture::list(state, source, tree, query);
+        }
         (Some(_), Some((_, Ok(ids)))) => {
             for &id in ids {
                 let Some(asset) = source.record_asset(id) else {
@@ -1301,14 +1327,20 @@ fn filter_bar(
         let search = ui
             .add(
                 egui::TextEdit::singleline(&mut state.search)
-                    .hint_text(if names {
+                    .hint_text(if state.filter.architecture {
+                        tr("architecture.query")
+                    } else if names {
                         tr("content.search")
                     } else {
                         tr("content.search_wait")
                     })
                     .desired_width(200.0),
             )
-            .on_hover_text(tr("content.search_hint"));
+            .on_hover_text(tr(if state.filter.architecture {
+                "architecture.query"
+            } else {
+                "content.search_hint"
+            }));
         if search.changed() {
             state.edited = Some(Instant::now());
         }
@@ -1407,14 +1439,27 @@ fn filter_bar(
     });
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
-        let all = state.filter.categories.is_empty();
+        let all = !state.filter.architecture && state.filter.categories.is_empty();
         if ui
             .selectable_label(all, tr("content.all_types"))
             .on_hover_text(tr("content.all_types_hint"))
             .clicked()
         {
-            state.filter.categories.clear();
+            state.filter = Filter::default();
             state.edited = state.edited.or(Some(Instant::now() - SEARCH_DELAY));
+        }
+        if ui
+            .selectable_label(state.filter.architecture, tr("architecture.title"))
+            .on_hover_text(tr("architecture.hint"))
+            .clicked()
+        {
+            if state.filter.architecture {
+                state.filter = Filter::default();
+                state.refresh();
+            } else {
+                state.remember();
+                architecture::open(state);
+            }
         }
         for category in Category::ALL {
             let on = state.filter.categories.contains(&category);
@@ -1435,6 +1480,10 @@ fn filter_bar(
                 ),
             );
             if response.clicked() {
+                if state.filter.architecture {
+                    state.filter = Filter::default();
+                    state.refresh();
+                }
                 // Ctrl adds to the filter; a plain click shows this one.
                 if ui.input(|i| i.modifiers.command) {
                     if on {
