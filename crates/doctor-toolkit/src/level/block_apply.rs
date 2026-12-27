@@ -371,11 +371,12 @@ fn buildings(
     // Reuse material and texture lookups across every shell in this block.
     let mut assets = crate::game::GameAssets::new(game.clone(), index);
     require_materials(&mut assets, plan)?;
+    let mut checker = crate::create::ReferenceChecker::new(game)?;
     for lot in &plan.lots {
         crate::work::check()?;
         let name = format!("{}_lot_{}", plan.spec.id, lot.id);
         let mut import = new_district::plan_model(
-            game,
+            &mut checker,
             index,
             ws,
             &mut assets,
@@ -384,7 +385,7 @@ fn buildings(
             name.clone(),
             true,
         )?;
-        import.put_into(game, ws, &stream)?;
+        import.put_into_checked(&mut checker, ws, &stream)?;
         let model = import
             .new_metamodel()
             .filter(|_| import.summary.collision.is_some())

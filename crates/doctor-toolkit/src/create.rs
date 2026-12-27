@@ -957,6 +957,14 @@ pub struct ReferenceChecker<'a> {
 }
 
 impl<'a> ReferenceChecker<'a> {
+    pub(crate) fn game(&self) -> &'a GameInstance {
+        self.game
+    }
+
+    pub(crate) fn parents(&self) -> &HashMap<String, Vec<String>> {
+        &self.parents
+    }
+
     pub fn new(game: &'a GameInstance) -> Result<Self> {
         Ok(Self {
             game,

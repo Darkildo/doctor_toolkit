@@ -109,11 +109,10 @@ struct Source {
 
 /// Finds what a stream lacks. Made once for several streams: what it reads
 /// is kept.
-pub(crate) struct Search<'a> {
+pub(crate) struct Search<'a, 'b> {
     game: &'a GameInstance,
-    ws: &'a Workspace,
-    checker: ReferenceChecker<'a>,
-    parents: HashMap<String, Vec<String>>,
+    ws: &'b Workspace,
+    checker: &'b mut ReferenceChecker<'a>,
     added: HashMap<String, Provided>,
     sources: HashMap<String, Source>,
 }
@@ -125,26 +124,27 @@ pub(crate) struct Copies {
     pub left: Vec<Target>,
 }
 
-impl<'a> Search<'a> {
-    pub fn new(game: &'a GameInstance, ws: &'a Workspace) -> Result<Self> {
-        Ok(Self {
-            game,
+impl<'a, 'b> Search<'a, 'b> {
+    /// Stock references only depend on the open game. Always take a fresh
+    /// snapshot of the workspace, including additions from earlier imports.
+    pub fn new(checker: &'b mut ReferenceChecker<'a>, ws: &'b Workspace) -> Self {
+        Self {
+            game: checker.game(),
             ws,
-            checker: ReferenceChecker::new(game)?,
-            parents: game.stream_parents().unwrap_or_default(),
+            checker,
             added: added_provided(ws),
             sources: HashMap::new(),
-        })
+        }
     }
 
     /// `stream` and the streams loaded with it.
     pub fn scope(&mut self, stream: &str) -> Vec<String> {
-        let names = self.ws.load_scope(&self.parents, stream);
+        let names = self.ws.load_scope(self.checker.parents(), stream);
         let of_game: Vec<usize> = names
             .iter()
             .filter_map(|s| self.game.find_stream(s))
             .collect();
-        crate::validate::load_scope(self.game, &mut self.checker, names, &of_game)
+        crate::validate::load_scope(self.game, self.checker, names, &of_game)
     }
 
     fn provided(&mut self, scope: &[String], target: &Target) -> bool {
@@ -397,7 +397,8 @@ pub fn bring(
     let mut edits = Vec::new();
     let mut out = Brought::default();
     {
-        let mut search = Search::new(game, ws)?;
+        let mut checker = ReferenceChecker::new(game)?;
+        let mut search = Search::new(&mut checker, ws);
         for (into, targets) in wanted {
             let before = first_model(game, ws, &into)?;
             let copies = search.collect(
