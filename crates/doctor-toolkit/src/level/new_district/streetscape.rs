@@ -1,6 +1,7 @@
 //! Paint and kerbs on the generator's flat perimeter street. The HUD,
 //! Don's View, navigation and vehicle collision use the original land.
 //! In particular a painted crossing must not create a second road surface.
+mod bridge;
 mod shore;
 use super::{DistrictPlan, land::road_lift};
 use crate::level::building::{details::Finish, solid};
@@ -69,6 +70,14 @@ impl Site {
         site
     }
 
+    pub(in crate::level) fn visible_triangles(&self) -> usize {
+        self.structures
+            .0
+            .iter()
+            .chain(&self.paint)
+            .map(|(_, m)| m.triangles.len())
+            .sum()
+    }
     pub(super) fn dressed(&self) -> bool {
         !self.paint.is_empty()
     }

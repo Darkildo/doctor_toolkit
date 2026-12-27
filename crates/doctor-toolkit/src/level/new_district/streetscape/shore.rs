@@ -98,7 +98,7 @@ impl Site {
         }
     }
 
-    fn lamp(&mut self, [x, y, z]: [f32; 3]) {
+    pub(super) fn lamp(&mut self, [x, y, z]: [f32; 3]) {
         for (mat, base, height, a, b) in [
             (STEEL, 0., 0.38, 0.22, 0.22),
             (STEEL, 0.38, 0.87, 0.17, 0.13),
