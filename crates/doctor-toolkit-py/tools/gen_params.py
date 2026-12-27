@@ -206,7 +206,9 @@ def renamed(schema, names):
         return [renamed(s, names) for s in schema]
     if not isinstance(schema, dict):
         return schema
-    out = {k: renamed(v, names) for k, v in schema.items()}
+    # Workspace builds may enable serde_json/preserve_order. Match the standalone
+    # module's sorted object keys recursively, preserving array and variant order.
+    out = {k: renamed(v, names) for k, v in sorted(schema.items())}
     target = out.get("$ref")
     if isinstance(target, str) and target.rsplit("/", 1)[-1] in names:
         out["$ref"] = "#/$defs/" + names[target.rsplit("/", 1)[-1]]
@@ -222,7 +224,7 @@ def apart(schemas):
             if seen.setdefault(key, value) != value:
                 clash.add(key)
     out = {}
-    for name, schema in schemas.items():
+    for name, schema in sorted(schemas.items()):
         prefix = re.sub("(Spec|Script)$", "", name)
         names = {k: prefix + k for k in schema.get("$defs", {}) if k in clash}
         schema = renamed(schema, names)

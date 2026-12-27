@@ -745,14 +745,20 @@ Repeat = Literal['once', 'always']
 Facing = Literal['north', 'east', 'south', 'west']
 
 
-# Remember the bank's frame in the description, so a stale mission does not silently place
-# a recruit in empty space or in another district.
-class Bank(TypedDict):
+class _BankRequired(TypedDict):
     block: str
     centre: List[float]
     depth: float
     facing: "Facing"
     width: float
+
+
+# Remember the bank's frame in the description, so a stale mission does not silently place
+# a recruit in empty space or in another district.
+class Bank(_BankRequired, total=False):
+    # New templates require both actors to reach the side exit. Older JSON deliberately
+    # keeps its player-only extraction.
+    escort: bool
 
 
 class _RescueRequired(TypedDict):
