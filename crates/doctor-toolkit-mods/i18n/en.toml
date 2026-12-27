@@ -7454,7 +7454,8 @@ teleport_hint = "Find ground and clearance within 3 m of the object and ask befo
 live = "Apply transforms and visibility for supported objects in Details. Send textures through the Link panel."
 wait = "Choose the save language in the game. Keep the game focused to resume automatically."
 fallback = "Auto-resume stopped. Select your game profile and continue manually."
-sent = "Confirmed Resume Game. Wait for the game to load."
+sent = "Resume Game sent. If the menu is still open, continue manually."
+in_game = "Live detected the player in the game world."
 building = "Building collision. Retry the move after loading."
 no_space = "No ground with enough clearance for the player. Load the zone or choose another position."
 

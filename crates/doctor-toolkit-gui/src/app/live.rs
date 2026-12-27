@@ -59,6 +59,7 @@ pub(super) struct Shared {
     connection: u64,
     hello: Option<Hello>,
     status: Option<Status>,
+    status_at: Option<Instant>,
     player: Option<Pose>,
     camera: Option<CameraView>,
     error: Option<String>,
@@ -608,6 +609,7 @@ fn worker(
             ctx.request_repaint();
         }
         if let Some(c) = client.as_mut().filter(|_| !broken) {
+            let requested = Instant::now();
             let polled =
                 (|| -> Result<_, live::LinkError> { Ok((c.status()?, c.player()?, c.camera()?)) })(
                 );
@@ -616,6 +618,7 @@ fn worker(
                 match polled {
                     Ok((status, player, camera)) => {
                         sh.status = Some(status);
+                        sh.status_at = Some(requested);
                         sh.player = player;
                         sh.camera = camera;
                     }
@@ -743,6 +746,23 @@ impl LiveState {
 
     pub(super) fn connected(&self) -> bool {
         self.tx.is_some() && shared(&self.shared).connected
+    }
+
+    /// Only the module installed for this launch can confirm a loaded
+    /// level. Ignore snapshots requested before the menu input.
+    pub(super) fn in_game_since(&self, sent: Instant) -> Option<bool> {
+        if self.endpoint.as_ref()? != &self.module.as_ref()?.endpoint() {
+            return None;
+        }
+        let s = shared(&self.shared);
+        Some(
+            s.connected
+                && s.status_at.is_some_and(|at| at >= sent)
+                && s.status
+                    .as_ref()
+                    .is_some_and(|st| st.state == proto::LoopState::Game && st.player)
+                && s.player.is_some(),
+        )
     }
 
     /// Marks for the level tabs while the link is up.

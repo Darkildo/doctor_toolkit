@@ -261,11 +261,43 @@ impl Stage {
 }
 
 pub(super) struct Watch {
-    result: Receiver<bool>,
+    result: Receiver<Option<Instant>>,
+    sent_at: Option<Instant>,
     _cancel: mpsc::Sender<()>,
 }
 
-fn run(pid: u32, target: Target, stop: Receiver<()>) -> Option<()> {
+#[derive(Debug, PartialEq)]
+enum Feedback {
+    Stopped,
+    Sent,
+    InGame,
+}
+
+impl Watch {
+    fn feedback(
+        &mut self,
+        now: Instant,
+        live: impl FnOnce(Instant) -> Option<bool>,
+    ) -> Option<Feedback> {
+        let sent = match self.sent_at {
+            Some(sent) => sent,
+            None => match self.result.try_recv() {
+                Ok(Some(sent)) => *self.sent_at.insert(sent),
+                Err(mpsc::TryRecvError::Empty) => return None,
+                _ => return Some(Feedback::Stopped),
+            },
+        };
+        // Loading can interrupt capture or briefly show another menu. Only
+        // Live can confirm a player in the world. Never retry a sent Enter.
+        match live(sent) {
+            Some(true) => Some(Feedback::InGame),
+            Some(false) if now.saturating_duration_since(sent) < Duration::from_secs(15) => None,
+            _ => Some(Feedback::Sent),
+        }
+    }
+}
+
+fn run(pid: u32, target: Target, stop: Receiver<()>) -> Option<Instant> {
     #[cfg(target_os = "macos")]
     return None;
     #[cfg(not(target_os = "macos"))]
@@ -310,20 +342,6 @@ fn run(pid: u32, target: Target, stop: Receiver<()>) -> Option<()> {
             if current != previous {
                 stable_since = Instant::now();
             }
-            if stage == Stage::Done {
-                if current == Screen::Unknown
-                    && stable_since.elapsed() >= Duration::from_millis(650)
-                {
-                    return Some(());
-                }
-                if !matches!(current, Screen::Resume | Screen::Unknown)
-                    || last_input.elapsed() >= Duration::from_secs(6)
-                {
-                    return None;
-                }
-                previous = current;
-                continue;
-            }
             if current == previous
                 && (current != Screen::Resume
                     || stable_since.elapsed() >= Duration::from_millis(1500))
@@ -335,6 +353,9 @@ fn run(pid: u32, target: Target, stop: Receiver<()>) -> Option<()> {
                 }
                 window.press(key)?;
                 last_input = Instant::now();
+                if stage == Stage::Done {
+                    return Some(last_input);
+                }
                 stable_since = last_input;
                 previous = Screen::Unknown;
             } else {
@@ -360,34 +381,69 @@ impl BrowserApp {
         let (tx, result) = mpsc::channel();
         let (cancel, stop) = mpsc::channel();
         thread::spawn(move || {
-            let _ = tx.send(run(pid, target, stop).is_some());
+            let _ = tx.send(run(pid, target, stop));
         });
         self.play.resume = Some(Watch {
             result,
+            sent_at: None,
             _cancel: cancel,
         });
         self.notify(Level::Info, tr("story.wait").into());
     }
     pub(super) fn poll_resume(&mut self) {
-        if let Some(watch) = &self.play.resume {
-            let sent = match watch.result.try_recv() {
-                Err(mpsc::TryRecvError::Empty) => return,
-                Ok(sent) => sent,
-                Err(_) => false,
-            };
-            self.play.resume = None;
-            if sent {
-                self.notify(Level::Info, tr("story.sent").into())
-            } else {
-                self.notify(Level::Warning, tr("story.fallback").into())
-            }
-        }
+        let Some(watch) = &mut self.play.resume else {
+            return;
+        };
+        let Some(feedback) =
+            watch.feedback(Instant::now(), |sent| self.play.live.in_game_since(sent))
+        else {
+            return;
+        };
+        self.play.resume = None;
+        let (level, key) = match feedback {
+            Feedback::Stopped => (Level::Warning, "story.fallback"),
+            Feedback::Sent => (Level::Info, "story.sent"),
+            Feedback::InGame => (Level::Info, "story.in_game"),
+        };
+        self.notify(level, tr(key).into());
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn sent_enter_is_never_a_failed_launch_or_proof_of_loading() {
+        let (tx, result) = mpsc::channel();
+        let mut watch = Watch {
+            result,
+            sent_at: None,
+            _cancel: mpsc::channel().0,
+        };
+        let now = Instant::now();
+        assert_eq!(watch.feedback(now, |_| Some(true)), None);
+        tx.send(None).unwrap();
+        assert_eq!(watch.feedback(now, |_| Some(true)), Some(Feedback::Stopped));
+        tx.send(Some(now)).unwrap();
+        drop(tx);
+        assert_eq!(watch.feedback(now, |_| Some(false)), None);
+        assert_eq!(watch.feedback(now, |_| None), Some(Feedback::Sent));
+        assert_eq!(
+            watch.feedback(now + Duration::from_secs(15), |_| Some(false)),
+            Some(Feedback::Sent)
+        );
+        assert_eq!(
+            watch.feedback(now, |sent| Some(sent == now)),
+            Some(Feedback::InGame)
+        );
+        for code in ["en", "ru"] {
+            let table = doctor_toolkit_mods::i18n::table(code).unwrap();
+            for key in ["story.in_game", "story.sent", "story.fallback"] {
+                assert!(!table.strings[key].is_empty());
+            }
+        }
+    }
+
     #[test]
     fn only_a_verified_sequence_can_continue() {
         let first = Target { index: 0, rows: 2 };
