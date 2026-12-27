@@ -70,6 +70,8 @@ done
 put_modules "$stage/$name"
 cp README.md LICENSE "$stage/$name/"
 cp -r docs/guide docs/formats docs/workspace.md docs/mods.md docs/navigation.md "$stage/$name/docs/"
+mkdir -p "$stage/$name/docs/images"
+cp docs/images/brooklyn-map.svg "$stage/$name/docs/images/"
 cp docs/viewers.md docs/shell.md docs/model-import.md docs/blender.md docs/external-editors.md docs/python.md \
     "$stage/$name/docs/"
 

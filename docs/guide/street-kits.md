@@ -1,6 +1,6 @@
 # Оформление улиц / Street kits
 
-[Карта Бруклина](brooklyn-map.svg) · [English instructions](#english)
+[Карта Бруклина](../images/brooklyn-map.svg) · [English instructions](#english)
 
 ## Как собрать свой квартал
 
@@ -35,7 +35,7 @@
 
 ## Схема Бруклина
 
-[Карта](brooklyn-map.svg) строится из проектов города и кампании.
+[Карта](../images/brooklyn-map.svg) строится из проектов города и кампании.
 Из корня репозитория запустите `cargo run --locked -p doctor-toolkit --example brooklyn_map`.
 Для проверки без перезаписи добавьте `-- --check`. После изменения названий или расположения кварталов проверьте подписи и метки.
 

@@ -13,7 +13,7 @@ use doctor_toolkit::{
 use std::fmt::Write;
 use std::path::Path;
 
-const DEST: &str = "../../docs/guide/brooklyn-map.svg";
+const DEST: &str = "../../docs/images/brooklyn-map.svg";
 const SCALE: f32 = 1.37;
 const INK: &str = "#112c38";
 const PAPER: &str = "#f7f1df";
