@@ -3,6 +3,8 @@
 //! line and MCP take as JSON too; [`new_district::create`] records it as one
 //! operation and [`new_district::check`] looks at the result.
 
+mod nodes;
+
 use std::path::PathBuf;
 
 use doctor_toolkit::level::new_district::{
@@ -31,14 +33,16 @@ enum Tool {
     Land,
     Road,
     Walk,
+    Nodes,
 }
 
 impl Tool {
-    const ALL: [(Self, &'static str); 4] = [
+    const ALL: [(Self, &'static str); 5] = [
         (Self::Hand, "wizard.district.hand"),
         (Self::Land, "wizard.district.draw_land"),
         (Self::Road, "wizard.district.draw_road"),
         (Self::Walk, "wizard.district.draw_walk"),
+        (Self::Nodes, "wizard.district.nodes"),
     ];
 }
 
@@ -51,6 +55,8 @@ pub(crate) struct NewDistrict {
     city: Vec<[f32; 4]>,
     city_of: String,
     tool: Tool,
+    nodes: nodes::Nodes,
+    inserted: Option<usize>,
     /// World point at the middle of the plan and metres of a point of the
     /// screen; none before the city is known.
     view: Option<([f32; 2], f32)>,
@@ -137,6 +143,8 @@ impl NewDistrict {
             city: Vec::new(),
             city_of: String::new(),
             tool: Tool::Hand,
+            nodes: Default::default(),
+            inserted: None,
             view: None,
             corner: None,
             line: Vec::new(),
@@ -323,7 +331,21 @@ impl NewDistrict {
     fn roads_step(&mut self, ui: &mut egui::Ui, app: &BrowserApp) {
         ui.label(RichText::new(tr("wizard.district.roads_how")).weak());
         ui.horizontal_wrapped(|ui| {
-            self.tools(ui, &[Tool::Hand, Tool::Road, Tool::Walk]);
+            self.tools(ui, &[Tool::Hand, Tool::Road, Tool::Walk, Tool::Nodes]);
+            if ui
+                .add_enabled(
+                    self.plan.roads.len() > 1 && self.line.is_empty(),
+                    egui::Button::new(tr("wizard.district.join")),
+                )
+                .on_hover_text(tr("wizard.district.join_hint"))
+                .clicked()
+            {
+                self.inserted = Some(self.plan.join_intersections());
+                self.tool = Tool::Nodes;
+            }
+            if let Some(n) = self.inserted {
+                ui.small(trf("wizard.district.inserted", &[("n", &n)]));
+            }
             if ui
                 .add_enabled(
                     self.line.len() > 1,
@@ -358,13 +380,24 @@ impl NewDistrict {
             .max_height(110.0)
             .show(ui, |ui| {
                 for (n, r) in self.plan.roads.iter_mut().enumerate() {
-                    ui.horizontal(|ui| {
+                    ui.horizontal_wrapped(|ui| {
                         ui.label(trf("wizard.district.road", &[("n", &(n + 1))]));
                         ui.label(tr("wizard.district.lanes"));
                         ui.add(egui::DragValue::new(&mut r.lanes).range(1..=3));
+                        ui.label(tr("wizard.district.speed"));
+                        ui.add(
+                            egui::DragValue::new(&mut r.speed)
+                                .range(0.0..=f32::MAX)
+                                .speed(0.1)
+                                .suffix(" m/s"),
+                        )
+                        .on_hover_text(tr("wizard.district.speed_hint"));
                         ui.checkbox(&mut r.closed, tr("wizard.district.closed"));
                         ui.checkbox(&mut r.one_way, tr("wizard.district.one_way"));
                         ui.checkbox(&mut r.pavements, tr("wizard.district.pavements"));
+                        if r.one_way && ui.small_button(tr("wizard.district.reverse")).clicked() {
+                            r.points.reverse();
+                        }
                         if ui.button("×").clicked() {
                             road = Some(n);
                         }
@@ -395,6 +428,7 @@ impl NewDistrict {
         for (tool, name) in Tool::ALL {
             if here.contains(&tool) && ui.selectable_label(self.tool == tool, tr(name)).clicked() {
                 self.tool = tool;
+                self.inserted = None;
                 self.line.clear();
             }
         }
@@ -461,7 +495,7 @@ impl NewDistrict {
         let (response, painter) = ui.allocate_painter(size, Sense::click_and_drag());
         let rect = response.rect;
         let (mut middle, mut metres) = self.view.unwrap_or_else(|| self.whole(rect.size()));
-        if response.dragged() && self.tool != Tool::Land {
+        if response.dragged() && !matches!(self.tool, Tool::Land | Tool::Nodes) {
             let by = response.drag_delta();
             middle[0] += by.x * metres;
             middle[1] += by.y * metres;
@@ -519,6 +553,24 @@ impl NewDistrict {
                 r.closed,
                 Stroke::new(width, colour(Surface::Road)),
             );
+            if r.one_way {
+                for (a, b) in
+                    r.points
+                        .iter()
+                        .zip(r.points.iter().cycle().skip(1))
+                        .take(if r.closed {
+                            r.points.len()
+                        } else {
+                            r.points.len().saturating_sub(1)
+                        })
+                {
+                    let a = screen(*a);
+                    let d = screen(*b) - a;
+                    if d.length() > 18. {
+                        painter.arrow(a + d * 0.35, d * 0.3, (1.5, Color32::WHITE));
+                    }
+                }
+            }
         }
         for w in &self.plan.walks {
             draw(&w.points, w.closed, Stroke::new(2.0, Color32::YELLOW));
@@ -555,6 +607,9 @@ impl NewDistrict {
         let hover = response.hover_pos().map(|p| round(world(p)));
         match self.tool {
             Tool::Hand => {}
+            Tool::Nodes => self
+                .nodes
+                .show(&response, &painter, &mut self.plan, screen, hover),
             Tool::Land => {
                 if response.drag_started() {
                     self.corner = ui
