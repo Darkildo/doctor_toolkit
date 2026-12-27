@@ -369,6 +369,11 @@ pub fn generate(spec: &BlockSpec) -> Result<BlockPlan> {
     spec.validate()?;
     let mut lots = spec.pins.clone();
     let mut warnings = Vec::new();
+    // A district cell streams by distance from the centre. The corner of
+    // a 300 m square is over 210 m away even at street level.
+    if spec.size[0].hypot(spec.size[1]) * 0.5 >= 180. {
+        warnings.push("New land extends beyond the usual 180 m loading radius of a high-detail cell. Split large sites to keep the far corners loaded.".into());
+    }
     if spec.level == "gf2/queens" && spec.height <= 0.9 {
         warnings.push("Queens water return triggers may reach this ground height (≤ 0.9 m)".into());
     }

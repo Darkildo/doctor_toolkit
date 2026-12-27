@@ -304,3 +304,27 @@ fn buildings(
     }
     Ok(added)
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::level::block::{BlockSpec, generate};
+
+    #[test]
+    fn large_block_preview_warns_about_the_corners() {
+        for (size, expected) in [
+            ([120., 160.], false),
+            ([300., 64.], false),
+            ([300., 300.], true),
+        ] {
+            let plan = generate(&BlockSpec {
+                size,
+                ..Default::default()
+            })
+            .unwrap();
+            assert_eq!(
+                plan.warnings.iter().any(|w| w.contains("loading radius")),
+                expected
+            );
+        }
+    }
+}
