@@ -321,6 +321,7 @@ mod tests {
             min: [0.0, 0.0],
             max: [100.0, 80.0],
             height: 6.0,
+            slope: None,
             bottom: None,
             surface: Surface::Paving,
         }])

@@ -79,7 +79,34 @@ impl Surface {
     }
 }
 
-/// A flat piece of land.
+/// Height at the far end of an eased approach. The near end (minimum
+/// coordinate of the chosen axis) starts at [`Piece::height`].
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "snake_case")]
+pub enum Slope {
+    X(f32),
+    Z(f32),
+}
+
+impl Slope {
+    pub fn axis(self) -> usize {
+        match self {
+            Self::X(_) => 0,
+            Self::Z(_) => 1,
+        }
+    }
+    pub fn end(self) -> f32 {
+        match self {
+            Self::X(y) | Self::Z(y) => y,
+        }
+    }
+}
+
+/// Maximum grade of an authored approach, chosen conservatively for transitions.
+pub const MAX_GRADE: f32 = 0.12;
+
+/// A rectangular piece of land, flat by default.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -90,6 +117,9 @@ pub struct Piece {
     pub max: [f32; 2],
     /// Height of the ground (Y).
     pub height: f32,
+    /// Optional smooth transition along one axis.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slope: Option<Slope>,
     /// Where its walls end; under the water by default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bottom: Option<f32>,
@@ -99,7 +129,34 @@ pub struct Piece {
 
 impl Piece {
     pub fn bottom(&self) -> f32 {
-        self.bottom.unwrap_or_else(|| (self.height - 2.0).min(-2.0))
+        self.bottom
+            .unwrap_or_else(|| (self.minimum_height() - 2.0).min(-2.0))
+    }
+
+    fn minimum_height(&self) -> f32 {
+        self.slope.map_or(self.height, |s| self.height.min(s.end()))
+    }
+
+    /// Maximum absolute rise / run. The smoothstep derivative peaks at 1.5.
+    pub fn grade(&self) -> f32 {
+        let Some(s) = self.slope else { return 0. };
+        let k = s.axis();
+        1.5 * (s.end() - self.height).abs() / (self.max[k] - self.min[k])
+    }
+
+    fn surface_at(&self, point: [f32; 2]) -> (f32, [f32; 3]) {
+        let Some(s) = self.slope else {
+            return (self.height, [0., 1., 0.]);
+        };
+        let k = s.axis();
+        let length = self.max[k] - self.min[k];
+        let t = ((point[k] - self.min[k]) / length).clamp(0., 1.);
+        let delta = s.end() - self.height;
+        let y = self.height + delta * t * t * (3. - 2. * t);
+        let rise = 6. * t * (1. - t) * delta / length;
+        let mut normal = [0., 1., 0.];
+        normal[k * 2] = -rise;
+        (y, normal.map(|v| v / rise.hypot(1.)))
     }
 }
 
@@ -197,7 +254,7 @@ pub struct DistrictPlan {
     pub level: String,
     /// A word of small letters, digits and `_`: the name of its stream.
     pub id: String,
-    /// Flat pieces of land.
+    /// Pieces of land, optionally sloped.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub land: Vec<Piece>,
     /// Or a model of it.
@@ -331,7 +388,14 @@ impl DistrictPlan {
                     "piece {n} of the land needs `max` at least 1 m beyond `min` on both axes"
                 )));
             }
-            if p.bottom() >= p.height {
+            if !p.grade().is_finite() || p.grade() > MAX_GRADE {
+                return Err(bad(format!(
+                    "piece {n} has {:.1}% peak grade, maximum {:.0}%: lengthen the approach or reduce the rise",
+                    p.grade() * 100.,
+                    MAX_GRADE * 100.
+                )));
+            }
+            if p.bottom() >= p.minimum_height() {
                 return Err(bad(format!("piece {n} of the land ends above its ground")));
             }
             if p.max[0] - p.min[0] > LARGEST || p.max[1] - p.min[1] > LARGEST {
@@ -545,8 +609,17 @@ impl Ids<'_> {
 
 /// The road as the vehicle graph has it: its points on the land.
 fn driven(street: &Street, land: &Land) -> Result<Road> {
-    let points = street
-        .points
+    let mut profile;
+    let points = if land.has_slopes {
+        profile = land::resample(&street.points, street.closed, 4.);
+        if street.closed {
+            profile.pop();
+        }
+        &profile
+    } else {
+        &street.points
+    };
+    let points = points
         .iter()
         .map(|p| {
             land.height(p[0], p[1])

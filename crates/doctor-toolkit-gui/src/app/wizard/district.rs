@@ -6,7 +6,8 @@
 use std::path::PathBuf;
 
 use doctor_toolkit::level::new_district::{
-    self, CreatedDistrict, DistrictChecked, DistrictPlan, LandModel, Piece, Street, Surface, Walk,
+    self, CreatedDistrict, DistrictChecked, DistrictPlan, LandModel, MAX_GRADE, Piece, Slope,
+    Street, Surface, Walk,
 };
 use doctor_toolkit::level::world_grid;
 use doctor_toolkit_mods::i18n::{tr, trf};
@@ -75,6 +76,48 @@ fn numbers(text: &str) -> Vec<f32> {
         .collect()
 }
 
+fn slope_ui(ui: &mut egui::Ui, i: usize, p: &mut Piece) {
+    let mut kind = p.slope.map_or(0, |s| s.axis() + 1);
+    let modes = [
+        tr("wizard.district.flat"),
+        tr("wizard.district.ramp_x"),
+        tr("wizard.district.ramp_z"),
+    ];
+    egui::ComboBox::from_id_salt(("district-profile", i))
+        .selected_text(modes[kind])
+        .width(98.)
+        .show_ui(ui, |ui| {
+            for (j, text) in modes.into_iter().enumerate() {
+                ui.selectable_value(&mut kind, j, text);
+            }
+        })
+        .response
+        .on_hover_text(tr("wizard.district.slope_hint"));
+    if kind == 0 {
+        p.slope = None;
+        return;
+    }
+    let mut end = p.slope.map_or(p.height, Slope::end);
+    ui.add(
+        egui::DragValue::new(&mut end)
+            .speed(0.05)
+            .prefix("Y₁ ")
+            .suffix(" m"),
+    );
+    p.slope = Some(if kind == 1 {
+        Slope::X(end)
+    } else {
+        Slope::Z(end)
+    });
+    let color = if p.grade() > MAX_GRADE {
+        ui.visuals().error_fg_color
+    } else {
+        ui.visuals().text_color()
+    };
+    ui.colored_label(color, format!("{:.1}%", p.grade() * 100.))
+        .on_hover_text(tr("wizard.district.slope_hint"));
+}
+
 impl NewDistrict {
     pub fn new(_app: &mut BrowserApp, _start: &Start) -> Self {
         Self {
@@ -125,6 +168,7 @@ impl NewDistrict {
                         min: [x0, z0],
                         max: [x1, z1],
                         height,
+                        slope: None,
                         bottom: None,
                         surface: Surface::ALL
                             .into_iter()
@@ -247,11 +291,22 @@ impl NewDistrict {
             .max_height(110.0)
             .show(ui, |ui| {
                 for (n, p) in self.plan.land.iter_mut().enumerate() {
-                    ui.horizontal(|ui| {
-                        for v in p.min.iter_mut().chain(&mut p.max) {
-                            ui.add(egui::DragValue::new(v).speed(0.5));
+                    ui.horizontal_wrapped(|ui| {
+                        for (v, key) in p
+                            .min
+                            .iter_mut()
+                            .chain(&mut p.max)
+                            .zip(["X₀ ", "Z₀ ", "X₁ ", "Z₁ "])
+                        {
+                            ui.add(egui::DragValue::new(v).prefix(key).speed(0.5));
                         }
-                        ui.add(egui::DragValue::new(&mut p.height).speed(0.1).suffix(" m"));
+                        ui.add(
+                            egui::DragValue::new(&mut p.height)
+                                .prefix("Y₀ ")
+                                .speed(0.05)
+                                .suffix(" m"),
+                        );
+                        slope_ui(ui, n, p);
                         surface_ui(ui, &format!("district-surface-{n}"), &mut p.surface);
                         if ui.button("×").clicked() {
                             gone = Some(n);
@@ -468,6 +523,30 @@ impl NewDistrict {
         for w in &self.plan.walks {
             draw(&w.points, w.closed, Stroke::new(2.0, Color32::YELLOW));
         }
+        for piece in &self.plan.land {
+            if let Some(s) = piece.slope {
+                let mut start = [0, 1].map(|i| (piece.min[i] + piece.max[i]) * 0.5);
+                let mut end = start;
+                start[s.axis()] = piece.min[s.axis()];
+                end[s.axis()] = piece.max[s.axis()];
+                if s.end() < piece.height {
+                    std::mem::swap(&mut start, &mut end);
+                }
+                let vector = screen(end) - screen(start);
+                if vector.length() > 16. && s.end() != piece.height {
+                    let color = if piece.grade() > MAX_GRADE {
+                        Color32::LIGHT_RED
+                    } else {
+                        Color32::WHITE
+                    };
+                    painter.arrow(
+                        screen(start) + vector * 0.25,
+                        vector * 0.5,
+                        Stroke::new(1.6, color),
+                    );
+                }
+            }
+        }
         draw(&self.line, false, Stroke::new(2.0, Color32::LIGHT_BLUE));
         for p in &self.line {
             painter.circle_filled(screen(*p), 3.0, Color32::LIGHT_BLUE);
@@ -518,6 +597,7 @@ impl NewDistrict {
                 min,
                 max,
                 height: self.height,
+                slope: None,
                 bottom: None,
                 surface: self.surface,
             });
