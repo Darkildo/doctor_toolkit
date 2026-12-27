@@ -2,6 +2,7 @@
 //! immutable, even when used as the starting point of a new draft.
 mod diagram;
 mod equipment;
+mod influence;
 mod references;
 
 use super::BrowserApp;
@@ -16,10 +17,16 @@ use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::{Button, ComboBox, RichText, ScrollArea, Ui};
 use std::sync::mpsc::{self, Receiver};
 
+struct Loaded {
+    catalog: Catalog,
+    map: Result<families::influence::Map, String>,
+    stamp: (usize, u64),
+}
+
 #[derive(Default)]
 pub(super) struct FamilyWindow {
     open: bool,
-    pending: Option<Receiver<Result<Catalog, String>>>,
+    pending: Option<Receiver<Result<Loaded, String>>>,
     catalog: Catalog,
     save: Option<Families>,
     saved_view: bool,
@@ -28,12 +35,14 @@ pub(super) struct FamilyWindow {
     undo: Vec<Tree>,
     redo: Vec<Tree>,
     selected: Option<usize>,
+    target: Option<u32>,
     query: String,
     other: bool,
     error: Option<String>,
     preview: Option<families::recruit::Preview>,
     action: Option<equipment::Action>,
     references: references::View,
+    map: influence::View,
 }
 
 impl BrowserApp {
@@ -55,6 +64,7 @@ impl BrowserApp {
                 return;
             }
         };
+        let stamp = self.history_place();
         let window = &mut self.family_tree;
         window.open = true;
         window.preview = None;
@@ -65,7 +75,15 @@ impl BrowserApp {
         let (tx, rx) = mpsc::channel();
         let language = doctor_toolkit_mods::i18n::language();
         std::thread::spawn(move || {
-            let _ = tx.send(Catalog::read(&game, &index, &ws, language).map_err(|e| e.to_string()));
+            let _ = tx.send(
+                Catalog::read(&game, &index, &ws, language)
+                    .map(|catalog| Loaded {
+                        catalog,
+                        map: families::influence::Map::read(&game, &ws).map_err(|e| e.to_string()),
+                        stamp,
+                    })
+                    .map_err(|e| e.to_string()),
+            );
         });
         window.pending = Some(rx);
     }
@@ -90,8 +108,9 @@ impl BrowserApp {
             .show(ctx, |ui| {
                 if let Some(rx) = w.pending.take() {
                     match rx.try_recv() {
-                        Ok(Ok(catalog)) => {
-                            w.catalog = catalog;
+                        Ok(Ok(loaded)) => {
+                            w.catalog = loaded.catalog;
+                            w.map.loaded = Some((loaded.stamp, loaded.map));
                             w.error = None;
                             if w.draft.is_none() {
                                 w.set_draft(w.catalog.draft(CORLEONE));
@@ -110,6 +129,8 @@ impl BrowserApp {
                     }
                 }
                 ui.horizontal_wrapped(|ui| {
+                    ui.selectable_value(&mut w.map.open, false, tr("family.tree"));
+                    ui.selectable_value(&mut w.map.open, true, tr("influence.map"));
                     refresh = ui.button(tr("project.refresh")).clicked();
                     recruit = ui
                         .button(tr("family.recruit"))
@@ -120,7 +141,9 @@ impl BrowserApp {
                 if let Some(error) = &w.error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
-                if w.draft.is_some() {
+                if w.map.open {
+                    w.map.show(ui, &w.catalog, stamp);
+                } else if w.draft.is_some() {
                     w.show(ui);
                 }
             });
@@ -147,6 +170,7 @@ impl FamilyWindow {
         self.undo.clear();
         self.redo.clear();
         self.selected = None;
+        self.target = None;
         self.saved_view = false;
         self.query.clear();
         self.error = None;
@@ -179,15 +203,20 @@ impl FamilyWindow {
         if ui.button(tr("save_view.open")).clicked()
             && let Some(path) = rfd::FileDialog::new().pick_file()
         {
-            match families::read_save(&path) {
+            match families::read_snapshot(&path) {
                 Ok(save) => {
-                    self.save = Some(save);
+                    self.save = Some(save.roster);
+                    self.map.load_owners(save.owners.map_err(|e| e.to_string()));
                     self.saved_view = true;
                     self.selected = None;
+                    self.target = None;
                     self.error = None;
                 }
                 Err(e) => self.error = Some(e.to_string()),
             }
+        }
+        if self.map.open {
+            return;
         }
         if ui
             .add_enabled(!self.dirty(), Button::new(tr("family.import")))
@@ -262,6 +291,7 @@ impl FamilyWindow {
             }
             if old != self.saved_view {
                 self.selected = None;
+                self.target = None;
             }
             if !self.saved_view {
                 if ui
@@ -271,6 +301,7 @@ impl FamilyWindow {
                     self.redo.push(self.draft.take().unwrap());
                     self.draft = self.undo.pop();
                     self.selected = None;
+                    self.target = None;
                 }
                 if ui
                     .add_enabled(!self.redo.is_empty(), Button::new(tr("cmd.redo")))
@@ -279,6 +310,7 @@ impl FamilyWindow {
                     self.undo.push(self.draft.take().unwrap());
                     self.draft = self.redo.pop();
                     self.selected = None;
+                    self.target = None;
                 }
             }
             if self.dirty() {
@@ -313,6 +345,7 @@ impl FamilyWindow {
                 self.changed(copy);
                 self.saved_view = false;
                 self.selected = None;
+                self.target = None;
                 return;
             }
             copy
@@ -344,7 +377,14 @@ impl FamilyWindow {
                         .id_salt("hierarchy")
                         .max_height(height * 0.68)
                         .show(ui, |ui| {
-                            diagram::show(ui, &mut tree, story, &mut self.selected, editable);
+                            diagram::show(
+                                ui,
+                                &mut tree,
+                                story,
+                                &mut self.selected,
+                                &mut self.target,
+                                editable,
+                            );
                         });
                     ui.separator();
                     ScrollArea::vertical()
@@ -363,6 +403,7 @@ impl FamilyWindow {
                                 );
                                 if ui.link(text).clicked() {
                                     self.selected = finding.member;
+                                    self.target = None;
                                 }
                             }
                         });
@@ -398,7 +439,14 @@ impl FamilyWindow {
 
     fn inspector(&mut self, ui: &mut Ui, tree: &mut Tree, editable: bool) {
         let Some(i) = self.selected.filter(|i| *i < tree.members.len()) else {
-            ui.label(tr("family.select"));
+            if let Some(slot) = self.target {
+                ui.strong(slot_label(slot));
+                ui.label(tr("family.fill"));
+            } else if editable && tree.family.0 == CORLEONE {
+                ui.label(tr("family.how"));
+            } else {
+                ui.label(tr("family.select"));
+            }
             return;
         };
         let member = &tree.members[i];
@@ -470,6 +518,7 @@ impl FamilyWindow {
             if ui.button(tr("family.remove")).clicked() {
                 tree.remove(i);
                 self.selected = None;
+                self.target = None;
             }
         });
         if editable
@@ -529,6 +578,9 @@ impl FamilyWindow {
                             .clicked()
                         {
                             if let Some(i) = tree.add(p) {
+                                if let Some(slot) = self.target.take() {
+                                    tree.move_to(i, slot);
+                                }
                                 self.selected = Some(i);
                                 self.error = None;
                             } else {
