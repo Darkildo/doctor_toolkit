@@ -10,13 +10,18 @@ fn contains([lo, hi]: Rect, bounds: Rect) -> bool {
     (0..2).all(|k| bounds[0][k] >= lo[k] && bounds[1][k] <= hi[k])
 }
 
-fn overlaps([lo, hi]: Rect, [a, b]: Rect) -> bool {
+pub(in crate::level) fn overlaps([lo, hi]: Rect, [a, b]: Rect) -> bool {
     (0..2).all(|k| lo[k] < b[k] && hi[k] > a[k])
 }
 
 // Clip a segment to the bay extended by the street or footpath half-width.
 // Also handles a road parallel to either axis and a short spur inside a bay.
-fn intersects([lo, hi]: Rect, a: [f32; 2], b: [f32; 2], clearance: f32) -> bool {
+pub(in crate::level) fn intersects(
+    [lo, hi]: Rect,
+    a: [f32; 2],
+    b: [f32; 2],
+    clearance: f32,
+) -> bool {
     let (mut from, mut to) = (0_f32, 1_f32);
     for k in 0..2 {
         let delta = b[k] - a[k];
@@ -34,7 +39,7 @@ fn intersects([lo, hi]: Rect, a: [f32; 2], b: [f32; 2], clearance: f32) -> bool 
     from <= to
 }
 
-fn blocks_path(bounds: Rect, d: &DistrictPlan) -> bool {
+pub(in crate::level) fn blocks_path(bounds: Rect, d: &DistrictPlan) -> bool {
     let cuts = |points: &[[f32; 2]], closed: bool, gap| {
         points
             .windows(2)
@@ -49,7 +54,7 @@ fn blocks_path(bounds: Rect, d: &DistrictPlan) -> bool {
     }) || d.walks.iter().any(|w| cuts(&w.points, w.closed, 1.))
 }
 
-fn blocks_door(bounds: Rect, plan: &BlockPlan) -> bool {
+pub(in crate::level) fn blocks_door(bounds: Rect, plan: &BlockPlan) -> bool {
     plan.lots.iter().any(|lot| {
         let [dx, dz] = lot.facing.direction();
         let [x, _, z] = lot.entrance();

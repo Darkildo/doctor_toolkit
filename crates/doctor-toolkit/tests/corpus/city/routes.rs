@@ -24,6 +24,7 @@ fn port_and_pier_have_resident_mesh_materials_and_connected_routes() {
     project.parking.clear();
     let made = project.create(&game, &index, &mut ws).unwrap();
     assert_eq!(made.districts.len(), 2);
+    check_building_maps(&ws, made.preview.buildings);
     let staged = Arc::new(ws.stage(&game).unwrap());
     let parents = game.stream_parents().unwrap();
     for d in &made.districts {
@@ -149,4 +150,58 @@ fn port_and_pier_have_resident_mesh_materials_and_connected_routes() {
     ws.undo().unwrap();
     assert_eq!(ws.new_streams().count(), 0);
     assert_eq!(ws.len(), 0);
+}
+
+// Both representations must live in their own map streams even while the
+// street itself is unloaded. The terrain is unchanged by these silhouettes.
+fn check_building_maps(ws: &Workspace, count: usize) {
+    use doctor_toolkit::{
+        create::Target,
+        resource::mesh::{Model, TYPE_MESH_VOLATILE},
+    };
+    let mut hud = false;
+    let mut city = false;
+    for c in ws.changes().filter(|c| c.key.type_id == TYPE_MESH) {
+        let map = c.key.stream.starts_with("gf2/queens/global/dons_view/");
+        if !map && c.key.stream != "gf2/queens/local" {
+            continue;
+        }
+        let mesh = ws.data(&c.key).unwrap().unwrap();
+        if map {
+            city |= references(TYPE_MESH, &mesh)
+                .unwrap()
+                .contains(&Target::Material(doctor_toolkit::hash::crc32(
+                    b"dv_building_default",
+                )));
+            continue;
+        }
+        let v = ws
+            .changes()
+            .find(|r| {
+                r.key.type_id == TYPE_MESH_VOLATILE
+                    && r.key.stream == c.key.stream
+                    && r.key.ids[3] == !c.key.ids[3]
+            })
+            .unwrap();
+        let data = ws.data(&v.key).unwrap().unwrap();
+        let model = Model::parse(&mesh, &data).unwrap();
+        if let Some(r) = model.records.iter().find(|r| r.name == "bk_port_buildings") {
+            assert_eq!(model.triangles(r).unwrap().len(), count * 12);
+            let vertices = model.vertices(r).unwrap();
+            assert!(
+                vertices
+                    .positions
+                    .iter()
+                    .all(|[x, _, z]| (-900.0..-760.).contains(x) && (183.0..290.).contains(z))
+            );
+            let palette = vertices.uv0.unwrap();
+            assert!(palette.iter().any(|uv| uv[0] < 0.5));
+            assert!(palette.iter().any(|uv| uv[0] > 0.5));
+            hud = true;
+        }
+    }
+    assert!(
+        city && hud,
+        "buildings on HUD map = {hud}, in Don's View = {city}"
+    );
 }
