@@ -5135,6 +5135,9 @@ no_template = "The level has no object with a model to copy: select an object fi
 not_found = "Model {model} is not in the game files"
 
 [view]
+polygon = "Freehand selection"
+polygon_hint = "Trace a street with the left button. Visible objects with mesh centres inside the contour are selected. Shift adds, Ctrl removes. Check doors and markers separately."
+
 shading_game = "As in the game"
 shading_simple = "Simple"
 shading_hint = "As in the game: the city's light, sky and fog by the time of day. Simple: a white light from above the camera."

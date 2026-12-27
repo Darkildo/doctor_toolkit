@@ -2976,7 +2976,7 @@ impl LevelView {
                     || self.camera.projection.is_ortho())
                 && let Some(p) = press
             {
-                self.marquee = Some(interact::Marquee::new(p, ctrl, shift));
+                self.marquee = Some(interact::Marquee::new(p, ctrl, shift, self.bar.polygon));
             }
         }
         let released = response.drag_stopped() || !ui.input(|i| i.pointer.primary_down());
@@ -3070,7 +3070,7 @@ impl LevelView {
             }
         } else if let Some(m) = &mut self.marquee {
             if let Some(p) = pointer {
-                m.now = p;
+                m.update(p);
             }
             if released {
                 let m = self.marquee.take().expect("drawing");
