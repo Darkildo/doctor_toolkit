@@ -20,6 +20,17 @@ fn name(kind: Kind) -> &'static str {
         Kind::Shelf => "house.shelf",
         Kind::Cover => "house.cover",
         Kind::Light => "house.light",
+        Kind::Teller => "house.fixture_teller",
+        Kind::Display => "house.fixture_display",
+        Kind::FishTray => "house.fixture_fishtray",
+        Kind::Pallet => "house.fixture_pallet",
+        Kind::Casks => "house.fixture_casks",
+        Kind::Press => "house.fixture_press",
+        Kind::Locker => "house.fixture_locker",
+        Kind::Dining => "house.fixture_dining",
+        Kind::Billiards => "house.fixture_billiards",
+        Kind::Sofa => "house.fixture_sofa",
+        Kind::Bed => "house.fixture_bed",
     })
 }
 
@@ -143,6 +154,17 @@ impl Panel {
                     Kind::Shelf,
                     Kind::Light,
                     Kind::Cover,
+                    Kind::Teller,
+                    Kind::Display,
+                    Kind::FishTray,
+                    Kind::Pallet,
+                    Kind::Casks,
+                    Kind::Press,
+                    Kind::Locker,
+                    Kind::Dining,
+                    Kind::Billiards,
+                    Kind::Sofa,
+                    Kind::Bed,
                 ] {
                     if ui.button(format!("+ {}", name(kind))).clicked() {
                         let mut items = b.furnishing.clone();

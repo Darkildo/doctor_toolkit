@@ -58,24 +58,15 @@
             },
             "furnishing": {
               "items": [
-                {
-                  "kind": "cover",
-                  "floor": 0,
-                  "x": -7.4,
-                  "z": -5.65
-                },
-                {
-                  "kind": "desk",
-                  "floor": 0,
-                  "x": 7.4,
-                  "z": -5.65
-                },
-                {
-                  "kind": "light",
-                  "floor": 0,
-                  "x": 0,
-                  "z": 0
-                }
+                {"kind": "cover", "floor": 0, "x": -7.4, "z": -5.65},
+                {"kind": "desk", "floor": 0, "x": 7.4, "z": -5.65},
+                {"kind": "light", "floor": 0, "x": 0, "z": 0},
+                {"floor": 0, "kind": "teller", "x": -4, "z": -3.15},
+                {"floor": 0, "kind": "teller", "x": 4, "z": -3.15},
+                {"floor": 0, "kind": "bench", "x": -4, "z": 3.8},
+                {"floor": 0, "kind": "bench", "x": 4, "z": 3.8},
+                {"floor": 0, "kind": "locker", "x": -7.4, "z": 3.8},
+                {"floor": 0, "kind": "locker", "x": 7.4, "z": 3.8}
               ]
             },
             "architecture": "estate",
@@ -113,7 +104,25 @@
               "navigation": true
             },
             "architecture": "market",
-            "sign": "FULTON FISH EXCHANGE"
+            "sign": "FULTON FISH EXCHANGE",
+            "furnishing": {
+              "items": [
+                {"floor": 0, "kind": "fish_tray", "x": -4, "z": -4},
+                {"floor": 0, "kind": "fish_tray", "x": 4, "z": -4},
+                {"floor": 0, "kind": "fish_tray", "x": -4, "z": -0.5},
+                {"floor": 0, "kind": "fish_tray", "x": 4, "z": -0.5},
+                {"floor": 0, "kind": "fish_tray", "x": -8, "z": -4},
+                {"floor": 0, "kind": "fish_tray", "x": 8, "z": -4},
+                {"floor": 0, "kind": "fish_tray", "x": -8, "z": -0.5},
+                {"floor": 0, "kind": "fish_tray", "x": 8, "z": -0.5},
+                {"floor": 0, "kind": "pallet", "x": -8.4, "z": 3.4},
+                {"floor": 0, "kind": "pallet", "x": 8.4, "z": 3.4},
+                {"floor": 0, "kind": "casks", "x": -4.2, "z": 3.4},
+                {"floor": 0, "kind": "casks", "x": 4.2, "z": 3.4},
+                {"floor": 0, "kind": "light", "x": -5.5, "z": -1},
+                {"floor": 0, "kind": "light", "x": 5.5, "z": -1}
+              ]
+            }
           }
         },
         {
@@ -147,7 +156,31 @@
               "navigation": true
             },
             "architecture": "park",
-            "sign": "BLUE CUP COFFEE"
+            "sign": "BLUE CUP COFFEE",
+            "furnishing": {
+              "items": [
+                {"floor": 0, "kind": "dining", "x": -4.3, "z": -4.8},
+                {"floor": 0, "kind": "dining", "x": 4.3, "z": -4.8},
+                {"floor": 0, "kind": "dining", "x": -4.3, "z": -1.45},
+                {"floor": 0, "kind": "dining", "x": 4.3, "z": -1.45},
+                {"floor": 0, "kind": "dining", "x": -8.4, "z": -4.8},
+                {"floor": 0, "kind": "dining", "x": 8.4, "z": -4.8},
+                {"floor": 0, "kind": "dining", "x": -8.4, "z": -1.45},
+                {"floor": 0, "kind": "dining", "x": 8.4, "z": -1.45},
+                {"floor": 0, "kind": "display", "x": -7.4, "z": 2.1},
+                {"floor": 0, "kind": "display", "x": 7.4, "z": 2.1},
+                {"floor": 0, "kind": "sofa", "x": -3.9, "z": 2.1},
+                {"floor": 0, "kind": "sofa", "x": 3.9, "z": 2.1},
+                {"floor": 0, "kind": "light", "x": -5.5, "z": -1},
+                {"floor": 0, "kind": "light", "x": 5.5, "z": -1},
+                {"floor": 1, "kind": "desk", "x": -8.5, "z": -4.4},
+                {"floor": 1, "kind": "desk", "x": 8.5, "z": -4.4},
+                {"floor": 1, "kind": "shelf", "x": -8.5, "z": 3.9},
+                {"floor": 1, "kind": "shelf", "x": 8.5, "z": 3.9},
+                {"floor": 1, "kind": "sofa", "x": -3.6, "z": 0.7},
+                {"floor": 1, "kind": "sofa", "x": 3.6, "z": 0.7}
+              ]
+            }
           }
         }
       ],
@@ -206,7 +239,29 @@
               "navigation": true
             },
             "architecture": "depot",
-            "sign": "ATLANTIC IMPORTS"
+            "sign": "ATLANTIC IMPORTS",
+            "furnishing": {
+              "items": [
+                {"floor": 0, "kind": "pallet", "x": -6, "z": -5.3},
+                {"floor": 0, "kind": "pallet", "x": 6, "z": -5.3},
+                {"floor": 0, "kind": "pallet", "x": -6, "z": -1.4},
+                {"floor": 0, "kind": "pallet", "x": 6, "z": -1.4},
+                {"floor": 0, "kind": "pallet", "x": -6, "z": 4.2},
+                {"floor": 0, "kind": "pallet", "x": 6, "z": 4.2},
+                {"floor": 0, "kind": "pallet", "x": -10, "z": -5.3},
+                {"floor": 0, "kind": "pallet", "x": 10, "z": -5.3},
+                {"floor": 0, "kind": "pallet", "x": -10, "z": -1.4},
+                {"floor": 0, "kind": "pallet", "x": 10, "z": -1.4},
+                {"floor": 0, "kind": "pallet", "x": -10, "z": 4.2},
+                {"floor": 0, "kind": "pallet", "x": 10, "z": 4.2},
+                {"floor": 0, "kind": "desk", "x": -3.6, "z": -4.8},
+                {"floor": 0, "kind": "desk", "x": 3.6, "z": -4.8},
+                {"floor": 0, "kind": "locker", "x": -3.6, "z": 4.2},
+                {"floor": 0, "kind": "locker", "x": 3.6, "z": 4.2},
+                {"floor": 0, "kind": "light", "x": -5.5, "z": -1},
+                {"floor": 0, "kind": "light", "x": 5.5, "z": -1}
+              ]
+            }
           }
         },
         {
@@ -240,7 +295,29 @@
               "navigation": true
             },
             "architecture": "depot",
-            "sign": "BOURBON ROW"
+            "sign": "BOURBON ROW",
+            "furnishing": {
+              "items": [
+                {"floor": 0, "kind": "casks", "x": -5, "z": -4.7},
+                {"floor": 0, "kind": "casks", "x": 5, "z": -4.7},
+                {"floor": 0, "kind": "casks", "x": -5, "z": 0.2},
+                {"floor": 0, "kind": "casks", "x": 5, "z": 0.2},
+                {"floor": 0, "kind": "casks", "x": -8, "z": -4.7},
+                {"floor": 0, "kind": "casks", "x": 8, "z": -4.7},
+                {"floor": 0, "kind": "casks", "x": -8, "z": 0.2},
+                {"floor": 0, "kind": "casks", "x": 8, "z": 0.2},
+                {"floor": 0, "kind": "casks", "x": -11, "z": -4.7},
+                {"floor": 0, "kind": "casks", "x": 11, "z": -4.7},
+                {"floor": 0, "kind": "casks", "x": -11, "z": 0.2},
+                {"floor": 0, "kind": "casks", "x": 11, "z": 0.2},
+                {"floor": 0, "kind": "pallet", "x": -4, "z": 4.4},
+                {"floor": 0, "kind": "pallet", "x": 4, "z": 4.4},
+                {"floor": 0, "kind": "pallet", "x": -10, "z": 4.4},
+                {"floor": 0, "kind": "pallet", "x": 10, "z": 4.4},
+                {"floor": 0, "kind": "light", "x": -5.5, "z": -1},
+                {"floor": 0, "kind": "light", "x": 5.5, "z": -1}
+              ]
+            }
           }
         }
       ],
@@ -299,7 +376,31 @@
               "navigation": true
             },
             "architecture": "square",
-            "sign": "PEARL STREET JEWELERS"
+            "sign": "PEARL STREET JEWELERS",
+            "furnishing": {
+              "items": [
+                {"floor": 0, "kind": "display", "x": -3.8, "z": -3.4},
+                {"floor": 0, "kind": "display", "x": 3.8, "z": -3.4},
+                {"floor": 0, "kind": "display", "x": -3.8, "z": 0.25},
+                {"floor": 0, "kind": "display", "x": 3.8, "z": 0.25},
+                {"floor": 0, "kind": "display", "x": -7.1, "z": -3.4},
+                {"floor": 0, "kind": "display", "x": 7.1, "z": -3.4},
+                {"floor": 0, "kind": "display", "x": -7.1, "z": 0.25},
+                {"floor": 0, "kind": "display", "x": 7.1, "z": 0.25},
+                {"floor": 0, "kind": "locker", "x": -7, "z": 3},
+                {"floor": 0, "kind": "locker", "x": 7, "z": 3},
+                {"floor": 0, "kind": "bench", "x": -3.8, "z": 3},
+                {"floor": 0, "kind": "bench", "x": 3.8, "z": 3},
+                {"floor": 0, "kind": "light", "x": -4.5, "z": -1},
+                {"floor": 0, "kind": "light", "x": 4.5, "z": -1},
+                {"floor": 1, "kind": "desk", "x": -6.5, "z": -3.4},
+                {"floor": 1, "kind": "desk", "x": 6.5, "z": -3.4},
+                {"floor": 1, "kind": "shelf", "x": -6.5, "z": 2.9},
+                {"floor": 1, "kind": "shelf", "x": 6.5, "z": 2.9},
+                {"floor": 1, "kind": "sofa", "x": -3.6, "z": 0.7},
+                {"floor": 1, "kind": "sofa", "x": 3.6, "z": 0.7}
+              ]
+            }
           }
         },
         {
@@ -333,7 +434,25 @@
               "navigation": true
             },
             "architecture": "square",
-            "sign": "CORNER POCKET"
+            "sign": "CORNER POCKET",
+            "furnishing": {
+              "items": [
+                {"floor": 0, "kind": "billiards", "x": -4.6, "z": -3.5},
+                {"floor": 0, "kind": "billiards", "x": 4.6, "z": -3.5},
+                {"floor": 0, "kind": "billiards", "x": -4.6, "z": 1.3},
+                {"floor": 0, "kind": "billiards", "x": 4.6, "z": 1.3},
+                {"floor": 0, "kind": "billiards", "x": -9.3, "z": -3.5},
+                {"floor": 0, "kind": "billiards", "x": 9.3, "z": -3.5},
+                {"floor": 0, "kind": "billiards", "x": -9.3, "z": 1.3},
+                {"floor": 0, "kind": "billiards", "x": 9.3, "z": 1.3},
+                {"floor": 0, "kind": "sofa", "x": -9.4, "z": 4},
+                {"floor": 0, "kind": "sofa", "x": 9.4, "z": 4},
+                {"floor": 0, "kind": "dining", "x": -4, "z": 4},
+                {"floor": 0, "kind": "dining", "x": 4, "z": 4},
+                {"floor": 0, "kind": "light", "x": -5.5, "z": -1},
+                {"floor": 0, "kind": "light", "x": 5.5, "z": -1}
+              ]
+            }
           }
         },
         {
@@ -367,7 +486,35 @@
               "navigation": true
             },
             "architecture": "estate",
-            "sign": "UNION HALL"
+            "sign": "UNION HALL",
+            "furnishing": {
+              "items": [
+                {"floor": 0, "kind": "bench", "x": -3.3, "z": -4.4},
+                {"floor": 0, "kind": "bench", "x": 3.3, "z": -4.4},
+                {"floor": 0, "kind": "bench", "x": -3.3, "z": -2.4},
+                {"floor": 0, "kind": "bench", "x": 3.3, "z": -2.4},
+                {"floor": 0, "kind": "bench", "x": -3.3, "z": -0.4},
+                {"floor": 0, "kind": "bench", "x": 3.3, "z": -0.4},
+                {"floor": 0, "kind": "bench", "x": -6.6, "z": -4.4},
+                {"floor": 0, "kind": "bench", "x": 6.6, "z": -4.4},
+                {"floor": 0, "kind": "bench", "x": -6.6, "z": -2.4},
+                {"floor": 0, "kind": "bench", "x": 6.6, "z": -2.4},
+                {"floor": 0, "kind": "bench", "x": -6.6, "z": -0.4},
+                {"floor": 0, "kind": "bench", "x": 6.6, "z": -0.4},
+                {"floor": 0, "kind": "desk", "x": -4.8, "z": 3.1},
+                {"floor": 0, "kind": "desk", "x": 4.8, "z": 3.1},
+                {"floor": 0, "kind": "shelf", "x": -8, "z": 3.4},
+                {"floor": 0, "kind": "shelf", "x": 8, "z": 3.4},
+                {"floor": 0, "kind": "light", "x": -5.0, "z": -1},
+                {"floor": 0, "kind": "light", "x": 5.0, "z": -1},
+                {"floor": 1, "kind": "desk", "x": -7.5, "z": -4.4},
+                {"floor": 1, "kind": "desk", "x": 7.5, "z": -4.4},
+                {"floor": 1, "kind": "shelf", "x": -7.5, "z": 3.9},
+                {"floor": 1, "kind": "shelf", "x": 7.5, "z": 3.9},
+                {"floor": 1, "kind": "sofa", "x": -3.6, "z": 0.7},
+                {"floor": 1, "kind": "sofa", "x": 3.6, "z": 0.7}
+              ]
+            }
           }
         }
       ],
@@ -426,7 +573,43 @@
               "navigation": true
             },
             "architecture": "estate",
-            "sign": "THE OVERLOOK"
+            "sign": "THE OVERLOOK",
+            "furnishing": {
+              "items": [
+                {"floor": 0, "kind": "dining", "x": -6, "z": -6.2},
+                {"floor": 0, "kind": "dining", "x": 6, "z": -6.2},
+                {"floor": 0, "kind": "dining", "x": -11.5, "z": -6.2},
+                {"floor": 0, "kind": "dining", "x": 11.5, "z": -6.2},
+                {"floor": 0, "kind": "sofa", "x": -6, "z": -2.8},
+                {"floor": 0, "kind": "sofa", "x": 6, "z": -2.8},
+                {"floor": 0, "kind": "sofa", "x": -11.5, "z": -2.8},
+                {"floor": 0, "kind": "sofa", "x": 11.5, "z": -2.8},
+                {"floor": 0, "kind": "billiards", "x": -10.5, "z": 2},
+                {"floor": 0, "kind": "billiards", "x": 10.5, "z": 2},
+                {"floor": 0, "kind": "display", "x": -10.5, "z": 6.7},
+                {"floor": 0, "kind": "display", "x": 10.5, "z": 6.7},
+                {"floor": 0, "kind": "shelf", "x": -6, "z": 6.8},
+                {"floor": 0, "kind": "shelf", "x": 6, "z": 6.8},
+                {"floor": 0, "kind": "light", "x": -5.5, "z": -1},
+                {"floor": 0, "kind": "light", "x": 5.5, "z": -1},
+                {"floor": 1, "kind": "bed", "x": -13.5, "z": -7.4},
+                {"floor": 1, "kind": "bed", "x": 13.5, "z": -7.4},
+                {"floor": 1, "kind": "locker", "x": -13.5, "z": 6.9},
+                {"floor": 1, "kind": "locker", "x": 13.5, "z": 6.9},
+                {"floor": 1, "kind": "sofa", "x": -5, "z": 1.65},
+                {"floor": 1, "kind": "sofa", "x": 5, "z": 1.65},
+                {"floor": 1, "kind": "desk", "x": -5, "z": -4},
+                {"floor": 1, "kind": "desk", "x": 5, "z": -4},
+                {"floor": 2, "kind": "bed", "x": -13.5, "z": -7.4},
+                {"floor": 2, "kind": "bed", "x": 13.5, "z": -7.4},
+                {"floor": 2, "kind": "locker", "x": -13.5, "z": 6.9},
+                {"floor": 2, "kind": "locker", "x": 13.5, "z": 6.9},
+                {"floor": 2, "kind": "sofa", "x": -5, "z": 1.65},
+                {"floor": 2, "kind": "sofa", "x": 5, "z": 1.65},
+                {"floor": 2, "kind": "desk", "x": -5, "z": -4},
+                {"floor": 2, "kind": "desk", "x": 5, "z": -4}
+              ]
+            }
           }
         },
         {
@@ -460,7 +643,23 @@
               "navigation": true
             },
             "architecture": "park",
-            "sign": "GARDEN FLAT"
+            "sign": "GARDEN FLAT",
+            "furnishing": {
+              "items": [
+                {"floor": 0, "kind": "sofa", "x": -5, "z": -3},
+                {"floor": 0, "kind": "sofa", "x": 5, "z": -3},
+                {"floor": 0, "kind": "dining", "x": -5, "z": 0.9},
+                {"floor": 0, "kind": "dining", "x": 5, "z": 0.9},
+                {"floor": 0, "kind": "shelf", "x": -5, "z": 3.15},
+                {"floor": 0, "kind": "shelf", "x": 5, "z": 3.15},
+                {"floor": 0, "kind": "light", "x": -4.0, "z": -1},
+                {"floor": 0, "kind": "light", "x": 4.0, "z": -1},
+                {"floor": 1, "kind": "bed", "x": -5.5, "z": -3.4},
+                {"floor": 1, "kind": "bed", "x": 5.5, "z": -3.4},
+                {"floor": 1, "kind": "locker", "x": -5.5, "z": 2.9},
+                {"floor": 1, "kind": "locker", "x": 5.5, "z": 2.9}
+              ]
+            }
           }
         }
       ],
@@ -519,7 +718,35 @@
               "navigation": true
             },
             "architecture": "port",
-            "sign": "RED HOOK SHIPPING"
+            "sign": "RED HOOK SHIPPING",
+            "furnishing": {
+              "items": [
+                {"floor": 0, "kind": "pallet", "x": -7.6, "z": -5},
+                {"floor": 0, "kind": "pallet", "x": 7.6, "z": -5},
+                {"floor": 0, "kind": "pallet", "x": -7.6, "z": -1},
+                {"floor": 0, "kind": "pallet", "x": 7.6, "z": -1},
+                {"floor": 0, "kind": "pallet", "x": -7.6, "z": 3},
+                {"floor": 0, "kind": "pallet", "x": 7.6, "z": 3},
+                {"floor": 0, "kind": "pallet", "x": -11.3, "z": -5},
+                {"floor": 0, "kind": "pallet", "x": 11.3, "z": -5},
+                {"floor": 0, "kind": "pallet", "x": -11.3, "z": -1},
+                {"floor": 0, "kind": "pallet", "x": 11.3, "z": -1},
+                {"floor": 0, "kind": "pallet", "x": -11.3, "z": 3},
+                {"floor": 0, "kind": "pallet", "x": 11.3, "z": 3},
+                {"floor": 0, "kind": "casks", "x": -13.8, "z": -5},
+                {"floor": 0, "kind": "casks", "x": 13.8, "z": -5},
+                {"floor": 0, "kind": "casks", "x": -13.8, "z": -1},
+                {"floor": 0, "kind": "casks", "x": 13.8, "z": -1},
+                {"floor": 0, "kind": "casks", "x": -13.8, "z": 3},
+                {"floor": 0, "kind": "casks", "x": 13.8, "z": 3},
+                {"floor": 0, "kind": "desk", "x": -3.8, "z": -4.8},
+                {"floor": 0, "kind": "desk", "x": 3.8, "z": -4.8},
+                {"floor": 0, "kind": "locker", "x": -3.8, "z": 4.4},
+                {"floor": 0, "kind": "locker", "x": 3.8, "z": 4.4},
+                {"floor": 0, "kind": "light", "x": -5.5, "z": -1},
+                {"floor": 0, "kind": "light", "x": 5.5, "z": -1}
+              ]
+            }
           }
         },
         {
@@ -553,7 +780,27 @@
               "navigation": true
             },
             "architecture": "depot",
-            "sign": "PIER EIGHT CUSTOMS"
+            "sign": "PIER EIGHT CUSTOMS",
+            "furnishing": {
+              "items": [
+                {"floor": 0, "kind": "teller", "x": -4.4, "z": -4.6},
+                {"floor": 0, "kind": "teller", "x": 4.4, "z": -4.6},
+                {"floor": 0, "kind": "teller", "x": -8.2, "z": -4.6},
+                {"floor": 0, "kind": "teller", "x": 8.2, "z": -4.6},
+                {"floor": 0, "kind": "desk", "x": -4.4, "z": -1.3},
+                {"floor": 0, "kind": "desk", "x": 4.4, "z": -1.3},
+                {"floor": 0, "kind": "desk", "x": -8.2, "z": -1.3},
+                {"floor": 0, "kind": "desk", "x": 8.2, "z": -1.3},
+                {"floor": 0, "kind": "locker", "x": -6, "z": 5},
+                {"floor": 0, "kind": "locker", "x": 6, "z": 5},
+                {"floor": 0, "kind": "locker", "x": -9, "z": 5},
+                {"floor": 0, "kind": "locker", "x": 9, "z": 5},
+                {"floor": 0, "kind": "pallet", "x": -3, "z": 5},
+                {"floor": 0, "kind": "pallet", "x": 3, "z": 5},
+                {"floor": 0, "kind": "light", "x": -5.5, "z": -1},
+                {"floor": 0, "kind": "light", "x": 5.5, "z": -1}
+              ]
+            }
           }
         }
       ],
@@ -612,7 +859,29 @@
               "navigation": true
             },
             "architecture": "workshop",
-            "sign": "LIBERTY SALVAGE"
+            "sign": "LIBERTY SALVAGE",
+            "furnishing": {
+              "items": [
+                {"floor": 0, "kind": "press", "x": -5.4, "z": -5.5},
+                {"floor": 0, "kind": "press", "x": 5.4, "z": -5.5},
+                {"floor": 0, "kind": "press", "x": -5.4, "z": 2},
+                {"floor": 0, "kind": "press", "x": 5.4, "z": 2},
+                {"floor": 0, "kind": "press", "x": -10.7, "z": -5.5},
+                {"floor": 0, "kind": "press", "x": 10.7, "z": -5.5},
+                {"floor": 0, "kind": "press", "x": -10.7, "z": 2},
+                {"floor": 0, "kind": "press", "x": 10.7, "z": 2},
+                {"floor": 0, "kind": "pallet", "x": -11, "z": -1.6},
+                {"floor": 0, "kind": "pallet", "x": 11, "z": -1.6},
+                {"floor": 0, "kind": "pallet", "x": -11, "z": 6},
+                {"floor": 0, "kind": "pallet", "x": 11, "z": 6},
+                {"floor": 0, "kind": "casks", "x": -5, "z": -1.6},
+                {"floor": 0, "kind": "casks", "x": 5, "z": -1.6},
+                {"floor": 0, "kind": "casks", "x": -5, "z": 6},
+                {"floor": 0, "kind": "casks", "x": 5, "z": 6},
+                {"floor": 0, "kind": "light", "x": -5.5, "z": -1},
+                {"floor": 0, "kind": "light", "x": 5.5, "z": -1}
+              ]
+            }
           }
         },
         {
@@ -646,7 +915,35 @@
               "navigation": true
             },
             "architecture": "foundry",
-            "sign": "BROOKLYN IRON WORKS"
+            "sign": "BROOKLYN IRON WORKS",
+            "furnishing": {
+              "items": [
+                {"floor": 0, "kind": "press", "x": -12.8, "z": -6.3},
+                {"floor": 0, "kind": "press", "x": 12.8, "z": -6.3},
+                {"floor": 0, "kind": "press", "x": -12.8, "z": -0.2},
+                {"floor": 0, "kind": "press", "x": 12.8, "z": -0.2},
+                {"floor": 0, "kind": "press", "x": -12.8, "z": 5.9},
+                {"floor": 0, "kind": "press", "x": 12.8, "z": 5.9},
+                {"floor": 0, "kind": "press", "x": -7.7, "z": -6.3},
+                {"floor": 0, "kind": "press", "x": 7.7, "z": -6.3},
+                {"floor": 0, "kind": "press", "x": -7.7, "z": -0.2},
+                {"floor": 0, "kind": "press", "x": 7.7, "z": -0.2},
+                {"floor": 0, "kind": "press", "x": -7.7, "z": 5.9},
+                {"floor": 0, "kind": "press", "x": 7.7, "z": 5.9},
+                {"floor": 0, "kind": "locker", "x": -15.7, "z": -6},
+                {"floor": 0, "kind": "locker", "x": 15.7, "z": -6},
+                {"floor": 0, "kind": "locker", "x": -15.7, "z": 0},
+                {"floor": 0, "kind": "locker", "x": 15.7, "z": 0},
+                {"floor": 0, "kind": "locker", "x": -15.7, "z": 6},
+                {"floor": 0, "kind": "locker", "x": 15.7, "z": 6},
+                {"floor": 0, "kind": "desk", "x": -3.8, "z": -5.7},
+                {"floor": 0, "kind": "desk", "x": 3.8, "z": -5.7},
+                {"floor": 0, "kind": "pallet", "x": -3.8, "z": 5.7},
+                {"floor": 0, "kind": "pallet", "x": 3.8, "z": 5.7},
+                {"floor": 0, "kind": "light", "x": -5.5, "z": -1},
+                {"floor": 0, "kind": "light", "x": 5.5, "z": -1}
+              ]
+            }
           }
         }
       ],
