@@ -16,6 +16,9 @@ impl Draft {
             project: Project {
                 version: city::VERSION,
                 join_edges: false,
+                no_traffic: false,
+                no_spawn: false,
+                approaches: vec![],
                 level: spec.level.clone(),
                 blocks: vec![spec.clone()],
             },
@@ -87,6 +90,11 @@ impl Draft {
                 .iter()
                 .map(|b| format!("{} · {} · Y {:.2} m", b.stream, b.buildings, b.height)),
         );
+        lines.extend(
+            p.approaches
+                .iter()
+                .map(|a| format!("{} → {}", a.stream, a.block)),
+        );
         lines.extend(p.warnings.iter().cloned());
         lines
     }
@@ -99,15 +107,48 @@ impl Draft {
             egui::vec2(ui.available_width().max(80.), 220.),
             egui::Sense::click(),
         );
-        let dx = p.max_xz[0] - p.min_xz[0];
-        let dz = p.max_xz[1] - p.min_xz[1];
+        let (mut lo, mut hi) = (p.min_xz, p.max_xz);
+        for piece in self
+            .project
+            .approaches
+            .iter()
+            .flat_map(|a| &a.district.land)
+        {
+            for k in 0..2 {
+                lo[k] = lo[k].min(piece.min[k]);
+                hi[k] = hi[k].max(piece.max[k]);
+            }
+        }
+        let dx = hi[0] - lo[0];
+        let dz = hi[1] - lo[1];
         let scale = ((rect.width() - 8.) / dx).min((rect.height() - 8.) / dz);
         let point = |[x, z]: [f32; 2]| {
-            rect.center()
-                + egui::vec2(dx * 0.5 + p.min_xz[0] - x, dz * 0.5 + p.min_xz[1] - z) * scale
+            rect.center() + egui::vec2(dx * 0.5 + lo[0] - x, dz * 0.5 + lo[1] - z) * scale
         };
         let painter = ui.painter_at(rect);
         painter.rect_filled(rect, 4., ui.visuals().extreme_bg_color);
+        for approach in &self.project.approaches {
+            for piece in &approach.district.land {
+                painter.rect_filled(
+                    egui::Rect::from_two_pos(point(piece.min), point(piece.max)),
+                    0.,
+                    ui.visuals().widgets.inactive.bg_fill,
+                );
+            }
+            for road in &approach.district.roads {
+                let mut vertices: Vec<_> = road.points.iter().copied().map(point).collect();
+                if road.closed {
+                    vertices.push(vertices[0]);
+                }
+                painter.add(egui::Shape::line(
+                    vertices,
+                    egui::Stroke::new(
+                        (scale * road.width()).max(1.),
+                        ui.visuals().weak_text_color(),
+                    ),
+                ));
+            }
+        }
         for (i, b) in p.blocks.iter().enumerate() {
             let r = egui::Rect::from_two_pos(point(b.min_xz), point(b.max_xz));
             if response.clicked()
@@ -123,6 +164,19 @@ impl Draft {
                 ui.visuals().widgets.inactive.bg_fill
             };
             painter.rect_filled(r.shrink(1.), 2., colors);
+            if r.width() > 30.
+                && let Ok(plan) = block::generate(&self.project.blocks[i])
+            {
+                for lot in plan.lots {
+                    let [a, b] = lot.bounds();
+                    let color = match lot.usage().purpose {
+                        block::Purpose::Bank => ui.visuals().warn_fg_color,
+                        block::Purpose::Business => ui.visuals().hyperlink_color,
+                        _ => ui.visuals().text_color().gamma_multiply(0.52),
+                    };
+                    painter.rect_filled(egui::Rect::from_two_pos(point(a), point(b)), 0., color);
+                }
+            }
             if r.width() > 30. && r.height() > 20. {
                 let text = if r.width() > 110. {
                     self.project.blocks[i].id.clone()
@@ -147,6 +201,13 @@ impl Draft {
             painter.line_segment(
                 [point(seam.from_xz), point(seam.to_xz)],
                 egui::Stroke::new(1.5, color),
+            );
+        }
+        for crossing in &p.crossings {
+            painter.circle_filled(
+                point([crossing.at[0], crossing.at[2]]),
+                3.,
+                ui.visuals().text_color(),
             );
         }
     }
@@ -180,9 +241,18 @@ impl Draft {
     fn edit(&mut self, ui: &mut Ui, app: &BrowserApp) -> Result<(), String> {
         let json = || rfd::FileDialog::new().add_filter("JSON", &["json"]);
         ui.horizontal_wrapped(|ui| -> Result<(), String> {
-            if ui.button(tr("wizard.city.example")).clicked() {
-                self.project = serde_json::from_str(city::EXAMPLE).map_err(|e| e.to_string())?;
-                self.selected = 0;
+            for (key, connected) in [
+                ("wizard.city.example", false),
+                ("wizard.city.connected", true),
+            ] {
+                if ui.button(tr(key)).clicked() {
+                    self.project = Project::template(connected).map_err(|e| e.to_string())?;
+                    self.selected = 0;
+                    self.report = None;
+                }
+            }
+            if !self.project.approaches.is_empty() && ui.button(tr("wizard.city.clear")).clicked() {
+                self.project.approaches.clear();
                 self.report = None;
             }
             if ui.button(tr("house.load")).clicked()
@@ -213,6 +283,15 @@ impl Draft {
         {
             self.report = None;
         }
+        ui.horizontal_wrapped(|ui| {
+            if super::super::district::traffic_ui(
+                ui,
+                &mut self.project.no_traffic,
+                &mut self.project.no_spawn,
+            ) {
+                self.report = None;
+            }
+        });
         ui.horizontal_wrapped(|ui| {
             ui.strong(&self.project.level);
             for (i, s) in self.project.blocks.iter().enumerate() {

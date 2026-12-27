@@ -7,7 +7,11 @@ use std::path::PathBuf;
 #[derive(Subcommand)]
 pub enum CityCommand {
     /// Print the 300 m Queens example project as editable JSON
-    Template,
+    Template {
+        /// Include the causeway, ring and access road from the Genna docks
+        #[arg(long)]
+        connected: bool,
+    },
     /// Inspect plots, shared edges, reservations and geometry cost, optionally against a workspace
     Check {
         file: PathBuf,
@@ -27,7 +31,10 @@ pub enum CityCommand {
 
 pub fn run(command: CityCommand) -> Result<()> {
     match command {
-        CityCommand::Template => out!("{}", doctor_toolkit::level::city::EXAMPLE.trim_end()),
+        CityCommand::Template { connected } => out!(
+            "{}",
+            serde_json::to_string_pretty(&Project::template(connected)?)?
+        ),
         CityCommand::Check {
             file,
             game,

@@ -77,3 +77,23 @@ fn another_game_has_no_ground_for_it() {
     assert!(error.to_string().contains("not a city"), "{error}");
     assert!(ws.is_empty());
 }
+
+#[test]
+fn separate_road_permissions_survive_recipe_round_trip() {
+    let mut p = plan();
+    let original = serde_json::to_value(&p).unwrap();
+    assert!(original["roads"][0].get("no_spawn").is_none());
+    let land = p.build_land().unwrap();
+    for no_traffic in [false, true] {
+        for no_spawn in [false, true] {
+            let r = &mut p.roads[0];
+            r.no_traffic = no_traffic;
+            r.no_spawn = no_spawn;
+            let stored: Street = serde_json::from_slice(&serde_json::to_vec(r).unwrap()).unwrap();
+            let road = driven(&stored, &land).unwrap();
+            assert_eq!(road.no_traffic, no_traffic);
+            assert_eq!(road.no_spawn, no_spawn);
+            assert!(!road.no_chase);
+        }
+    }
+}

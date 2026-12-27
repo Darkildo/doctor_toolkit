@@ -27,6 +27,18 @@ pub(super) fn district(spec: &BlockSpec, i: usize, links: &[Crossing]) -> Result
         // same height. A 50 cm strip of level pavement remains between.
         edge[k] += sign * 0.25;
         district.roads.push(Street::new(vec![start, edge]));
+        // Carry both spur sidewalks over the ring to its inner pavement.
+        // Otherwise pedestrians can cross the seam but never reach a shop.
+        for side in [-5.5, 5.5] {
+            let mut end = start;
+            end[1 - k] += side;
+            let mut inner = end;
+            inner[k] += sign * 5.5;
+            district.walks.push(new_district::Walk {
+                points: vec![inner, end],
+                closed: false,
+            });
+        }
     }
     district.join_intersections();
     Ok(district)
@@ -86,6 +98,49 @@ fn pair(
     Ok(())
 }
 
+// Two individually valid joins can still lead to disconnected roads.
+// From a single entrance, visit the graph forwards and in reverse order.
+fn through(g: &Graph) -> bool {
+    let gates = g
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| !n.neighbour_links.is_empty())
+        .map(|(i, _)| i)
+        .collect::<Vec<_>>();
+    let Some(&first) = gates.first() else {
+        return false;
+    };
+    for reversed in [false, true] {
+        let mut edges = vec![Vec::new(); g.nodes.len()];
+        for (i, node) in g.nodes.iter().enumerate() {
+            for link in &node.links {
+                let j = link.to as usize;
+                if j >= edges.len() {
+                    return false;
+                }
+                if reversed {
+                    edges[j].push(i)
+                } else {
+                    edges[i].push(j)
+                }
+            }
+        }
+        let mut visited = vec![false; g.nodes.len()];
+        let mut pending = vec![first];
+        while let Some(i) = pending.pop() {
+            if !visited[i] {
+                visited[i] = true;
+                pending.extend_from_slice(&edges[i]);
+            }
+        }
+        if !gates.iter().all(|&i| visited[i]) {
+            return false;
+        }
+    }
+    true
+}
+
 pub(super) fn connect(
     game: &GameInstance,
     index: &ResourceIndex,
@@ -112,6 +167,16 @@ pub(super) fn connect(
     for (i, d) in districts.iter_mut().enumerate() {
         if !links.iter().any(|c| c.blocks.contains(&i)) {
             continue;
+        }
+        let key = d
+            .roads
+            .as_ref()
+            .ok_or_else(|| bad("missing street graph"))?;
+        if !through(&read(ws, key)?) {
+            return Err(bad(format!(
+                "{}: no two-way route between street connections",
+                d.stream
+            )));
         }
         d.notes
             .retain(|n| !n.starts_with("roads:") && !n.starts_with("pavements:"));

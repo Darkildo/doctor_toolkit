@@ -89,18 +89,36 @@ pub fn create(
 }
 
 pub(super) fn check_space(game: &GameInstance, ws: &Workspace, spec: &BlockSpec) -> Result<()> {
-    let stream = format!("{}/new/{}", spec.level, spec.id);
+    check_rect(
+        game,
+        ws,
+        &spec.level,
+        &spec.id,
+        spec.min,
+        std::array::from_fn(|i| spec.min[i] + spec.size[i]),
+    )
+}
+
+pub(super) fn check_rect(
+    game: &GameInstance,
+    ws: &Workspace,
+    level: &str,
+    id: &str,
+    min: [f32; 2],
+    max: [f32; 2],
+) -> Result<()> {
+    let stream = format!("{}/new/{}", level, id);
     if game.find_stream(&stream).is_some() || ws.new_stream(&stream).is_some() {
         return Err(bad(format!("stream {stream} already exists")));
     }
-    for grid in world_grid::level_grids(game, ws, &spec.level)? {
+    for grid in world_grid::level_grids(game, ws, level)? {
         for c in grid.grid.cells {
             if c.has_box()
-                && [0, 1].iter().all(|&i| {
-                    c.box_min[2 * i] < spec.min[i] + spec.size[i] && c.box_max[2 * i] > spec.min[i]
-                })
+                && [0, 1]
+                    .iter()
+                    .all(|&i| c.box_min[2 * i] < max[i] && c.box_max[2 * i] > min[i])
                 && let Some(s) = ws.new_streams().find(|s| {
-                    s.hash == c.stream_hash.0 && s.name.starts_with(&format!("{}/new/", spec.level))
+                    s.hash == c.stream_hash.0 && s.name.starts_with(&format!("{}/new/", level))
                 })
             {
                 return Err(bad(format!("block overlaps the new zone {}", s.name)));

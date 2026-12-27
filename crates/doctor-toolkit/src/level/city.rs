@@ -1,5 +1,7 @@
 //! Portable city expansion. The file contains recipes, never copied
 //! game data. Each block keeps its own stream, land and traffic graphs.
+mod access;
+pub use access::{Approach, ApproachInfo};
 mod streets;
 use super::{
     block::{self, BlockPlan, BlockSpec, Purpose},
@@ -27,6 +29,13 @@ pub struct Project {
     pub blocks: Vec<BlockSpec>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub join_edges: bool,
+    /// Apply a restriction across the project without changing old city links.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_traffic: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub no_spawn: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub approaches: Vec<Approach>,
 }
 
 #[derive(Debug, Serialize)]
@@ -37,6 +46,7 @@ pub struct Preview {
     pub blocks: Vec<BlockInfo>,
     pub seams: Vec<Seam>,
     pub crossings: Vec<streets::Crossing>,
+    pub approaches: Vec<ApproachInfo>,
     pub buildings: usize,
     pub business_sites: usize,
     pub banks: usize,
@@ -115,6 +125,7 @@ impl Project {
             blocks: Vec::new(),
             seams: Vec::new(),
             crossings: Vec::new(),
+            approaches: Vec::new(),
             buildings: 0,
             business_sites: 0,
             banks: 0,
@@ -182,15 +193,28 @@ impl Project {
             plans.push(plan);
         }
         report.check_edges(&self.blocks, self.join_edges);
+        self.check_access(&mut report)?;
         for (i, spec) in self.blocks.iter().enumerate() {
             let land = streets::district(spec, i, &report.crossings)?.build_land()?;
             report.triangles += land.triangles();
             report.blocks[i].triangles += land.triangles();
         }
-        if report.blocks.iter().all(|b| b.links == 0) {
+        if report.blocks.iter().all(|b| b.links == 0)
+            && report.approaches.iter().all(|b| b.links == 0)
+        {
             report
                 .warnings
                 .push("No connections to the original city are requested.".into());
+        }
+        if self.no_traffic {
+            report.warnings.push(
+                "Ordinary traffic is disabled on new roads. Chase rules are unchanged.".into(),
+            );
+        }
+        if self.no_spawn {
+            report
+                .warnings
+                .push("Traffic spawning is disabled on new roads.".into());
         }
         if report.business_sites + report.banks > 0 {
             report
@@ -204,7 +228,15 @@ impl Project {
     pub fn check(&self, game: &GameInstance, ws: &Workspace) -> Result<Preview> {
         let mut report = self.preview()?;
         report.check_workspace(game, ws, &self.blocks)?;
+        self.check_approach_space(game, ws, &mut report)?;
         Ok(report)
+    }
+
+    fn restrict(&self, district: &mut super::new_district::DistrictPlan) {
+        for r in &mut district.roads {
+            r.no_traffic |= self.no_traffic;
+            r.no_spawn |= self.no_spawn;
+        }
     }
 
     pub fn create(
@@ -215,6 +247,7 @@ impl Project {
     ) -> Result<Created> {
         let (mut preview, plans) = self.prepare()?;
         preview.check_workspace(game, ws, &self.blocks)?;
+        self.check_approach_space(game, ws, &mut preview)?;
         if !preview.conflicts.is_empty() {
             return Err(bad(preview.conflicts.join("\n")));
         }
@@ -233,7 +266,8 @@ impl Project {
             let taken = edit::game_guids(game, index);
             for (i, plan) in plans.iter().enumerate() {
                 crate::work::check()?;
-                let district = streets::district(&plan.spec, i, &preview.crossings)?;
+                let mut district = streets::district(&plan.spec, i, &preview.crossings)?;
+                self.restrict(&mut district);
                 districts.push(block_apply::create_checked(
                     game,
                     index,
@@ -242,6 +276,26 @@ impl Project {
                     &district,
                     &|g| taken.contains(g),
                 )?);
+            }
+            if !self.approaches.is_empty() {
+                let game = std::sync::Arc::new(game.clone());
+                for a in &self.approaches {
+                    crate::work::check()?;
+                    let mut district = a.district.clone();
+                    self.restrict(&mut district);
+                    let made = super::new_district::create(&game, index, ws, &district, &|g| {
+                        taken.contains(g)
+                    })?;
+                    let check = super::new_district::check(&game, index, ws, &made.stream, true)?;
+                    if let Some(item) = check
+                        .items
+                        .into_iter()
+                        .find(|i| i.status == crate::npc::Status::Problem)
+                    {
+                        return Err(bad(item.text));
+                    }
+                    districts.push(made);
+                }
             }
             streets::connect(game, index, ws, &mut districts, &preview.crossings)?;
             let mut streams = BTreeMap::<String, Resources>::new();

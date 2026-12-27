@@ -50,6 +50,11 @@ fn city_project_is_one_undo_step() {
         }
         let checked = new_district::check(&game, &index, &ws, &d.stream, false).unwrap();
         assert!(checked.ok, "{checked:?}");
+        assert!(
+            !d.notes.iter().any(|n| n.contains("unreachable")),
+            "{:?}",
+            d.notes
+        );
     }
     assert_eq!(project.check(&game, &ws).unwrap().conflicts.len(), 4);
     assert!(project.create(&game, &index, &mut ws).is_err());
@@ -77,4 +82,63 @@ fn city_project_is_one_undo_step() {
     let mut ws = Workspace::for_game(&game, Some(&root)).unwrap();
     ws.redo().unwrap();
     assert_eq!(ws.new_streams().count(), 4);
+}
+
+#[test]
+#[cfg(feature = "walk")]
+fn queens_approach_reaches_the_market() {
+    use doctor_toolkit::{level::walk::Scene, resource::graph::Graph};
+    use std::sync::Arc;
+    let Some(dir) = super::game_dir() else { return };
+    let game = Arc::new(GameInstance::open(&dir).unwrap());
+    let (index, _) = game.build_index(|_| {});
+    let temp = tempfile::tempdir().unwrap();
+    let mut ws = Workspace::for_game(&game, Some(&temp.path().join("city"))).unwrap();
+    let mut project = Project::template(true).unwrap();
+    let preview = project.check(&game, &ws).unwrap();
+    assert!(preview.conflicts.is_empty(), "{preview:?}");
+    assert_eq!(preview.crossings.len(), 5);
+    project.blocks.retain(|b| b.id == "genna_market");
+    let made = project.create(&game, &index, &mut ws).unwrap();
+    assert_eq!(made.districts.len(), 2);
+    for d in &made.districts {
+        assert!(
+            !d.notes.iter().any(|n| n.contains("unreachable")),
+            "{:?}",
+            d.notes
+        );
+    }
+    let island = &made.districts[1];
+    let bytes = ws.data(island.roads.as_ref().unwrap()).unwrap().unwrap();
+    let graph = Graph::parse(&bytes).unwrap();
+    assert_eq!(graph.neighbours.len(), 2);
+    let staged = Arc::new(ws.stage(&game).unwrap());
+    let idx = staged.staged_index(&index);
+    let streams: Vec<_> = made
+        .districts
+        .iter()
+        .map(|d| staged.find_stream(&d.stream).unwrap())
+        .collect();
+    let scene =
+        Scene::around(&staged, &idx, Some(&ws), &streams, [-490., 6.2, 132.], 140.).unwrap();
+    for x in [-495.5, -493.1, -492., -490.9, -489.1, -488., -486.9, -484.5] {
+        for i in 0..=448 {
+            let z = 75. + i as f32 * 0.25;
+            let (drop, _) = scene
+                .world
+                .below([x, 8., z], 3.)
+                .unwrap_or_else(|| panic!("no ground at {x},{z}"));
+            assert!(
+                (1.68..1.9).contains(&drop),
+                "ground at {x},{z} drops {drop} m"
+            );
+            assert!(scene.world.cast([x, 6.35, z], [0., 1., 0.], 2.2).is_none());
+        }
+    }
+    for (x, a, b) in [(-495.5, 75., 187.), (-484.5, 187., 75.)] {
+        let walk = scene.walk(&Default::default(), [x, 6.3, a], [x, 6.3, b]);
+        assert_eq!(walk.outcome, "reached", "{:?}", walk.end);
+    }
+    ws.undo().unwrap();
+    assert!(ws.new_streams().next().is_none());
 }
