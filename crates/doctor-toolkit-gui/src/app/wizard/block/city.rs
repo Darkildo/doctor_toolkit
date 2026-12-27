@@ -1,0 +1,297 @@
+//! Keep the city separate from the single-block draft. Editing never
+//! publishes the workspace. A calculation belongs to exactly one draft.
+use super::{BlockSpec, BrowserApp, DragValue, Ui, block, relocate, tr, trf};
+use doctor_toolkit::level::city::{self, Preview, Project};
+use std::path::Path;
+
+pub(super) struct Draft {
+    pub project: Project,
+    selected: usize,
+    report: Option<Preview>,
+}
+
+impl Draft {
+    pub fn from_block(spec: &BlockSpec) -> Self {
+        Self {
+            project: Project {
+                version: city::VERSION,
+                level: spec.level.clone(),
+                blocks: vec![spec.clone()],
+            },
+            selected: 0,
+            report: None,
+        }
+    }
+
+    pub fn load(path: &Path) -> Result<Self, String> {
+        let project = Project::load(path).map_err(|e| e.to_string())?;
+        let report = project.preview().map_err(|e| e.to_string())?;
+        Ok(Self {
+            project,
+            selected: 0,
+            report: Some(report),
+        })
+    }
+
+    fn import(&mut self, spec: BlockSpec) -> Result<(), String> {
+        if self.project.level != spec.level {
+            return Err(tr("wizard.city.wrong").into());
+        }
+        if self.project.blocks.len() >= city::MAX_BLOCKS {
+            return Err(tr("wizard.city.full").into());
+        }
+        self.selected = self.project.blocks.len();
+        self.project.blocks.push(spec);
+        self.report = None;
+        Ok(())
+    }
+
+    pub fn ready(&self) -> Result<(), String> {
+        let r = self.report.as_ref().ok_or(tr("wizard.city.recalculate"))?;
+        match r.conflicts.first() {
+            Some(c) => Err(c.clone()),
+            None => Ok(()),
+        }
+    }
+
+    pub fn summary(&self) -> Vec<String> {
+        let Some(p) = &self.report else {
+            return Vec::new();
+        };
+        let mut lines = vec![
+            format!(
+                "{} · {} · {} × {} m",
+                tr("wizard.city.title"),
+                p.level,
+                p.max_xz[0] - p.min_xz[0],
+                p.max_xz[1] - p.min_xz[1]
+            ),
+            trf(
+                "wizard.city.counts",
+                &[
+                    ("blocks", &p.blocks.len()),
+                    ("houses", &p.buildings),
+                    ("sites", &p.business_sites),
+                    ("banks", &p.banks),
+                ],
+            ),
+            trf(
+                "wizard.city.cost",
+                &[("triangles", &p.triangles), ("seams", &p.seams.len())],
+            ),
+            tr("wizard.city.limits").into(),
+        ];
+        lines.extend(
+            p.blocks
+                .iter()
+                .map(|b| format!("{} · {} · Y {:.2} m", b.stream, b.buildings, b.height)),
+        );
+        lines.extend(p.warnings.iter().cloned());
+        lines
+    }
+
+    fn draw(&mut self, ui: &mut Ui) {
+        let Some(p) = self.report.as_ref() else {
+            return;
+        };
+        let (rect, response) = ui.allocate_exact_size(
+            egui::vec2(ui.available_width().max(80.), 220.),
+            egui::Sense::click(),
+        );
+        let dx = p.max_xz[0] - p.min_xz[0];
+        let dz = p.max_xz[1] - p.min_xz[1];
+        let scale = ((rect.width() - 8.) / dx).min((rect.height() - 8.) / dz);
+        let point = |[x, z]: [f32; 2]| {
+            rect.center()
+                + egui::vec2(dx * 0.5 + p.min_xz[0] - x, dz * 0.5 + p.min_xz[1] - z) * scale
+        };
+        let painter = ui.painter_at(rect);
+        painter.rect_filled(rect, 4., ui.visuals().extreme_bg_color);
+        for (i, b) in p.blocks.iter().enumerate() {
+            let r = egui::Rect::from_two_pos(point(b.min_xz), point(b.max_xz));
+            if response.clicked()
+                && response
+                    .interact_pointer_pos()
+                    .is_some_and(|at| r.contains(at))
+            {
+                self.selected = i;
+            }
+            let colors = if self.selected == i {
+                ui.visuals().selection.bg_fill
+            } else {
+                ui.visuals().widgets.inactive.bg_fill
+            };
+            painter.rect_filled(r.shrink(1.), 2., colors);
+            if r.width() > 30. && r.height() > 20. {
+                let text = if r.width() > 110. {
+                    self.project.blocks[i].id.clone()
+                } else {
+                    (i + 1).to_string()
+                };
+                painter.with_clip_rect(r.intersect(rect)).text(
+                    r.center(),
+                    egui::Align2::CENTER_CENTER,
+                    text,
+                    egui::FontId::proportional(13.),
+                    ui.visuals().text_color(),
+                );
+            }
+        }
+        for seam in &p.seams {
+            let color = if seam.step_m > 0.001 {
+                ui.visuals().error_fg_color
+            } else {
+                ui.visuals().hyperlink_color
+            };
+            painter.line_segment(
+                [point(seam.from_xz), point(seam.to_xz)],
+                egui::Stroke::new(1.5, color),
+            );
+        }
+    }
+
+    pub fn ui(&mut self, step: usize, ui: &mut Ui, app: &BrowserApp) -> Result<(), String> {
+        if step == 0 {
+            self.edit(ui, app)?;
+        }
+        self.draw(ui);
+        if let Some(report) = &self.report {
+            for c in &report.conflicts {
+                ui.colored_label(ui.visuals().error_fg_color, c);
+            }
+            for line in self.summary() {
+                ui.label(line);
+            }
+            if step > 0 {
+                for seam in &report.seams {
+                    ui.monospace(format!(
+                        "{} ↔ {} · {:?} – {:?} · ΔY {:.2} m",
+                        seam.blocks[0], seam.blocks[1], seam.from_xz, seam.to_xz, seam.step_m
+                    ));
+                }
+            }
+        } else {
+            ui.weak(tr("wizard.city.recalculate"));
+        }
+        Ok(())
+    }
+
+    fn edit(&mut self, ui: &mut Ui, app: &BrowserApp) -> Result<(), String> {
+        let json = || rfd::FileDialog::new().add_filter("JSON", &["json"]);
+        ui.horizontal_wrapped(|ui| -> Result<(), String> {
+            if ui.button(tr("wizard.city.example")).clicked() {
+                self.project = serde_json::from_str(city::EXAMPLE).map_err(|e| e.to_string())?;
+                self.selected = 0;
+                self.report = None;
+            }
+            if ui.button(tr("house.load")).clicked()
+                && let Some(path) = json().pick_file()
+            {
+                *self = Self::load(&path)?;
+            }
+            if ui.button(tr("wizard.city.add")).clicked()
+                && let Some(path) = json().pick_file()
+            {
+                self.import(block::load(&path).map_err(|e| e.to_string())?.spec)?;
+            }
+            if ui
+                .add_enabled(self.ready().is_ok(), egui::Button::new(tr("house.save")))
+                .clicked()
+                && let Some(path) = json().set_file_name("city.json").save_file()
+            {
+                let bytes = serde_json::to_vec_pretty(&self.project).map_err(|e| e.to_string())?;
+                doctor_toolkit::atomic::write(&path, &bytes).map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        })
+        .inner?;
+        ui.small(tr("wizard.city.hint"));
+        ui.horizontal_wrapped(|ui| {
+            ui.strong(&self.project.level);
+            for (i, s) in self.project.blocks.iter().enumerate() {
+                ui.selectable_value(&mut self.selected, i, format!("{} · {}", i + 1, s.id));
+            }
+        });
+        let mut remove = false;
+        let mut duplicate = false;
+        let total = self.project.blocks.len();
+        let spec = &mut self.project.blocks[self.selected];
+        let before = spec.clone();
+        let mut min = spec.min;
+        let mut height = spec.height;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(tr("wizard.district.id"));
+            ui.add(egui::TextEdit::singleline(&mut spec.id).desired_width(140.));
+            duplicate = ui
+                .add_enabled(
+                    total < city::MAX_BLOCKS,
+                    egui::Button::new(tr("wizard.city.copy")),
+                )
+                .clicked();
+            remove = ui
+                .add_enabled(total > 1, egui::Button::new(tr("wizard.district.remove")))
+                .clicked();
+        });
+        ui.horizontal_wrapped(|ui| {
+            for (name, v) in ["X ", "Z "].into_iter().zip(&mut min) {
+                ui.add(
+                    DragValue::new(v)
+                        .prefix(name)
+                        .speed(0.5)
+                        .range(-10000.0..=10000.),
+                );
+            }
+            ui.add(
+                DragValue::new(&mut height)
+                    .prefix("Y ")
+                    .speed(0.1)
+                    .range(-500.0..=500.),
+            );
+            for (key, v) in ["house.width", "house.depth"]
+                .into_iter()
+                .zip(&mut spec.size)
+            {
+                ui.label(tr(key));
+                ui.add(DragValue::new(v).range(64.0..=300.));
+            }
+        });
+        if min != spec.min || height != spec.height || spec.size != before.size {
+            relocate(spec, min, height);
+            spec.connect.clear();
+        }
+        if *spec != before {
+            self.report = None;
+        }
+        if duplicate {
+            let mut next = spec.clone();
+            next.connect.clear();
+            let [x, z] = next.min;
+            let w = next.size[0];
+            relocate(&mut next, [x + w, z], height);
+            let mut n = total + 1;
+            while self
+                .project
+                .blocks
+                .iter()
+                .any(|b| b.id == format!("block_{n}"))
+            {
+                n += 1;
+            }
+            next.id = format!("block_{n}");
+            self.import(next)?;
+        } else if remove {
+            self.project.blocks.remove(self.selected);
+            self.selected = self.selected.saturating_sub(1);
+            self.report = None;
+        }
+        if ui.button(tr("wizard.city.calculate")).clicked() {
+            self.report = None;
+            let report = match (&app.game, &app.workspace) {
+                (Some(game), Some(ws)) => self.project.check(game, ws),
+                _ => self.project.preview(),
+            };
+            self.report = Some(report.map_err(|e| e.to_string())?);
+        }
+        Ok(())
+    }
+}

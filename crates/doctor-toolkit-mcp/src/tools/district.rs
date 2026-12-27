@@ -81,3 +81,27 @@ pub fn create_block(kit: &Toolkit, p: CreateBlockParams) -> ToolResult<Output> {
     let label = ws.undo_label().unwrap_or_default().to_owned();
     finish(ws, since, &label, done)
 }
+
+pub fn preview_city(
+    kit: &Toolkit,
+    project: doctor_toolkit::level::city::Project,
+) -> ToolResult<Output> {
+    let preview = if let Some(ws) = kit.workspace()? {
+        project.check(&kit.game, &ws)?
+    } else {
+        project.preview()?
+    };
+    Ok(Output::Json(serde_json::to_value(&preview)?))
+}
+
+pub fn create_city(
+    kit: &Toolkit,
+    project: doctor_toolkit::level::city::Project,
+) -> ToolResult<Output> {
+    let mut access = kit.write_workspace("create_city")?;
+    let ws = &mut access.ws;
+    let since = ws.head();
+    let made = project.create(&kit.game, kit.resources(), ws)?;
+    let label = ws.undo_label().unwrap_or_default().to_owned();
+    finish(ws, since, &label, serde_json::to_value(made)?)
+}

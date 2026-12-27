@@ -120,6 +120,7 @@ edits = [
     "create_venue",
     "create_district",
     "create_block",
+    "create_city",
     # Variants of a mod.
     "project_variants",
     # New cars.
@@ -1168,6 +1169,12 @@ use = ["block template", "block generate", "block check", "block create"]
 id = "level.city"
 area = "level"
 title = "Проект из нескольких кварталов в одном городе с проверкой границ и идентификаторов, отчётом по ресурсам и общей отменой"
+[cap.mcp]
+use = ["preview_city", "create_city"]
+[cap.editor]
+use = ["cmd.wizard_block", "wizard.block"]
+input = "form+mouse"
+preset = "WIZARD=block,city=<файл>"
 [cap.cli]
 use = ["city template", "city check", "city create"]
 

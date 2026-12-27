@@ -1772,6 +1772,22 @@ label = "New venue {id} {name}"
 made = "Venue {id} is made, its host is {host}."
 new_game = "Income and guards of a new venue show in a new game."
 
+[wizard.city]
+single = "One block"
+title = "City project"
+example = "Load 300 × 300 m example"
+add = "Add block from file"
+copy = "Copy next to it"
+wrong = "Import a block from the same city."
+full = "A project holds at most 32 blocks."
+calculate = "Check project"
+recalculate = "Run Check project after changing the layout."
+counts = "{blocks} blocks · {houses} buildings · {sites} business sites · {banks} banks"
+cost = "{triangles} triangles in source models · {seams} shared edges"
+limits = "Neighbouring plots keep separate traffic graphs. Business sites and banks need their own strategy setup."
+hint = "Start with the current block, open a city project or load the example. Moving or resizing a plot clears its links to the old city. Terrain is sampled on creation."
+done = "{resources} changed resources · {kib} KiB before compression"
+
 [wizard.block]
 omitted = "Why buildings were skipped"
 omitted_note = "Footprint and access checks run before the density pass. A conflicting building can itself be absent."
