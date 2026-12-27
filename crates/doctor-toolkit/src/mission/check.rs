@@ -791,6 +791,12 @@ impl<'a> Play<'a> {
         if self.sent_at(&first, failed).is_none() {
             for (input, _) in self.moves(failing) {
                 self.give(input, WAIT);
+                // Stop when entry succeeds. Injecting the remaining
+                // signals (e.g. ownership changed) can itself complete
+                // the first objective and report a false restart failure.
+                if self.sent_at(&first, failed).is_some() {
+                    break;
+                }
             }
         }
         self.sent_at(&first, failed).is_some() && alone(self)

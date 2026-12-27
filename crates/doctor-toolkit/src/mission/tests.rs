@@ -342,6 +342,19 @@ fn a_whole_mission_plays_from_start_to_end() {
 }
 
 #[test]
+fn an_ownership_goal_can_restart_after_its_timer_expires() {
+    let mut kit = Kit::new("timed_takeover");
+    let mut spec = full();
+    spec.checkpoint = None;
+    spec.start = Start::Place(Place::at([50.0, 1.0, 5.0]));
+    spec.goals.remove(0);
+    spec.fail.as_mut().unwrap().signals.clear();
+    kit.create(&spec).unwrap();
+    let report = kit.check("dq");
+    assert!(report.ok(), "{:#?}", report.findings);
+}
+
+#[test]
 fn a_mission_beside_the_story_starts_at_a_place() {
     let mut kit = Kit::new("side");
     let mut spec = full();
