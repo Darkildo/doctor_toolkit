@@ -357,3 +357,50 @@ fn family_links_name_exact_requesters_and_scripted_hires() {
     assert_eq!((placed, requests, hires), (74, 80, 20));
     assert_eq!(ws.head(), 0);
 }
+
+#[test]
+fn family_influence_keeps_city_strategy_and_saved_owners_separate() {
+    use doctor_toolkit::{
+        npc::families::{self, influence::Map},
+        save::{SaveFile, buildings},
+        workspace::Workspace,
+    };
+    let Some(dir) = super::game_dir() else { return };
+    let temp = tempfile::tempdir().unwrap();
+    let game = GameInstance::open(dir).unwrap();
+    let ws = Workspace::for_game(&game, Some(temp.path())).unwrap();
+    let map = Map::read(&game, &ws).unwrap();
+    assert!(map.unmapped.is_empty());
+    assert_eq!(map.sites.len(), 113);
+    assert_eq!(
+        map.sites.iter().filter(|s| s.strategy.is_some()).count(),
+        42
+    );
+    assert_eq!(map.sites.iter().filter(|s| s.point.is_none()).count(), 7);
+    let queens = map.sites.iter().find(|s| s.id == 16).unwrap();
+    assert_eq!(queens.level, "gf2/queens");
+    assert_eq!(queens.city_owner, 0);
+    assert_eq!(
+        queens.strategy.as_ref().unwrap().owner,
+        string_id("rosato_carmine")
+    );
+    let cuba = map.sites.iter().find(|s| s.id == 19).unwrap();
+    assert_eq!(cuba.level, "gf2/cuba");
+    assert_ne!(cuba.city_owner, 0);
+    assert_ne!(cuba.city_owner, cuba.strategy.as_ref().unwrap().owner);
+    if let Some(path) = std::env::var_os("EARS_GF2_FAMILY_SAVE") {
+        let path = std::path::Path::new(&path);
+        let data = std::fs::read(path).unwrap();
+        let file = SaveFile::parse(&data).unwrap();
+        let source = buildings(&file.chunk_named("buildings").unwrap().data).unwrap();
+        let owners = families::read_snapshot(path).unwrap().owners.unwrap();
+        assert_eq!(owners.len(), source.buildings.len());
+        for b in &source.buildings {
+            let record = owners.get(&(b.id as i32)).unwrap();
+            assert_eq!(record.current, b.owner.0);
+            assert_eq!(record.first, b.first_owner.0);
+        }
+        assert_eq!(std::fs::read(path).unwrap(), data);
+    }
+    assert_eq!(ws.head(), 0);
+}
