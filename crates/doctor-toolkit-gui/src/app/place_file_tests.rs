@@ -680,3 +680,98 @@ fn building_genna_door_mopp_moves_clear_of_the_real_opening() {
     f.app.undo();
     assert_eq!(head(&f.app), 0);
 }
+
+#[test]
+fn relocate_confirmed_building_takes_its_entrance_route_and_cover_in_one_edit() {
+    use crate::level_view::LevelAction;
+    use doctor_toolkit::level::{
+        building::Building,
+        building_access::{Entrance, Leaf},
+        building_library::Layout,
+    };
+    use doctor_toolkit::resource::{
+        graph::{Graph, TYPE_GRAPH},
+        points::{PointTable, TYPE_POINTS},
+    };
+    let mut f = fixture("relocate-building");
+    let tab = f.tab;
+    let mut recipe = Building {
+        wall_material: mini::MATERIAL_NAME.into(),
+        slab_material: mini::MATERIAL_NAME.into(),
+        access: Entrance {
+            leaf: Leaf::Closed,
+            trigger: true,
+            navigation: true,
+        },
+        ..Default::default()
+    };
+    recipe.furnishing = Layout::Guard.fit(&recipe);
+    f.app.place_building(tab, recipe, [25., 0., 20.], false);
+    frame(&f.ctx, &mut f.app);
+    f.app.place_file_confirm_for_test().unwrap();
+    frames_until(&mut f, "building", |app| {
+        app.levels[&tab]
+            .level()
+            .is_some_and(|l| l.guids().len() == 5)
+    });
+    let group = &f.app.levels[&tab].level().unwrap().groups[0];
+    let location = group.location;
+    let shell = group
+        .objects
+        .iter()
+        .find(|o| {
+            o.transform
+                .is_some_and(|m| m[3][0] == 25. && m[3][2] == 20.)
+        })
+        .unwrap();
+    let mut matrix = shell.transform.unwrap();
+    let shell_index = shell.index;
+    matrix[3][0] += 8.;
+    let read = |app: &BrowserApp| {
+        let ws = app.workspace.as_ref().unwrap();
+        let data = |kind| {
+            ws.data(&ws.changes().find(|c| c.key.type_id == kind).unwrap().key)
+                .unwrap()
+                .unwrap()
+        };
+        let route = Graph::parse(&data(TYPE_GRAPH)).unwrap();
+        let cover = PointTable::parse(&data(TYPE_POINTS)).unwrap();
+        let group =
+            doctor_toolkit::level::edit::current_group(app.game.as_ref().unwrap(), ws, location)
+                .unwrap();
+        let x = |i: usize| group.transform(&group.objects[i]).unwrap()[3][0];
+        [
+            x(shell_index),
+            x(shell_index + 1),
+            x(shell_index + 2),
+            route.nodes[0].position[0],
+            cover.points[0].position[0],
+        ]
+    };
+    let before = read(&f.app);
+    f.app.level_action(
+        tab,
+        LevelAction::SetTransform {
+            group: location,
+            object: shell_index,
+            matrix,
+        },
+    );
+    assert_eq!(head(&f.app), 1);
+    assert!(f.app.levels[&tab].relocation.is_some(), "{}", f.app.status);
+    frames_until(&mut f, "inspect building", |app| {
+        app.levels[&tab]
+            .relocation
+            .as_ref()
+            .is_some_and(|r| r.ready_for_test())
+    });
+    assert_eq!(read(&f.app), before);
+    let level = f.app.levels.get_mut(&tab).unwrap();
+    let (action, extras) = level.relocation.take().unwrap().confirm_for_test(level);
+    assert_eq!(extras.len(), 2);
+    f.app.record_level_action(tab, action, extras);
+    assert_eq!(head(&f.app), 2, "{}", f.app.status);
+    assert_eq!(read(&f.app), before.map(|x| x + 8.));
+    f.app.undo();
+    assert_eq!(read(&f.app), before);
+}
