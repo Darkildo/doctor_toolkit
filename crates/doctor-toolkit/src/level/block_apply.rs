@@ -395,7 +395,7 @@ fn buildings(
             name.clone(),
             true,
         )?;
-        import.put_into_checked(&mut checker, ws, &stream)?;
+        import.put_into_checked(&mut checker, ws, &stream, Some(&mut assets))?;
         let model = import
             .new_metamodel()
             .filter(|_| import.summary.collision.is_some())

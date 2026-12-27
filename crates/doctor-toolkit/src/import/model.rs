@@ -1885,7 +1885,7 @@ impl ImportPlan {
         if crate::workspace::key::normalize_stream(into) == self.stream {
             return Ok(());
         }
-        self.put_into_checked(&mut ReferenceChecker::new(game)?, workspace, into)
+        self.put_into_checked(&mut ReferenceChecker::new(game)?, workspace, into, None)
     }
 
     pub(crate) fn put_into_checked(
@@ -1893,6 +1893,7 @@ impl ImportPlan {
         checker: &mut ReferenceChecker<'_>,
         workspace: &Workspace,
         into: &str,
+        mut assets: Option<&mut GameAssets>,
     ) -> Result<()> {
         let game = checker.game();
         let into = crate::workspace::key::normalize_stream(into);
@@ -1970,7 +1971,20 @@ impl ImportPlan {
             &into,
             wanted,
             given,
-            &mut |_| sources.clone(),
+            &mut |target| {
+                // District imports have already indexed the stock assets.
+                // Reuse the material chosen by the planner. Searching all
+                // optional SimGroup streams costs a full city scan per lot.
+                let known = assets.as_deref_mut().and_then(|a| match target {
+                    RefTarget::Material(h) => a.material_location(*h),
+                    RefTarget::Texture(h) => a.texture_location(*h),
+                    RefTarget::Guid(_) => None,
+                });
+                if let Some((stream, _)) = known {
+                    return vec![game.streams()[stream].stream_name()];
+                }
+                sources.clone()
+            },
             before.as_ref(),
         )?;
         if !copies.left.is_empty() {
