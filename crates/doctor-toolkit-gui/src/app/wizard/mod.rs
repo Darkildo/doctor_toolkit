@@ -810,6 +810,27 @@ impl BrowserApp {
     fn wizard_frame(&mut self, ui: &mut egui::Ui, id: u64, w: &mut Wizard) -> bool {
         let keys = w.step_keys();
         let summary = w.summary_step();
+        if let State::Block(b) = &mut w.state
+            && b.busy()
+        {
+            use super::tasks::Ended;
+            match b.poll() {
+                Some(Ended::Done(label)) => {
+                    w.done = Some(label);
+                    w.step = summary + 1;
+                }
+                Some(Ended::Failed(error)) => w.error = Some(error),
+                Some(Ended::Cancelled) => {}
+                None => {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spinner();
+                        ui.strong(tr("wizard.block.working"));
+                    });
+                    self.wizard_summary(ui, w);
+                    return false;
+                }
+            }
+        }
         let mut cancel = false;
         egui::Panel::top(egui::IdSalt::new(("wizard-head", id))).show(ui, |ui| {
             ui.horizontal(|ui| {
@@ -865,7 +886,11 @@ impl BrowserApp {
                         .on_hover_text(tr("wizard.record_hint"))
                         .clicked()
                     {
-                        self.wizard_record(w);
+                        if let State::Block(b) = &mut w.state {
+                            w.error = b.submit(self).err();
+                        } else {
+                            self.wizard_record(w);
+                        }
                     }
                 } else {
                     let check = w.state.task_ref().check(w.step, self);

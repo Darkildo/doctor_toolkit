@@ -1631,6 +1631,7 @@ made = "Venue {id} is made, its host is {host}."
 new_game = "Income and guards of a new venue show in a new game."
 
 [wizard.block]
+working = "Recording block. Cancel the task from the status bar."
 title_line = "Block {id} · {level}"
 facing = "Entrance side"
 isolated = "The ring road and pavements are isolated. Connect them to the city separately."

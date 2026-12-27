@@ -14,7 +14,14 @@ use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::{DragValue, Ui};
 
 use super::{Start, Task, Tx, district::NewDistrict, venue::CITIES};
-use crate::app::BrowserApp;
+use crate::app::{
+    BrowserApp, Level,
+    tasks::{Ended, Later, Touches},
+};
+use doctor_toolkit::{
+    game::{GameInstance, ResourceIndex},
+    workspace::Workspace,
+};
 
 pub(crate) struct NewBlock {
     spec: BlockSpec,
@@ -27,6 +34,31 @@ pub(crate) struct NewBlock {
     preview: Option<view::Preview>,
     error: Option<String>,
     notes: Vec<String>,
+    pending: Option<Later<Vec<String>>>,
+}
+
+/// Everything needed to build the exact preview the user confirmed.
+struct Placement {
+    plan: BlockPlan,
+    index: std::sync::Arc<ResourceIndex>,
+    stream: Option<String>,
+}
+
+impl Placement {
+    fn record(
+        self,
+        game: &GameInstance,
+        ws: &mut Workspace,
+    ) -> doctor_toolkit::Result<Vec<String>> {
+        if let Some(stream) = self.stream {
+            block_apply::apply(game, &self.index, ws, &self.plan, &stream)?;
+            return Ok(vec![stream]);
+        }
+        let district = block_apply::create(game, &self.index, ws, &self.plan)?;
+        let mut notes = vec![district.stream];
+        notes.extend(district.notes);
+        Ok(notes)
+    }
 }
 
 fn save(spec: &BlockSpec, path: &Path) -> Result<(), String> {
@@ -60,6 +92,7 @@ impl NewBlock {
             preview: None,
             error: None,
             notes: Vec::new(),
+            pending: None,
         }
     }
 
@@ -379,6 +412,65 @@ impl NewBlock {
         }
     }
 
+    fn prepare(&self, app: &BrowserApp) -> Result<Placement, String> {
+        self.check(1, app)?;
+        Ok(Placement {
+            plan: self.plan()?,
+            index: app.index.clone().ok_or(tr("edits.no_game"))?,
+            stream: (!self.new_land).then(|| self.stream.clone()),
+        })
+    }
+
+    fn label(&self) -> String {
+        format!("{} · {}", tr("wizard.block.title"), self.spec.id)
+    }
+
+    /// The block API itself makes one undo step. Keep the window responsive
+    /// while the district is checked and the building models are imported.
+    pub(super) fn submit(&mut self, app: &mut BrowserApp) -> Result<(), String> {
+        if self.pending.is_some() || !app.can_start_task() {
+            return Err(tr("status.wait_for_job").into());
+        }
+        let placement = self.prepare(app)?;
+        let label = self.label();
+        let (tx, later) = Later::channel();
+        app.run_on_workspace(
+            label.clone(),
+            Touches::Nothing,
+            move |game, ws| placement.record(game, ws),
+            move |app, ended| {
+                match &ended {
+                    Ended::Done(_) => {
+                        app.after_edit(None);
+                        app.notify(Level::Info, trf("wizard.recorded", &[("label", &label)]));
+                    }
+                    Ended::Failed(error) => {
+                        app.notify(Level::Error, trf("wizard.failed", &[("error", error)]))
+                    }
+                    Ended::Cancelled => {}
+                }
+                let _ = tx.send(ended);
+            },
+        );
+        self.pending = Some(later);
+        Ok(())
+    }
+
+    pub(super) fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub(super) fn poll(&mut self) -> Option<Ended<String>> {
+        Some(match Later::take(&mut self.pending)? {
+            Ended::Done(notes) => {
+                self.notes = notes;
+                Ended::Done(self.label())
+            }
+            Ended::Failed(error) => Ended::Failed(error),
+            Ended::Cancelled => Ended::Cancelled,
+        })
+    }
+
     pub(super) fn done_ui(&self, ui: &mut Ui) {
         for note in &self.notes {
             ui.label(note);
@@ -497,23 +589,13 @@ impl Task for NewBlock {
     }
 
     fn record(&mut self, app: &mut BrowserApp, _tx: &mut Tx) -> Result<String, String> {
-        self.check(1, app)?;
-        let plan = self.plan()?;
+        // A non-interactive wizard preset runs straight through all steps.
+        let placement = self.prepare(app)?;
         let game = app.game.clone().ok_or(tr("edits.no_game"))?;
-        let index = app.index.clone().ok_or(tr("edits.no_game"))?;
-        let ws = app.workspace_mut()?;
-        self.notes.clear();
-        if self.new_land {
-            let district =
-                block_apply::create(&game, &index, ws, &plan).map_err(|e| e.to_string())?;
-            self.notes.push(district.stream);
-            self.notes.extend(district.notes);
-        } else {
-            block_apply::apply(&game, &index, ws, &plan, &self.stream)
-                .map_err(|e| e.to_string())?;
-            self.notes.push(self.stream.clone());
-        }
-        Ok(format!("{} · {}", tr("wizard.block.title"), self.spec.id))
+        self.notes = placement
+            .record(&game, app.workspace_mut()?)
+            .map_err(|e| e.to_string())?;
+        Ok(self.label())
     }
 }
 

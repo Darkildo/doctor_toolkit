@@ -296,8 +296,19 @@ fn block_wizard_previews_both_views_and_rejects_a_broken_preset() {
     assert!(f.app.workspace.as_ref().is_none_or(|ws| ws.is_empty()));
     // The miniature game has no source for the new district.
     let mut w = f.app.wizards.tabs.remove(&id).unwrap();
-    f.app.wizard_record(&mut w);
-    assert!(w.error.is_some());
+    f.app.tasks.in_background = true;
+    block_of(&mut w).submit(&mut f.app).unwrap();
+    assert!(f.app.tasks.lent);
+    assert!(block_of(&mut w).busy());
+    assert!(block_of(&mut w).submit(&mut f.app).is_err());
+    assert!(f.app.workspace_mut().is_err());
+    f.app.wait_for_task();
+    assert!(!f.app.tasks.lent);
+    assert!(matches!(
+        block_of(&mut w).poll(),
+        Some(crate::app::tasks::Ended::Failed(_))
+    ));
+    assert!(!block_of(&mut w).busy());
     assert!(f.app.workspace.as_ref().is_none_or(|ws| ws.is_empty()));
 }
 
@@ -318,8 +329,16 @@ fn block_wizard_places_and_undoes_one_queens_block() {
     next(app, &mut w);
     next(app, &mut w);
     assert_eq!(app.workspace.as_ref().unwrap().head(), 0);
-    app.wizard_record(&mut w);
-    assert_eq!(w.error, None);
+    app.tasks.in_background = true;
+    block_of(&mut w).submit(app).unwrap();
+    assert!(app.tasks.lent);
+    app.wait_for_task();
+    assert!(!app.tasks.lent);
+    let result = block_of(&mut w).poll();
+    assert!(
+        matches!(result, Some(crate::app::tasks::Ended::Done(_))),
+        "{result:?}"
+    );
     assert_eq!(app.workspace.as_ref().unwrap().head(), 1);
     app.undo();
     assert!(app.workspace.as_ref().unwrap().is_empty());
