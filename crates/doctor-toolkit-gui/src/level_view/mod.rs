@@ -50,6 +50,7 @@
 mod access;
 mod arrange;
 mod building;
+pub(crate) use building::facade_controls;
 pub mod camera;
 pub(crate) mod camera_route;
 pub use camera::Projection;
