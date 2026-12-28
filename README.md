@@ -101,6 +101,168 @@ original files are never lost.
   edit undoable, with its diff), builds mods, runs the game off-screen with
   screenshots and acts in it over the live link.
 
+## What the editor can do
+
+**★** marks what came after release 1.9.0: it is in the `main` branch and needs
+a [build from source](#building-from-source).
+
+<details>
+<summary><b>Browsing and search</b> — 212,000+ resources of the game in one place</summary>
+
+- Every stream of the game: a file tree and a Content Browser with previews.
+- Search by name, hash, type and text, a command palette, favourites and type filters.
+- For any resource, what it uses and what uses it.
+- Viewers for models, characters, textures, materials, animations, sound, movies, strings, scripts and logic.
+- Building search across New York, Miami and Havana: dimensions, materials, collision, possible entrances ★
+- A read-only viewer of save games.
+- A built-in knowledge base about the engine and name lookup for hashes.
+
+</details>
+
+<details>
+<summary><b>Export and import</b> — models, textures, animations, sound, video</summary>
+
+- **Models:** glTF, FBX, OBJ and USD, both ways. Mixamo and Unreal skeletons are
+  recognised; levels of detail, damaged and destroyed states, face morphs,
+  collision and materials from scratch are supported.
+- **Textures:** import from PNG, DDS, TGA, WebP, BMP and JPEG, export to DDS and PNG.
+- **Animations:** export clips, replace them or add new ones, retarget to the game skeleton.
+- **Sound:** import from WAV, FLAC, Ogg, MP3 and AIFF, export to WAV.
+- **VP6 video:** a player, replacement of a movie or only its audio, SRT and VTT subtitles.
+- **Any resource:** replacement with raw data, batch unpack and pack.
+- **Other programs:** GIMP, Krita, Blender and Calc, with every save picked up; a Blender add-on.
+
+</details>
+
+<details>
+<summary><b>Level editor</b> — the city in 3D, edited like in a game engine</summary>
+
+- Lighting, shadows, time of day and night lights.
+- Move, rotate, scale, snap to a grid and to the ground, duplicate, edit several objects at once.
+- Drag a model from the browser or from a file straight into the level.
+- Outliner, Details, hiding and locking of objects, ready-made and custom sets of zones.
+- A first-person walk with collision, without starting the game.
+- Paths of pedestrians, vehicles and patrols, with a check whether characters reach a place.
+- Cover points.
+- Alignment and distribution, shared properties, object groups and camera bookmarks ★
+- Object templates to exchange between projects ★
+- Lasso selection of a street, moving and removing buildings with a check of references ★
+- A walkability check that knows doors and floors ★
+- Diagnostic overlays, a before/after performance comparison along a camera route ★
+
+</details>
+
+<details>
+<summary><b>City building</b> — from one house to a new part of the city</summary>
+
+- New zones, new districts with land, roads and pavements, world grid cells.
+- Slopes, road connections to the existing city, new land on the minimap ★
+- **Building designer** ★ 1–4 floors, stairs, windows, lockable doors, furniture, lights, cover, a route for NPCs.
+- **Block generator** ★ three building layouts, nine street kits, pinned houses, comparison of variants, 3D preview.
+- **City project** ★ up to 32 blocks in one operation.
+- **Brooklyn, ready-made** ★ 21 blocks, 159 buildings, 10 businesses, 6 missions.
+- Traffic and pedestrian density by district ★
+
+</details>
+
+<details>
+<summary><b>Wizards</b> — common tasks step by step, each one undoable operation</summary>
+
+- **Appearance:** retexture a model, replace a model, a new outfit.
+- **World:** an object in a level, a zone, a district, a venue, a sound, a car (in traffic too).
+- **Story:** a mission, a character, a conversation, a cut-scene, a voice line.
+- **Other:** game parameters, texts, a Lua script, menu items, HUD and screens, packaging a mod.
+- **More for missions** ★ branching goals, hostage rescue, capture and defence, waves of enemies.
+- **More for venues** ★ a quick copy of a place, an income forecast by family.
+
+</details>
+
+<details>
+<summary><b>Logic and scripts</b> — missions as a graph, runs without the game</summary>
+
+- The mission graph: who sends and who hears each message, with links and nodes to edit.
+- Mission runs without the game: steps, breakpoints, variables, a journal.
+- Why a mission stands still, and a comparison with a recording of the running game.
+- Saved reference runs and the first divergence between two runs ★
+- Blueprint-like visual scripts with 77 kinds of nodes, compiled to Lua 5.0.
+- The game's own Lua scripts, decompiled and editable.
+- Game logic projects with search in their sources ★
+
+</details>
+
+<details>
+<summary><b>Dialogues, cut-scenes, sound and interface</b></summary>
+
+- **Dialogues:** a conversation graph, new lines, choices and conditions, a test run, recordings per voice.
+- **Cut-scenes:** a timeline, a preview in the world with sound, cameras, clips, commands and
+  subtitles, glTF export; editing in the level view as well.
+- **Sound:** banks, music and radio (new stations too), speech, the mixer, voice-over from a spreadsheet.
+- **Game interface:** Flash movies, texts and pictures in every language.
+- **Animation graphs:** weights, parameters, new clip nodes.
+
+</details>
+
+<details>
+<summary><b>Balance and families</b></summary>
+
+- Tables of weapons, people, families, venues, prices, vehicles and police.
+- Bulk edits, CSV for Excel, a comparison with another mod.
+- **Family tree** ★ the crew of a save, a chart of ranks, equipment of recruits, an influence map,
+  starting owners and guards.
+
+</details>
+
+<details>
+<summary><b>Play and debug</b> — the running game, live</summary>
+
+- Start through Steam, Wine, Proton, Lutris, Heroic or Bottles: the menu, a city or the point under the camera.
+- The game in an editor tab, mods played without writing into the game folder.
+- A live link: player, camera, objects, teleport, messages, Lua, money, time of day, streams.
+- Pause, single frames, breakpoints, messages lighting up on the graph.
+- Changed textures, models, objects, scripts and strings shown without loading the level again.
+- Objects moved in the running game and taken back into the project.
+- The graphics module: 60 fps instead of 30, field of view, FXAA, sharpening, 4 GB of address space.
+- Copies of save games, crash reports.
+- F5 builds the project and runs it in a separate copy of the game, with test profiles ★
+- Streaming budgets and distances, a comparison of two drives ★
+
+</details>
+
+<details>
+<summary><b>Projects, mods and safety</b> — the original files are never lost</summary>
+
+- Edits kept apart from the game, with undo, redo, comparison and a check before writing.
+- Backups, restoring the originals, an integrity check.
+- A project as a folder of sources, fit for git; work on top of another mod and rebasing onto its new version.
+- Mods as a ZIP: dependencies, variants, editions, merging with the edits of other mods.
+- A release check that installs the mod into a copy of the game.
+- A mod manager, import of old `.vpat` patches, mods with native code.
+- An asset database: a compact snapshot of the game that works without the game installed.
+- A library of snapshots, origins of a resource, a search for overlapping objects ★
+- Recovery of unsaved edits after a crash ★
+- A starter wizard for native mods (SDK) ★
+
+</details>
+
+<details>
+<summary><b>Interface and automation</b></summary>
+
+- Panels, layouts, tabs, keyboard shortcuts, the interface in English and Russian.
+- Lessons and the user guide inside the editor (the guide is in Russian) ★
+- A command line and a Python module for almost all of the same actions.
+- An MCP server for AI assistants with about 190 tools.
+
+</details>
+
+**Not there yet:**
+
+- Moving people in the family tree changes only the saved chart, not the game. Equipment
+  of recruits, owners and guards of venues do go into the mod.
+- The fonts of the game have no Cyrillic: Russian text shows as blank spaces.
+- The existing cities can be extended; a separate new city or a new strategic family is not confirmed to work.
+- The live link, the graphics module and mods with native code need the PC edition 1.0.789.0.
+- New blocks and Brooklyn were tested in the game under Wine, not yet on native Windows.
+
 ## Screenshots
 
 | | |
