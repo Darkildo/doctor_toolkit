@@ -785,6 +785,7 @@ pub fn default_requires_manager(format_version: u32, native: bool) -> String {
         ..SHARED_VERSION => ">=1.5.0".to_owned(),
         SHARED_VERSION => ">=1.6.0".to_owned(),
         VARIANTS_VERSION => ">=1.9.0".to_owned(),
+        universal::FORMAT..=universal::EXTENDED => ">=2.0.0".to_owned(),
         _ => format!(">={}", version::manager_version()),
     }
 }

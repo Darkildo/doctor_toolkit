@@ -59,7 +59,7 @@ impl Report {
                     }
                 });
             ui.add(
-                egui::TextEdit::singleline(&mut self.query)
+                doctor_toolkit_mods::theme::line_edit(&mut self.query)
                     .desired_width(150.)
                     .hint_text(tr("library_stats.filter")),
             );

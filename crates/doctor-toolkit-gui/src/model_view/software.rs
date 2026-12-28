@@ -176,7 +176,7 @@ impl ModelPreview {
     pub fn show(&mut self, ui: &mut egui::Ui) {
         if let Some(error) = &self.error {
             ui.colored_label(
-                egui::Color32::RED,
+                ui.visuals().error_fg_color,
                 trf("model.cannot_load", &[("error", error)]),
             );
             return;

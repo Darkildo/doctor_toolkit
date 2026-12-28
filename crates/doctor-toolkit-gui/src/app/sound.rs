@@ -616,7 +616,7 @@ impl SoundWindow {
                 ui.horizontal(|ui| {
                     ui.label(tr("sounds.filter"));
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.filter)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.filter)
                             .desired_width(220.0)
                             .hint_text(tr("sounds.filter_hint")),
                     );
@@ -759,7 +759,7 @@ impl SoundWindow {
         ui.horizontal(|ui| {
             ui.label(tr("sounds.filter"));
             ui.add(
-                egui::TextEdit::singleline(&mut self.bank_filter)
+                doctor_toolkit_mods::theme::line_edit(&mut self.bank_filter)
                     .desired_width(260.0)
                     .hint_text(tr("sounds.bank_filter_hint")),
             );
@@ -804,7 +804,7 @@ impl SoundWindow {
         ui.horizontal(|ui| {
             ui.label(tr("sounds.filter"));
             ui.add(
-                egui::TextEdit::singleline(&mut self.event_filter)
+                doctor_toolkit_mods::theme::line_edit(&mut self.event_filter)
                     .desired_width(220.0)
                     .hint_text(tr("sounds.event_filter_hint")),
             );
@@ -828,7 +828,7 @@ impl SoundWindow {
                     .show(ui, |ui| {
                         ui.label(tr("sounds.event"));
                         ui.add(
-                            egui::TextEdit::singleline(&mut self.event_names)
+                            doctor_toolkit_mods::theme::line_edit(&mut self.event_names)
                                 .desired_width(360.0)
                                 .hint_text("F2F_HELLO"),
                         );
@@ -841,7 +841,7 @@ impl SoundWindow {
                         ] {
                             ui.label(tr(label));
                             ui.add(
-                                egui::TextEdit::singleline(value)
+                                doctor_toolkit_mods::theme::line_edit(value)
                                     .desired_width(120.0)
                                     .hint_text(tr("sounds.keep")),
                             );
@@ -918,7 +918,7 @@ impl SoundWindow {
         ui.horizontal(|ui| {
             ui.label(tr("sounds.new_category"));
             ui.add(
-                egui::TextEdit::singleline(&mut self.new_category)
+                doctor_toolkit_mods::theme::line_edit(&mut self.new_category)
                     .desired_width(200.0)
                     .hint_text("DOCTOR_VOICE"),
             );
@@ -1053,7 +1053,10 @@ impl SoundWindow {
                                     });
                             ui.monospace(name.as_str());
                             for value in [&mut form.volume, &mut form.time, &mut form.frequency] {
-                                ui.add(egui::TextEdit::singleline(value).desired_width(80.0));
+                                ui.add(
+                                    doctor_toolkit_mods::theme::line_edit(value)
+                                        .desired_width(80.0),
+                                );
                             }
                             let changed = self
                                 .mix_edit(c.category)
@@ -1148,7 +1151,7 @@ impl BrowserApp {
             .ensure(&game, self.workspace.as_ref(), dir.as_deref());
         let mut open = true;
         let mut actions = Vec::new();
-        egui::Window::new(tr("sounds.title"))
+        crate::app::theme::window(ctx, tr("sounds.title"))
             .open(&mut open)
             .default_size([1040.0, 640.0])
             .resizable(true)

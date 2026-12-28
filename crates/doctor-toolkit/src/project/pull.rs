@@ -334,6 +334,20 @@ impl Project {
             }
         }
         let (changes, fresh) = self.fresh(game, ws, dir, entry, assets, below)?;
+        let left: Vec<&str> = entry
+            .files
+            .iter()
+            .filter(|f| cook::is_authors_input(entry.kind, f) && !fresh.files.contains(f))
+            .map(String::as_str)
+            .collect();
+        if !left.is_empty() {
+            notes.push(format!(
+                "{}: the file has the result of {} now, so the entry no longer lists them; they \
+                 stay in {dir}",
+                status.id,
+                left.join(", ")
+            ));
+        }
         let sha = patch.map(|(_, text)| crate::workspace::store::sha256_hex(&text));
         let built = self.pulled_state(ws, dir, &fresh, &changes, sha.as_deref());
         Ok((changes, fresh, built))

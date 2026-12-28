@@ -156,8 +156,11 @@ impl Dialogue {
                     .spacing([8.0, 8.0])
                     .show(ui, |ui| {
                         ui.label(tr("wizard.dialogue.name"));
-                        ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(260.0))
-                            .on_hover_text(tr("wizard.dialogue.name_hint"));
+                        ui.add(
+                            doctor_toolkit_mods::theme::line_edit(&mut self.name)
+                                .desired_width(260.0),
+                        )
+                        .on_hover_text(tr("wizard.dialogue.name_hint"));
                         ui.end_row();
                         ui.label(tr("wizard.dialogue.greeting"));
                         self.greeting.ui(ui, "greeting", &self.languages);
@@ -182,7 +185,7 @@ impl Dialogue {
     fn character_step(&mut self, ui: &mut egui::Ui) {
         ui.label(tr("wizard.dialogue.pick"));
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::from_rgb(220, 80, 70), error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
         }
         ui.radio_value(&mut self.always, false, tr("wizard.dialogue.on_message"))
             .on_hover_text(tr("wizard.dialogue.on_message_hint"));
@@ -191,20 +194,20 @@ impl Dialogue {
             ui.label(tr("wizard.dialogue.message"));
             ui.add_enabled(
                 !self.always,
-                egui::TextEdit::singleline(&mut self.message).desired_width(240.0),
+                doctor_toolkit_mods::theme::line_edit(&mut self.message).desired_width(240.0),
             );
             ui.label(tr("wizard.dialogue.result"))
                 .on_hover_text(tr("wizard.dialogue.result_hint"));
             ui.add_enabled(
                 !self.always,
-                egui::TextEdit::singleline(&mut self.result).desired_width(200.0),
+                doctor_toolkit_mods::theme::line_edit(&mut self.result).desired_width(200.0),
             );
         });
         ui.radio_value(&mut self.always, true, tr("wizard.dialogue.always"))
             .on_hover_text(tr("wizard.dialogue.always_hint"));
         ui.horizontal(|ui| {
             ui.label(tr("wizard.filter"));
-            ui.text_edit_singleline(&mut self.filter);
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.filter));
         });
         let filter = self.filter.trim().to_lowercase();
         egui::ScrollArea::vertical()

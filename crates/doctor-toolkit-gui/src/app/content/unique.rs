@@ -203,7 +203,7 @@ impl BrowserApp {
         }
         let mut open = true;
         let mut action = None;
-        egui::Window::new(tr("unique.title"))
+        crate::app::theme::window(ctx, tr("unique.title"))
             .id(egui::Id::unique("unique-assets"))
             .open(&mut open)
             .default_size([970., 560.])
@@ -481,7 +481,7 @@ impl Browser {
             .max_size(ui.available_width() * 0.6)
             .show(ui, |ui| {
                 let edit = ui.add(
-                    egui::TextEdit::singleline(&mut self.query)
+                    doctor_toolkit_mods::theme::line_edit(&mut self.query)
                         .desired_width(f32::INFINITY)
                         .hint_text(tr("unique.filter")),
                 );

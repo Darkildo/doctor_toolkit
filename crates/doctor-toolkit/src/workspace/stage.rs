@@ -98,9 +98,14 @@ impl Workspace {
             }
             let digest = hasher.finalize();
             let tag: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+            // The tag tells the files apart. A whole name of a long stream
+            // does not fit where names have 143 bytes (eCryptfs).
+            const SHOWN: usize = 60;
+            let skip = stream.name.chars().count().saturating_sub(SHOWN);
             let flat: String = stream
                 .name
                 .chars()
+                .skip(skip)
                 .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
                 .collect();
             // Not `.str`: a scan of a folder must never take it for a game file.

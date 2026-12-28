@@ -159,7 +159,10 @@ impl Sound {
                 ui.vertical(|ui| {
                     ui.add_enabled_ui(!self.known, |ui| {
                         ui.horizontal(|ui| {
-                            ui.add(egui::TextEdit::singleline(&mut self.file).desired_width(400.0));
+                            ui.add(
+                                doctor_toolkit_mods::theme::line_edit(&mut self.file)
+                                    .desired_width(400.0),
+                            );
                             if ui.button(tr("wizard.voice.browse")).clicked()
                                 && let Some(path) = pick_file(tr("sound.filter"), None)
                             {
@@ -171,7 +174,7 @@ impl Sound {
                 });
                 ui.end_row();
                 ui.label(tr("music.name"));
-                ui.text_edit_singleline(&mut self.name)
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.name))
                     .on_hover_text(tr("music.name_hint"));
                 ui.end_row();
                 ui.label(tr("wizard.sound.way"));
@@ -188,9 +191,15 @@ impl Sound {
                     if self.when == When::Message {
                         ui.horizontal(|ui| {
                             ui.label(tr("wizard.sound.play"));
-                            ui.add(egui::TextEdit::singleline(&mut self.play).desired_width(170.0));
+                            ui.add(
+                                doctor_toolkit_mods::theme::line_edit(&mut self.play)
+                                    .desired_width(170.0),
+                            );
                             ui.label(tr("wizard.sound.stop"));
-                            ui.add(egui::TextEdit::singleline(&mut self.stop).desired_width(170.0));
+                            ui.add(
+                                doctor_toolkit_mods::theme::line_edit(&mut self.stop)
+                                    .desired_width(170.0),
+                            );
                         });
                     }
                 });

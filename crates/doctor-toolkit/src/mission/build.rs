@@ -42,6 +42,8 @@ const MARKER_EFFECT: &str = "882532fd882532fd882532fd882532fd";
 const AUTOSAVE: &str = "cp_do_autosave_now";
 /// The engine says a venue has a new owner.
 const OWNER_CHANGED: &str = "iNeoMsgBuildingChangedOwner";
+/// Seconds from the message that shows a goal to the check of its owner.
+const OWNER_CHECK: f32 = 0.05;
 /// The engine gives the player back after a respawn. Until then it empties the
 /// queue of delayed messages (docs/analysis/story.md §3.5), so what follows a
 /// restart waits for this one, as in the missions of the game.
@@ -471,16 +473,21 @@ impl Builder<'_> {
                 GoalKind::Own { venue, family, .. } => {
                     let family = string_id(family.trim());
                     // It may be so already when the goal appears; later the
-                    // engine says when an owner changes.
+                    // engine says when an owner changes. The game can give
+                    // `show` to this test before the objective and the marker
+                    // have it: a goal done then would hide them first and
+                    // leave them on the screen. So the test comes after it.
+                    let check = self.msg(&format!("check{number}"));
+                    self.relay(show, -1, &[(check.clone(), OWNER_CHECK)]);
                     let owned = self.msg(&format!("owned{number}"));
-                    for (test, says) in [(show.clone(), &done), (OWNER_CHANGED.into(), &owned)] {
+                    for test in [check, OWNER_CHANGED.into()] {
                         self.add(
                             "TestBuildingOwnership",
                             vec![
                                 (0, i(*venue)),
                                 (1, h(family)),
                                 (2, s(test)),
-                                (3, s(says.clone())),
+                                (3, s(owned.clone())),
                             ],
                         );
                     }

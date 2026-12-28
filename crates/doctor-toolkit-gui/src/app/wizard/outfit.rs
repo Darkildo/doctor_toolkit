@@ -520,7 +520,7 @@ impl Outfit {
         ui.label(tr("wizard.outfit.sets"));
         ui.horizontal(|ui| {
             ui.label(tr("wizard.filter"));
-            ui.text_edit_singleline(&mut self.set_filter);
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.set_filter));
         });
         let filter = self.set_filter.to_lowercase();
         let mut changed = false;
@@ -642,7 +642,7 @@ impl Outfit {
                 ));
             }
             Some(Err(error)) => {
-                ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+                ui.colored_label(ui.visuals().error_fg_color, error);
             }
             None => {}
         }
@@ -656,7 +656,7 @@ impl Outfit {
                     .show(ui, |ui| plan_ui(ui, plan));
             }
             Some(Err(error)) => {
-                ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+                ui.colored_label(ui.visuals().error_fg_color, error);
             }
             None => {}
         }
@@ -727,13 +727,15 @@ impl Outfit {
             .num_columns(2)
             .show(ui, |ui| {
                 ui.label(tr("wizard.outfit.part_name"));
-                ui.text_edit_singleline(&mut self.part_name);
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.part_name));
                 ui.end_row();
                 ui.label(tr("wizard.outfit.variant_name"));
-                ui.text_edit_singleline(&mut self.variant_name);
+                ui.add(doctor_toolkit_mods::theme::line_edit(
+                    &mut self.variant_name,
+                ));
                 ui.end_row();
                 ui.label(tr("wizard.outfit.tags"));
-                ui.text_edit_singleline(&mut self.tags)
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.tags))
                     .on_hover_text(tr("wizard.outfit.tags_hint"));
                 ui.end_row();
             });

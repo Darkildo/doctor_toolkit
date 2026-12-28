@@ -523,7 +523,7 @@ impl MovieView {
     /// lower right corner sizes it.
     fn picture_ui(&mut self, ui: &mut egui::Ui) -> Option<ViewAction> {
         if let Err(e) = self.draw(ui.ctx()) {
-            ui.colored_label(RED, e);
+            ui.colored_label(ui.visuals().error_fg_color, e);
             return None;
         }
         let (texture, corner, instances) = {
@@ -698,8 +698,10 @@ impl MovieView {
         let mut action = None;
         let what = character.to_string();
         ui.label(tr("movie.text"));
-        ui.add(egui::TextEdit::singleline(&mut self.form.text).desired_width(f32::INFINITY))
-            .on_hover_text(tr("movie.text_hint"));
+        ui.add(
+            doctor_toolkit_mods::theme::line_edit(&mut self.form.text).desired_width(f32::INFINITY),
+        )
+        .on_hover_text(tr("movie.text_hint"));
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("movie.field"));
             for (side, axis) in self.form.size.iter_mut().zip(["↔ ", "↕ "]) {
@@ -710,7 +712,9 @@ impl MovieView {
         });
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("movie.colour"));
-            ui.add(egui::TextEdit::singleline(&mut self.form.colour).desired_width(80.0));
+            ui.add(
+                doctor_toolkit_mods::theme::line_edit(&mut self.form.colour).desired_width(80.0),
+            );
             for (align, key) in
                 Align::ALL
                     .into_iter()
@@ -758,8 +762,10 @@ impl MovieView {
             .num_columns(2)
             .show(ui, |ui| {
                 ui.label(tr("movie.string"));
-                ui.add(egui::TextEdit::singleline(&mut self.form.name).desired_width(200.0))
-                    .on_hover_text(tr("movie.string_hint"));
+                ui.add(
+                    doctor_toolkit_mods::theme::line_edit(&mut self.form.name).desired_width(200.0),
+                )
+                .on_hover_text(tr("movie.string_hint"));
                 ui.end_row();
                 for (code, text) in &mut self.form.words {
                     ui.monospace(code.as_str());
@@ -906,7 +912,7 @@ impl MovieView {
             false => doctor_toolkit::resource::flash::compile::compile(&self.script_text).err(),
         };
         if let Some(e) = &wrong {
-            ui.colored_label(RED, e.to_string());
+            ui.colored_label(ui.visuals().error_fg_color, e.to_string());
         }
         let ready = wrong.is_none() && self.script_whole && self.script_text != self.script_was;
         if ui
@@ -939,7 +945,7 @@ impl MovieView {
 impl ResourceViewer for MovieView {
     fn show(&mut self, ui: &mut egui::Ui, cx: &mut ViewContext<'_>) -> Option<ViewAction> {
         if let Err(e) = &self.flash {
-            ui.colored_label(RED, e);
+            ui.colored_label(ui.visuals().error_fg_color, e);
             return None;
         }
         if !cx.in_tab() {

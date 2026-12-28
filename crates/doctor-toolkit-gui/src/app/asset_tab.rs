@@ -427,7 +427,7 @@ impl BrowserApp {
                             hex::show(ui, egui::IdSalt::new(("hex", id)), data);
                         }
                         Some(Err(error)) => {
-                            ui.colored_label(egui::Color32::RED, error);
+                            ui.colored_label(ui.visuals().error_fg_color, error);
                         }
                         None => {}
                     }

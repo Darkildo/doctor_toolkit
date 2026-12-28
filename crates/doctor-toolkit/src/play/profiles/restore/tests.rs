@@ -243,6 +243,12 @@ fn writer_lock_and_ids_serialize_editors_and_clear_preserves_foreign_files() -> 
     assert_eq!(fs::read(other).unwrap(), b"mine");
     assert!(!a.payload(&first.id).exists());
     assert!(!a.payload(&new.id).exists());
+    // The only way out of an index nobody can read.
+    f.confirm("again")?;
+    fs::write(a.dir.join(super::storage::INDEX), b"{").unwrap();
+    assert!(a.history().is_err());
+    b.clear()?;
+    assert_eq!(a.history()?, History::default());
     Ok(())
 }
 

@@ -67,7 +67,10 @@ fn file_summary(ui: &mut egui::Ui, file: &str, offer: &mut FileSummary) {
     let offer = match offer {
         Ok(offer) => offer,
         Err(error) => {
-            ui.colored_label(BAD, trf("mods.info_unreadable", &[("error", error)]));
+            ui.colored_label(
+                crate::theme::status(ui, BAD),
+                trf("mods.info_unreadable", &[("error", error)]),
+            );
             return;
         }
     };
@@ -126,12 +129,12 @@ fn file_summary(ui: &mut egui::Ui, file: &str, offer: &mut FileSummary) {
         }
         if let Some(code) = &info.code {
             ui.colored_label(
-                crate::WARN,
+                crate::theme::status(ui, crate::WARN),
                 trf("mods.info_code", &[("modules", &code.modules.join(", "))]),
             );
         }
         for warning in &info.warnings {
-            ui.colored_label(crate::WARN, warning);
+            ui.colored_label(crate::theme::status(ui, crate::WARN), warning);
         }
         if info.kind == doctor_toolkit::mods::FileKind::Mod
             && info.format_version >= doctor_toolkit::mods::universal::FORMAT
@@ -142,7 +145,7 @@ fn file_summary(ui: &mut egui::Ui, file: &str, offer: &mut FileSummary) {
             ));
         }
         if info.verified {
-            ui.colored_label(GOOD, tr("mods.info_verified"));
+            ui.colored_label(crate::theme::status(ui, GOOD), tr("mods.info_verified"));
         }
     });
     ui.indent(("mod-file-choice", file), |ui| {
@@ -315,11 +318,16 @@ impl ModsPanel {
                     );
                     // Told before the game is changed.
                     for line in &places {
-                        ui.add(egui::Label::new(RichText::new(line).color(crate::WARN)).wrap());
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(line).color(crate::theme::status(ui, crate::WARN)),
+                            )
+                            .wrap(),
+                        );
                         ui.add_space(4.0);
                     }
                     if let Some(reason) = &lock {
-                        ui.colored_label(BAD, reason);
+                        ui.colored_label(crate::theme::status(ui, BAD), reason);
                     }
                     let (yes, no) = buttons(ui, tr("mods.write_now"), !busy && lock.is_none());
                     if yes {
@@ -334,7 +342,7 @@ impl ModsPanel {
                         tr("mods.ask_restore_text"),
                     );
                     if let Some(reason) = &lock {
-                        ui.colored_label(BAD, reason);
+                        ui.colored_label(crate::theme::status(ui, BAD), reason);
                     }
                     let (yes, no) = buttons(ui, tr("mods.restore_now"), !busy && lock.is_none());
                     if yes {
@@ -344,7 +352,7 @@ impl ModsPanel {
                 }
                 Dialog::Changed(files) => {
                     if let Some(reason) = &lock {
-                        ui.colored_label(BAD, reason);
+                        ui.colored_label(crate::theme::status(ui, BAD), reason);
                     }
                     let free = !busy && lock.is_none();
                     match crate::restored::ask_changed(ui, files, free) {
@@ -423,7 +431,7 @@ impl ModsPanel {
                 Dialog::SaveSet(name) => {
                     question(ui, tr("mods.ask_set_title"), tr("mods.ask_set_text"));
                     let edit = ui.add(
-                        egui::TextEdit::singleline(name)
+                        crate::theme::line_edit(name)
                             .hint_text(tr("mods.set_name_hint"))
                             .desired_width(f32::INFINITY),
                     );

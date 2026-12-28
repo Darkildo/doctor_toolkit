@@ -281,7 +281,7 @@ impl LogicEditor {
                 cmd = Some(Cmd::Go(Until::Message));
             }
             ui.add(
-                egui::TextEdit::singleline(&mut rm.until)
+                doctor_toolkit_mods::theme::line_edit(&mut rm.until)
                     .desired_width(50.0)
                     .hint_text("s"),
             );
@@ -319,7 +319,7 @@ impl LogicEditor {
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("logic_run.start_inputs"));
             ui.add(
-                egui::TextEdit::singleline(&mut rm.start)
+                doctor_toolkit_mods::theme::line_edit(&mut rm.start)
                     .desired_width(260.0)
                     .hint_text("load; wait:2; enter:…"),
             )
@@ -330,7 +330,7 @@ impl LogicEditor {
             ui.separator();
             ui.label(tr("logic_run.input_now"));
             let edit = ui.add(
-                egui::TextEdit::singleline(&mut rm.now)
+                doctor_toolkit_mods::theme::line_edit(&mut rm.now)
                     .desired_width(220.0)
                     .hint_text("send:iMsgNewCheckpointLoaded"),
             );
@@ -342,7 +342,7 @@ impl LogicEditor {
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("logic_run.breakpoints"));
             ui.add(
-                egui::TextEdit::singleline(&mut rm.break_message)
+                doctor_toolkit_mods::theme::line_edit(&mut rm.break_message)
                     .desired_width(180.0)
                     .hint_text(tr("logic_run.break_message")),
             );
@@ -402,13 +402,13 @@ impl LogicEditor {
                     tr("logic_run.react_extra")
                 });
                 ui.add(
-                    egui::TextEdit::singleline(&mut rm.react_on)
+                    doctor_toolkit_mods::theme::line_edit(&mut rm.react_on)
                         .desired_width(140.0)
                         .hint_text(tr("logic_run.react_on")),
                 );
                 ui.label("->");
                 ui.add(
-                    egui::TextEdit::singleline(&mut rm.react_send)
+                    doctor_toolkit_mods::theme::line_edit(&mut rm.react_send)
                         .desired_width(140.0)
                         .hint_text(tr("logic_run.react_send")),
                 );
@@ -430,7 +430,7 @@ impl LogicEditor {
         }
         ui.horizontal_wrapped(|ui| {
             ui.add(
-                egui::TextEdit::singleline(&mut rm.file)
+                doctor_toolkit_mods::theme::line_edit(&mut rm.file)
                     .desired_width(280.0)
                     .hint_text("journal.json"),
             );
@@ -443,7 +443,7 @@ impl LogicEditor {
             }
             ui.separator();
             ui.add(
-                egui::TextEdit::singleline(&mut rm.compare_file)
+                doctor_toolkit_mods::theme::line_edit(&mut rm.compare_file)
                     .desired_width(280.0)
                     .hint_text(tr("logic_run.compare_file")),
             );

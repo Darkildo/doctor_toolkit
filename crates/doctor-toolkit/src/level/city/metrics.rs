@@ -5,7 +5,7 @@ use crate::level::new_district::{DistrictPlan, Street};
 
 type Rect = [[f32; 2]; 2];
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Footprint {
     pub bounds: Rect,
     pub purpose: Purpose,

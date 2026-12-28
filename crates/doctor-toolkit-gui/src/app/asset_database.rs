@@ -304,7 +304,7 @@ impl BrowserApp {
         }
         let mut open = true;
         let mut action = None;
-        egui::Window::new(tr("asset_db.title"))
+        crate::app::theme::window(ctx, tr("asset_db.title"))
             .id(egui::Id::unique("asset-database"))
             .open(&mut open)
             .default_size([900., 540.])
@@ -516,7 +516,7 @@ impl Destination {
                 ui.strong(tr("asset_db.destination"));
             }
         }
-        ui.text_edit_singleline(&mut self.name);
+        ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.name));
         let mut path = self.path();
         if let Target::Publish(request) = &self.target
             && request.kind == Kind::Mod
@@ -618,7 +618,7 @@ impl Snapshot {
             .show(ui, |ui| {
                 if ui
                     .add(
-                        egui::TextEdit::singleline(&mut self.filter)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.filter)
                             .hint_text(tr("files.filter"))
                             .desired_width(f32::INFINITY),
                     )
@@ -740,7 +740,7 @@ impl Page {
             .on_hover_text(&title);
         if ui
             .add(
-                egui::TextEdit::singleline(&mut self.filter)
+                doctor_toolkit_mods::theme::line_edit(&mut self.filter)
                     .hint_text(tr("asset_db.filter"))
                     .desired_width(f32::INFINITY),
             )

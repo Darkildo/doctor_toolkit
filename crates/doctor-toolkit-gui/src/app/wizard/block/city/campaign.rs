@@ -4,6 +4,7 @@ use super::{Draft, DragValue, Project, Ui, tr, trf};
 use doctor_toolkit::level::city::campaign::{Campaign, Installed, Story};
 use std::path::Path;
 
+#[derive(Clone)]
 pub(super) struct Editor {
     recipe: Campaign,
     disabled: Option<Story>,
@@ -203,7 +204,10 @@ impl Draft {
             project,
             selected: 0,
             report: Some(report),
+            calculating: None,
             campaign: Some(Box::new(editor)),
+            undo: Vec::new(),
+            redo: Vec::new(),
         };
         draft.ready()?;
         Ok(draft)
@@ -219,6 +223,7 @@ impl Draft {
         let recipe = Campaign::load(path).map_err(|e| e.to_string())?;
         let editor = Editor::new(recipe, &self.project);
         editor.ready()?;
+        self.keep();
         self.campaign = Some(Box::new(editor));
         Ok(())
     }
@@ -238,6 +243,7 @@ impl Draft {
                     self.load_recipe(&path)?;
                 }
                 if self.campaign.is_some() && ui.button(tr("wizard.campaign.remove")).clicked() {
+                    self.keep();
                     self.campaign = None;
                 }
                 Ok::<_, String>(())

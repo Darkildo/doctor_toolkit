@@ -309,7 +309,7 @@ impl Library {
         ui.weak(trf("object_templates.hint", &[("stream", &stream)]));
         ui.horizontal_wrapped(|ui| {
             ui.add(
-                egui::TextEdit::singleline(&mut self.name)
+                doctor_toolkit_mods::theme::line_edit(&mut self.name)
                     .char_limit(40)
                     .desired_width(140.)
                     .hint_text(tr("object_templates.name")),

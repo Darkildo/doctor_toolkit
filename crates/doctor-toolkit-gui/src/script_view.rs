@@ -272,7 +272,10 @@ impl ScriptView {
         let script = match &mut self.state {
             Ok(script) => script,
             Err(error) => {
-                ui.colored_label(Color32::RED, trf("lua.cannot_read", &[("error", &error)]));
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    trf("lua.cannot_read", &[("error", &error)]),
+                );
                 return None;
             }
         };
@@ -407,7 +410,7 @@ impl ScriptView {
             }
             Err(e) => {
                 ui.colored_label(
-                    Color32::RED,
+                    ui.visuals().error_fg_color,
                     trf("lua.error", &[("line", &e.line), ("message", &e.message)]),
                 );
                 Some(e.line)

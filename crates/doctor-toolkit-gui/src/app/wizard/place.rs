@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use doctor_toolkit::import::model::{ImportOptions, ImportPlan};
 use doctor_toolkit::workspace::ResourceKey;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::model::{pick_model_file, plan_later, plan_ui};
 use super::retexture::{TYPE_METAMODEL, find_metamodel};
@@ -172,7 +172,10 @@ impl Place {
         if self.file.is_some() {
             ui.horizontal(|ui| {
                 ui.label(tr("wizard.place.new_name"));
-                if ui.text_edit_singleline(&mut self.new_name).lost_focus() {
+                if ui
+                    .add(doctor_toolkit_mods::theme::line_edit(&mut self.new_name))
+                    .lost_focus()
+                {
                     self.plan(app);
                 }
             });
@@ -186,7 +189,7 @@ impl Place {
                     .show(ui, |ui| plan_ui(ui, plan));
             }
             Some(Err(error)) => {
-                ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+                ui.colored_label(ui.visuals().error_fg_color, error);
                 again = ui.button(tr("import.plan_again")).clicked();
             }
             None if self.planning.is_some() => {

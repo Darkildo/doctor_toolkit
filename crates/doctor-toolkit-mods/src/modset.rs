@@ -117,7 +117,10 @@ pub(crate) fn offer_ui(ui: &mut egui::Ui, offer: &SetOffer, idle: bool) -> (Opti
         });
     if missing > 0 {
         ui.add_space(6.0);
-        ui.colored_label(BAD, trn("modset.missing", missing as u64, &[]));
+        ui.colored_label(
+            crate::theme::status(ui, BAD),
+            trn("modset.missing", missing as u64, &[]),
+        );
     }
     ui.add_space(10.0);
     let mut wish = None;
@@ -345,7 +348,7 @@ pub(crate) fn save_ui(
     ui.add(egui::Label::new(tr("modset.save_text")).wrap());
     ui.add_space(6.0);
     ui.add(
-        egui::TextEdit::singleline(name)
+        crate::theme::line_edit(name)
             .hint_text(tr("mods.set_name_hint"))
             .desired_width(f32::INFINITY),
     );

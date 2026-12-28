@@ -74,7 +74,7 @@ impl StatesWindow {
                 for row in &mut self.states {
                     // A cell of a grid is narrow until it holds something wide.
                     let name = ui.add(
-                        egui::TextEdit::singleline(&mut row.name)
+                        doctor_toolkit_mods::theme::line_edit(&mut row.name)
                             .desired_width(170.0)
                             .min_size(egui::vec2(170.0, 0.0)),
                     );
@@ -88,7 +88,7 @@ impl StatesWindow {
                         ui.label(tr("states.transition"));
                     } else {
                         let when = ui.add(
-                            egui::TextEdit::singleline(&mut row.when)
+                            doctor_toolkit_mods::theme::line_edit(&mut row.when)
                                 .hint_text(tr("states.always"))
                                 .desired_width(240.0)
                                 .min_size(egui::vec2(240.0, 0.0)),
@@ -118,7 +118,7 @@ impl StatesWindow {
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("states.new"));
             ui.add(
-                egui::TextEdit::singleline(&mut self.name)
+                doctor_toolkit_mods::theme::line_edit(&mut self.name)
                     .hint_text("State_damaged")
                     .desired_width(150.0),
             );
@@ -132,7 +132,7 @@ impl StatesWindow {
                     }
                 });
             ui.add(
-                egui::TextEdit::singleline(&mut self.when)
+                doctor_toolkit_mods::theme::line_edit(&mut self.when)
                     .hint_text("health=1-50")
                     .desired_width(170.0),
             );
@@ -194,7 +194,7 @@ impl BrowserApp {
         }
         let mut open = true;
         let mut edit = None;
-        egui::Window::new(tr("states.title"))
+        crate::app::theme::window(ctx, tr("states.title"))
             .open(&mut open)
             .default_width(640.0)
             .show(ctx, |ui| edit = self.states_window.ui(ui));

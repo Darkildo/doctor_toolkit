@@ -115,7 +115,7 @@ impl BrowserApp {
         let mut open = true;
         let mut refresh = false;
         let mut recruit = false;
-        egui::Window::new(tr("cmd.family_tree"))
+        crate::app::theme::window(ctx, tr("cmd.family_tree"))
             .open(&mut open)
             .default_size([1050., 620.])
             .resizable(true)
@@ -394,7 +394,7 @@ impl FamilyWindow {
                     ui.horizontal(|ui| {
                         ui.strong(tr("family.tree"));
                         if editable {
-                            ui.text_edit_singleline(&mut tree.label);
+                            ui.add(doctor_toolkit_mods::theme::line_edit(&mut tree.label));
                         } else {
                             ui.label(&tree.label);
                         }
@@ -492,7 +492,9 @@ impl FamilyWindow {
             ui.small(format!("{} {weapon}", tr("family.weapon")));
         }
         ui.add_enabled_ui(editable, |ui| {
-            ui.text_edit_singleline(&mut tree.members[i].label);
+            ui.add(doctor_toolkit_mods::theme::line_edit(
+                &mut tree.members[i].label,
+            ));
             if tree.family.0 == CORLEONE {
                 let mut place = tree.members[i].place;
                 ComboBox::from_id_salt("slot")
@@ -574,7 +576,9 @@ impl FamilyWindow {
 
     fn candidates(&mut self, ui: &mut Ui, tree: &mut Tree) {
         ui.strong(tr("family.candidates"));
-        ui.add(egui::TextEdit::singleline(&mut self.query).hint_text(tr("family.search")));
+        ui.add(
+            doctor_toolkit_mods::theme::line_edit(&mut self.query).hint_text(tr("family.search")),
+        );
         ui.checkbox(&mut self.other, tr("family.all"));
         let query = self.query.trim().to_lowercase();
         let family = tree.family.0;

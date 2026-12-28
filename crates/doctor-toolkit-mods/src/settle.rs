@@ -82,7 +82,7 @@ impl Settle {
         let found = match &self.found {
             Ok(found) => found,
             Err(error) => {
-                ui.colored_label(BAD, error);
+                ui.colored_label(crate::theme::status(ui, BAD), error);
                 return;
             }
         };
@@ -109,7 +109,7 @@ impl Settle {
             }
             if place.lost_with_it > 0 {
                 ui.colored_label(
-                    WARN,
+                    crate::theme::status(ui, WARN),
                     trn("mods.settle_whole", place.lost_with_it as u64, &[]),
                 );
             }

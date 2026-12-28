@@ -97,6 +97,8 @@ struct Session {
     next: Instant,
     last_error: Option<String>,
     checkpoint: Option<(u64, String)>,
+    /// Where a damaged journal was moved to.
+    set_aside: Option<PathBuf>,
 }
 
 impl Session {
@@ -114,20 +116,26 @@ impl Session {
             .open(path.with_extension("lock"))
             .map_err(|e| e.to_string())?;
         lock.try_lock().map_err(|e| e.to_string())?;
+        let mut set_aside = None;
         let saved = match File::open(&path) {
             Ok(file) => {
                 let mut bytes = Vec::new();
                 file.take((LIMIT + 1) as u64)
                     .read_to_end(&mut bytes)
                     .map_err(|e| e.to_string())?;
-                if bytes.len() > LIMIT {
-                    return Err(tr("recovery.large").into());
+                let journal = (bytes.len() <= LIMIT)
+                    .then(|| serde_json::from_slice::<Journal>(&bytes).ok())
+                    .flatten()
+                    .filter(|journal| journal.scope == id);
+                match journal {
+                    Some(journal) => journal.entries,
+                    // Kept for its owner under another name: drafts typed
+                    // from now on need a journal too.
+                    None => {
+                        set_aside = Some(Self::put_aside(&path).map_err(|e| e.to_string())?);
+                        Vec::new()
+                    }
                 }
-                let journal: Journal = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-                if journal.scope != id {
-                    return Err(tr("recovery.scope").into());
-                }
-                journal.entries
             }
             Err(e) if e.kind() == ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(e.to_string()),
@@ -144,7 +152,19 @@ impl Session {
             later: false,
             next: Instant::now() + INTERVAL,
             last_error: None,
+            set_aside,
         })
+    }
+
+    /// Moves the journal at `path`, which cannot be read, to a free name
+    /// next to it.
+    fn put_aside(path: &std::path::Path) -> std::io::Result<PathBuf> {
+        let free = (1..)
+            .map(|n| path.with_extension(format!("damaged-{n}.json")))
+            .find(|to| !to.exists())
+            .expect("a free number");
+        fs::rename(path, &free)?;
+        Ok(free)
     }
 
     fn stat(path: &std::path::Path) -> Option<(u64, String)> {
@@ -226,6 +246,15 @@ pub(super) struct Recovery {
     graph: Option<Session>,
     graph_dir: Option<PathBuf>,
     graph_attempted: bool,
+    /// When to try again what could not be opened: another window of the
+    /// editor may hold it, and closes in time.
+    retry: Option<Instant>,
+    graph_retry: Option<Instant>,
+}
+
+/// Whether the time of another try has come.
+fn due(retry: Option<Instant>) -> bool {
+    retry.is_some_and(|at| at <= Instant::now())
 }
 
 impl Recovery {
@@ -335,19 +364,30 @@ impl BrowserApp {
             self.recovery.graph_dir = self.store.dir.clone();
             self.recovery.graph = None;
             self.recovery.graph_attempted = false;
+            self.recovery.graph_retry = None;
         }
-        if !self.recovery.graph_attempted
+        let again = due(self.recovery.graph_retry);
+        if (!self.recovery.graph_attempted || again)
             && let Some(dir) = &self.store.dir
             && (self.script_editor.has_unsaved_edits()
-                || (changed && dir.join("recovery-v1/visual-script.json").exists()))
+                || ((changed || again) && dir.join("recovery-v1/visual-script.json").exists()))
         {
             self.recovery.graph_attempted = true;
+            self.recovery.graph_retry = None;
             match Session::at(dir.join("recovery-v1"), "visual-script".into()) {
-                Ok(s) => self.recovery.graph = Some(s),
-                Err(error) => self.notify(
-                    Level::Warning,
-                    trf("recovery.graph_open", &[("error", &error)]),
-                ),
+                Ok(s) => {
+                    self.tell_set_aside(&s);
+                    self.recovery.graph = Some(s);
+                }
+                Err(error) => {
+                    self.recovery.graph_retry = Some(Instant::now() + INTERVAL);
+                    if !again {
+                        self.notify(
+                            Level::Warning,
+                            trf("recovery.graph_open", &[("error", &error)]),
+                        );
+                    }
+                }
             }
         }
     }
@@ -355,18 +395,35 @@ impl BrowserApp {
     fn open_recovery(&mut self) {
         self.open_graph_recovery();
         let scope = self.recovery_scope();
-        if scope == self.recovery.scope {
+        let again = scope == self.recovery.scope;
+        if again && !due(self.recovery.retry) {
             return;
         }
         self.recovery.scope = scope;
         self.recovery.session = None;
+        self.recovery.retry = None;
         if let Some(scope) = &self.recovery.scope {
             match Session::open(scope) {
-                Ok(session) => self.recovery.session = Some(session),
+                Ok(session) => {
+                    self.tell_set_aside(&session);
+                    self.recovery.session = Some(session);
+                }
                 Err(error) => {
-                    self.notify(Level::Warning, trf("recovery.open", &[("error", &error)]))
+                    self.recovery.retry = Some(Instant::now() + INTERVAL);
+                    if !again {
+                        self.notify(Level::Warning, trf("recovery.open", &[("error", &error)]));
+                    }
                 }
             }
+        }
+    }
+
+    fn tell_set_aside(&mut self, session: &Session) {
+        if let Some(path) = &session.set_aside {
+            self.notify(
+                Level::Warning,
+                trf("recovery.set_aside", &[("path", &path.display())]),
+            );
         }
     }
 
@@ -519,6 +576,10 @@ impl BrowserApp {
         // time. Only the offer to restore waits.
         self.open_recovery();
         let now = Instant::now();
+        let retries = [self.recovery.retry, self.recovery.graph_retry];
+        if let Some(at) = retries.into_iter().flatten().min() {
+            ctx.request_repaint_after(at.saturating_duration_since(now));
+        }
         let Some(next) = self.recovery.journals().map(|s| s.next).min() else {
             return;
         };
@@ -936,10 +997,29 @@ mod tests {
         f.app.recovery = Recovery::default();
         fs::write(&path, b"{").unwrap();
         f.app.open_recovery();
-        assert!(f.app.recovery.session.is_none());
         f.type_in_tab("do not overwrite the damaged journal");
         f.app.checkpoint_drafts(true);
-        assert_eq!(fs::read(path).unwrap(), b"{");
+        let aside = path.with_extension("damaged-1.json");
+        assert_eq!(fs::read(aside).unwrap(), b"{");
+        // The new draft has a journal of its own.
+        let saved: Journal = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(saved.entries.len(), 1);
+    }
+
+    #[test]
+    fn a_journal_held_by_another_window_is_taken_when_it_closes() {
+        let mut f = start("recovery-retry");
+        let other = f.app.recovery.session.take();
+        f.app.recovery = Recovery::default();
+        f.app.open_recovery();
+        assert!(f.app.recovery.session.is_none());
+        drop(other);
+        // Not on every frame.
+        f.app.open_recovery();
+        assert!(f.app.recovery.session.is_none());
+        f.app.recovery.retry = Some(Instant::now());
+        f.app.open_recovery();
+        assert!(f.app.recovery.session.is_some() && f.app.recovery.retry.is_none());
     }
 
     /// Edits typed while a task works (F5 copies a game for minutes) are

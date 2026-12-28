@@ -184,16 +184,25 @@ fn settings(ui: &mut egui::Ui, view: &Preview, next: &mut Settings) -> bool {
     ui.weak(tr("quality.ranges"));
     let stock = Preset::Stock.settings(&view.city);
     if next.mb.iter().zip(stock.mb).any(|(&n, m)| n > m) {
-        ui.colored_label(WARN, tr("quality.memory_risk"));
+        ui.colored_label(
+            doctor_toolkit_mods::theme::status(ui, WARN),
+            tr("quality.memory_risk"),
+        );
     }
     if next.mb.iter().zip(stock.mb).any(|(&n, m)| n < m) {
         ui.weak(tr("quality.reload_risk"));
     }
     if next.cap != view.current.cap || next.cap.iter().any(|m| *m != Some(0)) {
-        ui.colored_label(WARN, tr("quality.experimental"));
+        ui.colored_label(
+            doctor_toolkit_mods::theme::status(ui, WARN),
+            tr("quality.experimental"),
+        );
     }
     if view.validate(*next).is_err() {
-        ui.colored_label(WARN, tr("quality.invalid"));
+        ui.colored_label(
+            doctor_toolkit_mods::theme::status(ui, WARN),
+            tr("quality.invalid"),
+        );
         return false;
     }
     ui.add_enabled(
@@ -207,13 +216,19 @@ fn compare(ui: &mut egui::Ui, runs: &[Option<Run>; 2]) {
     let both = runs[0].as_ref().zip(runs[1].as_ref());
     let comparable = both.is_some_and(|(a, b)| a.comparable(b));
     if both.is_some() && !comparable {
-        ui.colored_label(WARN, tr("quality.different"));
+        ui.colored_label(
+            doctor_toolkit_mods::theme::status(ui, WARN),
+            tr("quality.different"),
+        );
     }
     if runs.iter().flatten().any(|r| r.inconsistent_memory) {
         ui.weak(tr("quality.wine"));
     }
     if runs.iter().flatten().any(|r| r.near_limit) {
-        ui.colored_label(WARN, tr("quality.risk"));
+        ui.colored_label(
+            doctor_toolkit_mods::theme::status(ui, WARN),
+            tr("quality.risk"),
+        );
     }
     egui::ScrollArea::horizontal()
         .id_salt("lod-runs-scroll")

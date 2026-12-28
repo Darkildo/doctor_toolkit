@@ -1335,7 +1335,7 @@ fn filter_bar(
     ui.horizontal_wrapped(|ui| {
         let search = ui
             .add(
-                egui::TextEdit::singleline(&mut state.search)
+                doctor_toolkit_mods::theme::line_edit(&mut state.search)
                     .hint_text(if state.filter.architecture {
                         tr("architecture.query")
                     } else if names {

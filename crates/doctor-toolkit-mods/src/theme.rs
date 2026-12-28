@@ -131,7 +131,8 @@ pub fn light() -> egui::Visuals {
     v.selection.bg_fill = Color32::from_rgb(0xb9, 0xd3, 0xfb);
     v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(0x0e, 0x2a, 0x55));
     v.hyperlink_color = Color32::from_rgb(0x1d, 0x5f, 0xc8);
-    v.warn_fg_color = Color32::from_rgb(0x9a, 0x6a, 0x10);
+    v.warn_fg_color = Color32::from_rgb(0x7e, 0x4c, 0x00);
+    v.error_fg_color = Color32::from_rgb(0xb3, 0x26, 0x1e);
     for w in [
         &mut v.widgets.noninteractive,
         &mut v.widgets.inactive,
@@ -147,6 +148,41 @@ pub fn light() -> egui::Visuals {
     v.widgets.inactive.bg_fill = Color32::from_gray(236);
     v.widgets.inactive.bg_stroke = Stroke::new(1.0, Color32::from_gray(196));
     v
+}
+
+/// A colour of a state ([`crate::GOOD`], [`crate::WARN`], [`crate::BAD`]) as
+/// text: they are made for the dark theme, the light one takes darker ones.
+pub fn status(ui: &egui::Ui, color: Color32) -> Color32 {
+    if ui.visuals().dark_mode {
+        return color;
+    }
+    match color {
+        crate::WARN => Color32::from_rgb(126, 76, 0),
+        crate::GOOD => Color32::from_rgb(20, 99, 49),
+        crate::BAD => Color32::from_rgb(158, 32, 31),
+        c => c,
+    }
+}
+
+/// Sizes of the text in both programs: egui's own small text is 9 points.
+pub fn text_sizes(style: &mut egui::Style, body: f32, small: f32) {
+    use egui::TextStyle::{Body, Button, Heading, Small};
+    for (role, size) in [
+        (Body, body),
+        (Button, body),
+        (Small, small),
+        (Heading, 18.0),
+    ] {
+        if let Some(font) = style.text_styles.get_mut(&role) {
+            font.size = size;
+        }
+    }
+}
+
+/// A field of one line, its text in the middle of the row like the text of
+/// the buttons beside it.
+pub fn line_edit(text: &mut dyn egui::TextBuffer) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text).align(egui::Align2::LEFT_CENTER)
 }
 
 /// The bar above or below the dock (menu, status): a shade darker than the

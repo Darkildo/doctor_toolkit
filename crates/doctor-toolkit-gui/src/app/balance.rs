@@ -578,7 +578,7 @@ impl BrowserApp {
         }
         ui.horizontal_wrapped(|ui| {
             ui.add(
-                egui::TextEdit::singleline(&mut tab.filter)
+                doctor_toolkit_mods::theme::line_edit(&mut tab.filter)
                     .desired_width(180.0)
                     .hint_text(tr("balance.filter_hint")),
             );
@@ -774,7 +774,7 @@ impl BrowserApp {
                 ui.selectable_value(&mut tab.mode, mode, tr(key));
             }
             let field = ui.add(
-                egui::TextEdit::singleline(&mut tab.amount)
+                doctor_toolkit_mods::theme::line_edit(&mut tab.amount)
                     .desired_width(70.0)
                     .hint_text(match tab.mode {
                         Mode::Multiply => "1.5",
@@ -827,69 +827,72 @@ impl BrowserApp {
         let Some(preview) = &tab.preview else { return };
         let mut open = true;
         let mut close = false;
-        egui::Window::new(trf("balance.preview", &[("what", &preview.title)]))
-            .id(egui::Id::unique("balance-preview"))
-            .open(&mut open)
-            .default_width(620.0)
-            .default_height(420.0)
-            .show(ui.ctx(), |ui| {
-                let lines = &preview.plan.lines;
-                ui.label(trn("balance.cells_change", lines.len() as u64, &[]));
-                if !preview.skipped.is_empty() {
-                    ui.colored_label(
-                        CHANGED,
-                        trf("balance.skipped", &[("rows", &names(&preview.skipped))]),
-                    );
-                }
-                for note in preview.plan.notes.iter().take(5) {
-                    ui.colored_label(CHANGED, note);
-                }
-                ui.separator();
-                let height = (ui.available_height() - 40.0).max(120.0);
-                egui::ScrollArea::vertical()
-                    .max_height(height)
-                    .auto_shrink(false)
-                    .show(ui, |ui| {
-                        egui::Grid::new("balance-lines")
-                            .num_columns(4)
-                            .striped(true)
-                            .show(ui, |ui| {
-                                for l in lines.iter().take(LINES) {
-                                    let own = tab.view.as_ref().filter(|v| v.table.id == l.table);
-                                    let name = own
-                                        .and_then(|v| v.row(&l.row))
-                                        .map_or(l.name.as_str(), |r| r.name.as_str());
-                                    let title = balance::table(&l.table)
-                                        .ok()
-                                        .and_then(|t| t.columns.iter().find(|c| c.id == l.column))
-                                        .map_or(l.title.as_str(), |c| c.title.get(language()));
-                                    ui.label(name);
-                                    ui.label(title);
-                                    ui.label(RichText::new(&l.old).weak());
-                                    ui.colored_label(CHANGED, &l.new);
-                                    ui.end_row();
-                                }
-                            });
-                        if lines.len() > LINES {
-                            ui.weak(trf(
-                                "wizard.more_lines",
-                                &[("count", &(lines.len() - LINES))],
-                            ));
-                        }
-                    });
-                ui.separator();
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(!lines.is_empty(), egui::Button::new(tr("balance.record")))
-                        .clicked()
-                    {
-                        asks.push(Ask::Record(preview.edits.clone()));
-                    }
-                    if ui.button(tr("balance.cancel")).clicked() {
-                        close = true;
+        crate::app::theme::window(
+            ui.ctx(),
+            trf("balance.preview", &[("what", &preview.title)]),
+        )
+        .id(egui::Id::unique("balance-preview"))
+        .open(&mut open)
+        .default_width(620.0)
+        .default_height(420.0)
+        .show(ui.ctx(), |ui| {
+            let lines = &preview.plan.lines;
+            ui.label(trn("balance.cells_change", lines.len() as u64, &[]));
+            if !preview.skipped.is_empty() {
+                ui.colored_label(
+                    CHANGED,
+                    trf("balance.skipped", &[("rows", &names(&preview.skipped))]),
+                );
+            }
+            for note in preview.plan.notes.iter().take(5) {
+                ui.colored_label(CHANGED, note);
+            }
+            ui.separator();
+            let height = (ui.available_height() - 40.0).max(120.0);
+            egui::ScrollArea::vertical()
+                .max_height(height)
+                .auto_shrink(false)
+                .show(ui, |ui| {
+                    egui::Grid::new("balance-lines")
+                        .num_columns(4)
+                        .striped(true)
+                        .show(ui, |ui| {
+                            for l in lines.iter().take(LINES) {
+                                let own = tab.view.as_ref().filter(|v| v.table.id == l.table);
+                                let name = own
+                                    .and_then(|v| v.row(&l.row))
+                                    .map_or(l.name.as_str(), |r| r.name.as_str());
+                                let title = balance::table(&l.table)
+                                    .ok()
+                                    .and_then(|t| t.columns.iter().find(|c| c.id == l.column))
+                                    .map_or(l.title.as_str(), |c| c.title.get(language()));
+                                ui.label(name);
+                                ui.label(title);
+                                ui.label(RichText::new(&l.old).weak());
+                                ui.colored_label(CHANGED, &l.new);
+                                ui.end_row();
+                            }
+                        });
+                    if lines.len() > LINES {
+                        ui.weak(trf(
+                            "wizard.more_lines",
+                            &[("count", &(lines.len() - LINES))],
+                        ));
                     }
                 });
+            ui.separator();
+            ui.horizontal(|ui| {
+                if ui
+                    .add_enabled(!lines.is_empty(), egui::Button::new(tr("balance.record")))
+                    .clicked()
+                {
+                    asks.push(Ask::Record(preview.edits.clone()));
+                }
+                if ui.button(tr("balance.cancel")).clicked() {
+                    close = true;
+                }
             });
+        });
         if !open || close {
             tab.preview = None;
         }
@@ -1176,7 +1179,7 @@ fn cell_ui(
         && *at == c
     {
         let value = csv::parse_number(text, ';').and_then(|v| column.check(v).map(|()| v));
-        let mut field = egui::TextEdit::singleline(text).desired_width(f32::INFINITY);
+        let mut field = doctor_toolkit_mods::theme::line_edit(text).desired_width(f32::INFINITY);
         if value.is_err() {
             field = field.text_color(ERROR);
         }

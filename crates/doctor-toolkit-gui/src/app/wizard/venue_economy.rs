@@ -5,7 +5,7 @@
 
 use doctor_toolkit::level::economy::{self, VenueEconomy, VenueInfo};
 use doctor_toolkit_mods::i18n::{tr, trf};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use crate::app::BrowserApp;
 
@@ -16,6 +16,22 @@ pub(crate) struct Edit {
     /// For a venue that is not in the strategy game yet.
     pub like: Option<i32>,
     pub settings: VenueEconomy,
+}
+
+/// The name of a crime ring in the language of the interface.
+pub(super) fn ring_title(ring: i32) -> &'static str {
+    tr(match ring {
+        1 => "wizard.ring.guns",
+        2 => "wizard.ring.construction",
+        3 => "wizard.ring.drugs",
+        4 => "wizard.ring.prostitution",
+        5 => "wizard.ring.gambling",
+        6 => "wizard.ring.chop_shops",
+        7 => "wizard.ring.diamonds",
+        9 => "wizard.ring.arms",
+        10 => "wizard.ring.adult",
+        _ => "wizard.params.venue.no_ring",
+    })
 }
 
 impl Edit {
@@ -146,7 +162,7 @@ impl VenueForm {
     pub fn ui(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new(tr("wizard.params.venue.hint")).weak().small());
         if let Some(Err(error)) = &self.list {
-            ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
             return;
         }
         let names: Vec<(i32, String)> = self
@@ -176,7 +192,7 @@ impl VenueForm {
                     }
                 });
             ui.label(tr("wizard.params.venue.number"));
-            ui.add(egui::TextEdit::singleline(&mut self.id).desired_width(50.0));
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.id).desired_width(50.0));
             if id.is_some_and(|id| !names.iter().any(|(n, _)| *n == id)) {
                 ui.label(tr("wizard.params.venue.like"));
                 egui::ComboBox::from_id_salt("params-venue-like")
@@ -205,10 +221,10 @@ impl VenueForm {
                 ("wizard.params.venue.max_guards", &mut self.max_guards),
             ] {
                 ui.label(tr(key));
-                ui.add(egui::TextEdit::singleline(text).desired_width(60.0));
+                ui.add(doctor_toolkit_mods::theme::line_edit(text).desired_width(60.0));
             }
             ui.label(tr("wizard.params.venue.ring"));
-            let ring = |n: i32| economy::ring_name(n).unwrap_or(tr("wizard.params.venue.no_ring"));
+            let ring = |n: i32| ring_title(n);
             egui::ComboBox::from_id_salt("params-venue-ring")
                 .selected_text(ring(self.ring))
                 .show_ui(ui, |ui| {
@@ -221,7 +237,7 @@ impl VenueForm {
             }
         });
         if let Some(error) = &self.error {
-            ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
         }
         let mut remove = None;
         for (i, edit) in self.edits.iter().enumerate() {

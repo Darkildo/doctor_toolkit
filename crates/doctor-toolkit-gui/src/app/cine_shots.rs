@@ -146,10 +146,13 @@ impl ShotsMenu {
             let (name, character) = &mut self.actor;
             egui::Grid::new("cine-actor").num_columns(2).show(ui, |ui| {
                 ui.label(tr("cine.actor_name"));
-                ui.text_edit_singleline(name);
+                ui.add(doctor_toolkit_mods::theme::line_edit(name));
                 ui.end_row();
                 ui.label(tr("cine.actor_who"));
-                ui.add(egui::TextEdit::singleline(character).hint_text("NPC_CRW_0006, player"));
+                ui.add(
+                    doctor_toolkit_mods::theme::line_edit(character)
+                        .hint_text("NPC_CRW_0006, player"),
+                );
                 ui.end_row();
             });
             let given = !name.trim().is_empty() && !character.trim().is_empty();
@@ -183,7 +186,7 @@ impl ShotsMenu {
         ui.menu_button(tr("cine.command_add"), |ui| {
             ui.horizontal(|ui| {
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.message)
+                    doctor_toolkit_mods::theme::line_edit(&mut self.message)
                         .hint_text(tr("cine.command_message")),
                 );
                 let message = self.message.trim();

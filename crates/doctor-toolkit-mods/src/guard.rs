@@ -48,7 +48,9 @@ impl<A: eframe::App> Guarded<A> {
             return;
         };
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.heading(RichText::new(tr("guard.title")).color(crate::BAD));
+            ui.heading(
+                RichText::new(tr("guard.title")).color(crate::theme::status(ui, crate::BAD)),
+            );
             ui.label(trf("guard.text", &[("message", &message)]));
             if let Some(path) = report::log_path() {
                 ui.label(trf("guard.details", &[("path", &path.display())]));

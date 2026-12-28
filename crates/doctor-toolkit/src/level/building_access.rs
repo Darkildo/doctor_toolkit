@@ -113,7 +113,7 @@ fn door_body(group: &mut SimGroup, n: usize) -> Result<()> {
 /// player trigger. The activation box straddles the wall, so a player
 /// coming downstairs isn't locked inside. No dependency on an interior
 /// stream or on locks owned by an unrelated venue.
-fn add_objects(
+pub(super) fn add_objects(
     group: &mut SimGroup,
     b: &Building,
     frame: &super::RowMatrix,

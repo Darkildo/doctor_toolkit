@@ -208,7 +208,7 @@ impl BrowserApp {
         }
         let mut open = true;
         let mut asked = None;
-        egui::Window::new(tr("line_times.title"))
+        crate::app::theme::window(ctx, tr("line_times.title"))
             .id(egui::Id::unique("line-times"))
             .open(&mut open)
             .default_size([760.0, 420.0])
@@ -257,7 +257,7 @@ impl LineTimes {
                 ui.selectable_value(&mut self.kind, kind, tr(key));
             }
             ui.add(
-                egui::TextEdit::singleline(&mut self.name)
+                doctor_toolkit_mods::theme::line_edit(&mut self.name)
                     .desired_width(260.0)
                     .hint_text(tr("line_times.name_hint")),
             );

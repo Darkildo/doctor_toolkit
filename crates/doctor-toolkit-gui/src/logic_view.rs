@@ -18,7 +18,7 @@ use doctor_toolkit::resource::simgroup::{
 };
 use doctor_toolkit::resource::simgroup_edit::{self, Transform, edit_text, parse_value};
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use crate::changes_view::{CONFLICT, PENDING};
 
@@ -150,7 +150,7 @@ impl LogicView {
                 view.packets_ui(ui, index, filter, modified)
             }
             Kind_::Error(error) => {
-                ui.colored_label(Color32::RED, error.as_str());
+                ui.colored_label(ui.visuals().error_fg_color, error.as_str());
                 (None, None)
             }
             _ => (None, None),
@@ -176,7 +176,7 @@ impl LogicView {
                     });
             }
             Kind_::Error(error) => {
-                ui.colored_label(Color32::RED, error.as_str());
+                ui.colored_label(ui.visuals().error_fg_color, error.as_str());
             }
         }
         action
@@ -401,7 +401,8 @@ impl SimView {
             ui.label(tr("logic.filter"));
             if ui
                 .add(
-                    egui::TextEdit::singleline(&mut self.filter).hint_text(tr("logic.filter_hint")),
+                    doctor_toolkit_mods::theme::line_edit(&mut self.filter)
+                        .hint_text(tr("logic.filter_hint")),
                 )
                 .changed()
             {
@@ -822,7 +823,7 @@ impl SimView {
             Kind::Matrix | Kind::Guid | Kind::String => 260.0,
             _ => 140.0,
         };
-        let mut edit = egui::TextEdit::singleline(draft)
+        let mut edit = doctor_toolkit_mods::theme::line_edit(draft)
             .desired_width(f32::min(width, ui.available_width().max(48.)))
             .font(egui::TextStyle::Monospace)
             .hint_text(tr("logic.default"));

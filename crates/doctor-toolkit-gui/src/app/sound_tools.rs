@@ -137,7 +137,7 @@ impl MusicPage {
         ui.horizontal(|ui| {
             ui.label(tr("sounds.filter"));
             ui.add(
-                egui::TextEdit::singleline(&mut self.filter)
+                doctor_toolkit_mods::theme::line_edit(&mut self.filter)
                     .desired_width(260.0)
                     .hint_text(tr("music.filter_hint")),
             );
@@ -156,7 +156,7 @@ impl MusicPage {
             ui.horizontal(|ui| {
                 ui.label(tr("music.songs"));
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.songs)
+                    doctor_toolkit_mods::theme::line_edit(&mut self.songs)
                         .desired_width(420.0)
                         .hint_text("corazon, burnin"),
                 );
@@ -299,13 +299,13 @@ impl VoicesPage {
         ui.horizontal(|ui| {
             ui.label(tr("sounds.filter"));
             ui.add(
-                egui::TextEdit::singleline(&mut self.filter)
+                doctor_toolkit_mods::theme::line_edit(&mut self.filter)
                     .desired_width(140.0)
                     .hint_text("mob3"),
             );
             ui.label(tr("voices.languages"));
             ui.add(
-                egui::TextEdit::singleline(&mut self.languages)
+                doctor_toolkit_mods::theme::line_edit(&mut self.languages)
                     .desired_width(140.0)
                     .hint_text("en, ru"),
             );
@@ -320,7 +320,9 @@ impl VoicesPage {
             .show(ui, |ui| {
                 ui.label(tr("voices.table"));
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.table).desired_width(420.0));
+                    ui.add(
+                        doctor_toolkit_mods::theme::line_edit(&mut self.table).desired_width(420.0),
+                    );
                     if ui.button(tr("wizard.voice.browse")).clicked()
                         && let Some(path) = rfd::FileDialog::new()
                             .add_filter("CSV", &["csv", "tsv", "txt"])
@@ -333,7 +335,7 @@ impl VoicesPage {
                 ui.label(tr("voices.folder"));
                 ui.horizontal(|ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.folder)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.folder)
                             .desired_width(420.0)
                             .hint_text(tr("voices.folder_hint")),
                     );
@@ -495,14 +497,14 @@ impl BrowserApp {
         let mut pressed = None;
         let folder = self.settings.export_dirs.import.clone();
         let w = &mut self.sound_import;
-        egui::Window::new(title)
+        crate::app::theme::window(ctx, title)
             .id(egui::Id::unique("sound-import"))
             .open(&mut open)
             .default_width(640.0)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(tr("wizard.voice.file"));
-                    ui.add(egui::TextEdit::singleline(&mut w.file).desired_width(400.0));
+                    ui.add(doctor_toolkit_mods::theme::line_edit(&mut w.file).desired_width(400.0));
                     if ui.button(tr("wizard.voice.browse")).clicked()
                         && let Some(path) = pick_file(tr("sound.filter"), folder.as_ref())
                     {
@@ -513,17 +515,23 @@ impl BrowserApp {
                 if matches!(target, Target::NewTrack(_)) {
                     ui.horizontal(|ui| {
                         ui.label(tr("music.name"));
-                        ui.text_edit_singleline(&mut w.name)
+                        ui.add(doctor_toolkit_mods::theme::line_edit(&mut w.name))
                             .on_hover_text(tr("music.name_hint"));
                         ui.label(tr("sounds.volume"));
-                        ui.add(egui::TextEdit::singleline(&mut w.volume).desired_width(50.0));
+                        ui.add(
+                            doctor_toolkit_mods::theme::line_edit(&mut w.volume)
+                                .desired_width(50.0),
+                        );
                     });
                 }
                 if matches!(target, Target::Track(_)) {
                     ui.horizontal(|ui| {
                         ui.label(tr("music.markers"));
-                        ui.add(egui::TextEdit::singleline(&mut w.markers).desired_width(320.0))
-                            .on_hover_text(tr("music.markers_hint"));
+                        ui.add(
+                            doctor_toolkit_mods::theme::line_edit(&mut w.markers)
+                                .desired_width(320.0),
+                        )
+                        .on_hover_text(tr("music.markers_hint"));
                     });
                 }
                 ui.separator();

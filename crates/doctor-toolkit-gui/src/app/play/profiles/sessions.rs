@@ -209,7 +209,10 @@ impl Panel {
             return None;
         }
         if let Some(error) = &self.runs.warning {
-            ui.colored_label(doctor_toolkit_mods::WARN, error);
+            ui.colored_label(
+                doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                error,
+            );
         }
         ui.add_enabled_ui(ready, |ui| {
             if let Some(last) = &self.runs.last {
@@ -295,7 +298,10 @@ impl Panel {
                     ),
                 ] {
                     if *flag {
-                        ui.colored_label(doctor_toolkit_mods::WARN, question);
+                        ui.colored_label(
+                            doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                            question,
+                        );
                         ui.horizontal(|ui| {
                             if ui.button(yes).clicked() {
                                 action = Some(next);

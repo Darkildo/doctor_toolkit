@@ -190,7 +190,7 @@ fn plain(ui: &mut egui::Ui, path: &str, value: &mut Tree) {
         Tree::Text(text) => {
             let width = (text.len() as f32 * 9.0 + 12.0).clamp(80.0, 420.0);
             ui.add(
-                egui::TextEdit::singleline(text)
+                doctor_toolkit_mods::theme::line_edit(text)
                     .id_salt(("document text", path))
                     .font(egui::TextStyle::Monospace)
                     .desired_width(width),

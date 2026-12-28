@@ -1458,6 +1458,10 @@ impl ModManager {
                 let data = built.payload(ws, info, blob)?;
                 store.put(&data)?;
             }
+            // Read by [`Self::export`] only.
+            for text in &manifest.script_texts {
+                store.put(&built.payload(ws, info, &text.text)?)?;
+            }
             write_manifest(&staging, &manifest)?;
             crate::work::no_return()
         })();
@@ -1791,6 +1795,10 @@ impl ModManager {
             manifest.preview = None;
         }
         let store = m.store();
+        // Toolkits before 2.0 installed a mod without the texts it lists.
+        manifest
+            .script_texts
+            .retain(|text| store.contains(&text.text));
         super::package::write_package(out, &manifest, preview.as_deref(), |blob| store.get(blob))
     }
 

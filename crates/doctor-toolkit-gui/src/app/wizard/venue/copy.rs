@@ -194,10 +194,10 @@ impl NewVenue {
     pub(super) fn copy_settings(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.label(tr("wizard.venue.name"));
-            ui.text_edit_singleline(&mut self.name);
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.name));
             ui.label(tr("wizard.venue.stream"));
             ui.add(
-                egui::TextEdit::singleline(&mut self.copy.stem)
+                doctor_toolkit_mods::theme::line_edit(&mut self.copy.stem)
                     .hint_text(tr("wizard.venue.automatic")),
             );
             let Some(preview) = &self.copy.preview else {

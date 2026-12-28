@@ -229,7 +229,7 @@ impl ModelOptions {
                             .unwrap_or_else(|| tr("model_options.shown_needed").to_owned());
                         changed |= ui
                             .add(
-                                egui::TextEdit::singleline(
+                                doctor_toolkit_mods::theme::line_edit(
                                     self.state_when.entry(tag.clone()).or_default(),
                                 )
                                 .hint_text(usual)
@@ -516,7 +516,7 @@ fn params_ui(ui: &mut egui::Ui, made: &mut Made) -> bool {
                         let value = made.params.entry(p.name.clone()).or_default();
                         changed |= ui
                             .add(
-                                egui::TextEdit::singleline(value)
+                                doctor_toolkit_mods::theme::line_edit(value)
                                     .hint_text(usual)
                                     .desired_width(160.0),
                             )

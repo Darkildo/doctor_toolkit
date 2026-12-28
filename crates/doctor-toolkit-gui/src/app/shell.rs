@@ -22,7 +22,7 @@ use crate::settings::{Renderer, Theme};
 /// Entries the Log panel keeps.
 const LOG_LIMIT: usize = 1000;
 /// How long a pop-up stays.
-const TOAST_TIME: Duration = Duration::from_secs(8);
+const TOAST_TIME: Duration = Duration::from_secs(12);
 /// Pop-ups shown at once.
 const TOAST_LIMIT: usize = 4;
 
@@ -65,8 +65,8 @@ impl Level {
     fn color(self, visuals: &egui::Visuals) -> Color32 {
         match self {
             Self::Info => visuals.text_color(),
-            Self::Warning => doctor_toolkit_mods::WARN,
-            Self::Error => doctor_toolkit_mods::BAD,
+            Self::Warning => visuals.warn_fg_color,
+            Self::Error => visuals.error_fg_color,
         }
     }
 
@@ -141,8 +141,13 @@ impl Notes {
                 text: text.to_owned(),
                 shown: Instant::now(),
             });
-            let excess = self.toasts.len().saturating_sub(TOAST_LIMIT);
-            self.toasts.drain(..excess);
+            while self.toasts.len() > TOAST_LIMIT {
+                // The oldest warning goes first: errors stay until closed.
+                let old = (self.toasts.iter())
+                    .position(|t| t.level != Level::Error)
+                    .unwrap_or(0);
+                self.toasts.remove(old);
+            }
             if self.log_to_file {
                 let tag = if level == Level::Error {
                     "error"
@@ -193,9 +198,17 @@ impl Notes {
         }
     }
 
+    /// Drops the pop-ups whose time is over. An error stays until it is
+    /// closed: it may be the only thing that says why nothing happened.
+    fn expire(&mut self, now: Instant) {
+        self.toasts.retain(|t| {
+            t.level == Level::Error || now.saturating_duration_since(t.shown) < TOAST_TIME
+        });
+    }
+
     /// Pop-ups for warnings and errors, above the status bar.
     pub fn toasts(&mut self, ctx: &egui::Context) {
-        self.toasts.retain(|t| t.shown.elapsed() < TOAST_TIME);
+        self.expire(Instant::now());
         if self.toasts.is_empty() {
             return;
         }
@@ -212,8 +225,15 @@ impl Notes {
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.label(RichText::new(toast.level.label()).color(color).strong());
-                                ui.add(egui::Label::new(&toast.text).wrap());
+                                if ui
+                                    .small_button("×")
+                                    .on_hover_text(tr("toast.dismiss"))
+                                    .clicked()
+                                {
+                                    dismissed = Some(i);
+                                }
                             });
+                            ui.add(egui::Label::new(&toast.text).wrap());
                         })
                         .response
                         .interact(egui::Sense::click())
@@ -748,7 +768,7 @@ impl BrowserApp {
         let mut copy = false;
         ui.horizontal_wrapped(|ui| {
             ui.add(
-                egui::TextEdit::singleline(&mut self.notes.filter)
+                doctor_toolkit_mods::theme::line_edit(&mut self.notes.filter)
                     .hint_text(tr("log.filter"))
                     .desired_width(200.0),
             );
@@ -1051,7 +1071,7 @@ impl BrowserApp {
         self.show_write_review(ctx);
         if !self.windows.save_errors.is_empty() {
             let mut open = true;
-            egui::Window::new(tr("ux.save_errors"))
+            crate::app::theme::window(ctx, tr("ux.save_errors"))
                 .open(&mut open)
                 .default_width(430.0)
                 .max_height((ctx.content_rect().height() - 80.0).max(170.0))
@@ -1069,7 +1089,7 @@ impl BrowserApp {
 
     fn preferences_window(&mut self, ctx: &egui::Context) {
         let mut open = self.windows.preferences;
-        egui::Window::new(tr("prefs.title"))
+        crate::app::theme::window(ctx, tr("prefs.title"))
             .open(&mut open)
             .default_width(520.0)
             .resizable(true)
@@ -1155,7 +1175,7 @@ impl BrowserApp {
                         ] {
                             ui.label(tr(key));
                             ui.add(
-                                egui::TextEdit::singleline(value)
+                                doctor_toolkit_mods::theme::line_edit(value)
                                     .hint_text(tr("prefs.editor_default"))
                                     .desired_width(300.0),
                             );
@@ -1219,7 +1239,7 @@ impl BrowserApp {
 
     fn about_window(&mut self, ctx: &egui::Context) {
         let mut open = self.windows.about;
-        egui::Window::new(tr("about.title"))
+        crate::app::theme::window(ctx, tr("about.title"))
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
@@ -1299,7 +1319,7 @@ impl BrowserApp {
 
     fn shortcuts_window(&mut self, ctx: &egui::Context) {
         let mut open = self.windows.shortcuts;
-        egui::Window::new(tr("shortcuts.title"))
+        crate::app::theme::window(ctx, tr("shortcuts.title"))
             .open(&mut open)
             .default_size([560.0, 560.0])
             .resizable(true)
@@ -1465,6 +1485,17 @@ mod tests {
         assert_eq!(notes.unseen, 1);
         assert_eq!(notes.toasts.len(), 1);
         assert!(notes.title().contains('1'));
+        // A warning goes by itself, an error waits to be closed.
+        notes.toasts.clear();
+        notes.push(Level::Error, "disk full");
+        for i in 0..(TOAST_LIMIT + 2) {
+            notes.push(Level::Warning, &format!("warning {i}"));
+        }
+        assert_eq!(notes.toasts.len(), TOAST_LIMIT);
+        assert_eq!(notes.toasts[0].text, "disk full");
+        notes.expire(Instant::now() + TOAST_TIME * 2);
+        assert_eq!(notes.toasts.len(), 1);
+        assert_eq!(notes.toasts[0].text, "disk full");
         for i in 0..(LOG_LIMIT + 10) {
             notes.push(Level::Info, &format!("message {i}"));
         }

@@ -239,7 +239,7 @@ impl Voice {
         ui.label(tr("wizard.voice.pick"));
         ui.horizontal(|ui| {
             ui.label(tr("wizard.filter"));
-            ui.text_edit_singleline(&mut self.filter);
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.filter));
         });
         if let Some(message) = &self.message {
             ui.label(RichText::new(message).weak());
@@ -265,7 +265,7 @@ impl Voice {
         egui::Grid::new("voice-line").num_columns(2).show(ui, |ui| {
             ui.label(tr("wizard.voice.file"));
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.file).desired_width(360.0));
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.file).desired_width(360.0));
                 if ui.button(tr("wizard.voice.browse")).clicked()
                     && let Some(path) = rfd::FileDialog::new()
                         .add_filter(
@@ -281,7 +281,7 @@ impl Voice {
 
             ui.label(tr("wizard.voice.event"));
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.event).desired_width(260.0));
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.event).desired_width(260.0));
                 if !self.event.trim().is_empty() {
                     let key = if self.event_is_new() {
                         "wizard.voice.event_new"
@@ -294,13 +294,13 @@ impl Voice {
             ui.end_row();
 
             ui.label(tr("wizard.voice.name"));
-            ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(260.0))
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.name).desired_width(260.0))
                 .on_hover_text(tr("wizard.voice.name_hint"));
             ui.end_row();
 
             for (code, text) in &mut self.subtitles {
                 ui.label(trf("wizard.voice.subtitle", &[("language", code)]));
-                ui.add(egui::TextEdit::singleline(text).desired_width(480.0));
+                ui.add(doctor_toolkit_mods::theme::line_edit(text).desired_width(480.0));
                 ui.end_row();
             }
 

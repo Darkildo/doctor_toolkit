@@ -16,8 +16,6 @@ use egui::{Color32, RichText};
 use super::{Start, Task, Tx};
 use crate::app::BrowserApp;
 
-const RED: Color32 = Color32::from_rgb(230, 90, 80);
-
 /// What was last compiled, and what came out.
 #[derive(Default)]
 struct Compiled {
@@ -224,12 +222,16 @@ impl LuaScript {
             .spacing([8.0, 4.0])
             .show(ui, |ui| {
                 ui.label(tr("wizard.script.stream"));
-                ui.add(egui::TextEdit::singleline(&mut self.stream).desired_width(260.0))
-                    .on_hover_text(tr("wizard.script.stream_hint"));
+                ui.add(
+                    doctor_toolkit_mods::theme::line_edit(&mut self.stream).desired_width(260.0),
+                )
+                .on_hover_text(tr("wizard.script.stream_hint"));
                 ui.end_row();
                 ui.label(tr("wizard.script.name"));
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(180.0));
+                    ui.add(
+                        doctor_toolkit_mods::theme::line_edit(&mut self.name).desired_width(180.0),
+                    );
                     let files = self.listed.iter().flat_map(|(_, files)| files);
                     egui::ComboBox::from_id_salt("script-there")
                         .selected_text(tr("wizard.script.there"))
@@ -274,9 +276,15 @@ impl LuaScript {
             ui.horizontal_wrapped(|ui| {
                 ui.checkbox(&mut self.on_load, tr("script.on_load"));
                 ui.label(tr("script.start_message"));
-                ui.add(egui::TextEdit::singleline(&mut self.start_message).desired_width(140.0));
+                ui.add(
+                    doctor_toolkit_mods::theme::line_edit(&mut self.start_message)
+                        .desired_width(140.0),
+                );
                 ui.label(tr("script.stop_message"));
-                ui.add(egui::TextEdit::singleline(&mut self.stop_message).desired_width(140.0));
+                ui.add(
+                    doctor_toolkit_mods::theme::line_edit(&mut self.stop_message)
+                        .desired_width(140.0),
+                );
             });
         }
         self.compile();
@@ -284,7 +292,7 @@ impl LuaScript {
         match error {
             Some((line, message)) => {
                 let text = trf("lua.error", &[("line", line), ("message", message)]);
-                ui.colored_label(RED, text);
+                ui.colored_label(ui.visuals().error_fg_color, text);
             }
             None => {
                 ui.colored_label(Color32::LIGHT_GREEN, tr("wizard.script.compiles"));
@@ -296,7 +304,7 @@ impl LuaScript {
         }
         ui.horizontal(|ui| {
             ui.add(
-                egui::TextEdit::singleline(&mut self.steps)
+                doctor_toolkit_mods::theme::line_edit(&mut self.steps)
                     .desired_width(320.0)
                     .hint_text("send:iMsgX wait:2 var:name=1 player:1,2,3 stop"),
             )

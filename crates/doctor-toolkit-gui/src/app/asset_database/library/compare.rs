@@ -184,7 +184,7 @@ impl Comparison {
         });
         if ui
             .add(
-                egui::TextEdit::singleline(&mut self.query)
+                doctor_toolkit_mods::theme::line_edit(&mut self.query)
                     .hint_text(tr("asset_library.filter"))
                     .desired_width(f32::INFINITY),
             )

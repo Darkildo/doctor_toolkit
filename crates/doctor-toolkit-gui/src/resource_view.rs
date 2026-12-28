@@ -295,7 +295,7 @@ impl ResourceView {
         }
         match self {
             Self::Error(error) => {
-                ui.colored_label(egui::Color32::RED, error.as_str());
+                ui.colored_label(ui.visuals().error_fg_color, error.as_str());
             }
             Self::Rig { rig, selected } => show_rig(ui, rig, selected),
             Self::Font { font, atlas } => {

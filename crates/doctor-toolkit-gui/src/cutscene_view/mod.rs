@@ -254,7 +254,7 @@ impl CutsceneView {
             ui.set_max_width(520.0);
             ui.horizontal(|ui| {
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.zone_filter)
+                    doctor_toolkit_mods::theme::line_edit(&mut self.zone_filter)
                         .hint_text(tr("cutscene.zones_filter"))
                         .desired_width(220.0),
                 );
@@ -358,7 +358,7 @@ impl CutsceneView {
         // How the load goes.
         if let Some(e) = &w.error {
             ui.colored_label(
-                egui::Color32::RED,
+                ui.visuals().error_fg_color,
                 trf("cutscene.world_error", &[("error", e)]),
             );
         } else if w.is_loading() {
@@ -770,7 +770,10 @@ impl CutsceneView {
                             });
                         ui.end_row();
                         ui.label(tr("cutscene.text"));
-                        if ui.text_edit_singleline(&mut text.text).changed() {
+                        if ui
+                            .add(doctor_toolkit_mods::theme::line_edit(&mut text.text))
+                            .changed()
+                        {
                             text.slack = None;
                             changed = true;
                         }
@@ -942,7 +945,10 @@ impl ResourceViewer for CutsceneView {
         let cutscene = match std::mem::replace(&mut self.cutscene, Err(String::new())) {
             Ok(c) => c,
             Err(e) => {
-                ui.colored_label(egui::Color32::RED, trf("cutscene.error", &[("error", &e)]));
+                ui.colored_label(
+                    ui.visuals().error_fg_color,
+                    trf("cutscene.error", &[("error", &e)]),
+                );
                 self.cutscene = Err(e);
                 return None;
             }
@@ -1063,7 +1069,7 @@ impl CutsceneView {
         let synced = self.timeline.playhead;
         self.toolbar(ui, cutscene);
         if let Some(e) = self.preview.load_error() {
-            ui.colored_label(egui::Color32::RED, e);
+            ui.colored_label(ui.visuals().error_fg_color, e);
         }
         let mut action = None;
         let mut available = ui.available_size();

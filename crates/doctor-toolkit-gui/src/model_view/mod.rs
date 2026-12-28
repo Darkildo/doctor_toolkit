@@ -386,7 +386,10 @@ impl GpuModelView {
 
     pub fn show(&mut self, ui: &mut egui::Ui) {
         if let Err(error) = &self.model {
-            ui.colored_label(Color32::RED, trf("model.cannot_load", &[("error", error)]));
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                trf("model.cannot_load", &[("error", error)]),
+            );
             return;
         }
         self.header(ui);
@@ -403,7 +406,10 @@ impl GpuModelView {
     /// the Details panel, not under the lists.
     pub fn show_tab(&mut self, ui: &mut egui::Ui, details: bool) {
         if let Err(error) = &self.model {
-            ui.colored_label(Color32::RED, trf("model.cannot_load", &[("error", error)]));
+            ui.colored_label(
+                ui.visuals().error_fg_color,
+                trf("model.cannot_load", &[("error", error)]),
+            );
             return;
         }
         egui::Panel::left(ui.scope_id().with("model parts"))

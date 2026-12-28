@@ -215,7 +215,10 @@ impl Panel {
                     if let Some(item) = available.iter().find(|m| m.id == *id && m.available) {
                         ui.weak(format!("{} {}", item.name, item.version));
                     } else {
-                        ui.colored_label(doctor_toolkit_mods::WARN, tr("profiles.missing"));
+                        ui.colored_label(
+                            doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                            tr("profiles.missing"),
+                        );
                     }
                 });
             });
@@ -289,7 +292,7 @@ impl Panel {
             let before = profile.clone();
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr("profiles.name"));
-                ui.add(egui::TextEdit::singleline(&mut profile.name).char_limit(80));
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut profile.name).char_limit(80));
             });
             ui.separator();
             ui.horizontal_wrapped(|ui| {
@@ -365,7 +368,10 @@ impl Panel {
             } else {
                 error.to_string()
             };
-            ui.colored_label(doctor_toolkit_mods::WARN, message);
+            ui.colored_label(
+                doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                message,
+            );
         }
         let drafts = !app.unsaved_documents().is_empty();
         if let Some(next) = self.storage_ui(ui, app.profile_ready() && !drafts) {
@@ -377,7 +383,10 @@ impl Panel {
             action = Some(next);
         }
         if drafts {
-            ui.colored_label(doctor_toolkit_mods::WARN, tr("profiles.drafts"));
+            ui.colored_label(
+                doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                tr("profiles.drafts"),
+            );
         }
         if !self.project.config.game.database_sha256.is_empty()
             && let Some(profile) = self.selected()
@@ -422,9 +431,15 @@ impl Panel {
 
     fn ui(&mut self, ui: &mut egui::Ui, app: &mut BrowserApp) -> Option<Action> {
         if let Some(error) = &self.error {
-            ui.colored_label(doctor_toolkit_mods::BAD, error);
+            ui.colored_label(
+                doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
+                error,
+            );
         } else if self.cancelled {
-            ui.colored_label(doctor_toolkit_mods::WARN, tr("preparation.cancelled"));
+            ui.colored_label(
+                doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                tr("preparation.cancelled"),
+            );
         }
         if self.closing {
             ui.label(tr("profiles.discard"));
@@ -458,7 +473,10 @@ impl Panel {
         if let Some(checked) = self.review.as_ref() {
             let profile = &checked.profile;
             if matches!(checked.plan, Plan::Restore(..)) {
-                ui.colored_label(doctor_toolkit_mods::WARN, tr("pipeline.restoring"));
+                ui.colored_label(
+                    doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                    tr("pipeline.restoring"),
+                );
             }
             ui.strong(&profile.name);
             ui.label(profile.installation.display().to_string());
@@ -470,11 +488,17 @@ impl Panel {
             ui.label(gametab::describe_start(&profile.start, None));
             ui.label(checked.method.describe());
             checked.space.ui(ui, &self.settings);
-            ui.colored_label(doctor_toolkit_mods::WARN, tr("profiles.limits"));
+            ui.colored_label(
+                doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                tr("profiles.limits"),
+            );
             let missing = checked.space.shortage();
             if let Some(message) = &missing {
                 if self.error.as_ref() != Some(message) {
-                    ui.colored_label(doctor_toolkit_mods::BAD, message);
+                    ui.colored_label(
+                        doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
+                        message,
+                    );
                 }
                 ui.label(tr("preparation.cleanup"));
                 if ui
@@ -485,7 +509,10 @@ impl Panel {
                 }
             }
             if !ready {
-                ui.colored_label(doctor_toolkit_mods::BAD, tr("diagnostic.stale"));
+                ui.colored_label(
+                    doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
+                    tr("diagnostic.stale"),
+                );
             }
             if ui
                 .add_enabled(
@@ -574,7 +601,7 @@ impl BrowserApp {
         let mut action = None;
         let busy =
             self.job.is_some() && (panel.preparation.is_some() || self.play.timing.preparing());
-        let mut window = egui::Window::new(tr("profiles.title"))
+        let mut window = crate::app::theme::window(ctx, tr("profiles.title"))
             .default_width(550.)
             .default_height(580.)
             .vscroll(true);

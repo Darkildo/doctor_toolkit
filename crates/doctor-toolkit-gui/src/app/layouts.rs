@@ -892,7 +892,7 @@ impl BrowserApp {
         }
         let mut open = true;
         let mut ops = Vec::new();
-        egui::Window::new(tr("layout.window"))
+        crate::app::theme::window(ctx, tr("layout.window"))
             .id(egui::Id::unique("layouts-window"))
             .open(&mut open)
             .collapsible(false)
@@ -904,7 +904,7 @@ impl BrowserApp {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     let response = ui.add(
-                        egui::TextEdit::singleline(&mut w.name)
+                        doctor_toolkit_mods::theme::line_edit(&mut w.name)
                             .hint_text(tr("layout.name_hint"))
                             .desired_width(240.0),
                     );
@@ -942,8 +942,10 @@ impl BrowserApp {
                             let id = LayoutId::User(name.clone());
                             match &mut w.renaming {
                                 Some((from, to)) if *from == name => {
-                                    let response =
-                                        ui.add(egui::TextEdit::singleline(to).desired_width(200.0));
+                                    let response = ui.add(
+                                        doctor_toolkit_mods::theme::line_edit(to)
+                                            .desired_width(200.0),
+                                    );
                                     let mut done = false;
                                     ui.horizontal(|ui| {
                                         let enter = response.lost_focus()

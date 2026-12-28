@@ -129,7 +129,7 @@ impl CrashWatch {
                     "crash.last",
                     &[("when", &when(report)), ("what", &what(report))],
                 ))
-                .color(crate::WARN),
+                .color(crate::theme::status(ui, crate::WARN)),
             )
             .on_hover_text(report.line());
             if ui
@@ -151,7 +151,10 @@ impl CrashWatch {
             self.error = open_path(&path).err();
         }
         if let Some(error) = &self.error {
-            ui.colored_label(crate::BAD, trf("crash.open_failed", &[("error", error)]));
+            ui.colored_label(
+                crate::theme::status(ui, crate::BAD),
+                trf("crash.open_failed", &[("error", error)]),
+            );
         }
     }
 }

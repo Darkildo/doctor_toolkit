@@ -77,7 +77,7 @@ impl Panel {
         };
         ui.add(egui::Label::new(folder.display().to_string()).truncate());
         ui.add(
-            egui::TextEdit::singleline(&mut self.filter)
+            doctor_toolkit_mods::theme::line_edit(&mut self.filter)
                 .desired_width(ui.available_width())
                 .hint_text(tr("house.search")),
         );
@@ -198,7 +198,10 @@ impl Panel {
                                     self.selected = Some(i);
                                 }
                                 if p.floor >= b.storeys {
-                                    ui.colored_label(WARN, format!("↑ {}", p.floor + 1));
+                                    ui.colored_label(
+                                        doctor_toolkit_mods::theme::status(ui, WARN),
+                                        format!("↑ {}", p.floor + 1),
+                                    );
                                 }
                                 if ui
                                     .small_button("×")
@@ -229,7 +232,10 @@ impl Panel {
             ui.small(tr("house.static_items"));
         });
         if !b.furnishing.fits(b) {
-            ui.colored_label(WARN, tr("house.blocked"));
+            ui.colored_label(
+                doctor_toolkit_mods::theme::status(ui, WARN),
+                tr("house.blocked"),
+            );
         }
     }
 

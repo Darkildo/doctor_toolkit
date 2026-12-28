@@ -23,6 +23,18 @@ use crate::views::ViewAction;
 /// How the editor names itself to programs that find the workspace locked.
 const LOCK_HOLDER: &str = doctor_toolkit::bridge::EDITOR;
 
+/// Why the workspace in `dir` cannot be locked for writing: another program
+/// holds it, or this one may not write there (a read-only folder).
+fn lock_error(dir: &Path, error: &doctor_toolkit::Error) -> String {
+    match error {
+        doctor_toolkit::Error::Io { source, .. } => trf(
+            "edits.workspace_read_only",
+            &[("path", &dir.display()), ("error", source)],
+        ),
+        other => trf("edits.workspace_busy", &[("error", other)]),
+    }
+}
+
 impl BrowserApp {
     /// Opens the game's workspace if it has one; it is created on the first edit.
     pub(super) fn open_workspace(&mut self) {
@@ -71,10 +83,7 @@ impl BrowserApp {
                 Ok(lock) => self.ws_lock = Some(lock),
                 // Edits take the lock later (`workspace_mut`).
                 Err(error) => {
-                    self.notify(
-                        Level::Warning,
-                        trf("edits.workspace_busy", &[("error", &error)]),
-                    );
+                    self.notify(Level::Warning, lock_error(&dir, &error));
                 }
             }
             match self.workspace_for_reading() {
@@ -223,7 +232,8 @@ impl BrowserApp {
         }
         let ws = self.workspace.as_mut().expect("just created");
         if self.ws_lock.is_none() {
-            let lock = WorkspaceLock::acquire(ws.dir(), LOCK_HOLDER).map_err(|e| e.to_string())?;
+            let lock = WorkspaceLock::acquire(ws.dir(), LOCK_HOLDER)
+                .map_err(|e| lock_error(ws.dir(), &e))?;
             // Another program may have written it while the editor had no lock.
             ws.reload().map_err(|e| e.to_string())?;
             self.ws_lock = Some(lock);
@@ -945,5 +955,25 @@ impl BrowserApp {
             Some(ChangesAction::Open(key)) => self.open_key(&key),
             None => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_without_write_access_is_not_called_busy() {
+        let dir = Path::new("mods/mine");
+        let denied = doctor_toolkit::Error::Io {
+            path: dir.join("lock"),
+            source: std::io::ErrorKind::PermissionDenied.into(),
+        };
+        let held = doctor_toolkit::Error::InvalidArgument("held by the MCP server".into());
+        let (denied, held) = (lock_error(dir, &denied), lock_error(dir, &held));
+        assert!(denied.contains("mods/mine"), "{denied}");
+        assert!(held.contains("the MCP server"), "{held}");
+        assert_ne!(denied, held);
+        assert!(!denied.contains(tr("edits.workspace_busy").split(':').next().unwrap()));
     }
 }

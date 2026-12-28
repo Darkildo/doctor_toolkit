@@ -229,12 +229,15 @@ impl Panel {
                 self.load(level, doc);
             }
             if let Some(error) = &self.error {
-                ui.colored_label(doctor_toolkit_mods::BAD, error);
+                ui.colored_label(
+                    doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
+                    error,
+                );
             }
             let mut action = None;
             ui.horizontal(|ui| {
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.name)
+                    doctor_toolkit_mods::theme::line_edit(&mut self.name)
                         .char_limit(64)
                         .hint_text(tr("world_sets.name"))
                         .desired_width((ui.available_width() - 35.).max(40.)),

@@ -354,24 +354,36 @@ impl Package {
             .num_columns(2)
             .show(ui, |ui| {
                 ui.label(tr("wizard.package.name"));
-                if ui.text_edit_singleline(&mut self.info.name).changed() && !self.id_edited {
+                if ui
+                    .add(doctor_toolkit_mods::theme::line_edit(&mut self.info.name))
+                    .changed()
+                    && !self.id_edited
+                {
                     self.info.id = mods::id_from_name(&self.info.name);
                 }
                 ui.end_row();
                 ui.label(tr("wizard.package.id"));
-                if ui.text_edit_singleline(&mut self.info.id).changed() {
+                if ui
+                    .add(doctor_toolkit_mods::theme::line_edit(&mut self.info.id))
+                    .changed()
+                {
                     self.id_edited = true;
                 }
                 ui.end_row();
                 ui.label(tr("wizard.package.author"));
-                ui.text_edit_singleline(&mut self.info.author);
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.info.author));
                 ui.end_row();
                 ui.label(tr("wizard.package.version"));
-                ui.text_edit_singleline(&mut self.info.version);
+                ui.add(doctor_toolkit_mods::theme::line_edit(
+                    &mut self.info.version,
+                ));
                 ui.end_row();
                 ui.label(tr("wizard.package.url"));
                 let mut url = self.info.url.clone().unwrap_or_default();
-                if ui.text_edit_singleline(&mut url).changed() {
+                if ui
+                    .add(doctor_toolkit_mods::theme::line_edit(&mut url))
+                    .changed()
+                {
                     self.info.url = (!url.is_empty()).then_some(url);
                 }
                 ui.end_row();
@@ -403,7 +415,7 @@ impl Package {
                 .small(),
         );
         if let Some(error) = &self.preview_error {
-            ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
         }
         egui::CollapsingHeader::new(tr("mods.relations_title"))
             .id_salt("package-relations")
@@ -460,7 +472,7 @@ impl Package {
         let Some(c) = &self.checked else { return };
         for e in &c.errors {
             ui.colored_label(
-                Color32::from_rgb(230, 90, 80),
+                ui.visuals().error_fg_color,
                 trf("wizard.error", &[("text", e)]),
             );
         }
@@ -526,7 +538,7 @@ impl Package {
             }
         });
         if let Some(Err(error)) = &self.installed {
-            ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
         }
     }
 

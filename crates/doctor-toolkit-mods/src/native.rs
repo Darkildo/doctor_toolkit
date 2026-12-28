@@ -162,7 +162,7 @@ pub(crate) fn question_ui(ui: &mut egui::Ui, view: &CodeView, busy: bool) -> Opt
         RichText::new(trf("native.ask_title", &[("name", &q.name)]))
             .size(18.0)
             .strong()
-            .color(WARN),
+            .color(crate::theme::status(ui, WARN)),
     );
     ui.add_space(6.0);
     let author = if q.author.is_empty() {
@@ -189,7 +189,7 @@ pub(crate) fn question_ui(ui: &mut egui::Ui, view: &CodeView, busy: bool) -> Opt
         };
         let text = trf("native.ask_other_author", &[("before", &before)]);
         ui.add_space(6.0);
-        ui.add(egui::Label::new(RichText::new(text).color(WARN)).wrap());
+        ui.add(egui::Label::new(RichText::new(text).color(crate::theme::status(ui, WARN))).wrap());
     }
     ui.add_space(8.0);
     ui.label(RichText::new(tr("native.ask_files")).strong());
@@ -207,7 +207,7 @@ pub(crate) fn question_ui(ui: &mut egui::Ui, view: &CodeView, busy: bool) -> Opt
                     "native.ask_obstacle",
                     &[("why", &block_words(obstacle))],
                 ))
-                .color(BAD),
+                .color(crate::theme::status(ui, BAD)),
             )
             .wrap(),
         );

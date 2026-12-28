@@ -68,7 +68,10 @@ impl Builds {
                 }
             });
             if self.remove.as_ref() == Some(&build.id) {
-                ui.colored_label(doctor_toolkit_mods::WARN, tr("test_builds.ask"));
+                ui.colored_label(
+                    doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                    tr("test_builds.ask"),
+                );
                 ui.horizontal(|ui| {
                     if ui.button(tr("pipeline.delete")).clicked() {
                         action = Some(Action::Builds(self.remove.take()));

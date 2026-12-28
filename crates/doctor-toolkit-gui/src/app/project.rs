@@ -730,7 +730,7 @@ impl BrowserApp {
         self.project_heading(ui, &project);
         if let Some(reason) = &elsewhere {
             ui.horizontal_wrapped(|ui| {
-                ui.colored_label(Color32::from_rgb(220, 160, 40), reason);
+                ui.colored_label(ui.visuals().warn_fg_color, reason);
                 if ui.button(tr("cmd.project_open_this")).clicked()
                     && let Some(dir) = self.project.dir()
                 {
@@ -950,7 +950,9 @@ impl BrowserApp {
         };
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("project.search"));
-            ui.text_edit_singleline(&mut self.project.filter);
+            ui.add(doctor_toolkit_mods::theme::line_edit(
+                &mut self.project.filter,
+            ));
             docs.select(ui, &mut self.project.scope);
         });
         ui.separator();

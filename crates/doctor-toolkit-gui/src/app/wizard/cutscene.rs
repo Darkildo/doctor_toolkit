@@ -20,15 +20,13 @@ use doctor_toolkit::mission::Place;
 use doctor_toolkit::resource::simgroup::Guid;
 use doctor_toolkit::workspace::key::normalize_stream;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::{Start, Task, Tx};
 use crate::app::BrowserApp;
 use crate::level_view::point::PlaceMark;
 use crate::nav::Location;
 
-const RED: Color32 = Color32::from_rgb(230, 90, 80);
-const ORANGE: Color32 = Color32::from_rgb(230, 160, 70);
 const CITIES: [(&str, &str); 3] = [
     ("gf2/queens", "wizard.mission.city_queens"),
     ("gf2/miami", "wizard.mission.city_miami"),
@@ -211,7 +209,7 @@ impl NewCutscene {
             .spacing([12.0, 6.0])
             .show(ui, |ui| {
                 ui.label(tr("wizard.cutscene.id"));
-                ui.text_edit_singleline(&mut self.spec.id)
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.spec.id))
                     .on_hover_text(tr("wizard.cutscene.id_hint"));
                 ui.end_row();
                 ui.label(tr("wizard.mission.level"));
@@ -251,8 +249,11 @@ impl NewCutscene {
             Begin::Message(message) => {
                 ui.horizontal(|ui| {
                     ui.label(tr("wizard.mission.message"));
-                    ui.add(egui::TextEdit::singleline(message).hint_text(format!("{id}_play")))
-                        .on_hover_text(tr("wizard.cutscene.start_hint"));
+                    ui.add(
+                        doctor_toolkit_mods::theme::line_edit(message)
+                            .hint_text(format!("{id}_play")),
+                    )
+                    .on_hover_text(tr("wizard.cutscene.start_hint"));
                 });
                 ui.checkbox(&mut self.spec.once, tr("wizard.cutscene.once"));
                 ui.horizontal(|ui| {
@@ -320,7 +321,7 @@ impl NewCutscene {
             }
         });
         if let Some(message) = &self.message {
-            ui.colored_label(RED, message);
+            ui.colored_label(ui.visuals().error_fg_color, message);
         }
     }
 
@@ -526,7 +527,7 @@ impl NewCutscene {
             shot.camera.remove(i);
         }
         if shot.camera.is_empty() {
-            ui.colored_label(ORANGE, tr("wizard.cutscene.no_camera"));
+            ui.colored_label(ui.visuals().warn_fg_color, tr("wizard.cutscene.no_camera"));
         }
         let mut take = false;
         ui.horizontal(|ui| {
@@ -569,10 +570,15 @@ impl NewCutscene {
         for (a, actor) in shot.actors.iter_mut().enumerate() {
             ui.push_id(("actor", a), |ui| {
                 ui.horizontal(|ui| {
-                    ui.add(egui::TextEdit::singleline(&mut actor.name).desired_width(80.0))
-                        .on_hover_text(tr("wizard.cutscene.actor_name_hint"));
-                    ui.add(egui::TextEdit::singleline(&mut actor.character).desired_width(130.0))
-                        .on_hover_text(tr("wizard.cutscene.character_hint"));
+                    ui.add(
+                        doctor_toolkit_mods::theme::line_edit(&mut actor.name).desired_width(80.0),
+                    )
+                    .on_hover_text(tr("wizard.cutscene.actor_name_hint"));
+                    ui.add(
+                        doctor_toolkit_mods::theme::line_edit(&mut actor.character)
+                            .desired_width(130.0),
+                    )
+                    .on_hover_text(tr("wizard.cutscene.character_hint"));
                     if ui.small_button("×").clicked() {
                         remove = Some(a);
                     }
@@ -669,10 +675,10 @@ impl NewCutscene {
                     ui.label(action_label(&command.what));
                     match &mut command.what {
                         Action::Message(m) => {
-                            ui.add(egui::TextEdit::singleline(m).desired_width(150.0));
+                            ui.add(doctor_toolkit_mods::theme::line_edit(m).desired_width(150.0));
                         }
                         Action::Hour(h) => {
-                            ui.add(egui::TextEdit::singleline(h).desired_width(60.0));
+                            ui.add(doctor_toolkit_mods::theme::line_edit(h).desired_width(60.0));
                         }
                         Action::FadeOut { seconds, .. } | Action::FadeIn { seconds, .. } => {
                             ui.add(
@@ -789,13 +795,15 @@ impl NewCutscene {
                             .speed(0.05)
                             .suffix(tr("cutscene.unit_s")),
                     );
-                    ui.add(egui::TextEdit::singleline(&mut line.text).desired_width(360.0));
+                    ui.add(
+                        doctor_toolkit_mods::theme::line_edit(&mut line.text).desired_width(360.0),
+                    );
                     if ui.small_button("×").clicked() {
                         remove = Some(i);
                     }
                 });
                 if line.start >= total {
-                    ui.colored_label(ORANGE, tr("wizard.cutscene.line_late"));
+                    ui.colored_label(ui.visuals().warn_fg_color, tr("wizard.cutscene.line_late"));
                 }
                 egui::CollapsingHeader::new(tr("wizard.mission.translations"))
                     .id_salt("cutscene-translations")
@@ -806,7 +814,10 @@ impl NewCutscene {
                                 let mut text =
                                     line.translations.get(code).cloned().unwrap_or_default();
                                 if ui
-                                    .add(egui::TextEdit::singleline(&mut text).desired_width(340.0))
+                                    .add(
+                                        doctor_toolkit_mods::theme::line_edit(&mut text)
+                                            .desired_width(340.0),
+                                    )
                                     .changed()
                                 {
                                     if text.trim().is_empty() {
@@ -842,7 +853,7 @@ impl NewCutscene {
         if let Some(made) = &self.made {
             ui.label(trf("wizard.cutscene.done_play", &[("message", &made.play)]));
             for w in &made.warnings {
-                ui.colored_label(ORANGE, w);
+                ui.colored_label(ui.visuals().warn_fg_color, w);
             }
         }
         for f in &self.findings {
@@ -899,7 +910,7 @@ impl NewCutscene {
 fn opt_edit(ui: &mut egui::Ui, value: &mut Option<String>, hint: &str) {
     let mut text = value.clone().unwrap_or_default();
     if ui
-        .add(egui::TextEdit::singleline(&mut text).hint_text(hint))
+        .add(doctor_toolkit_mods::theme::line_edit(&mut text).hint_text(hint))
         .changed()
     {
         *value = (!text.is_empty()).then_some(text);
@@ -922,7 +933,7 @@ fn clip_ui(ui: &mut egui::Ui, clip: &mut ClipSpec) {
                 let mut text = clip.clip.clone().unwrap_or_default();
                 if ui
                     .add(
-                        egui::TextEdit::singleline(&mut text)
+                        doctor_toolkit_mods::theme::line_edit(&mut text)
                             .desired_width(130.0)
                             .hint_text("idle"),
                     )
@@ -978,8 +989,8 @@ pub fn finding_text(f: &Finding) -> String {
 fn finding_ui(ui: &mut egui::Ui, f: &Finding) {
     let text = format!("• {}", finding_text(f));
     match f.severity {
-        Severity::Error => ui.colored_label(RED, text),
-        Severity::Warning => ui.colored_label(ORANGE, text),
+        Severity::Error => ui.colored_label(ui.visuals().error_fg_color, text),
+        Severity::Warning => ui.colored_label(ui.visuals().warn_fg_color, text),
         Severity::Note => ui.label(RichText::new(text).weak()),
     };
 }

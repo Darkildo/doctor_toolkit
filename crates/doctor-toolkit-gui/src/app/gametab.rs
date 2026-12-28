@@ -391,7 +391,10 @@ impl BrowserApp {
                     });
                 }
                 Some(Err(error)) => {
-                    ui.colored_label(doctor_toolkit_mods::BAD, error);
+                    ui.colored_label(
+                        doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
+                        error,
+                    );
                 }
                 Some(Ok(points)) => {
                     match start::nearest_spawn(points, eye) {
@@ -568,7 +571,10 @@ pub(super) fn start_editor(
                 });
             }
             Some(Err(error)) => {
-                ui.colored_label(doctor_toolkit_mods::BAD, error);
+                ui.colored_label(
+                    doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
+                    error,
+                );
             }
             Some(Ok(list)) => {
                 ui.horizontal(|ui| {
@@ -605,7 +611,7 @@ pub(super) fn start_editor(
         ui.horizontal(|ui| {
             ui.label(tr("play.spawn_guid"));
             ui.add(
-                egui::TextEdit::singleline(&mut text)
+                doctor_toolkit_mods::theme::line_edit(&mut text)
                     .hint_text("{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}")
                     .desired_width(320.0),
             )
@@ -618,14 +624,20 @@ pub(super) fn start_editor(
             && !spawn.is_empty()
             && let Err(error) = start::spawn_arg(spawn)
         {
-            ui.colored_label(doctor_toolkit_mods::BAD, error.to_string());
+            ui.colored_label(
+                doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
+                error.to_string(),
+            );
         }
     }
     if mode != StartMode::Usual {
         ui.label(RichText::new(tr("play.start_rules")).weak().small());
     }
     if let Some(problem) = start_problem(options) {
-        ui.colored_label(doctor_toolkit_mods::BAD, problem);
+        ui.colored_label(
+            doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
+            problem,
+        );
     }
     ui.add_space(4.0);
     ui.strong(tr("play.window"));
@@ -640,7 +652,10 @@ pub(super) fn start_editor(
                     .weak()
                     .small(),
             ),
-            Err(why) => ui.colored_label(doctor_toolkit_mods::WARN, why.as_str()),
+            Err(why) => ui.colored_label(
+                doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                why.as_str(),
+            ),
         };
     } else {
         let mut windowed = options.windowed == Some(true);

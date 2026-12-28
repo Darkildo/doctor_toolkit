@@ -573,7 +573,7 @@ impl MoviesWindow {
             ui.label(tr("movies.subtitles"))
                 .on_hover_text(tr("movies.subtitles_hint"));
             ui.label(tr("movies.language"));
-            ui.add(egui::TextEdit::singleline(&mut self.language).desired_width(36.0));
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.language).desired_width(36.0));
             let ready = !busy && !self.language.trim().is_empty();
             ui.add_enabled_ui(ready, |ui| {
                 let dialog = || rfd::FileDialog::new().add_filter("SRT, WebVTT", &["srt", "vtt"]);

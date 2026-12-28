@@ -439,7 +439,7 @@ impl Character {
             ui.label(tr("wizard.character.pick"));
             ui.horizontal(|ui| {
                 ui.label(tr("wizard.filter"));
-                ui.text_edit_singleline(&mut self.filter);
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.filter));
                 // A crew member is made after a recruit only.
                 ui.add_enabled(
                     self.role != RoleKind::Crew,
@@ -489,11 +489,11 @@ impl Character {
                         .num_columns(2)
                         .show(ui, |ui| {
                             ui.label(tr("wizard.character.id"));
-                            ui.text_edit_singleline(&mut self.id)
+                            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.id))
                                 .on_hover_text(tr("wizard.character.id_hint"));
                             ui.end_row();
                             ui.label(tr("wizard.character.name"));
-                            ui.text_edit_singleline(&mut self.name)
+                            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.name))
                                 .on_hover_text(tr("wizard.character.name_hint"));
                             ui.end_row();
                         });
@@ -531,7 +531,7 @@ impl Character {
         if let Some([name, first, second]) = &mut self.mix {
             ui.horizontal(|ui| {
                 ui.label(tr("wizard.character.mix_name"));
-                ui.add(egui::TextEdit::singleline(name).desired_width(120.0));
+                ui.add(doctor_toolkit_mods::theme::line_edit(name).desired_width(120.0));
                 combo(ui, "mix-first", first);
                 ui.label("+");
                 combo(ui, "mix-second", second);
@@ -580,9 +580,9 @@ impl Character {
                 let mut removed = None;
                 for (k, (from, to)) in self.materials.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(from).desired_width(170.0));
+                        ui.add(doctor_toolkit_mods::theme::line_edit(from).desired_width(170.0));
                         ui.label("→");
-                        ui.add(egui::TextEdit::singleline(to).desired_width(170.0));
+                        ui.add(doctor_toolkit_mods::theme::line_edit(to).desired_width(170.0));
                         if ui.small_button("×").clicked() {
                             removed = Some(k);
                         }
@@ -735,7 +735,7 @@ impl Character {
                 ui.horizontal(|ui| {
                     ui.label(tr("wizard.character.dialogue"));
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.dialogue)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.dialogue)
                             .hint_text("gf2/globalfolder/dlg/…")
                             .desired_width(360.0),
                     )
@@ -865,7 +865,7 @@ impl Character {
                     ui.add(egui::DragValue::new(delay).range(0.0..=3600.0));
                 }
                 When::Message => {
-                    ui.add(egui::TextEdit::singleline(message).desired_width(200.0));
+                    ui.add(doctor_toolkit_mods::theme::line_edit(message).desired_width(200.0));
                 }
             }
         });
@@ -977,9 +977,7 @@ pub(super) fn items_ui(ui: &mut egui::Ui, items: &[npc::CheckItem]) {
         let line = format!("{}: {}", item.what, item.text);
         match item.status {
             Status::Ok => ui.label(format!("√ {line}")),
-            Status::Problem => {
-                ui.colored_label(Color32::from_rgb(230, 90, 80), format!("× {line}"))
-            }
+            Status::Problem => ui.colored_label(ui.visuals().error_fg_color, format!("× {line}")),
             Status::NotChecked => ui.label(RichText::new(format!("? {line}")).weak()),
         };
     }
@@ -1004,7 +1002,7 @@ pub(super) fn languages_ui(ui: &mut egui::Ui, id: &str, rows: &mut Rows) {
             egui::Grid::new((id, "grid")).num_columns(2).show(ui, |ui| {
                 for (code, text) in rows {
                     ui.label(code.as_str());
-                    ui.add(egui::TextEdit::singleline(text).desired_width(420.0));
+                    ui.add(doctor_toolkit_mods::theme::line_edit(text).desired_width(420.0));
                     ui.end_row();
                 }
             });

@@ -67,10 +67,53 @@ pub fn duplicate_many(
                 let (copy, guid) = edit::duplicate_at(game, ws, at, *object, offset, taken)?;
                 copies.push((at.clone(), copy, guid));
             }
+            let made: Vec<ObjectAt> = copies.iter().map(|(at, o, _)| (at.clone(), *o)).collect();
+            own_entrances(game, ws, objects, &made)?;
             Ok(copies)
         },
         |_| format!("Duplicate {} objects", objects.len()),
     )
+}
+
+/// Gives the doors of the houses among `copies` messages of their own: a
+/// door of the constructor hears messages named after its house, and those
+/// of a plain copy would open the original too. `copies` are of `objects`,
+/// in their order. Returns how many attributes changed.
+pub fn own_entrances(
+    game: &GameInstance,
+    ws: &mut Workspace,
+    objects: &[ObjectAt],
+    copies: &[ObjectAt],
+) -> Result<usize> {
+    let mut groups: HashMap<&GroupAt, SimGroup> = HashMap::new();
+    for (at, _) in objects.iter().chain(copies) {
+        if !groups.contains_key(at) {
+            groups.insert(at, edit::current_group_at(game, ws, at)?);
+        }
+    }
+    let guid = |(at, o): &ObjectAt| groups[at].objects.get(*o).map(|o| o.guid);
+    let map: HashMap<Guid, Guid> = objects
+        .iter()
+        .zip(copies)
+        .filter_map(|(old, new)| Some((guid(old)?, guid(new)?)))
+        .collect();
+    let mut by_group: Vec<(&GroupAt, Vec<usize>)> = Vec::new();
+    for (at, o) in copies {
+        match by_group.iter_mut().find(|(g, _)| *g == at) {
+            Some((_, list)) => list.push(*o),
+            None => by_group.push((at, vec![*o])),
+        }
+    }
+    let mut changed = 0;
+    for (at, list) in by_group {
+        let g = groups.get_mut(at).expect("read above");
+        let here = super::templates::rebind_entrances(g, &list, &map)?;
+        if here > 0 {
+            edit::set_group(game, ws, at, g, "Own doors of the copies")?;
+        }
+        changed += here;
+    }
+    Ok(changed)
 }
 
 /// A changed attribute: the slot of its packet, the class of the packet,
@@ -280,7 +323,8 @@ pub fn copy_to(
             let copies: Vec<usize> = done.objects.iter().map(|(o, _)| *o).collect();
             let mut g = edit::current_group_at(game, ws, to)?;
             done.rewired = edit::rewire(&mut g, &copies, &guids)?;
-            if done.rewired > 0 {
+            let doors = super::templates::rebind_entrances(&mut g, &copies, &guids)?;
+            if done.rewired + doors > 0 {
                 edit::set_group(game, ws, to, &g, "Join the copies")?;
             }
             Ok(done)
@@ -417,6 +461,88 @@ mod tests {
         assert_eq!(place(&now, 1), place(&before, 1));
         ws.undo().unwrap();
         assert_eq!(edit::current_group_at(&game, &ws, &yard).unwrap(), before);
+    }
+
+    #[test]
+    fn a_copied_house_opens_its_own_door() {
+        use crate::level::building::Building;
+        use crate::level::building_access::{Entrance, Leaf, add_objects};
+        use crate::resource::simgroup::Value;
+        let dir = tempfile::tempdir().unwrap();
+        mini::write_game(dir.path()).unwrap();
+        mini::write_town(dir.path()).unwrap();
+        let game = GameInstance::open(dir.path()).unwrap();
+        let (index, _) = game.build_index(|_| {});
+        let mut ws = Workspace::for_game(&game, Some(&dir.path().join("ws"))).unwrap();
+        let yard = GroupAt::Game(Location {
+            stream: game.find_stream(mini::YARD).unwrap(),
+            resource: mini::YARD_SIMGROUP,
+        });
+        // Object 0 is the house; then its door with the trigger and the
+        // relay, and those of a house that is not copied.
+        let mut g = edit::current_group_at(&game, &ws, &yard).unwrap();
+        let (house, other) = (g.objects[0].guid, Guid([9; 16]));
+        let access = Building {
+            access: Entrance {
+                leaf: Leaf::Locked,
+                trigger: true,
+                navigation: true,
+            },
+            ..Default::default()
+        };
+        let doors = g.objects.len();
+        for owner in [house, other] {
+            let next = |g: &SimGroup, _: &str| {
+                let mut id = [7; 16];
+                id[0] = g.objects.len() as u8;
+                Guid(id)
+            };
+            add_objects(
+                &mut g,
+                &access,
+                &crate::level::IDENTITY,
+                mini::CRATE_MODEL_ID,
+                owner,
+                next,
+            )
+            .unwrap();
+        }
+        let each = (g.objects.len() - doors) / 2;
+        edit::set_group(&game, &mut ws, &yard, &g, "house").unwrap();
+        // The messages of an object.
+        let messages = |ws: &Workspace, o: usize| -> Vec<String> {
+            let g = edit::current_group_at(&game, ws, &yard).unwrap();
+            g.object_packets(&g.objects[o])
+                .flat_map(|p| &p.attrs)
+                .filter_map(|a| match &a.value {
+                    Value::String(s) if s.starts_with("dt_") => Some(s.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let of = |ws: &Workspace, o: usize, owner: Guid| {
+            let found = messages(ws, o);
+            let own = format!("dt_{owner}_");
+            !found.is_empty() && found.iter().all(|m| m.starts_with(&own))
+        };
+        let all: Vec<ObjectAt> = std::iter::once(0)
+            .chain(doors..doors + 2 * each)
+            .map(|o| (yard.clone(), o))
+            .collect();
+        let since = ws.head();
+        let made = duplicate_many(&game, &mut ws, &all, [1.; 3], &|_| false).unwrap();
+        assert_eq!(ws.head(), since + 1, "one operation");
+        for i in 0..each {
+            assert!(of(&ws, made[1 + i].1, made[0].2));
+            // Not of a house that was not copied, nor the originals.
+            assert!(of(&ws, made[1 + each + i].1, other));
+            assert!(of(&ws, doors + i, house));
+        }
+        let made = copy_to(&game, &index, &mut ws, &all, &yard, [2.; 3], &|_| false).unwrap();
+        for i in 0..each {
+            assert!(of(&ws, made.objects[1 + i].0, made.objects[0].1));
+            assert!(of(&ws, made.objects[1 + each + i].0, other));
+        }
     }
 
     #[test]

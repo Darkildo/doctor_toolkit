@@ -37,6 +37,11 @@ pub const FORMAT_REMOVED: u32 = 3;
 /// document; it refuses this format instead of failing at each file.
 pub const FORMAT_DOCUMENTS: u32 = 4;
 
+/// `format` of a manifest with bone maps or clips of the author
+/// (`*.bones.toml`, `*.clip.glb`). A program older than 2.0 would build the
+/// entry without them and say nothing; it refuses this format instead.
+pub const FORMAT_INPUTS: u32 = 5;
+
 /// Manifest file of a stream folder.
 pub const STREAM_MANIFEST: &str = "stream.toml";
 /// Manifest file of the shared folder.
@@ -384,7 +389,14 @@ impl SourceManifest {
         let is_new_document = |e: &Entry| {
             e.kind == Kind::Document && crate::resource::doc::is_supported(e.keys[0].type_id)
         };
-        if self.resources.iter().any(is_new_document) {
+        let has_inputs = |e: &Entry| {
+            e.files
+                .iter()
+                .any(|f| super::cook::is_authors_input(e.kind, f))
+        };
+        if self.resources.iter().any(has_inputs) {
+            FORMAT_INPUTS
+        } else if self.resources.iter().any(is_new_document) {
             FORMAT_DOCUMENTS
         } else if !self.removed.is_empty() {
             FORMAT_REMOVED
@@ -399,9 +411,9 @@ impl SourceManifest {
         let text = std::fs::read_to_string(path).map_err(|e| Error::io(path, e))?;
         let manifest: Self = toml::from_str(&text)
             .map_err(|e| Error::InvalidArgument(format!("{}: {e}", path.display())))?;
-        if manifest.format > FORMAT_DOCUMENTS {
+        if manifest.format > FORMAT_INPUTS {
             return Err(Error::InvalidArgument(format!(
-                "{} has format {}; this tool reads up to {FORMAT_DOCUMENTS}",
+                "{} has format {}; this tool reads up to {FORMAT_INPUTS}",
                 path.display(),
                 manifest.format
             )));

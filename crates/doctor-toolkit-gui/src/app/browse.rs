@@ -1,7 +1,7 @@
 //! The browsing tabs and panels: the file list, stream tabs, tables of
 //! contents, all resources, search tabs and resource tabs.
 
-use egui::{Align, Color32, RichText, Sense};
+use egui::{Align, RichText, Sense};
 use egui_extras::{Column, TableBuilder};
 
 use doctor_toolkit::resource::names::{mem_policies, type_tags};
@@ -108,7 +108,7 @@ impl BrowserApp {
             }
             return;
         };
-        let edit = egui::TextEdit::singleline(&mut self.file_filter)
+        let edit = doctor_toolkit_mods::theme::line_edit(&mut self.file_filter)
             .hint_text(tr("files.filter"))
             .desired_width(f32::INFINITY);
         if ui.add(edit).changed() {
@@ -139,7 +139,7 @@ impl BrowserApp {
                     row.set_selected(self.selected_file == Some(sel));
                     row.col(|ui| {
                         let text = if matches!(sel, FileSel::Toc(_)) {
-                            RichText::new(&file.rel_path).color(Color32::from_rgb(0xd0, 0xa0, 0x40))
+                            RichText::new(&file.rel_path).weak()
                         } else {
                             RichText::new(&file.rel_path)
                         };
@@ -432,7 +432,7 @@ impl BrowserApp {
         let table = match table {
             Ok(table) => table,
             Err(error) => {
-                ui.colored_label(Color32::RED, error);
+                ui.colored_label(ui.visuals().error_fg_color, error);
                 return;
             }
         };
@@ -744,7 +744,7 @@ impl BrowserApp {
     ) -> Option<DocAction> {
         let game = self.game.clone()?;
         if let Some(error) = &doc.error {
-            ui.colored_label(Color32::RED, error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
             if self.files.is_released() {
                 return None;
             }
@@ -763,7 +763,7 @@ impl BrowserApp {
         };
         let index = doc.loc.resource;
         if file.layout().resources.get(index).is_none() {
-            ui.colored_label(Color32::RED, tr("doc.not_found"));
+            ui.colored_label(ui.visuals().error_fg_color, tr("doc.not_found"));
             return None;
         }
         let mut action = None;
@@ -822,7 +822,7 @@ impl BrowserApp {
                 hex::show(ui, egui::IdSalt::new(("hex", file.path(), index)), data);
             }
             Some(Err(error)) => {
-                ui.colored_label(Color32::RED, error);
+                ui.colored_label(ui.visuals().error_fg_color, error);
             }
             None if doc.hides_hex() => {}
             None => {

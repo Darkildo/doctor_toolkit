@@ -63,6 +63,8 @@ pub(crate) struct NewMission {
     /// Missions made before, for the check on the first step.
     known: Option<Vec<mission::check::Found>>,
     message: Option<String>,
+    /// The description a template, an example or a file took the place of.
+    replaced: Option<MissionSpec>,
     zones: Vec<String>,
     timeline: encounters::Timeline,
 }
@@ -111,6 +113,7 @@ impl NewMission {
             report: None,
             known: None,
             message: None,
+            replaced: None,
             zones: Vec::new(),
             timeline: Default::default(),
         }
@@ -134,6 +137,10 @@ impl NewMission {
 
     /// Fills the form in from a description.
     pub fn set_spec(&mut self, spec: MissionSpec) {
+        let old = self.description();
+        if old != blank() {
+            self.replaced = Some(old);
+        }
         self.own_stream = spec.stream.is_some();
         self.stream = spec.stream.clone().unwrap_or_default();
         self.spec = spec;
@@ -262,11 +269,11 @@ impl NewMission {
             .spacing([12.0, 6.0])
             .show(ui, |ui| {
                 ui.label(tr("wizard.mission.name"));
-                ui.text_edit_singleline(&mut self.spec.title)
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.spec.title))
                     .on_hover_text(tr("wizard.mission.name_hint"));
                 ui.end_row();
                 ui.label(tr("wizard.mission.id"));
-                ui.text_edit_singleline(&mut self.spec.id)
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.spec.id))
                     .on_hover_text(tr("wizard.mission.id_hint"));
                 ui.end_row();
                 ui.label(tr("wizard.mission.level"));
@@ -319,7 +326,10 @@ impl NewMission {
         ui.checkbox(&mut self.own_stream, tr("wizard.mission.own_stream"))
             .on_hover_text(tr("wizard.mission.own_stream_hint"));
         if self.own_stream {
-            ui.add(egui::TextEdit::singleline(&mut self.stream).hint_text("gf2/doctor/quest"));
+            ui.add(
+                doctor_toolkit_mods::theme::line_edit(&mut self.stream)
+                    .hint_text("gf2/doctor/quest"),
+            );
         }
         ui.add_space(6.0);
         self.start_ui(ui);
@@ -352,9 +362,18 @@ impl NewMission {
             if ui.button(tr("wizard.mission.example")).clicked() {
                 self.set_spec(MissionSpec::example(true));
             }
+            if self.replaced.is_some()
+                && ui
+                    .button(tr("wizard.replaced"))
+                    .on_hover_text(tr("wizard.replaced_hint"))
+                    .clicked()
+                && let Some(old) = self.replaced.take()
+            {
+                self.set_spec(old);
+            }
         });
         if let Some(message) = &self.message {
-            ui.colored_label(RED, message);
+            ui.colored_label(ui.visuals().error_fg_color, message);
         }
     }
 
@@ -806,7 +825,7 @@ impl NewMission {
             .show(ui, |ui| {
                 if let Some(made) = &self.made {
                     for w in &made.warnings {
-                        ui.colored_label(ORANGE, w);
+                        ui.colored_label(ui.visuals().warn_fg_color, w);
                     }
                 }
                 self.report_ui(ui, app);
@@ -832,7 +851,6 @@ impl NewMission {
     }
 }
 
-const RED: Color32 = Color32::from_rgb(230, 90, 80);
 const ORANGE: Color32 = Color32::from_rgb(230, 160, 70);
 
 /// The text of a finding in the language of the interface.
@@ -853,8 +871,8 @@ pub fn finding_text(f: &Finding) -> String {
 fn finding_ui(ui: &mut egui::Ui, f: &Finding) {
     let text = finding_text(f);
     match f.severity {
-        Severity::Error => ui.colored_label(RED, format!("• {text}")),
-        Severity::Warning => ui.colored_label(ORANGE, format!("• {text}")),
+        Severity::Error => ui.colored_label(ui.visuals().error_fg_color, format!("• {text}")),
+        Severity::Warning => ui.colored_label(ui.visuals().warn_fg_color, format!("• {text}")),
         Severity::Note => ui.label(RichText::new(format!("• {text}")).weak()),
     };
 }
@@ -862,7 +880,7 @@ fn finding_ui(ui: &mut egui::Ui, f: &Finding) {
 fn opt_edit(ui: &mut egui::Ui, value: &mut Option<String>, hint: &str) {
     let mut text = value.clone().unwrap_or_default();
     if ui
-        .add(egui::TextEdit::singleline(&mut text).hint_text(hint))
+        .add(doctor_toolkit_mods::theme::line_edit(&mut text).hint_text(hint))
         .changed()
     {
         let text = text.trim().to_owned();
@@ -876,7 +894,8 @@ fn signal_ui(ui: &mut egui::Ui, salt: &str, signal: &mut Signal) {
         .show(ui, |ui| {
             ui.label(tr("wizard.mission.message"));
             ui.add(
-                egui::TextEdit::singleline(&mut signal.message).hint_text("checkpoint_104_started"),
+                doctor_toolkit_mods::theme::line_edit(&mut signal.message)
+                    .hint_text("checkpoint_104_started"),
             )
             .on_hover_text(tr("wizard.mission.message_hint"));
             ui.end_row();
@@ -893,7 +912,7 @@ fn signal_ui(ui: &mut egui::Ui, salt: &str, signal: &mut Signal) {
 fn text_ui(ui: &mut egui::Ui, label: &str, text: &mut Text, languages: &[String]) {
     ui.horizontal(|ui| {
         ui.label(label);
-        ui.add(egui::TextEdit::singleline(&mut text.text).desired_width(360.0));
+        ui.add(doctor_toolkit_mods::theme::line_edit(&mut text.text).desired_width(360.0));
     });
     if languages.is_empty() {
         return;
@@ -906,7 +925,7 @@ fn text_ui(ui: &mut egui::Ui, label: &str, text: &mut Text, languages: &[String]
                     ui.monospace(code);
                     let mut line = text.translations.get(code).cloned().unwrap_or_default();
                     if ui
-                        .add(egui::TextEdit::singleline(&mut line).desired_width(340.0))
+                        .add(doctor_toolkit_mods::theme::line_edit(&mut line).desired_width(340.0))
                         .changed()
                     {
                         if line.trim().is_empty() {
@@ -986,7 +1005,7 @@ fn goal_ui(ui: &mut egui::Ui, kind: &mut GoalKind) {
                 ui.add(egui::DragValue::new(venue).range(0..=9999))
                     .on_hover_text(tr("wizard.mission.venue_hint"));
                 ui.label(tr("wizard.mission.family"));
-                ui.text_edit_singleline(family);
+                ui.add(doctor_toolkit_mods::theme::line_edit(family));
             });
             if let GoalKind::Hold { seconds, .. } = kind {
                 ui.horizontal(|ui| {
@@ -1035,7 +1054,10 @@ fn reward_ui(ui: &mut egui::Ui, reward: &mut Reward) {
     for (i, weapon) in other.iter_mut().enumerate() {
         ui.push_id(("weapon", i), |ui| {
             changed |= ui
-                .add(egui::TextEdit::singleline(weapon).hint_text(tr("wizard.mission.weapon_guid")))
+                .add(
+                    doctor_toolkit_mods::theme::line_edit(weapon)
+                        .hint_text(tr("wizard.mission.weapon_guid")),
+                )
                 .changed();
         });
     }

@@ -135,7 +135,8 @@ impl Placement {
         ));
         if !self.models.is_empty() {
             ui.add(
-                egui::TextEdit::singleline(&mut self.filter).hint_text(tr("template_move.filter")),
+                doctor_toolkit_mods::theme::line_edit(&mut self.filter)
+                    .hint_text(tr("template_move.filter")),
             );
         }
         let query = self.filter.to_ascii_lowercase();

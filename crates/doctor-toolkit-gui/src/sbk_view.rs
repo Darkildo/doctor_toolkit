@@ -238,7 +238,7 @@ impl Structure {
         );
         ui.horizontal(|ui| {
             ui.label(tr("sbk.filter"));
-            ui.text_edit_singleline(&mut self.filter);
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.filter));
         });
         let filter = self.filter.to_ascii_lowercase();
         let mut select = None;
@@ -420,7 +420,7 @@ impl Structure {
         });
         let problems = self.new_problems();
         for problem in &problems {
-            ui.colored_label(egui::Color32::RED, problem);
+            ui.colored_label(ui.visuals().error_fg_color, problem);
         }
         ui.horizontal(|ui| {
             let dirty = self.dirty();
@@ -473,7 +473,7 @@ impl Structure {
         });
         ui.horizontal(|ui| {
             ui.label(tr("sbk.new_name"));
-            ui.text_edit_singleline(&mut self.new_name);
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.new_name));
             let name = emx_name(&self.new_name);
             let hash = name_hash(&name);
             let taken = self.draft.emitters.iter().any(|e| e.template_id == hash)
@@ -486,7 +486,7 @@ impl Structure {
                     .all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c));
             if taken {
                 ui.colored_label(
-                    egui::Color32::RED,
+                    ui.visuals().error_fg_color,
                     trf("sbk.name_taken", &[("name", &name)]),
                 );
             } else if valid {

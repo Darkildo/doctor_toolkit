@@ -46,7 +46,7 @@ impl BrowserApp {
         self.bring_queued_base(ctx);
         let mut open = self.mods_open;
         let mut event = None;
-        egui::Window::new(tr("window.mods"))
+        crate::app::theme::window(ctx, tr("window.mods"))
             .open(&mut open)
             .default_size([860.0, 600.0])
             .resizable(true)

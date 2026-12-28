@@ -583,7 +583,7 @@ impl LevelView {
                     .clicked();
                 let entered = ui
                     .add(
-                        egui::TextEdit::singleline(&mut self.preset_ui.name)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.preset_ui.name)
                             .hint_text(tr("zones.set_name"))
                             .desired_width(ui.available_width()),
                     )

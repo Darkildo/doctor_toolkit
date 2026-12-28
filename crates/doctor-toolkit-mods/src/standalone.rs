@@ -220,7 +220,7 @@ impl ModsPanel {
             ui.spacing_mut().item_spacing.x = 10.0;
             skin::glyph(ui, Glyph::Search, skin::BONE_DIM, 15.0);
             ui.add(
-                egui::TextEdit::singleline(&mut self.search)
+                crate::theme::line_edit(&mut self.search)
                     .align(Align2::LEFT_CENTER)
                     .min_size(vec2(0.0, 24.0))
                     .hint_text(tr("gf2.search"))
@@ -922,7 +922,16 @@ impl ModsPanel {
                 }),
                 None => {}
             }
-            if doctor_toolkit::live::loader::find(root).is_some() {
+            // What the header says about the launch comes from the same check.
+            if let Some(why) = &self.launch_problem {
+                checks.push(Check {
+                    glyph: Glyph::Warn,
+                    color: skin::MUSTARD,
+                    title: tr("gf2.launch_problem").to_owned(),
+                    detail: format!("{why} {}", tr("gf2.launch_problem_hint")),
+                    action: None,
+                });
+            } else if doctor_toolkit::live::loader::find(root).is_some() {
                 checks.push(Check {
                     glyph: Glyph::Check,
                     color: skin::OLIVE,
@@ -1038,7 +1047,7 @@ impl ModsPanel {
         }
         skin::caps_label(
             ui,
-            if first_run {
+            if first_run && checks.iter().all(|c| c.glyph == Glyph::Check) {
                 tr("gf2.ready_title")
             } else {
                 tr("gf2.check_title")

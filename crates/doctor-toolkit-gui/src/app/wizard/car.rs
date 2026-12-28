@@ -257,11 +257,11 @@ impl Car {
             });
             ui.end_row();
             ui.label(tr("wizard.car.filter"));
-            ui.text_edit_singleline(&mut self.filter);
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.filter));
             ui.end_row();
         });
         if let Some(error) = &self.error {
-            ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
         }
         let filter = self.filter.trim().to_lowercase();
         let mut picked = None;
@@ -315,7 +315,7 @@ impl Car {
         match &self.plan {
             None => {}
             Some(Err(error)) => {
-                ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+                ui.colored_label(ui.visuals().error_fg_color, error);
             }
             Some(Ok(made)) => {
                 let made = made.clone();
@@ -398,7 +398,7 @@ impl Car {
                 ui.checkbox(on, name);
             }
             ui.label(tr("wizard.car.district"));
-            ui.add(egui::TextEdit::singleline(&mut self.district).desired_width(200.0))
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.district).desired_width(200.0))
                 .on_hover_text(tr("wizard.car.district_hint"));
             ui.label(tr("wizard.car.cells"));
             ui.add(egui::DragValue::new(&mut self.cells).range(1..=LIST_CELLS))
@@ -457,7 +457,7 @@ impl Car {
             match item.status {
                 Status::Ok => ui.label(format!("√ {line}")),
                 Status::Problem => {
-                    ui.colored_label(Color32::from_rgb(230, 90, 80), format!("× {line}"))
+                    ui.colored_label(ui.visuals().error_fg_color, format!("× {line}"))
                 }
                 Status::NotChecked => ui.label(RichText::new(format!("? {line}")).weak()),
             };

@@ -24,7 +24,7 @@ use doctor_toolkit::scene::{self, Scene};
 use doctor_toolkit::work;
 use doctor_toolkit::workspace::Workspace;
 use doctor_toolkit_mods::i18n::{tr, trf};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::tasks::{Ended, Later, Touches};
 use super::{BrowserApp, Level};
@@ -629,7 +629,7 @@ impl BrowserApp {
         let largest = state.source.as_ref().map_or(0, |s| s.largest);
         let mut open = true;
         let (mut replan, mut place, mut cancel) = (false, false, false);
-        egui::Window::new(tr("place.title"))
+        crate::app::theme::window(ctx, tr("place.title"))
             .open(&mut open)
             .default_size([720.0, 680.0])
             .max_height(super::model_import::window_height(ctx))
@@ -809,7 +809,7 @@ impl BrowserApp {
                             match &state.plan {
                                 None => {}
                                 Some(Err(error)) => {
-                                    ui.colored_label(Color32::RED, error);
+                                    ui.colored_label(ui.visuals().error_fg_color, error);
                                 }
                                 Some(Ok(plan)) => super::model_import::summary(ui, plan),
                             }

@@ -77,6 +77,16 @@ impl Builder<'_> {
             let spawned = self.msg(&format!("{tag}_spawn"));
             if let Some(call) = &wave.call {
                 self.switch(call.clone(), state, &[(number as i32, request.clone())]);
+            } else if matches!(goal.kind, GoalKind::Own { .. }) {
+                // Not for a venue the player has already: the goal is over
+                // as soon as its owner is checked.
+                let begin = self.msg(&format!("{tag}_begin"));
+                self.relay(
+                    goal_shown(self.spec, n),
+                    -1,
+                    &[(begin.clone(), 2.0 * OWNER_CHECK)],
+                );
+                self.switch(begin, state, &[(number as i32, request.clone())]);
             } else {
                 self.relay(goal_shown(self.spec, n), -1, &[(request.clone(), 0.0)]);
             }
@@ -141,7 +151,11 @@ impl Builder<'_> {
         // The game can deliver show to this test before it updates the
         // variable. Resolve ownership on the following frame.
         let check = msg("check");
-        self.relay(goal_shown(self.spec, n), -1, &[(check.clone(), 0.05)]);
+        self.relay(
+            goal_shown(self.spec, n),
+            -1,
+            &[(check.clone(), OWNER_CHECK)],
+        );
         self.add(
             "TestBuildingOwnership",
             vec![

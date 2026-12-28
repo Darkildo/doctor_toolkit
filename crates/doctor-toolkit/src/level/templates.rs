@@ -75,28 +75,32 @@ fn entrances(group: &SimGroup, own: &HashSet<Guid>, problems: &mut Vec<Problem>)
     }
 }
 
+/// Gives the doors of copied houses (`map`: original shell to copy) messages
+/// of their own. A door whose house was not copied keeps those of the
+/// original. Returns how many attributes changed.
 pub(super) fn rebind_entrances(
     group: &mut SimGroup,
     copies: &[usize],
     map: &HashMap<Guid, Guid>,
-) -> Result<()> {
+) -> Result<usize> {
+    let mut changed = 0;
     for &object in copies {
         let mut changes = Vec::new();
         for (slot, packet) in group.object_packets(&group.objects[object]).enumerate() {
             for a in &packet.attrs {
-                if let Some((id, command)) = entrance(&a.value) {
-                    let replacement = map.get(&id).ok_or_else(|| {
-                        Error::InvalidArgument(format!("missing entrance shell {id}"))
-                    })?;
+                if let Some((id, command)) = entrance(&a.value)
+                    && let Some(replacement) = map.get(&id)
+                {
                     changes.push((slot, a.index, format!("dt_{replacement}_{command}")));
                 }
             }
         }
         for (slot, index, name) in changes {
-            group.set_attr(object, slot, index, Some(Value::String(name)))?;
+            changed +=
+                usize::from(group.set_attr(object, slot, index, Some(Value::String(name)))?);
         }
     }
-    Ok(())
+    Ok(changed)
 }
 
 pub fn replace_models(template: &SimGroup, choices: &BTreeMap<u32, u32>) -> Result<SimGroup> {

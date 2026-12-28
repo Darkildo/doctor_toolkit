@@ -426,7 +426,7 @@ impl View {
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.add(
-                                egui::TextEdit::singleline(&mut self.query)
+                                doctor_toolkit_mods::theme::line_edit(&mut self.query)
                                     .hint_text(tr("influence.search")),
                             );
                             if let Some(s) = shown.iter().find(|s| Some(s.id) == self.selected) {

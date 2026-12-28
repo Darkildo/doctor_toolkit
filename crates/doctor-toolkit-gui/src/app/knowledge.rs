@@ -533,7 +533,7 @@ impl BrowserApp {
             .show(ui, |ui| {
                 let k = &mut self.knowledge;
                 ui.add(
-                    egui::TextEdit::singleline(&mut k.query)
+                    doctor_toolkit_mods::theme::line_edit(&mut k.query)
                         .desired_width(f32::INFINITY)
                         .hint_text(tr("kb.search_hint")),
                 );
@@ -671,7 +671,7 @@ impl BrowserApp {
                     ui.horizontal(|ui| {
                         ui.strong(tr("kb.messages"));
                         ui.add(
-                            egui::TextEdit::singleline(&mut k.message)
+                            doctor_toolkit_mods::theme::line_edit(&mut k.message)
                                 .desired_width(220.0)
                                 .hint_text(tr("kb.message_hint")),
                         );
@@ -715,7 +715,7 @@ impl BrowserApp {
                     ui.horizontal(|ui| {
                         ui.strong(tr("kb.class"));
                         ui.add(
-                            egui::TextEdit::singleline(&mut k.class)
+                            doctor_toolkit_mods::theme::line_edit(&mut k.class)
                                 .desired_width(220.0)
                                 .hint_text(tr("kb.class_hint")),
                         );
@@ -765,7 +765,7 @@ impl BrowserApp {
                     });
                     ui.add(egui::Label::new(RichText::new(list.source).weak().small()).wrap());
                     ui.add(
-                        egui::TextEdit::singleline(&mut k.list_filter)
+                        doctor_toolkit_mods::theme::line_edit(&mut k.list_filter)
                             .desired_width(220.0)
                             .hint_text(tr("kb.filter_hint")),
                     );

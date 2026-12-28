@@ -85,6 +85,7 @@ pub fn install(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
     ctx.set_visuals_of(egui::Theme::Dark, visuals());
     ctx.set_theme(egui::ThemePreference::Dark);
+    ctx.all_styles_mut(|style| crate::theme::text_sizes(style, 13.0, 12.0));
     ctx.data_mut(|d| d.insert_temp(egui::Id::unique(ACTIVE), true));
 }
 

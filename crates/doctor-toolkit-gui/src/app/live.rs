@@ -1072,7 +1072,10 @@ impl BrowserApp {
             }
             match self.play.live.loader(game.root()) {
                 None => {
-                    ui.colored_label(doctor_toolkit_mods::WARN, tr("live.no_loader"));
+                    ui.colored_label(
+                        doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                        tr("live.no_loader"),
+                    );
                 }
                 Some(l) => {
                     let mut text = trf(
@@ -1089,7 +1092,10 @@ impl BrowserApp {
                 }
             }
             if live::module_binary().is_none() {
-                ui.colored_label(doctor_toolkit_mods::WARN, tr("live.no_module"));
+                ui.colored_label(
+                    doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                    tr("live.no_module"),
+                );
             }
         }
         ui.separator();
@@ -1162,7 +1168,7 @@ impl BrowserApp {
                 ));
             } else {
                 ui.colored_label(
-                    doctor_toolkit_mods::BAD,
+                    doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
                     trf("live.wrong_edition", &[("why", &h.edition)]),
                 );
                 return;
@@ -1357,10 +1363,13 @@ impl BrowserApp {
             ui.horizontal(|ui| {
                 ui.label(tr("live.teleport_to"));
                 for v in &mut self.play.live.teleport {
-                    ui.add(egui::TextEdit::singleline(v).desired_width(56.0));
+                    ui.add(doctor_toolkit_mods::theme::line_edit(v).desired_width(56.0));
                 }
                 ui.label(tr("live.yaw"));
-                ui.add(egui::TextEdit::singleline(&mut self.play.live.yaw).desired_width(40.0));
+                ui.add(
+                    doctor_toolkit_mods::theme::line_edit(&mut self.play.live.yaw)
+                        .desired_width(40.0),
+                );
             });
             ui.horizontal(|ui| {
                 if ui
@@ -1392,11 +1401,12 @@ impl BrowserApp {
             ui.horizontal(|ui| {
                 ui.label(tr("live.message"));
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.play.live.message).desired_width(150.0),
+                    doctor_toolkit_mods::theme::line_edit(&mut self.play.live.message)
+                        .desired_width(150.0),
                 );
                 ui.label(tr("live.target"));
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.play.live.target)
+                    doctor_toolkit_mods::theme::line_edit(&mut self.play.live.target)
                         .hint_text(tr("live.target_all"))
                         .desired_width(150.0),
                 );
@@ -1442,7 +1452,10 @@ impl BrowserApp {
             if ok {
                 ui.label(text);
             } else {
-                ui.colored_label(doctor_toolkit_mods::BAD, text);
+                ui.colored_label(
+                    doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
+                    text,
+                );
             }
         }
     }
@@ -1722,7 +1735,7 @@ impl BrowserApp {
                         .on_hover_text(tr("live.profile_memory_hint"));
                     ui.label(tr("live.profile_sample"));
                     ui.add(
-                        egui::TextEdit::singleline(&mut live.profile_sample)
+                        doctor_toolkit_mods::theme::line_edit(&mut live.profile_sample)
                             .hint_text("0")
                             .desired_width(50.0),
                     )
@@ -1831,7 +1844,7 @@ impl BrowserApp {
         let names = self.play.live.names();
         ui.horizontal(|ui| {
             let edit = ui.add(
-                egui::TextEdit::singleline(&mut self.play.live.find)
+                doctor_toolkit_mods::theme::line_edit(&mut self.play.live.find)
                     .hint_text(tr("live.find_hint"))
                     .desired_width(220.0),
             );
@@ -1932,7 +1945,7 @@ impl BrowserApp {
             .default_open(true)
             .show(ui, |ui| {
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.play.live.journal_filter)
+                    doctor_toolkit_mods::theme::line_edit(&mut self.play.live.journal_filter)
                         .hint_text(tr("live.filter"))
                         .desired_width(200.0),
                 );
@@ -2000,7 +2013,7 @@ impl BrowserApp {
                         }
                     }
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.play.live.journal_filter)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.play.live.journal_filter)
                             .hint_text(tr("live.filter"))
                             .desired_width(160.0),
                     );
@@ -2010,7 +2023,10 @@ impl BrowserApp {
                 });
                 self.play.live.kinds.store(kinds, Ordering::Relaxed);
                 if recording & kinds != kinds && recording != 0 {
-                    ui.colored_label(doctor_toolkit_mods::WARN, tr("live.journal_partial"));
+                    ui.colored_label(
+                        doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                        tr("live.journal_partial"),
+                    );
                 }
                 if lost > 0 {
                     ui.label(
@@ -2053,7 +2069,10 @@ impl BrowserApp {
                         for (text, stack, error) in &rows[range] {
                             let rich = RichText::new(text).monospace().small();
                             let rich = if *error {
-                                rich.color(doctor_toolkit_mods::BAD)
+                                rich.color(doctor_toolkit_mods::theme::status(
+                                    ui,
+                                    doctor_toolkit_mods::BAD,
+                                ))
                             } else {
                                 rich
                             };

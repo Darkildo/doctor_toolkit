@@ -34,7 +34,7 @@ pub(in crate::app) fn site_mission(ui: &mut egui::Ui, site: &Site) -> Option<Mis
             match business(site, task) {
                 Ok(spec) => choice = Some(spec),
                 Err(e) => {
-                    ui.colored_label(RED, e.to_string());
+                    ui.colored_label(ui.visuals().error_fg_color, e.to_string());
                 }
             }
         }
@@ -141,7 +141,7 @@ impl NewMission {
         };
         ui.horizontal(|ui| {
             ui.label(tr("wizard.mission.host_base"));
-            ui.text_edit_singleline(&mut rescue.base);
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut rescue.base));
         });
         if let Some(bank) = &rescue.bank {
             ui.monospace(bank.stream(&self.spec.level));
@@ -247,7 +247,7 @@ impl NewMission {
         if let Some((stamp, map)) = &self.timeline.sites {
             let mut selected = None;
             if *stamp != app.history_place() {
-                ui.colored_label(RED, tr("influence.refresh"));
+                ui.colored_label(ui.visuals().error_fg_color, tr("influence.refresh"));
             } else {
                 ui.label(tr("wizard.mission.choose_site"));
                 egui::ScrollArea::vertical()
@@ -369,7 +369,7 @@ pub(super) fn waves(ui: &mut egui::Ui, goal: &mut Goal) {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(tr("wizard.mission.filter"));
                     ui.add(
-                        egui::TextEdit::singleline(&mut item.filter)
+                        doctor_toolkit_mods::theme::line_edit(&mut item.filter)
                             .desired_width(295.)
                             .font(egui::TextStyle::Monospace),
                     );
@@ -386,7 +386,7 @@ pub(super) fn waves(ui: &mut egui::Ui, goal: &mut Goal) {
                         item.call = called.then(|| "guard_call".into());
                     }
                     if let Some(m) = &mut item.call {
-                        ui.text_edit_singleline(m);
+                        ui.add(doctor_toolkit_mods::theme::line_edit(m));
                     } else {
                         ui.weak(tr("wizard.mission.auto"));
                     }
@@ -503,13 +503,13 @@ impl Timeline {
             return;
         };
         if spec != source || options != &self.trial {
-            ui.colored_label(ORANGE, tr("wizard.mission.stale"));
+            ui.colored_label(ui.visuals().warn_fg_color, tr("wizard.mission.stale"));
             return;
         }
         let trace = match result {
             Ok(r) => r,
             Err(e) => {
-                ui.colored_label(RED, e);
+                ui.colored_label(ui.visuals().error_fg_color, e);
                 return;
             }
         };
@@ -521,7 +521,7 @@ impl Timeline {
             } else {
                 "wizard.mission.stalled"
             };
-            ui.colored_label(RED, trf(key, &[("n", &trace.goal)]));
+            ui.colored_label(ui.visuals().error_fg_color, trf(key, &[("n", &trace.goal)]));
         }
         let len = trace.messages.len();
         if len == 0 {
@@ -610,7 +610,10 @@ fn graph(ui: &mut egui::Ui, spec: &MissionSpec) {
             ui.visuals().selection.stroke.color,
         );
     }
-    ui.colored_label(ORANGE, tr("wizard.mission.route_legend"));
+    ui.colored_label(
+        ui.visuals().warn_fg_color,
+        tr("wizard.mission.route_legend"),
+    );
     for r in &spec.routes {
         if let Some(message) = &r.when {
             ui.monospace(format!("{} → {}   {message}", r.from, r.to));
@@ -676,9 +679,12 @@ pub(super) fn routes(
         && let Some(message) = r.when.as_mut()
     {
         ui.horizontal_wrapped(|ui| {
-            ui.colored_label(ORANGE, tr("wizard.mission.route_message"));
+            ui.colored_label(
+                ui.visuals().warn_fg_color,
+                tr("wizard.mission.route_message"),
+            );
             ui.add(
-                egui::TextEdit::singleline(message)
+                doctor_toolkit_mods::theme::line_edit(message)
                     .hint_text("alarm_triggered")
                     .desired_width(180.),
             );

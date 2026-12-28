@@ -76,7 +76,7 @@ impl SavesPanel {
                 folder.map_or_else(String::new, |f| f.display().to_string())
             });
             let edited = ui.add(
-                egui::TextEdit::singleline(text)
+                crate::theme::line_edit(text)
                     .hint_text(tr("saves.folder_auto"))
                     .desired_width(280.0),
             );

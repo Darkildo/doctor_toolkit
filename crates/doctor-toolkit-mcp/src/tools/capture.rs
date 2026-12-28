@@ -187,9 +187,7 @@ impl Movie {
                 if bytes == 0 {
                     return fail("renderer produced an empty movie");
                 }
-                // Source and destination are on the same volume. Do not
-                // replace a file another process created while rendering.
-                fs::hard_link(path, &self.destination)?;
+                publish(&path, &self.destination)?;
                 Ok(bytes)
             }));
             self.task.take();
@@ -199,6 +197,27 @@ impl Movie {
             json!({"job":self.id,"state":"complete","path":self.destination,"bytes":bytes}),
         ))
     }
+}
+
+/// Gives the finished file its name. A file another process created while
+/// rendering is never replaced.
+fn publish(from: &Path, to: &Path) -> std::io::Result<()> {
+    match fs::hard_link(from, to) {
+        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => copy_new(from, to),
+        done => done,
+    }
+}
+
+/// For file systems without hard links, FAT32 and exFAT.
+fn copy_new(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut source = fs::File::open(from)?;
+    let mut out = fs::File::create_new(to)?;
+    let copied = std::io::copy(&mut source, &mut out).and_then(|_| out.sync_all());
+    drop(out);
+    if copied.is_err() {
+        let _ = fs::remove_file(to);
+    }
+    copied
 }
 
 fn clip_range(p: &RenderParams, duration: f32, still: bool) -> ToolResult<(f32, f32, u32)> {
@@ -357,6 +376,23 @@ pub fn render(kit: &Toolkit, p: RenderParams) -> ToolResult<Output> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_finished_movie_never_replaces_a_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        fs::write(at("clip"), b"movie").unwrap();
+        type Publish = fn(&Path, &Path) -> std::io::Result<()>;
+        for (name, give) in [("link", publish as Publish), ("copy", copy_new)] {
+            give(&at("clip"), &at(name)).unwrap();
+            assert_eq!(fs::read(at(name)).unwrap(), b"movie");
+            fs::write(at("clip"), b"other").unwrap();
+            assert!(give(&at("clip"), &at(name)).is_err());
+            fs::remove_file(at("clip")).unwrap();
+            fs::write(at("clip"), b"movie").unwrap();
+        }
+        assert_eq!(fs::read(at("copy")).unwrap(), b"movie");
+    }
     #[test]
     fn one_frame_and_bounded_video() {
         let mut p = RenderParams {

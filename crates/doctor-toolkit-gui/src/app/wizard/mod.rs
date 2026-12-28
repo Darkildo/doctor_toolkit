@@ -89,7 +89,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::{Color32, RichText};
+use egui::RichText;
 use serde::{Deserialize, Serialize};
 
 use super::dock::{DockOp, Pane};
@@ -906,7 +906,7 @@ impl BrowserApp {
         egui::Panel::bottom(egui::IdSalt::new(("wizard-foot", id))).show(ui, |ui| {
             ui.add_space(4.0);
             if let Some(error) = &w.error {
-                ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+                ui.colored_label(ui.visuals().error_fg_color, error);
             }
             ui.horizontal(|ui| {
                 if w.is_done() {
@@ -1455,7 +1455,7 @@ impl BrowserApp {
         ui.horizontal(|ui| {
             ui.label(tr("wizard.search"));
             ui.add(
-                egui::TextEdit::singleline(&mut picker.text)
+                doctor_toolkit_mods::theme::line_edit(&mut picker.text)
                     .hint_text(tr("wizard.search_hint"))
                     .desired_width(320.0),
             );

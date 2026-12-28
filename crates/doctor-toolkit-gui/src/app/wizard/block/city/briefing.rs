@@ -174,13 +174,13 @@ impl Draft {
                 ui.add_space(6.);
                 if ui.available_width() >= 780. {
                     ui.columns(2, |cols| {
-                        self.draw(&mut cols[0], true);
+                        self.draw(&mut cols[0], true, false);
                         if let Some(editor) = &mut self.campaign {
                             editor.jobs(&mut cols[1]);
                         }
                     });
                 } else {
-                    self.draw(ui, true);
+                    self.draw(ui, true, false);
                     if let Some(editor) = &mut self.campaign {
                         editor.jobs(ui);
                     }

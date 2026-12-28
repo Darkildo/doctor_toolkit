@@ -265,7 +265,7 @@ impl Panel {
         ui.horizontal_wrapped(|ui| {
             changed |= ui
                 .add(
-                    egui::TextEdit::singleline(&mut self.filter)
+                    doctor_toolkit_mods::theme::line_edit(&mut self.filter)
                         .desired_width(185.)
                         .hint_text(tr("unique.graph_filter")),
                 )

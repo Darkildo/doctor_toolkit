@@ -725,7 +725,7 @@ impl CharacterView {
     fn view_ready(&self, ui: &mut egui::Ui) -> bool {
         match &self.loaded {
             Some(Err(error)) => {
-                ui.colored_label(Color32::RED, error);
+                ui.colored_label(ui.visuals().error_fg_color, error);
                 false
             }
             None => false,
@@ -973,7 +973,7 @@ impl CharacterView {
     fn tree(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
             ui.label(tr("character.filter"));
-            ui.text_edit_singleline(&mut self.filter);
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.filter));
         });
         let filter = self.filter.to_ascii_lowercase();
         let db = &self.db;

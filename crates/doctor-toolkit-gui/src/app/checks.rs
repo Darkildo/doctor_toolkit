@@ -657,7 +657,7 @@ impl BrowserApp {
         ui.horizontal(|ui| {
             ui.label(tr("hashes.text"));
             ui.add(
-                egui::TextEdit::singleline(&mut self.hashes.text)
+                doctor_toolkit_mods::theme::line_edit(&mut self.hashes.text)
                     .desired_width(320.0)
                     .hint_text(tr("hashes.text_hint")),
             );

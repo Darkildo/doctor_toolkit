@@ -270,7 +270,7 @@ fn object_ui(
     }
     ui.horizontal_wrapped(|ui| {
         ui.add(
-            egui::TextEdit::singleline(&mut state.filter)
+            doctor_toolkit_mods::theme::line_edit(&mut state.filter)
                 .hint_text(tr("ux.properties"))
                 .desired_width(145.),
         );
@@ -849,7 +849,7 @@ fn model_ui(
             }
             let (_, _, list) = state.candidates.as_ref().expect("set above");
             ui.add(
-                egui::TextEdit::singleline(&mut state.model_search)
+                doctor_toolkit_mods::theme::line_edit(&mut state.model_search)
                     .hint_text(tr("details.model_search"))
                     .desired_width(ui.available_width()),
             );
@@ -1072,7 +1072,7 @@ fn add_ui(
     ui.label(RichText::new(tr("level.add_object_hint")).weak().small());
     ui.horizontal_wrapped(|ui| {
         ui.label(tr("level.metamodel_id"));
-        ui.add(egui::TextEdit::singleline(&mut level.add.model).desired_width(90.0));
+        ui.add(doctor_toolkit_mods::theme::line_edit(&mut level.add.model).desired_width(90.0));
         ui.checkbox(&mut level.add.clone, tr("level.clone"))
             .on_hover_text(tr("level.clone_hint"));
         let clone = level.add.clone;
@@ -1187,7 +1187,7 @@ fn add_ui(
     ui.horizontal(|ui| {
         ui.label(tr("level.empty_class"));
         ui.add(
-            egui::TextEdit::singleline(&mut level.add.class)
+            doctor_toolkit_mods::theme::line_edit(&mut level.add.class)
                 .hint_text("EnableDisableStreams")
                 .desired_width(180.0),
         )

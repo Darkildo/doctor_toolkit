@@ -374,7 +374,7 @@ impl AnimView {
         let mut apply = None;
         let clip_name = self.bank.clips[self.selected].display_name();
         let dialog = self.import.as_mut()?;
-        egui::Window::new(tr("anim.import_title"))
+        crate::app::theme::window(ctx, tr("anim.import_title"))
             .open(&mut open)
             .resizable(true)
             .show(ctx, |ui| {
@@ -411,7 +411,8 @@ impl AnimView {
                     ui.radio_value(&mut dialog.add, true, tr("anim.add_clip"));
                     ui.add_enabled(
                         dialog.add,
-                        egui::TextEdit::singleline(&mut dialog.name).desired_width(200.0),
+                        doctor_toolkit_mods::theme::line_edit(&mut dialog.name)
+                            .desired_width(200.0),
                     );
                 });
                 ui.horizontal(|ui| {

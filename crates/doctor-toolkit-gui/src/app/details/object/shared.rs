@@ -165,7 +165,10 @@ impl Shared {
             &[("count", &self.targets.len()), ("total", &selected.len())],
         ));
         if let Some(problem) = &self.problem {
-            ui.colored_label(doctor_toolkit_mods::BAD, problem);
+            ui.colored_label(
+                doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
+                problem,
+            );
         }
         let mut any = false;
         for f in &mut self.fields {
@@ -192,7 +195,7 @@ impl Shared {
                         "multi.default"
                     };
                     let response = ui.add(
-                        egui::TextEdit::singleline(&mut f.text)
+                        doctor_toolkit_mods::theme::line_edit(&mut f.text)
                             .desired_width(135.)
                             .hint_text(tr(hint)),
                     );

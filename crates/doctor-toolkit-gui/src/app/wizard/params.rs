@@ -16,7 +16,7 @@ use doctor_toolkit::tunables::{
 };
 use doctor_toolkit::workspace::ResourceKey;
 use doctor_toolkit_mods::i18n::{tr, trf, trn};
-use egui::{Color32, RichText};
+use egui::RichText;
 
 use super::venue_economy::VenueForm;
 use super::{Start, Task, Tx};
@@ -461,7 +461,7 @@ impl Params {
     fn curated_list(&mut self, ui: &mut egui::Ui, category: &str) {
         ui.horizontal(|ui| {
             ui.label(tr("wizard.filter"));
-            ui.text_edit_singleline(&mut self.filter);
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.filter));
         });
         ui.label(
             RichText::new(tr("wizard.params.curated_hint"))
@@ -511,7 +511,7 @@ impl Params {
                                     ui.monospace(values.join(" / "));
                                 }
                                 Some(Err(e)) => {
-                                    ui.colored_label(Color32::from_rgb(230, 90, 80), e);
+                                    ui.colored_label(ui.visuals().error_fg_color, e);
                                 }
                                 None => {
                                     ui.label("");
@@ -536,15 +536,24 @@ impl Params {
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("wizard.params.class"));
             run |= ui
-                .add(egui::TextEdit::singleline(&mut self.finder.class).desired_width(180.0))
+                .add(
+                    doctor_toolkit_mods::theme::line_edit(&mut self.finder.class)
+                        .desired_width(180.0),
+                )
                 .lost_focus();
             ui.label(tr("wizard.params.attribute"));
             run |= ui
-                .add(egui::TextEdit::singleline(&mut self.finder.attribute).desired_width(50.0))
+                .add(
+                    doctor_toolkit_mods::theme::line_edit(&mut self.finder.attribute)
+                        .desired_width(50.0),
+                )
                 .lost_focus();
             ui.label(tr("wizard.params.stream"));
             run |= ui
-                .add(egui::TextEdit::singleline(&mut self.finder.stream).desired_width(220.0))
+                .add(
+                    doctor_toolkit_mods::theme::line_edit(&mut self.finder.stream)
+                        .desired_width(220.0),
+                )
                 .lost_focus();
             run |= ui.button(tr("wizard.params.find")).clicked();
         });
@@ -552,7 +561,7 @@ impl Params {
             self.find(app);
         }
         if let Some(error) = &self.finder.error {
-            ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
         }
         let results = std::mem::take(&mut self.finder.results);
         let mut add = None;
@@ -650,12 +659,14 @@ impl Params {
                         match e.mode {
                             Mode::All => {
                                 ui.add(
-                                    egui::TextEdit::singleline(&mut e.value).desired_width(120.0),
+                                    doctor_toolkit_mods::theme::line_edit(&mut e.value)
+                                        .desired_width(120.0),
                                 );
                             }
                             Mode::Multiply => {
                                 ui.add(
-                                    egui::TextEdit::singleline(&mut e.factor).desired_width(80.0),
+                                    doctor_toolkit_mods::theme::line_edit(&mut e.factor)
+                                        .desired_width(80.0),
                                 );
                             }
                             Mode::Each => {
@@ -663,7 +674,8 @@ impl Params {
                                     for (o, text) in e.reading.objects.iter().zip(&mut e.each) {
                                         ui.label(RichText::new(&o.label).small());
                                         ui.add(
-                                            egui::TextEdit::singleline(text).desired_width(100.0),
+                                            doctor_toolkit_mods::theme::line_edit(text)
+                                                .desired_width(100.0),
                                         );
                                         ui.end_row();
                                     }
@@ -684,7 +696,7 @@ impl Params {
                             );
                         }
                         if let Err(error) = e.values() {
-                            ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+                            ui.colored_label(ui.visuals().error_fg_color, error);
                         }
                     });
                 }

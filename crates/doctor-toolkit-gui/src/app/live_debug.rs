@@ -226,7 +226,10 @@ impl BrowserApp {
                                 trf("debug.stop_lua", &[("message", message)])
                             }
                         };
-                        ui.colored_label(doctor_toolkit_mods::BAD, RichText::new(why).strong());
+                        ui.colored_label(
+                            doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
+                            RichText::new(why).strong(),
+                        );
                         ui.label(
                             RichText::new(trf(
                                 "debug.stop_where",
@@ -309,12 +312,12 @@ impl BrowserApp {
                 }
                 ui.horizontal_wrapped(|ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.play.live.break_message)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.play.live.break_message)
                             .hint_text(tr("debug.break_message_hint"))
                             .desired_width(150.0),
                     );
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.play.live.break_target)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.play.live.break_target)
                             .hint_text(tr("live.target_all"))
                             .desired_width(150.0),
                     );
@@ -336,7 +339,7 @@ impl BrowserApp {
                 });
                 ui.horizontal_wrapped(|ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.play.live.break_print)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.play.live.break_print)
                             .hint_text(tr("debug.break_print_hint"))
                             .desired_width(150.0),
                     );

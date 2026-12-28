@@ -783,17 +783,27 @@ fn record_many(
         return Ok(select);
     }
     let mut copies = Vec::new();
+    let mut originals = Vec::new();
     let mut last = Vec::new();
     for action in actions {
-        let copy = matches!(
-            action,
-            LevelAction::Duplicate { .. } | LevelAction::DuplicateTo { .. }
-        );
+        let original = match &action {
+            LevelAction::Duplicate { group, object }
+            | LevelAction::DuplicateTo { group, object, .. } => Some((*group, *object)),
+            _ => None,
+        };
         let (_, select) = record(game, index, ws, action, is_taken)?;
-        if copy {
+        if let Some(original) = original {
+            originals.extend(select.iter().map(|_| original));
             copies.extend(select.iter().copied());
         }
         last = select;
     }
+    let at = |list: &[(Location, usize)]| -> Vec<_> {
+        list.iter()
+            .map(|&(group, object)| (edit::GroupAt::Game(group), object))
+            .collect()
+    };
+    doctor_toolkit::level::many::own_entrances(game, ws, &at(&originals), &at(&copies))
+        .map_err(|e| e.to_string())?;
     Ok(if copies.is_empty() { last } else { copies })
 }

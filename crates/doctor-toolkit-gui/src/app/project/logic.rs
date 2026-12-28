@@ -170,7 +170,7 @@ impl Search {
             }));
         });
         let response = ui.add(
-            egui::TextEdit::singleline(&mut self.query)
+            doctor_toolkit_mods::theme::line_edit(&mut self.query)
                 .desired_width(f32::INFINITY)
                 .hint_text(tr("project.search_box")),
         );
@@ -447,7 +447,7 @@ impl BrowserApp {
         }
         let mut open = true;
         let mut action = None;
-        egui::Window::new(tr("cmd.logic_search"))
+        crate::app::theme::window(ctx, tr("cmd.logic_search"))
             .id(egui::Id::unique("logic-source-search"))
             .min_size([380., 280.])
             .default_size([760., 480.])

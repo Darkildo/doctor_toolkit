@@ -353,7 +353,7 @@ impl Import {
         ui.weak(tr("asset_db.build_hint"));
         if let Some(folder) = &mut self.folder {
             ui.strong(tr("asset_db.destination"));
-            ui.text_edit_singleline(folder);
+            ui.add(doctor_toolkit_mods::theme::line_edit(folder));
         }
         if let Some(path) = self.destination() {
             ui.monospace(path.display().to_string());
@@ -361,7 +361,7 @@ impl Import {
             ui.colored_label(ui.visuals().error_fg_color, tr("asset_db.invalid_name"));
         }
         ui.strong(tr("asset_library.name"));
-        ui.text_edit_singleline(&mut self.name);
+        ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.name));
         ui.weak(tr("asset_library.naming"));
         let valid = self.destination().is_some() && !self.name.trim().is_empty();
         ui.add_enabled(valid, egui::Button::new(tr("asset_library.import")))

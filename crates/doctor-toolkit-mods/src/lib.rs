@@ -323,6 +323,9 @@ pub struct ModsPanel {
     /// The note shown in the corner and since when.
     note_shown: Option<(String, std::time::Instant)>,
     /// The edition of the game (version, whether it is the target one).
+    /// Why the mods cannot be played without writing into the game, as Open
+    /// Mod Manager found out for its Play button.
+    launch_problem: Option<String>,
     edition: Option<(String, bool)>,
     /// The file of a set to open once the mods are read.
     set_waits: Option<PathBuf>,
@@ -372,6 +375,7 @@ impl ModsPanel {
             highlight: None,
             note_shown: None,
             set_waits: None,
+            launch_problem: None,
             edition: None,
         }
     }
@@ -1653,6 +1657,12 @@ impl ModsPanel {
         });
     }
 
+    /// Tells the panel what the Play button knows ([`play::obstacle`]), so
+    /// that both say the same.
+    pub fn set_launch_problem(&mut self, why: Option<String>) {
+        self.launch_problem = why;
+    }
+
     // -------------------------------------------------------------- layout
 
     /// Shows the panel. `workspace` enables the build section (editor only).
@@ -1765,7 +1775,6 @@ impl ModsPanel {
             {
                 self.dialog = Some(dialogs::Dialog::Restore);
             }
-            theme::separator(ui);
             if action_button(ui, idle, tr("mods.install"), Prominence::Normal)
                 .on_hover_text(tr("mods.install_hint"))
                 .clicked()
@@ -1775,6 +1784,14 @@ impl ModsPanel {
                     .pick_files()
             {
                 self.offer_files(ui.ctx(), paths);
+            }
+            self.menu(ui, idle);
+        });
+        // The second row: its parts keep together in a narrow window.
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if has_mods || !self.overview.sets.is_empty() {
+                self.set_choice(ui, idle);
             }
             if action_button(ui, idle, tr("player_world.title"), Prominence::Normal)
                 .on_hover_text(tr("player_world.hint"))
@@ -1789,10 +1806,6 @@ impl ModsPanel {
             {
                 self.sort(ui.ctx());
             }
-            if has_mods || !self.overview.sets.is_empty() {
-                self.set_choice(ui, idle);
-            }
-            self.menu(ui, idle);
         });
     }
 
@@ -1882,7 +1895,7 @@ impl ModsPanel {
     fn status_line(&mut self, ui: &mut egui::Ui) {
         let Some(manager) = &self.manager else {
             if self.running.is_none() {
-                ui.label(RichText::new(tr("mods.unreadable")).color(BAD));
+                ui.label(RichText::new(tr("mods.unreadable")).color(crate::theme::status(ui, BAD)));
             }
             self.message_line(ui);
             return;
@@ -1901,17 +1914,25 @@ impl ModsPanel {
             }
             for (title, detail) in self.unknowns() {
                 let text = format!("{title}: {detail}");
-                ui.add(egui::Label::new(RichText::new(text).color(BAD)).wrap());
+                ui.add(
+                    egui::Label::new(RichText::new(text).color(crate::theme::status(ui, BAD)))
+                        .wrap(),
+                );
             }
             if let Some(reason) = &self.write_lock {
-                ui.label(RichText::new(tr("mods.game_running")).color(WARN))
-                    .on_hover_text(reason.as_str());
+                ui.label(
+                    RichText::new(tr("mods.game_running")).color(crate::theme::status(ui, WARN)),
+                )
+                .on_hover_text(reason.as_str());
             } else if !self.overview.interrupted.is_empty() {
                 let text = trf(
                     "mods.interrupted",
                     &[("streams", &self.overview.interrupted.join(", "))],
                 );
-                ui.add(egui::Label::new(RichText::new(text).color(BAD)).wrap());
+                ui.add(
+                    egui::Label::new(RichText::new(text).color(crate::theme::status(ui, BAD)))
+                        .wrap(),
+                );
                 if ui
                     .add_enabled(
                         self.running.is_none(),
@@ -1923,9 +1944,9 @@ impl ModsPanel {
                     self.dialog = Some(dialogs::Dialog::Restore);
                 }
             } else if !self.overview.workspace_held.is_empty() {
-                ui.colored_label(BAD, tr("mods.workspace_held"));
+                ui.colored_label(crate::theme::status(ui, BAD), tr("mods.workspace_held"));
             } else if self.overview.foreign_changes() {
-                ui.colored_label(BAD, tr("mods.foreign_changes"));
+                ui.colored_label(crate::theme::status(ui, BAD), tr("mods.foreign_changes"));
             } else if !self.overview.up_to_date() {
                 if self.standalone {
                     ui.colored_label(theme::FOCUS, tr("mods.not_applied_play"));
@@ -1933,7 +1954,7 @@ impl ModsPanel {
                     ui.colored_label(theme::FOCUS, tr("mods.not_applied"));
                 }
             } else if enabled > 0 {
-                ui.colored_label(GOOD, tr("mods.up_to_date"));
+                ui.colored_label(crate::theme::status(ui, GOOD), tr("mods.up_to_date"));
             }
         });
         self.message_line(ui);

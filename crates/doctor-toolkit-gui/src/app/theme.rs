@@ -3,21 +3,20 @@
 
 pub use doctor_toolkit_mods::theme::*;
 
+/// A window of the editor: opens under the toolbar in the middle, not over
+/// the menu, and stays where it is moved to.
+pub fn window<'a>(ctx: &egui::Context, title: impl Into<egui::WidgetText>) -> egui::Window<'a> {
+    let screen = ctx.content_rect();
+    egui::Window::new(title.into())
+        .pivot(egui::Align2::CENTER_TOP)
+        .default_pos(egui::pos2(screen.center().x, screen.top() + 72.0))
+}
+
 /// Density is independent of OS scaling and zoom. Do not resize the fonts of 3D overlays.
 pub fn density(ctx: &egui::Context, compact: bool) {
-    use egui::TextStyle::*;
     ctx.all_styles_mut(|style| {
-        let body = if compact { 13.0 } else { 14.0 };
-        for (role, size) in [
-            (Body, body),
-            (Button, body),
-            (Small, if compact { 10.0 } else { 12.0 }),
-            (Heading, 18.0),
-        ] {
-            if let Some(font) = style.text_styles.get_mut(&role) {
-                font.size = size;
-            }
-        }
+        let (body, small) = if compact { (13.0, 10.0) } else { (14.0, 12.0) };
+        doctor_toolkit_mods::theme::text_sizes(style, body, small);
         style.spacing.interact_size.y = if compact { 20.0 } else { 24.0 };
         style.spacing.item_spacing = if compact {
             egui::vec2(6.0, 3.0)
@@ -28,16 +27,7 @@ pub fn density(ctx: &egui::Context, compact: bool) {
 }
 
 pub fn status_color(ui: &egui::Ui, color: egui::Color32) -> egui::Color32 {
-    use crate::changes_view::{APPLIED, CONFLICT, PENDING};
-    if ui.visuals().dark_mode {
-        return color;
-    }
-    match color {
-        PENDING => egui::Color32::from_rgb(126, 76, 0),
-        APPLIED => egui::Color32::from_rgb(20, 99, 49),
-        CONFLICT => egui::Color32::from_rgb(158, 32, 31),
-        c => c,
-    }
+    doctor_toolkit_mods::theme::status(ui, color)
 }
 
 /// Keep a long value legible even when the inspector is docked narrowly.

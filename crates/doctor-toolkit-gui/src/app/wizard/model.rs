@@ -401,7 +401,7 @@ impl ReplaceModel {
             );
         }
         if let Some(Err(error)) = &self.plan {
-            ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
             changed |= self.file.is_some() && ui.button(tr("import.plan_again")).clicked();
         }
         if self.plan.is_some() {

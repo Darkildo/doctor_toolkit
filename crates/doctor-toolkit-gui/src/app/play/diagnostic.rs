@@ -115,11 +115,20 @@ impl BrowserApp {
                     ("method", &review.method.describe()),
                 ],
             ));
-            ui.colored_label(doctor_toolkit_mods::WARN, tr("diagnostic.limits"));
+            ui.colored_label(
+                doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                tr("diagnostic.limits"),
+            );
             if !current {
-                ui.colored_label(doctor_toolkit_mods::BAD, tr("diagnostic.stale"));
+                ui.colored_label(
+                    doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
+                    tr("diagnostic.stale"),
+                );
             } else if !fits {
-                ui.colored_label(doctor_toolkit_mods::BAD, tr("diagnostic.space"));
+                ui.colored_label(
+                    doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
+                    tr("diagnostic.space"),
+                );
             }
             ui.horizontal(|ui| {
                 start = ui

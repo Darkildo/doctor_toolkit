@@ -203,7 +203,7 @@ pub fn dxvk_ui(ui: &mut egui::Ui, enabled: bool, check: &DxvkCheck) -> bool {
         }
         Err(problem) => {
             if enabled {
-                ui.colored_label(crate::WARN, dxvk_problem(problem));
+                ui.colored_label(crate::theme::status(ui, crate::WARN), dxvk_problem(problem));
             }
             false
         }
@@ -247,7 +247,10 @@ pub fn graphics_ui(
             if play::render::permanent(root) {
                 ui.label(RichText::new(tr("graphics.permanent")).weak());
             } else if play::render::module_binary().is_none() {
-                ui.colored_label(crate::WARN, tr("graphics.not_built"));
+                ui.colored_label(
+                    crate::theme::status(ui, crate::WARN),
+                    tr("graphics.not_built"),
+                );
             }
             ui.checkbox(&mut g.time_of_day, tr("graphics.time_of_day"))
                 .on_hover_text(tr("graphics.time_of_day_hint"));
@@ -309,7 +312,10 @@ pub fn graphics_ui(
                     ui.weak(tr("graphics.world_thresholds"));
                     if g.world_radius.iter().zip(STOCK).any(|(r, s)| *r > s) || g.world_keep > KEEP
                     {
-                        ui.colored_label(crate::WARN, tr("graphics.world_cost"));
+                        ui.colored_label(
+                            crate::theme::status(ui, crate::WARN),
+                            tr("graphics.world_cost"),
+                        );
                     }
                     if ui.button(tr("graphics.world_reset")).clicked() {
                         g.world_radius = STOCK;
@@ -325,7 +331,7 @@ pub fn graphics_ui(
         && let Some(why) = play::render::laa_problem(method)
     {
         ui.colored_label(
-            crate::WARN,
+            crate::theme::status(ui, crate::WARN),
             trf("graphics.laa_problem", &[("reason", &why)]),
         );
     }

@@ -93,11 +93,10 @@ impl BrowserApp {
             return;
         }
         let mut open = true;
-        egui::Window::new(tr("sdk.title"))
+        crate::app::theme::window(ctx, tr("sdk.title"))
             .id(egui::Id::unique("native-sdk"))
             .default_width(530.)
             .default_height(420.)
-            .default_pos(ctx.content_rect().center() - egui::vec2(265., 210.))
             .vscroll(true)
             .open(&mut open)
             .show(ctx, |ui| {
@@ -108,7 +107,7 @@ impl BrowserApp {
                         ui.label(tr("sdk.name"));
                         if ui
                             .add(
-                                egui::TextEdit::singleline(&mut self.sdk.name)
+                                doctor_toolkit_mods::theme::line_edit(&mut self.sdk.name)
                                     .char_limit(64)
                                     .desired_width(200.),
                             )

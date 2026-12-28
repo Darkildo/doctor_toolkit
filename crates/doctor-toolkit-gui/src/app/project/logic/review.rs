@@ -41,7 +41,10 @@ impl Preview {
                     Arc::make_mut(&mut self.review).select_all(false);
                 }
                 if !self.review.indexed && count < self.review.entries().len() {
-                    ui.colored_label(doctor_toolkit_mods::WARN, tr("project.review_no_index"));
+                    ui.colored_label(
+                        doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                        tr("project.review_no_index"),
+                    );
                 }
             });
         }

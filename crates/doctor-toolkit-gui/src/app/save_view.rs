@@ -86,7 +86,7 @@ impl BrowserApp {
         let mut open = true;
         let mut pick = false;
         let window = &mut self.save_view;
-        egui::Window::new(tr("window.save"))
+        crate::app::theme::window(ctx, tr("window.save"))
             .open(&mut open)
             .default_size([900.0, 560.0])
             .resizable(true)

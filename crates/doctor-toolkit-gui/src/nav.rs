@@ -391,7 +391,7 @@ impl Nav {
 
     /// The search box of the toolbar; Enter searches in a search tab.
     pub fn search_box(&mut self, ui: &mut egui::Ui) -> Option<NavAction> {
-        let edit = egui::TextEdit::singleline(&mut self.query)
+        let edit = doctor_toolkit_mods::theme::line_edit(&mut self.query)
             .hint_text(tr("search.box_hint"))
             .desired_width(260.0);
         let response = ui.add(edit).on_hover_text(tr("search.syntax"));
@@ -527,7 +527,7 @@ impl Search {
         let mut action = None;
         ui.horizontal(|ui| {
             ui.strong(tr("search.title"));
-            let edit = egui::TextEdit::singleline(&mut self.query).desired_width(360.0);
+            let edit = doctor_toolkit_mods::theme::line_edit(&mut self.query).desired_width(360.0);
             let response = ui.add(edit);
             if (response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)))
                 | ui.button(tr("search.run")).clicked()

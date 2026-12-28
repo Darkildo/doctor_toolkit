@@ -1364,7 +1364,10 @@ fn mapped_source(
 
 #[test]
 fn bone_map_model_is_a_build_input_and_a_bad_map_keeps_the_last_edit() {
-    let f = fixture(Default::default());
+    let f = fixture(config::BuildSettings {
+        workspace: Some("workspace".into()),
+        ..Default::default()
+    });
     let game = &f.game;
     let (model, dir, _) = mapped_source(&f.project, Kind::Model, &["artist.bones.toml"]);
     let mut glb = testing::triangle_glb(2., testing::MATERIAL_NAME, true);
@@ -1385,6 +1388,58 @@ fn bone_map_model_is_a_build_input_and_a_bad_map_keeps_the_last_edit() {
     let report = build(&mut ws);
     assert_eq!(report.errors.len(), 1, "{report:?}");
     assert_eq!(ws.head(), head);
+    // Programs before 2.0 would build it without the map.
+    let manifest = dir.join(manifest::STREAM_MANIFEST);
+    let format = || SourceManifest::read(&manifest).unwrap().format;
+    let again = SourceManifest::read(&manifest).unwrap();
+    again.write(&manifest).unwrap();
+    assert_eq!(format(), manifest::FORMAT_INPUTS);
+    // The model of the workspace has the bones of the game: the map of the
+    // author stays in the folder and is not of the entry any more.
+    std::fs::write(&map, "[bones]\nMyWrist = \"l_wrist\"\n").unwrap();
+    ws.undo().unwrap();
+    let index = crate::navigation::GameIndex::build(game, &|_, _| {});
+    let mut p = Project::open(f.project.root()).unwrap();
+    let report = p.export_workspace(game, &ws, Some(&index)).unwrap();
+    assert_eq!(report.pulled.len(), 1, "{report:?}");
+    assert!(
+        report.notes.iter().any(|n| n.contains("artist.bones.toml")),
+        "{report:?}"
+    );
+    assert!(map.is_file());
+    assert!(format() < manifest::FORMAT_INPUTS);
+    let p = Project::open(p.root()).unwrap();
+    assert!(
+        p.entries()
+            .all(|(_, e, _)| e.files.iter().all(|f| !f.contains("bones")))
+    );
+    let report = p.build(game, &mut ws, &BuildOptions::default()).unwrap();
+    assert!(
+        report.built.is_empty() && report.errors.is_empty(),
+        "{report:?}"
+    );
+}
+
+#[test]
+fn a_project_that_could_not_be_made_leaves_the_files_of_others() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("p");
+    let result: Result<()> = create::in_new_folder(&root, || {
+        for name in ["src", ".doctor", "photos"] {
+            std::fs::create_dir(root.join(name)).unwrap();
+            std::fs::write(root.join(name).join("a"), "a").unwrap();
+        }
+        std::fs::write(root.join("project.toml"), "").unwrap();
+        std::fs::write(root.join("notes.txt"), "mine").unwrap();
+        Err(Error::Cancelled)
+    });
+    assert!(result.is_err());
+    let mut left: Vec<_> = std::fs::read_dir(&root)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["notes.txt", "photos"]);
 }
 
 #[test]
@@ -1463,4 +1518,16 @@ fn bone_map_clip_from_external_glb_and_project_preserves_the_bank() {
     let bank = AnimBank::parse(&bytes).unwrap();
     assert_eq!(bank.clips.len(), 1);
     assert_eq!(bank.clips[0].hash, crate::hash::sdbm(b"idle"));
+    // The bank of the workspace has the motion of the clip already.
+    ws.undo().unwrap();
+    let mut p = Project::open(p.root()).unwrap();
+    let report = p.pull_with(game, &ws, &Default::default()).unwrap();
+    assert_eq!(report.pulled.len(), 1, "{report:?}");
+    assert!(dir.join("idle.clip.glb").is_file() && map.is_file());
+    let p = Project::open(p.root()).unwrap();
+    let report = p.build(game, &mut ws, &BuildOptions::default()).unwrap();
+    assert!(
+        report.built.is_empty() && report.errors.is_empty(),
+        "{report:?}"
+    );
 }

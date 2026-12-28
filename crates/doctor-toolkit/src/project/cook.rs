@@ -671,6 +671,16 @@ fn is_bone_map(name: &str) -> bool {
     name.ends_with(".bones.toml") || name.ends_with(".bones.json")
 }
 
+/// Whether the author adds the file `name` to an entry of `kind`: the
+/// toolkit reads it and never makes it.
+pub(super) fn is_authors_input(kind: Kind, name: &str) -> bool {
+    match kind {
+        Kind::Model => is_bone_map(name),
+        Kind::Animations => is_bone_map(name) || name.ends_with(".clip.glb"),
+        _ => false,
+    }
+}
+
 /// Map files are regular manifest inputs so a map-only edit invalidates the build.
 fn project_bones(folder: &Path, files: &[String]) -> Result<BoneChoice> {
     let mut maps = files.iter().skip(1).filter(|name| is_bone_map(name));

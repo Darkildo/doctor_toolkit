@@ -294,7 +294,7 @@ impl ResourceViewer for MaterialView {
         let material = match &self.material {
             Ok(m) => m,
             Err(error) => {
-                ui.colored_label(egui::Color32::RED, error);
+                ui.colored_label(ui.visuals().error_fg_color, error);
                 return None;
             }
         };
@@ -377,7 +377,7 @@ impl ResourceViewer for MaterialView {
                         Field::Texture(text) => {
                             ui.label(tr("material.texture"));
                             ui.add(
-                                egui::TextEdit::singleline(text)
+                                doctor_toolkit_mods::theme::line_edit(text)
                                     .id_salt(("material texture", i))
                                     .font(egui::TextStyle::Monospace)
                                     .desired_width(80.0),

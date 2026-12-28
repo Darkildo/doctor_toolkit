@@ -105,7 +105,7 @@ impl DialogueView {
                     }
                     State::Endless { node } => {
                         ui.colored_label(
-                            egui::Color32::from_rgb(220, 80, 70),
+                            ui.visuals().error_fg_color,
                             trf("dialogue.endless", &[("node", &node)]),
                         );
                     }

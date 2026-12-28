@@ -208,7 +208,7 @@ fn update_ui(ui: &mut egui::Ui, u: &Update) {
         }
     }
     if !u.variants.is_empty() {
-        ui.colored_label(WARN, tr("modset.update_variants"));
+        ui.colored_label(crate::theme::status(ui, WARN), tr("modset.update_variants"));
     }
     if let Some(code) = &u.code {
         let mut files = Vec::new();
@@ -221,7 +221,7 @@ fn update_ui(ui: &mut egui::Ui, u: &Update) {
         }
         if !files.is_empty() {
             ui.colored_label(
-                BAD,
+                crate::theme::status(ui, BAD),
                 trf("modset.update_code", &[("list", &files.join(", "))]),
             );
             if code.agreed {
@@ -291,7 +291,7 @@ impl ModsPanel {
         let shares = |c: &&PlaceClash| c.mods.iter().any(|m| m == id);
         for clash in self.overview.places.iter().filter(shares) {
             ui.add_space(4.0);
-            let text = RichText::new(place_words(clash)).color(WARN);
+            let text = RichText::new(place_words(clash)).color(crate::theme::status(ui, WARN));
             ui.add(egui::Label::new(text).wrap());
         }
     }

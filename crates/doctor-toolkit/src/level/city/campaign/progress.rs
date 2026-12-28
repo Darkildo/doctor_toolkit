@@ -103,8 +103,10 @@ impl Journal {
             let mut start = None;
             let mut sites = BTreeMap::new();
             let trigger = format!("{id}_start");
-            let first = format!("{id}_ready");
-            let second = format!("{id}_goal2");
+            // The message its goal checks the owner on; missions made before
+            // 2.0 did it on the one that shows the goal.
+            let first = [format!("{id}_check1"), format!("{id}_ready")];
+            let second = [format!("{id}_check2"), format!("{id}_goal2")];
             for g in &groups {
                 for o in &g.objects {
                     if o.class == string_id("TriggerBox")
@@ -120,9 +122,9 @@ impl Journal {
                     }
                     if o.class == string_id("TestBuildingOwnership")
                         && let Some(Value::String(event)) = g.attr(o, o.class, 2)
-                        && (event == &first || event == &second)
+                        && (first.contains(event) || second.contains(event))
                         && let Some(Value::Int(n)) = g.attr(o, o.class, 0)
-                        && (!ids.insert(*n) || sites.insert(event == &second, *n).is_some())
+                        && (!ids.insert(*n) || sites.insert(second.contains(event), *n).is_some())
                     {
                         return Err(bad(format!("ambiguous business for {id}")));
                     }

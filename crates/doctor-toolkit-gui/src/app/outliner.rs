@@ -410,7 +410,7 @@ fn outliner_ui(
             out.push(LevelAction::ShowZones);
         }
         ui.add(
-            egui::TextEdit::singleline(&mut outline.search)
+            doctor_toolkit_mods::theme::line_edit(&mut outline.search)
                 .hint_text(tr("outliner.search"))
                 .desired_width(ui.available_width()),
         );

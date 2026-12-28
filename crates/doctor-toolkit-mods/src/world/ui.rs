@@ -82,13 +82,16 @@ impl Window {
                 .max_height((size.y - 210.).clamp(92., 640.))
                 .show(ui, |ui| {
                     if let Some(error) = &self.error {
-                        ui.colored_label(BAD, error);
+                        ui.colored_label(crate::theme::status(ui, BAD), error);
                     }
                     if let Some(reason) = lock {
-                        ui.colored_label(WARN, reason);
+                        ui.colored_label(crate::theme::status(ui, WARN), reason);
                     }
                     if restore {
-                        ui.colored_label(WARN, tr("player_world.restore"));
+                        ui.colored_label(
+                            crate::theme::status(ui, WARN),
+                            tr("player_world.restore"),
+                        );
                         if ui
                             .add_enabled(lock.is_none(), egui::Button::new(tr("mods.unapply")))
                             .on_hover_text(tr("mods.unapply_hint"))
@@ -98,7 +101,7 @@ impl Window {
                         }
                     }
                     if let Err(error) = &version {
-                        ui.colored_label(BAD, error);
+                        ui.colored_label(crate::theme::status(ui, BAD), error);
                     }
                     if let Some(report) = &self.report {
                         review(ui, report, draft, version.as_deref().ok());
@@ -297,17 +300,17 @@ fn warnings(ui: &mut Ui, request: &Request) {
     if let Some(next) = request.quality {
         let stock = Preset::Stock.settings(&request.city);
         if next.mb.iter().zip(stock.mb).any(|(&n, m)| n > m) {
-            ui.colored_label(WARN, tr("player_world.above"));
+            ui.colored_label(crate::theme::status(ui, WARN), tr("player_world.above"));
         }
         if next.mb.iter().zip(stock.mb).any(|(&n, m)| n < m) {
-            ui.colored_label(WARN, tr("player_world.below"));
+            ui.colored_label(crate::theme::status(ui, WARN), tr("player_world.below"));
         }
         if next.cap.iter().any(|cap| cap.is_some_and(|n| n != 0)) {
-            ui.colored_label(WARN, tr("player_world.grid"));
+            ui.colored_label(crate::theme::status(ui, WARN), tr("player_world.grid"));
         }
     }
     if request.cars.is_some() || request.pedestrians.is_some() || request.range_percent.is_some() {
-        ui.colored_label(WARN, tr("player_world.load"));
+        ui.colored_label(crate::theme::status(ui, WARN), tr("player_world.load"));
     }
 }
 
@@ -335,7 +338,7 @@ fn review(ui: &mut Ui, report: &Report, draft: &Draft, version: Option<&str>) {
     {
         if let Ok(Some(existing)) = &draft.existing {
             ui.colored_label(
-                WARN,
+                crate::theme::status(ui, WARN),
                 trf(
                     "player_world.replace",
                     &[("old", &existing.version), ("new", &version)],

@@ -69,15 +69,15 @@ fn fields(
         ui.label("ID");
         ui.add_enabled(
             !existing,
-            egui::TextEdit::singleline(id)
+            doctor_toolkit_mods::theme::line_edit(id)
                 .desired_width(126.)
                 .hint_text("a-z, 0-9, -, _"),
         );
         ui.label(tr("pv.name"));
-        ui.add(egui::TextEdit::singleline(name).desired_width(168.));
+        ui.add(doctor_toolkit_mods::theme::line_edit(name).desired_width(168.));
     });
     ui.add(
-        egui::TextEdit::singleline(description)
+        doctor_toolkit_mods::theme::line_edit(description)
             .desired_width(ui.available_width())
             .hint_text(tr("pv.desc")),
     );
@@ -116,7 +116,10 @@ impl Panel {
 
     fn show(&mut self, ui: &mut egui::Ui, project: &Project) -> Option<Action> {
         if let Some(error) = &self.problem {
-            ui.colored_label(doctor_toolkit_mods::WARN, error);
+            ui.colored_label(
+                doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                error,
+            );
             return None;
         }
         if let Some(action) = self.confirm.take() {
@@ -127,7 +130,10 @@ impl Panel {
                 Action::Import(..) => "pv.replace",
                 _ => "pv.remove_confirm",
             };
-            ui.colored_label(doctor_toolkit_mods::WARN, tr(key));
+            ui.colored_label(
+                doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                tr(key),
+            );
             if ui.button(tr("pv.confirm")).clicked() {
                 answer = Some(action);
             } else {
@@ -308,7 +314,10 @@ impl Panel {
 impl BrowserApp {
     pub(super) fn variants_panel(&mut self, ui: &mut egui::Ui, project: &Project) {
         if let Some(name) = &self.project.variants.opened {
-            ui.colored_label(doctor_toolkit_mods::WARN, trf("pv.open", &[("name", name)]));
+            ui.colored_label(
+                doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                trf("pv.open", &[("name", name)]),
+            );
         }
         let mut action = None;
         egui::CollapsingHeader::new(tr("pv.title"))

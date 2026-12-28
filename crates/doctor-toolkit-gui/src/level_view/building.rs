@@ -115,7 +115,7 @@ pub(crate) fn facade_controls(ui: &mut egui::Ui, b: &mut Building) {
         let previous = b.sign.clone();
         let field = ui
             .add(
-                egui::TextEdit::singleline(&mut b.sign)
+                doctor_toolkit_mods::theme::line_edit(&mut b.sign)
                     .desired_width(160.)
                     .char_limit(24),
             )
@@ -207,12 +207,12 @@ impl Designer {
         egui::CollapsingHeader::new(tr("house.materials")).show(ui, |ui| {
             ui.label(tr("house.wall"));
             ui.add(
-                egui::TextEdit::singleline(&mut b.wall_material)
+                doctor_toolkit_mods::theme::line_edit(&mut b.wall_material)
                     .desired_width(ui.available_width()),
             );
             ui.label(tr("house.deck"));
             ui.add(
-                egui::TextEdit::singleline(&mut b.slab_material)
+                doctor_toolkit_mods::theme::line_edit(&mut b.slab_material)
                     .desired_width(ui.available_width()),
             );
         });

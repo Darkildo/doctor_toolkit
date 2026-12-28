@@ -340,7 +340,7 @@ impl TextView {
         let table = match &mut self.table {
             Ok(table) => table,
             Err(error) => {
-                ui.colored_label(egui::Color32::RED, error.as_str());
+                ui.colored_label(ui.visuals().error_fg_color, error.as_str());
                 return None;
             }
         };
@@ -369,7 +369,7 @@ impl TextView {
             }
             refilter |= ui
                 .add(
-                    egui::TextEdit::singleline(&mut self.filter)
+                    doctor_toolkit_mods::theme::line_edit(&mut self.filter)
                         .hint_text(tr("text.search"))
                         .desired_width(160.0),
                 )
@@ -421,7 +421,7 @@ impl TextView {
                 ui.horizontal(|ui| {
                     ui.label(tr("text.name"));
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.new_name)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.new_name)
                             .hint_text("doctor_hello")
                             .desired_width(180.0),
                     );
@@ -444,7 +444,10 @@ impl TextView {
                 });
                 ui.horizontal(|ui| {
                     ui.label(tr("text.text"));
-                    ui.add(egui::TextEdit::singleline(&mut self.new_text).desired_width(320.0));
+                    ui.add(
+                        doctor_toolkit_mods::theme::line_edit(&mut self.new_text)
+                            .desired_width(320.0),
+                    );
                 });
                 if self.new_everywhere {
                     // Texts of single languages; the others get the text above.
@@ -452,12 +455,14 @@ impl TextView {
                     for (i, (code, text)) in self.new_translations.iter_mut().enumerate() {
                         ui.horizontal(|ui| {
                             ui.add(
-                                egui::TextEdit::singleline(code)
+                                doctor_toolkit_mods::theme::line_edit(code)
                                     .hint_text(tr("text.language_code"))
                                     .desired_width(50.0),
                             )
                             .on_hover_text(tr("text.language_code_hint"));
-                            ui.add(egui::TextEdit::singleline(text).desired_width(320.0));
+                            ui.add(
+                                doctor_toolkit_mods::theme::line_edit(text).desired_width(320.0),
+                            );
                             if ui.small_button("×").clicked() {
                                 remove = Some(i);
                             }
@@ -547,9 +552,10 @@ impl TextView {
                         }
                     });
                     row.col(|ui| {
-                        let mut edit =
-                            egui::TextEdit::singleline(&mut table.strings[column][entry])
-                                .desired_width(f32::INFINITY);
+                        let mut edit = doctor_toolkit_mods::theme::line_edit(
+                            &mut table.strings[column][entry],
+                        )
+                        .desired_width(f32::INFINITY);
                         if original.is_some() {
                             edit = edit.text_color(CHANGED);
                         }

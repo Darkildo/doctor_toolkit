@@ -572,8 +572,13 @@ impl BrowserApp {
     /// The Play button of the toolbar and the state of the game.
     pub(super) fn play_button(&mut self, ui: &mut egui::Ui) {
         if let Some(lock) = self.write_lock() {
-            ui.label(RichText::new(tr("play.running")).color(doctor_toolkit_mods::WARN))
-                .on_hover_text(lock);
+            ui.label(
+                RichText::new(tr("play.running")).color(doctor_toolkit_mods::theme::status(
+                    ui,
+                    doctor_toolkit_mods::WARN,
+                )),
+            )
+            .on_hover_text(lock);
             if self.play.game_view.is_running()
                 && ui
                     .small_button(tr("gametab.title"))
@@ -1397,7 +1402,7 @@ impl BrowserApp {
             .filter(|i| same_dir(&i.path, game.root()))
             .flat_map(|i| i.launch.clone())
             .collect();
-        egui::Window::new(tr("play.options_title"))
+        crate::app::theme::window(ctx, tr("play.options_title"))
             .open(&mut open)
             .default_width(560.0)
             .vscroll(true)
@@ -1513,7 +1518,10 @@ impl BrowserApp {
                         }
                     }
                     Err(error) => {
-                        ui.colored_label(doctor_toolkit_mods::BAD, error.to_string());
+                        ui.colored_label(
+                            doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
+                            error.to_string(),
+                        );
                     }
                 }
                 ui.label(RichText::new(tr("play.safety")).weak().small());
@@ -1869,7 +1877,7 @@ fn method_editor(ui: &mut egui::Ui, method: &mut LaunchMethod, root: &Path, inst
         ui.horizontal(|ui| {
             ui.label(tr(key));
             ui.add(
-                egui::TextEdit::singleline(value)
+                doctor_toolkit_mods::theme::line_edit(value)
                     .hint_text(tr("play.default"))
                     .desired_width(360.0),
             );
@@ -1880,7 +1888,7 @@ fn method_editor(ui: &mut egui::Ui, method: &mut LaunchMethod, root: &Path, inst
         ui.horizontal(|ui| {
             ui.label(tr(key));
             ui.add(
-                egui::TextEdit::singleline(&mut s)
+                doctor_toolkit_mods::theme::line_edit(&mut s)
                     .hint_text(tr("play.default"))
                     .desired_width(300.0),
             );

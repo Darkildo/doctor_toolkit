@@ -620,7 +620,7 @@ impl BrowserApp {
             .show(ui, |ui| {
                 let l = &mut self.learn;
                 ui.add(
-                    egui::TextEdit::singleline(&mut l.query)
+                    doctor_toolkit_mods::theme::line_edit(&mut l.query)
                         .desired_width(f32::INFINITY)
                         .hint_text(tr("learn.search")),
                 );

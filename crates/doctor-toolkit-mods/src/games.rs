@@ -295,7 +295,7 @@ impl GamePicker {
             }
             if let Some(problem) = &self.problem {
                 ui.add_space(6.0);
-                ui.colored_label(crate::BAD, problem);
+                ui.colored_label(crate::theme::status(ui, crate::BAD), problem);
             }
             ui.add_space(14.0);
             ui.horizontal(|ui| {

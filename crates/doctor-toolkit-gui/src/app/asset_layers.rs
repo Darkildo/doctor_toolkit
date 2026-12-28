@@ -241,7 +241,7 @@ impl BrowserApp {
         let mut refresh = None;
         let mut scan = false;
         let mut jump = None;
-        egui::Window::new(tr("layers.title"))
+        crate::app::theme::window(ctx, tr("layers.title"))
             .id(egui::Id::unique("asset-layers"))
             .default_width(550.)
             .open(&mut open)

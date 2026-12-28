@@ -16,6 +16,7 @@ use doctor_toolkit_mods::i18n::{tr, trf};
 use egui::{Color32, RichText};
 
 use super::character::{Rows, items_ui, language_rows, languages_ui, reading, text};
+use super::venue_economy::ring_title;
 use super::{Start, Task, Tx};
 use crate::app::BrowserApp;
 use crate::level_view::{LevelView, Spot};
@@ -290,7 +291,7 @@ impl NewVenue {
         });
         self.read_patterns(app);
         if let Some(Err(error)) = &self.patterns {
-            ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
             return;
         }
         let mut picked = None;
@@ -310,7 +311,7 @@ impl NewVenue {
                                 picked = Some(p.id);
                             }
                         });
-                        ui.label(p.ring_name.unwrap_or(tr("wizard.params.venue.no_ring")));
+                        ui.label(p.ring.map_or(tr("wizard.params.venue.no_ring"), ring_title));
                         ui.label(format!("${}", p.income));
                         ui.label(p.host.as_deref().unwrap_or("—"));
                         ui.end_row();
@@ -331,7 +332,7 @@ impl NewVenue {
             .num_columns(2)
             .show(ui, |ui| {
                 ui.label(tr("wizard.venue.name"));
-                ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(320.0));
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.name).desired_width(320.0));
                 ui.end_row();
                 ui.label(tr("wizard.venue.owner"));
                 let shown = self
@@ -367,7 +368,7 @@ impl NewVenue {
                 ui.label(tr("wizard.params.venue.ring"));
                 let ring = |n: Option<i32>| match n {
                     None => tr("wizard.venue.as_pattern"),
-                    Some(n) => economy::ring_name(n).unwrap_or(tr("wizard.params.venue.no_ring")),
+                    Some(n) => ring_title(n),
                 };
                 egui::ComboBox::from_id_salt("venue-ring")
                     .width(220.0)
@@ -382,7 +383,7 @@ impl NewVenue {
                 ui.label(tr("wizard.venue.neighbours"))
                     .on_hover_text(tr("wizard.venue.neighbours_hint"));
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.neighbours)
+                    doctor_toolkit_mods::theme::line_edit(&mut self.neighbours)
                         .desired_width(160.0)
                         .hint_text(tr("wizard.venue.as_pattern")),
                 );
@@ -390,7 +391,7 @@ impl NewVenue {
                 ui.label(tr("wizard.venue.number"))
                     .on_hover_text(tr("wizard.venue.number_hint"));
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.id)
+                    doctor_toolkit_mods::theme::line_edit(&mut self.id)
                         .desired_width(60.0)
                         .hint_text(tr("wizard.venue.free")),
                 );
@@ -408,7 +409,7 @@ impl NewVenue {
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("wizard.venue.host_name"));
             ui.add(
-                egui::TextEdit::singleline(&mut self.host_name)
+                doctor_toolkit_mods::theme::line_edit(&mut self.host_name)
                     .desired_width(260.0)
                     .hint_text(tr("wizard.venue.as_pattern")),
             );
@@ -427,7 +428,7 @@ impl NewVenue {
             ui.horizontal_wrapped(|ui| {
                 ui.label(tr(name));
                 ui.add(
-                    egui::TextEdit::singleline(text)
+                    doctor_toolkit_mods::theme::line_edit(text)
                         .desired_width(460.0)
                         .hint_text(tr(hint)),
                 );
@@ -437,7 +438,7 @@ impl NewVenue {
         ui.add_space(8.0);
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("wizard.venue.dialogue"));
-            ui.add(egui::TextEdit::singleline(&mut self.dialogue).desired_width(320.0));
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.dialogue).desired_width(320.0));
         });
     }
 
@@ -728,11 +729,9 @@ impl Task for NewVenue {
                 ("owner", &plan.owner.clone().unwrap_or_else(as_pattern)),
                 (
                     "ring",
-                    &plan.ring.map_or_else(as_pattern, |n| {
-                        economy::ring_name(n)
-                            .unwrap_or(tr("wizard.params.venue.no_ring"))
-                            .to_owned()
-                    }),
+                    &plan
+                        .ring
+                        .map_or_else(as_pattern, |n| ring_title(n).to_owned()),
                 ),
             ],
         ));

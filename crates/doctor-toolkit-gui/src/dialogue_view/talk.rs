@@ -34,7 +34,7 @@ impl DialogueView {
                 }
             }
             None => {
-                ui.colored_label(Color32::from_rgb(220, 80, 70), tr("dialogue.nowhere"));
+                ui.colored_label(ui.visuals().error_fg_color, tr("dialogue.nowhere"));
             }
         }
     }

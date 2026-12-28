@@ -99,7 +99,7 @@ impl BrowserApp {
         let mut show = None;
         let mut reload = false;
         let mut menu = false;
-        egui::Window::new(tr("crashes.title"))
+        crate::app::theme::window(ctx, tr("crashes.title"))
             .open(&mut open)
             .default_size([760.0, 520.0])
             .show(ctx, |ui| {
@@ -185,7 +185,10 @@ impl BrowserApp {
                 if !game.is_database() {
                     let external = root.join(doctor_toolkit::play::start::CMD_FILE).is_file();
                     if external {
-                        ui.colored_label(doctor_toolkit_mods::WARN, tr("share.external"));
+                        ui.colored_label(
+                            doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+                            tr("share.external"),
+                        );
                     }
                     menu = ui
                         .add_enabled(
@@ -313,7 +316,10 @@ fn loading_panel(ui: &mut egui::Ui, e: &crash::delivery::LoadingEvidence) {
             && !e.observed_streams.is_empty()
             && e.requested_streams != e.observed_streams)
     {
-        ui.colored_label(doctor_toolkit_mods::WARN, tr("crashes.differ"));
+        ui.colored_label(
+            doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
+            tr("crashes.differ"),
+        );
     }
     for (key, names, count) in [
         ("crashes.requested_names", &e.requested_streams, None),

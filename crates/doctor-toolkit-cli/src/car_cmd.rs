@@ -399,7 +399,14 @@ fn density_command(args: &CarDensity) -> Result<()> {
         Time::All => &Period::ALL,
     };
     let game = GameInstance::open(&args.game_dir)?;
-    let mut ws = Workspace::for_game(&game, args.workspace_dir.as_deref())?;
+    let dir = args
+        .workspace_dir
+        .clone()
+        .unwrap_or_else(|| Workspace::default_dir(game.root()));
+    if args.record {
+        crate::workspace_cmd::lock(&dir)?;
+    }
+    let mut ws = Workspace::for_game(&game, Some(&dir))?;
     let caps = Caps {
         cars: args.cars,
         pedestrians: args.pedestrians,

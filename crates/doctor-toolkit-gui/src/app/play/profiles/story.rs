@@ -404,7 +404,10 @@ impl Setup {
             self.bind_error = Some(message(error));
         }
         if let Some(text) = &self.bind_error {
-            let response = ui.colored_label(doctor_toolkit_mods::BAD, text);
+            let response = ui.colored_label(
+                doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
+                text,
+            );
             if failed {
                 response.scroll_to_me(Some(egui::Align::Center));
             }
@@ -426,7 +429,10 @@ impl Setup {
             );
         }
         if let Some(text) = &self.read_error {
-            ui.colored_label(doctor_toolkit_mods::BAD, text);
+            ui.colored_label(
+                doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::BAD),
+                text,
+            );
         }
         let binding = profile.story.as_mut().unwrap();
         ui.label(binding.folder().display().to_string());

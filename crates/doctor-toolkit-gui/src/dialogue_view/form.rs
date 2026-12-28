@@ -100,7 +100,7 @@ impl TextField {
                         ui.horizontal(|ui| {
                             ui.label(code);
                             ui.add(
-                                egui::TextEdit::singleline(&mut self.each[k].1)
+                                doctor_toolkit_mods::theme::line_edit(&mut self.each[k].1)
                                     .desired_width(380.0)
                                     .hint_text(self.main.trim()),
                             );
@@ -360,7 +360,7 @@ impl Form {
             }
         }
         if let Some(error) = &self.error {
-            ui.colored_label(Color32::from_rgb(220, 80, 70), error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
         }
         ui.separator();
         ui.button(tr("dialogue.create")).clicked()
@@ -378,7 +378,7 @@ impl Form {
         });
         if !self.new_words {
             ui.add(
-                egui::TextEdit::singleline(&mut self.event)
+                doctor_toolkit_mods::theme::line_edit(&mut self.event)
                     .desired_width(300.0)
                     .hint_text("F2F_ENJOY_FLIGHT"),
             )
@@ -434,7 +434,7 @@ impl Form {
             ui.horizontal(|ui| {
                 ui.label(tr("dialogue.voice"));
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.voice)
+                    doctor_toolkit_mods::theme::line_edit(&mut self.voice)
                         .desired_width(300.0)
                         .hint_text("gf2/globals_global:chv:…"),
                 )
@@ -447,7 +447,7 @@ impl Form {
 /// A field for the path of a recording, with a button that picks it.
 fn path_field(ui: &mut egui::Ui, path: &mut String, hint: &str) {
     ui.add(
-        egui::TextEdit::singleline(path)
+        doctor_toolkit_mods::theme::line_edit(path)
             .desired_width(300.0)
             .hint_text(hint),
     );
@@ -466,7 +466,7 @@ impl DialogueView {
         };
         let mut open = true;
         let mut make = false;
-        egui::Window::new(tr(form.what.key()))
+        crate::app::theme::window(ctx, tr(form.what.key()))
             .id(egui::Id::unique(("dialogue form", self.dref.stream)))
             .open(&mut open)
             .collapsible(false)

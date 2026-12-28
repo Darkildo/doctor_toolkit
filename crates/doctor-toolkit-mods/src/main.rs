@@ -339,6 +339,9 @@ impl ModsApp {
         let locked = self.panel.write_lock().is_some();
         let idle = !self.panel.is_busy() && busy.is_none() && !locked;
         let blocked = self.obstacle.check(game.root(), idle);
+        if idle {
+            self.panel.set_launch_problem(blocked.clone());
+        }
         let how = if all == 0 {
             tr("gf2.how_none").to_owned()
         } else if self.panel.up_to_date() && self.panel.has_written() && on > 0 {

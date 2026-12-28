@@ -992,7 +992,7 @@ impl LogicEditor {
         theme::doc_bar(ui, |ui| {
             ui.label(tr("logic.scope"));
             let edit = ui.add(
-                egui::TextEdit::singleline(&mut self.scope_text)
+                doctor_toolkit_mods::theme::line_edit(&mut self.scope_text)
                     .desired_width(260.0)
                     .hint_text("mission:… checkpoint:… stream:… group:…#…"),
             );
@@ -1068,7 +1068,7 @@ impl LogicEditor {
             }
             theme::separator(ui);
             let search = ui.add(
-                egui::TextEdit::singleline(&mut self.search)
+                doctor_toolkit_mods::theme::line_edit(&mut self.search)
                     .desired_width(160.0)
                     .hint_text(tr("logic.find_message")),
             );
@@ -1532,7 +1532,9 @@ impl LogicEditor {
                     let mut picked = None;
                     let r = ui
                         .horizontal(|ui| {
-                            let r = ui.add(egui::TextEdit::singleline(text).desired_width(170.0));
+                            let r = ui.add(
+                                doctor_toolkit_mods::theme::line_edit(text).desired_width(170.0),
+                            );
                             match pin.ty {
                                 Some(SemanticType::MsgIn | SemanticType::MsgOut) => {
                                     picked = crate::type_picker::message_menu(ui, text);
@@ -1578,7 +1580,8 @@ impl LogicEditor {
                         let current = format!("{delay}");
                         let key = (n, p + DELAY_KEY);
                         let text = self.texts.entry(key).or_insert_with(|| current.clone());
-                        let r = ui.add(egui::TextEdit::singleline(text).desired_width(70.0));
+                        let r =
+                            ui.add(doctor_toolkit_mods::theme::line_edit(text).desired_width(70.0));
                         if r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                             let parsed = text.trim().trim_end_matches('s').trim().parse::<f32>();
                             self.texts.remove(&key);
@@ -1709,28 +1712,16 @@ impl LogicEditor {
     fn overview_panel(&mut self, ui: &mut egui::Ui, graph: &LogicGraph) -> Option<LogicAction> {
         let o = graph.overview();
         ui.heading(tr("logic.overview"));
-        let mut row = |name: &str, n: usize| {
-            let width = (ui.available_width() - 64.).max(60.);
-            ui.horizontal_top(|ui| {
-                ui.allocate_ui(egui::vec2(width, 0.), |ui| {
-                    ui.set_min_width(width);
-                    ui.add(egui::Label::new(name).wrap());
-                });
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.monospace(n.to_string())
-                });
-            });
-        };
         for (name, value) in [
             (tr("logic.groups"), o.groups),
             (tr("logic.nodes"), o.nodes),
             (tr("logic.wires"), o.wires),
             (tr("logic.messages"), o.messages),
         ] {
-            row(name, value);
+            overview_row(ui, name, value);
         }
         for (state, n) in &o.states {
-            row(state_label(state), *n);
+            overview_row(ui, state_label(state), *n);
         }
         ui.separator();
         ui.label(RichText::new(tr("logic.problems")).strong())
@@ -1775,6 +1766,22 @@ impl LogicEditor {
         ui.label(RichText::new(tr("logic.help")).small().weak());
         None
     }
+}
+
+/// A line of the overview: what is counted, and the number at the right.
+fn overview_row(ui: &mut egui::Ui, name: &str, n: usize) {
+    let width = (ui.available_width() - 64.).max(60.);
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui(egui::vec2(width, 0.), |ui| {
+            ui.set_min_width(width);
+            ui.add(egui::Label::new(name).wrap());
+        });
+        // Only as tall as a line: `with_layout` takes all the height the
+        // panel has, and nothing after the first line would be seen.
+        let rest = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
+        let layout = egui::Layout::right_to_left(egui::Align::Min);
+        ui.allocate_ui_with_layout(rest, layout, |ui| ui.monospace(n.to_string()));
+    });
 }
 
 #[cfg(test)]
@@ -2090,4 +2097,28 @@ fn file_key(scope: &str) -> String {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod overview_tests {
+    #[test]
+    fn the_rows_of_the_overview_leave_room_for_the_problems() {
+        let ctx = egui::Context::default();
+        let mut below = f32::MAX;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(300.0, 600.0),
+            )),
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            for n in 0..10 {
+                super::overview_row(ui, "Messages", n * 1000);
+            }
+            below = ui.cursor().top();
+        });
+        output.textures_delta.clear();
+        assert!(below < 400.0, "ten rows end at {below}");
+    }
 }

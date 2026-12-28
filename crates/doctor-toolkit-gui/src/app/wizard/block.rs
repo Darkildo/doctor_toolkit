@@ -31,6 +31,9 @@ use doctor_toolkit::{
 pub(crate) struct NewBlock {
     spec: BlockSpec,
     city: Option<city::Draft>,
+    /// The block an opened file took the place of: its plan, stream and
+    /// whether it makes land.
+    replaced: Option<(BlockSpec, String, bool)>,
     multiple: bool,
     seed: String,
     site: NewDistrict,
@@ -147,6 +150,7 @@ impl NewBlock {
         Self {
             city: None,
             multiple: false,
+            replaced: None,
             seed: spec.seed.to_string(),
             spec,
             site: NewDistrict::new(app, start),
@@ -174,20 +178,34 @@ impl NewBlock {
     fn open(&mut self, path: &Path) {
         match block::load(path) {
             Ok(plan) => {
-                let spec = plan.spec;
-                self.seed = spec.seed.to_string();
-                self.spec = spec;
-                self.joins = Default::default();
-                self.selected = None;
-                self.variants = Default::default();
-                self.preview = None;
-                self.site.frame_site();
-                self.error = None;
+                self.replaced = Some((self.spec.clone(), self.stream.clone(), self.new_land));
                 self.stream.clear();
                 self.new_land = true;
+                self.take(plan.spec);
             }
             Err(e) => self.error = Some(format!("{} — {e}", path.display())),
         }
+    }
+
+    /// The block of before the file, and that of the file again.
+    fn swap_replaced(&mut self) {
+        if let Some((spec, stream, new_land)) = self.replaced.take() {
+            self.replaced = Some((self.spec.clone(), self.stream.clone(), self.new_land));
+            self.stream = stream;
+            self.new_land = new_land;
+            self.take(spec);
+        }
+    }
+
+    fn take(&mut self, spec: BlockSpec) {
+        self.seed = spec.seed.to_string();
+        self.spec = spec;
+        self.joins = Default::default();
+        self.selected = None;
+        self.variants = Default::default();
+        self.preview = None;
+        self.site.frame_site();
+        self.error = None;
     }
 
     pub fn preset(&mut self, key: &str, value: &str) {
@@ -243,13 +261,21 @@ impl NewBlock {
             ui.separator();
             ui.label(tr("wizard.district.id"))
                 .on_hover_text(tr("wizard.district.id_hint"));
-            ui.add(egui::TextEdit::singleline(&mut self.spec.id).desired_width(135.));
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.spec.id).desired_width(135.));
             if ui.button(tr("house.load")).clicked()
                 && let Some(path) = rfd::FileDialog::new()
                     .add_filter("JSON", &["json"])
                     .pick_file()
             {
                 self.open(&path);
+            }
+            if self.replaced.is_some()
+                && ui
+                    .button(tr("wizard.replaced"))
+                    .on_hover_text(tr("wizard.replaced_hint"))
+                    .clicked()
+            {
+                self.swap_replaced();
             }
         });
         ui.horizontal_wrapped(|ui| {
@@ -324,7 +350,7 @@ impl NewBlock {
     fn stream_ui(&mut self, ui: &mut Ui, app: &BrowserApp) {
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("wizard.character.stream"));
-            ui.add(egui::TextEdit::singleline(&mut self.stream).desired_width(300.));
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.stream).desired_width(300.));
             egui::ComboBox::from_id_salt("block-stream")
                 .selected_text(tr("wizard.block.streams"))
                 .show_ui(ui, |ui| {
@@ -359,7 +385,7 @@ impl NewBlock {
             ui.separator();
             ui.label(tr("wizard.block.seed"));
             if ui
-                .add(egui::TextEdit::singleline(&mut self.seed).desired_width(88.))
+                .add(doctor_toolkit_mods::theme::line_edit(&mut self.seed).desired_width(88.))
                 .changed()
                 && let Ok(v) = self.seed.parse()
             {

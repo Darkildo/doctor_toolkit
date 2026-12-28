@@ -261,7 +261,7 @@ impl NewDistrict {
             ui.separator();
             ui.label(tr("wizard.district.id"))
                 .on_hover_text(tr("wizard.district.id_hint"));
-            ui.add(egui::TextEdit::singleline(&mut self.plan.id).desired_width(140.0));
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.plan.id).desired_width(140.0));
             if ui.button(tr("wizard.district.open")).clicked()
                 && let Some(path) = rfd::FileDialog::new()
                     .add_filter("JSON", &["json"])
@@ -271,7 +271,7 @@ impl NewDistrict {
             }
         });
         if let Some(error) = &self.error {
-            ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
         }
         ui.label(RichText::new(tr("wizard.district.land_how")).weak());
         ui.horizontal_wrapped(|ui| {
@@ -286,7 +286,7 @@ impl NewDistrict {
             ui.separator();
             ui.label(tr("wizard.district.model"))
                 .on_hover_text(tr("wizard.district.model_hint"));
-            ui.add(egui::TextEdit::singleline(&mut self.model).desired_width(200.0));
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.model).desired_width(200.0));
             if ui.button("…").clicked()
                 && let Some(path) = rfd::FileDialog::new().pick_file()
             {

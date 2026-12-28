@@ -503,7 +503,7 @@ impl BrowserApp {
         });
         let new_streams = self.new_stream_names();
         let recording = self.model_import.recording;
-        let mut window = egui::Window::new(tr("import.title"));
+        let mut window = crate::app::theme::window(ctx, tr("import.title"));
         if !recording {
             window = window.open(&mut open);
         }
@@ -777,7 +777,7 @@ fn import_choices(ui: &mut egui::Ui, state: &mut ModelImport, new_streams: &[Str
     if state.as_new {
         ui.horizontal(|ui| {
             ui.label(tr("import.name"));
-            let name = ui.text_edit_singleline(&mut state.new_name);
+            let name = ui.add(doctor_toolkit_mods::theme::line_edit(&mut state.new_name));
             state.editing |= name.changed();
             replan |= state.editing && name.lost_focus();
         });
@@ -824,7 +824,10 @@ fn import_choices(ui: &mut egui::Ui, state: &mut ModelImport, new_streams: &[Str
                 ui.ctx().fonts_mut(|f| f.layout_job(job))
             };
             let field = ui
-                .add(egui::TextEdit::singleline(&mut state.retarget).layouter(&mut layouter))
+                .add(
+                    doctor_toolkit_mods::theme::line_edit(&mut state.retarget)
+                        .layouter(&mut layouter),
+                )
                 .on_hover_text(tr("import.retarget_hint"));
             state.editing |= field.changed();
             replan |= state.editing && field.lost_focus();
@@ -848,7 +851,7 @@ fn import_choices(ui: &mut egui::Ui, state: &mut ModelImport, new_streams: &[Str
             ui.label(tr("import.into"));
             let into = ui
                 .add(
-                    egui::TextEdit::singleline(&mut state.into)
+                    doctor_toolkit_mods::theme::line_edit(&mut state.into)
                         .hint_text(tr("import.into_default"))
                         .desired_width(260.0),
                 )

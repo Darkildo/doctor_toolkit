@@ -284,7 +284,7 @@ impl ModsPanel {
         }
         ui.label(RichText::new(about).weak());
         if let Some(problem) = &m.problem {
-            ui.colored_label(BAD, problem);
+            ui.colored_label(crate::theme::status(ui, BAD), problem);
         }
         ui.label(trf(
             "mods.resources_in",
@@ -329,7 +329,10 @@ impl ModsPanel {
             .issues_of(&id)
             .any(CompatIssue::missing_text_stream)
         {
-            ui.colored_label(WARN, tr("mods.data_stream_missing"));
+            ui.colored_label(
+                crate::theme::status(ui, WARN),
+                tr("mods.data_stream_missing"),
+            );
         }
         let issues: Vec<String> = self
             .overview
@@ -337,7 +340,10 @@ impl ModsPanel {
             .map(CompatIssue::describe)
             .collect();
         if !issues.is_empty() {
-            ui.colored_label(WARN, trn("mods.misfits_list", issues.len() as u64, &[]));
+            ui.colored_label(
+                crate::theme::status(ui, WARN),
+                trn("mods.misfits_list", issues.len() as u64, &[]),
+            );
             for issue in issues.iter().take(20) {
                 ui.label(RichText::new(issue).small());
             }
@@ -487,7 +493,7 @@ impl ModsPanel {
                 }
                 for place in &self.overview.places {
                     ui.horizontal_wrapped(|ui| {
-                        ui.colored_label(WARN, tr("mods.clash_note"));
+                        ui.colored_label(crate::theme::status(ui, WARN), tr("mods.clash_note"));
                         ui.label(RichText::new(crate::offer::place_words(place)).small());
                     });
                 }
@@ -501,12 +507,15 @@ impl ModsPanel {
                             "mods.conflict_used",
                             &[("mods", &conflict.mods.join(", "))],
                         ));
-                        ui.colored_label(GOOD, conflict.winner());
+                        ui.colored_label(crate::theme::status(ui, GOOD), conflict.winner());
                         if conflict.same_data {
                             ui.weak(tr("mods.same_data"));
                         }
                         if let Some(patch) = &conflict.settled_by {
-                            ui.colored_label(GOOD, trf("mods.settled_by", &[("name", patch)]));
+                            ui.colored_label(
+                                crate::theme::status(ui, GOOD),
+                                trf("mods.settled_by", &[("name", patch)]),
+                            );
                         }
                         if !conflict.removed_by.is_empty() {
                             ui.weak(trf(

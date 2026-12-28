@@ -6,7 +6,7 @@ use crate::resource::graph::{Graph, distance};
 use crate::workspace::ResourceKey;
 use serde::Serialize;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Crossing {
     /// Zero-based indices in the project's blocks.
     pub blocks: [usize; 2],

@@ -507,10 +507,7 @@ impl Retexture {
                                         );
                                     }
                                     Some(Err(e)) => {
-                                        ui.colored_label(
-                                            Color32::from_rgb(230, 90, 80),
-                                            e.as_str(),
-                                        );
+                                        ui.colored_label(ui.visuals().error_fg_color, e.as_str());
                                     }
                                     None => {
                                         ui.label(

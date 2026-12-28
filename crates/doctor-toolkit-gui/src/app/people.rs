@@ -141,12 +141,15 @@ impl BrowserApp {
         }
         let mut open = true;
         let mut go = None;
-        egui::Window::new(trf("people_reach.title", &[("level", &self.people.level)]))
-            .id(egui::Id::unique("people-reach"))
-            .open(&mut open)
-            .default_size([640.0, 360.0])
-            .resizable(true)
-            .show(ctx, |ui| go = self.people.ui(ui));
+        crate::app::theme::window(
+            ctx,
+            trf("people_reach.title", &[("level", &self.people.level)]),
+        )
+        .id(egui::Id::unique("people-reach"))
+        .open(&mut open)
+        .default_size([640.0, 360.0])
+        .resizable(true)
+        .show(ctx, |ui| go = self.people.ui(ui));
         self.people.open = open;
         if let Some(at) = go
             && let Some(level) = self.levels.get_mut(&self.people.tab)

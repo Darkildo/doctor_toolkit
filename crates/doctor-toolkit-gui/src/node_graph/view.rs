@@ -875,7 +875,7 @@ impl GraphView {
                 self.to_screen(canvas, c.rect.min),
                 Vec2::new((c.rect.width() * self.zoom).max(120.0), 22.0),
             );
-            let edit = ui.put(r, egui::TextEdit::singleline(&mut text));
+            let edit = ui.put(r, doctor_toolkit_mods::theme::line_edit(&mut text));
             edit.request_focus();
             if edit.lost_focus() || ui.input(|i| i.key_pressed(Key::Enter)) {
                 c.text = text;

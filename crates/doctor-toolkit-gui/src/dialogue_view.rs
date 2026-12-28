@@ -900,7 +900,7 @@ impl DialogueView {
     /// The tree was edited and is not recorded (yet).
     fn show_unrecorded(&mut self, ui: &mut egui::Ui, edit: &mut Option<Edit>) {
         if let Some(error) = &self.error {
-            ui.colored_label(Color32::RED, error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
         }
         if self.dialogue == self.saved || self.editing {
             return;
@@ -1006,7 +1006,7 @@ impl DialogueView {
             });
         ui.horizontal(|ui| {
             let r = ui.add(
-                egui::TextEdit::singleline(&mut self.search)
+                doctor_toolkit_mods::theme::line_edit(&mut self.search)
                     .hint_text(tr("dialogue.search_hint"))
                     .desired_width(260.0),
             );
@@ -1255,7 +1255,7 @@ impl DialogueView {
             let slot = Slot::Event(i);
             let mut name = self.shown(&slot);
             if ui
-                .add(egui::TextEdit::singleline(&mut name).desired_width(220.0))
+                .add(doctor_toolkit_mods::theme::line_edit(&mut name).desired_width(220.0))
                 .changed()
             {
                 self.put(slot, name.clone());
@@ -1568,7 +1568,7 @@ impl DialogueView {
                     let slot = Slot::Label(i, o);
                     let mut label = self.shown(&slot);
                     if ui
-                        .add(egui::TextEdit::singleline(&mut label).desired_width(170.0))
+                        .add(doctor_toolkit_mods::theme::line_edit(&mut label).desired_width(170.0))
                         .changed()
                     {
                         self.put(slot.clone(), label);
@@ -1604,7 +1604,7 @@ impl DialogueView {
                     if ui
                         .add_enabled(
                             editable,
-                            egui::TextEdit::singleline(&mut text).desired_width(240.0),
+                            doctor_toolkit_mods::theme::line_edit(&mut text).desired_width(240.0),
                         )
                         .changed()
                     {

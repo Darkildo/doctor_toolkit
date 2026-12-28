@@ -347,7 +347,7 @@ impl BrowserApp {
             Mode::Streams => tr("palette.streams_title"),
         };
         let mut open = true;
-        egui::Window::new(title)
+        crate::app::theme::window(ctx, title)
             .id(egui::Id::unique("command-palette"))
             .open(&mut open)
             .collapsible(false)
@@ -374,7 +374,7 @@ impl BrowserApp {
                     }
                 }
                 let response = ui.add(
-                    egui::TextEdit::singleline(&mut self.palette.text)
+                    doctor_toolkit_mods::theme::line_edit(&mut self.palette.text)
                         .hint_text(hint)
                         .desired_width(f32::INFINITY),
                 );

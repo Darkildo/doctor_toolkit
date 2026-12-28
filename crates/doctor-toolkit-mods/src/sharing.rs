@@ -370,7 +370,7 @@ impl Sharing {
                 if let Some(url) = &endpoint {
                     ui.monospace(url);
                 } else {
-                    ui.colored_label(crate::WARN, tr("share.offline"));
+                    ui.colored_label(crate::theme::status(ui, crate::WARN), tr("share.offline"));
                 }
                 let mut automatic = self.automatic;
                 ui.add_enabled_ui(endpoint.is_some() || automatic, |ui| {

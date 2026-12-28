@@ -243,7 +243,7 @@ impl TexturePreview {
             Ok(tex) => tex,
             Err(error) => {
                 ui.colored_label(
-                    Color32::RED,
+                    ui.visuals().error_fg_color,
                     trf("texture.cannot_load", &[("error", error)]),
                 );
                 return None;
@@ -376,7 +376,7 @@ impl TexturePreview {
             self.original_image = decode(ui.ctx(), original, options, &name).ok();
         }
         if let Some(error) = &self.decode_error {
-            ui.colored_label(Color32::RED, error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
         }
         let checker = self
             .checker

@@ -178,17 +178,17 @@ impl RelationsForm {
                 ui.end_row();
                 ui.label(tr("mods.field_load_after"))
                     .on_hover_text(tr("mods.field_order_hint"));
-                ui.add(egui::TextEdit::singleline(&mut self.load_after).hint_text("id, id"));
+                ui.add(crate::theme::line_edit(&mut self.load_after).hint_text("id, id"));
                 ui.end_row();
                 ui.label(tr("mods.field_load_before"))
                     .on_hover_text(tr("mods.field_order_hint"));
-                ui.add(egui::TextEdit::singleline(&mut self.load_before).hint_text("id, id"));
+                ui.add(crate::theme::line_edit(&mut self.load_before).hint_text("id, id"));
                 ui.end_row();
                 ui.label(tr("mods.field_editions"))
                     .on_hover_text(tr("mods.field_editions_hint"));
                 ui.horizontal(|ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.editions)
+                        crate::theme::line_edit(&mut self.editions)
                             .hint_text(tr("mods.edition_any")),
                     );
                     if let Some(edition) = edition
@@ -207,7 +207,7 @@ impl RelationsForm {
                 ui.label(tr("mods.field_requires_manager"))
                     .on_hover_text(tr("mods.field_requires_manager_hint"));
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.requires_manager)
+                    crate::theme::line_edit(&mut self.requires_manager)
                         .hint_text(tr("mods.field_requires_manager_auto")),
                 );
                 ui.end_row();
@@ -343,22 +343,22 @@ impl ModsPanel {
                     .spacing([8.0, 4.0])
                     .show(ui, |ui| {
                         ui.label(tr("mods.field_name"));
-                        ui.text_edit_singleline(&mut form.name);
+                        ui.add(crate::theme::line_edit(&mut form.name));
                         ui.end_row();
                         ui.label(tr("mods.field_id"));
                         ui.add(
-                            egui::TextEdit::singleline(&mut form.id)
+                            crate::theme::line_edit(&mut form.id)
                                 .hint_text(mods::id_from_name(&form.name)),
                         );
                         ui.end_row();
                         ui.label(tr("mods.field_version"));
-                        ui.text_edit_singleline(&mut form.version);
+                        ui.add(crate::theme::line_edit(&mut form.version));
                         ui.end_row();
                         ui.label(tr("mods.field_author"));
-                        ui.text_edit_singleline(&mut form.author);
+                        ui.add(crate::theme::line_edit(&mut form.author));
                         ui.end_row();
                         ui.label(tr("mods.field_url"));
-                        ui.add(egui::TextEdit::singleline(&mut form.url).hint_text("https://…"));
+                        ui.add(crate::theme::line_edit(&mut form.url).hint_text("https://…"));
                         ui.end_row();
                         ui.label(tr("mods.field_description"));
                         ui.text_edit_multiline(&mut form.description);

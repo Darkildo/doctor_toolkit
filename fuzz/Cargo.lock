@@ -203,7 +203,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit"
-version = "1.9.0"
+version = "2.0.0"
 dependencies = [
  "bcdec_rs",
  "binrw",
@@ -245,7 +245,7 @@ dependencies = [
 
 [[package]]
 name = "doctor-toolkit-live"
-version = "1.9.0"
+version = "2.0.0"
 
 [[package]]
 name = "either"

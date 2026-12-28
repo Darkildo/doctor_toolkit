@@ -47,7 +47,7 @@ impl Decisions {
                 }
                 if let Some(reason) = &item.whole_reason {
                     ui.colored_label(
-                        doctor_toolkit_mods::WARN,
+                        doctor_toolkit_mods::theme::status(ui, doctor_toolkit_mods::WARN),
                         format!("{} · {reason}", tr("profile_rebase.whole")),
                     );
                 }

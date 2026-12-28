@@ -69,7 +69,9 @@ pub fn ask_changed(ui: &mut egui::Ui, files: &[String], enabled: bool) -> Option
         names.push('\n');
         names += &trf("mods.and_more", &[("count", &(files.len() - SHOWN))]);
     }
-    ui.add(egui::Label::new(egui::RichText::new(names).color(WARN)).wrap());
+    ui.add(
+        egui::Label::new(egui::RichText::new(names).color(crate::theme::status(ui, WARN))).wrap(),
+    );
     ui.add_space(10.0);
     for (key, hint, choice) in [
         ("restore.accept", "restore.accept_hint", Changed::Accept),

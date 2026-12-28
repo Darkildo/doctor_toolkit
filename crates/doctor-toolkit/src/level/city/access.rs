@@ -20,7 +20,7 @@ pub struct Approach {
     pub district: DistrictPlan,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct ApproachInfo {
     pub stream: String,
     pub block: String,

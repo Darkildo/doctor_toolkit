@@ -217,6 +217,51 @@ fn a_mod_has_the_text_only_when_asked() {
 }
 
 #[test]
+fn an_installed_mod_is_exported_with_its_texts() {
+    let (dir, game, ws, _) = with_script();
+    let info = ModInfo {
+        id: "hello".into(),
+        name: "Hello".into(),
+        version: "1.0.0".into(),
+        script_texts: true,
+        ..ModInfo::default()
+    };
+    let mut manager = mods::ModManager::open(&game).unwrap();
+    manager.install_workspace(&game, &ws, &info, None).unwrap();
+    let out = dir.path().join("out.zip");
+    manager.export("hello", &out).unwrap();
+    let mut archive = ModArchive::open(&out).unwrap();
+    archive.verify().unwrap();
+    let text = archive.manifest().script_texts[0].clone();
+    assert_eq!(archive.read_text(&text).unwrap().unwrap(), TEXT.as_bytes());
+    // Installed by a program that did not keep the texts.
+    let hash = &text.text.sha256;
+    let mut found = Vec::new();
+    let mut folders = vec![game.root().join("_doctor_toolkit")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path
+                .to_string_lossy()
+                .replace(['/', '\\'], "")
+                .contains(hash.as_str())
+            {
+                found.push(path);
+            }
+        }
+    }
+    assert!(!found.is_empty());
+    for path in found {
+        std::fs::remove_file(path).unwrap();
+    }
+    manager.export("hello", &out).unwrap();
+    let archive = ModArchive::open(&out).unwrap();
+    assert!(archive.manifest().script_texts.is_empty());
+}
+
+#[test]
 fn a_trial_run_ends_and_names_the_line() {
     let run = |text: &str, steps: &[&str]| {
         let steps: Vec<String> = steps.iter().map(|s| (*s).to_owned()).collect();

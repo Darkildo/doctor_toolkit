@@ -3,7 +3,7 @@
 mod briefing;
 mod campaign;
 
-use super::{BlockSpec, BrowserApp, DragValue, Ui, block, relocate, tr, trf};
+use super::{BlockSpec, BrowserApp, DragValue, Ended, Later, Ui, block, relocate, tr, trf};
 use doctor_toolkit::level::city::{self, Preview, Project};
 use std::path::Path;
 
@@ -11,10 +11,73 @@ pub(super) struct Draft {
     pub project: Project,
     selected: usize,
     report: Option<Preview>,
+    /// A calculation, with the draft it is of.
+    calculating: Option<Later<(Project, Preview)>>,
+    campaign: Option<Box<campaign::Editor>>,
+    undo: Vec<Kept>,
+    redo: Vec<Kept>,
+}
+
+/// The draft before an example, a file or a removal took its place.
+struct Kept {
+    project: Project,
+    selected: usize,
+    report: Option<Preview>,
     campaign: Option<Box<campaign::Editor>>,
 }
 
+/// How many steps back the draft keeps.
+const STEPS: usize = 20;
+
 impl Draft {
+    fn kept(&self) -> Kept {
+        Kept {
+            project: self.project.clone(),
+            selected: self.selected,
+            report: self.report.clone(),
+            campaign: self.campaign.clone(),
+        }
+    }
+
+    /// Call before a change that takes away what is in the draft.
+    fn keep(&mut self) {
+        let kept = self.kept();
+        self.undo.push(kept);
+        if self.undo.len() > STEPS {
+            self.undo.remove(0);
+        }
+        self.redo.clear();
+    }
+
+    /// One step back, or forward again.
+    fn step(&mut self, forward: bool) {
+        let from = if forward {
+            &mut self.redo
+        } else {
+            &mut self.undo
+        };
+        let Some(kept) = from.pop() else { return };
+        let now = self.kept();
+        if forward {
+            self.undo.push(now);
+        } else {
+            self.redo.push(now);
+        }
+        self.project = kept.project;
+        self.selected = kept.selected;
+        self.report = kept.report;
+        self.campaign = kept.campaign;
+    }
+
+    /// Puts another draft in the place of this one; a step back undoes it.
+    fn replace(&mut self, next: Self) {
+        self.keep();
+        self.project = next.project;
+        self.selected = next.selected;
+        self.report = next.report;
+        self.campaign = next.campaign;
+    }
+
     pub fn from_block(spec: &BlockSpec) -> Self {
         Self {
             project: Project {
@@ -29,7 +92,10 @@ impl Draft {
             },
             selected: 0,
             campaign: None,
+            calculating: None,
             report: None,
+            undo: Vec::new(),
+            redo: Vec::new(),
         }
     }
 
@@ -40,7 +106,10 @@ impl Draft {
             project,
             selected: 0,
             campaign: None,
+            calculating: None,
             report: Some(report),
+            undo: Vec::new(),
+            redo: Vec::new(),
         })
     }
 
@@ -51,6 +120,7 @@ impl Draft {
         if self.project.blocks.len() >= city::MAX_BLOCKS {
             return Err(tr("wizard.city.full").into());
         }
+        self.keep();
         self.selected = self.project.blocks.len();
         self.project.blocks.push(spec);
         self.report = None;
@@ -132,7 +202,7 @@ impl Draft {
         lines
     }
 
-    fn draw(&mut self, ui: &mut Ui, campaign: bool) {
+    fn draw(&mut self, ui: &mut Ui, campaign: bool, fill: bool) {
         let Some(p) = self.report.as_ref() else {
             return;
         };
@@ -143,6 +213,12 @@ impl Draft {
             (width * 0.68).clamp(240., 400.)
         } else {
             220.
+        };
+        // The map takes what the window has left under the fields.
+        let height = if fill {
+            (ui.clip_rect().bottom() - ui.cursor().top() - 8.).max(240.)
+        } else {
+            height
         };
         let (rect, response) =
             ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
@@ -286,12 +362,12 @@ impl Draft {
         }
     }
 
-    pub fn ui(&mut self, step: usize, ui: &mut Ui, app: &BrowserApp) -> Result<(), String> {
+    pub fn ui(&mut self, step: usize, ui: &mut Ui, app: &mut BrowserApp) -> Result<(), String> {
         if step == 0 {
             self.edit(ui, app)?;
         }
         self.campaign_ui(ui, step)?;
-        self.draw(ui, false);
+        self.draw(ui, false, step == 0);
         if let Some(report) = &self.report {
             for c in &report.conflicts {
                 ui.colored_label(ui.visuals().error_fg_color, c);
@@ -313,111 +389,157 @@ impl Draft {
         Ok(())
     }
 
-    fn edit(&mut self, ui: &mut Ui, app: &BrowserApp) -> Result<(), String> {
+    fn edit(&mut self, ui: &mut Ui, app: &mut BrowserApp) -> Result<(), String> {
         let json = || rfd::FileDialog::new().add_filter("JSON", &["json"]);
         ui.horizontal_wrapped(|ui| -> Result<(), String> {
-            for (key, connected) in [
-                ("wizard.city.example", false),
-                ("wizard.city.connected", true),
-            ] {
-                if ui.button(tr(key)).clicked() {
-                    self.project = Project::template(connected).map_err(|e| e.to_string())?;
-                    self.selected = 0;
+            ui.menu_button(tr("wizard.city.examples"), |ui| -> Result<(), String> {
+                for (key, connected) in [
+                    ("wizard.city.example", false),
+                    ("wizard.city.connected", true),
+                ] {
+                    if ui.button(tr(key)).clicked() {
+                        let project = Project::template(connected).map_err(|e| e.to_string())?;
+                        self.keep();
+                        self.project = project;
+                        self.selected = 0;
+                        self.campaign = None;
+                        self.report = None;
+                    }
+                }
+                if ui.button(tr("wizard.city.brooklyn")).clicked() {
+                    let project = Project::brooklyn().map_err(|e| e.to_string())?;
+                    let report = match (&app.game, &app.workspace) {
+                        (Some(game), Some(ws)) => project.check(game, ws),
+                        _ => project.preview(),
+                    };
+                    let report = report.map_err(|e| e.to_string())?;
+                    self.keep();
+                    self.report = Some(report);
+                    self.project = project;
                     self.campaign = None;
-                    self.report = None;
+                    self.selected = 0;
+                }
+                Ok(())
+            })
+            .inner
+            .unwrap_or(Ok(()))?;
+            ui.menu_button(tr("wizard.city.file"), |ui| -> Result<(), String> {
+                if ui.button(tr("house.load")).clicked()
+                    && let Some(path) = json().pick_file()
+                {
+                    let next = Self::load(&path)?;
+                    self.replace(next);
+                }
+                if ui.button(tr("wizard.city.add")).clicked()
+                    && let Some(path) = json().pick_file()
+                {
+                    self.import(block::load(&path).map_err(|e| e.to_string())?.spec)?;
+                }
+                ui.separator();
+                if ui
+                    .add_enabled(self.ready().is_ok(), egui::Button::new(tr("house.save")))
+                    .clicked()
+                    && let Some(path) = json().set_file_name("city.json").save_file()
+                {
+                    let bytes =
+                        serde_json::to_vec_pretty(&self.project).map_err(|e| e.to_string())?;
+                    doctor_toolkit::atomic::write(&path, &bytes).map_err(|e| e.to_string())?;
+                }
+                Ok(())
+            })
+            .inner
+            .unwrap_or(Ok(()))?;
+            let (roads, bays) = (
+                !self.project.approaches.is_empty(),
+                !self.project.parking.is_empty(),
+            );
+            ui.add_enabled_ui(roads || bays, |ui| {
+                ui.menu_button(tr("wizard.city.take_away"), |ui| {
+                    if roads && ui.button(tr("wizard.city.clear")).clicked() {
+                        self.keep();
+                        self.project.parking.retain(|p| {
+                            self.project.blocks.iter().any(|b| {
+                                (0..2).all(|k| {
+                                    (b.min[k]..=b.min[k] + b.size[k]).contains(&p.position[2 * k])
+                                })
+                            })
+                        });
+                        self.project.approaches.clear();
+                        self.report = None;
+                    }
+                    if bays && ui.button(tr("wizard.city.clear_parking")).clicked() {
+                        self.keep();
+                        self.project.parking.clear();
+                        self.report = None;
+                    }
+                });
+            });
+            super::super::super::theme::separator(ui);
+            for (label, forward, some) in [
+                (tr("wizard.city.undo"), false, !self.undo.is_empty()),
+                (tr("wizard.city.redo"), true, !self.redo.is_empty()),
+            ] {
+                if ui
+                    .add_enabled(some, egui::Button::new(label))
+                    .on_hover_text(tr("wizard.city.undo_hint"))
+                    .clicked()
+                {
+                    self.step(forward);
                 }
             }
-            if ui.button(tr("wizard.city.brooklyn")).clicked() {
-                let project = Project::brooklyn().map_err(|e| e.to_string())?;
-                let report = match (&app.game, &app.workspace) {
-                    (Some(game), Some(ws)) => project.check(game, ws),
-                    _ => project.preview(),
-                };
-                self.report = Some(report.map_err(|e| e.to_string())?);
-                self.project = project;
-                self.campaign = None;
-                self.selected = 0;
-            }
-            if !self.project.approaches.is_empty() && ui.button(tr("wizard.city.clear")).clicked() {
-                self.project.parking.retain(|p| {
-                    self.project.blocks.iter().any(|b| {
-                        (0..2)
-                            .all(|k| (b.min[k]..=b.min[k] + b.size[k]).contains(&p.position[2 * k]))
-                    })
-                });
-                self.project.approaches.clear();
-                self.report = None;
-            }
-            if !self.project.parking.is_empty()
-                && ui.button(tr("wizard.city.clear_parking")).clicked()
-            {
-                self.project.parking.clear();
-                self.report = None;
-            }
-            if ui.button(tr("house.load")).clicked()
-                && let Some(path) = json().pick_file()
-            {
-                *self = Self::load(&path)?;
-            }
-            if ui.button(tr("wizard.city.add")).clicked()
-                && let Some(path) = json().pick_file()
-            {
-                self.import(block::load(&path).map_err(|e| e.to_string())?.spec)?;
-            }
+            super::super::super::theme::separator(ui);
+            let idle = self.calculating.is_none();
             if ui
-                .add_enabled(self.ready().is_ok(), egui::Button::new(tr("house.save")))
+                .add_enabled(idle, egui::Button::new(tr("wizard.city.calculate")))
                 .clicked()
-                && let Some(path) = json().set_file_name("city.json").save_file()
             {
-                let bytes = serde_json::to_vec_pretty(&self.project).map_err(|e| e.to_string())?;
-                doctor_toolkit::atomic::write(&path, &bytes).map_err(|e| e.to_string())?;
+                self.report = None;
+                self.calculate(app);
+            }
+            if !idle {
+                ui.spinner();
             }
             Ok(())
         })
         .inner?;
         ui.small(tr("wizard.city.hint"));
-        if ui
-            .checkbox(&mut self.project.join_edges, tr("wizard.city.join_edges"))
-            .changed()
-        {
-            self.report = None;
-        }
         ui.horizontal_wrapped(|ui| {
-            if super::super::district::traffic_ui(
+            let mut changed = ui
+                .checkbox(&mut self.project.join_edges, tr("wizard.city.join_edges"))
+                .changed();
+            changed |= super::super::district::traffic_ui(
                 ui,
                 &mut self.project.no_traffic,
                 &mut self.project.no_spawn,
-            ) {
+            );
+            if changed {
                 self.report = None;
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.strong(&self.project.level);
-            for (i, s) in self.project.blocks.iter().enumerate() {
-                ui.selectable_value(&mut self.selected, i, format!("{} · {}", i + 1, s.id));
             }
         });
         let mut remove = false;
         let mut duplicate = false;
         let total = self.project.blocks.len();
+        let names: Vec<String> = (self.project.blocks.iter().enumerate())
+            .map(|(i, b)| format!("{} · {}", i + 1, b.id))
+            .collect();
+        let mut choice = self.selected;
         let spec = &mut self.project.blocks[self.selected];
         let before = spec.clone();
         let mut min = spec.min;
         let mut height = spec.height;
+        // The block is chosen here or on the map; its fields are on the same line.
         ui.horizontal_wrapped(|ui| {
-            ui.label(tr("wizard.district.id"));
-            ui.add(egui::TextEdit::singleline(&mut spec.id).desired_width(140.));
-            duplicate = ui
-                .add_enabled(
-                    total < city::MAX_BLOCKS,
-                    egui::Button::new(tr("wizard.city.copy")),
-                )
-                .clicked();
-            remove = ui
-                .add_enabled(total > 1, egui::Button::new(tr("wizard.city.remove")))
-                .clicked();
-        });
-        ui.horizontal_wrapped(|ui| {
+            egui::ComboBox::from_id_salt("city-block")
+                .width(170.)
+                .selected_text(format!("{} · {}", self.selected + 1, spec.id))
+                .show_ui(ui, |ui| {
+                    for (i, name) in names.iter().enumerate() {
+                        ui.selectable_value(&mut choice, i, name);
+                    }
+                });
+            ui.label(tr("wizard.district.id"))
+                .on_hover_text(tr("wizard.district.id_hint"));
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut spec.id).desired_width(140.));
             for (name, v) in ["X ", "Z "].into_iter().zip(&mut min) {
                 ui.add(
                     DragValue::new(v)
@@ -439,6 +561,15 @@ impl Draft {
                 ui.label(tr(key));
                 ui.add(DragValue::new(v).range(64.0..=300.));
             }
+            duplicate = ui
+                .add_enabled(
+                    total < city::MAX_BLOCKS,
+                    egui::Button::new(tr("wizard.city.copy")),
+                )
+                .clicked();
+            remove = ui
+                .add_enabled(total > 1, egui::Button::new(tr("wizard.city.remove")))
+                .clicked();
         });
         if min != spec.min || height != spec.height || spec.size != before.size {
             relocate(spec, min, height);
@@ -465,21 +596,73 @@ impl Draft {
             next.id = format!("block_{n}");
             self.import(next)?;
         } else if remove {
+            self.keep();
             self.project.blocks.remove(self.selected);
             self.selected = self.selected.saturating_sub(1);
             self.report = None;
+        } else {
+            self.selected = choice;
         }
-        if ui.button(tr("wizard.city.calculate")).clicked() {
-            self.report = None;
-            let report = match (&app.game, &app.workspace) {
-                (Some(game), Some(ws)) => self.project.check(game, ws),
-                _ => self.project.preview(),
-            };
-            if let Some(editor) = &mut self.campaign {
-                editor.recalculate(&self.project);
+        match Later::take(&mut self.calculating) {
+            // Edited meanwhile: the numbers are of another city.
+            Some(Ended::Done((of, report))) if of == self.project => {
+                if let Some(editor) = &mut self.campaign {
+                    editor.recalculate(&self.project);
+                }
+                self.report = Some(report);
             }
-            self.report = Some(report.map_err(|e| e.to_string())?);
+            Some(Ended::Failed(e)) => return Err(e),
+            _ => {}
         }
         Ok(())
+    }
+
+    /// Large land takes seconds, so the window does not wait for it.
+    fn calculate(&mut self, app: &mut BrowserApp) {
+        let project = self.project.clone();
+        let game = app.game.clone();
+        let ws = app.workspace.as_ref().map(|ws| ws.reader());
+        self.calculating = app.run_for(tr("wizard.city.calculate").to_owned(), move || {
+            let report = match (&game, &ws) {
+                (Some(game), Some(ws)) => project.check(game, ws)?,
+                _ => project.preview()?,
+            };
+            Ok((project, report))
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_an_example_or_a_removal_takes_away_comes_back() {
+        let mut draft = Draft::from_block(&BlockSpec {
+            id: "mine".into(),
+            ..BlockSpec::default()
+        });
+        let mine = draft.project.clone();
+        draft.replace(Draft::brooklyn().unwrap());
+        assert!(draft.has_campaign());
+        let brooklyn = draft.project.clone();
+        draft.keep();
+        draft.project.approaches.clear();
+        draft.campaign = None;
+        draft.step(false);
+        assert!(draft.project == brooklyn && draft.has_campaign());
+        draft.step(false);
+        assert!(draft.project == mine && !draft.has_campaign());
+        draft.step(false);
+        assert!(draft.project == mine, "nothing further back");
+        draft.step(true);
+        assert!(draft.project == brooklyn && draft.has_campaign());
+        // A new change closes the way forward.
+        draft.keep();
+        assert!(draft.redo.is_empty());
+        for _ in 0..STEPS * 2 {
+            draft.keep();
+        }
+        assert_eq!(draft.undo.len(), STEPS);
     }
 }

@@ -238,7 +238,7 @@ impl Texts {
         ui.label(tr("wizard.texts.pick"));
         ui.horizontal(|ui| {
             ui.label(tr("wizard.filter"));
-            ui.text_edit_singleline(&mut self.filter);
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.filter));
         });
         let filter = self.filter.to_lowercase();
         let mut pick = None;
@@ -291,7 +291,7 @@ impl Texts {
                     });
             }
             ui.label(tr("wizard.texts.search"));
-            ui.text_edit_singleline(&mut self.search);
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.search));
             ui.checkbox(&mut self.changed_only, tr("wizard.texts.changed_only"));
             ui.checkbox(&mut self.everywhere, tr("text.save_everywhere"))
                 .on_hover_text(tr("text.save_everywhere_hint"));
@@ -308,9 +308,9 @@ impl Texts {
         });
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("wizard.texts.find"));
-            ui.add(egui::TextEdit::singleline(&mut self.find).desired_width(160.0));
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.find).desired_width(160.0));
             ui.label(tr("wizard.texts.replace_with"));
-            ui.add(egui::TextEdit::singleline(&mut self.replace).desired_width(160.0));
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.replace).desired_width(160.0));
             ui.checkbox(&mut self.match_case, tr("wizard.texts.match_case"));
             let n = self.matches();
             if ui
@@ -395,7 +395,10 @@ impl Texts {
                                 RichText::new(id).monospace()
                             };
                             ui.label(id);
-                            ui.add(egui::TextEdit::singleline(text).desired_width(f32::INFINITY));
+                            ui.add(
+                                doctor_toolkit_mods::theme::line_edit(text)
+                                    .desired_width(f32::INFINITY),
+                            );
                             ui.end_row();
                         }
                     });

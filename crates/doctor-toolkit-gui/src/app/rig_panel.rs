@@ -198,7 +198,7 @@ impl RigPanel {
     fn bone_menu(&mut self, ui: &mut egui::Ui, joint: &str, given: bool) -> bool {
         let mut chosen: Option<Option<String>> = None;
         ui.add(
-            egui::TextEdit::singleline(&mut self.filter)
+            doctor_toolkit_mods::theme::line_edit(&mut self.filter)
                 .hint_text(tr("rig.find"))
                 .desired_width(200.0),
         );
@@ -357,7 +357,7 @@ impl GamePose {
                         }
                         Ok((_, names)) => {
                             ui.add(
-                                egui::TextEdit::singleline(filter)
+                                doctor_toolkit_mods::theme::line_edit(filter)
                                     .hint_text(tr("rig.find"))
                                     .desired_width(220.0),
                             );

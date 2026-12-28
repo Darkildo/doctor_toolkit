@@ -299,7 +299,7 @@ impl Archive {
             return Ok(());
         }
         let _lock = self.lock()?;
-        self.index()?;
+        // Also when the index cannot be read: nothing else frees the space.
         atomic::remove(&self.dir.join(storage::INDEX))?;
         self.collect(&Index::default())
     }

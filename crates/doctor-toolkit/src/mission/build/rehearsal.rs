@@ -352,10 +352,64 @@ fn reloading_a_half_captured_market_pays_once_and_unblocks_the_bank() {
     advance(&mut already_owned, Some(place.clone()), 8.).unwrap();
     assert_eq!(count(&already_owned, "bkmarket_reached"), 1);
     assert_eq!(count(&already_owned, "bkvault_unlock"), 1);
+    // The objective and the marker have `show` before `hide`: the other way
+    // round they stay on the screen.
+    let at = |run: &Run, what: &str| {
+        run.journal()
+            .iter()
+            .find(|e| matches!(&e.what, What::Send{message,..} if message == what))
+            .map(|e| e.time)
+            .unwrap()
+    };
+    for n in 0..2 {
+        let (show, hide) = (goal_shown(&spec, n), format!("bkmarket_hide{}", n + 1));
+        assert!(at(&already_owned, &show) + 0.04 < at(&already_owned, &hide));
+    }
     let mut saved = load(1);
     take(&mut saved, 710);
     take(&mut saved, 711);
     advance(&mut saved, Some(place), 5.).unwrap();
     assert_eq!(count(&saved, "bkmarket_reached"), 0);
     assert_eq!(entrances(&saved).count(), 0);
+}
+
+#[test]
+fn a_venue_the_player_has_already_brings_no_wave() {
+    let mut spec = MissionSpec::example(false);
+    spec.checkpoint = None;
+    spec.start = Start::Load { delay: 1. };
+    let wave = spec
+        .goals
+        .iter()
+        .flat_map(|g| &g.waves)
+        .find(|w| w.call.is_none())
+        .cloned()
+        .unwrap_or_else(|| super::super::Wave {
+            call: None,
+            filter: "11111111111111111111111111111111".into(),
+            posts: vec![[1.; 3]],
+        });
+    let mut goal = spec.goals[0].clone();
+    goal.kind = GoalKind::Own {
+        venue: 710,
+        family: "corleone".into(),
+        marker: None,
+    };
+    goal.waves = vec![wave];
+    goal.on_complete = None;
+    spec.goals = vec![goal];
+    spec.routes.clear();
+    let requests = |owned: bool| {
+        let mut run = simulator(&spec).unwrap();
+        if owned {
+            advance(&mut run, Some(Input::Owner(710, "corleone".into())), 0.1).unwrap();
+        }
+        advance(&mut run, Some(Input::Load), 5.).unwrap();
+        let request = spec.message("wave1_1");
+        run.journal()
+            .iter()
+            .filter(|e| matches!(&e.what, What::Send{message,..} if *message == request))
+            .count()
+    };
+    assert_eq!((requests(false), requests(true)), (1, 0));
 }

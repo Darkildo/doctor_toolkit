@@ -127,7 +127,7 @@ fn text_or_none(text: &str) -> Option<String> {
 /// A text field for a stream name with a menu of the workspace's new streams.
 fn stream_field(ui: &mut egui::Ui, salt: &str, value: &mut String, new_streams: &[String]) {
     ui.add(
-        egui::TextEdit::singleline(value)
+        doctor_toolkit_mods::theme::line_edit(value)
             .id_salt(salt)
             .hint_text("gf2/…")
             .desired_width(280.0),
@@ -187,14 +187,14 @@ impl StreamForm {
             .show(ui, |ui| {
                 row(ui, tr("zone.stream.name"), |ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.name)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.name)
                             .hint_text("gf2/doctor/yard")
                             .desired_width(280.0),
                     );
                 });
                 row(ui, tr("zone.stream.parent"), |ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.parent)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.parent)
                             .hint_text("gf2/cuba")
                             .desired_width(280.0),
                     )
@@ -212,7 +212,7 @@ impl StreamForm {
                 });
                 row(ui, tr("zone.stream.guid"), |ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.guid)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.guid)
                             .hint_text(tr("zone.stream.guid_hint"))
                             .desired_width(280.0),
                     );
@@ -268,7 +268,7 @@ impl CellForm {
             .show(ui, |ui| {
                 row(ui, tr("zone.cell.level"), |ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.level)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.level)
                             .hint_text("gf2/cuba")
                             .desired_width(280.0),
                     )
@@ -281,14 +281,14 @@ impl CellForm {
                 }
                 row(ui, tr("zone.cell.min"), |ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.min)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.min)
                             .hint_text("X, Y, Z")
                             .desired_width(180.0),
                     );
                 });
                 row(ui, tr("zone.cell.max"), |ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.max)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.max)
                             .hint_text("X, Y, Z")
                             .desired_width(180.0),
                     );
@@ -307,8 +307,10 @@ impl CellForm {
                         });
                 });
                 row(ui, tr("zone.cell.name"), |ui| {
-                    ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(180.0))
-                        .on_hover_text(tr("zone.cell.name_hint"));
+                    ui.add(
+                        doctor_toolkit_mods::theme::line_edit(&mut self.name).desired_width(180.0),
+                    )
+                    .on_hover_text(tr("zone.cell.name_hint"));
                     ui.checkbox(&mut self.on_enable, tr("zone.cell.on_enable"))
                         .on_hover_text(tr("zone.cell.on_enable_hint"));
                 });
@@ -533,7 +535,7 @@ impl BrowserApp {
         let mut run: Option<Result<ZoneAction, String>> = None;
         let mut list_cells = false;
         let mut show_zone: Option<String> = None;
-        egui::Window::new(tr("zone.title"))
+        crate::app::theme::window(ctx, tr("zone.title"))
             .open(&mut open)
             .default_size([620.0, 420.0])
             .resizable(true)
@@ -592,14 +594,14 @@ impl BrowserApp {
                             });
                             row(ui, tr("zone.group.copy"), |ui| {
                                 ui.add(
-                                    egui::TextEdit::singleline(&mut forms.group_copy)
+                                    doctor_toolkit_mods::theme::line_edit(&mut forms.group_copy)
                                         .hint_text(tr("zone.group.copy_hint"))
                                         .desired_width(280.0),
                                 );
                             });
                             row(ui, tr("zone.group.objects"), |ui| {
                                 ui.add(
-                                    egui::TextEdit::singleline(&mut forms.group_objects)
+                                    doctor_toolkit_mods::theme::line_edit(&mut forms.group_objects)
                                         .hint_text(tr("zone.group.objects_hint"))
                                         .desired_width(280.0),
                                 );
@@ -627,7 +629,7 @@ impl BrowserApp {
                             ui.separator();
                             match cells {
                                 Err(error) => {
-                                    ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+                                    ui.colored_label(ui.visuals().error_fg_color, error);
                                 }
                                 Ok(cells) => {
                                     ui.label(trf(
@@ -683,7 +685,7 @@ impl BrowserApp {
                             });
                             row(ui, tr("zone.clone.indices"), |ui| {
                                 ui.add(
-                                    egui::TextEdit::singleline(&mut forms.clone_indices)
+                                    doctor_toolkit_mods::theme::line_edit(&mut forms.clone_indices)
                                         .hint_text("12, 13")
                                         .desired_width(280.0),
                                 )
@@ -694,7 +696,7 @@ impl BrowserApp {
                             });
                             row(ui, tr("zone.clone.retarget"), |ui| {
                                 ui.add(
-                                    egui::TextEdit::singleline(&mut forms.clone_retarget)
+                                    doctor_toolkit_mods::theme::line_edit(&mut forms.clone_retarget)
                                         .desired_width(280.0),
                                 )
                                 .on_hover_text(tr("zone.clone.retarget_hint"));
@@ -722,7 +724,7 @@ impl BrowserApp {
                                 });
                                 row(ui, tr("zone.resource.type"), |ui| {
                                     ui.add(
-                                        egui::TextEdit::singleline(&mut forms.res_type)
+                                        doctor_toolkit_mods::theme::line_edit(&mut forms.res_type)
                                             .hint_text("lh2")
                                             .desired_width(120.0),
                                     )
@@ -730,7 +732,7 @@ impl BrowserApp {
                                 });
                                 row(ui, tr("zone.resource.file"), |ui| {
                                     ui.add(
-                                        egui::TextEdit::singleline(&mut forms.res_file)
+                                        doctor_toolkit_mods::theme::line_edit(&mut forms.res_file)
                                             .desired_width(280.0),
                                     );
                                     if ui.button(tr("prefs.choose")).clicked()
@@ -741,14 +743,14 @@ impl BrowserApp {
                                 });
                                 row(ui, tr("zone.resource.ids"), |ui| {
                                     ui.add(
-                                        egui::TextEdit::singleline(&mut forms.res_ids)
+                                        doctor_toolkit_mods::theme::line_edit(&mut forms.res_ids)
                                             .hint_text(tr("zone.resource.ids_hint"))
                                             .desired_width(280.0),
                                     );
                                 });
                                 row(ui, tr("zone.resource.policy"), |ui| {
                                     ui.add(
-                                        egui::TextEdit::singleline(&mut forms.res_policy)
+                                        doctor_toolkit_mods::theme::line_edit(&mut forms.res_policy)
                                             .hint_text(tr("zone.resource.policy_hint"))
                                             .desired_width(180.0),
                                     );
@@ -762,7 +764,7 @@ impl BrowserApp {
                 }
                 ui.add_space(4.0);
                 if let Some(error) = &forms.error {
-                    ui.colored_label(Color32::from_rgb(230, 90, 80), error);
+                    ui.colored_label(ui.visuals().error_fg_color, error);
                 }
                 if let Some(done) = &forms.done {
                     ui.label(done);

@@ -45,7 +45,7 @@ pub struct Project {
     pub parking: Vec<crate::resource::graph::road::ParkingPlace>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Preview {
     pub level: String,
     pub min_xz: [f32; 2],
@@ -69,7 +69,7 @@ pub struct Preview {
     pub warnings: Vec<String>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct BlockInfo {
     pub stream: String,
     pub min_xz: [f32; 2],
@@ -87,7 +87,7 @@ pub struct BlockInfo {
     pub roads: Vec<super::new_district::Street>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Seam {
     pub blocks: [String; 2],
     pub from_xz: [f32; 2],

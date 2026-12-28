@@ -38,6 +38,48 @@ pub struct Sheet {
     pub triangles: Vec<[u32; 3]>,
 }
 
+/// Into how many squares a piece is cut along the axis `k`.
+fn squares(p: &Piece, k: usize) -> usize {
+    let step = if p.slope.is_some_and(|s| s.axis() == k) {
+        2.
+    } else {
+        SQUARE
+    };
+    ((p.max[k] - p.min[k]) / step).ceil().max(1.) as usize
+}
+
+/// Vertices of [`Sheet::piece`].
+fn vertices(p: &Piece) -> usize {
+    let (nx, nz) = (squares(p, 0), squares(p, 1));
+    let long = p.slope.map_or(1, |s| squares(p, s.axis()));
+    (nx + 1) * (nz + 1) + 4 * (2 * long + 2)
+}
+
+fn too_large(vertices: usize) -> Error {
+    bad(format!(
+        "the land has {vertices} vertices in one surface, at most {MOST_VERTICES} fit: split it \
+         into two districts"
+    ))
+}
+
+/// Refuses pieces [`Land::scene`] would refuse, before anything is built.
+pub(super) fn check_size(pieces: &[Piece]) -> Result<()> {
+    for (n, p) in pieces.iter().enumerate() {
+        if pieces[..n].iter().any(|o| o.surface == p.surface) {
+            continue;
+        }
+        let total = pieces[n..]
+            .iter()
+            .filter(|o| o.surface == p.surface)
+            .map(vertices)
+            .fold(0, usize::saturating_add);
+        if total > MOST_VERTICES {
+            return Err(too_large(total));
+        }
+    }
+    Ok(())
+}
+
 impl Sheet {
     fn vertex(&mut self, p: [f32; 3], n: [f32; 3], uv: [f32; 2]) -> u32 {
         self.positions.push(p);
@@ -49,14 +91,7 @@ impl Sheet {
     /// The top of a piece in squares, and its four walls.
     fn piece(&mut self, p: &Piece) {
         let ([x0, z0], [x1, z1]) = (p.min, p.max);
-        let count = |k: usize| {
-            let step = if p.slope.is_some_and(|s| s.axis() == k) {
-                2.
-            } else {
-                SQUARE
-            };
-            ((p.max[k] - p.min[k]) / step).ceil().max(1.) as usize
-        };
+        let count = |k: usize| squares(p, k);
         let (nx, nz) = (count(0), count(1));
         let base = self.positions.len() as u32;
         for i in 0..=nx {
@@ -210,6 +245,7 @@ impl Land {
     fn check_approach(&self, road: usize, line: &[[f32; 2]]) -> Result<()> {
         let mut previous = None;
         for here in resample(line, false, 1.) {
+            crate::work::check()?;
             let [x, z] = here;
             let y = self.height(x, z).ok_or_else(|| {
                 bad(format!(
@@ -324,11 +360,7 @@ impl Land {
         };
         for (n, (surface, s)) in self.sheets.iter().enumerate() {
             if s.positions.len() > MOST_VERTICES {
-                return Err(bad(format!(
-                    "the land has {} vertices in one surface, at most {MOST_VERTICES} fit: \
-                     split it into two districts",
-                    s.positions.len()
-                )));
+                return Err(too_large(s.positions.len()));
             }
             let part = format!("{name}_{n}");
             scene.materials.push(SceneMaterial {
@@ -433,6 +465,29 @@ mod tests {
             bottom: None,
             surface: Surface::Paving,
         }
+    }
+
+    #[test]
+    fn land_too_large_for_one_surface_is_refused_before_it_is_built() {
+        let mut ramp = piece();
+        ramp.slope = Some(crate::level::new_district::Slope::X(7.));
+        for p in [piece(), ramp.clone()] {
+            let land = Land::flat(std::slice::from_ref(&p));
+            assert_eq!(land.sheets[0].1.positions.len(), vertices(&p));
+        }
+        assert!(check_size(&[piece(), ramp.clone()]).is_ok());
+        ramp.max = [1500., 1500.];
+        let error = check_size(&[piece(), ramp.clone()]).unwrap_err();
+        assert!(error.to_string().contains("two districts"), "{error}");
+        // Each surface is a draw record of its own.
+        let mut other = ramp.clone();
+        (ramp.max, other.max) = ([800., 600.], [800., 600.]);
+        assert!(check_size(&[ramp.clone(), other.clone()]).is_ok());
+        ramp.max = [900., 1000.];
+        other.max = ramp.max;
+        assert!(check_size(&[ramp.clone(), other.clone()]).is_err());
+        other.surface = Surface::Grass;
+        assert!(check_size(&[ramp, other]).is_ok());
     }
 
     #[test]

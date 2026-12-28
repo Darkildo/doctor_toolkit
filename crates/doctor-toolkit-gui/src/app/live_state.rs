@@ -165,7 +165,9 @@ impl BrowserApp {
                 };
                 ui.add_enabled_ui(writes && !busy, |ui| {
                     ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut f.time).desired_width(70.0));
+                        ui.add(
+                            doctor_toolkit_mods::theme::line_edit(&mut f.time).desired_width(70.0),
+                        );
                         let t = parse_time(&f.time);
                         if ui
                             .add_enabled(t.is_some(), egui::Button::new(tr("world.set_time")))
@@ -177,7 +179,9 @@ impl BrowserApp {
                             }));
                         }
                         ui.label(tr("world.rate"));
-                        ui.add(egui::TextEdit::singleline(&mut f.rate).desired_width(50.0));
+                        ui.add(
+                            doctor_toolkit_mods::theme::line_edit(&mut f.rate).desired_width(50.0),
+                        );
                         let r = f.rate.trim().parse::<f32>().ok().filter(|r| *r >= 0.0);
                         if ui
                             .add_enabled(r.is_some(), egui::Button::new(tr("world.set_rate")))
@@ -216,7 +220,9 @@ impl BrowserApp {
                 };
                 ui.add_enabled_ui(writes && !busy, |ui| {
                     ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut f.money).desired_width(90.0));
+                        ui.add(
+                            doctor_toolkit_mods::theme::line_edit(&mut f.money).desired_width(90.0),
+                        );
                         let v = f.money.trim().parse::<f32>().ok().filter(|v| v.is_finite());
                         if ui
                             .add_enabled(v.is_some(), egui::Button::new(tr("world.set_money")))
@@ -279,7 +285,7 @@ impl BrowserApp {
                 ui.add_enabled_ui(writes && !busy, |ui| {
                     ui.horizontal(|ui| {
                         ui.add(
-                            egui::TextEdit::singleline(&mut f.stream)
+                            doctor_toolkit_mods::theme::line_edit(&mut f.stream)
                                 .hint_text("gf2/cuba/local/yuri/high/filler_056_01")
                                 .desired_width(240.0),
                         );
@@ -334,7 +340,7 @@ impl BrowserApp {
                 ui.label(RichText::new(tr("world.variables")).strong());
                 ui.horizontal(|ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut f.variable)
+                        doctor_toolkit_mods::theme::line_edit(&mut f.variable)
                             .hint_text(tr("world.variable_hint"))
                             .desired_width(200.0),
                     );
@@ -347,7 +353,7 @@ impl BrowserApp {
                         want.push(hash_of(&f.variable));
                         read = Some(Cmd::State(want));
                     }
-                    ui.add(egui::TextEdit::singleline(&mut f.value).desired_width(50.0));
+                    ui.add(doctor_toolkit_mods::theme::line_edit(&mut f.value).desired_width(50.0));
                     let v = f.value.trim().parse::<i32>().ok();
                     if ui
                         .add_enabled(

@@ -921,7 +921,7 @@ impl ScriptEditor {
             ui.label(tr("script.name"));
             let mut name = self.graph.name.clone();
             if ui
-                .add(egui::TextEdit::singleline(&mut name).desired_width(140.0))
+                .add(doctor_toolkit_mods::theme::line_edit(&mut name).desired_width(140.0))
                 .changed()
             {
                 let gesture = Gesture::of(ui.ctx(), "name".into());
@@ -969,7 +969,7 @@ impl ScriptEditor {
             theme::separator(ui);
             ui.label(tr("script.stream"));
             ui.add(
-                egui::TextEdit::singleline(&mut self.stream)
+                doctor_toolkit_mods::theme::line_edit(&mut self.stream)
                     .desired_width(200.0)
                     .hint_text("gf2/globals_global"),
             );
@@ -1030,7 +1030,10 @@ impl ScriptEditor {
     }
 
     fn palette(&mut self, ui: &mut egui::Ui) {
-        ui.add(egui::TextEdit::singleline(&mut self.filter).hint_text(tr("script.search_nodes")));
+        ui.add(
+            doctor_toolkit_mods::theme::line_edit(&mut self.filter)
+                .hint_text(tr("script.search_nodes")),
+        );
         let filter = self.filter.to_lowercase();
         let at = self
             .shown
@@ -1176,7 +1179,10 @@ impl ScriptEditor {
                 ParamKind::Message => {
                     let mut text = json_text(&current);
                     ui.horizontal(|ui| {
-                        if ui.text_edit_singleline(&mut text).changed() {
+                        if ui
+                            .add(doctor_toolkit_mods::theme::line_edit(&mut text))
+                            .changed()
+                        {
                             new_params.insert(p.name.into(), Json::from(text.clone()));
                         }
                         if let Some(name) = crate::type_picker::message_menu(ui, &text) {
@@ -1186,7 +1192,10 @@ impl ScriptEditor {
                 }
                 ParamKind::Text | ParamKind::Name => {
                     let mut text = json_text(&current);
-                    if ui.text_edit_singleline(&mut text).changed() {
+                    if ui
+                        .add(doctor_toolkit_mods::theme::line_edit(&mut text))
+                        .changed()
+                    {
                         new_params.insert(p.name.into(), Json::from(text));
                     }
                 }
@@ -1243,7 +1252,10 @@ impl ScriptEditor {
                     }
                     _ => {
                         let mut text = current.as_ref().map(json_text).unwrap_or_default();
-                        if ui.text_edit_singleline(&mut text).changed() {
+                        if ui
+                            .add(doctor_toolkit_mods::theme::line_edit(&mut text))
+                            .changed()
+                        {
                             let v = if p.ty == PinType::Any {
                                 text.parse::<f64>()
                                     .map_or(Json::from(text.clone()), Json::from)
@@ -1281,11 +1293,11 @@ impl ScriptEditor {
         ui.checkbox(&mut g.start.on_load, tr("script.on_load"));
         let mut start = g.start.message.clone().unwrap_or_default();
         ui.label(tr("script.start_message"));
-        ui.text_edit_singleline(&mut start);
+        ui.add(doctor_toolkit_mods::theme::line_edit(&mut start));
         g.start.message = Some(start.trim().to_owned()).filter(|s| !s.is_empty());
         let mut stop = g.start.stop_message.clone().unwrap_or_default();
         ui.label(tr("script.stop_message"));
-        ui.text_edit_singleline(&mut stop);
+        ui.add(doctor_toolkit_mods::theme::line_edit(&mut stop));
         g.start.stop_message = Some(stop.trim().to_owned()).filter(|s| !s.is_empty());
         ui.checkbox(&mut g.trace_errors, tr("script.trace_errors"))
             .on_hover_text(tr("script.trace_errors_hint"));
@@ -1298,7 +1310,7 @@ impl ScriptEditor {
         let mut remove = None;
         for (i, v) in g.variables.iter_mut().enumerate() {
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut v.name).desired_width(100.0));
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut v.name).desired_width(100.0));
                 egui::ComboBox::from_id_salt(("var-type", i))
                     .selected_text(v.ty.name())
                     .show_ui(ui, |ui| {
@@ -1308,7 +1320,7 @@ impl ScriptEditor {
                     });
                 let mut text = json_text(&v.default);
                 if ui
-                    .add(egui::TextEdit::singleline(&mut text).desired_width(60.0))
+                    .add(doctor_toolkit_mods::theme::line_edit(&mut text).desired_width(60.0))
                     .changed()
                 {
                     v.default = match v.ty {
@@ -1404,7 +1416,7 @@ impl ScriptEditor {
             Bottom::Run => {
                 ui.horizontal(|ui| {
                     ui.add(
-                        egui::TextEdit::singleline(&mut self.steps)
+                        doctor_toolkit_mods::theme::line_edit(&mut self.steps)
                             .desired_width(420.0)
                             .hint_text("send:iMsgX wait:2 var:name=1 player:1,2,3 relay:a=b stop"),
                     )

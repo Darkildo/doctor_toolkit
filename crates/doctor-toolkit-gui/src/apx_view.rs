@@ -120,7 +120,7 @@ impl ApxView {
                                     );
                                     ui.add_sized(
                                         [200.0, ui.spacing().interact_size.y],
-                                        egui::TextEdit::singleline(new)
+                                        doctor_toolkit_mods::theme::line_edit(new)
                                             .hint_text(tr("apx.new_name"))
                                             .char_limit(name.len()),
                                     );
@@ -162,7 +162,7 @@ impl ApxView {
         let file = match &self.file {
             Ok(file) => file,
             Err(error) => {
-                ui.colored_label(egui::Color32::RED, error);
+                ui.colored_label(ui.visuals().error_fg_color, error);
                 return None;
             }
         };

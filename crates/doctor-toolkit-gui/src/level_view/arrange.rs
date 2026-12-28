@@ -204,7 +204,7 @@ impl LevelView {
         let mut open = true;
         let mut apply = false;
         let mut cancel = false;
-        egui::Window::new(tr("arrange.title"))
+        crate::app::theme::window(ui.ctx(), tr("arrange.title"))
             .id(ui.scope_id().with("arrange"))
             .default_width(430.)
             .open(&mut open)

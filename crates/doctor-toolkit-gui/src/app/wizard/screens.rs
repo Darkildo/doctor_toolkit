@@ -8,7 +8,6 @@ use doctor_toolkit::screens::recipes::{
 use doctor_toolkit::screens::request::{self, Request};
 use doctor_toolkit::screens::{self};
 use doctor_toolkit_mods::i18n::{tr, trf};
-use egui::Color32;
 
 use super::{Start, Task, Tx};
 use crate::app::BrowserApp;
@@ -57,7 +56,7 @@ impl Act {
     fn ui(&mut self, ui: &mut egui::Ui, id: usize, may_close: bool, tags: &[String]) {
         ui.horizontal_wrapped(|ui| {
             ui.label(tr("wizard.screens.text"));
-            ui.add(egui::TextEdit::singleline(&mut self.text).desired_width(180.0))
+            ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.text).desired_width(180.0))
                 .on_hover_text(tr("wizard.screens.text_hint"));
             let mut kinds = vec![
                 (Does::Open, "wizard.screens.opens"),
@@ -70,7 +69,7 @@ impl Act {
                 ui.selectable_value(&mut self.does, does, tr(key));
             }
             if self.does == Does::Open {
-                ui.add(egui::TextEdit::singleline(&mut self.tag).desired_width(50.0));
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.tag).desired_width(50.0));
                 egui::ComboBox::from_id_salt(("screens-tags", id))
                     .selected_text(tr("wizard.screens.tags"))
                     .show_ui(ui, |ui| {
@@ -265,11 +264,11 @@ impl Screens {
             .num_columns(2)
             .show(ui, |ui| {
                 ui.label(tr("wizard.screens.name"));
-                ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(180.0))
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.name).desired_width(180.0))
                     .on_hover_text(tr("wizard.screens.name_hint"));
                 ui.end_row();
                 ui.label(tr("wizard.screens.label"));
-                ui.add(egui::TextEdit::singleline(&mut self.label).desired_width(180.0));
+                ui.add(doctor_toolkit_mods::theme::line_edit(&mut self.label).desired_width(180.0));
                 ui.end_row();
                 ui.label(tr("wizard.screens.shows"));
                 ui.horizontal_wrapped(|ui| {
@@ -314,7 +313,8 @@ impl Screens {
                     ui.horizontal(|ui| {
                         ui.label(tr("wizard.screens.message"));
                         ui.add(
-                            egui::TextEdit::singleline(&mut change.message).desired_width(220.0),
+                            doctor_toolkit_mods::theme::line_edit(&mut change.message)
+                                .desired_width(220.0),
                         );
                         ui.selectable_value(&mut change.set, false, tr("wizard.screens.adds"));
                         ui.selectable_value(&mut change.set, true, tr("wizard.screens.sets"));
@@ -337,7 +337,7 @@ impl Screens {
             }
             Value::Expression => {
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.expression)
+                    doctor_toolkit_mods::theme::line_edit(&mut self.expression)
                         .hint_text("extern.hudd_hp / 2")
                         .desired_width(320.0),
                 );
@@ -352,14 +352,16 @@ impl Screens {
             .show(ui, |ui| {
                 ui.label(tr("wizard.screens.tag"));
                 ui.add(
-                    egui::TextEdit::singleline(&mut self.tag)
+                    doctor_toolkit_mods::theme::line_edit(&mut self.tag)
                         .desired_width(60.0)
                         .char_limit(4),
                 )
                 .on_hover_text(tr("wizard.screens.tag_hint"));
                 ui.end_row();
                 ui.label(tr("wizard.screens.heading"));
-                ui.add(egui::TextEdit::singleline(&mut self.heading).desired_width(320.0));
+                ui.add(
+                    doctor_toolkit_mods::theme::line_edit(&mut self.heading).desired_width(320.0),
+                );
                 ui.end_row();
                 ui.label(tr("wizard.screens.body"));
                 ui.add(
@@ -371,7 +373,7 @@ impl Screens {
                 ui.checkbox(&mut self.by_message, tr("wizard.screens.by_message"));
                 ui.add_enabled(
                     self.by_message,
-                    egui::TextEdit::singleline(&mut self.message).desired_width(220.0),
+                    doctor_toolkit_mods::theme::line_edit(&mut self.message).desired_width(220.0),
                 );
                 ui.end_row();
             });
@@ -429,7 +431,7 @@ impl Task for Screens {
             What::Screen => self.screen_ui(ui),
         }
         for note in &self.notes {
-            ui.colored_label(Color32::from_rgb(255, 190, 40), note);
+            ui.colored_label(ui.visuals().warn_fg_color, note);
         }
     }
 

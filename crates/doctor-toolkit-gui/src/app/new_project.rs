@@ -156,7 +156,7 @@ impl BrowserApp {
             ui.add_space(10.0);
             ui.strong(tr("newproject.name"));
             let name = ui.add(
-                egui::TextEdit::singleline(&mut form.name)
+                doctor_toolkit_mods::theme::line_edit(&mut form.name)
                     .id_salt("new-project-name")
                     .desired_width(f32::INFINITY),
             );
@@ -166,7 +166,7 @@ impl BrowserApp {
             ui.horizontal(|ui| {
                 let button = 100.0;
                 ui.add(
-                    egui::TextEdit::singleline(&mut form.parent)
+                    doctor_toolkit_mods::theme::line_edit(&mut form.parent)
                         .id_salt("new-project-parent")
                         .desired_width(ui.available_width() - button),
                 );

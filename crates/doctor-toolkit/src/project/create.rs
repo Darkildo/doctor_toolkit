@@ -49,7 +49,7 @@ use super::manifest::{
     AddedSource, Entry, Kind, NewStreamSource, SHARED_MANIFEST, STREAM_MANIFEST, SourceManifest,
 };
 use super::paths::Changes;
-use super::{Project, SHARED_DIR, SOURCE_DIR};
+use super::{Project, SHARED_DIR, SOURCE_DIR, cook};
 
 const TYPE_LH2: u32 = crate::hash::sdbm(b"lh2");
 const TYPE_APX: u32 = crate::hash::sdbm(b"apx");
@@ -494,8 +494,8 @@ pub fn create_with(
 }
 
 /// Lets `make` write a project into `root`, a folder that is new or empty.
-/// When that fails or is cancelled the folder is as it was before, so the
-/// same place can be given again.
+/// When that fails or is cancelled what a project writes is removed, so the
+/// same place can be given again. Files that others put there stay.
 pub(super) fn in_new_folder<T>(root: &Path, make: impl FnOnce() -> Result<T>) -> Result<T> {
     let made = !root.exists();
     std::fs::create_dir_all(root).map_err(|e| Error::io(root, e))?;
@@ -602,9 +602,22 @@ fn fill(
     Ok((project, report))
 }
 
-/// Empties the folder `dir`, as far as it can be.
+/// Removes what a new project writes into the folder `dir`, as far as it can
+/// be: making one takes minutes, and others may write there meanwhile.
 fn remove_contents(dir: &Path) {
+    const WRITTEN: [&str; 7] = [
+        SOURCE_DIR,
+        SHARED_DIR,
+        PROJECT_FILE,
+        cache::TOOL_DIR,
+        super::document::WORKSPACE_DIR,
+        ".gitignore",
+        ".gitattributes",
+    ];
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if !WRITTEN.iter().any(|name| entry.file_name() == *name) {
+            continue;
+        }
         let path = entry.path();
         // A link is removed, not what it points at.
         if entry.file_type().is_ok_and(|t| t.is_dir()) {
@@ -961,7 +974,8 @@ pub(super) fn entry_data(game: &GameInstance, ws: &Workspace, entry: &Entry) -> 
 /// under the same names, and returns them, not written yet, with the entry
 /// with its new digest and base. A model is made again only with `assets`
 /// (its materials and textures come from there); its other files may change
-/// then, and those it no longer has are removed.
+/// then, and those it no longer has are removed. Files of the author
+/// ([`cook::is_authors_input`]) leave the entry and stay in the folder.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn export_entry(
     game: &GameInstance,
@@ -1038,7 +1052,15 @@ pub(super) fn export_entry(
             notes.join("; ")
         )));
     }
-    if fresh.files != entry.files {
+    // Bone maps and clips of the author: what they gave is in the data the
+    // files are made of now, so the entry no longer reads them. The files
+    // stay, nothing else has them.
+    let made: Vec<&String> = entry
+        .files
+        .iter()
+        .filter(|f| !cook::is_authors_input(entry.kind, f))
+        .collect();
+    if !fresh.files.iter().eq(made.iter().copied()) {
         if entry.kind != Kind::Model {
             return Err(Error::InvalidArgument(format!(
                 "{dir}/{file}: the workspace's data gives other files ({}); {}",
@@ -1046,7 +1068,7 @@ pub(super) fn export_entry(
                 notes.join("; ")
             )));
         }
-        for stale in entry.files.iter().filter(|f| !fresh.files.contains(f)) {
+        for stale in made.into_iter().filter(|f| !fresh.files.contains(f)) {
             writer.changes(|changes| changes.remove(format!("{dir}/{stale}")));
         }
     }

@@ -463,7 +463,10 @@ impl DistrictPlan {
     pub fn build_land(&self) -> Result<Land> {
         self.validate()?;
         let mut land = match &self.model {
-            None => Land::flat(&self.land),
+            None => {
+                land::check_size(&self.land)?;
+                Land::flat(&self.land)
+            }
             Some(m) => {
                 let scene = crate::scene::read_file(&m.file)?;
                 Land::model(&scene, m.position, m.surface)?

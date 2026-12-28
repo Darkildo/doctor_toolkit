@@ -368,7 +368,7 @@ impl GraphEditor {
 
     fn entries_panel(&mut self, ui: &mut egui::Ui) {
         ui.add(
-            egui::TextEdit::singleline(&mut self.filter)
+            doctor_toolkit_mods::theme::line_edit(&mut self.filter)
                 .hint_text(tr("anim_graph.filter"))
                 .desired_width(f32::INFINITY),
         );
@@ -441,7 +441,9 @@ impl GraphEditor {
         if let Some(entry) = self.graph.entries.get(self.entry) {
             ui.strong(trf("anim_graph.entry", &[("name", &entry.name)]));
             ui.horizontal(|ui| {
-                ui.add(egui::TextEdit::singleline(&mut self.rename).desired_width(180.0));
+                ui.add(
+                    doctor_toolkit_mods::theme::line_edit(&mut self.rename).desired_width(180.0),
+                );
                 if ui.button(tr("anim_graph.rename")).clicked() {
                     let (e, name) = (self.entry, self.rename.clone());
                     self.edit(|g| g.rename_entry(e, &name));
@@ -475,7 +477,7 @@ impl GraphEditor {
             ui.separator();
         }
         if let Some(e) = &self.error {
-            ui.colored_label(Color32::from_rgb(220, 80, 80), e);
+            ui.colored_label(ui.visuals().error_fg_color, e);
         }
         // Checks.
         let errors = self

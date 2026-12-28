@@ -190,14 +190,17 @@ fn table(ui: &mut egui::Ui, results: &Results) {
                 Mismatch::Time => "quality.route_time",
                 Mismatch::City | Mismatch::Clock => "quality.different",
             };
-            ui.colored_label(WARN, tr(key));
+            ui.colored_label(doctor_toolkit_mods::theme::status(ui, WARN), tr(key));
             None
         }
         None => None,
     };
     let samples = &results.summaries;
     if samples.iter().flatten().any(|s| s.near_limit) {
-        ui.colored_label(WARN, tr("quality.risk"));
+        ui.colored_label(
+            doctor_toolkit_mods::theme::status(ui, WARN),
+            tr("quality.risk"),
+        );
     }
     if samples.iter().flatten().any(|s| s.inconsistent_memory) {
         ui.weak(tr("quality.wine"));

@@ -85,7 +85,7 @@ impl LevelView {
         }
         self.presets_ui(ui);
         ui.add(
-            egui::TextEdit::singleline(&mut self.zone_filter)
+            doctor_toolkit_mods::theme::line_edit(&mut self.zone_filter)
                 .hint_text(tr("level.filter_zones"))
                 .desired_width(ui.available_width()),
         );

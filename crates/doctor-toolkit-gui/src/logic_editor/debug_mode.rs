@@ -692,7 +692,7 @@ fn game(ui: &mut egui::Ui, d: &mut DebugTools) -> Option<Asked> {
     let mut asked = None;
     ui.horizontal_wrapped(|ui| {
         ui.add(
-            egui::TextEdit::singleline(&mut d.file)
+            doctor_toolkit_mods::theme::line_edit(&mut d.file)
                 .desired_width(260.0)
                 .hint_text("trace.json"),
         );

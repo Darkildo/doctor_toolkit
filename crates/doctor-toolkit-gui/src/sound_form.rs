@@ -143,7 +143,7 @@ impl SoundForm {
     pub fn ui(&mut self, ui: &mut egui::Ui, id: &str, shown: Shown) {
         let number = |ui: &mut egui::Ui, text: &mut String, hint: &str| {
             ui.add(
-                egui::TextEdit::singleline(text)
+                doctor_toolkit_mods::theme::line_edit(text)
                     .desired_width(70.0)
                     .hint_text(hint),
             );
@@ -271,7 +271,7 @@ impl SoundForm {
             for (n, file) in self.pair_files.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
                     ui.label(trf("sound_form.pair_n", &[("n", &(n + 2))]));
-                    ui.add(egui::TextEdit::singleline(file).desired_width(260.0));
+                    ui.add(doctor_toolkit_mods::theme::line_edit(file).desired_width(260.0));
                     if ui.small_button("…").clicked()
                         && let Some(path) = pick_file(tr("sound_form.pairs"), None)
                     {

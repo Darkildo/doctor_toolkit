@@ -63,7 +63,7 @@ pub struct Business {
     pub like: i32,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Site {
     pub id: i32,
     pub name: String,
@@ -75,7 +75,7 @@ pub struct Site {
     pub guards: i32,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Installed {
     pub businesses: Vec<Site>,
     pub shelters: Vec<[f32; 3]>,
