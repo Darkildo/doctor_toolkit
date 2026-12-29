@@ -14,12 +14,12 @@ updated: 2026-12-29
 
 Функции и данные `godfather2.exe` по темам. Адреса — виртуальные, издание PC 1.0.789.0.
 
-Заметок: 75 (`known` — 49, `partial` — 26).
+Заметок: 77 (`known` — 50, `partial` — 27).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
 | [Анимации: банки bnk, клипы, декодеры](anim-clips.md) | known | exe | 72, 26 |
-| [Граф анимации: таблицы функций узлов](anim-graph-nodes.md) | partial | exe | 72 |
+| [Граф анимации: таблицы функций узлов](anim-graph-nodes.md) | partial | exe | 72, 93 |
 | [Интерфейс Apt: адреса](apt-interface.md) | partial | exe | 94 |
 | [Очередь чтения файлов и буфер пути](async-file-io.md) | known | exe | 77 |
 | [Звук: банки sbk и поиск эмиттера](audio-banks.md) | known | exe | 72 |
@@ -28,6 +28,7 @@ updated: 2026-12-29
 | [Чтение cmd.txt и разбор слов](cmd-txt-parsing.md) | known | exe | 72, 32, 46 |
 | [Фильтр столкновений и капсула человека](collision-filter.md) | partial | exe | 96 |
 | [Части коллизии Havok у объектов мира](collision-parts.md) | known | exe | 72, 47 |
+| [Бой и ИИ людей: решения, чувства, укрытия, точность](combat-ai.md) | partial | exe | 88 |
 | [Перехват падений: фильтр исключений и места модуля](crash-handler.md) | known | bench | 99 |
 | [Ролики: секвенсор Trinity](cutscenes-sequencer.md) | partial | exe | 72, 29, 61, 97 |
 | [Устройство Direct3D 9: создание, сброс, цели кадра](d3d-device.md) | known | exe | 72, 58, 59, 114 |
@@ -39,7 +40,7 @@ updated: 2026-12-29
 | [Проверка издания: что сверяется](edition-check.md) | known | exe | 72, 34, 46, 58, 59, 99 |
 | [Entity: матрица, видимость, экземпляр модели](entity-matrix.md) | known | exe | 72, 47, 34 |
 | [Семьи: люди, вендетта, заведения, услуги](family-members.md) | known | exe | 114, 123, 124, 86 |
-| [Семьи и деньги](family-money.md) | known | exe | 72, 48, 114 |
+| [Семьи и деньги](family-money.md) | known | exe | 72, 48, 114, 90 |
 | [Семьи: ходы, цели, бои без игрока](family-war.md) | partial | bench | 86 |
 | [Файловое устройство игры: чтение, переход, размер, закрытие](file-device.md) | known | bench | 100 |
 | [Перехват открытия файлов: CreateFile и GetFileAttributes](file-open-hooks.md) | known | exe | 72, 46 |
@@ -50,7 +51,8 @@ updated: 2026-12-29
 | [Файловая система игры, архивы и cmd.txt](game-filesystem.md) | known | exe | 72, 32, 46 |
 | [Журнал игры: отладочная печать и Lua print](game-journal-print.md) | known | exe | 72, 49 |
 | [Ввод: порт контроллера и карты действий](input-ports.md) | known | exe | 72, 45, 114, 94, 95 |
-| [Выдача предметов, денег и улучшений: реле, подбор, адаптеры](items-and-money.md) | partial | exe | 75 |
+| [Захват, запугивание, казни, разговоры: адреса](interactions.md) | partial | exe | 91 |
+| [Выдача предметов, денег и улучшений: реле, подбор, адаптеры](items-and-money.md) | known | exe | 75, 90 |
 | [Известные падения: адреса](known-crashes.md) | known | bench | 72, 32, 14, 28, 63, 99, 74, 77, 89 |
 | [Флаги запуска: места разбора](launch-flags.md) | known | exe | 72, 32 |
 | [Свет, тональная кривая и таблицы цвета: код и данные](lighting-tone-lut.md) | partial | exe | 72, 66, 70, 95 |
@@ -64,7 +66,7 @@ updated: 2026-12-29
 | [Шина сообщений: имена, подписка, отправка](message-bus.md) | known | exe | 72, 34, 49, 16, 99, 78, 80 |
 | [Чекпоинты миссий и переменные сюжета](missions-variables.md) | known | exe | 72, 48, 28, 76, 77 |
 | [Платформа нативных модов: что она зовёт и патчит в exe](native-mods.md) | known | exe | 80, 115, 116, 117 |
-| [Навигационный граф: загрузка и обход](navigation-graph.md) | known | exe | 72, 45, 89 |
+| [Навигационный граф: загрузка и обход](navigation-graph.md) | known | exe | 72, 45, 88, 89 |
 | [Команда игрока](player-crew.md) | known | exe | 72, 48, 82, 114 |
 | [Урон и здоровье: компонент урона, неуязвимость](player-damage.md) | partial | exe | 114, 120 |
 | [Точка появления игрока: глобальный GUID](player-spawn-guid.md) | known | exe | 72, 32 |

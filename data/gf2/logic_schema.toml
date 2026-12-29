@@ -551,6 +551,39 @@ attrs = [
   { i = 10, pin = "asset", conf = "data", name = "rear_skid_effect", name_conf = "exe", kind = "guid" },
 ]
 
+[packet.5e44b539]
+hash = "5e44b539"
+attrs = [
+  { i = 0, pin = "param", name = "relaxed_sight_radius", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "relaxed_inner_cone", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "relaxed_outer_cone", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "relaxed_outer_delay", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "relaxed_near_radius", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "relaxed_near_delay", name_conf = "exe", kind = "float" },
+  { i = 6, pin = "param", name = "relaxed_height", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "aware_sight_radius", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "param", name = "aware_inner_cone", name_conf = "exe", kind = "float" },
+  { i = 9, pin = "param", name = "aware_outer_cone", name_conf = "exe", kind = "float" },
+  { i = 10, pin = "param", name = "aware_outer_delay", name_conf = "exe", kind = "float" },
+  { i = 11, pin = "param", name = "aware_near_radius", name_conf = "exe", kind = "float" },
+  { i = 12, pin = "param", name = "aware_near_delay", name_conf = "exe", kind = "float" },
+  { i = 13, pin = "param", name = "aware_height", name_conf = "exe", kind = "float" },
+  { i = 14, pin = "param", name = "prep_sight_radius", name_conf = "exe", kind = "float" },
+  { i = 15, pin = "param", name = "prep_inner_cone", name_conf = "exe", kind = "float" },
+  { i = 16, pin = "param", name = "prep_outer_cone", name_conf = "exe", kind = "float" },
+  { i = 17, pin = "param", name = "prep_outer_delay", name_conf = "exe", kind = "float" },
+  { i = 18, pin = "param", name = "prep_near_radius", name_conf = "exe", kind = "float" },
+  { i = 19, pin = "param", name = "prep_near_delay", name_conf = "exe", kind = "float" },
+  { i = 20, pin = "param", name = "prep_height", name_conf = "exe", kind = "float" },
+  { i = 21, pin = "param", name = "action_sight_radius", name_conf = "exe", kind = "float" },
+  { i = 22, pin = "param", name = "action_inner_cone", name_conf = "exe", kind = "float" },
+  { i = 23, pin = "param", name = "action_outer_cone", name_conf = "exe", kind = "float" },
+  { i = 24, pin = "param", name = "action_outer_delay", name_conf = "exe", kind = "float" },
+  { i = 25, pin = "param", name = "action_near_radius", name_conf = "exe", kind = "float" },
+  { i = 26, pin = "param", name = "action_near_delay", name_conf = "exe", kind = "float" },
+  { i = 27, pin = "param", name = "action_height", name_conf = "exe", kind = "float" },
+]
+
 [packet.7c32d73b]
 hash = "7c32d73b"
 attrs = [
@@ -818,7 +851,10 @@ attrs = [
 [packet.Bank]
 hash = "ffcde47c"
 attrs = [
-  { i = 2, pin = "in", conf = "exe", kind = "string" },
+  { i = 0, pin = "param", name = "money", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "param", name = "refill", name_conf = "exe", kind = "int" },
+  { i = 2, pin = "in", conf = "exe", name = "take", name_conf = "exe", kind = "string" },
+  { i = 3, pin = "param", name = "venue", name_conf = "exe", kind = "int" },
 ]
 
 [packet.BaseVehicle]
@@ -977,13 +1013,13 @@ attrs = [
   { i = 5, pin = "out", conf = "exe", name = "on_f2f_fail_negotiate", name_conf = "exe", kind = "string" },
   { i = 6, pin = "out", conf = "exe", name = "on_f2f_started", name_conf = "exe", kind = "string" },
   { i = 7, pin = "out", conf = "exe", name = "on_f2f_complete", name_conf = "guess", kind = "string" },
-  { i = 8, pin = "out", conf = "exe", name = "on_event_20d0", name_conf = "guess", kind = "string" },
-  { i = 9, pin = "out", conf = "exe", name = "on_event_20d8", name_conf = "guess", kind = "string" },
-  { i = 10, pin = "out", conf = "exe", name = "on_gun_damage", name_conf = "guess", kind = "string" },
-  { i = 11, pin = "out", conf = "exe", name = "on_non_gun_damage", name_conf = "guess", kind = "string" },
-  { i = 12, pin = "out", conf = "exe", name = "on_first_time_player_seen", name_conf = "guess", kind = "string" },
-  { i = 13, pin = "out", conf = "exe", name = "on_event_20f0", name_conf = "guess" },
-  { i = 14, pin = "out", conf = "exe", name = "on_event_20f8", name_conf = "guess" },
+  { i = 8, pin = "out", conf = "exe", name = "on_hears_gunshot", name_conf = "exe", kind = "string" },
+  { i = 9, pin = "out", conf = "exe", name = "on_hurt", name_conf = "exe", kind = "string" },
+  { i = 10, pin = "out", conf = "exe", name = "on_gun_damage", name_conf = "exe", kind = "string" },
+  { i = 11, pin = "out", conf = "exe", name = "on_non_gun_damage", name_conf = "exe", kind = "string" },
+  { i = 12, pin = "out", conf = "exe", name = "on_first_time_player_seen", name_conf = "exe", kind = "string" },
+  { i = 13, pin = "out", conf = "exe", name = "on_sees_fight", name_conf = "exe" },
+  { i = 14, pin = "out", conf = "exe", name = "on_sees_weapon", name_conf = "exe" },
   { i = 15, pin = "out", conf = "exe", name = "on_death", name_conf = "guess", kind = "string" },
   { i = 16, pin = "out", conf = "exe", name = "on_deleted", name_conf = "guess", kind = "string" },
   { i = 17, pin = "out", conf = "exe", name = "on_stunned", name_conf = "guess", kind = "string" },
@@ -995,7 +1031,7 @@ attrs = [
   { i = 23, pin = "asset", conf = "data", name = "chatter_3", name_conf = "exe", kind = "guid" },
   { i = 24, pin = "link", conf = "data", name = "job_chatter_files", name_conf = "exe", kind = "guid" },
   { i = 25, pin = "param", name = "flags", name_conf = "exe" },
-  { i = 26, pin = "param", name = "mask_index", name_conf = "guess", kind = "int" },
+  { i = 26, pin = "param", name = "talk_kind", name_conf = "exe", kind = "int" },
   { i = 27, pin = "param", name = "dialog_file", name_conf = "exe", kind = "string" },
   { i = 28, pin = "param", name = "mode", name_conf = "guess", kind = "int" },
 ]
@@ -1013,8 +1049,11 @@ attrs = [
 [packet.ChangePressure]
 hash = "29306bd5"
 attrs = [
-  { i = 0, pin = "in", conf = "exe", kind = "string" },
-  { i = 1, pin = "link", conf = "data", kind = "guid" },
+  { i = 0, pin = "in", conf = "exe", name = "trigger", name_conf = "exe", kind = "string" },
+  { i = 1, pin = "link", conf = "data", name = "person", name_conf = "exe", kind = "guid" },
+  { i = 2, pin = "param", name = "breaking_point", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "boiling_point", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "pressure", name_conf = "exe" },
 ]
 
 [packet.ChaseConfig]
@@ -1266,7 +1305,60 @@ attrs = [
 [packet.CombatBehavior]
 hash = "fbed6286"
 attrs = [
-  { i = 43, pin = "link", conf = "data", kind = "guid" },
+  { i = 0, pin = "param", name = "attack9_weight", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "attack0_weight", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "attack1_weight", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "attack2_weight", name_conf = "exe" },
+  { i = 4, pin = "param", name = "attack3_weight", name_conf = "exe" },
+  { i = 5, pin = "param", name = "attack4_weight", name_conf = "exe" },
+  { i = 6, pin = "param", name = "attack5_weight", name_conf = "exe" },
+  { i = 7, pin = "param", name = "attack6_weight", name_conf = "exe" },
+  { i = 8, pin = "param", name = "attack7_weight", name_conf = "exe" },
+  { i = 9, pin = "param", name = "attack8_weight", name_conf = "exe", kind = "float" },
+  { i = 10, pin = "param", name = "combo_a_weight", name_conf = "exe" },
+  { i = 11, pin = "param", name = "combo_a", name_conf = "exe" },
+  { i = 12, pin = "param", name = "combo_b_weight", name_conf = "exe" },
+  { i = 13, pin = "param", name = "combo_b", name_conf = "exe" },
+  { i = 14, pin = "param", name = "attack_pause_min", name_conf = "exe", kind = "float" },
+  { i = 15, pin = "param", name = "attack_pause_max", name_conf = "exe", kind = "float" },
+  { i = 16, pin = "param", name = "grab_hurt_health", name_conf = "exe", kind = "float" },
+  { i = 17, pin = "param", name = "grab_time_min", name_conf = "exe", kind = "float" },
+  { i = 18, pin = "param", name = "grab_time_max", name_conf = "exe", kind = "float" },
+  { i = 19, pin = "param", name = "grab_weak_health", name_conf = "exe", kind = "float" },
+  { i = 20, pin = "param", name = "grab_time_hurt_min", name_conf = "exe", kind = "float" },
+  { i = 21, pin = "param", name = "grab_time_hurt_max", name_conf = "exe", kind = "float" },
+  { i = 22, pin = "param", name = "grab_time_weak_min", name_conf = "exe", kind = "float" },
+  { i = 23, pin = "param", name = "grab_time_weak_max", name_conf = "exe", kind = "float" },
+  { i = 25, pin = "param", name = "choke_time_min", name_conf = "exe", kind = "float" },
+  { i = 26, pin = "param", name = "choke_time_max", name_conf = "exe", kind = "float" },
+  { i = 27, pin = "param", name = "recover_a_min", name_conf = "guess", kind = "float" },
+  { i = 28, pin = "param", name = "recover_a_max", name_conf = "guess", kind = "float" },
+  { i = 29, pin = "param", name = "recover_b_min", name_conf = "guess", kind = "float" },
+  { i = 30, pin = "param", name = "recover_b_max", name_conf = "guess", kind = "float" },
+  { i = 31, pin = "param", name = "recover_c_min", name_conf = "guess", kind = "float" },
+  { i = 32, pin = "param", name = "recover_c_max", name_conf = "guess", kind = "float" },
+  { i = 33, pin = "param", name = "recover_c_extra_min", name_conf = "guess", kind = "float" },
+  { i = 34, pin = "param", name = "recover_c_extra_max", name_conf = "guess", kind = "float" },
+  { i = 35, pin = "param", name = "after_damage_min", name_conf = "guess" },
+  { i = 36, pin = "param", name = "after_damage_max", name_conf = "guess" },
+  { i = 39, pin = "param", name = "block_chance_flagged", name_conf = "exe", kind = "float" },
+  { i = 40, pin = "param", name = "block_chance", name_conf = "exe", kind = "float" },
+  { i = 41, pin = "param", name = "hits_before_block", name_conf = "exe", kind = "int" },
+  { i = 43, pin = "link", conf = "data", name = "counter_combo", name_conf = "guess", kind = "guid" },
+  { i = 44, pin = "param", name = "grab_hits_min", name_conf = "exe", kind = "int" },
+  { i = 45, pin = "param", name = "grab_hits_max", name_conf = "exe", kind = "int" },
+  { i = 49, pin = "param", name = "death_drop_chance", name_conf = "guess", kind = "float" },
+  { i = 50, pin = "param", name = "death_drop_ammo_min", name_conf = "exe", kind = "float" },
+  { i = 51, pin = "param", name = "death_drop_ammo_max", name_conf = "exe", kind = "float" },
+  { i = 52, pin = "param", name = "hit_drop_chance", name_conf = "exe", kind = "float" },
+  { i = 53, pin = "param", name = "hit_drop_ammo_min", name_conf = "exe", kind = "float" },
+  { i = 54, pin = "param", name = "hit_drop_ammo_max", name_conf = "exe", kind = "float" },
+  { i = 55, pin = "param", name = "heavy_drop_allowed", name_conf = "guess", kind = "float" },
+  { i = 56, pin = "param", name = "heavy_drop_chance", name_conf = "guess", kind = "float" },
+  { i = 58, pin = "param", name = "pickup_radius", name_conf = "exe", kind = "float" },
+  { i = 59, pin = "param", name = "weak_health_high", name_conf = "guess", kind = "float" },
+  { i = 60, pin = "param", name = "weak_health_mid", name_conf = "guess", kind = "float" },
+  { i = 61, pin = "param", name = "weak_health_low", name_conf = "guess", kind = "float" },
 ]
 
 [packet.CombatRelay]
@@ -1684,10 +1776,12 @@ attrs = [
 [packet.DonControlGadget]
 hash = "dee19f06"
 attrs = [
-  { i = 5, pin = "link", conf = "data", kind = "guid" },
+  { i = 0, pin = "param", name = "mode", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "param", name = "radius", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "link", conf = "data", name = "upgrade", name_conf = "exe", kind = "guid" },
   { i = 6, pin = "asset", conf = "data", kind = "guid" },
   { i = 7, pin = "asset", conf = "data", kind = "guid" },
-  { i = 8, pin = "out", conf = "exe", kind = "string" },
+  { i = 8, pin = "out", conf = "exe", name = "on_captured", name_conf = "exe", kind = "string" },
   { i = 9, pin = "in", conf = "exe", kind = "string" },
   { i = 10, pin = "in", conf = "exe", kind = "string" },
   { i = 11, pin = "link", conf = "data", kind = "guid" },
@@ -1843,8 +1937,12 @@ attrs = [
 [packet.EntityDamageDealer]
 hash = "b1cf0b4b"
 attrs = [
-  { i = 0, pin = "link", conf = "data", kind = "guid" },
-  { i = 1, pin = "in", conf = "exe", kind = "string" },
+  { i = 0, pin = "link", conf = "data", name = "target", name_conf = "exe", kind = "guid" },
+  { i = 1, pin = "in", conf = "exe", name = "deal", name_conf = "exe", kind = "string" },
+  { i = 2, pin = "param", name = "damage", name_conf = "exe" },
+  { i = 3, pin = "param", name = "damage_param_38", name_conf = "exe", kind = "int" },
+  { i = 4, pin = "param", name = "damage_kind", name_conf = "exe", kind = "int" },
+  { i = 5, pin = "param", name = "flags", name_conf = "exe" },
 ]
 
 [packet.EventAdaptor]
@@ -1856,8 +1954,8 @@ attrs = [
 [packet.ExecuteScoreEvent]
 hash = "421600bd"
 attrs = [
-  { i = 0, pin = "in", conf = "exe", name = "execute", name_conf = "data", kind = "string" },
-  { i = 1, pin = "param", conf = "exe", name = "event", name_conf = "guess", kind = "hash" },
+  { i = 0, pin = "in", conf = "exe", name = "execute", name_conf = "exe", kind = "string" },
+  { i = 1, pin = "param", conf = "exe", name = "event", name_conf = "exe", kind = "hash" },
 ]
 
 [packet.ExecuteVFX]
@@ -1877,6 +1975,46 @@ attrs = [
   { i = 11, pin = "param", name = "attach_point_alt", name_conf = "exe" },
   { i = 12, pin = "param", name = "attach_point", name_conf = "guess", kind = "string" },
   { i = 13, pin = "param", name = "offset", name_conf = "exe" },
+]
+
+[packet.F2FPressureSettings]
+hash = "06b1f4e2"
+attrs = [
+  { i = 0, pin = "param", name = "weak_spot", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "param", name = "punch", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "threaten", name_conf = "exe", kind = "float" },
+  { i = 6, pin = "param", name = "hold", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "strangle", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "param", name = "stumble", name_conf = "exe", kind = "float" },
+  { i = 9, pin = "param", name = "throw_forward", name_conf = "guess", kind = "float" },
+  { i = 10, pin = "param", name = "throw_side", name_conf = "guess", kind = "float" },
+  { i = 11, pin = "param", name = "throw_forward_hard", name_conf = "guess", kind = "float" },
+  { i = 12, pin = "param", name = "throw_side_hard", name_conf = "guess", kind = "float" },
+  { i = 13, pin = "param", name = "lean", name_conf = "exe", kind = "float" },
+  { i = 14, pin = "param", name = "hanging", name_conf = "guess", kind = "float" },
+  { i = 15, pin = "param", name = "slam_wall", name_conf = "exe", kind = "float" },
+  { i = 16, pin = "param", name = "slam_side", name_conf = "exe", kind = "float" },
+  { i = 17, pin = "param", name = "burn", name_conf = "exe", kind = "float" },
+  { i = 21, pin = "param", name = "destruction_scale", name_conf = "exe", kind = "float" },
+  { i = 22, pin = "param", name = "witnessed_a", name_conf = "guess", kind = "float" },
+  { i = 23, pin = "param", name = "witnessed_b", name_conf = "guess", kind = "float" },
+  { i = 29, pin = "param", name = "aim_pistol", name_conf = "guess", kind = "float" },
+  { i = 30, pin = "param", name = "aim_long_gun", name_conf = "guess", kind = "float" },
+  { i = 35, pin = "param", name = "shot_scale_a", name_conf = "guess", kind = "float" },
+  { i = 36, pin = "param", name = "shot_scale_b", name_conf = "guess", kind = "float" },
+  { i = 37, pin = "param", name = "shot_scale_c", name_conf = "guess", kind = "float" },
+  { i = 38, pin = "param", name = "shot_scale_d", name_conf = "guess", kind = "float" },
+  { i = 39, pin = "param", name = "shot_scale_e", name_conf = "guess", kind = "float" },
+  { i = 40, pin = "param", name = "limit_a", name_conf = "guess", kind = "float" },
+  { i = 41, pin = "param", name = "limit_burn", name_conf = "exe", kind = "float" },
+  { i = 42, pin = "param", name = "limit_hold", name_conf = "exe", kind = "float" },
+  { i = 43, pin = "param", name = "limit_threaten", name_conf = "exe", kind = "float" },
+  { i = 46, pin = "param", name = "limit_lean", name_conf = "exe", kind = "float" },
+  { i = 47, pin = "param", name = "destruction_pause", name_conf = "exe", kind = "float" },
+  { i = 51, pin = "param", name = "payout_top", name_conf = "exe", kind = "float" },
+  { i = 52, pin = "param", name = "payout_bottom", name_conf = "exe", kind = "float" },
+  { i = 53, pin = "param", name = "flagged_damage", name_conf = "guess", kind = "float" },
+  { i = 58, pin = "param", name = "weak_spot_text", name_conf = "exe", kind = "hash" },
 ]
 
 [packet.FadeScreenFx]
@@ -2015,6 +2153,13 @@ attrs = [
   { i = 3, pin = "param", name = "flags", name_conf = "exe", kind = "int" },
 ]
 
+[packet.GlobalAIValueTuner]
+hash = "bcab53d4"
+attrs = [
+  { i = 0, pin = "param", name = "motive_return_rate", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "per_second_change_scale", name_conf = "exe", kind = "float" },
+]
+
 [packet.GlowBonus]
 hash = "49a1b512"
 attrs = [
@@ -2034,9 +2179,77 @@ attrs = [
 [packet.Gun]
 hash = "332d5a20"
 attrs = [
-  { i = 0, pin = "out", conf = "exe", kind = "string" },
+  { i = 0, pin = "out", conf = "exe", name = "fired", name_conf = "exe", kind = "string" },
+  { i = 1, pin = "param", name = "level", name_conf = "exe", kind = "int" },
+  { i = 2, pin = "param", name = "weapon_type", name_conf = "exe", kind = "int" },
+  { i = 4, pin = "param", name = "ai_range", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "bullet_range", name_conf = "exe", kind = "float" },
+  { i = 6, pin = "param", name = "damage", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "clip_size", name_conf = "exe", kind = "int" },
+  { i = 8, pin = "param", name = "max_ammo", name_conf = "exe", kind = "int" },
+  { i = 9, pin = "param", name = "start_ammo", name_conf = "guess", kind = "int" },
+  { i = 10, pin = "param", name = "ammo_type", name_conf = "exe", kind = "int" },
+  { i = 11, pin = "param", name = "sight_scale", name_conf = "exe", kind = "float" },
+  { i = 12, pin = "param", name = "interval_spread", name_conf = "exe", kind = "float" },
+  { i = 14, pin = "param", name = "automatic", name_conf = "exe", kind = "int" },
+  { i = 15, pin = "param", name = "fire_interval", name_conf = "exe", kind = "float" },
+  { i = 17, pin = "param", name = "spread_start", name_conf = "exe", kind = "float" },
+  { i = 18, pin = "param", name = "spread_aimed", name_conf = "exe", kind = "float" },
+  { i = 19, pin = "param", name = "aim_time", name_conf = "exe", kind = "float" },
+  { i = 20, pin = "param", name = "recoil_spread", name_conf = "exe", kind = "float" },
+  { i = 23, pin = "param", name = "loudness", name_conf = "exe", kind = "int" },
+  { i = 25, pin = "param", name = "pellets", name_conf = "exe", kind = "int" },
+  { i = 27, pin = "param", name = "infinite_reload", name_conf = "exe", kind = "int" },
+  { i = 30, pin = "param", name = "close_distance_player", name_conf = "exe", kind = "float" },
+  { i = 31, pin = "param", name = "close_damage_player", name_conf = "exe", kind = "float" },
+  { i = 32, pin = "param", name = "close_distance_npc", name_conf = "exe", kind = "float" },
+  { i = 33, pin = "param", name = "close_damage_npc", name_conf = "exe", kind = "float" },
   { i = 41, pin = "asset", conf = "data", kind = "guid" },
-  { i = 100, pin = "asset", conf = "data", kind = "guid" },
+  { i = 52, pin = "param", name = "use_npc_numbers", name_conf = "exe", kind = "int" },
+  { i = 53, pin = "param", name = "rank01_ammo", name_conf = "guess", kind = "int" },
+  { i = 55, pin = "param", name = "rank01_damage", name_conf = "exe", kind = "float" },
+  { i = 56, pin = "param", name = "rank01_interval", name_conf = "exe", kind = "float" },
+  { i = 57, pin = "param", name = "rank01_spread", name_conf = "exe", kind = "float" },
+  { i = 58, pin = "param", name = "rank01_spread_aimed", name_conf = "exe", kind = "float" },
+  { i = 59, pin = "param", name = "rank01_aim_time", name_conf = "exe", kind = "float" },
+  { i = 60, pin = "param", name = "rank23_ammo", name_conf = "guess", kind = "int" },
+  { i = 62, pin = "param", name = "rank23_damage", name_conf = "exe", kind = "float" },
+  { i = 63, pin = "param", name = "rank23_interval", name_conf = "exe", kind = "float" },
+  { i = 64, pin = "param", name = "rank23_spread", name_conf = "exe", kind = "float" },
+  { i = 65, pin = "param", name = "rank23_spread_aimed", name_conf = "exe", kind = "float" },
+  { i = 66, pin = "param", name = "rank23_aim_time", name_conf = "exe", kind = "float" },
+  { i = 67, pin = "param", name = "rank4_ammo", name_conf = "guess", kind = "int" },
+  { i = 69, pin = "param", name = "rank4_damage", name_conf = "exe", kind = "float" },
+  { i = 70, pin = "param", name = "rank4_interval", name_conf = "exe", kind = "float" },
+  { i = 71, pin = "param", name = "rank4_spread", name_conf = "exe", kind = "float" },
+  { i = 72, pin = "param", name = "rank4_spread_aimed", name_conf = "exe", kind = "float" },
+  { i = 73, pin = "param", name = "rank4_aim_time", name_conf = "exe", kind = "float" },
+  { i = 74, pin = "param", name = "rank5_ammo", name_conf = "guess", kind = "int" },
+  { i = 76, pin = "param", name = "rank5_damage", name_conf = "exe", kind = "float" },
+  { i = 77, pin = "param", name = "rank5_interval", name_conf = "exe", kind = "float" },
+  { i = 78, pin = "param", name = "rank5_spread", name_conf = "exe", kind = "float" },
+  { i = 79, pin = "param", name = "rank5_spread_aimed", name_conf = "exe", kind = "float" },
+  { i = 80, pin = "param", name = "rank5_aim_time", name_conf = "exe", kind = "float" },
+  { i = 81, pin = "param", name = "rank67_ammo", name_conf = "guess", kind = "int" },
+  { i = 83, pin = "param", name = "rank67_damage", name_conf = "exe", kind = "float" },
+  { i = 84, pin = "param", name = "rank67_interval", name_conf = "exe", kind = "float" },
+  { i = 85, pin = "param", name = "rank67_spread", name_conf = "exe", kind = "float" },
+  { i = 86, pin = "param", name = "rank67_spread_aimed", name_conf = "exe", kind = "float" },
+  { i = 87, pin = "param", name = "rank67_aim_time", name_conf = "exe", kind = "float" },
+  { i = 88, pin = "param", name = "level1_damage", name_conf = "guess", kind = "float" },
+  { i = 89, pin = "param", name = "level1_interval", name_conf = "guess", kind = "float" },
+  { i = 90, pin = "param", name = "level1_clip", name_conf = "guess", kind = "int" },
+  { i = 91, pin = "param", name = "level1_max_ammo", name_conf = "guess", kind = "int" },
+  { i = 92, pin = "param", name = "level2_damage", name_conf = "guess", kind = "float" },
+  { i = 93, pin = "param", name = "level2_interval", name_conf = "guess", kind = "float" },
+  { i = 94, pin = "param", name = "level2_clip", name_conf = "guess", kind = "int" },
+  { i = 95, pin = "param", name = "level2_max_ammo", name_conf = "guess", kind = "int" },
+  { i = 96, pin = "param", name = "level3_damage", name_conf = "guess", kind = "float" },
+  { i = 97, pin = "param", name = "level3_interval", name_conf = "guess", kind = "float" },
+  { i = 98, pin = "param", name = "level3_clip", name_conf = "guess", kind = "int" },
+  { i = 99, pin = "param", name = "level3_max_ammo", name_conf = "guess", kind = "int" },
+  { i = 100, pin = "asset", conf = "data", name = "impact_effect", name_conf = "guess", kind = "guid" },
+  { i = 101, pin = "param", name = "tracer_chance", name_conf = "guess", kind = "float" },
   { i = 111, pin = "asset", conf = "data", kind = "guid" },
 ]
 
@@ -2175,8 +2388,14 @@ attrs = [
 [packet.JobReward]
 hash = "96a9da2c"
 attrs = [
-  { i = 13, pin = "in", conf = "exe", name = "give", name_conf = "data", kind = "string" },
-  { i = 14, pin = "out", conf = "exe", name = "on_given", name_conf = "data", kind = "string" },
+  { i = 1, pin = "param", name = "icon", name_conf = "exe", kind = "string" },
+  { i = 2, pin = "param", name = "title", name_conf = "exe", kind = "string" },
+  { i = 3, pin = "param", name = "flags", name_conf = "exe", kind = "int" },
+  { i = 5, pin = "param", name = "text", name_conf = "exe", kind = "string" },
+  { i = 11, pin = "param", name = "score_event", name_conf = "exe", kind = "hash" },
+  { i = 12, pin = "param", name = "score_variable", name_conf = "exe", kind = "hash" },
+  { i = 13, pin = "in", conf = "exe", name = "give", name_conf = "exe", kind = "string" },
+  { i = 14, pin = "out", conf = "exe", name = "on_given", name_conf = "exe", kind = "string" },
   { i = 15, pin = "in", conf = "exe", name = "enable", name_conf = "exe", kind = "string" },
   { i = 16, pin = "in", conf = "exe", name = "disable", name_conf = "exe", kind = "string" },
   { i = 17, pin = "in", conf = "exe", name = "reset", name_conf = "exe", kind = "string" },
@@ -2221,6 +2440,16 @@ attrs = [
 hash = "99d00d70"
 attrs = [
   { i = 0, pin = "asset", conf = "data", kind = "guid" },
+]
+
+[packet.MeleePattern]
+hash = "a6bca73c"
+attrs = [
+  { i = 0, pin = "param", name = "attack1", name_conf = "exe", kind = "int" },
+  { i = 1, pin = "param", name = "attack2", name_conf = "exe", kind = "int" },
+  { i = 2, pin = "param", name = "attack3", name_conf = "exe", kind = "int" },
+  { i = 3, pin = "param", name = "attack4", name_conf = "exe", kind = "int" },
+  { i = 4, pin = "param", name = "attack5", name_conf = "exe", kind = "int" },
 ]
 
 [packet.MessageRelay]
@@ -2348,23 +2577,133 @@ attrs = [
 [packet.NPC]
 hash = "369ac561"
 attrs = [
-  { i = 13, pin = "link", conf = "data", kind = "guid" },
-  { i = 14, pin = "link", conf = "data", kind = "guid" },
-  { i = 15, pin = "link", conf = "data", kind = "guid" },
+  { i = 3, pin = "param", name = "talk_kind", name_conf = "exe", kind = "int" },
+  { i = 6, pin = "param", name = "greet_distance", name_conf = "guess", kind = "float" },
+  { i = 8, pin = "param", name = "bribe_price", name_conf = "exe", kind = "hash" },
+  { i = 9, pin = "param", name = "flags", name_conf = "exe", kind = "hash" },
+  { i = 13, pin = "link", conf = "data", name = "combat_behavior", name_conf = "exe", kind = "guid" },
+  { i = 14, pin = "link", conf = "data", name = "weapon", name_conf = "exe", kind = "guid" },
+  { i = 15, pin = "link", conf = "data", name = "throwable", name_conf = "exe", kind = "guid" },
   { i = 16, pin = "asset", conf = "data", kind = "guid" },
   { i = 19, pin = "link", conf = "data", kind = "guid" },
   { i = 23, pin = "link", conf = "data", kind = "guid" },
-  { i = 29, pin = "out", conf = "exe", kind = "string" },
-  { i = 30, pin = "out", conf = "exe", kind = "string" },
-  { i = 31, pin = "out", conf = "exe", kind = "string" },
-  { i = 33, pin = "out", conf = "exe", kind = "string" },
-  { i = 34, pin = "out", conf = "exe", kind = "string" },
-  { i = 44, pin = "out", conf = "exe", kind = "string" },
-  { i = 45, pin = "out", conf = "exe", kind = "string" },
-  { i = 47, pin = "out", conf = "exe", kind = "string" },
-  { i = 48, pin = "out", conf = "exe", kind = "string" },
-  { i = 49, pin = "out", conf = "exe", kind = "string" },
-  { i = 55, pin = "link", conf = "data", kind = "guid" },
+  { i = 29, pin = "out", conf = "exe", name = "on_agreed", name_conf = "exe", kind = "string" },
+  { i = 30, pin = "out", conf = "exe", name = "on_not_scared", name_conf = "exe", kind = "string" },
+  { i = 31, pin = "out", conf = "exe", name = "on_refused", name_conf = "exe", kind = "string" },
+  { i = 33, pin = "out", conf = "exe", name = "on_talk_start", name_conf = "exe", kind = "string" },
+  { i = 34, pin = "out", conf = "exe", name = "on_talk_end", name_conf = "exe", kind = "string" },
+  { i = 35, pin = "param", name = "leg_damage_scale", name_conf = "exe", kind = "float" },
+  { i = 36, pin = "param", name = "arm_damage_scale", name_conf = "exe", kind = "float" },
+  { i = 37, pin = "param", name = "head_damage_scale", name_conf = "exe", kind = "float" },
+  { i = 38, pin = "param", name = "body_damage_scale", name_conf = "guess", kind = "float" },
+  { i = 39, pin = "param", name = "lower_body_damage_scale", name_conf = "guess", kind = "float" },
+  { i = 44, pin = "out", conf = "exe", name = "on_hears_gunshot", name_conf = "exe", kind = "string" },
+  { i = 45, pin = "out", conf = "exe", name = "on_hurt", name_conf = "exe", kind = "string" },
+  { i = 46, pin = "out", conf = "exe", name = "on_shot", name_conf = "exe" },
+  { i = 47, pin = "out", conf = "exe", name = "on_hurt_otherwise", name_conf = "exe", kind = "string" },
+  { i = 48, pin = "out", conf = "exe", name = "on_first_seen", name_conf = "exe", kind = "string" },
+  { i = 49, pin = "out", conf = "exe", name = "on_sees_fight", name_conf = "exe", kind = "string" },
+  { i = 50, pin = "out", conf = "exe", name = "on_sees_weapon", name_conf = "exe" },
+  { i = 55, pin = "link", conf = "data", name = "personality", name_conf = "exe", kind = "guid" },
+]
+
+[packet.NPCActionOption]
+hash = "d4e81ecc"
+attrs = [
+  { i = 0, pin = "param", name = "rule_name", name_conf = "exe", kind = "string" },
+  { i = 1, pin = "param", name = "action", name_conf = "exe", kind = "int" },
+  { i = 2, pin = "param", name = "tension_level", name_conf = "exe", kind = "int" },
+  { i = 3, pin = "param", name = "condition", name_conf = "exe", kind = "string" },
+  { i = 4, pin = "param", name = "weight_activity", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "weight_safety", name_conf = "exe", kind = "float" },
+  { i = 6, pin = "param", name = "weight_curiosity", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "weight_aggression", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "param", name = "change_activity", name_conf = "exe", kind = "float" },
+  { i = 9, pin = "param", name = "change_safety", name_conf = "exe", kind = "float" },
+  { i = 10, pin = "param", name = "change_curiosity", name_conf = "exe", kind = "float" },
+  { i = 11, pin = "param", name = "change_aggression", name_conf = "exe", kind = "float" },
+  { i = 12, pin = "param", name = "flags", name_conf = "exe", kind = "int" },
+]
+
+[packet.NPCCombatConstants]
+hash = "4e98dfba"
+attrs = [
+  { i = 0, pin = "param", name = "gunshot_radius_loud", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "gunshot_radius_quiet", name_conf = "exe" },
+  { i = 2, pin = "param", name = "explosion_radius_loud", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "explosion_radius_quiet", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "sound3_radius_loud", name_conf = "guess", kind = "float" },
+  { i = 5, pin = "param", name = "sound3_radius_quiet", name_conf = "guess", kind = "float" },
+  { i = 6, pin = "param", name = "sound4_radius_loud", name_conf = "guess", kind = "float" },
+  { i = 7, pin = "param", name = "sound4_radius_quiet", name_conf = "guess", kind = "float" },
+  { i = 8, pin = "param", name = "breakage_radius_loud", name_conf = "exe", kind = "float" },
+  { i = 9, pin = "param", name = "breakage_radius_quiet", name_conf = "exe", kind = "float" },
+  { i = 10, pin = "param", name = "footstep_radius_loud", name_conf = "exe", kind = "float" },
+  { i = 11, pin = "param", name = "footstep_radius_quiet", name_conf = "exe", kind = "float" },
+  { i = 12, pin = "param", name = "sound7_radius_loud", name_conf = "guess", kind = "float" },
+  { i = 13, pin = "param", name = "sound7_radius_quiet", name_conf = "guess", kind = "float" },
+  { i = 14, pin = "param", name = "sound8_radius_loud", name_conf = "guess", kind = "float" },
+  { i = 15, pin = "param", name = "sound8_radius_quiet", name_conf = "guess", kind = "float" },
+  { i = 16, pin = "param", name = "sound9_radius_loud", name_conf = "guess", kind = "float" },
+  { i = 17, pin = "param", name = "sound9_radius_quiet", name_conf = "guess", kind = "float" },
+  { i = 18, pin = "param", name = "sound10_radius_loud", name_conf = "guess", kind = "float" },
+  { i = 19, pin = "param", name = "sound10_radius_quiet", name_conf = "guess", kind = "float" },
+  { i = 20, pin = "param", name = "sound11_radius_loud", name_conf = "guess", kind = "float" },
+  { i = 21, pin = "param", name = "sound11_radius_quiet", name_conf = "guess", kind = "float" },
+  { i = 22, pin = "param", name = "ally_alert_radius_loud", name_conf = "exe", kind = "float" },
+  { i = 23, pin = "param", name = "ally_alert_radius_quiet", name_conf = "exe", kind = "float" },
+  { i = 24, pin = "param", name = "sound13_radius_loud", name_conf = "guess", kind = "float" },
+  { i = 25, pin = "param", name = "sound13_radius_quiet", name_conf = "guess", kind = "float" },
+  { i = 26, pin = "param", name = "gunshot_memory", name_conf = "exe", kind = "float" },
+  { i = 27, pin = "param", name = "explosion_memory", name_conf = "exe", kind = "float" },
+  { i = 28, pin = "param", name = "sound3_memory", name_conf = "guess", kind = "float" },
+  { i = 29, pin = "param", name = "sound4_memory", name_conf = "guess", kind = "float" },
+  { i = 30, pin = "param", name = "breakage_memory", name_conf = "exe", kind = "float" },
+  { i = 31, pin = "param", name = "footstep_memory", name_conf = "exe" },
+  { i = 32, pin = "param", name = "sound7_memory", name_conf = "guess", kind = "float" },
+  { i = 33, pin = "param", name = "sound8_memory", name_conf = "guess", kind = "float" },
+  { i = 34, pin = "param", name = "sound9_memory", name_conf = "guess", kind = "float" },
+  { i = 35, pin = "param", name = "sound10_memory", name_conf = "guess", kind = "float" },
+  { i = 36, pin = "param", name = "sound11_memory", name_conf = "guess", kind = "float" },
+  { i = 37, pin = "param", name = "ally_alert_memory", name_conf = "exe", kind = "float" },
+  { i = 38, pin = "param", name = "sound13_memory", name_conf = "guess" },
+  { i = 39, pin = "param", name = "reaction_time", name_conf = "exe", kind = "float" },
+]
+
+[packet.NPCCombatInitializer]
+hash = "2fdb3d4d"
+attrs = [
+  { i = 3, pin = "param", name = "target_health_blend", name_conf = "guess", kind = "float" },
+  { i = 4, pin = "param", name = "cover_range_scale", name_conf = "exe", kind = "float" },
+  { i = 12, pin = "param", name = "charge_cosine", name_conf = "exe", kind = "float" },
+  { i = 13, pin = "param", name = "cover_shot_delay", name_conf = "exe", kind = "float" },
+  { i = 15, pin = "param", name = "delay_spread", name_conf = "exe", kind = "float" },
+  { i = 16, pin = "param", name = "lost_target_time", name_conf = "guess", kind = "float" },
+  { i = 17, pin = "param", name = "burst_pause_pistol", name_conf = "exe", kind = "float" },
+  { i = 18, pin = "param", name = "burst_pause_smg", name_conf = "exe", kind = "float" },
+  { i = 19, pin = "param", name = "burst_pause_shotgun", name_conf = "exe", kind = "float" },
+  { i = 20, pin = "param", name = "burst_pause_rifle", name_conf = "exe", kind = "float" },
+  { i = 21, pin = "param", name = "burst_pistol", name_conf = "exe", kind = "int" },
+  { i = 22, pin = "param", name = "burst_smg", name_conf = "exe", kind = "int" },
+  { i = 23, pin = "param", name = "burst_shotgun", name_conf = "exe", kind = "int" },
+  { i = 24, pin = "param", name = "burst_rifle", name_conf = "exe", kind = "int" },
+  { i = 25, pin = "param", name = "cover_burst_pistol", name_conf = "exe", kind = "int" },
+  { i = 26, pin = "param", name = "cover_burst_smg", name_conf = "exe", kind = "int" },
+  { i = 27, pin = "param", name = "cover_burst_shotgun", name_conf = "exe", kind = "int" },
+  { i = 28, pin = "param", name = "cover_burst_rifle", name_conf = "exe", kind = "int" },
+]
+
+[packet.NPCFollowComponent]
+hash = "93f126eb"
+attrs = [
+  { i = 0, pin = "param", name = "leader", name_conf = "exe" },
+]
+
+[packet.NPCGuardComponent]
+hash = "970ed1b9"
+attrs = [
+  { i = 0, pin = "param", name = "guard_point", name_conf = "exe" },
+  { i = 1, pin = "param", name = "guard_radius", name_conf = "exe", kind = "float" },
 ]
 
 [packet.NPCList]
@@ -2375,6 +2714,33 @@ attrs = [
   { i = 2, pin = "link", conf = "data", kind = "guid" },
   { i = 3, pin = "link", conf = "data", kind = "guid" },
   { i = 4, pin = "link", conf = "data", kind = "guid" },
+]
+
+[packet.NPCPatrolComponent]
+hash = "8ce7f650"
+attrs = [
+  { i = 0, pin = "param", name = "patrol_graph", name_conf = "exe" },
+]
+
+[packet.NPCPersonality]
+hash = "d20b51cd"
+attrs = [
+  { i = 0, pin = "param", name = "tension_decay", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "aware_threshold", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "prep_threshold", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "action_threshold", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "start_activity", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "start_safety", name_conf = "exe", kind = "float" },
+  { i = 6, pin = "param", name = "start_curiosity", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "start_aggression", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "param", name = "aggressive_min_activity", name_conf = "exe" },
+  { i = 9, pin = "param", name = "aggressive_min_safety", name_conf = "exe", kind = "float" },
+  { i = 10, pin = "param", name = "aggressive_min_curiosity", name_conf = "exe" },
+  { i = 11, pin = "param", name = "aggressive_min_aggression", name_conf = "exe" },
+  { i = 12, pin = "param", name = "aggressive_max_activity", name_conf = "exe", kind = "float" },
+  { i = 13, pin = "param", name = "aggressive_max_safety", name_conf = "exe", kind = "float" },
+  { i = 14, pin = "param", name = "aggressive_max_curiosity", name_conf = "exe", kind = "float" },
+  { i = 15, pin = "param", name = "aggressive_max_aggression", name_conf = "exe", kind = "float" },
 ]
 
 [packet.NPCRequester]
@@ -2475,6 +2841,14 @@ attrs = [
   { i = 13, pin = "link", conf = "data", kind = "guid" },
   { i = 14, pin = "link", conf = "data", kind = "guid" },
   { i = 15, pin = "link", conf = "data", kind = "guid" },
+  { i = 24, pin = "param", name = "knees_hits", name_conf = "exe", kind = "int" },
+  { i = 33, pin = "param", name = "choke_break_damage", name_conf = "exe", kind = "float" },
+  { i = 34, pin = "param", name = "choke_break_time", name_conf = "exe", kind = "float" },
+  { i = 40, pin = "param", name = "player_bullet_damage", name_conf = "exe", kind = "float" },
+  { i = 41, pin = "param", name = "npc_bullet_damage", name_conf = "exe", kind = "float" },
+  { i = 42, pin = "param", name = "offscreen_bullet_damage", name_conf = "exe", kind = "float" },
+  { i = 79, pin = "param", name = "pressure_pause", name_conf = "exe", kind = "float" },
+  { i = 112, pin = "param", name = "vehicle_bullet_damage", name_conf = "exe", kind = "float" },
   { i = 113, pin = "link", conf = "data", kind = "guid" },
   { i = 114, pin = "link", conf = "data", kind = "guid" },
   { i = 115, pin = "link", conf = "data", kind = "guid" },
@@ -2502,15 +2876,16 @@ attrs = [
   { i = 145, pin = "link", conf = "data", kind = "guid" },
   { i = 159, pin = "asset", conf = "data", kind = "guid" },
   { i = 160, pin = "asset", conf = "data", kind = "guid" },
-  { i = 167, pin = "link", conf = "data", kind = "guid" },
-  { i = 168, pin = "link", conf = "data", kind = "guid" },
+  { i = 167, pin = "link", conf = "data", name = "targeting_normal", name_conf = "exe", kind = "guid" },
+  { i = 168, pin = "link", conf = "data", name = "targeting_lock", name_conf = "exe", kind = "guid" },
 ]
 
 [packet.PlayerReputationDesignerEvent]
 hash = "d0be1d15"
 attrs = [
-  { i = 0, pin = "in", conf = "exe", kind = "string" },
-  { i = 1, pin = "in", conf = "exe", kind = "string" },
+  { i = 0, pin = "in", conf = "exe", name = "announce", name_conf = "exe", kind = "string" },
+  { i = 1, pin = "in", conf = "exe", name = "withdraw", name_conf = "exe", kind = "string" },
+  { i = 2, pin = "param", name = "event", name_conf = "exe", kind = "string" },
 ]
 
 [packet.PlayerSpawn]
@@ -2544,7 +2919,10 @@ attrs = [
 [packet.PressureComponent]
 hash = "6ec5b058"
 attrs = [
-  { i = 0, pin = "link", conf = "data", kind = "guid" },
+  { i = 0, pin = "link", conf = "data", name = "settings", name_conf = "exe", kind = "guid" },
+  { i = 1, pin = "in", conf = "exe", name = "break_now", name_conf = "exe" },
+  { i = 2, pin = "param", name = "breaking_point", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "boiling_point", name_conf = "exe", kind = "float" },
 ]
 
 [packet.PrioritizeEvents]
@@ -2598,7 +2976,13 @@ attrs = [
 [packet.RewardDestructible]
 hash = "3fb43b57"
 attrs = [
-  { i = 0, pin = "link", conf = "data", kind = "guid" },
+  { i = 0, pin = "link", conf = "data", name = "item", name_conf = "exe", kind = "guid" },
+  { i = 1, pin = "param", name = "chance", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "least", name_conf = "exe", kind = "int" },
+  { i = 3, pin = "param", name = "most", name_conf = "exe", kind = "int" },
+  { i = 4, pin = "param", name = "distance", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "direction", name_conf = "exe", kind = "int" },
+  { i = 6, pin = "param", name = "flags", name_conf = "exe" },
 ]
 
 [packet.Roadblock]
@@ -2658,8 +3042,10 @@ attrs = [
 [packet.Sentient]
 hash = "55859efa"
 attrs = [
+  { i = 1, pin = "param", name = "rank", name_conf = "exe", kind = "int" },
+  { i = 2, pin = "param", name = "family", name_conf = "exe", kind = "hash" },
   { i = 4, pin = "asset", conf = "data", kind = "guid" },
-  { i = 5, pin = "asset", conf = "data", kind = "guid" },
+  { i = 5, pin = "asset", conf = "data", name = "expression_set", name_conf = "exe", kind = "guid" },
   { i = 6, pin = "param", name = "stand_height", name_conf = "exe", kind = "float" },
   { i = 7, pin = "param", name = "stand_radius", name_conf = "exe", kind = "float" },
   { i = 8, pin = "param", name = "lying_height", name_conf = "exe", kind = "float" },
@@ -2668,7 +3054,24 @@ attrs = [
   { i = 11, pin = "param", name = "posture_1_radius", name_conf = "exe", kind = "float" },
   { i = 12, pin = "param", name = "low_height", name_conf = "exe", kind = "float" },
   { i = 13, pin = "param", name = "low_radius", name_conf = "exe", kind = "float" },
+  { i = 23, pin = "param", name = "melee_damage_default", name_conf = "exe", kind = "float" },
+  { i = 24, pin = "param", name = "melee_damage_2", name_conf = "exe", kind = "float" },
+  { i = 25, pin = "param", name = "melee_damage_3", name_conf = "exe", kind = "float" },
+  { i = 27, pin = "param", name = "health_regen", name_conf = "exe", kind = "float" },
+  { i = 31, pin = "param", name = "melee_damage_7", name_conf = "exe", kind = "float" },
+  { i = 32, pin = "param", name = "melee_damage_8", name_conf = "exe", kind = "float" },
+  { i = 33, pin = "param", name = "fall_damage_per_meter", name_conf = "exe", kind = "float" },
+  { i = 34, pin = "param", name = "fall_knockout_height", name_conf = "exe", kind = "float" },
+  { i = 36, pin = "param", name = "melee_guard_1", name_conf = "exe", kind = "float" },
+  { i = 37, pin = "param", name = "melee_guard_2", name_conf = "exe", kind = "float" },
+  { i = 38, pin = "param", name = "melee_guard_3", name_conf = "exe", kind = "float" },
+  { i = 39, pin = "param", name = "melee_guard_4", name_conf = "exe", kind = "float" },
+  { i = 40, pin = "param", name = "melee_guard_5", name_conf = "exe", kind = "float" },
+  { i = 41, pin = "param", name = "melee_guard_6", name_conf = "exe", kind = "float" },
+  { i = 61, pin = "param", name = "fire_damage", name_conf = "guess", kind = "float" },
   { i = 63, pin = "asset", conf = "data", kind = "guid" },
+  { i = 64, pin = "param", name = "damage_over_time_8", name_conf = "guess", kind = "float" },
+  { i = 67, pin = "param", name = "damage_over_time_9", name_conf = "guess", kind = "float" },
   { i = 72, pin = "asset", conf = "data", kind = "guid" },
 ]
 
@@ -2718,8 +3121,8 @@ attrs = [
 [packet.SetPersonalityRelay]
 hash = "f80d61e5"
 attrs = [
-  { i = 0, pin = "in", conf = "exe", kind = "string" },
-  { i = 1, pin = "link", conf = "data", kind = "guid" },
+  { i = 0, pin = "in", conf = "exe", name = "trigger", name_conf = "exe", kind = "string" },
+  { i = 1, pin = "link", conf = "data", name = "personality", name_conf = "exe", kind = "guid" },
 ]
 
 [packet.SetTimeOfDay]
@@ -2813,8 +3216,9 @@ attrs = [
 [packet.StandardDamageComponent]
 hash = "dc51ebb1"
 attrs = [
-  { i = 4, pin = "out", conf = "exe", kind = "string" },
-  { i = 5, pin = "out", conf = "exe", kind = "string" },
+  { i = 0, pin = "param", name = "max_health", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "out", conf = "exe", name = "damaged_message", name_conf = "data", kind = "string" },
+  { i = 5, pin = "out", conf = "exe", name = "destroyed_message", name_conf = "data", kind = "string" },
   { i = 6, pin = "out", conf = "exe", kind = "string" },
   { i = 7, pin = "in", conf = "exe", kind = "string" },
 ]
@@ -2829,7 +3233,21 @@ attrs = [
 [packet.Stim]
 hash = "2017e685"
 attrs = [
-  { i = 4, pin = "link", conf = "data", kind = "guid" },
+  { i = 0, pin = "param", name = "stimulus_name", name_conf = "exe", kind = "string" },
+  { i = 1, pin = "param", name = "repeat_time", name_conf = "exe", kind = "float" },
+  { i = 3, pin = "param", name = "flags", name_conf = "exe", kind = "int" },
+  { i = 4, pin = "link", conf = "data", name = "modifier", name_conf = "guess", kind = "guid" },
+  { i = 5, pin = "param", name = "reaction_line", name_conf = "guess", kind = "hash" },
+  { i = 6, pin = "param", name = "reaction_line_crew", name_conf = "guess" },
+  { i = 7, pin = "param", name = "radius", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "param", name = "tension_relaxed", name_conf = "exe", kind = "float" },
+  { i = 9, pin = "param", name = "tension_aware", name_conf = "exe", kind = "float" },
+  { i = 10, pin = "param", name = "tension_prep", name_conf = "exe", kind = "float" },
+  { i = 11, pin = "param", name = "tension_action", name_conf = "exe", kind = "float" },
+  { i = 12, pin = "param", name = "motive_activity", name_conf = "exe", kind = "float" },
+  { i = 13, pin = "param", name = "motive_safety", name_conf = "exe", kind = "float" },
+  { i = 14, pin = "param", name = "motive_curiosity", name_conf = "exe", kind = "float" },
+  { i = 15, pin = "param", name = "motive_aggression", name_conf = "exe", kind = "float" },
 ]
 
 [packet.StreamSet]
@@ -2872,6 +3290,92 @@ attrs = [
   { i = 2, pin = "in", conf = "exe", kind = "string" },
   { i = 5, pin = "link", conf = "data", kind = "guid" },
   { i = 6, pin = "link", conf = "data", kind = "guid" },
+]
+
+[packet.TargetingWeights]
+hash = "de349e4a"
+attrs = [
+  { i = 0, pin = "param", name = "facing_share", name_conf = "exe", kind = "float" },
+  { i = 1, pin = "param", name = "diverge_angle", name_conf = "exe", kind = "float" },
+  { i = 2, pin = "param", name = "facing_share_diverged", name_conf = "exe" },
+  { i = 3, pin = "param", name = "max_distance", name_conf = "exe", kind = "float" },
+  { i = 4, pin = "param", name = "min_switch_distance", name_conf = "exe", kind = "float" },
+  { i = 5, pin = "param", name = "range_squared", name_conf = "guess", kind = "float" },
+  { i = 6, pin = "param", name = "cone_horizontal", name_conf = "exe", kind = "float" },
+  { i = 7, pin = "param", name = "cone_vertical", name_conf = "exe", kind = "float" },
+  { i = 8, pin = "param", name = "keep_hidden_target", name_conf = "exe", kind = "int" },
+  { i = 9, pin = "param", name = "camera_hold", name_conf = "exe", kind = "int" },
+  { i = 10, pin = "param", name = "keep_target_unarmed", name_conf = "exe", kind = "int" },
+  { i = 11, pin = "param", name = "wide_melee_check", name_conf = "guess", kind = "int" },
+  { i = 12, pin = "param", name = "near_distance_armed", name_conf = "exe", kind = "float" },
+  { i = 13, pin = "param", name = "far_distance_armed", name_conf = "exe", kind = "float" },
+  { i = 14, pin = "param", name = "near_penalty_armed", name_conf = "exe", kind = "float" },
+  { i = 15, pin = "param", name = "far_penalty_armed", name_conf = "exe", kind = "float" },
+  { i = 16, pin = "param", name = "near_distance", name_conf = "exe", kind = "float" },
+  { i = 17, pin = "param", name = "far_distance", name_conf = "exe", kind = "float" },
+  { i = 18, pin = "param", name = "near_penalty", name_conf = "exe", kind = "float" },
+  { i = 19, pin = "param", name = "far_penalty", name_conf = "exe", kind = "float" },
+  { i = 20, pin = "param", name = "weight_civilian_stance2", name_conf = "exe", kind = "float" },
+  { i = 21, pin = "param", name = "weight_police_stance2", name_conf = "exe", kind = "float" },
+  { i = 22, pin = "param", name = "weight_gangster_stance2", name_conf = "exe", kind = "float" },
+  { i = 23, pin = "param", name = "weight_police_armed_stance2", name_conf = "exe", kind = "float" },
+  { i = 24, pin = "param", name = "weight_gangster_armed_stance2", name_conf = "exe", kind = "float" },
+  { i = 25, pin = "param", name = "weight_civilian_stance1", name_conf = "exe", kind = "float" },
+  { i = 26, pin = "param", name = "weight_police_stance1", name_conf = "exe", kind = "float" },
+  { i = 27, pin = "param", name = "weight_gangster_stance1", name_conf = "exe", kind = "float" },
+  { i = 28, pin = "param", name = "weight_police_armed_stance1", name_conf = "exe", kind = "float" },
+  { i = 29, pin = "param", name = "weight_gangster_armed_stance1", name_conf = "exe", kind = "float" },
+  { i = 30, pin = "param", name = "weight_civilian_standing", name_conf = "exe", kind = "float" },
+  { i = 31, pin = "param", name = "weight_police_standing", name_conf = "exe", kind = "float" },
+  { i = 32, pin = "param", name = "weight_gangster_standing", name_conf = "exe", kind = "float" },
+  { i = 33, pin = "param", name = "weight_police_armed_standing", name_conf = "exe", kind = "float" },
+  { i = 34, pin = "param", name = "weight_gangster_armed_standing", name_conf = "exe", kind = "float" },
+  { i = 35, pin = "param", name = "weight_civilian_alert_stance2", name_conf = "exe", kind = "float" },
+  { i = 36, pin = "param", name = "weight_police_alert_stance2", name_conf = "exe", kind = "float" },
+  { i = 37, pin = "param", name = "weight_gangster_alert_stance2", name_conf = "exe", kind = "float" },
+  { i = 38, pin = "param", name = "weight_police_armed_alert_stance2", name_conf = "exe", kind = "float" },
+  { i = 39, pin = "param", name = "weight_gangster_armed_alert_stance2", name_conf = "exe", kind = "float" },
+  { i = 40, pin = "param", name = "weight_civilian_alert_stance1", name_conf = "exe", kind = "float" },
+  { i = 41, pin = "param", name = "weight_police_alert_stance1", name_conf = "exe", kind = "float" },
+  { i = 42, pin = "param", name = "weight_gangster_alert_stance1", name_conf = "exe", kind = "float" },
+  { i = 43, pin = "param", name = "weight_police_armed_alert_stance1", name_conf = "exe", kind = "float" },
+  { i = 44, pin = "param", name = "weight_gangster_armed_alert_stance1", name_conf = "exe", kind = "float" },
+  { i = 45, pin = "param", name = "weight_civilian_alert_standing", name_conf = "exe", kind = "float" },
+  { i = 46, pin = "param", name = "weight_police_alert_standing", name_conf = "exe", kind = "float" },
+  { i = 47, pin = "param", name = "weight_gangster_alert_standing", name_conf = "exe", kind = "float" },
+  { i = 48, pin = "param", name = "weight_police_armed_alert_standing", name_conf = "exe", kind = "float" },
+  { i = 49, pin = "param", name = "weight_gangster_armed_alert_standing", name_conf = "exe", kind = "float" },
+  { i = 50, pin = "param", name = "weight_civilian_downed", name_conf = "exe", kind = "float" },
+  { i = 51, pin = "param", name = "weight_police_downed", name_conf = "exe", kind = "float" },
+  { i = 52, pin = "param", name = "weight_gangster_downed", name_conf = "exe", kind = "float" },
+  { i = 53, pin = "param", name = "weight_civilian_alert_downed", name_conf = "exe", kind = "float" },
+  { i = 54, pin = "param", name = "weight_police_alert_downed", name_conf = "exe", kind = "float" },
+  { i = 55, pin = "param", name = "weight_gangster_alert_downed", name_conf = "exe", kind = "float" },
+  { i = 56, pin = "param", name = "weight_civilian_dead", name_conf = "exe", kind = "float" },
+  { i = 57, pin = "param", name = "weight_police_dead", name_conf = "exe", kind = "float" },
+  { i = 58, pin = "param", name = "weight_gangster_dead", name_conf = "exe", kind = "float" },
+  { i = 59, pin = "param", name = "weight_civilian_alert_dead", name_conf = "exe", kind = "float" },
+  { i = 60, pin = "param", name = "weight_police_alert_dead", name_conf = "exe", kind = "float" },
+  { i = 61, pin = "param", name = "weight_gangster_alert_dead", name_conf = "exe", kind = "float" },
+  { i = 62, pin = "param", name = "weight_civilian_armed", name_conf = "exe", kind = "float" },
+  { i = 63, pin = "param", name = "weight_civilian_armed_alert", name_conf = "exe", kind = "float" },
+  { i = 64, pin = "param", name = "weight_vehicle", name_conf = "guess", kind = "float" },
+  { i = 65, pin = "param", name = "weight_vehicle_b", name_conf = "guess", kind = "float" },
+  { i = 66, pin = "param", name = "weight_other", name_conf = "exe" },
+  { i = 67, pin = "param", name = "weight_object", name_conf = "guess", kind = "float" },
+  { i = 68, pin = "param", name = "attacker_bonus", name_conf = "guess" },
+  { i = 69, pin = "param", name = "attacker_time", name_conf = "guess", kind = "int" },
+  { i = 70, pin = "param", name = "recent_shooter_bonus", name_conf = "guess" },
+  { i = 71, pin = "param", name = "recent_shooter_time", name_conf = "guess" },
+  { i = 72, pin = "param", name = "recent_shooter_near", name_conf = "exe", kind = "float" },
+  { i = 73, pin = "param", name = "recent_shooter_far", name_conf = "exe", kind = "float" },
+  { i = 74, pin = "param", name = "spread_limit_armed", name_conf = "guess", kind = "float" },
+  { i = 75, pin = "param", name = "spread_limit", name_conf = "guess", kind = "float" },
+  { i = 76, pin = "param", name = "last_target_bonus", name_conf = "exe", kind = "float" },
+  { i = 77, pin = "param", name = "aim_point_angle", name_conf = "guess", kind = "float" },
+  { i = 78, pin = "param", name = "facing_share_aim", name_conf = "exe", kind = "float" },
+  { i = 79, pin = "param", name = "diverge_angle_aim", name_conf = "exe", kind = "float" },
+  { i = 80, pin = "param", name = "facing_share_diverged_aim", name_conf = "exe" },
 ]
 
 [packet.TeamCapturableCSA]
@@ -2963,10 +3467,11 @@ attrs = [
 [packet.TestUpgrade]
 hash = "fe615a2a"
 attrs = [
-  { i = 1, pin = "link", conf = "data", kind = "guid" },
-  { i = 2, pin = "in", conf = "exe", name = "test", name_conf = "data", kind = "string" },
-  { i = 3, pin = "out", conf = "exe", name = "on_true", name_conf = "guess", kind = "string" },
-  { i = 4, pin = "out", conf = "exe", name = "on_false", name_conf = "guess", kind = "string" },
+  { i = 0, pin = "param", name = "family", name_conf = "exe", kind = "hash" },
+  { i = 1, pin = "link", conf = "data", name = "upgrade", name_conf = "exe", kind = "guid" },
+  { i = 2, pin = "in", conf = "exe", name = "test", name_conf = "exe", kind = "string" },
+  { i = 3, pin = "out", conf = "exe", name = "on_true", name_conf = "exe", kind = "string" },
+  { i = 4, pin = "out", conf = "exe", name = "on_false", name_conf = "exe", kind = "string" },
 ]
 
 [packet.ThresholdTrackingEventTransmitter]
@@ -3226,11 +3731,67 @@ attrs = [
 [packet.UpgradeData]
 hash = "ffc4df46"
 attrs = [
+  { i = 0, pin = "param", name = "name", name_conf = "exe", kind = "string" },
+  { i = 1, pin = "param", name = "title", name_conf = "exe", kind = "hash" },
+  { i = 2, pin = "param", name = "description", name_conf = "exe", kind = "hash" },
+  { i = 3, pin = "param", name = "category", name_conf = "exe", kind = "int" },
+  { i = 4, pin = "param", name = "order", name_conf = "exe", kind = "int" },
+  { i = 5, pin = "param", name = "level", name_conf = "exe", kind = "int" },
+  { i = 6, pin = "param", name = "cost", name_conf = "exe", kind = "hash" },
+  { i = 8, pin = "param", name = "shown_percent", name_conf = "exe", kind = "int" },
   { i = 9, pin = "asset", conf = "data", kind = "guid" },
   { i = 10, pin = "asset", conf = "data", kind = "guid" },
-  { i = 11, pin = "link", conf = "data", kind = "guid" },
-  { i = 15, pin = "asset", conf = "data", kind = "guid" },
-  { i = 29, pin = "link", conf = "data", kind = "guid" },
+  { i = 11, pin = "link", conf = "data", name = "traffic_behavior", name_conf = "exe", kind = "guid" },
+  { i = 12, pin = "param", name = "hospital_time_scale", name_conf = "exe", kind = "float" },
+  { i = 13, pin = "param", name = "prison_time_scale", name_conf = "exe", kind = "float" },
+  { i = 14, pin = "param", name = "damage_scale", name_conf = "exe", kind = "float" },
+  { i = 15, pin = "asset", conf = "data", name = "bullet_vfx", name_conf = "exe", kind = "guid" },
+  { i = 16, pin = "param", name = "bullet_damage_scale", name_conf = "exe", kind = "float" },
+  { i = 17, pin = "param", name = "clip_scale", name_conf = "exe", kind = "float" },
+  { i = 18, pin = "param", name = "brass_knuckles_scale", name_conf = "exe", kind = "float" },
+  { i = 19, pin = "param", name = "bribe_scale", name_conf = "exe", kind = "float" },
+  { i = 20, pin = "param", name = "money_loss_scale", name_conf = "exe", kind = "float" },
+  { i = 21, pin = "param", name = "max_molotovs", name_conf = "exe", kind = "int" },
+  { i = 22, pin = "param", name = "max_dynamite", name_conf = "exe", kind = "int" },
+  { i = 23, pin = "param", name = "max_bombs", name_conf = "exe", kind = "int" },
+  { i = 24, pin = "param", name = "specialty_time_scale", name_conf = "exe", kind = "float" },
+  { i = 25, pin = "param", name = "intimidation", name_conf = "exe", kind = "float" },
+  { i = 27, pin = "param", name = "neck_snap", name_conf = "exe", kind = "int" },
+  { i = 28, pin = "param", name = "vice_grip", name_conf = "guess", kind = "float" },
+  { i = 29, pin = "link", conf = "data", name = "aim_camera", name_conf = "exe", kind = "guid" },
+  { i = 30, pin = "param", name = "boiling_point_time", name_conf = "exe", kind = "float" },
+  { i = 31, pin = "param", name = "health_regen_scale", name_conf = "exe", kind = "float" },
+  { i = 32, pin = "param", name = "melee_damage_scale", name_conf = "exe", kind = "float" },
+  { i = 33, pin = "param", name = "block_scale", name_conf = "exe", kind = "float" },
+  { i = 34, pin = "param", name = "block_hits", name_conf = "exe", kind = "int" },
+  { i = 35, pin = "param", name = "survival_time", name_conf = "exe", kind = "float" },
+  { i = 36, pin = "param", name = "draw_speed", name_conf = "exe", kind = "float" },
+  { i = 37, pin = "param", name = "reload_speed_pistol", name_conf = "exe", kind = "float" },
+  { i = 38, pin = "param", name = "reload_speed_1", name_conf = "exe", kind = "float" },
+  { i = 39, pin = "param", name = "reload_speed_3", name_conf = "exe", kind = "float" },
+  { i = 40, pin = "param", name = "reload_speed_magnum", name_conf = "exe", kind = "float" },
+  { i = 41, pin = "param", name = "reload_speed_2", name_conf = "exe", kind = "float" },
+  { i = 42, pin = "param", name = "handgun_min_spread", name_conf = "exe", kind = "float" },
+  { i = 43, pin = "param", name = "handgun_max_spread", name_conf = "exe", kind = "float" },
+  { i = 44, pin = "param", name = "handgun_recovery", name_conf = "exe", kind = "float" },
+  { i = 45, pin = "param", name = "handgun_aim_scale", name_conf = "guess", kind = "float" },
+  { i = 46, pin = "param", name = "handgun_aim_spread", name_conf = "exe", kind = "float" },
+  { i = 47, pin = "param", name = "handgun_shot_spread", name_conf = "exe", kind = "float" },
+  { i = 48, pin = "param", name = "handgun_hit_spread", name_conf = "exe", kind = "float" },
+  { i = 49, pin = "param", name = "heavy_min_spread", name_conf = "exe", kind = "float" },
+  { i = 50, pin = "param", name = "heavy_max_spread", name_conf = "exe", kind = "float" },
+  { i = 51, pin = "param", name = "heavy_recovery", name_conf = "exe", kind = "float" },
+  { i = 52, pin = "param", name = "heavy_aim_scale", name_conf = "guess", kind = "float" },
+  { i = 53, pin = "param", name = "heavy_aim_spread", name_conf = "exe", kind = "float" },
+  { i = 54, pin = "param", name = "heavy_shot_spread", name_conf = "exe", kind = "float" },
+  { i = 55, pin = "param", name = "heavy_hit_spread", name_conf = "exe", kind = "float" },
+  { i = 56, pin = "param", name = "rifle_min_spread", name_conf = "exe", kind = "float" },
+  { i = 57, pin = "param", name = "rifle_max_spread", name_conf = "exe", kind = "float" },
+  { i = 58, pin = "param", name = "rifle_recovery", name_conf = "exe", kind = "float" },
+  { i = 59, pin = "param", name = "rifle_aim_scale", name_conf = "guess", kind = "float" },
+  { i = 60, pin = "param", name = "rifle_aim_spread", name_conf = "exe", kind = "float" },
+  { i = 61, pin = "param", name = "rifle_shot_spread", name_conf = "exe", kind = "float" },
+  { i = 62, pin = "param", name = "rifle_hit_spread", name_conf = "exe", kind = "float" },
 ]
 
 [packet.VariableCombiner]

@@ -14,7 +14,7 @@ updated: 2026-12-29
 
 Опыты в запущенной игре на стенде: что проверяли и что получилось.
 
-Заметок: 88 (`known` — 60, `partial` — 28).
+Заметок: 92 (`known` — 64, `partial` — 28).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -29,7 +29,9 @@ updated: 2026-12-29
 | [Опыт: состояние объектов логических классов в запущенной игре](class-state-in-game.md) | known | bench | 79 |
 | [Клоны, новая модель из glTF и поток через StreamSet видны в игре](clones-gltf-model-streamset.md) | known | bench | 72, 5, 10, 24 |
 | [Ящик-коллизия в точке появления останавливает вступительную сцену](collision-box-blocks-cutscene.md) | known | bench | 72, 18 |
+| [Точность, урон, зрение и укрытия врага на стенде (этап 88)](combat-ai-on-bench.md) | known | bench | 88 |
 | [Отчёты о падениях: проверка на стенде](crash-reports-bench.md) | known | bench | 99 |
+| [Клипы, пропорции и предметы в роликах на стенде](cutscene-clips-and-proportions.md) | known | bench | 93, 97 |
 | [Правленый ролик igc01 в игре](cutscene-igc01-edited.md) | partial | bench | 72, 24, 29 |
 | [Ролик igc16: субтитр, фокусное расстояние и угол обзора](cutscene-igc16-subtitle-fov.md) | known | bench | 72, 29, 45, 59 |
 | [Что на стенде отложено и не проверено](deferred-and-unverified.md) | partial | bench | 72, 24, 45, 58, 59, 60, 63 |
@@ -51,6 +53,7 @@ updated: 2026-12-29
 | [Темп игры и частота кадров: замеры на стенде](game-pace-and-frame-rate.md) | partial | bench | 72, 58, 59 |
 | [Игра во вкладке редактора](game-tab-in-editor.md) | known | bench | 72, 33 |
 | [Графический модуль: проверки на стенде (этап 59)](graphics-module.md) | partial | bench | 72, 59 |
+| [Запугивание, захват и казнь на стенде (этап 91)](interactions-on-bench.md) | known | bench | 91 |
 | [Этап 14: правки уровня загружаются, но не попали в кадр](level-edits-load-offscreen.md) | partial | bench | 72, 5, 6, 11, 14 |
 | [Вход в уровень через новую игру: путь и время](level-entry-new-game.md) | known | bench | 72, 14 |
 | [Отладка вживую (этап 35)](live-debugging.md) | known | bench | 72, 35 |
@@ -63,6 +66,7 @@ updated: 2026-12-29
 | [Правленые строки и атласы шрифтов видны в меню](menu-strings-and-font-textures.md) | known | bench | 72 |
 | [Отправитель, порядок и данные сообщений на стенде (этап 78)](message-bus-senders.md) | known | bench | 78 |
 | [Моды без записи в игру: подмена файлов модулем (этап 46)](mods-without-writing.md) | known | bench | 72, 46 |
+| [Деньги, навыки и аптечка на стенде (этап 90)](money-and-skills-on-bench.md) | known | bench | 90 |
 | [Объекты классов из DLL и новые функции Lua в запущенной игре](native-class-on-bench.md) | known | bench | 80 |
 | [Нативный мод, поставленный менеджером модов](native-mod-in-manager.md) | known | bench | 81 |
 | [Навигационный граф: прохожие идут по сдвинутому узлу](navigation-graph-edit.md) | partial | bench | 72, 45 |

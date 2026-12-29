@@ -27,7 +27,7 @@ use crate::resource::anim::{
     AnimBank, BoneTrack, FRAME_RATE, SourceAnimation, SourceJoint, bone_set, find_skeleton,
 };
 use crate::resource::anim_encode::{EncodeOptions, encode_clip};
-use crate::resource::anim_image::BankImage;
+use crate::resource::anim_image::{BankImage, SHARED_PROPORTIONS};
 use crate::resource::rcb::{Mat4, Rig, Skeleton};
 use crate::scene::anim::{Keys, sample_keys};
 use crate::scene::humanoid::Travel;
@@ -524,9 +524,22 @@ pub fn import_clip(
     };
     let fitted = fit_clip(data, rigs, &image, &bank, source, bones, model, options)?;
     let encoded = encode_clip(&fitted.tracks, fitted.frames, &options.encode)?;
+    // A body of another program is put on the shared proportions, whosever
+    // the clip it is made after had.
+    let shared = fitted.rig.as_ref().is_some_and(|r| r.fitted);
     let index = match (index, target) {
         (Some(i), _) => {
             image.replace_clip(i, &encoded)?;
+            if shared
+                && image.correction(i).is_some_and(|c| c == 0)
+                && !image.set_correction(i, SHARED_PROPORTIONS)
+            {
+                summary.warnings.push(
+                    "the clip in its place was made on the proportions of a woman and the bank \
+                     says so: a woman will play the new one with the bones of a man"
+                        .into(),
+                );
+            }
             i
         }
         (
@@ -546,7 +559,11 @@ pub fn import_clip(
             record[0x14..0x18].copy_from_slice(&bone_set_hash.to_le_bytes());
             let i = image.add_clip(record, &encoded)?;
             if *entry {
-                image.add_entry(name, i, *priority)?;
+                let correction = image
+                    .correction(like.unwrap_or(0))
+                    .filter(|_| !shared)
+                    .unwrap_or(SHARED_PROPORTIONS);
+                image.add_entry(name, i, *priority, correction)?;
                 summary.entry = Some(name.clone());
             }
             i

@@ -6434,7 +6434,7 @@ fn every_animation_bank_reencodes_identically() {
     let Some(dir) = game_dir() else { return };
     let game = GameInstance::open(&dir).unwrap();
     let failures = Failures::default();
-    let counts = Mutex::new([0usize; 4]);
+    let counts = Mutex::new([0usize; 6]);
     game.streams().par_iter().for_each(|file| {
         let stream = StreamFile::open(&file.path).unwrap();
         for (index, r) in stream.layout().resources.iter().enumerate() {
@@ -6476,7 +6476,17 @@ fn every_animation_bank_reencodes_identically() {
                     ));
                 }
             }
+            // Whose proportions the clips have: those of cut-scenes always
+            // their actor's, in other banks now and then a woman's.
+            let own = (0..image.clips.len())
+                .filter(|&k| image.correction(k) == Some(0))
+                .count();
+            let shot = image.hash == 0x5DFF_C851;
+            if shot && own != image.clips.len() {
+                failures.push(format!("{} #{index}: a corrected clip", file.rel_path));
+            }
             let mut c = counts.lock().unwrap();
+            c[4 + usize::from(shot)] += own;
             c[0] += 1;
             c[1] += image.clips.len();
             c[2] += image.clips.iter().map(|c| c.events.len()).sum::<usize>();
@@ -6490,6 +6500,7 @@ fn every_animation_bank_reencodes_identically() {
     );
     failures.assert_empty();
     assert_eq!(c[0], 2751);
+    assert_eq!((c[4], c[5]), (273, 1535));
 }
 
 /// The node graph of every bank (`resource/anim_graph.rs`): parsed into
@@ -6892,6 +6903,9 @@ fn every_trinity_sequence_round_trips() {
                 failures.push(format!("{at}: {} blocks", seq.blocks.len()));
             }
             for block in &seq.blocks {
+                if block.hash != SeqMaster::block_hash(&seq.path.text, &block.name.text) {
+                    failures.push(format!("{at}: block hash {:08x}", block.hash));
+                }
                 commands.fetch_add(block.commands.len(), Ordering::Relaxed);
                 if let Some(raw) = block
                     .commands

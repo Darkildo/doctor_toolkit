@@ -245,6 +245,7 @@ attrs = [
   { i = 22, type = "res:chv", conf = "data", seen = "24/24" },
   { i = 23, type = "res:chv", conf = "data", seen = "101/101" },
   { i = 24, type = "ref:DynamicJobChatterFiles", conf = "data", seen = "50/50" },
+  { i = 26, type = "enum:talk_kind", conf = "exe", seen = "136/136", source = "0x0072D500 of godfather2.exe, as NPC 3" },
 ]
 
 [packet.ChangePersistentBuildingSettings]
@@ -610,6 +611,18 @@ attrs = [
   { i = 10, type = "ref:Player", conf = "data", seen = "24/24" },
 ]
 
+[packet.F2FPressureSettings]
+hash = "06b1f4e2"
+attrs = [
+  { i = 0, type = "enum:pressure_weak_spot", conf = "exe", seen = "10/10", source = "0x0078B270 of godfather2.exe compares it with the way of pressing" },
+  { i = 40, type = "seconds", conf = "exe", seen = "11/11", source = "data/gf2/class_behavior.toml: reader 0x007D5D10" },
+  { i = 41, type = "seconds", conf = "exe", seen = "11/11", source = "data/gf2/class_behavior.toml: reader 0x007D5D10" },
+  { i = 42, type = "seconds", conf = "exe", seen = "11/11", source = "data/gf2/class_behavior.toml: reader 0x007D5D10" },
+  { i = 43, type = "seconds", conf = "exe", seen = "11/11", source = "data/gf2/class_behavior.toml: reader 0x007D5D10" },
+  { i = 46, type = "seconds", conf = "exe", seen = "11/11", source = "data/gf2/class_behavior.toml: reader 0x007D5D10" },
+  { i = 47, type = "seconds", conf = "exe", seen = "11/11", source = "data/gf2/class_behavior.toml: reader 0x006AE9F0" },
+]
+
 [packet.FadeScreenFx]
 hash = "f941297a"
 attrs = [
@@ -692,6 +705,8 @@ hash = "6b2fbd39"
 attrs = [
   { i = 1, type = "ref:SimNpc", conf = "data", seen = "37/37" },
   { i = 2, type = "enum:venue", conf = "data", seen = "37/37" },
+  { i = 4, type = "enum:kill_method", conf = "exe", seen = "37/37", source = "0x008C8750 of godfather2.exe tests the bit of NPC+0x2188" },
+  { i = 5, type = "enum:kill_method", conf = "exe", seen = "13/13", source = "0x008C8750 of godfather2.exe tests the bit of NPC+0x2188" },
 ]
 
 [packet.HudIndicatorControl]
@@ -845,6 +860,7 @@ attrs = [
 [packet.NPC]
 hash = "369ac561"
 attrs = [
+  { i = 3, type = "enum:talk_kind", conf = "exe", seen = "3429/3429", source = "0x0072D500 and 0x00737790 of godfather2.exe: mask 1 << (n - 1) at NPC+0x1F98 chooses the prompt" },
   { i = 13, type = "ref:CombatBehavior", conf = "data", seen = "3432/3432" },
   { i = 14, type = "ref:Item", conf = "data", seen = "1615/1615" },
   { i = 15, type = "ref:ThrowableItem", conf = "data", seen = "66/67" },
@@ -1240,7 +1256,10 @@ attrs = [
   { i = 10, type = "res:vfx", conf = "data", seen = "7/7" },
   { i = 11, type = "ref:AICarBehavior", conf = "guess", seen = "1/1" },
   { i = 15, type = "res:vfx", conf = "guess", seen = "1/1" },
+  { i = 27, type = "bool", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x00799B10" },
   { i = 29, type = "ref:RailShootingCameraInfo", conf = "guess", seen = "1/1" },
+  { i = 30, type = "seconds", conf = "exe", seen = "1/1", source = "data/gf2/class_behavior.toml: reader 0x0093ADB0" },
+  { i = 35, type = "seconds", conf = "exe", seen = "3/3", source = "data/gf2/class_behavior.toml: reader 0x0076DCA0" },
 ]
 
 [packet.VariableSwitch]
@@ -1368,5 +1387,5 @@ attrs = [
 [packet.ZoneRenderLOD]
 hash = "f5d7aeff"
 attrs = [
-  { i = 1, type = "enum:venue", conf = "data", seen = "514/533", source = "the number is that of the stream (venue_NNN) at all 168 objects in streams of one venue; the copies of a venue show it in the game (docs/analysis/game-bench.md §56, §80)" },
+  { i = 1, type = "enum:venue", conf = "data", seen = "514/533", source = "the number is that of the stream (venue_NNN) at all 168 objects in streams of one venue; the copies of a venue show it in the game (docs/analysis/game-bench.md §56, §80); 19 values name no Building of the game" },
 ]

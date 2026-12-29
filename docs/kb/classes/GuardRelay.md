@@ -6,7 +6,7 @@ editions: ["1.0.789.0"]
 stages: [72, 79]
 sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, relay]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `GuardRelay`
 
@@ -34,7 +34,7 @@ updated: 2026-11-16
 
 Что не выяснено:
 
-- Смысл полей NPCGuardComponent +0x24 и +0x28 (куда уходят атрибуты 0 и 1) и битов 1, 0x20, 0x40 его байта +0x2C: код самого компонента не читан.
+- Смысл поля NPCGuardComponent +0x28 (второй радиус) и битов 1, 0x20, 0x40 его байта +0x2C. Поле +0x24 — радиус поста, его читают правила ИИ (GUARD_RADIUS, 0x0077BEF0).
 - Что делает список по адресу персонаж+0x2194+0x390, куда 0x00718D20 добавляет запись компонента (компонент+0x10).
 
 ## Атрибуты

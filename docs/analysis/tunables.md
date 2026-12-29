@@ -42,7 +42,7 @@
 каждую запись: ресурс есть, все объекты есть и единственны в группе, у
 каждого есть пакет класса, атрибут хранится и имеет вид `kind`, значение в
 пределах `min`/`max`; печатает текущие значения и есть ли тот же GUID в
-других потоках. Результат: 233 записи, 0 ошибок, ни один выбранный объект
+других потоках. Результат: 266 записей, 0 ошибок, ни один выбранный объект
 не повторяется в других потоках (копии с тем же GUID в миссиях не нужно
 править).
 
@@ -121,10 +121,10 @@ metamodel; **сильная** — однозначная закономерно�
 | `health.granados_soldiers.health` | то же | 200, `granadosassoc*` | 2200 | то же | имя |
 | `crew.corleone_associates.health` | то же | 200, `corleoneassociate_*` | 2600 | имя атрибута; что это охрана предприятий игрока — предположение | имя / probably |
 | `crew.bullet_proof_vests.multiplier` | UpgradeData.14 | `Bullet Proof Vests` | 0.8 | единственное отличие объекта от 1.0, совпадает с названием бонуса | probably |
-| `crew.armor_piercing_bullets.multiplier` | UpgradeData.16 | `Armor Piercing Bullets` | 1.25 | то же | probably |
-| `crew.ammo_holsters.multiplier` | UpgradeData.17 | `Ammo Holsters` | 1.5 | то же | probably |
-| `crew.brass_knuckles.multiplier` | UpgradeData.18 | `Brass Knuckles` | 1.25 | то же | probably |
-| `crew.jail_break.multiplier` | UpgradeData.13 | `Jail Break` | 0.5 | то же; на что именно множитель — предположение | probably |
+| `crew.armor_piercing_bullets.multiplier` | UpgradeData.16 | `Armor Piercing Bullets` | 1.25 | код: урон пуль (`0x00701180`) | код |
+| `crew.ammo_holsters.multiplier` | UpgradeData.17 | `Ammo Holsters` | 1.5 | код: магазин (`0x00701360`) | код |
+| `crew.brass_knuckles.multiplier` | UpgradeData.18 | `Brass Knuckles` | 1.25 | код: рукопашная (`0x00803B90`) | код |
+| `crew.jail_break.multiplier` | UpgradeData.13 | `Jail Break` | 0.5 | код: время в тюрьме (`0x009AA540`) | код |
 
 Общее у `UpgradeData`: атрибут 0 — имя, 3 — категория (4 — бонусы
 криминальных колец, 2 и 1 — навыки), 4 — номер в списке (бонусы колец
@@ -132,7 +132,7 @@ metamodel; **сильная** — однозначная закономерно�
 уровень, атрибуты 12–62 — множители, равные 1.0 у всех улучшений, кроме
 того, к которому множитель относится.
 
-### Игрок (11)
+### Игрок (20)
 
 | id | класс.атр | объект | значение | доказательство | уверенность |
 |---|---|---|---|---|---|
@@ -141,12 +141,16 @@ metamodel; **сильная** — однозначная закономерно�
 | `player.carry_more_explosives.max_bombs` | UpgradeData.23 | то же | 2 | то же | probably |
 | `player.health_regen_1.multiplier` | UpgradeData.31 | `Health Regen Level 1` | 1.25 | единственное отличие от 1.0, растёт с уровнем; меню навыков игры: «Recover health 25% faster» (атрибут 2 — ключ этой строки `8214343b`) | **проверено** |
 | `player.health_regen_2.multiplier` | UpgradeData.31 | `Health Regen Level 2` | 1.5 | то же | probably |
-| `player.quick_heal.multiplier` | UpgradeData.12 | `Quick Heal` | 0.5 | то же | probably |
+| `player.quick_heal.multiplier` | UpgradeData.12 | `Quick Heal` | 0.5 | код: время в больнице (`0x009AA540`) | код |
 | `player.heart_1.bonus` | UpgradeData.35 | `Heart Level 1` | 10 | **секунды жизни после ранения** (навык Survival: «Stay alive longer after being punched or gunned down. Gives a medic more time to make a revival»; атрибут 1 — имя `41330554` «Survival», 2 — описание `6e269595` «Extend survival by {n} seconds»); **игра**: 17 → «Extend survival by 17 seconds» | **проверено** |
 | `player.heart_2.bonus` | UpgradeData.35 | `Heart Level 2` | 20 | то же, секунды | сильная (атрибут проверен) |
 | `player.heart_3.bonus` | UpgradeData.35 | `Heart Level 3` | 30 | то же, секунды | сильная (атрибут проверен) |
-| `player.heavy_hitter_1.multiplier` | UpgradeData.32 | `Heavy Hitter Level 1` | 1.25 | 1.25/1.5 по уровням | probably |
-| `player.heavy_hitter_2.multiplier` | UpgradeData.32 | `Heavy Hitter Level 2` | 1.5 | то же | probably |
+| `player.heavy_hitter_1.multiplier` | UpgradeData.32 | `Heavy Hitter Level 1` | 1.25 | код (`0x00803B90`) | код |
+| `player.heavy_hitter_2.multiplier` | UpgradeData.32 | `Heavy Hitter Level 2` | 1.5 | удары 375 / 600 / 975 вместо 250 / 400 / 650 (`game-bench.md` §106) | **проверено** |
+| `player.handgun_accuracy_1…3.recovery` | UpgradeData.44 | `Handgun Specialization` | 2, 3, 5 | код: скорость, с которой сходится разброс (`0x00701850`) | код |
+| `player.heavy_accuracy_1…3.recovery` | UpgradeData.51 | `Heavy Weapons Specialization` | 2, 3, 5 | то же, дробовик и автомат | код |
+| `player.specialty_focus_1, 2.multiplier` | UpgradeData.24 | `Specialty Focus` | 0.75, 0.5 | код: время работы (`0x008DAB60`) | код |
+| `player.health_pack.amount` | Item.4 | `Health Pack` | 500 | код (`0x007A4520`); при 1 200 игрок получил 1 200 (§106) | **проверено** |
 
 ### Экономика (этап 85)
 
@@ -268,6 +272,33 @@ metamodel; **сильная** — однозначная закономерно�
 | `world.mangano.strength` | Family.8 | `mangano` | 1.2 | **код** `0x00800401`: урон пуль семьи по игроку |
 | `world.almeida.strength` | Family.8 | `almeida` | 1.4 | **код** `0x00800401`: урон пуль семьи по игроку |
 | `world.draw_distance` | ZoneWorld.3 | один на игру | 1024.0 | **игра**: дальняя плоскость отсечения, `0x00422E80` ([game-bench.md](game-bench.md) §104) |
+| `world.interact.payout_top`, `.payout_bottom` | F2FPressureSettings.51, 52 | 10 наборов давления | 1.6, 1.2 | **игра**: 16 и 12 вместе — выплата в 10 раз больше ([game-bench.md](game-bench.md) §108) |
+| `world.interact.hold_pressure` | F2FPressureSettings.6 | те же | 0.025, у одного 0.1 | **игра**: 0.75 и 3 в секунду |
+| `world.interact.punch_pressure` | F2FPressureSettings.1 | те же | 0.015, у одного 0.03 | **игра** (без правки): 250 урона — 3.75 |
+| `world.interact.hold_min`, `.hold_max` | CombatBehavior.20, 21 | `00aec758…`, 1753 человека | 9, 14 | **игра**: при 25 и 25 держится 25 с |
+| `world.interact.execute_health` | CombatBehavior.61 | 7 из 8 | 0.5 | **игра**: при 1 казнь с полным здоровьем |
+| `world.interact.knees_hits`, `.choke_break` | Player.24, 33 | игрок | 4, 500 | **код**: `0x007B3F30`; [interactions.md](interactions.md) §2 |
+
+**Бой** (этап 88, [combat-ai.md](combat-ai.md)) — 14 записей
+`world.combat.*`; что из них проверено в игре, сказано в описании записи.
+
+| id | класс.атр | значение | что это |
+|---|---|---|---|
+| `player_bullets` | Player.40 | 1 | множитель пуль игрока |
+| `other_bullets` | Player.41 | 1 | множитель всех остальных пуль |
+| `offscreen_bullets` | Player.42 | 0.7 | урон игроку от стрелка не на экране |
+| `in_car_bullets` | Player.112 | 0.8 | урон от пуль в машине |
+| `gunshot_heard` | NPCCombatConstants.0 | 75 | слышен громкий выстрел, м |
+| `steps_heard` | NPCCombatConstants.10 | 12 | слышны громкие шаги, м |
+| `reaction` | NPCCombatConstants.39 | 1 | наибольшая задержка реакции — половина числа, с |
+| `gangster_anger` | NPCPersonality.3 | 85 | тревога, с которой бандит дерётся |
+| `gangster_calm` | NPCPersonality.0 | 0.5 | сколько тревоги бандит теряет за секунду |
+| `burst_pistol`, `burst_smg` | NPCCombatInitializer.21, 22 | 4, 20 | самая длинная очередь |
+| `pause_pistol`, `pause_smg` | NPCCombatInitializer.17, 18 | 0.5 | пауза между очередями, с |
+| `take_cover` | NPCActionOption.5 | 80 и 56.3 | вес правил «в укрытие» |
+
+Меткость людей — разброс оружия по рангу — правится в таблицах баланса, а не
+здесь ([balance.md](../balance.md)).
 
 У всех прочих 23 семей атрибут 8 = 1.0; у пяти соперников он растёт по
 ходу сюжета, а атрибут 23 одновременно падает (60, 50, 40, 30, 20). Что
@@ -292,20 +323,22 @@ metamodel; **сильная** — однозначная закономерно�
   аптечки); в списке — шесть групп `economy.npc_cash.*`.
 - **Наличные на месте**: `Item` «Cash» атрибут 4 (100…4000) — вероятно, суммы
   подбираемых денег; объекты почти все в локальных потоках заведений; «Health Pack» 4
-  (500, в мультиплеере 1500) — вероятно, сколько лечит. Не включены: по
-  одному объекту на заведение.
-- **Остальные навыки**: Handgun/Heavy Weapons Specialization (44 = 2/3/5 и
+  (500, в мультиплеере 1500) — сколько лечит; аптечка в списке есть. Суммы денег
+  не включены: по одному объекту на заведение.
+- **Остальные навыки** (разобраны на этапе 90, [money-and-skills.md](money-and-skills.md)
+  §3; в списке — 24, 44, 51): Handgun/Heavy Weapons Specialization (44 = 2/3/5 и
   47 = 0.9/0.8/0.7; 51 = 2/3/5 и 54 = 0.925/0.85/0.75), Marksman (45, 46 =
   0.6; 52, 53 = 0.75), Combat Reflexes (26, 33 = 1.25/1.5; 34 = 5/6),
   Ready Weapon (36–41 = 1.5), Extortion (30 = 30), Dangerous Appearance
-  (25 = 0.5), Specialty Focus (24 = 0.75/0.5), Vice Grip (28 = 0.5) —
-  значения видны, но что они меняют, по данным не определить.
+  (25 = 0.5), Specialty Focus (24 = 0.75/0.5), Vice Grip (28 = 0.5). Не
+  включены: 47 и 54 идут в паре с 44 и 51, у 36–41 одно число на шесть
+  атрибутов, смысл 25, 28, 45 и 52 не ясен.
 - **Полиция** — разобрана (этап 87): [police.md](police.md). В список входят
   только проверенные в игре параметры; манёвры `ChaseManager` и расстояния
   заслонов не включены.
-- **ИИ**: `GlobalAIValueTuner` (0.5, 1.0), `NPCCombatConstants`
-  (42 значения), `TargetingWeights` — без закономерностей, по которым можно
-  назвать атрибут.
+- **ИИ** — разобран (этап 88): [combat-ai.md](combat-ai.md). В список входят
+  числа, которые действуют сразу на всех; веса отдельных правил, стимулы и
+  `TargetingWeights` (прицел игрока) не включены.
 - **Семьи** — разобраны (этап 86): [families.md](families.md). Атрибуты 18–21 —
   сроки людей чести: больница, тюрьма, после боя на точке, дома. Они и сила
   семьи правятся в таблице «Семьи» ([balance.md](../balance.md)); паузы между

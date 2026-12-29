@@ -1,12 +1,12 @@
 ---
 type: exe
-status: partial
+status: known
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [75]
-sources: ["docs/analysis/handing-out.md §2", "docs/analysis/handing-out.md §3", "docs/analysis/handing-out.md §4", "docs/analysis/handing-out.md §5", "research/exe_dis.py"]
+stages: [75, 90]
+sources: ["docs/analysis/handing-out.md §2", "docs/analysis/handing-out.md §3", "docs/analysis/handing-out.md §4", "docs/analysis/handing-out.md §5", "docs/analysis/money-and-skills.md", "research/exe_dis.py"]
 tags: [exe, items, money, weapons, upgrades]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Выдача предметов, денег и улучшений: реле, подбор, адаптеры
 
@@ -50,12 +50,22 @@ updated: 2026-11-16
 | `0x009B9C60` | поиск `UpgradeData` по GUID в менеджере `*0x01129940` | handing-out.md §5 |
 | `0x007A6390` | выдать улучшение игроку по номеру (сетевой запрос и `DonControlGadget`) | handing-out.md §5 |
 | `0x0089B970` | `DonControlGadget`: улучшение из атрибута 5 — игроку | handing-out.md §5 |
+| `0x0089C4D0` | захват `DonControlGadget`: только в сетевой игре (`0x00481640`) | money-and-skills.md §3.3 |
+| `0x009AD1A0` | навык → поля игрока; общие поля персонажа — `0x009ADFA0`, снять — `0x009AE2E0` | money-and-skills.md §3.1 |
+| `0x007AAE70` | навыки игрока из сохранения (категория 4 пропускается); члена семьи — `0x008C89B0` | money-and-skills.md §3.2 |
+| `0x008911E0` | обработчик `ExecuteScoreEvent` → `0x00894C90` | money-and-skills.md §2 |
+| `0x00896140` | сравнение `TestScore`: величина (`0x008934E0`) с числом | money-and-skills.md §2.2 |
+| `0x00893E70` | применение действия `score`; `MONEY` — отдельно | money-and-skills.md §2.3 |
+| `0x008C4310` | увольнение охраны в полночь, когда денег не хватает | money-and-skills.md §1 |
+| `0x007201A0` | покупка у торговца первой части; товаров в данных нет | money-and-skills.md §1 |
+| `0x008BC1D0` | предмет из разбиваемой кассы `RewardDestructible` | money-and-skills.md §4 |
+| `0x0099DF10` | урон от `EntityDamageDealer` | game-bench.md §106 |
 
 ## Что неизвестно
 
-Выдача навыка `UpgradeData` в одиночной игре; что шлёт `Item.15`; действие `HonorAdaptor`, `ScoreAdaptor`, `StatAdaptor` — см. [вопрос](../questions/upgrade-grant-single-player.md).
+Что шлёт `Item.15`. `HonorAdaptor`, `ScoreAdaptor` и `StatAdaptor` стоят только на сетевых картах: очки, статистика и «честь» сетевой игры.
 
 ## Подробнее
 
-- [Выдача из логики](../../analysis/handing-out.md) §2–§5
+- [Выдача из логики](../../analysis/handing-out.md) §2–§5; [деньги и навыки](../../analysis/money-and-skills.md)
 - Связанные заметки: [семьи и деньги](family-money.md), [оружие](../systems/weapons.md), [экономика](../systems/economy.md)

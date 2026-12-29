@@ -980,7 +980,7 @@ SimGroup, классом, номером атрибута, объектами (G
 (`int`, `float`, `bool`) и границами. Источник — `research/tunables.py`
 (сборка и проверка по выгрузке `logic-export`), протокол —
 `docs/analysis/tunables.md`. Корпусный тест
-`every_curated_tunable_resolves_and_round_trips`: все 233 параметра
+`every_curated_tunable_resolves_and_round_trips`: все 284 параметра
 находят объекты, значения в границах, запись и чтение нового значения не
 трогают остальные.
 

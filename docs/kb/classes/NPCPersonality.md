@@ -1,12 +1,12 @@
 ---
 type: class
-status: partial
-confidence: data
+status: known
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
+stages: [72, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `NPCPersonality`
 
@@ -15,7 +15,16 @@ updated: 2026-11-16
 - Хэш класса: `0xd20b51cd` — SDBM имени `NPCPersonality` в нижнем регистре.
 - Класс объектов; категория в графе логики: `action`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [NPCPersonality](NPCPersonality.md) (16).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Характер: пороги тревоги, начальные мотивы и коридор, в котором человек считается агрессивным. Назначается атрибутом 55 NPC и меняется SetPersonalityRelay. Всего 24 характера: бандиты, полиция, люди игрока, боссы, снайперы, мятежники, рабочие и 12 видов прохожих.
+
+- Код класса прочитан полностью: конструктор, читатель атрибутов, обработчик сообщений и обновление (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: конструктор `0x00782440`, читатель атрибутов `0x00782580`.
+- Обновление: Каждый кадр у персонажа (0x0077E090): тревога падает, мотивы идут к начальным значениям
+- Когда срабатывает: Сообщений не рассылает.
 
 ## Атрибуты
 
@@ -23,19 +32,54 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | float | — | — | — | — | 28 |
-| 1 | float | — | — | — | — | 28 |
-| 2 | float | — | — | — | — | 28 |
-| 3 | float | — | — | — | — | 28 |
-| 4 | float | — | — | — | — | 28 |
-| 5 | float | — | — | — | — | 28 |
-| 6 | float | — | — | — | — | 28 |
-| 7 | float | — | — | — | — | 28 |
-| 9 | float | — | — | — | — | 19 |
-| 12 | float | — | — | — | — | 28 |
-| 13 | float | — | — | — | — | 28 |
-| 14 | float | — | — | — | — | 28 |
-| 15 | float | — | — | — | — | 28 |
+| 0 | float | параметр | `tension_decay` | — | имя: exe | 28 |
+| 1 | float | параметр | `aware_threshold` | — | имя: exe | 28 |
+| 2 | float | параметр | `prep_threshold` | — | имя: exe | 28 |
+| 3 | float | параметр | `action_threshold` | — | имя: exe | 28 |
+| 4 | float | параметр | `start_activity` | — | имя: exe | 28 |
+| 5 | float | параметр | `start_safety` | — | имя: exe | 28 |
+| 6 | float | параметр | `start_curiosity` | — | имя: exe | 28 |
+| 7 | float | параметр | `start_aggression` | — | имя: exe | 28 |
+| 8 | — | параметр | `aggressive_min_activity` | — | имя: exe | — |
+| 9 | float | параметр | `aggressive_min_safety` | — | имя: exe | 19 |
+| 10 | — | параметр | `aggressive_min_curiosity` | — | имя: exe | — |
+| 11 | — | параметр | `aggressive_min_aggression` | — | имя: exe | — |
+| 12 | float | параметр | `aggressive_max_activity` | — | имя: exe | 28 |
+| 13 | float | параметр | `aggressive_max_safety` | — | имя: exe | 28 |
+| 14 | float | параметр | `aggressive_max_curiosity` | — | имя: exe | 28 |
+| 15 | float | параметр | `aggressive_max_aggression` | — | имя: exe | 28 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `tension_decay` | float | `+0x50` | На сколько единиц в секунду падает тревога (0–100). Бандит 0.5, полиция 0.8, босс 0.1. Единица: в секунду. | `0x0077E090` | exe |
+| 1 | `aware_threshold` | float | `+0x54` | Тревога выше этого числа — уровень «Насторожен». | `0x00782400` | exe |
+| 2 | `prep_threshold` | float | `+0x58` | Выше — «Готов». | `0x00782400` | exe |
+| 3 | `action_threshold` | float | `+0x5C` | Выше — «Бой». Бандит 15, 50, 85; полиция 25, 26, 50; снайпер 5, 10, 15. Ниже порога «Готов» опускать бесполезно: уровни проверяются по порядку. Проверено в игре: при 20 вместо 85 бандит напал на тревоге 51. | `0x00782400` | exe |
+| 4 | `start_activity` | float | `+0x60` | Начальное значение мотива 1 и то, к которому он возвращается. 0 — не удовлетворён совсем, 100 — полностью. | `0x0077D700` | exe |
+| 5 | `start_safety` | float | `+0x64` | То же для мотива 2 (безопасность). | `0x0077D700` | exe |
+| 6 | `start_curiosity` | float | `+0x68` | То же для мотива 3 (любопытство). | `0x0077D700` | exe |
+| 7 | `start_aggression` | float | `+0x6C` | То же для мотива 4 (агрессия). У неагрессивного человека выше: драться ему незачем. | `0x0077D700` | exe |
+| 8 | `aggressive_min_activity` | float | `+0x74` | Нижняя граница мотива 1, при которой IS_AGGRESSIVE верно. Нужны все четыре коридора сразу. | `0x00782790` | exe |
+| 9 | `aggressive_min_safety` | float | `+0x7C` | То же для мотива 2. У прохожих 95. | `0x00782790` | exe |
+| 10 | `aggressive_min_curiosity` | float | `+0x84` | То же для мотива 3. | `0x00782790` | exe |
+| 11 | `aggressive_min_aggression` | float | `+0x8C` | То же для мотива 4. | `0x00782790` | exe |
+| 12 | `aggressive_max_activity` | float | `+0x78` | Верхняя граница мотива 1 для IS_AGGRESSIVE. | `0x00782790` | exe |
+| 13 | `aggressive_max_safety` | float | `+0x80` | То же для мотива 2. | `0x00782790` | exe |
+| 14 | `aggressive_max_curiosity` | float | `+0x88` | То же для мотива 3. | `0x00782790` | exe |
+| 15 | `aggressive_max_aggression` | float | `+0x90` | То же для мотива 4. У прохожих 5. | `0x00782790` | exe |
+
+## Параметры игры
+
+Атрибуты этого класса в списке параметров мастера «Изменить параметры игры» (`data/gf2/tunables.toml`):
+
+| Параметр | Атрибут | Вид | Подпись |
+|---|---:|---|---|
+| `world.combat.gangster_anger` | 3 | float | Combat: alarm at which gangsters fight |
+| `world.combat.gangster_calm` | 0 | float | Combat: how fast gangsters calm down |
 
 ## Подробнее
 

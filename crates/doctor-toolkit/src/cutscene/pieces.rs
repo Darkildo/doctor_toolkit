@@ -9,7 +9,7 @@ use crate::create::guid_bytes;
 use crate::hash::sdbm;
 use crate::resource::anim::{AnimBank, bone_set};
 use crate::resource::anim_encode::EncodedClip;
-use crate::resource::anim_image::{BankImage, Block};
+use crate::resource::anim_image::{BankImage, Block, SHARED_PROPORTIONS};
 use crate::resource::rcb::Rig;
 use crate::resource::trinity::{
     Command, CurveKey, Curves, FixedText, Guid, PositionKey, RotationKey, SeqBlock, SeqMaster,
@@ -19,8 +19,9 @@ use crate::resource::trinity::{
 const SHOT_BANK: u32 = 0x5DFF_C851;
 /// Width by height the cameras of the game's shots are made with.
 const ASPECT: f32 = 1.778;
-/// Words of `0x205` most clips of the game's shots have; what the second
-/// does is not known (0 to 2151 there).
+/// Words of `0x205`: 0 starts the clip at once and the others are not read
+/// (0x00840880). In the game the second is the frame of the cut-scene the shot
+/// begins at, the third ticks of blending (8 is what the engine takes anyway).
 const ANIM_WORDS: [u32; 5] = [0, 0, 8, 1, 0];
 
 /// A metamodel with one `PartedModelPart`: what an actor that wears parts of
@@ -88,7 +89,7 @@ pub(super) fn actor_model(id: u32, assembly: &str, guids: [[u32; 4]; 2]) -> Vec<
 
 /// A bank with one clip: clip `clip` of bank `source` under the name `name`,
 /// as every actor of the game's shots has one. Clip events (steps, sounds)
-/// are left out.
+/// are left out; whose proportions the clip has goes along.
 pub(super) fn clip_bank(
     source: &[u8],
     clip: usize,
@@ -100,6 +101,7 @@ pub(super) fn clip_bank(
         .clips
         .get(clip)
         .ok_or_else(|| bad(format!("the bank has no clip {clip}")))?;
+    let correction = image.correction(clip).unwrap_or(SHARED_PROPORTIONS);
     let mut bank = BankImage {
         hash: SHOT_BANK,
         skeleton: image.skeleton,
@@ -124,7 +126,7 @@ pub(super) fn clip_bank(
     if let Some(looping) = looping {
         bank.clips[clip].set_looping(looping);
     }
-    bank.add_entry(name, clip, 0)?;
+    bank.add_entry(name, clip, 0, correction)?;
     bank.encode()
 }
 
@@ -389,16 +391,17 @@ pub(super) fn sequence(scene: &str, name: &str, spec: &ShotSpec, cast: &[Cast<'_
         seconds: (spec.seconds - now).max(0.0),
     });
     let block = format!("trSeq_{name}");
+    let path = shot_path(scene, name);
     SeqMaster {
-        path: FixedText::new(shot_path(scene, name)),
         blocks: vec![SeqBlock {
             version: 4,
-            hash: sdbm(block.to_ascii_lowercase().as_bytes()),
+            hash: SeqMaster::block_hash(&path, &block),
             transform: [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
             name: FixedText::new(block),
             duration: spec.seconds,
             commands,
         }],
+        path: FixedText::new(path),
     }
 }
 

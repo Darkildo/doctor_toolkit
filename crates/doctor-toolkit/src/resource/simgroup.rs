@@ -234,6 +234,9 @@ pub struct AttrInfo {
 #[derive(Debug, Default)]
 pub struct Schema {
     attrs: HashMap<(u32, u16), AttrInfo>,
+    /// Whether [`Schema::kind`] also asks the code of the classes
+    /// (`game_types::behavior`).
+    code: bool,
 }
 
 impl Schema {
@@ -259,7 +262,7 @@ impl Schema {
                 attrs.insert((class, index), AttrInfo { kind, name });
             }
         }
-        Self { attrs }
+        Self { attrs, code: false }
     }
 
     /// The schema of The Godfather II (PC), with the attributes of the
@@ -269,6 +272,7 @@ impl Schema {
         static SCHEMA: OnceLock<Schema> = OnceLock::new();
         SCHEMA.get_or_init(|| {
             let mut schema = Self::from_text(GF2_SCHEMA);
+            schema.code = true;
             for class in crate::game_types::custom::installed() {
                 for a in &class.attrs {
                     let name: &'static str = Box::leak(a.name.clone().into_boxed_str());
@@ -287,6 +291,21 @@ impl Schema {
 
     pub fn get(&self, class: u32, index: u16) -> Option<AttrInfo> {
         self.attrs.get(&(class, index)).copied()
+    }
+
+    /// Kind of an attribute: from the game files or, when none sets it
+    /// (`TestScore.1`), from the code of its class. Reading and writing both
+    /// use it: a number written under one kind and read back without it could
+    /// be taken for a pointer.
+    pub fn kind(&self, class: u32, index: u16) -> Option<Kind> {
+        if let Some(info) = self.get(class, index) {
+            return Some(info.kind);
+        }
+        if !self.code {
+            return None;
+        }
+        let read = crate::game_types::behavior::Behaviors::gf2().attr(class, index)?;
+        Some(read.kind.stored())
     }
 
     pub fn len(&self) -> usize {
@@ -995,13 +1014,12 @@ impl RawPacket {
             .values
             .iter()
             .map(|&(index, slot, raw)| {
-                let info = schema.get(self.class, index);
                 let target = slot.wrapping_add(raw as i32 as isize as usize);
                 let value = decode_value(
                     data,
                     regions,
                     aux_targets,
-                    info.map(|i| i.kind),
+                    schema.kind(self.class, index),
                     raw,
                     target,
                 )?;
@@ -1018,7 +1036,7 @@ impl RawPacket {
                 };
                 Ok(Attr {
                     index,
-                    name: info.and_then(|i| i.name),
+                    name: schema.get(self.class, index).and_then(|i| i.name),
                     raw,
                     value,
                     resource,

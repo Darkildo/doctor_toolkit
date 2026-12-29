@@ -693,7 +693,7 @@ metamodel не проверялись.
 
 Группы миксов по именам: `global_*` (`default`, `pause`, `f2f`, `debug`),
 `combine_*` (вождение, вход в здание, телефон, смерть игрока, даки),
-`igc_NN.mix` (ролики на движке), `mission_m1_*`, `occlusion.mix`, `demo_*`.
+`igc_NN.mix` (ролики на движке; что в них — `cutscenes.md` §6.1), `mission_m1_*`, `occlusion.mix`, `demo_*`.
 
 **Проверка в игре** ([стенд](../analysis/game-bench.md) §112).
 У `SSFX` уровень 5, равный нулю, заглушил тестовый тон при уровне 3,

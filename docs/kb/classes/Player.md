@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, object]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `Player`
 
@@ -15,7 +15,20 @@ updated: 2026-11-16
 - Хэш класса: `0x383225a1` — SDBM имени `Player` в нижнем регистре.
 - Класс объектов; категория в графе логики: `object`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [CSystemCommands](CSystemCommands.md) (5), [Entity](Entity.md) (5), [Animated](Animated.md) (5), [PartedAnimated](PartedAnimated.md) (3), [ChatterComponent](ChatterComponent.md) (7), [StandardDamageComponent](StandardDamageComponent.md) (8), [Sentient](Sentient.md) (84), [0xe851e4f3](class-e851e4f3.md) (11), [0xf740cc12](class-f740cc12.md) (9), [0x4c8a721a](class-4c8a721a.md) (2), [Player](Player.md) (184).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Игрок. Разобраны только числа боя: множители урона пуль и наборы прицела; остальное прочитано не в этой теме (снаряжение 113–145 — оружие игрока, см. docs/analysis/tunables.md).
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x0079B520`.
+- Обновление: не разобрано: описаны только чтение и смысл атрибутов
+- Когда срабатывает: Сообщений не рассылает.
+
+Что не выяснено:
+
+- Остальные атрибуты игрока.
 
 ## Атрибуты
 
@@ -42,7 +55,7 @@ updated: 2026-11-16
 | 20 | float | — | — | — | — | 1 |
 | 22 | float | — | — | — | — | 1 |
 | 23 | float | — | — | — | — | 1 |
-| 24 | int | — | — | — | — | 1 |
+| 24 | int | параметр | `knees_hits` | — | имя: exe | 1 |
 | 25 | float | — | — | — | — | 1 |
 | 26 | float | — | — | — | — | 1 |
 | 27 | float | — | — | — | — | 1 |
@@ -50,16 +63,16 @@ updated: 2026-11-16
 | 29 | float | — | — | — | — | 1 |
 | 30 | float | — | — | — | — | 1 |
 | 32 | float | — | — | — | — | 1 |
-| 33 | float | — | — | — | — | 1 |
-| 34 | float | — | — | — | — | 1 |
+| 33 | float | параметр | `choke_break_damage` | — | имя: exe | 1 |
+| 34 | float | параметр | `choke_break_time` | — | имя: exe | 1 |
 | 35 | float | — | — | — | — | 1 |
 | 36 | float | — | — | — | — | 1 |
 | 37 | float | — | — | — | — | 1 |
 | 38 | float | — | — | — | — | 1 |
 | 39 | float | — | — | — | — | 1 |
-| 40 | float | — | — | — | — | 1 |
-| 41 | float | — | — | — | — | 1 |
-| 42 | float | — | — | — | — | 1 |
+| 40 | float | параметр | `player_bullet_damage` | — | имя: exe | 1 |
+| 41 | float | параметр | `npc_bullet_damage` | — | имя: exe | 1 |
+| 42 | float | параметр | `offscreen_bullet_damage` | — | имя: exe | 1 |
 | 43 | float | — | — | — | — | 1 |
 | 44 | float | — | — | — | — | 1 |
 | 45 | float | — | — | — | — | 1 |
@@ -92,7 +105,7 @@ updated: 2026-11-16
 | 75 | float | — | — | — | — | 1 |
 | 76 | float | — | — | — | — | 1 |
 | 78 | float | — | — | — | — | 1 |
-| 79 | float | — | — | — | — | 1 |
+| 79 | float | параметр | `pressure_pause` | — | имя: exe | 1 |
 | 80 | float | — | — | — | — | 1 |
 | 81 | float | — | — | — | — | 1 |
 | 82 | float | — | — | — | — | 1 |
@@ -125,7 +138,7 @@ updated: 2026-11-16
 | 109 | float | — | — | — | — | 1 |
 | 110 | float | — | — | — | — | 1 |
 | 111 | float | — | — | — | — | 1 |
-| 112 | float | — | — | — | — | 1 |
+| 112 | float | параметр | `vehicle_bullet_damage` | — | имя: exe | 1 |
 | 113 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
 | 114 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
 | 115 | guid | ссылка на объект (GUID) | — | [`Ref<Gun>`](Gun.md) | роль: data, смысл: guess | 1 |
@@ -169,8 +182,8 @@ updated: 2026-11-16
 | 164 | float | — | — | — | — | 1 |
 | 165 | float | — | — | — | — | 1 |
 | 166 | float | — | — | — | — | 1 |
-| 167 | guid | ссылка на объект (GUID) | — | [`Ref<TargetingWeights>`](TargetingWeights.md) | роль: data, смысл: guess | 1 |
-| 168 | guid | ссылка на объект (GUID) | — | [`Ref<TargetingWeights>`](TargetingWeights.md) | роль: data, смысл: guess | 1 |
+| 167 | guid | ссылка на объект (GUID) | `targeting_normal` | [`Ref<TargetingWeights>`](TargetingWeights.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 168 | guid | ссылка на объект (GUID) | `targeting_lock` | [`Ref<TargetingWeights>`](TargetingWeights.md) | роль: data, имя: exe, смысл: guess | 1 |
 | 169 | float | — | — | — | — | 1 |
 | 170 | float | — | — | — | — | 1 |
 | 171 | float | — | — | — | — | 1 |
@@ -186,6 +199,36 @@ updated: 2026-11-16
 | 181 | int | — | — | — | — | 1 |
 | 182 | int | — | — | — | — | 1 |
 | 183 | int | — | — | — | — | 1 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 24 | `knees_hits` | int | — | Сколько ударов за один захват нужно, чтобы раненого можно было поставить на колени. В файлах 4. | `0x007B3F30` | exe |
+| 33 | `choke_break_damage` | float | — | Удушение срывается, если игрок получил столько урона за время из атрибута 34. В файлах 500. | `0x0079B520` | exe |
+| 34 | `choke_break_time` | float, секунды | — | За сколько секунд считается урон атрибута 33. В файлах 2,5. | `0x0079B520` | exe |
+| 40 | `player_bullet_damage` | float | `[0x00E515DC]` | Множитель урона всех пуль игрока. В файлах 1. | `0x00702FC0` | exe |
+| 41 | `npc_bullet_damage` | float | `[0x00E516C8]` | Множитель урона всех пуль, которые выпустил не игрок: враги, полиция, люди игрока. В файлах 1. Проверено в игре: при 2 урон вдвое больше. | `0x00702FC0` | exe |
+| 42 | `offscreen_bullet_damage` | float | `+0x2020` | Множитель урона игроку от пуль стрелка, которого нет на экране (проверка места стрелка по камере — 0x006C0050). В файлах 0.7. Проверено в игре: при 0.1 попадание сняло 25–29 вместо 220. | `0x0079CE60` | exe |
+| 79 | `pressure_pause` | float, секунды | — | Пауза приёма запугивания после предела подряд. В файлах 7,5. | `0x007D5D10` | exe |
+| 112 | `vehicle_bullet_damage` | float | `+0x2004` | Множитель урона от пуль тому, кто сидит в машине: игроку и его людям. В файлах 0.8. | `0x008001E0` | exe |
+| 167 | `targeting_normal` | guid | `+0x3180` | TargetingWeights обычного выбора цели (разговор, удар, захват руками): 15 м. | `0x0079B520` | exe |
+| 168 | `targeting_lock` | guid | `+0x3184` | TargetingWeights захвата цели прицелом: 100 м. | `0x0079B520` | exe |
+
+## Параметры игры
+
+Атрибуты этого класса в списке параметров мастера «Изменить параметры игры» (`data/gf2/tunables.toml`):
+
+| Параметр | Атрибут | Вид | Подпись |
+|---|---:|---|---|
+| `world.combat.player_bullets` | 40 | float | Combat: damage of the player's bullets |
+| `world.combat.other_bullets` | 41 | float | Combat: damage of everybody else's bullets |
+| `world.combat.offscreen_bullets` | 42 | float | Combat: damage from shooters out of sight |
+| `world.combat.in_car_bullets` | 112 | float | Combat: bullet damage in a car |
+| `world.interact.knees_hits` | 24 | int | Grab: hits before a man can be put on his knees |
+| `world.interact.choke_break` | 33 | float | Grab: damage that stops choking |
 
 ## Подробнее
 

@@ -847,7 +847,7 @@ pub fn kind_of(class: u32, attribute: u16, stored: Option<&Value>) -> Option<Val
         Some(Value::Int(_)) => Kind::Int,
         Some(Value::Hash(_)) => Kind::Hash,
         Some(_) => return None,
-        None => Schema::gf2().get(class, attribute)?.kind,
+        None => Schema::gf2().kind(class, attribute)?,
     };
     match kind {
         Kind::Float => Some(ValueKind::Float),

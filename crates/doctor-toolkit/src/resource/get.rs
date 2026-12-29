@@ -11,9 +11,9 @@
 //!       +0x04 f32 1.0 in most records
 //!       +0x08 f32 cool-down in seconds: the event is not said again before
 //!                 it passes
-//!       +0x0C f32 a second time in seconds, -1 when there is none
-//!       +0x10 u32 1 in most records
-//!       +0x14 f32 100 in most records (90..170)
+//!       +0x0C f32 seconds people in the street talk about it, -1: never
+//!       +0x10 u32 times it must happen before they do (1 in most records)
+//!       +0x14 f32 weight in their choice of a topic (90..170, mostly 100)
 //!       +0x18 i32 rank, 0..4 (4 in most records)
 //!       +0x1C u32 flags; bits 12..19 are groups: a said event marks its
 //!                 groups (`0x006F58D0`), and an event whose group is marked
@@ -22,8 +22,9 @@
 //!                 byte to the priority of the line (`0x006F5530`)
 //! ```
 //!
-//! The fields at 0x0C..0x18 are read for a fixed list of events
-//! (`0x007E85B0`); what they mean is not established.
+//! The fields at 0x0C..0x18 are read for a fixed list of 69 events
+//! (`0x007E85B0`) and for those `PlayerReputationDesignerEvent` objects
+//! announce (`0x007E8630`): the topics passers-by choose from (`0x007E8700`).
 //!
 //! `godfather2.exe` 1.0.789.0: loader `0x006F5FA0` (version check), binary
 //! search `0x006F5D80` behind `0x006F5DD0`. An event that is not in the
@@ -59,11 +60,11 @@ pub struct SpeechEvent {
     pub weight: f32,
     /// Seconds before the event may be said again.
     pub cooldown: f32,
-    /// A second time in seconds; −1 in most records.
+    /// Seconds the event stays a topic of passers-by; −1 (most records): never.
     pub second: f32,
-    /// 1 in most records.
+    /// Times it must happen to become a topic; 1 in most records.
     pub count: u32,
-    /// 100 in most records.
+    /// Weight in the random choice of a topic; 100 in most records.
     pub range: f32,
     pub rank: i32,
     pub flags: u32,

@@ -103,7 +103,7 @@ kind = "float"
 min = 0.0
 max = 90.0
 confidence = "code"
-about = { en = "The spread runs from this number to the next one while the player aims. The unit is not known: smaller is more exact.", ru = "Разброс идёт от этого числа к следующему, пока игрок целится. Единица не установлена: меньше — точнее." }
+about = { en = "The spread runs from this number to the next one while the player aims. It is the radius in metres of the circle a bullet falls into at the full range of the bullet (0x008523A0): smaller is more exact.", ru = "Разброс идёт от этого числа к следующему, пока игрок целится. Это радиус круга в метрах, куда попадает пуля на полной дальности (0x008523A0): меньше — точнее." }
 
 [[table.column]]
 id = "spread_narrow"
@@ -128,25 +128,25 @@ about = { en = "Seconds the spread takes to go from the first number to the seco
 
 [[table.column]]
 id = "range_a"
-title = { en = "Distance A", ru = "Дальность A" }
+title = { en = "Range of the AI", ru = "Дальность ИИ" }
 at = "Gun.4"
 kind = "float"
 unit = { en = "m", ru = "м" }
 min = 0.0
 max = 2000.0
-confidence = "guess"
-about = { en = "A distance the game compares with the distance to the target (0x00701E10); what it changes was not proven.", ru = "Расстояние, с которым игра сравнивает расстояние до цели (0x00701E10); что от него меняется, не доказано." }
+confidence = "code"
+about = { en = "Farther from the target other people do not shoot standing in the open and do not advance (0x0077BEF0). Shots from cover do not depend on it.", ru = "Дальше от цели другие люди не стреляют стоя на открытом месте и не наступают (0x0077BEF0). Стрельба из укрытия от него не зависит." }
 
 [[table.column]]
 id = "range_b"
-title = { en = "Distance B", ru = "Дальность B" }
+title = { en = "Range of the bullet", ru = "Дальность пули" }
 at = "Gun.5"
 kind = "float"
 unit = { en = "m", ru = "м" }
 min = 0.0
 max = 5000.0
-confidence = "guess"
-about = { en = "Passed to the shot (0x007032CF): probably how far a bullet flies.", ru = "Передаётся выстрелу (0x007032CF): вероятно, как далеко летит пуля." }
+confidence = "code"
+about = { en = "How far a bullet flies (0x007032CF). The spread is measured at this distance: twice the range makes the gun twice as exact.", ru = "Как далеко летит пуля (0x007032CF). На этом расстоянии измерен разброс: вдвое больше дальность — вдвое точнее оружие." }
 
 [[table.column]]
 id = "npc_damage_associates"
@@ -266,6 +266,66 @@ min = 0.01
 max = 10.0
 confidence = "code"
 about = { en = "Seconds between shots in the same hands.", ru = "Секунды между выстрелами в тех же руках." }
+groups = ["player", "npc"]
+
+[[table.column]]
+id = "npc_spread_associates"
+title = { en = "Spread: associates", ru = "Разброс: подручные" }
+at = "Gun.57"
+kind = "float"
+unit = { en = "m", ru = "м" }
+min = 0.0
+max = 90.0
+confidence = "game"
+about = { en = "Radius in metres of the circle a bullet falls into at its full range, in the same hands. It does not shrink while he aims (0x0072AE70).", ru = "Радиус круга в метрах, куда попадает пуля на полной дальности, в тех же руках. Пока он целится, круг не сужается (0x0072AE70)." }
+groups = ["player", "npc"]
+
+[[table.column]]
+id = "npc_spread_soldiers"
+title = { en = "Spread: soldiers", ru = "Разброс: солдаты" }
+at = "Gun.64"
+kind = "float"
+unit = { en = "m", ru = "м" }
+min = 0.0
+max = 90.0
+confidence = "code"
+about = { en = "Radius in metres of the circle a bullet falls into at its full range, in the same hands. It does not shrink while he aims (0x0072AE70).", ru = "Радиус круга в метрах, куда попадает пуля на полной дальности, в тех же руках. Пока он целится, круг не сужается (0x0072AE70)." }
+groups = ["player", "npc"]
+
+[[table.column]]
+id = "npc_spread_capos"
+title = { en = "Spread: capos", ru = "Разброс: капо" }
+at = "Gun.71"
+kind = "float"
+unit = { en = "m", ru = "м" }
+min = 0.0
+max = 90.0
+confidence = "code"
+about = { en = "Radius in metres of the circle a bullet falls into at its full range, in the same hands. It does not shrink while he aims (0x0072AE70).", ru = "Радиус круга в метрах, куда попадает пуля на полной дальности, в тех же руках. Пока он целится, круг не сужается (0x0072AE70)." }
+groups = ["player", "npc"]
+
+[[table.column]]
+id = "npc_spread_underboss"
+title = { en = "Spread: an underboss", ru = "Разброс: младший босс" }
+at = "Gun.78"
+kind = "float"
+unit = { en = "m", ru = "м" }
+min = 0.0
+max = 90.0
+confidence = "code"
+about = { en = "Radius in metres of the circle a bullet falls into at its full range, in the same hands. It does not shrink while he aims (0x0072AE70).", ru = "Радиус круга в метрах, куда попадает пуля на полной дальности, в тех же руках. Пока он целится, круг не сужается (0x0072AE70)." }
+groups = ["player", "npc"]
+
+[[table.column]]
+id = "npc_spread_don"
+title = { en = "Spread: a don", ru = "Разброс: дон" }
+at = "Gun.85"
+kind = "float"
+unit = { en = "m", ru = "м" }
+min = 0.0
+max = 90.0
+confidence = "code"
+about = { en = "Radius in metres of the circle a bullet falls into at its full range, in the same hands. It does not shrink while he aims (0x0072AE70).", ru = "Радиус круга в метрах, куда попадает пуля на полной дальности, в тех же руках. Пока он целится, круг не сужается (0x0072AE70)." }
 groups = ["player", "npc"]
 
 [[table.row]]

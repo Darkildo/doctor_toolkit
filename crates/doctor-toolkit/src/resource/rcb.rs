@@ -18,12 +18,15 @@
 //! 0x38  f32  base scale: 1.88 for humans (whose bind pose is 1.0 high), 1.0 otherwise
 //! 0x3C  i32  0
 //! 0x40  ptr  locators: one {u32 count, ptr} per skeleton; a locator is 0x30
-//!            bytes {u32 id, 3 × u32 0, 4 × f32, 3 × f32, i32 bone or -1}
-//! 0x44  u32  count and 0x48 ptr: u32 ids of referenced containers
+//!            bytes {u32 SDBM of the name, 3 × u32 0, quaternion,
+//!            3 × f32 position, i32 bone or -1}
+//! 0x44  u32  count and 0x48 ptr: u32 hashes (`bnk` 0x08) of the
+//!            banks the rig takes besides those of its own hash (0x00462410)
 //! 0x4C  u32  count and 0x50 ptr: pose adjustments {i32 id, u32 n, ptr n ×
 //!            {quaternion, 3 × f32, i32 bone}}: the bones of this rig less
 //!            those of the rig the shared animations are made for, in the
-//!            parent's space; the complement of the id has them negated
+//!            parent's space; the complement of the id has them negated.
+//!            Added to the pose by the wrapper node of an entry (0x00583730)
 //! 0x54  u32  count and 0x58 ptr: skeleton bindings, 0x20 bytes each
 //!            {quaternion, 4 × f32 translation with w = 0}, 16-aligned
 //! 0x5C  ptr  {u32 count, ptr}: blend-shape detail, always empty
@@ -386,6 +389,8 @@ pub fn translation(m: &Mat4) -> [f32; 3] {
 pub struct Locator {
     /// SDBM hash of the name (`bp_seat_fl`).
     pub hash: u32,
+    /// Rotation x, y, z, w.
+    pub rotation: [f32; 4],
     /// In model space, or in that of [`Self::bone`].
     pub position: [f32; 3],
     /// The bone it moves with, or -1.
@@ -419,6 +424,12 @@ pub fn locators(data: &[u8], skeleton: usize) -> Result<Vec<Locator>> {
         .map(|at| {
             Ok(Locator {
                 hash: image.u32(at)?,
+                rotation: [
+                    image.f32(at + 0x10)?,
+                    image.f32(at + 0x14)?,
+                    image.f32(at + 0x18)?,
+                    image.f32(at + 0x1C)?,
+                ],
                 position: [
                     image.f32(at + 0x20)?,
                     image.f32(at + 0x24)?,

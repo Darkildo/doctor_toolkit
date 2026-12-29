@@ -1,24 +1,20 @@
 ---
 type: question
-status: partial
-confidence: exe
+status: known
+confidence: data
 editions: ["1.0.789.0"]
 stages: [72, 83, 97]
-sources: ["docs/formats/cutscenes.md §4.1", "docs/formats/cutscenes.md §8", "data/gf2/class_behavior.toml"]
+sources: ["docs/formats/cutscenes.md §4.1", "docs/formats/cutscenes.md §6.1", "data/gf2/class_behavior.toml"]
 tags: [question, cutscenes, audio]
-updated: 2026-12-25
+updated: 2026-12-29
 ---
 # Кто запускает дорожку `aud_*` ролика; поля `underscoreSpecialEvents`; миксы `igc_*.mix`
 
-Дорожку запускает менеджер роликов: её id — атрибут 7 объекта `TrinityGameSequence` (четыре одинаковых слова), сама дорожка — запись банка `smb` категории `IGC`. Грузится она вместе с запуском ролика (`0x00847A50`) или заранее, по сообщению атрибута 3.
+**Дорожку запускает менеджер роликов**: её id — атрибут 7 `TrinityGameSequence`, сама она — запись `smb` категории `IGC`. Грузится вместе с роликом (`0x00847A50`) или заранее, по сообщению атрибута 3.
 
-Не известно, что значат поля 2–5 записей `underscoreSpecialEvents` и что делают миксы `igc_*.mix` с громкостью речи и музыки. Этап 83: формат `mix` разобран (`docs/formats/audio.md` §14), миксы читаются командой `mix`.
+**Миксы `igc_NN.mix`** ставят и снимают обработчики Lua (`ApplyMix`, `RemoveMix`) по сообщениям начала и конца. В них громкость 0 у 25–29 категорий мира (болтовня, шаги, оружие, машины, радио), `IGC` 1, `MUSIC` 0,5 или 1, переход 1 с. `igc_10` не глушит ничего. Сам менеджер мир не глушит: своему ролику нужен скрипт.
 
-Дорожку ролика называет сам объект `TrinityGameSequence`: атрибут 7 — id записи `smb` (16 из 16 нашлись, `docs/formats/audio.md` §17). Код запуска не прочитан.
-
-## Следующий шаг
-
-Сравнить каналы `igc_NN.mix` с `global_default.mix` командой `mix`.
+**Поля `underscoreSpecialEvents`** (`mus_underscore.lua`): 1 название, 2 есть ли метки, 3 дорожка перехода, 4 концовка, 5 режим проигрывания, 6 громкость.
 
 ## Связанное
 

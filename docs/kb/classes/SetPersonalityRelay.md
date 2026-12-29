@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, relay]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `SetPersonalityRelay`
 
@@ -15,7 +15,16 @@ updated: 2026-11-16
 - Хэш класса: `0xf80d61e5` — SDBM имени `SetPersonalityRelay` в нижнем регистре.
 - Класс объектов; категория в графе логики: `relay`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [AttributeRelay](AttributeRelay.md) (3), [SetPersonalityRelay](SetPersonalityRelay.md) (2).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+По сообщению меняет характер (NPCPersonality) всем, кто на него подписан; так снайперы становятся бдительнее (сообщение set_sniper).
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x009A0040`, обработчик сообщений `0x009A0170`.
+- Обновление: не разобрано: описаны только чтение и смысл атрибутов
+- Когда срабатывает: Сообщений не рассылает.
 
 ## Атрибуты
 
@@ -23,8 +32,17 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | string | вход (сообщение, которое объект слушает) | — | `MsgIn` | роль: exe | 13 |
-| 1 | guid | ссылка на объект (GUID) | — | [`Ref<NPCPersonality>`](NPCPersonality.md) | роль: data, смысл: data | 13 |
+| 0 | string | вход (сообщение, которое объект слушает) | `trigger` | `MsgIn` | роль: exe, имя: exe | 13 |
+| 1 | guid | ссылка на объект (GUID) | `personality` | [`Ref<NPCPersonality>`](NPCPersonality.md) | роль: data, имя: exe, смысл: data | 13 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `trigger` | msg_in | — | По этому сообщению. | `0x009A0170` | exe |
+| 1 | `personality` | guid | — | Новый характер. | `0x009A0170` | exe |
 
 ## Подробнее
 

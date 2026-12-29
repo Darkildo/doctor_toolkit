@@ -263,6 +263,9 @@ spawn 8, job 4, cinematic 4, relay 24, action 83, object 79), 213 пакетов
 | `crew_specialty` | специализации команды | 6 | биты | `0x009630E0` возвращает `$crew_specialty_<имя>` | `exe` |
 | `sound_category` | категории звука | 49 | имя | записи ресурса `auc` | `data` |
 | `emotion` | эмоции | 7 | хэш имени | записи ресурса `pad` | `data` |
+| `talk_kind` | чего игрок хочет от человека | 13 | число | `NPC` 3, `0x00737790` | `exe` |
+| `pressure_weak_spot` | слабые места | 13 | число | `F2FPressureSettings` 0, `0x0078B270` | `exe` |
+| `kill_method` | способы убийства | 42 | число (номер бита) | `HitMission` 4 и 5, `0x0072C050` | `exe` |
 
 Для списков, где у всех значений есть имена, `build.rs` делает тип Rust
 (`Family::Corleone`, `Family::from_hash(0x0637B907)`, `hash()`, `name()`);

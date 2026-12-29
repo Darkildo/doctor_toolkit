@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, object]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `RewardDestructible`
 
@@ -15,7 +15,20 @@ updated: 2026-11-16
 - Хэш класса: `0x3fb43b57` — SDBM имени `RewardDestructible` в нижнем регистре.
 - Класс объектов; категория в графе логики: `object`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [CSystemCommands](CSystemCommands.md) (5), [Entity](Entity.md) (5), [StandardDamageComponent](StandardDamageComponent.md) (8), [Destructible](Destructible.md) (21), [RewardDestructible](RewardDestructible.md) (7).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Разбиваемая касса: Destructible, из которого при разрушении выпадает предмет (этап 90). В игре 50 объектов, у всех «Cash» от 5 до 100 долларов.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: конструктор `0x008BBD10`, читатель атрибутов `0x008BBE20`, обработчик сообщений `0x008BC0F0`.
+- Обновление: как у Destructible
+- Когда срабатывает: Как у Destructible; сверх того бит 0 флагов запускает событие счёта 0xDAB8F267.
+
+Что не выяснено:
+
+- Общая часть Destructible 0x008BADD0 здесь не разбиралась.
 
 ## Атрибуты
 
@@ -23,12 +36,27 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | guid | ссылка на объект (GUID) | — | [`Ref<Item>`](Item.md) | роль: data, смысл: data | 17 |
-| 1 | float | — | — | — | — | 17 |
-| 2 | int | — | — | — | — | 17 |
-| 3 | int | — | — | — | — | 17 |
-| 4 | float | — | — | — | — | 17 |
-| 5 | int | — | — | — | — | 17 |
+| 0 | guid | ссылка на объект (GUID) | `item` | [`Ref<Item>`](Item.md) | роль: data, имя: exe, смысл: data | 17 |
+| 1 | float | параметр | `chance` | — | имя: exe | 17 |
+| 2 | int | параметр | `least` | — | имя: exe | 17 |
+| 3 | int | параметр | `most` | — | имя: exe | 17 |
+| 4 | float | параметр | `distance` | — | имя: exe | 17 |
+| 5 | int | параметр | `direction` | — | имя: exe | 17 |
+| 6 | — | параметр | `flags` | — | имя: exe | — |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `item` | guid | `+0x290` | Предмет-образец (Item); нули — ничего. | `0x008BBE20` | exe |
+| 1 | `chance` | float | `+0x2A0` | Вероятность 0…1. | `0x008BC1D0` | exe |
+| 2 | `least` | int | `+0x2A4` | Наименьшее количество: пишется в Item+0x294 (у денег — сумма). | `0x008BC1D0` | exe |
+| 3 | `most` | int | `+0x2A8` | Наибольшее; число между ними случайное, поровну. | `0x008BC1D0` | exe |
+| 4 | `distance` | float | `+0x2AC` | На сколько метров от объекта появляется предмет. | `0x008BC150` | exe |
+| 5 | `direction` | enum | `+0x2B0` | Куда: 1 — вдоль первой оси объекта, 2 — против неё, 3 — против третьей, иначе вдоль третьей. | `0x008BBF60` | exe |
+| 6 | `flags` | flags | `+0x2B2` | Бит 0 (1): событие счёта 0xDAB8F267. Бит 1 (2): предмет вылетает иначе. В файлах не задан. | `0x008BC1D0` | exe |
 
 ## Подробнее
 

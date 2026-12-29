@@ -35,8 +35,8 @@ updated: 2026-12-29
 
 ## Что неизвестно
 
-- Смысл части полей записей `smb` и `get` — [вопрос](../questions/speech-bank-and-event-fields.md); осталась часть уровней канала `mix` — [вопрос](../questions/resource-format-mix.md).
-- Формат `grt` не разобран.
+- Смысл ранга и флагов записей `get` — [вопрос](../questions/speech-bank-and-event-fields.md); осталась часть уровней канала `mix` — [вопрос](../questions/resource-format-mix.md).
+- Какой голос какому столбцу `grt` соответствует (сама раскладка известна: [вопрос](../questions/resource-format-grt.md)).
 - Проверку версии 206 в PC-сборке найти не удалось.
 
 ## Подробнее

@@ -75,8 +75,13 @@ MANUAL = {
     ('NPC', 21): ('money', 'exe', '0x00735980: least cash dropped by a killed NPC (25 and 26 are health of the health pack)'),
     ('NPC', 22): ('money', 'exe', '0x00735980: most cash dropped by a killed NPC'),
     ('MoneyAdaptor', 0): ('money', 'exe', 'docs/analysis/handing-out.md §4.1: the sum 0x008A6EE0 gives to AddMoney; may be negative'),
-    ('ZoneRenderLOD', 1): ('enum:venue', 'data', 'the number is that of the stream (venue_NNN) at all 168 objects in streams of one venue; the copies of a venue show it in the game (docs/analysis/game-bench.md §56, §80)'),
+    ('ZoneRenderLOD', 1): ('enum:venue', 'data', 'the number is that of the stream (venue_NNN) at all 168 objects in streams of one venue; the copies of a venue show it in the game (docs/analysis/game-bench.md §56, §80); 19 values name no Building of the game'),
     ('AddPlayerFamilyMember', 2): ('enum:crew_rank', 'exe', 'docs/analysis/crew.md §4: the reader 0x0090A1D0 keeps 3..5'),
+    ('NPC', 3): ('enum:talk_kind', 'exe', '0x0072D500 and 0x00737790 of godfather2.exe: mask 1 << (n - 1) at NPC+0x1F98 chooses the prompt'),
+    ('ChangeNPCSettings', 26): ('enum:talk_kind', 'exe', '0x0072D500 of godfather2.exe, as NPC 3'),
+    ('F2FPressureSettings', 0): ('enum:pressure_weak_spot', 'exe', '0x0078B270 of godfather2.exe compares it with the way of pressing'),
+    ('HitMission', 4): ('enum:kill_method', 'exe', '0x008C8750 of godfather2.exe tests the bit of NPC+0x2188'),
+    ('HitMission', 5): ('enum:kill_method', 'exe', '0x008C8750 of godfather2.exe tests the bit of NPC+0x2188'),
 }
 
 
@@ -184,6 +189,23 @@ def main(root, keys_path):
     def conf_of(n):
         return 'data' if n >= MIN_VALUES else 'guess'
 
+    def fitting(kind, attr_kind, vs):
+        """How many values of the game files a hand-read type explains."""
+        if kind.startswith('enum:'):
+            listed = enums[kind[len('enum:'):]]['values']
+            if attr_kind == 'string':
+                known = {v.get('name') for v in listed}
+            elif attr_kind == 'hash':
+                known = {sdbm_lower(v['name']) for v in listed if 'name' in v}
+            else:
+                known = {v['value'] & 0xFFFFFFFF for v in listed if 'value' in v}
+            return sum(1 for v in vs if v in known)
+        if kind == 'bool':
+            return sum(1 for v in vs if v in (0, 1))
+        # Every number can be an amount of seconds or money.
+        assert kind in ('seconds', 'money'), kind
+        return len(vs)
+
     for (h, i), vs in values.items():
         kind = kinds.get((h, i))
         total = len(vs)
@@ -238,15 +260,7 @@ def main(root, keys_path):
     for (cls, i), (kind, conf, source) in MANUAL.items():
         h = sdbm_lower(cls)
         vs = values.get((h, i), ())
-        fit = len(vs)
-        if kind.startswith('enum:'):
-            # A known use as an enum does not imply that every scene
-            # uses a listed value. ZoneRenderLOD also names filler streams.
-            enum = enums[kind.split(':', 1)[1]]
-            if enum['kind'] == 'int':
-                allowed = {entry['value'] for entry in enum['values']}
-                fit = sum(v in allowed for v in vs)
-        put(h, i, kind, conf, fit, len(vs), source)
+        put(h, i, kind, conf, fitting(kind, kinds.get((h, i)), vs), len(vs), source)
 
     # What the code of the classes shows (data/gf2/class_behavior.toml): a
     # value the reader only tests for zero is a `bool`, a float marked as a

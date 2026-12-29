@@ -32,7 +32,6 @@
 # or an empty string (0x0043AFF0 and the walk in every reader): the value the
 # constructor wrote survives only when the object has no such packet at all.
 
-
 [class.Base]
 status = "full"
 summary = "Пакет, который есть почти у каждого объекта; его единственный атрибут решает, создаётся ли объект при загрузке группы. Решает не класс, а менеджер объектов до создания (0x00446BF0, зовётся из 0x00446340)."
@@ -3838,7 +3837,7 @@ summary = "По входному сообщению (атрибут 2) вклю�
 update = "нет: в конструкторе 0x0099EAC0 и читателе 0x0099EB80 подписок на тики и списков обновления нет"
 fires = "По сообщению атрибута 2; каждый раз, не отписывается."
 open = [
-  "Смысл полей NPCGuardComponent +0x24 и +0x28 (куда уходят атрибуты 0 и 1) и битов 1, 0x20, 0x40 его байта +0x2C: код самого компонента не читан.",
+  "Смысл поля NPCGuardComponent +0x28 (второй радиус) и битов 1, 0x20, 0x40 его байта +0x2C. Поле +0x24 — радиус поста, его читают правила ИИ (GUARD_RADIUS, 0x0077BEF0).",
   "Что делает список по адресу персонаж+0x2194+0x390, куда 0x00718D20 добавляет запись компонента (компонент+0x10).",
 ]
 
@@ -4046,9 +4045,8 @@ summary = "По сообщению атрибута 0 меняет настро�
 update = "нет: в конструкторе 0x00710910 и читателе 0x0070FBD0 подписок на тики и списков обновления нет"
 fires = "По сообщениям атрибутов 0 и 1; каждый раз, не отписывается."
 open = [
-  "Смысл битов 0x1000000 и 0x2000000 слова персонаж+0x1F54 (атрибут 25) и битов 0x200, 0x400 слова персонаж+0x1F5C (атрибут 28).",
-  "Смысл остальных чисел атрибута 26 (персонаж+0x1F98, маска из одного бита): 2 — «Talk», 1, 6, 11 и 13 не проверены.",
-  "Где персонаж шлёт сообщения из переменных +0x1FF8, +0x20D0…+0x20F8, +0x1CC0…+0x1CD0 и из StandardDamageComponent +0x54, +0x5C: места отправки не читались, имена атрибутов 7–19 взяты из значений в файлах игры. Атрибуты 3, 4, 5 шлёт запись «переменных» диалога 0x23, 0x27, 0x24 (этап 75, docs/analysis/handing-out.md §7.3).",
+  "Смысл бита 0x2000000 слова персонаж+0x1F54 (атрибут 25) и битов 0x200, 0x400 слова персонаж+0x1F5C (атрибут 28).",
+  "Где персонаж шлёт сообщения из переменных +0x1CC0…+0x1CD0 и из StandardDamageComponent +0x54, +0x5C: места отправки не читались, имена атрибутов 7 и 15–19 взяты из значений в файлах игры. Атрибуты 3, 4, 5 шлёт запись «переменных» диалога 0x23, 0x27, 0x24 (этап 75, docs/analysis/handing-out.md §7.3).",
   "В начале применения (0x00710260) не разобраны вызовы 0x007E3D30 (при игроке и ненулевом 0x00625050(0xC4BC3CE7, 0)) и 0x00898360 (семь вызовов 0x008982E0 для персонажа).",
   "Для атрибута 24 остаётся неясен смысл бита +0xD4 второго участника задания (см. DynamicJobChatterFiles).",
 ]
@@ -4150,22 +4148,22 @@ conf = "guess"
 [[class.ChangeNPCSettings.attr]]
 packet = "ChangeNPCSettings"
 i = 8
-name = "on_event_20d0"
+name = "on_hears_gunshot"
 kind = "msg_out"
 field = "+0x88"
-does = "Хэш имени → персонаж+0x20D0. Событие не установлено; в файлах игры значения вида …_v3_flee."
+does = "Имя сообщения → персонаж+0x20D0; то же, что NPC 44. Персонаж шлёт его, когда слышит выстрел (0x0072E620)."
 addr = "0x00710260"
-conf = "guess"
+conf = "exe"
 
 [[class.ChangeNPCSettings.attr]]
 packet = "ChangeNPCSettings"
 i = 9
-name = "on_event_20d8"
+name = "on_hurt"
 kind = "msg_out"
 field = "+0x8C"
-does = "Хэш имени → персонаж+0x20D8. Событие не установлено; в файлах игры: 647_guards_attacked, m7_police_react, …_v3_flee."
+does = "Имя сообщения → персонаж+0x20D8; то же, что NPC 45. Персонаж шлёт его, когда игрок ранит его чем угодно (0x00736BD0). В файлах игры: 647_guards_attacked, m7_police_react, …_v3_flee."
 addr = "0x00710260"
-conf = "guess"
+conf = "exe"
 
 [[class.ChangeNPCSettings.attr]]
 packet = "ChangeNPCSettings"
@@ -4173,9 +4171,9 @@ i = 10
 name = "on_gun_damage"
 kind = "msg_out"
 field = "+0x90"
-does = "Хэш имени → персонаж+0x20E0. Имя — по значениям в файлах игры (…Target_gun_damage_react…)."
+does = "Имя сообщения → персонаж+0x20E0; то же, что NPC 46. Персонаж шлёт его, когда игрок ранит его из огнестрельного оружия (0x00736BD0)."
 addr = "0x00710260"
-conf = "guess"
+conf = "exe"
 
 [[class.ChangeNPCSettings.attr]]
 packet = "ChangeNPCSettings"
@@ -4183,9 +4181,9 @@ i = 11
 name = "on_non_gun_damage"
 kind = "msg_out"
 field = "+0x94"
-does = "Хэш имени → персонаж+0x20E8. Имя — по значениям в файлах игры (…Target_non_gun_damage_react…)."
+does = "Имя сообщения → персонаж+0x20E8; то же, что NPC 47. Персонаж шлёт его, когда игрок ранит его иначе: кулаками, предметом, машиной (0x00736BD0)."
 addr = "0x00710260"
-conf = "guess"
+conf = "exe"
 
 [[class.ChangeNPCSettings.attr]]
 packet = "ChangeNPCSettings"
@@ -4193,29 +4191,29 @@ i = 12
 name = "on_first_time_player_seen"
 kind = "msg_out"
 field = "+0x84"
-does = "Хэш имени → персонаж+0x1FF8. Имя — по значениям в файлах игры (…Target_first_time_player_seen…)."
+does = "Имя сообщения → персонаж+0x1FF8; то же, что NPC 48. Персонаж шлёт его, когда впервые видит игрока (0x00738219)."
 addr = "0x00710260"
-conf = "guess"
+conf = "exe"
 
 [[class.ChangeNPCSettings.attr]]
 packet = "ChangeNPCSettings"
 i = 13
-name = "on_event_20f0"
+name = "on_sees_fight"
 kind = "msg_out"
 field = "+0x98"
-does = "Хэш имени → персонаж+0x20F0. В файлах игры не встречается; событие не установлено."
+does = "Имя сообщения → персонаж+0x20F0; то же, что NPC 49. Персонаж шлёт его, когда видит драку (0x007320D0). В файлах игры не встречается."
 addr = "0x00710260"
-conf = "guess"
+conf = "exe"
 
 [[class.ChangeNPCSettings.attr]]
 packet = "ChangeNPCSettings"
 i = 14
-name = "on_event_20f8"
+name = "on_sees_weapon"
 kind = "msg_out"
 field = "+0x9C"
-does = "Хэш имени → персонаж+0x20F8. В файлах игры не встречается; событие не установлено."
+does = "Имя сообщения → персонаж+0x20F8; то же, что NPC 50. Персонаж шлёт его, когда видит в руках оружие (0x007320D0). В файлах игры не встречается."
 addr = "0x00710260"
-conf = "guess"
+conf = "exe"
 
 [[class.ChangeNPCSettings.attr]]
 packet = "ChangeNPCSettings"
@@ -4323,19 +4321,19 @@ i = 25
 name = "flags"
 kind = "flags"
 field = "+0x108"
-does = "Бит 0 (1): ставит бит 0x1000000 слова персонаж+0x1F54; иначе бит 2 (4) его снимает. Бит 1 (2): ставит бит 0x2000000 того же слова; иначе бит 3 (8) его снимает. Смысл битов персонажа не установлен. В файлах игры не встречается."
+does = "Бит 0 (1): ставит бит 0x1000000 слова персонаж+0x1F54; иначе бит 2 (4) его снимает. С этим битом подсказка у персонажа всегда «Talk», каким бы ни был talk_kind (0x00737790). Бит 1 (2): ставит бит 0x2000000 того же слова; иначе бит 3 (8) его снимает; смысл не установлен. В файлах игры не встречается."
 addr = "0x00710260"
 conf = "exe"
 
 [[class.ChangeNPCSettings.attr]]
 packet = "ChangeNPCSettings"
 i = 26
-name = "mask_index"
+name = "talk_kind"
 kind = "int"
 field = "+0x104"
-does = "Номер n превращается в маску 1 << (n−1) (0 → 0, 0x0072D500); ненулевая маска пишется в персонаж+0x1F98. В файлах игры: 2, 13, 1, 11, 6. Что игрок делает с персонажем: у торговца игры без атрибута подсказка «E Extort», с 2 — «E Talk» (стенд, docs/analysis/game-bench.md §75); остальные числа не проверены, имя — догадка."
+does = "Чего игрок хочет от персонажа, список talk_kind: число n превращается в маску 1 << (n−1) (0 → 0, 0x0072D500), ненулевая маска пишется в персонаж+0x1F98; то же, что NPC 3. В файлах игры: 2, 13, 1, 11, 6. Проверено в игре: у торговца без атрибута подсказка «E Extort», с 2 — «E Talk» (docs/analysis/game-bench.md §75)."
 addr = "0x0070FBD0"
-conf = "guess"
+conf = "exe"
 
 [[class.ChangeNPCSettings.attr]]
 packet = "ChangeNPCSettings"
@@ -15071,6 +15069,4132 @@ does = "WorldGraphPartition, один из четырёх (список из GUI
 addr = "0x008F1290"
 conf = "exe"
 
+[class.Player]
+status = "partial"
+reader = "0x0079B520"
+summary = "Игрок. Разобраны только числа боя: множители урона пуль и наборы прицела; остальное прочитано не в этой теме (снаряжение 113–145 — оружие игрока, см. docs/analysis/tunables.md)."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Сообщений не рассылает."
+open = [
+  "Остальные атрибуты игрока.",
+]
+
+[[class.Player.attr]]
+packet = "Player"
+i = 24
+name = "knees_hits"
+kind = "int"
+does = "Сколько ударов за один захват нужно, чтобы раненого можно было поставить на колени. В файлах 4."
+addr = "0x007B3F30"
+conf = "exe"
+
+[[class.Player.attr]]
+packet = "Player"
+i = 33
+name = "choke_break_damage"
+kind = "float"
+does = "Удушение срывается, если игрок получил столько урона за время из атрибута 34. В файлах 500."
+addr = "0x0079B520"
+conf = "exe"
+
+[[class.Player.attr]]
+packet = "Player"
+i = 34
+name = "choke_break_time"
+kind = "float"
+unit = "seconds"
+does = "За сколько секунд считается урон атрибута 33. В файлах 2,5."
+addr = "0x0079B520"
+conf = "exe"
+
+[[class.Player.attr]]
+packet = "Player"
+i = 40
+name = "player_bullet_damage"
+kind = "float"
+field = "[0x00E515DC]"
+does = "Множитель урона всех пуль игрока. В файлах 1."
+addr = "0x00702FC0"
+conf = "exe"
+
+[[class.Player.attr]]
+packet = "Player"
+i = 41
+name = "npc_bullet_damage"
+kind = "float"
+field = "[0x00E516C8]"
+does = "Множитель урона всех пуль, которые выпустил не игрок: враги, полиция, люди игрока. В файлах 1. Проверено в игре: при 2 урон вдвое больше."
+addr = "0x00702FC0"
+conf = "exe"
+
+[[class.Player.attr]]
+packet = "Player"
+i = 42
+name = "offscreen_bullet_damage"
+kind = "float"
+field = "+0x2020"
+does = "Множитель урона игроку от пуль стрелка, которого нет на экране (проверка места стрелка по камере — 0x006C0050). В файлах 0.7. Проверено в игре: при 0.1 попадание сняло 25–29 вместо 220."
+addr = "0x0079CE60"
+conf = "exe"
+
+[[class.Player.attr]]
+packet = "Player"
+i = 79
+name = "pressure_pause"
+kind = "float"
+unit = "seconds"
+does = "Пауза приёма запугивания после предела подряд. В файлах 7,5."
+addr = "0x007D5D10"
+conf = "exe"
+
+[[class.Player.attr]]
+packet = "Player"
+i = 112
+name = "vehicle_bullet_damage"
+kind = "float"
+field = "+0x2004"
+does = "Множитель урона от пуль тому, кто сидит в машине: игроку и его людям. В файлах 0.8."
+addr = "0x008001E0"
+conf = "exe"
+
+[[class.Player.attr]]
+packet = "Player"
+i = 167
+name = "targeting_normal"
+kind = "guid"
+field = "+0x3180"
+does = "TargetingWeights обычного выбора цели (разговор, удар, захват руками): 15 м."
+addr = "0x0079B520"
+conf = "exe"
+
+[[class.Player.attr]]
+packet = "Player"
+i = 168
+name = "targeting_lock"
+kind = "guid"
+field = "+0x3184"
+does = "TargetingWeights захвата цели прицелом: 100 м."
+addr = "0x0079B520"
+conf = "exe"
+
+[class.TargetingWeights]
+status = "partial"
+ctor = "0x00818190"
+reader = "0x008192D0"
+summary = "Числа, по которым ИГРОК выбирает цель: захват прицелом и выбор человека для разговора или удара. На выбор целей ИИ не влияет. В игре два набора, оба у Player: атрибут 167 — обычный (15 м), атрибут 168 — захват прицелом (100 м). Для каждого кандидата в конусе (0x0081A4D0) считается оценка (0x0081B900): 31 минус угловая близость, плюс штраф за расстояние, минус вес вида цели из таблицы 3 вида x вооружён x встревожен x 5 положений (0x0081A0D0); отрицательная — цель не годится, берётся наименьшая."
+update = "По запросу: кнопка захвата и обновление боевого режима игрока (0x007E68A0, 0x007E6CC0), разговор (0x007CE090), захват руками (0x007BA2A0)"
+fires = "Сообщений не рассылает."
+open = [
+  "Точный смысл положений 1, 2 и 3 (человек+0x1B8C) в таблице весов: 0 — обычное, 4 приравнено к обычному.",
+  "Где читается атрибут 5 (квадрат, +0x70).",
+]
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 0
+name = "facing_share"
+kind = "float"
+field = "+0x50"
+does = "Доля направления тела против направления камеры в оценке угла: угол = камера + (тело − камера) * доля. Действует, когда камера и тело смотрят почти в одну сторону. 1 — считается только тело, 0 — только камера. Единица: доля."
+addr = "0x0081B030"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 1
+name = "diverge_angle"
+kind = "float"
+field = "+0x54"
+does = "Расхождение камеры и тела, после которого вместо атрибута 0 берётся доля из атрибута 2. В файлах 1.1 (63 градуса). Единица: радианы."
+addr = "0x0081B030"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 2
+name = "facing_share_diverged"
+kind = "float"
+field = "+0x58"
+does = "То же, что атрибут 0, но когда камера и тело расходятся сильнее атрибута 1. Единица: доля."
+addr = "0x0081B030"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 3
+name = "max_distance"
+kind = "float"
+field = "+0x78"
+does = "Дальность поиска цели. В записи цели лежит квадрат; если вызывающий код передал свой множитель (дальность оружия), умножается на него. 15 м у обычного набора, 100 м у прицельного. Единица: метры."
+addr = "0x0081B030"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 4
+name = "min_switch_distance"
+kind = "float"
+field = "+0x6C"
+does = "При смене цели кнопкой отбрасывает кандидатов дальше этого расстояния, если они не равны текущей цели и идёт захват без оружия. Единица: метры."
+addr = "0x0081B900"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 5
+name = "range_squared"
+kind = "float"
+field = "+0x70"
+does = "Хранится в квадрате. В файлах 3. Где читается, не найдено. Единица: метры."
+addr = "0x008192D0"
+conf = "guess"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 6
+name = "cone_horizontal"
+kind = "float"
+field = "[0x00E53E18]"
+does = "Полный горизонтальный угол, в котором ищется цель: в коде половина угла в радианах, сравнивается с косинусом. Число общее на всю игру: действует значение того набора, который загружен последним. Единица: градусы."
+addr = "0x0081A4D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 7
+name = "cone_vertical"
+kind = "float"
+field = "[0x00E53E1C]"
+does = "Полный вертикальный угол поиска цели. Общий на всю игру, как атрибут 6. Единица: градусы."
+addr = "0x0081A4D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 8
+name = "keep_hidden_target"
+kind = "int"
+field = "[0x00E53E20]"
+does = "Сколько держать захваченную цель, которую больше не видно: через это время захват снимается (0x0081C870). Общее на всю игру. Единица: миллисекунды."
+addr = "0x0081C870"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 9
+name = "camera_hold"
+kind = "int"
+field = "+0x68"
+does = "Сколько после отпускания правого стика (или мыши) поиск считает, что игрок ещё поворачивает камеру: в это время угол считается только по камере, а штрафа за расстояние нет. Единица: миллисекунды."
+addr = "0x00818940"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 10
+name = "keep_target_unarmed"
+kind = "bool"
+field = "+0x7C"
+does = "Включает прибавку к оценке недавно выбранным целям при смене цели, чтобы захват перебирал людей по кругу, а не возвращался к тому же."
+addr = "0x0081B900"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 11
+name = "wide_melee_check"
+kind = "bool"
+field = "+0x74"
+does = "0 — без оружия действует дополнительная проверка: цель дальше атрибута 3 или сбоку отбрасывается. В обоих наборах 1."
+addr = "0x0081B900"
+conf = "guess"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 12
+name = "near_distance_armed"
+kind = "float"
+field = "+0x88"
+does = "Начало средней части кривой расстояния, когда игрок целится. Ближе — атрибут 14, растёт от нуля. Единица: метры."
+addr = "0x0081B900"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 13
+name = "far_distance_armed"
+kind = "float"
+field = "+0x8C"
+does = "Конец кривой расстояния, когда игрок целится: дальше штраф постоянный (атрибут 15). Единица: метры."
+addr = "0x0081B900"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 14
+name = "near_penalty_armed"
+kind = "float"
+field = "+0x90"
+does = "Штраф за расстояние в точке атрибута 12, когда игрок целится (в коде умножен на 0.1). Чем выше оценка, тем хуже цель."
+addr = "0x0081B900"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 15
+name = "far_penalty_armed"
+kind = "float"
+field = "+0x94"
+does = "Штраф за расстояние в точке атрибута 13 и дальше, когда игрок целится (умножен на 0.1)."
+addr = "0x0081B900"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 16
+name = "near_distance"
+kind = "float"
+field = "+0xA0"
+does = "То же, что атрибут 12, когда игрок не целится. Единица: метры."
+addr = "0x0081B900"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 17
+name = "far_distance"
+kind = "float"
+field = "+0xA4"
+does = "То же, что атрибут 13, когда игрок не целится. Единица: метры."
+addr = "0x0081B900"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 18
+name = "near_penalty"
+kind = "float"
+field = "+0xA8"
+does = "То же, что атрибут 14, когда игрок не целится."
+addr = "0x0081B900"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 19
+name = "far_penalty"
+kind = "float"
+field = "+0xAC"
+does = "То же, что атрибут 15, когда игрок не целится. 50 против 0.5 вблизи: без оружия дальняя цель почти никогда не выигрывает."
+addr = "0x0081B900"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 20
+name = "weight_civilian_stance2"
+kind = "float"
+field = "+0xDC"
+does = "Привлекательность цели: мирный человек без оружия, спокоен, в положении 2 или 3 (схвачен или прижат). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 21
+name = "weight_police_stance2"
+kind = "float"
+field = "+0x12C"
+does = "Привлекательность цели: полицейский, спокоен, в положении 2 или 3 (схвачен или прижат). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 22
+name = "weight_gangster_stance2"
+kind = "float"
+field = "+0x17C"
+does = "Привлекательность цели: бандит или вооружённый мирный, спокоен, в положении 2 или 3 (схвачен или прижат). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 23
+name = "weight_police_armed_stance2"
+kind = "float"
+field = "+0x154"
+does = "Привлекательность цели: полицейский, оружие в руках, спокоен, в положении 2 или 3 (схвачен или прижат). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 24
+name = "weight_gangster_armed_stance2"
+kind = "float"
+field = "+0x1A4"
+does = "Привлекательность цели: бандит или вооружённый мирный, оружие в руках, спокоен, в положении 2 или 3 (схвачен или прижат). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 25
+name = "weight_civilian_stance1"
+kind = "float"
+field = "+0xE0"
+does = "Привлекательность цели: мирный человек без оружия, спокоен, в положении 1. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 26
+name = "weight_police_stance1"
+kind = "float"
+field = "+0x130"
+does = "Привлекательность цели: полицейский, спокоен, в положении 1. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 27
+name = "weight_gangster_stance1"
+kind = "float"
+field = "+0x180"
+does = "Привлекательность цели: бандит или вооружённый мирный, спокоен, в положении 1. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 28
+name = "weight_police_armed_stance1"
+kind = "float"
+field = "+0x158"
+does = "Привлекательность цели: полицейский, оружие в руках, спокоен, в положении 1. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 29
+name = "weight_gangster_armed_stance1"
+kind = "float"
+field = "+0x1A8"
+does = "Привлекательность цели: бандит или вооружённый мирный, оружие в руках, спокоен, в положении 1. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 30
+name = "weight_civilian_standing"
+kind = "float"
+field = "+0xE4"
+does = "Привлекательность цели: мирный человек без оружия, спокоен, стоит (обычное положение). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 31
+name = "weight_police_standing"
+kind = "float"
+field = "+0x134"
+does = "Привлекательность цели: полицейский, спокоен, стоит (обычное положение). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 32
+name = "weight_gangster_standing"
+kind = "float"
+field = "+0x184"
+does = "Привлекательность цели: бандит или вооружённый мирный, спокоен, стоит (обычное положение). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 33
+name = "weight_police_armed_standing"
+kind = "float"
+field = "+0x15C"
+does = "Привлекательность цели: полицейский, оружие в руках, спокоен, стоит (обычное положение). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 34
+name = "weight_gangster_armed_standing"
+kind = "float"
+field = "+0x1AC"
+does = "Привлекательность цели: бандит или вооружённый мирный, оружие в руках, спокоен, стоит (обычное положение). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 35
+name = "weight_civilian_alert_stance2"
+kind = "float"
+field = "+0xF0"
+does = "Привлекательность цели: мирный человек без оружия, встревожен, в положении 2 или 3 (схвачен или прижат). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 36
+name = "weight_police_alert_stance2"
+kind = "float"
+field = "+0x140"
+does = "Привлекательность цели: полицейский, встревожен, в положении 2 или 3 (схвачен или прижат). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 37
+name = "weight_gangster_alert_stance2"
+kind = "float"
+field = "+0x190"
+does = "Привлекательность цели: бандит или вооружённый мирный, встревожен, в положении 2 или 3 (схвачен или прижат). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 38
+name = "weight_police_armed_alert_stance2"
+kind = "float"
+field = "+0x168"
+does = "Привлекательность цели: полицейский, оружие в руках, встревожен, в положении 2 или 3 (схвачен или прижат). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 39
+name = "weight_gangster_armed_alert_stance2"
+kind = "float"
+field = "+0x1B8"
+does = "Привлекательность цели: бандит или вооружённый мирный, оружие в руках, встревожен, в положении 2 или 3 (схвачен или прижат). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 40
+name = "weight_civilian_alert_stance1"
+kind = "float"
+field = "+0xF4"
+does = "Привлекательность цели: мирный человек без оружия, встревожен, в положении 1. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 41
+name = "weight_police_alert_stance1"
+kind = "float"
+field = "+0x144"
+does = "Привлекательность цели: полицейский, встревожен, в положении 1. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 42
+name = "weight_gangster_alert_stance1"
+kind = "float"
+field = "+0x194"
+does = "Привлекательность цели: бандит или вооружённый мирный, встревожен, в положении 1. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 43
+name = "weight_police_armed_alert_stance1"
+kind = "float"
+field = "+0x16C"
+does = "Привлекательность цели: полицейский, оружие в руках, встревожен, в положении 1. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 44
+name = "weight_gangster_armed_alert_stance1"
+kind = "float"
+field = "+0x1BC"
+does = "Привлекательность цели: бандит или вооружённый мирный, оружие в руках, встревожен, в положении 1. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 45
+name = "weight_civilian_alert_standing"
+kind = "float"
+field = "+0xF8"
+does = "Привлекательность цели: мирный человек без оружия, встревожен, стоит (обычное положение). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 46
+name = "weight_police_alert_standing"
+kind = "float"
+field = "+0x148"
+does = "Привлекательность цели: полицейский, встревожен, стоит (обычное положение). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 47
+name = "weight_gangster_alert_standing"
+kind = "float"
+field = "+0x198"
+does = "Привлекательность цели: бандит или вооружённый мирный, встревожен, стоит (обычное положение). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 48
+name = "weight_police_armed_alert_standing"
+kind = "float"
+field = "+0x170"
+does = "Привлекательность цели: полицейский, оружие в руках, встревожен, стоит (обычное положение). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 49
+name = "weight_gangster_armed_alert_standing"
+kind = "float"
+field = "+0x1C0"
+does = "Привлекательность цели: бандит или вооружённый мирный, оружие в руках, встревожен, стоит (обычное положение). Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 50
+name = "weight_civilian_downed"
+kind = "float"
+field = "+0xD4"
+does = "Привлекательность цели: мирный человек без оружия, спокоен, сбит с ног и беспомощен. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе. То же число идёт и для вооружённого."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 51
+name = "weight_police_downed"
+kind = "float"
+field = "+0x124"
+does = "Привлекательность цели: полицейский, спокоен, сбит с ног и беспомощен. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе. То же число идёт и для вооружённого."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 52
+name = "weight_gangster_downed"
+kind = "float"
+field = "+0x174"
+does = "Привлекательность цели: бандит или вооружённый мирный, спокоен, сбит с ног и беспомощен. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе. То же число идёт и для вооружённого."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 53
+name = "weight_civilian_alert_downed"
+kind = "float"
+field = "+0xE8"
+does = "Привлекательность цели: мирный человек без оружия, встревожен, сбит с ног и беспомощен. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе. То же число идёт и для вооружённого."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 54
+name = "weight_police_alert_downed"
+kind = "float"
+field = "+0x138"
+does = "Привлекательность цели: полицейский, встревожен, сбит с ног и беспомощен. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе. То же число идёт и для вооружённого."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 55
+name = "weight_gangster_alert_downed"
+kind = "float"
+field = "+0x188"
+does = "Привлекательность цели: бандит или вооружённый мирный, встревожен, сбит с ног и беспомощен. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе. То же число идёт и для вооружённого."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 56
+name = "weight_civilian_dead"
+kind = "float"
+field = "+0xD8"
+does = "Привлекательность цели: мирный человек без оружия, спокоен, мёртв. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе. То же число идёт и для вооружённого."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 57
+name = "weight_police_dead"
+kind = "float"
+field = "+0x128"
+does = "Привлекательность цели: полицейский, спокоен, мёртв. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе. То же число идёт и для вооружённого."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 58
+name = "weight_gangster_dead"
+kind = "float"
+field = "+0x178"
+does = "Привлекательность цели: бандит или вооружённый мирный, спокоен, мёртв. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе. То же число идёт и для вооружённого."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 59
+name = "weight_civilian_alert_dead"
+kind = "float"
+field = "+0xEC"
+does = "Привлекательность цели: мирный человек без оружия, встревожен, мёртв. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе. То же число идёт и для вооружённого."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 60
+name = "weight_police_alert_dead"
+kind = "float"
+field = "+0x13C"
+does = "Привлекательность цели: полицейский, встревожен, мёртв. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе. То же число идёт и для вооружённого."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 61
+name = "weight_gangster_alert_dead"
+kind = "float"
+field = "+0x18C"
+does = "Привлекательность цели: бандит или вооружённый мирный, встревожен, мёртв. Вычитается из оценки (в коде умножен на −0.1), больше — охотнее выбирается; 0 — такая цель не выбирается вовсе. То же число идёт и для вооружённого."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 62
+name = "weight_civilian_armed"
+kind = "float"
+field = "+0x104"
+does = "Привлекательность мирного человека с оружием, пока он спокоен: одно число на положения 2, 1 и обычное."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 63
+name = "weight_civilian_armed_alert"
+kind = "float"
+field = "+0x118"
+does = "То же, что атрибут 62, когда человек встревожен."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 64
+name = "weight_vehicle"
+kind = "float"
+field = "+0x1C4"
+does = "Привлекательность машины без оружия в руках: когда игрок целится, машины не выбираются."
+addr = "0x0081A0D0"
+conf = "guess"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 65
+name = "weight_vehicle_b"
+kind = "float"
+field = "+0x1C8"
+does = "То же для второго вида объекта с флагами машины (+0xC88). Чем виды различаются, не разобрано."
+addr = "0x0081A0D0"
+conf = "guess"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 66
+name = "weight_other"
+kind = "float"
+field = "+0x1CC"
+does = "Привлекательность прочих целей, которые не человек. В файлах не задан, то есть 0 — множитель −0.1, цель берётся без прибавки."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 67
+name = "weight_object"
+kind = "float"
+field = "+0x1D0"
+does = "Привлекательность предмета, с которым можно работать руками; пока игрок целится, такие цели не выбираются."
+addr = "0x00818670"
+conf = "guess"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 68
+name = "attacker_bonus"
+kind = "float"
+field = "+0xB8"
+does = "Прибавка цели, которая последней ударила игрока, в течение атрибута 69. В файлах не задана."
+addr = "0x0081A0D0"
+conf = "guess"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 69
+name = "attacker_time"
+kind = "int"
+field = "+0xBC"
+does = "Сколько действует атрибут 68. Единица: миллисекунды."
+addr = "0x0081A0D0"
+conf = "guess"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 70
+name = "recent_shooter_bonus"
+kind = "float"
+field = "+0xC0"
+does = "Прибавка цели, которая недавно стреляла (отметка времени человек+0x24BC), если она не дальше атрибута 72. В файлах не задана."
+addr = "0x0081A0D0"
+conf = "guess"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 71
+name = "recent_shooter_time"
+kind = "int"
+field = "+0xC4"
+does = "Сколько действует атрибут 70 (в памяти секунды). В файлах не задано. Единица: миллисекунды."
+addr = "0x0081A0D0"
+conf = "guess"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 72
+name = "recent_shooter_near"
+kind = "float"
+field = "+0xC8"
+does = "До этого расстояния прибавка атрибута 70 полная. Единица: метры."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 73
+name = "recent_shooter_far"
+kind = "float"
+field = "+0xCC"
+does = "Дальше этого расстояния прибавки атрибута 70 нет, между 72 и 73 убывает. Единица: метры."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 74
+name = "spread_limit_armed"
+kind = "float"
+field = "+0x80"
+does = "Порог раскрытия прицела с оружием, ниже которого цель держится иначе (бит 0x40). −1 — выключено, в обоих наборах −1."
+addr = "0x0081B030"
+conf = "guess"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 75
+name = "spread_limit"
+kind = "float"
+field = "+0x84"
+does = "То же без оружия. −1 — выключено."
+addr = "0x0081B030"
+conf = "guess"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 76
+name = "last_target_bonus"
+kind = "float"
+field = "+0x1D4"
+does = "Прибавка человеку, который уже боевая цель игрока (игрок+0x2528)."
+addr = "0x0081A0D0"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 77
+name = "aim_point_angle"
+kind = "float"
+field = "+0x1D8"
+does = "Прибавка по направлению на точку прицела (игрок+0x8F0), пока она задана: направление умножается на это число, избыток сверх порога +0x1DC вычитается из оценки. Единица: градусы."
+addr = "0x0081B030"
+conf = "guess"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 78
+name = "facing_share_aim"
+kind = "float"
+field = "+0x5C"
+does = "Замена атрибута 0, пока у игрока задана точка прицела. Единица: доля."
+addr = "0x0081B030"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 79
+name = "diverge_angle_aim"
+kind = "float"
+field = "+0x60"
+does = "Замена атрибута 1, пока задана точка прицела. Единица: радианы."
+addr = "0x0081B030"
+conf = "exe"
+
+[[class.TargetingWeights.attr]]
+packet = "TargetingWeights"
+i = 80
+name = "facing_share_diverged_aim"
+kind = "float"
+field = "+0x64"
+does = "Замена атрибута 2, пока задана точка прицела. Единица: доля."
+addr = "0x0081B030"
+conf = "exe"
+
+[class.NPCCombatInitializer]
+status = "partial"
+reader = "0x00724700"
+summary = "Настройки боевой части персонажа (компонент человек+0x2194). В игре четыре набора, почти одинаковых: отличаются только атрибуты 5, 10 и 29. На него ссылается CommonNPC 0; у 3331 из 3432 людей — один и тот же набор."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Сообщений не рассылает."
+open = [
+  "Атрибуты 1, 2, 6–9, 11, 14: чтение не найдено или найдено только место хранения.",
+  "5, 10, 29 — единственные отличия наборов; кто их читает, не найдено.",
+]
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 3
+name = "target_health_blend"
+kind = "float"
+field = "+0x6C"
+does = "Доля собственной величины против здоровья цели в общей оценке боя (0x007125A0): 1 — здоровье цели не учитывается. Кто использует оценку, не прочитано. Единица: доля."
+addr = "0x007125A0"
+conf = "guess"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 4
+name = "cover_range_scale"
+kind = "float"
+field = "+0x5C"
+does = "Множитель квадрата наибольшего расстояния точки укрытия (CoverNode, четвёртое число), когда персонаж проверяет, годится ли она против цели. В файлах 1.25."
+addr = "0x006E7470"
+conf = "exe"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 12
+name = "charge_cosine"
+kind = "float"
+field = "+0x58"
+does = "Косинус угла, при котором бегущая цель считается нападающей на меня (TARGET_IS_CHARGING_ME). В файлах 0.2."
+addr = "0x00717B50"
+conf = "exe"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 13
+name = "cover_shot_delay"
+kind = "float"
+unit = "seconds"
+field = "+0x64"
+does = "Пауза между выстрелами из укрытия (COVER_SHOT_DELAY_TIME)."
+addr = "0x0077BCB0"
+conf = "exe"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 15
+name = "delay_spread"
+kind = "float"
+field = "+0x68"
+does = "Случайный разброс пауз в обе стороны: пауза * (1 ± это число). Не больше 1. В файлах 0.1. Единица: доля."
+addr = "0x00716490"
+conf = "exe"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 16
+name = "lost_target_time"
+kind = "float"
+unit = "seconds"
+field = "+0x60"
+does = "Наибольшее случайное время до следующего действия в состоянии 0x00768360. Дробь отбрасывается: 0.5 округляется до целого."
+addr = "0x00768360"
+conf = "guess"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 17
+name = "burst_pause_pistol"
+kind = "float"
+unit = "seconds"
+field = "+0xB4"
+does = "Пауза между очередями с пистолетом: столько стоящий персонаж ждёт между сериями выстрелов."
+addr = "0x00716490"
+conf = "exe"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 18
+name = "burst_pause_smg"
+kind = "float"
+unit = "seconds"
+field = "+0xB8"
+does = "То же с автоматом."
+addr = "0x00716490"
+conf = "exe"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 19
+name = "burst_pause_shotgun"
+kind = "float"
+unit = "seconds"
+field = "+0xBC"
+does = "То же с дробовиком."
+addr = "0x00716490"
+conf = "exe"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 20
+name = "burst_pause_rifle"
+kind = "float"
+unit = "seconds"
+field = "+0xC0"
+does = "То же с винтовкой."
+addr = "0x00716490"
+conf = "exe"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 21
+name = "burst_pistol"
+kind = "int"
+field = "+0x8C"
+does = "Самое большое число выстрелов в серии с пистолетом; серия случайная, от 1. У автоматического оружия — от половины этого числа."
+addr = "0x007161A0"
+conf = "exe"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 22
+name = "burst_smg"
+kind = "int"
+field = "+0x90"
+does = "То же с автоматом. В файлах 20."
+addr = "0x007161A0"
+conf = "exe"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 23
+name = "burst_shotgun"
+kind = "int"
+field = "+0x94"
+does = "То же с дробовиком."
+addr = "0x007161A0"
+conf = "exe"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 24
+name = "burst_rifle"
+kind = "int"
+field = "+0x98"
+does = "То же с винтовкой."
+addr = "0x007161A0"
+conf = "exe"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 25
+name = "cover_burst_pistol"
+kind = "int"
+field = "+0xA0"
+does = "Самое большое число выстрелов в серии из укрытия с пистолетом."
+addr = "0x00716260"
+conf = "exe"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 26
+name = "cover_burst_smg"
+kind = "int"
+field = "+0xA4"
+does = "То же с автоматом."
+addr = "0x00716260"
+conf = "exe"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 27
+name = "cover_burst_shotgun"
+kind = "int"
+field = "+0xA8"
+does = "То же с дробовиком."
+addr = "0x00716260"
+conf = "exe"
+
+[[class.NPCCombatInitializer.attr]]
+packet = "NPCCombatInitializer"
+i = 28
+name = "cover_burst_rifle"
+kind = "int"
+field = "+0xAC"
+does = "То же с винтовкой."
+addr = "0x00716260"
+conf = "exe"
+
+[class.CombatBehavior]
+status = "partial"
+ctor = "0x00722990"
+reader = "0x00722E30"
+handler = "0x00722CE0"
+summary = "Рукопашный бой и стойкость персонажа: какие удары он выбирает, как часто бьёт, блокирует, сколько держится в захвате, роняет ли оружие. Восемь наборов: бандиты и полиция, люди игрока и солдаты, прохожие, женщины-артистки, боссы и владельцы, капо и двое особых. Назначается атрибутом 13 NPC. На стрельбу не влияет."
+update = "Своей обработки нет: числа спрашивают состояния боя"
+fires = "Сообщений не рассылает."
+open = [
+  "Атрибуты 24, 37, 38, 42, 46–48, 57: чтение не найдено или не понято (46–48 различаются по силе набора: 0.52 у слабых, 1 у боссов — похоже на множители урона).",
+]
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 0
+name = "attack9_weight"
+kind = "float"
+does = "Вес удара 9 (дальность 1.35 м) при случайном выборе. Веса ударов 0–10 и 12 делятся на их сумму."
+addr = "0x00719310"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 1
+name = "attack0_weight"
+kind = "float"
+field = "+0x50"
+does = "Вес удара 0 (дальность 1.25 м)."
+addr = "0x00719310"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 2
+name = "attack1_weight"
+kind = "float"
+field = "+0x54"
+does = "Вес удара 1."
+addr = "0x00719310"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 3
+name = "attack2_weight"
+kind = "float"
+field = "+0x58"
+does = "Вес удара 2."
+addr = "0x00719310"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 4
+name = "attack3_weight"
+kind = "float"
+field = "+0x5C"
+does = "Вес удара 3."
+addr = "0x00719310"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 5
+name = "attack4_weight"
+kind = "float"
+field = "+0x60"
+does = "Вес удара 4."
+addr = "0x00719310"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 6
+name = "attack5_weight"
+kind = "float"
+field = "+0x64"
+does = "Вес удара 5."
+addr = "0x00719310"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 7
+name = "attack6_weight"
+kind = "float"
+field = "+0x68"
+does = "Вес удара 6."
+addr = "0x00719310"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 8
+name = "attack7_weight"
+kind = "float"
+field = "+0x6C"
+does = "Вес удара 7."
+addr = "0x00719310"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 9
+name = "attack8_weight"
+kind = "float"
+field = "+0x70"
+does = "Вес удара 8 (дальность 1.35 м). В файлах 0.7: самый частый."
+addr = "0x00719310"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 10
+name = "combo_a_weight"
+kind = "float"
+field = "+0x88"
+does = "Вес начала первой связки (атрибут 11)."
+addr = "0x00719310"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 11
+name = "combo_a"
+kind = "guid"
+field = "+0x154"
+does = "MeleePattern первой связки."
+addr = "0x00719E70"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 12
+name = "combo_b_weight"
+kind = "float"
+field = "+0x8C"
+does = "Вес начала второй связки (атрибут 13)."
+addr = "0x00719310"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 13
+name = "combo_b"
+kind = "guid"
+field = "+0x16C"
+does = "MeleePattern второй связки."
+addr = "0x00719E70"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 14
+name = "attack_pause_min"
+kind = "float"
+unit = "seconds"
+field = "+0x90"
+does = "Наименьшая пауза между ударами (TIME_BETWEEN_MELEE_ATTACKS)."
+addr = "0x0077BEF0"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 15
+name = "attack_pause_max"
+kind = "float"
+unit = "seconds"
+field = "+0xBC"
+does = "Наибольшая пауза между ударами."
+addr = "0x0077BEF0"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 16
+name = "grab_hurt_health"
+kind = "float"
+field = "+0xF4"
+does = "Доля здоровья: когда её не больше этого числа, срок в захвате игрока берётся из атрибутов 20, 21 вместо 17, 18. У бандитов, охраны и полиции 1, поэтому 17 и 18 у них не действуют никогда. Единица: доля."
+addr = "0x00734550"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 17
+name = "grab_time_min"
+kind = "float"
+unit = "seconds"
+field = "+0x94"
+does = "Сколько секунд человек, у которого здоровья больше доли из атрибута 16, остаётся в захвате игрока: наименьшее. У боссов 60."
+addr = "0x00734550"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 18
+name = "grab_time_max"
+kind = "float"
+unit = "seconds"
+field = "+0xC0"
+does = "То же, наибольшее."
+addr = "0x00734550"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 19
+name = "grab_weak_health"
+kind = "float"
+field = "+0xF8"
+does = "Доля здоровья, ниже которой берутся атрибуты 22, 23. Единица: доля."
+addr = "0x00734550"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 20
+name = "grab_time_hurt_min"
+kind = "float"
+unit = "seconds"
+field = "+0x98"
+does = "Срок в захвате, когда здоровья не больше атрибута 16, но больше атрибута 19: наименьший. У бандитов, охраны и полиции это и срок здорового."
+addr = "0x00734550"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 21
+name = "grab_time_hurt_max"
+kind = "float"
+unit = "seconds"
+field = "+0xC4"
+does = "То же, наибольший."
+addr = "0x00734550"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 22
+name = "grab_time_weak_min"
+kind = "float"
+unit = "seconds"
+field = "+0x9C"
+does = "Срок в захвате у почти побеждённого: наименьший."
+addr = "0x00734550"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 23
+name = "grab_time_weak_max"
+kind = "float"
+unit = "seconds"
+field = "+0xC8"
+does = "То же, наибольший."
+addr = "0x00734550"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 25
+name = "choke_time_min"
+kind = "float"
+unit = "seconds"
+field = "+0xA0"
+does = "Сколько секунд длится удушение: наименьшее."
+addr = "0x00734720"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 26
+name = "choke_time_max"
+kind = "float"
+unit = "seconds"
+field = "+0xCC"
+does = "То же, наибольший."
+addr = "0x00734720"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 27
+name = "recover_a_min"
+kind = "float"
+unit = "seconds"
+field = "+0xA4"
+does = "Время до выхода из состояния после удара (вид 1): наименьшее."
+addr = "0x00734020"
+conf = "guess"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 28
+name = "recover_a_max"
+kind = "float"
+unit = "seconds"
+field = "+0xD0"
+does = "То же, наибольшее."
+addr = "0x00734020"
+conf = "guess"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 29
+name = "recover_b_min"
+kind = "float"
+unit = "seconds"
+field = "+0xA8"
+does = "То же для вида 2: наименьшее."
+addr = "0x00734100"
+conf = "guess"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 30
+name = "recover_b_max"
+kind = "float"
+unit = "seconds"
+field = "+0xD4"
+does = "То же для вида 2: наибольшее."
+addr = "0x00734100"
+conf = "guess"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 31
+name = "recover_c_min"
+kind = "float"
+unit = "seconds"
+field = "+0xAC"
+does = "То же для вида 3: наименьшее."
+addr = "0x00734070"
+conf = "guess"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 32
+name = "recover_c_max"
+kind = "float"
+unit = "seconds"
+field = "+0xD8"
+does = "То же для вида 3: наибольшее."
+addr = "0x00734070"
+conf = "guess"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 33
+name = "recover_c_extra_min"
+kind = "float"
+unit = "seconds"
+field = "+0xB0"
+does = "Прибавка к виду 3 при бите 7 человек+0x1B94: наименьшая."
+addr = "0x007340C0"
+conf = "guess"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 34
+name = "recover_c_extra_max"
+kind = "float"
+unit = "seconds"
+field = "+0xDC"
+does = "То же, наибольшая."
+addr = "0x007340C0"
+conf = "guess"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 35
+name = "after_damage_min"
+kind = "float"
+unit = "seconds"
+field = "+0xB4"
+does = "После урона ставит срок человек+0x2060: наименьший. В файлах не задан."
+addr = "0x007338C0"
+conf = "guess"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 36
+name = "after_damage_max"
+kind = "float"
+unit = "seconds"
+field = "+0xE0"
+does = "То же, наибольший."
+addr = "0x007338C0"
+conf = "guess"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 39
+name = "block_chance_flagged"
+kind = "float"
+field = "+0x10C"
+does = "Вероятность закрыться от удара (WANTS_TO_BLOCK), первый случай. Единица: доля."
+addr = "0x007228C0"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 40
+name = "block_chance"
+kind = "float"
+field = "+0x110"
+does = "Вероятность закрыться от удара. От 0.05 у прохожих до 0.3; ступени умений могут менять её на ходу (0x007228E0). Единица: доля."
+addr = "0x007228C0"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 41
+name = "hits_before_block"
+kind = "int"
+field = "+0x114"
+does = "После стольких пропущенных ударов подряд закрывается всегда."
+addr = "0x00719550"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 43
+name = "counter_combo"
+kind = "guid"
+field = "+0x184"
+does = "MeleePattern ответа (выбор 0x00719260), похоже, после блока."
+addr = "0x00719260"
+conf = "guess"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 44
+name = "grab_hits_min"
+kind = "float"
+does = "После скольких ударов за захват человек вырывается: наименьшее."
+addr = "0x007B3F30"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 45
+name = "grab_hits_max"
+kind = "float"
+does = "То же, наибольшее."
+addr = "0x007B3F30"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 49
+name = "death_drop_chance"
+kind = "float"
+field = "+0x124"
+does = "Вероятность, что оружие выпадет при смерти. Единица: доля."
+addr = "0x007227F0"
+conf = "guess"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 50
+name = "death_drop_ammo_min"
+kind = "float"
+field = "+0x128"
+does = "Доля патронов в выпавшем оружии: наименьшая. Единица: доля."
+addr = "0x00722870"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 51
+name = "death_drop_ammo_max"
+kind = "float"
+field = "+0x12C"
+does = "То же, наибольшая. Единица: доля."
+addr = "0x00722870"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 52
+name = "hit_drop_chance"
+kind = "float"
+field = "+0x130"
+does = "Вероятность выронить оружие от попадания в руку. Умножается на число игрока Player+0x1F8. Единица: доля."
+addr = "0x007235F0"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 53
+name = "hit_drop_ammo_min"
+kind = "float"
+field = "+0x134"
+does = "Доля патронов в оружии, выбитом из руки: наименьшая. Единица: доля."
+addr = "0x00722820"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 54
+name = "hit_drop_ammo_max"
+kind = "float"
+field = "+0x138"
+does = "То же, наибольшая. Единица: доля."
+addr = "0x00722820"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 55
+name = "heavy_drop_allowed"
+kind = "float"
+field = "+0x13C"
+does = "Больше 0 — из рук можно выбить и тяжёлое оружие (у каких видов — не прочитано)."
+addr = "0x00723570"
+conf = "guess"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 56
+name = "heavy_drop_chance"
+kind = "float"
+field = "+0x140"
+does = "Вероятность этого. Умножается на число игрока Player+0x1F8. Единица: доля."
+addr = "0x00723570"
+conf = "guess"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 58
+name = "pickup_radius"
+kind = "float"
+field = "+0x148"
+does = "На каком расстоянии ищет брошенное оружие, чтобы поднять. Единица: метры."
+addr = "0x0071A2A0"
+conf = "exe"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 59
+name = "weak_health_high"
+kind = "float"
+field = "+0x100"
+does = "Верхняя граница здоровья, с которой открываются приёмы над ослабленным (0.75). Единица: доля."
+addr = "0x00734340"
+conf = "guess"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 60
+name = "weak_health_mid"
+kind = "float"
+field = "+0x104"
+does = "Средняя граница (0.625). Единица: доля."
+addr = "0x00734340"
+conf = "guess"
+
+[[class.CombatBehavior.attr]]
+packet = "CombatBehavior"
+i = 61
+name = "weak_health_low"
+kind = "float"
+field = "+0x108"
+does = "Нижняя граница (0.5); ниже неё возможна казнь. Умножается на число игрока Player+0x204. Единица: доля."
+addr = "0x00734150"
+conf = "guess"
+
+[class.MeleePattern]
+status = "partial"
+reader = "0x00724050"
+summary = "Связка ударов: номера ударов подряд (0–12, те же, что в весах CombatBehavior 0–9). 13 — конец. В игре три связки; удары 10–12 встречаются только в них."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Сообщений не рассылает."
+
+[[class.MeleePattern.attr]]
+packet = "MeleePattern"
+i = 0
+name = "attack1"
+kind = "int"
+field = "+0x44"
+does = "Первый удар связки."
+addr = "0x00724050"
+conf = "exe"
+
+[[class.MeleePattern.attr]]
+packet = "MeleePattern"
+i = 1
+name = "attack2"
+kind = "int"
+field = "+0x48"
+does = "Второй удар."
+addr = "0x00724050"
+conf = "exe"
+
+[[class.MeleePattern.attr]]
+packet = "MeleePattern"
+i = 2
+name = "attack3"
+kind = "int"
+field = "+0x4C"
+does = "Третий удар."
+addr = "0x00724050"
+conf = "exe"
+
+[[class.MeleePattern.attr]]
+packet = "MeleePattern"
+i = 3
+name = "attack4"
+kind = "int"
+field = "+0x50"
+does = "Четвёртый удар."
+addr = "0x00724050"
+conf = "exe"
+
+[[class.MeleePattern.attr]]
+packet = "MeleePattern"
+i = 4
+name = "attack5"
+kind = "int"
+field = "+0x54"
+does = "Пятый удар."
+addr = "0x00724050"
+conf = "exe"
+
+[class.Sentient]
+status = "partial"
+reader = "0x007FDE40"
+summary = "Общая часть любого человека, и игрока, и NPC: семья и ранг, размеры, здоровье в секунду, урон рукопашных ударов, падение, огонь, эмоция лица. Остальные атрибуты 3, 47–59 разбирает 0x007F8300."
+update = "Каждый кадр у человека (0x008022B0)"
+fires = "Сообщений не рассылает."
+open = [
+  "Атрибуты 22, 26, 28–30, 35, 42–46, 65–66, 68–81: где хранятся, известно; смысл или чтение не найдены.",
+]
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 1
+name = "rank"
+kind = "enum"
+field = "+0x1ED0"
+does = "Ранг в семье. По нему оружие берёт один из пяти наборов чисел NPC (Gun 53–87): ранги 0 и 1 — первый, 2 и 3 — второй, 4 — третий, 5 — четвёртый, 6 и 7 — пятый."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 2
+name = "family"
+kind = "hash"
+field = "+0x600"
+does = "Имя семьи (хэш), к которой человек принадлежит."
+addr = "0x007FDE40"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 5
+name = "expression_set"
+kind = "guid"
+field = "+0x1BD0"
+does = "Ресурс pad: числа процедурной мимики для семи эмоций."
+addr = "0x00809330"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 23
+name = "melee_damage_default"
+kind = "float"
+field = "+0x1D48"
+does = "Урон его удара руками, обычный вид."
+addr = "0x00803B90"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 24
+name = "melee_damage_2"
+kind = "float"
+field = "+0x1D4C"
+does = "Урон удара вида 2."
+addr = "0x00803B90"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 25
+name = "melee_damage_3"
+kind = "float"
+field = "+0x1D50"
+does = "Урон удара вида 3."
+addr = "0x00803B90"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 27
+name = "health_regen"
+kind = "float"
+field = "+0x1D6C"
+does = "Сколько здоровья восстанавливается в секунду. Задано у 302 персонажей (100, 75, 50), у остальных 0 — сами не лечатся. Единица: в секунду."
+addr = "0x007F85F0"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 31
+name = "melee_damage_7"
+kind = "float"
+field = "+0x1D58"
+does = "Урон удара вида 7."
+addr = "0x00803B90"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 32
+name = "melee_damage_8"
+kind = "float"
+field = "+0x1D5C"
+does = "Урон удара вида 8."
+addr = "0x00803B90"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 33
+name = "fall_damage_per_meter"
+kind = "float"
+field = "+0x1D60"
+does = "Урон от падения: (высота + 1) * это число. Единица: на метр."
+addr = "0x00742180"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 34
+name = "fall_knockout_height"
+kind = "float"
+field = "+0x1D64"
+does = "Падение с большей высоты сбивает с ног вместо урона по метрам. Единица: метры."
+addr = "0x00742180"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 36
+name = "melee_guard_1"
+kind = "float"
+field = "+0x618"
+does = "Какую долю урона руками он гасит при первом ударе подряд. 1 — удар не ранит. Счётчик ударов сбрасывается после паузы 0x00D71B10. Единица: доля."
+addr = "0x00800040"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 37
+name = "melee_guard_2"
+kind = "float"
+field = "+0x61C"
+does = "То же при втором ударе подряд. Единица: доля."
+addr = "0x00800040"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 38
+name = "melee_guard_3"
+kind = "float"
+field = "+0x620"
+does = "То же при третьем. Единица: доля."
+addr = "0x00800040"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 39
+name = "melee_guard_4"
+kind = "float"
+field = "+0x624"
+does = "То же при четвёртом. Единица: доля."
+addr = "0x00800040"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 40
+name = "melee_guard_5"
+kind = "float"
+field = "+0x628"
+does = "То же при пятом. Единица: доля."
+addr = "0x00800040"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 41
+name = "melee_guard_6"
+kind = "float"
+field = "+0x62C"
+does = "То же при шестом и дальше. Единица: доля."
+addr = "0x00800040"
+conf = "exe"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 61
+name = "fire_damage"
+kind = "float"
+field = "+0x1D20"
+does = "Урон в секунду, пока человек горит (вид урона 6). Единица: в секунду."
+addr = "0x007FE8B0"
+conf = "guess"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 64
+name = "damage_over_time_8"
+kind = "float"
+field = "+0x1D28"
+does = "Урон в секунду вида 8 (условие человек+0x1E84). Единица: в секунду."
+addr = "0x007FEA20"
+conf = "guess"
+
+[[class.Sentient.attr]]
+packet = "Sentient"
+i = 67
+name = "damage_over_time_9"
+kind = "float"
+field = "+0x1D30"
+does = "Урон в секунду вида 9 (бит 22 человек+0x8E8), похоже, в воде. Единица: в секунду."
+addr = "0x007FEB90"
+conf = "guess"
+
+[class.NPC]
+status = "partial"
+ctor = "0x007326F0"
+reader = "0x00735980"
+handler = "0x00738460"
+summary = "Персонаж, которым управляет игра. Здесь — ссылки на характер и рукопашный бой, во сколько раз пуля опаснее по частям тела, деньги и предметы после смерти. Правила поведения общие для всех (NPCActionOption); различия дают характер (55), ранг (Sentient 1), оружие, чувства (CombatPerception) и здоровье (StandardDamageComponent 0). Часть атрибутов разбирает 0x0072C3D0."
+update = "Каждый кадр (0x00736BD0)"
+fires = "По атрибутам 29–34 и 44–50: сообщения итогов разговора и появления."
+open = [
+  "Атрибуты 0, 1, 3–10, 16–18, 40–43, 51–54, 56–58: место хранения найдено, смысл — нет.",
+  "29–34, 44–50 — сообщения; условия отправки не прочитаны (разговоры и найм — тема другого разбора).",
+]
+
+[[class.NPC.attr]]
+packet = "NPC"
+i = 13
+name = "combat_behavior"
+kind = "guid"
+field = "+0x201C"
+does = "CombatBehavior: рукопашный бой, блок, захват, выпадение оружия."
+addr = "0x00735980"
+conf = "exe"
+
+[[class.NPC.attr]]
+packet = "NPC"
+i = 14
+name = "weapon"
+kind = "guid"
+field = "+0x2064"
+does = "Предмет-оружие, с которым персонаж появляется."
+addr = "0x00735980"
+conf = "exe"
+
+[[class.NPC.attr]]
+packet = "NPC"
+i = 15
+name = "throwable"
+kind = "guid"
+field = "+0x2074"
+does = "Метательное оружие персонажа."
+addr = "0x00735980"
+conf = "exe"
+
+[[class.NPC.attr]]
+packet = "NPC"
+i = 35
+name = "leg_damage_scale"
+kind = "float"
+field = "+0x1F9C"
+does = "Множитель урона пули в колено. Там же персонажа сбивает с ног."
+addr = "0x00733AC0"
+conf = "exe"
+
+[[class.NPC.attr]]
+packet = "NPC"
+i = 36
+name = "arm_damage_scale"
+kind = "float"
+field = "+0x1FA0"
+does = "Множитель урона пули в руку. Попадание в руку с оружием может его выбить (CombatBehavior 52)."
+addr = "0x00733AC0"
+conf = "exe"
+
+[[class.NPC.attr]]
+packet = "NPC"
+i = 37
+name = "head_damage_scale"
+kind = "float"
+field = "+0x1FA4"
+does = "Множитель урона пули в голову: 6 у большинства, 4.5 и 4 у стойких, 2 у особых."
+addr = "0x00733AC0"
+conf = "exe"
+
+[[class.NPC.attr]]
+packet = "NPC"
+i = 38
+name = "body_damage_scale"
+kind = "float"
+field = "+0x1FA8"
+does = "Множитель урона пули в часть тела 3 (по порядку — туловище)."
+addr = "0x00733AC0"
+conf = "guess"
+
+[[class.NPC.attr]]
+packet = "NPC"
+i = 39
+name = "lower_body_damage_scale"
+kind = "float"
+field = "+0x1FAC"
+does = "Множитель урона пули в часть тела 4 (по порядку — таз или живот)."
+addr = "0x00733AC0"
+conf = "guess"
+
+[[class.NPC.attr]]
+packet = "NPC"
+i = 55
+name = "personality"
+kind = "guid"
+field = "+0x265C"
+does = "NPCPersonality: пороги тревоги и мотивы. Меняется на ходу SetPersonalityRelay."
+addr = "0x00735980"
+conf = "exe"
+
+[class.NPCCombatConstants]
+status = "partial"
+reader = "0x007243C0"
+summary = "Слух и две общие величины боя, один объект на игру. Звук вида k слышен на расстоянии от чётного атрибута (громкость 100) до нечётного (громкость 0), между ними — по прямой (0x00713200, таблица 0x0112ACA0 + 8 * вид). Атрибуты 26–38 — сколько звук помнится: появившиеся позже тоже его «слышат» (кольцо из 32 событий, 0x0084BF20)."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Сообщений не рассылает."
+open = [
+  "Что за звуки видов 3, 4 и 7–11: обработчик реакции 0x0072E620 их пропускает.",
+  "Кто читает атрибуты 40 и 41 (квадраты расстояний 0x00E51BB8–0x00E51BC4, пишет 0x00768F80).",
+]
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 0
+name = "gunshot_radius_loud"
+kind = "float"
+field = "[0x0112ACAC]"
+does = "На каком расстоянии слышен выстрел самой большой громкости (100). Единица: метры."
+addr = "0x00713200"
+conf = "exe"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 1
+name = "gunshot_radius_quiet"
+kind = "float"
+field = "[0x0112ACA8]"
+does = "На каком расстоянии слышен выстрел нулевой громкости. Единица: метры."
+addr = "0x00713200"
+conf = "exe"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 2
+name = "explosion_radius_loud"
+kind = "float"
+field = "[0x0112ACB4]"
+does = "На каком расстоянии слышен взрыв самой большой громкости (100). Единица: метры."
+addr = "0x00713200"
+conf = "exe"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 3
+name = "explosion_radius_quiet"
+kind = "float"
+field = "[0x0112ACB0]"
+does = "На каком расстоянии слышен взрыв нулевой громкости. Единица: метры."
+addr = "0x00713200"
+conf = "exe"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 4
+name = "sound3_radius_loud"
+kind = "float"
+field = "[0x0112ACBC]"
+does = "На каком расстоянии слышен звук вида 3 самой большой громкости (100). Единица: метры."
+addr = "0x00713200"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 5
+name = "sound3_radius_quiet"
+kind = "float"
+field = "[0x0112ACB8]"
+does = "На каком расстоянии слышен звук вида 3 нулевой громкости. Единица: метры."
+addr = "0x00713200"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 6
+name = "sound4_radius_loud"
+kind = "float"
+field = "[0x0112ACC4]"
+does = "На каком расстоянии слышен звук вида 4 самой большой громкости (100). Единица: метры."
+addr = "0x00713200"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 7
+name = "sound4_radius_quiet"
+kind = "float"
+field = "[0x0112ACC0]"
+does = "На каком расстоянии слышен звук вида 4 нулевой громкости. Единица: метры."
+addr = "0x00713200"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 8
+name = "breakage_radius_loud"
+kind = "float"
+field = "[0x0112ACCC]"
+does = "На каком расстоянии слышен разбитый предмет самой большой громкости (100). Единица: метры."
+addr = "0x00713200"
+conf = "exe"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 9
+name = "breakage_radius_quiet"
+kind = "float"
+field = "[0x0112ACC8]"
+does = "На каком расстоянии слышен разбитый предмет нулевой громкости. Единица: метры."
+addr = "0x00713200"
+conf = "exe"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 10
+name = "footstep_radius_loud"
+kind = "float"
+field = "[0x0112ACD4]"
+does = "На каком расстоянии слышны шаги самой большой громкости (100). Единица: метры."
+addr = "0x00713200"
+conf = "exe"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 11
+name = "footstep_radius_quiet"
+kind = "float"
+field = "[0x0112ACD0]"
+does = "На каком расстоянии слышны шаги нулевой громкости. Единица: метры."
+addr = "0x00713200"
+conf = "exe"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 12
+name = "sound7_radius_loud"
+kind = "float"
+field = "[0x0112ACDC]"
+does = "На каком расстоянии слышен звук вида 7 самой большой громкости (100). Единица: метры."
+addr = "0x00713200"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 13
+name = "sound7_radius_quiet"
+kind = "float"
+field = "[0x0112ACD8]"
+does = "На каком расстоянии слышен звук вида 7 нулевой громкости. Единица: метры."
+addr = "0x00713200"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 14
+name = "sound8_radius_loud"
+kind = "float"
+field = "[0x0112ACE4]"
+does = "На каком расстоянии слышен звук вида 8 самой большой громкости (100). Единица: метры."
+addr = "0x00713200"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 15
+name = "sound8_radius_quiet"
+kind = "float"
+field = "[0x0112ACE0]"
+does = "На каком расстоянии слышен звук вида 8 нулевой громкости. Единица: метры."
+addr = "0x00713200"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 16
+name = "sound9_radius_loud"
+kind = "float"
+field = "[0x0112ACEC]"
+does = "На каком расстоянии слышен звук вида 9 самой большой громкости (100). Единица: метры."
+addr = "0x00713200"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 17
+name = "sound9_radius_quiet"
+kind = "float"
+field = "[0x0112ACE8]"
+does = "На каком расстоянии слышен звук вида 9 нулевой громкости. Единица: метры."
+addr = "0x00713200"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 18
+name = "sound10_radius_loud"
+kind = "float"
+field = "[0x0112ACF4]"
+does = "На каком расстоянии слышен звук вида 10 самой большой громкости (100). Единица: метры."
+addr = "0x00713200"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 19
+name = "sound10_radius_quiet"
+kind = "float"
+field = "[0x0112ACF0]"
+does = "На каком расстоянии слышен звук вида 10 нулевой громкости. Единица: метры."
+addr = "0x00713200"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 20
+name = "sound11_radius_loud"
+kind = "float"
+field = "[0x0112ACFC]"
+does = "На каком расстоянии слышен звук вида 11 самой большой громкости (100). Единица: метры."
+addr = "0x00713200"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 21
+name = "sound11_radius_quiet"
+kind = "float"
+field = "[0x0112ACF8]"
+does = "На каком расстоянии слышен звук вида 11 нулевой громкости. Единица: метры."
+addr = "0x00713200"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 22
+name = "ally_alert_radius_loud"
+kind = "float"
+field = "[0x0112AD04]"
+does = "На каком расстоянии слышен тревога союзника (HEAR_ENEMY_ALERT) самой большой громкости (100). Единица: метры."
+addr = "0x00713200"
+conf = "exe"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 23
+name = "ally_alert_radius_quiet"
+kind = "float"
+field = "[0x0112AD00]"
+does = "На каком расстоянии слышен тревога союзника (HEAR_ENEMY_ALERT) нулевой громкости. Единица: метры."
+addr = "0x00713200"
+conf = "exe"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 24
+name = "sound13_radius_loud"
+kind = "float"
+field = "[0x0112AD0C]"
+does = "На каком расстоянии слышен звук вида 13 самой большой громкости (100). Единица: метры."
+addr = "0x00713200"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 25
+name = "sound13_radius_quiet"
+kind = "float"
+field = "[0x0112AD08]"
+does = "На каком расстоянии слышен звук вида 13 нулевой громкости. Единица: метры."
+addr = "0x00713200"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 26
+name = "gunshot_memory"
+kind = "float"
+unit = "seconds"
+does = "Сколько секунд выстрел ещё слышат те, кто появился позже."
+addr = "0x0084BF20"
+conf = "exe"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 27
+name = "explosion_memory"
+kind = "float"
+unit = "seconds"
+does = "Сколько секунд взрыв ещё слышат те, кто появился позже."
+addr = "0x0084BF20"
+conf = "exe"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 28
+name = "sound3_memory"
+kind = "float"
+unit = "seconds"
+does = "Сколько секунд звук вида 3 ещё слышат те, кто появился позже."
+addr = "0x0084BF20"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 29
+name = "sound4_memory"
+kind = "float"
+unit = "seconds"
+does = "Сколько секунд звук вида 4 ещё слышат те, кто появился позже."
+addr = "0x0084BF20"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 30
+name = "breakage_memory"
+kind = "float"
+unit = "seconds"
+does = "Сколько секунд разбитый предмет ещё слышат те, кто появился позже."
+addr = "0x0084BF20"
+conf = "exe"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 31
+name = "footstep_memory"
+kind = "float"
+unit = "seconds"
+does = "Сколько секунд шаги ещё слышат те, кто появился позже."
+addr = "0x0084BF20"
+conf = "exe"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 32
+name = "sound7_memory"
+kind = "float"
+unit = "seconds"
+does = "Сколько секунд звук вида 7 ещё слышат те, кто появился позже."
+addr = "0x0084BF20"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 33
+name = "sound8_memory"
+kind = "float"
+unit = "seconds"
+does = "Сколько секунд звук вида 8 ещё слышат те, кто появился позже."
+addr = "0x0084BF20"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 34
+name = "sound9_memory"
+kind = "float"
+unit = "seconds"
+does = "Сколько секунд звук вида 9 ещё слышат те, кто появился позже."
+addr = "0x0084BF20"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 35
+name = "sound10_memory"
+kind = "float"
+unit = "seconds"
+does = "Сколько секунд звук вида 10 ещё слышат те, кто появился позже."
+addr = "0x0084BF20"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 36
+name = "sound11_memory"
+kind = "float"
+unit = "seconds"
+does = "Сколько секунд звук вида 11 ещё слышат те, кто появился позже."
+addr = "0x0084BF20"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 37
+name = "ally_alert_memory"
+kind = "float"
+unit = "seconds"
+does = "Сколько секунд тревога союзника (HEAR_ENEMY_ALERT) ещё слышат те, кто появился позже."
+addr = "0x0084BF20"
+conf = "exe"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 38
+name = "sound13_memory"
+kind = "float"
+unit = "seconds"
+does = "Сколько секунд звук вида 13 ещё слышат те, кто появился позже."
+addr = "0x0084BF20"
+conf = "guess"
+
+[[class.NPCCombatConstants.attr]]
+packet = "NPCCombatConstants"
+i = 39
+name = "reaction_time"
+kind = "float"
+unit = "seconds"
+field = "[0x00E51764]"
+does = "Разброс реакции: спокойный человек принимает замеченного врага во внимание через случайное время от 0 до половины этого числа; встревоженный — сразу. Не меньше 0.01."
+addr = "0x00713C10"
+conf = "exe"
+
+[class.NPCActionOption]
+status = "partial"
+ctor = "0x0077E970"
+reader = "0x0077E6A0"
+summary = "Одно правило поведения ИИ: действие, уровень тревоги, условие и веса мотивов. Всех правил 143, они лежат в gf2/globals_global и общие для всех людей. Раз в секунду или когда прежнее действие кончилось, персонаж берёт список своего уровня, считает оценку каждого правила (0x0077EAA0: сумма по 4 мотивам прибавки clamp(m + (100 − m) * вес/100, 0, 100) − m), и выполняет первое по оценке, у которого верно условие (0x0077BAA0, 0x0077B2F0)."
+update = "По запросу машины состояний персонажа, не чаще раза в секунду ([0x00D68540])"
+fires = "Сообщений не рассылает."
+open = [
+  "Бит 0 атрибута 12: у правил с ним выбранное действие передаётся в 0x00939860 со значением 3, а цель считается напавшей; полный смысл не прочитан.",
+]
+
+[[class.NPCActionOption.attr]]
+packet = "NPCActionOption"
+i = 0
+name = "rule_name"
+kind = "hash"
+field = "+0x50"
+does = "Имя правила, например Action_FireGun. В коде только хэш."
+addr = "0x0077E6A0"
+conf = "exe"
+
+[[class.NPCActionOption.attr]]
+packet = "NPCActionOption"
+i = 1
+name = "action"
+kind = "enum"
+field = "+0x54"
+does = "Номер действия (таблица имён 0x00E522AC): 1 достать оружие, 2 убрать, 3 перезарядить, 4 стрелять стоя, 5 стрелять на ходу, 6 сближаться, 7 в укрытие, 8 из укрытия, 9 выглянуть, 10 выглянуть и стрелять, 11 стрелять вслепую, 12 сменить укрытие, 14 сжаться, 19 сдаться, 20 искать, 24 бить, 26 догонять для удара, 28 идти по графу, 29 охранять, 32 бежать, 40 отбежать в бою, 41 бежать в дом, 44 действие NPCDesignerActionOption."
+addr = "0x0077E6A0"
+conf = "exe"
+
+[[class.NPCActionOption.attr]]
+packet = "NPCActionOption"
+i = 2
+name = "tension_level"
+kind = "enum"
+field = "+0x58"
+does = "На каком уровне тревоги правило действует: 1 спокоен, 2 насторожен, 3 готов, 4 бой. По этому числу правило попадает в один из четырёх списков."
+addr = "0x0077B5D0"
+conf = "exe"
+
+[[class.NPCActionOption.attr]]
+packet = "NPCActionOption"
+i = 3
+name = "condition"
+kind = "string"
+does = "Условие словами над 111 переменными (таблица 0x00E51D60): HAS_GUN, HEALTH_PERCENTAGE, DIST_TO_COMBAT_TARGET, IS_POLICE и так далее; связки «и», «или», «не» знаками языка C, сравнения с числом, TRUE, FALSE."
+addr = "0x0077B240"
+conf = "exe"
+
+[[class.NPCActionOption.attr]]
+packet = "NPCActionOption"
+i = 4
+name = "weight_activity"
+kind = "float"
+does = "Вес мотива 1 (дело, движение): на сколько процентов действие восполняет недостающее. Имя мотива — вывод из правил, в exe его нет. Единица: проценты."
+addr = "0x0077EAA0"
+conf = "exe"
+
+[[class.NPCActionOption.attr]]
+packet = "NPCActionOption"
+i = 5
+name = "weight_safety"
+kind = "float"
+does = "Вес мотива 2 (безопасность): укрытие 80, бегство 52. Единица: проценты."
+addr = "0x0077EAA0"
+conf = "exe"
+
+[[class.NPCActionOption.attr]]
+packet = "NPCActionOption"
+i = 6
+name = "weight_curiosity"
+kind = "float"
+does = "Вес мотива 3 (любопытство): поиск 31. Единица: проценты."
+addr = "0x0077EAA0"
+conf = "exe"
+
+[[class.NPCActionOption.attr]]
+packet = "NPCActionOption"
+i = 7
+name = "weight_aggression"
+kind = "float"
+does = "Вес мотива 4 (агрессия): стрельба 64. Единица: проценты."
+addr = "0x0077EAA0"
+conf = "exe"
+
+[[class.NPCActionOption.attr]]
+packet = "NPCActionOption"
+i = 8
+name = "change_activity"
+kind = "float"
+does = "Насколько действие меняет мотив 1: разом после выполнения или, при бите 1 атрибута 12, в секунду, пока оно идёт."
+addr = "0x0077DE70"
+conf = "exe"
+
+[[class.NPCActionOption.attr]]
+packet = "NPCActionOption"
+i = 9
+name = "change_safety"
+kind = "float"
+does = "То же для мотива 2."
+addr = "0x0077DE70"
+conf = "exe"
+
+[[class.NPCActionOption.attr]]
+packet = "NPCActionOption"
+i = 10
+name = "change_curiosity"
+kind = "float"
+does = "То же для мотива 3."
+addr = "0x0077DE70"
+conf = "exe"
+
+[[class.NPCActionOption.attr]]
+packet = "NPCActionOption"
+i = 11
+name = "change_aggression"
+kind = "float"
+does = "То же для мотива 4."
+addr = "0x0077DE70"
+conf = "exe"
+
+[[class.NPCActionOption.attr]]
+packet = "NPCActionOption"
+i = 12
+name = "flags"
+kind = "flags"
+does = "1 — боевое действие; 2 — атрибуты 8–11 прибавляются в секунду, пока действие идёт; 4 — можно, не выходя из укрытия; 8 — до конца действия не выбирать новое."
+addr = "0x00780B50"
+conf = "exe"
+
+[class.NPCDesignerActionOption]
+status = "partial"
+reader = "0x007821C0"
+summary = "Правило ИИ с действием 44 (DESIGNER_ACTION): анимация или реплика вместо кодового действия, например сдача прохожего SurrenderPed. Остальные числа — в пакете NPCActionOption того же объекта. Таких правил 36."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Сообщений не рассылает."
+open = [
+  "Смысл трёх атрибутов: прочитано только, куда они пишутся (+0x84, +0x88, +0x8C).",
+]
+
+[class.NPCPersonality]
+status = "full"
+ctor = "0x00782440"
+reader = "0x00782580"
+summary = "Характер: пороги тревоги, начальные мотивы и коридор, в котором человек считается агрессивным. Назначается атрибутом 55 NPC и меняется SetPersonalityRelay. Всего 24 характера: бандиты, полиция, люди игрока, боссы, снайперы, мятежники, рабочие и 12 видов прохожих."
+update = "Каждый кадр у персонажа (0x0077E090): тревога падает, мотивы идут к начальным значениям"
+fires = "Сообщений не рассылает."
+
+[[class.NPCPersonality.attr]]
+packet = "NPCPersonality"
+i = 0
+name = "tension_decay"
+kind = "float"
+field = "+0x50"
+does = "На сколько единиц в секунду падает тревога (0–100). Бандит 0.5, полиция 0.8, босс 0.1. Единица: в секунду."
+addr = "0x0077E090"
+conf = "exe"
+
+[[class.NPCPersonality.attr]]
+packet = "NPCPersonality"
+i = 1
+name = "aware_threshold"
+kind = "float"
+field = "+0x54"
+does = "Тревога выше этого числа — уровень «Насторожен»."
+addr = "0x00782400"
+conf = "exe"
+
+[[class.NPCPersonality.attr]]
+packet = "NPCPersonality"
+i = 2
+name = "prep_threshold"
+kind = "float"
+field = "+0x58"
+does = "Выше — «Готов»."
+addr = "0x00782400"
+conf = "exe"
+
+[[class.NPCPersonality.attr]]
+packet = "NPCPersonality"
+i = 3
+name = "action_threshold"
+kind = "float"
+field = "+0x5C"
+does = "Выше — «Бой». Бандит 15, 50, 85; полиция 25, 26, 50; снайпер 5, 10, 15. Ниже порога «Готов» опускать бесполезно: уровни проверяются по порядку. Проверено в игре: при 20 вместо 85 бандит напал на тревоге 51."
+addr = "0x00782400"
+conf = "exe"
+
+[[class.NPCPersonality.attr]]
+packet = "NPCPersonality"
+i = 4
+name = "start_activity"
+kind = "float"
+field = "+0x60"
+does = "Начальное значение мотива 1 и то, к которому он возвращается. 0 — не удовлетворён совсем, 100 — полностью."
+addr = "0x0077D700"
+conf = "exe"
+
+[[class.NPCPersonality.attr]]
+packet = "NPCPersonality"
+i = 5
+name = "start_safety"
+kind = "float"
+field = "+0x64"
+does = "То же для мотива 2 (безопасность)."
+addr = "0x0077D700"
+conf = "exe"
+
+[[class.NPCPersonality.attr]]
+packet = "NPCPersonality"
+i = 6
+name = "start_curiosity"
+kind = "float"
+field = "+0x68"
+does = "То же для мотива 3 (любопытство)."
+addr = "0x0077D700"
+conf = "exe"
+
+[[class.NPCPersonality.attr]]
+packet = "NPCPersonality"
+i = 7
+name = "start_aggression"
+kind = "float"
+field = "+0x6C"
+does = "То же для мотива 4 (агрессия). У неагрессивного человека выше: драться ему незачем."
+addr = "0x0077D700"
+conf = "exe"
+
+[[class.NPCPersonality.attr]]
+packet = "NPCPersonality"
+i = 8
+name = "aggressive_min_activity"
+kind = "float"
+field = "+0x74"
+does = "Нижняя граница мотива 1, при которой IS_AGGRESSIVE верно. Нужны все четыре коридора сразу."
+addr = "0x00782790"
+conf = "exe"
+
+[[class.NPCPersonality.attr]]
+packet = "NPCPersonality"
+i = 9
+name = "aggressive_min_safety"
+kind = "float"
+field = "+0x7C"
+does = "То же для мотива 2. У прохожих 95."
+addr = "0x00782790"
+conf = "exe"
+
+[[class.NPCPersonality.attr]]
+packet = "NPCPersonality"
+i = 10
+name = "aggressive_min_curiosity"
+kind = "float"
+field = "+0x84"
+does = "То же для мотива 3."
+addr = "0x00782790"
+conf = "exe"
+
+[[class.NPCPersonality.attr]]
+packet = "NPCPersonality"
+i = 11
+name = "aggressive_min_aggression"
+kind = "float"
+field = "+0x8C"
+does = "То же для мотива 4."
+addr = "0x00782790"
+conf = "exe"
+
+[[class.NPCPersonality.attr]]
+packet = "NPCPersonality"
+i = 12
+name = "aggressive_max_activity"
+kind = "float"
+field = "+0x78"
+does = "Верхняя граница мотива 1 для IS_AGGRESSIVE."
+addr = "0x00782790"
+conf = "exe"
+
+[[class.NPCPersonality.attr]]
+packet = "NPCPersonality"
+i = 13
+name = "aggressive_max_safety"
+kind = "float"
+field = "+0x80"
+does = "То же для мотива 2."
+addr = "0x00782790"
+conf = "exe"
+
+[[class.NPCPersonality.attr]]
+packet = "NPCPersonality"
+i = 14
+name = "aggressive_max_curiosity"
+kind = "float"
+field = "+0x88"
+does = "То же для мотива 3."
+addr = "0x00782790"
+conf = "exe"
+
+[[class.NPCPersonality.attr]]
+packet = "NPCPersonality"
+i = 15
+name = "aggressive_max_aggression"
+kind = "float"
+field = "+0x90"
+does = "То же для мотива 4. У прохожих 5."
+addr = "0x00782790"
+conf = "exe"
+
+[class.GlobalAIValueTuner]
+status = "partial"
+reader = "0x0077D670"
+summary = "Два общих числа ИИ, один объект на игру."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Сообщений не рассылает."
+
+[[class.GlobalAIValueTuner.attr]]
+packet = "GlobalAIValueTuner"
+i = 0
+name = "motive_return_rate"
+kind = "float"
+does = "На сколько единиц в секунду мотивы возвращаются к начальным значениям характера. В игре 0.5. Единица: в секунду."
+addr = "0x0077D700"
+conf = "exe"
+
+[[class.GlobalAIValueTuner.attr]]
+packet = "GlobalAIValueTuner"
+i = 1
+name = "per_second_change_scale"
+kind = "float"
+does = "Множитель изменения мотивов в секунду у действий с битом 1 флагов (NPCActionOption 12) и у занятий с местом. В игре 1."
+addr = "0x0077E090"
+conf = "exe"
+
+[class.Stim]
+status = "partial"
+ctor = "0x00728550"
+reader = "0x007286B0"
+handler = "0x00728970"
+summary = "Событие, на которое реагирует ИИ: выстрел, боль, враг увиден, оружие увидено и ещё 91. Прибавляет тревогу (число зависит от текущего уровня) и меняет мотивы. Приходит персонажу как стимул (0x0072A590) или как звук (0x0072E620)."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Сообщений не рассылает."
+open = [
+  "Атрибут 2 (секунды): похоже, сколько стимул помнится; чтение не найдено.",
+  "Биты 2, 4, 7 атрибута 3.",
+]
+
+[[class.Stim.attr]]
+packet = "Stim"
+i = 0
+name = "stimulus_name"
+kind = "hash"
+field = "+0x50"
+does = "Имя стимула, например HEAR_GUNSHOT."
+addr = "0x007286B0"
+conf = "exe"
+
+[[class.Stim.attr]]
+packet = "Stim"
+i = 1
+name = "repeat_time"
+kind = "float"
+unit = "seconds"
+field = "+0x64"
+does = "Сколько секунд такой же стимул от того же источника не действует повторно."
+addr = "0x0077E380"
+conf = "exe"
+
+[[class.Stim.attr]]
+packet = "Stim"
+i = 3
+name = "flags"
+kind = "flags"
+field = "+0x5C"
+does = "1 — действие слабеет с расстоянием до радиуса атрибута 7; 2 — дальше радиуса не действует; 8 — источник сразу считается увиденным; 0x40 — вместо атрибута 7 берётся дальность зрения; 0x100 — не действует на сидящих в машине."
+addr = "0x00728A80"
+conf = "exe"
+
+[[class.Stim.attr]]
+packet = "Stim"
+i = 4
+name = "modifier"
+kind = "guid"
+field = "+0x9C"
+does = "Свой StimulusModifier этого стимула."
+addr = "0x0072A590"
+conf = "guess"
+
+[[class.Stim.attr]]
+packet = "Stim"
+i = 5
+name = "reaction_line"
+kind = "hash"
+field = "+0x54"
+does = "Реплика, которую персонаж говорит на стимул."
+addr = "0x0072A590"
+conf = "guess"
+
+[[class.Stim.attr]]
+packet = "Stim"
+i = 6
+name = "reaction_line_crew"
+kind = "hash"
+field = "+0x58"
+does = "Реплика вместо атрибута 5 у людей игрока."
+addr = "0x0072A590"
+conf = "guess"
+
+[[class.Stim.attr]]
+packet = "Stim"
+i = 7
+name = "radius"
+kind = "float"
+field = "+0x60"
+does = "Радиус действия, в памяти квадрат. HEAR_GUNSHOT 100, SEE_PLAYER_ENEMY 45, SEE_WEAPON 25. Единица: метры."
+addr = "0x00728B20"
+conf = "exe"
+
+[[class.Stim.attr]]
+packet = "Stim"
+i = 8
+name = "tension_relaxed"
+kind = "float"
+field = "+0x6C"
+does = "Прибавка тревоги, если персонаж спокоен. HEAR_GUNSHOT 50."
+addr = "0x0077E380"
+conf = "exe"
+
+[[class.Stim.attr]]
+packet = "Stim"
+i = 9
+name = "tension_aware"
+kind = "float"
+field = "+0x70"
+does = "То же на уровне «Насторожен»."
+addr = "0x0077E380"
+conf = "exe"
+
+[[class.Stim.attr]]
+packet = "Stim"
+i = 10
+name = "tension_prep"
+kind = "float"
+field = "+0x74"
+does = "То же на уровне «Готов»."
+addr = "0x0077E380"
+conf = "exe"
+
+[[class.Stim.attr]]
+packet = "Stim"
+i = 11
+name = "tension_action"
+kind = "float"
+field = "+0x78"
+does = "То же на уровне «Бой»."
+addr = "0x0077E380"
+conf = "exe"
+
+[[class.Stim.attr]]
+packet = "Stim"
+i = 12
+name = "motive_activity"
+kind = "float"
+field = "+0x7C"
+does = "Изменение мотива 1."
+addr = "0x0077E380"
+conf = "exe"
+
+[[class.Stim.attr]]
+packet = "Stim"
+i = 13
+name = "motive_safety"
+kind = "float"
+field = "+0x80"
+does = "Изменение мотива 2 (безопасность)."
+addr = "0x0077E380"
+conf = "exe"
+
+[[class.Stim.attr]]
+packet = "Stim"
+i = 14
+name = "motive_curiosity"
+kind = "float"
+field = "+0x84"
+does = "Изменение мотива 3 (любопытство)."
+addr = "0x0077E380"
+conf = "exe"
+
+[[class.Stim.attr]]
+packet = "Stim"
+i = 15
+name = "motive_aggression"
+kind = "float"
+field = "+0x88"
+does = "Изменение мотива 4 (агрессия)."
+addr = "0x0077E380"
+conf = "exe"
+
+[class.SetPersonalityRelay]
+status = "partial"
+reader = "0x009A0040"
+handler = "0x009A0170"
+summary = "По сообщению меняет характер (NPCPersonality) всем, кто на него подписан; так снайперы становятся бдительнее (сообщение set_sniper)."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Сообщений не рассылает."
+
+[[class.SetPersonalityRelay.attr]]
+packet = "SetPersonalityRelay"
+i = 0
+name = "trigger"
+kind = "msg_in"
+does = "По этому сообщению."
+addr = "0x009A0170"
+conf = "exe"
+
+[[class.SetPersonalityRelay.attr]]
+packet = "SetPersonalityRelay"
+i = 1
+name = "personality"
+kind = "guid"
+does = "Новый характер."
+addr = "0x009A0170"
+conf = "exe"
+
+[class.NPCGuardComponent]
+status = "partial"
+reader = "0x009B3780"
+summary = "Пост охраны: точка и радиус. Охранник держится точки, пока правило BreakGuard не отпустит его (цель ближе 10 м, здоровье ниже 0.9 или горит здание)."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Сообщений не рассылает."
+
+[[class.NPCGuardComponent.attr]]
+packet = "NPCGuardComponent"
+i = 0
+name = "guard_point"
+kind = "vec3"
+field = "+0x18"
+does = "Точка поста. Единица: метры."
+addr = "0x009B3780"
+conf = "exe"
+
+[[class.NPCGuardComponent.attr]]
+packet = "NPCGuardComponent"
+i = 1
+name = "guard_radius"
+kind = "float"
+field = "+0x24"
+does = "Радиус поста (GUARD_RADIUS). В файлах 15. Единица: метры."
+addr = "0x0077BEF0"
+conf = "exe"
+
+[class.NPCFollowComponent]
+status = "partial"
+reader = "0x009B2720"
+summary = "За кем и как близко идти: люди игрока и свита."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Сообщений не рассылает."
+open = [
+  "Атрибуты 1–10 (расстояния и углы строя, +0x4C…+0x7A): чтение не разобрано.",
+]
+
+[[class.NPCFollowComponent.attr]]
+packet = "NPCFollowComponent"
+i = 0
+name = "leader"
+kind = "guid"
+field = "+0x20"
+does = "За кем идти."
+addr = "0x009B2720"
+conf = "exe"
+
+[class.NPCPatrolComponent]
+status = "partial"
+reader = "0x009B3C60"
+summary = "Граф, по которому человек ходит дозором."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Сообщений не рассылает."
+open = [
+  "Атрибуты 1 и 2 (+0x2C, +0x30).",
+]
+
+[[class.NPCPatrolComponent.attr]]
+packet = "NPCPatrolComponent"
+i = 0
+name = "patrol_graph"
+kind = "guid"
+field = "+0x1C"
+does = "Ресурс graph дозора."
+addr = "0x009B3C60"
+conf = "exe"
+
+[class.StandardDamageComponent]
+status = "partial"
+reader = "0x009AE800"
+summary = "Здоровье предмета или человека и сообщения об уроне и разрушении. У людей атрибут 0 — полное здоровье; у предметов сообщения 4 и 5 выключают точки укрытия возле разбитого предмета (таблица covernodetable, 0x006E8260)."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Сообщения атрибутов 4–7."
+open = [
+  "Атрибуты 1–3 и условия отправки 4–7 не прочитаны полностью.",
+]
+
+[[class.StandardDamageComponent.attr]]
+packet = "StandardDamageComponent"
+i = 0
+name = "max_health"
+kind = "float"
+field = "+0x14"
+does = "Полное здоровье."
+addr = "0x009AEC30"
+conf = "exe"
+
+[[class.StandardDamageComponent.attr]]
+packet = "StandardDamageComponent"
+i = 4
+name = "damaged_message"
+kind = "string"
+does = "Сообщение о разрушении предмета. 2909 таких сообщений — это имена групп точек укрытия: приходит — группа переключается."
+addr = "0x006E8260"
+conf = "data"
+
+[[class.StandardDamageComponent.attr]]
+packet = "StandardDamageComponent"
+i = 5
+name = "destroyed_message"
+kind = "string"
+does = "Второе сообщение о разрушении; 1541 из них — имена групп точек укрытия."
+addr = "0x006E8260"
+conf = "data"
+
+[class.Gun]
+status = "partial"
+reader = "0x00700270"
+summary = "Огнестрельное оружие. Числа 6–19 — для игрока; когда ствол в руках у NPC, вместо них берётся один из пяти наборов 53–87 по рангу владельца (0x00701580). Промах — случайная точка в круге: радиус круга на полной дальности (атрибут 5) равен разбросу в метрах, то есть у NPC отклонение на расстоянии d — до разброс * d / дальность (0x008523A0). Урон пули = урон ствола * множитель усилений стрелка * Player 40 (игрок) или Player 41 (остальные) (0x00702FC0), дальше множители цели (0x008001E0, 0x00733AC0, у игрока 0x0079CE60)."
+update = "не разобрано: описаны только чтение и смысл атрибутов"
+fires = "Сообщение атрибута 0 — при каждом выстреле."
+open = [
+  "Атрибуты 3, 13, 26, 36–51, 102–117: места хранения известны (0x00700270), смысл или чтение не прочитаны.",
+]
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 0
+name = "fired"
+kind = "msg_out"
+does = "Сообщение при каждом выстреле."
+addr = "0x00702FC0"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 1
+name = "level"
+kind = "int"
+field = "+0x510"
+does = "Уровень оружия 1–4: от него зависит внешний вид."
+addr = "0x00701720"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 2
+name = "weapon_type"
+kind = "enum"
+field = "+0x2DC"
+does = "Вид: 1 пистолет или магнум, 2 автомат, 3 дробовик, 4 винтовка. По нему берутся усиления и паузы ИИ."
+addr = "0x00701850"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 4
+name = "ai_range"
+kind = "float"
+field = "+0x34C"
+does = "Дальше этого расстояния до цели человек не стреляет стоя на открытом месте и не наступает (CUR_GUN_MAX_WEAPON_RANGE в правилах). Огня из укрытия не касается: в игре при 8 вместо 30 бандит стрелял из укрытия с 15 м так же часто. Автомат 20, пистолет 30, дробовик 15, винтовка 80. Единица: метры."
+addr = "0x0077BEF0"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 5
+name = "bullet_range"
+kind = "float"
+field = "+0x350"
+does = "Дальность полёта пули. Она же — расстояние, на котором измеряется разброс. Единица: метры."
+addr = "0x00702FC0"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 6
+name = "damage"
+kind = "float"
+field = "+0x38C"
+does = "Урон пули (дробины) у игрока."
+addr = "0x00702FC0"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 7
+name = "clip_size"
+kind = "int"
+field = "+0x32C"
+does = "Патронов в магазине."
+addr = "0x007012F0"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 8
+name = "max_ammo"
+kind = "int"
+field = "+0x330"
+does = "Наибольший запас патронов."
+addr = "0x00700270"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 9
+name = "start_ammo"
+kind = "int"
+field = "+0x384"
+does = "Патронов при выдаче."
+addr = "0x00700270"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 10
+name = "ammo_type"
+kind = "enum"
+field = "+0x334"
+does = "Вид патронов: 1 пистолет, 2 магнум, 3 автомат, 4 дробовик, 5 винтовка."
+addr = "0x00702FC0"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 11
+name = "sight_scale"
+kind = "float"
+field = "+0x338"
+does = "Во сколько раз с этим оружием в руках ИИ видит дальше (CombatPerception 0, 7, 14, 21). У винтовок 5."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 12
+name = "interval_spread"
+kind = "float"
+field = "+0x33C"
+does = "Случайное сокращение паузы между выстрелами у ИИ. Единица: доля."
+addr = "0x00716340"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 14
+name = "automatic"
+kind = "bool"
+field = "+0x2D8"
+does = "Бит 0: автоматическое оружие. ИИ стреляет им очередями от половины числа NPCCombatInitializer."
+addr = "0x00701010"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 15
+name = "fire_interval"
+kind = "float"
+unit = "seconds"
+field = "+0x390"
+does = "Пауза между выстрелами у игрока."
+addr = "0x00701020"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 17
+name = "spread_start"
+kind = "float"
+field = "+0x394"
+does = "Разброс на полной дальности в начале (без прицеливания). Единица: метры."
+addr = "0x00702BC0"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 18
+name = "spread_aimed"
+kind = "float"
+field = "+0x398"
+does = "Разброс, к которому сходится прицел. Единица: метры."
+addr = "0x00702BC0"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 19
+name = "aim_time"
+kind = "float"
+unit = "seconds"
+field = "+0x39C"
+does = "За сколько секунд разброс сходится от атрибута 17 к атрибуту 18."
+addr = "0x00702BC0"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 20
+name = "recoil_spread"
+kind = "float"
+field = "+0x354"
+does = "Сколько разброса добавляет выстрел. Единица: метры."
+addr = "0x00702E90"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 23
+name = "loudness"
+kind = "int"
+field = "+0x360"
+does = "Громкость выстрела для слуха ИИ, 0–100 (дальность — NPCCombatConstants 0 и 1)."
+addr = "0x00701AB0"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 25
+name = "pellets"
+kind = "int"
+field = "+0x364"
+does = "Пуль за один выстрел: у дробовиков 10."
+addr = "0x00702FC0"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 27
+name = "infinite_reload"
+kind = "bool"
+field = "+0x2D8"
+does = "Бит 6: перезарядка не тратит запас."
+addr = "0x007014D0"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 30
+name = "close_distance_player"
+kind = "float"
+field = "+0x2E0"
+does = "Если до цели не дальше, урон игрока умножается на атрибут 31. Единица: метры."
+addr = "0x008529A0"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 31
+name = "close_damage_player"
+kind = "float"
+field = "+0x2E4"
+does = "Множитель урона игрока вблизи. У дробовиков 3."
+addr = "0x008529A0"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 32
+name = "close_distance_npc"
+kind = "float"
+field = "+0x2E8"
+does = "То же для NPC: расстояние. Единица: метры."
+addr = "0x008529A0"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 33
+name = "close_damage_npc"
+kind = "float"
+field = "+0x2EC"
+does = "То же для NPC: множитель."
+addr = "0x008529A0"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 52
+name = "use_npc_numbers"
+kind = "bool"
+field = "+0x380"
+does = "1 — у NPC берутся наборы 53–87. Без него NPC стреляет числами игрока."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 88
+name = "level1_damage"
+kind = "float"
+field = "+0x43C"
+does = "Урон уровня 1; берётся, когда оружие выдают с уровнем (0x00701690)."
+addr = "0x00701690"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 89
+name = "level1_interval"
+kind = "float"
+unit = "seconds"
+field = "+0x440"
+does = "Пауза между выстрелами уровня 1."
+addr = "0x00701690"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 90
+name = "level1_clip"
+kind = "int"
+field = "+0x444"
+does = "Магазин уровня 1."
+addr = "0x00701690"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 91
+name = "level1_max_ammo"
+kind = "int"
+field = "+0x448"
+does = "Запас уровня 1."
+addr = "0x00701690"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 92
+name = "level2_damage"
+kind = "float"
+field = "+0x44C"
+does = "Урон уровня 2."
+addr = "0x00701690"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 93
+name = "level2_interval"
+kind = "float"
+unit = "seconds"
+field = "+0x450"
+does = "Пауза уровня 2."
+addr = "0x00701690"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 94
+name = "level2_clip"
+kind = "int"
+field = "+0x454"
+does = "Магазин уровня 2."
+addr = "0x00701690"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 95
+name = "level2_max_ammo"
+kind = "int"
+field = "+0x458"
+does = "Запас уровня 2."
+addr = "0x00701690"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 96
+name = "level3_damage"
+kind = "float"
+field = "+0x45C"
+does = "Урон уровня 3."
+addr = "0x00701690"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 97
+name = "level3_interval"
+kind = "float"
+unit = "seconds"
+field = "+0x460"
+does = "Пауза уровня 3."
+addr = "0x00701690"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 98
+name = "level3_clip"
+kind = "int"
+field = "+0x464"
+does = "Магазин уровня 3."
+addr = "0x00701690"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 99
+name = "level3_max_ammo"
+kind = "int"
+field = "+0x468"
+does = "Запас уровня 3."
+addr = "0x00701690"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 100
+name = "impact_effect"
+kind = "guid"
+field = "+0x36C"
+does = "Эффект попадания; усиления стрелка могут его заменить."
+addr = "0x007011F0"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 101
+name = "tracer_chance"
+kind = "float"
+field = "+0x37C"
+does = "Вероятность, что у пули будет видимый след. Единица: доля."
+addr = "0x00856970"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 53
+name = "rank01_ammo"
+kind = "int"
+field = "+0x3A0"
+does = "Патронов у NPC рангов 0 и 1 (рядовые, полиция, охрана) при выдаче."
+addr = "0x00701580"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 55
+name = "rank01_damage"
+kind = "float"
+field = "+0x3A8"
+does = "Урон пули у NPC рангов 0 и 1 (рядовые, полиция, охрана)."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 56
+name = "rank01_interval"
+kind = "float"
+unit = "seconds"
+field = "+0x3AC"
+does = "Пауза между выстрелами у NPC рангов 0 и 1 (рядовые, полиция, охрана)."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 57
+name = "rank01_spread"
+kind = "float"
+field = "+0x3B0"
+does = "Разброс у NPC рангов 0 и 1 (рядовые, полиция, охрана) на полной дальности пули. NPC всегда стреляет с этим разбросом: прицел у него не сходится (виртуальный метод +0x240 возвращает 0). Проверено в игре: 0.5 вместо 6 — попаданий по игроку с 15 м вдвое больше. Единица: метры."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 58
+name = "rank01_spread_aimed"
+kind = "float"
+field = "+0x3B4"
+does = "Разброс прицеленного выстрела у NPC рангов 0 и 1 (рядовые, полиция, охрана). На NPC не действует: см. предыдущий атрибут. Единица: метры."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 59
+name = "rank01_aim_time"
+kind = "float"
+unit = "seconds"
+field = "+0x3B8"
+does = "Время схождения разброса у NPC рангов 0 и 1 (рядовые, полиция, охрана). На NPC не действует."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 60
+name = "rank23_ammo"
+kind = "int"
+field = "+0x3BC"
+does = "Патронов у NPC рангов 2 и 3 при выдаче."
+addr = "0x00701580"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 62
+name = "rank23_damage"
+kind = "float"
+field = "+0x3C4"
+does = "Урон пули у NPC рангов 2 и 3."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 63
+name = "rank23_interval"
+kind = "float"
+unit = "seconds"
+field = "+0x3C8"
+does = "Пауза между выстрелами у NPC рангов 2 и 3."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 64
+name = "rank23_spread"
+kind = "float"
+field = "+0x3CC"
+does = "Разброс у NPC рангов 2 и 3 на полной дальности пули. NPC всегда стреляет с этим разбросом: прицел у него не сходится (виртуальный метод +0x240 возвращает 0). Единица: метры."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 65
+name = "rank23_spread_aimed"
+kind = "float"
+field = "+0x3D0"
+does = "Разброс прицеленного выстрела у NPC рангов 2 и 3. На NPC не действует: см. предыдущий атрибут. Единица: метры."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 66
+name = "rank23_aim_time"
+kind = "float"
+unit = "seconds"
+field = "+0x3D4"
+does = "Время схождения разброса у NPC рангов 2 и 3. На NPC не действует."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 67
+name = "rank4_ammo"
+kind = "int"
+field = "+0x3D8"
+does = "Патронов у NPC ранга 4 при выдаче."
+addr = "0x00701580"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 69
+name = "rank4_damage"
+kind = "float"
+field = "+0x3E0"
+does = "Урон пули у NPC ранга 4."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 70
+name = "rank4_interval"
+kind = "float"
+unit = "seconds"
+field = "+0x3E4"
+does = "Пауза между выстрелами у NPC ранга 4."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 71
+name = "rank4_spread"
+kind = "float"
+field = "+0x3E8"
+does = "Разброс у NPC ранга 4 на полной дальности пули. NPC всегда стреляет с этим разбросом: прицел у него не сходится (виртуальный метод +0x240 возвращает 0). Единица: метры."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 72
+name = "rank4_spread_aimed"
+kind = "float"
+field = "+0x3EC"
+does = "Разброс прицеленного выстрела у NPC ранга 4. На NPC не действует: см. предыдущий атрибут. Единица: метры."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 73
+name = "rank4_aim_time"
+kind = "float"
+unit = "seconds"
+field = "+0x3F0"
+does = "Время схождения разброса у NPC ранга 4. На NPC не действует."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 74
+name = "rank5_ammo"
+kind = "int"
+field = "+0x3F4"
+does = "Патронов у NPC ранга 5 при выдаче."
+addr = "0x00701580"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 76
+name = "rank5_damage"
+kind = "float"
+field = "+0x3FC"
+does = "Урон пули у NPC ранга 5."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 77
+name = "rank5_interval"
+kind = "float"
+unit = "seconds"
+field = "+0x400"
+does = "Пауза между выстрелами у NPC ранга 5."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 78
+name = "rank5_spread"
+kind = "float"
+field = "+0x404"
+does = "Разброс у NPC ранга 5 на полной дальности пули. NPC всегда стреляет с этим разбросом: прицел у него не сходится (виртуальный метод +0x240 возвращает 0). Единица: метры."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 79
+name = "rank5_spread_aimed"
+kind = "float"
+field = "+0x408"
+does = "Разброс прицеленного выстрела у NPC ранга 5. На NPC не действует: см. предыдущий атрибут. Единица: метры."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 80
+name = "rank5_aim_time"
+kind = "float"
+unit = "seconds"
+field = "+0x40C"
+does = "Время схождения разброса у NPC ранга 5. На NPC не действует."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 81
+name = "rank67_ammo"
+kind = "int"
+field = "+0x410"
+does = "Патронов у NPC рангов 6 и 7 (боссы) при выдаче."
+addr = "0x00701580"
+conf = "guess"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 83
+name = "rank67_damage"
+kind = "float"
+field = "+0x418"
+does = "Урон пули у NPC рангов 6 и 7 (боссы)."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 84
+name = "rank67_interval"
+kind = "float"
+unit = "seconds"
+field = "+0x41C"
+does = "Пауза между выстрелами у NPC рангов 6 и 7 (боссы)."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 85
+name = "rank67_spread"
+kind = "float"
+field = "+0x420"
+does = "Разброс у NPC рангов 6 и 7 (боссы) на полной дальности пули. NPC всегда стреляет с этим разбросом: прицел у него не сходится (виртуальный метод +0x240 возвращает 0). Единица: метры."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 86
+name = "rank67_spread_aimed"
+kind = "float"
+field = "+0x424"
+does = "Разброс прицеленного выстрела у NPC рангов 6 и 7 (боссы). На NPC не действует: см. предыдущий атрибут. Единица: метры."
+addr = "0x00701580"
+conf = "exe"
+
+[[class.Gun.attr]]
+packet = "Gun"
+i = 87
+name = "rank67_aim_time"
+kind = "float"
+unit = "seconds"
+field = "+0x428"
+does = "Время схождения разброса у NPC рангов 6 и 7 (боссы). На NPC не действует."
+addr = "0x00701580"
+conf = "exe"
+
+[class.CombatPerception]
+status = "full"
+ctor = "0x00713420"
+reader = "0x00713820"
+summary = "Чувства персонажа: четыре одинаковых набора по 7 чисел — для уровней тревоги Спокоен (0–6), Насторожен (7–13), Готов (14–20), Бой (21–27), 0x0077DD80. Цель замечена, если она внутри радиуса и по высоте, а угол — внутри внутреннего конуса (сразу) или внешнего (после задержки атрибута +3); ближе «чувствуемого» расстояния направление не важно (0x00713960, 0x00714450). Затем проверяется луч видимости (0x007151E0). Имя CombatPerception подобрано к хэшу 5e44b539 (sdbm), в exe строки нет."
+update = "Проверка цели — по запросу решений ИИ (0x007178E0 не чаще раза в кадр)"
+fires = "Сообщений не рассылает."
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 0
+name = "relaxed_sight_radius"
+kind = "float"
+field = "+0x4C"
+does = "Дальность зрения на уровне «Спокоен». С оружием в руках умножается на Gun 11 (у винтовок 5). Единица: метры."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 1
+name = "relaxed_inner_cone"
+kind = "float"
+field = "+0x5C"
+does = "Полный угол внутреннего конуса на уровне «Спокоен»: цель в нём видна сразу. В коде косинус половины угла. Единица: градусы."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 2
+name = "relaxed_outer_cone"
+kind = "float"
+field = "+0x6C"
+does = "Полный угол внешнего конуса на уровне «Спокоен»: цель в нём замечена только через задержку (следующий атрибут); если боевая цель уже есть — сразу. Единица: градусы."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 3
+name = "relaxed_outer_delay"
+kind = "float"
+unit = "seconds"
+field = "+0x7C"
+does = "Сколько секунд цель должна быть во внешнем конусе на уровне «Спокоен», чтобы её заметили."
+addr = "0x00714450"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 4
+name = "relaxed_near_radius"
+kind = "float"
+field = "+0x8C"
+does = "Расстояние на уровне «Спокоен», на котором цель чувствуют и вне конусов (за спиной), с задержкой следующего атрибута. Единица: метры."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 5
+name = "relaxed_near_delay"
+kind = "float"
+unit = "seconds"
+field = "+0x9C"
+does = "Сколько секунд цель должна быть рядом вне конусов на уровне «Спокоен», чтобы её заметили."
+addr = "0x00714450"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 6
+name = "relaxed_height"
+kind = "float"
+field = "+0x3C"
+does = "Наибольшая разница высот с целью на уровне «Спокоен»; выше или ниже не видят. Единица: метры."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 7
+name = "aware_sight_radius"
+kind = "float"
+field = "+0x50"
+does = "Дальность зрения на уровне «Насторожен». С оружием в руках умножается на Gun 11 (у винтовок 5). Единица: метры."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 8
+name = "aware_inner_cone"
+kind = "float"
+field = "+0x60"
+does = "Полный угол внутреннего конуса на уровне «Насторожен»: цель в нём видна сразу. В коде косинус половины угла. Единица: градусы."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 9
+name = "aware_outer_cone"
+kind = "float"
+field = "+0x70"
+does = "Полный угол внешнего конуса на уровне «Насторожен»: цель в нём замечена только через задержку (следующий атрибут); если боевая цель уже есть — сразу. Единица: градусы."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 10
+name = "aware_outer_delay"
+kind = "float"
+unit = "seconds"
+field = "+0x80"
+does = "Сколько секунд цель должна быть во внешнем конусе на уровне «Насторожен», чтобы её заметили."
+addr = "0x00714450"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 11
+name = "aware_near_radius"
+kind = "float"
+field = "+0x90"
+does = "Расстояние на уровне «Насторожен», на котором цель чувствуют и вне конусов (за спиной), с задержкой следующего атрибута. Единица: метры."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 12
+name = "aware_near_delay"
+kind = "float"
+unit = "seconds"
+field = "+0xA0"
+does = "Сколько секунд цель должна быть рядом вне конусов на уровне «Насторожен», чтобы её заметили."
+addr = "0x00714450"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 13
+name = "aware_height"
+kind = "float"
+field = "+0x40"
+does = "Наибольшая разница высот с целью на уровне «Насторожен»; выше или ниже не видят. Единица: метры."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 14
+name = "prep_sight_radius"
+kind = "float"
+field = "+0x54"
+does = "Дальность зрения на уровне «Готов». С оружием в руках умножается на Gun 11 (у винтовок 5). Единица: метры."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 15
+name = "prep_inner_cone"
+kind = "float"
+field = "+0x64"
+does = "Полный угол внутреннего конуса на уровне «Готов»: цель в нём видна сразу. В коде косинус половины угла. Единица: градусы."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 16
+name = "prep_outer_cone"
+kind = "float"
+field = "+0x74"
+does = "Полный угол внешнего конуса на уровне «Готов»: цель в нём замечена только через задержку (следующий атрибут); если боевая цель уже есть — сразу. Единица: градусы."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 17
+name = "prep_outer_delay"
+kind = "float"
+unit = "seconds"
+field = "+0x84"
+does = "Сколько секунд цель должна быть во внешнем конусе на уровне «Готов», чтобы её заметили."
+addr = "0x00714450"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 18
+name = "prep_near_radius"
+kind = "float"
+field = "+0x94"
+does = "Расстояние на уровне «Готов», на котором цель чувствуют и вне конусов (за спиной), с задержкой следующего атрибута. Единица: метры."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 19
+name = "prep_near_delay"
+kind = "float"
+unit = "seconds"
+field = "+0xA4"
+does = "Сколько секунд цель должна быть рядом вне конусов на уровне «Готов», чтобы её заметили."
+addr = "0x00714450"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 20
+name = "prep_height"
+kind = "float"
+field = "+0x44"
+does = "Наибольшая разница высот с целью на уровне «Готов»; выше или ниже не видят. Единица: метры."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 21
+name = "action_sight_radius"
+kind = "float"
+field = "+0x58"
+does = "Дальность зрения на уровне «Бой». С оружием в руках умножается на Gun 11 (у винтовок 5). Единица: метры."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 22
+name = "action_inner_cone"
+kind = "float"
+field = "+0x68"
+does = "Полный угол внутреннего конуса на уровне «Бой»: цель в нём видна сразу. В коде косинус половины угла. Единица: градусы."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 23
+name = "action_outer_cone"
+kind = "float"
+field = "+0x78"
+does = "Полный угол внешнего конуса на уровне «Бой»: цель в нём замечена только через задержку (следующий атрибут); если боевая цель уже есть — сразу. Единица: градусы."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 24
+name = "action_outer_delay"
+kind = "float"
+unit = "seconds"
+field = "+0x88"
+does = "Сколько секунд цель должна быть во внешнем конусе на уровне «Бой», чтобы её заметили."
+addr = "0x00714450"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 25
+name = "action_near_radius"
+kind = "float"
+field = "+0x98"
+does = "Расстояние на уровне «Бой», на котором цель чувствуют и вне конусов (за спиной), с задержкой следующего атрибута. Единица: метры."
+addr = "0x00713960"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 26
+name = "action_near_delay"
+kind = "float"
+unit = "seconds"
+field = "+0xA8"
+does = "Сколько секунд цель должна быть рядом вне конусов на уровне «Бой», чтобы её заметили."
+addr = "0x00714450"
+conf = "exe"
+
+[[class.CombatPerception.attr]]
+packet = "5e44b539"
+i = 27
+name = "action_height"
+kind = "float"
+field = "+0x48"
+does = "Наибольшая разница высот с целью на уровне «Бой»; выше или ниже не видят. Единица: метры."
+addr = "0x00713960"
+conf = "exe"
 [class.Family]
 status = "partial"
 ctor = "0x008C2490"
@@ -16133,7 +20257,7 @@ summary = "Приговор человеку чести: где его дом, �
 update = "каждый кадр 0x008FEC30, только пока включены часы: приговорённый рядом с игроком (бит 1 +0xD0), снятие значка цели, движение метки на карте"
 fires = "Атрибут 11 — человек убит нужным способом; 12 — убит иначе (0x008FE9C0)."
 open = [
-  "Имена битов +0x2188 персонажа (способы убийства) в коде не найдены; названы по текстам подсказок.",
+  "Кто ставит биты 1, 3, 10, 11, 24, 55, 57, 58, 61 и 62 слова +0x2188 персонажа (способы убийства): писатель не найден, имена взяты из текстов подсказок. Остальные ставит 0x0072C050, список kill_method.",
 ]
 
 [[class.HitMission.on]]
@@ -16203,7 +20327,7 @@ i = 4
 name = "kill_method"
 kind = "int"
 field = "+0x5C"
-does = "Способ убийства — номер бита в +0x2188 персонажа. Совпал он или атрибут 5 — смерть навсегда, иначе больница (0x008C8750). Номера читаются по подсказкам: 9 — машиной, 8 — задушить, 16 — сбросить с высоты, 41 и 42 — казнь из пистолета."
+does = "Способ убийства — номер бита в +0x2188 персонажа. Совпал он или атрибут 5 — смерть навсегда, иначе больница (0x008C8750). Номера — список kill_method; ставит их 0x0072C050 при ударе, броске, казни и смерти."
 addr = "0x008C8750"
 conf = "exe"
 
@@ -16315,6 +20439,666 @@ kind = "msg_in"
 field = "+0xC0"
 does = "Открыть подсказку 3."
 addr = "0x008FEC30"
+conf = "exe"
+
+[class.PlayerReputationDesignerEvent]
+status = "partial"
+reader = "0x007E8320"
+handler = "0x007E8AF0"
+summary = "Делает событие задания темой разговоров прохожих. Имя события — designer_rep_ и строка атрибута 2; в таблице событий речи get запись нужна с этим полным именем, без неё ничего не происходит. Мест для таких тем 20 (0x007E7E40)."
+update = "нет: в читателе и обработчике подписок на тики нет"
+fires = "Ничего не шлёт."
+open = [
+  "Конструктор не искался.",
+  "На стенде не проверено, что прохожие заговорили о теме.",
+]
+
+[[class.PlayerReputationDesignerEvent.on]]
+msg = "attr:PlayerReputationDesignerEvent:0"
+does = "0x007E8630: событие случилось. Счётчик растёт; дошёл до порога (get +0x10) — событие становится темой на get +0x0C секунд с весом get +0x14."
+sends = []
+addr = "0x007E8630"
+conf = "exe"
+
+[[class.PlayerReputationDesignerEvent.on]]
+msg = "attr:PlayerReputationDesignerEvent:1"
+does = "0x007E8060: тема снята, место освобождается."
+sends = []
+addr = "0x007E8060"
+conf = "exe"
+
+[[class.PlayerReputationDesignerEvent.attr]]
+packet = "PlayerReputationDesignerEvent"
+i = 0
+name = "announce"
+kind = "msg_in"
+field = "+0x50"
+does = "Событие случилось: о нём начинают говорить прохожие."
+addr = "0x007E8320"
+conf = "exe"
+
+[[class.PlayerReputationDesignerEvent.attr]]
+packet = "PlayerReputationDesignerEvent"
+i = 1
+name = "withdraw"
+kind = "msg_in"
+field = "+0x58"
+does = "Больше об этом не говорить."
+addr = "0x007E8320"
+conf = "exe"
+
+[[class.PlayerReputationDesignerEvent.attr]]
+packet = "PlayerReputationDesignerEvent"
+i = 2
+name = "event"
+kind = "string"
+field = "+0x60"
+does = "Имя события без приставки designer_rep_, до 23 символов."
+addr = "0x007E8320"
+conf = "exe"
+[class.UpgradeData]
+status = "partial"
+ctor = "0x009B96D0"
+reader = "0x009B9F70"
+summary = "Навык или бонус кольца (этап 90). Сам ничего не делает: это список множителей и прибавок. Компонент улучшений персонажа (у игрока таблица 0x00D93440) хранит номера полученных улучшений — SDBM имени атрибута 0 — и пишет числа в поля персонажа: общие ставит 0x009ADFA0, поля игрока — 0x009AD1A0, снимает 0x009AE2E0. Каждый заданный атрибут отмечен битом в +0x3C; атрибут без бита не применяется."
+update = "нет: применяется в момент получения и при загрузке персонажа (0x009ADA90)"
+fires = "Сообщений не слушает и не шлёт."
+open = [
+  "Атрибут 26 (бит 8) читается, но в обоих применяющих switch его нет: действия не найдено.",
+  "Атрибут 45, 52, 59: множитель Gun 44 (в игре 0,65–0,8) при точном прицеливании (0x007022C0), результат уходит в [*0x01129944]+0x18; что это за число, не выяснено.",
+  "Атрибут 11: ссылка на AICarBehavior, её берёт семья (0x008BE5E0); как меняется машина, не читалось.",
+]
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 0
+name = "name"
+kind = "string"
+field = "+0x44"
+does = "Имя. Его SDBM в нижнем регистре — номер улучшения: по нему бонус называет строка кольца в trb (+0x4C), его хранит сохранение и список персонажа."
+addr = "0x009B9F70"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 1
+name = "title"
+kind = "hash"
+field = "+0x70"
+does = "Номер текста названия в меню навыков."
+addr = "0x009B9F70"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 2
+name = "description"
+kind = "hash"
+field = "+0x6C"
+does = "Номер текста описания; {n} в нём подставляется из числа навыка."
+addr = "0x009B9F70"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 3
+name = "category"
+kind = "enum"
+field = "+0x74"
+does = "Кому: 0 — только игроку, 1 — только членам семьи, 2 — обоим, 4 — бонус криминального кольца (в меню не продаётся, 0x007AAE70 и 0x008C89B0 не берут его из сохранения)."
+addr = "0x009B9490"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 4
+name = "order"
+kind = "int"
+field = "+0x78"
+does = "Место навыка в меню: список сортируется по нему, потом по атрибуту 5."
+addr = "0x009B9E70"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 5
+name = "level"
+kind = "int"
+field = "+0x7C"
+does = "Уровень навыка: уровни одного навыка имеют общий атрибут 4. Покупка снимает прежний уровень и ставит следующий."
+addr = "0x0092ABE0"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 6
+name = "cost"
+kind = "hash"
+field = "+0x80"
+does = "Величина документа score с ценой (SCORE_UPGRADE_COST_…), 0x009B9AE0. Проверено в игре: событие счёта, присвоившее ей 0, делает навык бесплатным."
+addr = "0x009B9AE0"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 8
+name = "shown_percent"
+kind = "int"
+field = "+0x88"
+does = "Число для описания точности (10, 20, 30); на точность не влияет — её меняют 42–62."
+addr = "0x009B9F70"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 11
+name = "traffic_behavior"
+kind = "guid"
+field = "+0xB4"
+does = "AICarBehavior для машин семьи, у которой есть этот бонус (0x008BE5E0)."
+addr = "0x008BE5E0"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 12
+name = "hospital_time_scale"
+kind = "float"
+field = "+0xE0"
+does = "Множитель времени в больнице члена семьи (0x009AA540, поле +0x20 его записи)."
+addr = "0x009AA540"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 13
+name = "prison_time_scale"
+kind = "float"
+field = "+0xE4"
+does = "Множитель времени в тюрьме члена семьи (поле +0x24)."
+addr = "0x009AA540"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 14
+name = "damage_scale"
+kind = "float"
+field = "+0xB0"
+does = "Множитель любого полученного урона, кроме видов 1 (кулаки) и 11 (персонаж+0x1D68)."
+addr = "0x008001E0"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 15
+name = "bullet_vfx"
+kind = "guid"
+field = "+0x140"
+does = "Эффект попадания пуль (персонаж+0x1DD4)."
+addr = "0x009ADFA0"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 16
+name = "bullet_damage_scale"
+kind = "float"
+field = "+0x150"
+does = "Множитель урона пули оружия (персонаж+0x1DE4). У игрока включает значок особых патронов."
+addr = "0x00701180"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 17
+name = "clip_scale"
+kind = "float"
+field = "+0x154"
+does = "Множитель ёмкости магазина (персонаж+0x1DE8)."
+addr = "0x00701360"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 18
+name = "brass_knuckles_scale"
+kind = "float"
+field = "+0x158"
+does = "Второй множитель урона в рукопашной (персонаж+0x1DEC)."
+addr = "0x00803B90"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 19
+name = "bribe_scale"
+kind = "float"
+field = "+0x15C"
+does = "Множитель цены взятки (игрок+0x2138)."
+addr = "0x0072F370"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 20
+name = "money_loss_scale"
+kind = "float"
+field = "+0x160"
+does = "Множитель потери денег при аресте и гибели (игрок+0x216C)."
+addr = "0x007E7780"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 21
+name = "max_molotovs"
+kind = "int"
+field = "+0x194"
+does = "Сколько «коктейлей Молотова» можно носить."
+addr = "0x00704D00"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 22
+name = "max_dynamite"
+kind = "int"
+field = "+0x198"
+does = "Сколько динамита можно носить."
+addr = "0x00704D20"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 23
+name = "max_bombs"
+kind = "int"
+field = "+0x19C"
+does = "Сколько бомб можно носить."
+addr = "0x00704D40"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 24
+name = "specialty_time_scale"
+kind = "float"
+field = "+0x120"
+does = "Множитель времени работы по специальности (персонаж+0x1DB8)."
+addr = "0x008DAB60"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 25
+name = "intimidation"
+kind = "float"
+field = "+0x124"
+does = "«Устрашение» члена семьи (поле +0x28 его записи); читатель не найден. По тексту меню — реже становятся свидетелями."
+addr = "0x009AA540"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 27
+name = "neck_snap"
+kind = "bool"
+field = "+0xC8"
+does = "Разрешает сворачивать шею сзади (игрок+0x2151)."
+addr = "0x00799B10"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 28
+name = "vice_grip"
+kind = "float"
+field = "+0xD0"
+does = "Vice Grip: игрок+0x212C. Прибавляется к числам 1–4 таблицы CombatBehavior (+0x90, +0xBC; 0x007234C0, 0x00722DF0) и сдвигает пороги здоровья: порог × v + (1 − v) (0x00734550). Эти числа таблицы — секунды захвата и удушения (атрибуты 17–23, 25, 26), то есть навык 0.5 — ещё полсекунды. Каково число без навыка и что заметит игрок, не проверено."
+addr = "0x00722E11"
+conf = "guess"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 29
+name = "aim_camera"
+kind = "guid"
+field = "+0x10C"
+does = "Камера точного прицеливания RailShootingCameraInfo (игрок+0x215C)."
+addr = "0x007DA480"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 30
+name = "boiling_point_time"
+kind = "float"
+field = "+0x11C"
+unit = "seconds"
+does = "Сколько секунд на экране держится отметка «точки кипения» при вымогательстве (игрок+0x210C, в памяти мс). На саму точку кипения не влияет."
+addr = "0x0093ADB0"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 31
+name = "health_regen_scale"
+kind = "float"
+field = "+0xAC"
+does = "Множитель восстановления здоровья в секунду (персонаж+0x1D6C, у игрока 75)."
+addr = "0x007F8681"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 32
+name = "melee_damage_scale"
+kind = "float"
+field = "+0xC4"
+does = "Множитель урона трёх ударов рукопашной (персонаж+0x1D48, 4C, 50). Проверено в игре: 250, 400, 650 → 375, 600, 975 при 1,5."
+addr = "0x00803B90"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 33
+name = "block_scale"
+kind = "float"
+field = "+0xCC"
+does = "Множитель доли урона, которую снимает блок (персонаж+0x1D88)."
+addr = "0x00800040"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 34
+name = "block_hits"
+kind = "int"
+field = "+0xD8"
+does = "Сколько ударов держит блок (сильный удар считается за два; персонаж+0x1D8C)."
+addr = "0x00800040"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 35
+name = "survival_time"
+kind = "float"
+field = "+0xD4"
+unit = "seconds"
+does = "Прибавка секунд, пока раненого ещё можно поднять (персонаж+0x1D90, в памяти мс)."
+addr = "0x0076DCA0"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 36
+name = "draw_speed"
+kind = "float"
+field = "+0x128"
+does = "Скорость анимаций «достать» и «убрать» оружие (персонаж+0x1DBC)."
+addr = "0x007DE380"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 37
+name = "reload_speed_pistol"
+kind = "float"
+field = "+0x12C"
+does = "Скорость анимации перезарядки: Gun+0x340 = 0, кроме магнума."
+addr = "0x007DDE00"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 38
+name = "reload_speed_1"
+kind = "float"
+field = "+0x130"
+does = "То же, Gun+0x340 = 1 (какое оружие, не проверено)."
+addr = "0x007DDE00"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 39
+name = "reload_speed_3"
+kind = "float"
+field = "+0x138"
+does = "То же, Gun+0x340 = 3."
+addr = "0x007DDE00"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 40
+name = "reload_speed_magnum"
+kind = "float"
+field = "+0x13C"
+does = "То же, Gun+0x340 = 0 и Gun+0x334 = 2."
+addr = "0x007DDE00"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 41
+name = "reload_speed_2"
+kind = "float"
+field = "+0x134"
+does = "То же, Gun+0x340 = 2."
+addr = "0x007DDE00"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 42
+name = "handgun_min_spread"
+kind = "float"
+field = "+0xE8"
+does = "Множитель наименьшего разброса (Gun+0x480); вид 1 Gun+0x2DC."
+addr = "0x00701850"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 43
+name = "handgun_max_spread"
+kind = "float"
+field = "+0xEC"
+does = "Множитель наибольшего разброса (Gun+0x47C); вид 1 Gun+0x2DC."
+addr = "0x00701850"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 44
+name = "handgun_recovery"
+kind = "float"
+field = "+0xF0"
+does = "Множитель скорости, с которой разброс сходится обратно (Gun+0x484); вид 1 Gun+0x2DC."
+addr = "0x00701850"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 45
+name = "handgun_aim_scale"
+kind = "float"
+field = "+0x164"
+does = "Множитель Gun 44 (+0x50C) при точном прицеливании; что это за число, не выяснено; вид 1 Gun+0x2DC."
+addr = "0x007022C0"
+conf = "guess"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 46
+name = "handgun_aim_spread"
+kind = "float"
+field = "+0x168"
+does = "Множитель наименьшего разброса при точном прицеливании (вместе с Gun+0x304); вид 1 Gun+0x2DC."
+addr = "0x00702360"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 47
+name = "handgun_shot_spread"
+kind = "float"
+field = "+0x17C"
+does = "Множитель разброса, который добавляет каждый выстрел (Gun+0x354); вид 1 Gun+0x2DC."
+addr = "0x00701920"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 48
+name = "handgun_hit_spread"
+kind = "float"
+field = "+0x180"
+does = "Множитель разброса, который добавляет попадание в самого стрелка (Gun+0x358); вид 1 Gun+0x2DC."
+addr = "0x007019C0"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 49
+name = "heavy_min_spread"
+kind = "float"
+field = "+0xF4"
+does = "Множитель наименьшего разброса (Gun+0x480); виды 2 и 3 Gun+0x2DC."
+addr = "0x00701850"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 50
+name = "heavy_max_spread"
+kind = "float"
+field = "+0xF8"
+does = "Множитель наибольшего разброса (Gun+0x47C); виды 2 и 3 Gun+0x2DC."
+addr = "0x00701850"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 51
+name = "heavy_recovery"
+kind = "float"
+field = "+0xFC"
+does = "Множитель скорости, с которой разброс сходится обратно (Gun+0x484); виды 2 и 3 Gun+0x2DC."
+addr = "0x00701850"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 52
+name = "heavy_aim_scale"
+kind = "float"
+field = "+0x16C"
+does = "Множитель Gun 44 (+0x50C) при точном прицеливании; что это за число, не выяснено; виды 2 и 3 Gun+0x2DC."
+addr = "0x007022C0"
+conf = "guess"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 53
+name = "heavy_aim_spread"
+kind = "float"
+field = "+0x170"
+does = "Множитель наименьшего разброса при точном прицеливании (вместе с Gun+0x304); виды 2 и 3 Gun+0x2DC."
+addr = "0x00702360"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 54
+name = "heavy_shot_spread"
+kind = "float"
+field = "+0x184"
+does = "Множитель разброса, который добавляет каждый выстрел (Gun+0x354); виды 2 и 3 Gun+0x2DC."
+addr = "0x00701920"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 55
+name = "heavy_hit_spread"
+kind = "float"
+field = "+0x188"
+does = "Множитель разброса, который добавляет попадание в самого стрелка (Gun+0x358); виды 2 и 3 Gun+0x2DC."
+addr = "0x007019C0"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 56
+name = "rifle_min_spread"
+kind = "float"
+field = "+0x100"
+does = "Множитель наименьшего разброса (Gun+0x480); вид 4 Gun+0x2DC."
+addr = "0x00701850"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 57
+name = "rifle_max_spread"
+kind = "float"
+field = "+0x104"
+does = "Множитель наибольшего разброса (Gun+0x47C); вид 4 Gun+0x2DC."
+addr = "0x00701850"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 58
+name = "rifle_recovery"
+kind = "float"
+field = "+0x108"
+does = "Множитель скорости, с которой разброс сходится обратно (Gun+0x484); вид 4 Gun+0x2DC."
+addr = "0x00701850"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 59
+name = "rifle_aim_scale"
+kind = "float"
+field = "+0x174"
+does = "Множитель Gun 44 (+0x50C) при точном прицеливании; что это за число, не выяснено; вид 4 Gun+0x2DC."
+addr = "0x007022C0"
+conf = "guess"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 60
+name = "rifle_aim_spread"
+kind = "float"
+field = "+0x178"
+does = "Множитель наименьшего разброса при точном прицеливании (вместе с Gun+0x304); вид 4 Gun+0x2DC."
+addr = "0x00702360"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 61
+name = "rifle_shot_spread"
+kind = "float"
+field = "+0x18C"
+does = "Множитель разброса, который добавляет каждый выстрел (Gun+0x354); вид 4 Gun+0x2DC."
+addr = "0x00701920"
+conf = "exe"
+
+[[class.UpgradeData.attr]]
+packet = "UpgradeData"
+i = 62
+name = "rifle_hit_spread"
+kind = "float"
+field = "+0x190"
+does = "Множитель разброса, который добавляет попадание в самого стрелка (Gun+0x358); вид 4 Gun+0x2DC."
+addr = "0x007019C0"
 conf = "exe"
 
 [class.Entity]
@@ -19460,7 +24244,7 @@ status = "partial"
 ctor = "0x00895F00"
 reader = "0x00895FA0"
 handler = "0x008961D0"
-summary = "Сравнивает величину документа score с порогом и пересылает данные запроса одному из двух выходов. В игре 40 объектов. У 24 маска равна 2, у 16 равна 4. Порог ни в одном пакете явно не задан."
+summary = "Сравнивает величину документа score с порогом и пересылает данные запроса одному из двух выходов. В игре 40 объектов. У 24 маска равна 2, у 16 равна 4. Порог ни в одном пакете явно не задан. Денег игрока (MONEY) среди величин нет: их сначала копирует в величину событие счёта."
 update = "В конструкторе и читателе подписки на тики не найдены."
 fires = "Каждое сообщение проверки, один выход по результату."
 open = ["Если хэш не найден, 0x008934E0 не записывает результат, а 0x00896140 не проверяет код возврата. Результат сравнения в этом случае ненадёжен."]
@@ -19498,7 +24282,7 @@ i = 2
 name = "comparison"
 kind = "flags"
 field = "+0x58"
-does = "Младший байт. Бит со значением 1 задаёт «меньше», 2 — разность по модулю строго меньше 2⁻²³ (0x00E44598), 4 — «больше». Проверки объединены по ИЛИ."
+does = "Младший байт. Бит со значением 1 задаёт «меньше», 2 — разность по модулю строго меньше 2⁻²³ (0x00E44598), 4 — «больше». Проверки объединены по ИЛИ: 6 — «не меньше»."
 addr = "0x00896140"
 conf = "exe"
 
@@ -19532,6 +24316,1210 @@ does = "Условие не выполнено."
 addr = "0x00896140"
 conf = "exe"
 
+[class.ExecuteScoreEvent]
+status = "full"
+ctor = "0x00891050"
+reader = "0x008910D0"
+handler = "0x008911E0"
+summary = "По сообщению запускает событие документа score (этап 90): прибавить денег, открыть лицензию на оружие, присвоить величину, послать сообщение. Игрок в данных сообщения не нужен."
+update = "нет"
+fires = "Каждый раз по сообщению атрибута 0; сам ничего не шлёт."
+
+[[class.ExecuteScoreEvent.on]]
+msg = "attr:ExecuteScoreEvent:0"
+does = "0x00894C90(событие) от имени игрока: действия события выполняются подряд. Проверено в игре: dev_miami_cash +20000, dev_cuba_cash +342000."
+sends = []
+addr = "0x008911E0"
+conf = "exe"
+
+[[class.ExecuteScoreEvent.attr]]
+packet = "ExecuteScoreEvent"
+i = 0
+name = "execute"
+kind = "msg_in"
+field = "+0x50"
+does = "Запустить событие."
+addr = "0x008910D0"
+conf = "exe"
+
+[[class.ExecuteScoreEvent.attr]]
+packet = "ExecuteScoreEvent"
+i = 1
+name = "event"
+kind = "hash"
+field = "+0x58"
+does = "Событие score, SDBM имени."
+addr = "0x008910D0"
+conf = "exe"
+
+[class.EntityDamageDealer]
+status = "full"
+ctor = "0x0099DE20"
+reader = "0x0099DC30"
+handler = "0x0099DFC0"
+summary = "По сообщению наносит урон одному объекту по GUID (этап 90): шлёт ему iMsgDamage. В игре четыре, все убивают игрока у резиденций."
+update = "нет"
+fires = "iMsgDamage объекту атрибута 0."
+
+[[class.EntityDamageDealer.on]]
+msg = "attr:EntityDamageDealer:1"
+does = "Находит объект (0x00446100), заполняет данные урона: +0x2C величина, +0x30 вид, +0x38 атрибут 3."
+sends = ["iMsgDamage"]
+addr = "0x0099DF10"
+conf = "exe"
+
+[[class.EntityDamageDealer.attr]]
+packet = "EntityDamageDealer"
+i = 0
+name = "target"
+kind = "guid"
+field = "+0x58"
+does = "Кому."
+addr = "0x0099DC30"
+conf = "exe"
+
+[[class.EntityDamageDealer.attr]]
+packet = "EntityDamageDealer"
+i = 1
+name = "deal"
+kind = "msg_in"
+field = "+0x50"
+does = "Нанести урон."
+addr = "0x0099DC30"
+conf = "exe"
+
+[[class.EntityDamageDealer.attr]]
+packet = "EntityDamageDealer"
+i = 2
+name = "damage"
+kind = "float"
+field = "+0x70"
+does = "Величина; в файлах игры не задана."
+addr = "0x0099DC30"
+conf = "exe"
+
+[[class.EntityDamageDealer.attr]]
+packet = "EntityDamageDealer"
+i = 3
+name = "damage_param_38"
+kind = "int"
+field = "+0x74"
+does = "Поле +0x38 данных урона, как TriggerHurt 2; в файлах 3."
+addr = "0x0099DC30"
+conf = "exe"
+
+[[class.EntityDamageDealer.attr]]
+packet = "EntityDamageDealer"
+i = 4
+name = "damage_kind"
+kind = "int"
+field = "+0x78"
+does = "Вид урона (+0x30), как TriggerHurt 1; в файлах 11."
+addr = "0x0099DC30"
+conf = "exe"
+
+[[class.EntityDamageDealer.attr]]
+packet = "EntityDamageDealer"
+i = 5
+name = "flags"
+kind = "flags"
+field = "+0x88"
+does = "Бит 0 (1): положение урона — место этого объекта."
+addr = "0x0099DC30"
+conf = "exe"
+
+[class.TestUpgrade]
+status = "full"
+ctor = "0x009B8BE0"
+reader = "0x009B8CA0"
+handler = "0x009B8E80"
+summary = "Есть ли у семьи бонус кольца (этап 90): номер улучшения ищется в списке семьи (+0x124, +0x128). Навыков игрока не видит: у них свой список в компоненте персонажа."
+update = "нет"
+fires = "Сообщение атрибута 3 или 4 сразу."
+
+[[class.TestUpgrade.on]]
+msg = "attr:TestUpgrade:2"
+does = "Семья по атрибуту 0, улучшение по атрибуту 1; нашлось — атрибут 3, иначе 4."
+sends = ["attr:TestUpgrade:3", "attr:TestUpgrade:4"]
+addr = "0x009B8E80"
+conf = "exe"
+
+[[class.TestUpgrade.attr]]
+packet = "TestUpgrade"
+i = 0
+name = "family"
+kind = "hash"
+field = "+0x50"
+does = "Семья, SDBM имени."
+addr = "0x009B8CA0"
+conf = "exe"
+
+[[class.TestUpgrade.attr]]
+packet = "TestUpgrade"
+i = 1
+name = "upgrade"
+kind = "guid"
+field = "+0x58"
+does = "UpgradeData."
+addr = "0x009B8CA0"
+conf = "exe"
+
+[[class.TestUpgrade.attr]]
+packet = "TestUpgrade"
+i = 2
+name = "test"
+kind = "msg_in"
+field = "+0x68"
+does = "Проверить."
+addr = "0x009B8CA0"
+conf = "exe"
+
+[[class.TestUpgrade.attr]]
+packet = "TestUpgrade"
+i = 3
+name = "on_true"
+kind = "msg_out"
+field = "+0x70"
+does = "Есть."
+addr = "0x009B8CA0"
+conf = "exe"
+
+[[class.TestUpgrade.attr]]
+packet = "TestUpgrade"
+i = 4
+name = "on_false"
+kind = "msg_out"
+field = "+0x78"
+does = "Нет."
+addr = "0x009B8CA0"
+conf = "exe"
+
+[class.RewardDestructible]
+status = "partial"
+ctor = "0x008BBD10"
+reader = "0x008BBE20"
+handler = "0x008BC0F0"
+summary = "Разбиваемая касса: Destructible, из которого при разрушении выпадает предмет (этап 90). В игре 50 объектов, у всех «Cash» от 5 до 100 долларов."
+update = "как у Destructible"
+fires = "Как у Destructible; сверх того бит 0 флагов запускает событие счёта 0xDAB8F267."
+open = [
+  "Общая часть Destructible 0x008BADD0 здесь не разбиралась.",
+]
+
+[[class.RewardDestructible.attr]]
+packet = "RewardDestructible"
+i = 0
+name = "item"
+kind = "guid"
+field = "+0x290"
+does = "Предмет-образец (Item); нули — ничего."
+addr = "0x008BBE20"
+conf = "exe"
+
+[[class.RewardDestructible.attr]]
+packet = "RewardDestructible"
+i = 1
+name = "chance"
+kind = "float"
+field = "+0x2A0"
+does = "Вероятность 0…1."
+addr = "0x008BC1D0"
+conf = "exe"
+
+[[class.RewardDestructible.attr]]
+packet = "RewardDestructible"
+i = 2
+name = "least"
+kind = "int"
+field = "+0x2A4"
+does = "Наименьшее количество: пишется в Item+0x294 (у денег — сумма)."
+addr = "0x008BC1D0"
+conf = "exe"
+
+[[class.RewardDestructible.attr]]
+packet = "RewardDestructible"
+i = 3
+name = "most"
+kind = "int"
+field = "+0x2A8"
+does = "Наибольшее; число между ними случайное, поровну."
+addr = "0x008BC1D0"
+conf = "exe"
+
+[[class.RewardDestructible.attr]]
+packet = "RewardDestructible"
+i = 4
+name = "distance"
+kind = "float"
+field = "+0x2AC"
+does = "На сколько метров от объекта появляется предмет."
+addr = "0x008BC150"
+conf = "exe"
+
+[[class.RewardDestructible.attr]]
+packet = "RewardDestructible"
+i = 5
+name = "direction"
+kind = "enum"
+field = "+0x2B0"
+does = "Куда: 1 — вдоль первой оси объекта, 2 — против неё, 3 — против третьей, иначе вдоль третьей."
+addr = "0x008BBF60"
+conf = "exe"
+
+[[class.RewardDestructible.attr]]
+packet = "RewardDestructible"
+i = 6
+name = "flags"
+kind = "flags"
+field = "+0x2B2"
+does = "Бит 0 (1): событие счёта 0xDAB8F267. Бит 1 (2): предмет вылетает иначе. В файлах не задан."
+addr = "0x008BC1D0"
+conf = "exe"
+
+[class.Bank]
+status = "partial"
+ctor = "0x006ABFA0"
+reader = "0x006AC060"
+handler = "0x006AC1E0"
+summary = "Хранилище банка (этап 90): сколько в нём денег и как быстро оно полнится. Записи 20 банков держит менеджер 0x0112A554."
+update = "нет"
+fires = "Сам ничего не шлёт."
+open = [
+  "Где добыча становится деньгами семьи, не найдено: в текстах игры — в убежище.",
+  "Атрибуты 4, 5 и 6: вид и два хэша, смысл не прочитан.",
+]
+
+[[class.Bank.on]]
+msg = "attr:Bank:2"
+does = "Забирается десятая часть хранилища (0x006ACCF0)."
+sends = []
+addr = "0x006AC1E0"
+conf = "exe"
+
+[[class.Bank.attr]]
+packet = "Bank"
+i = 0
+name = "money"
+kind = "int"
+does = "Сколько денег вначале; в игре 10 000."
+addr = "0x006AC060"
+conf = "exe"
+
+[[class.Bank.attr]]
+packet = "Bank"
+i = 1
+name = "refill"
+kind = "int"
+does = "Пополнение (0x006AC420); в игре 5 000."
+addr = "0x006AC060"
+conf = "exe"
+
+[[class.Bank.attr]]
+packet = "Bank"
+i = 2
+name = "take"
+kind = "msg_in"
+field = "+0x50"
+does = "Взять часть денег."
+addr = "0x006AC060"
+conf = "exe"
+
+[[class.Bank.attr]]
+packet = "Bank"
+i = 3
+name = "venue"
+kind = "int"
+field = "+0x58"
+does = "Номер заведения."
+addr = "0x006AC060"
+conf = "exe"
+
+[class.JobReward]
+status = "partial"
+ctor = "0x00891310"
+reader = "0x00891530"
+handler = "0x00891AE0"
+summary = "Награда за услугу из «Книг» (этап 90): по сообщению считает награду выданной, запускает событие счёта и отвечает сообщением. Денег не проверяет и не берёт."
+update = "нет"
+fires = "Сообщение атрибута 14 после выдачи."
+open = [
+  "Атрибуты 0, 4, 6–10, 18, 19 читаются, использование не прослежено.",
+]
+
+[[class.JobReward.on]]
+msg = "attr:JobReward:13"
+does = "Если не запрещено (бит 3): бит 1 флагов — величина атрибута 12 = 1; бит 0 — событие атрибута 11, иначе растёт счётчик +0x174; потом атрибут 14."
+sends = ["attr:JobReward:14"]
+addr = "0x00891A50"
+conf = "exe"
+
+[[class.JobReward.on]]
+msg = "attr:JobReward:15"
+does = "Снять запрет (бит 3)."
+sends = []
+addr = "0x00891AE0"
+conf = "exe"
+
+[[class.JobReward.on]]
+msg = "attr:JobReward:16"
+does = "Запретить (бит 3)."
+sends = []
+addr = "0x00891AE0"
+conf = "exe"
+
+[[class.JobReward.on]]
+msg = "attr:JobReward:17"
+does = "Счётчик +0x174 = 0."
+sends = []
+addr = "0x00891AE0"
+conf = "exe"
+
+[[class.JobReward.attr]]
+packet = "JobReward"
+i = 1
+name = "icon"
+kind = "string"
+field = "+0x98"
+does = "Имя значка, до 63 букв."
+addr = "0x00891530"
+conf = "exe"
+
+[[class.JobReward.attr]]
+packet = "JobReward"
+i = 2
+name = "title"
+kind = "string"
+field = "+0xD8"
+does = "Имя текста названия."
+addr = "0x00891530"
+conf = "exe"
+
+[[class.JobReward.attr]]
+packet = "JobReward"
+i = 3
+name = "flags"
+kind = "flags"
+field = "+0x170"
+does = "Бит 0 (1): сразу запустить событие атрибута 11. Бит 1 (2): величина атрибута 12 = 1. Бит 3 (8): выдача запрещена."
+addr = "0x00891A50"
+conf = "exe"
+
+[[class.JobReward.attr]]
+packet = "JobReward"
+i = 5
+name = "text"
+kind = "string"
+field = "+0x11C"
+does = "Имя второго текста."
+addr = "0x00891530"
+conf = "exe"
+
+[[class.JobReward.attr]]
+packet = "JobReward"
+i = 11
+name = "score_event"
+kind = "hash"
+field = "+0x8C"
+does = "Событие score."
+addr = "0x00891A50"
+conf = "exe"
+
+[[class.JobReward.attr]]
+packet = "JobReward"
+i = 12
+name = "score_variable"
+kind = "hash"
+field = "+0x90"
+does = "Величина score."
+addr = "0x00891A50"
+conf = "exe"
+
+[[class.JobReward.attr]]
+packet = "JobReward"
+i = 13
+name = "give"
+kind = "msg_in"
+field = "+0x54"
+does = "Выдать."
+addr = "0x00891530"
+conf = "exe"
+
+[[class.JobReward.attr]]
+packet = "JobReward"
+i = 14
+name = "on_given"
+kind = "msg_out"
+field = "+0x5C"
+does = "Выдано."
+addr = "0x00891A50"
+conf = "exe"
+
+[[class.JobReward.attr]]
+packet = "JobReward"
+i = 15
+name = "enable"
+kind = "msg_in"
+field = "+0x64"
+does = "Разрешить."
+addr = "0x00891530"
+conf = "exe"
+
+[[class.JobReward.attr]]
+packet = "JobReward"
+i = 16
+name = "disable"
+kind = "msg_in"
+field = "+0x6C"
+does = "Запретить."
+addr = "0x00891530"
+conf = "exe"
+
+[[class.JobReward.attr]]
+packet = "JobReward"
+i = 17
+name = "reset"
+kind = "msg_in"
+field = "+0x74"
+does = "Обнулить счётчик."
+addr = "0x00891530"
+conf = "exe"
+
+[class.DonControlGadget]
+status = "partial"
+ctor = "0x008A10D0"
+reader = "0x0089B590"
+handler = "0x008A0010"
+summary = "Устройство «взгляда дона» сетевых карт (этап 90). В одиночной игре не работает: захват начинает 0x0089C4D0 только при флаге сетевой игры (0x00481640), а улучшение атрибута 5 получают другие игроки той же стороны, не захвативший (0x0089F160)."
+update = "часы захвата +0x154 по сообщению 0x012069C4, только в раунде «взгляда дона»"
+fires = "Сообщение атрибута 8 после захвата."
+open = [
+  "Атрибуты 2–4, 6, 7, 9–11 не разбирались.",
+]
+
+[[class.DonControlGadget.attr]]
+packet = "DonControlGadget"
+i = 0
+name = "mode"
+kind = "enum"
+field = "+0x180"
+does = "0 — дать улучшение, 1 — другое действие над игроками рядом (0x00898F80), 2 — взрыв (0x0089D7D0)."
+addr = "0x0089F160"
+conf = "exe"
+
+[[class.DonControlGadget.attr]]
+packet = "DonControlGadget"
+i = 1
+name = "radius"
+kind = "float"
+field = "+0x184"
+does = "Радиус, в метрах."
+addr = "0x0089F160"
+conf = "exe"
+
+[[class.DonControlGadget.attr]]
+packet = "DonControlGadget"
+i = 5
+name = "upgrade"
+kind = "guid"
+field = "+0x19C"
+does = "UpgradeData для режима 0."
+addr = "0x0089B970"
+conf = "exe"
+
+[[class.DonControlGadget.attr]]
+packet = "DonControlGadget"
+i = 8
+name = "on_captured"
+kind = "msg_out"
+field = "+0x1CC"
+does = "Захвачено."
+addr = "0x0089F160"
+conf = "exe"
+[class.F2FPressureSettings]
+status = "partial"
+ctor = "0x00723D40"
+reader = "0x007236C0"
+summary = "Как давить на человека: слабое место, сколько давления (шкала 0–100) даёт каждый приём и во сколько раз больше дохода заведения игрок получает за согласие. На набор ссылается PressureComponent 0; наборов 11: по одному на вид слабого места и общий для прохожих."
+update = "нет: набор только читают"
+fires = "Своих сообщений не шлёт."
+open = [
+  "Атрибуты 2–4, 18–20, 33, 34, 44, 45, 48–50: поле заполняется, читатель не найден.",
+  "Атрибут 42 (6 с): в игре обычное удержание давило без перерыва 24 с; в каком случае предел действует, не выяснено.",
+]
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 0
+name = "weak_spot"
+kind = "enum"
+field = "+0x128"
+does = "Слабое место, список pressure_weak_spot. Первый приём этого вида (0x0078B270) открывает его раз и навсегда: надпись «Weak spot found», к выплате +25 % (0x00737540). Проверено в игре на захвате (12)."
+addr = "0x0078B270"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 1
+name = "punch"
+kind = "float"
+field = "+0x44"
+does = "Давление за единицу урона удара: 0,015 — удар в 250 даёт 3,75 (проверено в игре); 0,03 у тех, чьё слабое место — удары, и в общем наборе."
+addr = "0x0078BB50"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 5
+name = "threaten"
+kind = "float"
+field = "+0x54"
+does = "Угроза в захвате (придвинуться): давление за кадр при 30 кадрах в секунду, то есть число × 30 за секунду (0x0078A5B0)."
+addr = "0x007B1A50"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 6
+name = "hold"
+kind = "float"
+field = "+0x58"
+does = "Удержание в захвате, × 30 за секунду. Проверено в игре: 0,025 — 0,75 в секунду, 0,1 — 3 в секунду."
+addr = "0x007B1A50"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 7
+name = "strangle"
+kind = "float"
+field = "+0x5C"
+does = "Удушение, × 30 за секунду."
+addr = "0x007B1A50"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 8
+name = "stumble"
+kind = "float"
+field = "+0x60"
+does = "Человек отлетел и споткнулся, за раз."
+addr = "0x00753890"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 9
+name = "throw_forward"
+kind = "float"
+field = "+0x64"
+does = "Бросок из захвата, за раз; автомат броска 0x007C16F0, действие 0x35. С флагом +0x90 вместо него атрибут 11. Какой бросок первый, какой второй — догадка."
+addr = "0x007C16F0"
+conf = "guess"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 10
+name = "throw_side"
+kind = "float"
+field = "+0x68"
+does = "Второй вид броска, за раз (действие 0x36). С флагом +0x90 вместо него атрибут 12."
+addr = "0x007C16F0"
+conf = "guess"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 11
+name = "throw_forward_hard"
+kind = "float"
+field = "+0x6C"
+does = "То же, что 9, когда у автомата броска поднят флаг +0x90. Что его поднимает, не выяснено."
+addr = "0x007C16F0"
+conf = "guess"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 12
+name = "throw_side_hard"
+kind = "float"
+field = "+0x70"
+does = "То же, что 10, с флагом +0x90."
+addr = "0x007C16F0"
+conf = "guess"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 13
+name = "lean"
+kind = "float"
+field = "+0x74"
+does = "Держит над краем, × 30 за секунду."
+addr = "0x007C16F0"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 14
+name = "hanging"
+kind = "float"
+field = "+0x78"
+does = "Человек висит или падает, × 30 за секунду."
+addr = "0x007C16F0"
+conf = "guess"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 15
+name = "slam_wall"
+kind = "float"
+field = "+0x7C"
+does = "Ударил о стену впереди, за раз."
+addr = "0x007C5270"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 16
+name = "slam_side"
+kind = "float"
+field = "+0x80"
+does = "Ударил о стол или прилавок слева или справа, за раз."
+addr = "0x007C5270"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 17
+name = "burn"
+kind = "float"
+field = "+0x84"
+does = "Держит на гриле, за секунду."
+addr = "0x007C5270"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 21
+name = "destruction_scale"
+kind = "float"
+field = "+0x94"
+does = "Во сколько раз больше давит разбитый предмет: давление предмета (Item+0x190) × это число."
+addr = "0x006AE9F0"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 22
+name = "witnessed_a"
+kind = "float"
+field = "+0x98"
+does = "Игрок рядом (15 м) и на виду сделал страшное другому человеку, вид события 0 (iMsgApplyPlayerInViewPressure). Чем вид 0 отличается от 1, не выяснено."
+addr = "0x0078B3D0"
+conf = "guess"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 23
+name = "witnessed_b"
+kind = "float"
+field = "+0x9C"
+does = "То же, вид события 1."
+addr = "0x0078B3D0"
+conf = "guess"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 29
+name = "aim_pistol"
+kind = "float"
+field = "+0xB4"
+does = "Игрок целится в него из пистолета; 28–32 — по классу оружия 0–4, в файлах игры только 29 и 30. Какой класс какому оружию отвечает, видно по коду, но не проверено."
+addr = "0x00734A40"
+conf = "guess"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 30
+name = "aim_long_gun"
+kind = "float"
+field = "+0xB8"
+does = "Игрок целится в него из длинного оружия; 28–32 — по классу оружия 0–4, в файлах игры только 29 и 30. Какой класс какому оружию отвечает, видно по коду, но не проверено."
+addr = "0x00734A40"
+conf = "guess"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 35
+name = "shot_scale_a"
+kind = "float"
+field = "+0xCC"
+does = "35–39: во сколько раз больше давит попадание из оружия в разные части тела; умножается на давление оружия (Item+0x1D8). Порядок частей тела не установлен."
+addr = "0x0078AD10"
+conf = "guess"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 36
+name = "shot_scale_b"
+kind = "float"
+field = "+0xD0"
+does = "См. атрибут 35."
+addr = "0x0078AD10"
+conf = "guess"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 37
+name = "shot_scale_c"
+kind = "float"
+field = "+0xD4"
+does = "См. атрибут 35."
+addr = "0x0078AD10"
+conf = "guess"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 38
+name = "shot_scale_d"
+kind = "float"
+field = "+0xD8"
+does = "См. атрибут 35."
+addr = "0x0078AD10"
+conf = "guess"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 39
+name = "shot_scale_e"
+kind = "float"
+field = "+0xDC"
+does = "См. атрибут 35."
+addr = "0x0078AD10"
+conf = "guess"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 40
+name = "limit_a"
+kind = "float"
+unit = "seconds"
+field = "+0xE0"
+does = "40–43 и 46: сколько секунд подряд приём давит; потом пауза Player 79 (7,5 с). Здесь — действие с битом 9 слова игрока +0x249C, какое — не выяснено."
+addr = "0x007D5D10"
+conf = "guess"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 41
+name = "limit_burn"
+kind = "float"
+unit = "seconds"
+field = "+0xE4"
+does = "Сколько секунд подряд давит гриль (бит 10)."
+addr = "0x007D5D10"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 42
+name = "limit_hold"
+kind = "float"
+unit = "seconds"
+field = "+0xE8"
+does = "Сколько секунд подряд давит удержание (бит 11): 6. В игре удержание торговца давило 24 с без перерыва, поэтому предел действует не всегда."
+addr = "0x007D5D10"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 43
+name = "limit_threaten"
+kind = "float"
+unit = "seconds"
+field = "+0xEC"
+does = "Сколько секунд подряд давит угроза в захвате (бит 12)."
+addr = "0x007D5D10"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 46
+name = "limit_lean"
+kind = "float"
+unit = "seconds"
+field = "+0xF8"
+does = "Сколько секунд подряд давит удержание над краем (бит 15)."
+addr = "0x007D5D10"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 47
+name = "destruction_pause"
+kind = "float"
+unit = "seconds"
+field = "+0xFC"
+does = "Не чаще чем раз в столько секунд засчитывается разбитый предмет."
+addr = "0x006AE9F0"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 51
+name = "payout_top"
+kind = "float"
+field = "+0x10C"
+does = "Во сколько доходов заведения выходит выплата у верхней границы полосы; между границами — по прямой. Без набора 4. Давление, выставленное сообщением (ChangePressure 4), платит всегда по этому числу. Проверено в игре: доход 1000, 1,6 — $1600, 16 — $16000."
+addr = "0x007352B0"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 52
+name = "payout_bottom"
+kind = "float"
+field = "+0x110"
+does = "То же у нижней границы (1,2; без набора 1)."
+addr = "0x007352B0"
+conf = "exe"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 53
+name = "flagged_damage"
+kind = "float"
+field = "+0x114"
+does = "Давление за урон с битом 5 в флагах урона. Что это за урон, не выяснено."
+addr = "0x0078BB50"
+conf = "guess"
+
+[[class.F2FPressureSettings.attr]]
+packet = "F2FPressureSettings"
+i = 58
+name = "weak_spot_text"
+kind = "hash"
+field = "+0x12C"
+does = "Строка на экране, когда слабое место найдено: hud_pressure_grab, hud_pressure_strangle и другие. В двух наборах строка чужая: 11 показывает hud_pressure_break_stuff."
+addr = "0x007236C0"
+conf = "exe"
+
+[class.PressureComponent]
+status = "partial"
+ctor = "0x0078AA80"
+reader = "0x0078A4C0"
+handler = "0x0078B820"
+summary = "Давление на человека: шкала 0–100 и полоса, внутри которой он соглашается. Ниже полосы отказывает, выше — «перестарались»: тоже отказ, а у заведения на будущее ставится бит 25, который сужает полосу на четверть с каждой стороны. Есть у каждого CommonNPC; полоску на экране игра рисует только тем, кого можно запугать (NPC 3 — 3, 4, 9 или 11)."
+update = "Каждый кадр (iMsgRunningPreTick, 0x0078A9F0) двигает только полоску на экране (+0x50) к давлению. Само давление не спадает: 30 с в игре не менялось."
+fires = "iMsgPressureNearSubmissionZone, iMsgPressureInSubmissionZone, iMsgPressureAboveSubmissionZone с персонажем в данных, когда давление подошло к полосе (90 % нижней границы), вошло и вышло; iMsgPressureMoneyAdded, когда растёт обещанная сумма. Людям рядом — стимул HearPressure."
+open = [
+  "Чем вид события 0 у iMsgApplyPlayerInViewPressure отличается от 1.",
+]
+
+[[class.PressureComponent.on]]
+msg = "iMsgPostSpawnInitialize"
+does = "Ставит полосу по атрибутам 2 и 3; у хозяина заведения с битом 25 сужает её на 25 % с каждой стороны (0x0078ABB0)."
+sends = []
+addr = "0x0078B820"
+conf = "exe"
+
+[[class.PressureComponent.on]]
+msg = "iMsgDealtDamage"
+does = "Урон самому человеку даёт давление (0x0078BB50): удар — урон × атрибут 1 набора, пуля — давление оружия × 35–39."
+sends = ["iMsgPressureInSubmissionZone"]
+addr = "0x0078BB50"
+conf = "exe"
+
+[[class.PressureComponent.on]]
+msg = "iMsgApplyPlayerInViewPressure"
+does = "Событие ближе 15 м и на виду: давление по атрибутам 22 или 23 набора, приём вида 5."
+sends = ["iMsgPressureInSubmissionZone"]
+addr = "0x0078B820"
+conf = "exe"
+
+[[class.PressureComponent.on]]
+msg = "attr:PressureComponent:1"
+does = "Давление сразу в полосу: нижняя граница + 1 % её ширины (0x0078A900)."
+sends = ["iMsgPressureInSubmissionZone"]
+addr = "0x0078B820"
+conf = "exe"
+
+[[class.PressureComponent.attr]]
+packet = "PressureComponent"
+i = 0
+name = "settings"
+kind = "guid"
+field = "+0x24"
+does = "Набор F2FPressureSettings."
+addr = "0x0078A4C0"
+conf = "exe"
+
+[[class.PressureComponent.attr]]
+packet = "PressureComponent"
+i = 1
+name = "break_now"
+kind = "msg_in"
+field = "+0x34"
+does = "Сообщение, по которому человек сразу сломлен: давление встаёт чуть выше нижней границы. В файлах игры не встречается."
+addr = "0x0078A900"
+conf = "exe"
+
+[[class.PressureComponent.attr]]
+packet = "PressureComponent"
+i = 2
+name = "breaking_point"
+kind = "float"
+field = "+0x54"
+does = "Нижняя граница полосы, точка слома: с неё человек соглашается. Чаще всего 15 у прохожих, 35–45 у хозяев. Проверено в игре."
+addr = "0x0078AF40"
+conf = "exe"
+
+[[class.PressureComponent.attr]]
+packet = "PressureComponent"
+i = 3
+name = "boiling_point"
+kind = "float"
+field = "+0x58"
+does = "Верхняя граница: выше неё снова отказывает. 55 у прохожих, 75–100 у хозяев. Проверено в игре: 12 при границе 6 — отказ, сообщение NPC 30 и 31."
+addr = "0x0078AF40"
+conf = "exe"
+
+[class.ChangePressure]
+status = "full"
+ctor = "0x0070F6A0"
+reader = "0x0070F750"
+handler = "0x0070F950"
+summary = "По сообщению меняет давление и полосу одного человека. Так из мода делают человека сговорчивым без захвата и ударов."
+update = "нет: подписок на тики нет"
+fires = "Своих сообщений не шлёт; iMsgPressureInSubmissionZone уйдёт в начале разговора (0x007CC1F0)."
+
+[[class.ChangePressure.on]]
+msg = "attr:ChangePressure:0"
+does = "Находит PressureComponent человека (атрибут 1) и пишет 2 → нижняя граница, 3 → верхняя, 4 → давление и уровень покоя (0–100). Незаданные числа — нули и тоже пишутся: без 2 и 3 полоса становится 0–0 и человек отказывает."
+sends = []
+addr = "0x0070F950"
+conf = "exe"
+
+[[class.ChangePressure.attr]]
+packet = "ChangePressure"
+i = 0
+name = "trigger"
+kind = "msg_in"
+field = "+0x50"
+does = "Сообщение-пуск."
+addr = "0x0070F750"
+conf = "exe"
+
+[[class.ChangePressure.attr]]
+packet = "ChangePressure"
+i = 1
+name = "person"
+kind = "guid"
+field = "+0x58"
+does = "GUID персонажа (CommonNPC)."
+addr = "0x0070F750"
+conf = "exe"
+
+[[class.ChangePressure.attr]]
+packet = "ChangePressure"
+i = 2
+name = "breaking_point"
+kind = "float"
+field = "+0x68"
+does = "Новая нижняя граница. Не задана — 0."
+addr = "0x0070F950"
+conf = "exe"
+
+[[class.ChangePressure.attr]]
+packet = "ChangePressure"
+i = 3
+name = "boiling_point"
+kind = "float"
+field = "+0x6C"
+does = "Новая верхняя граница. Не задана — 0."
+addr = "0x0070F950"
+conf = "exe"
+
+[[class.ChangePressure.attr]]
+packet = "ChangePressure"
+i = 4
+name = "pressure"
+kind = "float"
+field = "+0x70"
+does = "Новое давление. Проверено в игре: 60 при полосе 40–80 — хозяин отдал заведение с первого разговора, выплата по атрибуту 51 набора."
+addr = "0x0070F950"
+conf = "exe"
+
+[class.CommonNPC]
+status = "partial"
+ctor = "0x0072AC90"
+reader = "0x0072A2A0"
+summary = "Персонаж, которым управляет игра. Здесь — то, что относится к разговорам и захвату: чего от него хочет игрок, флаги и сообщения о событиях. Бой и характер — в классе NPC, внешность — в пакете PartedAnimated."
+update = "здесь не описано: каждый кадр персонажем управляет ИИ."
+fires = "Сообщения атрибутов 29–34 (разговор) и 44–50 (что он увидел, услышал и получил); каждое — раз за событие."
+open = [
+  "Биты 0x4, 0x20, 0x400 атрибута 9 и атрибуты 1, 10–12, 27, 28, 32, 51, 54, 56–58 пакета NPC: смысл не выяснен.",
+  "Читатель NPC 17 (номер заведения) не найден; номер, по которому платят и меняют владельца (+0x2134), приходит из NPCRequester 0.",
+]
+
+[[class.CommonNPC.attr]]
+packet = "NPC"
+i = 3
+name = "talk_kind"
+kind = "enum"
+field = "+0x1F98"
+does = "Чего игрок хочет от человека, список talk_kind; в памяти — маска 1 << (n−1). От него подсказка у клавиши E (0x00737790), кого можно запугать (3, 4, 9, 11) и что делает согласие: 3 и 4 отдают заведение, 5 — сделка с полицейским. Меняет на ходу ChangeNPCSettings 26."
+addr = "0x00737790"
+conf = "exe"
+
+[[class.CommonNPC.attr]]
+packet = "NPC"
+i = 6
+name = "greet_distance"
+kind = "float"
+field = "+0x1F40"
+does = "С какого расстояния замечает игрока и здоровается, м; у всех 4."
+addr = "0x0072BB80"
+conf = "guess"
+
+[[class.CommonNPC.attr]]
+packet = "NPC"
+i = 8
+name = "bribe_price"
+kind = "hash"
+field = "+0x1F44"
+does = "Имя переменной с ценой взятки в документе score (docs/formats/score.md); цену ещё умножает поле игрока +0x208."
+addr = "0x0072F370"
+conf = "exe"
+
+[[class.CommonNPC.attr]]
+packet = "NPC"
+i = 9
+name = "flags"
+kind = "flags"
+field = "+0x1F54"
+does = "Флаги: 0x1 — женщина (в захвате её бьют ладонью), 0x40 — нельзя казнить (проверено в игре: подсказки «Execute» нет), 0x100 — хозяин заведения (связывается с ним по номеру, полоса давления может быть сужена). Ещё в файлах 0x4, 0x20 и 0x400."
+addr = "0x0072C3D0"
+conf = "exe"
+
+[[class.CommonNPC.attr]]
+packet = "NPC"
+i = 29
+name = "on_agreed"
+kind = "msg_out"
+field = "+0x1FC0"
+does = "Разговор удался: согласился, отдал заведение, вступил (0x006EB980, запись переменной 0x23). Хозяева игры шлют f2f_owner_success."
+addr = "0x006EB980"
+conf = "exe"
+
+[[class.CommonNPC.attr]]
+packet = "NPC"
+i = 30
+name = "on_not_scared"
+kind = "msg_out"
+field = "+0x1FC8"
+does = "Отказал на угрозу (переменная 0x27). У хозяев f2f_owner_failure; в игре при отказе ушло и оно, и сообщение атрибута 31."
+addr = "0x006EB980"
+conf = "exe"
+
+[[class.CommonNPC.attr]]
+packet = "NPC"
+i = 31
+name = "on_refused"
+kind = "msg_out"
+field = "+0x1FD0"
+does = "Отказал в переговорах (переменная 0x24)."
+addr = "0x006EB980"
+conf = "exe"
+
+[[class.CommonNPC.attr]]
+packet = "NPC"
+i = 33
+name = "on_talk_start"
+kind = "msg_out"
+field = "+0x1FE0"
+does = "Разговор начался."
+addr = "0x007CE480"
+conf = "exe"
+
+[[class.CommonNPC.attr]]
+packet = "NPC"
+i = 34
+name = "on_talk_end"
+kind = "msg_out"
+field = "+0x1FD8"
+does = "Разговор кончился."
+addr = "0x007CD5E0"
+conf = "exe"
+
+[[class.CommonNPC.attr]]
+packet = "NPC"
+i = 44
+name = "on_hears_gunshot"
+kind = "msg_out"
+field = "+0x20D0"
+does = "Услышал выстрел."
+addr = "0x0072E620"
+conf = "exe"
+
+[[class.CommonNPC.attr]]
+packet = "NPC"
+i = 45
+name = "on_hurt"
+kind = "msg_out"
+field = "+0x20D8"
+does = "Ранен игроком, чем угодно."
+addr = "0x00736BD0"
+conf = "exe"
+
+[[class.CommonNPC.attr]]
+packet = "NPC"
+i = 46
+name = "on_shot"
+kind = "msg_out"
+field = "+0x20E0"
+does = "Ранен игроком из огнестрельного оружия."
+addr = "0x00736BD0"
+conf = "exe"
+
+[[class.CommonNPC.attr]]
+packet = "NPC"
+i = 47
+name = "on_hurt_otherwise"
+kind = "msg_out"
+field = "+0x20E8"
+does = "Ранен игроком иначе: кулаками, предметом, машиной."
+addr = "0x00736BD0"
+conf = "exe"
+
+[[class.CommonNPC.attr]]
+packet = "NPC"
+i = 48
+name = "on_first_seen"
+kind = "msg_out"
+field = "+0x1FF8"
+does = "Впервые увидел игрока."
+addr = "0x00738219"
+conf = "exe"
+
+[[class.CommonNPC.attr]]
+packet = "NPC"
+i = 49
+name = "on_sees_fight"
+kind = "msg_out"
+field = "+0x20F0"
+does = "Увидел драку."
+addr = "0x007320D0"
+conf = "exe"
+
+[[class.CommonNPC.attr]]
+packet = "NPC"
+i = 50
+name = "on_sees_weapon"
+kind = "msg_out"
+field = "+0x20F8"
+does = "Увидел в руках оружие."
+addr = "0x007320D0"
+conf = "exe"
 [class.DynamicJobInvoker]
 status = "partial"
 ctor = "0x008E6BD0"

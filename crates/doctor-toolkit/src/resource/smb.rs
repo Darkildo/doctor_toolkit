@@ -13,15 +13,16 @@
 //!       N entries of 0x70 bytes, sorted by id (four u32, compared in turn):
 //!       +0x00 u16 0x11
 //!       +0x02 u16 flags: 0x01 localised (the language directory is put into
-//!             the path), 0x04, 0x08 playback switches, 0x40 `.snu` suffix
+//!             the path), 0x04 one sound of the group at a time, 0x08 a sound
+//!             in the world, 0x40 `.snu` suffix
 //!       +0x04 4 × u32 id; every file of the game repeats one value
 //!       +0x14 u32 0
 //!       +0x18 6 × f32 playback settings (2.0, 100.0, 0, 0, 0, -1.0 mostly);
 //!             the last two are times in seconds of the recording itself
 //!             (the game turns them into milliseconds, the sixth when >= 0)
-//!       +0x30 u32 (90 mostly)
+//!       +0x30 u32 priority (90 mostly)
 //!       +0x34 u32 mix category: sdbm of a category name of `auc`
-//!       +0x38 u32 second category hash or 0
+//!       +0x38 u32 group: sdbm of a name (`none`, `MUSIC`) or 0
 //!       +0x3C u32 duck: sdbm of a duck name of `auc` or 0
 //!       +0x40 file name, 40 bytes with NUL (`d_mob3_xxx_0001806.exa`)
 //!       +0x68 u32 0 (offset of extra data, never present)
@@ -78,16 +79,18 @@ pub struct SpeechBankEntry {
     /// Always 0 in the game.
     pub reserved: u32,
     /// Playback settings at 0x18..0x30; the game copies them into the play
-    /// request (`0x004A84D0`). By the values of the game the first two are
-    /// the near and far distances. The fifth and sixth are times in seconds
-    /// that differ from recording to recording (0 and −1 in three entries of
-    /// four); the game multiplies them by 1000.
+    /// request (`0x004A84D0`): near and far distance in metres (of a sound in
+    /// the world, flag 0x08), seconds of fade-in, seconds of fade-out when
+    /// another sound takes the channel, and the seconds the speech starts and
+    /// ends at in the file (0 and −1 in three entries of four; the speaker
+    /// gets events 6 and 7 then).
     pub settings: [f32; 6],
-    /// 90 in most entries.
+    /// Priority for one of the five channels of streams; 90 in most entries.
     pub level: u32,
     /// `sdbm` of the mix category name (`DIALOG`, `CHATTER`, `MUSIC`).
     pub category: u32,
-    /// A second category hash, 0 in music and ambience.
+    /// `sdbm` of a group name (`none` for speech, `MUSIC`, `AMBIENT`): with
+    /// flag 0x04 only one sound of a group plays.
     pub category2: u32,
     /// `sdbm` of a duck name (`CREW_CHATTER_DUCK`) or 0.
     pub duck: u32,

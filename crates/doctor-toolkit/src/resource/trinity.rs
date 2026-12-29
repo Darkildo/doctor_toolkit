@@ -20,7 +20,7 @@
 //! seqb (block)
 //! 0x00  "seqb"
 //! 0x04  u32  version = 4
-//! 0x08  u32  hash (unknown source)
+//! 0x08  u32  SDBM of the source path, `\` and the block name, in lower case
 //! 0x0C  9 × f32  rotation (x, y, z, w), position, 1, 0
 //! 0x30  char[128]  sequence name (`trSeq_igc01_s01`)
 //! 0xB0  u32  size of the block
@@ -505,6 +505,7 @@ impl Command {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SeqBlock {
     pub version: u32,
+    /// [`SeqMaster::block_hash`].
     pub hash: u32,
     /// Rotation (x, y, z, w), position, then 1 and 0.
     pub transform: [f32; 9],
@@ -1223,6 +1224,12 @@ impl SeqMaster {
     /// The resource id the game gives a shot compiled from `path`.
     pub fn id_for_path(path: &str) -> u32 {
         sdbm(path.to_ascii_lowercase().as_bytes())
+    }
+
+    /// Hash of a block: SDBM of the source path, `\` and the block name, in
+    /// lower case (all 260 shots of the game).
+    pub fn block_hash(path: &str, block: &str) -> u32 {
+        Self::id_for_path(&format!(r"{path}\{block}"))
     }
 }
 

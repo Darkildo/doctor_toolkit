@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml"]
+stages: [72, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, action]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `NPCDesignerActionOption`
 
@@ -15,7 +15,20 @@ updated: 2026-11-16
 - Хэш класса: `0x81f70997` — SDBM имени `NPCDesignerActionOption` в нижнем регистре.
 - Класс объектов; категория в графе логики: `action`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [NPCActionOption](NPCActionOption.md) (13), [NPCDesignerActionOption](NPCDesignerActionOption.md) (3).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Правило ИИ с действием 44 (DESIGNER_ACTION): анимация или реплика вместо кодового действия, например сдача прохожего SurrenderPed. Остальные числа — в пакете NPCActionOption того же объекта. Таких правил 36.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x007821C0`.
+- Обновление: не разобрано: описаны только чтение и смысл атрибутов
+- Когда срабатывает: Сообщений не рассылает.
+
+Что не выяснено:
+
+- Смысл трёх атрибутов: прочитано только, куда они пишутся (+0x84, +0x88, +0x8C).
 
 ## Атрибуты
 

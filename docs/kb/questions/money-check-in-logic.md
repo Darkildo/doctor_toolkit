@@ -1,24 +1,29 @@
 ---
 type: question
-status: unknown
-confidence: exe
+status: known
+confidence: bench
 editions: ["1.0.789.0"]
-stages: [75]
-sources: ["docs/analysis/handing-out.md §4", "research/items_survey.py"]
+stages: [75, 90]
+sources: ["docs/analysis/money-and-skills.md §2", "docs/analysis/game-bench.md §106", "docs/analysis/handing-out.md §4"]
 tags: [question, economy, simgroup]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Как из логики проверить, хватает ли игроку денег
 
-`MoneyAdaptor` с отрицательной суммой списывает не больше, чем есть (`0x008A6EE0` ограничивает сумму книгами семьи), но отказа не даёт: сообщения «денег не хватило» нет. Класса-условия по деньгам в SimGroup не найдено (`TestFamilySettings` в файлах игры проверяет состояние семей — убит ли босс, открыта ли; `TestScore` не читан), Lua денег не видит. Торговец из примера поэтому отдаёт товар и при пустом кошельке.
+В два шага, простыми сообщениями, без игрока в данных:
 
-## Следующий шаг
+1. [ExecuteScoreEvent](../classes/ExecuteScoreEvent.md) запускает событие документа [`score`](../resources/score.md): «величина := `MONEY`», «величина += −цена».
+2. [TestScore](../classes/TestScore.md) сравнивает величину с числом (атрибут 1, по умолчанию 0; атрибут 2 = 6 — «не меньше») и шлёт «да» или «нет».
 
-Прочитать читатели и обработчики `TestScore`, `ThresholdTrackingEventTransmitter` и `StatAdaptor` (статистика `MONEY_CURRENT_FUNDS` — функция `0x009075A0` таблицы `0x00E547F8`): если порог можно повесить на статистику денег, условие собирается из них. Иначе — дать Lua функцию денег модулем связи.
+На стенде при цене 700: 0 и 699 — «нет», 700 и 5 000 — «да». Порог в самом `TestScore` тоже работает: 4 999 — «нет», 5 000 — «да».
+
+Списать деньги событием счёта нельзя: отрицательная прибавка к `MONEY` деньги **прибавляет** (700 → 1 400). Списывает [MoneyAdaptor](../classes/MoneyAdaptor.md), но не больше суммы книг семьи за всё время: если она отрицательна, он тоже прибавит (700 → 2 000).
+
+`StatAdaptor` и `ThresholdTrackingEventTransmitter` — сетевая игра, для проверки не нужны.
 
 ## Связанное
 
+- [Деньги и навыки](../../analysis/money-and-skills.md) §2
 - [Экономика: деньги, заведения, награды](../systems/economy.md)
-- [Выдача предметов, денег и улучшений: адреса](../exe/items-and-money.md)
-- [Класс `MoneyAdaptor`](../classes/MoneyAdaptor.md)
-- [Этап 75](../research/stage-75.md)
+- [Опыт на стенде](../experiments/money-and-skills-on-bench.md)
+- [Этап 75](../research/stage-75.md), [этап 90](../research/stage-90.md)

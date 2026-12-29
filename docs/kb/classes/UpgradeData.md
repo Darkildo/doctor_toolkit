@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/tunables.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class, action]
-updated: 2026-12-24
+updated: 2026-12-29
 ---
 # Класс `UpgradeData`
 
@@ -15,7 +15,22 @@ updated: 2026-12-24
 - Хэш класса: `0xffc4df46` — SDBM имени `UpgradeData` в нижнем регистре.
 - Класс объектов; категория в графе логики: `action`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [UpgradeData](UpgradeData.md) (63).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Навык или бонус кольца (этап 90). Сам ничего не делает: это список множителей и прибавок. Компонент улучшений персонажа (у игрока таблица 0x00D93440) хранит номера полученных улучшений — SDBM имени атрибута 0 — и пишет числа в поля персонажа: общие ставит 0x009ADFA0, поля игрока — 0x009AD1A0, снимает 0x009AE2E0. Каждый заданный атрибут отмечен битом в +0x3C; атрибут без бита не применяется.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: конструктор `0x009B96D0`, читатель атрибутов `0x009B9F70`.
+- Обновление: нет: применяется в момент получения и при загрузке персонажа (0x009ADA90)
+- Когда срабатывает: Сообщений не слушает и не шлёт.
+
+Что не выяснено:
+
+- Атрибут 26 (бит 8) читается, но в обоих применяющих switch его нет: действия не найдено.
+- Атрибут 45, 52, 59: множитель Gun 44 (в игре 0,65–0,8) при точном прицеливании (0x007022C0), результат уходит в [*0x01129944]+0x18; что это за число, не выяснено.
+- Атрибут 11: ссылка на AICarBehavior, её берёт семья (0x008BE5E0); как меняется машина, не читалось.
 
 ## Атрибуты
 
@@ -23,69 +38,135 @@ updated: 2026-12-24
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | string | — | — | — | — | 33 |
-| 1 | hash | — | — | — | — | 26 |
-| 2 | hash | — | — | — | — | 26 |
-| 3 | int | — | — | — | — | 30 |
-| 4 | int | — | — | — | — | 33 |
-| 5 | int | — | — | — | — | 33 |
-| 6 | hash | — | — | — | — | 25 |
+| 0 | string | параметр | `name` | — | имя: exe | 33 |
+| 1 | hash | параметр | `title` | — | имя: exe | 26 |
+| 2 | hash | параметр | `description` | — | имя: exe | 26 |
+| 3 | int | параметр | `category` | — | имя: exe | 30 |
+| 4 | int | параметр | `order` | — | имя: exe | 33 |
+| 5 | int | параметр | `level` | — | имя: exe | 33 |
+| 6 | hash | параметр | `cost` | — | имя: exe | 25 |
 | 7 | int | — | — | — | — | 3 |
-| 8 | int | — | — | — | — | 6 |
+| 8 | int | параметр | `shown_percent` | — | имя: exe | 6 |
 | 9 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
 | 10 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: data | 7 |
-| 11 | guid | ссылка на объект (GUID) | — | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, смысл: guess | 1 |
-| 12 | float | — | — | — | — | 33 |
-| 13 | float | — | — | — | — | 33 |
-| 14 | float | — | — | — | — | 33 |
-| 15 | guid | ссылка на ресурс | — | [`Res<vfx>`](../resources/vfx.md) | роль: data, смысл: guess | 1 |
-| 16 | float | — | — | — | — | 33 |
-| 17 | float | — | — | — | — | 33 |
-| 18 | float | — | — | — | — | 33 |
-| 19 | float | — | — | — | — | 33 |
-| 20 | float | — | — | — | — | 33 |
-| 21 | int | — | — | — | — | 33 |
-| 22 | int | — | — | — | — | 33 |
-| 23 | int | — | — | — | — | 33 |
-| 24 | float | — | — | — | — | 33 |
-| 25 | float | — | — | — | — | 33 |
+| 11 | guid | ссылка на объект (GUID) | `traffic_behavior` | [`Ref<AICarBehavior>`](AICarBehavior.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 12 | float | параметр | `hospital_time_scale` | — | имя: exe | 33 |
+| 13 | float | параметр | `prison_time_scale` | — | имя: exe | 33 |
+| 14 | float | параметр | `damage_scale` | — | имя: exe | 33 |
+| 15 | guid | ссылка на ресурс | `bullet_vfx` | [`Res<vfx>`](../resources/vfx.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 16 | float | параметр | `bullet_damage_scale` | — | имя: exe | 33 |
+| 17 | float | параметр | `clip_scale` | — | имя: exe | 33 |
+| 18 | float | параметр | `brass_knuckles_scale` | — | имя: exe | 33 |
+| 19 | float | параметр | `bribe_scale` | — | имя: exe | 33 |
+| 20 | float | параметр | `money_loss_scale` | — | имя: exe | 33 |
+| 21 | int | параметр | `max_molotovs` | — | имя: exe | 33 |
+| 22 | int | параметр | `max_dynamite` | — | имя: exe | 33 |
+| 23 | int | параметр | `max_bombs` | — | имя: exe | 33 |
+| 24 | float | параметр | `specialty_time_scale` | — | имя: exe | 33 |
+| 25 | float | параметр | `intimidation` | — | имя: exe | 33 |
 | 26 | float | — | — | — | — | 33 |
-| 27 | int | — | — | — | — | 1 |
-| 28 | float | — | — | — | — | 33 |
-| 29 | guid | ссылка на объект (GUID) | — | [`Ref<RailShootingCameraInfo>`](RailShootingCameraInfo.md) | роль: data, смысл: guess | 1 |
-| 30 | float | — | — | — | — | 1 |
-| 31 | float | — | — | — | — | 33 |
-| 32 | float | — | — | — | — | 33 |
-| 33 | float | — | — | — | — | 33 |
-| 34 | int | — | — | — | — | 33 |
-| 35 | float | — | — | — | — | 3 |
-| 36 | float | — | — | — | — | 33 |
-| 37 | float | — | — | — | — | 33 |
-| 38 | float | — | — | — | — | 33 |
-| 39 | float | — | — | — | — | 33 |
-| 40 | float | — | — | — | — | 33 |
-| 41 | float | — | — | — | — | 33 |
-| 42 | float | — | — | — | — | 33 |
-| 43 | float | — | — | — | — | 33 |
-| 44 | float | — | — | — | — | 33 |
-| 45 | float | — | — | — | — | 33 |
-| 46 | float | — | — | — | — | 33 |
-| 47 | float | — | — | — | — | 33 |
-| 48 | float | — | — | — | — | 33 |
-| 49 | float | — | — | — | — | 33 |
-| 50 | float | — | — | — | — | 33 |
-| 51 | float | — | — | — | — | 33 |
-| 52 | float | — | — | — | — | 33 |
-| 53 | float | — | — | — | — | 33 |
-| 54 | float | — | — | — | — | 33 |
-| 55 | float | — | — | — | — | 33 |
-| 56 | float | — | — | — | — | 33 |
-| 57 | float | — | — | — | — | 33 |
-| 58 | float | — | — | — | — | 33 |
-| 59 | float | — | — | — | — | 33 |
-| 60 | float | — | — | — | — | 33 |
-| 61 | float | — | — | — | — | 33 |
-| 62 | float | — | — | — | — | 33 |
+| 27 | int | параметр | `neck_snap` | `Bool` | имя: exe, смысл: exe | 1 |
+| 28 | float | параметр | `vice_grip` | — | имя: guess | 33 |
+| 29 | guid | ссылка на объект (GUID) | `aim_camera` | [`Ref<RailShootingCameraInfo>`](RailShootingCameraInfo.md) | роль: data, имя: exe, смысл: guess | 1 |
+| 30 | float | параметр | `boiling_point_time` | `Seconds` | имя: exe, смысл: exe | 1 |
+| 31 | float | параметр | `health_regen_scale` | — | имя: exe | 33 |
+| 32 | float | параметр | `melee_damage_scale` | — | имя: exe | 33 |
+| 33 | float | параметр | `block_scale` | — | имя: exe | 33 |
+| 34 | int | параметр | `block_hits` | — | имя: exe | 33 |
+| 35 | float | параметр | `survival_time` | `Seconds` | имя: exe, смысл: exe | 3 |
+| 36 | float | параметр | `draw_speed` | — | имя: exe | 33 |
+| 37 | float | параметр | `reload_speed_pistol` | — | имя: exe | 33 |
+| 38 | float | параметр | `reload_speed_1` | — | имя: exe | 33 |
+| 39 | float | параметр | `reload_speed_3` | — | имя: exe | 33 |
+| 40 | float | параметр | `reload_speed_magnum` | — | имя: exe | 33 |
+| 41 | float | параметр | `reload_speed_2` | — | имя: exe | 33 |
+| 42 | float | параметр | `handgun_min_spread` | — | имя: exe | 33 |
+| 43 | float | параметр | `handgun_max_spread` | — | имя: exe | 33 |
+| 44 | float | параметр | `handgun_recovery` | — | имя: exe | 33 |
+| 45 | float | параметр | `handgun_aim_scale` | — | имя: guess | 33 |
+| 46 | float | параметр | `handgun_aim_spread` | — | имя: exe | 33 |
+| 47 | float | параметр | `handgun_shot_spread` | — | имя: exe | 33 |
+| 48 | float | параметр | `handgun_hit_spread` | — | имя: exe | 33 |
+| 49 | float | параметр | `heavy_min_spread` | — | имя: exe | 33 |
+| 50 | float | параметр | `heavy_max_spread` | — | имя: exe | 33 |
+| 51 | float | параметр | `heavy_recovery` | — | имя: exe | 33 |
+| 52 | float | параметр | `heavy_aim_scale` | — | имя: guess | 33 |
+| 53 | float | параметр | `heavy_aim_spread` | — | имя: exe | 33 |
+| 54 | float | параметр | `heavy_shot_spread` | — | имя: exe | 33 |
+| 55 | float | параметр | `heavy_hit_spread` | — | имя: exe | 33 |
+| 56 | float | параметр | `rifle_min_spread` | — | имя: exe | 33 |
+| 57 | float | параметр | `rifle_max_spread` | — | имя: exe | 33 |
+| 58 | float | параметр | `rifle_recovery` | — | имя: exe | 33 |
+| 59 | float | параметр | `rifle_aim_scale` | — | имя: guess | 33 |
+| 60 | float | параметр | `rifle_aim_spread` | — | имя: exe | 33 |
+| 61 | float | параметр | `rifle_shot_spread` | — | имя: exe | 33 |
+| 62 | float | параметр | `rifle_hit_spread` | — | имя: exe | 33 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `name` | string | `+0x44` | Имя. Его SDBM в нижнем регистре — номер улучшения: по нему бонус называет строка кольца в trb (+0x4C), его хранит сохранение и список персонажа. | `0x009B9F70` | exe |
+| 1 | `title` | hash | `+0x70` | Номер текста названия в меню навыков. | `0x009B9F70` | exe |
+| 2 | `description` | hash | `+0x6C` | Номер текста описания; {n} в нём подставляется из числа навыка. | `0x009B9F70` | exe |
+| 3 | `category` | enum | `+0x74` | Кому: 0 — только игроку, 1 — только членам семьи, 2 — обоим, 4 — бонус криминального кольца (в меню не продаётся, 0x007AAE70 и 0x008C89B0 не берут его из сохранения). | `0x009B9490` | exe |
+| 4 | `order` | int | `+0x78` | Место навыка в меню: список сортируется по нему, потом по атрибуту 5. | `0x009B9E70` | exe |
+| 5 | `level` | int | `+0x7C` | Уровень навыка: уровни одного навыка имеют общий атрибут 4. Покупка снимает прежний уровень и ставит следующий. | `0x0092ABE0` | exe |
+| 6 | `cost` | hash | `+0x80` | Величина документа score с ценой (SCORE_UPGRADE_COST_…), 0x009B9AE0. Проверено в игре: событие счёта, присвоившее ей 0, делает навык бесплатным. | `0x009B9AE0` | exe |
+| 8 | `shown_percent` | int | `+0x88` | Число для описания точности (10, 20, 30); на точность не влияет — её меняют 42–62. | `0x009B9F70` | exe |
+| 11 | `traffic_behavior` | guid | `+0xB4` | AICarBehavior для машин семьи, у которой есть этот бонус (0x008BE5E0). | `0x008BE5E0` | exe |
+| 12 | `hospital_time_scale` | float | `+0xE0` | Множитель времени в больнице члена семьи (0x009AA540, поле +0x20 его записи). | `0x009AA540` | exe |
+| 13 | `prison_time_scale` | float | `+0xE4` | Множитель времени в тюрьме члена семьи (поле +0x24). | `0x009AA540` | exe |
+| 14 | `damage_scale` | float | `+0xB0` | Множитель любого полученного урона, кроме видов 1 (кулаки) и 11 (персонаж+0x1D68). | `0x008001E0` | exe |
+| 15 | `bullet_vfx` | guid | `+0x140` | Эффект попадания пуль (персонаж+0x1DD4). | `0x009ADFA0` | exe |
+| 16 | `bullet_damage_scale` | float | `+0x150` | Множитель урона пули оружия (персонаж+0x1DE4). У игрока включает значок особых патронов. | `0x00701180` | exe |
+| 17 | `clip_scale` | float | `+0x154` | Множитель ёмкости магазина (персонаж+0x1DE8). | `0x00701360` | exe |
+| 18 | `brass_knuckles_scale` | float | `+0x158` | Второй множитель урона в рукопашной (персонаж+0x1DEC). | `0x00803B90` | exe |
+| 19 | `bribe_scale` | float | `+0x15C` | Множитель цены взятки (игрок+0x2138). | `0x0072F370` | exe |
+| 20 | `money_loss_scale` | float | `+0x160` | Множитель потери денег при аресте и гибели (игрок+0x216C). | `0x007E7780` | exe |
+| 21 | `max_molotovs` | int | `+0x194` | Сколько «коктейлей Молотова» можно носить. | `0x00704D00` | exe |
+| 22 | `max_dynamite` | int | `+0x198` | Сколько динамита можно носить. | `0x00704D20` | exe |
+| 23 | `max_bombs` | int | `+0x19C` | Сколько бомб можно носить. | `0x00704D40` | exe |
+| 24 | `specialty_time_scale` | float | `+0x120` | Множитель времени работы по специальности (персонаж+0x1DB8). | `0x008DAB60` | exe |
+| 25 | `intimidation` | float | `+0x124` | «Устрашение» члена семьи (поле +0x28 его записи); читатель не найден. По тексту меню — реже становятся свидетелями. | `0x009AA540` | exe |
+| 27 | `neck_snap` | bool | `+0xC8` | Разрешает сворачивать шею сзади (игрок+0x2151). | `0x00799B10` | exe |
+| 28 | `vice_grip` | float | `+0xD0` | Vice Grip: игрок+0x212C. Прибавляется к числам 1–4 таблицы CombatBehavior (+0x90, +0xBC; 0x007234C0, 0x00722DF0) и сдвигает пороги здоровья: порог × v + (1 − v) (0x00734550). Эти числа таблицы — секунды захвата и удушения (атрибуты 17–23, 25, 26), то есть навык 0.5 — ещё полсекунды. Каково число без навыка и что заметит игрок, не проверено. | `0x00722E11` | guess |
+| 29 | `aim_camera` | guid | `+0x10C` | Камера точного прицеливания RailShootingCameraInfo (игрок+0x215C). | `0x007DA480` | exe |
+| 30 | `boiling_point_time` | float, секунды | `+0x11C` | Сколько секунд на экране держится отметка «точки кипения» при вымогательстве (игрок+0x210C, в памяти мс). На саму точку кипения не влияет. | `0x0093ADB0` | exe |
+| 31 | `health_regen_scale` | float | `+0xAC` | Множитель восстановления здоровья в секунду (персонаж+0x1D6C, у игрока 75). | `0x007F8681` | exe |
+| 32 | `melee_damage_scale` | float | `+0xC4` | Множитель урона трёх ударов рукопашной (персонаж+0x1D48, 4C, 50). Проверено в игре: 250, 400, 650 → 375, 600, 975 при 1,5. | `0x00803B90` | exe |
+| 33 | `block_scale` | float | `+0xCC` | Множитель доли урона, которую снимает блок (персонаж+0x1D88). | `0x00800040` | exe |
+| 34 | `block_hits` | int | `+0xD8` | Сколько ударов держит блок (сильный удар считается за два; персонаж+0x1D8C). | `0x00800040` | exe |
+| 35 | `survival_time` | float, секунды | `+0xD4` | Прибавка секунд, пока раненого ещё можно поднять (персонаж+0x1D90, в памяти мс). | `0x0076DCA0` | exe |
+| 36 | `draw_speed` | float | `+0x128` | Скорость анимаций «достать» и «убрать» оружие (персонаж+0x1DBC). | `0x007DE380` | exe |
+| 37 | `reload_speed_pistol` | float | `+0x12C` | Скорость анимации перезарядки: Gun+0x340 = 0, кроме магнума. | `0x007DDE00` | exe |
+| 38 | `reload_speed_1` | float | `+0x130` | То же, Gun+0x340 = 1 (какое оружие, не проверено). | `0x007DDE00` | exe |
+| 39 | `reload_speed_3` | float | `+0x138` | То же, Gun+0x340 = 3. | `0x007DDE00` | exe |
+| 40 | `reload_speed_magnum` | float | `+0x13C` | То же, Gun+0x340 = 0 и Gun+0x334 = 2. | `0x007DDE00` | exe |
+| 41 | `reload_speed_2` | float | `+0x134` | То же, Gun+0x340 = 2. | `0x007DDE00` | exe |
+| 42 | `handgun_min_spread` | float | `+0xE8` | Множитель наименьшего разброса (Gun+0x480); вид 1 Gun+0x2DC. | `0x00701850` | exe |
+| 43 | `handgun_max_spread` | float | `+0xEC` | Множитель наибольшего разброса (Gun+0x47C); вид 1 Gun+0x2DC. | `0x00701850` | exe |
+| 44 | `handgun_recovery` | float | `+0xF0` | Множитель скорости, с которой разброс сходится обратно (Gun+0x484); вид 1 Gun+0x2DC. | `0x00701850` | exe |
+| 45 | `handgun_aim_scale` | float | `+0x164` | Множитель Gun 44 (+0x50C) при точном прицеливании; что это за число, не выяснено; вид 1 Gun+0x2DC. | `0x007022C0` | guess |
+| 46 | `handgun_aim_spread` | float | `+0x168` | Множитель наименьшего разброса при точном прицеливании (вместе с Gun+0x304); вид 1 Gun+0x2DC. | `0x00702360` | exe |
+| 47 | `handgun_shot_spread` | float | `+0x17C` | Множитель разброса, который добавляет каждый выстрел (Gun+0x354); вид 1 Gun+0x2DC. | `0x00701920` | exe |
+| 48 | `handgun_hit_spread` | float | `+0x180` | Множитель разброса, который добавляет попадание в самого стрелка (Gun+0x358); вид 1 Gun+0x2DC. | `0x007019C0` | exe |
+| 49 | `heavy_min_spread` | float | `+0xF4` | Множитель наименьшего разброса (Gun+0x480); виды 2 и 3 Gun+0x2DC. | `0x00701850` | exe |
+| 50 | `heavy_max_spread` | float | `+0xF8` | Множитель наибольшего разброса (Gun+0x47C); виды 2 и 3 Gun+0x2DC. | `0x00701850` | exe |
+| 51 | `heavy_recovery` | float | `+0xFC` | Множитель скорости, с которой разброс сходится обратно (Gun+0x484); виды 2 и 3 Gun+0x2DC. | `0x00701850` | exe |
+| 52 | `heavy_aim_scale` | float | `+0x16C` | Множитель Gun 44 (+0x50C) при точном прицеливании; что это за число, не выяснено; виды 2 и 3 Gun+0x2DC. | `0x007022C0` | guess |
+| 53 | `heavy_aim_spread` | float | `+0x170` | Множитель наименьшего разброса при точном прицеливании (вместе с Gun+0x304); виды 2 и 3 Gun+0x2DC. | `0x00702360` | exe |
+| 54 | `heavy_shot_spread` | float | `+0x184` | Множитель разброса, который добавляет каждый выстрел (Gun+0x354); виды 2 и 3 Gun+0x2DC. | `0x00701920` | exe |
+| 55 | `heavy_hit_spread` | float | `+0x188` | Множитель разброса, который добавляет попадание в самого стрелка (Gun+0x358); виды 2 и 3 Gun+0x2DC. | `0x007019C0` | exe |
+| 56 | `rifle_min_spread` | float | `+0x100` | Множитель наименьшего разброса (Gun+0x480); вид 4 Gun+0x2DC. | `0x00701850` | exe |
+| 57 | `rifle_max_spread` | float | `+0x104` | Множитель наибольшего разброса (Gun+0x47C); вид 4 Gun+0x2DC. | `0x00701850` | exe |
+| 58 | `rifle_recovery` | float | `+0x108` | Множитель скорости, с которой разброс сходится обратно (Gun+0x484); вид 4 Gun+0x2DC. | `0x00701850` | exe |
+| 59 | `rifle_aim_scale` | float | `+0x174` | Множитель Gun 44 (+0x50C) при точном прицеливании; что это за число, не выяснено; вид 4 Gun+0x2DC. | `0x007022C0` | guess |
+| 60 | `rifle_aim_spread` | float | `+0x178` | Множитель наименьшего разброса при точном прицеливании (вместе с Gun+0x304); вид 4 Gun+0x2DC. | `0x00702360` | exe |
+| 61 | `rifle_shot_spread` | float | `+0x18C` | Множитель разброса, который добавляет каждый выстрел (Gun+0x354); вид 4 Gun+0x2DC. | `0x00701920` | exe |
+| 62 | `rifle_hit_spread` | float | `+0x190` | Множитель разброса, который добавляет попадание в самого стрелка (Gun+0x358); вид 4 Gun+0x2DC. | `0x007019C0` | exe |
 
 ## Параметры игры
 
@@ -109,6 +190,14 @@ updated: 2026-12-24
 | `player.heart_3.bonus` | 35 | float | Heart level 3: survival time |
 | `player.heavy_hitter_1.multiplier` | 32 | float | Heavy Hitter level 1: damage |
 | `player.heavy_hitter_2.multiplier` | 32 | float | Heavy Hitter level 2: damage |
+| `player.handgun_accuracy_1.recovery` | 44 | float | Handgun Accuracy level 1: aim recovery |
+| `player.handgun_accuracy_2.recovery` | 44 | float | Handgun Accuracy level 2: aim recovery |
+| `player.handgun_accuracy_3.recovery` | 44 | float | Handgun Accuracy level 3: aim recovery |
+| `player.heavy_accuracy_1.recovery` | 51 | float | Heavy Weapon Accuracy level 1: aim recovery |
+| `player.heavy_accuracy_2.recovery` | 51 | float | Heavy Weapon Accuracy level 2: aim recovery |
+| `player.heavy_accuracy_3.recovery` | 51 | float | Heavy Weapon Accuracy level 3: aim recovery |
+| `player.specialty_focus_1.multiplier` | 24 | float | Specialty Focus level 1: time |
+| `player.specialty_focus_2.multiplier` | 24 | float | Specialty Focus level 2: time |
 | `economy.reduced_law_costs.multiplier_a` | 19 | float | Reduced Law Costs: price of bribes |
 | `economy.reduced_law_costs.multiplier_b` | 20 | float | Reduced Law Costs: money lost on arrest and death |
 
@@ -121,7 +210,8 @@ updated: 2026-12-24
 <!-- kb:manual:begin -->
 ## Заметки
 
-- 6 — хэш величины [`score`](../resources/score.md) с ценой навыка (`0x009B9AE0`, `0x0092A900`); в игре проверено на Heart Level 1.
-- 19, 20 — множители цены взятки и потерь при аресте и гибели ([вопрос](../questions/reduced-law-costs.md)).
-- Прочие атрибуты — [навыки и улучшения](../systems/upgrades.md).
+- Цена (атрибут 6) — величина [`score`](../resources/score.md): правка числа и событие «присвоить 0» проверены в игре.
+- Проверено в игре: 32 (удары рукопашной), 35 и 31 (подписи меню). Остальное — по коду.
+- Навык можно назвать бонусом кольца в [`trb`](../resources/trb.md) — [как выдать](../questions/upgrade-grant-single-player.md).
+- 19, 20 — [`Reduced Law Costs`](../questions/reduced-law-costs.md). Обзор — [навыки и улучшения](../systems/upgrades.md).
 <!-- kb:manual:end -->

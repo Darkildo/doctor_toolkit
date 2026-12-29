@@ -1,12 +1,12 @@
 ---
 type: class
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml"]
+stages: [72, 73, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/attr_types.toml", "data/gf2/class_behavior.toml"]
 tags: [simgroup, class, object]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `CommonNPC`
 
@@ -15,7 +15,21 @@ updated: 2026-11-16
 - Хэш класса: `0xa0d329d6` — SDBM имени `CommonNPC` в нижнем регистре.
 - Класс объектов; категория в графе логики: `object`.
 - Пакеты нового объекта, базовый класс первым (в скобках — число атрибутов): [CAttributeHandler](CAttributeHandler.md) (1), [Base](Base.md) (1), [CSystemCommands](CSystemCommands.md) (5), [Entity](Entity.md) (5), [Animated](Animated.md) (5), [PartedAnimated](PartedAnimated.md) (3), [ChatterComponent](ChatterComponent.md) (7), [StandardDamageComponent](StandardDamageComponent.md) (8), [Sentient](Sentient.md) (84), [0x4c8a721a](class-4c8a721a.md) (2), [PressureComponent](PressureComponent.md) (4), [NPC](NPC.md) (59), [0x246a9b4e](class-246a9b4e.md) (1), [0x5e44b539](class-5e44b539.md) (28), [WitnessComponent](WitnessComponent.md) (4), [0xe851e4f3](class-e851e4f3.md) (11), [0x5e2170fa](class-5e2170fa.md) (1), [NPCCrewComponent](NPCCrewComponent.md) (2), [NPCFollowComponent](NPCFollowComponent.md) (11), [NPCGuardComponent](NPCGuardComponent.md) (4), [NPCPatrolComponent](NPCPatrolComponent.md) (3), [0x0cc8c337](class-0cc8c337.md) (1), [0x6f3a6886](class-6f3a6886.md) (1), [CommonNPC](CommonNPC.md) (3).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Персонаж, которым управляет игра. Здесь — то, что относится к разговорам и захвату: чего от него хочет игрок, флаги и сообщения о событиях. Бой и характер — в классе NPC, внешность — в пакете PartedAnimated.
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: конструктор `0x0072AC90`, читатель атрибутов `0x0072A2A0`.
+- Обновление: здесь не описано: каждый кадр персонажем управляет ИИ.
+- Когда срабатывает: Сообщения атрибутов 29–34 (разговор) и 44–50 (что он увидел, услышал и получил); каждое — раз за событие.
+
+Что не выяснено:
+
+- Биты 0x4, 0x20, 0x400 атрибута 9 и атрибуты 1, 10–12, 27, 28, 32, 51, 54, 56–58 пакета NPC: смысл не выяснен.
+- Читатель NPC 17 (номер заведения) не найден; номер, по которому платят и меняют владельца (+0x2134), приходит из NPCRequester 0.
 
 ## Атрибуты
 

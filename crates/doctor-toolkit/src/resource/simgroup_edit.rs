@@ -469,11 +469,12 @@ impl SimGroup {
             .sum()
     }
 
-    /// Kind of attribute `index` of `class`: the GF2 schema's, or that of a
-    /// stored value of the attribute in this group.
+    /// Kind of attribute `index` of `class`: the GF2 schema's
+    /// ([`Schema::kind`]), or that of a stored value of the attribute in this
+    /// group.
     pub fn attr_kind(&self, class: u32, index: u16) -> Option<Kind> {
-        if let Some(info) = Schema::gf2().get(class, index) {
-            return Some(info.kind);
+        if let Some(kind) = Schema::gf2().kind(class, index) {
+            return Some(kind);
         }
         let value = self
             .packets
@@ -1558,5 +1559,51 @@ mod tests {
         let e = g.placement(1).unwrap_err().to_string();
         assert!(e.contains("no transform"), "{e}");
         assert!(g.placement(2).is_err());
+    }
+
+    /// `TestScore.1` and `EntityDamageDealer.2` are set by no game file:
+    /// their kind comes from the code of the class.
+    #[test]
+    fn an_attribute_only_the_code_reads_is_set_from_text() {
+        let class = crate::game_types::class_hash("TestScore");
+        let mut g = SimGroup::empty();
+        assert!(Schema::gf2().get(class, 1).is_none());
+        assert_eq!(g.attr_kind(class, 1), Some(Kind::Float));
+        let o = g
+            .push_object(class, Guid(*b"LOGICOBJECT00001"), &[(class, 6)])
+            .unwrap();
+        g.set_attr_text(o, "TestScore.1", "4300").unwrap();
+        assert_eq!(value(&g, o, 0, 1), Some(Value::Float(4300.0)));
+        assert!(g.set_attr_text(o, "TestScore.99", "1").is_err());
+    }
+
+    /// Such an attribute has the same value after the file is written and
+    /// read, and can be changed again: a small number is not taken for a
+    /// pointer to the strings before the packet.
+    #[test]
+    fn an_attribute_only_the_code_reads_survives_writing() {
+        let class = crate::game_types::class_hash("TestScore");
+        assert_eq!(Schema::gf2().get(CLASS_SYSTEM_COMMANDS, 0), None);
+        assert_eq!(
+            Schema::gf2().kind(CLASS_SYSTEM_COMMANDS, 0),
+            Some(Kind::Int)
+        );
+        let mut g = SimGroup::empty();
+        let o = g
+            .push_object(
+                class,
+                Guid(*b"LOGICOBJECT00001"),
+                &[(class, 6), (CLASS_SYSTEM_COMMANDS, 5)],
+            )
+            .unwrap();
+        g.set_attr_text(o, "TestScore.1", "4300").unwrap();
+        g.set_attr_text(o, "TestScore.4", "a_message_of_the_mod")
+            .unwrap();
+        for v in -400..0 {
+            g.set_attr(o, 1, 0, Some(Value::Int(v))).unwrap();
+            g = SimGroup::parse(&g.encode()).unwrap();
+            assert_eq!(value(&g, o, 1, 0), Some(Value::Int(v)));
+            assert_eq!(value(&g, o, 0, 1), Some(Value::Float(4300.0)));
+        }
     }
 }

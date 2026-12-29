@@ -14,7 +14,7 @@ updated: 2026-12-29
 
 Списки значений игры: семьи, города, заведения, оружие, специализации команды, категории звука, эмоции. Заметки генерируются из `data/gf2/enums.toml`; из того же файла сделаны типы Rust, заглушки Python и JSON Schema.
 
-Заметок: 12 (`known` — 11, `partial` — 1).
+Заметок: 15 (`known` — 14, `partial` — 1).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -25,7 +25,10 @@ updated: 2026-12-29
 | [Перечисление `emotion`: эмоции](emotion.md) | known | data | 73 |
 | [Перечисление `family`: семьи](family.md) | known | data | 73 |
 | [Перечисление `family_category`: виды групп `family`](family_category.md) | known | exe | 73 |
+| [Перечисление `kill_method`: способы убийства](kill_method.md) | known | exe | 73 |
+| [Перечисление `pressure_weak_spot`: слабые места](pressure_weak_spot.md) | known | exe | 73 |
 | [Перечисление `sound_category`: категории звука](sound_category.md) | known | data | 73 |
+| [Перечисление `talk_kind`: чего игрок хочет от человека](talk_kind.md) | known | exe | 73 |
 | [Перечисление `venue`: заведения (здания)](venue.md) | partial | data | 73 |
 | [Перечисление `venue_state`: состояния заведений](venue_state.md) | known | exe | 73 |
 | [Перечисление `weapon`: оружие и предметы](weapon.md) | known | data | 73 |

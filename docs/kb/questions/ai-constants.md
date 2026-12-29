@@ -1,27 +1,30 @@
 ---
 type: question
-status: unknown
-confidence: data
+status: known
+confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 88]
-sources: ["docs/analysis/tunables.md §3"]
+sources: ["docs/analysis/combat-ai.md", "data/gf2/class_behavior.toml", "docs/analysis/game-bench.md §103"]
 tags: [question, ai]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Параметры ИИ: `GlobalAIValueTuner`, `NPCCombatConstants`, `TargetingWeights`
 
-`GlobalAIValueTuner` (0.5, 1.0), `NPCCombatConstants` (42 значения), `TargetingWeights` — в значениях нет закономерностей, по которым можно назвать атрибут.
+**Ответ: известно.** Прочитано в коде.
 
-## Следующий шаг
+- [GlobalAIValueTuner](../classes/GlobalAIValueTuner.md): 0 — как быстро мотивы возвращаются к начальным (0,5 в секунду, `0x0077D700`), 1 — множитель изменения мотивов в секунду.
+- [NPCCombatConstants](../classes/NPCCombatConstants.md): слух — по два радиуса на вид звука (`0x00713200`) и срок памяти о нём; 39 — задержка реакции.
+- [TargetingWeights](../classes/TargetingWeights.md): выбор цели **игроком**, а не ИИ: конус, расстояние и вес вида, положения и вооружённости человека (`0x0081A0D0`, `0x0081B900`).
 
-Разобрать читатели классов в Ghidra и использование значений в коде боя.
+ИИ людей решает по другим классам: [NPCActionOption](../classes/NPCActionOption.md), [NPCPersonality](../classes/NPCPersonality.md), [Stim](../classes/Stim.md).
 
-Запланировано: [Этап 88: ИИ](../research/stage-88.md).
+## Осталось неизвестным
+
+Что за звуки видов 3, 4 и 7–11 и кто читает атрибуты 40 и 41 у `NPCCombatConstants`.
 
 ## Связанное
 
+- [Бой и ИИ людей](../../analysis/combat-ai.md) §1–§4
+- [Адреса боя и ИИ](../exe/combat-ai.md)
 - [ИИ: бой, укрытия, навигация](../systems/ai.md)
-- [Класс `GlobalAIValueTuner`](../classes/GlobalAIValueTuner.md)
-- [Класс `NPCCombatConstants`](../classes/NPCCombatConstants.md)
-- [Класс `TargetingWeights`](../classes/TargetingWeights.md)
-- [docs/analysis/tunables.md](../../analysis/tunables.md) §3
+- [Этап 88](../research/stage-88.md)

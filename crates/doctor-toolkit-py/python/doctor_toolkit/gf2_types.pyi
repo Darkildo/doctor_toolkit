@@ -361,6 +361,89 @@ Emotion = Literal[
 EMOTION: Final[tuple[Emotion, ...]]
 """Emotions (data; stored as hash)."""
 
+TalkKind = Literal[
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+]
+TALK_KIND: Final[tuple[TalkKind, ...]]
+"""What the player wants from a person (exe; stored as int)."""
+
+PressureWeakSpot = Literal[
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+]
+PRESSURE_WEAK_SPOT: Final[tuple[PressureWeakSpot, ...]]
+"""Weak spots (exe; stored as int)."""
+
+KillMethod = Literal[
+    2,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20,
+    21,
+    22,
+    23,
+    24,
+    25,
+    26,
+    27,
+    28,
+    39,
+    40,
+    41,
+    42,
+    43,
+    44,
+    45,
+    46,
+    47,
+    48,
+    51,
+    52,
+    53,
+    54,
+    58,
+    61,
+]
+KILL_METHOD: Final[tuple[KillMethod, ...]]
+"""Ways to kill (exe; stored as int)."""
+
 EngineMessage = Literal[
     "AICombatEventData*",
     "ambient_brandish_fist",

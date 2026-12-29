@@ -16,7 +16,7 @@
 //! laid out depth first after the entry record `{ptr name, ptr root}` and
 //! the name, each object aligned to 16 bytes. The game evaluates a node
 //! through three tables of functions indexed by the type (`godfather2.exe`
-//! 0x00F294A8 sampling, 0x00F29538 duration, 0x00F295C8 update); what the
+//! 0x0103AFC0 sampling, 0x0103B050 duration, 0x0103B0E0 update); what the
 //! parameters mean comes from those functions ([`kind_info`]).
 //!
 //! Slots: each entry has an array of floats; a node's number is its slot
@@ -175,7 +175,7 @@ pub struct KindInfo {
     pub params: Option<&'static [Field]>,
     /// Extra data its children carry.
     pub child_extra: Option<&'static [Field]>,
-    /// Sampling function (table 0x00F294A8).
+    /// Sampling function (table 0x0103AFC0).
     pub sample_fn: u32,
 }
 
@@ -184,7 +184,10 @@ static SEQUENCE: [Field; 2] = [
         "priority",
         "an entry root: a later bank replaces an entry of the same name only with a higher priority",
     ),
-    u("tag", "0x12032045 on every entry root of the game"),
+    u(
+        "tag",
+        "an entry root: the pose correction of the rig (rcb 0x4C) added to the result, so that people of other proportions keep their own; 0x12032045 for people, 0x65F9A138 for cars, 0 in cut-scenes (the clip has the proportions of its actor)",
+    ),
 ];
 static RANDOM: [Field; 3] = [
     p(
@@ -226,10 +229,13 @@ static SCALE_TIME: [Field; 1] = [f(
     "duration factor: the child runs 1/scale times as fast",
 )];
 static OPTIONAL: [Field; 2] = [
-    u("flag", "0 in 184 of 186 nodes"),
+    u(
+        "flag",
+        "not 0: left out when the entry starts at once; 0 in 184 of 186 nodes",
+    ),
     u(
         "slot",
-        "slot the parent sequence toggles between 1.0 and a mark",
+        "slot of its state: 0 not played yet, 1 playing, 2 over",
     ),
 ];
 static ROOT_SCALE: [Field; 3] = [
@@ -254,7 +260,10 @@ static CLIP: [Field; 3] = [
         "2.0 everywhere: clips run at 29.97 frames/s",
     ),
 ];
-static HASH: [Field; 1] = [u("hash", "0xEDFCDFBA in every node of the game")];
+static HASH: [Field; 1] = [u(
+    "hash",
+    "the pose correction of the rig to add; 0xEDFCDFBA everywhere: takes off what the entry root adds, for clips made on the proportions of a woman",
+)];
 static FEET: [Field; 8] = [
     p("bones_a", "bone indices"),
     p("bones_b", "bone indices"),
@@ -276,7 +285,7 @@ static RANGE: [Field; 2] = [
 ];
 static FLAG: [Field; 1] = [u(
     "flag",
-    "0 or 1 (443 and 225 children); the time-scale functions do not read it",
+    "0 or 1 (443 and 225 children); not read by the time scale (only by type 0x13, which no bank has)",
 )];
 
 const fn info(
@@ -307,7 +316,7 @@ static KINDS: [KindInfo; 16] = [
         Arity::Range(1, 64),
         Some(&SEQUENCE),
         None,
-        0x0058_AA10,
+        0x0058_AFB0,
     ),
     info(
         0x03,
@@ -316,7 +325,7 @@ static KINDS: [KindInfo; 16] = [
         Arity::Range(1, 64),
         Some(&RANDOM),
         Some(&WEIGHT),
-        0x0058_B4F0,
+        0x0058_BA90,
     ),
     info(
         0x04,
@@ -325,7 +334,7 @@ static KINDS: [KindInfo; 16] = [
         Arity::Exactly(1),
         None,
         None,
-        0x0058_B540,
+        0x0058_BAE0,
     ),
     info(
         0x05,
@@ -334,7 +343,7 @@ static KINDS: [KindInfo; 16] = [
         Arity::Exactly(2),
         Some(&BLEND),
         None,
-        0x0058_BA30,
+        0x0058_BFD0,
     ),
     info(
         0x06,
@@ -343,7 +352,7 @@ static KINDS: [KindInfo; 16] = [
         Arity::Range(1, 64),
         Some(&SELECT),
         Some(&RANGE),
-        0x0058_BBA0,
+        0x0058_C140,
     ),
     info(
         0x08,
@@ -352,16 +361,16 @@ static KINDS: [KindInfo; 16] = [
         Arity::Exactly(1),
         Some(&SCALE_TIME),
         Some(&FLAG),
-        0x0058_BC70,
+        0x0058_C210,
     ),
     info(
         0x09,
-        "optional part",
-        "a part of a sequence the parent switches by a slot",
+        "introduction",
+        "plays once, before the other children of the sequence repeat",
         Arity::Range(1, 64),
         Some(&OPTIONAL),
         None,
-        0x0058_BCF0,
+        0x0058_C290,
     ),
     info(
         0x0A,
@@ -370,7 +379,7 @@ static KINDS: [KindInfo; 16] = [
         Arity::Exactly(1),
         Some(&ROOT_SCALE),
         None,
-        0x0058_BD30,
+        0x0058_C2D0,
     ),
     info(
         0x0D,
@@ -379,7 +388,7 @@ static KINDS: [KindInfo; 16] = [
         Arity::Range(2, 3),
         None,
         None,
-        0x0058_BE80,
+        0x0058_C420,
     ),
     info(
         0x0E,
@@ -388,7 +397,7 @@ static KINDS: [KindInfo; 16] = [
         Arity::Exactly(2),
         None,
         None,
-        0x0058_C340,
+        0x0058_C8E0,
     ),
     info(
         0x12,
@@ -397,7 +406,7 @@ static KINDS: [KindInfo; 16] = [
         Arity::Exactly(2),
         None,
         None,
-        0x0058_C9C0,
+        0x0058_CF60,
     ),
     info(
         0x14,
@@ -406,7 +415,7 @@ static KINDS: [KindInfo; 16] = [
         Arity::Exactly(1),
         Some(&SPEED),
         None,
-        0x0058_D200,
+        0x0058_D7A0,
     ),
     info(
         0x16,
@@ -415,16 +424,16 @@ static KINDS: [KindInfo; 16] = [
         Arity::Clip,
         Some(&CLIP),
         None,
-        0x0059_0C40,
+        0x0059_11E0,
     ),
     info(
         0x19,
-        "sequence with call",
-        "a sequence that afterwards calls engine code with a hash",
+        "proportions",
+        "a sequence whose pose gets a correction of the rig: here, for clips made on the proportions of a woman",
         Arity::Exactly(1),
         Some(&HASH),
         None,
-        0x0058_BC00,
+        0x0058_C1A0,
     ),
     info(
         0x1C,
@@ -433,7 +442,7 @@ static KINDS: [KindInfo; 16] = [
         Arity::Exactly(1),
         Some(&FEET),
         None,
-        0x0058_F2D0,
+        0x0058_F870,
     ),
     info(
         0x21,
@@ -442,7 +451,7 @@ static KINDS: [KindInfo; 16] = [
         Arity::Exactly(1),
         Some(&COPY),
         None,
-        0x0058_FCE0,
+        0x0059_0280,
     ),
 ];
 

@@ -1,26 +1,34 @@
 ---
 type: question
-status: unknown
-confidence: data
+status: partial
+confidence: exe
 editions: ["1.0.789.0"]
 stages: [72, 90]
-sources: ["docs/analysis/tunables.md §3"]
+sources: ["docs/analysis/money-and-skills.md §3.1", "data/gf2/class_behavior.toml", "godfather2.exe 0x009AD1A0, 0x009ADFA0"]
 tags: [question, upgrades]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Что меняют остальные атрибуты `UpgradeData`
 
-Значения видны, но что они меняют, по данным не определить: Handgun/Heavy Weapons Specialization (44 = 2/3/5 и 47 = 0.9/0.8/0.7; 51 = 2/3/5 и 54 = 0.925/0.85/0.75), Marksman (45, 46 = 0.6; 52, 53 = 0.75), Combat Reflexes (26, 33 = 1.25/1.5; 34 = 5/6), Ready Weapon (36–41 = 1.5), Extortion (30 = 30), Dangerous Appearance (25 = 0.5), Specialty Focus (24 = 0.75/0.5), Vice Grip (28 = 0.5).
+По коду, куда навык пишет число и кто его читает (адреса — в [классе](../classes/UpgradeData.md)):
+
+- **44, 51** (Handgun, Heavy Weapons Specialization: 2 / 3 / 5) — во сколько раз быстрее сходится прицел; **47, 54** — разброс от каждого выстрела. У винтовки свой набор (56–62), навыка с ним нет.
+- **46, 53** (Marksman) — наименьший разброс в точном прицеле; **29** — его камера.
+- **33, 34** (Combat Reflexes) — сколько урона снимает блок и сколько ударов он держит.
+- **36–41** (Ready Weapon) — скорость «достать», «убрать» и пяти видов перезарядки.
+- **30** (Extortion) — сколько секунд видна отметка «точки кипения»; **24** (Specialty Focus) — время работы.
+
+Проверено в игре только 32 (рукопашная).
+
+Не выяснено: **28** (Vice Grip: прибавка к числам `CombatBehavior` и порогам здоровья схваченного), **45, 52, 59** (множитель `Gun` 44 в точном прицеле), **25** (Dangerous Appearance: читатель не найден), **26** (не применяется).
 
 ## Следующий шаг
 
-Проверять подписи описаниями навыков в меню игры (строка из атрибута 2 подставляет значение), как сделано для Heart и Health Regen.
-
-Запланировано: [Этап 90: Навыки и улучшения](../research/stage-90.md).
+Навыки 28 и 45 сравнить на стенде: выдать кольцом и засечь, сколько держится схваченный и как меняется точный прицел. Читателя 25 искать по полю `+0x28` записи члена семьи.
 
 ## Связанное
 
 - [Навыки и улучшения](../systems/upgrades.md)
-- [Класс `UpgradeData`](../classes/UpgradeData.md)
+- [Деньги и навыки](../../analysis/money-and-skills.md) §3
 - [Параметры навыков: подписи проверены в меню игры](../experiments/skill-parameters.md)
-- [docs/analysis/tunables.md](../../analysis/tunables.md) §3
+- [Этап 90](../research/stage-90.md)

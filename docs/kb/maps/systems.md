@@ -33,7 +33,8 @@ updated: 2026-11-16
 - [ИИ: бой, укрытия, навигация](../systems/ai.md) — вопросы: [параметры ИИ](../questions/ai-constants.md), [укрытия](../questions/covernodetable-meaning.md), [поиск пути](../questions/pathfinding-on-navigation-graph.md).
 - [Транспорт и трафик](../systems/vehicles.md) — вопросы: [физика машин](../questions/vehicle-physics-packets.md), [граф для новой суши](../questions/vehicle-graph-for-new-land.md), [новая машина](../questions/new-vehicle.md).
 - [Персонажи](../systems/characters.md) — сборка из частей, внешность.
+- [Взаимодействия](../systems/interactions.md) — захват, запугивание, казни, разговоры; [адреса](../exe/interactions.md), вопросы: [предел давления](../questions/pressure-hold-limit.md), [биты способа убийства](../questions/kill-method-bits.md), [непрочитанные атрибуты](../questions/interaction-attributes-unread.md).
 
 ## Чего здесь пока нет
 
-Отдельных заметок о взаимодействиях (захват, запугивание, казни), интерфейсе «Взгляда дона» и мультиплеере нет: в документах о них только разрозненные упоминания. Они запланированы этапами исследований — см. [карту исследований](research.md).
+Отдельных заметок об интерфейсе «Взгляда дона» и мультиплеере нет: в документах о них только разрозненные упоминания. Они запланированы этапами исследований — см. [карту исследований](research.md).

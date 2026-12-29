@@ -415,3 +415,44 @@ fn a_clip_is_copied_with_its_frames() {
     assert_eq!((bank.hash, bank.clips.len()), (0x5DFF_C851, 1));
     assert_eq!(bank.clips[0].frames, 4);
 }
+
+/// A shared clip keeps the correction women need, a clip made on the actor's
+/// own proportions stays without it.
+#[test]
+fn a_copied_clip_keeps_whose_proportions_it_has() {
+    use crate::resource::anim_image::{BankImage, SHARED_PROPORTIONS};
+    let shared = crate::resource::anim_graph::sample_bank();
+    assert_eq!(shared.correction(1), Some(SHARED_PROPORTIONS));
+    let copy = |bank: &BankImage| {
+        let made = super::pieces::clip_bank(&bank.encode().unwrap(), 1, "moves", None).unwrap();
+        BankImage::parse(&made).unwrap()
+    };
+    let made = copy(&shared);
+    assert_eq!(made.correction(0), Some(SHARED_PROPORTIONS));
+    // As the banks of cut-scenes are.
+    let mut own = made.clone();
+    own.entries.clear();
+    own.add_entry("moves", 0, 0, 0).unwrap();
+    assert_eq!(own.correction(0), Some(0));
+    assert_eq!(own.correction(1), None);
+    assert!(own.set_correction(0, SHARED_PROPORTIONS));
+}
+
+#[test]
+fn a_shot_has_the_block_hash_of_the_games() {
+    use crate::resource::trinity::SeqMaster;
+    let mut m = mini();
+    create(&m.game, &m.index, &mut m.ws, &spec(), &|_| false).unwrap();
+    let entry = super::store::entries(&m.game, &m.ws, FOLDER)
+        .unwrap()
+        .into_iter()
+        .find(|e| e.key.type_id == crate::resource::trinity::TYPE_TRINITY_SEQ_MASTER)
+        .unwrap();
+    let seq = SeqMaster::parse(&super::store::read(&m.game, &m.ws, &entry.at).unwrap()).unwrap();
+    let block = &seq.blocks[0];
+    assert_eq!(
+        block.hash,
+        SeqMaster::block_hash(&seq.path.text, &block.name.text)
+    );
+    assert_eq!(SeqMaster::block_hash("a", "B"), crate::hash::sdbm(br"a\b"));
+}

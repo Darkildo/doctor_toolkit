@@ -57,6 +57,8 @@ PLAYER_GUNS = {
 }
 GUN_LABEL = {"pistol": "Pistol", "magnum": "Magnum", "tommy_gun": "Tommy gun",
              "shotgun": "Shotgun", "rifle": "Rifle"}
+GANGSTER = "74e3c730e45223164b4552534c414b45"  # NPCPersonality of 1593 people
+FIGHTER = "00aec758205e9c4141545a3032373358"  # CombatBehavior of 1753 people: gangsters, guards, police
 PLAYER_THROWABLES = {"molotov": 119, "dynamite": 120, "bomb": 121}
 
 
@@ -384,6 +386,43 @@ UPGRADE_COSTS = ["SCORE_UPGRADE_COST_" + v for v in (
     "RIFLE_SPEC_LEVEL_1", "RIFLE_SPEC_LEVEL_2", "RIFLE_SPEC_LEVEL_3", "HEART_LEVEL_4")]
 
 
+def interactions(g, add):
+    """Grabs, pressure on owners and executions (docs/analysis/interactions.md)."""
+    sets = [o for o in g.of_class("F2FPressureSettings") if val(o, "F2FPressureSettings", 0)]
+    for slug, attr, lab, desc, hi in [
+        ("payout_top", 51, "payment at the top of the pressure bar",
+         "How many incomes of the venue an owner pays when he gives in at the upper end of his pressure zone (1.6). Checked in "
+         "the game together with the next one: with 16 and 12 a venue of 1000 paid 16000 instead of 1600.", 1000.0),
+        ("payout_bottom", 52, "payment at the bottom of the pressure bar",
+         "The same at the lower end of the zone (1.2); in between the game goes in a straight line. Read from the code of the "
+         "game (0x007352B0).", 1000.0),
+        ("hold_pressure", 6, "pressure of holding a man",
+         "Pressure an owner gets while the player just holds him, times 30 a second (0.025; 0.1 for those whose weak spot is "
+         "being grabbed). Checked in the game: 0.025 gave 0.75 a second, 0.1 gave 3.", 100.0),
+        ("punch_pressure", 1, "pressure of a punch",
+         "Pressure per unit of damage of a punch (0.015; 0.03 for those whose weak spot is punches). Checked in the game with "
+         "the usual number: a punch of 250 gave 3.75.", 10.0),
+    ]:
+        add("world.interact.%s" % slug, "world", "Owners: %s" % lab, desc, "F2FPressureSettings", attr, "float", sets, 0.0, hi)
+    armed = g.by_guid[FIGHTER][:1]
+    for slug, attr, lab, v in [("hold_min", 20, "shortest", 9), ("hold_max", 21, "longest", 14)]:
+        add("world.interact.%s" % slug, "world", "Grab: %s hold of an armed man" % lab,
+            "Seconds a healthy gangster, guard or policeman stays in the hands of the player before he breaks free: random between "
+            "the two numbers (%d here). Checked in the game: 13 to 14 s as it is, 25 s with 25 in both." % v,
+            "CombatBehavior", attr, "float", armed, 0.1, 10000.0)
+    add("world.interact.execute_health", "world", "Execution: health at which it is allowed",
+        "Share of health at which a standing man can be executed (0.5); a kneeling one always can. Checked in the game: with 1 a "
+        "gangster was executed at full health. Venue owners have no number and are never executed.", "CombatBehavior", 61, "float",
+        [o for o in g.of_class("CombatBehavior") if val(o, "CombatBehavior", 61)], 0.0, 1.0)
+    player = [g.one("Player")]
+    add("world.interact.knees_hits", "world", "Grab: hits before a man can be put on his knees",
+        "Hits in one grab after which a man with half of his health or less can be forced to his knees (4). Read from the code "
+        "of the game (0x007B3F30), not tried in the game.", "Player", 24, "int", player, 0, 100)
+    add("world.interact.choke_break", "world", "Grab: damage that stops choking",
+        "Damage to the player within 2.5 s that makes him let go of the man he is choking (500). Read from the code of the game, "
+        "not tried in the game.", "Player", 33, "float", player, 0.0, 1000000.0)
+
+
 def spec(g, models, tables):
     """The curated list: dicts with the TOML fields and `objs` (list of objects)."""
     out = []
@@ -447,16 +486,16 @@ def spec(g, models, tables):
         "that guard the player's businesses; hired made men use other templates.",
         "StandardDamageComponent", 0, "float", g.npc_model(r"corleoneassociate_\d+_", 2600.0), 1.0, 1000000.0)
     for name, attr, desc in [
-        ("Bullet Proof Vests", 14, "Damage taken multiplier given by the Bullet Proof Vests crime-ring bonus, probably (0.8 = 20% less damage; 1.0 in every other upgrade)."),
-        ("Armor Piercing Bullets", 16, "Damage dealt multiplier given by the Armor Piercing Bullets crime-ring bonus, probably (1.25; 1.0 in every other upgrade)."),
-        ("Ammo Holsters", 17, "Ammunition capacity multiplier given by the Ammo Holsters crime-ring bonus, probably (1.5; 1.0 in every other upgrade)."),
-        ("Brass Knuckles", 18, "Melee damage multiplier given by the Brass Knuckles crime-ring bonus, probably (1.25; 1.0 in every other upgrade)."),
+        ("Bullet Proof Vests", 14, "Damage taken multiplier given by the Bullet Proof Vests crime-ring bonus (0.8 = 20% less damage): every kind of damage but fists. Read from the code of the game (0x00800444), not measured in the game."),
+        ("Armor Piercing Bullets", 16, "Bullet damage multiplier given by the Armor Piercing Bullets crime-ring bonus (1.25). Read from the code of the game (0x00701180), not measured in the game."),
+        ("Ammo Holsters", 17, "Clip size multiplier given by the Ammo Holsters crime-ring bonus (1.5). Read from the code of the game (0x00701360), not measured in the game."),
+        ("Brass Knuckles", 18, "Melee damage multiplier given by the Brass Knuckles crime-ring bonus (1.25). Read from the code of the game (0x00803B90), not measured in the game."),
     ]:
         slug = name.lower().replace(" ", "_")
         add("crew.%s.multiplier" % slug, "crew", "%s: bonus" % name, desc,
             "UpgradeData", attr, "float", g.named("UpgradeData", "UpgradeData", 0, name), 0.0, 10.0)
     add("crew.jail_break.multiplier", "crew", "Jail Break: time multiplier",
-        "Multiplier of the Jail Break skill, probably on the time a jailed made man is out (0.5; 1.0 in every other upgrade).",
+        "Multiplier of the time a made man spends in jail, given by the Jail Break skill (0.5). Read from the code of the game (0x009AA540), not measured in the game.",
         "UpgradeData", 13, "float", g.named("UpgradeData", "UpgradeData", 0, "Jail Break"), 0.0, 10.0)
 
     # --- player upgrades ---
@@ -471,7 +510,7 @@ def spec(g, models, tables):
             "the skill menu shows 1.25 as \"Recover health 25% faster\".",
             "UpgradeData", 31, "float", g.named("UpgradeData", "UpgradeData", 0, "Health Regen Level %d" % lvl), 0.0, 10.0)
     add("player.quick_heal.multiplier", "player", "Quick Heal: time multiplier",
-        "Multiplier of the Quick Heal skill, probably on the time healing takes (0.5; 1.0 in every other upgrade).",
+        "Multiplier of the time a made man spends in hospital, given by the Quick Heal skill (0.5). Read from the code of the game (0x009AA540), not measured in the game.",
         "UpgradeData", 12, "float", g.named("UpgradeData", "UpgradeData", 0, "Quick Heal"), 0.0, 10.0)
     for lvl in (1, 2, 3):
         add("player.heart_%d.bonus" % lvl, "player", "Heart level %d: survival time" % lvl,
@@ -480,8 +519,26 @@ def spec(g, models, tables):
             "UpgradeData", 35, "float", g.named("UpgradeData", "UpgradeData", 0, "Heart Level %d" % lvl), 0.0, 1000.0)
     for lvl in (1, 2):
         add("player.heavy_hitter_%d.multiplier" % lvl, "player", "Heavy Hitter level %d: damage" % lvl,
-            "Melee damage multiplier of the Heavy Hitter skill, probably (1.25 at level 1, 1.5 at level 2).",
+            "Melee damage multiplier of the Heavy Hitter skill (1.25 at level 1, 1.5 at level 2). Checked in the memory of the game: "
+            "at 1.5 the three blows of the player are 375, 600 and 975 instead of 250, 400 and 650.",
             "UpgradeData", 32, "float", g.named("UpgradeData", "UpgradeData", 0, "Heavy Hitter Level %d" % lvl), 0.0, 10.0)
+
+    for skill, slug, label, attr, guns in [
+        ("Handgun Specialization", "handgun_accuracy", "Handgun Accuracy", 44, "pistol and magnum"),
+        ("Heavy Weapons Specialization", "heavy_accuracy", "Heavy Weapon Accuracy", 51, "shotgun and automatic")]:
+        for lvl in (1, 2, 3):
+            add("player.%s_%d.recovery" % (slug, lvl), "player", "%s level %d: aim recovery" % (label, lvl),
+                "How many times faster the aim settles after a shot with the %s (2, 3, 5 at levels 1-3): the skill "
+                "%s. Read from the code of the game (0x00701850), not measured in the game." % (guns, label),
+                "UpgradeData", attr, "float", g.named("UpgradeData", "UpgradeData", 0, "%s Level %d" % (skill, lvl)), 0.1, 100.0)
+    for lvl in (1, 2):
+        add("player.specialty_focus_%d.multiplier" % lvl, "player", "Specialty Focus level %d: time" % lvl,
+            "Multiplier of the time the work of a specialty takes (0.75 and 0.5 at levels 1 and 2)."
+                " Read from the code of the game (0x008DAB60), not measured in the game.",
+            "UpgradeData", 24, "float", g.named("UpgradeData", "UpgradeData", 0, "Specialty Focus Level %d" % lvl), 0.01, 10.0)
+    add("player.health_pack.amount", "player", "Health pack: health",
+        "How much health a health pack gives (500; the player has 4500). Checked in the game: at 1200 the player got 1200.",
+        "Item", 4, "int", g.named("Item", "Item", 0, "Health Pack"), 1, 1000000)
 
     # --- economy ---
     rlc = g.named("UpgradeData", "UpgradeData", 0, "Reduced Law Costs")
@@ -643,7 +700,51 @@ def spec(g, models, tables):
         out.append(dict(source="score_reward", id="economy.reward." + slug, category="economy",
                         label=label, description=f"Money added by {event} ({amount}). Applies to future payouts. {evidence}",
                         kind="int", objs=[event], names=[event], min=0, max=1000000))
+    combat(g, add)
+    interactions(g, add)
     return out
+
+
+def combat(g, add):
+    """How people fight (docs/analysis/combat-ai.md)."""
+    player = [g.one("Player")]
+    for slug, attr, lab, desc in [
+        ("player_bullets", 40, "damage of the player's bullets", "Multiplier of the damage of every bullet the player fires (1.0). Read from the code of the game (0x00702FC0), not tried in the game."),
+        ("other_bullets", 41, "damage of everybody else's bullets", "Multiplier of the damage of every bullet the player did not fire: "
+         "enemies, police, his own men (1.0). Checked in the game: with 2 a hit took 448 instead of 220-224."),
+        ("offscreen_bullets", 42, "damage from shooters out of sight", "Multiplier of the damage to the player from a shooter who is not on "
+         "the screen (0.7): 1 makes them as dangerous as the ones he sees. Checked in the game: with 0.1 a hit took 25-29 instead of 220."),
+        ("in_car_bullets", 112, "bullet damage in a car", "Multiplier of the damage of bullets to the player and his men in a car (0.8). Read from the code of the game (0x008001E0), not tried in the game."),
+    ]:
+        add("world.combat.%s" % slug, "world", "Combat: %s" % lab, desc, "Player", attr, "float", player, 0.0, 100.0)
+    hearing = [g.one("NPCCombatConstants")]
+    for slug, attr, lab, desc in [
+        ("gunshot_heard", 0, "how far a gunshot is heard", "How far people hear a shot of full loudness, metres (75). Read from the code of the game (0x00713200), not tried in the game."),
+        ("steps_heard", 10, "how far footsteps are heard", "How far people hear the loudest footsteps, metres (12). Read from the code of the game (0x00713200), not tried in the game."),
+        ("reaction", 39, "reaction time", "A calm person takes notice of an enemy he sees after a random time of up to half of this "
+         "number, seconds (1). Read from the code of the game (0x00713C10), not tried in the game."),
+    ]:
+        add("world.combat.%s" % slug, "world", "Combat: %s" % lab, desc, "NPCCombatConstants", attr, "float", hearing, 0.01, 1000.0)
+    gangster = g.by_guid[GANGSTER][:1]
+    add("world.combat.gangster_anger", "world", "Combat: alarm at which gangsters fight",
+        "Alarm (0 to 100) above which a gangster fights (85). A shot heard adds 50 to a calm man; lower makes gangsters start "
+        "sooner, but not below 50, the previous threshold. Checked in the game: with 20 a gangster who was staring at the "
+        "player went for him at alarm 51; with 85 he did not in a minute.", "NPCPersonality", 3, "float", gangster, 0.0, 100.0)
+    add("world.combat.gangster_calm", "world", "Combat: how fast gangsters calm down",
+        "Alarm a gangster loses in a second (0.5; police 0.8). Read from the code of the game (0x0077E090), not tried in the game.", "NPCPersonality", 0, "float", gangster, 0.0, 100.0)
+    fire = [o for o in g.of_class("NPCCombatInitializer")]
+    for slug, attr, lab, what in [("pistol", 21, "pistol", 4), ("smg", 22, "Tommy gun", 20)]:
+        add("world.combat.burst_%s" % slug, "world", "Combat: longest burst, %s" % lab,
+            "Most shots a man in the open fires before he pauses (%d). Read from the code of the game (0x007161A0), not tried in the game." % what,
+            "NPCCombatInitializer", attr, "int", fire, 1, 100)
+    for slug, attr, lab in [("pistol", 17, "pistol"), ("smg", 18, "Tommy gun")]:
+        add("world.combat.pause_%s" % slug, "world", "Combat: pause between bursts, %s" % lab,
+            "Seconds between two bursts in the open (0.5). Read from the code of the game (0x00716490), not tried in the game.", "NPCCombatInitializer", attr, "float", fire, 0.0, 60.0)
+    add("world.combat.take_cover", "world", "Combat: how much armed men want cover",
+        "Weight of the two rules that send an armed man into cover (80; 56.3 at a guard post). 0 leaves only the weaker rules: they hide less and "
+        "come closer. Checked in the game: with 0 a gangster took cover after 9.5 s instead of at once.", "NPCActionOption", 5, "float",
+        g.named("NPCActionOption", "NPCActionOption", 0, "Action_EnterCover")
+        + g.named("NPCActionOption", "NPCActionOption", 0, "Action_EnterCoverAmbush"), -100.0, 1000.0)
 
 
 def fmt_value(v, kind):

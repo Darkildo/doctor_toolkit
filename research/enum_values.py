@@ -37,7 +37,12 @@ Where each list comes from:
   (0x008BCE30) and shows as "Weapon License" (WEAPON_LICENCES below);
 - sound_category: the 49 records of the `auc` resource (name, parent group);
 - emotion: the records of the `pad` resource (set `pedestrian`); each record
-  holds `sdbm(lower(name))` before the name.
+  holds `sdbm(lower(name))` before the name;
+- talk_kind: what the player wants from a person (`NPC` 3; TALK_KINDS below);
+- pressure_weak_spot: the ways to press a person (`F2FPressureSettings` 0;
+  WEAK_SPOTS below);
+- kill_method: numbers of the bits of NPC+0x2188 (`HitMission` 4 and 5;
+  KILL_METHODS below).
 
 The script checks what it relies on (hashes of the `pad` records, sizes of
 the `auc` tables) and stops when the data disagrees.
@@ -86,6 +91,44 @@ CREW_RANKS = [(3, 'soldier'), (4, 'capo'), (5, 'underboss')]
 # 0x008BCE30: the level rises when the honours reach 10, 25 and 70; names as
 # the game shows them on the upgrade screen.
 WEAPON_LICENCES = [(1, 'basic'), (2, 'advanced'), (3, 'expert'), (4, 'master')]
+
+# 0x00737790: the prompt of the interact key by the mask 1 << (n - 1) at
+# NPC+0x1F98 (0x0072D500 builds it from the number of `NPC` 3).
+TALK_KINDS = [
+    (1, 'passer_by', 'Help, if he has a favour to ask'), (2, 'talk', 'Talk'), (3, 'merchant', 'Extort'),
+    (4, 'racket_boss', 'Take over'), (5, 'police', 'Deal'), (6, 'bribe', 'Bribe'), (7, 'buy', 'Buy'),
+    (8, 'flirt', 'Flirt'), (9, 'shop', 'Shop'), (10, 'crew', 'Hire, if a place is free'),
+    (11, 'interrogate', 'Interrogate'), (12, 'talk_2', 'Talk'), (13, 'help', 'Help'),
+]
+
+# 0x0078B270(kind): the callers tell what every number is; the note is the key
+# of the text shown when the weak spot is found (`F2FPressureSettings` 58).
+WEAK_SPOTS = [
+    (1, 'physical_threats', 'hud_pressure_charge'), (2, 'punches', 'hud_pressure_attacks'),
+    (3, 'slams_throws_leans', 'hud_pressure_slams_leans'), (4, 'property_damage', 'hud_pressure_break_stuff'),
+    (5, 'others_hurt', None), (6, 'gun_pointed', 'hud_pressure_point_gun'),
+    (7, 'gun_fired', 'hud_pressure_shoot_target'), (8, 'conversation', None), (9, 'intimidating_look', None),
+    (10, 'burn', 'hud_pressure_grill'), (11, 'crew_break_stuff', None), (12, 'grab', 'hud_pressure_grab'),
+    (13, 'strangle', 'hud_pressure_strangle'),
+]
+
+# Bits of NPC+0x2188: name, True if the place in the code that sets it was
+# found (through 0x0072C050); the others are named by the clues of the game.
+KILL_METHODS = [
+    (2, 'shot_kneeling', True), (4, 'in_vehicle', True), (5, 'slam_wall', True), (6, 'slam_side', True),
+    (7, 'garrote', True), (8, 'strangled', True), (9, 'run_over', True), (10, 'explosion', False),
+    (11, 'fire', False), (12, 'melee_weapon', True), (13, 'headshot', True), (14, 'fists', True),
+    (15, 'fists_held_object', True), (16, 'thrown', True), (17, 'fall', True), (18, 'gun', True),
+    (19, 'rifle', True), (20, 'gun_kind_14', True), (21, 'gun_kind_15', True), (22, 'gun_kind_16', True),
+    (23, 'gun_kind_17', True), (24, 'bottle', False), (25, 'execute_melee', True),
+    (26, 'execute_melee_kneeling', True), (27, 'execute_fists', True), (28, 'execute_fists_kneeling', True),
+    (39, 'execute_rifle', True), (40, 'execute_rifle_kneeling', True), (41, 'execute_pistol', True),
+    (42, 'execute_pistol_kneeling', True), (43, 'execute_magnum', True), (44, 'execute_magnum_kneeling', True),
+    (45, 'execute_shotgun', True), (46, 'execute_shotgun_kneeling', True), (47, 'execute_smg', True),
+    (48, 'execute_smg_kneeling', True), (51, 'neck_snap', True), (52, 'neck_snap_kneeling', True),
+    (53, 'gun_while_held', True), (54, 'gun_while_held_kneeling', True), (58, 'bruiser_from_behind', False),
+    (61, 'compound_blown_up', False),
+]
 
 
 def sdbm_lower(s):
@@ -338,6 +381,27 @@ def main(root, auc, pad):
             'sdbm(lower(name))' % set_name,
             'записи ресурса pad (набор `%s`, gf2/globals_global); в каждой записи лежит '
             'sdbm(lower(имя))' % set_name, 'data', [{'name': n} for n in emo])
+
+    section('talk_kind', 'What the player wants from a person', 'Чего игрок хочет от человека', 'int',
+            'prompt of the interact key chosen by 0x00737790 of godfather2.exe from NPC+0x1F98 = '
+            '1 << (n - 1) (0x0072D500); the names are ours; note: the prompt',
+            'подсказку у клавиши действия выбирает 0x00737790 в godfather2.exe по NPC+0x1F98 = 1 << (n − 1) '
+            '(0x0072D500); имена наши; `prompt` — подсказка в игре', 'exe',
+            [{'name': n, 'value': v, 'note': 'prompt=' + t} for v, n, t in TALK_KINDS])
+
+    section('pressure_weak_spot', 'Weak spots', 'Слабые места', 'int',
+            'number the callers of 0x0078B270 of godfather2.exe pass for every way to press; the names '
+            'are ours; note: the text key shown when the spot is found',
+            'число, которое передают в 0x0078B270 godfather2.exe приёмы давления; имена наши; `text` — '
+            'ключ строки «слабое место найдено»', 'exe',
+            [dict({'name': n, 'value': v}, **({'note': 'text=' + t} if t else {})) for v, n, t in WEAK_SPOTS])
+
+    section('kill_method', 'Ways to kill', 'Способы убийства', 'int',
+            'bits of NPC+0x2188 set through 0x0072C050 of godfather2.exe; the names are ours; note '
+            'conf=guess: the place that sets the bit was not found, the name comes from the clue of the game',
+            'номера битов NPC+0x2188, которые ставит 0x0072C050 в godfather2.exe; имена наши; примечание '
+            '`conf=guess` — кто ставит бит, не найдено, имя взято из подсказки игры', 'exe',
+            [dict({'name': n, 'value': v}, **({} if ok else {'note': 'conf=guess'})) for v, n, ok in KILL_METHODS])
 
 
 if __name__ == '__main__':

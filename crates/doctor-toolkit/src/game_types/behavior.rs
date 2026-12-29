@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::class_hash;
 use crate::logic_graph::schema::Confidence;
+use crate::resource::simgroup::Kind;
 use crate::{Error, Result};
 
 static GF2_BEHAVIOR: &str = include_str!("../../../../data/gf2/class_behavior.toml");
@@ -74,6 +75,19 @@ impl UseKind {
             Self::Matrix => "matrix",
             Self::MsgIn => "msg_in",
             Self::MsgOut => "msg_out",
+        }
+    }
+
+    /// The kind such a value is stored as.
+    pub fn stored(self) -> Kind {
+        match self {
+            Self::Int | Self::Bool | Self::Flags | Self::Enum => Kind::Int,
+            Self::Float => Kind::Float,
+            Self::Hash => Kind::Hash,
+            Self::String | Self::MsgIn | Self::MsgOut => Kind::String,
+            Self::Guid => Kind::Guid,
+            Self::Vec3 => Kind::Vec3,
+            Self::Matrix => Kind::Matrix,
         }
     }
 }

@@ -264,6 +264,9 @@ mod tests {
         assert_eq!(BuildingType::ALL.len(), 10);
         assert_eq!(VenueState::Burning.value(), Some(4));
         assert_eq!(FamilyCategory::Gangster.value(), Some(3));
+        assert_eq!(TalkKind::Interrogate.value(), Some(11));
+        assert_eq!(PressureWeakSpot::Grab.value(), Some(12));
+        assert_eq!(KillMethod::ExecutePistolKneeling.value(), Some(42));
         assert_eq!(Weapon::WeaponPistolLevel01.value(), Some(20));
         assert_eq!(
             SoundCategory::from_name("music"),

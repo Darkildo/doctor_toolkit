@@ -46,16 +46,16 @@
 **Уверенность** (`confidence`) — у столбца, а где смысл зависит от строки
 (действие навыка) — у строки:
 
-| Значение | Что это | Столбцов из 101 |
+| Значение | Что это | Столбцов из 106 |
 |---|---|---:|
-| `game` | меняли и видели в игре (`docs/analysis/game-bench.md`) | 27 |
-| `code` | прочитано в `godfather2.exe` 1.0.789.0 | 60 |
+| `game` | меняли и видели в игре (`docs/analysis/game-bench.md`) | 28 |
+| `code` | прочитано в `godfather2.exe` 1.0.789.0 | 66 |
 | `data` | следует из имён и значений в файлах | 8 |
-| `guess` | предположение | 6 |
+| `guess` | предположение | 4 |
 
 `data` и `guess` таблица помечает как неподтверждённые: знак «?» в заголовке
 окна, `not confirmed` в командной строке, `"meaning": "not confirmed"` в MCP.
-Неподтверждённые столбцы: `weapons.range_a/range_b`,
+Неподтверждённые столбцы:
 `equipment.melee_factor/amount`, `skills.effect/effect_2` (часть строк
 проверена), `skills.molotovs/dynamite/bombs`, `crew.health`,
 `rings.rebuild`, `vehicles.damage_factor/brake/brake_rear`.

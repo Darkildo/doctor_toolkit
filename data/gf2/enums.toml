@@ -414,3 +414,101 @@ values = [
   { name = "Sad" },
   { name = "Surprised" },
 ]
+
+[talk_kind]
+title = "What the player wants from a person"
+ru = "Чего игрок хочет от человека"
+kind = "int"
+source = "prompt of the interact key chosen by 0x00737790 of godfather2.exe from NPC+0x1F98 = 1 << (n - 1) (0x0072D500); the names are ours; note: the prompt"
+source_ru = "подсказку у клавиши действия выбирает 0x00737790 в godfather2.exe по NPC+0x1F98 = 1 << (n − 1) (0x0072D500); имена наши; `prompt` — подсказка в игре"
+conf = "exe"
+values = [
+  { name = "passer_by", value = 1, note = "prompt=Help, if he has a favour to ask" },
+  { name = "talk", value = 2, note = "prompt=Talk" },
+  { name = "merchant", value = 3, note = "prompt=Extort" },
+  { name = "racket_boss", value = 4, note = "prompt=Take over" },
+  { name = "police", value = 5, note = "prompt=Deal" },
+  { name = "bribe", value = 6, note = "prompt=Bribe" },
+  { name = "buy", value = 7, note = "prompt=Buy" },
+  { name = "flirt", value = 8, note = "prompt=Flirt" },
+  { name = "shop", value = 9, note = "prompt=Shop" },
+  { name = "crew", value = 10, note = "prompt=Hire, if a place is free" },
+  { name = "interrogate", value = 11, note = "prompt=Interrogate" },
+  { name = "talk_2", value = 12, note = "prompt=Talk" },
+  { name = "help", value = 13, note = "prompt=Help" },
+]
+
+[pressure_weak_spot]
+title = "Weak spots"
+ru = "Слабые места"
+kind = "int"
+source = "number the callers of 0x0078B270 of godfather2.exe pass for every way to press; the names are ours; note: the text key shown when the spot is found"
+source_ru = "число, которое передают в 0x0078B270 godfather2.exe приёмы давления; имена наши; `text` — ключ строки «слабое место найдено»"
+conf = "exe"
+values = [
+  { name = "physical_threats", value = 1, note = "text=hud_pressure_charge" },
+  { name = "punches", value = 2, note = "text=hud_pressure_attacks" },
+  { name = "slams_throws_leans", value = 3, note = "text=hud_pressure_slams_leans" },
+  { name = "property_damage", value = 4, note = "text=hud_pressure_break_stuff" },
+  { name = "others_hurt", value = 5 },
+  { name = "gun_pointed", value = 6, note = "text=hud_pressure_point_gun" },
+  { name = "gun_fired", value = 7, note = "text=hud_pressure_shoot_target" },
+  { name = "conversation", value = 8 },
+  { name = "intimidating_look", value = 9 },
+  { name = "burn", value = 10, note = "text=hud_pressure_grill" },
+  { name = "crew_break_stuff", value = 11 },
+  { name = "grab", value = 12, note = "text=hud_pressure_grab" },
+  { name = "strangle", value = 13, note = "text=hud_pressure_strangle" },
+]
+
+[kill_method]
+title = "Ways to kill"
+ru = "Способы убийства"
+kind = "int"
+source = "bits of NPC+0x2188 set through 0x0072C050 of godfather2.exe; the names are ours; note conf=guess: the place that sets the bit was not found, the name comes from the clue of the game"
+source_ru = "номера битов NPC+0x2188, которые ставит 0x0072C050 в godfather2.exe; имена наши; примечание `conf=guess` — кто ставит бит, не найдено, имя взято из подсказки игры"
+conf = "exe"
+values = [
+  { name = "shot_kneeling", value = 2 },
+  { name = "in_vehicle", value = 4 },
+  { name = "slam_wall", value = 5 },
+  { name = "slam_side", value = 6 },
+  { name = "garrote", value = 7 },
+  { name = "strangled", value = 8 },
+  { name = "run_over", value = 9 },
+  { name = "explosion", value = 10, note = "conf=guess" },
+  { name = "fire", value = 11, note = "conf=guess" },
+  { name = "melee_weapon", value = 12 },
+  { name = "headshot", value = 13 },
+  { name = "fists", value = 14 },
+  { name = "fists_held_object", value = 15 },
+  { name = "thrown", value = 16 },
+  { name = "fall", value = 17 },
+  { name = "gun", value = 18 },
+  { name = "rifle", value = 19 },
+  { name = "gun_kind_14", value = 20 },
+  { name = "gun_kind_15", value = 21 },
+  { name = "gun_kind_16", value = 22 },
+  { name = "gun_kind_17", value = 23 },
+  { name = "bottle", value = 24, note = "conf=guess" },
+  { name = "execute_melee", value = 25 },
+  { name = "execute_melee_kneeling", value = 26 },
+  { name = "execute_fists", value = 27 },
+  { name = "execute_fists_kneeling", value = 28 },
+  { name = "execute_rifle", value = 39 },
+  { name = "execute_rifle_kneeling", value = 40 },
+  { name = "execute_pistol", value = 41 },
+  { name = "execute_pistol_kneeling", value = 42 },
+  { name = "execute_magnum", value = 43 },
+  { name = "execute_magnum_kneeling", value = 44 },
+  { name = "execute_shotgun", value = 45 },
+  { name = "execute_shotgun_kneeling", value = 46 },
+  { name = "execute_smg", value = 47 },
+  { name = "execute_smg_kneeling", value = 48 },
+  { name = "neck_snap", value = 51 },
+  { name = "neck_snap_kneeling", value = 52 },
+  { name = "gun_while_held", value = 53 },
+  { name = "gun_while_held_kneeling", value = 54 },
+  { name = "bruiser_from_behind", value = 58, note = "conf=guess" },
+  { name = "compound_blown_up", value = 61, note = "conf=guess" },
+]

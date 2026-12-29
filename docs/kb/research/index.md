@@ -14,7 +14,7 @@ updated: 2026-12-29
 
 Этапы исследования движка и игры: запланированные (`planned`) и выполненные.
 
-Заметок: 31 (`known` — 17, `partial` — 8, `planned` — 6).
+Заметок: 31 (`known` — 20, `partial` — 8, `planned` — 3).
 
 | Заметка | Статус | Уверенность | Этапы |
 |---|---|---|---|
@@ -37,10 +37,10 @@ updated: 2026-12-29
 | [Этап 85: Экономика](stage-85.md) | known | bench | 85 |
 | [Этап 86: Семьи и война](stage-86.md) | known | bench | 86 |
 | [Этап 87: Полиция и закон](stage-87.md) | known | bench | 87 |
-| [Этап 88: ИИ](stage-88.md) | planned | guess | 88 |
+| [Этап 88: ИИ](stage-88.md) | known | bench | 88 |
 | [Этап 89: Транспорт и трафик](stage-89.md) | partial | bench | 89 |
-| [Этап 90: Навыки и улучшения](stage-90.md) | planned | guess | 90 |
-| [Этап 91: Взаимодействия](stage-91.md) | planned | guess | 91 |
+| [Этап 90: Деньги, навыки и улучшения](stage-90.md) | known | bench | 90 |
+| [Этап 91: Взаимодействия](stage-91.md) | known | bench | 91 |
 | [Этап 92: Карта менеджеров игры](stage-92.md) | planned | guess | 92 |
 | [Этап 93: Новые клипы анимаций](stage-93.md) | planned | guess | 93 |
 | [Этап 94: Интерфейс](stage-94.md) | partial | bench | 94 |

@@ -3,10 +3,10 @@ type: class
 status: partial
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72]
-sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/tunables.toml"]
+stages: [72, 79]
+sources: ["data/gf2/sim_classes.txt", "data/gf2/simgroup_schema.txt", "data/gf2/logic_schema.toml", "data/gf2/class_behavior.toml", "data/gf2/tunables.toml"]
 tags: [simgroup, class]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
 # Класс `StandardDamageComponent`
 
@@ -15,7 +15,20 @@ updated: 2026-11-16
 - Хэш класса: `0xdc51ebb1` — SDBM имени `StandardDamageComponent` в нижнем регистре.
 - Объектов этого класса в схеме графа логики нет: это пакет атрибутов базового класса или компонента.
 - Пакет этого класса есть у объектов классов (9): [AICarBehavior](AICarBehavior.md), [BuildingWindow](BuildingWindow.md), [CommonNPC](CommonNPC.md), [CSADestructible](CSADestructible.md), [DamagedDestructible](DamagedDestructible.md), [Destructible](Destructible.md), [Player](Player.md), [RewardDestructible](RewardDestructible.md), [TrafficLight](TrafficLight.md).
-- Поведение класса (обработчики сообщений, обновление) здесь не описано: см. ручной раздел и карту [логики](../maps/logic.md).
+- Поведение прочитано в коде `godfather2.exe`: раздел «Поведение» ниже.
+
+## Поведение
+
+Здоровье предмета или человека и сообщения об уроне и разрушении. У людей атрибут 0 — полное здоровье; у предметов сообщения 4 и 5 выключают точки укрытия возле разбитого предмета (таблица covernodetable, 0x006E8260).
+
+- Код класса прочитан частично: что осталось — в списке ниже (`data/gf2/class_behavior.toml`; адреса — издание 1.0.789.0).
+- Код: читатель атрибутов `0x009AE800`.
+- Обновление: не разобрано: описаны только чтение и смысл атрибутов
+- Когда срабатывает: Сообщения атрибутов 4–7.
+
+Что не выяснено:
+
+- Атрибуты 1–3 и условия отправки 4–7 не прочитаны полностью.
 
 ## Атрибуты
 
@@ -23,14 +36,24 @@ updated: 2026-11-16
 
 | № | Вид | Роль | Имя | Смысл | Уверенность | Значений |
 |---:|---|---|---|---|---|---:|
-| 0 | float | — | `CMD_SetInitialHealth` | — | имя: data | 7863 |
+| 0 | float | параметр | `max_health` | — | имя: exe | 7863 |
 | 1 | int | — | `CMD_SetDamageableOptions` | — | имя: data | 12 |
 | 2 | int | — | `CMD_SetDamageMask` | — | имя: data | 7644 |
 | 3 | int | — | `CMD_SetInflictorTypeFilter` | — | имя: data | 7675 |
-| 4 | string | выход (сообщение, которое объект шлёт) | `CMD_SetDamageTarget` | `MsgOut` | роль: exe, имя: data | 3914 |
-| 5 | string | выход (сообщение, которое объект шлёт) | `CMD_SetDeathTarget` | `MsgOut` | роль: exe, имя: data | 2764 |
+| 4 | string | выход (сообщение, которое объект шлёт) | `damaged_message` | `MsgOut` | роль: exe, имя: data | 3914 |
+| 5 | string | выход (сообщение, которое объект шлёт) | `destroyed_message` | `MsgOut` | роль: exe, имя: data | 2764 |
 | 6 | string | выход (сообщение, которое объект шлёт) | — | `MsgOut` | роль: exe | 9 |
 | 7 | string | вход (сообщение, которое объект слушает) | `CMD_SetKillMessage` | `MsgIn` | роль: exe, имя: data | 493 |
+
+## Атрибуты по коду
+
+Как значение использует код читателя класса (`data/gf2/class_behavior.toml`): вид — `int`, `float`, `bool` (важно только «ноль или нет»), `flags` (проверяются отдельные биты), `enum`, `hash`, `string`, `guid`, `vec3`, `matrix`, `msg_in` (сообщение, которое объект слушает), `msg_out` (сообщение, которое он шлёт); поле — куда читатель кладёт значение в объекте. Атрибут, которого в пакете объекта нет, читатель получает как 0 или пустую строку. Уверенность `guess` — имя условное.
+
+| № | Имя | Вид по коду | Поле | Что делает | Код | Уверенность |
+|---:|---|---|---|---|---|---|
+| 0 | `max_health` | float | `+0x14` | Полное здоровье. | `0x009AEC30` | exe |
+| 4 | `damaged_message` | string | — | Сообщение о разрушении предмета. 2909 таких сообщений — это имена групп точек укрытия: приходит — группа переключается. | `0x006E8260` | data |
+| 5 | `destroyed_message` | string | — | Второе сообщение о разрушении; 1541 из них — имена групп точек укрытия. | `0x006E8260` | data |
 
 ## Параметры игры
 

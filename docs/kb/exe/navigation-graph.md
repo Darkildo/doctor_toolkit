@@ -3,10 +3,10 @@ type: exe
 status: known
 confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 45, 89]
-sources: ["docs/formats/navigation-graph.md", "docs/formats/navigation-graph.md §3", "docs/formats/navigation-graph.md §4", "docs/formats/navigation-graph.md §5"]
+stages: [72, 45, 88, 89]
+sources: ["docs/formats/navigation-graph.md", "docs/formats/navigation-graph.md §3", "docs/formats/navigation-graph.md §4", "docs/formats/navigation-graph.md §5", "docs/formats/navigation-graph.md §11"]
 tags: [exe, navigation, graph]
-updated: 2026-12-24
+updated: 2026-12-29
 ---
 # Навигационный граф: загрузка и обход
 
@@ -21,7 +21,12 @@ updated: 2026-12-24
 | `0x005FC210` | чтение списка видимости как RLE (нулевой байт и число нулей) | navigation-graph.md §3 |
 | `0x005FCAD0` | значение свойства: `данные + смещение экземпляра + смещение поля` | navigation-graph.md §4 |
 | `0x0083BE00`, `0x0083BE80`, `0x00863620` | какие графы и рёбра берёт трафик, см. [трафик](traffic.md) | navigation-graph.md §4.1, §5 |
-| `0x005FFEB0` | поиск пути пропускает рёбра в узел с флагом `0x4000` | navigation-graph.md §5 |
+| `0x005F6510` | запрос пути: каких флагов избегать, наибольшая длина, число графов; создать — `0x005F7700` | navigation-graph.md §11 |
+| `0x005F8370` | начало поиска: готовая таблица путей или A* | navigation-graph.md §11 |
+| `0x005F60F0` | следующее ребро по таблице путей; весь путь — `0x005F8190` | navigation-graph.md §11 |
+| `0x005F8520` | поиск A*; оценка остатка — `0x005F80D0`, куча — `0x005F8A90`, `0x005F8E30` | navigation-graph.md §11 |
+| `0x005F7920` | работа за кадр: 200 узлов на все запросы | navigation-graph.md §11 |
+| `0x005FFEB0` | обход препятствия на ходу; пропускает рёбра в узел с флагом `0x4000` | navigation-graph.md §5 |
 
 ## Что неизвестно
 

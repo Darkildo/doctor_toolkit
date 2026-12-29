@@ -129,7 +129,7 @@
 
 1. **Parameters.** Вкладки **Weapons, Health, Player, Crew, Economy, Police,
    Vehicles, World** — проверенный список из `data/gf2/tunables.toml`
-   (233 параметра; как он составлен — `docs/analysis/tunables.md`). У
+   (284 параметра; как он составлен — `docs/analysis/tunables.md`). У
    каждого — текущие значения и описание (при наведении). Слово
    «probably» в описании значит, что смысл выведен из данных, а не назван
    игрой. **Find attribute…** — любой атрибут SimGroup: класс (имя или хэш),

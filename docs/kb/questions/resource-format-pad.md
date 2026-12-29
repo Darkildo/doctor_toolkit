@@ -1,26 +1,25 @@
 ---
 type: question
 status: partial
-confidence: data
+confidence: exe
 editions: ["1.0.789.0"]
-stages: [72, 73, 98]
-sources: ["docs/formats/resource-types.md §8", "data/gf2/enums.toml", "research/enum_values.py"]
+stages: [72, 73, 88, 98]
+sources: ["docs/formats/resource-types.md §8.1", "data/gf2/enums.toml", "research/enum_values.py"]
 tags: [question, resource-type, format]
-updated: 2026-11-16
+updated: 2026-12-29
 ---
-# Формат ресурса `pad` не разобран
+# Формат ресурса `pad`: мимика лица
 
-Тип `pad`: эмоции пешеходов (`Neutral`, `Angry`), два ресурса по 3 952 байта. Разбора в тулките нет.
+`pad` — числа, по которым игра сама двигает лицо: взгляд, моргание, брови, рот (`0x007EE840`–`0x007F2990`). Два ресурса по 3 952 байта: заголовок, имя набора (`pedestrian`) и 7 записей по 556 байт — эмоции из перечисления [`emotion`](../enums/emotion.md). Набор выбирает [Sentient](../classes/Sentient.md) 5 (`0x00809330`), у всех 3 433 персонажей, кроме одного, он один и тот же.
 
-Этап 73 прочитал из него перечисление [`emotion`](../enums/emotion.md): `u32` число записей (7), `u32` `sdbm(lower(имя набора))`, с `0x18` имя набора (`pedestrian`), с `0x3C` — 7 записей по 556 байт: `u32` (у всех 128), `u32` `sdbm(lower(имя))`, имя (`Neutral`, `Angry`, `Disgusted`, `Fearful`, `Happy`, `Sad`, `Surprised`), дальше числа `f32`. Смысл чисел не разобран; два ресурса отличаются значениями. На ресурс ссылается `Sentient` 5 у всех 3 433 персонажей. Название типа, вероятно, от модели эмоций «pleasure — arousal — dominance» — догадка.
+Известны каналы движения (`0x007F3200`), коэффициенты глаз и век (`0x007EF570`), насколько открыт рот, и сдвиги восьми костей лица (`0x007EFC40`) — [раскладка](../../formats/resource-types.md) §8.1. Название от «pleasure — arousal — dominance» — по-прежнему догадка.
 
 ## Следующий шаг
 
-Выгрузить ресурсы (`doctor-toolkit dump <игра> --type pad`), описать раскладку и найти загрузчик в exe.
-
-Запланировано: [Этап 98: Неопознанные типы ресурсов](../research/stage-98.md).
+Дочитать остальные числа записи (смещения 0x2C–0xF0 и 0x124–0x16C) в `0x007EE840`–`0x007F2990` и изменить одно число в игре: например, рот у `Surprised`.
 
 ## Связанное
 
 - [Тип ресурса `pad`](../resources/pad.md)
-- [docs/formats/resource-types.md](../../formats/resource-types.md) §8
+- [docs/formats/resource-types.md](../../formats/resource-types.md) §8.1
+- [Этап 98](../research/stage-98.md)

@@ -117,7 +117,7 @@
 | Криминальное кольцо | номер кольца в той же строке; число точек кольца тулкит пересчитывает сам, иначе кольцо не соберётся | **игра**: «Prostitution Crime Ring (You control 3 of 3)» |
 | Значок, охрана, доход на «Взгляде дона» | маркер `ZoneRenderLOD` с номером (п. 4) и строка `trb` | **игра**: «Corleone Test Bakery — Controlled by Your Family», «Daily Income: $777», «Total Guards: 10», кнопки охраны |
 | Смена владельца по сообщению | `ChangeBuildingOwnership` (1 — номер, 2 — семья, 4 — охрана) | **игра** |
-| Захват руками | хозяин — свой `CommonNPC` с `NPC.17` = номер и `SimNpc` на него; его ставит `SpecificNpcRequester` с `NPCRequester.0` = номер. Запугивание (`0x00737540`) ищет заведение по номеру из NPC, платит доход и меняет владельца | данные: 42 шаблона хозяев — ровно 42 строки `trb`; код; **игра**: заведение 668 (`game-bench.md` §80) |
+| Захват руками | хозяин — свой `CommonNPC` с `NPC.17` = номер и `SimNpc` на него; его ставит `SpecificNpcRequester` с `NPCRequester.0` = номер. Запугивание (`0x00737540`) ищет заведение по номеру из NPC, платит доход и меняет владельца. Номер, по которому это работает, приходит от запросчика: только с `NPC.17` в игре выплата $0 ([interactions.md](../analysis/interactions.md) §6) | данные: 42 шаблона хозяев — ровно 42 строки `trb`; код; **игра**: заведение 668 (`game-bench.md` §80) |
 | Охрана на местах | `GangsterNpcRequester`, `FilteredNpcRequester` с `NPCRequester.0` = номер, области `BuildingArea.0`, `BuildingAggroBox.0` | данные; **игра**: солдаты владельца стоят на постах копии |
 | Двери, окна, разрушаемое, телефон | `Door.9`, `Destructible.4`, `CSAPhone.9`, `CSADestructible.0`, `InterestingObject.29` = номер | данные |
 

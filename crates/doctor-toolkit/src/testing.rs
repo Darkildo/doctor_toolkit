@@ -1326,7 +1326,12 @@ pub fn write_cast(root: &Path) -> Result<()> {
     let record = ClipImage::new_record(sdbm(b"idle"), 0, 0xBEEF, encoded.format);
     let clip = bank.add_clip(record, &encoded)?;
     bank.clips[clip].set_looping(true);
-    bank.add_entry("idle", clip, 0)?;
+    bank.add_entry(
+        "idle",
+        clip,
+        0,
+        crate::resource::anim_image::SHARED_PROPORTIONS,
+    )?;
 
     let path = root.join(format!("{GLOBALS}.str"));
     let old = fs::read(&path).map_err(|e| Error::io(&path, e))?;

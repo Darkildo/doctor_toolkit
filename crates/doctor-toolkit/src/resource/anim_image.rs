@@ -766,6 +766,78 @@ impl BankImage {
             .collect()
     }
 
+    /// Parameter `k` of the node at `node` of the graph.
+    fn node_param(&self, node: u32, k: u32) -> Option<u32> {
+        match self.graph_pointer(node + 4)? {
+            Target::Graph(p) => Some(self.graph_word(p + 4 * k)),
+            _ => None,
+        }
+    }
+
+    /// The pose correction the first entry that plays clip `index` leaves on
+    /// it: that of the wrapper node, or 0 when a node 0x19 on the way takes it
+    /// off. `None`: no entry plays the clip.
+    pub fn correction(&self, index: usize) -> Option<u32> {
+        for &entry in &self.entries {
+            let Target::Graph(entry) = entry else {
+                continue;
+            };
+            let Some(Target::Graph(root)) = self.graph_pointer(entry + 4) else {
+                continue;
+            };
+            let mut stack = vec![(root, 0u32)];
+            let mut seen = BTreeSet::new();
+            while let Some((node, mut on)) = stack.pop() {
+                if !seen.insert(node) {
+                    continue;
+                }
+                let head = |k: usize| self.graph.data.get(node as usize + k).copied().unwrap_or(0);
+                match head(0) & 0x3F {
+                    NODE_CLIP => {
+                        if self.graph_pointer(node + 12) == Some(Target::Clip(index as u32)) {
+                            return Some(on);
+                        }
+                        continue;
+                    }
+                    2 if node == root => on = self.node_param(node, 1).unwrap_or(0),
+                    NODE_CORRECTION if self.node_param(node, 0) == Some(!on) => on = 0,
+                    _ => {}
+                }
+                for k in (0..u32::from(head(1))).rev() {
+                    if let Some(Target::Graph(child)) = self.graph_pointer(node + 12 + 4 * k) {
+                        stack.push((child, on));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Makes the wrapper nodes of the entries that play only clip `index` and
+    /// add no correction add `correction`; whether the clip has it now.
+    pub fn set_correction(&mut self, index: usize, correction: u32) -> bool {
+        let entries = self.entry_list();
+        for (k, entry) in entries.iter().enumerate() {
+            if entry.priority.is_none() || entry.clips != [index] {
+                continue;
+            }
+            let at = |t: Option<Target>| match t {
+                Some(Target::Graph(n)) => Some(n),
+                _ => None,
+            };
+            let params = at(Some(self.entries[k]))
+                .and_then(|e| at(self.graph_pointer(e + 4)))
+                .and_then(|root| at(self.graph_pointer(root + 4)));
+            if let Some(p) = params
+                && self.graph_word(p + 4) == 0
+                && let Some(word) = self.graph.data.get_mut(p as usize + 4..p as usize + 8)
+            {
+                word.copy_from_slice(&correction.to_le_bytes());
+            }
+        }
+        self.correction(index) == Some(correction)
+    }
+
     /// Graph offsets of the parameters `{u32 0, f32 duration, f32 ticks per
     /// frame}` of the clip nodes that play clip `index`.
     pub fn clip_node_params(&self, index: usize) -> Vec<u32> {
@@ -848,7 +920,15 @@ impl BankImage {
     /// Adds a named entry `name` that plays clip `clip`: a wrapper node
     /// (type 2, its priority decides which bank wins when several register
     /// the same name) over a clip node, laid out like the game's entries.
-    pub fn add_entry(&mut self, name: &str, clip: usize, priority: u32) -> Result<()> {
+    /// `correction` is whose proportions the clip has (see
+    /// [`SHARED_PROPORTIONS`] and [`Self::correction`]).
+    pub fn add_entry(
+        &mut self,
+        name: &str,
+        clip: usize,
+        priority: u32,
+        correction: u32,
+    ) -> Result<()> {
         if clip >= self.clips.len() {
             return Err(Error::InvalidArgument(format!("no clip {clip}")));
         }
@@ -869,10 +949,10 @@ impl BankImage {
         let mut text = name.as_bytes().to_vec();
         text.push(0);
         let name_at = g.push(&text, 16);
-        // Root: type 2, one child, node 0; parameters {priority, 0x12032045}.
+        // Root: type 2, one child, node 0; parameters {priority, correction}.
         let root = g.push(&[2, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 16);
         let mut params = priority.to_le_bytes().to_vec();
-        params.extend_from_slice(&WRAPPER_TAG.to_le_bytes());
+        params.extend_from_slice(&correction.to_le_bytes());
         let root_params = g.push(&params, 16);
         // Clip node: type 0x16, node 1; parameters {0, duration, 2.0}.
         let node = g.push(
@@ -902,8 +982,15 @@ impl BankImage {
 
 /// Node type of clip nodes.
 const NODE_CLIP: u8 = 0x16;
-/// Second parameter of every entry's wrapper node (type 2) in the game.
-const WRAPPER_TAG: u32 = 0x1203_2045;
+/// Node type that adds the pose correction it names under its children.
+const NODE_CORRECTION: u8 = 0x19;
+/// The pose correction (`rcb` 0x4C) people of other proportions play shared
+/// clips with: the second parameter of the wrapper node of an entry. Its
+/// complement in a node 0x19 takes it off again, for clips made on the
+/// proportions of a woman; 0 in the wrapper, as in every cut-scene, adds
+/// none: the clip has the proportions of its own actor
+/// (`docs/formats/rig.md` §2.2).
+pub const SHARED_PROPORTIONS: u32 = 0x1203_2045;
 
 /// A named entry of a bank.
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
